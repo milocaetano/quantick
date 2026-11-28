@@ -111,8 +111,6 @@ pub struct WidgetSpec {
     pub gate: fn(&FeedCapabilities) -> bool,
     /// Reads the order book: the deck keeps the book before the current one.
     pub book: bool,
-    /// Reads the tape: a new print rebuilds the scene.
-    pub tape: bool,
     pub scene: SceneBuilder,
 }
 
@@ -240,13 +238,13 @@ impl WidgetDeck {
         });
         let key = SceneKey {
             tab_id: feed.tab_id,
-            tape: tape.filter(|_| spec.tape),
+            tape,
             ladder_at_ms: feed.ladder.map(|(_, at)| at).filter(|_| spec.book),
             size: (width.round() as u32, height.round() as u32),
         };
         let fresh = !matches!(self.scenes.get(spec.id), Some((cached, _)) if *cached == key);
         if fresh {
-            if spec.tape && self.prints.0 != tape {
+            if self.prints.0 != tape {
                 self.prints = (tape, feed.recent_prints());
             }
             let [current, earlier] = &self.books;
@@ -254,7 +252,7 @@ impl WidgetDeck {
             let feed = WidgetFeed {
                 ladder: book(current),
                 earlier: book(earlier),
-                prints: spec.tape.then_some(self.prints.1.as_slice()),
+                prints: Some(self.prints.1.as_slice()),
                 ..*feed
             };
             let scene = (spec.scene)(&feed, width, height);

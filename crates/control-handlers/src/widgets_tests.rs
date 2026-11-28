@@ -70,7 +70,6 @@ fn spec(id: &'static str, scene: SceneBuilder) -> WidgetSpec {
         title: "T",
         gate: |_| true,
         book: true,
-        tape: true,
         scene,
     }
 }
@@ -248,7 +247,6 @@ fn a_hook_list_opens_only_the_panes_the_registry_knows() {
             title: "DEPTH",
             gate: |_| true,
             book: true,
-            tape: true,
             scene: depth_scene,
         },
         WidgetSpec {
@@ -256,7 +254,6 @@ fn a_hook_list_opens_only_the_panes_the_registry_knows() {
             title: "BIG TRADES",
             gate: |_| true,
             book: false,
-            tape: true,
             scene: big_trades_scene,
         },
     ];
