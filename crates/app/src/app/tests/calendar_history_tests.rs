@@ -87,7 +87,6 @@ fn push_feed_app_restoring(
         ohlcv_daily_generation: 1,
         ohlcv_aggressor_split: true,
         native_candle_intervals: false,
-        liquidations: false,
         order_routing: false,
     });
     let mut app = QuantickApp::new(

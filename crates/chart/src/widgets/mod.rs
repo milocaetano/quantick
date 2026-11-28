@@ -11,15 +11,12 @@ use crate::footprint_projection::fmt_qty;
 
 pub mod big_trades;
 pub mod depth;
-pub mod liquidations;
 pub mod scene;
 
 #[cfg(test)]
 mod big_trades_tests;
 #[cfg(test)]
 mod depth_tests;
-#[cfg(test)]
-mod derivatives_tests;
 #[cfg(test)]
 mod scene_tests;
 

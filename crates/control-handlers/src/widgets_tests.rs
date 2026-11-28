@@ -1,5 +1,4 @@
 use quantick_chart::widgets::depth::DEPTH_EMPTY;
-use quantick_chart::widgets::liquidations::LIQUIDATIONS_NOT_PROVIDED;
 use quantick_engine::{Side, Trade};
 
 use super::*;
@@ -171,14 +170,6 @@ fn depth_needs_a_book_and_says_which_is_missing() {
     assert!(scene.texts().any(|text| text == "76200.0"));
     let scene = depth_scene(&feed(&trades, &setup, book), SIZE.0, SIZE.1);
     assert_eq!(scene.empty.as_deref(), Some(DEPTH_EMPTY));
-}
-
-#[test]
-fn the_liquidations_pane_says_the_feed_does_not_provide_it() {
-    let (trades, setup) = (tape(), usd());
-    let feed = feed(&trades, &setup, FeedCapabilities::none());
-    let scene = liquidations_scene(&feed, SIZE.0, SIZE.1);
-    assert_eq!(scene.empty.as_deref(), Some(LIQUIDATIONS_NOT_PROVIDED));
 }
 
 #[test]

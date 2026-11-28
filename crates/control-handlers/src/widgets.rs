@@ -19,10 +19,7 @@ use quantick_chart::widgets::big_trades::{BigTradesLayout, NotionalUnit, big_tra
 use quantick_chart::widgets::depth::{
     DEPTH_RESTING_BAR_SHARE, DEPTH_VOLUME_BAR_SHARE, depth_rows_per_side, depth_view,
 };
-use quantick_chart::widgets::liquidations::{
-    LIQUIDATION_HISTOGRAM_ROWS, LiquidationsLayout, liquidations_view,
-};
-use quantick_chart::widgets::scene::{ROW_PX, WidgetScene};
+use quantick_chart::widgets::scene::WidgetScene;
 use quantick_civil::TzOffset;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::authority::WIDGET_MODULE_ID;
@@ -163,19 +160,6 @@ pub fn big_trades_scene(feed: &WidgetFeed<'_>, width: f32, height: f32) -> Widge
         .last()
         .map(|newest| big_trades(&prints, &params, newest.timestamp_ms));
     big_trades_view(model.as_ref(), &layout).paint(width, height)
-}
-
-/// No feed streams liquidations yet, so the pane says so.
-#[must_use]
-pub fn liquidations_scene(feed: &WidgetFeed<'_>, width: f32, height: f32) -> WidgetScene {
-    let layout = LiquidationsLayout {
-        tick: feed.tick(),
-        tz: feed.tz,
-        unit: feed.unit(),
-        histogram_width_px: width,
-        histogram_height_px: LIQUIDATION_HISTOGRAM_ROWS * ROW_PX,
-    };
-    liquidations_view(None, &layout).paint(width, height)
 }
 
 /// What a cached scene was built from.

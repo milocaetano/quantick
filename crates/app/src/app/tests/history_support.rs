@@ -166,7 +166,6 @@ pub(super) fn app_backfilled_with(
                 ohlcv_daily_generation: 0,
                 ohlcv_aggressor_split: false,
                 native_candle_intervals: false,
-                liquidations: false,
                 order_routing: false,
             }),
             latency: feed::unsplit_latency(),
