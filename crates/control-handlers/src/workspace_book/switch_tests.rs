@@ -8,7 +8,13 @@ use quantick_session::switch_prompt::SwitchAnswer;
 /// Default; autosave off, so the edit is held.
 fn held_on_scalp() -> (FakeHost, FakeAccess, ActorContext) {
     let (mut host, mut access, actor) = parts();
-    save_as(&mut host, &mut access, &actor, &json!({ "name": "Scalp" })).unwrap();
+    on_book::<WorkspaceSaveAsInput, _, _>(
+        &mut host,
+        &mut access,
+        &actor,
+        &json!({ "name": "Scalp" }),
+    )
+    .unwrap();
     edit(&mut host, 1);
     (host.writes, host.shown) = (0, Vec::new());
     access.events.clear();
@@ -111,7 +117,13 @@ fn save_on_the_switch_prompt_writes_the_edit_then_switches() {
 #[test]
 fn a_clean_tab_switches_without_a_question() {
     let (mut host, mut access, actor) = parts();
-    save_as(&mut host, &mut access, &actor, &json!({ "name": "Scalp" })).unwrap();
+    on_book::<WorkspaceSaveAsInput, _, _>(
+        &mut host,
+        &mut access,
+        &actor,
+        &json!({ "name": "Scalp" }),
+    )
+    .unwrap();
     let mut menu = WorkspaceMenuState::default();
     let set = WorkspaceCommand::Set(DEFAULT_WORKSPACE.to_owned());
     let note = row(&mut host, &mut access, &actor, &mut menu, set);
@@ -147,7 +159,8 @@ fn the_call_refuses_until_told_to_discard_and_never_saves() {
         json!({ "tab_id": "1", "name": DEFAULT_WORKSPACE }),
         json!({ "tab_id": "1", "name": DEFAULT_WORKSPACE, "edits": "save" }),
     ] {
-        let refused = set(&mut host, &mut access, &actor, &value).unwrap_err();
+        let refused = on_book::<TabWorkspaceSetInput, _, _>(&mut host, &mut access, &actor, &value)
+            .unwrap_err();
         assert_eq!(host.book, before, "nothing changed: {value}");
         assert_eq!((host.writes, access.events.len()), (0, 0));
         if value.get("edits").is_none() {
@@ -158,7 +171,8 @@ fn the_call_refuses_until_told_to_discard_and_never_saves() {
         }
     }
     let value = json!({ "tab_id": "1", "name": DEFAULT_WORKSPACE, "edits": "discard" });
-    let moved = set(&mut host, &mut access, &actor, &value).unwrap();
+    let moved =
+        on_book::<TabWorkspaceSetInput, _, _>(&mut host, &mut access, &actor, &value).unwrap();
     assert_eq!(moved["dropped_edits"], true);
     assert_eq!(scalp_style(&host), None, "Scalp as saved");
     assert_eq!(host.book.tab_state(1).unwrap().workspace, DEFAULT_WORKSPACE);

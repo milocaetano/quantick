@@ -515,7 +515,8 @@ fn the_dialog_call_opens_each_dialog() {
 #[test]
 fn save_as_and_new_take_a_colour_and_refuse_a_held_one() {
     let (mut host, mut access, actor) = host();
-    let save_as = super::super::save_as::<Host, FakeAccess>;
+    let save_as =
+        super::super::calls::on_book::<super::super::WorkspaceSaveAsInput, Host, FakeAccess>;
     let made = call(
         &mut host,
         &mut access,
@@ -560,7 +561,7 @@ fn save_as_and_new_take_a_colour_and_refuse_a_held_one() {
         Some(preset(6)),
         "the next free: Petrol"
     );
-    let new = super::super::new::<Host, FakeAccess>;
+    let new = super::super::calls::on_book::<super::super::WorkspaceNewInput, Host, FakeAccess>;
     let taken = call(
         &mut host,
         &mut access,
@@ -577,7 +578,8 @@ fn save_as_and_new_take_a_colour_and_refuse_a_held_one() {
 #[test]
 fn the_undo_call_restores_inside_ten_seconds_and_refuses_after() {
     let (mut host, mut access, actor) = host();
-    let delete = super::super::delete::<Host, FakeAccess>;
+    let delete =
+        super::super::calls::on_book::<super::super::WorkspaceDeleteInput, Host, FakeAccess>;
     let undo = super::undo_call::<Host, FakeAccess>;
     let gone = call(
         &mut host,

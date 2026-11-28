@@ -13,8 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::wire::layout::transient_descriptor;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
-use crate::wire::workspace::{MODULE_ID, WorkspaceColourDto};
-use crate::wire::workspace_book::writes_the_book;
+use crate::wire::workspace::{MODULE_ID, WorkspaceColourDto, writes_the_book};
 
 pub const WORKSPACE_DIALOG_OPEN_CAPABILITY_ID: &str = "workspace.dialog.open";
 pub const WORKSPACE_DELETE_UNDO_CAPABILITY_ID: &str = "workspace.delete.undo";

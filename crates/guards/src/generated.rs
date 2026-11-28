@@ -26,8 +26,7 @@
 //! # What makes the cheap check exact anyway
 //!
 //! One naming rule, enforced here: every capability identifier reaches the
-//! registry through a `const <NAME>_CAPABILITY_ID: &str = "…";`, or a declared
-//! call's `id: <NAME>_CAPABILITY_ID = "…",` (`control-handlers/src/wire/calls.rs`), in
+//! registry through a `const <NAME>_CAPABILITY_ID: &str = "…";` in
 //! `crates/app/src/control/`, `crates/control-host/src/`,
 //! `crates/control-handlers/src/` or the shared annotation contract. Twelve `layout.*`
 //! and `feed.*` capabilities used a bare `_ID` suffix — and making it exactly
@@ -716,29 +715,23 @@ fn declared_capabilities(root: &Path) -> BTreeMap<String, String> {
     out
 }
 
-/// The string a `const …_CAPABILITY_ID: &str = "…";` line, or a declared
-/// call's `id: …_CAPABILITY_ID = "…",` line, declares.
+/// The string a `const …_CAPABILITY_ID: &str = "…";` line declares.
 ///
 /// Deliberately literal about the shape rather than tokenising: the constants
 /// are written by hand in one consistent form, and a parser this guard cannot
 /// afford to depend on is not worth the reach it would buy.
 fn capability_constant(line: &str) -> Option<String> {
     let trimmed = line.trim_start();
-    let (name, value) = match trimmed.strip_prefix("id: ") {
-        Some(declared) => declared.split_once('=')?,
-        None => {
-            let rest = trimmed
-                .strip_prefix("pub(crate) const ")
-                .or_else(|| trimmed.strip_prefix("pub const "))
-                .or_else(|| trimmed.strip_prefix("const "))?;
-            let (name, tail) = rest.split_once(':')?;
-            (name, tail.split_once('=')?.1)
-        }
-    };
+    let rest = trimmed
+        .strip_prefix("pub(crate) const ")
+        .or_else(|| trimmed.strip_prefix("pub const "))
+        .or_else(|| trimmed.strip_prefix("const "))?;
+    let (name, tail) = rest.split_once(':')?;
     if !name.trim_end().ends_with("_CAPABILITY_ID") {
         return None;
     }
-    let literal = value.trim().strip_prefix('"')?.split('"').next()?;
+    let value = tail.split_once('=')?.1.trim();
+    let literal = value.strip_prefix('"')?.split('"').next()?;
     is_capability_id(literal).then(|| literal.to_owned())
 }
 
@@ -848,14 +841,6 @@ mod tests {
         assert_eq!(
             capability_constant("pub(crate) const READ_CAPABILITY_ID: &str = \"evidence.read\";"),
             Some("evidence.read".to_owned())
-        );
-        assert_eq!(
-            capability_constant("    id: TAB_CLOSE_CAPABILITY_ID = \"tab.close\","),
-            Some("tab.close".to_owned())
-        );
-        assert_eq!(
-            capability_constant("    id: TAB_CLOSE_EVENT_KIND = \"tab.closed\","),
-            None
         );
     }
 

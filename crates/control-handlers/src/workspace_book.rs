@@ -9,27 +9,9 @@
 
 use crate::wire::window_menu as text;
 use crate::wire::workspace::{MODULE_ID, WorkspaceColourDto, WorkspaceColourRow};
-use crate::wire::workspace_book::{
-    LAST_TAB_CODE, TAB_CLOSED_EVENT_KIND, TAB_NOT_READY_CODE, TAB_WORKSPACE_SET_EVENT_KIND,
-    TabCloseInput, TabCloseResult, TabWorkspaceSetInput, TabWorkspaceSetResult, UNSAVED_EDITS_CODE,
-    WORKSPACE_AUTOSAVE_SET_EVENT_KIND, WORKSPACE_COLOUR_SET_EVENT_KIND,
-    WORKSPACE_CREATED_EVENT_KIND, WORKSPACE_DELETED_EVENT_KIND, WORKSPACE_RENAMED_EVENT_KIND,
-    WORKSPACE_SAVED_EVENT_KIND, WRITE_FAILED_CODE, WorkspaceAutosaveInput, WorkspaceAutosaveResult,
-    WorkspaceColourSetInput, WorkspaceColourSetResult, WorkspaceDeleteInput, WorkspaceDeleteResult,
-    WorkspaceEntry, WorkspaceListInput, WorkspaceListResult, WorkspaceNewInput, WorkspaceNewResult,
-    WorkspaceRenameInput, WorkspaceRenameResult, WorkspaceSaveAsInput, WorkspaceSaveResult,
-    WorkspaceTabInput,
-};
-use crate::wire::workspace_colour::{
-    ColourWarningDto, workspace_colour_palette_descriptor, workspace_colour_popover_descriptor,
-};
-use crate::wire::workspace_manage::{
-    workspace_delete_undo_descriptor, workspace_dialog_open_descriptor,
-};
 use quantick_control::{
     error::{ControlError, codes},
     id::ErrorCode,
-    registry::RegistryError,
     wire::{ActorContext, WireU64},
 };
 use quantick_control_host::journal::NewEvent;
@@ -46,15 +28,18 @@ use quantick_stores::workspaces::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::dock::ActionDock;
-use crate::notify::NotifyAccess;
+use crate::JournalAccess;
 use crate::tabs::TabDirectory;
 
+mod calls;
 pub mod cell_menu;
 pub mod colour_popover;
 pub mod manage;
 mod revert;
+mod shapes;
 pub mod switch;
+pub use calls::{READBACKS, UI_ROWS, register};
+pub use shapes::*;
 pub use switch::{menu_prompt, prompt_answer};
 
 pub(crate) fn unavailable() -> ControlError {
@@ -158,7 +143,7 @@ fn save_prompt_label(workspace: &str) -> String {
 /// Carry out what a workspace row asked for, through the same steps the
 /// control call takes, so a row leaves the call's journal row. Answers what
 /// to tell the trader, naming the tabs.
-pub fn apply_row_command<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+pub fn apply_row_command<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     host: &mut H,
     mut to: Journal<'_, A>,
     menu: &mut WorkspaceMenuState,
@@ -280,7 +265,7 @@ pub fn apply_row_command<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
 
 /// Enter on the name dialog: done and closed, or refused with the reason
 /// under the field and the name still there.
-fn submit_name_dialog<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+fn submit_name_dialog<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     host: &mut H,
     to: &mut Journal<'_, A>,
     menu: &mut WorkspaceMenuState,
@@ -314,60 +299,6 @@ fn submit_name_dialog<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
             None
         }
     }
-}
-
-/// A registered entry point for `handler` that reaches the host's
-/// [`WorkspaceOwner`] through [`WorkspaceBookHost::workspaces`]; a host that lends
-/// none answers unavailable.
-macro_rules! through_workspaces {
-    ($handler:path) => {
-        |app, access, actor, value| match app.workspaces() {
-            Some(mut host) => $handler(&mut *host, access, actor, value),
-            None => Err(unavailable()),
-        }
-    };
-}
-
-/// Registers each call `workspace_book_calls!` declares, through its handler.
-macro_rules! register_declared {
-    ([$registry:expr] $($descriptor:ident {
-        id: $ID:ident = $id:literal,
-        handler: $handler:path,
-        $($declared:tt)*
-    })*) => {
-        $($registry.register_outside_replay(
-            crate::wire::workspace_book::$descriptor(),
-            through_workspaces!($handler),
-        )?;)*
-    };
-}
-
-/// Outside the replay trace: none of these changes a market, and a recorded
-/// call must not rewrite the trader's workspaces when a session re-runs. Each
-/// call reaches the book through [`WorkspaceBookHost::workspaces`].
-pub fn register<H, A, D>(registry: &mut D) -> Result<(), RegistryError>
-where
-    H: WorkspaceBookHost + ?Sized,
-    A: NotifyAccess,
-    D: ActionDock<H, A>,
-{
-    crate::wire::workspace_book::workspace_book_calls!(register_declared, registry);
-    registry.register_outside_replay(
-        workspace_delete_undo_descriptor(),
-        through_workspaces!(manage::undo_call),
-    )?;
-    registry.register_outside_replay(
-        workspace_dialog_open_descriptor(),
-        through_workspaces!(manage::dialog_open),
-    )?;
-    registry.register_outside_replay(
-        workspace_colour_palette_descriptor(),
-        through_workspaces!(colour_popover::palette_read),
-    )?;
-    registry.register_outside_replay(
-        workspace_colour_popover_descriptor(),
-        through_workspaces!(colour_popover::popover_call),
-    )
 }
 
 fn input<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, ControlError> {
@@ -644,7 +575,7 @@ pub fn new_tab_workspace<H: WorkspaceOwner + ?Sized>(
 /// it: a switch or a close never drops what autosave was about to save. Only
 /// the copy autosave would write ([`WorkspaceBook::flushes`]): an outvoted or
 /// failed copy is held edits, so a close asks and a switch drops it.
-fn flush<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+fn flush<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     tab: u64,
@@ -660,7 +591,7 @@ fn flush<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
 /// journaled as the hand that edited. Answers the toasts: one only where
 /// other tabs follow, or why a write failed, once: a failed tab reads
 /// modified and the frame retries it each quiet second.
-pub fn write_through<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+pub fn write_through<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     mut to: Journal<'_, A>,
     tabs: &[u64],
@@ -751,7 +682,7 @@ pub fn set_autosave<H: WorkspaceOwner + ?Sized>(
 ///
 /// # Errors
 /// Edits held and no decision, no book, a failed save, or the last tab.
-pub fn close_tab<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+pub fn close_tab<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     tab: u64,
@@ -845,7 +776,7 @@ pub fn close_prompt(queue: &CloseQueue) -> Option<Prompt> {
 /// close and answers why; the window's last tab staying open is no news, and
 /// it asks nothing first: the close would refuse it, so no answer, Save
 /// included, would be carried out.
-fn run_close<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+fn run_close<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     queue: &mut CloseQueue,
@@ -877,7 +808,7 @@ fn run_close<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
 /// its edits written into its workspace or let go, and a pending autosave
 /// written. Let go means the recipe copy too, so the desk keeps no edits
 /// the trader dropped and the next launch opens the tab on its workspace.
-fn settle_in_place<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+fn settle_in_place<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     tab: u64,
@@ -928,7 +859,7 @@ pub fn delete_workspace<H: WorkspaceOwner + ?Sized>(
     Ok(outcome)
 }
 
-fn journal<A: NotifyAccess>(to: &mut Journal<'_, A>, kind: &'static str, payload: Value) {
+fn journal<A: JournalAccess>(to: &mut Journal<'_, A>, kind: &'static str, payload: Value) {
     if let Some((access, actor)) = to {
         access.record_event(NewEvent::by(MODULE_ID, kind, actor, payload));
     }
@@ -937,7 +868,7 @@ fn journal<A: NotifyAccess>(to: &mut Journal<'_, A>, kind: &'static str, payload
 // The change and its journal row, once each: the call and the window's rows
 // both land here, so a hand on the menu journals what a script would.
 
-fn set_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+fn set_journaled<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     tab: u64,
@@ -953,7 +884,7 @@ fn set_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
     Ok(outcome)
 }
 
-fn save_to_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+fn save_to_journaled<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     tab: u64,
@@ -967,7 +898,7 @@ fn save_to_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
     Ok(outcome)
 }
 
-fn save_as_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+fn save_as_journaled<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     tab: u64,
@@ -981,7 +912,7 @@ fn save_as_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
     Ok(outcome)
 }
 
-fn new_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+fn new_journaled<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     tab: u64,
@@ -998,7 +929,7 @@ fn new_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
 /// The setting and every save that landed are journaled, a failed save
 /// included: the answer is then that save's error, its details naming the
 /// setting as it now stands and the workspaces saved, as the journal does.
-fn autosave_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+fn autosave_journaled<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     on: bool,
@@ -1033,7 +964,7 @@ fn autosave_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
     }
 }
 
-fn rename_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+fn rename_journaled<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     name: &str,
@@ -1063,7 +994,7 @@ pub fn set_workspace_colour<H: WorkspaceOwner + ?Sized>(
     written(app, set, |set| set.changed)
 }
 
-fn colour_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+fn colour_journaled<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     name: &str,
@@ -1079,7 +1010,7 @@ fn colour_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
     Ok(outcome)
 }
 
-fn delete_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+fn delete_journaled<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     name: &str,
@@ -1092,101 +1023,6 @@ fn delete_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
         journal(to, WORKSPACE_DELETED_EVENT_KIND, payload);
     }
     Ok(outcome)
-}
-
-fn set<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
-    app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let TabWorkspaceSetInput {
-        tab_id,
-        name,
-        edits,
-    } = input(value)?;
-    let tab = tab_on_book(app, tab_id)?;
-    let to = &mut Some((access, actor));
-    let outcome = switch::by_call(app, to, tab, &name, edits)?;
-    answer(&TabWorkspaceSetResult {
-        tab_id: WireU64::new(tab),
-        workspace: name,
-        changed: outcome.changed,
-        dropped_edits: outcome.dropped_edits,
-    })
-}
-
-fn save_to<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
-    app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let WorkspaceTabInput { tab_id } = input(value)?;
-    let tab = tab_on_book(app, tab_id)?;
-    let outcome = save_to_journaled(app, &mut Some((access, actor)), tab)?;
-    answer(&WorkspaceSaveResult {
-        workspace: outcome.workspace,
-        changed: outcome.changed,
-        tabs_changed: wires(&outcome.tabs_changed),
-    })
-}
-
-fn save_as<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
-    app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let WorkspaceSaveAsInput {
-        tab_id,
-        name,
-        colour,
-    } = input(value)?;
-    let colour = colour_word(colour.as_deref())?;
-    let tab = tab_on_book(app, tab_id)?;
-    let outcome = save_as_journaled(app, &mut Some((access, actor)), tab, (&name, colour))?;
-    answer(&WorkspaceSaveResult {
-        workspace: outcome.workspace,
-        changed: outcome.changed,
-        tabs_changed: Vec::new(),
-    })
-}
-
-fn new<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
-    app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let WorkspaceNewInput {
-        tab_id,
-        name,
-        colour,
-        timeframe_ms,
-        charts,
-    } = input(value)?;
-    let colour = colour_word(colour.as_deref())?;
-    let tab = tab_on_book(app, tab_id)?;
-    let mut creation = manage::initial_creation(app, tab);
-    if let Some(ms) = timeframe_ms {
-        creation.timeframe_ms = ms.get();
-    }
-    if let Some(charts) = charts {
-        creation.charts = charts;
-    }
-    let outcome = new_journaled(
-        app,
-        &mut Some((access, actor)),
-        tab,
-        (&name, colour),
-        creation,
-    )?;
-    answer(&WorkspaceNewResult {
-        tab_id: WireU64::new(tab),
-        workspace: outcome.workspace,
-        dropped_edits: outcome.dropped_edits,
-    })
 }
 
 /// A call's colour word: a preset's name or `#RRGGBB`; left out, none.
@@ -1202,115 +1038,6 @@ fn save_result(saved: SaveOutcome) -> WorkspaceSaveResult {
         changed: saved.changed,
         tabs_changed: wires(&saved.tabs_changed),
     }
-}
-
-fn autosave_set<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
-    app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let WorkspaceAutosaveInput { on } = input(value)?;
-    let active = app.tab_id_at(app.active_tab_index());
-    let (changed, saved) = autosave_journaled(app, &mut Some((access, actor)), on, active)?;
-    answer(&WorkspaceAutosaveResult {
-        auto_save: on,
-        changed,
-        saved: saved.into_iter().map(save_result).collect(),
-    })
-}
-
-fn close<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
-    app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let TabCloseInput { tab_id, save } = input(value)?;
-    let tab = tab_on_book(app, tab_id)?;
-    let saved = close_tab(app, &mut Some((access, actor)), tab, save)?;
-    answer(&TabCloseResult {
-        tab_id: WireU64::new(tab),
-        saved: saved.map(save_result),
-    })
-}
-
-fn rename<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
-    app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let WorkspaceRenameInput { name, to } = input(value)?;
-    let RenameOutcome { workspace, changed } =
-        rename_journaled(app, &mut Some((access, actor)), &name, &to)?;
-    answer(&WorkspaceRenameResult { workspace, changed })
-}
-
-fn delete<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
-    app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let WorkspaceDeleteInput { name } = input(value)?;
-    let now_ms = Some(actor.requested_at_unix_ms);
-    let outcome = delete_journaled(app, &mut Some((access, actor)), &name, now_ms)?;
-    if let Some(mut menu) = app.workspace_menu().map(|(menu, _)| std::mem::take(menu)) {
-        manage::note_deleted(app, &mut menu, &name, &outcome);
-        *app.workspace_menu().ok_or_else(unavailable)?.0 = menu;
-    }
-    answer(&WorkspaceDeleteResult {
-        changed: outcome.changed,
-        moved: wires(&outcome.moved),
-        kept_edits: wires(&outcome.kept_edits),
-        undo_until_unix_ms: app
-            .workspace_book_ref()
-            .and_then(|book| book.undo_until(&name)),
-    })
-}
-
-fn colour_set<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
-    app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let WorkspaceColourSetInput { name, colour, swap } = input(value)?;
-    let invalid = || refused(&WorkspaceRefusal::ColourInvalid(colour.clone()));
-    let picked = WorkspaceColour::parse(&colour).ok_or_else(invalid)?;
-    let outcome = colour_journaled(app, &mut Some((access, actor)), &name, (picked, swap))?;
-    let book = app.workspace_book_ref().ok_or_else(unavailable)?;
-    let found = quantick_stores::workspaces::palette::warnings(book, &name, picked);
-    answer(&WorkspaceColourSetResult {
-        warnings: found.iter().map(ColourWarningDto::from).collect(),
-        workspace: outcome.workspace,
-        colour: picked.into(),
-        changed: outcome.changed,
-        swapped_with: outcome.swapped_with,
-        holder_colour: outcome.holder_colour.map(Into::into),
-    })
-}
-
-fn list<H: WorkspaceOwner + ?Sized, A>(
-    app: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let WorkspaceListInput {} = input(value)?;
-    let book_ref = book(app)?;
-    let workspaces = book_ref
-        .list()
-        .into_iter()
-        .map(|row| WorkspaceEntry {
-            tabs: wires(&row.tabs),
-            summary: book_ref.summary(&row.name),
-            colour: Some(row.colour.into()),
-            name: row.name,
-        })
-        .collect();
-    answer(&WorkspaceListResult { workspaces })
 }
 
 #[cfg(test)]

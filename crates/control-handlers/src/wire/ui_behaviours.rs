@@ -31,7 +31,7 @@ pub const FAMILIES: &[&[UiBehaviour]] = &[
     drawings::TOOL_RAIL,
     drawings::OBJECTS,
     workspace::DESK,
-    crate::wire::workspace_book::UI_ROWS,
+    crate::workspace_book::UI_ROWS,
     workspace::MANAGE,
     control::CHROME,
 ];
