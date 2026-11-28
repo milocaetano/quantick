@@ -24,6 +24,7 @@ Resolve references relative to the canonical file that names them; load them onl
 - `/code-review` means native review or an independent subagent inspecting the named diff, never the implementer's self-review.
   Preserve the level, findings and verdict line.
   Codex has no `review-verdict` hook: the user records the marker as [pr-gate instructs](../../.claude/hooks/README.md#the-implement-tier); agents never write it or emulate that hook.
-- Run canonical background checks once in a resumable command session; retain its ID and collect its verdict instead of relaunching checks.
+- Run canonical background checks once in a resumable command session; retain its ID.
+  Before handing off, the command's owner collects its verdict and passes the revision and log paths; never assume session IDs transfer or rerun checks merely to own their evidence.
 - Translate POSIX examples without changing order, worktree, markers or failure.
 - `.codex/hooks.json` runs shared guardrails without adding permissions.
