@@ -38,7 +38,7 @@ pub mod manage;
 mod revert;
 mod shapes;
 pub mod switch;
-pub use calls::{READBACKS, UI_ROWS, register};
+pub use calls::{READBACKS, register};
 pub use shapes::*;
 pub use switch::{menu_prompt, prompt_answer};
 

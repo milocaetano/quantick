@@ -22,7 +22,6 @@ use quantick_control_host::authority::{
     COCKPIT_DESK_PERMISSION_ID, COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID,
     OBSERVE_PERMISSION_ID, TAB_MODULE_ID,
 };
-use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_stores::workspaces::{RenameOutcome, WorkspaceColour, WorkspaceRefusal};
 use quantick_workspace::workspace_book::RevertOutcome;
 use schemars::JsonSchema;
@@ -45,8 +44,7 @@ use crate::wire::workspace_colour::{
     ColourWarningDto, workspace_colour_palette_descriptor, workspace_colour_popover_descriptor,
 };
 use crate::wire::workspace_manage::{
-    WORKSPACE_DIALOG_OPEN_CAPABILITY_ID, workspace_delete_undo_descriptor,
-    workspace_dialog_open_descriptor,
+    workspace_delete_undo_descriptor, workspace_dialog_open_descriptor,
 };
 
 /// A workspace call: its spec, and what it runs on the book the host lends.
@@ -679,105 +677,4 @@ pub const READBACKS: &[Readback] = &[
         "payload.workspace",
         "an event after the pre-call cursor names the deleted workspace",
     ),
-];
-
-/// The interface doors these calls perform, joined into the UI behaviour
-/// matrix by [`crate::wire::ui_behaviours`].
-pub const UI_ROWS: &[UiBehaviour] = &[
-    UiBehaviour {
-        id: TAB_WORKSPACE_SET_CAPABILITY_ID,
-        title: "Put a tab on a saved workspace",
-        reach: "the capsule's workspace name, Ctrl+Shift+O",
-        keys: &[
-            (Source::Hotkey, "WORKSPACE_MENU_SHORTCUT"),
-            (Source::ToolbarAction, "ToggleWorkspaceMenu"),
-        ],
-        mapping: Mapping::Capabilities(&[TAB_WORKSPACE_SET_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: WORKSPACE_SAVE_TO_CAPABILITY_ID,
-        title: "Save a tab's edits to its workspace",
-        reach: "the capsule's floppy, its workspace menu, window menu, Save to, Ctrl+S",
-        keys: &[
-            (Source::ToolbarAction, "SaveWorkspace"),
-            (Source::MenuEntry, "Save to workspace"),
-            (Source::Hotkey, "SAVE_TO_WORKSPACE_SHORTCUT"),
-        ],
-        mapping: Mapping::Capabilities(&[WORKSPACE_SAVE_TO_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: WORKSPACE_REVERT_CAPABILITY_ID,
-        title: "Discard a tab's unsaved layout edits, back to its workspace as saved",
-        reach: "the capsule's revert arrow, right of the floppy, while the tab holds edits",
-        keys: &[(Source::ToolbarAction, "RevertWorkspace")],
-        mapping: Mapping::Capabilities(&[WORKSPACE_REVERT_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: WORKSPACE_REVERT_UNDO_CAPABILITY_ID,
-        title: "Bring back the edits a revert dropped, until a save or a switch",
-        reach: "the capsule's restore arrow, in the revert's slot after a revert",
-        keys: &[(Source::ToolbarAction, "UndoRevertWorkspace")],
-        mapping: Mapping::Capabilities(&[WORKSPACE_REVERT_UNDO_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: WORKSPACE_SAVE_AS_CAPABILITY_ID,
-        title: "Save a tab as a new workspace",
-        reach: "window menu, Workspace, Save as new, or the capsule's workspace menu, Save as\u{2026}: \
-                its dialog suggests a name and holds the palette on the next free colour",
-        keys: &[
-            (Source::MenuEntry, "Save as new\u{2026}"),
-            (
-                Source::Authored,
-                "the dialog's name field, palette and Save are marks the dialog paints: listed \
-                 in the scene as toolbar.name_dialog.colour.<key>",
-            ),
-        ],
-        mapping: Mapping::Capabilities(&[
-            WORKSPACE_DIALOG_OPEN_CAPABILITY_ID,
-            WORKSPACE_SAVE_AS_CAPABILITY_ID,
-        ]),
-    },
-    UiBehaviour {
-        id: WORKSPACE_NEW_CAPABILITY_ID,
-        title: "Make a new, empty workspace for a tab",
-        reach: "the capsule's workspace menu, New workspace\u{2026}, or Manage workspaces' footer: \
-                its dialog suggests a name and holds the palette on the next free colour",
-        keys: &[(Source::MenuEntry, "New workspace\u{2026}")],
-        mapping: Mapping::Capabilities(&[
-            WORKSPACE_DIALOG_OPEN_CAPABILITY_ID,
-            WORKSPACE_NEW_CAPABILITY_ID,
-        ]),
-    },
-    UiBehaviour {
-        id: WORKSPACE_AUTOSAVE_SET_CAPABILITY_ID,
-        title: "Turn auto save layout changes on or off",
-        reach: "the capsule's workspace menu, Auto save",
-        keys: &[(Source::MenuEntry, "Auto save layout changes")],
-        mapping: Mapping::Capabilities(&[WORKSPACE_AUTOSAVE_SET_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: WORKSPACE_RENAME_CAPABILITY_ID,
-        title: "Rename a workspace",
-        reach: "window menu, Workspace, Rename, the capsule's workspace menu, Rename\u{2026}, or \
-                inline in a Manage workspaces row (pencil, F2 or a double click)",
-        keys: &[(Source::MenuEntry, "Rename workspace\u{2026}")],
-        mapping: Mapping::Capabilities(&[WORKSPACE_RENAME_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: WORKSPACE_COLOUR_SET_CAPABILITY_ID,
-        title: "Give a workspace a colour, swapping with its holder only when asked",
-        reach: "the capsule's workspace menu, the header swatch, or a row's chip in Manage workspaces",
-        keys: &[(
-            Source::Authored,
-            "the header swatch's popover is marks the workspace menu paints: each swatch, Apply and Swap is listed in the scene as toolbar.workspace_menu.colour.<key>",
-        )],
-        mapping: Mapping::Capabilities(&[WORKSPACE_COLOUR_SET_CAPABILITY_ID]),
-    },
-    UiBehaviour {
-        id: WORKSPACE_LIST_CAPABILITY_ID,
-        title: "List the workspaces and the tabs using each",
-        reach: "window menu, Workspace, whose list names each workspace",
-        keys: &[(Source::MenuEntry, "Workspace")],
-        mapping: Mapping::Capabilities(&[WORKSPACE_LIST_CAPABILITY_ID]),
-    },
 ];
