@@ -128,51 +128,82 @@ fn an_unpriced_symbol_says_money_is_unset_rather_than_guessing() {
 }
 
 #[test]
-fn an_unknown_mode_and_a_missing_chart_are_refused() {
-    let mut desk = FakeDesk::on("WINZ26");
-    let refused = call(
-        &mut desk,
-        &mut FakeAccess::with_budget(0),
-        json!({ "primary": "dollars" }),
-    );
-    let refused = refused.expect_err("an unknown mode is invalid input");
-    assert_eq!(refused.code.as_str(), "control.invalid_request");
-    assert_eq!(
-        refused.context.details,
-        Some(json!({
-            "code": "invalid_input",
-            "allowed_primary": ["money", "points_per_contract", "points_times_qty"],
-        })),
-        "the refusal lists the modes a caller may ask for"
-    );
-    assert_eq!(desk.persisted, 0);
-    let mut empty = FakeDesk {
-        desk: None,
-        persisted: 0,
-    };
-    assert!(call(&mut empty, &mut FakeAccess::with_budget(0), json!({})).is_err());
+fn invalid_modes_are_refused_without_effects() {
+    for primary in [json!("dollars"), json!(" money "), json!(42), json!(true)] {
+        let mut desk = FakeDesk::on("WINZ26");
+        let mut access = FakeAccess::with_budget(0);
+        let refused =
+            call(&mut desk, &mut access, json!({ "primary": primary })).expect_err("invalid mode");
+        assert_eq!(
+            refused.code.as_str(),
+            "control.invalid_request",
+            "{primary}"
+        );
+        assert_eq!(
+            refused.context.details,
+            Some(json!({
+                "code": "invalid_input",
+                "allowed_primary": ["money", "points_per_contract", "points_times_qty"],
+            })),
+            "{primary}: the refusal lists the modes a caller may ask for"
+        );
+        assert_eq!(desk.persisted, 0, "{primary}");
+        assert!(access.events.is_empty(), "{primary}");
+        assert_eq!(
+            desk.desk.as_ref().unwrap().account.pnl_settings().chosen,
+            None,
+            "{primary}"
+        );
+    }
+}
+
+#[test]
+fn reads_and_sets_without_a_chart_are_refused() {
+    for input in [json!({}), json!({ "primary": "money" })] {
+        let mut empty = FakeDesk {
+            desk: None,
+            persisted: 0,
+        };
+        let mut access = FakeAccess::with_budget(0);
+        let refused = call(&mut empty, &mut access, input.clone()).expect_err("missing chart");
+        assert_eq!(refused.code, no_chart_open().code, "{input}");
+        assert_eq!(empty.persisted, 0, "{input}");
+        assert!(access.events.is_empty(), "{input}");
+    }
 }
 
 #[test]
 fn a_repeated_set_is_idempotent() {
-    let mut desk = FakeDesk::on("WINZ26");
-    let mut access = FakeAccess::with_budget(0);
-    let ask = json!({ "primary": "points_per_contract" });
-    let first = call(&mut desk, &mut access, ask.clone()).expect("set");
-    let second = call(&mut desk, &mut access, ask).expect("same set");
-    assert_eq!(first["changed"], true);
-    assert_eq!(second["changed"], false, "the repeat moved nothing");
-    let strip = |mut answer: Value| {
-        answer["changed"] = Value::Null;
-        answer
-    };
-    assert_eq!(strip(first), strip(second), "the same display either way");
-    assert_eq!(desk.persisted, 1, "the repeat saves nothing");
-    assert_eq!(access.events.len(), 1, "the repeat journals nothing");
-    assert_eq!(
-        desk.desk.as_ref().map(|desk| desk.account.pnl_primary()),
-        Some(PnlPrimary::PointsPerContract)
-    );
+    for (token, primary) in [
+        ("money", PnlPrimary::Money),
+        ("points_per_contract", PnlPrimary::PointsPerContract),
+        ("points_times_qty", PnlPrimary::PointsTimesQty),
+    ] {
+        let mut desk = FakeDesk::on("WINZ26");
+        let mut access = FakeAccess::with_budget(0);
+        let ask = json!({ "primary": token });
+        let mut first = call(&mut desk, &mut access, ask.clone()).expect(token);
+        let second = call(&mut desk, &mut access, ask).expect(token);
+        assert_eq!(first["primary"], token, "{token}");
+        assert_eq!(first["chosen"], token, "{token}");
+        assert_eq!(first["changed"], true, "{token}");
+        assert_eq!(second["changed"], false, "{token}: repeat moved nothing");
+        first["changed"] = json!(false);
+        assert_eq!(first, second, "{token}: same display either way");
+        let read = call(&mut desk, &mut access, json!({})).expect(token);
+        assert_eq!(read, second, "{token}: reading preserves the display");
+        assert_eq!(desk.persisted, 1, "{token}: repeat and read save nothing");
+        assert_eq!(
+            access.events.len(),
+            1,
+            "{token}: repeat and read journal nothing"
+        );
+        assert_eq!(
+            desk.desk.as_ref().map(|desk| desk.account.pnl_primary()),
+            Some(primary),
+            "{token}"
+        );
+    }
 }
 
 #[test]

@@ -3331,7 +3331,9 @@ dependencies = [
  "quantick-trading",
  "quantick-workspace",
  "rust_decimal",
+ "schemars",
  "serde",
+ "serde_json",
  "toml 0.8.20",
  "tracing",
 ]

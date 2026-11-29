@@ -4,6 +4,7 @@
 //! chart, drawing, paper or sim type because its host crate links one. Nor
 //! may it reach a handler module, through `crate::` or a `super::` chain
 //! that climbs out of `wire`: `control-schema` could not see the handlers.
+//! The sole paper exception is the named scalar P&L mode, owned by its catalog.
 
 /// `control-schema`'s sibling dependencies when it folded, by package suffix.
 const WIRE_MAY_REACH: &[&str] = &[
@@ -20,6 +21,34 @@ const WIRE_MAY_REACH: &[&str] = &[
     "stores",
     "trading",
 ];
+
+fn shares_pnl_mode(path: &str, line: &str) -> bool {
+    path == "crates/control-handlers/src/wire/pnl_display.rs"
+        && line.trim() == "pub use quantick_paper::instruments::PnlPrimary as PnlDisplayMode;"
+}
+
+#[test]
+fn sharing_the_pnl_mode_does_not_admit_other_paper_imports() {
+    let path = "crates/control-handlers/src/wire/pnl_display.rs";
+    for (path, line) in [
+        (path, "pub use quantick_paper::instruments::*;"),
+        (path, "pub use quantick_paper::account::PaperAccount;"),
+        (
+            path,
+            "pub use quantick_paper::instruments::{PnlPrimary, InstrumentCatalog};",
+        ),
+        (
+            path,
+            "pub use quantick_paper::instruments::PnlPrimary as PnlDisplayMode; use quantick_paper::PaperAccount;",
+        ),
+        (
+            "crates/control-handlers/src/wire/trade.rs",
+            "pub use quantick_paper::instruments::PnlPrimary as PnlDisplayMode;",
+        ),
+    ] {
+        assert!(!shares_pnl_mode(path, line), "{path}: {line}");
+    }
+}
 
 /// Every `quantick_<name>` a line of code names, comments excluded.
 fn crate_names(line: &str) -> Vec<String> {
@@ -104,7 +133,7 @@ fn wire_names_only_the_crates_control_schema_could_link() {
             );
             for name in crate_names(line) {
                 assert!(
-                    WIRE_MAY_REACH.contains(&name.as_str()),
+                    WIRE_MAY_REACH.contains(&name.as_str()) || shares_pnl_mode(path, line),
                     "{path} names quantick_{name}, which the wire shapes may not link: \
                      keep the type in its owner and mirror it as a wire DTO with a `From`"
                 );

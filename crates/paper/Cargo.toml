@@ -20,10 +20,14 @@ quantick-trading = { path = "../trading" }
 # The one store-write gate (DS7) the sidecar asks before it writes.
 quantick-workspace = { path = "../workspace" }
 rust_decimal = { workspace = true }
+schemars = { workspace = true }
 serde = { workspace = true }
 # The sidecar is a versioned TOML document.
 toml = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
 
 [features]
 # The broker double (`fake_broker`) for crates that route an account.
