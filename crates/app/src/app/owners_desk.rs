@@ -39,7 +39,6 @@ pub(crate) struct WindowOwners<'a> {
 }
 
 impl<'a> WindowOwners<'a> {
-    /// The indicator ports these owners hold.
     pub(super) fn into_wiring(self) -> IndicatorWiring<'a> {
         IndicatorWiring {
             runtime: self.runtime,
