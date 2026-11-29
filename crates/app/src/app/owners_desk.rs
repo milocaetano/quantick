@@ -21,7 +21,8 @@ pub(crate) trait OwnersDesk {
     fn workspace_file(&mut self) -> super::workspace_bundle_adapter::WorkspaceBundleAdapter<'_>;
     /// The layout book, as the strip's own clicks reach it.
     fn layouts(&mut self) -> LayoutAdapter<'_> {
-        self.owners().into_wiring().into_layout()
+        let owners = self.owners();
+        super::layout_wiring::layout_adapter!(owners.runtime, owners.surfaces)
     }
 }
 
@@ -38,7 +39,7 @@ pub(crate) struct WindowOwners<'a> {
 }
 
 impl<'a> WindowOwners<'a> {
-    /// The indicator and layout ports these owners hold.
+    /// The indicator ports these owners hold.
     pub(super) fn into_wiring(self) -> IndicatorWiring<'a> {
         IndicatorWiring {
             runtime: self.runtime,

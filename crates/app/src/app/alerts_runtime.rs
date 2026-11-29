@@ -197,6 +197,17 @@ pub(super) struct RequestAdapter<'a> {
     pub(super) alerts: &'a mut quantick_stores::alerts::AlertRuntime,
 }
 
+fn request_adapter(
+    wiring: super::indicator_wiring::IndicatorWiring<'_>,
+) -> (RequestAdapter<'_>, &mut quantick_ui_model::alerts::State) {
+    let host = RequestAdapter {
+        layout: super::layout_wiring::layout_adapter!(wiring.runtime, wiring.surfaces),
+        dock: &mut wiring.surfaces.dock,
+        alerts: &mut wiring.runtime.alerts.core,
+    };
+    (host, &mut wiring.surfaces.alerts.model_state)
+}
+
 impl quantick_control_handlers::alerts::AlertDefinitionsPort for RequestAdapter<'_> {
     fn alert_resolve_target(
         &mut self,
@@ -248,7 +259,7 @@ pub(super) fn apply_alert_request(
     wiring: super::indicator_wiring::IndicatorWiring<'_>,
     request: crate::surfaces::alerts::Request,
 ) {
-    let (mut host, model) = wiring.into_alerts();
+    let (mut host, model) = request_adapter(wiring);
     requests::apply(model, &mut host, request);
 }
 
@@ -299,6 +310,6 @@ pub(super) fn open_drawing_target<'a>(
     else {
         return;
     };
-    let (mut host, model) = wiring().into_alerts();
+    let (mut host, model) = request_adapter(wiring());
     requests::open_drawing(model, &mut host, selector);
 }

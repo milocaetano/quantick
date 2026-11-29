@@ -213,7 +213,7 @@ impl QuantickApp {
         arrangement_adapter!(self)
     }
     fn layout_adapter(&mut self) -> layout_wiring::LayoutAdapter<'_> {
-        self.indicator_wiring().into_layout()
+        self.layouts()
     }
     fn indicator_wiring(&mut self) -> indicator_wiring::IndicatorWiring<'_> {
         self.owners().into_wiring()
