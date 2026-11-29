@@ -76,7 +76,7 @@ pub struct WidgetScene {
     pub chips: Vec<(String, bool)>,
     /// Back to front.
     pub prims: Vec<ScenePrim>,
-    /// Data rows laid out (ladder rows, prints, liquidations, points).
+    /// Data rows laid out (ladder rows, prints).
     pub rows: usize,
     /// What the pane says instead of data, when it has none.
     pub empty: Option<String>,

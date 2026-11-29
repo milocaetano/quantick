@@ -418,7 +418,6 @@ pub fn spawn(request: ReplayRequest) -> FeedHandle {
             ohlcv_daily_generation: 0,
             ohlcv_aggressor_split: false,
             native_candle_intervals: false,
-            liquidations: false,
             order_routing: false,
         }),
         commands: cmd_tx,

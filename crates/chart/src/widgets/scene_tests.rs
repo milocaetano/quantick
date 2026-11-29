@@ -3,9 +3,8 @@ use rust_decimal::Decimal;
 
 use super::big_trades::{BIG_TRADES_EMPTY, NotionalUnit, big_trades_view};
 use super::depth::{DEPTH_EMPTY, depth_rows_per_side, depth_view};
-use super::liquidations::{LIQUIDATIONS_NOT_PROVIDED, liquidations_view};
 use super::scene::{ROW_PX, ScenePrim, WidgetScene};
-use super::{big_trades_tests, depth_tests, derivatives_tests};
+use super::{big_trades_tests, depth_tests};
 
 const SIZE: (f32, f32) = (400.0, 300.0);
 
@@ -111,24 +110,4 @@ fn a_list_cut_by_the_body_counts_only_the_rows_drawn() {
     let scene =
         big_trades_view(Some(&big_trades_tests::model()), &layout).paint(SIZE.0, 3.0 * ROW_PX);
     assert_eq!(scene.rows, 1);
-}
-
-#[test]
-fn derivative_panes_paint_their_data_inside_the_body() {
-    let liquidations = liquidations_view(
-        Some(&derivatives_tests::liquidations_model()),
-        &derivatives_tests::liquidations_layout(),
-    )
-    .paint(SIZE.0, SIZE.1);
-    assert!(liquidations.rows > 0);
-    assert_inside(&liquidations);
-}
-
-#[test]
-fn a_feed_without_derivatives_paints_the_not_provided_state() {
-    let scene =
-        liquidations_view(None, &derivatives_tests::liquidations_layout()).paint(SIZE.0, SIZE.1);
-    assert_eq!(scene.empty.as_deref(), Some(LIQUIDATIONS_NOT_PROVIDED));
-    assert_eq!(texts(&scene), vec![LIQUIDATIONS_NOT_PROVIDED]);
-    assert_eq!(scene.rows, 0);
 }

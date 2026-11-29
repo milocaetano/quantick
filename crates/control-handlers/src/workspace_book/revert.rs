@@ -3,19 +3,18 @@
 //! window redraws the tab. The capsule's buttons land here too, so a hand
 //! journals what a script would.
 
-use crate::wire::workspace_book::{
-    WORKSPACE_REVERT_UNDONE_EVENT_KIND, WORKSPACE_REVERTED_EVENT_KIND, WorkspaceRevertResult,
-    WorkspaceTabInput,
-};
 use quantick_control::error::ControlError;
-use quantick_control::wire::{ActorContext, WireU64};
+use quantick_control::wire::WireU64;
 use quantick_workspace::workspace_book::RevertOutcome;
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::{Journal, WorkspaceOwner, answer, book, input, journal, refused, show, tab_on_book};
-use crate::notify::NotifyAccess;
+use super::{
+    Journal, WORKSPACE_REVERT_UNDONE_EVENT_KIND, WORKSPACE_REVERTED_EVENT_KIND, WorkspaceOwner,
+    book, journal, refused, show,
+};
+use crate::JournalAccess;
 
-pub(super) fn revert_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+pub(super) fn revert_journaled<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     tab: u64,
@@ -27,7 +26,7 @@ pub(super) fn revert_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
     Ok(outcome)
 }
 
-pub(super) fn undo_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+pub(super) fn undo_journaled<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     tab: u64,
@@ -38,7 +37,7 @@ pub(super) fn undo_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
 }
 
 /// Redraw and journal a change; a call that changed nothing does neither.
-fn landed<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+fn landed<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     tab: u64,
@@ -51,36 +50,4 @@ fn landed<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
         journal(to, kind, payload);
     }
     Ok(())
-}
-
-pub(super) fn revert<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
-    app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let WorkspaceTabInput { tab_id } = input(value)?;
-    let tab = tab_on_book(app, tab_id)?;
-    let outcome = revert_journaled(app, &mut Some((access, actor)), tab)?;
-    answer(&result(tab, outcome))
-}
-
-pub(super) fn undo<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
-    app: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let WorkspaceTabInput { tab_id } = input(value)?;
-    let tab = tab_on_book(app, tab_id)?;
-    let outcome = undo_journaled(app, &mut Some((access, actor)), tab)?;
-    answer(&result(tab, outcome))
-}
-
-fn result(tab: u64, outcome: RevertOutcome) -> WorkspaceRevertResult {
-    WorkspaceRevertResult {
-        tab_id: WireU64::new(tab),
-        workspace: outcome.workspace,
-        changed: outcome.changed,
-    }
 }

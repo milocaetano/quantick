@@ -2,7 +2,10 @@
 
 use quantick_control_host::wire::{CanvasLayoutDto, PaneSideDto};
 
+use quantick_control::id::PermissionId;
+use quantick_control::registry::{CapabilityDescriptor, EffectPersistence};
 use quantick_control::wire::{CanonicalDecimal, WireU64};
+use quantick_control_host::authority::{COCKPIT_DESK_PERMISSION_ID, COCKPIT_PERMISSION_ID};
 
 use schemars::JsonSchema;
 
@@ -13,6 +16,28 @@ use serde::{Deserialize, Serialize};
 pub const SCOPE_ID: &str = "workspace.summary";
 
 pub const MODULE_ID: &str = "workspace";
+
+/// A workspace took a colour, and the one that held it took the old one.
+pub const WORKSPACE_COLOUR_SET_EVENT_KIND: &str = "workspace.colour_set";
+
+/// The most a workspace-book call answers.
+const RESULT_MAX_BYTES: usize = 4096;
+
+/// `descriptor` capped at [`RESULT_MAX_BYTES`].
+pub(crate) fn bounded(mut descriptor: CapabilityDescriptor) -> CapabilityDescriptor {
+    descriptor.expected_cost.max_response_bytes = Some(RESULT_MAX_BYTES);
+    descriptor
+}
+
+/// Behind the desk's consent: this call changes what the trader comes back to.
+pub(crate) fn writes_the_book(mut descriptor: CapabilityDescriptor) -> CapabilityDescriptor {
+    descriptor.persistence = EffectPersistence::Durable;
+    descriptor.required_permissions = [COCKPIT_PERMISSION_ID, COCKPIT_DESK_PERMISSION_ID]
+        .into_iter()
+        .map(|id| PermissionId::new(id).expect("static permission ID is valid"))
+        .collect();
+    bounded(descriptor)
+}
 
 pub const SCHEMA_VERSION: u32 = 1;
 

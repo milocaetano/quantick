@@ -29,12 +29,12 @@ use super::{
     Journal, WorkspaceOwner, answer, delete_journaled, input, journal, refused, rename_journaled,
     unavailable, wires,
 };
-use crate::notify::NotifyAccess;
+use crate::JournalAccess;
 use crate::tabs::TabDirectory;
 
 /// Carry out a press or key in Manage workspaces; answers what to tell the
 /// trader.
-pub fn act<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+pub fn act<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     host: &mut H,
     to: &mut Journal<'_, A>,
     menu: &mut WorkspaceMenuState,
@@ -104,7 +104,7 @@ pub fn act<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
 
 /// Delete `name` at `now_ms`, journaled as `workspace.delete` is; Manage, when
 /// open, puts the Undo row in its place. Answers the toast.
-fn deleted<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+fn deleted<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     host: &mut H,
     to: &mut Journal<'_, A>,
     menu: &mut WorkspaceMenuState,
@@ -155,7 +155,7 @@ fn undone_note(undone: &UndoOutcome) -> String {
 }
 
 /// Take back the delete of `name`, journaled, redrawing the tabs moved back.
-fn undo_journaled<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+fn undo_journaled<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     host: &mut H,
     to: &mut Journal<'_, A>,
     name: &str,
@@ -281,7 +281,7 @@ fn tab_of<H: TabDirectory + ?Sized>(app: &H, tab_id: Option<WireU64>) -> Result<
 }
 
 /// `workspace.dialog.open`.
-pub(super) fn dialog_open<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+pub(super) fn dialog_open<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -359,7 +359,7 @@ pub(super) fn dialog_open<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
 }
 
 /// `workspace.delete.undo`, at the time the call was asked.
-pub(super) fn undo_call<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+pub(super) fn undo_call<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,

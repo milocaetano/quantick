@@ -1554,7 +1554,6 @@ mod tests {
                 ohlcv_daily_generation: 0,
                 ohlcv_aggressor_split: false,
                 native_candle_intervals: true,
-                liquidations: false,
                 order_routing: false,
             }
         );

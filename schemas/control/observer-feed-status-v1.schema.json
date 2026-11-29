@@ -225,11 +225,6 @@
         "history_paging": {
           "type": "boolean"
         },
-        "liquidations": {
-          "default": false,
-          "description": "The derivative stream the Liquidations pane gates on; false on\nevery provider today. Optional, so additive to v1.",
-          "type": "boolean"
-        },
         "traded_volume": {
           "type": "boolean"
         },
