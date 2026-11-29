@@ -13,8 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::wire::layout::transient_descriptor;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
-use crate::wire::workspace::{MODULE_ID, WorkspaceColourDto};
-use crate::wire::workspace_book::{WORKSPACE_COLOUR_SET_EVENT_KIND, writes_the_book};
+use crate::wire::workspace::{
+    MODULE_ID, WORKSPACE_COLOUR_SET_EVENT_KIND, WorkspaceColourDto, writes_the_book,
+};
 
 pub const WORKSPACE_COLOUR_PALETTE_CAPABILITY_ID: &str = "workspace.colour.palette";
 pub const WORKSPACE_COLOUR_POPOVER_CAPABILITY_ID: &str = "workspace.colour.popover";

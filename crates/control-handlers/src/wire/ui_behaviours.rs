@@ -1,9 +1,6 @@
 //! Every supported UI behaviour as one table: the rows `quantick_operability`
-//! keeps per family, joined with the `ui` entries of declared control calls.
-//!
-//! `quantick_operability` depends on nothing, so it cannot see a call
-//! declared here; the join sits beside the declarations instead. The order of
-//! [`FAMILIES`] is the order the matrix renders and a reviewer reads.
+//! keeps per family, joined. The order of [`FAMILIES`] is the order the
+//! matrix renders and a reviewer reads.
 
 use quantick_operability::UiBehaviour;
 use quantick_operability::registry::{
@@ -31,7 +28,7 @@ pub const FAMILIES: &[&[UiBehaviour]] = &[
     drawings::TOOL_RAIL,
     drawings::OBJECTS,
     workspace::DESK,
-    crate::wire::workspace_book::UI_ROWS,
+    workspace::BOOK,
     workspace::MANAGE,
     control::CHROME,
 ];

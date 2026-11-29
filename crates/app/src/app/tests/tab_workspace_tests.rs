@@ -1181,7 +1181,7 @@ fn the_layout_snapshot_counts_what_the_focused_pane_shows() {
 
 /// The switch and delete rows in the window's journal, as kind and payload.
 fn workspace_journal(app: &QuantickApp) -> Vec<(String, serde_json::Value)> {
-    use quantick_control_handlers::wire::workspace_book as kinds;
+    use quantick_control_handlers::workspace_book as kinds;
     let ours = [
         kinds::TAB_WORKSPACE_SET_EVENT_KIND,
         kinds::WORKSPACE_DELETED_EVENT_KIND,
