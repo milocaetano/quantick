@@ -319,7 +319,6 @@ fn session_capabilities(
         ohlcv_aggressor_split: false,
         // The bridge pushes one block; it cannot be asked for an interval.
         native_candle_intervals: false,
-        liquidations: false,
         // A live terminal: the account it is logged into can take orders.
         order_routing: true,
     }
