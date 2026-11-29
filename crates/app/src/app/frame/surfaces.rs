@@ -9,6 +9,7 @@ use smallvec::SmallVec;
 use std::time::Instant;
 
 use crate::app::arrangement_host::ArrangementHost;
+use crate::app::chart_settings_wiring as settings;
 use crate::app::indicator_manager::IndicatorState;
 use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::footprint_config::FootprintConfig;
@@ -79,27 +80,7 @@ pub(super) fn draw_surfaces(
         tabs,
         markets,
     } = owners;
-    // `hooks_pending` is the frame a capture hook opens a surface from
-    // inside `draw_all`: it is not open yet when this runs, but it is about
-    // to be, and it must not draw its first frame against an empty
-    // environment.
-    super::super::chart_settings_wiring::initialize(&mut registry.chart_settings.model_state);
     let staging = registry.hooks_pending();
-    let pinned = registry.chart_settings.model_state.editor.target;
-    let target_tab = pinned.and_then(|target| tabs.by_id(target.tab_id));
-    let target_pane = pinned.and_then(|target| {
-        target_tab.and_then(|tab| {
-            tab.panes()
-                .find(|(pane, _)| pane.id == target.pane_id)
-                .map(|(pane, _)| pane)
-        })
-    });
-    if let Some(target) = pinned {
-        registry.chart_settings.model_state.editor.observe(
-            target,
-            target_pane.map(|pane| pane.presentation.candles.context()),
-        );
-    }
     let focused_tab = &tabs[tabs.active_index()];
     // The bar rules the arming dialog's alarm section reads: a share of the
     // bar only means something where the rule closes on a count. Built only
@@ -147,41 +128,8 @@ pub(super) fn draw_surfaces(
             active: picker_indicators,
         },
     )));
-    let editor_pane = target_pane.unwrap_or(focused_pane);
-    let editor_tab = target_tab.unwrap_or(focused_tab);
-    let palette = editor_pane.palette(ctx);
-    let editor_style = editor_pane
-        .presentation
-        .candles
-        .resolve(style, &palette.resolved);
-    registry.chart_settings.model_state.target_label =
-        if let Some(target) = pinned.filter(|_| registry.chart_settings.model_state.editor.stale) {
-            format!(
-                "Unavailable chart / tab {} / pane {}",
-                target.tab_id, target.pane_id
-            )
-        } else {
-            format!(
-                "{} / {} / {} {} / pane {}",
-                editor_tab.symbol,
-                editor_tab.feed_id,
-                if editor_pane.orderflow.is_some() {
-                    "Flow"
-                } else {
-                    "Time"
-                },
-                editor_pane.series.bar_config(),
-                editor_pane.id
-            )
-        };
-    registry.update(crate::surfaces::HostIntent::ChartSettings(Box::new(
-        quantick_ui_model::chart_settings::Intent::Refresh {
-            style: editor_style,
-            footprint: focused_pane.footprint_config(footprint_config).clone(),
-            target: format!("{} chart", focused_side.title().to_lowercase()),
-            customized: focused_pane.presentation.footprint.config.is_own(),
-        },
-    )));
+    let (editor_pane, pinned) =
+        settings::prepare(ctx, registry, tabs, focused_side, style, footprint_config);
     let alert_context = (staging || registry.alerts.is_open()).then(|| {
         super::super::alerts_runtime::context(
             focused_tab,
@@ -213,26 +161,10 @@ pub(super) fn draw_surfaces(
             alert_failure,
         },
     );
-    // A surface hook may have opened the editor inside draw_all.
-    if registry.chart_settings.model_state.is_open() && pinned.is_none() {
-        let target = registry.chart_settings.model_state.editor.target.unwrap_or(
-            quantick_chart::pane_style::StyleTarget {
-                tab_id: tabs.active_id(),
-                pane_id: editor_pane.id,
-            },
-        );
-        registry.chart_settings.model_state.editor.pin(target);
-        registry
-            .chart_settings
-            .model_state
-            .editor
-            .observe(target, Some(editor_pane.presentation.candles.context()));
-    }
+    let settings = &mut registry.chart_settings.model_state;
+    settings::complete(settings, pinned, tabs.active_id(), editor_pane);
     let mut late = LateEffects::fold(asks.model_effects);
-    super::super::chart_settings_wiring::persist(
-        &mut registry.chart_settings.model_state,
-        std::mem::take(&mut late.persistence),
-    );
+    settings::persist(settings, std::mem::take(&mut late.persistence));
     super::super::strategy_describe_wiring::frame(registry, tabs, late.strategy_describe.take());
     super::super::script_editor_wiring::frame(
         registry,

@@ -1,13 +1,35 @@
 //! Adapters between stable pane appearance owners and the existing settings surface.
+use super::arrangement_host::ArrangementHost;
 use super::chart_layers_wiring::LayerWiring;
 use crate::candle_presets::PresetError;
-use crate::pane::ChartPane;
+use crate::footprint_config::FootprintConfig;
+use crate::pane::{ChartPane, PaneSide};
 use crate::style::ChartStyle;
-use crate::surfaces::ChartSettingsTab;
-use quantick_chart::pane_style::StyleTarget;
+use crate::surfaces::{ChartSettingsTab, HostIntent, Surfaces};
+use eframe::egui;
+use quantick_chart::pane_style::{ChartSurface, StyleSurface, StyleTarget};
 use quantick_control_handlers::chart_settings as settings;
 use quantick_control_handlers::wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
+use quantick_stores::{candle_settings::CandleSettings, footprint_presets::PresetStore};
 use quantick_ui_model::Model as _;
+use quantick_ui_model::chart_settings::{Intent, Model, Persistence, State};
+
+fn pane_side(tab: &crate::tab::Tab, target: StyleTarget) -> Option<PaneSide> {
+    tab.panes()
+        .find(|(pane, _)| pane.id == target.pane_id)
+        .map(|(_, side)| side)
+}
+
+fn target_pane(
+    tabs: &mut ArrangementHost,
+    target: StyleTarget,
+) -> Result<&mut ChartPane, PresetError> {
+    tabs.by_id_mut(target.tab_id)
+        .and_then(|tab| pane_side(tab, target).map(|side| tab.pane_mut(side)))
+        .ok_or(PresetError::Refused(
+            "the addressed chart pane no longer exists; open settings on a live pane",
+        ))
+}
 
 impl LayerWiring<'_> {
     fn focused_target(&self) -> StyleTarget {
@@ -17,50 +39,19 @@ impl LayerWiring<'_> {
             pane_id: tab.focused_pane().id,
         }
     }
-    fn target_pane(&self, target: StyleTarget) -> Result<&ChartPane, PresetError> {
-        self.tabs
-            .by_id(target.tab_id)
-            .and_then(|tab| {
-                tab.panes()
-                    .find(|(pane, _)| pane.id == target.pane_id)
-                    .map(|(pane, _)| pane)
-            })
-            .ok_or(PresetError::Refused(
-                "the addressed chart pane no longer exists; open settings on a live pane",
-            ))
-    }
-    fn style_at(&self, target: StyleTarget) -> Result<ChartStyle, PresetError> {
-        let pane = self.target_pane(target)?;
-        let theme = self.appearance.resolved();
-        Ok(pane
-            .presentation
-            .candles
-            .resolve_surface(self.style, theme, pane.surface()))
-    }
-    fn set_style_at(&mut self, target: StyleTarget, style: ChartStyle) -> Result<(), PresetError> {
-        self.target_pane(target)?;
-        let tab = self.tabs.by_id_mut(target.tab_id).expect("validated tab");
-        let side = tab
-            .panes()
-            .find(|(pane, _)| pane.id == target.pane_id)
-            .map(|(_, side)| side)
-            .expect("validated pane");
-        tab.pane_mut(side).presentation.candles.set(style);
-        Ok(())
-    }
     /// Apply a UI result only to the editor's still-live pinned target.
     pub(crate) fn apply_editor_style(&mut self, style: ChartStyle) -> Result<(), PresetError> {
-        let target = self
-            .chart_settings
-            .editor
+        let editor = &mut self.chart_settings.editor;
+        let target = editor
             .target
             .ok_or(PresetError::Refused("no chart editor target"))?;
-        let context = self
-            .target_pane(target)
+        let pane = target_pane(self.tabs, target);
+        let context = pane
+            .as_ref()
             .ok()
             .map(|pane| pane.presentation.candles.context());
-        settings::require_editor(self.chart_settings.editor.observe(target, context))?;
-        self.set_style_at(target, style)?;
+        settings::require_editor(editor.observe(target, context))?;
+        pane?.presentation.candles.set(style);
         *self.style_revision = self.style_revision.saturating_add(1);
         Ok(())
     }
@@ -69,54 +60,54 @@ impl LayerWiring<'_> {
         input: ChartSettingsInput,
     ) -> Result<ChartSettingsResult, PresetError> {
         initialize(self.chart_settings);
-        let target = self
-            .chart_settings
-            .editor
-            .resolve(settings::requested(&input), self.focused_target());
-        let context = self
-            .target_pane(target)
-            .ok()
-            .map(|pane| pane.presentation.candles.context());
-        let available = self.chart_settings.editor.observe(target, context);
-        let current = settings::addressed_style(&input, self.style_at(target).ok(), available);
-        let surface = quantick_chart::pane_style::StyleSurface::new(
-            self.appearance.resolved(),
-            self.target_pane(target)
-                .map_or(quantick_appearance::ChartSurface::Paper, |pane| {
-                    pane.surface()
-                }),
+        let focused = self.focused_target();
+        let state = &mut *self.chart_settings;
+        let target = state.editor.resolve(settings::requested(&input), focused);
+        let theme = self.appearance.resolved();
+        let pane = target_pane(self.tabs, target);
+        let addressed = pane.as_deref().ok();
+        let context = addressed.map(|pane| pane.presentation.candles.context());
+        let available = state.editor.observe(target, context);
+        let current = settings::addressed_style(
+            &input,
+            addressed.map(|pane| {
+                pane.presentation
+                    .candles
+                    .resolve_surface(self.style, theme, pane.surface())
+            }),
+            available,
+        );
+        let surface = StyleSurface::new(
+            theme,
+            addressed.map_or(ChartSurface::Paper, ChartPane::surface),
         );
         let applied = settings::apply(
-            &mut self.chart_settings.session,
-            self.chart_settings
-                .candles
-                .as_mut()
-                .expect("initialized settings"),
+            &mut state.session,
+            state.candles.as_mut().expect("initialized settings"),
             input,
             current.map(|_| target),
             current,
             surface,
         )?;
-        self.chart_settings.editor.observe(target, context);
-        quantick_ui_model::chart_settings::Model::update(
-            self.chart_settings,
-            quantick_ui_model::chart_settings::Intent::SessionChanged(applied.style.or(current)),
-        );
+        state.editor.observe(target, context);
+        Model::update(state, Intent::SessionChanged(applied.style.or(current)));
         if let Some(style) = applied.style {
-            self.set_style_at(target, style)?;
+            pane?.presentation.candles.set(style);
             *self.style_revision = self.style_revision.saturating_add(1);
             super::health::emit_style_changed(&style, *self.style_revision, applied.preset);
         }
         Ok(applied.result)
     }
-    pub(crate) fn log_editor_style(&self, preset: Option<crate::style::CandlePreset>) {
-        if let Some(target) = self
-            .chart_settings
-            .editor
-            .target
-            .or(self.chart_settings.editor.last_target)
-            && let Ok(style) = self.style_at(target)
+    pub(crate) fn log_editor_style(&mut self, preset: Option<crate::style::CandlePreset>) {
+        let theme = self.appearance.resolved();
+        let editor = &self.chart_settings.editor;
+        if let Some(target) = editor.target.or(editor.last_target)
+            && let Ok(pane) = target_pane(self.tabs, target)
         {
+            let style =
+                pane.presentation
+                    .candles
+                    .resolve_surface(self.style, theme, pane.surface());
             super::health::emit_style_changed(&style, *self.style_revision, preset);
         }
     }
@@ -127,21 +118,24 @@ impl LayerWiring<'_> {
     ) {
         initialize(self.chart_settings);
         let target = requested.unwrap_or_else(|| self.focused_target());
-        if let Ok(style) = self.style_at(target) {
-            let context = self
-                .target_pane(target)
-                .ok()
-                .map(|pane| pane.presentation.candles.context());
-            self.chart_settings.editor.observe(target, context);
-            quantick_ui_model::chart_settings::Model::update(
-                self.chart_settings,
-                quantick_ui_model::chart_settings::Intent::Open {
+        let theme = self.appearance.resolved();
+        if let Ok(pane) = target_pane(self.tabs, target) {
+            let style =
+                pane.presentation
+                    .candles
+                    .resolve_surface(self.style, theme, pane.surface());
+            let state = &mut *self.chart_settings;
+            let context = Some(pane.presentation.candles.context());
+            state.editor.observe(target, context);
+            Model::update(
+                state,
+                Intent::Open {
                     tab,
                     target: Some(target),
                     style,
                 },
             );
-            self.chart_settings.editor.observe(target, context);
+            state.editor.observe(target, context);
         }
     }
     pub(crate) fn open_settings(&mut self, tab: ChartSettingsTab) {
@@ -149,39 +143,103 @@ impl LayerWiring<'_> {
     }
 }
 
+pub(crate) fn prepare<'a>(
+    ctx: &egui::Context,
+    registry: &mut Surfaces,
+    tabs: &'a ArrangementHost,
+    focused_side: PaneSide,
+    style: &ChartStyle,
+    footprint_config: &FootprintConfig,
+) -> (&'a ChartPane, Option<StyleTarget>) {
+    // Hooks can open inside draw_all, so even the first closed frame needs a refresh.
+    let state = &mut registry.chart_settings.model_state;
+    initialize(state);
+    let pinned = state.editor.target;
+    let target_tab = pinned.and_then(|target| tabs.by_id(target.tab_id));
+    let target_pane = target_tab
+        .zip(pinned)
+        .and_then(|(tab, target)| pane_side(tab, target).map(|side| tab.pane(side)));
+    let context = target_pane.map(|pane| pane.presentation.candles.context());
+    if let Some(target) = pinned {
+        state.editor.observe(target, context);
+    }
+    let focused_tab = &tabs[tabs.active_index()];
+    let focused_pane = focused_tab.pane(focused_side);
+    let editor_pane = target_pane.unwrap_or(focused_pane);
+    let editor_tab = target_tab.unwrap_or(focused_tab);
+    let palette = editor_pane.palette(ctx);
+    let editor_style = editor_pane
+        .presentation
+        .candles
+        .resolve(style, &palette.resolved);
+    state.target_label = if let Some(target) = pinned.filter(|_| state.editor.stale) {
+        format!(
+            "Unavailable chart / tab {} / pane {}",
+            target.tab_id, target.pane_id
+        )
+    } else {
+        format!(
+            "{} / {} / {} {} / pane {}",
+            editor_tab.symbol,
+            editor_tab.feed_id,
+            if editor_pane.orderflow.is_some() {
+                "Flow"
+            } else {
+                "Time"
+            },
+            editor_pane.series.bar_config(),
+            editor_pane.id
+        )
+    };
+    registry.update(HostIntent::ChartSettings(Box::new(Intent::Refresh {
+        style: editor_style,
+        footprint: focused_pane.footprint_config(footprint_config).clone(),
+        target: format!("{} chart", focused_side.title().to_lowercase()),
+        customized: focused_pane.presentation.footprint.config.is_own(),
+    })));
+    (editor_pane, pinned)
+}
+
+pub(crate) fn complete(
+    state: &mut State,
+    pinned: Option<StyleTarget>,
+    active_tab: u64,
+    editor_pane: &ChartPane,
+) {
+    // A surface hook may have opened the editor inside draw_all.
+    if state.is_open() && pinned.is_none() {
+        let target = state.editor.target.unwrap_or(StyleTarget {
+            tab_id: active_tab,
+            pane_id: editor_pane.id,
+        });
+        let context = editor_pane.presentation.candles.context();
+        state.editor.pin(target);
+        state.editor.observe(target, Some(context));
+    }
+}
+
 /// Load once at host entry, including control calls before the first paint.
-pub(crate) fn initialize(state: &mut quantick_ui_model::chart_settings::State) {
+pub(crate) fn initialize(state: &mut State) {
     if !state.loaded {
         reload(state);
     }
 }
-pub(crate) fn reload(state: &mut quantick_ui_model::chart_settings::State) {
-    use quantick_ui_model::chart_settings::{Intent, Model};
+pub(crate) fn reload(state: &mut State) {
     if let Some(candles) = &mut state.candles {
         candles.reload_presets();
-        state.footprint_presets = quantick_stores::footprint_presets::PresetStore::load(
-            &crate::footprint_presets::default_path(),
-        );
+        state.footprint_presets = PresetStore::load(&crate::footprint_presets::default_path());
         Model::update(state, Intent::StoresChanged);
     } else {
         Model::update(
             state,
             Intent::Loaded {
-                candles: quantick_stores::candle_settings::CandleSettings::open(
-                    crate::candle_presets::default_path(),
-                ),
-                footprint: quantick_stores::footprint_presets::PresetStore::load(
-                    &crate::footprint_presets::default_path(),
-                ),
+                candles: CandleSettings::open(crate::candle_presets::default_path()),
+                footprint: PresetStore::load(&crate::footprint_presets::default_path()),
             },
         );
     }
 }
-pub(crate) fn persist(
-    state: &mut quantick_ui_model::chart_settings::State,
-    requests: Vec<quantick_ui_model::chart_settings::Persistence>,
-) {
-    use quantick_ui_model::chart_settings::{Intent, Model, Persistence};
+pub(crate) fn persist(state: &mut State, requests: Vec<Persistence>) {
     for request in requests {
         match request {
             Persistence::SaveCandle { name, style } => {
