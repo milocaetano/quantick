@@ -17,17 +17,7 @@ pub const PNL_DISPLAY_CAPABILITY_ID: &str = "session.pnl_display.set";
 /// What a set that moved the choice journals.
 pub const PNL_DISPLAY_EVENT_KIND: &str = "session.pnl_display.changed";
 
-/// Which figure a paper P&L readout leads with; the other always follows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum PnlDisplayMode {
-    /// Money in the instrument's own currency.
-    Money,
-    /// The move one contract made, with the quantity beside it.
-    PointsPerContract,
-    /// The move times the quantity — the stored figure.
-    PointsTimesQty,
-}
+pub use quantick_paper::instruments::PnlPrimary as PnlDisplayMode;
 
 /// Read the P&L display, or set which figure leads it.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]

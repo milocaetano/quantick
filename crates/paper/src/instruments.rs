@@ -32,7 +32,8 @@ use quantick_trading::{Currency, InstrumentMoney, MoneySource};
 
 use crate::rates::{CurrenciesRecord, CurrencyRules, RateRecord};
 use rust_decimal::Decimal;
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 /// The declared money for each symbol, keyed by the bare symbol.
 ///
@@ -97,9 +98,15 @@ impl PriceUnit {
 ///
 /// Declared here because the catalog may name the default; the readouts
 /// live in [`crate::pnl`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(
+    rename = "PnlDisplayMode",
+    description = "Which figure a paper P&L readout leads with; the other always follows."
+)]
 pub enum PnlPrimary {
     /// Money in the instrument's currency.
+    #[schemars(description = "Money in the instrument's own currency.")]
     Money,
     /// The move one contract made, with the quantity beside it.
     PointsPerContract,

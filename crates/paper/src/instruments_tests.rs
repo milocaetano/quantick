@@ -94,10 +94,44 @@ size_step = "1"
 
 #[test]
 fn the_display_default_is_read_from_the_file() {
-    let catalog =
-        InstrumentCatalog::parse("version = 1\n[display]\nprimary = \"points_times_qty\"\n")
-            .expect("parses");
-    assert_eq!(catalog.default_primary(), Some(PnlPrimary::PointsTimesQty));
+    for (token, expected) in [
+        ("money", PnlPrimary::Money),
+        ("points_per_contract", PnlPrimary::PointsPerContract),
+        ("points_times_qty", PnlPrimary::PointsTimesQty),
+        (" points_times_qty ", PnlPrimary::PointsTimesQty),
+    ] {
+        let catalog =
+            InstrumentCatalog::parse(&format!("version = 1\n[display]\nprimary = \"{token}\"\n"))
+                .expect(token);
+        assert_eq!(catalog.default_primary(), Some(expected), "{token:?}");
+    }
+}
+
+#[test]
+fn pnl_primary_wire_tokens_are_exact() {
+    for (mode, token) in [
+        (PnlPrimary::Money, "money"),
+        (PnlPrimary::PointsPerContract, "points_per_contract"),
+        (PnlPrimary::PointsTimesQty, "points_times_qty"),
+    ] {
+        let wire = format!("\"{token}\"");
+        assert_eq!(serde_json::to_string(&mode).unwrap(), wire, "{token}");
+        assert_eq!(
+            serde_json::from_str::<PnlPrimary>(&wire).unwrap(),
+            mode,
+            "{token}"
+        );
+        assert_eq!(mode.token(), token, "{token}");
+        for padded in [format!(" {token}"), format!("{token} ")] {
+            assert!(
+                serde_json::from_value::<PnlPrimary>(serde_json::json!(padded)).is_err(),
+                "wire mode {padded:?} must not trim"
+            );
+        }
+    }
+    for wire in [r#""dollars""#, r#""Money""#, r#""""#, "null", "true", "42"] {
+        assert!(serde_json::from_str::<PnlPrimary>(wire).is_err(), "{wire}");
+    }
 }
 
 #[test]

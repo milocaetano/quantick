@@ -14,7 +14,7 @@
 
 use crate::trade::no_chart_open;
 use crate::wire::pnl_display::{
-    PNL_DISPLAY_EVENT_KIND, PnlDisplayMode, PnlDisplayResult, SetPnlDisplayInput, descriptor,
+    PNL_DISPLAY_EVENT_KIND, PnlDisplayResult, SetPnlDisplayInput, descriptor,
 };
 use crate::wire::session::MODULE_ID;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
@@ -53,10 +53,9 @@ fn pnl_display<H: PaperHost + ?Sized, A: NotifyAccess>(
         .active_desk_mut()
         .ok_or_else(no_chart_open)?
         .account_mut();
-    let Some(mode) = input.primary else {
+    let Some(primary) = input.primary else {
         return to_value(&describe(account, false));
     };
-    let primary = from_mode(mode);
     if account.pnl_settings().chosen == Some(primary) {
         // The same mode again: nothing moves, nothing is saved or journaled.
         return to_value(&describe(account, false));
@@ -106,8 +105,8 @@ pub fn describe(account: &PaperAccount, changed: bool) -> PnlDisplayResult {
         PnlPrimary::PointsTimesQty => (format!("{suffix} times quantity"), money_unit),
     };
     PnlDisplayResult {
-        primary: to_mode(primary),
-        chosen: account.pnl_settings().chosen.map(to_mode),
+        primary,
+        chosen: account.pnl_settings().chosen,
         symbol: symbol.to_owned(),
         primary_unit,
         secondary_unit,
@@ -115,22 +114,6 @@ pub fn describe(account: &PaperAccount, changed: bool) -> PnlDisplayResult {
         point_value: money.map(|money| money.point_value.normalize().to_string()),
         money_source: money.map(|money| money.source.token().to_owned()),
         changed,
-    }
-}
-
-fn to_mode(primary: PnlPrimary) -> PnlDisplayMode {
-    match primary {
-        PnlPrimary::Money => PnlDisplayMode::Money,
-        PnlPrimary::PointsPerContract => PnlDisplayMode::PointsPerContract,
-        PnlPrimary::PointsTimesQty => PnlDisplayMode::PointsTimesQty,
-    }
-}
-
-fn from_mode(mode: PnlDisplayMode) -> PnlPrimary {
-    match mode {
-        PnlDisplayMode::Money => PnlPrimary::Money,
-        PnlDisplayMode::PointsPerContract => PnlPrimary::PointsPerContract,
-        PnlDisplayMode::PointsTimesQty => PnlPrimary::PointsTimesQty,
     }
 }
 
