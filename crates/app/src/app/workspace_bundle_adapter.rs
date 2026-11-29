@@ -33,7 +33,7 @@ impl WorkspaceBundleAdapter<'_> {
         self.arrangement.reborrow().into_save(replay_view)
     }
     fn layout_adapter(&mut self) -> super::layout_wiring::LayoutAdapter<'_> {
-        super::layout_wiring::layout_adapter!(
+        layout_adapter!(
             self.arrangement,
             self.arrangement.drawing_chrome,
             self.arrangement.toast,

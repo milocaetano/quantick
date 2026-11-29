@@ -201,7 +201,7 @@ fn request_adapter(
     wiring: super::indicator_wiring::IndicatorWiring<'_>,
 ) -> (RequestAdapter<'_>, &mut quantick_ui_model::alerts::State) {
     let host = RequestAdapter {
-        layout: super::layout_wiring::layout_adapter!(wiring.runtime, wiring.surfaces),
+        layout: layout_adapter!(wiring.runtime, wiring.surfaces),
         dock: &mut wiring.surfaces.dock,
         alerts: &mut wiring.runtime.alerts.core,
     };

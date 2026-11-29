@@ -19,7 +19,7 @@ pub(super) struct IndicatorWiring<'a> {
 
 impl IndicatorWiring<'_> {
     pub(super) fn layout(&mut self) -> LayoutAdapter<'_> {
-        super::layout_wiring::layout_adapter!(self.runtime, self.surfaces)
+        layout_adapter!(self.runtime, self.surfaces)
     }
 
     /// Attach library script `index` to the focused pane, its legend open:

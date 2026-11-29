@@ -34,7 +34,7 @@ impl<'a> WorkspaceCalls<'a> {
     }
     pub(crate) fn layout(&mut self) -> LayoutAdapter<'_> {
         let runtime = self.runtime.bound_mut(&self.presentation.binding);
-        super::layout_wiring::layout_adapter!(runtime, self.surfaces)
+        layout_adapter!(runtime, self.surfaces)
     }
 
     fn save_adapter(&mut self) -> super::workspace_save_adapter::WorkspaceSaveAdapter<'_> {

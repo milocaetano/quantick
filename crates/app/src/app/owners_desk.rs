@@ -22,7 +22,7 @@ pub(crate) trait OwnersDesk {
     /// The layout book, as the strip's own clicks reach it.
     fn layouts(&mut self) -> LayoutAdapter<'_> {
         let owners = self.owners();
-        super::layout_wiring::layout_adapter!(owners.runtime, owners.surfaces)
+        layout_adapter!(owners.runtime, owners.surfaces)
     }
 }
 

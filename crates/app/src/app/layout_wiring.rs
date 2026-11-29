@@ -147,34 +147,6 @@ pub(crate) struct LayoutAdapter<'a> {
     pub(super) dialogs: &'a mut crate::surfaces::layout_dialogs::LayoutDialogsSurface,
 }
 
-/// Borrow fields separately so callers can keep sibling alert and surface ports.
-/// Arguments are field places; the bundle supplies its already-split ports.
-macro_rules! layout_adapter {
-    ($runtime:expr, $surfaces:expr) => {
-        $crate::app::layout_wiring::layout_adapter!(
-            $runtime,
-            $surfaces.drawing_chrome,
-            $surfaces.toast,
-            $surfaces.layout_dialogs,
-            $surfaces.indicator_settings
-        )
-    };
-    ($runtime:expr, $drawing_chrome:expr, $toast:expr, $dialogs:expr, $settings:expr) => {
-        $crate::app::layout_wiring::LayoutAdapter {
-            active: $runtime.tabs.active_index(),
-            tabs: &mut $runtime.tabs,
-            indicators: &mut $runtime.indicators,
-            store: &mut $runtime.workspace.layouts,
-            book: &$runtime.workspace.book,
-            drawing_chrome: &mut $drawing_chrome,
-            toast: &mut $toast,
-            dialogs: &mut $dialogs,
-            indicator_settings: &mut $settings,
-        }
-    };
-}
-pub(super) use layout_adapter;
-
 /// The layouts and the market store this cockpit opens with, the drawings an
 /// older file left in its layouts already moved to their markets.
 pub(super) fn open_layout_store(config: &crate::config::AppConfig) -> LayoutStore {
