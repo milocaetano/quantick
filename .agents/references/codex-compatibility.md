@@ -1,27 +1,30 @@
 # Codex compatibility
 
-[CLAUDE.md](../../CLAUDE.md) owns shared architecture rules. Read it before
-implementation or review, including work requested without a skill invocation.
+[CLAUDE.md](../../CLAUDE.md) owns architecture; canonical skills own workflow, gates, evidence and done.
+Adapters load those owners from the active checkout, never summarize or copy them.
+Resolve references relative to the canonical file that names them; load them only when its workflow calls for them.
 
-When using a Codex adapter, read its linked canonical `SKILL.md` from the
-active checkout; the adapter is a loader, not a summary. Follow referenced
-files when that workflow calls for them, resolving paths relative to the
-canonical file that names them, never the adapter directory. Keep architecture
-and workflow rules in their canonical owners, not copied into adapters.
+## Plan or execute
 
-The canonical workflow owns outcomes, gates, evidence, markers, authority and
-done. Translate only these host mechanics:
+- `$implement` loads its [canonical planner](../../.claude/skills/implement/SKILL.md) and only prepares a plan.
+  Replace only the final `/goal` prefix with `Create a Codex goal:`; preserve the rest.
+  Resolve `Rules:` from that canonical skill directory, verifying existence without reading execution rules.
+  Do not implement or call `create_goal` during preparation.
+- An explicit request to implement, fix or create a PR authorizes execution without another planning handoff.
+  Use a supplied plan or record its missing execution facts, then follow [execute.md](../../.claude/skills/implement/references/execute.md) with these mappings.
+  A fresh goal or worker reads both; only an explicit goal request permits `create_goal`.
+- `$feature` loads its [canonical workflow](../../.claude/skills/feature/SKILL.md), including serial lanes for work without trader-visible behaviour.
+
+## Host mechanics
 
 - `/name` and `Skill(name)` mean Codex `$name`.
 - `AskUserQuestion` means Codex user input under the session policy.
-- For `implement` preparation, replace only the final `/goal` prefix with
-  `Create a Codex goal:` and preserve the rest of that line. This is a handoff
-  for a later explicit user request: do not call `create_goal` or start work
-  while preparing the plan. Resolve its `Rules:` relative to
-  `.claude/skills/implement/` in the same checkout; preparation only verifies
-  that file exists, as the canonical skill requires.
-- `/code-review` means native review or direct inspection of the named diff.
-- Give a fresh subagent only its dossier; use fast models for retrieval,
-  balanced for checklists and the strongest for judgment.
+- `Agent` means a fresh Codex subagent (`fork_turns: "none"`) given only its dossier.
+  Select an available model at the call: fast for retrieval, balanced for checklists, strongest for judgment; do not pass Claude model names.
+- `/code-review` means native review or an independent subagent inspecting the named diff, never the implementer's self-review.
+  Preserve the level, findings and verdict line.
+  Codex has no `review-verdict` hook: the user records the marker as [pr-gate instructs](../../.claude/hooks/README.md#the-implement-tier); agents never write it or emulate that hook.
+- Run canonical background checks once in a resumable command session; retain its ID.
+  Before handing off, the command's owner collects its verdict and passes the revision and log paths; never assume session IDs transfer or rerun checks merely to own their evidence.
 - Translate POSIX examples without changing order, worktree, markers or failure.
 - `.codex/hooks.json` runs shared guardrails without adding permissions.

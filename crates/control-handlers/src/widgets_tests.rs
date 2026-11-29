@@ -1,5 +1,4 @@
 use quantick_chart::widgets::depth::DEPTH_EMPTY;
-use quantick_chart::widgets::liquidations::LIQUIDATIONS_NOT_PROVIDED;
 use quantick_engine::{Side, Trade};
 
 use super::*;
@@ -71,7 +70,6 @@ fn spec(id: &'static str, scene: SceneBuilder) -> WidgetSpec {
         title: "T",
         gate: |_| true,
         book: true,
-        tape: true,
         scene,
     }
 }
@@ -174,14 +172,6 @@ fn depth_needs_a_book_and_says_which_is_missing() {
 }
 
 #[test]
-fn the_liquidations_pane_says_the_feed_does_not_provide_it() {
-    let (trades, setup) = (tape(), usd());
-    let feed = feed(&trades, &setup, FeedCapabilities::none());
-    let scene = liquidations_scene(&feed, SIZE.0, SIZE.1);
-    assert_eq!(scene.empty.as_deref(), Some(LIQUIDATIONS_NOT_PROVIDED));
-}
-
-#[test]
 fn the_deck_rebuilds_a_scene_only_when_its_inputs_change() {
     let (trades, setup) = (tape(), usd());
     let spec = spec("big_trades", big_trades_scene);
@@ -257,7 +247,6 @@ fn a_hook_list_opens_only_the_panes_the_registry_knows() {
             title: "DEPTH",
             gate: |_| true,
             book: true,
-            tape: true,
             scene: depth_scene,
         },
         WidgetSpec {
@@ -265,7 +254,6 @@ fn a_hook_list_opens_only_the_panes_the_registry_knows() {
             title: "BIG TRADES",
             gate: |_| true,
             book: false,
-            tape: true,
             scene: big_trades_scene,
         },
     ];

@@ -20,10 +20,9 @@ use crate::config::AppConfig;
 use crate::pane::PaneSide;
 
 #[rustfmt::skip]
-pub(crate) const WIDGET_SURFACES: [WidgetSpec; 3] = [
-    WidgetSpec { id: "depth", title: "DEPTH", gate: |caps| caps.book_capture, book: true, tape: true, scene: handlers::depth_scene },
-    WidgetSpec { id: "big_trades", title: "BIG TRADES", gate: |_| true, book: false, tape: true, scene: handlers::big_trades_scene },
-    WidgetSpec { id: "liquidations", title: "LIQUIDATIONS", gate: |caps| caps.liquidations, book: false, tape: false, scene: handlers::liquidations_scene },
+pub(crate) const WIDGET_SURFACES: [WidgetSpec; 2] = [
+    WidgetSpec { id: "depth", title: "DEPTH", gate: |caps| caps.book_capture, book: true, scene: handlers::depth_scene },
+    WidgetSpec { id: "big_trades", title: "BIG TRADES", gate: |_| true, book: false, scene: handlers::big_trades_scene },
 ];
 
 /// Whether a feed with `capabilities` serves the surface `id`.

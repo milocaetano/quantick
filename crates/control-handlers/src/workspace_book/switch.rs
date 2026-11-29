@@ -10,9 +10,7 @@
 //!
 //! [`WorkspaceBook::switch_drops`]: quantick_stores::workspaces::WorkspaceBook::switch_drops
 
-use crate::wire::workspace_book::{SwitchEdits, UNSAVED_EDITS_CODE};
 use quantick_control::error::ControlError;
-use quantick_control::wire::ActorContext;
 use quantick_control_host::journal::NewEvent;
 use quantick_session::close_queue::CloseAnswer;
 use quantick_session::prompt::Prompt;
@@ -22,10 +20,10 @@ use quantick_stores::workspaces::SetOutcome;
 use serde_json::json;
 
 use super::{
-    Journal, WorkspaceOwner, book, close_prompt, flush, refused, save_to_journaled, set_journaled,
-    text,
+    Journal, SwitchEdits, UNSAVED_EDITS_CODE, WorkspaceOwner, book, close_prompt, flush, refused,
+    save_to_journaled, set_journaled, text,
 };
-use crate::notify::NotifyAccess;
+use crate::JournalAccess;
 
 /// What a switch of `tab` onto `name` would drop, as its question names it:
 /// `None` when it drops nothing, so it goes ahead unasked. A pending autosave
@@ -33,7 +31,7 @@ use crate::notify::NotifyAccess;
 ///
 /// # Errors
 /// No such tab or workspace, no book, or the autosave write failed.
-pub fn ask<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+pub fn ask<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     tab: u64,
@@ -76,18 +74,18 @@ pub(crate) fn ask_unjournaled<H: WorkspaceOwner + ?Sized>(
 /// The access a write with no journal names: there is none.
 enum Unjournaled {}
 
-impl NotifyAccess for Unjournaled {
-    fn allow_notification(&mut self, _: &ActorContext) -> Result<(), std::time::Duration> {
+impl JournalAccess for Unjournaled {
+    fn record_event(&mut self, _: NewEvent) -> quantick_control::wire::WireU64 {
         match *self {}
     }
-    fn record_event(&mut self, _: NewEvent) {
+    fn now_unix_ms(&self) -> i64 {
         match *self {}
     }
 }
 
 /// A row's switch: asked when it would drop edits, else carried out. Answers
 /// the toast.
-pub(super) fn row<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+pub(super) fn row<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     prompt: &mut SwitchPrompt,
@@ -109,7 +107,7 @@ pub(super) fn row<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
 /// question gone stale (its tab closed or moved off the workspace it named,
 /// or its target deleted or renamed) carries out nothing and says so: a Save
 /// never writes a workspace it did not name, nor one a switch cannot follow.
-pub(super) fn answer<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+pub(super) fn answer<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     prompt: &mut SwitchPrompt,
@@ -142,7 +140,7 @@ pub(super) fn answer<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
 /// Edits the switch would drop and no `edits`: `workspace.unsaved_edits`,
 /// nothing changed. Otherwise as [`ask`], or the switch was refused or its
 /// write failed.
-pub fn by_call<H: WorkspaceOwner + ?Sized, A: NotifyAccess>(
+pub fn by_call<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
     tab: u64,
@@ -164,9 +162,9 @@ fn unsaved(asked: &SwitchQuestion) -> ControlError {
         ..
     } = asked;
     let keep = if workspace == quantick_workspace::workspace_book::DEFAULT_WORKSPACE {
-        crate::wire::workspace_book::WORKSPACE_SAVE_AS_CAPABILITY_ID
+        super::WORKSPACE_SAVE_AS_CAPABILITY_ID
     } else {
-        crate::wire::workspace_book::WORKSPACE_SAVE_TO_CAPABILITY_ID
+        super::WORKSPACE_SAVE_TO_CAPABILITY_ID
     };
     let mut error = ControlError::invalid_request(format!(
         "{} Call {keep} first to keep them, or pass edits discard to switch to {target} without saving.",

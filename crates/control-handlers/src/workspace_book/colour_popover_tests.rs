@@ -403,11 +403,21 @@ fn the_popover_call_drives_every_face_without_a_hand() {
 fn the_colour_call_answers_its_warnings() {
     let (mut host, mut access, actor) = host();
     let value = json!({"name": "Flow", "colour": "#2BA597"});
-    let set = crate::workspace_book::colour_set(&mut host, &mut access, &actor, &value).unwrap();
+    let set = crate::workspace_book::calls::on_book::<
+        crate::workspace_book::WorkspaceColourSetInput,
+        _,
+        _,
+    >(&mut host, &mut access, &actor, &value)
+    .unwrap();
     assert_eq!(set["warnings"], json!([{"kind": "near_buy"}]));
     assert_eq!(set["changed"], json!(true));
     let value = json!({"name": "Flow", "colour": "petrol"});
-    let set = crate::workspace_book::colour_set(&mut host, &mut access, &actor, &value).unwrap();
+    let set = crate::workspace_book::calls::on_book::<
+        crate::workspace_book::WorkspaceColourSetInput,
+        _,
+        _,
+    >(&mut host, &mut access, &actor, &value)
+    .unwrap();
     assert_eq!(set["warnings"], json!([]));
 }
 

@@ -253,10 +253,6 @@ pub struct FeedCapabilitiesSnapshot {
     pub deal_counter: bool,
     pub venue_ohlcv_history: bool,
     pub venue_ohlcv_generation: WireU64,
-    /// The derivative stream the Liquidations pane gates on; false on
-    /// every provider today. Optional, so additive to v1.
-    #[serde(default)]
-    pub liquidations: bool,
 }
 
 impl From<quantick_stores::config::FeedCapabilities> for FeedCapabilitiesSnapshot {
@@ -269,7 +265,6 @@ impl From<quantick_stores::config::FeedCapabilities> for FeedCapabilitiesSnapsho
             deal_counter: caps.deal_counter,
             venue_ohlcv_history: caps.ohlcv_history,
             venue_ohlcv_generation: WireU64::new(caps.ohlcv_generation),
-            liquidations: caps.liquidations,
         }
     }
 }
@@ -502,12 +497,13 @@ mod tests {
         assert_eq!(read, attention(), "a v1 payload reads with no roll");
     }
 
-    /// The flags of the retired Spot vs Perp and OI + Funding panes.
+    /// The flags of the retired Spot vs Perp, OI + Funding and Liquidations
+    /// panes.
     #[test]
     fn a_snapshot_naming_a_retired_derivative_flag_still_reads() {
         let caps =
             FeedCapabilitiesSnapshot::from(quantick_stores::config::FeedCapabilities::none());
-        for retired in ["spot_perp_pair", "open_interest", "funding"] {
+        for retired in ["spot_perp_pair", "open_interest", "funding", "liquidations"] {
             let mut old = serde_json::to_value(&caps).unwrap();
             old[retired] = serde_json::Value::Bool(true);
             let read: FeedCapabilitiesSnapshot = serde_json::from_value(old).unwrap();

@@ -27,7 +27,6 @@ macro_rules! control_families {
             bubble_preset { wire: [catalog, readbacks], handlers: [pub bubble_preset], actions: [register_tick, register] }
             bubble_save { wire: [readbacks], handlers: [pub bubble_save], actions: [register] }
             bubble_scale { wire: [catalog, readbacks], handlers: [pub bubble_scale], actions: [register] }
-            calls { wire: [], handlers: [], actions: [] }
             canvas { wire: [catalog, readbacks], handlers: [pub canvas], actions: [register] }
             chart { wire: [], handlers: [pub chart], actions: [] }
             chart_context { wire: [catalog], handlers: [pub chart_context], actions: [register] }
@@ -109,7 +108,7 @@ macro_rules! control_families {
             widgets { wire: none, handlers: [pub widgets], actions: [register] }
             window_menu { wire: [], handlers: [], actions: [] }
             workspace { wire: [], handlers: [], actions: [] }
-            workspace_book { wire: [catalog, readbacks], handlers: [pub workspace_book], actions: [register] }
+            workspace_book { wire: [handler_catalog_readbacks: workspace_book], handlers: [pub workspace_book], actions: [register] }
             workspace_colour { wire: [catalog, readbacks], handlers: [], actions: [] }
             workspace_manage { wire: [catalog, readbacks], handlers: [], actions: [] }
         }

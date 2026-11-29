@@ -17,7 +17,7 @@ Design so `CLAUDE.md`'s docking rule — a new file plus one registration line �
 | Chart layer / overlay | layer registry (`QUANTICK_CHART_LAYERS`) | new layer module in `app` |
 | Panel / dock tab | dock tab set | new `app` module, one tab registration |
 | Any UI surface (popup, toast, panel, chrome slot) — the default | `ui-model` `Model` + app `View` | model file in `crates/ui-model/src/`, view file in `crates/app/src/surfaces/`, one `surface_catalog!` line |
-| Control call | its family's call table where one exists (exemplar `workspace_book_calls!`); convert a family before adding to it | one declaration plus its handler body ([references/control-call.md](references/control-call.md)) |
+| Control call | `crate::call::Call` (exemplar `strategy_desk.rs`); convert a family before adding to it | one `impl Call` plus its `dock_call` line ([references/control-call.md](references/control-call.md)) |
 | Look / preset | config (`bubbles.toml`, drawing presets) | data only |
 | Sim/backtest behaviour | `sim` fill model + metrics | `sim`, consumed by chart and runner alike |
 

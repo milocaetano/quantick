@@ -6,7 +6,7 @@ use eframe::egui;
 use quantick_control_handlers::wire::canvas::{
     LAYOUT_PICKER_CAPABILITY_ID, OPEN_WINDOW_MENU_CAPABILITY_ID, PICK_LAYOUT_CAPABILITY_ID,
 };
-use quantick_control_handlers::wire::workspace_book::WORKSPACE_SAVE_TO_CAPABILITY_ID;
+use quantick_control_handlers::workspace_book::WORKSPACE_SAVE_TO_CAPABILITY_ID;
 use quantick_ui_model::canvas_popovers::picked;
 use quantick_workspace::canvas::LayoutMarks;
 
