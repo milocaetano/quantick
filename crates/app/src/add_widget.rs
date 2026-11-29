@@ -183,7 +183,6 @@ fn icon(widget: &WidgetSpec) -> &'static str {
         "order-flow" => icons::WAVEFORM,
         "depth" => icons::STACK,
         "big_trades" => icons::CIRCLES_THREE,
-        "liquidations" => icons::LIGHTNING,
         _ => icons::ARROWS_LEFT_RIGHT,
     }
 }

@@ -3,7 +3,6 @@
 use super::asset_bubbles_tests::shipped_config;
 use super::*;
 use crate::control::ActionOrigin;
-use quantick_chart::widgets::liquidations::LIQUIDATIONS_NOT_PROVIDED;
 use quantick_orderbook::{BookCoverage, BookLevel, BookSnapshot};
 use serde_json::{Value, json};
 
@@ -75,7 +74,7 @@ fn open_read_close_every_widget() {
     let mut app = live_btc_tab();
     let ctx = egui::Context::default();
     let ids = crate::widget_surfaces::WIDGET_SURFACES.map(|spec| spec.id);
-    assert_eq!(ids, ["depth", "big_trades", "liquidations"]);
+    assert_eq!(ids, ["depth", "big_trades"]);
     for id in ids {
         let opened = call(&mut app, "widget.open", id);
         assert_eq!(opened["open"], true, "{id}: {opened}");
@@ -91,25 +90,14 @@ fn open_read_close_every_widget() {
             .iter()
             .filter_map(Value::as_str)
             .collect();
-        match id {
-            "depth" | "big_trades" => {
-                assert_eq!(read["provided"], true, "{id}");
-                assert!(read["rows"].as_u64() > Some(0), "{id} holds rows: {read}");
-                assert!(read.get("empty").is_none(), "{id}: {read}");
-                assert!(texts.contains(&"76200.00"), "{id}: {texts:?}");
-                assert!(
-                    painted.iter().any(|text| text == "76200.00"),
-                    "{id} painted"
-                );
-            }
-            _ => {
-                assert_eq!(read["provided"], false, "{id}");
-                assert_eq!(read["rows"], 0, "{id}");
-                let empty = read["empty"].as_str().expect("an empty state");
-                assert_eq!(empty, LIQUIDATIONS_NOT_PROVIDED, "{id}");
-                assert!(painted.iter().any(|text| text == empty), "{id} painted");
-            }
-        }
+        assert_eq!(read["provided"], true, "{id}");
+        assert!(read["rows"].as_u64() > Some(0), "{id} holds rows: {read}");
+        assert!(read.get("empty").is_none(), "{id}: {read}");
+        assert!(texts.contains(&"76200.00"), "{id}: {texts:?}");
+        assert!(
+            painted.iter().any(|text| text == "76200.00"),
+            "{id} painted"
+        );
         let closed = call(&mut app, "widget.close", id);
         assert_eq!(closed["open"], false, "{id}");
         assert_eq!(call(&mut app, "widget.read", id)["open"], false, "{id}");

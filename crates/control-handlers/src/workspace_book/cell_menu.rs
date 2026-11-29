@@ -16,8 +16,8 @@ use crate::wire::scene::{
     SceneBoundsSnapshot, SceneControlSnapshot, SceneOwnerKindDto, SceneOwnerSnapshot, SceneRoleDto,
 };
 use crate::wire::window_menu::{RowId, row_of};
-use crate::wire::workspace_book as calls;
 use crate::wire::workspace_colour::WORKSPACE_COLOUR_POPOVER_CAPABILITY_ID;
+use crate::workspace_book as calls;
 use quantick_control_host::wire::{available, unavailable};
 use quantick_session::colour_popover::ColourIntent;
 use quantick_session::workspace_menu::{CHIP_MENU_FILTER_FROM, WorkspaceCommand, filter_matches};

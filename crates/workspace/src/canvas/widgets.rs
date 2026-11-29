@@ -46,7 +46,6 @@ pub static WIDGETS: &[WidgetSpec] = &[
         "Big trades",
         "The largest prints as they land",
     ),
-    surface("liquidations", "Liquidations", "Forced closes by side"),
 ];
 
 /// The widget `id` names, if the registry has one.

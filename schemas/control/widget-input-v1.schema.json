@@ -4,7 +4,7 @@
   "description": "Which pane.",
   "properties": {
     "id": {
-      "description": "`depth`, `big_trades` or `liquidations`.",
+      "description": "`depth` or `big_trades`.",
       "type": "string"
     }
   },

@@ -49,7 +49,7 @@
       "type": "boolean"
     },
     "rows": {
-      "description": "Data rows laid out: ladder rows, prints, liquidations or points.",
+      "description": "Data rows laid out: ladder rows or prints.",
       "format": "uint64",
       "minimum": 0,
       "type": "integer"

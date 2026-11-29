@@ -1,9 +1,8 @@
 # AGENTS.md — quantick
 
-Before implementation or review, read [CLAUDE.md](CLAUDE.md): shared rules
-for Claude and Codex. [Checks](CONTRIBUTING.md); [rationale](docs/agentic-development.md);
-[index](docs/README.md). Codex: read [host mappings](.agents/references/codex-compatibility.md)
-and `.agents/skills/`.
+Read [CLAUDE.md](CLAUDE.md) and the [Codex workflow](.agents/references/codex-compatibility.md) before implementation or review, including direct requests.
+Load only relevant `.agents/skills/` adapters.
+[Checks](CONTRIBUTING.md); [rationale](docs/agentic-development.md); [index](docs/README.md).
 
 **App access:** build `quantick-mcp`, run `quantick-mcp setup --client codex`
 (or `claude`), enable **Tools → Local agent access**, call `quantick_describe` first.

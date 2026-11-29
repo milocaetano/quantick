@@ -119,7 +119,6 @@ impl ProviderKind {
                 ohlcv_daily_generation: 0,
                 ohlcv_aggressor_split: true,
                 native_candle_intervals: true,
-                liquidations: false,
                 order_routing: false,
             },
             // `recentTrades` is a short recovery window, not a pageable
@@ -142,7 +141,6 @@ impl ProviderKind {
                 ohlcv_daily_generation: 0,
                 ohlcv_aggressor_split: false,
                 native_candle_intervals: true,
-                liquidations: false,
                 order_routing: false,
             },
             // The bridge streams the terminal's Depth of Market. Whether a
@@ -169,7 +167,6 @@ impl ProviderKind {
                 ohlcv_daily_generation: 0,
                 ohlcv_aggressor_split: false,
                 native_candle_intervals: false,
-                liquidations: false,
                 order_routing: true,
             },
         }
@@ -285,11 +282,6 @@ pub struct FeedCapabilities {
     /// There is a transport behind it to be up or down, and to reconnect. False
     /// on a recording: its silence is data, and "no connection" a false word.
     pub transport: bool,
-    /// Streams forced liquidations (`orderflow::widgets::ports`). No
-    /// provider does yet, so the Liquidations pane says the feed does not
-    /// provide them. A venue that publishes at most one liquidation per
-    /// symbol per second (Binance) delivers a lower bound, and must say so.
-    pub liquidations: bool,
     /// Orders placed on this chart can route to the broker account the
     /// source's own terminal is logged into. Only a live MetaTrader feed:
     /// a recording has no broker behind it, and a crypto venue's prints are
@@ -403,7 +395,6 @@ impl FeedCapabilities {
             ohlcv_daily_generation: 0,
             ohlcv_aggressor_split: false,
             native_candle_intervals: false,
-            liquidations: false,
             order_routing: false,
         }
     }
@@ -657,26 +648,6 @@ mod tests {
             ProviderKind::Binance.campaign_page_size(usize::MAX),
             100_000
         );
-    }
-
-    /// No venue streams liquidations yet: every provider, and the unresolved
-    /// feed, says so, so the Liquidations pane shows its empty state.
-    #[test]
-    fn derivative_bits_are_off_on_every_provider() {
-        use super::{FeedCapabilities, ProviderKind};
-        let providers = [
-            ProviderKind::Binance,
-            ProviderKind::BinanceFutures,
-            ProviderKind::Hyperliquid,
-            ProviderKind::MetaTrader,
-        ];
-        let answers = providers
-            .iter()
-            .map(|provider| provider.capabilities())
-            .chain([FeedCapabilities::none()]);
-        for caps in answers {
-            assert!(!caps.liquidations, "{caps:?}");
-        }
     }
 
     /// Only USD-M holds its symbols to a grammar; the rest take any name.
