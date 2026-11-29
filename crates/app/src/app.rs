@@ -22,7 +22,7 @@ use eframe::egui;
 
 use crate::canvas_layout::PaneIdAllocator;
 
-// Before the modules: both are expanded inside them.
+// Before the modules: these are expanded inside them.
 /// The arrangement ports over `$app`'s own fields, borrowed one by one so a
 /// caller can lend a sibling field (the replay view) beside them.
 macro_rules! arrangement_adapter {
@@ -74,6 +74,33 @@ macro_rules! workspace_calls {
             surfaces: &mut $app.surfaces,
             health: &mut $app.health,
             drawings: &mut $app.drawings,
+        }
+    };
+}
+
+/// Borrow fields separately so callers can keep sibling alert and surface ports.
+/// Arguments are field places; the bundle supplies its already-split ports.
+macro_rules! layout_adapter {
+    ($runtime:expr, $surfaces:expr) => {
+        layout_adapter!(
+            $runtime,
+            $surfaces.drawing_chrome,
+            $surfaces.toast,
+            $surfaces.layout_dialogs,
+            $surfaces.indicator_settings
+        )
+    };
+    ($runtime:expr, $drawing_chrome:expr, $toast:expr, $dialogs:expr, $settings:expr) => {
+        $crate::app::layout_wiring::LayoutAdapter {
+            active: $runtime.tabs.active_index(),
+            tabs: &mut $runtime.tabs,
+            indicators: &mut $runtime.indicators,
+            store: &mut $runtime.workspace.layouts,
+            book: &$runtime.workspace.book,
+            drawing_chrome: &mut $drawing_chrome,
+            toast: &mut $toast,
+            dialogs: &mut $dialogs,
+            indicator_settings: &mut $settings,
         }
     };
 }
@@ -213,7 +240,7 @@ impl QuantickApp {
         arrangement_adapter!(self)
     }
     fn layout_adapter(&mut self) -> layout_wiring::LayoutAdapter<'_> {
-        self.indicator_wiring().into_layout()
+        self.layouts()
     }
     fn indicator_wiring(&mut self) -> indicator_wiring::IndicatorWiring<'_> {
         self.owners().into_wiring()

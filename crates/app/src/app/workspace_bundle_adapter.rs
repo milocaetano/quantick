@@ -33,17 +33,13 @@ impl WorkspaceBundleAdapter<'_> {
         self.arrangement.reborrow().into_save(replay_view)
     }
     fn layout_adapter(&mut self) -> super::layout_wiring::LayoutAdapter<'_> {
-        super::layout_wiring::LayoutAdapter {
-            active: self.arrangement.tabs.active_index(),
-            tabs: self.arrangement.tabs,
-            indicators: self.arrangement.indicators,
-            store: &mut self.arrangement.workspace.layouts,
-            book: &self.arrangement.workspace.book,
-            drawing_chrome: self.arrangement.drawing_chrome,
-            toast: self.arrangement.toast,
-            dialogs: self.dialogs,
-            indicator_settings: self.indicator_settings,
-        }
+        layout_adapter!(
+            self.arrangement,
+            self.arrangement.drawing_chrome,
+            self.arrangement.toast,
+            self.dialogs,
+            self.indicator_settings
+        )
     }
     fn maintain_chart_layers(&mut self) {
         let active = self.arrangement.tabs.active_index();

@@ -17,51 +17,9 @@ pub(super) struct IndicatorWiring<'a> {
     pub(super) harness: &'a mut crate::harness::Harness,
 }
 
-impl<'a> IndicatorWiring<'a> {
-    /// The layout ports these fields hold: the one place a [`LayoutAdapter`]
-    /// is built, for the edits below and for the workspace calls.
-    pub(super) fn into_layout(self) -> LayoutAdapter<'a> {
-        self.into_alerts().0.layout
-    }
-
-    /// The layout ports plus the dock, the alert owner and the alert model an
-    /// alert request settles on, borrowed apart.
-    pub(super) fn into_alerts(
-        self,
-    ) -> (
-        super::alerts_runtime::RequestAdapter<'a>,
-        &'a mut quantick_ui_model::alerts::State,
-    ) {
-        let (runtime, surfaces) = (self.runtime, self.surfaces);
-        let layout = LayoutAdapter {
-            active: runtime.tabs.active_index(),
-            tabs: &mut runtime.tabs,
-            indicators: &mut runtime.indicators,
-            store: &mut runtime.workspace.layouts,
-            book: &runtime.workspace.book,
-            drawing_chrome: &mut surfaces.drawing_chrome,
-            toast: &mut surfaces.toast,
-            dialogs: &mut surfaces.layout_dialogs,
-            indicator_settings: &mut surfaces.indicator_settings,
-        };
-        let host = super::alerts_runtime::RequestAdapter {
-            layout,
-            dock: &mut surfaces.dock,
-            alerts: &mut runtime.alerts.core,
-        };
-        (host, &mut surfaces.alerts.model_state)
-    }
-}
-
 impl IndicatorWiring<'_> {
     pub(super) fn layout(&mut self) -> LayoutAdapter<'_> {
-        IndicatorWiring {
-            runtime: self.runtime,
-            surfaces: self.surfaces,
-            #[cfg(any(feature = "scenario-harness", test))]
-            harness: self.harness,
-        }
-        .into_layout()
+        layout_adapter!(self.runtime, self.surfaces)
     }
 
     /// Attach library script `index` to the focused pane, its legend open:
