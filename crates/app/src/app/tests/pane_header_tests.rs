@@ -6,7 +6,7 @@ use super::*;
 use crate::state::BarSpec;
 use crate::ui_state::PanelSection;
 use quantick_chart::pane_header::{BubbleSample, HeaderControl, LayerToggle};
-use quantick_control_handlers::wire::orderflow_settings::{
+use quantick_control_handlers::orderflow_settings::{
     CLOSE_CAPABILITY_ID, OPEN_CAPABILITY_ID, SECTION_CAPABILITY_ID,
 };
 use quantick_engine::bar_selection::{BarInputAvailability, SelectionCommand};

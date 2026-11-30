@@ -47,7 +47,7 @@ pub fn descriptor() -> CapabilityDescriptor {
         TapeMarketFoldResult,
     >(
         TAPE_MARKET_FOLD_CAPABILITY_ID,
-        crate::wire::orderflow::MODULE_ID,
+        quantick_control_host::authority::ORDERFLOW_MODULE_ID,
         "Fold the tape while the market is closed",
         "Sets whether a pane showing the tape beside its candles folds the tape to its rail by itself while the feed is quiet or offline. The first print brings it back. Turning it off brings it back at once and leaves a retained tape up to a seam at the last print. A replay never folds. Presentation only. One of the asset's bubble settings (orderflow.bubbles names it), saved for it while its save switch is on.",
         "Stable tab and pane IDs select the pane; repeating a value has no further effect, and the result and orderflow.bubbles report the setting kept.",
@@ -59,7 +59,7 @@ pub fn descriptor() -> CapabilityDescriptor {
 pub const READBACKS: &[Readback] = &[snapshot(
     TAPE_MARKET_FOLD_CAPABILITY_ID,
     IdempotencyPolicy::Optional,
-    crate::wire::orderflow::BUBBLES_SCOPE_ID,
+    quantick_control_host::authority::ORDERFLOW_BUBBLES_SCOPE_ID,
     "tabs[].panes[].bubbles.fold_market_closed",
     "the addressed pane reports whether its tape folds while the market is closed",
     &[EVERY_OPTIONAL_TEST],

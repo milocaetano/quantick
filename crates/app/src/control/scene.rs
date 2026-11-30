@@ -57,7 +57,7 @@ use quantick_control::{
 
 use eframe::egui;
 use quantick_control_handlers::feed_status::{FeedChip, FeedStatusView, feed_status_scene};
-use quantick_control_handlers::wire::orderflow_settings as settings;
+use quantick_control_handlers::orderflow_settings as settings;
 
 use crate::{
     dock::DockTab,

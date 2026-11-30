@@ -5,7 +5,7 @@
 //! names the behaviour it reaches, so a row without a named command cannot be
 //! written and a menu cannot quietly become mouse-only.
 
-use crate::wire::orderflow_settings::{AssetFolds, OrderFlowPanel, PanelSection};
+use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel, PanelSection};
 
 /// One command row of the window menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -125,7 +125,7 @@ const fn row(id: RowId, label: &'static str, behaviour: &'static str) -> Row {
 
 const DOCK_BEHAVIOUR: &str = "dock.tab.open";
 /// L2 and Bubbles are sections of the order-flow panel, no longer dock tabs.
-const ORDERFLOW_PANEL_BEHAVIOUR: &str = crate::wire::orderflow_settings::OPEN_CAPABILITY_ID;
+const ORDERFLOW_PANEL_BEHAVIOUR: &str = "orderflow.settings.open";
 const TOOLBAR_BEHAVIOUR: &str = "toolrail.dock.set";
 const HELP_BEHAVIOUR: &str = "window.help.open";
 const NO_EDITS_HOVER: &str = "This tab holds no edits";

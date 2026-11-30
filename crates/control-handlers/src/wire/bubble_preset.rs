@@ -3,7 +3,9 @@ use quantick_control::{
     registry::{CapabilityDescriptor, EffectPersistence, IdempotencyPolicy},
     wire::WireU64,
 };
-use quantick_control_host::authority::{ReadSpec, read_descriptor};
+use quantick_control_host::authority::{
+    ORDERFLOW_BUBBLES_SCOPE_ID, ORDERFLOW_MODULE_ID, ReadSpec, read_descriptor,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -41,7 +43,63 @@ pub struct ApplyResult {
     pub depth_time_averaging: bool,
     pub forward_book_preview: bool,
     pub tick_bubbles: Option<crate::wire::tick_bubbles::TickBubblesSnapshot>,
-    pub asset: Option<crate::wire::orderflow::BubbleAssetSnapshot>,
+    pub asset: Option<BubbleAssetSnapshot>,
+}
+
+/// The asset a pane's bubble settings belong to.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct BubbleAssetSnapshot {
+    /// The asset's key: the feed config's `symbol_bubble_presets` key that
+    /// names the symbol (`WIN*` covers every mini index contract), or the
+    /// symbol itself.
+    pub key: String,
+    /// Where the settings came from: `stored` (changed for this asset; see
+    /// `saved`), `declared` (the preset the feed config declares) or
+    /// `default` (the presets file's active look).
+    pub source: String,
+    /// The preset the look on screen started from; empty once the panel's
+    /// defaults replaced it.
+    pub preset: String,
+    /// The asset's "Save changes for this asset" (default on), the same in
+    /// every tab on it; `orderflow.bubbles.save_changes.set` switches it.
+    /// Off, a change stays on the pane it was made on for this session — not
+    /// stored, not shown in other tabs on the asset, which show the stored
+    /// settings — and `saved` is `false` while one is on screen. Switched on
+    /// again, the switching pane's settings are stored for the asset, unless
+    /// its stored settings changed since that pane last showed them: then
+    /// the pane wears those instead (the action's result `screen` says
+    /// which).
+    #[serde(default = "save_changes_default")]
+    pub save_changes: bool,
+    /// Whether the store file holds the settings this pane shows. `false`
+    /// until the next frame writes a change, while the file cannot be read
+    /// or written — they are kept in memory, retried, for this run only —
+    /// and while saving is off and a change is on screen.
+    pub saved: bool,
+    /// Why they are not saved; absent when they are.
+    #[serde(default)]
+    pub save_error: Option<String>,
+}
+
+const fn save_changes_default() -> bool {
+    true
+}
+
+impl BubbleAssetSnapshot {
+    /// The asset `binding` keeps a pane's settings for, wearing the look
+    /// that started from `preset`.
+    #[must_use]
+    pub fn of(binding: &quantick_stores::bubble_asset_store::AssetBinding, preset: &str) -> Self {
+        let unsaved = binding.unsaved();
+        Self {
+            key: binding.key().to_owned(),
+            source: binding.source().as_str().to_owned(),
+            preset: preset.to_owned(),
+            save_changes: binding.saves_changes(),
+            saved: unsaved.is_none(),
+            save_error: unsaved,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -106,53 +164,10 @@ pub fn page(
     })
 }
 
-/// What a whole look worn on the pane `(tab_id, pane_id)` answers.
-pub fn applied(
-    (tab_id, pane_id): (WireU64, WireU64),
-    changed: bool,
-    snapshot: crate::wire::orderflow::BubblesStateSnapshot,
-    config: &quantick_orderflow::HeatmapConfig,
-) -> ApplyResult {
-    ApplyResult {
-        tab_id,
-        pane_id,
-        changed,
-        preset: snapshot.preset,
-        native_tape_requested: config.live_lane.native_tape,
-        native_tape: snapshot.native_tape,
-        stable_size: snapshot.stable_size,
-        depth_time_averaging: snapshot.depth_time_averaging,
-        forward_book_preview: snapshot.forward_book_preview,
-        tick_bubbles: snapshot.tick_bubbles,
-        asset: snapshot.asset,
-    }
-}
-
-pub fn snapshot(
-    config: &quantick_orderflow::HeatmapConfig,
-    floored: rust_decimal::Decimal,
-    scale: Option<&quantick_orderflow::DotScale>,
-    bursts: &[i64],
-    look: &quantick_stores::bubble_look::BubbleLook,
-) -> crate::wire::orderflow::BubblesStateSnapshot {
-    let mut snapshot = crate::wire::orderflow::BubblesStateSnapshot::from_config(
-        config,
-        floored,
-        scale,
-        bursts,
-        look.asset().map(|binding| {
-            crate::wire::orderflow::BubbleAssetSnapshot::of(binding, look.look_name())
-        }),
-        look.tick_presets(),
-    );
-    snapshot.preset = look.look_name().to_owned();
-    snapshot
-}
-
 pub fn apply_descriptor() -> CapabilityDescriptor {
     let mut descriptor = crate::wire::layout::transient_descriptor::<ApplyInput, ApplyResult>(
         BUBBLE_PRESET_CAPABILITY_ID,
-        crate::wire::orderflow::MODULE_ID,
+        ORDERFLOW_MODULE_ID,
         "Apply whole bubble preset",
         "Applies or reapplies an exact named whole look through the Bubbles picker owner. Discover names with orderflow.bubbles.presets.list. Preset tape navigation and appearance are applied; layer visibility is preserved. Changes follow the asset save switch, including session-only changes when off. Read selection and effective policies in orderflow.bubbles; tick-only selection remains independent.",
         "Stable tab/pane IDs and exact preset names are checked before mutation. Same-name drift is corrected; identical selection and configuration are a no-op. Keyed retries replay the first answer.",
@@ -164,7 +179,7 @@ pub fn apply_descriptor() -> CapabilityDescriptor {
 pub fn reset_descriptor() -> CapabilityDescriptor {
     let mut descriptor = crate::wire::layout::transient_descriptor::<ResetInput, ApplyResult>(
         BUBBLE_RESET_CAPABILITY_ID,
-        crate::wire::orderflow::MODULE_ID,
+        ORDERFLOW_MODULE_ID,
         "Reset bubble look to the asset's factory preset",
         "Does what the Bubbles settings button reset bubble visuals does: puts back the look a fresh open of the pane's asset shows, tick spheres included. That is the preset the feed config declares for the asset as the shipped presets hold it (never the operator's edited copy of that name); without a shipped declared preset, the look the operator's presets open the asset on. Only the look, the native tape it sets included: the pane's tape-only view stays. A pane with no asset gets the code defaults and an empty preset; otherwise preset names the look worn. Changes follow the asset save switch. Read selection and effective policies in orderflow.bubbles.",
         "Stable tab/pane IDs are checked before mutation. A pane already on its factory look is a no-op answering changed false. Keyed retries replay the first answer.",
@@ -176,7 +191,7 @@ pub fn reset_descriptor() -> CapabilityDescriptor {
 pub fn list_descriptor() -> CapabilityDescriptor {
     read_descriptor::<ListInput, ListResult>(&ReadSpec {
         id: BUBBLE_PRESETS_LIST_CAPABILITY_ID,
-        module: crate::wire::orderflow::MODULE_ID,
+        module: ORDERFLOW_MODULE_ID,
         title: "List whole bubble presets",
         description: "Lists 1..64 exact whole-look names in picker order for a pane, with selected name, total and next_offset. Offset starts at zero. Reloading presets may change the order; restart pagination after a reload. This read does not apply or save anything.",
         permissions: &["observe", "observe.orderflow"],
@@ -191,7 +206,7 @@ pub const READBACKS: &[crate::wire::readback::Readback] = &[
     crate::wire::readback::snapshot(
         BUBBLE_PRESET_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
-        crate::wire::orderflow::BUBBLES_SCOPE_ID,
+        ORDERFLOW_BUBBLES_SCOPE_ID,
         "tabs[].panes[].bubbles.preset",
         "the addressed pane reports the selected whole look and effective tape policy after application",
         &[crate::wire::readback::EVERY_OPTIONAL_TEST],
@@ -199,7 +214,7 @@ pub const READBACKS: &[crate::wire::readback::Readback] = &[
     crate::wire::readback::snapshot(
         BUBBLE_RESET_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
-        crate::wire::orderflow::BUBBLES_SCOPE_ID,
+        ORDERFLOW_BUBBLES_SCOPE_ID,
         "tabs[].panes[].bubbles.preset",
         "the addressed pane reports the factory look it wears after the reset, or an empty preset on the code defaults",
         &[crate::wire::readback::EVERY_OPTIONAL_TEST],

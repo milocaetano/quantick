@@ -69,8 +69,8 @@ macro_rules! control_families {
             notify { wire: [readbacks], handlers: [pub notify], actions: [register] }
             observer { wire: none, handlers: [pub observer], actions: [] }
             opening_scale { wire: [catalog, readbacks], handlers: [pub opening_scale], actions: [register] }
-            orderflow { wire: [], handlers: [pub orderflow], actions: [] }
-            orderflow_settings { wire: [readbacks], handlers: [pub orderflow_settings], actions: [register] }
+            orderflow { wire: none, handlers: [pub orderflow], actions: [] }
+            orderflow_settings { wire: [handler_readbacks: orderflow_settings], handlers: [pub orderflow_settings], actions: [register] }
             pane_marks { wire: none, handlers: [pub pane_marks], actions: [] }
             pnl_display { wire: [readbacks], handlers: [pub pnl_display], actions: [register] }
             price_axis { wire: [catalog, readbacks], handlers: [pub price_axis], actions: [register] }

@@ -5,18 +5,52 @@
 use quantick_control::{
     error::ControlError,
     registry::{CapabilityDescriptor, IdempotencyPolicy},
-    wire::WireU64,
+    wire::{CanonicalDecimal, WireU64},
 };
+use quantick_control_host::wire::canonical_f32;
 use quantick_orderflow::LaneWindow;
 use quantick_orderflow::tape_view::TapeEnd;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::wire::chart::{MODULE_ID, SCOPE_ID};
-use crate::wire::orderflow::{LaneWindowSnapshot, lane_window};
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
 
 pub const TAPE_VIEW_CAPABILITY_ID: &str = "chart.tape_view.set";
+
+/// Opacity, gamma and the size scales are UI floats in a small range; six
+/// places is the resolution `health.rs` publishes its own metrics at.
+pub const SETTING_DECIMAL_PLACES: u32 = 6;
+
+/// How wide the live lane's window is, said the way the setting says it. An
+/// `auto` window follows the recent bars' typical duration, so publishing one
+/// resolved number would report a measurement as a setting.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LaneWindowSnapshot {
+    /// `auto` or `fixed`.
+    pub mode: String,
+    /// Present for `auto`: `1.0` fits about one bar's worth of market time.
+    #[schemars(extend("x-unit" = "ratio"))]
+    pub zoom: Option<CanonicalDecimal>,
+    /// Present for `fixed`: the exchange milliseconds shown in the band.
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub fixed_ms: Option<i64>,
+}
+
+pub fn lane_window(window: LaneWindow) -> LaneWindowSnapshot {
+    match window {
+        LaneWindow::Auto { zoom } => LaneWindowSnapshot {
+            mode: "auto".to_owned(),
+            zoom: canonical_f32(zoom, SETTING_DECIMAL_PLACES),
+            fixed_ms: None,
+        },
+        LaneWindow::Fixed { ms } => LaneWindowSnapshot {
+            mode: "fixed".to_owned(),
+            zoom: None,
+            fixed_ms: Some(ms),
+        },
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

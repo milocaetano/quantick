@@ -169,6 +169,10 @@ pub const LAYOUT_MODULE_ID: &str = "layout";
 /// The workspace canvas: its layout catalogue, per-chart menu, add button and
 /// floating charts.
 pub const CANVAS_MODULE_ID: &str = "canvas";
+/// Order flow: the book, the tape and the layers drawn over them. Every
+/// bubble and tape call docks here and reads back on the bubbles scope.
+pub const ORDERFLOW_MODULE_ID: &str = "orderflow";
+pub const ORDERFLOW_BUBBLES_SCOPE_ID: &str = "orderflow.bubbles";
 
 /// Names that once meant something and now split, with what replaced each, and
 /// which of those are named ahead of being built (none today).
