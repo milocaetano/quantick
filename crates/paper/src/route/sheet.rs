@@ -152,7 +152,7 @@ struct TicketFacts {
 pub const SIM_TITLE: &str = DockTab::Trading.title();
 
 /// The title a dock tab goes by while `sheet` is the route block shown
-/// while broker routes are not offered), shared by the panel and the scene.
+/// (`None` while broker routes are not offered), shared by the panel and the scene.
 #[must_use]
 pub fn dock_title(tab: DockTab, sheet: Option<&Sheet>) -> &str {
     match (tab, sheet) {

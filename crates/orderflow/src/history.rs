@@ -398,6 +398,7 @@ impl LiquidityHistory {
     }
 
     /// Most recent accepted print timestamp.
+    ///
     /// Separate from [`latest_ms`](Self::latest_ms) so a caller can tell which clock moved.
     #[must_use]
     pub fn latest_print_ms(&self) -> Option<i64> {
@@ -405,6 +406,7 @@ impl LiquidityHistory {
     }
 
     /// The newest instant any recorded stream has reached — book or tape.
+    ///
     /// What the live edge is measured from: a chart fed by only one stream still has a now.
     #[must_use]
     pub fn latest_ms(&self) -> Option<i64> {

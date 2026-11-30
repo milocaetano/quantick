@@ -1,4 +1,5 @@
 //! The report's numbers worded in the figure the trader reads P&L by.
+//!
 //! [`ReportView::cut`] aggregates in stored points; [`ReportView::with_pnl`] words
 //! that cut through a [`PnlReader`] so the window paints finished strings that cannot
 //! disagree with the ticket. [`LedgerTotals`] holds all three figures at once, so a

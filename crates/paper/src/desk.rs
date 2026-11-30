@@ -537,7 +537,8 @@ impl Desk {
         }
 
         // Drop: submit the new price; the simulator answers (a rejection
-        // snaps the line back and the toast explains why); the bracket is replaced
+        // snaps the line back and the toast explains why). Creating a leg
+        // and repricing it are the same command — the bracket is replaced
         // wholesale either way.
         if frame.primary_released && !idle {
             return InputOutcome::claimed(self.release(account));

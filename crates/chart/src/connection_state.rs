@@ -91,6 +91,7 @@ pub struct LinkFacts {
 }
 
 /// The next link, from the last one and this frame's facts.
+///
 /// Data outranks every report, and a report a print answered stays answered
 /// until another replaces it. Three things leave [`Link::Offline`]: a press
 /// (a respawned session, which holds), data, and a transport up for

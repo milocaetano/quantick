@@ -1,4 +1,5 @@
 //! What the Trades ledger keeps between frames, without its painting.
+//!
 //! The view (the filter row and folded sessions) and the session layer's gestures:
 //! the focused session row, the saved trade the tag strip edits, a pending rename or
 //! delete, and the filter's cut of the saved rows. The window paints this state and

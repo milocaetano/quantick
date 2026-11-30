@@ -770,7 +770,9 @@ fn filter_events(
 ) -> usize {
     // Display floors: an unattributed pull must be deep (fraction of its level, or a
     // full pull) AND big (share of the visible reference) to draw. Aligned reductions
-    // are exempt, and the cap below keeps them ahead of unattributed ones.
+    // are exempt, and the cap below keeps them ahead of unattributed ones, so a
+    // bubble can only point at a hidden event in the extreme case where aligned
+    // events alone exceed the cap (reported via dropped counters).
     let pull_floor = Decimal::from_f32(config.min_unattributed_pull_share)
         .map(|share| liquidity_reference * share)
         .unwrap_or(Decimal::ZERO);

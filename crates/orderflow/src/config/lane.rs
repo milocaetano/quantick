@@ -165,6 +165,7 @@ impl LaneWindow {
 }
 
 /// A duration as a trader reads it: `8 s`, `1 min`, `1 min 30 s`, `250 ms`.
+///
 /// Milliseconds only below a second; zero seconds are dropped past a minute.
 #[must_use]
 pub fn format_window_ms(ms: i64) -> String {

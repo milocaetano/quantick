@@ -57,6 +57,7 @@ impl LoadingTask {
 }
 
 /// How many operations of each kind are currently in flight.
+///
 /// Counted rather than boolean because several requests of one kind can
 /// overlap (the feed command channel queues history loads) and the first
 /// reply must not hide the indicator while others are still out.

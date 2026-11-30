@@ -93,6 +93,7 @@ impl TicketForm {
 #[derive(Default)]
 pub struct AccountResponse {
     /// The acknowledgement waiting to be shown, if there is one.
+    ///
     /// One slot on purpose: a queue would change which message a trader sees.
     pub toast: Option<String>,
     /// A venue close attempted to change the journal since the host last asked.
@@ -164,6 +165,7 @@ impl Leg {
     }
 
     /// Whether this leg's price sits **above** the entry, for `side`.
+    ///
     /// Geometry, not meaning: a short's stop is above its entry *and* on the losing
     /// side, so do not fold `decide_pending_leg`'s profit-side test into this.
     pub fn sits_above_entry(self, side: Side) -> bool {
@@ -365,6 +367,7 @@ impl PaperAccount {
     }
 
     /// This account, with the risk per trade a launch hook asked for.
+    ///
     /// An explicit request for one run, so it outranks whatever the host
     /// restores from its sidecar afterwards — [`Self::risk_from_hook`] is
     /// how the host knows not to. The hook's instrument money, if it named
@@ -711,7 +714,9 @@ impl PaperAccount {
     /// One funnel for everything the simulator reports: closures are
     /// journaled, fills and closures toast, rejections teach — and while a
     /// bot is listening, every batch is buffered for the armed instances too.
-    /// `apply_strategy_command` also lands here, so its instance sees its own
+    /// Buffering *here* is what lets a manual flatten's `Cancelled` reach the
+    /// instance whose pending entry it swept: manual commands and prints flow
+    /// through this one funnel alike. `apply_strategy_command` also lands here, so its instance sees its own
     /// acknowledgement twice; every transition consumes its trigger, so that is safe.
     pub fn handle_events(&mut self, events: Vec<VenueEvent>) {
         self.handle_events_from(events, self.route_kind());

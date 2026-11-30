@@ -99,11 +99,17 @@ impl PastHeat {
             && recorded
     }
 
-    /// The bands on a frame of `slot_count` regions (the last is the tape),
-    /// clipped to the `window_ms` ending at `end_ms`; a stretch the blocks do
-    /// not reach is a [`BOOK_PENDING`] gap. Bands beyond the window, up to
-    /// [`lead_ms`](Self::lead_ms) a side, go in the insets
-    /// ([`HeatmapCell::lead_span`]); past a capped lead, [`BOOK_BEYOND_LEAD`].
+    /// The bands on a frame of `slot_count` regions whose last region is the
+    /// tape, showing the `window_ms` of market time that ends at `end_ms`:
+    /// clipped to that window, and to nothing else. A stretch of the window
+    /// these blocks do not reach — a drag outran them — is a
+    /// [`BOOK_PENDING`] gap, never an empty book.
+    ///
+    /// Every `x` is at or right of the lane's opening: the caller places them
+    /// on the tape alone, the divider included. What the bands hold beyond
+    /// the window, up to [`lead_ms`](Self::lead_ms) a side, is placed on the
+    /// dots' clock in the tape's insets ([`HeatmapCell::lead_span`]); a lead
+    /// cut at its cap leaves the inset farther out a [`BOOK_BEYOND_LEAD`] gap.
     #[must_use]
     pub fn placed(&self, end_ms: i64, window_ms: i64, slot_count: usize) -> HeatmapProjection {
         let mut projection = HeatmapProjection::empty(true, self.effective_grouping);

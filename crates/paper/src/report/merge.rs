@@ -1,4 +1,5 @@
 //! One curve in one currency: the report's walks merged on request.
+//!
 //! Merged, every trade's money is converted into one currency at the rate of the
 //! civil day it closed on and walked as one curve ([`super::EquityWalks`] per asset).
 //! Only money merges: a points report keeps a curve per instrument and says why.

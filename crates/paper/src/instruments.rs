@@ -15,6 +15,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The declared money for each symbol, keyed by the bare symbol.
+///
 /// Bare: a point's worth describes the instrument, not who streams it.
 pub type InstrumentBook = BTreeMap<String, InstrumentMoney>;
 

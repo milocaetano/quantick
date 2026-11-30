@@ -142,6 +142,7 @@ impl<'a> PaneSeriesRead<'a> {
     }
 
     /// When the bar in `slot` opened, across both series and the forming bar.
+    ///
     /// Past the prefix this is the engine's own answer, shifted by the prefix.
     pub fn slot_open_time(&self, slot: usize) -> Option<i64> {
         match self.history_prefix.get(slot) {

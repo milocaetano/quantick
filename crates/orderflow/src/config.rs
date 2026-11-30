@@ -222,11 +222,15 @@ fn finite_clamp(value: f32, low: f32, high: f32, fallback: f32) -> f32 {
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeatmapConfig {
     /// Whether L2 depth capture is running.
+    ///
     /// A data concern, not a visual one: hiding the map never punches a hole in the recording.
     pub enabled: bool,
     /// Maximum age retained in memory, measured in exchange milliseconds.
     pub retention_ms: i64,
     /// Exact price width of one displayed bucket.
+    ///
+    /// This is the capture/RLE base resolution. Visual grouping is configured
+    /// independently with [`display_grouping`](Self::display_grouping).
     pub price_grouping: Decimal,
     /// Renderer-only grouping of captured base buckets.
     pub display_grouping: DisplayGrouping,
@@ -235,6 +239,7 @@ pub struct HeatmapConfig {
     /// Colour-curve exponent. Values below one make quieter liquidity visible.
     pub gamma: f32,
     /// Whether aggressive executions are retained and projected.
+    ///
     /// Needs only the trade stream, never L2 capture; hiding never discards history.
     pub show_aggressions: bool,
     /// Whether a non-layer surface reads the projection this frame (the live strip, the
@@ -242,6 +247,7 @@ pub struct HeatmapConfig {
     /// that demand here every frame, so the field has no second owner.
     pub projection_demand: bool,
     /// Temporal window used to cluster compatible aggressive prints.
+    ///
     /// Zero keeps raw, one-trade-per-bubble projection.
     pub bubble_cluster_ms: i64,
     /// Temporal window over which prints too small to read are folded into one
@@ -250,6 +256,7 @@ pub struct HeatmapConfig {
     /// lands on [`BubbleStyle::readable_min_radius`], so it moves with the radius range.
     pub bubble_dust_merge_ms: i64,
     /// Height of one aggression region, in adjacent visual price rows.
+    ///
     /// One (the default) keeps per-row marks. Above one, same-side clusters in regions
     /// `bubble_region_rows` rows tall fold into one bubble per region within
     /// [`bubble_region_ms`](Self::bubble_region_ms), placed at the volume-weighted price.
@@ -257,6 +264,7 @@ pub struct HeatmapConfig {
     /// dropped or re-attributed.
     pub bubble_region_rows: u32,
     /// Temporal window of one regional fold, anchored at its first cluster.
+    ///
     /// Only read when [`bubble_region_rows`](Self::bubble_region_rows) is above one.
     pub bubble_region_ms: i64,
     /// Whether the prints of a closed bar are summarized into one bubble per
@@ -429,6 +437,7 @@ impl HeatmapConfig {
     }
 
     /// Whether the depth map is *switched on* for the tape.
+    ///
     /// Capture still gates it, but the display choice is the lane's own
     /// ([`LiveLaneStyle::show_depth`]), never the chart's.
     /// Deliberately blind to [`lane_enabled`](Self::lane_enabled), so switching the tape
@@ -543,6 +552,7 @@ impl HeatmapConfig {
     }
 
     /// Whether any pane still draws the depth map.
+    ///
     /// Hiding the map on the candles while the tape still shows it never stops the
     /// projection; a tape that is switched off asks for nothing.
     #[must_use]
@@ -558,6 +568,7 @@ impl HeatmapConfig {
     }
 
     /// Whether any order-flow layer asks for a projection.
+    ///
     /// The depth map and the aggression bubbles are independent: either one
     /// alone keeps the pipeline alive, and neither can switch the other off.
     /// [`projection_demand`](Self::projection_demand) asks too, and the tape's best bid/ask
@@ -571,6 +582,7 @@ impl HeatmapConfig {
     }
 
     /// Whether displayed-liquidity reductions need to be computed at all.
+    ///
     /// The two depletion layers share one computation; either alone keeps it
     /// on; with both off, bubbles also lose their consumption marks.
     #[must_use]

@@ -56,6 +56,7 @@ fn snapshot_reference_price(snapshot: &quantick_orderbook::BookSnapshot) -> Opti
 }
 
 /// Capture bucket for a generation, and how it was decided.
+///
 /// The instrument's tick, when stated, is the finest bucket that can hold liquidity
 /// (finer rows stay empty and stripe the map); the price scale sets the coarsest
 /// useful one, since a dense book at a fine bucket explodes into RLE runs. The result
@@ -452,6 +453,7 @@ impl BookEngine {
     }
 
     /// Apply every setting except the capture bucket and the enabled flag.
+    ///
     /// The engine owns `price_grouping` (auto-base can rewrite it from live data), so a
     /// UI config update must never carry a stale bucket back in. Grouping changes use
     /// [`apply_grouping_now`](Self::apply_grouping_now) or
@@ -552,6 +554,7 @@ impl BookEngine {
     }
 
     /// Record a factual aggregate trade for the aggression overlay.
+    ///
     /// Aggressions come from the trade stream the chart already consumes, so
     /// the bubble layer records with L2 capture off.
     pub fn record_trade(&mut self, trade: &Trade) {
@@ -840,6 +843,7 @@ impl BookEngine {
     }
 
     /// Build the frame for `request`, as of `cache_now`.
+    ///
     /// The settled half rebuilds only after its history or bar timeline changes, with
     /// the cadence coalescing a burst; the live half is rebuilt every time, because an
     /// accepted print must not wait for a cadence.

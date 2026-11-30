@@ -86,6 +86,7 @@ impl FlowRect {
 }
 
 /// Screen x where the history pane ends and the live lane begins.
+///
 /// A property of the chart rect alone, so panning and zooming leave the tape.
 /// `None` with no lane or a lane wider than the chart; a lane as wide as the
 /// chart is a tape-only pane, its divider on the chart's left edge.
@@ -232,6 +233,7 @@ impl<'a> ProjectedLayout<'a> {
     }
 
     /// The pane a normalized position belongs to.
+    ///
     /// Clipping each primitive to its pane keeps the two from drawing into each
     /// other: a candle scrolls out of sight behind the tape instead of over it.
     #[must_use]
@@ -247,6 +249,7 @@ impl<'a> ProjectedLayout<'a> {
     }
 
     /// The pane a band spans.
+    ///
     /// One that crosses the divider belongs to both panes and is clipped by
     /// neither, unless its history end has scrolled off the candles' pane: then
     /// only the part inside the tape's own window is painted.
@@ -264,6 +267,7 @@ impl<'a> ProjectedLayout<'a> {
     }
 
     /// The region a layer switched on for `chart`, `lane` or both may paint.
+    ///
     /// `None` when neither pane draws it. Returning a region rather than filtering
     /// primitives keeps a run crossing the divider one band, cut at the divider
     /// rather than dropped, at one clip rect per frame.

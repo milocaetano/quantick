@@ -128,6 +128,7 @@ impl TagProgress {
 }
 
 /// The forming bar's progress with the market clock at `clock_ms`.
+///
 /// A time rule counts down from its own bucket end; with no clock it falls
 /// back on the time of the trades seen, which freezes in a quiet stretch.
 /// A clock past the bucket end with no print rolls over into the bucket the

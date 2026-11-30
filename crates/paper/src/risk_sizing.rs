@@ -366,6 +366,7 @@ pub enum RiskState {
         risk: Money,
         budget: Money,
         /// Whether `quantity` is the smallest the instrument can trade.
+        ///
         /// Above the floor, reducing the size is also a move, so the sentence must not
         /// call it "the smallest size".
         at_minimum: bool,

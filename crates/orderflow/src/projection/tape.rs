@@ -528,9 +528,14 @@ fn starting_full(
     }
 }
 
-/// Combine tape dots whose discs would obscure each other; areas stay
-/// proportional to exact quantity. Neighbours may overlap by one tenth of the
-/// smaller radius. Only the native tape merges ([`DotSizing::native_tape`]).
+/// Combine tape dots whose discs would obscure each other. Areas stay
+/// proportional to exact quantity and the visible maximum is recalculated
+/// as merges grow. Neighbours may overlap by one tenth of the smaller
+/// radius, so even a tiny dot beside a large one keeps its own visible disc.
+///
+/// The optional native tape owns this behaviour ([`DotSizing::native_tape`]).
+/// Other panes pass through unchanged, including their existing ordering
+/// and sizing.
 #[must_use]
 pub fn merge_tape_dots(
     marks: &[AggressionPrimitive],

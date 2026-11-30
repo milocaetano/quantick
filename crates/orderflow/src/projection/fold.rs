@@ -27,6 +27,7 @@ fn side_key(side: AggressorSide) -> u8 {
 }
 
 /// Split the frame's bubble budget between the two panes.
+///
 /// Split before anything is ranked: the candles' marks each carry a bar, the
 /// tape's each a print, so ranked together the tape always lost.
 /// The split is the tape's own width share ([`LiveLaneStyle::width_share`]),
@@ -47,6 +48,7 @@ pub(super) fn pane_budgets(limit: usize, lane: &LiveLaneStyle) -> (usize, usize)
 }
 
 /// Fold `other` into `mark`, conserving every exact quantity it carried.
+///
 /// `mark` is the group's heaviest member ([`fold_chunk`] puts it there), so
 /// the merged mark keeps its position: a quantity-weighted midpoint would
 /// place a bubble where nothing traded.
@@ -153,6 +155,7 @@ pub(super) enum FoldOrder {
 }
 
 /// Bring a pane inside its budget without deleting a single contract.
+///
 /// The excess is *folded*: compatible neighbours merge into one bigger mark
 /// carrying the exact summed quantity and the union of their evidence, so the
 /// sum of the ink is the sum of the tape whatever the budget.

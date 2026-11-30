@@ -74,6 +74,7 @@ impl AggressionCluster {
     }
 
     /// `[0,1]` share of this bubble's quantity that buyers took.
+    ///
     /// Exactly `1.0` or `0.0` on a single-sided bubble, which is what lets the
     /// renderer tell a pie from a plain disc without a second flag.
     #[must_use]

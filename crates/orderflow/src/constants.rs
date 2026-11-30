@@ -48,6 +48,7 @@ pub const RETAINED_EDGE_SHARE: f64 = 0.5;
 // Bar timeline (`timeline.rs`).
 
 /// How many recent closed bars decide how much market time the lane shows.
+///
 /// A median over a short window follows the instrument's rhythm without letting one
 /// outlier (a session break, a burst bar) set it.
 pub(crate) const RESERVE_SAMPLE_BARS: usize = 8;
@@ -57,6 +58,7 @@ pub(crate) const RESERVE_SAMPLE_BARS: usize = 8;
 pub(crate) const DEFAULT_RESERVE_MS: i64 = 1_000;
 
 /// Shortest window the lane will show, in exchange milliseconds.
+///
 /// Bar durations are wildly uneven on an activity-sampled series, so the median can
 /// collapse right after a busy patch; below a few seconds there is no tape to read.
 pub(crate) const MIN_LANE_SPAN_MS: i64 = 4_000;

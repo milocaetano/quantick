@@ -102,6 +102,7 @@ pub struct PriceWindow {
 }
 
 impl PriceWindow {
+    /// Construct a non-degenerate price window.
     #[must_use]
     pub fn new(low: Decimal, high: Decimal) -> Option<Self> {
         (high > low).then_some(Self { low, high })
@@ -185,6 +186,7 @@ pub struct AggressionPrimitive {
     pub consumed_side: RestingSide,
     pub quantity: Decimal,
     /// `[0,1]` share of [`quantity`](Self::quantity) taken by buyers.
+    ///
     /// `1.0` or `0.0` on single-sided tape bubbles, between on a closed-bar pie;
     /// computed here so the per-frame renderer never divides `Decimal`s.
     pub buy_share: f32,
@@ -328,6 +330,7 @@ pub struct HeatmapProjection {
     /// consumer summing both panes counts the same contract twice.
     pub summarized: bool,
     /// Visible heatmap rectangles.
+    ///
     /// Shared: rebuilt on the projection cadence, the frame around it per frame.
     pub cells: Arc<Vec<HeatmapCell>>,
     pub aggressions: Vec<AggressionPrimitive>,
@@ -449,14 +452,17 @@ pub struct SettledProjection {
     pub summary_reference: Decimal,
     pub dropped_cells: usize,
     /// Bubbles this half was already over the primitive cap by.
+    ///
     /// Capping here too keeps the per-frame merge proportional to what can be
     /// drawn; a mark the frame keeps is among this half's strongest anyway.
     pub folded_aggressions: usize,
     pub dropped_liquidity_events: usize,
     /// Exchange time this half stops at, and the live half takes over from.
+    ///
     /// Snapped to a bar's open time, so no bar is summarized twice, once per half.
     pub live_from_ms: Option<i64>,
     /// Reductions timestamped inside the live half, still unallocated.
+    ///
     /// Handed over rather than matched: the prints that could account for them
     /// are the ones the live half rebuilds.
     pub live_events: Vec<LiquidityEvent>,

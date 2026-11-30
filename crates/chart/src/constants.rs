@@ -29,6 +29,7 @@ pub(crate) const FALLBACK_BODY_HEIGHT: f32 = 1.0;
 // Price and time axis labels (`geometry.rs`).
 
 /// Pixels of axis height per label *asked for*.
+///
 /// [`nice_ticks`](crate::geometry::nice_ticks) can hand back half or double the ask,
 /// so an axis asks generously and thins to fit ([`AXIS_LABEL_MIN_GAP_PX`]).
 pub(crate) const AXIS_LABEL_SPACING_PX: f32 = 20.0;
@@ -44,10 +45,12 @@ pub(crate) const AXIS_MAX_TICKS: usize = 8;
 pub(crate) const AXIS_LABEL_MIN_GAP_PX: f32 = 18.0;
 
 /// Least horizontal room between two time labels, in pixels.
+///
 /// Smaller than [`AXIS_LABEL_MIN_GAP_PX`]: a time label is read as one word.
 pub(crate) const TIME_LABEL_MIN_GAP_PX: f32 = 12.0;
 
 /// Comfortable distance between two time labels, in pixels.
+///
 /// A floor on the spacing, never a cap.
 pub(crate) const TIME_LABEL_SPACING_PX: f32 = 110.0;
 
@@ -145,6 +148,7 @@ pub const QUANTITY_GLYPHS: f32 = 5.0;
 pub const QUANTITY_PX: f32 = QUANTITY_GLYPHS * GLYPH_EM * LADDER_MIN_FONT_PX;
 
 /// Clearance kept around a quantity inside the body it is drawn in.
+///
 /// A pixel and a half a side: the body already sits inside a gap
 /// ([`crate::style::DEFAULT_CANDLE_GAP`]) that keeps the digits off the next candle.
 pub const QUANTITY_PADDING_PX: f32 = 3.0;

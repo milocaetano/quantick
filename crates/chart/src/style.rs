@@ -13,6 +13,7 @@ pub const MAX_BODY_WIDTH_FRAC: f32 = 1.0;
 pub const MAX_CORNER_RADIUS: f32 = 8.0;
 /// Minimum body height in pixels, including doji candles.
 pub const MIN_BODY_HEIGHT: f32 = 1.0;
+/// Maximum configured minimum body height in pixels.
 pub const MAX_BODY_HEIGHT: f32 = 12.0;
 /// Least gap a trader can ask for between neighbouring candle bodies: none,
 /// for the dense look some flow traders read tick charts in.

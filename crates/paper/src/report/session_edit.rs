@@ -1,4 +1,5 @@
 //! Naming, tagging and deleting a session file — the ledger's three writes.
+//!
 //! A name and tags are append-only comment lines in the session's own file
 //! (`quantick_sim::history` owns their spelling), so an edit never rewrites a trade row.
 //! A delete moves the file into `<trades folder>/.deleted/<symbol>/` and refuses any

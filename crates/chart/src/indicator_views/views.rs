@@ -51,7 +51,9 @@ impl IndicatorViews {
     }
 
     /// The lowest ordinal no live view of `kind` is using.
-    /// Lowest free, not a count, so a re-added pane reclaims the removed one's ordinal.
+    ///
+    /// Lowest free, not a count: two live panes of one kind never share a key,
+    /// and a re-added pane reclaims the removed one's ordinal.
     fn free_ordinal(&self, kind: &str) -> u8 {
         let mut taken: Vec<u8> = self
             .views
@@ -141,7 +143,9 @@ impl IndicatorViews {
                         view.bar_paints.push(Some(color));
                     }
                     view.rows += 1;
-                    // The old preview described the bar that just closed; the
+                    // The old preview described the bar that just closed;
+                    // drawing it one slot further right would be a lie. The
+                    // next Preview event replaces it within the same batch.
                     view.preview = None;
                     // Same for the rungs of the bar that is no longer forming.
                     view.lane.clear();
@@ -226,6 +230,7 @@ impl IndicatorViews {
     /// The paint of one drawn slot, which past a certain zoom folds several bars
     /// (`resample::for_each_group`). The newest painted bar of the fold wins, so a mark
     /// stays visible when zoomed out; `includes_forming` puts the forming bar newest.
+    /// The colour describes one bar of the slot, not the folded candle.
     pub fn slot_paint(
         &self,
         rows: std::ops::Range<usize>,
@@ -366,6 +371,7 @@ impl IndicatorViews {
 }
 
 /// Whether this indicator gets a pane of its own right now.
+///
 /// One predicate for both iterators: `plot_split` carves bands from
 /// `visible_panes().count()` and the input pass walks `visible_panes_mut()`, both
 /// zipped against the same rects, so a condition in only one would misalign them.

@@ -1,4 +1,5 @@
 //! Sessions: one journal file each, and the ledger's questions about them.
+//!
 //! A session is exactly one file the account wrote (`<stamp>.csv`, or
 //! `<stamp>.rerun-N.csv` when the same tape was traded again), so three replays of one
 //! recording are three sessions. This module names a session ([`SessionKey`]), reads

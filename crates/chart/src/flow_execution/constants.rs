@@ -18,6 +18,7 @@ pub(crate) const FLOW_ZOOM_SUPPORT_RADIUS_SHARE: f32 = 0.6;
 pub const FLOW_EXECUTION_OFFSET: [f32; 2] = [-18.0, -18.0];
 
 /// Most circles in one leaf of the placement index. Small leaves bound exact
+/// circle checks after spatial bounds reject a branch.
 pub(crate) const CIRCLE_INDEX_LEAF_CAPACITY: usize = 8;
 
 /// Farthest a peak circle may move from its source, in logical pixels.

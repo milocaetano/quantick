@@ -88,6 +88,7 @@ pub struct LiveEdge {
     /// clustering scales by; without it a pinned window has nothing to be wide against.
     pub reference_ms: i64,
     /// Whether the last bar supplied is the newest bar of the series.
+    ///
     /// Only then may its slot be stretched to the live edge: the lane keeps running
     /// while the candles are panned into history, and stretching the last *visible*
     /// bar to now would draw later bars' prints inside it.
@@ -232,13 +233,19 @@ impl BarTimeline {
 
     /// Where the part of the chart that is still moving begins.
     ///
-    /// Everything at or after it is redrawn from the tape every frame; what comes
-    /// before is finished, so it can be reused until the layout itself changes.
+    /// Everything at or after it is redrawn from the tape on every frame: the
+    /// prints rolling through the lane, and the bar still taking orders. What
+    /// comes before it is finished — its bars are closed and their prints are
+    /// all in — so it can be reused until the layout itself changes.
     ///
-    /// Where a bar covers the boundary, the answer snaps back to its open time so the
-    /// two halves never summarize partial copies of that bar. Once the supplied bars
-    /// end before the tape (candles panned back), the live half is the tape alone, cut
-    /// on the window's own grid so the seam holds still while the tape rolls.
+    /// Where a bar covers the boundary, the answer snaps back to its open
+    /// time so that the two halves never summarize partial copies of that bar.
+    /// Full lane coverage can begin before the supplied bars; that earlier
+    /// tape begins at its own edge. Once the supplied bars end before the
+    /// tape — candles panned back into history — the half rebuilt every
+    /// frame is the tape alone, however far back the candles are: cut on the
+    /// window's own grid, so the seam holds still while the tape rolls and
+    /// steps once per window, and never back into the candles on screen.
     #[must_use]
     pub fn live_boundary_ms(&self) -> Option<i64> {
         let newest = self.slots.last()?;

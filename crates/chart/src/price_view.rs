@@ -1,4 +1,5 @@
 //! Manual price-axis control (vertical pan, zoom and orientation).
+//!
 //! By default the price axis auto-fits the visible bars. A vertical drag (pan)
 //! or a gutter drag (zoom) switches it to an explicit `(lo, hi)` range that
 //! holds as new bars arrive until reset. The view also owns which way up the

@@ -2,8 +2,11 @@
 //! a pill at rest, the whole statement under the pointer.
 //!
 //! The pill says what the leg is and what it is worth (`SL -77.29`), never its
-//! price (the gutter chip's job); the ✕ waits for the pointer. A leg on an
-//! unfilled order names its order (`#1 SL -5`) and paints as an outlined ghost.
+//! price (the gutter chip's job). The ✕ waits for the pointer: a stop cleared
+//! by one stray press beside the axis is protection lost. A leg on an unfilled
+//! order names its order (`#1 SL -5`), since two resting orders' legs are
+//! otherwise identical and proximity lies, and paints as an outlined ghost,
+//! since `SL -5` in a solid pill reads exactly like a live position's stop.
 
 use quantick_engine::Side;
 use quantick_trading::{BracketTarget, signed_points};
@@ -84,9 +87,11 @@ pub struct AimLeg {
 }
 
 /// The words on one leg the aim carries, before the click: its worth if the
-/// order fills and the leg is hit, money and points (`TP +92.00 BRL · +460
-/// pts × 1`). `slice` names a ladder rung's part (`all` for the rest); `even`
-/// closes with the ruler's `1:1`. With no size, only the word stands.
+/// order fills and the leg is hit, money and points, the leading figure first
+/// (`TP +92.00 BRL · +460 pts × 1`). `slice` names a ladder rung's part (`all`
+/// for the rest); `even` closes with the ruler's `1:1`. With no size, only the
+/// word stands: a worth for a size nobody can send is a number the trader
+/// would act on.
 #[must_use]
 pub fn aim_leg_text(aim: &AimLeg, slice: Option<&str>, even: bool, pnl: SymbolPnl<'_>) -> String {
     let mut text = aim.leg.word().to_owned();

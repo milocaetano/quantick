@@ -199,6 +199,7 @@ pub struct BubbleStyle {
     #[serde(skip_serializing_if = "super::BubbleDisplayScale::is_identity")]
     pub display_scale: super::BubbleDisplayScale,
     /// Prints below this exact quantity are not drawn. Zero draws everything.
+    ///
     /// Applied after liquidity association, so hiding small prints never turns
     /// an aggression-aligned reduction into an unattributed one.
     pub min_quantity: f64,

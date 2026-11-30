@@ -205,11 +205,14 @@ pub fn price_window<'a>(
 ///
 /// Where the tape's prints traded and the last traded price, padded like
 /// [`price_window`]: no bar range enters it, so the axis follows the tape
-/// rather than the candles. The previous frame's window `last` holds while its
-/// radius-safe interior contains the recent prices, refitting after a margin
-/// breach or a contraction to half the prior useful span; without a prior
-/// window, the last price alone. `min_padding_px` reserves room for the largest
-/// tape dot without moving its centre off its factual price; zero keeps the five-percent fit.
+/// rather than the candles the pane no longer draws, and a last price past
+/// the prints still drags the axis with it. With no print on the tape the
+/// previous frame's window `last` holds while its radius-safe interior contains
+/// the recent prices. It refits after a margin breach or a contraction to half
+/// the prior useful span. With no recent prints it holds until the latest
+/// price breaches that margin; without a prior window, use the last price alone.
+/// `min_padding_px` reserves room for the largest tape dot without moving its
+/// centre away from its factual price. Zero keeps the standard five-percent fit.
 #[must_use]
 pub fn tape_price_window(
     tape: Option<(f64, f64)>,
@@ -336,6 +339,7 @@ fn safe_scaled_y(scale: &PriceScale, price: rust_decimal::Decimal) -> f32 {
 }
 
 /// Map one OHLC bar into safe, renderer-independent pixel geometry.
+///
 /// A sub-pixel body grows symmetrically to `min_body_height`; the wicks end at
 /// the body edges, so neither shows through a transparent body. Invalid
 /// dimensions receive visible finite fallbacks.
@@ -441,6 +445,7 @@ pub fn nice_ticks(lo: f64, hi: f64, target: usize) -> Vec<f64> {
 const AXIS_UNITS: [(f64, &str); 3] = [(1e9, "B"), (1e6, "M"), (1e3, "K")];
 
 /// How a time label is written, longest first.
+///
 /// Seconds are dropped, never labels, to keep the axis a scale on a narrow strip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimeLabelFormat {

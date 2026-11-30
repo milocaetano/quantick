@@ -45,6 +45,7 @@ pub struct ResolvedPlot {
 }
 
 /// One indicator's style layer, indexed by plot position.
+///
 /// Sparse and grown on demand: an unstyled indicator allocates nothing.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StyleOverride {

@@ -1,4 +1,5 @@
 //! Fitting a ledger line into the width it is given.
+//!
 //! Every ledger line has a left part and a right part that a narrow panel makes meet.
 //! The right part carries the result, so it is placed first and the left gets what is
 //! left: optional pieces drop, then the left text is elided with a visible `…`. The
