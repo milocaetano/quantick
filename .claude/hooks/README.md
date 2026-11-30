@@ -32,9 +32,9 @@ A task that targets a `feat/*` or `feature/*` branch records
 its key binds the target ref and tip as well as the diff. Invalid records fail
 closed; ready verifies the PR base/head, and merge additionally requires the
 persisted grant, current base, passing CI and the explicit head-pinned
-command. Main merges, auto-merge and queue shortcuts are reserved for the
-user. `mission_base_test.sh` exercises these boundaries with real git fixtures
-and fake GitHub responses through both client payloads; the main guardrail
+command. Auto-merge and queue shortcuts into these bases stay the user's;
+main takes the auto-merge in *Where the gate sits*. `mission_base_test.sh`
+exercises these boundaries with real git fixtures and fake GitHub responses through both client payloads; the main guardrail
 suite invokes it in CI. GitHub branch protections are the security boundary.
 
 ## Why `guard-watch` never blocks and never builds
@@ -85,10 +85,16 @@ exact-diff key recorded from the code-review skill's verdict (see the
 `implement` tier for how it is written). Ready and merge must name the PR
 number - full CI and the integration checks are read for one PR, never a
 guessed one - and want full CI green at the exact HEAD (see *Full CI at the
-exact head*). A merge to `main` stays the user's; a `/feature` base keeps its
-identity, grant and CI check. No other review gates a PR: the `mission`,
-`ship`, `arch-review` and `delivery-review` skills, and the completion command
-that read their reports, are retired.
+exact head*). No agent merges to `main` by hand: after handoff it may run
+`gh pr merge <n> --auto --merge|--squash --match-head-commit <reviewed HEAD>`,
+alone or behind one `cd <worktree> &&`, on its own open non-draft PR into
+`main` (`mission_base.sh check-pr ... auto-merge`), and GitHub merges once
+the PR's protections pass. Any other merge form into `main` (immediate,
+unpinned, `--admin`, `--rebase`, another repository, compound) is refused, as
+are `gh api` merges; force-push and direct pushes are GitHub's to refuse. A
+`/feature` base keeps its identity, grant and CI check. No other review gates a
+PR: the `mission`, `ship`, `arch-review` and `delivery-review` skills, and
+the completion command that read their reports, are retired.
 
 ### The one prefix the pinned forms allow
 
@@ -375,9 +381,9 @@ tool, which pr-gate does not match (see the PowerShell note in
 (`echo … | sh`, `python -c`) is caught only by the flattened scan. The markers are workflow
 evidence, not a security boundary; GitHub's protections own enforcement.
 
-A merge whose branch targets `main` is refused before any marker read or
-network call: the hook runs under a 10 s timeout, and a hook that times out
-lets the command through.
+A merge whose branch targets `main` in any form but the pinned auto-merge is
+refused before any marker read or network call: the hook runs under a 10 s
+timeout, and a hook that times out lets the command through.
 
 ### What worktree-guard does not see
 
@@ -489,9 +495,10 @@ worktree still sits at that HEAD, whatever its tier: `pass` writes
 `fail` removes the record; no line changes nothing. Codex has no such event,
 and pr-gate refuses an agent's own write of the marker, so under Codex the user
 runs the recording command pr-gate prints, outside the agent. Against `main` or a plain
-target no full-CI check is asked for; a merge to `main` stays the user's alone. The trade
-is deliberate: the tier exists to make a goal cheap in tokens, and what protects
-`main` past the review is CI on the PR and the user's own merge. Into a
+target no full-CI check is asked for to open or ready a PR; the `main` auto-merge
+owes it like every merge. The trade is deliberate: the tier exists to make a goal
+cheap in tokens, and what protects `main` past the review is CI on the PR and
+its protections. Into a
 `feature/*` base with a parent issue (a `/feature` child), the general gate applies:
 the same marker, full CI at the exact head and, for a merge, the persisted
 grant. A plain
@@ -529,7 +536,7 @@ missing, stale, corrupt and borrowed markers each name what is wrong.
 
 Each separator, keyword, wrapper, unwrapping, `gh api` form, marker-write
 tool and read listed above has its own case, as do the commit messages that
-must pass and a merge to `main` refused while a `gh` on `PATH` would hang
+must pass and a hand merge to `main` refused while a `gh` on `PATH` would hang
 (the case also proves it never ran). A spelling listed as not detected has no
 case, because a documented coverage claim is read as coverage.
 
