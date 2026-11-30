@@ -255,6 +255,9 @@ jobs:
         run: python3 tools/ci/test_ratchet_delta.py
       - name: Prose classifier tests
         run: python3 tools/ci/test_prose_only.py
+      - name: Agent review payload tests
+        # agent-review.yml's verdict-to-review rules; ci-ok never needs that workflow.
+        run: python3 tools/ci/test_agent_review.py
       - name: Edit-loop safety fixtures
         run: python3 -m unittest discover -s tools/edit_loop -p 'test_*.py'
       - name: Bridge tests
