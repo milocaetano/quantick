@@ -1,14 +1,9 @@
 //! The bounds a FLOW merge never crosses, and the zoom ladder that picks them.
 //!
-//! A region is keyed in market data and nothing else, so every frame computes
-//! the same regions and a closed one never regroups as the tape rolls or the
-//! chart pans. One second of market time is the original bound: right for a
-//! chart whose candle is many seconds wide on screen, but on a compressed
-//! tick chart a second is under a pixel, and the regions of a whole candle
-//! pile on one another without ever pooling. A zoom region is instead `k`
-//! whole candles counted from the series' first (`slot / k`), with `k` a
-//! power of two held across frames: zooming out pools neighbouring candles
-//! into one sphere, zooming in splits them again, and nothing else moves one.
+//! A region is keyed in market data and nothing else, so a closed one never
+//! regroups as the tape rolls or the chart pans. A zoom region is `k` whole
+//! candles counted from the series' first (`slot / k`), `k` a power of two held
+//! across frames, so only a zoom step pools or splits spheres.
 
 use super::constants::{
     FLOW_REGION_CANDLE_LADDER, FLOW_REGION_HOLD_BAND, FLOW_REGION_MIN_WIDTH_PX,

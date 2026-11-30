@@ -1,15 +1,12 @@
 //! What a FLOW drawing keeps from the one before it. A region's triangles
-//! follow from its key and the pane's look alone, so under one look a run of
-//! regions whose keys held paints what it painted. The paint order is cut
-//! into runs by the keys themselves: a new print changes the runs holding
-//! the regions it changed, and every other run is kept whole.
+//! follow from its key and the pane's look alone; the paint order is cut into
+//! runs by the keys, so a new print changes only the runs holding changed regions.
 use super::{FlowPresentation, FlowRegionRole};
 use quantick_orderflow::projection::flow_tape::FlowTapeFrame;
 use std::ops::Range;
 
-/// How far ahead in the previous paint order a region is looked for. A new
-/// print grows, adds or moves a few regions; every other region keeps its
-/// place in the order, a few steps from where the walk expects it.
+/// How far ahead in the previous paint order a region is looked for; a new print
+/// moves only a few regions, so the rest sit a few steps from where the walk expects.
 const REUSE_LOOKAHEAD: usize = 16;
 
 /// A run ends after a region whose key hashes to a multiple of this: runs of
@@ -32,7 +29,6 @@ pub struct FlowRegionKey {
 }
 
 impl FlowRegionKey {
-    /// Whether the region paints in the pass after the footprint.
     fn foreground(&self) -> bool {
         self.role == FlowRegionRole::Peak
     }
@@ -93,10 +89,9 @@ impl FlowPresentation {
     }
 }
 
-/// For each key of `current`, the index of an equal key in `previous`: both
-/// paint orders walked together, a key found where the walk expects it or at
-/// most [`REUSE_LOOKAHEAD`] places past it. Every match is an equal key, so a
-/// region the walk misses is only built again, never drawn wrong.
+/// For each key of `current`, the index of an equal key in `previous`, at most
+/// [`REUSE_LOOKAHEAD`] places past where the walk expects it. A missed region is only
+/// built again, never drawn wrong.
 fn reusable_regions(previous: &[FlowRegionKey], current: &[FlowRegionKey]) -> Vec<Option<usize>> {
     let mut next = 0;
     current

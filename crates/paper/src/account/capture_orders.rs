@@ -13,8 +13,7 @@ use super::PaperAccount;
 pub const MAX_CAPTURE_RUNGS: u8 = 4;
 
 /// How far the first rung sits from the mark, as a fraction of it (6 bp).
-/// Small on purpose: a line outside the chart's autoscaled price range
-/// paints no tag, so an order that cannot be reached also cannot be seen.
+/// Small on purpose: a line outside the chart's autoscaled range paints no tag.
 const STEP_FRACTION: Decimal = Decimal::from_parts(6, 0, 0, false, 4);
 
 /// How far a dressed rung's legs sit from it, as a fraction of the mark
@@ -33,9 +32,7 @@ pub struct CaptureOrders {
 }
 
 impl CaptureOrders {
-    /// Read the hook's rung count. Refused, never guessed, and said in the
-    /// log: a typo that silently photographed an orderless chart would read
-    /// as a defect in the thing being photographed.
+    /// Read the hook's rung count. Refused, never guessed, and said in the log.
     #[must_use]
     pub fn parse(value: &str, bracket: bool) -> Option<Self> {
         let rungs = value
@@ -62,14 +59,11 @@ impl CaptureOrders {
 
 impl PaperAccount {
     /// Rest a capture's orders around the mark. Answers whether any order
-    /// rests now; until one does, the hook stays armed, because disarming
-    /// before the simulator accepted anything is how a silent empty capture
-    /// happens.
+    /// rests now; until one does, the hook stays armed.
     ///
-    /// The rung offsets snap to the instrument's own precision, and never
-    /// to nothing: on a coarsely quoted mark 6 bp rounds to zero, both legs
-    /// would price *at* the mark and the simulator would refuse them all. So
-    /// the step floors at one unit of that precision.
+    /// Rung offsets snap to the instrument's precision and floor at one unit
+    /// of it: on a coarse mark 6 bp rounds to zero, pricing both sides *at* the
+    /// mark, which the simulator refuses.
     pub fn rest_capture_orders(&mut self, orders: CaptureOrders) -> bool {
         let Some(mark) = self.venue().mark_price() else {
             return false;
@@ -104,10 +98,9 @@ impl PaperAccount {
         true
     }
 
-    /// One rung's limit. A ticket armed with a ladder rests a laddered
-    /// order, one contract per rung so the ladder photographs as written;
-    /// otherwise the bracket hook dresses it with legs on the correct side
-    /// of the *order's own* price, which is what the venue validates.
+    /// One rung's limit. An armed ladder rests one contract per rung; otherwise
+    /// the bracket hook dresses it with legs around the *order's own* price,
+    /// which is what the venue validates.
     fn capture_intent(
         &self,
         side: Side,

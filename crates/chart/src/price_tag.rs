@@ -6,12 +6,9 @@ use crate::constants::{AXIS_LABEL_FONT_PX, AXIS_LABEL_GAP_PX, PRICE_GUTTER_PX};
 use crate::style::CandleStyle;
 use quantick_appearance::{ResolvedTheme, Token};
 
-/// The last-price chip's colour over a bar rising (`up`) or falling.
-///
-/// Dark wears the candle's own outline colour, so chip and candle always
-/// agree. A light theme draws every contour in one dark ink, which says
-/// nothing about direction; its chip wears the theme's own pair instead,
-/// still one per direction, as TradingView's does.
+/// The last-price chip's colour over a bar rising (`up`) or falling. Dark
+/// wears the candle's own outline colour; a light theme, whose contours are
+/// one dark ink, wears the theme's own pair, one per direction.
 #[must_use]
 pub fn last_price_rgb(theme: &ResolvedTheme, candles: &CandleStyle, up: bool) -> [u8; 3] {
     if theme.dark {
@@ -49,20 +46,14 @@ pub const TAG_TEXT_ROOM_PX: f32 = PRICE_GUTTER_PX - AXIS_LABEL_GAP_PX - TAG_PAD_
 /// Whether a gridline label centred at `at` would share pixels with a chip
 /// already written on this axis, and should therefore stand aside.
 ///
-/// `label` and `chip` are the two extents along the axis — heights on the
-/// price axis, widths on the time strip. They are asked for separately
-/// because they are not the same: the time strip drops its own labels to
-/// `HH:MM` when it runs out of room while the pointer's chip stays `HH:MM:SS`,
-/// so a rule that assumed one size left a 30 px label overlapping a 54 px chip
-/// by a dozen pixels — the very interleaving this exists to remove.
-///
+/// `label` and `chip` are the two extents along the axis (heights on the price
+/// axis, widths on the time strip), asked for separately because the time
+/// strip drops its labels to `HH:MM` while the pointer's chip stays `HH:MM:SS`.
 /// Two boxes touch once their centres are within half of each extent, plus
 /// the padding a chip wears over its text.
 ///
-/// The claims arrive as an iterator so a caller can chain the axis's own chips
-/// onto the levels it has already gathered, instead of building a third list
-/// every frame. Each is the coordinate the chip will *actually* be drawn at —
-/// not the pointer's, which the time strip clamps away from near its edges.
+/// Each claim is the coordinate the chip will *actually* be drawn at, not the
+/// pointer's, which the time strip clamps away from near its edges.
 #[must_use]
 pub fn claimed(at: f32, label: f32, chip: f32, claims: impl IntoIterator<Item = f32>) -> bool {
     let clearance = (label + chip) / 2.0 + TAG_PAD_X_PX;

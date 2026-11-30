@@ -1,20 +1,9 @@
 //! Peak spheres: a zoom region's volume-by-price profile, smoothed, divided
 //! at the valleys between its significant peaks, one sphere per peak.
 //!
-//! The profile's rows are the smallest power-of-two multiple of the tape's
-//! tick (the engine's [`PriceGrid`](quantick_engine::PriceGrid)) at least
-//! [`PEAK_SIGMA_RADIUS_SHARE`] of the look's full-size radius tall at the
-//! held price scale, and it is smoothed by an exact integer Gaussian of one
-//! row ([`PEAK_SMOOTHING_KERNEL`]). Two peaks closer on screen than about one
-//! largest sphere's diameter therefore read as one mass. A peak counts when
-//! its prominence is at least [`PEAK_PROMINENCE_PERCENT`] of the region's
-//! highest smoothed ordinary row (the opening burst stays out of that
-//! reference). Neighbouring peaks are cut apart at the lowest row between
-//! them; each segment's prints become one sphere at their volume-weighted
-//! price and place, sized by its rank among the masses in view
-//! ([`FlowScaleBasis::RankedVisibleMasses`]). The cuts read the held price
-//! scale and the data, never the clip or the axis' offset, so a pan never
-//! regroups a mass.
+//! Rows are power-of-two multiples of the tape's tick, smoothed by an exact
+//! integer Gaussian ([`PEAK_SMOOTHING_KERNEL`]); the cuts read the held price
+//! scale and the data, never the clip or the axis' offset: a pan never regroups.
 use super::constants::{
     PEAK_BALANCED_STRENGTH, PEAK_LABEL_SHARE_DIVISOR, PEAK_MIN_RADIUS_PX, PEAK_PROFILE_MAX_ROWS,
     PEAK_PROMINENCE_PERCENT, PEAK_RADIUS_SHARES, PEAK_RANK_STOPS, PEAK_ROW_MAX_DOUBLINGS,
@@ -351,13 +340,11 @@ impl FlowTapeFrame {
     /// The peak spheres' scale: every mass's radius is its rank among the
     /// frame's masses (those the painted clip and the axis hold), from
     /// [`PEAK_MIN_RADIUS_PX`] up to the full radius, ties sharing a rank so
-    /// equal volume is an equal sphere. With the opening ignored, a mass
-    /// holding the daily opening stays out of the population that defines the
-    /// ranks but is drawn where its volume would rank, so it is never under
-    /// the minimum and equal volume is still an equal sphere; one past the
-    /// largest ranked mass keeps the opening's faint treatment. The frame's
-    /// reference, basis and opening flag describe exactly this. Every
-    /// finished frame is ranked once, before it is ordered for paint.
+    /// equal volume is an equal sphere.
+    /// With the opening ignored, a mass holding the daily opening stays out of the
+    /// ranking population but is drawn where its volume would rank (one past the
+    /// largest ranked mass keeps the opening's faint treatment). Every finished
+    /// frame is ranked once, before it is ordered for paint.
     pub(super) fn rank_peaks(&mut self) {
         if !self.view.region.divides_at_peaks() || self.dots.is_empty() {
             return;

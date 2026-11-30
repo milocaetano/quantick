@@ -49,9 +49,8 @@ pub struct LegendFacts<'a> {
 pub fn legend_text(facts: &LegendFacts<'_>) -> String {
     let level = facts.level;
     let mut text = String::from("footprint");
-    // A style that handed over says so, naming both: the trader asked for one
-    // reading and is looking at another, and a chart that quietly became a
-    // different chart is the same defect as a layer that is on and invisible.
+    // A style that handed over says so, naming both: a chart that quietly became
+    // a different chart is the same defect as a layer that is on and invisible.
     if facts.drawn_style != facts.requested_style {
         text.push_str(&format!(
             " · {} → {}",
@@ -70,9 +69,8 @@ pub fn legend_text(facts: &LegendFacts<'_>) -> String {
             text.push_str(facts.detailed_legend);
         }
     }
-    // How much further to zoom, in the only unit the gesture has. "zoom in for
-    // numbers" with no number is why this layer read as slow to arrive: a
-    // trader could not tell a nudge from a different chart entirely.
+    // How much further to zoom, in the only unit the gesture has: a trader must
+    // tell a nudge from a different chart entirely.
     if level < DetailLevel::Compact && facts.candle_width > 0.0 {
         let further = facts.numbers_at_px / facts.candle_width;
         if further > 1.05 {
@@ -82,8 +80,7 @@ pub fn legend_text(facts: &LegendFacts<'_>) -> String {
     // The effective grouping is always spoken: the number a row stands for
     // must never change meaning silently (data honesty).
     text.push_str(&format!(" · rows {}", facts.rows));
-    // Merged rows say how much taller the candles must get to split them,
-    // the height twin of the width hint above.
+    // Merged rows say how much taller the candles must get to split them.
     if let Some(taller) = facts.split_hint {
         text.push_str(&format!(" · single rows at {taller:.1}× height"));
     }
@@ -92,8 +89,7 @@ pub fn legend_text(facts: &LegendFacts<'_>) -> String {
     if level > DetailLevel::Off && !facts.min_qty.is_zero() {
         text.push_str(&format!(" · min qty {}", fmt_qty(facts.min_qty)));
     }
-    // What the cell colours mean. A six-step scale with no key is a chart
-    // asking to be guessed at: bright could be "a lot" or "imbalanced", and
+    // What the cell colours mean: bright could be "a lot" or "imbalanced", and
     // the two lead to opposite trades.
     if facts.heat_cells && level >= DetailLevel::Detailed {
         text.push_str(" · heat: cell volume vs the screen");
@@ -104,9 +100,8 @@ pub fn legend_text(facts: &LegendFacts<'_>) -> String {
     if facts.side_inferred {
         text.push_str(" · side inferred");
     }
-    // The plate is opaque by design, so where the map used to show through it
-    // no longer does — said out loud, and only where a plate is painted:
-    // claiming occlusion that is not there undercuts the same guarantee.
+    // The plate is opaque, so the map does not show through it: said out loud,
+    // and only where a plate is painted.
     if facts.plate_over_map && level >= DetailLevel::Profile {
         text.push_str(" · map hidden behind the bars");
     }

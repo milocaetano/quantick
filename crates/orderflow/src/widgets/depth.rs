@@ -1,11 +1,9 @@
 //! The Depth pane's model: a DOM ladder around the last price.
 //!
-//! Each row is one tick of price carrying what traded there (SOLD, BOUGHT)
-//! and what rests there now (BID, ASK). Given the book the pane saw before,
-//! a resting size that shrank by more than the trades at that price on that
-//! side explain is reported as an [`UNATTRIBUTED_L2_REDUCTION`]: the book
-//! does not say whether it was a cancel, a modify or an unseen fill, so the
-//! model does not either.
+//! Each row is one tick of price carrying what traded there (SOLD, BOUGHT) and what
+//! rests there now (BID, ASK). A resting size that shrank by more than the trades at
+//! that price on that side explain is an [`UNATTRIBUTED_L2_REDUCTION`]: L2 does not
+//! say whether it was a cancel, a modify or an unseen fill, so the model does not either.
 
 use std::collections::BTreeMap;
 
@@ -38,7 +36,6 @@ pub struct DepthInput<'a> {
     /// are the evidence a reduction is checked against. `None` labels
     /// nothing.
     pub earlier: Option<(&'a BookLadder, i64)>,
-    /// The current book.
     pub ladder: &'a BookLadder,
     /// The exchange time the current book is current at: a print after it
     /// cannot explain a change the book already shows.
@@ -230,12 +227,9 @@ struct Reductions {
     traded_bids: BTreeMap<Decimal, Decimal>,
     traded_asks: BTreeMap<Decimal, Decimal>,
     /// The rows each side of the current ladder covers, as (near edge,
-    /// deepest row). The ladder is published clipped (level count and the
-    /// chart's price window) without saying where, so outside the span a
-    /// missing size is not evidence of anything and is left unlabelled — no
-    /// claim rather than a guessed one. The near edge is open when the list
-    /// starts at the whole book's best level. A pull of the outermost levels
-    /// is therefore not labelled.
+    /// deepest row). The ladder is published clipped without saying where, so outside
+    /// the span a missing size is left unlabelled: no claim rather than a guessed one.
+    /// The near edge is open when the list starts at the whole book's best level.
     bid_span: Option<(Option<Decimal>, Decimal)>,
     ask_span: Option<(Option<Decimal>, Decimal)>,
 }

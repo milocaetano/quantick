@@ -123,10 +123,9 @@ struct SlotHeat {
 impl SlotHeat {
     /// The largest size the level held, or exceeded, for
     /// [`constants::SLOT_WALL_STANDING_MS`] of the bar (the whole bar when it is
-    /// shorter): the wall the tape drew at its own size, not the bar's
-    /// average, which paints a wall that stood half a long tick bar as
-    /// ordinary book. A level that never stood that long reads by presence,
-    /// `weighted / span_ms`, so a brief touch stays faint.
+    /// shorter): the wall the tape drew at its own size, not the bar's average. A level
+    /// that never stood that long reads by presence, `weighted / span_ms`, so a brief
+    /// touch stays faint.
     fn standing_quantity(mut self) -> Decimal {
         let needed = constants::SLOT_WALL_STANDING_MS.min(self.span_ms);
         self.stands.sort_by_key(|stand| std::cmp::Reverse(stand.0));
@@ -183,10 +182,9 @@ pub fn project_with_dots(
 
 /// Build the half of the frame that is finished.
 ///
-/// Everything here is a statement about time that has stopped moving: resting
-/// liquidity as it was, the reductions it went through, and the bubbles of bars
-/// whose prints are all in. It is what a caller may keep and redraw unchanged
-/// until the layout moves under it.
+/// Everything here is about time that has stopped moving (resting liquidity, its
+/// reductions, bubbles of bars whose prints are all in); a caller may keep and redraw
+/// it unchanged until the layout moves under it.
 ///
 /// `dots` keys the bubbles as volume dots when the configuration turns them
 /// on ([`HeatmapConfig::volume_dots`]); off, it is ignored.
@@ -212,16 +210,9 @@ pub fn project_settled(
     };
 
     // The depth layer is projected only while the map is both recording and on
-    // screen — on *either* pane. Retained runs survive hiding it untouched:
-    // they simply stop being drawn and keep accumulating, so the aggression
-    // layer can render without the map behind it and reopening repaints the
-    // whole retained past.
-    //
-    // "Either pane" is the whole point and was the bug: these cells span the
-    // normalized x axis, tape included, and the renderer clips them per pane
-    // (`layer_clip`). Gating production on the *candles'* switch therefore
-    // deleted the tape's map along with the chart's — the projection decided
-    // there was nothing to draw before the renderer ever got to decide where.
+    // screen on *either* pane: these cells span the normalized x axis, tape included,
+    // and the renderer clips them per pane (`layer_clip`). Gating on the candles'
+    // switch would delete the tape's map too. Hidden runs keep accumulating.
     let depth_enabled = config.depth_visible_anywhere();
     let retained_start = history
         .retention_start_ms()
@@ -251,21 +242,11 @@ pub fn project_settled(
 
     // Where the book is drawn, and in what form.
     //
-    // A bar is timeless: its slot is a fixed width whatever market time it took,
-    // so drawing sub-bar runs inside it invents a clock the bar does not have —
-    // and once the tape covers the present, asking only for the newest place a
-    // run belongs leaves the candles' half of the chart frozen a window in the
-    // past. With a tape on screen the two halves split the job the way the
-    // prints already do: the tape keeps the runs themselves, second by second,
-    // and each bar slot carries *one summary band per level* — the largest
-    // size that stood there for a second while the bar ran. A wall the tape
-    // drew at its own size reads at that size in its bar, however long the
-    // bar; a flicker shorter than the second does not paint the bar. Both
-    // panes read on the same scale, so a wall looks the same on either side
-    // of the divider.
-    //
-    // Without a tape there is nothing to carry the detail, so the chart keeps
-    // drawing every run where it happened, exactly as it always has.
+    // A bar slot is timeless, so drawing sub-bar runs inside it invents a clock. With a
+    // tape on screen the tape keeps the runs themselves, and each bar slot carries one
+    // summary band per level: the largest size that stood there for a second while the
+    // bar ran. Both panes read on the same scale. Without a tape the chart draws every
+    // run where it happened.
     let mut drafts = Vec::new();
     // One entry per run, so the intensity reference measures the book itself
     // rather than how many views a level happens to be drawn in.
@@ -363,32 +344,16 @@ pub fn project_settled(
 
     let liquidity_reference = heat_cells::liquidity_reference(config, run_quantities.into_iter());
 
-    // Hidden heat is gated after the reference: the drafts fed the P99 above,
-    // and the depletion floors keyed to it must not move just because the map
-    // behind them is switched off. Before the drop accounting, so the health
-    // counters never blame the cap for cells the user chose to hide. The cap
-    // retains the strongest walls deterministically and surfaces the loss.
+    // Hidden heat is gated after the reference, so the depletion floors keyed to the
+    // P99 never move with the map switch, and before the drop accounting, so the health
+    // counters never blame the cap for hidden cells. The cap keeps the strongest walls.
     let (cells, dropped_cells) = finish_cells(drafts, liquidity_reference, config);
 
-    // The chart draws the same flow in two views. The tape shows the last
-    // stretch of market time print by print; a bar slot shows what its bar has
-    // come to. A print is on the tape while it is inside the rolling window,
-    // and it belongs to its bar's slot either once it has aged out of the
-    // window or — while summarizing — immediately, because a summary is a
-    // running statement about its bar and has to be complete at every instant:
-    // the bar that just closed the moment it closes, and the forming bar as its
-    // orders arrive, so the left side reads what is happening now instead of
-    // only what already happened. Raw prints are still drawn exactly once; only
-    // the aggregate is allowed to overlap the tape it was computed from.
-    // Whether the bar is summarized is the trader's summary switch and nothing
-    // else. It used to also demand both side switches — a two-sided mark would
-    // lie about its size with one side hidden — but that put a *display*
-    // choice back inside the projection, and the live strip reads these same
-    // clusters: hiding one side of the bubbles reshaped the strip's histogram
-    // (the hostage relationship this branch exists to end, and the shipped
-    // presets turn the summary on). The honesty it protected is enforced where
-    // the ink is now: `RenderContext::bubbles` refuses to draw a two-sided
-    // mark while a side is hidden.
+    // A print is on the tape while inside the rolling window, and belongs to its bar's
+    // slot once it ages out or, while summarizing, immediately: a summary must be
+    // complete at every instant. Raw prints are drawn exactly once; only the aggregate
+    // may overlap the tape it was computed from. Summarizing is the trader's switch
+    // alone: `RenderContext::bubbles` refuses a two-sided mark while a side is hidden.
     // Volume dots replace the summary: a dot already holds both sides.
     let summarizing = config.bubble_candle_summary && dots.is_none();
 
@@ -414,19 +379,11 @@ pub fn project_settled(
         },
         summarizing,
     );
-    // The size scale is a statement about the session, never about the
-    // screen: zoom decides what is visible, not what a quantity means, so the
-    // same print keeps the same area through every window, and a cluster the
-    // viewport merges past the scale saturates at full size — the honest
-    // reading of "more than anything the scale measures". The history
-    // accumulates it one print at a time (`SessionScale`), so reading it here
-    // costs the same whether ten prints are retained or a million — and it is
-    // independent of the display filter below, so hiding small prints never
-    // silently rescales the ones left on screen.
-    //
-    // Volume dots go one step further: `size` reads their own typed full
-    // quantity, and the painter sizes each pane against its own biggest dot
-    // when the scale is automatic ([`DotSizing`]).
+    // The size scale is a statement about the session, never the screen: the same
+    // print keeps the same area through every zoom, and an over-scale merge saturates
+    // at full size. Accumulated per print (`SessionScale`), so it costs the same for
+    // any retention, and it ignores the display filter below. Volume dots read their
+    // own full quantity; the painter sizes each pane on its biggest dot ([`DotSizing`]).
     let aggression_reference = if dots.is_some() {
         dot_full_quantity(config)
     } else {
@@ -469,18 +426,10 @@ pub fn project_settled(
         summarizing,
         dots.map(|dots| (dots, DotHorizon::of(history))),
     );
-    // While every mark is a raw print they share the session print scale
-    // above, so an area means the same thing everywhere. The summary breaks
-    // that premise: a pie carries a whole bar and a tape mark carries one
-    // print, quantities an order of magnitude apart, and one shared reference
-    // would peg every pie at the largest radius while flattening the tape
-    // into dots. Pies then get their own scale — as session-anchored as the
-    // print scale, measured against the busiest minute a price level saw
-    // (`SummaryScale`), never against whatever pies happen to be on screen:
-    // pies dominate a summarized chart, so a viewport reference here would
-    // hand the zoom the very rescale the print scale just took away. Under a
-    // fixed reference both getters return the pinned quantity, because the
-    // user chose it precisely so that nothing on screen may rescale a mark.
+    // A pie carries a whole bar and a tape mark one print, so pies get their own scale,
+    // as session-anchored as the print scale: the busiest minute a price level saw
+    // (`SummaryScale`), never the pies on screen. Under a fixed reference both return
+    // the pinned quantity, so nothing on screen may rescale a mark.
     let summary_reference = if summarizing {
         history.bubble_summary_reference()
     } else {
@@ -497,20 +446,15 @@ pub fn project_settled(
     );
     let (chart_budget, _) = pane_budgets(config.max_aggression_primitives, &config.live_lane);
     let before_fold = aggressions.len();
-    // Dots are never folded to the budget: which dots a fold joins changes as
-    // prints arrive and the chart pans, and that was a blinking past. The
-    // window ladder already bounds how many dots a zoom can draw.
+    // Dots are never folded to the budget (which dots a fold joins shifts as prints
+    // arrive and the chart pans); the window ladder already bounds their count.
     if dots.is_none() {
         fold_to_budget(
             &mut aggressions,
             chart_budget,
             FoldOrder::SmallestFirst,
-            // The scale the marks were drawn on. With the summary on these are
-            // pies carrying whole bars, sized against `summary_reference`;
-            // folding them against the print scale pegs every one at the
-            // largest radius (`normalized_area_size` clamps the ratio), so a
-            // summarized chart over budget would fill with max-size pies
-            // beside honestly sized ones.
+            // The scale the marks were drawn on: summary pies folded against the print
+            // scale would all peg at the largest radius.
             summary_reference,
             Some(timeline),
         );
@@ -519,12 +463,9 @@ pub fn project_settled(
 
     let liquidity_events = event_primitives(events, timeline, prices, effective_grouping);
 
-    // Coverage primitives describe the depth layer. With L2 capture off there
-    // is no map whose absence needs explaining, so a bubbles-only frame emits
-    // no gap marks at all.
-    // The gap switch covers the leading span before capture too: it is one
-    // legend entry, and half-hiding it would leave the legend describing marks
-    // the viewer cannot see.
+    // Coverage primitives describe the depth layer, so a bubbles-only frame emits no
+    // gap marks. The gap switch also covers the leading span before capture: it is one
+    // legend entry.
     let gaps = if depth_enabled && config.show_gaps {
         book_gaps(history, time_start, time_end, |time_ms| {
             timeline.locate_clamped(time_ms).map(|x| x.normalized)
@@ -561,9 +502,7 @@ pub fn project_settled(
 /// [`SettledProjection::live_from_ms`] — so a caller may run it on every frame
 /// and have a print reach the screen in the frame after it arrived.
 ///
-/// `settled` supplies the two size scales, so a bubble drawn here reads on
-/// exactly the scale the settled bubbles beside it were drawn on. Those scales
-/// are as old as the settled half; a print large enough to move them therefore
+/// `settled` supplies the two size scales, so a print large enough to move them
 /// resizes the chart when that half is next rebuilt, not the instant it lands.
 ///
 /// `dots` keys volume dots exactly when `settled` was keyed as dots, so the
@@ -626,10 +565,8 @@ pub fn project_live_folded(
     let gaps = lane_heat::lead_gaps(history, timeline);
     // No boundary means no bar is represented at all, so there is no live half
     // to draw — and no reason to walk the retained tape looking for one.
-    //
-    // Hidden bubbles are *not* a reason to skip this: a reduction is labelled
-    // as aggression-aligned by the print that explains it, so the prints are
-    // still clustered and matched, and only the marks are dropped later.
+    // Hidden bubbles are not a reason to skip: prints still label reductions as
+    // aggression-aligned, so they are clustered and matched, and only marks drop later.
     let Some(live_from_ms) = settled.live_from_ms else {
         return LiveMarks {
             live_now_x,
@@ -640,11 +577,8 @@ pub fn project_live_folded(
             ..LiveMarks::default()
         };
     };
-    // Literally the same rule as the settled half. It used to also require
-    // both sides visible, so hiding one side moved the seam's marks between
-    // pies and raw prints — two halves disagreeing about what a bar is. The
-    // renderer is where a one-sided frame is handled (`RenderContext::bubbles`
-    // refuses to draw a two-sided mark while a side is hidden).
+    // Literally the same rule as the settled half; the renderer handles a one-sided
+    // frame (`RenderContext::bubbles`).
     let dots = dots.filter(|_| settled.volume_dots);
     let summarizing = config.bubble_candle_summary && dots.is_none();
     // Same rule as the settled half: this is the *tape's* projection, so a
@@ -725,13 +659,9 @@ pub fn project_live_folded(
             seal: None,
         })
     });
-    // This half carries marks for *both* panes: the prints rolling through the
-    // tape, and — while the summary is on — the forming bar's own slot marks.
-    // They are folded apart, because a fold that mixed them would draw one
-    // pane's volume inside the other: the renderer clips by `x`, sizes by the
-    // pane's own radius range and gates on the pane's own switch, so a merged
-    // mark would be clipped into one pane, sized for the other, and hidden by
-    // the wrong control.
+    // This half carries marks for *both* panes (tape prints and, with the summary on,
+    // the forming bar's slot marks), folded apart: the renderer clips, sizes and gates
+    // per pane, so a merged mark would be wrong in both.
     // Dots carry the typed scale the settled half carries; the painter sizes
     // each pane on screen.
     let (mut tape_marks, mut slot_marks): (Vec<_>, Vec<_>) = tier_primitives(
@@ -759,9 +689,7 @@ pub fn project_live_folded(
     }
     // The forming bar's marks are candle marks and answer to the candles'
     // budget and the candles' ranking. Sized on the summary scale when there is
-    // one, for the same reason `tier_primitives` drew them on it: a pie carries
-    // a whole bar and a tape mark carries one print, so folding a pie against
-    // the print scale would peg it at the largest radius.
+    // one: folding a pie against the print scale would peg it at the largest radius.
     if dots.is_none() {
         fold_to_budget(
             &mut slot_marks,
@@ -840,13 +768,9 @@ fn filter_events(
     config: &HeatmapConfig,
     liquidity_reference: Decimal,
 ) -> usize {
-    // Display floors: a busy book shrinks buckets constantly, and a marker per
-    // wiggle is violet drizzle. An unattributed pull must be deep (fraction of
-    // its level, or a full pull) AND big (share of the visible full-intensity
-    // reference) to draw. Aggression-aligned reductions are exempt from the
-    // floors, and the safety cap below keeps them ahead of unattributed ones,
-    // so a bubble can only point at a hidden event in the extreme case where
-    // aligned events alone exceed the cap (reported via dropped counters).
+    // Display floors: an unattributed pull must be deep (fraction of its level, or a
+    // full pull) AND big (share of the visible reference) to draw. Aligned reductions
+    // are exempt, and the cap below keeps them ahead of unattributed ones.
     let pull_floor = Decimal::from_f32(config.min_unattributed_pull_share)
         .map(|share| liquidity_reference * share)
         .unwrap_or(Decimal::ZERO);
@@ -920,21 +844,13 @@ fn event_primitives(
 
 /// The price resolution the tape clusters on.
 ///
-/// Native, always: the adaptive display grouping is a *compression* device for
-/// the candles, where a wide window has to fit many bars into few pixels, and
-/// resolving it against the visible price span is what made the candles' zoom
-/// decide which of the tape's prints fused together. The tape is not
-/// compressed — it has the room to draw prints one by one, which is the whole
-/// reason a scalper reads it — so it clusters at capture resolution and stays
-/// the same picture through every zoom of the pane beside it.
+/// Native, always: adaptive grouping compresses the candles, and resolving it
+/// against the visible span would let the candles' zoom decide which tape prints
+/// fuse. The tape has room for prints one by one, so it clusters at capture
+/// resolution and stays the same through every zoom of the pane beside it.
 fn lane_grouping(config: &HeatmapConfig) -> EffectiveGrouping {
-    // Only the adaptive mode is overridden. `Adaptive` resolves against the
-    // visible price span, which is how the candles' zoom came to decide which
-    // of the tape's prints fused together — that is the leak. `Multiple(n)` is
-    // the trader saying "give me rows this wide" and has nothing to do with
-    // zoom, so it is obeyed on the tape as it is on the candles; overriding it
-    // would leave an illiquid instrument readable on one pane and not the
-    // other, with no control and no explanation.
+    // Only the adaptive mode is overridden. `Multiple(n)` is the trader asking for rows
+    // that wide and has nothing to do with zoom, so the tape obeys it like the candles.
     let display = match config.display_grouping {
         DisplayGrouping::Adaptive { .. } => DisplayGrouping::Native,
         chosen => chosen,

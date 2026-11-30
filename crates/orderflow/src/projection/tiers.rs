@@ -2,10 +2,8 @@
 //! the retained tape, clustered in the two views a print can be drawn in,
 //! refined by the display floors and placed on the chart.
 //!
-//! The settled half and the live half are the same pipeline run over two
-//! disjoint stretches, which is why the stretch is a value ([`TierCut`]) and
-//! not a second copy of the code. The budget fold that follows lives in
-//! `fold`; the reduction markers stay with the pipeline in the parent.
+//! The settled and live halves are the same pipeline over two disjoint
+//! stretches ([`TierCut`]). The budget fold lives in `fold`.
 
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
@@ -25,48 +23,35 @@ use crate::interaction::{
 };
 use crate::timeline::BarTimeline;
 
-/// Where one tier is cut out of the retained tape.
-///
-/// The two questions travel together because they are the same decision seen
-/// from both ends: which prints this tier owns at all, and which of the ones it
-/// owns belong on the tape rather than in a bar slot.
+/// Where one tier is cut out of the retained tape: which prints it owns, and
+/// which of those belong on the tape rather than in a bar slot.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct TierCut<'a> {
     /// Half-open `[from, until)` in exchange milliseconds.
     pub(super) range: (Option<i64>, Option<i64>),
-    // Where the tape begins, for the half that owns the tape — `None` for the
-    // settled half, which owns none of it. Carried here rather than read off
-    // the timeline because "am I on the tape?" is only a question for the live
-    // half: the settled half asking it made its *content* depend on the lane's
-    // left edge, and that edge moves with every print. The cached half would
-    // have had to be rebuilt every frame to stay truthful, and the one that was
-    // not rebuilt drew a print in a bar slot while the live half drew the same
-    // print on the tape.
+    // Where the tape begins, for the live half; `None` for the settled half.
+    // Carried here rather than read off the timeline so the cached settled
+    // half never depends on the lane's left edge, which moves with every print.
     pub(super) tape_from_ms: Option<i64>,
-    /// Where the walk may stop: the first print delivered after the tape
-    /// reached it ends the walk ([`LiquidityHistory::aggressions_between`]).
-    /// `None` walks to the newest delivery, which both chart halves do.
+    /// Where the walk may stop ([`LiquidityHistory::aggressions_between`]).
+    /// `None` walks to the newest delivery.
     pub(super) reach_ms: Option<i64>,
-    /// The volume-dot windows, when the tier keys dots: the tape's window
-    /// is also what decides which prints are the tape's.
+    /// The volume-dot windows, when the tier keys dots; the tape's window
+    /// also decides which prints are the tape's.
     pub(super) dots: Option<&'a VolumeDots>,
 }
 
-/// The price resolutions the two views cluster on.
-///
-/// One type rather than two loose arguments, because the pair *is* the rule:
-/// the compressed slots fuse prints into whatever visual row the candles'
-/// zoom resolved, and the tape never does.
+/// The price resolutions the two views cluster on: the slots fuse prints into
+/// the candles' visual row, the tape never does.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct TierGrouping {
-    /// What the bar slots fuse prints into: the adaptive display grouping.
+    /// The adaptive display grouping.
     pub(super) slots: EffectiveGrouping,
-    /// What the tape fuses prints into: capture resolution, always.
+    /// Capture resolution, always.
     pub(super) lane: EffectiveGrouping,
 }
 
-/// The clustered prints of one stretch of the chart, in the two views a print
-/// can be drawn in.
+/// The clustered prints of one stretch of the chart, in both views.
 pub(super) struct TierClusters {
     /// Raw prints, placed by the live edge they are measured from.
     pub(super) tape: Vec<AggressionCluster>,
@@ -78,20 +63,14 @@ pub(super) struct TierClusters {
 /// Cluster the retained prints timestamped inside `range`, as `[from, until)`.
 ///
 /// The walk starts where [`LiquidityHistory::aggressions_since`] says a cut at
-/// `from` can first own a print, and the range is still tested per print: two
-/// integer comparisons, so the half that runs every frame pays the per-print
-/// cost — locating it, placing it, clustering it — only for its own prints,
-/// and walks only the prints since its seam rather than the whole retained
-/// tape. The tape is only *almost* ordered by timestamp; the start is found on
-/// the running newest timestamp, so one print delivered out of order can
-/// neither hide a print behind it nor send the walk back to the oldest print.
+/// `from` can first own a print; the range is still tested per print, since the
+/// tape is only *almost* ordered by timestamp.
 ///
 /// With [`TierCut::dots`] every print in the range is kept whatever the price
-/// window shows — the painter clips, a dot must not change on a price pan —
-/// and clustered alone, to be matched to reductions print by print and folded
-/// into dots afterwards (`refine_tier`). A print is the tape's while its tape
-/// window starts at or after the tape does, so a tape window never straddles
-/// the divider; a candle dot needs its bar on screen.
+/// window shows (the painter clips; a dot must not change on a price pan) and
+/// folded into dots later (`refine_tier`). A print is the tape's while its tape
+/// window starts at or after the tape does, so a window never straddles the
+/// divider; a candle dot needs its bar on screen.
 pub(super) fn cluster_tier(
     history: &LiquidityHistory,
     timeline: &BarTimeline,
@@ -128,20 +107,9 @@ pub(super) fn cluster_tier(
         if on_tape {
             tape_prints.push(trade);
         }
-        // The native tape keys no candle slot. In a mixed pane,
-        // with volume dots on, the tape is a zoom of its own and the candles
-        // draw every print of their bars, so the tape's length never empties
-        // or changes the tick chart: the trader reads them as two views.
-        // Without dots, exactly one pane draws a print, and which one is the
-        // tape's window:
-        // while a print is inside it the tape has it, and when it falls out of
-        // the window it lands in the slot of the bar it happened in. Widening
-        // the tape therefore *moves* marks from the candles to the tape and
-        // never deletes one — the alternative, drawing the print in both, puts
-        // one execution on the canvas twice, which reads as two trades and is
-        // the dishonesty this whole change exists to remove. The summary is the
-        // one exception: a pie is an aggregate of the bar, not a second copy of
-        // a print, so the bar keeps counting prints the tape is still showing.
+        // The native tape keys no candle slot. Without dots exactly one pane
+        // draws a print, so one execution never reads as two trades; the
+        // summary pie, an aggregate of the bar, is the exception.
         if !dots.is_some_and(|dots| dots.native_tape)
             && (summarizing || !on_tape || dots.is_some())
             && (dots.is_none() || timeline.slot_at(trade.timestamp_ms).is_some())
@@ -158,9 +126,7 @@ pub(super) fn cluster_tier(
         };
     }
 
-    // Each view clusters on its own window: the tape has room the compressed
-    // slots do not, and the split is also what keeps a cluster from straddling
-    // the boundary between them.
+    // Separate windows keep a cluster from straddling the two views.
     TierClusters {
         tape_facts: None,
         tape: cluster_aggressions(
@@ -169,8 +135,7 @@ pub(super) fn cluster_tier(
             grouping.lane,
             config.live_lane.effective_cluster_ms(
                 config.bubble_cluster_ms,
-                // No lane means no tape prints to cluster, so the reference
-                // only has to be a number the scale can divide by.
+                // No lane means no tape prints; any divisor will do.
                 timeline.lane_reference_ms().unwrap_or(1),
             ),
         ),
@@ -187,8 +152,8 @@ pub(super) fn cluster_tier(
 ///
 /// Volume dots (`dots`) are folded here first, from clusters already matched
 /// to reductions, and then take the fixed floor only: the dust merge's moving
-/// reference made marks blink, and the regional fold and the summary are
-/// what a dot replaces.
+/// reference makes marks blink, and the regional fold and summary are what a
+/// dot replaces.
 pub(super) fn refine_tier(
     mut tier: TierClusters,
     config: &HeatmapConfig,
@@ -208,21 +173,13 @@ pub(super) fn refine_tier(
     }
     let dots = dots.is_some();
     let regionalizing = !dots && config.bubble_region_rows > 1;
-    // What the trader's own display floor takes off the canvas. Counted rather
-    // than merely applied: it is the one discard left in this pipeline, it is a
-    // setting the trader chose, and a setting that quietly removes contracts
-    // without saying how many is the same dishonesty the budget just stopped
-    // committing.
+    // Counted so the display floor's discard is reported, never silent.
     let mut floored = Decimal::ZERO;
 
-    // Display floor for bubbles. Applied after association so a hidden small
-    // print still counts as the evidence behind an aligned reduction: the
-    // marker keeps saying "a trade ate this", the tape just stays readable.
-    // With the regional fold on, the slot's floor waits until after the fold:
-    // a region's area claims the zone's summed volume, and a floor applied to
-    // the members would silently thin the very sum the mark reports — small
-    // prints fold into their region, and only still-small *regions* are
-    // hidden.
+    // Applied after association so a hidden small print still counts as the
+    // evidence behind an aligned reduction. With the regional fold on, the
+    // slot's floor waits until after the fold, so it never thins the summed
+    // volume a region reports.
     if let Some(floor) = config.bubbles.min_quantity_decimal() {
         tier.tape.retain(|cluster| {
             let kept = cluster.quantity >= floor;
@@ -242,12 +199,8 @@ pub(super) fn refine_tier(
         }
     }
 
-    // Readability floor, then the closed-bar summary. Association already
-    // happened, so folding moves no evidence: a merged bubble carries the
-    // summed quantity and the union of the event ids its parts pointed at.
-    // Sized against the reference computed above, which is deliberately *not*
-    // recomputed — merging is a drawing decision and must not rescale the
-    // bubbles that were already readable.
+    // The reference is deliberately *not* recomputed: merging must not
+    // rescale bubbles that were already readable.
     if let Some(dust) = config
         .bubbles
         .dust_quantity(print_reference)
@@ -257,29 +210,16 @@ pub(super) fn refine_tier(
         tier.slot = merge_dust_clusters(tier.slot, dust, config.bubble_dust_merge_ms);
     }
 
-    // Which bar slot a cluster falls in — the key the regional fold and the
-    // summary both group by, so a fold can never credit one bar with volume
-    // its neighbour traded.
+    // Grouping by bar, so a fold never credits one bar with a neighbour's volume.
     let bar_of = |cluster: &AggressionCluster| {
         timeline
             .locate(cluster.timestamp_ms)
             .map(|position| position.bar_index)
     };
 
-    // The regional fold, above one row: same-side clusters sharing a region
-    // `bubble_region_rows` rows tall, inside one bar, become one bubble
-    // anchored at the region's point of control. After association and after
-    // the dust merge for the same reason those run where they do — folding is
-    // a drawing decision, and by now it moves no evidence and rescales
-    // nothing. The summary below then works at region granularity, because
-    // the fold rewrote each cluster's bucket to its region's lower edge.
-    //
-    // Slots only, never the tape: the live lane draws prints one by one
-    // because it has the room to, and a scalper reads the forming edge from
-    // exactly that granularity — a region there would hold the newest print
-    // hostage to a window that has not closed. The compressed history is
-    // where per-row marks stack into bead necklaces, so the history is where
-    // the fold pays.
+    // Same-side clusters in one `bubble_region_rows`-tall region of one bar
+    // become one bubble at its point of control. Slots only: on the live lane
+    // a region would hold the newest print hostage to an open window.
     if regionalizing {
         let region_width = grouping.bucket_width * Decimal::from(config.bubble_region_rows);
         tier.slot = regionalize_clusters(tier.slot, region_width, config.bubble_region_ms, bar_of);
@@ -294,12 +234,7 @@ pub(super) fn refine_tier(
         }
     }
 
-    // Every bar with prints in its slot gets one mark per price range, the
-    // forming one included: its pie is a running total that grows with each
-    // order, which is how the compressed left side says what is happening now
-    // rather than only what already happened. It is honest because it is
-    // exactly what the bar has taken so far — and the tape beside it still
-    // shows those same prints one by one.
+    // The forming bar is summarized too: its pie is a running total.
     if summarizing {
         tier.slot = summarize_clusters(std::mem::take(&mut tier.slot), bar_of);
     }
@@ -309,11 +244,9 @@ pub(super) fn refine_tier(
 /// Place one tier's marks on the chart, each on the scale its view reads on.
 ///
 /// A native tape volume dot uses its quantity-weighted time and price, with
-/// the open window at NOW. Mixed panes retain the original cell centres;
-/// candle dots remain at their bar's slot centre. A tape dot off the price window keeps a y
-/// outside `[0, 1]` rather than being dropped — the painter clips — so the
-/// candle axis never blanks the tape. It is sized on the reference it is
-/// handed, like any mark.
+/// the open window at NOW; mixed panes use cell centres; candle dots sit at
+/// their bar's slot centre. A tape dot off the price window keeps a y outside
+/// `[0, 1]` (the painter clips), so the candle axis never blanks the tape.
 pub(super) fn tier_primitives(
     marks: TierClusters,
     timeline: &BarTimeline,
@@ -341,9 +274,8 @@ pub(super) fn tier_primitives(
                 .map(|cluster| (cluster, false, summary_reference)),
         )
         .filter_map(|(cluster, live, reference)| {
-            // A tape mark is placed by the live edge it is measured from; a
-            // slot mark by the bar it belongs to. `locate` answers the first,
-            // so a settled mark has to ask for its bar's slot explicitly.
+            // `locate` places by the live edge, so a settled mark asks for
+            // its bar's slot explicitly.
             let x = match (live, dots.is_some()) {
                 (true, false) => timeline.locate(cluster.timestamp_ms)?.normalized,
                 (false, false) => timeline.locate_in_slot(cluster.timestamp_ms)?.normalized,
@@ -375,8 +307,7 @@ pub(super) fn tier_primitives(
         .collect()
 }
 
-/// Place native facts directly from their owner, without materializing another
-/// cluster buffer or checking candle placement rules for every tape cell.
+/// Place native facts directly, without another cluster buffer.
 pub(super) fn native_tape_primitives(
     clusters: impl IntoIterator<Item = AggressionCluster>,
     timeline: &BarTimeline,
@@ -388,8 +319,7 @@ pub(super) fn native_tape_primitives(
         return Vec::new();
     };
     let clusters = clusters.into_iter();
-    // Both callers supply an owned vector or filtered slice. Reserve its upper
-    // bound only once a mark survives, so hidden/empty frames allocate nothing.
+    // Reserve only once a mark survives, so hidden/empty frames allocate nothing.
     let capacity = clusters.size_hint().1.unwrap_or(0);
     let mut primitives = Vec::new();
     for cluster in clusters {
@@ -408,9 +338,7 @@ pub(super) fn native_tape_primitives(
     primitives
 }
 
-/// One frame's lane geometry. Exact execution moments remain per cluster;
-/// locating the same lane endpoints and constructing their Decimal constants
-/// need only happen once, regardless of the number of native tape cells.
+/// One frame's lane geometry, resolved once rather than per tape cell.
 struct TapeExecutionGeometry {
     from: Decimal,
     duration: Decimal,
@@ -443,8 +371,8 @@ impl TapeExecutionGeometry {
         })
     }
 
-    /// Only screen coordinates use floating ratios, after the epoch offset is
-    /// removed in Decimal. Execution moments and every factual field stay exact.
+    /// Floats only for the screen ratio, after the epoch offset is removed in
+    /// Decimal; factual fields stay exact.
     fn x(&self, cluster: &AggressionCluster) -> Option<f64> {
         if window_start(cluster.last_timestamp_ms, self.window_ms) == self.now_window {
             return Some(self.right);
@@ -473,7 +401,6 @@ impl TapeExecutionGeometry {
 /// Native screen positions allow 1e-12 normalized error (under one millionth
 /// of a pixel at 16K). Keep the original Decimal division at clip boundaries,
 /// for extreme off-axis values, or when checked relative arithmetic fails.
-/// Retained tape geometry continues to project its exact facts independently.
 fn screen_fraction(
     approximate: Option<f64>,
     original: impl FnOnce() -> Option<f64>,

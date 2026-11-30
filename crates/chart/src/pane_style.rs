@@ -111,11 +111,10 @@ impl PaneStyle {
         let theme = theme.surface(surface);
         self.theme_time_grid = theme.chart_time_grid;
     }
-    /// The vertical grid this pane shows: the trader's answer where the
-    /// pane, or the window seed it still follows, owns it, otherwise the
-    /// theme's. The same rule [`Self::resolve`] applies, so a layer read, a
-    /// menu, the control plane and the paint agree whether or not `legacy`
-    /// was ever resolved.
+    /// The vertical grid this pane shows: the trader's answer where the pane,
+    /// or the window seed it still follows, owns it, otherwise the theme's. The
+    /// same rule as [`Self::resolve`], so every reader agrees whether or not
+    /// `legacy` was ever resolved.
     pub fn time_grid(&self, legacy: &ChartStyle) -> bool {
         let style = self.authored.unwrap_or(*legacy);
         style

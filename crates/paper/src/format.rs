@@ -1,11 +1,7 @@
 //! How a simulated number, a side and a journal folder are spelled.
 //!
-//! The words every paper surface shares, and the ones the account itself
-//! writes into its acknowledgements and its journal: an exact decimal with
-//! its trailing zeros stripped, a signed point count, `LONG`/`SHORT`, and a
-//! symbol made safe to be a folder name. `app`'s `paper_chrome` re-exports
-//! these beside the colours and widgets it keeps, so the chart and the
-//! journal can never spell the same number two ways.
+//! The words every paper surface shares, so the chart and the journal can never
+//! spell the same number two ways.
 //!
 //! Presentation only: nothing here holds state or reads a clock.
 
@@ -18,11 +14,9 @@ use rust_decimal::Decimal;
 /// HUD, the dock badge and the status cell all describe the same trade.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PositionSummary {
-    /// Which way the position points.
     pub side: Side,
     /// Contracts/units held.
     pub quantity: Decimal,
-    /// Average entry price.
     pub avg_price: Decimal,
     /// Open profit at the current mark; `None` before any mark exists.
     pub open_points: Option<Decimal>,
@@ -81,10 +75,8 @@ pub fn kind_short(kind: EntryKind) -> &'static str {
     }
 }
 
-/// What a working order calls itself in its tag. An entry names its side and
-/// kind, because those are what the accent line cannot say; a protective leg
-/// names its job, because "SELL LMT" over a long is a lie about what it is
-/// waiting to do.
+/// What a working order calls itself in its tag: an entry its side and kind, a
+/// protective leg its job ("SELL LMT" over a long lies about what it waits for).
 pub fn order_line_name(order: &quantick_trading::Order) -> String {
     match order.role {
         OrderRole::Entry => format!("{} {}", side_word_upper(order.side), kind_short(order.kind)),

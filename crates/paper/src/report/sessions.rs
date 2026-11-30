@@ -1,12 +1,9 @@
 //! Sessions: one journal file each, and the ledger's questions about them.
-//!
-//! A session is exactly one file the account wrote — `<stamp>.csv`, or
-//! `<stamp>.rerun-N.csv` when the same tape was traded again — so three
-//! replays of one recording are three sessions, never one. This module names
-//! a session ([`SessionKey`]), says what its file holds ([`SessionInfo`]),
-//! decides which rows a ledger filter keeps ([`LedgerFilter`]) and groups rows
-//! by civil day and then by session ([`group_by_day_and_session`]). The
-//! painting stays in `app`; an operator with no window gets the same answers.
+//! A session is exactly one file the account wrote (`<stamp>.csv`, or
+//! `<stamp>.rerun-N.csv` when the same tape was traded again), so three replays of one
+//! recording are three sessions. This module names a session ([`SessionKey`]), reads
+//! its file ([`SessionInfo`]), filters rows ([`LedgerFilter`]) and groups them by day
+//! and session ([`group_by_day_and_session`]); the painting stays in `app`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -20,27 +17,21 @@ use rust_decimal::Decimal;
 use super::SourceFilter;
 use crate::pnl::{PnlTotal, SymbolPnl};
 
-/// Which trade of a session file — what tags are keyed by. Re-exported so a
-/// caller naming a session's trade needs no second crate for it.
+/// Which trade of a session file, what tags are keyed by.
 pub use quantick_sim::history::TradeRef;
 
-/// One session file, named relative to the trades folder:
-/// `<symbol folder>/<file>.csv`, prefixed with `broker/` for the sibling
-/// broker journal. Stable across restarts and the identifier
-/// the control plane speaks, so it never carries an absolute path.
+/// One session file, named relative to the trades folder: `<symbol folder>/<file>.csv`,
+/// prefixed with `broker/` for the broker journal. Stable across restarts and the
+/// control plane's identifier, so it never carries an absolute path.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SessionKey(Arc<str>);
 
 impl SessionKey {
-    /// Read a key a caller sent. `None` unless it is exactly one symbol
-    /// folder and one `.csv` file name: no absolute path, no `..`, no
-    /// hidden folder — a key can only ever name a file the ledger lists.
-    /// A folder may end in a dot: an MT5 suffix symbol's does (`US30.`,
-    /// which `sanitize_symbol` keeps), and it is the folder the account
-    /// journals to. Windows opens `X./a.csv` as `X/a.csv`, so every edit
-    /// resolves a key to its file and the delete refusal compares files,
-    /// never spellings ([`super::session_edit`]). No part ends in a space,
-    /// which no symbol folder does.
+    /// Read a key a caller sent. `None` unless it is exactly one symbol folder and one
+    /// `.csv` file name: no absolute path, no `..`, no hidden folder. A folder may end in a
+    /// dot (an MT5 suffix symbol such as `US30.`); since Windows opens `X./a.csv` as
+    /// `X/a.csv`, edits compare resolved files, never spellings ([`super::session_edit`]).
+    /// No part ends in a space.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         let relative = text
@@ -61,8 +52,7 @@ impl SessionKey {
         (plain(folder) && plain(file) && csv).then(|| Self(Arc::from(text)))
     }
 
-    /// The key of `path` when it is a session file directly inside a symbol
-    /// folder of `dir`.
+    /// The key of `path` when it is a session file directly inside a symbol folder of `dir`.
     #[must_use]
     pub fn of(dir: &Path, path: &Path) -> Option<Self> {
         let under = |root: &Path| {
@@ -120,8 +110,7 @@ impl SessionKey {
         text.split_once('/').unwrap_or(("", &self.0))
     }
 
-    /// `N` for a `.rerun-N.csv` file — the same tape traded again — else
-    /// `None`.
+    /// `N` for a `.rerun-N.csv` file (the same tape traded again), else `None`.
     #[must_use]
     pub fn rerun(&self) -> Option<u32> {
         let stem = self.parts().1.strip_suffix(".csv")?;
@@ -154,7 +143,6 @@ pub struct SessionInfo {
     pub first_closed_ms: Option<i64>,
     /// Its first entry and its last exit: the span its label writes.
     pub span: Option<(i64, i64)>,
-    /// Each tagged trade's tags.
     pub tags: BTreeMap<TradeRef, Vec<String>>,
 }
 
@@ -183,8 +171,7 @@ impl SessionInfo {
         }
     }
 
-    /// One session read straight from its file under `dir`; `None` when it
-    /// is missing or not a quantick-trades file.
+    /// One session read straight from its file under `dir`; `None` if missing or unreadable.
     #[must_use]
     pub fn read(dir: &Path, key: &SessionKey, live: bool) -> Option<Self> {
         let text = std::fs::read_to_string(key.path(dir)).ok()?;
@@ -196,9 +183,8 @@ impl SessionInfo {
         Some(Self::of(key.clone(), symbol, &parsed, live))
     }
 
-    /// What names this session everywhere - its header in the ledger, the
-    /// search box, the delete confirm and the control plane's listing:
-    /// [`session_title`] of its [`Self::stem`] and its span,
+    /// What names this session everywhere (ledger header, search, delete confirm, control
+    /// plane): [`session_title`] of its [`Self::stem`] and its span,
     /// `Replay · rerun 2 · 12:16–13:56`.
     #[must_use]
     pub fn label(&self, tz: TzOffset) -> String {
@@ -220,17 +206,15 @@ impl SessionInfo {
 }
 
 /// Where one close was journaled: its session file, and which trade of that
-/// file it is. The account records it as it writes the close, so the ledger
-/// never derives it again per frame.
+/// file it is; recorded with the close, never derived again per frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JournaledTrade {
     pub session: SessionKey,
     pub trade: TradeRef,
 }
 
-/// A session's label as the ledger shows it ([`SessionInfo::label`]), and
-/// lowercased once for the search box rather than once per row it is
-/// matched against.
+/// A session's label as the ledger shows it ([`SessionInfo::label`]), lowercased
+/// once for the search box rather than per row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionLabel {
     pub text: String,
@@ -298,7 +282,6 @@ pub fn span_of<'t>(trades: impl IntoIterator<Item = &'t ClosedTrade>) -> Option<
     trades.into_iter().fold(None, widen)
 }
 
-/// `span` stretched to hold `trade`.
 fn widen(span: Option<(i64, i64)>, trade: &ClosedTrade) -> Option<(i64, i64)> {
     Some(
         span.map_or((trade.opened_ms, trade.closed_ms), |(from, to)| {
@@ -375,7 +358,7 @@ impl LedgerQuery {
 }
 
 /// The ledger's filter row: source pills, a civil date span and the search
-/// box. The default keeps everything, which is the ledger as it always was.
+/// box. The default keeps everything.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LedgerFilter {
     pub source: SourceFilter,
@@ -495,9 +478,8 @@ pub fn kept_rows(
         .collect()
 }
 
-/// Every tag in `history` — on saved rows and on the live sessions' trades —
-/// with how many trades carry it, most used first, then by name. What the
-/// tag editor offers to complete.
+/// Every tag in `history`, on saved rows and the live sessions' trades, with how many
+/// trades carry it, most used first, then by name: what the tag editor completes.
 #[must_use]
 pub fn tag_counts(history: &super::LoadedHistory) -> Vec<(String, usize)> {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
@@ -516,14 +498,12 @@ pub fn tag_counts(history: &super::LoadedHistory) -> Vec<(String, usize)> {
     counts
 }
 
-/// One session as a listing reports it: what its file says, and the trades
-/// of it a filter kept.
+/// One session as a listing reports it: its file's facts and the trades a filter kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionSummary<'a> {
     pub info: &'a SessionInfo,
     /// The name, or the default label.
     pub label: String,
-    /// Whether a tab is still journaling to it.
     pub live: bool,
     /// Its trades the filter kept, and their net points.
     pub trades: usize,
@@ -617,8 +597,7 @@ pub struct SessionGroup {
     pub net: Decimal,
     /// The same net in every figure.
     pub pnl: PnlTotal,
-    /// The leading figure alone, as the session row writes it; the day
-    /// above carries the pair.
+    /// The leading figure alone, as the session row writes it.
     pub lead: String,
     /// The sign of the row's leading figure, which its colour follows.
     pub tint: Decimal,
@@ -641,14 +620,11 @@ pub enum SessionRow {
 }
 
 /// Group rows already in ledger order (newest first) by the civil day they
-/// closed on, then by session. Sessions of one day may interleave in time —
-/// three replays of one tape close trades at the same venue times — so a
-/// session collects its rows wherever they fall in the day rather than
-/// splitting at each interleave, and a day collects its rows wherever they
-/// fall in the list: this session's re-runs of a tape that crossed midnight
-/// come back to a day already listed, and must not list it twice. Each
-/// trade carries the reader it is worded by; every net is worded by the
-/// last one, which is the one reader a ledger holds.
+/// closed on, then by session. Sessions of one day may interleave in time (replays
+/// of one tape close trades at the same venue times), so a session collects its rows
+/// wherever they fall in the day, and a day collects its rows wherever they fall in
+/// the list, so a re-run crossing midnight never lists a day twice. Every net is
+/// worded by the last trade's reader, the one reader a ledger holds.
 pub fn group_by_day_and_session<'a>(
     items: impl IntoIterator<Item = (Option<&'a SessionKey>, SymbolPnl<'a>, &'a ClosedTrade)>,
     tz: TzOffset,
@@ -712,13 +688,11 @@ pub fn group_by_day_and_session<'a>(
     days
 }
 
-/// Give each session of `days` its row. Every session a file holds is
-/// headed, even a day's only one, so its trades always say Live or Replay;
-/// one no file holds stays bare. The edit's inline row stands once — in the
-/// newest open day the session closed trades on — because a session spanning days would otherwise put
-/// one rename field (one id, two owners fighting for focus) or one delete
-/// confirm per day. `inline_placed` carries that across every list one
-/// ledger cuts; folded days (`collapsed_days`, by day number) show nothing.
+/// Give each session of `days` its row. Every session a file holds is headed, even a
+/// day's only one; one no file holds stays bare. The edit's inline row stands once, in
+/// the newest open day the session closed trades on, so a multi-day session never gets
+/// two rename fields or delete confirms. `inline_placed` carries that across every
+/// list one ledger cuts; folded days (`collapsed_days`, by day number) show nothing.
 pub fn place_session_rows(
     days: &mut [DayGroup],
     editing: Option<&SessionKey>,

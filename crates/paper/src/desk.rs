@@ -1,19 +1,9 @@
 //! The trading desk: the deciding half of the ticket and the chart gesture.
 //!
-//! [`crate::PaperAccount`] is the money path; this is what stands between a
-//! trader's hand and it. What the ticket's boxes say ([`ticket`]), how far
-//! the ruler is wound ([`ruler`]), what a held key aims ([`cmd`]), which line
-//! or ✕ a press lands on and what it asks for ([`gesture`]), and the words a
-//! bracket leg wears ([`leg_tag`]) — over the plain geometry both the paint
-//! and the press read ([`geometry`]).
-//!
-//! A functional core: the host hands over the frame as values
-//! ([`ChartFrame`], a [`geometry::PriceAxis`]), the desk updates its own
-//! state and answers with the [`ChartCommand`] a press asked for, and the
-//! host carries that out through the account. No toolkit type crosses in
-//! either direction, so every rule here is tested without a window, and the
-//! chart's paint and a second operator's call can only ever read the one
-//! state this holds.
+//! Stands between a trader's hand and [`crate::PaperAccount`], the money path.
+//! A functional core: the host hands over the frame as values ([`ChartFrame`]),
+//! the desk updates its own state and answers with the [`ChartCommand`] a press
+//! asked for, and the host carries that out. No toolkit type crosses in.
 
 use quantick_engine::Side;
 use quantick_trading::{Bracket, EntryKind};
@@ -59,16 +49,8 @@ pub use trade_bar::{
 /// an edit not yet saved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct StrategyEditor {
-    /// Whether the editor window is up.
     pub open: bool,
     /// An edit inside the editor that has not been saved yet.
-    ///
-    /// A name is typed one character at a time and a drag value fires every
-    /// frame it is held; persisting each of those would read, parse and
-    /// rewrite the sidecar - and clone the list into every tab - dozens of
-    /// times for one word, on the UI thread. The edits live in memory and
-    /// the save happens when the editor closes, which is also when the
-    /// trader has finished saying what they meant.
     pub dirty: bool,
     /// Which strategy the editor has open; `None` while the list is empty.
     pub editing: Option<usize>,
@@ -82,10 +64,8 @@ impl StrategyEditor {
         self.editing = selected.or(if count == 0 { None } else { Some(0) });
     }
 
-    /// Opening onto a blank right pane while the list holds strategies is
-    /// an editor that looks broken. Whatever route opened it - the ticket's
-    /// button, or the launch hook, which has no click to carry a choice - it
-    /// opens on the one the ticket is armed with, else the first.
+    /// Never leave a blank right pane while the list holds strategies: open on the
+    /// one the ticket is armed with, else the first.
     pub fn settle_editing(&mut self, selected: Option<usize>, count: usize) {
         if self.editing.is_none() && count != 0 {
             self.editing = Some(selected.unwrap_or(0));
@@ -120,7 +100,6 @@ impl StrategyEditor {
 /// settings and the armed click, the chart gesture and the strategy editor.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Desk {
-    /// The order-entry form, as typed.
     pub ticket: Ticket,
     /// How far the wheel has wound the projected bracket, and each
     /// instrument's step.
@@ -132,7 +111,6 @@ pub struct Desk {
     pub armed: Option<ArmedPlacement>,
     /// The chart gesture's per-frame state.
     pub gesture: Gesture,
-    /// The strategy editor's window state.
     pub strategy_editor: StrategyEditor,
     /// A chart click flipped the P&L switch and the host has not saved it
     /// yet; see [`Self::take_pnl_flip`].
@@ -140,8 +118,7 @@ pub struct Desk {
 }
 
 impl Desk {
-    /// Install cmd-trading settings — the host's fan-out on boot and on a
-    /// change made in any tab (one gesture, one meaning, everywhere).
+    /// Install cmd-trading settings: the host's fan-out on boot and on any tab's change.
     pub fn set_cmd_trading(&mut self, settings: CmdTradingSettings) {
         self.cmd_trading = settings;
         if !settings.enabled {
@@ -171,8 +148,7 @@ impl Desk {
 
     /// Everything the account needs from the ticket for one call.
     ///
-    /// Built per call and never kept: a stored copy would answer for the
-    /// form the trader used to have typed, which is `ReportEnv`'s reason too.
+    /// Built per call and never kept: a stored copy would go stale.
     #[must_use]
     pub fn account_env(&self, account: &PaperAccount, side: Side, price: Decimal) -> AccountEnv {
         AccountEnv {
@@ -203,11 +179,7 @@ impl Desk {
 
     /// The entry button's label for `side`; see [`ticket::entry_label`].
     ///
-    /// The size the press would actually send. The risk-derived quantity
-    /// is written into the field by the ticket, so a toolbar reading the
-    /// field while the dock is closed promised a size the click did not
-    /// send - the button naming one number and the order carrying
-    /// another is the plainest kind of lie this surface can tell.
+    /// Names the size the press would actually send, not what the field reads.
     #[must_use]
     pub fn entry_label(&self, account: &PaperAccount, side: Side) -> String {
         ticket::entry_label(
@@ -232,8 +204,7 @@ impl Desk {
     }
 
     /// Whether a chart click or the report's switch moved the P&L figure
-    /// since the last ask: the host persists and fans it out, as it does a
-    /// pick on the ticket's own switch.
+    /// since the last ask, for the host to persist and fan out.
     pub fn take_pnl_flip(&mut self) -> bool {
         std::mem::take(&mut self.pnl_flipped)
     }
@@ -264,8 +235,6 @@ impl Desk {
         raw_price: f64,
     ) -> Result<bool, String> {
         let price = account.snap(raw_price);
-        // The offsets are read here because an unreadable one is a message
-        // beside the box the trader typed in. Everything after is placement.
         let ticket = self
             .ticket
             .parse_bracket(side, price)
@@ -312,8 +281,7 @@ impl Desk {
                 }
             }
             // The armed click: place at the clicked price and disarm on
-            // success. Stays armed on a rejection — the toast explains where
-            // the order may sit, and the user clicks again.
+            // success; stays armed on a rejection, which the toast explains.
             ChartCommand::PlaceArmed { armed, raw_price } => {
                 if self.place_resting(account, armed.side, armed.kind, raw_price)? {
                     self.armed = None;
@@ -340,29 +308,20 @@ impl Desk {
         if !self.cmd_trading.enabled || !frame.layer_visible {
             return None;
         }
-        // A drawing handle a press would grab, a live quick range, or the
-        // pane's chrome, floating or the canvas's own (`on_chrome`): the
-        // press there is not the aim's, so no label paints over it. The buy
-        // modifier is Shift by default — the very key that levels a channel
-        // corner — so sweeping across a drawn line blinks the aim off for
-        // its grab band, in step with the move cursor the drawings put up.
+        // A drawing handle, a live quick range or the pane's chrome (`on_chrome`) owns
+        // the press, so no label paints over it.
         if frame.canvas_claimed || frame.on_chrome {
             return None;
         }
-        // An armed limit/stop is an intent already stated, with its own
-        // hint on screen; a modifier resting under the hand must not turn
-        // that click into a different order and leave the ticket armed.
+        // An armed limit/stop is an intent already stated: a held modifier must not
+        // turn that click into a different order.
         if self.armed.is_some() {
             return None;
         }
         let axis = axis?;
         let (pointer, side, forced) = match self.gesture.cmd_preview_force {
-            // The harness has no hand; park the pointer mid-chart, or at
-            // the x the hook stated — which is the whole point of a run
-            // capturing where the label rides, so it wins over a stray
-            // real pointer that in such a run is nobody's aim. Measured
-            // across the candles' band, as it always was, and across the
-            // whole plot only where that band has no room (tape only).
+            // The harness has no hand: park the pointer mid-chart, or at the hook's x,
+            // which wins over a stray real pointer. Measured across the candles' band.
             Some(force) => {
                 let band = frame.tag_band();
                 let pointer = match force.x_fraction {
@@ -385,11 +344,8 @@ impl Desk {
         if !frame.aim_area.contains(pointer) {
             return None;
         }
-        // The desk's own furniture outranks the aim, the same way an
-        // annotation does: an ✕ or a bracket handle under the pointer, and
-        // any line a press would grab. Otherwise holding the modifier
-        // while reaching for a stop would rest a new order on top of it,
-        // with the hand cursor promising exactly that.
+        // The desk's own furniture outranks the aim: an ✕, a bracket handle or any
+        // line a press would grab, or the modifier would rest an order on top of it.
         if self
             .gesture
             .control_at(account, pointer, frame.tag_band(), axis)
@@ -409,8 +365,7 @@ impl Desk {
         let env = self.account_env(account, side, price);
         // The size this click would send, read the way the placement reads
         // it: the risk per trade at this price first, then the typed field.
-        // An entry the risk lock refuses sends nothing, so it has no size to
-        // put a worth on.
+        // A refused entry sends nothing, so it has no size.
         let (state, _) = account.risk_sized(side, price, ticket, &env);
         let quantity = if state.blocks_entry(account.risk_settings().lock) {
             None
@@ -440,38 +395,25 @@ impl Desk {
 
     /// Route one frame's pointer to the simulated lines.
     ///
-    /// The answer says whether paper trading owns the gesture this frame —
-    /// the chart must not pan and the drawings must not select under it —
-    /// and carries the command a press asked for, which the host then
-    /// applies to the account.
+    /// The answer says whether paper trading owns the gesture this frame (no pan,
+    /// no drawing selection under it) and carries the command a press asked for.
     pub fn handle_input(
         &mut self,
         account: &PaperAccount,
         frame: &ChartFrame,
         axis: Option<&dyn PriceAxis>,
     ) -> InputOutcome {
-        // Three per-frame facts, in dependency order: whether the layer
-        // paints at all, which tags are open (the aim yields to an open ✕,
-        // so this comes before it), then the cmd preview. All three are
-        // written here, and read by the paint, by the press below and by
-        // `hover_cursor` — one value each, never a formula re-run against a
-        // different pointer.
+        // Three per-frame facts, in dependency order (the aim yields to an open ✕):
+        // written once here and read by the paint, the press and `hover_cursor`.
         self.gesture.layer_visible = frame.layer_visible;
         self.gesture.on_chrome = frame.on_chrome;
         self.gesture.refresh_open_tags(account, frame, axis);
         self.gesture.cmd_preview = self.compute_cmd_preview(account, frame, axis);
 
-        // The ruler. With the aim up, the wheel walks the projected stop and
-        // target out from the pointer, one step per notch, the same distance
-        // on both sides - so what is on screen before the click is the trade
-        // at 1:1, and the trader can see whether that distance is worth
-        // taking. A forced aim is a capture fixture with no hand behind it
-        // and never spends the wheel.
-        // Pressing the wheel puts the ruler away. Only while an aim is up,
-        // so a middle-click anywhere else stays whatever it already was.
-        // Letting go of the aim does too: every trade is sized on its own
-        // chart, and a distance rolled for one must not ride along on the
-        // next order, a market press included.
+        // The ruler: with the aim up, the wheel walks stop and target out from the
+        // pointer one step per notch, the same on both sides (1:1). A forced aim never
+        // spends the wheel. Pressing the wheel, or letting go of the aim, clears it:
+        // a distance rolled for one trade must not ride along on the next.
         let held = self.cmd_trading.enabled && self.cmd_trading.aimed_side(frame.keys).is_some();
         if std::mem::replace(&mut self.gesture.aim_held, held) && !held {
             self.ruler.clear();
@@ -484,8 +426,6 @@ impl Desk {
             self.ruler.step(frame.scroll_y);
             self.ruler.rolled = true;
             self.gesture.scroll_consumed = true;
-            // The aim now carries its bracket; recompute so the paint and
-            // the press read one value rather than two.
             self.gesture.cmd_preview = self.compute_cmd_preview(account, frame, axis);
         }
 
@@ -522,13 +462,10 @@ impl Desk {
         if frame.primary_pressed {
             self.gesture.press_y = None;
         }
-        // An overlay control (a tag's ✕, a bracket handle) takes the press
-        // before *everything*: before the armed click — arming an order must
-        // never eat the ✕ under the pointer — and before the line grab,
-        // which is what made "close this order" read as "drag this order".
-        // The hit is geometric, from this frame's own axis and state: a
-        // pixel rect cached from the last paint goes stale the moment a
-        // live chart autoscales, and the press then slips onto the line.
+        // An overlay control (a tag's ✕, a bracket handle) takes the press before
+        // everything: the armed click must never eat the ✕, nor the line grab steal it.
+        // The hit is geometric from this frame's axis; a rect cached from the last
+        // paint goes stale the moment a live chart autoscales.
         if frame.primary_pressed
             && idle
             && let Some(pointer) = frame.pointer
@@ -541,16 +478,10 @@ impl Desk {
             return InputOutcome::claimed(command);
         }
 
-        // The aimed order. There is no separate target to hit: a label
-        // that rides the pointer can never be landed on — move toward it
-        // and it moves with you — so the *held modifier* is the deliberate
-        // act and the label beside the cursor is the statement of what
-        // this click will do. It is also the *last* claimant on the
-        // canvas: `compute_cmd_preview` has already stood the aim down
-        // wherever an overlay control, a paper line, an armed placement or
-        // an annotation holds the pixel, so a preview existing here means
-        // nothing else wanted this press. A forced aim is a capture
-        // fixture with no hand behind it and never places.
+        // The aimed order: the held modifier is the deliberate act and the label
+        // beside the cursor states what this click does. It is the last claimant:
+        // `compute_cmd_preview` already stood the aim down wherever anything else holds
+        // the pixel. A forced aim never places.
         if frame.primary_pressed
             && idle
             && let Some(preview) = self.gesture.cmd_preview
@@ -564,8 +495,7 @@ impl Desk {
         }
 
         // An armed placement takes the next chart click, anywhere the aim
-        // could live: over candles or the tape lane, which reads the same
-        // price axis. Both ways of resting an order agree on where.
+        // could live: over candles or the tape lane, which reads the same price axis.
         if let Some(armed) = self.armed
             && frame.primary_pressed
             && let Some(pointer) = frame.pointer
@@ -607,8 +537,7 @@ impl Desk {
         }
 
         // Drop: submit the new price; the simulator answers (a rejection
-        // snaps the line back and the toast explains why). Creating a leg
-        // and repricing it are the same command — the bracket is replaced
+        // snaps the line back and the toast explains why); the bracket is replaced
         // wholesale either way.
         if frame.primary_released && !idle {
             return InputOutcome::claimed(self.release(account));

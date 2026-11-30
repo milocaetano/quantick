@@ -1,7 +1,6 @@
 //! What a flow-pane side says about its data: how far it reaches and, on the tape,
 //! whether more is coming. Each side says it in its header plate's tooltip; nothing
 //! is printed inside the chart.
-//!
 //! The clock is the market's, told by the caller, and the status is the word
 //! [`crate::connection_state::Link`] speaks, so a blip the other surfaces keep
 //! quiet about stays quiet here too. The window only shows the result.
@@ -32,7 +31,6 @@ pub fn status_of(link: Link) -> Option<&'static str> {
     }
 }
 
-/// One side's label.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SideLabel {
     clock: String,

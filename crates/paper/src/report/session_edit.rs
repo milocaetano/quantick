@@ -1,16 +1,9 @@
 //! Naming, tagging and deleting a session file — the ledger's three writes.
-//!
 //! A name and tags are append-only comment lines in the session's own file
-//! (`quantick_sim::history` owns their spelling), so an edit never rewrites a
-//! trade row and a crash mid-edit costs at most that one line. A delete moves
-//! the file into `<trades folder>/.deleted/<symbol>/`, which no reader of the
-//! history lists, and refuses any file this app is still writing.
-//!
-//! Every edit first finds the file the filesystem itself would open for the
-//! key and acts on — and compares — that file's own path. A case-insensitive
-//! volume opens `btcusdt/…` as `BTCUSDT/…`, and an 8.3 short name as its long
-//! one, so comparing the caller's spelling would let a second spelling of the
-//! live session past the one refusal that protects it.
+//! (`quantick_sim::history` owns their spelling), so an edit never rewrites a trade row.
+//! A delete moves the file into `<trades folder>/.deleted/<symbol>/` and refuses any
+//! file this app is still writing. Every edit compares the filesystem's own path for
+//! the key, so a case or 8.3 spelling cannot slip the live session past its refusal.
 
 use std::path::{Path, PathBuf};
 
@@ -108,8 +101,7 @@ impl std::fmt::Display for SessionEditError {
     }
 }
 
-/// Where the journal lives and what this app is still writing into it — what
-/// every edit and listing needs from its host.
+/// Where the journal lives and what this app is still writing into it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JournalScope {
     /// The trades folder.
@@ -293,8 +285,7 @@ pub(super) fn resolve(
     if !path.starts_with(&root) {
         return Err(SessionEditError::InvalidKey(key.to_string()));
     }
-    // A link out of the trades folder resolves to no key of it, and is no
-    // session of it either.
+    // A link out of the trades folder resolves to no key of it.
     let own = SessionKey::of(&root, &path)
         .ok_or_else(|| SessionEditError::InvalidKey(key.to_string()))?;
     Ok((

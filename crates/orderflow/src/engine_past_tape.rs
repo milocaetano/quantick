@@ -24,8 +24,7 @@ pub(super) struct ViewAsk {
 
 impl BookEngine {
     /// Hold the native tape's right edge at `end_ms`, or follow live again
-    /// with `None`. The UI tells the engine the instant; nothing here reads
-    /// a clock, and the live frame never depends on it.
+    /// with `None`. Nothing here reads a clock, and the live frame never depends on it.
     pub fn set_tape_end(&mut self, end_ms: Option<i64>) {
         self.view.tape_end_ms = end_ms;
         if end_ms.is_none() {

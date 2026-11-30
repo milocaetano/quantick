@@ -1,10 +1,9 @@
 //! The ticket's typed form: what the trader wrote in the boxes, and what it
 //! says.
 //!
-//! Text in, values out. The boxes are drawn by the host; reading them —
-//! the quantity, the two protective offsets, the stepper, the words the
-//! entry buttons wear — is decided here, so a toolbar, a dock tab and a
-//! second operator reading the same ticket can never read it two ways.
+//! Text in, values out: the host draws the boxes; reading them (quantity,
+//! offsets, stepper, button words) is decided here, so every reader of the
+//! ticket reads it one way.
 
 use quantick_engine::Side;
 use quantick_trading::{Bracket, EntryKind, Position};
@@ -16,7 +15,6 @@ use crate::format::{fmt_decimal, side_word_upper};
 /// The order-entry form, as typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ticket {
-    /// The quantity box.
     pub qty_text: String,
     /// The order type the entry buttons place.
     pub order_type: EntryKind,
@@ -77,8 +75,7 @@ impl Ticket {
                     self.qty_text.trim(),
                 )
             }),
-            // Both boxes or neither: one that does not parse fails the pair,
-            // which is what `ticket_bracket`'s `?` did.
+            // Both boxes or neither: one that does not parse fails the pair.
             offsets: match (
                 parse_offset(&self.stop_offset_text),
                 parse_offset(&self.profit_offset_text),
@@ -90,8 +87,7 @@ impl Ticket {
     }
 
     /// The bracket the ticket's offsets describe, or the complaint about the
-    /// text that does not parse - which the host shows beside the box, after
-    /// the word of the route in force.
+    /// text that does not parse, shown beside the box after the route's word.
     ///
     /// # Errors
     ///
@@ -112,11 +108,8 @@ impl Ticket {
 
     /// Walk the typed quantity by `notches` of `unit`, never below `floor`.
     ///
-    /// The step is the instrument's, not one. A hard-coded 1 is already
-    /// wrong on any instrument whose lot is fractional — a press moved a
-    /// crypto size by a hundred thousand steps — and the floor is the
-    /// instrument's minimum rather than "anything above zero", so the
-    /// steppers can only ever land on a size the venue would take.
+    /// The step is the instrument's (a fixed 1 is wrong for fractional lots), and
+    /// the floor its minimum, so the steppers only land on sizes the venue takes.
     pub fn step_quantity(&mut self, notches: Decimal, unit: Decimal, floor: Decimal) {
         let current = self.quantity_preview().unwrap_or(floor);
         let next = current.saturating_add(notches.saturating_mul(unit));
@@ -163,22 +156,16 @@ impl Ticket {
     }
 }
 
-/// The most characters an entry button's face holds: room for
-/// `SELL 0.0012` or `SELL 999999`. The toolbar sizes both entry buttons from
-/// this one number, so neither moves when the position or the quantity
-/// changes.
+/// The most characters an entry button's face holds (`SELL 0.0012`,
+/// `SELL 999999`); both buttons size from it so neither moves.
 pub const ENTRY_FACE_MAX_CHARS: usize = 11;
 
-/// The entry button's face: the side and the size it would send, nothing
-/// else (`BUY 5`). The close / add / reverse disclosure of [`entry_label`]
-/// lives in the hover, because a face that grows with the position moves
-/// the button out from under the trader's pointer.
+/// The entry button's face: the side and the size it would send (`BUY 5`).
+/// The [`entry_label`] disclosure lives in the hover, so the face never grows
+/// and moves the button from under the pointer.
 ///
-/// A digit of the size is never cut: a face that would pass
-/// [`ENTRY_FACE_MAX_CHARS`] drops the side word first (the button's colour
-/// and slot still say the side), and a size too long even alone shows as
-/// `SELL …` - no partial number a trader could misread - with the whole size
-/// in the hover.
+/// A digit of the size is never cut: past [`ENTRY_FACE_MAX_CHARS`] the side
+/// word goes first, and a size too long even alone shows as `SELL …`.
 #[must_use]
 pub fn entry_face(side: Side, quantity: Option<Decimal>) -> String {
     let word = side_word_upper(side);
@@ -197,11 +184,9 @@ pub fn entry_face(side: Side, quantity: Option<Decimal>) -> String {
 }
 
 /// State-aware entry label: what pressing this side's button would do to
-/// the open `position` — `SELL 1 (closes)`, `SELL 5 (reverses to short 4)`.
-/// Whether a press closes or flips hangs on a quantity field the toolbar
-/// never shows, so the button itself must say. `quantity` is the size the
-/// press would send; the bare side word stands in while there is none — the
-/// click will toast the correction.
+/// the open `position` (`SELL 1 (closes)`, `SELL 5 (reverses to short 4)`),
+/// since the toolbar never shows the quantity field. With no `quantity` the
+/// bare side word stands in.
 #[must_use]
 pub fn entry_label(side: Side, quantity: Option<Decimal>, position: Option<&Position>) -> String {
     let word = side_word_upper(side);
@@ -252,8 +237,7 @@ pub fn parse_offset(text: &str) -> Result<Option<Decimal>, String> {
 }
 
 /// A protective price the ticket's offset away from the average entry:
-/// the losing side for a stop, the winning side for a target. A long's
-/// stop and a short's target sit below the entry; the other two above.
+/// losing side for a stop, the winning side for a target.
 #[must_use]
 pub fn offset_price(position: &Position, offset: Decimal, stop: bool) -> Decimal {
     let below = (position.side == Side::Buy) == stop;

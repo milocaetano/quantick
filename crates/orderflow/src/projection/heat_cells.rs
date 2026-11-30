@@ -119,8 +119,8 @@ pub(super) fn finish_with_priority(
     let dropped = drafts.len().saturating_sub(config.max_visible_cells);
     if dropped > 0 {
         // Select the retained prefix before sorting it. The original position
-        // breaks equal ranks exactly as the stable full sort did, so ties at
-        // the cap preserve side, geometry and carried/observed provenance.
+        // breaks equal ranks, so ties at the cap preserve side, geometry and
+        // carried/observed provenance.
         let mut ranked: Vec<_> = drafts.into_iter().enumerate().collect();
         let rank = |a: &(usize, DraftCell), b: &(usize, DraftCell)| {
             (current_first && !a.1.current_book)

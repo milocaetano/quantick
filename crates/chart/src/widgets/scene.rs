@@ -121,7 +121,6 @@ impl WidgetScene {
         self.prims.push(ScenePrim::Text(run));
     }
 
-    /// One cell at `at`.
     pub fn cell(&mut self, at: [f32; 2], cell: &WidgetCell, align: Align) {
         self.text(at, &cell.text, cell.token, align);
     }

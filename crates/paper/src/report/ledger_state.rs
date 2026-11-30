@@ -1,12 +1,8 @@
 //! What the Trades ledger keeps between frames, without its painting.
-//!
-//! The view — the filter row and the sessions folded shut — and the session
-//! layer's gestures: the session row F2 and Del act on, the saved trade the
-//! tag strip edits, a rename or delete waiting on its inline row, the strip's
-//! text and the filter's cut of the saved rows. The window paints this state
-//! and turns clicks and keys into [`SessionPress`]es; the control plane sets
-//! and reads the view through [`LedgerView::apply`]. Every decision about it
-//! lives here, a test away from a window.
+//! The view (the filter row and folded sessions) and the session layer's gestures:
+//! the focused session row, the saved trade the tag strip edits, a pending rename or
+//! delete, and the filter's cut of the saved rows. The window paints this state and
+//! turns input into [`SessionPress`]es; the control plane uses [`LedgerView::apply`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -165,9 +161,7 @@ pub struct LedgerState {
     pub focused: Option<SessionKey>,
     /// A rename or a delete waiting on its inline row.
     pub edit: Option<LedgerEdit>,
-    /// The edit just started: its inline row takes the keyboard when next
-    /// drawn, once. A trader who then clicks away keeps the edit and gets
-    /// the keyboard back.
+    /// The edit just started: its inline row takes the keyboard once, when next drawn.
     pub focus_edit: bool,
     /// The tag strip's text and the trade it was opened for.
     pub tag_text: Option<(SessionKey, TradeRef, String)>,
@@ -178,10 +172,9 @@ pub struct LedgerState {
 }
 
 impl LedgerState {
-    /// The folder was read again. The cut and the completions go stale, and
-    /// a session the read no longer holds — deleted here, in another tab, by
-    /// the control plane or by hand — leaves the focus, the selection, an
-    /// open edit, the tag strip and the folds, so nothing acts on it again.
+    /// The folder was read again: the cut and the completions go stale, and a session
+    /// the read no longer holds leaves the focus, the selection, an open edit, the tag
+    /// strip and the folds, so nothing acts on it again.
     pub fn reloaded(&mut self, history: &LoadedHistory) {
         self.cut = None;
         self.known_tags = tag_counts(history);
@@ -206,12 +199,9 @@ impl LedgerState {
         }
     }
 
-    /// Cut the saved rows for the filter in force, unless the standing cut
-    /// was made for this filter in this timezone with as many of `live`'s
-    /// closes. The labels are built once per cut and serve the rows and the
-    /// live trades alike; a close since the folder was read stretches its
-    /// session's span, so the header, the search and the delete confirm
-    /// name it the same way.
+    /// Cut the saved rows for the filter in force, unless the standing cut matches this
+    /// filter, timezone and count of `live`'s closes. Labels are built once per cut; a
+    /// close since the folder was read stretches its session's span so every surface agrees.
     pub fn ensure_cut(
         &mut self,
         history: Option<&LoadedHistory>,
@@ -297,17 +287,15 @@ impl LedgerState {
         }
     }
 
-    /// A trade row was selected: F2 and Del no longer act on a session row
-    /// picked before it, and never on the trade's own session — rename and
-    /// delete belong to the session row.
+    /// A trade row was selected: F2 and Del no longer act on a session row picked
+    /// before it, nor on the trade's own session.
     pub fn trade_selected(&mut self) {
         self.focused = None;
     }
 
     /// The rows were cut; `placed` says whether they hold the edit's inline
-    /// row. An edit whose row is nowhere — its day folded, its session
-    /// filtered away or past the revealed pages — is cancelled: nothing may
-    /// wait on a row the trader cannot reach.
+    /// row. An edit whose row is unreachable (folded, filtered away or past the
+    /// revealed pages) is cancelled.
     pub fn edit_placed(&mut self, placed: bool) {
         if !placed {
             self.edit = None;
@@ -355,9 +343,8 @@ impl LedgerState {
     }
 
     /// The trade the tag strip edits, and its tags as its file holds them.
-    /// `live` is the selected live trade's journal entry — `Some(None)` for
-    /// a live trade no file holds, which has nothing to tag — and `None`
-    /// leaves the saved selection to answer.
+    /// `live` is the selected live trade's journal entry (`Some(None)` for one no file
+    /// holds, with nothing to tag); `None` leaves the saved selection to answer.
     #[must_use]
     pub fn tag_target(
         &self,
@@ -378,10 +365,8 @@ impl LedgerState {
         Some((key, trade, tags))
     }
 
-    /// What F2 (`rename`) or Del asks for. Both act on the focused session
-    /// only — never on a selected trade's, since rename and delete belong to
-    /// the session row; Del on a session in `live` asks for nothing — a tab
-    /// is still writing it.
+    /// What F2 (`rename`) or Del asks for, on the focused session only, never a selected
+    /// trade's; Del on a session in `live` asks for nothing, as a tab is still writing it.
     #[must_use]
     pub fn key_press(
         &self,

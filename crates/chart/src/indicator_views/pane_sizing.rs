@@ -1,35 +1,18 @@
-//! What one indicator pane asks the layout for, and the floors every ask is
-//! held to. The layout that shares the chart's height between the candles
-//! and the panes lives with the window; the heights it is shared in live
-//! here.
+//! What one indicator pane asks the layout for, and the floors every ask is held to;
+//! the layout that shares the chart's height lives with the window.
 
-/// Fraction of the chart's height each indicator pane takes (plan §4.3:
-/// fixed fraction v1, draggable dividers later).
+/// Fraction of the chart's height each indicator pane takes.
 pub const PANE_HEIGHT_FRAC: f32 = 0.20;
 
-/// Shortest a pane may be drawn and still be read.
-///
-/// Added up rather than guessed, from what a pane actually has to fit:
-///
-/// | Piece | Pixels |
-/// | --- | --- |
-/// | Title + live value row (`PANE_LABEL_FONT_PX` + its inset, top and bottom) | 28 |
-/// | Two axis labels: `AXIS_LABEL_MIN_GAP_PX` between, `AXIS_LABEL_EDGE_MARGIN_PX` clear of each edge | 32 |
-/// | Curve amplitude worth reading a shape from | 40 |
-///
-/// A hundred pixels. Below it the labels start dropping out and the trace has
-/// nowhere to move, so the pane is chrome with a squiggle in it — and the
-/// honest move is to stop drawing the curve and say so (the app's
-/// `PaneSlot::collapsed`) rather than to draw something unreadable.
-///
-/// The number matters: at the smallest window the app allows, three panes come
-/// to about 81 px each, so a floor set below that would never bite and this
-/// whole rule would be dead code.
+/// Shortest a pane may be drawn and still be read: title + live value row (28 px),
+/// two axis labels with their gaps (32 px) and a readable curve amplitude (40 px).
+/// Below it the pane collapses (the app's `PaneSlot::collapsed`) rather than draw an
+/// unreadable curve. At the smallest window three panes get about 81 px each, so a
+/// lower floor would never bite.
 pub const MIN_PANE_HEIGHT_PX: f32 = 100.0;
 
-/// Height of a collapsed pane: one row, enough for its name and its live
-/// value. Never zero — a pane that vanished would be an indicator the user
-/// added and the chart silently dropped.
+/// Height of a collapsed pane: one row, enough for its name and its live value.
+/// Never zero, or an indicator the user added would silently vanish.
 pub const COLLAPSED_PANE_HEIGHT_PX: f32 = 20.0;
 
 /// What decides one pane's height.
@@ -38,8 +21,7 @@ pub enum PaneSizing {
     /// The layout decides: a share of the band, floored, collapsing when the
     /// band cannot hold it.
     Auto,
-    /// The user dragged this pane's divider to a height in pixels. Still
-    /// floored — a drag cannot produce a pane too short to read either.
+    /// The user dragged this pane's divider to a height in pixels; still floored.
     Manual(f32),
     /// The user collapsed it by hand. Stays collapsed however much room
     /// appears, until they expand it again.

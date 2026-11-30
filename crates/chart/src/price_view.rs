@@ -1,13 +1,9 @@
 //! Manual price-axis control (vertical pan, zoom and orientation).
-//!
-//! By default the price axis auto-fits the visible bars. Once the user drags the
-//! chart vertically (pan) or drags the price gutter (zoom), the axis switches to
-//! an explicit `(lo, hi)` range that holds as new bars arrive — TradingView
-//! behaviour — until reset back to auto-fit. The view also owns which way up
-//! the chart is: an expanding drag that flattens the bars past
-//! [`FLIP_SPAN_FACTOR`] flips it upside down, and the axis menu's
-//! "Inverted chart" toggle flips it outright. This is the pure state behind
-//! all of that, unit-tested in CI.
+//! By default the price axis auto-fits the visible bars. A vertical drag (pan)
+//! or a gutter drag (zoom) switches it to an explicit `(lo, hi)` range that
+//! holds as new bars arrive until reset. The view also owns which way up the
+//! chart is: an expanding drag past [`FLIP_SPAN_FACTOR`] or the axis menu's
+//! "Inverted chart" toggle flips it.
 
 pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR};
 use crate::geometry::PriceScale;
@@ -28,13 +24,11 @@ pub struct PriceView {
 }
 
 impl PriceView {
-    /// A view that auto-fits the visible bars.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Whether the axis is auto-fitting (not under manual control).
     #[must_use]
     pub fn is_auto(&self) -> bool {
         self.manual.is_none()
@@ -76,7 +70,6 @@ impl PriceView {
             .is_some_and(|price| self.centre_on(price, auto))
     }
 
-    /// Whether the chart is upside down.
     #[must_use]
     pub fn is_inverted(&self) -> bool {
         self.inverted
@@ -105,13 +98,9 @@ impl PriceView {
         PriceScale::from_range(lo, hi, top, bottom).with_inverted(self.inverted)
     }
 
-    /// Return to auto-fitting the visible bars.
-    ///
-    /// Framing only: an upside-down chart double-clicked back to auto-fit
-    /// stays upside down. Orientation is a standing choice with doors of its
-    /// own — the axis menu's toggle and the opposite drag — and a reset that
-    /// also turned the chart over would make the panic gesture mean two
-    /// things at once.
+    /// Return to auto-fitting the visible bars. Framing only: orientation is a
+    /// standing choice with doors of its own, and a reset that also turned the
+    /// chart over would make the panic gesture mean two things at once.
     pub fn reset(&mut self) {
         self.manual = None;
     }
@@ -160,15 +149,12 @@ impl PriceView {
     /// auto-fit spans flips the chart upside down instead of shrinking it
     /// further.
     ///
-    /// Below the threshold an expanding drag walks *up to* it, never through:
-    /// however fast the flick, the chart flattens first and turns over on the
-    /// next pull, so the flip always lands where nothing legible is left to
-    /// mirror — the documented [`FLIP_SPAN_FACTOR`] contract. After a flip
-    /// the boundary is parked until a real contraction re-arms it
-    /// ([`FLIP_REARM_FRACTION`]), so a hand tremor at the threshold cannot
-    /// strobe the orientation. A window some other gesture already pushed
-    /// wider (the wheel zooms without a ceiling) keeps its span and only
-    /// turns over: snapping it back to the threshold would jump.
+    /// An expanding drag walks *up to* the threshold, never through, so the
+    /// flip lands where nothing legible is left to mirror. After a flip the
+    /// boundary is parked until a real contraction re-arms it
+    /// ([`FLIP_REARM_FRACTION`]), so a tremor cannot strobe the orientation. A
+    /// window some other gesture already pushed wider (the wheel has no
+    /// ceiling) keeps its span and only turns over.
     pub fn drag_zoom(&mut self, factor: f64, auto: (f64, f64)) {
         self.drag_zoom_against(factor, auto, auto.1 - auto.0);
     }
@@ -181,11 +167,9 @@ impl PriceView {
         if factor <= 0.0 || !factor.is_finite() {
             return;
         }
-        // The boundary zone: at 99% of the threshold and beyond the chart is
-        // equally flat, so this one band is both where an expanding drag
-        // flips and what a contraction must leave to re-arm — and comparing
-        // against the zone rather than the exact threshold keeps a span the
-        // cap parked one float ulp short of it from missing the flip.
+        // The boundary zone: from 99% of the threshold the chart is equally
+        // flat, so this band is both where a drag flips and what a contraction
+        // must leave to re-arm; it also catches a span parked one ulp short.
         let flip_zone = reference_span * FLIP_SPAN_FACTOR * FLIP_REARM_FRACTION;
         if factor <= 1.0 || reference_span <= 0.0 {
             // Contracting: a plain zoom — and once the span drops back out

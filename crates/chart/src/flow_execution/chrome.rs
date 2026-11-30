@@ -51,9 +51,8 @@ pub fn flow_chrome_layout(
     }
 }
 
-/// Keep optional chrome at its preferred header position. The caller reserves
-/// indicator chips and the position HUD above that position. A collision or
-/// incomplete fit omits chrome; searching lower would cover candles or price lines.
+/// Keep optional chrome at its preferred header position. A collision or incomplete
+/// fit omits chrome; searching lower would cover candles or price lines.
 pub fn place_flow_chrome(
     area: FlowBounds,
     panel: FlowBounds,

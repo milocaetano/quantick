@@ -1,9 +1,8 @@
 //! Past tape groups, retaining the partition already drawn by the pane.
 //!
-//! Stable native panes carry one factual display history between live and
-//! past. New facts use a cold causal pass over their fetch block; retained
-//! groups survive view transforms. Other panes keep the existing frozen
-//! block cache on the window's grid, rebuilt when its display epoch changes.
+//! Stable native panes carry one display history between live and past;
+//! other panes keep a frozen block cache on the window's grid, rebuilt when
+//! its display epoch changes.
 
 use std::collections::BTreeMap;
 
@@ -40,8 +39,7 @@ impl PastEpoch {
     }
 }
 
-/// Per-pane past history. Stable native panes transfer their live groups;
-/// other panes use an independent cache of frozen blocks.
+/// Per-pane past history.
 #[derive(Debug, Default)]
 pub struct PastTapeMemory {
     epoch: Option<PastEpoch>,
@@ -63,8 +61,7 @@ struct BlockInputs<'a> {
 }
 
 impl TapeDotMemory {
-    /// The same offscreen budget follows stable groups back to live. A held
-    /// unchanged frame needs no bucket walk.
+    /// The same offscreen budget follows stable groups back to live.
     pub(super) fn trim_history(&mut self, view: TapeDotView, changed: bool) {
         let Some(block_ms) = self.retained_bucket_ms else {
             return;
@@ -89,10 +86,9 @@ impl PastTapeMemory {
         })
     }
 
-    /// The frame at `view.now_ms`, a past instant, from `facts` — the
-    /// native facts of `tape`'s blocks. A block the facts do not cover yet
-    /// (the worker still answering an older end) is drawn once they do. A
-    /// frozen block is drawn only while the retained tape holds all of it.
+    /// The frame at `view.now_ms`, a past instant, from `facts`, the native
+    /// facts of `tape`'s blocks. A block the facts do not cover yet is drawn
+    /// once they do; a frozen block only while the retained tape holds all of it.
     #[allow(clippy::too_many_arguments)]
     pub fn project(
         &mut self,
@@ -139,8 +135,7 @@ impl PastTapeMemory {
         for index in first..=last {
             let start = index.saturating_mul(block_ms);
             let end = start.saturating_add(block_ms);
-            // Eviction that reached into a frozen block left it holding prints
-            // the tape no longer has: it goes, and the facts settle what is left.
+            // A frozen block eviction reached into goes; the facts settle the rest.
             let whole = tape.retained_from_ms.is_some_and(|from| start >= from);
             if !whole {
                 self.blocks.remove(&index);
@@ -201,9 +196,8 @@ impl PastTapeMemory {
     }
 }
 
-/// One cold causal pass over one block, at the pixels-per-ms the window is
-/// drawn at: every native window in it closes by its end, so every group is
-/// settled.
+/// One cold causal pass over one block, at the window's pixels-per-ms; every
+/// group comes out settled.
 fn settle_block(
     facts: &[AggressionPrimitive],
     start: i64,

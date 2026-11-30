@@ -1,12 +1,9 @@
 //! The best ask and the best bid as stepped lines on the tape, read from the
 //! history's recorded top of the book ([`BboTrail`]).
 //!
-//! A line holds its price until the top moves, then steps straight up or
-//! down to the new one. It breaks wherever there is no top to draw: a gap, a
-//! new generation, an empty side. The stretch the live book is carried past
-//! its last confirmation ([`BookCarry`](super::BookCarry)) is its own line,
-//! flagged [`carried`](BboLine::carried) so the painter dims it as it dims
-//! the carried bands.
+//! A line holds its price until the top moves, then steps; it breaks at a gap,
+//! a new generation or an empty side. The carried stretch is its own line,
+//! flagged [`carried`](BboLine::carried) so the painter dims it.
 
 use rust_decimal::Decimal;
 
@@ -22,7 +19,6 @@ pub type StepPoint = (i64, Decimal);
 /// horizontal then a vertical leg per change of the price.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BboLine<P> {
-    /// Bid for the best bid, ask for the best ask.
     pub side: RestingSide,
     /// Past the last confirmation, carried to the live edge.
     pub carried: bool,
@@ -81,7 +77,6 @@ impl BboLine<StepPoint> {
     }
 }
 
-/// Whether step vertices cover any time at all.
 fn spans_time(points: &[StepPoint]) -> bool {
     matches!((points.first(), points.last()), (Some(first), Some(last)) if first.0 < last.0)
 }
@@ -216,13 +211,10 @@ pub fn past_bbo_lines(
 }
 
 /// How far, in screen pixels, a side's stroke centre sits from its true
-/// price: outward, away from the spread, by half the stroke. The ask's
-/// stroke then lies wholly on the far side of the ask and the bid's wholly on
-/// the far side of the bid, so the two strokes meet at most edge to edge —
-/// adjacent when the spread is under a pixel or zero, never overlapping, never
-/// crossing a true price inward — and a wide spread only gains the half
-/// stroke. `high_price_up` is the axis's orientation: the ask is above the
-/// bid unless the chart is inverted.
+/// price: outward, away from the spread, by half the stroke, so the two
+/// strokes meet at most edge to edge and never cross a true price inward.
+/// `high_price_up` is the axis's orientation: the ask is above the bid unless
+/// the chart is inverted.
 #[must_use]
 pub fn bbo_outward_offset_px(side: RestingSide, stroke_px: f32, high_price_up: bool) -> f32 {
     let away_is_up = (side == RestingSide::Ask) == high_price_up;

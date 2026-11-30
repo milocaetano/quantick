@@ -1,23 +1,16 @@
 //! Fitting a ledger line into the width it is given.
-//!
-//! Every ledger line has a left-anchored part and a right-anchored part, and
-//! a narrow panel makes the two meet. The right part carries the result (a
-//! trade's P&L, a day's net), so it is placed first and the left part gets
-//! what is left: optional pieces drop, then the left text is elided with a
-//! visible `…`. The result is preserved whenever it fits; otherwise it is visibly elided.
-//! The two parts never overlap.
-//!
-//! Widths come from a `measure` the caller supplies - the painter's text
-//! layout in the app, a character count in a test - so the decision is the
-//! same one whatever draws it.
+//! Every ledger line has a left part and a right part that a narrow panel makes meet.
+//! The right part carries the result, so it is placed first and the left gets what is
+//! left: optional pieces drop, then the left text is elided with a visible `…`. The
+//! parts never overlap. Widths come from a caller-supplied `measure`, so the decision
+//! is the same whatever draws it.
 
 /// The separator between the facts on one ledger line.
 pub const FACT_SEPARATOR: &str = " · ";
 
-/// Cut `text` to `budget` characters, marking the cut with `…` so a
-/// shortened exit reason can never be read as a complete one. Below the
-/// ellipsis plus one character there is nothing honest left to say, so the
-/// text is dropped entirely rather than reduced to a lone `…`.
+/// Cut `text` to `budget` characters, marking the cut with `…` so a shortened exit
+/// reason never reads as complete. Below the ellipsis plus one character the text
+/// is dropped entirely.
 pub fn elide_tail(text: &str, budget: usize) -> String {
     if text.chars().count() <= budget {
         return text.to_owned();
@@ -32,8 +25,7 @@ pub fn elide_tail(text: &str, budget: usize) -> String {
 
 /// The longest form of `text` - whole, else elided by [`elide_tail`] - that
 /// `measure` puts within `width`. Empty when not even two characters fit.
-/// A form only narrows as its budget shrinks, so the budget is found by
-/// bisection: a handful of measures per call, never one per character.
+/// Found by bisection, since a form only narrows as its budget shrinks.
 pub fn elide_to_width(text: &str, width: f32, measure: impl Fn(&str) -> f32) -> String {
     let fits = |budget| measure(&elide_tail(text, budget)) <= width;
     let (mut lo, mut hi) = (0, text.chars().count());
@@ -51,9 +43,8 @@ pub fn elide_to_width(text: &str, width: f32, measure: impl Fn(&str) -> f32) -> 
     elide_tail(text, lo)
 }
 
-/// The first fact of a ` · `-separated readout: the headline figure (money
-/// where a point value is known, else points), without the qualifiers after
-/// it that a narrow panel can do without.
+/// The first fact of a ` · `-separated readout: the headline figure (money where a
+/// point value is known, else points) without its qualifiers.
 pub fn first_fact(text: &str) -> &str {
     text.split(FACT_SEPARATOR).next().unwrap_or(text)
 }
@@ -79,9 +70,8 @@ pub struct FittedLine {
 /// `lefts` and `rights` are each part's forms, longest first. The left part
 /// gives way before the right does: every left form is tried against the
 /// full right before the right falls back to a shorter form. When no pair
-/// fits, the shortest right is elided only if it alone exceeds the width,
-/// and the shortest left is elided
-/// into what remains. An empty right needs no gap.
+/// fits, the shortest right is elided only if it alone exceeds the width, and the
+/// shortest left is elided into what remains. An empty right needs no gap.
 pub fn fit_line(
     width: f32,
     gap: f32,
@@ -245,14 +235,12 @@ pub struct TradeRowFit {
 }
 
 /// Fit a trade row into `width`, never cutting a price, the instrument or
-/// the clock at any docked width. Line one keeps side, size and the whole
-/// route; when the lead
-/// cannot stand beside them it moves to line two's right and the qualifier
-/// gives way to it. Line two cuts the reason at its end, then drops it,
-/// then drops the duration (a figure goes whole or not at all), then drops
-/// the qualifier. Only a font no docked width holds marks the exit price
-/// "…" (the entry stays) and then elides side and size.
-/// `head(i, text)` measures line one's piece `i`, the lead at 2; `detail`
+/// the clock at any docked width. Line one keeps side, size and the whole route; when
+/// the lead cannot stand beside them it moves to line two's right and the qualifier
+/// gives way to it. Line two cuts the reason at its end, then drops it, then the
+/// duration (a figure goes whole or not at all), then the qualifier. Only a font no
+/// docked width holds marks the exit price "…" (the entry stays), then elides side
+/// and size. `head(i, text)` measures line one's piece `i`, the lead at 2; `detail`
 /// measures line two's piece `i`, the qualifier at 5.
 pub fn fit_trade_row(
     width: f32,
@@ -271,8 +259,7 @@ pub fn fit_trade_row(
         (vec![text.head.to_owned(), full], lead.to_owned())
     } else {
         let entry = text.route.split_once(" → ").map(|(entry, _)| entry);
-        // Past any docked width (an enlarged font) the exit price yields to
-        // a marked "…", never silently: the entry always stays.
+        // Past any docked width the exit price yields to a marked "…"; the entry stays.
         let short = entry.map(|entry| format!("  {entry} → …"));
         let route = if words(&full) <= width {
             full

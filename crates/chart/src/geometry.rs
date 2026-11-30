@@ -1,13 +1,9 @@
 //! Pure chart geometry: mapping bars to pixel positions.
 //!
-//! This module has no dependency on egui, so the coordinate math — price → y,
-//! bar index → x, auto-scaling to the visible range — is unit-testable in CI
-//! without a display. The egui layer ([`crate::app`]) only turns these
-//! positions into shapes.
-//!
-//! Prices are `Decimal` in the engine for exact arithmetic; here, at the display
-//! boundary, they become `f64` (pixels are floating-point and determinism no
-//! longer applies once we're drawing).
+//! No dependency on egui, so the coordinate math (price to y, bar index to x,
+//! auto-scaling) is unit-testable without a display. Prices are `Decimal` in
+//! the engine and become `f64` here, at the display boundary, where
+//! determinism no longer applies.
 
 use quantick_engine::Bar;
 use rust_decimal::prelude::ToPrimitive as _;
@@ -30,11 +26,8 @@ pub fn to_f64(price: rust_decimal::Decimal) -> f64 {
 
 /// Vertical price → y-pixel mapping, auto-scaled to a price range.
 ///
-/// `hi` maps to `top` (smaller y, screen coordinates grow downward) and `lo`
-/// maps to `bottom` — unless the scale is [inverted](Self::with_inverted),
-/// when low prices ride at the top: the trader's upside-down view. Orientation
-/// lives here, at the one place price becomes pixels, so every layer reading
-/// this scale turns over together and none can be flipped alone.
+/// `hi` maps to `top` (screen y grows downward) and `lo` to `bottom`, unless the
+/// scale is [inverted](Self::with_inverted); every layer reading it turns over together.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PriceScale {
     lo: f64,
@@ -46,8 +39,7 @@ pub struct PriceScale {
 
 impl PriceScale {
     /// Auto-scale to the high/low range of `bars` (and the forming `partial`),
-    /// padded by `pad_frac` of the range on each side so candles don't touch the
-    /// edges. Returns `None` if there is nothing to scale.
+    /// padded by `pad_frac` of the range on each side. `None` if there is nothing to scale.
     #[must_use]
     pub fn auto<'a>(
         bars: impl IntoIterator<Item = &'a Bar>,
@@ -98,8 +90,7 @@ impl PriceScale {
     }
 
     /// A scale over an explicit `[lo, hi]` price range mapped to `[top, bottom]`
-    /// pixels. Used when the price axis is under manual pan/zoom rather than
-    /// auto-fitting the visible bars.
+    /// pixels, for a price axis under manual pan/zoom.
     #[must_use]
     pub fn from_range(lo: f64, hi: f64, top: f32, bottom: f32) -> Self {
         // Guard against a reversed or zero span.
@@ -118,31 +109,20 @@ impl PriceScale {
     }
 
     /// The same scale turned upside down when `inverted`: `lo` maps to `top`
-    /// and `hi` to `bottom`. `(lo, hi)` stay ordered as prices — orientation
-    /// is how the range meets the screen, not a property of the range.
+    /// and `hi` to `bottom`; `(lo, hi)` stay ordered as prices.
     #[must_use]
     pub fn with_inverted(mut self, inverted: bool) -> Self {
         self.inverted = inverted;
         self
     }
 
-    /// Whether low prices ride at the top of the pane.
     #[must_use]
     pub fn is_inverted(&self) -> bool {
         self.inverted
     }
 
-    /// Pixels per unit of price, computed from the f64 range directly.
-    ///
-    /// Positive either way up: orientation never changes the density, and the
-    /// consumers (row heights, LOD ladders) want a size, not a direction.
-    ///
-    /// Never derive this by subtracting two `y()` values: `y` returns f32,
-    /// and at an index-future price the pixel position of price 0 sits a
-    /// million pixels off-screen, where f32's resolution is 0.0625px — the
-    /// difference of two such values is rounding noise, not a density
-    /// (`y(0) - y(0.01)` blinked between 0.000 and 0.062 with every pan,
-    /// and took the footprint's whole LOD ladder with it).
+    /// Pixels per unit of price, positive either way up. Never derive it from two
+    /// `y()` values: at an index-future price f32 resolves only 0.0625 px.
     #[must_use]
     pub fn px_per_price(&self) -> f64 {
         let span = self.hi - self.lo;
@@ -152,7 +132,6 @@ impl PriceScale {
         f64::from(self.bottom - self.top) / span
     }
 
-    /// The y-pixel for `price`.
     #[must_use]
     pub fn y(&self, price: f64) -> f32 {
         let span = self.hi - self.lo;
@@ -170,11 +149,7 @@ impl PriceScale {
     /// The screen band covering the price interval between `a` and `b`
     /// (either order): `(top_y, bottom_y)` with `top_y <= bottom_y`,
     /// whichever way up the scale is.
-    ///
-    /// The one way to turn two prices into a rect's vertical edges.
-    /// Hand-rolling `(y(hi), y(lo))` reads correctly upright and produces a
-    /// negative — silently dropped — rect upside down, which is how three
-    /// layers vanished the first time the chart flipped.
+    /// Hand-rolled `(y(hi), y(lo))` gives a negative, silently dropped rect upside down.
     #[must_use]
     pub fn band(&self, a: f64, b: f64) -> (f32, f32) {
         let ya = self.y(a);
@@ -207,15 +182,10 @@ impl PriceScale {
 
 /// The price window to draw a frame with, given what is in view.
 ///
-/// Normally that is [`PriceScale::auto`] over the visible bars and, with the
-/// tape on, the `tape` price range its window covers, so the live price never
-/// leaves the axis while the candles are panned elsewhere. When the view
-/// holds none of them — a rebuild re-cut the series under a panned viewport,
-/// or the user panned into the empty space past the newest bar — the chart
-/// still has to read as a chart, with its axis, its tape and its badges, so
-/// the window falls back to `last` (the previous frame's, so the axis holds
-/// still instead of jumping) and then to the newest bar of the series. `None`
-/// only when there is no data anywhere to scale to.
+/// Normally [`PriceScale::auto`] over the visible bars and the `tape` price
+/// range, so the live price never leaves the axis. When the view holds none of
+/// them, it falls back to `last`, so the axis holds still, then to the newest
+/// bar. `None` only when there is no data anywhere.
 #[must_use]
 pub fn price_window<'a>(
     visible: impl IntoIterator<Item = &'a Bar>,
@@ -235,14 +205,11 @@ pub fn price_window<'a>(
 ///
 /// Where the tape's prints traded and the last traded price, padded like
 /// [`price_window`]: no bar range enters it, so the axis follows the tape
-/// rather than the candles the pane no longer draws, and a last price past
-/// the prints still drags the axis with it. With no print on the tape the
-/// previous frame's window `last` holds while its radius-safe interior contains
-/// the recent prices. It refits after a margin breach or a contraction to half
-/// the prior useful span. With no recent prints it holds until the latest
-/// price breaches that margin; without a prior window, use the last price alone.
-/// `min_padding_px` reserves room for the largest tape dot without moving its
-/// centre away from its factual price. Zero keeps the standard five-percent fit.
+/// rather than the candles. The previous frame's window `last` holds while its
+/// radius-safe interior contains the recent prices, refitting after a margin
+/// breach or a contraction to half the prior useful span; without a prior
+/// window, the last price alone. `min_padding_px` reserves room for the largest
+/// tape dot without moving its centre off its factual price; zero keeps the five-percent fit.
 #[must_use]
 pub fn tape_price_window(
     tape: Option<(f64, f64)>,
@@ -301,10 +268,8 @@ pub fn tape_price_window(
     Some(PriceScale::from_range(lo - pad, hi + pad, top, bottom))
 }
 
-/// An axis-aligned candle body in pixel coordinates.
-///
-/// [`candle_geometry`] guarantees finite coordinates ordered as
-/// `left <= right` and `top <= bottom`.
+/// An axis-aligned candle body in pixel coordinates; [`candle_geometry`]
+/// guarantees finite coordinates, `left <= right` and `top <= bottom`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PixelRect {
     pub left: f32,
@@ -314,23 +279,19 @@ pub struct PixelRect {
 }
 
 impl PixelRect {
-    /// Width of the rectangle in pixels.
     #[must_use]
     pub fn width(self) -> f32 {
         self.right - self.left
     }
 
-    /// Height of the rectangle in pixels.
     #[must_use]
     pub fn height(self) -> f32 {
         self.bottom - self.top
     }
 }
 
-/// One vertical wick segment in pixel coordinates.
-///
-/// Wicks are split around the body instead of being drawn through it. A
-/// zero-length segment is omitted by [`candle_geometry`].
+/// One vertical wick segment in pixel coordinates, split around the body;
+/// [`candle_geometry`] omits a zero-length one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VerticalSegment {
     pub x: f32,
@@ -339,7 +300,6 @@ pub struct VerticalSegment {
 }
 
 impl VerticalSegment {
-    /// Length of the segment in pixels.
     #[must_use]
     pub fn length(self) -> f32 {
         self.bottom - self.top
@@ -376,11 +336,9 @@ fn safe_scaled_y(scale: &PriceScale, price: rust_decimal::Decimal) -> f32 {
 }
 
 /// Map one OHLC bar into safe, renderer-independent pixel geometry.
-///
-/// A sub-pixel body is expanded symmetrically around the open/close midpoint
-/// until it reaches `min_body_height`. Upper and lower wicks are separate
-/// segments ending at the body edges, so neither can show through a transparent
-/// or outline-only body. Invalid dimensions receive visible finite fallbacks.
+/// A sub-pixel body grows symmetrically to `min_body_height`; the wicks end at
+/// the body edges, so neither shows through a transparent body. Invalid
+/// dimensions receive visible finite fallbacks.
 #[must_use]
 pub fn candle_geometry(
     scale: &PriceScale,
@@ -451,8 +409,7 @@ pub fn candle_geometry(
 }
 
 /// Round "nice" price ticks spanning `[lo, hi]`, aiming for about `target`
-/// labels, using Heckbert's nice-numbers algorithm so labels land on values
-/// like 100, 102.5, 105 rather than 100.37, 102.71, ….
+/// labels, by Heckbert's nice numbers (100, 102.5, 105, not 100.37).
 #[must_use]
 pub fn nice_ticks(lo: f64, hi: f64, target: usize) -> Vec<f64> {
     if hi <= lo || target == 0 {
@@ -480,18 +437,11 @@ pub fn nice_ticks(lo: f64, hi: f64, target: usize) -> Vec<f64> {
 
 /// Thresholds a tick label is abbreviated at, largest first, with the suffix
 /// that replaces the zeros. Below the smallest the value is printed as it is.
-///
-/// Same spellings as the aggression bubbles' own `format_quantity`: one chart,
-/// one way to write a thousand.
+/// Same spellings as the aggression bubbles' own `format_quantity`.
 const AXIS_UNITS: [(f64, &str); 3] = [(1e9, "B"), (1e6, "M"), (1e3, "K")];
 
 /// How a time label is written, longest first.
-///
-/// Dropping seconds is the time axis' version of the price axis' `1.2M`: the
-/// same instant, written coarser, so the axis stays a scale on a strip too
-/// narrow for the full form. It is never the *labels* that are dropped to make
-/// room — thinning already guarantees they cannot collide; this is what keeps
-/// a narrow strip from being reduced to one lonely timestamp.
+/// Seconds are dropped, never labels, to keep the axis a scale on a narrow strip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimeLabelFormat {
     /// `HH:MM:SS` — the full instant.
@@ -505,8 +455,7 @@ impl TimeLabelFormat {
     pub const ALL: [Self; 2] = [Self::Full, Self::Short];
 
     /// A representative string of this format's exact width. Monospace, so
-    /// every instant written this way measures the same — one measurement per
-    /// frame answers for every label on the strip.
+    /// every instant measures the same: one measurement answers for every label.
     #[must_use]
     pub fn sample(self) -> &'static str {
         match self {
@@ -515,7 +464,6 @@ impl TimeLabelFormat {
         }
     }
 
-    /// Write `hours`, `minutes` and `seconds` in this format.
     #[must_use]
     pub fn write(self, hours: i64, minutes: i64, seconds: i64) -> String {
         match self {
@@ -536,15 +484,7 @@ pub fn time_label(ms: i64, tz: quantick_civil::TzOffset, format: TimeLabelFormat
 
 /// Bar slots to advance between two time labels so that neighbours can never
 /// touch, given how wide one candle and one label are on screen.
-///
-/// This is the time axis' `thin_to_fit`: the old rule asked for a fixed six
-/// labels however narrow the strip had become, and six `HH:MM:SS` need some
-/// 300 px of text — which the history strip stops having once the live lane
-/// takes its share of the chart. Counting labels cannot answer a question
-/// about pixels.
-///
-/// Returns at least 1: a stride of zero would be an infinite loop, and one
-/// label per bar is what a chart zoomed right in genuinely wants.
+/// At least 1: a stride of zero would be an infinite loop.
 #[must_use]
 pub fn time_label_stride(candle_width_px: f32, label_width_px: f32) -> usize {
     if !candle_width_px.is_finite() || candle_width_px <= 0.0 {
@@ -559,9 +499,8 @@ pub fn time_label_stride(candle_width_px: f32, label_width_px: f32) -> usize {
     let needed = (label + TIME_LABEL_MIN_GAP_PX).max(TIME_LABEL_SPACING_PX);
     let stride = (needed / candle_width_px).ceil();
     if stride.is_finite() && stride >= 1.0 {
-        // A strip narrower than one label asks for a stride wider than any
-        // chart has bars; saturating keeps that a very large number rather
-        // than an undefined cast.
+        // Saturating keeps a strip narrower than one label a very large stride,
+        // not an undefined cast.
         stride as usize
     } else {
         1
@@ -570,10 +509,6 @@ pub fn time_label_stride(candle_width_px: f32, label_width_px: f32) -> usize {
 
 /// Whether a label of this width, centred at `x`, fits wholly inside
 /// `[left, right]`.
-///
-/// Centre-only containment let the label at the strip's live end draw its
-/// right half over the price gutter. A label half in the gutter is not a
-/// smaller label, it is a smudge.
 #[must_use]
 pub fn label_fits(x: f32, label_width_px: f32, left: f32, right: f32) -> bool {
     let half = label_width_px / 2.0;
@@ -582,9 +517,8 @@ pub fn label_fits(x: f32, label_width_px: f32, left: f32, right: f32) -> bool {
 
 /// Where a chip `width_px` wide (its padding included) centres on a strip
 /// from `left` to `right` when it follows `at`: as near `at` as the strip
-/// lets it stay whole. On a strip narrower than the chip it sits flush with
-/// the left edge, so its start is read and the caller clips the rest at
-/// `right` rather than letting it run past the strip.
+/// lets it stay whole; on a strip narrower than the chip, flush with the left
+/// edge, the caller clipping the rest at `right`.
 #[must_use]
 pub fn chip_centre(at: f32, width_px: f32, left: f32, right: f32) -> f32 {
     let half = width_px / 2.0;
@@ -596,11 +530,8 @@ pub fn chip_centre(at: f32, width_px: f32, left: f32, right: f32) -> f32 {
 
 /// The widest [`TimeLabelFormat`] that still writes `TIME_MIN_LABELS` labels
 /// across a strip this wide, given each format's measured width.
-///
-/// `measured` answers with the pixel width of a format's
-/// [`sample`](TimeLabelFormat::sample). Falls back to the shortest form when
-/// even that does not fit — something has to be written, and the coarser
-/// instant is still true.
+/// `measured` answers a format's [`sample`](TimeLabelFormat::sample) width;
+/// falls back to the shortest form when even that does not fit.
 #[must_use]
 pub fn time_label_format(
     strip_width_px: f32,
@@ -633,13 +564,10 @@ pub fn compact_value(value: f64) -> String {
 }
 
 /// Labelled ticks for a vertical axis `height_px` tall spanning `[lo, hi]`:
-/// round numbers, written against the step they advance by and the magnitude
-/// they reach — so a CVD in the millions reads `1.2M` while an oscillator
-/// reads `70`.
-///
-/// Every label shares one unit, because a column mixing `900` and `1.1k` is a
-/// column you have to read twice. The height decides both how many labels are
-/// asked for and how many the column has room to keep.
+/// round numbers written against their step and magnitude, so a CVD in the
+/// millions reads `1.2M` while an oscillator reads `70`.
+/// Every label shares one unit: a column mixing `900` and `1.1k` reads twice.
+/// The height decides both how many labels are asked for and how many fit.
 #[must_use]
 pub fn axis_labels(lo: f64, hi: f64, height_px: f32) -> Vec<(f64, String)> {
     let ticks = thin_to_fit(
@@ -672,18 +600,13 @@ pub fn axis_labels(lo: f64, hi: f64, height_px: f32) -> Vec<(f64, String)> {
         .collect()
 }
 
-/// Whether `tick` is the sequence's zero.
-///
-/// Not `tick == 0.0`: [`nice_ticks`] walks the range by adding `step`, so a
-/// step that is not exact in binary (0.1, 0.05, …) lands on `-2.8e-17` where
-/// zero should be — which prints as `-0.0` on the one label a flow pane is
-/// read against, and hides zero from the thinning anchor. Anything within a
-/// rounding error of a step is the zero.
+/// Whether `tick` is the sequence's zero, within a rounding error of `step`:
+/// [`nice_ticks`] adds `step`, so an inexact one lands on `-2.8e-17`, which
+/// would print `-0.0` and hide zero from the thinning anchor.
 fn is_zero_tick(tick: f64, step: f64) -> bool {
     tick.abs() <= step.abs() * AXIS_STEP_EPSILON
 }
 
-/// How many labels an axis `height_px` tall asks for.
 fn tick_target(height_px: f32) -> usize {
     let by_room = if height_px.is_finite() && height_px > 0.0 {
         (height_px / AXIS_LABEL_SPACING_PX) as usize
@@ -694,12 +617,9 @@ fn tick_target(height_px: f32) -> usize {
 }
 
 /// Keep every `stride`-th label until the column clears
-/// [`AXIS_LABEL_MIN_GAP_PX`], anchored on zero when zero is one of them — it
-/// is the line a flow pane is read against, and dropping it to keep a tidy
-/// stride would cost the pane its only landmark.
-///
-/// What survives is still round: the ticks are an arithmetic sequence, so
-/// keeping every other one only multiplies the step.
+/// [`AXIS_LABEL_MIN_GAP_PX`], anchored on zero when zero is one of them: it
+/// is the line a flow pane is read against.
+/// What survives is still round: keeping every other tick only multiplies the step.
 fn thin_to_fit(ticks: Vec<f64>, span: f64, height_px: f32) -> Vec<f64> {
     let [first, second, ..] = ticks.as_slice() else {
         return ticks;
@@ -724,9 +644,7 @@ fn thin_to_fit(ticks: Vec<f64>, span: f64, height_px: f32) -> Vec<f64> {
 
 /// Decimals that keep two neighbouring labels apart when they advance by
 /// `step`: a step of 250 needs none, 2.5k needs one, 0.05 needs two.
-///
-/// The fewest that write `step` back exactly, so no label is ever rounded
-/// into its neighbour ("2.5" and "5.0" must not both print as "2" and "5").
+/// The fewest that write `step` back exactly, so no label rounds into its neighbour.
 fn tick_decimals(step: f64) -> usize {
     if !step.is_finite() || step <= 0.0 {
         return 0;

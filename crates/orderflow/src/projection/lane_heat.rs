@@ -1,15 +1,9 @@
 //! The live book on the tape: read from the history on every frame, on that
 //! frame's own clock, and carried from its last confirmation out to the
 //! lane's live edge while the book is still confirming.
-//!
-//! It used to be part of the settled half, which is re-cut at most once per
-//! projection interval: between two cuts the tape's bubbles rolled on the
-//! frame's clock while its book stood still on the clock of the last cut, and
-//! the newest confirmations waited up to an interval to be drawn. Native rows
-//! reuse the captured RLE intervals directly, including in a five-minute lane;
-//! only wider display rows require another quantity sweep. An averaged lane
-//! is folded once per closed run instead ([`LaneFold`]), on bins that never
-//! move with the clock.
+//! Native rows reuse the captured RLE intervals directly; only wider display
+//! rows require another quantity sweep. An averaged lane is folded once per
+//! closed run instead ([`LaneFold`]), on bins that never move with the clock.
 
 use rust_decimal::Decimal;
 
@@ -43,13 +37,9 @@ mod lead_tests;
 
 /// The longest stretch the live book is carried past its last confirmation.
 ///
-/// A connected book confirms on a fixed beat — every 50 ms from the MT5
-/// bridge, every 100 ms on Binance's depth stream — and its stamps can trail
-/// the tape clock by how late the newest print reached the bridge: the
-/// trader's WIN frames measured 17-152 ms. Half a second is ten MT5 beats and
-/// five Binance ones, over three times the worst lag measured: inside it the
-/// book is still confirming and only its stamp trails, past it the book has
-/// stopped confirming and the empty stretch is the honest picture.
+/// A connected book confirms every 50 ms (MT5) or 100 ms (Binance), and its
+/// stamps can trail the tape clock (17-152 ms measured on WIN). Past half a
+/// second the book has stopped confirming and the empty stretch is honest.
 pub const BOOK_CARRY_MAX_MS: i64 = 500;
 
 /// Share of its observed alpha a carried band is drawn at: the same wall,
@@ -61,11 +51,8 @@ pub const CARRIED_BOOK_ALPHA: f32 = 0.45;
 /// or after `now_ms`. A stamp ahead of a trade-anchored clock is the newest
 /// book there is, never an expired one; past the bound the book stopped
 /// confirming.
-///
-/// The one staleness rule: the worker reads current rows only from a book it
-/// holds, the pane keeps previewing them only while it holds, and a current
-/// row is never drawn carried — so its alpha cannot flip from one
-/// publication of a live book to the next.
+/// The one staleness rule, shared by the worker and the pane: a current row is
+/// never drawn carried, so its alpha cannot flip between publications.
 #[must_use]
 pub const fn book_is_current(now_ms: i64, confirmed_ms: i64) -> bool {
     now_ms.saturating_sub(confirmed_ms) <= BOOK_CARRY_MAX_MS
@@ -122,8 +109,7 @@ fn current_source(history: &LiquidityHistory, live_edge_ms: i64) -> Option<(u64,
     })
 }
 
-/// One book's rows over one price window, as [`current_quantities`] read
-/// them.
+/// One book's rows over one price window, as [`current_quantities`] reads them.
 type BookRows = Vec<((RestingSide, Decimal), Decimal)>;
 
 /// The current book's rows, read again only when the book, its grouping or
@@ -206,13 +192,10 @@ pub(super) fn project_lane_heat(
 }
 
 /// The coverage gaps inside the averaged native tape's lead, placed as its
-/// bands are ([`GapPrimitive::lead_span`]). The settled half draws them in
-/// the candles' slots, older than the lane's window; without them the
-/// tape's inset would read a hole in the record as an empty book. A gap
-/// still open past the opening is left to the settled half, whose band
-/// already runs across the divider and the inset. Where the lead reaches
-/// before the retained book, that stretch is marked as before capture, as
-/// the settled half marks its own oldest edge; where the lead stopped at its
+/// bands are ([`GapPrimitive::lead_span`]). Without them the inset would read
+/// a hole in the record as an empty book; a gap still open past the opening
+/// is left to the settled half. Where the lead reaches before the retained
+/// book, that stretch is marked as before capture; where the lead stopped at its
 /// cap ([`MAX_LEAD_SHARE`](crate::projection::MAX_LEAD_SHARE)), the inset farther out is
 /// [`BOOK_BEYOND_LEAD`].
 pub(super) fn lead_gaps(history: &LiquidityHistory, timeline: &BarTimeline) -> Vec<GapPrimitive> {
@@ -261,9 +244,8 @@ pub(super) fn lead_gaps(history: &LiquidityHistory, timeline: &BarTimeline) -> V
     } else {
         fraction(from_ms)
     };
-    // Before capture comes first: a book never recorded is not one left
-    // unread. A capture that began inside the window leaves the whole lead
-    // before it.
+    // Before capture comes first: a book never recorded is not one left unread.
+    // A capture that began inside the window leaves the whole lead before it.
     if captured_ms > from_ms {
         gaps.push(GapPrimitive {
             from_generation: None,
@@ -423,14 +405,10 @@ pub(super) fn project_lane_heat_folded(
             }
         }
     }
-    // The RLE history deliberately tolerates small quantity churn. Current
-    // rows instead read the authoritative synchronized book on this worker,
-    // including a publication exactly at NOW with no invented time span.
-    // With averaging they fill the lane from the confirmation to the live
-    // edge, where the averaged runs stop; without it the lane's own runs
-    // carry the book there, so the rows claim no lane time and stand at the
-    // edge for the forward preview alone, and only a lane that asks for that
-    // preview reads them. They are never carried.
+    // Current rows read the authoritative synchronized book, not the churn-tolerant
+    // RLE history. With averaging they fill the lane from the confirmation to the
+    // live edge; without it they claim no lane time and stand at the edge for the
+    // forward preview alone. They are never carried.
     let source = (averaging || config.live_lane.forward_book_preview)
         .then(|| current_source(history, lane_end_ms))
         .flatten();

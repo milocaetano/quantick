@@ -1,10 +1,8 @@
 //! The book beside a tape held at a past instant.
 //!
-//! The live frame's bands are today's book on today's clock, so a past tape
-//! cannot borrow them. It reads the runs the history kept for its own blocks
-//! instead, cut by the same rules as the live frame ([`super::heat_cells`])
-//! and coloured against its own book, and places them on the tape's clock
-//! when it is drawn: a drag moves the bands with the prints and re-reads
+//! A past tape reads the runs the history kept for its own blocks, cut by the
+//! live frame's rules ([`super::heat_cells`]) and coloured against its own
+//! book, and places them on the tape's clock when drawn: a drag re-reads
 //! nothing.
 
 use std::sync::Arc;
@@ -25,25 +23,24 @@ use crate::history::LiquidityHistory;
 /// [`placed`](Self::placed).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PastHeat {
-    /// Half-open stretch of market time the bands were cut from: the tape's
-    /// blocks and [`lead_ms`](Self::lead_ms) beyond each side of them.
+    /// Half-open stretch of market time the bands were cut from, including
+    /// [`lead_ms`](Self::lead_ms) beyond each side of the blocks.
     pub from_ms: i64,
     pub until_ms: i64,
-    /// Market time read beyond each side of the tape's window, for the
-    /// insets the native tape pads its dots with
+    /// Market time read beyond each side of the tape's window, for the insets
     /// ([`TapeHorizontalGeometry::lead_share`](super::TapeHorizontalGeometry::lead_share));
     /// zero for a tape whose book does not share the dots' clock.
     pub lead_ms: i64,
-    /// Whether that lead stopped at its cap, short of the insets it pads:
-    /// farther out they are [`BOOK_BEYOND_LEAD`] gaps.
+    /// Whether that lead stopped at its cap; farther out is a
+    /// [`BOOK_BEYOND_LEAD`] gap.
     pub lead_capped: bool,
     /// Where the recorded book ended when the bands were cut: past it the
     /// trail is [`BOOK_NOT_CURRENT`] until a re-read.
     pub recorded_until_ms: i64,
     /// The price window the bands' `y` were normalized on.
     pub prices: PriceWindow,
-    /// The quantity a band reads full against, from this book alone: the
-    /// live book moving never recolours a held past.
+    /// The quantity a band reads full against, from this book alone, so the
+    /// live book never recolours a held past.
     pub liquidity_reference: Decimal,
     pub effective_grouping: EffectiveGrouping,
     /// Resting runs; `x` in `[0, 1]` over `[from_ms, until_ms]`.
@@ -51,7 +48,7 @@ pub struct PastHeat {
     /// Where no book was recorded; `x` likewise.
     pub gaps: Vec<GapPrimitive>,
     /// The best bid and ask over the blocks, in market time and price
-    /// ([`super::past_bbo_lines`]), placed with the bands.
+    /// ([`super::past_bbo_lines`]).
     pub bbo_lines: Vec<BboLine<StepPoint>>,
 }
 
@@ -80,10 +77,9 @@ impl PastHeat {
     }
 
     /// Whether these bands still answer for `prices`, `grouping` and a lead
-    /// of `(lead_ms, capped)` over `history`: their inputs besides the frozen
-    /// history, and a book recorded since a read that ended before its
-    /// stretch did. A longer lead than asked still answers: what it reads
-    /// past the pane edge is cut there, so a divider drag re-reads nothing.
+    /// of `(lead_ms, capped)` over `history`, including no book recorded since
+    /// a read that ended short. A longer lead than asked still answers, so a
+    /// divider drag re-reads nothing.
     #[must_use]
     pub fn fits(
         &self,
@@ -103,17 +99,11 @@ impl PastHeat {
             && recorded
     }
 
-    /// The bands on a frame of `slot_count` regions whose last region is the
-    /// tape, showing the `window_ms` of market time that ends at `end_ms`:
-    /// clipped to that window, and to nothing else. A stretch of the window
-    /// these blocks do not reach — a drag outran them — is a
-    /// [`BOOK_PENDING`] gap, never an empty book.
-    ///
-    /// Every `x` is at or right of the lane's opening: the caller places them
-    /// on the tape alone, the divider included. What the bands hold beyond
-    /// the window, up to [`lead_ms`](Self::lead_ms) a side, is placed on the
-    /// dots' clock in the tape's insets ([`HeatmapCell::lead_span`]); a lead
-    /// cut at its cap leaves the inset farther out a [`BOOK_BEYOND_LEAD`] gap.
+    /// The bands on a frame of `slot_count` regions (the last is the tape),
+    /// clipped to the `window_ms` ending at `end_ms`; a stretch the blocks do
+    /// not reach is a [`BOOK_PENDING`] gap. Bands beyond the window, up to
+    /// [`lead_ms`](Self::lead_ms) a side, go in the insets
+    /// ([`HeatmapCell::lead_span`]); past a capped lead, [`BOOK_BEYOND_LEAD`].
     #[must_use]
     pub fn placed(&self, end_ms: i64, window_ms: i64, slot_count: usize) -> HeatmapProjection {
         let mut projection = HeatmapProjection::empty(true, self.effective_grouping);
@@ -168,9 +158,7 @@ impl PastHeat {
         );
         let read_from = place.time_unit(self.from_ms.min(end_ms) as f64);
         let read_until = place.time_unit(self.until_ms.max(self.from_ms) as f64);
-        // The trail past the newest recorded book: no book was there to
-        // read. Inside the window a held tape draws what was recorded, as it
-        // always has.
+        // The trail past the newest recorded book: no book was there to read.
         let recorded = place
             .time_unit(self.recorded_until_ms.max(self.from_ms) as f64)
             .max(1.0)
@@ -190,9 +178,8 @@ impl PastHeat {
             );
         }
         if self.lead_capped {
-            // Beyond the read, a book never recorded is still not one left
-            // unread: before capture on the left where the read began
-            // before it, not current on the right past the newest book.
+            // Beyond the read: before capture on the left where the read
+            // began before it, not current on the right past the newest book.
             let before_read = self
                 .gaps
                 .iter()
@@ -232,21 +219,18 @@ impl PastHeat {
     }
 }
 
-/// [`PastHeat::placed`] kept for the clock it was placed on: the painter and
-/// the cursor ask every UI frame, and a held tape answers with the same
-/// bands until its book or its clock moves.
+/// [`PastHeat::placed`], cached until its book or its clock moves.
 #[derive(Debug, Default)]
 pub struct PlacedPastHeat {
     held: Option<(PlacedKey, Arc<HeatmapProjection>)>,
 }
 
-/// The book placed, and the clock: end, window and the frame's regions.
 type PlacedKey = (Option<Arc<PastHeat>>, (i64, i64, usize));
 
 impl PlacedPastHeat {
-    /// `heat` placed on `clock` — `(end_ms, window_ms, slot_count)` — and
-    /// re-placed only when one of them changed. With no book published yet
-    /// the whole held window is [`BOOK_PENDING`] on `grouping`.
+    /// `heat` placed on `clock` (`(end_ms, window_ms, slot_count)`), re-placed
+    /// only when one changed. With no book yet the whole held window is
+    /// [`BOOK_PENDING`] on `grouping`.
     pub fn place(
         &mut self,
         heat: Option<&Arc<PastHeat>>,
@@ -282,14 +266,12 @@ impl PlacedPastHeat {
     }
 }
 
-/// The map from market time to a position on the frame's tape.
 struct Placement {
     from_ms: f64,
     span_ms: f64,
     window_start_ms: f64,
     window_ms: f64,
-    /// [`PastHeat::lead_ms`] in windows: how far past each side of the
-    /// window a piece is still placed, in the tape's insets.
+    /// [`PastHeat::lead_ms`] in windows.
     lead: f64,
     lane_x0: f64,
     lane_width: f64,
@@ -300,9 +282,6 @@ struct Placement {
 type Piece = (f64, f64, Option<(f64, f64)>);
 
 impl Placement {
-    /// The blocks `(from_ms, until_ms)` on a frame of `slot_count` regions
-    /// whose tape shows the `window_ms` ending at `end_ms`, read `lead_ms`
-    /// beyond each side of it.
     fn new(
         (from_ms, until_ms): (i64, i64),
         (end_ms, window_ms): (i64, i64),
@@ -324,8 +303,7 @@ impl Placement {
         })
     }
 
-    /// Where `time_ms` sits on the window, unclamped: zero at its start, one
-    /// at its end.
+    /// Where `time_ms` sits on the window, unclamped: 0 at its start, 1 at its end.
     fn time_unit(&self, time_ms: f64) -> f64 {
         (time_ms - self.window_start_ms) / self.window_ms
     }
@@ -340,9 +318,8 @@ impl Placement {
         self.time_unit(self.from_ms + x * self.span_ms)
     }
 
-    /// The window units `[u0, u1]` cut into what the tape draws: the lead
-    /// before the window, the window itself, and the trail after it, each
-    /// only where it is not empty.
+    /// The window units `[u0, u1]` cut into lead, window and trail, each only
+    /// where it is not empty.
     fn pieces(&self, u0: f64, u1: f64) -> impl Iterator<Item = Piece> + '_ {
         let lane_end = self.lane_x0 + self.lane_width;
         [
@@ -365,16 +342,11 @@ impl Placement {
     }
 }
 
-/// Read the book the history kept over `[from_ms, until_ms)`, and `lead`'s
-/// milliseconds beyond each side of it for the tape's insets
-/// ([`PastHeat::lead_ms`]; the flag says the lead stopped at its cap), the
-/// way the live frame reads its own ([`super::heat_cells`]), on `grouping`.
-///
-/// The blocks themselves come first, as the live lane's own window does:
-/// they alone set the colour reference and keep the whole cell cap. The
-/// inset bands take a cap of their own, nearest the window first, and the
-/// insets past it are [`BOOK_BEYOND_LEAD`] gaps. Where the read reaches
-/// before the retained book, that stretch is marked as before capture.
+/// Read the book kept over `[from_ms, until_ms)` plus `lead`'s milliseconds a
+/// side ([`PastHeat::lead_ms`]), as the live frame does ([`super::heat_cells`]).
+/// The blocks alone set the colour reference and keep the whole cell cap; the
+/// inset bands take their own cap, past which are [`BOOK_BEYOND_LEAD`] gaps.
+/// A read before the retained book is marked before capture.
 #[must_use]
 pub fn project_past_heat(
     history: &LiquidityHistory,
@@ -396,8 +368,8 @@ pub fn project_past_heat(
     if !config.lane_depth_drawn() || span_ms <= 0 {
         return heat;
     }
-    // Past the newest recorded book nothing was read yet: a held tape near
-    // NOW reads its trail again as the book arrives ([`PastHeat::fits`]).
+    // A held tape near NOW re-reads its trail as the book arrives
+    // ([`PastHeat::fits`]).
     heat.recorded_until_ms = history
         .latest_book_ms()
         .map_or(from_ms, |latest| latest.clamp(from_ms, until_ms));
@@ -460,10 +432,8 @@ pub fn project_past_heat(
     heat.liquidity_reference =
         liquidity_reference(config, blocks.iter().map(|draft| draft.quantity));
     (heat.cells, _) = finish_cells(blocks, heat.liquidity_reference, config);
-    // The insets read up to eight windows a side, so they take a budget of
-    // their own, nearest the window first: the window's bands never give up
-    // room to them, and whatever lies past the budget is a labelled gap,
-    // never a dark strip.
+    // The insets take a budget of their own, nearest the window first; past
+    // the budget is a labelled gap, never a dark strip.
     let distance = |draft: &DraftCell| (blocks_x0 - draft.x1).max(draft.x0 - blocks_x1);
     beside.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
     let budget = config.max_visible_cells;

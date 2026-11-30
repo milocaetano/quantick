@@ -97,7 +97,7 @@ pub fn tape_only_candles_px(chart_width: f32, strip_px: f32) -> f32 {
 /// The bars in slots `start..end` of the venue `prefix` followed by `closed`,
 /// plus the forming `partial` if its slot falls in it. The window can straddle
 /// both series, so it is two slices, chained where they are read rather than
-/// copied into one: copying was 24-48 KB every frame for the life of the pane.
+/// copied into one every frame.
 #[must_use]
 pub fn window_slices<'a>(
     series: (&'a [Bar], &'a [Bar], Option<&'a Bar>),

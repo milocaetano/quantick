@@ -1,15 +1,9 @@
 //! One curve in one currency: the report's walks merged on request.
-//!
-//! Per asset, a report walks each unit that adds up on its own curve
-//! ([`super::EquityWalks`]). Merged, every trade's money is converted into one
-//! currency at the rate of the civil day it closed on and walked as one
-//! curve with one net. Only money merges: points of different instruments
-//! are never added, so a points report asked to merge keeps a curve per
-//! instrument and says why.
-//!
-//! Nothing is guessed. A trade with no point value has no money, a day with
-//! no rate has no conversion: either trade stays out of the curve and the
-//! net, and [`MergeReadout`] lists it beside the rates it did use.
+//! Merged, every trade's money is converted into one currency at the rate of the
+//! civil day it closed on and walked as one curve ([`super::EquityWalks`] per asset).
+//! Only money merges: a points report keeps a curve per instrument and says why.
+//! Nothing is guessed: a trade with no point value or no day rate stays out of the
+//! curve and the net, and [`MergeReadout`] lists it beside the rates it did use.
 
 use std::collections::{BTreeMap, BTreeSet};
 

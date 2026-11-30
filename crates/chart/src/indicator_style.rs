@@ -1,19 +1,9 @@
 //! Per-plot style the trader set, layered over what the indicator declared.
 //!
 //! An indicator declares its plots — colour, width, shape — in its
-//! [`IndicatorDescriptor`], and that declaration is the *author's* statement
-//! about the series. What a trader changes in the settings dialog is not that
-//! statement: it is a preference about their own chart, and it has to survive
-//! the indicator being rebuilt (every input edit replaces the descriptor with
-//! a fresh one) without ever being written back into the author's numbers.
-//!
-//! So the override lives here, beside the view, as a sparse layer: `None`
-//! everywhere the trader said nothing, which is what makes rule 5 of this
-//! change ("defaults preserve today's behaviour") true by construction rather
-//! than by testing every field. It stays in `app` on purpose — the
-//! `indicators` crate is headless and has no business knowing a dialog exists.
-//!
-//! [`IndicatorDescriptor`]: quantick_indicators::IndicatorDescriptor
+//! [`IndicatorDescriptor`](quantick_indicators::IndicatorDescriptor); the trader's
+//! changes are a sparse layer over it (`None` wherever they said nothing) that
+//! survives every rebuild and is never written back into the author's numbers.
 
 use quantick_appearance::ResolvedTheme;
 use quantick_indicators::{PlotSpec, Rgba8};
@@ -45,9 +35,8 @@ impl PlotOverride {
 }
 
 /// The style one plot actually draws with this frame: the declaration with the
-/// trader's layer applied. Resolved rather than stored, so an indicator that
-/// rebuilds with different declared colours still shows them everywhere the
-/// trader did not override.
+/// trader's layer applied. Resolved rather than stored, so a rebuilt indicator's
+/// declared colours still show wherever the trader did not override.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ResolvedPlot {
     pub visible: bool,
@@ -56,10 +45,7 @@ pub struct ResolvedPlot {
 }
 
 /// One indicator's style layer, indexed by plot position.
-///
-/// Sparse and short (an indicator has a handful of plots), grown on demand:
-/// an indicator nobody has styled carries an empty `Vec` and allocates
-/// nothing.
+/// Sparse and grown on demand: an unstyled indicator allocates nothing.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StyleOverride {
     plots: Vec<PlotOverride>,

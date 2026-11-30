@@ -1,12 +1,8 @@
 //! What one frame's tape asks of a [`TapeDotMemory`], priced before any of
 //! it runs, and what the memory draws while that work runs elsewhere.
 //!
-//! A frame reads every native cell it is handed and merges every closed
-//! native window among them the memory has not merged yet, each against
-//! the frontier. A steady frame is a few windows and the cells after the
-//! worker's seal; a zoom, a new lineage, a stale memory or a stalled worker
-//! can make it the whole window. [`TapeWork::fits_frame`] tells the two
-//! apart, so a painter can run the second where no frame waits for it
+//! [`TapeWork::fits_frame`] tells a steady frame from one that must reconcile
+//! the whole window, so a painter can run the latter beside the frame
 //! ([`crate::projection::TapeRebuilds`]) and draw [`TapeDotMemory::draw_retained`]
 //! meanwhile.
 
@@ -28,8 +24,7 @@ pub struct TapeWork {
     pub starts_over: bool,
     /// The native cells handed to reconciliation; a reread's is the window's.
     pub cells: usize,
-    /// The closed native windows among those cells the memory has not
-    /// merged yet: each is merged against the frontier.
+    /// The closed native windows among those cells not merged yet.
     pub windows: usize,
     /// The groups each of those windows is merged against.
     pub frontier: usize,
@@ -55,8 +50,7 @@ impl TapeWork {
 }
 
 impl TapeDotMemory {
-    /// The work [`Self::project`] would do at `view` for `marks`: every live
-    /// mark in the window is read again on every frame.
+    /// The work [`Self::project`] would do at `view` for `marks`.
     #[must_use]
     pub fn complete_work(
         &self,
@@ -84,8 +78,7 @@ impl TapeDotMemory {
     }
 
     /// The work [`Self::project_sealed`] would do at `view`; `None` where it
-    /// would decline for the complete path. A reread is counted as the
-    /// window's cells, which are the ones it folds into groups.
+    /// would decline for the complete path.
     #[must_use]
     pub fn sealed_work(
         &self,
@@ -113,8 +106,6 @@ impl TapeDotMemory {
         Some(self.priced(below.is_none(), starts_over, windows, view))
     }
 
-    /// The work of reading the cells whose windows `windows` lists, and of
-    /// merging each closed window among them the memory has not merged yet.
     fn priced(
         &self,
         rereads: bool,
@@ -128,8 +119,7 @@ impl TapeDotMemory {
         let mut unmerged = Vec::new();
         for window in windows {
             cells += 1;
-            // Published cells come in window order: a run of one window is
-            // one entry, and what is left to sort is short and nearly sorted.
+            // Published cells come in window order, so the sort below is short.
             if window <= closed_before
                 && merged.is_none_or(|merged| window > merged)
                 && unmerged.last() != Some(&window)
@@ -154,11 +144,9 @@ impl TapeDotMemory {
         }
     }
 
-    /// The frame the retained groups draw at `view`, reconciling nothing and
-    /// keeping nothing: what a painter shows while this memory's
-    /// reconciliation runs beside the frame. Groups leave the window as they
-    /// would; nothing new joins them. `marks` supply only the candle marks,
-    /// which pass through.
+    /// The frame the retained groups draw at `view`, reconciling and keeping
+    /// nothing; shown while a reconciliation runs beside the frame. `marks`
+    /// supply only the candle marks, which pass through.
     #[must_use]
     pub fn draw_retained(
         &self,

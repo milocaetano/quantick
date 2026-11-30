@@ -9,14 +9,12 @@
 /// Air on each side of a group separator, in pixels, measured to what the
 /// eye sees: a button's body, the picker's frame, the tray's glyph.
 pub const SEPARATOR_AIR_PX: f32 = 16.0;
-/// Width of a group separator's line, in pixels.
 pub const SEPARATOR_WIDTH_PX: f32 = 1.0;
 /// One group separator with its air. Only drawn separators are counted:
 /// one after the picker, one before HISTORY, two around TRADE.
 const W_SEPARATOR: f32 = 2.0 * SEPARATOR_AIR_PX + SEPARATOR_WIDTH_PX;
 /// SOURCE: the market button (venue letter, symbol, `· venue`, caret) with
-/// the venue's full name. Measured 21 px under the eyebrow and two menus it
-/// replaced, at both widths.
+/// the venue's full name.
 const W_SOURCE_FULL: f32 = 330.0;
 /// SOURCE with the venue shrunk to its initial.
 const W_SOURCE_SHRUNK: f32 = 240.0;
@@ -56,14 +54,11 @@ impl CollapsePlan {
         !(self.panels_inline && self.history_inline && self.trade_inline)
     }
 
-    /// Estimated width of the toolbar under this plan. The `⋯` slot is
-    /// counted only when something folds, because that is when it is drawn.
-    /// Folding PANELS alone trades its icon for `⋯` in the same width, so
-    /// that fold saves nothing and the planner goes on to fold HISTORY with
-    /// it. A tray hidden behind `⋯` for zero pixels gained would be a fold
-    /// the row never needed. `trade_width` comes in as a parameter: TRADE
-    /// reserves its open-state width (the toolbar's `W_TRADE`). The layout
-    /// picker leads the row and never folds, so it is always counted.
+    /// Estimated width of the toolbar under this plan. The `⋯` slot is counted
+    /// only when something folds, because that is when it is drawn, so folding
+    /// PANELS alone saves nothing and the planner folds HISTORY with it.
+    /// `trade_width` is TRADE's open-state width (the toolbar's `W_TRADE`); the
+    /// layout picker never folds, so it is always counted.
     #[must_use]
     pub fn width(self, trade_width: f32) -> f32 {
         let mut width = W_PICKER + W_SEPARATOR;

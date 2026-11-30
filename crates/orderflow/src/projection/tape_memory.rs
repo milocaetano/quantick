@@ -35,10 +35,9 @@ pub use work::TapeWork;
 
 pub use past::PastTapeMemory;
 
-/// Drawing inputs. The window, the pixel geometry and the price axis are
-/// view parameters: changing them transforms the retained groups and never
-/// regroups them. Only another native dot window starts a new display epoch
-/// here; the pane decides which settings clear the memory
+/// Drawing inputs. Window, pixel geometry and price axis transform the
+/// retained groups and never regroup them; only another native dot window
+/// starts a new epoch. The pane decides which settings clear the memory
 /// ([`HeatmapConfig::same_tape_grouping`](crate::HeatmapConfig::same_tape_grouping)).
 #[derive(Debug, Clone, Copy)]
 pub struct TapeDotView {
@@ -50,13 +49,13 @@ pub struct TapeDotView {
     pub geometry: TapeDotGeometry,
 }
 
-/// The visible groups and one common area scale. The radius is the configured
-/// one: no pair of neighbours shrinks every disc, and discs may overlap.
+/// The visible groups and one common area scale, at the configured radius
+/// (discs may overlap).
 pub struct TapeDotFrame {
     pub marks: Vec<AggressionPrimitive>,
     pub max_radius: f32,
-    /// The exact grouping reference. Drawing may use the stable tape's
-    /// independent fixed reference through [`DotSizing::draw`].
+    /// The exact grouping reference; drawing may use the stable tape's fixed
+    /// one through [`DotSizing::draw`].
     pub full_quantity: Decimal,
 }
 
@@ -65,8 +64,7 @@ pub struct TapeDotFrame {
 #[derive(Debug, Default, Clone)]
 pub struct TapeDotMemory {
     epoch: Option<TapeDotView>,
-    /// The longest window this epoch has drawn: groups are retained over it,
-    /// so a window that shrinks and grows back finds them as they were.
+    /// The longest window this epoch has drawn; groups are retained over it.
     retained_ms: i64,
     /// Once navigation transfers stable groups, distance from live cannot
     /// expire them before the bounded offscreen cache does.
@@ -78,13 +76,11 @@ pub struct TapeDotMemory {
     frozen: bool,
     /// What the last sealed frame left reconciled; `None` rereads every cell.
     ingested: Option<Ingested>,
-    /// Native cells handed to reconciliation by the last projection.
     reconciled: usize,
-    /// The newest closed native window merged into the groups.
     merged_through: Option<i64>,
     /// Raised once the rebuild this memory reconciles in can no longer be
-    /// adopted ([`crate::projection::TapeRebuild`]): the pass stops at the
-    /// next window instead of finishing work nobody will draw.
+    /// adopted ([`crate::projection::TapeRebuild`]); the pass stops at the
+    /// next window.
     abandoned: Option<Arc<AtomicBool>>,
 }
 
@@ -93,20 +89,17 @@ pub struct TapeDotMemory {
 #[derive(Debug, Clone)]
 struct Ingested {
     lineage: Arc<TapeLineage>,
-    /// The oldest window start the reconciliation has read: a window that
-    /// grows past it reads the older cells once.
+    /// The oldest window start read; a window grown past it reads older cells once.
     from_ms: i64,
     below_ms: i64,
     floor: Decimal,
     switches: (bool, bool, bool),
     horizon: Option<i64>,
-    /// The overlay's keys: when one leaves the overlay, its published cell
-    /// has to be read again, sealed or not.
+    /// The overlay's keys: one that leaves the overlay rereads its published cell.
     overlay_keys: Vec<NativeKey>,
 }
 
-/// A sealed published tape, the accepted prints beside it, and the switches
-/// that decide which of its cells the painter draws.
+/// A sealed published tape, its accepted prints, and the drawing switches.
 #[derive(Clone, Copy)]
 pub struct TapeSource<'a> {
     pub facts: &'a TapeFacts,
@@ -115,8 +108,8 @@ pub struct TapeSource<'a> {
 }
 
 impl TapeSource<'_> {
-    /// The floor and bubble switches the source's cells are drawn under; a
-    /// reconciled prefix is trusted only under the same ones.
+    /// The floor and bubble switches the cells are drawn under; a reconciled
+    /// prefix is trusted only under the same ones.
     fn reading(self) -> (Decimal, (bool, bool, bool)) {
         let floor = self
             .overlay
@@ -134,8 +127,8 @@ impl TapeDotMemory {
         *self = Self::default();
     }
 
-    /// Reconcile under `abandoned`: once it is raised, what is left of a
-    /// pass is skipped and the memory is fit only to be dropped.
+    /// Once `abandoned` is raised, the rest of a pass is skipped and the
+    /// memory is fit only to be dropped.
     pub fn abandon_when(&mut self, abandoned: Option<Arc<AtomicBool>>) {
         self.abandoned = abandoned;
     }
@@ -150,9 +143,8 @@ impl TapeDotMemory {
         self.settled.len() + self.frontier.len()
     }
 
-    /// How many native cells the last projection handed to reconciliation.
-    /// A sealed tape keeps this to the cells after its seal and the pending
-    /// prints, however long the tape window is.
+    /// Native cells the last projection reconciled; for a sealed tape, only
+    /// those after its seal plus the pending prints.
     pub fn reconciled_cells(&self) -> usize {
         self.reconciled
     }
@@ -201,10 +193,9 @@ impl TapeDotMemory {
         )
     }
 
-    /// Where the reconciled prefix of `source`'s lineage ends, when the
-    /// memory holds one it can trust at `view`: the same lineage, floor and
-    /// switches, under a horizon that only moved on, over a window that
-    /// starts no earlier than what was read. `None` rereads it all.
+    /// Where the trusted reconciled prefix of `source`'s lineage ends at
+    /// `view` (same lineage, floor and switches, horizon only moved on, window
+    /// no earlier than what was read). `None` rereads it all.
     fn reconciled_below(&self, source: TapeSource<'_>, view: TapeDotView) -> Option<i64> {
         let seal = source.facts.seal.as_ref()?;
         let (floor, switches) = source.reading();
@@ -220,12 +211,9 @@ impl TapeDotMemory {
             .map(|state| state.below_ms)
     }
 
-    /// [`Self::project`] for a sealed published tape and the accepted prints
-    /// beside it, reading only what can have changed since the last frame of
-    /// the same lineage: the cells after its seal, the overlay, and the
-    /// published cells of keys that left the overlay. `marks` supply only the
-    /// frame's candle marks, which pass through. `None` where the tape is not
-    /// keyed on native cells, for the caller's complete path.
+    /// [`Self::project`] for a sealed published tape and its accepted prints,
+    /// reading only what can have changed since the same lineage's last frame;
+    /// `marks` supply only the candle marks. `None` off native cells.
     #[allow(clippy::too_many_arguments)]
     pub fn project_sealed(
         &mut self,
@@ -266,8 +254,8 @@ impl TapeDotMemory {
         let overlay: &[AggressionCluster] = source.overlay.map_or(&[], |overlay| &overlay.cells);
         let mut overlay_keys: Vec<NativeKey> = overlay.iter().map(key).collect();
         overlay_keys.sort_unstable();
-        // Keys that left the overlay since the last frame read their published
-        // cell again: the overlay's fold of it may differ from the worker's.
+        // Keys that left the overlay reread their published cell: the
+        // overlay's fold of it may differ from the worker's.
         let returning =
             self.ingested
                 .as_ref()
@@ -288,7 +276,7 @@ impl TapeDotMemory {
                         .collect()
                 });
         // Later entries win: an overlay cell supersedes the published one
-        // before either is filtered, as the complete pending frame does.
+        // before either is filtered.
         let current: BTreeMap<NativeKey, &AggressionCluster> = returning
             .into_iter()
             .chain(&cells[first..])
@@ -331,9 +319,8 @@ impl TapeDotMemory {
         Some(frame)
     }
 
-    /// Reconcile `incoming` with the retained groups and draw the frame.
-    /// `below`: every retained cell before it is already current, so only
-    /// the groups reaching it are walked.
+    /// Reconcile `incoming` with the retained groups and draw the frame;
+    /// cells before `below` are already current.
     #[allow(clippy::too_many_arguments)]
     fn settle(
         &mut self,
@@ -379,8 +366,7 @@ impl TapeDotMemory {
                 forming.extend(groups);
                 continue;
             }
-            // The settled groups a later window would no longer keep are only
-            // read again as invisible, so they are let go once, after the last.
+            // Settled groups a later window drops are let go once, after the last.
             self.seal_frontier_at(closed_at, view, bubbles.max_radius);
             last_closed = Some(closed_at);
             self.merged_through = Some(self.merged_through.map_or(window, |at| at.max(window)));
@@ -436,7 +422,7 @@ impl TapeDotMemory {
             opening_bursts,
         );
         // The same reference policy sizes frontier merges and final discs;
-        // every factual quantity and weighted moment still includes the burst.
+        // factual quantities and moments still include the burst.
         let reference_quantities = (!opening_bursts.is_empty() && sizing.typed_full.is_none())
             .then(|| {
                 self.settled
@@ -458,9 +444,7 @@ impl TapeDotMemory {
         self.draw(shown, reference_quantities, marks, view, sizing, bubbles)
     }
 
-    /// Place and size `shown`, the groups' marks with their volumes
-    /// eligible for the automatic reference, and pass the candle marks of
-    /// `marks` through.
+    /// Place and size `shown`, and pass the candle marks of `marks` through.
     #[allow(clippy::too_many_arguments)]
     fn draw(
         &self,
@@ -515,8 +499,7 @@ impl TapeDotMemory {
     }
 
     /// Whether `view` begins a new display epoch: only another native dot
-    /// window, which keys the cells differently. A window that re-resolves
-    /// and a lane or chart of another size draw the same groups.
+    /// window, which keys the cells differently.
     fn starts_over(&self, view: TapeDotView) -> bool {
         self.epoch
             .is_some_and(|old| old.dot_window_ms != view.dot_window_ms)
@@ -537,9 +520,8 @@ impl TapeDotMemory {
         below: Option<i64>,
         keep_newer: bool,
     ) -> bool {
-        // A worker publication may predate accepted native facts the pane
-        // already drew. Trades append to a cell: neither side can shrink
-        // without the explicit eviction handled below.
+        // A worker publication may predate facts the pane already drew;
+        // cells only grow, except by the explicit eviction below.
         let replaces = |held: &AggressionPrimitive, next: &AggressionPrimitive| {
             (!keep_newer
                 || (next.trade_count >= held.trade_count
@@ -710,7 +692,6 @@ impl TapeDotMemory {
     }
 }
 
-/// Whether the view keys native cells at all; elsewhere marks pass through.
 fn keys_native_cells(sizing: DotSizing, view: TapeDotView) -> bool {
     sizing.native_tape && view.geometry.valid() && view.window_ms > 0
 }
@@ -770,9 +751,8 @@ fn normalized_native_fact(mark: &AggressionPrimitive) -> AggressionPrimitive {
     source
 }
 
-/// Compare retained facts without allocating their source/evidence vectors.
-/// The exhaustive pattern makes new primitive fields require a decision;
-/// every bound factual field participates, while only projection ink is ignored.
+/// Compare retained facts on every factual field, ignoring projection ink.
+/// The exhaustive pattern makes a new primitive field require a decision.
 fn same_native_fact(left: &AggressionPrimitive, right: &AggressionPrimitive) -> bool {
     let AggressionPrimitive {
         agg_id,

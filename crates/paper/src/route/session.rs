@@ -1,12 +1,9 @@
 //! The window's one route session: the desk, the connector that builds its
 //! venue, and the sheet the panel and the toolbar paint.
 //!
-//! The host hands over a [`RouteHost`] — its tabs, the config and chart
-//! facts, the time and its toast — once a frame, and with a press or a named
-//! call when one comes. Everything else is decided here: when the venue is
-//! built (the account list opening, or a named route request, and only while
-//! broker routes are offered), what a staged capture shows, and the words
-//! painted until the next change.
+//! The host hands over a [`RouteHost`] once a frame. Decided here: when the
+//! venue is built (list opening or broker request, only while broker routes
+//! are offered), what a staged capture shows, and the words painted.
 
 use quantick_trading::{BrokerConnector, BrokerVenue, LinkState};
 use rust_decimal::Decimal;
@@ -25,11 +22,9 @@ pub trait RouteHost: AccountsPort {
     fn now_ms(&self) -> i64;
     /// The size the active chart's ticket would send.
     fn ticket_quantity(&self) -> Option<Decimal>;
-    /// Tell the trader `text` on the active chart.
     fn toast(&mut self, text: String);
-    /// What a capture staged, asked each frame until it answers; `None`
-    /// while it cannot say yet. A host with no capture harness stages
-    /// nothing.
+    /// What a capture staged, asked each frame until it answers; `None` while it
+    /// cannot say yet. The default stages nothing.
     fn staged(&self) -> Option<Staged> {
         Some((None, None))
     }
@@ -148,9 +143,8 @@ impl BrokerSession {
         }
     }
 
-    /// Carry out a press on the route block or the toolbar notice. Opening
-    /// the list is what first builds the venue: its rows are the terminal's
-    /// own account facts.
+    /// Carry out a press on the route block or the toolbar notice. Opening the
+    /// list first builds the venue, whose rows are the terminal's account facts.
     pub fn press(&mut self, host: &mut dyn RouteHost, press: RoutePress) {
         if matches!(press, RoutePress::OpenList | RoutePress::ToggleList) {
             self.ensure_venue(host);
@@ -250,9 +244,9 @@ impl BrokerSession {
         }
     }
 
-    /// Build the venue for the active chart's symbol, once, and only while
-    /// broker routes are offered. Asked again while the venue's link is
-    /// down, the connector restarts what that link needs, if it ended.
+    /// Build the venue for the active chart's symbol, once, only while broker
+    /// routes are offered; asked again while the link is down, the connector
+    /// restarts what that link needs.
     fn ensure_venue(&mut self, host: &dyn RouteHost) {
         if !host.source().broker_enabled {
             return;
@@ -298,8 +292,7 @@ impl<'a> RouteCall<'a> {
         self.session.frame(&mut *self.host);
     }
 
-    /// A press on the route block or the notice. See
-    /// [`BrokerSession::press`].
+    /// A press on the route block or the notice. See [`BrokerSession::press`].
     pub fn press(&mut self, press: RoutePress) {
         self.session.press(&mut *self.host, press);
     }
@@ -319,8 +312,7 @@ impl<'a> RouteCall<'a> {
         self.session.request(&mut *self.host, request)
     }
 
-    /// Why an order from `actor` on the active chart is refused now, if it
-    /// is.
+    /// Why an order from `actor` on the active chart is refused now, if it is.
     #[must_use]
     pub fn write_block(&self, actor: Actor) -> Option<Refusal> {
         self.session.write_block(&*self.host, actor)

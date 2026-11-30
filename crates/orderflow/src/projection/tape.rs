@@ -46,7 +46,6 @@ impl TapeDotGeometry {
         mark.live && self.holds(mark.quantity, mark.x, mark.y)
     }
 
-    /// Whether a live dot of `quantity` at normalized `(x, y)` is on the tape.
     pub(super) fn holds(self, quantity: Decimal, x: f64, y: f64) -> bool {
         quantity > Decimal::ZERO
             && (self.left_x..=self.right_x).contains(&x)
@@ -63,9 +62,9 @@ impl TapeDotGeometry {
 }
 
 /// Place a retained tape projection at the current time without waiting for
-/// another worker frame. A newly closed dot recovers its exact execution
-/// mean; an expired dot moves left of the lane for the painter to clip.
-/// Candle primitives are unchanged. Call only for the optional tape pane.
+/// another worker frame. A newly closed dot recovers its exact execution mean;
+/// an expired dot moves left of the lane for the painter to clip. Candle
+/// primitives are unchanged. Call only for the optional tape pane.
 pub fn position_tape_at(
     marks: &mut [AggressionPrimitive],
     now_ms: i64,
@@ -113,19 +112,17 @@ pub(super) fn position_tape_with(
     }
 }
 
-/// Exact moments prevent repeated centroid averaging from losing quantity.
-/// Coordinates begin at the projection's final floating-point boundary; the
-/// accumulation itself uses Decimal and converts back only to draw.
+/// Exact Decimal moments, so repeated centroid averaging loses no quantity;
+/// converted back to floats only to draw.
 pub(super) struct TapeMoment {
     mark: AggressionPrimitive,
     /// Volume eligible for the automatic reference; factual size and moments
-    /// always use the complete mark quantity, including any opening burst.
+    /// use the complete quantity.
     reference_quantity: Decimal,
     price_quantity: Decimal,
     x_quantity: Decimal,
     y_quantity: Decimal,
     at_now: bool,
-    /// Exact radius calculation reused while this quantity and full scale hold.
     radius_cache: Option<(u64, f32)>,
     /// How many leading trade and liquidity-event ids are already sorted and
     /// unique: a resumed fold's, which [`Self::finish`] need not sort again.
@@ -146,9 +143,9 @@ impl TapeMoment {
         }
     }
 
-    /// Resume the fold that finished as `mark` over facts whose exact price
-    /// moment is `price_quantity`, placed nowhere, so later facts join it as
-    /// they would have joined the fold itself ([`combine_tape_facts`]).
+    /// Resume the fold that finished as `mark`, with exact price moment
+    /// `price_quantity`, so later facts join it as they would have joined the
+    /// fold itself ([`combine_tape_facts`]).
     pub(super) fn resumed(mark: AggressionPrimitive, price_quantity: Decimal) -> Self {
         Self {
             reference_quantity: mark.quantity,
@@ -162,7 +159,6 @@ impl TapeMoment {
         }
     }
 
-    /// The exact price moment folded so far.
     pub(super) fn price_quantity(&self) -> Decimal {
         self.price_quantity
     }
@@ -183,9 +179,8 @@ impl TapeMoment {
         );
     }
 
-    /// [`Self::absorb`] of `fact` placed nowhere, into a fold of facts placed
-    /// nowhere ([`combine_tape_facts`]), without taking the fact: its x and y
-    /// moments are zero, so the fold's stay what they are.
+    /// [`Self::absorb`] of an unplaced `fact` into a fold of unplaced facts
+    /// ([`combine_tape_facts`]), leaving the x and y moments untouched.
     pub(super) fn absorb_fact(&mut self, fact: &AggressionPrimitive) {
         self.mark.agg_ids.extend_from_slice(&fact.agg_ids);
         self.mark
@@ -255,9 +250,8 @@ impl TapeMoment {
     }
 }
 
-/// Sort `ids` and drop repeats, where the first `sorted` are already sorted
-/// and unique: only what follows them is sorted, unless it reaches below
-/// them. The result is `sort_unstable` then `dedup` of the whole.
+/// `sort_unstable` then `dedup` of `ids`, where the first `sorted` are already
+/// sorted and unique.
 pub(super) fn sort_unique_after(ids: &mut Vec<u64>, sorted: usize) {
     let sorted = sorted.min(ids.len());
     ids[sorted..].sort_unstable();
@@ -278,9 +272,8 @@ pub(super) fn sort_unique_after(ids: &mut Vec<u64>, sorted: usize) {
 }
 
 /// What the collision merge ([`collide`]) reads of a disc, and how a disc
-/// grows by absorbing its neighbour. A whole mark ([`TapeMoment`]) and the
-/// bare moments the tape memory merges its groups with both answer it, so
-/// both are merged by the one algorithm.
+/// grows by absorbing its neighbour; shared by [`TapeMoment`] and the tape
+/// memory's group moments.
 pub(super) trait MergeDisc: Sized {
     /// Normalized timeline position.
     fn x(&self) -> f64;
@@ -291,8 +284,7 @@ pub(super) trait MergeDisc: Sized {
     fn quantity(&self) -> Decimal;
     /// The volume the automatic full size is taken from.
     fn reference_quantity(&self) -> Decimal;
-    /// The disc's radius against `full`, cached while its quantity and the
-    /// full size hold.
+    /// The disc's radius against `full`.
     fn radius(
         &mut self,
         sizing: DotSizing,
@@ -300,7 +292,7 @@ pub(super) trait MergeDisc: Sized {
         lane: &LiveLaneStyle,
         full: Full,
     ) -> f32;
-    /// Optional source-locality constraint; ordinary Tape discs retain unrestricted merging.
+    /// Optional source-locality constraint; ordinary tape discs merge freely.
     fn permits_merge(&self, _other: &Self) -> bool {
         true
     }
@@ -364,9 +356,8 @@ pub(super) struct Full {
 
 type Cell = (i64, i64);
 
-/// A lookup grid, never a drawing grid. Its cell width bounds the search;
-/// all collision tests still use the original execution coordinates. Each
-/// cell lists its dots by ascending index, the order they are tried in.
+/// A lookup grid, never a drawing grid: collision tests use the original
+/// execution coordinates. Each cell lists its dots by ascending index.
 struct Neighbours {
     cells: BTreeMap<Cell, Vec<usize>>,
     span_px: f64,
@@ -407,8 +398,8 @@ impl Neighbours {
         }
     }
 
-    /// Cells intersecting the actual search box, column by column, each
-    /// column from its top cell down. Exact disc distance is checked by callers.
+    /// Cells intersecting the search box, column by column, top down; callers
+    /// check exact disc distance.
     fn candidates(&self, x: f64, y: f64, reach: f64) -> impl Iterator<Item = usize> + '_ {
         let (x, y) = self.geometry.point(x, y);
         let left = ((x - reach) / self.span_px).floor() as i64;
@@ -423,12 +414,11 @@ impl Neighbours {
     }
 }
 
-/// The collision merge itself: `tape`, every disc of it on the tape, taken
-/// in time then price order, each absorbing the nearest disc it would
-/// obscure until none is left. Areas start from the largest reference
-/// volume when `by_reference`, else from the pane's full size, never under
-/// `minimum_full`. The surviving discs come back in the order they were
-/// placed, with the reference they finished at.
+/// The collision merge: discs taken in time then price order, each absorbing
+/// the nearest disc it would obscure until none is left. Areas start from the
+/// largest reference volume when `by_reference`, else from the pane's full
+/// size, never under `minimum_full`. Survivors come back in placement order,
+/// with the reference they finished at.
 pub(super) fn collide<D: MergeDisc>(
     mut tape: Vec<D>,
     sizing: DotSizing,
@@ -509,10 +499,8 @@ pub(super) fn collide<D: MergeDisc>(
     (active.into_iter().flatten().collect(), full)
 }
 
-/// The reference a merge starts from: the largest eligible volume on the
-/// tape (`reference`, one per disc, when the burst is kept out of scale),
-/// or the pane's full size over `quantities`; never under `minimum_full`,
-/// never zero.
+/// The reference a merge starts from: the largest `reference` volume, or the
+/// pane's full size over `quantities`; never under `minimum_full`, never zero.
 fn starting_full(
     sizing: DotSizing,
     quantities: impl Iterator<Item = Decimal>,
@@ -540,14 +528,9 @@ fn starting_full(
     }
 }
 
-/// Combine tape dots whose discs would obscure each other. Areas stay
-/// proportional to exact quantity and the visible maximum is recalculated
-/// as merges grow. Neighbours may overlap by one tenth of the smaller
-/// radius, so even a tiny dot beside a large one keeps its own visible disc.
-///
-/// The optional native tape owns this behaviour ([`DotSizing::native_tape`]).
-/// Other panes pass through unchanged, including their existing ordering
-/// and sizing.
+/// Combine tape dots whose discs would obscure each other; areas stay
+/// proportional to exact quantity. Neighbours may overlap by one tenth of the
+/// smaller radius. Only the native tape merges ([`DotSizing::native_tape`]).
 #[must_use]
 pub fn merge_tape_dots(
     marks: &[AggressionPrimitive],
@@ -569,8 +552,8 @@ pub fn merge_tape_dots(
     )
 }
 
-/// Optional exact reference quantities, aligned with the input marks. An
-/// empty slice retains the ordinary factual-volume normalization unchanged.
+/// Optional exact reference quantities, aligned with the input marks; empty
+/// keeps the ordinary factual-volume normalization.
 pub(super) struct TapeReference<'a> {
     pub minimum_full: Decimal,
     pub quantities: &'a [Decimal],
@@ -618,8 +601,8 @@ pub(super) fn merge_tape_dots_with_reference(
     other
 }
 
-/// Rebuild a retained group from its exact native facts, never from an
-/// already divided price centroid. Drawing coordinates are assigned later.
+/// Rebuild a retained group from its exact native facts, never a divided
+/// centroid; drawing coordinates are assigned later.
 pub(super) fn combine_tape_facts<'a>(
     marks: impl IntoIterator<Item = &'a AggressionPrimitive>,
 ) -> Option<AggressionPrimitive> {

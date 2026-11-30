@@ -1,11 +1,9 @@
 //! CMD entry: the modifier-and-click order the chart takes without a form.
 //!
-//! Holding the configured modifier turns the pointer into an order: the
-//! preview says what a press would place and at what price, and the press
-//! places exactly that. The preview and the press read the same
-//! [`CmdPreview`], which is why what the trader was shown is what the venue
-//! is told. The values and the rules live here; the host reads the keys and
-//! paints the line.
+//! Holding the configured modifier turns the pointer into an order. The
+//! preview and the press read the same [`CmdPreview`], so what the trader was
+//! shown is what the venue is told. The rules live here; the host reads the
+//! keys and paints the line.
 
 use quantick_engine::Side;
 use quantick_trading::{Bracket, EntryKind};
@@ -14,16 +12,12 @@ use rust_decimal::Decimal;
 use super::geometry::{Bounds, Point, TAG_HEIGHT_PX, clamp_tag_center};
 use crate::state::PaperState;
 
-/// Shortest cmd-trading preview line: the pointer near the right edge
-/// still gets a line long enough to read as one, by starting left of it.
+/// Shortest cmd-trading preview line, so a pointer near the right edge still gets one.
 pub const CMD_LINE_MIN_PX: f32 = 120.0;
-/// The preview label's fixed width: paint and press share this exact
-/// rect, so the two can never disagree (the overlay-controls rule).
+/// The preview label's fixed width: paint and press share this exact rect.
 pub const CMD_LABEL_WIDTH_PX: f32 = 116.0;
-/// Clear space between the pointer and the label riding beside it. The
-/// label must not sit under the crosshair it belongs to — the cursor and
-/// the candle beneath it stay readable — while staying close enough to
-/// read as one statement with the aim.
+/// Clear space between the pointer and the label riding beside it, so the
+/// label never sits under its own crosshair.
 pub const CMD_LABEL_CURSOR_GAP_PX: f32 = 14.0;
 
 /// A modifier key the cmd-trading gesture can bind to.
@@ -58,7 +52,6 @@ impl CmdModifier {
         }
     }
 
-    /// Display label for the selector.
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
@@ -68,9 +61,8 @@ impl CmdModifier {
         }
     }
 
-    /// Whether this modifier is among the held keys. `Ctrl` reads the
-    /// platform command key, so the binding keeps meaning "the control-ish
-    /// key" on every OS.
+    /// Whether this modifier is among the held keys. `Ctrl` reads the platform
+    /// command key on every OS.
     #[must_use]
     pub fn is_down(self, keys: HeldKeys) -> bool {
         match self {
@@ -92,18 +84,10 @@ pub struct HeldKeys {
 
 /// Which entry kind the aim places.
 ///
-/// The fill model leaves exactly one *resting* kind valid at any price: a
-/// buy above the market can only stop in (a buy limit there would fill at
-/// once), and below it can only wait at a limit. So this is not a way to
-/// place a stop where a limit belongs — no venue would take it. It is a way
-/// to state **which order you came to place**, so the aim shows nothing
-/// rather than quietly handing you the other kind when the market is on the
-/// wrong side of your level.
-///
-/// That case is not hypothetical: the mark moves. A level a hand's breadth
-/// above the last price is a buy stop now and a buy limit after two ticks
-/// up, and under [`Self::Auto`] the same click at the same level places a
-/// different order depending on when it lands.
+/// At any price exactly one *resting* kind is valid (a buy above the market
+/// can only stop in, below it only wait at a limit). This states **which order
+/// you came to place**, so the aim shows nothing rather than quietly handing
+/// you the other kind when the mark has moved across your level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CmdEntryKind {
     /// Whichever kind can rest at the aimed price — the mark decides.
@@ -139,25 +123,16 @@ impl CmdEntryKind {
         }
     }
 
-    /// Display label for the selector.
-    ///
-    /// The same words as [`Self::as_str`] today, and delegating rather than
-    /// repeating them so it stays that way by accident only where it is
-    /// harmless: written out twice, renaming the selector's "stop" would
-    /// silently change the on-disk token and every remembered choice would
-    /// fall back to `Auto` on the next launch. Give this its own `match`
-    /// the day the label and the token should differ, which is what
-    /// [`CmdModifier`] already does.
+    /// Display label for the selector: the same words as [`Self::as_str`] today;
+    /// give this its own `match` the day the label and the token should differ.
     #[must_use]
     pub fn label(self) -> &'static str {
         self.as_str()
     }
 }
 
-/// Cmd trading: hold a key over the chart and a dashed line shows exactly
-/// where the order will rest, with a label riding beside the cursor; the
-/// click places it. Safer than the right-click menu because the price is
-/// visible before anything commits.
+/// Cmd trading: hold a key over the chart and a dashed line shows where the
+/// order will rest, with a label beside the cursor; the click places it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CmdTradingSettings {
     pub enabled: bool,
@@ -167,8 +142,7 @@ pub struct CmdTradingSettings {
     pub kind: CmdEntryKind,
 }
 impl CmdTradingSettings {
-    /// The settings the sidecar remembers, with the defaults wherever it
-    /// never spoke — or spoke a token this build does not know.
+    /// The settings the sidecar remembers, defaulting wherever it is silent or unknown.
     #[must_use]
     pub fn from_state(state: &PaperState) -> Self {
         let defaults = Self::default();
@@ -192,8 +166,7 @@ impl CmdTradingSettings {
         }
     }
 
-    /// The side the held keys aim, or `None` when neither binding is held —
-    /// or both are, which is ambiguous and so aims nothing.
+    /// The side the held keys aim; `None` when neither or both bindings are held.
     #[must_use]
     pub fn aimed_side(&self, keys: HeldKeys) -> Option<Side> {
         match (self.buy.is_down(keys), self.sell.is_down(keys)) {
@@ -209,26 +182,21 @@ impl Default for CmdTradingSettings {
             enabled: true,
             buy: CmdModifier::Shift,
             sell: CmdModifier::Alt,
-            // Auto is right at almost every price, and it is what shipped;
-            // the choice exists for the trader who wants to be sure.
+            // Auto is right at almost every price.
             kind: CmdEntryKind::Auto,
         }
     }
 }
 
-/// The kind the aim places at `price`, or `None` where nothing may rest
-/// there.
+/// The kind the aim places at `price`, or `None` where nothing may rest there.
 ///
 /// [`CmdEntryKind::Auto`] reads the market: above the mark a buy stops in,
 /// below it a buy waits at a limit; a sell mirrors. On the mark exactly,
-/// nothing can rest — a resting order there would fill on the next print,
-/// which is a market order wearing the wrong name.
+/// nothing can rest (it would fill on the next print).
 ///
-/// A stated kind is honoured only where it is valid. Returning `None`
-/// instead of the other kind is the point: the aim's promise is that the
-/// label can never advertise an order the press will not make, and a
-/// silent substitution would break it in the most expensive way — placing
-/// a breakout stop for a trader who came to buy a pullback.
+/// A stated kind is honoured only where it is valid: returning `None` instead
+/// of substituting the other kind keeps the label from advertising an order
+/// the press will not make.
 #[must_use]
 pub fn resolve_cmd_kind(
     choice: CmdEntryKind,
@@ -256,29 +224,20 @@ pub struct CmdPreview {
     pub kind: EntryKind,
     /// Snapped price, for the label and the gutter chip.
     pub price: Decimal,
-    /// Raw pointer price — what a click hands to `place_resting`, which
-    /// snaps for itself (the armed-click path's contract).
+    /// Raw pointer price: a click hands it to `place_resting`, which snaps itself.
     pub raw_price: f64,
-    /// The aiming pointer, both coordinates: y is the price, x is where
-    /// the label rides. Stored whole so paint and press lay out from the
-    /// very same position.
+    /// The aiming pointer: y is the price, x is where the label rides; paint
+    /// and press lay out from this same position.
     pub pointer: Point,
-    /// This aim was invented by the capture hook, not by a held key. It
-    /// paints, so a screenshot has something to show, and it never places:
-    /// a run with nobody at the keyboard is holding no modifier, and a
-    /// stray click during one must not write orders into a journal.
+    /// This aim was invented by the capture hook, not by a held key: it paints
+    /// for the screenshot and never places, so a stray click writes no orders.
     pub forced: bool,
-    /// The protection this order would carry: a strategy's ladder, the
-    /// ruler's symmetric pair, or the ticket's typed offsets. Empty when the
-    /// order would rest bare.
-    ///
-    /// One value, computed once, painted by the projection and placed by the
-    /// click - a preview that promised one bracket while the order took
-    /// another is the worst bug this surface can have.
+    /// The protection this order would carry: a strategy's ladder, the ruler's
+    /// pair, or the ticket's offsets; empty when it would rest bare. Computed
+    /// once, painted and placed alike, so preview and order never disagree.
     pub bracket: Bracket,
-    /// The size this click would send: the risk per trade's, else the
-    /// typed field; `None` while the field does not parse. The label and the
-    /// legs' worth both read it, so they can never name two sizes.
+    /// The size this click would send (risk per trade's, else the typed field;
+    /// `None` while it does not parse), read by both the label and the legs' worth.
     pub quantity: Option<Decimal>,
     /// How many ticks the ruler stands at; zero means it is not in use.
     pub ruler_ticks: u32,
@@ -290,16 +249,14 @@ pub struct CmdPreview {
 pub struct CmdPreviewForce {
     pub side: Side,
     /// 0.0 is the candles' band's left edge, 1.0 its right, or the whole
-    /// plot's where that band has no room (tape only; see
-    /// `ChartFrame::tag_band`); `None` leaves the pointer mid-band, which is
-    /// what the hook meant before the label followed it.
+    /// plot's where that band has no room (see `ChartFrame::tag_band`);
+    /// `None` leaves the pointer mid-band.
     pub x_fraction: Option<f32>,
 }
 
 impl CmdPreviewForce {
     /// `buy`, `sell`, `buy@0.15`. An unparseable fraction degrades to the
-    /// mid-band park rather than killing the whole preview — a capture run
-    /// that paints nothing is the hardest failure to read.
+    /// mid-band park: a capture that paints nothing is the hardest failure to read.
     #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
         let (side, fraction) = match value.split_once('@') {
@@ -315,31 +272,18 @@ impl CmdPreviewForce {
             side,
             x_fraction: fraction
                 .and_then(|text| text.trim().parse::<f32>().ok())
-                // `"NaN"` and `"inf"` parse, and `clamp` passes NaN
-                // straight through — which would poison the pointer's x
-                // and paint nothing at all, the one outcome this fallback
-                // exists to rule out.
+                // `"NaN"` and `"inf"` parse, and `clamp` passes NaN through,
+                // which would paint nothing at all.
                 .filter(|fraction: &f32| fraction.is_finite())
                 .map(|fraction| fraction.clamp(0.0, 1.0)),
         })
     }
 }
 
-/// The cmd preview's geometry from the interactive band and the pointer:
-/// the dashed line under the cursor running out to the right edge, and the
-/// clickable label riding beside the cursor. One function for paint and
-/// press alike, so a painted label and its hit-test can never disagree
-/// (the overlay-controls rule).
-///
-/// The label follows the pointer rather than parking against the right
-/// edge: aiming at a price on the left of the plot used to mean crossing
-/// the whole chart to click the thing you were already pointing at. It
-/// sits *beside* the cursor, never under it, so the crosshair and the
-/// candle it rests on stay readable. Left is the preferred side (the line
-/// and the price chip run off to the right, so the label completes the
-/// sentence from its start); it flips right when the left edge leaves no
-/// room, and in a band too narrow for either — well under any window this
-/// app opens — it parks against the closer edge.
+/// The cmd preview's geometry: the dashed line under the cursor out to the
+/// right edge, and the clickable label beside (never under) the cursor: left
+/// by preference, right when the left edge leaves no room. One function for
+/// paint and press, so label and hit-test never disagree.
 #[must_use]
 pub fn cmd_preview_layout(band: Bounds, axis_x: f32, pointer: Point) -> (Point, Point, Bounds) {
     let need = CMD_LABEL_CURSOR_GAP_PX + CMD_LABEL_WIDTH_PX;
@@ -348,10 +292,8 @@ pub fn cmd_preview_layout(band: Bounds, axis_x: f32, pointer: Point) -> (Point, 
     } else if band.right() - pointer.x >= need {
         pointer.x + CMD_LABEL_CURSOR_GAP_PX
     } else {
-        // Narrower than the label and its gap on either side: the two
-        // cannot both hold, so it parks at the left edge and the cursor
-        // may cross it. Reaching this needs a band under 260 px — no
-        // window this app opens is that small.
+        // Narrower than label and gap on either side: it parks at the left
+        // edge and the cursor may cross it (needs a band under 260 px).
         band.left()
     };
     let center_y = clamp_tag_center(pointer.y, band.top(), band.bottom());
@@ -360,10 +302,8 @@ pub fn cmd_preview_layout(band: Bounds, axis_x: f32, pointer: Point) -> (Point, 
         Point::new(left, center_y - half),
         Point::new(left + CMD_LABEL_WIDTH_PX, center_y + half),
     );
-    // The line starts under the cursor and reaches the axis, which is what
-    // ties the label beside the hand to the price on the gutter. Close to
-    // that edge it starts further left instead, so there is always a line
-    // to read.
+    // The line starts under the cursor, or further left near the edge,
+    // so there is always a line to read.
     let start = Point::new(
         pointer
             .x
@@ -371,11 +311,8 @@ pub fn cmd_preview_layout(band: Bounds, axis_x: f32, pointer: Point) -> (Point, 
             .max(band.left()),
         pointer.y,
     );
-    // The band is the plot the aim lives in, tape lane included; the line
-    // runs on past its right edge to the axis, because it is a read and
-    // not a control, and it is what ties the aim to its own price on the
-    // gutter. Every other level here already spans to the axis
-    // (`level_line`); this says the same.
+    // The line runs on past the band's right edge to the axis: it is a read,
+    // not a control, and ties the aim to its price on the gutter.
     (
         start,
         Point::new(axis_x.max(band.right()), pointer.y),

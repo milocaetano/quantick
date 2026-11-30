@@ -1,10 +1,7 @@
 //! The forming bar's progress as the last-price tag prints it.
 //!
-//! One reading per closing rule, straight from the builder that owns the rule:
-//! a count rule reads `done/target`, a time rule the time left until its own
-//! bucket ends on the market clock the host brings, an adaptive imbalance rule
-//! the signed accumulation it has run up. The chart never re-derives where a
-//! bar closes, and nothing here reads a clock.
+//! One reading per closing rule, straight from the builder that owns the rule.
+//! The chart never re-derives where a bar closes, and nothing here reads a clock.
 use quantick_engine::display::display_decimal;
 use rust_decimal::{Decimal, RoundingStrategy};
 
@@ -14,9 +11,7 @@ use quantick_engine::{BarBuilder, BarProgress};
 /// The unit a time reading reports in, on the wire.
 pub const TIME_UNIT: &str = "ms";
 
-/// A target from which a count is printed in thousands, millions or billions:
-/// below it the figures stay whole, so a 2000-tick bar reads `522/2000`. Low
-/// enough that a five-figure target fits the price gutter (`12.3K/20K`).
+/// From this target a count prints compact (`12.3K/20K`); below it, whole (`522/2000`).
 const COMPACT_FROM: i64 = 10_000;
 
 /// The longest a countdown waits for its next frame, in wall milliseconds.
@@ -31,8 +26,7 @@ const SECONDS_PER_HOUR: i64 = 3_600;
 /// How far the forming bar is from closing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BarProgressReading {
-    /// A rule counting toward a fixed threshold: tick, volume, dollar, deals,
-    /// Renko.
+    /// A rule counting toward a fixed threshold: tick, volume, dollar, deals, Renko.
     Count {
         done: Decimal,
         target: Decimal,
@@ -58,8 +52,7 @@ impl BarProgressReading {
         }
     }
 
-    /// What has accumulated: the count, the elapsed milliseconds, or the
-    /// running imbalance.
+    /// What has accumulated: the count, elapsed milliseconds, or running imbalance.
     #[must_use]
     pub fn done(&self) -> Decimal {
         match *self {
@@ -82,9 +75,7 @@ impl BarProgressReading {
         }
     }
 
-    /// The reading as a fixed-threshold progress, for a consumer that asks
-    /// what share of the bar is formed: `None` for an imbalance rule, which
-    /// has no target to take a share of.
+    /// The reading as a fixed-threshold progress; `None` for an imbalance rule.
     #[must_use]
     pub fn fixed_progress(self) -> Option<BarProgress> {
         Some(BarProgress {
@@ -126,8 +117,7 @@ pub struct TagProgress {
 
 impl TagProgress {
     /// The reading the tag prints, `read` at the host's clock; `None` while
-    /// the market has the line off. Asked twice a frame: by the axis claim
-    /// for the chip's second row, and by the chip's painter.
+    /// the market has the line off.
     #[must_use]
     pub fn reading(
         self,
@@ -138,13 +128,11 @@ impl TagProgress {
 }
 
 /// The forming bar's progress with the market clock at `clock_ms`.
-///
 /// A time rule counts down from its own bucket end; with no clock it falls
-/// back on the time of the trades seen, which freezes in a quiet stretch
-/// rather than inventing time. A clock past the bucket end with no print to
-/// open the next bar rolls over into the bucket the clock stands in, as
-/// TradingView's bar clock does, instead of resting on `00:00`. `None` while no bar is forming on a time rule,
-/// and for a rule that reports nothing.
+/// back on the time of the trades seen, which freezes in a quiet stretch.
+/// A clock past the bucket end with no print rolls over into the bucket the
+/// clock stands in instead of resting on `00:00`. `None` while no bar is
+/// forming on a time rule, and for a rule that reports nothing.
 #[must_use]
 pub fn read(
     builder: &dyn BarBuilder,
@@ -188,7 +176,7 @@ fn whole_ms(value: Decimal) -> Option<i64> {
 }
 
 /// `522/2000`, `312/500`, `1.2M/2.0M`: both figures in the target's unit, at
-/// one place once compact, as the spec prints them.
+/// one place once compact.
 #[must_use]
 pub fn count_text(done: Decimal, target: Decimal) -> String {
     match compact_scale(target.abs()) {

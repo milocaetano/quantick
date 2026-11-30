@@ -1,15 +1,9 @@
 //! The report's numbers worded in the figure the trader reads P&L by.
-//!
-//! [`ReportView::cut`] aggregates in stored points, the journal's own unit.
-//! [`ReportView::with_pnl`] words that cut through a [`PnlReader`]: each
-//! row, the net and the equity walk lead with money, points per contract or
-//! the grouped figure, so the window paints a finished string and cannot
-//! disagree with the ticket. [`LedgerTotals`] is the ledger strip's sum, in
-//! all three figures at once, so a mode switch never re-reads the folder.
-//!
-//! A walk is never plotted across currencies, nor in money a trade cannot
-//! express: it falls back to the grouped points and says why — or, where
-//! those points are worth different things, plots nothing and says so.
+//! [`ReportView::cut`] aggregates in stored points; [`ReportView::with_pnl`] words
+//! that cut through a [`PnlReader`] so the window paints finished strings that cannot
+//! disagree with the ticket. [`LedgerTotals`] holds all three figures at once, so a
+//! mode switch never re-reads the folder. A walk never crosses currencies or money a
+//! trade cannot express: it falls back to grouped points, or plots nothing, and says why.
 
 use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
@@ -21,11 +15,9 @@ use crate::pnl::{PnlKey, PnlPrimary, PnlReader, PnlTotal, SymbolPnl, fmt_amount}
 /// Why a walk is in grouped points when money was asked for.
 const UNSET_FALLBACK: &str = "pt value unset";
 
-/// The realized-equity walk `E_0..E_n` (`E_0 = 0` before the first trade),
-/// in the two shapes its two readers need: exact values for the trade
-/// list's running total, and plot-ready `f32` with its bounds for the
-/// curve. Computed once when the view is cut — a window holding a year of
-/// trades must not walk them again sixty times a second.
+/// The realized-equity walk `E_0..E_n` (`E_0 = 0` before the first trade): exact
+/// values for the trade list's running total and plot-ready `f32` with bounds for
+/// the curve, computed once when the view is cut, never per frame.
 pub struct EquityWalk {
     /// `n + 1` exact running totals, in [`Self::primary`].
     pub points: Vec<Decimal>,
@@ -46,9 +38,8 @@ pub struct EquityWalk {
     pub label: String,
 }
 
-/// The report's walks: one per unit that adds up — one currency in money,
-/// one instrument in points — and which walk each trade belongs to. Never
-/// empty.
+/// The report's walks, never empty: one per unit that adds up (one currency in money,
+/// one instrument in points), and which walk each trade belongs to.
 pub struct EquityWalks {
     walks: Vec<EquityWalk>,
     /// Per row, the index of its walk.
@@ -343,18 +334,15 @@ impl ReportView {
         self.pnl_key.as_ref().is_some_and(|key| pnl.wrote(key))
     }
 
-    /// Row `index` as the trade list reads it; empty before
-    /// [`Self::with_pnl`].
+    /// Row `index` as the trade list reads it; empty before [`Self::with_pnl`].
     #[must_use]
     pub fn trade_text(&self, index: usize) -> &str {
         self.pnl_rows.get(index).map_or("", String::as_str)
     }
 }
 
-/// The ledger's totals over every saved trade in scope. Summed when the
-/// folder is read, never on the frame: walking a year of sessions sixty
-/// times a second to print one line is work nobody asked for. The net is
-/// held in every figure at once, so switching the mode re-reads nothing.
+/// The ledger's totals over every saved trade in scope, summed when the folder is
+/// read, never per frame, and held in every figure so a mode switch re-reads nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LedgerTotals {
     pub trades: usize,
@@ -389,9 +377,8 @@ impl LedgerTotals {
         totals
     }
 
-    /// These saved totals, summed again from `rows` when `pnl` no longer
-    /// reads as it did when they were summed — a declared point value, the
-    /// mode or the feed changed.
+    /// These saved totals, summed again from `rows` when `pnl` no longer reads as it did
+    /// (a declared point value, the mode or the feed changed).
     pub fn reworded(&mut self, pnl: PnlReader<'_>, rows: Option<&[HistoryRow]>) -> &Self {
         let stale = self.worded.as_ref().is_some_and(|key| !pnl.wrote(key));
         if let (true, Some(rows)) = (stale, rows) {
@@ -444,12 +431,9 @@ impl LedgerTotals {
         format!("{} trades{win_rate}{scope}", self.trades)
     }
 
-    /// The strip's totals over everything *in scope*, not everything
-    /// listed: the rows above are one revealed page and the strip must not
-    /// swing every time the trader reveals another. Unfiltered, these saved
-    /// totals (summed when the folder was read, again only if their wording
-    /// went stale) plus this session's own closes - a handful. A filter
-    /// narrows the scope, and the strip follows it.
+    /// The strip's totals over everything *in scope*, not just the revealed page, so the
+    /// strip does not swing as pages are revealed. Unfiltered: the saved totals plus this
+    /// session's own closes; a filter narrows the scope, and the strip follows it.
     pub fn in_scope<'t>(
         &mut self,
         pnl: PnlReader<'_>,

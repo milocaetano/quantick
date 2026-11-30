@@ -1,13 +1,9 @@
 //! The logo the connection overlay breaks apart and rebuilds while a chart has
-//! no bars: the trader's mock, ported. A grid of grey cells sampled from the
-//! logo's alpha cracks open from a seeded point near its centre, drifts and
-//! falls inside the overlay, dims, and rebuilds bottom-up while the last
-//! pieces are still landing, so the canvas is never blank: something is
-//! always moving while the software works.
+//! no bars. A grid of grey cells sampled from the logo's alpha cracks open,
+//! falls, dims, and rebuilds bottom-up, so the canvas is never blank.
 //!
 //! Pure: the caller passes the time and its own frame counter, so the same
-//! inputs give the same frame. Nothing here reads a clock or a random source;
-//! the scatter comes from a seeded `SplitMix64`.
+//! inputs give the same frame; the scatter comes from a seeded `SplitMix64`.
 
 /// The logo's side, as a share of the overlay's shorter side.
 const LOGO_SHARE: f32 = 0.42;
@@ -19,7 +15,6 @@ const CELLS_PER_LOGO: f32 = 40.0;
 const MIN_CELL_PX: f32 = 4.0;
 /// A cell the logo covers less than this is not drawn.
 const MIN_COVERAGE: f32 = 0.25;
-/// Every cell's alpha is scaled by this.
 const GLOBAL_ALPHA: f32 = 0.7;
 /// A cell's grey is `GREY_LOW + GREY_SPAN * shade`, its shade in
 /// `SHADE_MIN..1`.
@@ -36,7 +31,6 @@ const CRACK_DELAY_S: f32 = 1.0;
 const CRACK_JITTER_S: f32 = 0.3;
 /// One cell's flight out, in seconds.
 const SHATTER_EASE_S: f32 = 2.0;
-/// The last flight out lands this long after the crack.
 const SHATTER_S: f32 = CRACK_DELAY_S + CRACK_JITTER_S + SHATTER_EASE_S;
 /// The rebuild starts this long before the last flight out lands.
 const REBUILD_OVERLAP_S: f32 = 1.0;
@@ -47,7 +41,6 @@ const REBUILD_AT_S: f32 = SHATTER_S - REBUILD_OVERLAP_S;
 const REBUILD_SPREAD_S: f32 = 1.6;
 const REBUILD_JITTER_S: f32 = 0.4;
 const REBUILD_EASE_S: f32 = 1.8;
-/// The rebuild's length: its last call plus one flight home.
 const REBUILD_S: f32 = REBUILD_SPREAD_S + REBUILD_JITTER_S + REBUILD_EASE_S;
 // Every flight out lands before the rebuild's last call, so the loop's end
 // finds every cell home rather than snapping it there.
@@ -67,8 +60,7 @@ const FALL_SHARE: f32 = 0.08;
 const SPIN_RAD: f32 = 1.5;
 /// A flown cell's scale.
 const SHRUNK: f32 = 0.7;
-/// A landed cell's share of its alpha: it lies dim where it fell until its
-/// row is called home, so the canvas between the two flights is never blank.
+/// A landed cell's share of its alpha, until its row is called home.
 const LANDED_ALPHA: f32 = 0.25;
 /// Targets keep this many cells from every edge.
 const MARGIN_CELLS: f32 = 2.0;
@@ -226,7 +218,6 @@ impl Shatter {
         }
     }
 
-    /// How many cells the logo is.
     #[must_use]
     pub fn len(&self) -> usize {
         self.cells.len()
@@ -402,7 +393,6 @@ impl LogoRun {
     }
 }
 
-/// `elapsed` over `span`, held to `0.0..=1.0`.
 fn progress(elapsed: f32, span: f32) -> f32 {
     (elapsed / span).clamp(0.0, 1.0)
 }

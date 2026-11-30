@@ -3,10 +3,9 @@ use super::BubbleStyle;
 use rust_decimal::{Decimal, prelude::FromPrimitive as _};
 use serde::{Deserialize, Serialize};
 
-/// The reference, in instrument units at full radius, that a stored value
-/// which is not a positive amount a decimal can hold reads as
-/// ([`TickBubbleStyle::reference`]). A reference is a preset calibration, so
-/// a bad one is replaced rather than guessed from the tape.
+/// The reference, in instrument units at full radius, that an invalid stored
+/// value reads as ([`TickBubbleStyle::reference`]): replaced, never guessed
+/// from the tape.
 pub const FALLBACK_REFERENCE_QUANTITY: f64 = 40.0;
 
 impl super::HeatmapConfig {
@@ -39,9 +38,8 @@ impl super::HeatmapConfig {
 
     /// Whether a change keeps the tape's painted groups
     /// ([`TapeDotMemory`](crate::projection::TapeDotMemory)): the same tape
-    /// settings but for the lane's width share, a view parameter like the
-    /// window the lane shows. Native tape groups also survive an explicit
-    /// window change, which only reshapes them; other lanes regroup on zoom.
+    /// settings but for the lane's width share. Native tape groups also survive
+    /// a window change; other lanes regroup on zoom.
     #[must_use]
     pub fn same_tape_grouping(&self, other: &Self) -> bool {
         let mut compared = other.clone();

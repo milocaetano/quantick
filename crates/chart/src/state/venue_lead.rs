@@ -1,27 +1,9 @@
 //! The venue's history of the first bar's bucket, merged into that bar.
-//!
-//! A time chart's first bar opens on the first print the app retained, inside
-//! its bucket rather than on its edge, and the venue candles covering the
-//! same bucket are trimmed off the prefix because they overlap it. The lead
-//! (`quantick_feed::candles::seam_lead`) is the venue's record of the stretch
-//! between the bucket's edge and that print, and this module puts it in front
-//! of the first bar — forming or closed — so a daily bar opened at 06:14 holds
-//! the whole day, and a weekly one the days before it.
-//!
-//! The merge is the engine's one summary of a run of bars ([`Bar::absorb`]):
-//! open and stamp from the lead, close from the bar, extremes and volumes of
-//! both. It applies only where it belongs — a lead of the first bar's own
-//! bucket that ended before its first print — so a stale lead after a page of
-//! older prints moved the first bar is left out rather than merged into the
-//! wrong one. The builder's own bar is kept beside the merged one, so a new
-//! lead replaces the old instead of piling onto it, and every rebuild starts
-//! from what the prints alone say. Deterministic: same prints and lead in,
-//! same bars out.
-//!
-//! Whether the lead reaches the first print is held beside it: a first bar
-//! that opened after its bucket did and has no lead vouching for the stretch
-//! between knowingly misses part of its bucket, and
-//! [`ChartState::seam_bar_partial`] says so for the label.
+//! A time chart's first bar opens on the first print retained, inside its bucket;
+//! the lead (`quantick_feed::candles::seam_lead`) is the venue's record of the stretch
+//! before that print, merged in front of the first bar ([`Bar::absorb`]) only when
+//! it is the same bucket and ended before the first print. Deterministic: same prints
+//! and lead in, same bars out; [`ChartState::seam_bar_partial`] flags a missed stretch.
 
 use quantick_engine::Bar;
 use quantick_engine::bar_registry::BarConfiguration;
@@ -74,9 +56,8 @@ impl VenueLead {
         true
     }
 
-    /// Merge the lead into the first closed bar, once per cut of the series,
-    /// or into `partial` — just handed over by the builder — while no bar
-    /// has closed. Cheap when there is no lead.
+    /// Merge the lead into the first closed bar, once per cut of the series, or into
+    /// `partial` (just handed over by the builder) while no bar has closed.
     pub(super) fn seat(
         &mut self,
         spec: BarConfiguration,
@@ -127,9 +108,8 @@ impl VenueLead {
             .map(|bar| bar.open_time)
     }
 
-    /// Whether the first bar knowingly misses part of its bucket: a time
-    /// chart's first print came after the bucket opened, and no lead that
-    /// reaches that print is merged in front of it.
+    /// Whether the first bar knowingly misses part of its bucket: its first print came
+    /// after the bucket opened and no lead reaching that print is merged in front.
     pub(super) fn seam_partial(
         &self,
         spec: BarConfiguration,
@@ -176,8 +156,7 @@ impl ChartState {
         self.venue_lead.seam_partial(self.spec, &self.bars, forming)
     }
 
-    /// The first bar's open as its prints alone cut it: what a lead is cut
-    /// against.
+    /// The first bar's open as its prints alone cut it, which a lead is cut against.
     #[must_use]
     pub fn first_print_open_ms(&self) -> Option<i64> {
         let forming = self.builder.partial();

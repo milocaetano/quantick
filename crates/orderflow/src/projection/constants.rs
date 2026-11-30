@@ -1,6 +1,6 @@
 //! Tunable sizes, ladders, bands and budgets of the projection: volume dots,
-//! candle marks, the tape's merge, geometry and work pricing. One place for
-//! later config wiring; the FLOW tape keeps its own in `flow_tape/constants.rs`.
+//! candle marks, the tape's merge, geometry and work pricing; the FLOW tape
+//! keeps its own in `flow_tape/constants.rs`.
 
 // Bar-slot heat (`projection.rs`).
 
@@ -54,8 +54,7 @@ pub(crate) const LANE_BAR_WINDOWS: i64 = 2;
 // Candle marks (`candle_dots.rs`).
 
 /// The largest radius a mark reaches, in pixels; half its group's width may
-/// reduce it. 6 rather than 4, so the heaviest group of a zoomed-out chart
-/// reads as clearly larger than a quiet one while staying a quiet overlay.
+/// reduce it; large enough that the heaviest group reads clearly larger.
 pub const CANDLE_MARK_MAX_RADIUS_PX: f32 = 6.0;
 
 /// The narrowest a group of candles is held at, in pixels. A mark's cap is
@@ -133,9 +132,7 @@ pub(crate) const SCREEN_FRACTION_APPROXIMATE_MAX: f64 = 3.0;
 /// Ids a single fold keeps, before it stops recording which prints it stands
 /// for and lets [`super::AggressionPrimitive::trade_count`] speak for them.
 ///
-/// A fold is unbounded in principle — a quiet budget on a busy session can put
-/// a whole minute of prints under one mark — and the id lists are cloned into
-/// every published frame. The exact count is never lost, only the roll of
-/// individual ids past this point, and the truncation is declared by
-/// `trade_count` exceeding `agg_ids.len()`.
+/// Id lists are cloned into every published frame; the exact count is never
+/// lost, and the truncation is declared by `trade_count` exceeding
+/// `agg_ids.len()`.
 pub(crate) const MAX_FOLD_IDS: usize = 256;

@@ -1,69 +1,14 @@
 //! Volume dots, Bookmap style: on the candles every print lands in the dot
 //! keyed by its bar and a price level; on the tape, by a window of market
-//! time and a price level.
-//!
-//! The optional native tape uses short native-price windows as keys and
-//! retains quantity-weighted execution coordinates. Its open window rides
-//! NOW; its closed windows move with elapsed time. Its dots keep proportional
-//! areas independently of cell size; overlapping neighbours are combined by
-//! [`super::merge_tape_dots`]. The cell-centred rules below describe the
-//! original mixed candle-and-tape view, which retains its existing behaviour.
-//!
-//! The key is market data and nothing else. A tape window is
-//! `floor(exchange_ts / window_ms)`, anchored at exchange epoch 0 — never at
-//! the screen, the seam, the tape's start or a cut — and cut at its bar's
-//! close. A level is whole native ticks anchored at price zero, never the
-//! adaptive display grouping. Every tier and every frame therefore computes
-//! the same keys, and a dot whose market time has passed keeps its volume:
-//! a closed dot does not move, grow or blink as the tape rolls, a bar forms
-//! or closes, the chart pans or the seam moves.
-//!
-//! Both sides share one dot, with the exact quantity and bought quantity, so
-//! the painter draws a pie when both are in it; the prints behind it are
-//! counted as a cluster (`×n`), because a dot is a fact about the market, not
-//! a fold of the canvas. Prints are matched to the reductions they explain one
-//! by one first, as they are without dots, and only then folded, so a dot
-//! carries its prints' evidence ([`fold_dots`]).
-//!
-//! What the zoom picks, chosen by the view with hysteresis
-//! ([`DotRungMemory`]) and handed to the engine as a [`DotZoom`], so the
-//! engine stays a pure function of its inputs and an autoscale wobbling at a
-//! boundary does not flip a rung back and forth:
-//! - the candles' level, from the candle axis at a candle dot's size
-//!   ([`candle_dot_px`]). A candle dot is its whole bar at that level: it
-//!   holds exactly what the bar traded there, so a busier price is always a
-//!   bigger dot, as the footprint reads it;
-//! - the tape's window, from the tape's own zoom, and the tape's level, from
-//!   the price span of the tape's own prints — never from the candle axis, so
-//!   moving the candles never regroups the tape.
-//!
-//! A dot is drawn at its level's centre, on the grid of its cells, so
-//! neighbouring levels never crowd; it carries its quantity-weighted price
-//! rounded to the native tick for the reader. The painter sizes it
-//! ([`DotSizing`]): area proportional to quantity against its pane's full
-//! size — the biggest dot of that pane on screen when automatic, the typed
-//! `full_quantity` otherwise — and never over half its cell wide or tall, so
-//! no dot hides another and squeezing an axis shrinks every dot alike.
-//!
-//! A print is the tape's while its tape window starts at or after the tape
-//! does; the candles hold every print of their bars, so the tape's length
-//! never changes the candles. A tape dot sits at its window's fixed centre, a
-//! candle dot at its bar's slot centre — never at its newest print, so a
-//! forming dot does not slide as prints arrive and a closed one does not move
-//! on a pan.
-//!
-//! Retention evicts the oldest prints one by one, and recording starts at
-//! some instant. A dot whose window — a tape window, or a candle dot's whole
-//! bar — starts at or before the newest evicted print, or before recording
-//! started, may have lost prints, so it is not drawn at all: a dot at the
-//! retention edge disappears whole rather than shrinking. Every other dot —
-//! the tape's windows after the horizon included — draws as usual.
+//! time and a price level. Keys are market data only (a tape window is
+//! `floor(exchange_ts / window_ms)`, a level whole native ticks from zero),
+//! so a closed dot never moves or grows; a dot whose window may have lost
+//! prints to eviction or predates recording is not drawn at all.
 //!
 //! Known limitation: a print stamped with the same millisecond as a bar's
-//! open belongs to the new bar, which is the timeline's rule for every mark.
-//! A venue that stamps the closing print of one bar and the opening print of
-//! the next with the same millisecond has the two split by that rule, not by
-//! the bar builder's own count.
+//! open belongs to the new bar (the timeline's rule), so a venue stamping one
+//! bar's close and the next bar's open alike has them split by that rule, not
+//! by the bar builder's own count.
 
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
@@ -103,9 +48,8 @@ pub struct PaneGeometry {
 
 /// The bars [`PaneGeometry::lane_bars`] wants: every bar that ends inside the
 /// last two `window_ms` of the series, and the one before it. Twice the window
-/// because the view and the engine each resolve the tape's window; a bar the
-/// engine's window reaches must be in this list, or its prints would be keyed
-/// to the bar before it.
+/// because the view and the engine each resolve the tape's window; a missing
+/// bar would key its prints to the bar before it.
 #[must_use]
 pub fn lane_bars(closed: &[Bar], partial: Option<&Bar>, window_ms: i64) -> Vec<(i64, i64)> {
     let Some(newest) = partial.or(closed.last()) else {
@@ -175,8 +119,7 @@ pub fn candle_dot_px(bubbles: &BubbleStyle) -> f64 {
 /// The rungs the view chose, handed to the engine.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DotZoom {
-    /// Use execution coordinates: the native tape, beside the candles or
-    /// alone.
+    /// Use execution coordinates: the native tape, beside the candles or alone.
     pub native_tape: bool,
     /// The tape's window, in exchange milliseconds.
     pub tape_window_ms: i64,
@@ -223,12 +166,10 @@ pub struct DotRungMemory {
 }
 
 impl DotRungMemory {
-    /// The rungs for this frame, each held with [`hold_rung`]: the tape's
-    /// window at its width over its window; the tape's level at the chart's
-    /// height over `tape_span`, the price range the tape's own prints cover
-    /// (the axis' `price_range` only when there is none yet, and never under
-    /// one tick); the candles' level at the chart's height over
-    /// `price_range`, for a candle dot's size ([`candle_dot_px`]).
+    /// The rungs for this frame, each held with [`hold_rung`]: the tape's window
+    /// at its width; the tape's level over `tape_span`, the tape's own prints'
+    /// price range (else `price_range`, never under one tick); the candles' level
+    /// over `price_range`, for a candle dot's size ([`candle_dot_px`]).
     pub fn choose(
         &mut self,
         geometry: PaneGeometry,
@@ -299,9 +240,8 @@ impl DotRungMemory {
     }
 
     /// How the painter sizes the dots of a frame built on `scale`, drawn
-    /// `chart_height_px` tall on the screen of the last chosen zoom. The
-    /// cells are the frame's own — its tape window, its price window — so a
-    /// dot fits the cell it was keyed on. `None` before a zoom is chosen.
+    /// `chart_height_px` tall on the screen of the last chosen zoom, each dot
+    /// fitted to the cell it was keyed on. `None` before a zoom is chosen.
     #[must_use]
     pub fn sizing(&self, scale: &DotScale, chart_height_px: f32) -> Option<DotSizing> {
         let tape_px_per_ms = self.tape_px_per_ms?;
@@ -320,9 +260,8 @@ impl DotRungMemory {
 /// and the quantity a full-size dot holds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DotSizing {
-    /// The frame's tape is the native tape ([`DotScale::native_tape`]): its
-    /// dots are sized and merged on execution coordinates, never fitted to
-    /// a cell.
+    /// The frame's tape is the native tape ([`DotScale::native_tape`]): its dots
+    /// are sized and merged on execution coordinates, never fitted to a cell.
     pub native_tape: bool,
     /// Screen width of one tape window, in pixels.
     pub tape_column_px: f32,
@@ -473,10 +412,9 @@ pub fn dot_radius_range(
     (min, max)
 }
 
-/// The `(low, high)` of the prices the tape's marks traded at — their
-/// quantity-weighted prices — or `None` when the tape draws none: the span
-/// the tape's level is chosen from ([`DotRungMemory::choose`]) and what the
-/// chart's price fit keeps on the axis.
+/// The `(low, high)` quantity-weighted prices of the tape's marks, or `None`
+/// when the tape draws none: the span the tape's level is chosen from
+/// ([`DotRungMemory::choose`]) and what the chart's price fit keeps.
 #[must_use]
 pub fn tape_price_range(marks: &[AggressionPrimitive]) -> Option<(f64, f64)> {
     price_span(marks.iter().filter(|mark| mark.live).map(|mark| mark.price))
@@ -488,11 +426,8 @@ pub fn tape_price_range(marks: &[AggressionPrimitive]) -> Option<(f64, f64)> {
 pub struct DotScale {
     /// The frame was built as the native tape ([`VolumeDots::native_tape`]).
     pub native_tape: bool,
-    /// The tape's window, in milliseconds.
     pub tape_window_ms: i64,
-    /// Native ticks per tape level.
     pub tape_level_ticks: i64,
-    /// Native ticks per candle level.
     pub candle_level_ticks: i64,
     /// The typed quantity of a full-size dot: `volume_dot_full_quantity`.
     pub volume_dot_full_quantity: Decimal,
@@ -535,7 +470,6 @@ struct Window {
     /// its pane in time. A tape window is one cell whatever bars close
     /// inside it, so no two tape dots share a cell.
     key: i64,
-    /// Where the window's market time starts.
     start_ms: i64,
     /// Where the dot is stamped: a tape window's fixed centre, a candle
     /// dot's bar open.
@@ -548,11 +482,8 @@ pub struct VolumeDots {
     /// The native tape retains execution coordinates and its open window
     /// follows NOW.
     pub native_tape: bool,
-    /// The tape's window, in exchange milliseconds.
     pub tape_window_ms: i64,
-    /// Native ticks per tape level.
     pub tape_level_ticks: i64,
-    /// Native ticks per candle level.
     pub candle_level_ticks: i64,
     /// `(open, close)` of every bar the frame may key, ascending by open.
     pub bars: Vec<(i64, i64)>,
@@ -561,8 +492,7 @@ pub struct VolumeDots {
 }
 
 impl VolumeDots {
-    /// The dots `zoom` asks for over the frame's bars and the ones the tape
-    /// reaches.
+    /// The dots `zoom` asks for over the frame's bars and the tape's reach.
     #[must_use]
     pub fn resolve(zoom: &DotZoom, closed: &[Bar], partial: Option<&Bar>) -> Self {
         let mut bars: Vec<(i64, i64)> = closed
@@ -585,7 +515,6 @@ impl VolumeDots {
         }
     }
 
-    /// The bar `timestamp_ms` is in, as `(open, close)`.
     fn bar_around(&self, timestamp_ms: i64) -> Option<(i64, i64)> {
         let partition = self.bars.partition_point(|bar| bar.0 <= timestamp_ms);
         self.bars.get(partition.checked_sub(1)?).copied()
@@ -616,7 +545,6 @@ impl VolumeDots {
         })
     }
 
-    /// Native ticks per level on one pane.
     fn level_ticks(&self, live: bool) -> i64 {
         if live {
             self.tape_level_ticks
@@ -625,9 +553,7 @@ impl VolumeDots {
         }
     }
 
-    /// The rungs and scale, for the painter and the health report: the typed
-    /// full size and whether each pane sizes itself, from `config`, and the
-    /// price window the frame was placed on.
+    /// The rungs and scale, for the painter and the health report.
     #[must_use]
     pub fn scale(&self, config: &HeatmapConfig, price_range: (f64, f64)) -> DotScale {
         DotScale {
@@ -659,13 +585,11 @@ pub(crate) fn native_grouping(config: &HeatmapConfig) -> EffectiveGrouping {
     )
 }
 
-/// Fold one pane's clusters — one per print, already matched to the
-/// reductions they explain — into dots by window (a tape window or a candle
-/// dot's bar) and level, summing
-/// quantity, bought quantity and matched quantity and uniting the event ids.
-/// Candle dots and ordinary lane dots need a known bar; independent tape dots
-/// need only their market-time window. A window whose `horizon` may have lost
-/// prints to eviction is excluded.
+/// Fold one pane's clusters (one per print, already matched to the reductions
+/// they explain) into dots by window and level, summing quantity, bought
+/// quantity and matched quantity and uniting the event ids. Candle dots and
+/// ordinary lane dots need a known bar; independent tape dots only a window.
+/// A window whose `horizon` may have lost prints to eviction is excluded.
 pub(super) fn fold_dots(
     clusters: Vec<AggressionCluster>,
     live: bool,

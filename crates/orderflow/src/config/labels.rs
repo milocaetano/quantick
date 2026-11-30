@@ -127,8 +127,7 @@ pub fn format_quantity(quantity: Decimal) -> String {
 
 /// [`format_quantity`] at the short precision a sphere's label can afford:
 /// whole units of the suffix from 10 up (`86K` for 86,307), one decimal
-/// below (`8.6K`). Peak spheres label their masses so, the size a 15 px
-/// sphere holds where the longer `86.3K` does not.
+/// below (`8.6K`).
 #[must_use]
 pub fn format_quantity_compact(quantity: Decimal) -> String {
     if !quantity.is_zero() && quantity.abs() < Decimal::ONE {

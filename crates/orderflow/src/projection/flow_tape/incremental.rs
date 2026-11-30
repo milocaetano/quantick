@@ -1,13 +1,8 @@
 //! The spheres of an unchanged view, merged and finished again only in the
 //! region windows a print joined since the last projection.
 //!
-//! FLOW merges inside region windows ([`FlowRegionSpan`]), never across
-//! them. Under one view and one opening selection a new print changes
-//! only its window's groups. Fixed references retain their radii; a visible
-//! maximum with a floor resizes the cloned output at its common reference.
-//! The live edge merges one window rather than every candle on screen, and
-//! walks only the cells from that window's first slot.
-//! The frame is exactly the one
+//! FLOW merges inside region windows ([`FlowRegionSpan`]), never across them, so
+//! a new print changes only its window's groups; the frame is exactly the one
 //! [`FlowTapeSource::project`] builds.
 use super::super::{
     Admission, FlowRegionSpan, FlowScaleBasis, FlowTapeDot, FlowTapeFrame, FlowTapeView, Group,
@@ -194,9 +189,8 @@ impl FlowTapeSource {
     /// [`Self::project`] for a worker that keeps its projections. Under a
     /// configured reference, with the view and openings of the last call, only
     /// the region windows a print joined since then are merged again. A visible
-    /// floor resizes the output without regrouping; the frame is the one
-    /// [`Self::project`] builds. Every other
-    /// projection is [`Self::project`] itself.
+    /// floor resizes the output without regrouping. Every other projection is
+    /// [`Self::project`] itself.
     pub fn project_cached(
         &mut self,
         epoch: u64,

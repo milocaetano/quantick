@@ -1,39 +1,9 @@
 //! Risk per trade: how many contracts the entry gets, before it is placed.
 //!
-//! The trader says what one trade may lose. The stop says where the loss
-//! ends — placed with the wheel, by a saved strategy, or typed as an offset,
-//! all three arriving as the same [`Bracket`]. This module turns the pair
-//! into a quantity, and says plainly when it cannot.
-//!
-//! # Where the line with the kernel falls
-//!
-//! [`quantick_trading::size_for_risk`] owns the arithmetic and owns nothing
-//! else. It reports what the numbers say — including "the smallest tradable
-//! size already loses more than the budget" — and never decides whether an
-//! entry may be placed. That decision is *policy*, it is the trader's lock,
-//! and it lives here.
-//!
-//! The split is not tidiness. The same kernel has to serve a future
-//! account-level ceiling ("max positioned risk" beside "risk per trade"),
-//! and a kernel that had baked in one surface's refusal would have to be
-//! forked to serve the second.
-//!
-//! # Risk per trade, not risk
-//!
-//! The name is deliberate and it is the whole vocabulary of this module. The
-//! trader's stated direction is a *pair* of ceilings — a maximum for the
-//! position and a maximum for each trade — so that entering small and
-//! scaling in stays possible without the total ever passing the maximum.
-//! This is the second of that pair. A bare "risk" would have to be renamed
-//! the day the first lands, and renaming a persisted key is a migration
-//! nobody should have to pay for a word.
-//!
-//! # One sentence, two readers
-//!
-//! [`RiskState::sentence`] is the only place the trader-facing wording
-//! exists. The ticket renders it and the control plane publishes it, so an
-//! operator without a mouse reads exactly what is on screen. Two functions
-//! here would be two surfaces that drift.
+//! The trader says what one trade may lose and the stop says where the loss ends;
+//! this turns the pair into a quantity, and says plainly when it cannot.
+//! [`quantick_trading::size_for_risk`] owns the arithmetic; whether an entry may
+//! be placed is the trader's lock, decided here. One wording: [`RiskState::sentence`].
 
 use std::collections::BTreeMap;
 
@@ -46,7 +16,7 @@ use rust_decimal::Decimal;
 /// How the risk per trade is expressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RiskBasis {
-    /// Off: the trader types the quantity, as they always have.
+    /// Off: the trader types the quantity.
     #[default]
     Off,
     /// A fixed amount of money per trade.
@@ -66,8 +36,7 @@ impl RiskBasis {
         }
     }
 
-    /// The basis `token` names, or `None` when it names none. An unknown
-    /// token is not an error to shout about: it reads as "never set".
+    /// The basis `token` names, or `None`; an unknown token reads as "never set".
     pub fn from_token(token: &str) -> Option<Self> {
         match token.trim().to_ascii_lowercase().as_str() {
             "off" => Some(Self::Off),
@@ -86,21 +55,13 @@ pub struct RiskSettings {
     pub amount: Decimal,
     /// The currency `amount` was entered in.
     ///
-    /// Carried, never assumed from whatever instrument the tab happens to
-    /// be on. The settings are app-wide, so without this a hundred set on a
-    /// B3 contract in reais became a hundred dollars the moment a tab
-    /// switched to a crypto pair - five times the risk the trader
-    /// authorised, announced by nothing but a changed three-letter label.
+    /// Carried, never assumed from the tab's instrument: the settings are app-wide,
+    /// and a hundred reais must not become a hundred dollars on a tab switch.
     /// `None` means never set, and adopts the instrument's own currency.
     pub amount_currency: Option<Currency>,
     /// The percentage, when the basis is [`RiskBasis::PercentOfCapital`].
     pub percent: Decimal,
     /// Refuse an entry whose risk exceeds the budget.
-    ///
-    /// On by default, at the trader's own instruction: with a risk per trade
-    /// set, there is to be no entry that exceeds it, and going past it is a
-    /// deliberate act of turning this off rather than a wheel that quietly
-    /// kept turning.
     pub lock: bool,
 }
 
@@ -117,12 +78,6 @@ impl Default for RiskSettings {
 }
 
 /// What the trader set, and for which instrument.
-///
-/// Four values that always travel together: the risk per trade means
-/// nothing without the money it is measured in, and the money means nothing
-/// without the symbol it belongs to. Passing them separately let a caller
-/// size one instrument against another's declaration - and it pushed the
-/// sizing entry point past the argument count anyone can read.
 pub struct RiskContext<'a> {
     pub settings: &'a RiskSettings,
     pub capital: &'a Capital,
@@ -150,13 +105,10 @@ pub enum BudgetRefusal {
     /// The percentage is zero or negative.
     PercentNotPositive,
     /// A percentage was asked for in a currency with no declared capital.
-    /// Never converted from another currency: there is no exchange rate in
-    /// this workspace and a converted capital would be a guess.
+    /// Never converted: there is no exchange rate in this workspace.
     NoCapital(Currency),
     /// The fixed amount was entered in one currency and this instrument
-    /// trades in another. Nothing here converts, so the amount is refused
-    /// rather than re-stamped with the instrument's currency - which would
-    /// silently change how much money the number means.
+    /// trades in another; nothing here converts, so it is refused, never re-stamped.
     AmountInAnotherCurrency {
         amount: Currency,
         instrument: Currency,
@@ -165,11 +117,8 @@ pub enum BudgetRefusal {
 
 /// The practice capital, one amount per currency.
 ///
-/// A map and not a number, from the first commit. A trader charting B3 in
-/// reais and BTCUSDT in dollars has two capitals, and nothing here converts
-/// between them — so nothing here may add them either. Keyed by the
-/// currency code so the instrument's own currency selects which capital
-/// applies.
+/// A map, not a number: nothing here converts between currencies, so nothing may
+/// add them; keyed by currency code so the instrument's own currency selects one.
 pub type Capital = BTreeMap<String, Decimal>;
 
 pub use crate::instruments::InstrumentBook;
@@ -201,9 +150,7 @@ pub fn money_note(money: Option<&InstrumentMoney>) -> &'static str {
 
 /// One instrument's money as the sidecar stores it.
 ///
-/// Decimals travel as strings, the sidecar's own convention beside
-/// `ruler_steps`: a TOML float would round a point value the trader typed
-/// exactly, and this is the one number in the file that must not drift.
+/// Decimals travel as strings: a TOML float would round a typed point value.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InstrumentMoneyRecord {
     /// What one point of price is worth, per unit held.
@@ -215,9 +162,7 @@ pub struct InstrumentMoneyRecord {
     /// The smallest tradable quantity; absent reads as one step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_size: Option<String>,
-    /// A ceiling on quantity, when the trader wants one. Absent is no
-    /// ceiling, which is the honest default: this workspace is not told an
-    /// instrument's real maximum.
+    /// A ceiling on quantity, when the trader wants one; absent is no ceiling.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_size: Option<String>,
 }
@@ -226,10 +171,8 @@ impl InstrumentMoneyRecord {
     /// The money this record declares, or `None` when it declares nothing
     /// usable.
     ///
-    /// A record that does not parse is dropped rather than repaired: a
-    /// half-read point value would size a position, and guessing which half
-    /// was meant is exactly the invention this feature exists to avoid. The
-    /// symbol simply has no money, and the ticket says so.
+    /// A record that does not parse is dropped rather than repaired; the symbol
+    /// simply has no money, and the ticket says so.
     pub fn to_money(&self, symbol: &str) -> Option<InstrumentMoney> {
         let parse = |field: &str, text: &str| match Decimal::from_str_exact(text.trim()) {
             Ok(value) => Some(value),
@@ -266,9 +209,8 @@ impl InstrumentMoneyRecord {
             currency,
             source: quantick_trading::MoneySource::Declared,
         };
-        // The same grid the kernel would refuse: caught here so a bad record
-        // reads as "no money for this symbol" rather than as a refusal on
-        // every aim.
+        // The same grid the kernel would refuse: a bad record reads as no money for
+        // this symbol rather than as a refusal on every aim.
         let usable = money.point_value > Decimal::ZERO
             && money.size_step > Decimal::ZERO
             && money.min_size > Decimal::ZERO
@@ -280,9 +222,7 @@ impl InstrumentMoneyRecord {
 /// The settings the sidecar holds, resolved with the defaults a trader who
 /// never touched them should get.
 ///
-/// A number that does not parse reads as never set, not as zero: a zero risk
-/// per trade would size nothing and look like a bug, where "never set" is
-/// the honest reading of a field the trader has not filled in.
+/// A number that does not parse reads as never set, not as zero.
 pub fn settings_from_sidecar(
     basis: Option<&str>,
     amount: Option<&str>,
@@ -426,12 +366,8 @@ pub enum RiskState {
         risk: Money,
         budget: Money,
         /// Whether `quantity` is the smallest the instrument can trade.
-        ///
-        /// At the floor there is nothing left to give back and the only
-        /// moves are a tighter stop or a bigger budget. Above it - a ladder
-        /// whose rungs rounded past the budget - reducing the size is also a
-        /// move, and a sentence calling this "the smallest size" would name
-        /// the one thing the trader cannot do.
+        /// Above the floor, reducing the size is also a move, so the sentence must not
+        /// call it "the smallest size".
         at_minimum: bool,
         /// The widest stop that would fit the budget at this size, in
         /// points, when one can be named.
@@ -452,8 +388,7 @@ impl RiskState {
                 SizeOutcome::Exact => "sized",
                 SizeOutcome::RoundedDown => "short_of_budget",
                 SizeOutcome::CappedAtMax => "capped_at_max",
-                // Unreachable: an over-budget floor is `OverBudget`, which
-                // is the whole reason the two are separate states here.
+                // Unreachable: an over-budget floor is `OverBudget`.
                 SizeOutcome::FlooredAboveBudget => "clamped_at_minimum",
             },
             Self::OverBudget { .. } => "clamped_at_minimum",
@@ -469,19 +404,12 @@ impl RiskState {
     }
 
     /// Whether an entry in this state is refused, given the trader's lock.
-    ///
-    /// Only the over-budget state is ever blocked, and only with the lock
-    /// on. Everything else either sized cleanly or never took the quantity
-    /// away from the trader in the first place.
     pub fn blocks_entry(&self, lock: bool) -> bool {
         lock && matches!(self, Self::OverBudget { .. })
     }
 
     /// The line the trader reads, and the line an operator reads. One
     /// function, so the two can never say different things.
-    ///
-    /// Written to sit small and quiet under the quantity field: it explains
-    /// the number without taking the screen away from the chart.
     pub fn sentence(&self) -> String {
         match self {
             Self::Off => String::new(),
@@ -551,13 +479,6 @@ impl RiskState {
 
 impl BudgetRefusal {
     /// A sentence for the trader, saying what to do instead.
-    ///
-    /// The same two readers the risk lock's refusal reaches: the ticket's
-    /// toast and the control plane's error. A lost line continuation once
-    /// left a run of spaces in the currency mismatch wording, as it had in
-    /// [`crate::account::RiskRefusal::sentence`]; both were tidied together,
-    /// and `no_refusal_sentence_carries_a_run_of_spaces` walks every variant
-    /// here so the next one cannot arrive carrying the same defect.
     pub fn sentence(&self) -> String {
         match self {
             Self::NotSet => "set a risk per trade to size the entry from your stop".to_owned(),
@@ -581,9 +502,6 @@ impl BudgetRefusal {
 }
 
 /// The size this entry gets, and why.
-///
-/// Everything the ticket needs to draw and everything the control plane
-/// needs to publish, decided once per aim rather than once per reader.
 pub fn evaluate(
     context: &RiskContext<'_>,
     side: Side,
@@ -625,31 +543,17 @@ pub fn evaluate(
 
 /// The quantity a ladder's geometry is read at.
 ///
-/// Not the trader's. A strategy resolves its rungs *at* a quantity and gives
-/// the last one the rounding remainder, so a rung whose share rounds to zero
-/// is dropped entirely - at a probe of one, a 50/50 ladder collapses to a
-/// single rung and reports the wrong stop distance. Worse, the size that
-/// produced then went into the quantity field, which was the next frame's
-/// probe: the number on the ticket depended on how many frames it had been
-/// on screen.
-///
-/// The per-unit distance is share-weighted and therefore scale-invariant, so
-/// it can be read at any scale. This one is coarse enough that no share a
-/// trader can express rounds away, and fixed, so the answer never depends on
-/// what the field happened to hold.
+/// Not the trader's: a rung whose share rounds to zero is dropped, so a small probe
+/// misreads the stop distance. The share-weighted distance is scale-invariant, so a
+/// fixed coarse probe reads it exactly and never depends on what the field holds.
 const GEOMETRY_PROBE_QUANTITY: i64 = 10_000;
 
 /// The size an aimed entry gets, and the protection it was sized against.
 ///
-/// Two passes, because the ladder and the size each need the other. A saved
-/// strategy resolves its rungs *at* a quantity, and the quantity is what
-/// sizing is computing. `resolve` is handed a quantity and answers with the
-/// bracket the ticket would carry at it — the caller's own funnel, so the
-/// wheel, the saved ladder and the typed offsets all arrive here by one
-/// road. The first pass reads the share-weighted stop distance, which the
-/// weights make independent of the probe; the second re-resolves at the size
-/// that distance bought and restates the risk, so the number on screen is
-/// the risk of the ladder that will really rest.
+/// Two passes, because the ladder and the size each need the other: the first reads
+/// the share-weighted stop distance at a probe, the second re-resolves at the size
+/// that bought and restates the risk of the ladder that will really rest.
+/// `resolve` answers with the bracket the ticket would carry at a quantity.
 pub fn sized_for_aim(
     context: &RiskContext<'_>,
     side: Side,
@@ -677,16 +581,9 @@ pub fn sized_for_aim(
 /// Replace a state's risk with the risk of the ladder that will actually
 /// rest, keeping the quantity that was sized.
 ///
-/// A saved strategy resolves its rungs *at* a quantity, and the last rung
-/// takes the rounding remainder, so the ladder resting at the sized quantity
-/// is not always the one whose share-weighted distance produced that size.
-/// The number on screen has to be the one the trader will really carry.
-///
-/// The quantity is deliberately *not* recomputed. Sizing again from the new
-/// ladder could pick a new quantity, which would resolve a new ladder, and a
-/// risk control that chases its own tail is one whose answer depends on how
-/// long it looked. One restatement, and if the honest risk now exceeds the
-/// budget the state says so — which is what the lock then acts on.
+/// The quantity is deliberately *not* recomputed: sizing again could pick a new
+/// quantity and a new ladder, chasing its own tail. If the honest risk now exceeds
+/// the budget the state says so, which is what the lock acts on.
 pub fn with_restated_risk(state: RiskState, restated: Money) -> RiskState {
     match state {
         RiskState::Sized {
@@ -733,9 +630,6 @@ pub fn with_restated_risk(state: RiskState, restated: Money) -> RiskState {
 
 /// The widest stop, in points, whose loss at the smallest tradable size
 /// still fits inside `budget`.
-///
-/// The number the over-budget sentence offers instead of leaving the trader
-/// to divide it themselves mid-tape.
 fn widest_stop_that_fits(budget: &Money, money: &InstrumentMoney) -> Option<Decimal> {
     let per_point = money.min_size.saturating_mul(money.point_value);
     if per_point <= Decimal::ZERO {
@@ -770,9 +664,8 @@ fn money(value: &Money) -> String {
 pub struct RiskHook {
     pub settings: RiskSettings,
     pub capital: Capital,
-    /// The money to give whichever symbol the tab opens on. `None` leaves
-    /// the instrument undeclared, which is itself a state worth capturing:
-    /// it is what a trader sees before they fill the two fields in.
+    /// The money to give whichever symbol the tab opens on; `None` leaves it
+    /// undeclared.
     pub money: Option<InstrumentMoney>,
 }
 
@@ -787,9 +680,8 @@ pub struct RiskHook {
 /// - a trailing `:unlocked` takes the lock down, which is the only way a
 ///   capture reaches "over budget and still placeable".
 ///
-/// The money triple is all-or-nothing and its currency is required: there is
-/// no default currency to fall back on, and inventing one would put a
-/// figure on screen in a currency nobody chose.
+/// The money triple is all-or-nothing and its currency is required: there is no
+/// default currency to fall back on.
 pub fn parse_hook(spec: &str) -> Option<RiskHook> {
     let mut fields: Vec<&str> = spec.split(':').map(str::trim).collect();
     let mut lock = true;
@@ -850,8 +742,7 @@ pub fn parse_hook(spec: &str) -> Option<RiskHook> {
         _ => return None,
     };
     // A percentage needs its capital keyed by the currency it is in, which
-    // only the money triple names. Asking for a percentage without one is
-    // an incomplete request, not a defaulted one.
+    // only the money triple names; without one the request is incomplete.
     if settings.basis == RiskBasis::PercentOfCapital {
         let currency = money.as_ref()?.currency.clone();
         let declared = risk

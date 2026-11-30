@@ -20,27 +20,22 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum LedgerRow<'a> {
     /// A group caption and its count.
     Header(&'static str, usize),
-    /// A civil day's caption: the date, how many of the rows under it
-    /// closed on that day, what they netted, and whether it is folded
-    /// shut. A ledger of bare clock times cannot answer "which session was
-    /// that" — the day header is where the answer lives, it carries the
-    /// day's result for free, and clicking it folds the day away. Last,
-    /// the origins its listed sessions hold, which its report menu offers.
+    /// A civil day's caption: the date, how many of the rows under it closed on that
+    /// day, what they netted, whether it is folded shut, and the origins its listed
+    /// sessions hold, which its report menu offers.
     Day(CivilDate, usize, (Decimal, String), bool, Vec<ReportOrigin>),
     /// A session's own row inside its day — every session a file holds.
     SessionHead(SessionHead),
     /// The rename or delete row standing where its session's row was.
     Inline,
-    /// A closed trade from this session's simulator: selectable, and its
-    /// round trip is on the current tape.
+    /// A closed trade from this session's simulator: selectable, its round trip on tape.
     Session(usize, &'a ClosedTrade, TradeMeta<'a>),
     /// A row loaded from an earlier session's journal. Selectable for its
     /// tags; its tape is not the one on screen, so it never navigates.
     Earlier(&'a str, &'a ClosedTrade, TradeMeta<'a>),
     /// This session's trades the filter hides — said, never dropped.
     HiddenLive(usize),
-    /// The control that reveals the next page of saved history, carrying
-    /// how many trades are still held back.
+    /// The control revealing the next page of saved history, with how many are held back.
     More(usize),
 }
 
@@ -56,10 +51,8 @@ fn day_origins(sessions: &[super::sessions::SessionGroup]) -> Vec<ReportOrigin> 
 /// What the session layer knows of one trade row.
 #[derive(Clone, Copy)]
 pub struct TradeMeta<'a> {
-    /// The session file it is in; `None` when no file under the trades
-    /// folder took it.
+    /// The session file it is in; `None` when no file under the trades folder took it.
     pub session: Option<&'a SessionKey>,
-    /// Which trade of that file it is.
     pub trade_ref: TradeRef,
     pub source: Option<SessionSource>,
     pub tags: &'a [String],
@@ -67,10 +60,9 @@ pub struct TradeMeta<'a> {
     pub pnl: SymbolPnl<'a>,
 }
 
-/// What a trade row writes, decided here so a test reads it: the side and
-/// size, the round trip, the instrument where it is not the chart's
-/// ([`shown_symbol`]), the source, the P&L pair and the detail line's
-/// facts. The day's card above carries the date, so no row repeats it.
+/// What a trade row writes, decided here so a test reads it: side and size, round trip,
+/// the instrument where not the chart's ([`shown_symbol`]), source, P&L pair and detail
+/// facts; the day's card carries the date.
 pub struct TradeWords<'a> {
     pub side: Side,
     pub head: String,
@@ -80,8 +72,7 @@ pub struct TradeWords<'a> {
     /// The leading figure, written on line one, and the one that keeps it
     /// honest, on line two ([`SymbolPnl::row_split`]).
     pub pnl: (String, String),
-    /// Whether the trade won, lost or came out flat: the sign of its move;
-    /// `None` while the position is open, its move not settled.
+    /// Whether the trade won, lost or came out flat; `None` while the position is open.
     pub result: Option<std::cmp::Ordering>,
     /// The detail line's facts: the closing clock, how long it was held,
     /// and why it ended with its tags ([`trade_detail_parts`]).
@@ -172,8 +163,7 @@ impl<'a> TradeWords<'a> {
 
 /// The instrument a row of `instrument` names on the `chart`'s list: none
 /// where it is the chart's own, compared as the journal's folders spell
-/// them ([`sanitize_symbol`]), so a row of another market always says
-/// which and a row of this one never repeats it.
+/// them ([`sanitize_symbol`]).
 #[must_use]
 pub fn shown_symbol<'a>(instrument: &'a str, chart: &str) -> Option<&'a str> {
     (sanitize_symbol(instrument) != sanitize_symbol(chart)).then_some(instrument)
@@ -225,9 +215,8 @@ impl<'a> Item<'a> {
     }
 }
 
-/// The revealed page of saved rows, newest first, as list items: only the
-/// `shown` newest of the `kept` rows are walked, so a year of sessions costs
-/// the same per frame as a week of them.
+/// The revealed page of saved rows, newest first, as list items: only the `shown`
+/// newest of the `kept` rows are walked, so a frame costs one page, not the history.
 #[must_use]
 pub fn saved_items<'a>(
     cache: Option<&'a LoadedHistory>,
@@ -275,9 +264,8 @@ pub struct GroupView<'s> {
 pub struct SessionHead {
     pub day: CivilDate,
     pub key: SessionKey,
-    /// What the row writes, and what the search, the delete confirm and the
-    /// control plane call it: its label, `Live · 12:16–13:56`, from its
-    /// first entry to its last exit ([`session_title`]).
+    /// What the row writes and every surface calls it: its label, `Live · 12:16–13:56`,
+    /// from its first entry to its last exit ([`session_title`]).
     pub title: String,
     pub count: usize,
     /// The leading figure alone; the day above carries the pair.
@@ -314,10 +302,8 @@ pub fn push_groups<'a>(
             folded,
             day_origins(&day.sessions),
         ));
-        // A folded day builds no trade rows at all — the header keeps the
-        // date, the count and the net, so the day is summarised rather
-        // than merely hidden, and the frame does not pay for what it does
-        // not show.
+        // A folded day builds no trade rows: the header keeps the
+        // date, count and net, so the day is summarised, not hidden.
         if folded {
             continue;
         }
@@ -475,13 +461,11 @@ pub fn nesting(rows: &[LedgerRow<'_>]) -> Vec<RowNest> {
         .collect()
 }
 
-/// Which saved history the ledger lists. Three cases, not two: following
-/// the chart is what the panel opens on, but a trader reviewing yesterday
-/// wants to name an instrument without retuning the chart to it.
+/// Which saved history the ledger lists: the chart's instrument (the default), one
+/// named instrument without retuning the chart, or every instrument.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LedgerScope {
-    /// Whatever the chart is showing — the panel's default, and the only
-    /// one that moves when the chart does.
+    /// Whatever the chart is showing; the only scope that moves when the chart does.
     Chart,
     /// One named instrument, whatever the chart shows.
     Symbol(String),
@@ -526,9 +510,8 @@ impl LedgerScope {
 
 pub const LEDGER_PAGE_TRADES: usize = 50;
 /// How much saved history the ledger is showing and how much it is
-/// holding back. Pure so the count printed on the "show older" control and
-/// the rows above it can never disagree — a button promising trades that
-/// are not there is worse than no button.
+/// holding back. Pure, so the count on the "show older" control and the rows above
+/// it can never disagree.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LedgerPage {
     /// Saved trades rendered, newest first.

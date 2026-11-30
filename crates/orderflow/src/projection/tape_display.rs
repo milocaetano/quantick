@@ -5,9 +5,8 @@ use rust_decimal::Decimal;
 use super::{AggressionPrimitive, normalized_area_size};
 use crate::config::BubbleStyle;
 
-/// One common scale for the final visible native Tape groups. It contains no
-/// merger inputs or remembered camera state, so live, retained and replay frames
-/// use the same rule, including while a factual rebuild runs elsewhere.
+/// One common scale for the final visible native Tape groups, with no merger
+/// inputs or camera state, so live, retained and replay frames share one rule.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TapeBubbleDisplay {
     /// Largest positive final visible Tape group, or one for an empty frame.
@@ -20,9 +19,9 @@ pub struct TapeBubbleDisplay {
 
 impl TapeBubbleDisplay {
     /// Resolve only when explicitly configured. `visible_marks` must contain
-    /// the final groups whose centers are inside the current Tape viewport;
-    /// candle marks are excluded here. Densities come from the current camera,
-    /// never the geometry on which a cached projection was originally built.
+    /// the final groups whose centers are inside the current Tape viewport,
+    /// no candle marks. Densities come from the current camera, never a cached
+    /// projection's geometry.
     #[must_use]
     pub fn resolve<'a>(
         bubbles: &BubbleStyle,

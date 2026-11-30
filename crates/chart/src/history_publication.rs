@@ -66,9 +66,8 @@ impl<R: HistoryRunner> HistoryPublication<R> {
     }
 
     /// Every page accepted and not yet on the display, in arrival order: the
-    /// pages a recut is working on, then the pages queued behind it. A pane
-    /// built from the displayed tape takes these too, so it publishes the
-    /// same tape its siblings will.
+    /// pages a recut is working on, then those queued behind it, so a pane built
+    /// from the displayed tape publishes the same tape its siblings will.
     pub fn unpublished_pages(&self) -> Vec<Arc<Vec<Trade>>> {
         self.active
             .iter()

@@ -1,9 +1,8 @@
 //! Thread-free order-book state machine behind the heatmap.
 //!
 //! Owns the authoritative [`LiquidityHistory`], synchronization status,
-//! diagnostic counters and the projection cache. It has no egui, no channels
-//! and no clock other than projection-cache aging, so tests drive it
-//! synchronously; at runtime the chart's `orderflow_worker` owns one instance on a
+//! diagnostic counters and the projection cache; it has no egui, no channels and no
+//! clock besides cache aging. At runtime `orderflow_worker` owns one instance on a
 //! dedicated thread and the UI only reads published snapshots.
 
 use std::sync::Arc;
@@ -35,10 +34,9 @@ pub use crate::constants::{
     LADDER_LEVELS_PER_SIDE, PENDING_LANE_REFERENCE_MS, PROJECTION_INTERVAL,
 };
 
-/// Quantize the price window before it keys the projection cache, so a
-/// sub-pixel wiggle of the auto-fit range (which happens almost every frame on a
-/// live book) does not force a full re-projection. The window is snapped to
-/// ~1/500 of its own span; a cached frame is at most that far off vertically.
+/// Quantize the price window before it keys the projection cache, so the sub-pixel
+/// auto-fit wiggle of a live book does not force a re-projection. Snapped to ~1/500
+/// of its own span; a cached frame is at most that far off vertically.
 fn quantize_price(value: f64, span: f64) -> u64 {
     let step = (span / 500.0).max(f64::MIN_POSITIVE);
     ((value / step).round() * step).to_bits()
@@ -58,14 +56,10 @@ fn snapshot_reference_price(snapshot: &quantick_orderbook::BookSnapshot) -> Opti
 }
 
 /// Capture bucket for a generation, and how it was decided.
-///
-/// Two facts constrain it. The instrument's own tick size, when the feed states
-/// one, is the finest bucket that can ever hold liquidity — finer rows are
-/// permanently empty and paint the map with stripes (B3's mini index moves in
-/// 5-point steps, so a 2-point bucket wastes over half the rows). The price
-/// scale sets the coarsest useful one, since a dense book at a fine bucket
-/// explodes into RLE runs. The result honours both: at least one tick, always a
-/// whole number of ticks.
+/// The instrument's tick, when stated, is the finest bucket that can hold liquidity
+/// (finer rows stay empty and stripe the map); the price scale sets the coarsest
+/// useful one, since a dense book at a fine bucket explodes into RLE runs. The result
+/// is at least one tick and always a whole number of ticks.
 fn capture_base(
     price_step: Option<Decimal>,
     reference_price: Option<f64>,
@@ -87,9 +81,8 @@ fn capture_base(
 
 /// A capture price bucket proportional to the asset's price, snapped to a
 /// 1 / 2 / 5 · 10^k step near `price / 65_000` — so BTC (~65k) lands near $1, an
-/// index (~130k) near $2, a ~5k contract near $0.1, and FX stays sub-cent. A
-/// dense book at the 0.01 default explodes into tens of thousands of RLE runs;
-/// this keeps the count affordable without per-asset tuning. Falls back to the
+/// index (~130k) near $2, a ~5k contract near $0.1, and FX stays sub-cent.
+/// This keeps the RLE run count affordable without per-asset tuning; falls back to the
 /// fine default when the price is unusable.
 fn adaptive_base(price: f64) -> Decimal {
     if !price.is_finite() || price <= 0.0 {
@@ -116,8 +109,7 @@ pub struct VisibleOrderflow {
     pub projection: Arc<HeatmapProjection>,
     pub first_bar_index: usize,
     pub slot_count: usize,
-    /// The market-time edge used to project this frame. A painter can advance
-    /// its cached tape positions between worker publications from this clock.
+    /// The market-time edge used to project this frame.
     pub live_edge: Option<LiveEdge>,
     /// The rungs and size scales this frame's volume dots were built on;
     /// `None` when the frame holds no dots.
@@ -132,11 +124,8 @@ pub struct VisibleOrderflow {
 
 impl VisibleOrderflow {
     /// The oldest global bar slot any heatmap cell covers this frame — the
-    /// left boundary of the liquidity map on the chart, `None` when the map
-    /// painted nothing. Cells' x are normalized over the frame's slot
-    /// regions, so the mapping back is one multiply per cell.
-    ///
-    /// O(visible cells), and the caller only asks while a range-profile
+    /// left boundary of the liquidity map on the chart, `None` when the map painted
+    /// nothing. O(visible cells), and the caller only asks while a range-profile
     /// drawing exists — never per trade, never unconditionally per frame.
     #[must_use]
     pub fn first_heat_slot(&self) -> Option<usize> {
@@ -166,12 +155,9 @@ pub struct ProjectionLayout {
     slot_count: usize,
     lane: bool,
     on_newest_bar: bool,
-    // Cell y-positions are normalized against the price window at build time.
-    // The window is compared after `quantize_price` (~1/500 of its own span):
-    // real pans/zooms rebuild, while the sub-pixel auto-fit wiggle of a live
-    // book reuses the cached frame, which is then at most ~1/500 of the span
-    // off vertically. A deliberate, bounded relaxation of the exact
-    // bit-compare this key used before the projection went off-thread.
+    // Compared after `quantize_price` (~1/500 of its span): real pans/zooms rebuild,
+    // while the sub-pixel auto-fit wiggle reuses the cached frame, at most ~1/500 of
+    // the span off vertically.
     price_low_bits: u64,
     price_high_bits: u64,
 }
@@ -208,18 +194,11 @@ pub struct ProjectionRequest {
     pub partial: Option<Bar>,
     /// Whether the chart is drawing its live lane this frame.
     pub lane: bool,
-    /// Whether the newest bar of the series is inside this slice. The lane is
-    /// pinned to the chart and runs whether it is or not; the difference is
-    /// that only the newest bar's slot may be stretched to the live edge.
+    /// Whether the newest bar of the series is inside this slice; only its slot may be
+    /// stretched to the live edge.
     pub on_newest_bar: bool,
     /// The automatic lane window, measured over the newest closed bars of the
     /// whole series rather than the visible slice.
-    ///
-    /// It travels with the request because the tape's window is the tape's:
-    /// deriving it from `closed` — the bars that happen to be on screen —
-    /// meant panning into the past, or zooming until fewer than eight closed
-    /// bars were visible, changed how much market time the tape showed. The
-    /// candles' viewport is not a statement about the tape.
     pub lane_reference_ms: Option<i64>,
     /// Current market time supplied by the caller for an independent tape.
     /// Ordinary lanes retain their event-anchored clock when this is `None`.
@@ -229,15 +208,10 @@ pub struct ProjectionRequest {
     /// prints out of it. `None` is every live tape.
     pub lane_end_cap_ms: Option<i64>,
     pub price_range: (f64, f64),
-    /// The rungs the view chose for volume dots
-    /// ([`HeatmapConfig::volume_dots`]). `None` from a caller with no
-    /// canvas, which then gets plain marks — though with volume dots enabled
-    /// the tape still keeps off the bars (`HeatmapConfig::lane_window`), since
-    /// the lane window follows the setting, not the dot zoom.
-    ///
-    /// Not part of [`Self::layout`]: the finished half depends only on the
-    /// candles' level, and the cache keys on it, so a new tape window or tape
-    /// level never rebuilds it.
+    /// The rungs the view chose for volume dots ([`HeatmapConfig::volume_dots`]);
+    /// `None` from a caller with no canvas, which then gets plain marks.
+    /// Not part of [`Self::layout`]: the settled half keys on the candles' level only,
+    /// so a new tape window or tape level never rebuilds it.
     pub dot_zoom: Option<DotZoom>,
 }
 
@@ -263,18 +237,12 @@ struct ProjectionCache {
     settled_revision: u64,
     /// The seam this half was cut at: the instant before which every print is
     /// settled, and after which the tape owns them.
-    ///
-    /// Part of the key because it decides the half's *content*, not just its
-    /// geometry — and it is cheap to key on because it snaps to a bar open, so
-    /// it moves once a bar rather than once a print. The lane's own left edge
-    /// deliberately does *not* appear here: the settled half no longer asks
-    /// where the tape starts, which is what lets this cache stay valid while
-    /// the trader moves the tape's speed.
+    /// Part of the key because it decides the half's content; it snaps to a bar open,
+    /// so it moves once a bar. The lane's own left edge is deliberately not here, which
+    /// keeps this cache valid while the trader changes the tape's speed.
     seam_ms: Option<i64>,
     /// The candles' level, in ticks, this half was keyed on; `None` when it
-    /// holds no dots. Part of the key because a zoom across a ladder step
-    /// re-keys every closed dot. The tape's rungs are not: the tape is the
-    /// live half's.
+    /// holds no dots. A zoom across a ladder step re-keys every closed dot.
     dot_rungs: Option<i64>,
     /// The finished half of the chart, reused until the layout moves or a dirty
     /// revision is old enough to rebuild.
@@ -301,13 +269,10 @@ pub struct BookEngine {
     generation_floor: u64,
     latest_generation: Option<u64>,
     last_snapshot_observed_ms: Option<i64>,
-    /// The instrument tick a feed stated, when one ever did. A tape-derived
-    /// grid is a fallback for a chart that was never told, so it defers to
-    /// this and never replaces it.
+    /// The instrument tick a feed stated, if any; a tape-derived grid defers to it.
     venue_price_step: Option<Decimal>,
     /// The last price the book was seen around, for sizing a bucket when no
-    /// tick is known. Kept because the tape can name a grid long before, or
-    /// entirely without, a depth snapshot.
+    /// tick is known; the tape can name a grid long before, or without, a depth snapshot.
     reference_price: Option<f64>,
     /// Updated only after symbol/generation validation and history acceptance.
     latest_arrival_latency_ms: Option<i64>,
@@ -410,11 +375,8 @@ impl BookEngine {
     pub fn reset_for_symbol(&mut self, symbol: impl Into<String>) {
         self.symbol = symbol.into();
         self.config.enabled = false;
-        // A new market has a new price scale; re-derive the capture bucket.
-        // That means forgetting what the *previous* one said about itself: a
-        // tick the old venue stated would otherwise keep the new chart from
-        // ever sizing itself, and the old instrument's price would size the new
-        // one's rows.
+        // A new market has a new price scale; re-derive the capture bucket and forget
+        // the previous venue's tick and price, which would otherwise size the new rows.
         self.auto_base = true;
         self.venue_price_step = None;
         self.reference_price = None;
@@ -442,8 +404,6 @@ impl BookEngine {
         self.settled_revision = 0;
         self.projection_cache = None;
         self.last_frame = None;
-        // A new market has a new price scale; the old view window would clip
-        // the ladder to prices that no longer exist.
         self.view.price_window = None;
     }
 
@@ -492,10 +452,8 @@ impl BookEngine {
     }
 
     /// Apply every setting except the capture bucket and the enabled flag.
-    ///
-    /// The engine owns `price_grouping` (the auto-base logic can rewrite it
-    /// from live data), so a visual-config update from the UI must never carry
-    /// a stale bucket back in. Grouping changes use
+    /// The engine owns `price_grouping` (auto-base can rewrite it from live data), so a
+    /// UI config update must never carry a stale bucket back in. Grouping changes use
     /// [`apply_grouping_now`](Self::apply_grouping_now) or
     /// [`accept_grouping_restart`](Self::accept_grouping_restart).
     pub fn apply_visual_config(&mut self, mut config: HeatmapConfig) {
@@ -515,8 +473,7 @@ impl BookEngine {
         self.config = config;
         self.invalidate_projection();
         if !self.config.any_layer_enabled() {
-            // Nothing left to draw: release the frame instead of publishing a
-            // stale one that no layer would render.
+            // Nothing left to draw: release the frame instead of publishing a stale one.
             self.last_frame = None;
         }
         self.apply_non_grouping_config();
@@ -529,7 +486,6 @@ impl BookEngine {
         if grouping == self.config.price_grouping {
             return;
         }
-        // The bucket was picked by hand; stop auto-sizing it.
         self.auto_base = false;
         match self.history.reset_price_grouping(grouping) {
             Ok(reset) => {
@@ -596,15 +552,13 @@ impl BookEngine {
     }
 
     /// Record a factual aggregate trade for the aggression overlay.
-    ///
     /// Aggressions come from the trade stream the chart already consumes, so
     /// the bubble layer records with L2 capture off.
     pub fn record_trade(&mut self, trade: &Trade) {
         if self.config.any_layer_enabled() {
             self.history.record_aggression(trade);
-            // The live half draws this print immediately. The revision only
-            // schedules the settled half's next cadence rebuild, which also
-            // applies retention pruning caused by the new market timestamp.
+            // The live half draws this print immediately; the revision only schedules the
+            // settled half's next cadence rebuild (and its retention pruning).
             self.mark_settled_dirty();
         }
     }
@@ -687,17 +641,11 @@ impl BookEngine {
                 if let Some(step) = price_step.filter(|step| *step > Decimal::ZERO) {
                     self.venue_price_step = Some(step);
                 }
-                // Read once: the helper walks every level on both sides, and a
-                // full Binance snapshot is five thousand a side. Keeping the
-                // last usable price also means a snapshot that arrives with no
-                // levels at all sizes from the one before it rather than from
-                // nothing.
+                // Read once: the helper walks every level on both sides (a full Binance
+                // snapshot is five thousand a side); a snapshot with no levels keeps the last price.
                 self.reference_price = snapshot_reference_price(&snapshot).or(self.reference_price);
-                // Size the capture bucket before the first snapshot of a
-                // capture: from the instrument's tick size when the feed states
-                // one, otherwise from the asset price so a dense book (BTC etc.)
-                // doesn't explode into runs. Skipped once the user picks a base
-                // by hand.
+                // Size the bucket before the capture's first snapshot: from the stated tick,
+                // else the asset price; skipped once the user picks a base by hand.
                 if self.auto_base
                     && matches!(self.history.status(), HistoryStatus::Empty)
                     && let Some((base, source)) = capture_base(price_step, self.reference_price)
@@ -753,8 +701,7 @@ impl BookEngine {
                                 self.depth_updates_since_summary.saturating_add(1);
                         }
                         // Settled heat ends open runs at the book clock, so a
-                        // confirmation marks it dirty too; the cache coalesces
-                        // that to one rebuild per projection interval.
+                        // confirmation marks it dirty too (coalesced by the cache).
                         self.mark_settled_dirty();
                     }
                     Err(error) => {
@@ -857,11 +804,9 @@ impl BookEngine {
         );
     }
 
-    /// Build (or reuse) renderer-independent primitives for one request.
-    /// Remember the view's price window so published ladders clip to what the
-    /// user is looking at. Separate from [`Self::project`] on purpose: the
-    /// worker notes the window for every request, so the ladder keeps
-    /// following the view even while every heatmap layer is toggled off.
+    /// Remember the view's price window so published ladders clip to it. Separate from
+    /// [`Self::project`] on purpose: the worker notes it for every request, so the ladder
+    /// follows the view even with every heatmap layer off.
     pub fn note_price_window(&mut self, price_range: (f64, f64)) {
         self.view.price_window = match (
             Decimal::from_f64(price_range.0),
@@ -875,12 +820,8 @@ impl BookEngine {
     /// The live edge this frame's lane runs to, and how much market time it
     /// shows: the recent bars' typical duration, put through the lane's own
     /// window setting.
-    ///
-    /// The setting is the user's, and it is applied here rather than in the
-    /// timeline because the timeline draws the window it is handed — the
-    /// automatic reference is only what the choice starts from, and it travels
-    /// alongside the answer so the tape's clustering can tell how far from it
-    /// the trader went.
+    /// Applied here, not in the timeline, which draws the window it is handed; the
+    /// automatic reference travels alongside so the tape's clustering can compare.
     #[must_use]
     fn live_edge(&self, request: &ProjectionRequest) -> Option<LiveEdge> {
         if !request.lane {
@@ -899,11 +840,9 @@ impl BookEngine {
     }
 
     /// Build the frame for `request`, as of `cache_now`.
-    ///
-    /// The finished half rebuilds only after its history or bar timeline changes,
-    /// with the cadence above coalescing a burst. The half that is still moving
-    /// is rebuilt here every single time, because it is cheap and because a print
-    /// the engine has already accepted has no business waiting for a cadence.
+    /// The settled half rebuilds only after its history or bar timeline changes, with
+    /// the cadence coalescing a burst; the live half is rebuilt every time, because an
+    /// accepted print must not wait for a cadence.
     ///
     /// The caller passes the instant: this crate never reads a clock to decide
     /// an output, so a test drives the cache with any instant it likes.
@@ -935,7 +874,6 @@ impl BookEngine {
         if timeline.is_empty() {
             return None;
         }
-        // The view chose the rungs; the engine only applies them.
         let dots = request
             .dot_zoom
             .as_ref()
@@ -1007,9 +945,8 @@ impl BookEngine {
         Some(frame)
     }
 
-    /// Mark retained history newer without throwing away the last good frame.
-    /// The cache may serve that frame until the cadence elapses, coalescing all
-    /// intervening updates into one settled projection.
+    /// Mark retained history newer without throwing away the last good frame, which
+    /// the cache may serve until the cadence elapses.
     fn mark_settled_dirty(&mut self) {
         self.settled_revision = self.settled_revision.saturating_add(1);
     }
@@ -1053,32 +990,15 @@ impl BookEngine {
 
     /// Size the capture bucket from the price grid the **tape** prints on.
     ///
-    /// `capture_base` already says the instrument's tick is the finest bucket
-    /// that can ever hold liquidity. The trouble is where that number comes
-    /// from: a feed states it only inside a depth snapshot, so a market replay
-    /// — which reports no depth at all — and any feed without L2 leave the
-    /// chart on the fine default, drawing a ladder of which most rows can
-    /// never hold a print. The tape knows the grid regardless, because every
-    /// print lands on it.
+    /// A feed states the instrument's tick only inside a depth snapshot, so a replay or
+    /// any feed without L2 would stay on the fine default; the tape knows the grid,
+    /// because every print lands on it. `reference_price` is the chart's own price
+    /// magnitude, which `capture_base` needs to fold a tick up; `None` where the tape
+    /// has not shown a price yet.
     ///
-    /// `reference_price` is the same chart's own price magnitude, and it is
-    /// what a depth-less chart was missing. `capture_base` folds a tick up
-    /// toward the money a market moves in, but it can only do that when it is
-    /// told the price — and the only caller that ever told it read the mid off
-    /// a *book snapshot*. So BTCUSDT with the heatmap off, or on replay, came
-    /// through here with its true 0.01 tick and no price at all, and got
-    /// cent-wide rows: a fixed-range profile over a few hundred dollars asking
-    /// for tens of thousands of them, which is the jagged wash a trader sees.
-    /// `None` where the tape has not shown a price yet, which behaves exactly
-    /// as this did before.
-    ///
-    /// A venue-stated step always wins: this is the fallback for a chart that
-    /// was never told, never an override of one that was. It is also skipped
-    /// once the trader sets the base resolution by hand, like every other
-    /// automatic sizing here.
-    ///
-    /// Goes through `capture_base`, so the ladder and the liquidity map are
-    /// sized by one rule rather than by two that have to be kept in step.
+    /// A venue-stated step always wins: this is the fallback for a chart that was never
+    /// told. Skipped once the trader sets the base by hand. Goes through `capture_base`,
+    /// so the ladder and the liquidity map are sized by one rule.
     pub fn size_from_tape(&mut self, step: Decimal, reference_price: Option<Decimal>) {
         // A capture resize discards L2 runs, so never infer a different grid
         // after synchronized depth arrives. `Empty` describes book coverage,
@@ -1090,23 +1010,15 @@ impl BookEngine {
         {
             return;
         }
-        // In practice the tape's own magnitude *is* the answer here, and the
-        // gate above is why: a book's mid would be the better number — it is
-        // the live spread rather than wherever this chart happened to open —
-        // but installing the snapshot that carries one is exactly what stops
-        // history being `Empty`, so a chart with a book has already returned.
-        // `self.reference_price` stays the first operand for the one state
-        // that falls between the two: a snapshot whose levels were read just
-        // before `install_snapshot` refused it. Written in that order because
-        // it is the right precedence when both are known, not because the
-        // first operand is the one usually taken.
+        // A book's mid would be the better number, but installing the snapshot that
+        // carries one ends `Empty`, so a chart with a book has already returned.
+        // `self.reference_price` goes first for the one state between: a snapshot whose
+        // levels were read just before `install_snapshot` refused it.
         let reference = self
             .reference_price
             .or_else(|| reference_price.and_then(|price| price.to_f64()));
-        // `capture_base`'s own labels both name the instrument as the source.
-        // That is true where a feed stated the tick and a lie here, where the
-        // number was inferred from prints — and this log line is the only place
-        // the provenance is recorded.
+        // `capture_base`'s labels name the instrument as the source, which is false
+        // here where the step was inferred from prints; this log line records that.
         if let Some((base, _)) = capture_base(Some(step), reference) {
             self.apply_auto_base(base, "tape_price_grid");
         }
@@ -1178,16 +1090,9 @@ impl BookEngine {
         BookPublished {
             status: self.status.clone(),
             health: self.health(),
-            // Gated on visibility, not on capture: the live tail and the strip
-            // are pixels, and a recorder nobody is watching must not pay for
-            // them. Visibility of *any* flow layer, not of the depth map: this
-            // instant is what anchors the tape, and gating it on the map made
-            // the tape a hostage of L2 — clearing both maps deleted the band,
-            // its bubbles and its own menu, and a feed that streams no book at
-            // all never had a tape to begin with.
-            //
-            // And it is read off `latest_ms`, not off the book alone, for the
-            // same reason: a chart fed by prints has a now.
+            // Gated on visibility, not capture: a recorder nobody watches must not pay
+            // for these pixels. Any flow layer, not just the depth map, because this
+            // instant anchors the tape; read off `latest_ms` so a prints-only chart has a now.
             live_end_ms: if self.config.any_layer_enabled() {
                 self.history.latest_ms()
             } else {
@@ -1213,9 +1118,8 @@ impl BookEngine {
             return None;
         }
         let book = self.history.book();
-        // Book levels were validated on ingestion, so re-validation into
-        // `BookLevel` cannot fail; `filter_map` is just the non-panicking way
-        // to say so.
+        // Book levels were validated on ingestion, so this cannot fail; `filter_map` is
+        // just the non-panicking way to say so.
         let level =
             |(&price, &quantity): (&Decimal, &Decimal)| BookLevel::new(price, quantity).ok();
         let (bids, asks): (Vec<BookLevel>, Vec<BookLevel>) = match self.view.price_window {

@@ -2,11 +2,8 @@
 //!
 //! The journal is the account's own record: one append per close, into a
 //! session file named from venue time. The export is the Excel-facing copy
-//! of everything the ledger lists. Both are here beside the rows they write;
-//! what is *not* here is the part that needs a host — the folder picker, the
+//! of everything the ledger lists. The host owns the folder picker, the
 //! background writer and the wall-clock stamp an export file is named with.
-//! `handle_events` stays with the account itself: it is the fill path, and
-//! only its last step lands here.
 
 use std::path::{Path, PathBuf};
 
@@ -24,10 +21,8 @@ use quantick_civil::civil_utc;
 
 impl PaperAccount {
     /// This session's closed round trips as history rows, each stamped with
-    /// the source it actually closed under — the session may have flipped
-    /// live/replay since, and an export must not restamp a pre-switch trade
-    /// with the current source. The host merges these with the saved
-    /// history it loaded and hands the lot to [`export_csv`].
+    /// the source it actually closed under (the session may have flipped
+    /// live/replay since). The host merges in saved history and calls [`export_csv`].
     #[must_use]
     pub fn session_history_rows(&self) -> Vec<HistoryRow> {
         let at = |index: usize| self.session_trade_at.get(index).and_then(Option::as_ref);
@@ -53,12 +48,9 @@ impl PaperAccount {
             .collect()
     }
 
-    /// Append one closed trade to the session's history file, creating the
-    /// file (with its header) on the first close. Also records the source
-    /// the trade closed under, for the export. Returns whether the write
-    /// landed — a failed write warns once and never crashes a trading
-    /// session, but its caller must not paint a healthy toast over the
-    /// warning.
+    /// Append one closed trade to the session's history file (header on the
+    /// first close) and record its source for the export. Returns whether the
+    /// write landed: a failure warns once, and the caller must not toast success.
     pub(super) fn journal(&mut self, trade: &ClosedTrade) -> bool {
         self.session_trade_sources.push(self.session_source);
         if self.symbol.is_empty() {
@@ -73,10 +65,8 @@ impl PaperAccount {
         if self.session_journal_paths.last() != Some(path) {
             self.session_journal_paths.push(path.clone());
         }
-        // Which trade of its file this close is, counted the way a reader of
-        // the file counts: from the rows the file already parses to when the
-        // account opens it — an append into an existing file, or rows the
-        // account did not write — then one per row that lands.
+        // Which trade of its file this close is, counted as a reader counts the
+        // file: from the rows it already parses to, then one per row that lands.
         if opened || self.journal_refs.as_ref().is_none_or(|(at, _)| at != path) {
             self.journal_refs = Some((path.clone(), file_trade_refs(path)));
         }
@@ -145,16 +135,13 @@ pub fn elide_path(path: &Path) -> String {
     })
 }
 
-/// The export CSV: one merged, Excel-facing artifact — the journal stays
-/// the machine-readable source of truth. Human-readable UTC stamps ride
-/// beside the venue epoch, decimals always use `.`, and the running
-/// equity is a column so a spreadsheet shows it without a formula.
+/// The export CSV: one merged, Excel-facing artifact (the journal stays the
+/// source of truth). UTC stamps ride beside the venue epoch, decimals use `.`,
+/// and running equity is a column.
 ///
-/// `pnl_per_unit`, `pnl_money` and `currency` are what the report reads the
-/// gross trade as: the move per contract in the instrument's unit, and the
-/// money it made with its currency - empty where no point value is known,
-/// never a guessed zero. The last two columns are the commission the round
-/// trip paid and the points it kept after it.
+/// `pnl_per_unit`, `pnl_money` and `currency` are the gross trade per contract
+/// and in money, empty where no point value is known, never a guessed zero.
+/// The last two columns are the commission paid and the points kept after it.
 pub fn export_csv(rows: &[HistoryRow], book: &PnlBook<'_>) -> String {
     let mut text = String::from(
         "symbol,side,quantity,opened_ms,opened_utc,entry_price,closed_ms,closed_utc,\
@@ -209,10 +196,8 @@ pub fn export_csv(rows: &[HistoryRow], book: &PnlBook<'_>) -> String {
 }
 
 /// The session file for `stamp` under `folder`: the plain name when free,
-/// else `stamp.rerun-N` — file names derive from venue time, so replaying
-/// the same recording twice reproduces the same stamp, and the second run
-/// must land beside the first instead of appending duplicate trades into
-/// it.
+/// else `stamp.rerun-N`, so a replay that reproduces the same venue-time
+/// stamp lands beside the first run instead of appending duplicates to it.
 fn free_session_path(folder: &Path, stamp: &str) -> PathBuf {
     let plain = folder.join(format!("{stamp}.{}", history::FILE_EXTENSION));
     if !plain.exists() {
@@ -224,9 +209,8 @@ fn free_session_path(folder: &Path, stamp: &str) -> PathBuf {
             return candidate;
         }
     }
-    // A folder with a thousand same-stamp sessions is not a real journal;
-    // appending to the plain file keeps the trades at the cost of
-    // duplicates, which beats losing them.
+    // A pathological folder: appending to the plain file keeps the trades at
+    // the cost of duplicates, which beats losing them.
     plain
 }
 
@@ -236,10 +220,8 @@ fn fmt_utc_iso(timestamp_ms: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
-/// How many `.rerun-N` session names one venue-time stamp may try — far
-/// beyond any real journal, a backstop against a pathological folder.
+/// Backstop on the `.rerun-N` names one venue-time stamp may try.
 const MAX_SESSION_RERUNS: usize = 999;
 
-/// Longest export path a toast prints whole; past it the folder elides
-/// and the file name stays.
+/// Longest export path a toast prints whole.
 const EXPORT_PATH_ELIDE_CHARS: usize = 64;

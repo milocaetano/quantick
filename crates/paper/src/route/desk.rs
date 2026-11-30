@@ -1,12 +1,9 @@
 //! The one broker venue and the account it routes through.
 //!
 //! A terminal is logged into one account, so there is one broker venue per
-//! run. It sits in exactly one place: built but unattached, or inside the
-//! account of the chart it routes for. [`BrokerDesk`] keeps it there, follows
-//! the active chart while a broker route is armed, parks it (plates still on
-//! the chart) when the route goes back with exposure open, and takes it back
-//! once that account is idle. The host hands over its tabs as an
-//! [`AccountsPort`] and the time; nothing here reads a clock or a window.
+//! run, unattached or inside the account of the chart it routes for.
+//! [`BrokerDesk`] follows the active chart while armed and parks it while
+//! exposure stays open. Tabs come as an [`AccountsPort`]; nothing reads a clock.
 
 use quantick_trading::{BrokerVenue, LinkState, VenueNotice};
 
@@ -27,8 +24,7 @@ pub trait AccountsPort {
 }
 
 /// What the trader did to the route block in the Trading panel or the
-/// toolbar notice: the window turns a press into one of these and the desk
-/// decides what it means.
+/// toolbar notice; the desk decides what it means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoutePress {
     /// Open or close the account list.
@@ -39,9 +35,8 @@ pub enum RoutePress {
     Click(Route),
     /// The REAL row is pressed.
     HoldStart,
-    /// The REAL row was painted this frame and is still pressed. A frame
-    /// without it ends the hold: a row no longer painted (the panel
-    /// collapsed, the tab switched) cannot report a release either.
+    /// The REAL row was painted this frame and is still pressed; a frame without
+    /// it ends the hold (an unpainted row cannot report a release).
     HoldStill,
     /// The REAL row is let go.
     HoldRelease,
@@ -110,8 +105,7 @@ impl BrokerDesk {
         port.account(self.home?)?.broker()
     }
 
-    /// The route's facts: the config and the chart's source, and what the
-    /// broker reports about itself.
+    /// The route's facts: config, the chart's source, and the broker's own report.
     #[must_use]
     pub fn facts(&self, port: &dyn AccountsPort, source: SourceFacts) -> RouteFacts {
         let venue = self.venue(port);
@@ -134,8 +128,7 @@ impl BrokerDesk {
         let before = self.route.last_disarm();
         let was = self.route.route();
         let was_reconnecting = self.route.reconnecting_since().is_some();
-        // A held REAL row arms the frame its hold completes, as long as the
-        // row reported itself still pressed since the last frame.
+        // A held REAL row arms when its hold completes, if still reported pressed.
         if self.route.hold_progress(now_ms).is_some() {
             if std::mem::take(&mut self.hold_seen) {
                 self.hold_still(port, source, now_ms);
@@ -225,8 +218,7 @@ impl BrokerDesk {
         self.place(port);
     }
 
-    /// Carry out what the trader pressed. A refusal is left as the toast,
-    /// in the route's words.
+    /// Carry out what the trader pressed; a refusal is left as the toast.
     pub fn press(
         &mut self,
         port: &mut dyn AccountsPort,
@@ -274,16 +266,13 @@ impl BrokerDesk {
         }
     }
 
-    /// Withdraw a pending leave.
     pub fn cancel_leave(&mut self) {
         self.route.cancel_leave();
     }
 
-    /// Why an order from `actor` on the active chart is refused, if it is.
-    /// Every write that reaches a broker venue is judged: nobody's while the
-    /// route reconnects, an agent's only on an armed route the config opened
-    /// to agents, and never on a venue parked with what the trader left at
-    /// the broker.
+    /// Why an order from `actor` on the active chart is refused, if it is:
+    /// nobody's while the route reconnects, an agent's unless the route is armed
+    /// and opened to agents, and never on a venue parked at the broker.
     #[must_use]
     pub fn write_block(
         &self,
@@ -328,8 +317,7 @@ impl BrokerDesk {
         };
         match port.account_mut(home) {
             Some(account) => account.poll_broker(now_ms),
-            // The tab closed and took the venue with it; the next broker
-            // request builds a fresh one.
+            // The tab closed and took the venue; the next request builds a fresh one.
             None => {
                 self.home = None;
                 Vec::new()
@@ -366,9 +354,8 @@ impl BrokerDesk {
         port.account(self.home?)
     }
 
-    /// Keep the venue where the route wants it: inside the active chart's
-    /// account while armed; parked where it was while exposure stays open;
-    /// unattached once that account is idle.
+    /// Keep the venue where the route wants it: in the active chart's account
+    /// while armed, parked while exposure stays open, unattached once idle.
     fn place_venue(&mut self, port: &mut dyn AccountsPort) {
         let active = port.active_tab();
         if self.route.route().is_broker() {

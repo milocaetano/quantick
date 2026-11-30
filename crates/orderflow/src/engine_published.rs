@@ -27,9 +27,8 @@ pub struct OrderflowHealth {
     pub last_event_ms: Option<i64>,
     /// Source-to-UI delay observed for the newest accepted timestamped event.
     pub arrival_latency_ms: Option<i64>,
-    /// How old the newest mark on the tape is, or that there is none — the
-    /// gap the trader reads as bubbles trailing the tape's right edge.
-    /// See [`LiquidityHistory::tape_age`].
+    /// How old the newest mark on the tape is, or that there is none
+    /// ([`LiquidityHistory::tape_age`]).
     pub tape_age: Option<crate::TapeAge>,
     pub bid_levels: usize,
     pub ask_levels: usize,
@@ -160,12 +159,8 @@ impl CaptureStatus {
 
     /// Whether this status is a failure the trader has to be told about: the
     /// book stopped and the depth on screen is no longer the book.
-    ///
-    /// The canvas badge is the only place that says so in real time — the
-    /// loading overlay covers the *waiting* states only, and the dock's strip
-    /// carries no status at all. So this is the one thing hiding the badge may
-    /// not silence: data honesty outranks a clean canvas, and stale depth that
-    /// reads as live is exactly the lie the rule exists to prevent.
+    /// The canvas badge is the only real-time place that says so, so hiding the badge
+    /// may not silence it: stale depth that reads as live is the lie this prevents.
     /// Exhaustive, so a new status has to decide whether it is a failure.
     pub fn is_failure(&self) -> bool {
         match self {
@@ -225,8 +220,7 @@ pub struct BookPublished {
     /// First instant the retained tape is complete from.
     pub tape_retained_from_ms: Option<i64>,
     /// Current book around the spread; `None` while capture is off or the
-    /// book has no snapshot yet. Shared through `Arc` so the per-frame clone
-    /// of this snapshot stays cheap.
+    /// book has no snapshot yet; behind `Arc` so the per-frame clone stays cheap.
     pub ladder: Option<Arc<BookLadder>>,
 }
 

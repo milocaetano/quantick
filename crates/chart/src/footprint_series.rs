@@ -1,31 +1,9 @@
 //! The chart's per-bar footprint ladders, kept index-aligned with its bars.
 //!
 //! [`ChartState`](crate::state::ChartState) owns one [`FootprintSeries`] and
-//! feeds it the same trades, in the same order, as its [`BarBuilder`] — the
-//! ladder in `closed()[i]` describes exactly the trades summarised by bar `i`,
-//! and `partial()` describes the forming bar. The engine's
-//! [`FootprintBuilder`] knows nothing about bar boundaries; this type supplies
-//! them.
-//!
-//! The one subtlety is the closing trade. Builders differ on whether the trade
-//! that closes a bar belongs to it: a tick or volume bar closes *with* its
-//! final trade, while a time bar closes when a trade beyond the bucket arrives
-//! — that trade opens the next bar instead. Rather than encode per-builder
-//! knowledge (a second copy of every closing rule, drifting from the first),
-//! the series counts the trades it fed since the last close and reads the
-//! answer off the closed bar's own `trade_count`: `pending + 1` means the
-//! closing trade is inside, `pending` means it opens the next ladder.
-//!
-//! One trade can close several bars — a Renko print clearing several brick
-//! levels. The first holds the ladder that was forming; each after it holds
-//! the closing trade if its count says so, and otherwise nothing, so it gets
-//! an empty ladder rather than a borrowed one.
-//!
-//! And one trade can close bars out of prints already folded: a builder that
-//! holds its prints until it can measure them — Renko reading its price step
-//! — cuts them into several bars at once. The bars split those prints oldest
-//! first, each taking as many as its own count, and the series reads them
-//! again from the chart's tape, where they sit right before the trade.
+//! feeds it the same trades, in order, as its [`BarBuilder`]: `closed()[i]` is
+//! exactly bar `i`'s trades, `partial()` the forming bar's. Whether a bar's closing
+//! trade is inside it is read off its `trade_count` (`pending + 1`), not per builder.
 
 use std::ops::Index;
 
@@ -37,8 +15,7 @@ use quantick_engine::{
 use rust_decimal::Decimal;
 
 /// Row width used until the feed reports the instrument's real `price_step` —
-/// the same fallback the order-flow capture grid uses, so the two ladders
-/// agree on rows out of the box.
+/// the same fallback the order-flow capture grid uses, so the two ladders agree.
 pub fn default_group() -> Decimal {
     Decimal::new(1, 2) // 0.01
 }
@@ -67,9 +44,7 @@ pub(crate) fn seed_deal_counter(builder: &mut dyn BarBuilder, samples: &[DealSam
 /// closed to `bars`, and, with the footprint layer on, fold it into the
 /// ladders — unless the builder left it *uncounted*. A deal bar counts
 /// nothing before its first reading: such a print belongs to no bar, so it
-/// belongs to no ladder either, or the ladders drift off the bars they index
-/// by and the footprint series asserts on the first close.
-///
+/// belongs to no ladder either, or the ladders drift off the bars.
 /// Returns how many of the bars appended were cut late, from prints the
 /// builder held before this one ([`BarBuilder::push_into`]).
 pub(crate) fn fold_print<B, T>(
@@ -156,8 +131,7 @@ impl FootprintSeries {
         self.tick_membership = TickMembership::applies_to(spec).then(Default::default);
     }
 
-    /// The row width ladders are captured at (before any per-bar level-cap
-    /// coarsening, which each ladder reports itself).
+    /// The row width ladders are captured at, before any per-bar level-cap coarsening.
     #[must_use]
     pub fn base_group(&self) -> Decimal {
         self.base_group

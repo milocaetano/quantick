@@ -50,9 +50,8 @@ impl Scene {
         self.account.is_some()
     }
 
-    /// Whether the chart's tape stands in for a live MetaTrader one, so a
-    /// capture over a recording can show a route it could arm at all. An
-    /// `idle` scene does not: it shows what the chart's own source allows.
+    /// Whether the chart's tape stands in for a live MetaTrader one, so a capture
+    /// over a recording can show an armable route (not in an `idle` scene).
     #[must_use]
     pub fn stands_in_live(&self) -> bool {
         self.live
@@ -64,10 +63,9 @@ impl Scene {
         self.account == Some(Route::Demo)
     }
 
-    /// What a run's three launch values stage: the scene, and for a broker
-    /// scene the connector `connect(demo, entry)` builds over a fake bridge
-    /// whose position opens at the chart's `mark`, whole points. `None`
-    /// until a broker scene has a mark to open at.
+    /// What a run's three launch values stage: the scene, and for a broker scene
+    /// the connector `connect(demo, entry)` builds over a fake bridge, opening at
+    /// the chart's `mark` in whole points. `None` until a broker scene has a mark.
     pub fn stage(
         [route, list, hold]: [Option<&str>; 3],
         mark: Option<rust_decimal::Decimal>,

@@ -18,23 +18,13 @@ pub struct PaneSeriesRead<'a> {
 
 impl<'a> PaneSeriesRead<'a> {
     /// The slot of a bar that covers only *part* of the interval it occupies,
-    /// when there is one.
+    /// when there is one: the tape's first bar opens on its first print, inside
+    /// the interval, and the venue candle covering it was dropped at the seam
+    /// (`trim_to_seam`). No volume is invented; the profile says the bar is
+    /// partly covered and lets the trader judge it.
     ///
-    /// The tape's first bar opens on its first print, which lands somewhere
-    /// inside the interval rather than on its edge — and the venue candle
-    /// that did cover the whole interval was dropped at the seam
-    /// (`trim_to_seam`) precisely because the two overlap. So that slot holds
-    /// a short bar wearing a full bar's clothes: a range folding it is missing
-    /// whatever traded before the app connected, measured on a live BTCUSDT
-    /// connect at 36% of a 1-minute bucket and 94% of an hourly one.
-    ///
-    /// No volume is invented to close the gap. The profile says the bar is
-    /// partly covered and lets the trader judge it — the same contract the
-    /// approximated-from-OHLC label keeps.
-    ///
-    /// `None` for a pane that does not cut by time (a tick or volume bar owns
-    /// no interval to fall short of), and for a first bar that opens exactly
-    /// on its boundary.
+    /// `None` for a pane that does not cut by time, and for a first bar that
+    /// opens exactly on its boundary.
     pub fn partial_bucket_slot(&self) -> Option<usize> {
         let interval = self.state.spec().time_interval_ms()?;
         // The first print, not the bar's open: a venue lead in front of it
@@ -47,31 +37,15 @@ impl<'a> PaneSeriesRead<'a> {
     /// The slot whose bar *covers* market time `ms`, or `None` when this
     /// pane's tape does not reach that instant at all.
     ///
-    /// [`Self::slot_at_time`] clamps at both ends — an instant older than the
-    /// series answers slot 0, a newer one the newest slot — which is what a
-    /// drawing anchor being re-hung on the closest bar wants. A mark standing
-    /// for a *fill* wants the opposite answer at those edges: outside the
-    /// window the pane holds, the tape on screen cannot prove the print
-    /// happened, and a mark on the wrong bar is worse than no mark. Without
-    /// it a replay seek — which wipes the bars and keeps the round trips,
-    /// because they happened — stacks every earlier trade on whichever bar
-    /// sits at the edge, and they pile up there as the replay runs on.
+    /// [`Self::slot_at_time`] clamps at both ends and `slot_of_time` refuses
+    /// only the old end, since a drawing may point into the future; this one
+    /// refuses both, because outside the window the pane holds
+    /// ([`Self::covered_window`]) the tape cannot prove a fill happened, and a
+    /// mark on the wrong bar is worse than no mark. The list is meant to stay
+    /// at three.
     ///
-    /// The window is [`Self::covered_window`]'s. Between its two ends
-    /// `slot_at_time` is already exact, so only the edges are decided here.
-    ///
-    /// Third of three deliberately different answers to one lookup, and the
-    /// list is meant to stay at three. [`Self::slot_at_time`] clamps at both
-    /// ends; `slot_of_time` refuses the old end but lets the new one *run on*
-    /// past the newest bar, because a trend line pointing into the future
-    /// belongs there; this one refuses both, because a fill does not happen
-    /// in the future and did not happen before the tape began.
-    ///
-    /// One instant per call. A caller asking about many instants against one
-    /// cut of the series — the trade paint, twice per closed round trip per
-    /// frame — takes `covered_window` itself and tests against the two
-    /// numbers, rather than re-deriving them thousands of times a second on
-    /// the paint path.
+    /// One instant per call: a caller testing many instants (the trade paint)
+    /// takes `covered_window` itself and compares against its two ends.
     pub fn covering_slot_at_time(&self, ms: i64) -> Option<usize> {
         let (oldest, newest) = self.covered_window()?;
         if ms < oldest || ms > newest {
@@ -80,12 +54,8 @@ impl<'a> PaneSeriesRead<'a> {
         self.slot_at_time(ms)
     }
     /// The stretch of market time this pane's bars cover, both ends
-    /// inclusive: the oldest bar's open to the newest bar's last print.
-    ///
-    /// The oldest bar is the venue prefix's first candle when there is a
-    /// prefix, so the lower end is that candle's open rather than a print —
-    /// which is what "the chart reaches back this far" means to someone
-    /// reading the screen, candles or prints. `None` for a pane with no bars.
+    /// inclusive: the oldest bar's open (the venue prefix's first candle when
+    /// there is one) to the newest bar's last print. `None` with no bars.
     pub fn covered_window(&self) -> Option<(i64, i64)> {
         let newest = self
             .state
@@ -132,7 +102,6 @@ impl<'a> PaneSeriesRead<'a> {
         let ladder = self.state.bar_footprints().get(index);
         FootprintBar::new(self.state.bars()[index].clone(), ladder)
     }
-    /// The forming bar with its footprint summary.
     pub fn partial_footprint_bar(&self) -> Option<FootprintBar> {
         let ladder = self.state.partial_footprint();
         self.state
@@ -173,10 +142,7 @@ impl<'a> PaneSeriesRead<'a> {
     }
 
     /// When the bar in `slot` opened, across both series and the forming bar.
-    ///
-    /// Past the prefix this is the engine's own answer, shifted into the
-    /// composed slot space — there is one rule for what a slot means and the
-    /// prefix only moves where it starts.
+    /// Past the prefix this is the engine's own answer, shifted by the prefix.
     pub fn slot_open_time(&self, slot: usize) -> Option<i64> {
         match self.history_prefix.get(slot) {
             Some(bar) => Some(bar.open_time),
@@ -184,12 +150,9 @@ impl<'a> PaneSeriesRead<'a> {
         }
     }
 
-    /// The slot showing market time `ms`, across both series.
-    ///
-    /// The seam rule keeps `open_time` non-decreasing across the join, so the
-    /// question splits cleanly: anything from the first engine bar onward is
-    /// the engine's own answer shifted by the prefix, anything before it is a
-    /// search of the prefix.
+    /// The slot showing market time `ms`, across both series. The seam rule
+    /// keeps `open_time` non-decreasing across the join, so engine bars answer
+    /// via the engine shifted by the prefix, and earlier times by a prefix search.
     pub fn slot_at_time(&self, ms: i64) -> Option<usize> {
         let seam = self.seam_slot();
         if seam == 0 {
@@ -211,23 +174,15 @@ impl<'a> PaneSeriesRead<'a> {
     }
 
     /// Where a market instant sits on this pane's series, as a fractional
-    /// slot — the strict answer, behind re-anchoring and every edit arriving
-    /// from another pane.
+    /// slot at bar centres: the strict answer, behind re-anchoring and every
+    /// edit arriving from another pane. `None` means the series does not reach
+    /// the instant at all.
     ///
-    /// Bar centres, not edges: an anchor is being asked which *bar* it belongs
-    /// to, and the middle of that bar is where it reads as being on it. `None`
-    /// means the series does not reach the instant at all.
-    ///
-    /// Deliberately not what `ChartPane::reproject` uses. That one is answering a
-    /// different question — *where do I paint a mark whose instant may be off
-    /// my series?* — so it clamps to the nearest edge and reports the clamp,
-    /// which is what the fade is drawn from. This one is asked before the
-    /// store is written, where a clamp would silently move the trader's mark
-    /// onto data it has nothing to do with. Same lookup, opposite answer at
-    /// the edges, on purpose.
-    ///
-    /// Also not `covering_slot_at_time`, which refuses the future end
-    /// as well: a drawing may point past the newest bar, a fill may not.
+    /// Deliberately not `ChartPane::reproject`, which clamps to the nearest
+    /// edge for painting; this one is asked before the store is written, where
+    /// a clamp would silently move the trader's mark onto unrelated data. Also
+    /// not `covering_slot_at_time`: a drawing may point past the newest bar, a
+    /// fill may not.
     pub fn slot_of_time(&self, time: i64) -> Option<f32> {
         // Past the newest bar first: on a time chart that space has an exact
         // clock, and asking `slot_at_time` there would clamp a future anchor
@@ -235,10 +190,9 @@ impl<'a> PaneSeriesRead<'a> {
         if let Some(future) = self.future_slot_at_time(time) {
             return Some(future + 0.5);
         }
-        // Before the first bar this pane holds. `slot_at_time` answers slot 0
-        // there, which is a clamp and not a location — taking it would put the
-        // anchor on a bar it has nothing to do with and say nothing about it.
-        // `None` is what the off-series fade and the refused drag both read.
+        // Before the first bar this pane holds, `slot_at_time` would clamp to
+        // slot 0, a bar the anchor has nothing to do with. `None` is what the
+        // off-series fade and the refused drag both read.
         if self.slot_open_time(0).is_some_and(|first| time < first) {
             return None;
         }
@@ -249,11 +203,9 @@ impl<'a> PaneSeriesRead<'a> {
     }
 
     /// [`Self::slot_of_time`] for an anchor's time, `projected` as its
-    /// [`ChartPoint::time_projected`] says: a projected time past the newest
-    /// bar of a chart that does not cut by time goes back where its pace
-    /// puts it ([`Self::projected_slot_at_time`]). An exact one never does:
-    /// inside a forming bar older than the pace it is that bar, not a
-    /// future one.
+    /// [`ChartPoint::time_projected`] says: a projected time past the newest bar
+    /// of a chart that does not cut by time goes where its pace puts it
+    /// ([`Self::projected_slot_at_time`]); an exact one never does.
     pub fn slot_of_anchor(&self, time: i64, projected: bool) -> Option<f32> {
         let ahead = projected.then(|| self.projected_slot_at_time(time));
         let ahead = ahead.flatten().map(|slot| slot + 0.5);
@@ -292,31 +244,16 @@ impl<'a> PaneSeriesRead<'a> {
 
     /// The market time behind a fractional bar slot, for anchors that may have
     /// to be re-expressed on another pane (§D7 of the drawing-tools design).
-    ///
-    /// Exact or nothing: a slot holding a bar, or the fixed clock of a time
-    /// chart past its newest bar. Past the newest bar of a tick, volume or
-    /// renko chart there is no clock and this answers `None`; the trader's
-    /// hand takes a projected time there instead ([`Self::stamp`]), labelled.
+    /// Exact or nothing: past the newest bar of a tick, volume or renko chart
+    /// there is no clock and this answers `None` ([`Self::stamp`] projects one).
     pub fn anchor_time(&self, bar: f32) -> Option<i64> {
         let slot = Viewport::slot_of(bar)?;
         let slots = self.slots();
         if slot < slots {
             return self.slot_open_time(slot);
         }
-        // Past the newest bar. Traders draw here constantly — a channel or a
-        // trend line pointing into the empty space to the right of the tape
-        // is the normal way to say "if this continues". Refusing the whole
-        // gesture a time would block sharing exactly where it is most used.
-        //
-        // On a *time* chart that space has an exact clock: the bars are one
-        // fixed interval apart, so the slot after the last one is the last
-        // one plus that interval. Nothing is inferred. A calendar interval —
-        // Monday weeks, months — steps by the engine's bucket law instead:
-        // the slot after February is 1 March, not February plus a mean month.
-        //
-        // On a tick, volume or renko chart it does not: the next bar happens
-        // when enough trades happen, and no elapsed time can be named for it
-        // exactly. That stays `None` here; `stamp` projects one and marks it.
+        // Past the newest bar, where traders often draw: one fixed interval per
+        // slot, or the bucket law for calendar intervals (February, then 1 March).
         let interval = self.spec.spec().time_interval_ms()?;
         let last = slots.checked_sub(1)?;
         let ahead = i64::try_from(slot - last).ok()?;
@@ -327,12 +264,11 @@ impl<'a> PaneSeriesRead<'a> {
         last_open.checked_add(ahead.checked_mul(interval)?)
     }
 
-    /// Name the market time behind `point`'s slot, the trader's hand placing
-    /// or moving it: [`Self::anchor_time`] where it is exact, and past the
-    /// newest bar of a chart that does not cut by time a time projected at
-    /// [`Self::projected_bar_ms`] per slot from [`Self::projection_origin`],
-    /// marked [`ChartPoint::time_projected`] so the drawing can say so and
-    /// still show on the market's other charts.
+    /// Name the market time behind `point`'s slot as the trader places or moves
+    /// it: [`Self::anchor_time`] where exact; past the newest bar of a chart that
+    /// does not cut by time, a time projected at [`Self::projected_bar_ms`] per
+    /// slot from [`Self::projection_origin`], marked
+    /// [`ChartPoint::time_projected`] so the drawing can say so.
     pub fn stamp(&self, point: &mut ChartPoint) {
         point.time_ms = self.anchor_time(point.bar);
         point.time_projected = false;
