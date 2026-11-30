@@ -1,14 +1,13 @@
 //! Feed, market-data capability, status, and provenance snapshot.
 
-use quantick_control_handlers::feed_source::*;
-use quantick_control_handlers::wire::recovery::{FEED_SCOPE_ID, RECOVERY_MODULE_ID};
-
 use crate::app::TabsPort;
 use quantick_control::{
     id::{ModuleId, SnapshotScopeId},
     registry::ModuleDescriptor,
     wire::WireU64,
 };
+use quantick_control_handlers::feed_source::*;
+use quantick_control_handlers::wire::recovery::{FEED_SCOPE_ID, RECOVERY_MODULE_ID};
 
 use super::registry::{CaptureContext, ProjectionRegistry, ProjectionRegistryError};
 
