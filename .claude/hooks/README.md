@@ -34,8 +34,8 @@ closed; ready verifies the PR base/head, and merge additionally requires the
 persisted grant, current base, passing CI and the explicit head-pinned
 command. Auto-merge and queue shortcuts into these bases stay the user's;
 main takes the auto-merge in *Where the gate sits*. `mission_base_test.sh`
-exercises these boundaries with real git fixtures and fake GitHub responses through both client payloads; the main guardrail
-suite invokes it in CI. GitHub branch protections are the security boundary.
+exercises these boundaries with real git fixtures and fake GitHub responses
+through both client payloads; the main guardrail suite invokes it in CI. GitHub branch protections are the security boundary.
 
 ## Why `guard-watch` never blocks and never builds
 
@@ -98,9 +98,10 @@ the completion command that read their reports, are retired.
 
 ### The one prefix the pinned forms allow
 
-An integration merge and its `gh pr ready` are pinned by string equality —
-the explicit PR number, `--merge` or `--squash`, `--match-head-commit` with the
-reviewed HEAD, and nothing else — so that no second statement can ride on the
+An integration merge, its `gh pr ready` and the `main` auto-merge are pinned by
+string equality — the explicit PR number, `--auto` into `main` only, `--merge`
+or `--squash`, `--match-head-commit` with the reviewed HEAD, and nothing else —
+so that no second statement can ride on the
 first's authorization. That pin wanted the command bare, and the agent shell
 cannot send it bare.
 
@@ -117,8 +118,8 @@ So `bare_statement` strips **one** leading `cd <dir> &&` before the comparison,
 reading the directory with the pattern `effective_dir` already uses — the
 directory the gate judges and the directory it strips can never disagree. Only
 the prefix is forgiven. A second `cd`, a `;`, a `||`, a trailing `&& echo x`,
-`--auto`, `--admin` and `--repo` all survive the strip and fail the same
-equality check they failed before, each with the message it had before. A
+`--auto` outside `main`, `--admin` and `--repo` all survive the strip and fail
+the same equality check. A
 directory containing a space is outside that pattern in both functions, so the
 honest form would be denied there — the worktrees this workflow creates under
 `../quantick-worktrees/` never carry one, and widening the pattern is a change
@@ -498,8 +499,7 @@ runs the recording command pr-gate prints, outside the agent. Against `main` or 
 target no full-CI check is asked for to open or ready a PR; the `main` auto-merge
 owes it like every merge. The trade is deliberate: the tier exists to make a goal
 cheap in tokens, and what protects `main` past the review is CI on the PR and
-its protections. Into a
-`feature/*` base with a parent issue (a `/feature` child), the general gate applies:
+its protections. Into a `feature/*` base with a parent issue (a `/feature` child), the general gate applies:
 the same marker, full CI at the exact head and, for a merge, the persisted
 grant. A plain
 `/implement` PR into a `feat/*` or `feature/*` branch records
