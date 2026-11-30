@@ -53,11 +53,17 @@ fn each_connector_keeps_its_own_secret_file() {
         ..MetaTraderBrokerSettings::default()
     };
     let mut first = Mt5Connector::new(settings.clone());
-    assert!(first.connect("WINZ26").is_some(), "the first venue is built");
+    assert!(
+        first.connect("WINZ26").is_some(),
+        "the first venue is built"
+    );
     let path = first.auth.as_ref().expect("a secret").file.path();
     let secret = std::fs::read(path).expect("the first secret file");
     let mut second = Mt5Connector::new(settings);
-    assert!(second.connect("WINZ26").is_some(), "the second venue is built");
+    assert!(
+        second.connect("WINZ26").is_some(),
+        "the second venue is built"
+    );
     drop(second);
     assert_eq!(
         std::fs::read(path).ok(),
