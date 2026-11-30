@@ -1,10 +1,10 @@
 //! The focused chart the strategy conversation reads and saves onto; the
 //! conversation's decisions live in `quantick_ui_model::strategy_describe::conversation`.
 use super::arrangement_host::ArrangementHost;
-use crate::control::strategy_describe_contract::DescribeHost;
 use crate::drawings::DrawingId;
 use crate::surfaces::Surfaces;
 use quantick_control::error::ControlError;
+use quantick_control_handlers::strategy_describe::{Command, Status as Wire, StrategyDescribeHost};
 use quantick_session::{
     script_draft, script_strategies::ScriptPlacement, strategies::TabStrategies,
 };
@@ -13,10 +13,10 @@ use quantick_ui_model::strategy_describe::{
     conversation::{self, Chart, Provider as _},
 };
 
-impl<T: super::control_host::TabsMutPort + ?Sized> DescribeHost for T {
-    fn dispatch(&mut self, intent: Intent) -> Result<Status, ControlError> {
+impl StrategyDescribeHost for super::ControlWindow {
+    fn describe(&mut self, command: Command) -> Result<Wire, ControlError> {
         let (surfaces, tabs) = self.describe_owners();
-        dispatch(surfaces, tabs, intent)
+        dispatch(surfaces, tabs, Intent::Command(command)).map(Wire::from)
     }
 }
 

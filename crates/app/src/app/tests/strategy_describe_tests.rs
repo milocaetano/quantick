@@ -1,11 +1,22 @@
 //! Native chart and stdio MCP both use the window's conversation.
 use super::*;
-use crate::control::strategy_describe_contract::DescribeHost;
 use crate::surfaces::strategy_describe::provider::{Settings, Worker};
-use quantick_ui_model::strategy_describe::{Command, Intent, Phase};
+use quantick_control::error::ControlError;
+use quantick_ui_model::strategy_describe::{Command, Intent, Phase, Status};
 use serde_json::{Value, json};
 mod http;
 mod mcp;
+
+/// The window's dispatch, for the intents no control call sends.
+trait Dispatch {
+    fn dispatch(&mut self, intent: Intent) -> Result<Status, ControlError>;
+}
+impl Dispatch for QuantickApp {
+    fn dispatch(&mut self, intent: Intent) -> Result<Status, ControlError> {
+        let (surfaces, tabs) = super::control_host::TabsMutPort::describe_owners(self);
+        super::strategy_describe_wiring::dispatch(surfaces, tabs, intent)
+    }
+}
 
 const SENTENCE: &str = "On this Renko chart, alert at brick close when the brick reverses color and its point of control moves in the same direction. For an up brick after a down brick, the POC must be higher. For a down brick after an up brick, the POC must be lower.";
 const ORACLE: &str = include_str!("../../../scripts/renko_poc_flip.pine");

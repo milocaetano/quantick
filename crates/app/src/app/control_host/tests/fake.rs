@@ -180,9 +180,9 @@ impl quantick_control_handlers::strategy_describe::StrategyDescribeHost for Fake
         quantick_control_handlers::strategy_describe::Status,
         quantick_control::error::ControlError,
     > {
-        use crate::control::strategy_describe_contract::DescribeHost as _;
         let intent = quantick_ui_model::strategy_describe::Intent::Command(command);
-        self.dispatch(intent).map(Into::into)
+        let wiring = super::super::super::strategy_describe_wiring::dispatch;
+        wiring(&mut self.surfaces, &mut self.tabs, intent).map(Into::into)
     }
 }
 

@@ -4,6 +4,7 @@ use crate::app::{
     menu_bar::{MenuCall, MenuCommand, MenuDoor},
 };
 use eframe::egui;
+use quantick_control_handlers::strategy_describe::{Command, StrategyDescribeHost};
 use quantick_control_handlers::wire::window_menu::{self as menu, RowId};
 use quantick_control_handlers::{desk::DeskAct, notify::AttentionHost};
 use quantick_ui_model::chrome_menu_bar::{Action, Snapshot, Workspace};
@@ -49,7 +50,7 @@ pub(in crate::app) fn draw(
                 app.chrome.window_menu.close();
             }
             for action in effect.actions {
-                settle(app, action, commands);
+                settle(app as &mut crate::app::ControlWindow, action, commands);
             }
         }
     }
@@ -138,16 +139,15 @@ fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> Snapshot {
             .collect(),
     }
 }
-fn settle(
-    app: &mut (impl crate::control::strategy_describe_contract::DescribeHost + AttentionHost),
+fn settle<W: StrategyDescribeHost + AttentionHost + ?Sized>(
+    app: &mut W,
     action: Action,
     commands: &mut Vec<MenuCommand>,
 ) {
     use crate::layout_strip::StripAction;
     let command = match action {
         Action::DescribeStrategy => {
-            use quantick_ui_model::strategy_describe::{Command, Intent};
-            if let Err(error) = app.dispatch(Intent::Command(Command::Open)) {
+            if let Err(error) = app.describe(Command::Open) {
                 app.attention().show_toast(error.message);
             }
             return;

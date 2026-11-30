@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::marker::PhantomData;
 
-use crate::call::{Call, CallCx, CallSpec, dock_call, read_posture};
+use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with, read_posture};
 use crate::wire::readback::{Readback, journal};
 use crate::wire::script::{STRATEGY_NAME_MAX_BYTES, script_descriptor};
 use crate::{JournalAccess, dock::ActionDock};
@@ -124,49 +124,26 @@ where
     H: StrategyDescribeHost + ?Sized,
     A: JournalAccess,
 {
-    dock_call::<Describe<Read, true>, _, _, _>(registry)?;
-    if available {
-        dock_mutations::<true, D, H, A>(registry)
-    } else {
-        dock_mutations::<false, D, H, A>(registry)
-    }
+    let edit: fn(&mut CapabilityDescriptor) = if available { |_| {} } else { unavailable };
+    dock_call::<Describe<Read>, _, _, _>(registry)?;
+    dock_call_with::<Describe<Empty>, _, _, _>(registry, edit)?;
+    dock_call_with::<Describe<Submit>, _, _, _>(registry, edit)?;
+    dock_call_with::<Describe<Revision>, _, _, _>(registry, edit)?;
+    dock_call_with::<Describe<Save>, _, _, _>(registry, edit)
 }
 
-fn dock_mutations<const AVAILABLE: bool, D, H, A>(registry: &mut D) -> Result<(), RegistryError>
-where
-    D: ActionDock<H, A>,
-    H: StrategyDescribeHost + ?Sized,
-    A: JournalAccess,
-{
-    dock_call::<Describe<Open, AVAILABLE>, _, _, _>(registry)?;
-    dock_call::<Describe<Submit, AVAILABLE>, _, _, _>(registry)?;
-    dock_call::<Describe<Revision, AVAILABLE>, _, _, _>(registry)?;
-    dock_call::<Describe<Save, AVAILABLE>, _, _, _>(registry)
-}
-
-/// One call: its spec and the command its input sends.
 trait DescribeCommand {
     type Input: DeserializeOwned + JsonSchema;
     const SPEC: CallSpec;
     fn command(input: Self::Input) -> Command;
 }
 
-/// The call a command docks as; an unavailable one publishes why.
-struct Describe<C, const AVAILABLE: bool>(PhantomData<C>);
+struct Describe<C>(PhantomData<C>);
 
-impl<H: StrategyDescribeHost + ?Sized, C: DescribeCommand, const AVAILABLE: bool> Call<H>
-    for Describe<C, AVAILABLE>
-{
+impl<H: StrategyDescribeHost + ?Sized, C: DescribeCommand> Call<H> for Describe<C> {
     type Input = C::Input;
     type Answer = Status;
-    const SPEC: CallSpec = CallSpec {
-        posture: if AVAILABLE {
-            C::SPEC.posture
-        } else {
-            unavailable
-        },
-        ..C::SPEC
-    };
+    const SPEC: CallSpec = C::SPEC;
     fn run<A: JournalAccess>(
         input: C::Input,
         host: &mut H,
@@ -193,8 +170,7 @@ fn checked(command: Command) -> Result<Command, ControlError> {
     }
 }
 
-/// A mutation's spec: the script tier, the trader's words and the describe
-/// grant, journaled as [`EVENT`]; no call replays, since each reaches the provider.
+/// A mutation's spec, journaled as [`EVENT`] and never replayed: it acts on the live conversation.
 const fn spec(id: &'static str, title: &'static str, description: &'static str) -> CallSpec {
     CallSpec {
         id,
@@ -214,12 +190,11 @@ const fn spec(id: &'static str, title: &'static str, description: &'static str) 
 }
 
 fn posture(spec: &CallSpec) -> CapabilityDescriptor {
-    let (id, title, about) = (spec.id, spec.title, spec.description);
-    let mut desc = script_descriptor(id, title, about, Value::Null, Value::Null);
-    if id != SAVE_CAPABILITY_ID {
+    let mut desc = script_descriptor(spec.id, "", "", Value::Null, Value::Null);
+    if spec.id != SAVE_CAPABILITY_ID {
         desc.persistence = EffectPersistence::Transient;
     }
-    if id == SUBMIT_CAPABILITY_ID {
+    if spec.id == SUBMIT_CAPABILITY_ID {
         desc.effect = EffectId::new(auth::STRATEGY_PROVIDER_EFFECT_ID).expect("static effect id");
         desc.risk_flags
             .insert(RiskFlagId::new(auth::STRATEGY_PROVIDER_RISK).expect("static risk flag"));
@@ -232,13 +207,11 @@ fn posture(spec: &CallSpec) -> CapabilityDescriptor {
     desc
 }
 
-fn unavailable(spec: &CallSpec) -> CapabilityDescriptor {
-    let mut desc = posture(spec);
+fn unavailable(desc: &mut CapabilityDescriptor) {
     desc.availability.status = AvailabilityStatus::Unavailable;
     desc.availability.reason_code =
         Some(AvailabilityReasonId::new(UNAVAILABLE_REASON).expect("static"));
     desc.availability.next_step = Some(UNAVAILABLE_NEXT_STEP.into());
-    desc
 }
 
 struct Read;
@@ -260,9 +233,7 @@ impl DescribeCommand for Read {
     }
 }
 
-struct Open;
-
-impl DescribeCommand for Open {
+impl DescribeCommand for Empty {
     type Input = Empty;
     const SPEC: CallSpec = spec(
         OPEN_CAPABILITY_ID,
