@@ -78,7 +78,15 @@ stamp() {
 }
 
 allow 'default base remains main' test "$(sh "$helper" base "$fixture/repo")" = origin/main
-reject 'main merge is always human' sh "$helper" check-pr "$fixture/repo" 42 merge
+reject 'no agent merges main by hand' sh "$helper" check-pr "$fixture/repo" 42 merge
+identity main "$head" "$head"
+allow 'main auto-merge names its own open PR, whatever main tip' sh "$helper" check-pr "$fixture/repo" 42 auto-merge
+printf 'main feat/child %s OPEN true false %s CLEAN\n' "$head" "$base" > "$fixture/bin/identity"
+reject 'main auto-merge refuses a draft PR' sh "$helper" check-pr "$fixture/repo" 42 auto-merge
+identity feature/test "$head" "$base"
+reject 'main auto-merge refuses a PR into another base' sh "$helper" check-pr "$fixture/repo" 42 auto-merge
+identity main "$base" "$base"
+reject 'main auto-merge refuses another head' sh "$helper" check-pr "$fixture/repo" 42 auto-merge
 context none
 identity feature/test "$head" "$base"
 printf 'pass\npass\n' > "$fixture/bin/checks"
@@ -86,6 +94,7 @@ allow 'feature child ready does not require merge authority' sh "$helper" check-
 reject 'missing feature merge grant' sh "$helper" check-pr "$fixture/repo" 42 merge
 context https://github.com/owner/repo/issues/1#issuecomment-2
 allow 'authorized feature child merge with green CI' sh "$helper" check-pr "$fixture/repo" 42 merge
+reject 'auto-merge is for main only' sh "$helper" check-pr "$fixture/repo" 42 auto-merge
 identity main "$head" "$base"
 reject 'retargeted PR cannot borrow feature authorization' sh "$helper" check-pr "$fixture/repo" 42 merge
 identity feature/test "$base" "$base"
@@ -149,6 +158,7 @@ for client in Bash exec_command; do
     allow "$client a current code-review cannot replace green CI" gate "$client" "gh pr merge 42 --merge --match-head-commit $head" deny 'authorization or CI'
     printf 'pass\n' > "$fixture/bin/checks"
     allow "$client auto-merge denied" gate "$client" "gh pr merge 42 --auto" deny
+    allow "$client head-pinned auto-merge into a feature branch denied" gate "$client" "gh pr merge 42 --auto --merge --match-head-commit $head" deny
     allow "$client admin override denied" gate "$client" "gh pr merge 42 --admin" deny
     allow "$client alternate repository denied" gate "$client" "gh pr merge 42 --merge --match-head-commit $head --repo other/repo" deny
     allow "$client compound merges denied" gate "$client" "gh pr merge 42 --merge --match-head-commit $head && gh pr merge 99 --merge" deny
@@ -177,8 +187,17 @@ for client in Bash exec_command; do
         gate "$client" "cd $fixture/repo && gh pr merge 42 --auto" deny
     rm "$git_dir/mission-base"
     stamp
-    allow "$client a reviewed branch cannot merge main" gate "$client" "gh pr merge 42 --merge --match-head-commit $head" deny
-    allow "$client main auto-merge denied" gate "$client" 'gh pr merge 42 --auto' deny
+    identity main "$head" "$base"
+    allow "$client a reviewed branch enables head-pinned auto-merge into main" \
+        gate "$client" "gh pr merge 42 --auto --merge --match-head-commit $head" allow
+    allow "$client a reviewed branch cannot merge main by hand" \
+        gate "$client" "gh pr merge 42 --merge --match-head-commit $head" deny 'by hand'
+    allow "$client main auto-merge without a head pin denied" gate "$client" 'gh pr merge 42 --auto --merge' deny 'by hand'
+    allow "$client main auto-merge with --admin denied" \
+        gate "$client" "gh pr merge 42 --auto --merge --match-head-commit $head --admin" deny 'by hand'
+    identity feature/test "$head" "$base"
+    allow "$client main auto-merge of a PR into another base denied" \
+        gate "$client" "gh pr merge 42 --auto --merge --match-head-commit $head" deny 'Auto-merge names'
     context https://github.com/owner/repo/issues/1#issuecomment-2
     stamp
 done
@@ -192,6 +211,17 @@ allow 'implement evidence merges into a feature branch under its grant' \
 rm "$git_dir/mission-tier"
 stamp
 allow 'an untiered feature child merges on the code-review' gate Bash "gh pr merge 42 --merge --match-head-commit $head" allow
+rm "$git_dir/mission-base"
+printf 'feat/child implement\n' > "$git_dir/mission-tier"
+stamp
+identity main "$head" "$base"
+allow 'implement evidence enables head-pinned auto-merge into main' \
+    gate Bash "gh pr merge 42 --auto --squash --match-head-commit $head" allow
+allow 'an implement branch cannot merge main by hand' \
+    gate Bash "gh pr merge 42 --squash --match-head-commit $head" deny 'by hand'
+rm "$git_dir/mission-tier"
+context https://github.com/owner/repo/issues/1#issuecomment-2
+identity feature/test "$head" "$base"
 # A plain /implement PR into a feat/* or feature/* branch: no parent, no grant.
 git -C "$fixture/repo" update-ref refs/remotes/origin/feat/test "$base"
 for target in feat/test feature/test; do
@@ -230,6 +260,8 @@ for target in feat/test feature/test; do
     sh "$helper" key "$fixture/repo" > "$git_dir/code-review-ok"
     allow "$target merge stays the user's" \
         gate Bash "gh pr merge 42 --merge --match-head-commit $head" deny "Merge to $target"
+    allow "$target refuses head-pinned auto-merge" \
+        gate Bash "gh pr merge 42 --auto --merge --match-head-commit $head" deny "Merge to $target"
     sibling=$(git -C "$fixture/repo" -c user.name=t -c user.email=t@example.test commit-tree "$base^{tree}" -p "$base" -m sibling)
     git -C "$fixture/repo" update-ref "refs/remotes/origin/$target" "$sibling"
     allow "$target advancing keeps the review of an unchanged diff" gate Bash "gh pr create --base $target" allow
