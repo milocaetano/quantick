@@ -240,7 +240,7 @@ Full reference: [`crates/mcp/README.md`](crates/mcp/README.md) and [`docs/contro
 
 ## Built with AI agents
 
-Most of this repository is written by AI agents (Claude Code and Codex) working for one human maintainer, who decides what gets built, uses every build and is the only one who merges to `main`. Every change is reviewed and tested before it lands. More than 550 pull requests have merged this way since July 2026.
+Most of this repository is written by AI agents (Claude Code and Codex) working for one human maintainer, who decides what gets built and uses every build. Every change is reviewed and tested before it lands, and GitHub auto-merges it to `main` once CI and the agent review pass ([rule](CLAUDE.md#workflow)). More than 550 pull requests have merged since July 2026.
 
 - **Rules the build enforces.** [`crates/guards`](crates/guards) fails the build on a reverse crate dependency, a module cycle, UI or wall-clock code below the app, or a file over 1,500 lines.
 - **Determinism proven by tests.** Engine work is test-first: fixture trades and expected bars come before the code.

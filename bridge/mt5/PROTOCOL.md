@@ -604,7 +604,8 @@ binds `127.0.0.1` only.
 
 **The bridge proves this run's secret first.** Loopback does not say which
 local process dialed, so each quantick run draws 32 random bytes and writes
-them, as 64 lowercase hex characters, to `mt5-exec-<pid>.secret` in the same
+them, as 64 lowercase hex characters, to `mt5-exec-<pid>-<n>.secret` (`<n>`
+counts the run's broker connectors, each owning its own file) in the same
 private per-user directory as the control-plane descriptor (owner-only mode
 or ACL). Quantick passes the file's path to the bridge it launches as
 `--secret-file`, never the secret itself; a bridge started by hand takes the
