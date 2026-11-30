@@ -517,6 +517,8 @@ impl PaperAccount {
     /// before firing. Not just "no position": a queued market entry or a
     /// resting order is a position about to exist, and two instances
     /// co-triggered by one bar must not both pass this gate and stack.
+    /// A bot fires only into an account with no position, no resting
+    /// orders and nothing queued — the human's included.
     #[must_use]
     pub fn is_flat(&self) -> bool {
         self.venue.position().is_none()

@@ -71,7 +71,9 @@ pub struct SlotSpan {
     pub index: usize,
     /// Global bar index of the bar this slot draws.
     pub bar_index: usize,
+    /// Exchange timestamp the slot opens at.
     pub start_ms: i64,
+    /// Exchange timestamp the slot ends at.
     pub end_ms: i64,
 }
 

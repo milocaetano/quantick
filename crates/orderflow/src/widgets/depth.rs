@@ -230,6 +230,7 @@ struct Reductions {
     /// deepest row). The ladder is published clipped without saying where, so outside
     /// the span a missing size is left unlabelled: no claim rather than a guessed one.
     /// The near edge is open when the list starts at the whole book's best level.
+    /// A pull of the outermost levels is therefore not labelled.
     bid_span: Option<(Option<Decimal>, Decimal)>,
     ask_span: Option<(Option<Decimal>, Decimal)>,
 }

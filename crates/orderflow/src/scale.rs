@@ -3,7 +3,9 @@
 //! [`SessionScale`] sizes a *print* (clusters at capture resolution); [`SummaryScale`]
 //! sizes a *pie* (a closed bar's flow at one price range, against the busiest minute).
 //! Both are viewport-free (native buckets, no display grouping, no resync split), never
-//! forget (retention trims what is drawn, not what a quantity means) and are deterministic.
+//! forget (retention trims what is drawn, not what a quantity means) and are deterministic
+//! (integer time math, `Decimal` quantities, `BTreeMap`). A mark the viewport merges past
+//! its scale simply saturates at the maximum radius.
 
 use std::collections::BTreeMap;
 use std::mem::size_of;

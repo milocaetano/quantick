@@ -2,7 +2,9 @@
 //! settled/live heatmap projections built from L2 depth and prints.
 //!
 //! Nothing here depends on `egui`, a renderer, a wall clock or the network: the live
-//! feed owns synchronization, and the projection cache is *told* the time
+//! feed owns synchronization; this layer retains honest coverage, compresses
+//! displayed liquidity into runs and projects those runs onto the existing
+//! alternative-bar chart. The projection cache is *told* the time
 //! ([`engine::BookEngine::project_at`]).
 
 pub mod config;

@@ -203,7 +203,9 @@ pub struct AggressionPrimitive {
     /// their tick-rounded price and draw at their level's centre.
     pub price: Decimal,
     pub trade_count: usize,
+    /// Earliest exchange timestamp represented by this bubble.
     pub first_timestamp_ms: i64,
+    /// Latest exchange timestamp represented by this bubble.
     pub last_timestamp_ms: i64,
     /// Exact sum of exchange timestamp times quantity. This retains execution
     /// time even while a forming dot's displayed position follows NOW.
@@ -235,11 +237,15 @@ pub struct LiquidityEventPrimitive {
     pub event_id: u64,
     pub generation: u64,
     pub side: RestingSide,
+    /// Inclusive lower edge of the visual price range.
     pub price_bucket: Decimal,
     /// Exchange timestamp of the before/after observation.
     pub timestamp_ms: i64,
+    /// Displayed quantity immediately before the reduction.
     pub before: Decimal,
+    /// Displayed quantity immediately after the reduction.
     pub after: Decimal,
+    /// Exact factual reduction.
     pub removed: Decimal,
     /// `[0,1]` reduction fraction relative to `before`.
     pub fraction: f32,
