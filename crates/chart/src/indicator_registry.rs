@@ -10,8 +10,7 @@ use std::time::SystemTime;
 /// An indicator slot together with the tab and pane that own it.
 ///
 /// Slot ids are allocated per pane, so the id alone identifies nothing once
-/// there are two panes, let alone two tabs: without the rest, removing one
-/// tab's slot 0 would drop another's bookkeeping for its own.
+/// there are two panes or two tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TabSlot {
     pub workspace: WorkspaceId,

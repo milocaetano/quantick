@@ -3,8 +3,7 @@
 use super::{FlowBounds, FlowPresentation};
 use quantick_orderflow::{TickBubbleStyle, projection::flow_tape::FlowTapeFrame};
 
-/// The clear margin around a sphere's quantity label that no other label
-/// may enter.
+/// Clear margin around a sphere's quantity label that no other label may enter.
 const LABEL_CLEARANCE_PX: f32 = 2.0;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -15,9 +14,8 @@ pub struct FlowQuantityLabel {
 }
 
 impl FlowPresentation {
-    /// Every sphere big enough to carry its quantity, largest first; under
-    /// peak spheres, only the largest masses
-    /// ([`FlowTapeFrame::peak_label_floor`]).
+    /// Every sphere big enough to carry its quantity, largest first; under peak
+    /// spheres, only the largest masses ([`FlowTapeFrame::peak_label_floor`]).
     #[must_use]
     pub fn quantity_labels(
         &self,
@@ -68,11 +66,9 @@ pub fn place_quantity_labels(
     place_quantity_labels_until_miss(labels, history, fit, measure, false)
 }
 
-/// [`place_quantity_labels`], and when `stop_at_miss`, the first sphere too
-/// small for its text ends the placement, so no larger sphere goes
-/// unlabelled for want of room beside a smaller labelled one. A label off
-/// screen, or one that would cover a label already placed, is skipped alone:
-/// the one exception to that order. Peak spheres place their labels so.
+/// [`place_quantity_labels`]; when `stop_at_miss`, the first sphere too small for its
+/// text ends the placement so no larger sphere goes unlabelled. A label off screen or
+/// covering a placed label is skipped alone. Peak spheres place their labels so.
 #[must_use]
 pub fn place_quantity_labels_until_miss(
     labels: Vec<FlowQuantityLabel>,

@@ -1,20 +1,15 @@
 //! Pure, renderer-independent chart appearance.
 //!
-//! The structs in this module deliberately use sRGB byte triples and normalized
-//! floating-point opacities instead of egui types. This keeps preset selection,
-//! direction-aware colour resolution and input sanitization deterministic and
-//! unit-testable without a display or graphics backend.
+//! Structs here use sRGB byte triples and normalized opacities instead of egui
+//! types, so preset selection, colour resolution and input sanitization stay
+//! deterministic and unit-testable without a display.
 
-/// Minimum visible line width accepted by the resolved candle style.
 pub const MIN_LINE_WIDTH: f32 = 0.5;
-/// Maximum line width accepted by the resolved candle style.
 pub const MAX_LINE_WIDTH: f32 = 4.0;
 /// Minimum candle-body width as a fraction of its bar slot.
 pub const MIN_BODY_WIDTH_FRAC: f32 = 0.1;
-/// Maximum candle-body width as a fraction of its bar slot.
 pub const MAX_BODY_WIDTH_FRAC: f32 = 1.0;
-/// Maximum configured corner radius. The renderer may reduce it further to fit
-/// a particularly small candle body.
+/// Maximum configured corner radius; the renderer may reduce it to fit a small body.
 pub const MAX_CORNER_RADIUS: f32 = 8.0;
 /// Minimum body height in pixels, including doji candles.
 pub const MIN_BODY_HEIGHT: f32 = 1.0;
@@ -25,21 +20,11 @@ pub const MAX_BODY_HEIGHT: f32 = 12.0;
 pub const MIN_CANDLE_GAP: f32 = 0.0;
 /// Most gap that is still a chart of candles rather than a row of needles.
 pub const MAX_CANDLE_GAP: f32 = 8.0;
-/// The default gap, in pixels.
-///
-/// A candle body takes [`CandleStyle::body_width_frac`] of its slot, and a
-/// proportion is the right rule while the slot is wide: at the 8 px default
-/// zoom, 0.72 already leaves 2.2 px of air and this floor never binds. It is
-/// the zoomed-out end that a proportion cannot serve — at 3 px per slot,
-/// 28 % of the slot is under a pixel, the gap disappears into antialiasing and
-/// the candles read as one solid band, which is exactly where a trader looking
-/// for more history spends their time.
-///
-/// Two pixels is the smallest gap that survives that: one pixel of true
-/// background between two antialiased edges. It is the same rule TradingView's
-/// Lightweight Charts applies (`optimalCandlestickWidth` keeps at least a
-/// pixel of gap and never lets a body reach its neighbour), stated as a
-/// configurable floor rather than baked into the renderer.
+/// The default gap, in pixels: the smallest that keeps one pixel of true
+/// background between two antialiased edges. A proportion of the slot cannot
+/// serve the zoomed-out end (at 3 px per slot, 28 % of it is under a pixel and
+/// the candles read as one band); this is Lightweight Charts' rule
+/// (`optimalCandlestickWidth`), stated as a configurable floor.
 pub const DEFAULT_CANDLE_GAP: f32 = 2.0;
 /// Narrowest a candle body is ever drawn, in pixels. A bar that vanishes is
 /// worse than a bar touching its neighbour, so the gap yields before the body.
@@ -62,13 +47,11 @@ const NEUTRAL_WICK: [u8; 3] = [160, 169, 184];
 /// order-flow layers completely visible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CandleBodyMode {
-    /// Draw the direction-specific fill and outline.
     Filled,
     /// Draw only the outline; no body fill primitive is produced.
     OutlineOnly,
 }
 
-/// How wick colours are selected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WickColorMode {
     /// Use the bullish or bearish outline RGB for the wick.
@@ -77,9 +60,8 @@ pub enum WickColorMode {
     Custom,
 }
 
-/// Built-in candle appearances. Presets affect candles only; canvas choices
-/// remain independent so applying a preset cannot unexpectedly change the
-/// user's background or grid.
+/// Built-in candle appearances. Presets affect candles only, so applying one
+/// never changes the user's background or grid.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CandlePreset {
     /// Low-opacity bodies and strong contours, designed for book heatmaps.
@@ -102,7 +84,6 @@ impl CandlePreset {
         Self::Classic,
     ];
 
-    /// Human-readable preset name.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -235,18 +216,13 @@ impl CandlePreset {
     }
 }
 
-/// User-editable candle appearance.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CandleStyle {
-    /// Whether candle bodies are filled or contour-only.
     pub body_mode: CandleBodyMode,
     /// Body fill colour for up (`close >= open`) candles.
     pub bull_fill: [u8; 3],
-    /// Body fill colour for down candles.
     pub bear_fill: [u8; 3],
-    /// Contour colour for up candles.
     pub bull_outline: [u8; 3],
-    /// Contour colour for down candles.
     pub bear_outline: [u8; 3],
     /// Body fill opacity in `[0, 1]`.
     pub fill_opacity: f32,
@@ -254,9 +230,7 @@ pub struct CandleStyle {
     pub outline_opacity: f32,
     /// Body contour width in pixels.
     pub outline_width: f32,
-    /// Whether upper and lower wicks are rendered.
     pub show_wicks: bool,
-    /// Direction-aware or common custom wick colour.
     pub wick_color_mode: WickColorMode,
     /// Common wick RGB when [`WickColorMode::Custom`] is selected.
     pub wick: [u8; 3],
@@ -266,12 +240,8 @@ pub struct CandleStyle {
     pub wick_width: f32,
     /// Candle body width as a fraction of its bar slot.
     pub body_width_frac: f32,
-    /// Least air kept between neighbouring candle bodies, in pixels.
-    ///
-    /// The companion of [`body_width_frac`](Self::body_width_frac), and the
-    /// one that speaks for the zoomed-out end of the chart: see
-    /// [`DEFAULT_CANDLE_GAP`] for why a proportion alone cannot keep candles
-    /// apart there.
+    /// Least air kept between neighbouring candle bodies, in pixels: see
+    /// [`DEFAULT_CANDLE_GAP`] for why a proportion alone cannot keep them apart.
     pub gap_px: f32,
     /// Body corner radius in pixels.
     pub corner_radius: f32,
@@ -282,7 +252,6 @@ pub struct CandleStyle {
 }
 
 impl CandleStyle {
-    /// Body width fraction sanitized for layout calculations.
     #[must_use]
     pub fn clamped_width_frac(&self) -> f32 {
         finite_range(
@@ -293,7 +262,6 @@ impl CandleStyle {
         )
     }
 
-    /// Candle gap sanitized for layout calculations.
     #[must_use]
     pub fn clamped_gap_px(&self) -> f32 {
         finite_range(
@@ -317,15 +285,10 @@ impl CandleStyle {
         })
     }
 
-    /// Half the width of a candle body drawn in a `slot_px`-wide bar slot.
-    ///
-    /// Two rules, the tighter one wins. The body takes
-    /// [`clamped_width_frac`](Self::clamped_width_frac) of the slot — a
-    /// proportion, which is what the eye reads while the candles are wide —
-    /// and neighbouring bodies keep [`clamped_gap_px`](Self::clamped_gap_px)
-    /// between them, which is what keeps them apart once a proportion of the
-    /// slot is no longer a pixel. Below both, the body is still drawn
-    /// [`MIN_BODY_WIDTH_PX`] wide.
+    /// Half the width of a candle body drawn in a `slot_px`-wide bar slot: the
+    /// tighter of [`clamped_width_frac`](Self::clamped_width_frac) of the slot
+    /// and the slot less [`clamped_gap_px`](Self::clamped_gap_px), never under
+    /// [`MIN_BODY_WIDTH_PX`].
     #[must_use]
     pub fn body_half_width(&self, slot_px: f32) -> f32 {
         let slot = if slot_px.is_finite() {
@@ -393,14 +356,10 @@ impl CandleStyle {
     /// Resolve with an indicator's bar paint (`barcolor`) standing in for the
     /// direction colours. `None` is exactly [`resolved`](CandleStyle::resolved).
     ///
-    /// The paint decides **which** colour, never **how much** of it: body
-    /// mode, widths, radius and the forming dimming stay the trader's, and
-    /// the two opacities are multiplied rather than replaced. An indicator
-    /// saying "this bar is exhaustion" must not also mean "make my candles
-    /// opaque" — that would punch a hole through the heatmap the OrderFlow
-    /// preset exists to keep visible. A script that asks for a translucent
-    /// colour still gets a fainter candle than one that asks for a solid one;
-    /// both stay inside the ceiling the trader set.
+    /// The paint decides **which** colour, never **how much**: body mode,
+    /// widths, radius and forming dimming stay the trader's, and the opacities
+    /// are multiplied rather than replaced, so an indicator cannot make candles
+    /// opaque over the heatmap the OrderFlow preset exists to keep visible.
     #[must_use]
     pub fn resolved_painted(
         &self,
@@ -438,7 +397,6 @@ impl Default for CandleStyle {
 pub struct ResolvedCandlePaint {
     /// Direction-specific body RGBA, or `None` in outline-only mode.
     pub fill: Option<[u8; 4]>,
-    /// Direction-specific contour RGBA.
     pub outline: [u8; 4],
     /// Resolved wick RGBA, or `None` when wicks are hidden.
     pub wick: Option<[u8; 4]>,
@@ -452,12 +410,9 @@ pub struct ResolvedCandlePaint {
     pub min_body_height: f32,
 }
 
-/// User-editable chart canvas appearance.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CanvasStyle {
-    /// Whether the renderer paints a chart background.
     pub background_enabled: bool,
-    /// Chart background RGB.
     pub background: [u8; 3],
     /// Whether horizontal price grid lines are rendered.
     pub grid_enabled: bool,
@@ -519,9 +474,7 @@ impl Default for CanvasStyle {
 pub struct ChartStyle {
     /// Per-field provenance; geometry and visibility are always authored.
     pub ownership: ChartColorOwnership,
-    /// Candle-specific appearance.
     pub candles: CandleStyle,
-    /// Background and grid appearance.
     pub canvas: CanvasStyle,
 }
 
@@ -569,9 +522,8 @@ impl StyleEdit {
     }
 }
 
-/// Clamp a floating-point value while giving NaN a deterministic fallback.
-///
-/// Positive and negative infinity naturally clamp to the corresponding bound.
+/// Clamp a floating-point value while giving NaN a deterministic fallback;
+/// infinities clamp to the corresponding bound.
 fn finite_range(value: f32, min: f32, max: f32, nan_fallback: f32) -> f32 {
     if value.is_nan() {
         nan_fallback.clamp(min, max)

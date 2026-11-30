@@ -25,12 +25,10 @@ struct Slot {
 /// How much market time the live lane shows: the typical duration of the recent
 /// closed bars.
 ///
-/// Constant per frame, which is what makes the lane a tape. The window's right
-/// edge is always the live edge, so a print enters there and slides left at a
-/// fixed pixels-per-ms rate for exactly this long before leaving. Deriving it
-/// from the bars means the lane holds roughly one bar's worth of flow whatever
-/// the instrument or the bar type — without ever being tied to a particular
-/// bar, which is what would make a bar close empty it.
+/// Constant per frame, which is what makes the lane a tape: a print enters at the live
+/// edge and slides left at a fixed pixels-per-ms rate for exactly this long. Derived
+/// from the bars so the lane holds roughly one bar's worth of flow on any instrument,
+/// without being tied to a bar, whose close would empty it.
 #[must_use]
 pub fn reserved_span_ms(closed: &[Bar]) -> i64 {
     let mut durations: Vec<i64> = closed
@@ -50,12 +48,9 @@ pub fn reserved_span_ms(closed: &[Bar]) -> i64 {
 
 /// The rolling window of market time drawn to the right of every bar slot.
 ///
-/// It always ends at the live edge and always covers the same span, so it is a
-/// tape rather than a region that belongs to any one bar: the newest print
-/// enters at its right edge, everything already in it slides left at a fixed
-/// pixels-per-ms rate, and a print leaves through the left edge into the slot
-/// of the bar it happened in. A bar closing is not an event here — nothing
-/// empties, nothing restarts, and the eye never loses the book.
+/// It always ends at the live edge and covers the same span, so it belongs to no bar:
+/// a print leaves through the left edge into its bar's slot, and a bar closing empties
+/// and restarts nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Lane {
     start_ms: i64,
@@ -91,20 +86,14 @@ pub struct LiveEdge {
     pub window_ms: i64,
     /// The automatic reference [`window_ms`](Self::window_ms) was resolved
     /// against: the recent bars' typical duration ([`reserved_span_ms`]).
-    ///
-    /// Carried beside the resolved window rather than recomputed, because the
-    /// two together say how far the tape is from its automatic size — and that
-    /// ratio is what the lane's clustering scales by. Without it a pinned
-    /// window would have nothing to be wide *relative to*, and the clustering
-    /// would need a magic constant standing in for the bars.
+    /// Carried beside the resolved window because their ratio is what the lane's
+    /// clustering scales by; without it a pinned window has nothing to be wide against.
     pub reference_ms: i64,
     /// Whether the last bar supplied is the newest bar of the series.
     ///
-    /// Only then may its slot be stretched to the live edge. The lane is
-    /// pinned to the right of the chart and keeps running while the candles
-    /// are panned into history; stretching the last *visible* bar to now in
-    /// that state would draw the prints of every bar after it inside a bar
-    /// they never belonged to.
+    /// Only then may its slot be stretched to the live edge: the lane keeps running
+    /// while the candles are panned into history, and stretching the last *visible*
+    /// bar to now would draw later bars' prints inside it.
     pub on_newest_bar: bool,
 }
 
@@ -154,9 +143,8 @@ impl BarTimeline {
             });
         }
 
-        // The lane belongs to the tape, not to a bar: it is the last window of
-        // market time, whoever was forming at the time. That is exactly what
-        // keeps a bar close from resetting it.
+        // The lane belongs to the tape, not to a bar, which keeps a bar close from
+        // resetting it.
         let lane = live.map(|edge| Lane {
             start_ms: edge.now_ms.saturating_sub(edge.window_ms.max(1)),
             end_ms: edge.now_ms,
@@ -180,10 +168,9 @@ impl BarTimeline {
     }
 
     /// Let the lane's book reach `lead_ms` of market time before the lane
-    /// opens, on the lane's own clock: the native tape pads its oldest dot
-    /// with an inset, and the book under that inset is this older depth,
-    /// never the oldest column stretched. Nothing else moves: the lane still
-    /// opens at [`Self::lane_start_ms`], and every position stays in it.
+    /// opens, on the lane's own clock: the book under the native tape's inset is this
+    /// older depth, never the oldest column stretched. The lane still opens at
+    /// [`Self::lane_start_ms`].
     #[must_use]
     pub fn with_lane_lead_ms(mut self, lead_ms: i64) -> Self {
         if let Some(lane) = &mut self.lane {
@@ -203,7 +190,6 @@ impl BarTimeline {
         self
     }
 
-    /// Whether the lane's lead stopped at its cap.
     #[must_use]
     pub fn lane_lead_capped(&self) -> bool {
         self.lane.is_some_and(|lane| lane.lead_capped)
@@ -218,10 +204,8 @@ impl BarTimeline {
 
     /// Exchange timestamp where the live lane begins.
     ///
-    /// Prints at or after it are inside the rolling window and get the lane's
-    /// own treatment; everything before it has left the tape and belongs to
-    /// the slot of its bar, where the chart is free to summarize it. `None`
-    /// when this timeline follows no live edge.
+    /// Prints at or after it get the lane's own treatment; everything before it belongs
+    /// to its bar's slot. `None` when this timeline follows no live edge.
     #[must_use]
     pub fn lane_start_ms(&self) -> Option<i64> {
         Some(self.lane?.start_ms)
@@ -284,14 +268,12 @@ impl BarTimeline {
         Some(self.slots[partition.saturating_sub(1)].start_ms)
     }
 
-    /// Number of represented bar slots.
     #[must_use]
     #[allow(dead_code)]
     pub fn len(&self) -> usize {
         self.slots.len()
     }
 
-    /// Whether no bars are represented.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.slots.is_empty()
@@ -328,11 +310,9 @@ impl BarTimeline {
 
     /// Whether any region of this timeline represents `timestamp_ms`.
     ///
-    /// Between the last bar slot and the lane there can be a stretch of market
-    /// time nothing represents: the lane is pinned to the right of the chart
-    /// and keeps ending at now while the candles are panned into history, so
-    /// the bars in between are simply off screen. Their prints are dropped
-    /// rather than drawn at the edge of a bar they never belonged to.
+    /// Between the last bar slot and the lane there can be market time nothing
+    /// represents (candles panned into history); its prints are dropped rather than
+    /// drawn at the edge of a bar they never belonged to.
     #[must_use]
     fn covers(&self, timestamp_ms: i64) -> bool {
         let Some((first, last)) = self.timestamp_range() else {
@@ -353,10 +333,8 @@ impl BarTimeline {
 
     /// Locate a timestamp in its bar's slot, ignoring the lane.
     ///
-    /// The lane is a second place the same instant can be drawn, and it wins in
-    /// [`locate`](Self::locate) because that is where a raw print belongs while
-    /// it is still on the tape. A closed bar's summary is about the bar, so it
-    /// asks for the slot even when the prints behind it are still rolling.
+    /// The lane wins in [`locate`](Self::locate), where a raw print belongs while on
+    /// the tape; a closed bar's summary is about the bar, so it asks for the slot.
     #[must_use]
     pub fn locate_in_slot(&self, timestamp_ms: i64) -> Option<TimelinePosition> {
         self.covers(timestamp_ms)
@@ -365,9 +343,8 @@ impl BarTimeline {
 
     /// The bar slot a timestamp falls in, or `None` when no slot this
     /// timeline holds spans it. Unlike [`locate_in_slot`](Self::locate_in_slot)
-    /// it never clamps: a print past the last bar on screen — the tape while
-    /// the candles are panned into history — is in a bar this timeline does
-    /// not have.
+    /// it never clamps: a print past the last bar on screen is in a bar this timeline
+    /// does not have.
     #[must_use]
     pub fn slot_at(&self, timestamp_ms: i64) -> Option<SlotSpan> {
         let partition = self
@@ -405,9 +382,8 @@ impl BarTimeline {
 
     /// The bar slots a time range touches, in order.
     ///
-    /// What the candles' pane needs to summarize a run: which bars it was
-    /// resting through, and for how much of each. Empty when the range falls
-    /// entirely outside the represented bars.
+    /// Which bars a run was resting through, and for how much of each. Empty when the
+    /// range falls entirely outside the represented bars.
     pub fn slots_between(&self, start_ms: i64, end_ms: i64) -> impl Iterator<Item = SlotSpan> + '_ {
         let first = self
             .slots
@@ -434,9 +410,6 @@ impl BarTimeline {
 
     /// Locate a timestamp inside the lane, clipping it to the lane's own
     /// window. `None` when this timeline has no lane.
-    ///
-    /// The tape's half of the same question: a run that reaches into the
-    /// window is drawn there too, from wherever the window opens.
     #[must_use]
     pub fn locate_in_lane_clamped(&self, timestamp_ms: i64) -> Option<TimelinePosition> {
         let lane = self.lane?;
@@ -451,20 +424,16 @@ impl BarTimeline {
     }
 
     fn locate_in_range(&self, timestamp_ms: i64) -> TimelinePosition {
-        // Pick the last slot whose start is <= the timestamp. At an exact
-        // boundary this selects the new bar; the normalized x is identical to
-        // the prior slot's right edge. The slot is resolved even for a print
-        // drawn in the lane: a print is always *from* some bar, which is what
-        // the closed-bar summary groups on, and it is drawn in that bar's slot
-        // the moment it leaves the rolling window.
+        // Pick the last slot whose start is <= the timestamp (at an exact boundary,
+        // the new bar). Resolved even for a lane print: the closed-bar summary
+        // groups on its bar, and it is drawn in that slot once it leaves the window.
         let partition = self
             .slots
             .partition_point(|slot| slot.start_ms <= timestamp_ms);
         let slot_index = partition.saturating_sub(1).min(self.slots.len() - 1);
         let slot = self.slots[slot_index];
-        // Inside the rolling window the lane wins over the bar slot, however
-        // many bars the window happens to span. Bars keep their slots; the
-        // tape is simply drawn once, in the newest place it belongs.
+        // Inside the rolling window the lane wins over the bar slot, however many
+        // bars the window spans.
         let (index, start_ms, end_ms) = match self.lane {
             Some(lane) if timestamp_ms >= lane.start_ms => {
                 (self.slots.len(), lane.start_ms, lane.end_ms)

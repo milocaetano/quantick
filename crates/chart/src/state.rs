@@ -1,14 +1,9 @@
 //! Chart state: trades in (backfill + live), bars out — for any bar type.
 //!
-//! This is the app's side of the "one engine, four consumers" boundary. It
-//! retains every trade and feeds them through whichever [`BarBuilder`] the user
-//! has selected; switching the bar type rebuilds the bars from the retained
-//! trades through a freshly configured builder — the same deterministic engine
-//! code path, just a different measure. It also records where backfilled data
+//! It retains every trade and feeds them through the selected [`BarBuilder`];
+//! switching the bar type rebuilds the bars from the retained trades through
+//! the same deterministic engine path. It also records where backfilled data
 //! ends and live data begins so the two can be labelled honestly.
-//!
-//! No egui, no async here, so the ingest, dispatch and rebuild logic is
-//! unit-tested in CI.
 
 use crate::bar_progress::BarProgressReading;
 pub use quantick_engine::ImbalanceUnit;
@@ -17,8 +12,7 @@ use quantick_engine::{
     Bar, BarBuilder, BarBuilderDiagnostics, BarFootprint, DealSample, PriceGrid, Trade,
 };
 /// The bar vocabulary lives in the engine, one definition for the chart, the
-/// backtest and the bot. Re-exported so the chart's callers keep finding it
-/// here, with the imbalance unit beside it.
+/// backtest and the bot; re-exported here with the imbalance unit beside it.
 pub use quantick_engine::{BarKind, BarSpec, MAX_TIME_INTERVAL_MS, MIN_TIME_INTERVAL_MS};
 use rust_decimal::Decimal;
 
@@ -29,25 +23,17 @@ mod venue_lead;
 
 /// Any UI `f64` as a positive [`Decimal`].
 ///
-/// Two kinds of number pass through here and they are not the same kind: a bar
-/// rule's threshold from the toolbar, and — via `pane::strategy_region` — a
-/// drawing's anchor *prices*. The floor below is its own constant for exactly
-/// that reason: it is the positivity floor this conversion has always applied,
-/// not the engine's bar-parameter floor
-/// ([`DECIMAL_PARAM_FLOOR`](quantick_engine::DECIMAL_PARAM_FLOOR)), and tuning
-/// that floor must not silently retune where a strategy region's bounds land.
-///
-/// The price case is why that floor is a wart rather than a guard: a region
-/// drawn on a negative-valued band (a CVD) has both bounds collapsed onto it.
-/// Pre-existing and outside this change; written down here so the next reader
-/// finds it rather than trusting the constant's name.
+/// Serves both a bar rule's threshold and (via `pane::strategy_region`) a
+/// drawing's anchor *prices*, so its floor is its own constant, not the
+/// engine's bar-parameter floor
+/// ([`DECIMAL_PARAM_FLOOR`](quantick_engine::DECIMAL_PARAM_FLOOR)). For prices
+/// the floor is a wart rather than a guard: a region drawn on a negative-valued
+/// band (a CVD) has both bounds collapsed onto it.
 #[must_use]
 pub fn dec_from_f64(x: f64) -> Decimal {
     use rust_decimal::prelude::FromPrimitive as _;
-    /// The smallest positive `Decimal` this conversion produces. A separate
-    /// number from the engine's
-    /// [`DECIMAL_PARAM_FLOOR`](quantick_engine::DECIMAL_PARAM_FLOOR), which it
-    /// happens to equal: they answer to different callers.
+    /// The smallest positive `Decimal` this conversion produces. It happens to
+    /// equal the engine's floor but answers to different callers.
     const POSITIVE_FLOOR: Decimal = Decimal::from_parts(1, 0, 0, false, 8);
     Decimal::from_f64(x)
         .unwrap_or(Decimal::ONE)
@@ -59,12 +45,8 @@ pub use quantick_engine::bar_registry::BarConfiguration;
 pub use quantick_engine::bar_selection::BarSelection as SpecSelector;
 
 /// Milliseconds per drag point, shared by both controls so the same gesture
-/// moves the same amount wherever it is made.
-///
-/// Kept at the fine end of the domain — the BARS group's existing feel —
-/// because that is where dragging is the right gesture. Crossing to the
-/// coarse end is what the bars menu's presets and click-to-type are for, and
-/// a speed that made an hour a short drag would make a second unreachable.
+/// moves the same amount wherever it is made. Kept at the fine end of the
+/// domain: the bars menu's presets and click-to-type cover the coarse end.
 pub use quantick_engine::bar_registry::TIME_INTERVAL_DRAG_SPEED;
 
 /// The bars derived from the retained trade stream, plus the backfill/live
@@ -87,41 +69,24 @@ pub struct ChartState {
     /// trades the bar builder folds (see [`FootprintSeries`]).
     footprints: FootprintSeries,
     /// The price grid the tape prints on, folded from every trade this chart
-    /// has seen. Unconditional: it is a fact about the market, not about
-    /// whether a layer that draws it is switched on, and a consumer sizing
-    /// rows needs it before anything is drawn.
+    /// has seen. Unconditional: it is a fact about the market, and a consumer
+    /// sizing rows needs it before anything is drawn.
     price_grid: PriceGrid,
-    /// The first price this chart ever saw, and never a later one.
-    ///
-    /// The row-sizing rule needs the magnitude a market trades at as well as
-    /// the grid it trades on, and this is the chart's own answer to the first
-    /// half. Deliberately frozen at the first print rather than tracking the
-    /// last: the sizing it feeds re-buckets and re-folds every retained ladder
-    /// when it changes, so a number that drifted with the tape would refold a
-    /// long session repeatedly to say almost the same thing. The heatmap's
-    /// snapshot path is frozen the same way, by only auto-sizing while its
-    /// history is still empty.
-    ///
-    /// First *seen*, which is not first in time: paging older history in
-    /// through [`prepend_history`](Self::prepend_history) feeds prints that
-    /// predate this one and deliberately leaves it standing. A market's
-    /// magnitude is the same an hour earlier, and re-grouping a chart because
-    /// the trader scrolled left would be a refold with nothing to show for it.
+    /// The first price this chart ever saw, and never a later one: the
+    /// magnitude half of the row-sizing rule. Frozen because the sizing it
+    /// feeds refolds every retained ladder when it changes. First *seen*, not
+    /// first in time: older history paged in through
+    /// [`prepend_history`](Self::prepend_history) leaves it standing.
     tape_reference_price: Option<Decimal>,
-    /// Whether the ladders are being accumulated at all. Off (the default)
-    /// costs nothing per trade and holds nothing per bar — a capability
-    /// nobody asked for must not tax every ingest. Enabling refolds the
-    /// retained trades, so nothing is lost by having been off.
+    /// Whether the ladders are accumulated at all. Off (the default) costs
+    /// nothing per trade; enabling refolds the retained trades, losing nothing.
     footprint_enabled: bool,
     /// Every reading of the venue's deal counter this chart has seen,
-    /// ascending by time, retained beside the trades for the same reason
-    /// they are: a rebuild replays both through a fresh builder. Empty on
-    /// every feed without a counter, so it costs nothing there.
+    /// ascending by time, retained so a rebuild replays them with the trades.
     deal_samples: Vec<DealSample>,
-    /// Readings that landed in the series behind the newest without
-    /// reaching the live builder: the bars were cut without them until the
-    /// next rebuild, so anything replaying the series meanwhile — the
-    /// footprint refold — leaves them out too, and cuts where the bars are.
+    /// Readings that landed in the series behind the newest without reaching
+    /// the live builder: until the next rebuild, anything replaying the series
+    /// (the footprint refold) leaves them out too, and cuts where the bars are.
     readings_held: bool,
     /// The venue's history of the first bar's bucket before its first print,
     /// merged into that bar (see [`venue_lead`]).
@@ -129,7 +94,6 @@ pub struct ChartState {
 }
 
 impl ChartState {
-    /// A fresh chart building bars per `spec`.
     #[must_use]
     pub fn new(spec: impl Into<BarConfiguration>) -> Self {
         let spec = spec.into();
@@ -155,35 +119,25 @@ impl ChartState {
         }
     }
 
-    /// Hand the chart one reading of the venue's deal counter.
-    ///
-    /// Retained and fed to the builder in one motion: a deal builder joins
-    /// the prints that follow to it, every other builder ignores it, and a
-    /// later rebuild — a spec switch, a page of history — replays the
-    /// retained series ahead of the trades so the join is the same one.
-    /// The live feed delivers samples in time order and they append; a
-    /// recorded day loaded behind the live tape is older, and lands at its
-    /// place in the series instead — the next rebuild replays the whole
-    /// series in order, which is how those readings reach the bars. A
-    /// reading already held is not held twice.
+    /// Hand the chart one reading of the venue's deal counter. Retained and
+    /// fed to the builder in one motion, so a later rebuild replays the same
+    /// join. Live samples append in time order; an older one (a recorded day
+    /// loaded behind the live tape) lands at its place in the series and
+    /// reaches the bars at the next rebuild. A reading already held is not
+    /// held twice.
     pub fn observe_deals(&mut self, sample: DealSample) {
         match self.deal_samples.last() {
             Some(last) if sample.time_ms < last.time_ms => {
-                // Older than the newest held — a bridge that restarted with
-                // another clock offset. The live builder does not place it
-                // (the engine drops a sample going back in time), and the
-                // live edge is not re-cut for it either: a clock that went
-                // backwards can deliver one such reading per poll for an
-                // hour, and a rebuild per reading would freeze the chart.
-                // It lands at its place in the series, which the next
-                // rebuild replays in order — held once, whichever of the
-                // readings sharing its millisecond it equals. Its place is
-                // by time *and* reading, the order the batch path sorts
-                // into. A lower reading at the newest millisecond is fed as
-                // any other: the builder reads a small dip as a late poll.
-                // After every reading of its millisecond — the series is
-                // ordered by time alone, and a run of one millisecond keeps
-                // arrival order — unless the run already holds it.
+                // Older than the newest held (a bridge restarted with another
+                // clock offset). The engine drops a sample going back in time,
+                // and the live edge is not re-cut for it: a backwards clock can
+                // deliver one per poll for an hour, and a rebuild per reading
+                // would freeze the chart. It lands after every reading of its
+                // millisecond (the series is ordered by time alone, a run of one
+                // millisecond keeps arrival order) unless the run already holds
+                // it, and the next rebuild replays it in order. A lower reading
+                // at the newest millisecond is fed as any other: the builder
+                // reads a small dip as a late poll.
                 let at = self
                     .deal_samples
                     .partition_point(|held| held.time_ms <= sample.time_ms);
@@ -206,30 +160,22 @@ impl ChartState {
         }
     }
 
-    /// Hand the chart a whole series of readings at once — a recorded day,
-    /// a resumed file. One sort and one dedup over the union, never an
-    /// insert per reading: a morning's file against an afternoon's live
-    /// readings is half a million inserts into a hundred thousand, each
-    /// shifting the rest.
-    ///
-    /// The builder is not fed here. A pane cutting by deals is rebuilt by
-    /// the caller straight after, and every other rule replays the retained
-    /// series on its next switch.
+    /// Hand the chart a whole series of readings at once (a recorded day, a
+    /// resumed file): one sort and one dedup over the union, never an insert
+    /// per reading. The builder is not fed here: a pane cutting by deals is
+    /// rebuilt by the caller straight after, and every other rule replays the
+    /// retained series on its next switch.
     pub fn observe_deals_batch(&mut self, samples: &[DealSample]) {
         if samples.is_empty() {
             return;
         }
         self.deal_samples.extend_from_slice(samples);
-        // By time, and stable: two readings can share a millisecond (ticks
-        // do, across poll rounds), and the live builder saw them in arrival
-        // order — a lower one after a higher one is a late poll it ignored.
-        // Sorted by reading as well, a rebuild would replay the lower first
-        // and read the higher as a window, cutting where the live edge did
-        // not. A pair the union holds twice is harmless the same way: the
-        // repeat is a dip or an unchanged reading, and neither is a window.
+        // By time, and stable: readings sharing a millisecond must replay in
+        // the arrival order the live builder saw (a lower one after a higher
+        // one is a late poll it ignored); sorted by reading as well, a rebuild
+        // would cut where the live edge did not.
         self.deal_samples.sort_by_key(|sample| sample.time_ms);
-        // A reading the union holds twice — the file batched over a live
-        // series that already has it — is held once, wherever inside its
+        // A reading the union holds twice is held once, wherever inside its
         // millisecond's run the repeat landed; the order of the run stays.
         let mut kept: Vec<DealSample> = Vec::with_capacity(self.deal_samples.len());
         for sample in self.deal_samples.drain(..) {
@@ -245,13 +191,9 @@ impl ChartState {
         self.deal_samples = kept;
     }
 
-    /// Start the series over under `spec`, keeping the counter readings.
-    ///
-    /// They are the venue's history, not this series': a feed reload or a
-    /// replay seek replays prints that join to the same readings the first
-    /// pass joined to, and dropping them would leave the morning uncounted
-    /// wherever nothing on disk holds them — REC off, or a day not yet
-    /// flushed.
+    /// Start the series over under `spec`, keeping the counter readings: they
+    /// are the venue's history, and a reload or replay seek replays prints
+    /// that join to the same readings, which nothing on disk may hold.
     pub fn reset_series(&mut self, spec: impl Into<BarConfiguration>) {
         let readings = std::mem::take(&mut self.deal_samples);
         let revision = self.series_revision.saturating_add(1);
@@ -326,23 +268,19 @@ impl ChartState {
     /// Prepend older backfilled history to the front of the retained stream.
     ///
     /// `trades` must be strictly older than everything already retained (the
-    /// feed guarantees this by paging backward from the earliest known
-    /// `agg_id`). Because count-based bars (tick/volume/dollar) are grouped from
-    /// the first trade, adding older trades re-aligns every bar — so this rebuilds
-    /// the whole series through the same deterministic engine path rather than
-    /// pretending the existing bars are untouched (data-honesty rule). The
-    /// backfill/live boundary is recomputed. Returns how many net bars were added
-    /// so the caller can keep the visible window steady.
+    /// feed pages backward from the earliest known `agg_id`). Count-based bars
+    /// are grouped from the first trade, so this rebuilds the whole series
+    /// rather than pretending the existing bars are untouched (data-honesty
+    /// rule), and recomputes the backfill/live boundary. Returns how many net
+    /// bars were added so the caller can keep the visible window steady.
     pub fn prepend_history(&mut self, trades: &[Trade]) -> usize {
         if trades.is_empty() {
             return 0;
         }
         let bars_before = self.bars.len();
-        // Older prints are evidence about the grid like any other. Skipping
-        // them would leave a chart that paged left into a busier stretch
-        // drawing wide rows over history visibly trading finer, with only a
-        // future live print able to correct it — and on a paused replay or a
-        // closed market that print never comes.
+        // Older prints are evidence about the grid like any other: without
+        // them a paused replay or a closed market would never correct a grid
+        // too wide for the history paged in.
         for trade in trades {
             self.observe_price(trade.price);
         }
@@ -372,10 +310,8 @@ impl ChartState {
             self.backfill_boundary = Some(first + late);
         }
         self.refresh_partial();
-        // Live ingest only ever *appends*: no bar already closed changes, and
-        // no ladder already built is touched. So the series identity stands
-        // and a consumer folding a fixed set of closed bars keeps its work —
-        // see [`Self::series_revision`].
+        // Live ingest only appends, so the series identity stands
+        // ([`Self::series_revision`]).
         self.bump_timeline_revision();
     }
 
@@ -393,13 +329,8 @@ impl ChartState {
     }
 
     /// Fold one print into everything the chart learns from prices alone: the
-    /// grid the tape prints on, and the magnitude it prints at.
-    ///
-    /// One function rather than two calls at each ingest site, so a fourth
-    /// ingest path cannot pick up the grid and quietly forget the magnitude.
-    ///
-    /// Per-trade, and both halves are cheap — a modulo on the settled grid, and
-    /// an `Option` test that stores once per chart.
+    /// grid the tape prints on, and the magnitude it prints at. One function so
+    /// no ingest path can pick up the grid and forget the magnitude.
     fn observe_price(&mut self, price: Decimal) {
         self.price_grid.observe(price);
         self.tape_reference_price.get_or_insert(price);
@@ -435,39 +366,29 @@ impl ChartState {
         self.timeline_revision
     }
 
-    /// Monotonic identity of the closed bars **and their ladders** — the
-    /// inputs a range fold reads.
+    /// Monotonic identity of the closed bars **and their ladders**: the inputs
+    /// a range fold reads.
     ///
-    /// It moves when those inputs are *rebuilt or shifted*: a spec change, a
-    /// page of history prepended, a footprint refold, the initial backfill.
-    /// It deliberately does **not** move when a print lands or a bar closes,
-    /// because live ingest only appends: no bar already closed changes, and no
-    /// ladder already built is touched, so a fold over a fixed set of bars is
-    /// still valid.
-    ///
-    /// That is the whole difference from
-    /// [`timeline_revision`](Self::timeline_revision), which answers "did
-    /// anything about the bars move" and steps on every single print. Keying
-    /// a kept fold on *that* is what made a range profile over a long history
-    /// restart tens of times a second and never finish.
+    /// It moves when those inputs are *rebuilt or shifted* (a spec change, a
+    /// page of history, a footprint refold, the initial backfill), and **not**
+    /// when a print lands or a bar closes, since live ingest only appends.
+    /// [`timeline_revision`](Self::timeline_revision) steps on every print; a
+    /// kept fold must key on this one.
     #[must_use]
     pub fn series_revision(&self) -> u64 {
         self.series_revision
     }
 
-    /// The current bar spec.
     #[must_use]
     pub fn spec(&self) -> &BarConfiguration {
         &self.spec
     }
 
-    /// The closed bars.
     #[must_use]
     pub fn bars(&self) -> &[Bar] {
         &self.bars
     }
 
-    /// The forming (in-progress) bar, if any.
     #[must_use]
     pub fn partial(&self) -> Option<&Bar> {
         self.partial.as_ref()
@@ -498,45 +419,35 @@ impl ChartState {
         self.footprints.partial()
     }
 
-    /// The price magnitude this chart's tape trades at — the first price it
-    /// showed. See [the field](Self::tape_reference_price) for why the first
-    /// and not the latest.
-    ///
-    /// [`None`] only before the first print. Sizing rows needs this beside
-    /// [`tape_price_step`](Self::tape_price_step): a tick is a true fact about
-    /// an instrument and still a useless row on a market whose price dwarfs
-    /// it — BTCUSDT quotes in cents near $80k, and a profile at cent rows is
-    /// tens of thousands of them.
+    /// The price magnitude this chart's tape trades at: the first price it
+    /// showed (see [the field](Self::tape_reference_price)). [`None`] only
+    /// before the first print. Sizing rows needs this beside
+    /// [`tape_price_step`](Self::tape_price_step): a tick is still a useless
+    /// row where the price dwarfs it (BTCUSDT quotes in cents near $80k).
     #[must_use]
     pub fn tape_reference_price(&self) -> Option<Decimal> {
         self.tape_reference_price
     }
 
     /// The price grid this chart's tape prints on, once enough prints have
-    /// shown one.
-    ///
-    /// [`None`] means the tape has not said yet — a chart that has seen one
-    /// print, or a run of prints all at one price. It never means "the grid is
-    /// fine": a caller sizing rows from this keeps whatever it had until an
-    /// answer arrives.
+    /// shown one. [`None`] means the tape has not said yet, never "the grid is
+    /// fine": a caller sizing rows from this keeps whatever it had.
     #[must_use]
     pub fn tape_price_step(&self) -> Option<Decimal> {
         self.price_grid.step()
     }
 
-    /// The row width footprints are captured at. Rendering reads the width
-    /// off each ladder ([`BarFootprint::group`]); this is the capture side of
-    /// that round trip — what the range-profile cache keys on to notice a
-    /// refold, and what the tests assert against.
+    /// The row width footprints are captured at: the capture side of the
+    /// round trip whose render side reads [`BarFootprint::group`] off each
+    /// ladder, and what the range-profile cache keys on to notice a refold.
     #[must_use]
     pub fn footprint_group(&self) -> Decimal {
         self.footprints.base_group()
     }
 
-    /// Switch footprint accumulation on or off. Off is free; turning it on
-    /// refolds the retained trades so the ladders appear fully populated,
-    /// and turning it off drops them (the trades can always rebuild them).
-    /// A no-op when nothing changes.
+    /// Switch footprint accumulation on or off: on refolds the retained trades
+    /// so the ladders appear fully populated, off drops them (the trades can
+    /// always rebuild them). A no-op when nothing changes.
     pub fn set_footprint_enabled(&mut self, enabled: bool) {
         if enabled == self.footprint_enabled {
             return;
@@ -551,12 +462,11 @@ impl ChartState {
     }
 
     /// Re-capture the footprints at row width `group` (normally the
-    /// instrument's `price_step` once the feed reports it), replaying the
-    /// retained trades through a scratch builder of the current spec so the
-    /// ladders re-align with the very same bar boundaries. The bars — and the
-    /// timeline revision projections key on — are untouched. A no-op when the
-    /// group is unchanged or not positive; while accumulation is off only
-    /// the width is stored, for the refold that happens on enable.
+    /// instrument's `price_step`), replaying the retained trades through a
+    /// scratch builder of the current spec so the ladders keep the same bar
+    /// boundaries; the bars and the timeline revision are untouched. A no-op
+    /// when the group is unchanged or not positive; while accumulation is off
+    /// only the width is stored, for the refold on enable.
     pub fn set_footprint_group(&mut self, group: Decimal) {
         if group <= Decimal::ZERO || group == self.footprints.base_group() {
             return;
@@ -595,13 +505,10 @@ impl ChartState {
         self.backfill_trade_count
     }
 
-    /// When the bar in chart slot `index` opened — a closed bar, or the forming
-    /// bar in the slot right after them (the chart draws it as one more).
-    ///
-    /// Bar indices are only meaningful for one spec at a time; the market time
-    /// under them survives a rebuild, so this is how a caller remembers where
-    /// the user was looking across one. `None` for a slot the series has not
-    /// got.
+    /// When the bar in chart slot `index` opened: a closed bar, or the forming
+    /// bar in the slot right after them. Market time survives a rebuild where
+    /// indices do not, so this is how a caller remembers where the user was
+    /// looking across one. `None` for a slot the series has not got.
     #[must_use]
     pub fn slot_open_time(&self, index: usize) -> Option<i64> {
         quantick_engine::bar_timeline::BarTimeline::new(&self.bars, self.partial.as_ref())
@@ -610,11 +517,9 @@ impl ChartState {
 
     /// The slot showing market time `timestamp_ms`: the newest bar that opened
     /// at or before it, or slot 0 when the whole series is younger than it.
-    ///
-    /// Bars are pushed in trade order, so their open times are non-decreasing
-    /// and this is a binary search. The forming bar counts as the slot after
-    /// the closed ones, matching [`Self::slot_open_time`]. `None` when there is
-    /// no series to point into.
+    /// A binary search over non-decreasing open times; the forming bar counts
+    /// as the slot after the closed ones, matching [`Self::slot_open_time`].
+    /// `None` when there is no series to point into.
     #[must_use]
     pub fn slot_at_time(&self, timestamp_ms: i64) -> Option<usize> {
         quantick_engine::bar_timeline::BarTimeline::new(&self.bars, self.partial.as_ref())
@@ -622,10 +527,8 @@ impl ChartState {
     }
 
     /// How far the forming bar is from closing, with the market clock at
-    /// `clock_ms` ([`crate::bar_progress::read`]).
-    ///
-    /// Straight from the builder that owns the closing rule — the chart never
-    /// re-derives "a tick bar closes at N".
+    /// `clock_ms` ([`crate::bar_progress::read`]): straight from the builder
+    /// that owns the closing rule, never re-derived here.
     #[must_use]
     pub fn bar_progress_at(&self, clock_ms: Option<i64>) -> Option<BarProgressReading> {
         crate::bar_progress::read(self.builder.as_ref(), &self.spec, clock_ms)

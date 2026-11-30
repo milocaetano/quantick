@@ -1,12 +1,9 @@
 //! One quiet, weighted-price mark per candle from exact native footprint
 //! levels, or per group of candles once they are too narrow to read.
 //!
-//! Zoomed out, neighbouring candles fold into one mark: `k` candles, a power
-//! of two held by [`CandleGroupMemory`], grouped by absolute slot
-//! (`slot / k`). Slots count from the series' first bar, so panning never
-//! regroups, and a group cut by the view edge still sums every member
-//! ([`CandleDotView::input_slots`]). A mark's area is its exact volume against
-//! the largest visible mark.
+//! Zoomed out, `k` neighbouring candles (a power of two held by
+//! [`CandleGroupMemory`]) fold into one mark by absolute slot (`slot / k`);
+//! a mark's area is its exact volume against the largest visible mark.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -210,10 +207,8 @@ impl GroupSums {
 /// Sum each supplied trade-built ladder into its group of
 /// `view.candles_per_mark` candles (`slot / k`) before filtering the group's
 /// weighted center. A row's lower bound is an execution price only when its
-/// grid is exactly aligned with the observed native grid. Coarsened and
-/// approximated ladders stay out rather than inventing a candle's price
-/// moment, and a group whose sums overflow draws nothing rather than part of
-/// itself.
+/// grid is exactly aligned with the observed native grid; coarsened and
+/// approximated ladders stay out, and a group whose sums overflow draws nothing.
 ///
 /// The cap is half the group's width, so neighbouring whole groups never
 /// overlap; area is the group's volume against the largest visible mark's.

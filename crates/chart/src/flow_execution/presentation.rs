@@ -75,8 +75,7 @@ impl FlowRegionVisual {
     }
 
     /// The region's pie from `start` radians: each side with volume, buy (0)
-    /// then sell (1), with its start angle and sweep. Exact sides reach the
-    /// geometry directly; no cached share or readability cutoff.
+    /// then sell (1), with its start angle and sweep; no cached share or readability cutoff.
     pub fn sectors(
         &self,
         frame: &FlowTapeFrame,
@@ -165,8 +164,7 @@ impl FlowPresentation {
             .filter(|&index| regions[index].role != FlowRegionRole::Opening)
             .collect();
         let threshold = if frame.view.region.divides_at_peaks() {
-            // Peak spheres size every mass by rank: none is held back as
-            // context, however small against the largest.
+            // Peak spheres size every mass by rank; none is held back as context.
             Decimal::ZERO
         } else {
             frame.large_region_threshold().unwrap_or_else(|| {

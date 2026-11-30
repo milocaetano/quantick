@@ -1,23 +1,9 @@
 //! Named exit strategies: the ladder a trader keeps, not the one they retype.
 //!
-//! A strategy is a short list of rows — a share of the quantity, a gain in
-//! ticks, a loss in ticks — that resolves into a [`Bracket`] once an entry
-//! names its side, price and size. Traders coming from other platforms know
-//! this shape: "half off at eighty ticks with forty of risk, the rest at
-//! twenty with twenty-five".
-//!
-//! The resolution lives here and nowhere else. The chart projects the ladder
-//! before the click and the ticket places it after, and both call this one
-//! function — a projection that disagreed with the order it promised would
-//! be the worst kind of bug this surface can have.
-//!
-//! Ticks only, deliberately, and still: a ladder's rungs are geometry on
-//! the price grid, and a rung stated in money would have to be restated
-//! every time the trader edited the instrument's point value. What money
-//! there is enters one step earlier - `crate::risk_sizing` sizes the entry
-//! *from* the risk, and the ladder then divides whatever size that produced.
-//! A number the app cannot compute honestly is still a number it does not
-//! show; a rung in ticks is one it can.
+//! A strategy is a short list of rows (a share of the quantity, a gain and a loss
+//! in ticks) that resolves into a [`Bracket`] once an entry names its side, price
+//! and size. The chart's projection and the ticket's placement both call this one
+//! resolution, so they cannot disagree. Ticks only: money enters via `crate::risk_sizing`.
 
 use quantick_engine::Side;
 use quantick_trading::{Bracket, ExitPart, LadderError, MAX_EXIT_PARTS};
@@ -26,17 +12,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::format::fmt_decimal;
 
-/// The most rows one strategy may carry — the simulator's own ladder bound,
-/// restated here so the editor can refuse a sixth row while it is being
-/// typed rather than at placement time.
+/// The most rows one strategy may carry: the simulator's own ladder bound, so the
+/// editor can refuse an extra row while it is typed.
 pub const MAX_ROWS: usize = MAX_EXIT_PARTS;
 
 /// The distance a freshly added rung starts at, in ticks.
-///
-/// A seed, not a default anyone lives with: the editor exists to change it,
-/// and a row that arrived at zero would be a row the strategy refuses. Named
-/// because it appears in three places - a new strategy, a new row, and a leg
-/// switched back on - and three copies of a starting point drift.
 pub const NEW_RUNG_TICKS: u32 = 20;
 
 /// One rung of a named strategy, in the units its editor shows.
@@ -54,7 +34,6 @@ pub struct StrategyRow {
 }
 
 impl StrategyRow {
-    /// True when the rung protects nothing at all.
     fn is_bare(&self) -> bool {
         self.gain_ticks.is_none() && self.loss_ticks.is_none()
     }
@@ -68,10 +47,6 @@ pub struct OrderStrategy {
 }
 
 /// Why a strategy cannot be used as written.
-///
-/// Each one is a sentence the editor shows beside the offending field, so
-/// the trader fixes it there rather than discovering it when an order is
-/// refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StrategyError {
     /// No rows at all.
@@ -219,11 +194,8 @@ impl OrderStrategy {
 
     /// Split the exit one more time.
     ///
-    /// A row added at zero makes the whole strategy invalid the instant it
-    /// appears - the shares no longer describe a whole position - and the
-    /// chart then silently stops projecting a ladder the ticket still says
-    /// is armed. The new row takes what is left of 100%, and when nothing is
-    /// left it halves the last row rather than arriving broken.
+    /// The new row takes what is left of 100%, and when nothing is left it halves the
+    /// last row, so a strategy never turns invalid the instant a row appears.
     ///
     /// # Panics
     ///

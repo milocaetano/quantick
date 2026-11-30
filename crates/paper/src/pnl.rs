@@ -1,30 +1,9 @@
 //! What a closed trade made, in the three figures a trader reads it by.
 //!
-//! The journal stores one number per trade, [`ClosedTrade::pnl_points`]:
-//! the price move times the quantity. Two contracts that each made 200
-//! points are stored as 400, which is honest arithmetic and a misleading
-//! readout — the trader thinks in "200 points on 2 contracts", and in what
-//! that paid. This module derives both from the stored number without ever
-//! changing it:
-//!
-//! - **per contract** — the move one unit made: `pnl_points / quantity`,
-//!   read in the instrument's price unit (points, pips, or a quote-asset
-//!   move for linear crypto, which never says "points");
-//! - **grouped** — the stored figure itself, the legacy readout;
-//! - **money** — `pnl_points × point_value`, in the instrument's own
-//!   currency, from the trader's declared record or the instrument catalog.
-//!
-//! Money is never guessed. A symbol with no point value reads
-//! [`UNSET_MONEY`], and a total that would include one reads the same
-//! rather than a partial sum. Currencies are never added together here: a
-//! report converts them only when the trader asks it to merge, at a stored
-//! rate and labelled (`crate::report::merge`).
-//!
-//! Money is derived when shown, from the catalog in force — a point value
-//! edited today re-reads yesterday's trades. Stamping it into history is a
-//! separate decision this module does not take.
-//!
-//! [`ClosedTrade::pnl_points`]: quantick_trading::ClosedTrade::pnl_points
+//! The journal stores one number per trade, `pnl_points` (move × quantity); this
+//! derives the per-contract, grouped and money figures from it without changing it.
+//! Money is never guessed ([`UNSET_MONEY`]), never summed across currencies, and is
+//! derived when shown, from the catalog in force.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -84,7 +63,6 @@ pub enum PnlPick {
 }
 
 impl PnlSettings {
-    /// The mode a readout of a symbol with or without money uses.
     #[must_use]
     pub fn primary(&self, has_money: bool) -> PnlPrimary {
         effective_primary(
@@ -96,9 +74,8 @@ impl PnlSettings {
     /// The shipped catalog with the trader's file at `trader_file` laid
     /// over it, and the display choice the paper sidecar stored.
     ///
-    /// A missing trader file is the common case and reports nothing; one
-    /// that does not parse leaves the shipped catalog standing and is
-    /// logged by name. An unknown stored token reads as no choice.
+    /// A trader file that does not parse leaves the shipped catalog standing and is
+    /// logged; an unknown stored token reads as no choice.
     #[must_use]
     pub fn load(shipped: &str, trader_file: Option<&Path>, chosen: Option<&str>) -> Self {
         let trader = trader_file.and_then(|path| std::fs::read_to_string(path).ok());
@@ -134,7 +111,6 @@ impl PnlSettings {
         }
     }
 
-    /// Apply a surface's pick: the leading figure, or the merge currency.
     pub fn pick(&mut self, pick: PnlPick) {
         match pick {
             PnlPick::Primary(primary) => self.chosen = Some(primary),
@@ -152,15 +128,13 @@ pub struct PnlReader<'a> {
 }
 
 impl PnlReader<'_> {
-    /// The mode a readout of `symbol` leads with.
     #[must_use]
     pub fn primary(&self, symbol: &str) -> PnlPrimary {
         self.settings
             .primary(self.book.units(symbol).money.is_some())
     }
 
-    /// The P&L switch's choices, labelled for `symbol`: money reads as its
-    /// currency code.
+    /// The P&L switch's choices, labelled for `symbol`.
     #[must_use]
     pub fn modes(&self, symbol: &str) -> [(PnlPrimary, String); 3] {
         let currency = self.book.money(symbol).map(|money| &money.currency);
@@ -222,9 +196,8 @@ impl PnlReader<'_> {
         (self.word(total), self.tint(total))
     }
 
-    /// One figure of `symbol` alone, in the mode the ticket leads with: a
-    /// chart label's compact form of the ticket's pair, same figure, same
-    /// unit.
+    /// One figure of `symbol` alone, in the mode the ticket leads with: a chart
+    /// label's compact form.
     #[must_use]
     pub fn compact(&self, symbol: &str, pnl_points: Decimal, quantity: Decimal) -> String {
         let units = self.book.units(symbol);
@@ -343,15 +316,13 @@ pub struct SymbolPnl<'a> {
 }
 
 impl SymbolPnl<'_> {
-    /// One closed trade of this symbol, as a row reads it.
     #[must_use]
     pub fn closed(&self, trade: &ClosedTrade) -> String {
         self.reader
             .trade(self.symbol, trade.net_points(), trade.quantity)
     }
 
-    /// One closed trade of this symbol as a ledger row writes it, on two
-    /// lines: [`Self::row_split`] of its stored figure.
+    /// One closed trade of this symbol as a ledger row writes it, on two lines.
     #[must_use]
     pub fn closed_split(&self, trade: &ClosedTrade) -> (String, String) {
         self.row_split(trade.net_points(), trade.quantity)
@@ -375,7 +346,6 @@ impl SymbolPnl<'_> {
             .compact(self.symbol, trade.net_points(), trade.quantity)
     }
 
-    /// Fold one closed trade of this symbol into `total`.
     pub fn add_to(&self, total: &mut PnlTotal, trade: &ClosedTrade) {
         let units = self.reader.book.units(self.symbol);
         total.add(
@@ -388,10 +358,6 @@ impl SymbolPnl<'_> {
 
 /// Where a symbol's money and P&L units are looked up: the trader's
 /// declared records first, then the catalog's entry.
-///
-/// The one lookup: sizing ([`crate::risk_sizing::RiskContext`]), the
-/// ticket's step and every P&L readout ask [`Self::money`], so no surface
-/// can read the declared book alone and miss what the catalog knows.
 #[derive(Clone, Copy)]
 pub struct PnlBook<'a> {
     pub declared: &'a InstrumentBook,
@@ -421,7 +387,6 @@ impl<'a> PnlBook<'a> {
             .or_else(|| self.spec(symbol).map(|spec| &spec.money))
     }
 
-    /// The catalog's entry for `symbol`.
     #[must_use]
     pub fn spec(&self, symbol: &str) -> Option<&'a InstrumentSpec> {
         self.catalog.lookup(self.feed, symbol)
@@ -451,8 +416,7 @@ pub struct PnlUnits<'a> {
     pub price_unit: PriceUnit,
     pub pip_size: Option<Decimal>,
     /// The catalog key the symbol is priced under; `None` when the trader
-    /// declared its money or nothing priced it, and the symbol is its own
-    /// unit.
+    /// declared its money or nothing priced it.
     pub family: Option<&'a str>,
 }
 
@@ -534,8 +498,7 @@ fn fmt_cents(amount: Decimal, unit: &str) -> String {
     format!("{} {unit}", cents(amount))
 }
 
-/// `amount` signed, in cents or the display rule's significant digits,
-/// with no unit after it.
+/// `fmt_cents` without the unit after it.
 fn cents(amount: Decimal) -> String {
     let mut shown = round_for_display(amount);
     if shown.is_zero() {
@@ -604,8 +567,7 @@ pub fn fmt_primary(pnl: &TradePnl, units: &PnlUnits<'_>, primary: PnlPrimary) ->
 }
 
 /// The readout a trade shows on one line: the primary figure, then the
-/// one that keeps it honest. Money leads with the per-contract figure
-/// behind it; a points figure leads with the money behind it.
+/// one that keeps it honest.
 #[must_use]
 pub fn fmt_trade(pnl: &TradePnl, units: &PnlUnits<'_>, primary: PnlPrimary) -> String {
     let (lead, behind) = split_trade(pnl, units, primary, fmt_primary);
@@ -677,7 +639,6 @@ pub struct PnlTotal {
 }
 
 impl PnlTotal {
-    /// Fold one trade of `symbol` in.
     pub fn add(&mut self, symbol: &str, pnl: &TradePnl, units: &PnlUnits<'_>) {
         self.per_unit = self.per_unit.saturating_add(pnl.per_unit);
         self.grouped = self.grouped.saturating_add(pnl.grouped);
@@ -801,8 +762,7 @@ impl PnlTotal {
 }
 
 impl PnlTotal {
-    /// The total in the primary figure with its secondary behind it: money
-    /// leads the per-contract sum, a points figure leads the money.
+    /// The total in the primary figure with its secondary behind it.
     #[must_use]
     pub fn fmt_pair(&self, primary: PnlPrimary) -> String {
         format!(

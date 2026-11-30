@@ -1,10 +1,7 @@
 //! What a pane's header line says about the pane, what it lets a hand do, and
-//! what each chart side's capsule, docked in its header, holds: identity, bars,
-//! view, layers and bubble sizes.
-//!
-//! Built from that pane's own state and nothing else, so the line reads the
-//! same wherever focus sits. The window only paints the result and hands back
-//! a [`HeaderIntent`].
+//! what each chart side's capsule, docked in its header, holds. Built from that
+//! pane's own state alone, so the line reads the same wherever focus sits; the
+//! window only paints the result and hands back a [`HeaderIntent`].
 
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_layers::{ChartLayer, LayerBlock};
@@ -12,13 +9,10 @@ use quantick_orderflow::{DEFAULT_BUBBLE_DISPLAY_SCALE, LaneSide, LaneView, LaneW
 use quantick_orderflow::{MAX_BUBBLE_DISPLAY_SCALE, MIN_BUBBLE_DISPLAY_SCALE};
 use quantick_workspace::orderflow_panel::{OrderFlowPanel, PanelControl, PanelSection};
 
-/// The icon of the button on a header line that opens the indicators of that
-/// pane.
+/// The icon of the header button that opens the pane's indicators.
 pub const INDICATORS_GLYPH: &str = "ƒx";
-/// The words beside that icon.
 pub const INDICATORS_LABEL: &str = "Indicators";
 
-/// The mark naming the order-flow pane.
 pub const ORDER_FLOW_MARK: &str = "ORDER FLOW";
 
 /// What a pane is for, as its header line names it.
@@ -37,15 +31,11 @@ pub const SAMPLE_SLOT_PX: f32 = 24.0;
 /// The gap between neighbouring slots: the clear air bare icons stand in, a 26 px
 /// pitch between glyph slots on every docked capsule, flow and time alike.
 pub const SLOT_GAP_PX: f32 = 6.0;
-/// The gap between the header's groups.
 pub const GROUP_GAP_PX: f32 = 8.0;
 
-/// The capsule's room across each end: the same clear air as between its icons,
-/// so the first one has a lead-in as wide as the gaps that follow it.
+/// The capsule's room across each end: the same clear air as between its icons.
 pub(crate) const CAPSULE_FRAME_X_PX: f32 = SLOT_GAP_PX;
 const CAPSULE_FRAME_Y_PX: f32 = 4.0;
-/// A floating capsule's slots were this tall; the tape's seam plates keep its
-/// height.
 pub const CAPSULE_SLOT_HEIGHT_PX: f32 = 20.0;
 /// A floating capsule's height, which the tape's seam plates keep.
 pub const CAPSULE_HEIGHT_PX: f32 = CAPSULE_SLOT_HEIGHT_PX + 2.0 * CAPSULE_FRAME_Y_PX;
@@ -170,7 +160,6 @@ pub enum HeaderIntent {
     OpenLayerSettings(LayerToggle),
     SetView(LaneView),
     SetSample(BubbleSample, f32),
-    /// The gear's left click: the panel opens or closes.
     ToggleSettings,
     /// The selector's pick, the same write as the tape menu's.
     SetLaneWindow(LaneWindow),
@@ -187,7 +176,6 @@ pub struct LayerGlyph {
     pub blocked: Option<LayerBlock>,
 }
 
-/// How a glyph is inked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GlyphInk {
     /// Switched on: the primary text colour.
@@ -215,7 +203,6 @@ impl LayerGlyph {
     }
 }
 
-/// A view in words.
 #[must_use]
 pub fn view_name(view: LaneView) -> &'static str {
     match view {
@@ -236,7 +223,6 @@ pub fn side_word(side: LaneSide) -> &'static str {
 
 /// What a side shows, in the words its key's tooltip and the scene both carry.
 pub const TRAIL_DESCRIPTION: &str = "Bars with order flow drawn on them: aggression bubbles and the order book (L2) on tick, volume or time bars. Choose the bar type in the TRAIL header.";
-/// What the tape shows.
 pub const TAPE_DESCRIPTION: &str = "Trades as they print, second by second, newest at the right. Aggression bubbles sized by quantity over the order book; green buys at the ask, red sells at the bid. No bars.";
 
 /// A side's description: the tooltip's second line and the scene's description.
@@ -248,16 +234,14 @@ pub fn side_description(side: LaneSide) -> &'static str {
     }
 }
 
-/// How a segment of the view control is inked. No key wears a body: the dot
-/// beside the word carries the state.
+/// How a segment of the view control is inked; the dot beside the word carries the state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SegmentInk {
     /// Its side is chosen: a lit dot with a soft glow, white ink.
     Lit,
     /// Its side is not chosen: a grey dot, muted ink.
     Unlit,
-    /// The tape's, while the market holds it folded: the one red control, a red
-    /// dot and red ink.
+    /// The tape's, while the market holds it folded: a red dot and red ink.
     MarketClosed,
 }
 
@@ -291,10 +275,9 @@ impl SideRefusal {
     }
 }
 
-/// One segment of the view control this frame: what a hand sees and what a press
-/// on it asks for. The stored view lights the segments, since a fold is not a
-/// view; a side the divider folded stays lit, and the tooltip says what is on
-/// screen.
+/// One segment of the view control this frame: what a hand sees and what a
+/// press asks for. The stored view lights the segments (a fold is not a view),
+/// so a side the divider folded stays lit; the tooltip says what is on screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SideSegment {
     pub side: LaneSide,
@@ -310,7 +293,6 @@ impl SideSegment {
         [LaneSide::Trail, LaneSide::Tape].map(|side| Self::of(side, state))
     }
 
-    /// One segment over this state.
     #[must_use]
     pub fn of(side: LaneSide, state: &FlowHeaderState) -> Self {
         let view = state.view;
@@ -385,9 +367,7 @@ pub fn rail_hint(closed: LaneSide) -> &'static str {
     }
 }
 
-/// The market-closed setting's words in the settings.
 pub const MARKET_FOLD_SETTING: &str = "Fold the tape while the market is closed";
-/// What it does, on hover.
 pub const MARKET_FOLD_SETTING_HOVER: &str = "beside the candles, while the feed is quiet or offline; the first print brings it back. Off, or with the tape alone, the tape stays up to a seam at the last print";
 
 /// What the tape's segment reads while the market holds it away.
@@ -403,11 +383,9 @@ pub const SEGMENT_HEIGHT_PX: f32 = 20.0;
 pub const SEGMENT_GAP_PX: f32 = 4.0;
 /// A worded key's padding either side of its dot.
 const SEGMENT_PAD_PX: f32 = 4.0;
-/// The gap between a key's dot and its word.
 pub const SEGMENT_WORD_GAP_PX: f32 = 5.0;
 /// The gear's key: its glyph and 3 px either side, with no body.
 pub const GEAR_KEY_PX: f32 = 2.0 * 3.0 + SEGMENT_GLYPH_PX;
-/// What the gear takes off the band's right end: the group gap and its key.
 pub const GEAR_END_PX: f32 = GROUP_GAP_PX + GEAR_KEY_PX;
 /// The rule between the mark and the keys: 1 px wide, this tall.
 pub const MARK_RULE_PX: f32 = 1.0;
@@ -433,8 +411,7 @@ pub fn segment_px(word_px: Option<f32>) -> f32 {
     })
 }
 
-/// Where a key's dot centres, from the key's left edge: in its own padding
-/// beside a word, or in the middle of a bare key.
+/// Where a key's dot centres from its left edge: in its padding beside a word, else mid-key.
 #[must_use]
 pub fn key_dot_inset(worded: bool) -> f32 {
     if worded {
@@ -486,8 +463,7 @@ pub fn sample_value_text(scale: f32) -> String {
 pub struct FlowHeaderState {
     /// The stored view, which the segments light and switch.
     pub view: LaneView,
-    /// The side on screen, the market's hold included, which the capsules and
-    /// labels follow.
+    /// The side on screen, the market's hold included; capsules and labels follow it.
     pub shown_view: LaneView,
     /// The market holds the tape away: it reads so, and both segments refuse.
     pub market_held: bool,
@@ -503,7 +479,6 @@ pub struct FlowHeaderState {
 }
 
 impl FlowHeaderState {
-    /// The scale of the sample this side's capsule carries, if it has one.
     #[must_use]
     pub fn sample_of(&self, side: CapsuleSide) -> Option<f32> {
         match side {
@@ -543,19 +518,16 @@ pub struct HeaderFit {
     pub slot: bool,
     /// The chip at all: three dots.
     pub chip: bool,
-    /// The chip's words beside its dots.
     pub chip_words: bool,
     /// The words beside the view control's glyphs.
     pub side_words: bool,
 }
 
-/// What the band always keeps, at its barest: the two keys without their words
-/// on the left, then the gear's end at the right. The strip glyph lives in the
-/// trail's capsule, the one side it draws on.
+/// What the band always keeps at its barest: the two keys without their words,
+/// then the gear's end. The strip glyph lives in the trail's capsule.
 pub const FLOW_CONTROLS_PX: f32 = 2.0 * SEGMENT_BARE_PX + SEGMENT_GAP_PX + GEAR_END_PX;
 /// The bulb's key, as bare as the gear's, standing left of it.
 pub const BULB_KEY_PX: f32 = GEAR_KEY_PX;
-/// What the bulb adds to the band's right end: its key and the gap to the gear.
 pub const BULB_END_PX: f32 = SEGMENT_GAP_PX + BULB_KEY_PX;
 
 /// The band's bare controls, the bulb's included where the theme offers it.
@@ -619,7 +591,6 @@ pub struct HeaderWidths {
     /// The band's keys and gear at their barest ([`FLOW_CONTROLS_PX`]), the
     /// gap between them included; zero without a tape.
     pub controls: f32,
-    /// What the words beside the keys' dots add to the band.
     pub side_words: f32,
     pub slot: f32,
     pub chip_with_words: f32,
@@ -702,11 +673,9 @@ impl CapsuleSide {
     }
 }
 
-/// One slot of a capsule.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CapsuleItem {
     Layer(LayerGlyph),
-    /// A live sample at this scale.
     Sample(BubbleSample, f32),
     /// A sample whose bubbles are switched off by hand: nothing to scale, so it
     /// takes no hand and no scene entry, and its ink says why.
@@ -714,7 +683,6 @@ pub enum CapsuleItem {
 }
 
 impl CapsuleItem {
-    /// The slot's width.
     #[must_use]
     pub fn slot_px(self) -> f32 {
         match self {
@@ -725,8 +693,7 @@ impl CapsuleItem {
 }
 
 /// What one chart side's capsule holds this frame: only what a hand can switch.
-/// A layer the data blocks is left out with its sample, and comes back when the
-/// data arrives.
+/// A layer the data blocks is left out with its sample until the data arrives.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Capsule {
     items: [Option<CapsuleItem>; CAPSULE_MAX_ITEMS],
@@ -787,11 +754,9 @@ impl Capsule {
     }
 }
 
-/// One pane's header line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaneHeader {
-    /// The pane's name, when it needs one. A time pane's bars already say
-    /// what it is.
+    /// The pane's name, when it needs one; a time pane's bars already say what it is.
     pub mark: Option<&'static str>,
     /// The bars this pane builds, as the bars control reads: the kind and its
     /// parameter, "Time · 5m" as "Tick · 2000".
@@ -799,7 +764,6 @@ pub struct PaneHeader {
 }
 
 impl PaneHeader {
-    /// The header line of a pane with this identity building these bars.
     #[must_use]
     pub fn of(identity: PaneIdentity, bars: BarConfiguration) -> Self {
         Self {

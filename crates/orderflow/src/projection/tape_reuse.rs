@@ -1,12 +1,9 @@
 //! The worker's native tape, folded again only after its seal.
 //!
-//! A native cell is one window of one price, and prints arrive in time order,
-//! so the cells before the previous publication's seal are final: the live
-//! pass copies them and folds only the prints after the seal. Everything that
-//! could make an old cell differ sends the pass back over the whole tape:
-//! another configuration, window or price grid, depth evidence to correlate,
-//! a tape that reaches further back than before, a horizon that moved back,
-//! or a print that arrived behind the seal.
+//! Cells before the previous publication's seal are final, so the live pass
+//! copies them and folds only later prints. Anything that could make an old
+//! cell differ (configuration, window or grid, depth evidence, a tape reaching
+//! further back, a horizon moving back, a print behind the seal) refolds all.
 
 use rust_decimal::Decimal;
 
@@ -21,7 +18,6 @@ use crate::interaction::AggressionCluster;
 /// The publication a live pass may continue from.
 #[derive(Debug, Clone, Copy)]
 pub struct TapeReuse<'a> {
-    /// The tape facts of the last publication.
     pub previous: &'a TapeFacts,
     /// The worker's configuration revision now.
     pub revision: u64,
@@ -65,9 +61,8 @@ pub(crate) fn reusable_through(
 }
 
 /// Put the cells copied from `previous` in front of the freshly folded ones,
-/// on the same rules the fold applies: on the tape from `lane_from_ms`, after
-/// the eviction horizon, and cut at the display floor. Returns the quantity
-/// the floor keeps off the canvas among the copied cells.
+/// under the fold's rules (lane start, eviction horizon, display floor).
+/// Returns the quantity the floor keeps off the canvas among the copied cells.
 pub(super) fn continue_tape(
     marks: &mut TierClusters,
     previous: &TapeFacts,

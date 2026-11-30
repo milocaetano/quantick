@@ -1,11 +1,9 @@
 //! The top of the book over time: the best bid and best ask the history's
 //! book held, one step per change.
 //!
-//! Read off the exact book, not the capture's buckets, so a line drawn from
-//! it sits on the price a print at the touch would trade at. A step is cut
-//! only when either best price or the generation moves; quantity churn at
-//! the touch, and a confirmation that changes nothing, add nothing. A gap
-//! records a book-less step, so a reader never connects the two sides of it.
+//! Read off the exact book, not the capture's buckets. A step is cut only when either
+//! best price or the generation moves; a gap records a book-less step, so a reader
+//! never connects the two sides of it.
 
 use std::collections::VecDeque;
 
@@ -32,7 +30,6 @@ pub struct BboTrail {
 }
 
 impl BboTrail {
-    /// The retained steps, oldest first.
     pub fn steps(&self) -> impl Iterator<Item = &BboStep> {
         self.steps.iter()
     }

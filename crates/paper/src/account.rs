@@ -1,17 +1,9 @@
 //! The paper-trading account: the money path, with no pixels in it.
 //!
 //! Everything here places, fills, protects, sizes and journals; nothing here
-//! draws, reads a clock, opens a dialog or reads the environment. That is the
-//! whole point of the crate boundary: the chart, the backtest and a bot drive
-//! this one account, and an auditor asking whether a stop went on at the
-//! right price reads this file and stops, rather than reading it through the
-//! code that paints the stop.
-//!
-//! The account is *handed* what only its host can know (an [`AccountEnv`]:
-//! what the trader typed, where the ruler stands) and *answers* with what it
-//! cannot do itself (an [`AccountResponse`]: the acknowledgement to show, and
-//! whether the journal just changed under a report that may be open).
-//! Session files are named from venue time, never from a clock.
+//! draws, reads a clock, opens a dialog or reads the environment.
+//! The host hands it an [`AccountEnv`] and it answers with an [`AccountResponse`];
+//! session files are named from venue time, never from a clock.
 
 use std::path::{Path, PathBuf};
 
@@ -43,19 +35,9 @@ pub use ticket_edit::{RiskEdit, RiskEditText};
 pub use venues::{BROKER_TRADES_FOLDER, PARKED_ENTRY_BLOCK, RECONNECTING_BLOCK};
 
 /// What the account is handed that only the ticket can know.
-///
-/// Deliberately small. The account owns the venue, the journal folder, the
-/// symbol and the instrument's precision, so none of those are here - it
-/// would be handed back what it already knows. What it cannot learn is what
-/// the trader typed and how far the ruler has been wound, and that is the
-/// whole of this struct.
 #[derive(Clone, Default)]
 pub struct AccountEnv {
     /// The stop and target the ruler is holding out, if it is up.
-    ///
-    /// Resolved by the ticket rather than handed over as a notch count: the
-    /// wheel, its travel and the step it walks are pixels, and what the money
-    /// path needs from all of it is two prices.
     pub ruler_levels: Option<(Decimal, Decimal)>,
     /// The ticket's typed form, already read.
     pub form: TicketForm,
@@ -69,25 +51,15 @@ pub struct AccountEnv {
 pub struct TicketForm {
     /// The quantity box: the number, or the complaint the ticket would make
     /// about what is in it.
-    ///
-    /// The complaint travels with the value because only the ticket knows
-    /// which box it is about and what was typed there, and only the account
-    /// knows whether the number is ever reached - a risk-derived size makes
-    /// the box irrelevant. Carrying the sentence lets each decide its own
-    /// half, and keeps the message a trader sees exactly what it was.
     pub quantity: Result<Decimal, String>,
     /// The two protective offsets, or `None` when **either** box holds text
     /// that is not a positive number.
-    ///
-    /// All-or-nothing, because `ticket_bracket` was: it read both boxes with
-    /// `?` and one bad box failed the whole call. Reading them independently
-    /// would project a target-only bracket from a ticket whose stop says
-    /// `abc`, which is a protection the trader never typed.
+    /// All-or-nothing: otherwise a ticket whose stop says `abc` would project a
+    /// target-only bracket the trader never typed.
     pub offsets: Option<(Option<Decimal>, Option<Decimal>)>,
 }
 
 impl Default for TicketForm {
-    /// An empty form: no quantity typed, and the complaint that says so.
     fn default() -> Self {
         Self {
             quantity: Err("quantity must be a positive number - got ``".to_owned()),
@@ -118,26 +90,13 @@ impl TicketForm {
 }
 
 /// What the account asked its host to do, and what it could not do itself.
-///
-/// The same shape as `ReportResponse`, for the same reason: this module can
-/// decide that an acknowledgement is owed and must not be the thing that puts
-/// it on screen. It owns no toast lane, no clock and no dialog.
 #[derive(Default)]
 pub struct AccountResponse {
     /// The acknowledgement waiting to be shown, if there is one.
     ///
-    /// One slot, and deliberately: the ticket's outbox always held one, so a
-    /// healthy "closed" painting over a could-not-save warning is a decision
-    /// this keeps exactly as it was. A queue here would change which message
-    /// a trader sees.
+    /// One slot on purpose: a queue would change which message a trader sees.
     pub toast: Option<String>,
     /// A venue close attempted to change the journal since the host last asked.
-    ///
-    /// The report reads the journal from disk, so a host holding one open
-    /// has to re-read it after a close or it shows yesterday until a manual
-    /// refresh. The account cannot re-read what it does not hold; it says
-    /// so here, and the host takes the flag with
-    /// [`PaperAccount::take_journal_changed`].
     ///
     /// Raised for each Closed event journaled by [`PaperAccount::handle_events`]
     /// or [`PaperAccount::reset_timeline`]. This is an invalidation hint after
@@ -165,10 +124,6 @@ pub struct TimelineReset {
 }
 
 /// Which side of a bracket a gesture is about.
-///
-/// The two legs are not symmetric — one caps the loss and one takes the
-/// win — but every gesture that touches either does the same thing to it,
-/// so they travel as one value rather than as a `bool` nobody can read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Leg {
     StopLoss,
@@ -192,7 +147,6 @@ impl Leg {
         }
     }
 
-    /// This leg's level within a bracket.
     pub fn level(self, bracket: Bracket) -> Option<Decimal> {
         match self {
             Self::StopLoss => bracket.stop_loss(),
@@ -201,9 +155,8 @@ impl Leg {
     }
 
     /// The bracket with this leg set to `level` (`None` clears it) and the
-    /// other leg untouched — every amendment in this module goes through
-    /// here, so "replace wholesale" can never accidentally drop the leg
-    /// nobody was touching.
+    /// other leg untouched; every amendment goes through here, so none drops the
+    /// leg nobody was touching.
     pub fn applied(self, bracket: Bracket, level: Option<Decimal>) -> Bracket {
         match self {
             Self::StopLoss => Bracket::whole(level, bracket.take_profit()),
@@ -213,13 +166,8 @@ impl Leg {
 
     /// Whether this leg's price sits **above** the entry, for `side`.
     ///
-    /// Named for the geometry and not for the meaning, because the two part
-    /// company on a short: a short's stop is above its entry *and* on the
-    /// losing side. The callers want the geometry — it is what decides
-    /// which side of the line a handle is drawn on — so calling this
-    /// "profit side" would be an invitation to fold
-    /// `decide_pending_leg`'s own profit-side test into it and swap stop
-    /// for target on every short.
+    /// Geometry, not meaning: a short's stop is above its entry *and* on the losing
+    /// side, so do not fold `decide_pending_leg`'s profit-side test into this.
     pub fn sits_above_entry(self, side: Side) -> bool {
         matches!(
             (self, side),
@@ -227,15 +175,10 @@ impl Leg {
         )
     }
 }
-/// The paper-trading account: everything the money path is made of,
-/// and nothing the ticket draws.
+/// The paper-trading account: the money path, and nothing the ticket draws.
 pub struct PaperAccount {
-    /// Where orders actually go. A [`TradingVenue`] rather than a
-    /// `Simulator`, so the chart's gestures, the ticket and the
-    /// control-plane actions are all written against the port a real
-    /// broker implements — see `quantick-trading`. The simulator is always
-    /// here; a broker venue joins it when a broker route is armed, and the
-    /// route decides which one orders go to (see [`crate::route`]).
+    /// Where orders actually go: the simulator always, plus a broker venue when a
+    /// broker route is armed; the route decides which (see [`crate::route`]).
     venue: venues::Venues,
     /// Where broker round trips are journaled, apart from the paper ones.
     broker_journal: venues::BrokerJournal,
@@ -249,8 +192,7 @@ pub struct PaperAccount {
     journal_refs: Option<(PathBuf, history::TradeRefs)>,
     /// Every file this host has journaled to. The ledger excludes them
     /// all — their trades are still in the simulator, which keeps closed
-    /// trades across every retarget; excluding only the current file
-    /// double-counted after a symbol or source switch.
+    /// trades across every retarget.
     session_journal_paths: Vec<PathBuf>,
     /// The session source each of the simulator's closed trades closed
     /// under, index-aligned with `sim.closed_trades()` — the export must
@@ -258,39 +200,27 @@ pub struct PaperAccount {
     session_trade_sources: Vec<history::SessionSource>,
     /// The session file and file trade each of those trades was journaled
     /// as, index-aligned the same way; `None` for a close no file under the
-    /// trades folder holds (no symbol yet, a failed write, or a folder
-    /// changed since). The ledger groups and tags this session's rows by it.
+    /// trades folder holds. The ledger groups and tags this session's rows by it.
     session_trade_at: Vec<Option<JournaledTrade>>,
     /// A failed journal write warns once, not once per trade.
     journal_warned: bool,
     /// Where this session's trades come from — the tab's feed sets it,
     /// the journal header records it.
     session_source: history::SessionSource,
-    /// The named exit strategies the trader keeps, in their own order.
     strategies: Vec<OrderStrategy>,
     /// Which strategy the ticket is set to; `None` is the bare order the
     /// trader brackets by hand.
     selected_strategy: Option<usize>,
     /// The finest precision this instrument's prints have actually shown,
     /// as a number of decimal places.
-    ///
-    /// One tick is `10^-tick_scale`, and it has to come from the tape rather
-    /// than from any single print: a venue may quote `78112.57000000`, whose
-    /// raw scale is eight and whose real step is two, and the very next print
-    /// may land on `78100` and normalize to zero. Reading one print gives a
-    /// tick that changes under the trader's hand — 80 of them a whole point
-    /// one second and a hundred-millionth the next. Taking the finest scale
-    /// the prints have *ever* shown is stable, monotonic and costs one
-    /// comparison per trade.
+    /// Taken from the tape, not one print: `78112.57000000` has raw scale eight and
+    /// real step two, and the next print may normalize to zero.
     tick_scale: u32,
     /// The instrument's price tick, when the host knows it (a feed's
     /// `symbol_widgets` tick): the grid a broker route's prices land on.
     /// `None` until told, and forgotten on a symbol switch.
     price_tick: Option<Decimal>,
     /// What one trade may lose, and whether an entry over it is refused.
-    ///
-    /// The policy half of risk sizing; the arithmetic belongs to the kernel.
-    /// See [`crate::risk_sizing`].
     risk: RiskSettings,
     /// The practice capital, one amount per currency. Never summed across
     /// currencies and never converted between them.
@@ -306,22 +236,15 @@ pub struct PaperAccount {
     /// symbol it opens on. Spent once, on the first symbol.
     hook_money: Option<quantick_trading::InstrumentMoney>,
     /// Whether a launch hook set the risk per trade for this run.
-    ///
-    /// An environment variable is an explicit request for one run, so it
-    /// outranks the sidecar - and the sidecar fan-out that follows
-    /// construction has to be told, or it silently restores the stored
-    /// settings over the ones the run asked for.
     risk_from_hook: bool,
     /// The scripted demo (`QUANTICK_PAPER_DEMO=1` in `app`), for screenshot
     /// and validation runs; `None` in normal use.
     demo: Option<PaperDemo>,
     /// Whether anything is listening for per-print simulator events (armed
-    /// strategy instances). Off, `on_trade` buffers nothing — the hot path
-    /// pays for the bot only while a bot exists.
+    /// strategy instances). Off, `on_trade` buffers nothing.
     bot_listening: bool,
     /// Per-print events buffered for the strategy instances since the last
-    /// drain. Only ever non-empty while `bot_listening`, and prints with
-    /// nothing to report push nothing.
+    /// drain; only ever non-empty while `bot_listening`.
     bot_events: Vec<VenueEvent>,
     /// What this module asked its host to do. Drained by the ticket
     /// after every call; see [`AccountResponse`].
@@ -350,11 +273,8 @@ impl PaperAccount {
         ticket: Bracket,
         env: &AccountEnv,
     ) -> Option<Vec<VenueEvent>> {
-        // The same three sources the aim reads, in the same order. A button
-        // sitting directly under the Strategy row must not place a bare
-        // order while that row says a ladder is armed. The size comes from
-        // the same call, so the risk per trade governs a toolbar press as
-        // much as it governs the aim.
+        // The same sources the aim reads, in the same order, so an armed ladder and the
+        // risk per trade govern a toolbar press as much as the aim.
         let (quantity, bracket) = self.entry_size(side, reference, ticket, env)?;
         let events = self
             .venue
@@ -378,20 +298,15 @@ impl PaperAccount {
     /// `Some(arriving)` when it did.
     ///
     /// `arriving` is the caller's to act on: leaving an instrument forgets its
-    /// geometry, and arriving at the first one is not a departure. The app
-    /// names the opening symbol a frame after construction, so treating that
-    /// as a switch wiped a ruler the launch had just been asked for.
+    /// geometry, and arriving at the first one is not a departure.
     pub fn set_symbol(&mut self, symbol: &str) -> Option<bool> {
         if self.symbol == symbol {
             return None;
         }
         let arriving = self.symbol.is_empty();
         self.symbol = symbol.to_owned();
-        // Money a launch hook asked for lands on the symbol the tab opens
-        // with, for the same reason the ruler does: the app names that symbol
-        // a frame after construction, so there is nothing to key it by until
-        // now. Spent once - a later switch is a real switch, and the trader's
-        // own book answers for it.
+        // Hook money lands on the symbol the tab opens with: nothing names it until
+        // now. Spent once; a later switch is a real switch.
         if let Some(money) = self.hook_money.take() {
             self.instrument_money.insert(symbol.to_owned(), money);
         }
@@ -411,18 +326,14 @@ impl PaperAccount {
 
     /// An account journaling to `dir`, on the deterministic paper simulator,
     /// with no risk per trade standing and no scripted demo.
-    ///
-    /// The folder is resolved by the host — from its config, its environment
-    /// or a folder picker — and handed over; this crate reads none of them.
+    /// The host resolves the folder; this crate reads no config or environment.
     #[must_use]
     pub fn with_trades_dir(dir: PathBuf) -> Self {
         Self::with_venue(dir, Box::new(Simulator::new()))
     }
 
-    /// An account journaling to `dir` and trading on `venue` — a simulator
-    /// the caller configured or seeded, a test double, or one day a broker
-    /// adapter. Everything else starts the way [`Self::with_trades_dir`]
-    /// starts it.
+    /// An account journaling to `dir` and trading on `venue` (a configured simulator,
+    /// a test double or a broker adapter); otherwise as [`Self::with_trades_dir`].
     #[must_use]
     pub fn with_venue(dir: PathBuf, venue: Box<dyn TradingVenue>) -> Self {
         Self {
@@ -478,26 +389,18 @@ impl PaperAccount {
         self
     }
 
-    /// Post an acknowledgement. An outbox, not a toast: this module owns no
-    /// lane and no clock, and the message leaves through
-    /// [`AccountResponse::toast`]. The ticket's own `show_toast` - the door
-    /// `QUANTICK_TOAST=paper` knocks on - comes through here too, so there is
-    /// one slot and one way into it.
+    /// Post an acknowledgement to the one outbox slot ([`AccountResponse::toast`]);
+    /// this module owns no lane and no clock.
     pub fn set_toast(&mut self, message: String) {
         self.outbox.toast = Some(message);
     }
 
     /// The acknowledgement waiting, if any, left where it is.
-    ///
-    /// A host's tests assert on what the account said without draining the
-    /// slot the host's own frame loop drains, and a trade command answers a
-    /// refusal with the words just posted. Draining is [`Self::take_toast`].
     #[must_use]
     pub fn peek_toast(&self) -> Option<&String> {
         self.outbox.toast.as_ref()
     }
 
-    /// Take the acknowledgement, if one is waiting.
     pub fn take_toast(&mut self) -> Option<String> {
         self.outbox.toast.take()
     }
@@ -511,15 +414,11 @@ impl PaperAccount {
     /// Point the journal at `dir` without acknowledging it or restarting the
     /// session file.
     ///
-    /// Test support, published on purpose: a host's tests aim a freshly built
-    /// account at a scratch folder, and an acknowledgement there would sit in
-    /// the one toast slot the test is about to assert on. A trader's own pick
-    /// goes through [`Self::set_trades_dir`], which says so.
+    /// Test support; a trader's own pick goes through [`Self::set_trades_dir`].
     pub fn redirect_history_dir(&mut self, dir: PathBuf) {
         self.dir = dir;
     }
 
-    /// Where trades save right now.
     #[must_use]
     pub fn trades_dir(&self) -> &Path {
         &self.dir
@@ -556,9 +455,8 @@ impl PaperAccount {
 
     /// Point the journal somewhere new, in-session — the panel's folder
     /// picker. Files already written stay exactly where they are; the next
-    /// close opens a new session file under the new folder. Returns whether
-    /// the folder changed, which is the host's cue to re-read any history
-    /// it holds from the new home.
+    /// close opens a new session file under the new folder. Returns whether it
+    /// changed: the host's cue to re-read history.
     pub fn set_trades_dir(&mut self, dir: PathBuf) -> bool {
         if self.dir == dir {
             return false;
@@ -574,9 +472,7 @@ impl PaperAccount {
     }
 
     /// Follow the tab's feed: a session is wholly live or wholly a
-    /// replay, and the journal's header records which. A change retargets
-    /// the journal so the next close opens a file honest about its
-    /// source.
+    /// replay, and the journal's header records which; a change retargets the journal.
     pub fn set_session_source(&mut self, source: history::SessionSource) {
         if self.session_source != source {
             self.session_source = source;
@@ -584,7 +480,6 @@ impl PaperAccount {
         }
     }
 
-    /// Whether this session's trades are live or a replay's.
     #[must_use]
     pub fn session_source(&self) -> history::SessionSource {
         self.session_source
@@ -599,15 +494,11 @@ impl PaperAccount {
     /// Fold one print's own precision into the instrument's, so the tick the
     /// ruler and the strategies step in is the smallest move the tape has
     /// shown rather than whatever the last print happened to look like.
-    ///
-    /// Per-trade path: one `normalize`, one comparison, no allocation.
     pub fn observe_precision(&mut self, trade: &Trade) {
         self.tick_scale = self.tick_scale.max(trade.price.normalize().scale());
     }
 
     /// Turn per-print event buffering for the strategy instances on or off.
-    /// The tab flips it from whether any instance exists, so an idle chart
-    /// never accumulates events nobody will drain.
     pub fn set_bot_listening(&mut self, listening: bool) {
         self.bot_listening = listening;
         if !listening {
@@ -635,9 +526,7 @@ impl PaperAccount {
             && self.venue.in_flight() == 0
     }
 
-    /// The last price the venue was shown, or `None` before the first
-    /// print — what a caller with no chart in front of it needs before it
-    /// can name a price at all.
+    /// The last price the venue was shown, or `None` before the first print.
     #[must_use]
     pub fn mark_price(&self) -> Option<Decimal> {
         self.venue.mark_price()
@@ -717,8 +606,7 @@ impl PaperAccount {
         })
     }
 
-    /// Exit the open position at the next print — the toolbar's close
-    /// button, the HUD's, and the Trading tab's all funnel here.
+    /// Exit the open position at the next print; every close button funnels here.
     pub fn close_position(&mut self) -> Vec<VenueEvent> {
         let events = self.venue.close(CloseAmount::All);
         self.handle_events(events.clone());
@@ -804,9 +692,7 @@ impl PaperAccount {
             }
         }
         // A reset ends the tape session, so it ends the file session too:
-        // the next close opens a fresh file (same venue stamp lands as
-        // `.rerun-N`). Without this, replaying the same recording again
-        // without leaving replay appended run 2 into run 1's file.
+        // the next close opens a fresh file (same venue stamp lands as `.rerun-N`).
         self.journal_path = None;
         self.bot_events.clear();
         TimelineReset {
@@ -815,10 +701,6 @@ impl PaperAccount {
             all_saved,
         }
     }
-
-    // ------------------------------------------------------------------
-    // Events, journal, parsing
-    // ------------------------------------------------------------------
 
     fn save_close(
         &mut self,
@@ -833,14 +715,11 @@ impl PaperAccount {
 
     /// One funnel for everything the simulator reports: closures are
     /// journaled, fills and closures toast, rejections teach — and while a
-    /// bot is listening, every batch is buffered for the armed instances
-    /// too. Buffering *here* is what lets a manual flatten's `Cancelled`
-    /// reach the instance whose pending entry it swept: manual commands
-    /// and prints flow through this one funnel alike. The strategy-issued
-    /// command path (`apply_strategy_command`) also lands here, so its
-    /// instance sees its own acknowledgement twice — once directly, once
-    /// via the buffer — which the state machine tolerates by design (every
-    /// transition consumes its trigger, so a replayed event finds no match).
+    /// bot is listening, every batch is buffered for the armed instances too.
+    /// Buffering *here* is what lets a manual flatten's `Cancelled` reach the
+    /// instance whose pending entry it swept: manual commands and prints flow
+    /// through this one funnel alike. `apply_strategy_command` also lands here, so its instance sees its own
+    /// acknowledgement twice; every transition consumes its trigger, so that is safe.
     pub fn handle_events(&mut self, events: Vec<VenueEvent>) {
         self.handle_events_from(events, self.route_kind());
     }
@@ -885,18 +764,12 @@ impl PaperAccount {
                     let word = broker_account.map_or("SIM", |mode| {
                         history::SessionSource::Broker(mode).account_label()
                     });
-                    // The report reads from disk and the close just wrote
-                    // to disk; the host must re-read now or its window shows
-                    // yesterday until the manual refresh - the "my trade is
-                    // missing" report. A flag and not the re-read itself:
-                    // the report is the host's, and so is the decision to
-                    // skip the work while no window is open.
+                    // The report reads from disk; a flag tells the host to re-read, and leaves
+                    // skipping that work while no window is open to the host.
                     self.outbox.journal_changed = true;
                     // The toast slot holds one message: a healthy "closed"
                     // must not paint over the could-not-save warning.
                     if saved {
-                        // In the ticket's own words: the chosen figure,
-                        // then the one that keeps it honest.
                         self.set_toast(format!(
                             "{word} closed: {} {} for {} ({})",
                             position_word(trade.side),
@@ -906,10 +779,8 @@ impl PaperAccount {
                         ));
                     }
                 }
-                // The two cancels the *tape* performs, not a hand: a
-                // working-order chip vanishing with no narration reads as
-                // a glitch, so these toast like every other simulator act
-                // the trader did not click.
+                // The two cancels the *tape* performs: a chip vanishing with no narration
+                // reads as a glitch, so these toast too.
                 VenueEvent::Cancelled {
                     order,
                     reason: quantick_trading::CancelReason::PriceTouched,
@@ -928,10 +799,7 @@ impl PaperAccount {
                         order.id
                     ));
                 }
-                // A ladder's own bookkeeping, for the same reason: up to
-                // eight chips can vanish at once when a part closes or the
-                // position ends, and a trader watching them go needs the
-                // sentence more than they needed it for a single leg.
+                // A ladder's own bookkeeping toasts too: up to eight chips can vanish at once.
                 VenueEvent::Cancelled {
                     order,
                     reason: quantick_trading::CancelReason::OcoFilled,

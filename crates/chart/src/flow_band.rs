@@ -13,12 +13,10 @@ use crate::pane_header::{
     CAPSULE_FRAME_X_PX, Capsule, CapsuleSide, FlowHeaderState, LayerGlyph, item_px,
 };
 
-/// The band's height.
 pub const BAND_HEIGHT_PX: f32 = 26.0;
 /// A side header's height, its closing rule included.
 pub const SIDE_HEADER_HEIGHT_PX: f32 = 28.0;
-/// The frame's thickness: it closes the pane's left, right and bottom, and the
-/// band closes its top.
+/// The frame's thickness on the pane's left, right and bottom; the band closes its top.
 pub const FRAME_PX: f32 = 3.0;
 /// What a side header keeps clear at its left and right ends, and between items.
 pub const SIDE_PAD_LEFT_PX: f32 = 10.0;
@@ -26,12 +24,10 @@ pub const SIDE_PAD_RIGHT_PX: f32 = 8.0;
 pub const SIDE_GAP_PX: f32 = 7.0;
 /// The second header's left end, clear of the divider standing on its edge.
 pub const SECOND_SIDE_PAD_LEFT_PX: f32 = 14.0;
-/// A docked capsule's slots: lower than a floating capsule's, so the capsule sits
-/// in its header with room above and below.
+/// A docked capsule's slots: lower than a floating capsule's, to sit in its header.
 pub const DOCKED_SLOT_HEIGHT_PX: f32 = 18.0;
 /// A capsule docked in a header: one row of slots and its 1 px border.
 pub const DOCKED_CAPSULE_HEIGHT_PX: f32 = DOCKED_SLOT_HEIGHT_PX + 2.0;
-/// The divider's bar.
 pub const DIVIDER_WIDTH_PX: f32 = 4.0;
 /// The grip's three dots: their side, and the distance from one to the next.
 pub const GRIP_DOT_PX: f32 = 2.0;
@@ -39,7 +35,6 @@ const GRIP_PITCH_PX: f32 = 5.0;
 
 /// What the window selector's tooltip says it does.
 pub const WINDOW_SELECTOR_HINT: &str = "How much market time the tape shows";
-/// The selector's name in the scene.
 pub const WINDOW_SELECTOR_NAME: &str = "Tape window";
 
 /// A flow pane's area, carved: the band, the row of side headers under it and the
@@ -52,7 +47,6 @@ pub struct FlowPaneLayout {
     pub chart: FlowRect,
 }
 
-/// Carve a flow pane spanning these edges.
 #[must_use]
 pub fn flow_pane_layout(left: f32, top: f32, right: f32, bottom: f32) -> FlowPaneLayout {
     flow_pane_layout_scaled(left, top, right, bottom, 1.0)
@@ -136,8 +130,7 @@ pub const TRAIL_CANDLES_MIN_PX: f32 = 20.0;
 
 /// The live strip's column on the trail, `width` wide against the tape's divider,
 /// leaving [`TRAIL_CANDLES_MIN_PX`] of candles right of the chart's `left`: its left
-/// and right edges. Only beside the tape; elsewhere the strip is the gutter's
-/// ([`gutter_strip_px`]).
+/// and right edges. Only beside the tape; elsewhere see [`gutter_strip_px`].
 #[must_use]
 pub fn trail_strip(
     shown: Option<LaneView>,
@@ -168,7 +161,6 @@ pub struct SideParts {
     pub bars: bool,
     pub window: bool,
     pub capsule: bool,
-    /// The room at its left end.
     pub pad_left: f32,
 }
 
@@ -222,7 +214,6 @@ pub const BARS_MIN_PX: f32 = 36.0;
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct SideWidths {
     pub side: f32,
-    /// The header's room at its left end ([`SideParts::pad_left`]).
     pub pad_left: f32,
     pub plate: f32,
     pub bars: f32,
@@ -244,8 +235,7 @@ pub struct SideFit {
 /// The narrow rule of a side header, in the order things go. The trail's: the
 /// word beside the indicators icon, then the plate, then the bars text clips down
 /// to [`BARS_MIN_PX`], then the capsule; the icon and the clipped bars never go.
-/// The tape's: the plate, then the window selector (the tape's menu still sets
-/// the window), then the capsule.
+/// The tape's: the plate, then the window selector, then the capsule.
 #[must_use]
 pub fn side_fit(widths: &SideWidths) -> SideFit {
     let fits = |items: &[f32]| {
@@ -270,10 +260,9 @@ pub fn side_fit(widths: &SideWidths) -> SideFit {
 }
 
 /// A docked capsule's corner in a header ending at `side_right`, spanning
-/// `top..bottom`: against the header's far end, centred above its 1 px rule. A
-/// flow side's header and a time pane's dock it alike. `None` when a short pane
-/// clamped the header below the capsule's height: the capsule goes rather than
-/// rise over the band above or sink into the chart below.
+/// `top..bottom`: against the header's far end, centred above its 1 px rule.
+/// `None` when a short pane clamped the header below the capsule's height: the
+/// capsule goes rather than rise over the band above or sink into the chart.
 #[must_use]
 pub fn docked_capsule_corner(
     side_right: f32,
@@ -289,8 +278,7 @@ pub fn docked_capsule_corner(
 }
 
 /// What a header keeps free at its right end for `side`'s capsule with every
-/// layer in it, the gap before it included: what a time pane's header lays out
-/// around before its capsule paints.
+/// layer in it, the gap before it included.
 #[must_use]
 pub fn docked_reserve_px(side: CapsuleSide) -> f32 {
     let every = |toggle| LayerGlyph {
@@ -331,8 +319,7 @@ pub fn window_label(state: &FlowHeaderState) -> String {
 }
 
 /// The selector's list: the one the tape's menu offers, the window in force
-/// marked. A stored window no preset names is in force with no line marked, and
-/// the selector's own words still say what it is.
+/// marked. A stored window no preset names is in force with no line marked.
 #[must_use]
 pub fn window_options(state: &FlowHeaderState) -> Vec<WindowOption> {
     lane_window_options()

@@ -1,20 +1,9 @@
 //! The live strip: a narrow column between the chart body and the price
-//! gutter showing the forming bar's aggression histogram (Live Edge,
-//! phases 4–5; depth silhouette retired after live use — it only repeated
-//! the heatmap's right edge and buried the histogram).
+//! gutter showing the forming bar's aggression histogram.
 //!
-//! Buys grow rightward from the strip's centre, sells leftward, each bar's
-//! width on the same square-root area rule the bubbles use, normalized by the
-//! forming bar's own biggest bucket. The rows come from the projection's
-//! aggression clusters — the one engine code path — filtered to the forming
-//! bar, so the histogram resets on bar close simply because the new bar has
-//! no clusters yet. It works on any source that streams trades (replay
-//! included); with book capture on, the best bid/ask touch lines mark the
-//! real spread over it.
-//!
-//! This module owns the pure, testable math (bucketing, references, the
-//! histogram); painting lives in `OrderflowView::draw_live_strip`, which
-//! reads the published ladder's best bid/ask and the frame.
+//! Buys grow rightward from the strip's centre, sells leftward, on the bubbles'
+//! square-root area rule, normalized by the forming bar's own biggest bucket.
+//! Pure math only; painting lives in `OrderflowView::draw_live_strip`.
 
 use rust_decimal::Decimal;
 
@@ -33,9 +22,8 @@ pub struct HistogramRow {
     /// Inclusive lower price edge, in the projection's own bucket space.
     pub price_bucket: Decimal,
     /// Price height the row covers from its lower edge — the widest span any
-    /// contributing mark declared. One visual row on a plain tape; a regional
-    /// fold's whole region when the regional fold is on, so a four-row
-    /// region's quantity is never drawn as one row's bar.
+    /// contributing mark declared, so a four-row region's quantity is never drawn
+    /// as one row's bar.
     pub price_span: Decimal,
     /// Summed buy-aggression quantity in the bucket.
     pub buy: Decimal,
@@ -44,8 +32,7 @@ pub struct HistogramRow {
 }
 
 /// Split one mark's quantity into the two sides it actually carries, by its
-/// exact bought quantity: a pie's `f32` share cannot hold a third of a
-/// contract, and the projection carries the exact figure beside it.
+/// exact bought quantity: a pie's `f32` share cannot hold a third of a contract.
 fn split_by_side(cluster: &AggressionPrimitive) -> (Decimal, Decimal) {
     let buy = cluster.buy_quantity.clamp(Decimal::ZERO, cluster.quantity);
     (buy, cluster.quantity - buy)
@@ -56,21 +43,10 @@ fn split_by_side(cluster: &AggressionPrimitive) -> (Decimal, Decimal) {
 /// closed bars and are dropped, which is the whole "resets on close" rule.
 /// Ascending bucket order, deterministic.
 ///
-/// `summarized` says whether the frame's candle marks are bar summaries. When
-/// they are, a print inside the tape's window is deliberately carried twice —
-/// once as a tape mark and once inside its bar's pie — so only the pies are
-/// read here. Summing both would count the same contract twice and quietly
-/// lengthen the newest rows.
-///
-/// `grouping` is the frame's visual row height, and every mark is snapped to
-/// it. The tape clusters at capture resolution while the candles cluster at
-/// the display grouping, so without this one price arrives as two keys and the
-/// strip draws two rows for it, each sized against a width that matches
-/// neither.
-///
-/// A mark spanning several rows — a regional fold, a volume dot many ticks
-/// tall — is one row covering its whole range, never its quantity in the
-/// row of its weighted price, where nothing may have traded.
+/// When `summarized`, the candle marks are bar summaries that carry a tape-window
+/// print twice, so only the pies are read. Every mark is snapped to `grouping`,
+/// the frame's row height, so one price never arrives as two rows; a mark
+/// spanning several rows is one row over its whole range.
 pub fn aggression_rows(
     aggressions: &[AggressionPrimitive],
     bar_open_ms: i64,
@@ -117,12 +93,9 @@ pub fn aggression_rows(
 /// The live strip's rows: the forming bar's aggression per price.
 /// `bar_open_ms` is the forming bar's open (`None` hides the histogram);
 /// `grouping` the row height when no frame is published.
-///
-/// `footprint` is the forming candle's ladder when the candles key no mark
-/// of their own — beside a native tape their dots are drawn from the bars'
-/// footprints and the tape holds only its own window — and the rows are read
-/// from it, the ladder that candle's dot is drawn from. Otherwise the
-/// frame's marks hold the forming bar.
+/// `footprint` is the forming candle's ladder when the candles key no mark of
+/// their own (beside a native tape), and the rows are read from it; otherwise
+/// the frame's marks hold the forming bar.
 #[must_use]
 pub fn forming_rows(
     frame: Option<&HeatmapProjection>,
@@ -147,10 +120,9 @@ pub fn forming_rows(
 }
 
 /// The forming bar's histogram from its footprint, for a pane whose candles
-/// key no aggression mark of their own (beside a native tape, where the
-/// candle dots are drawn from the footprint). Each ladder level is snapped
-/// to `grouping` like a mark; a level wider than a row covers its whole
-/// width. Ascending bucket order, deterministic.
+/// key no aggression mark of their own (beside a native tape). Each ladder level
+/// is snapped to `grouping` like a mark; a level wider than a row covers its
+/// whole width. Ascending bucket order, deterministic.
 #[must_use]
 pub fn footprint_rows(ladder: &BarFootprint, grouping: Decimal) -> Vec<HistogramRow> {
     let width = if grouping > Decimal::ZERO {
@@ -180,8 +152,7 @@ pub fn footprint_rows(ladder: &BarFootprint, grouping: Decimal) -> Vec<Histogram
 }
 
 /// Full-width reference for the histogram: the forming bar's own biggest
-/// single-side bucket, per the "normalized by the bar" rule — the bar's
-/// heaviest price level always reaches full width, whatever its size.
+/// single-side bucket, so the bar's heaviest price level always reaches full width.
 pub fn histogram_reference(rows: &[HistogramRow]) -> Decimal {
     rows.iter()
         .map(|row| row.buy.max(row.sell))

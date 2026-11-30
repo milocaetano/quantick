@@ -1,11 +1,9 @@
 //! Sizing the entry and pricing the protection around it.
 //!
 //! The arithmetic half of the account: how many contracts the capital and
-//! the risk-per-trade setting allow, what the stop and target are worth in
-//! money, where the bracket's two prices land, and the rounding rules the
-//! answers are snapped to. Nothing here reaches a venue and nothing here
-//! draws; an auditor asking "was the stop placed at the right price?" reads
-//! this file for the price and [`super::orders`] for the placement.
+//! the risk-per-trade setting allow, what stop and target are worth in money,
+//! where the bracket's prices land and how they are snapped. Nothing here
+//! reaches a venue or draws; placement is [`super::orders`].
 
 use quantick_engine::Side;
 use quantick_trading::{Bracket, InstrumentMoney, OcoId, OrderIntent, OrderRole, Position};
@@ -17,12 +15,9 @@ use crate::pnl::{PnlBook, PnlSettings};
 use crate::risk_sizing::{self, Capital, InstrumentBook, RiskSettings};
 use crate::route::Route;
 
-/// The risk lock refused an order: what it would have risked, and the risk
-/// per trade it went over, both in the instrument's own currency.
-///
-/// Typed so a caller that is not a person - a bot, the backtest - can branch
-/// on a refusal without reading English; [`Self::sentence`] is the one
-/// wording the ticket's toast and the control plane's error both carry.
+/// The risk lock refused an order: what it would have risked and the risk per
+/// trade it went over, in the instrument's currency. Typed so a non-human caller
+/// can branch without reading English; [`Self::sentence`] is the one wording.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RiskRefusal {
     /// What the order would lose at its stop.
@@ -33,15 +28,6 @@ pub struct RiskRefusal {
 
 impl RiskRefusal {
     /// The refusal as the trader reads it.
-    ///
-    /// The wording the ticket's toast and the control plane's error have
-    /// carried since before the account left `app`. A lost line continuation
-    /// once left a run of spaces before "turn"; the move out of `app` kept
-    /// them byte for byte rather than change a sentence mid-move, and they
-    /// were tidied afterwards, on their own, together with the same accident
-    /// in [`crate::risk_sizing::BudgetRefusal::sentence`]. The tidied wording
-    /// is pinned by `the_refusal_sentence_has_no_stray_spaces`, and
-    /// `no_refusal_sentence_carries_a_run_of_spaces` guards the whole class.
     #[must_use]
     pub fn sentence(&self) -> String {
         format!(
@@ -55,11 +41,7 @@ impl RiskRefusal {
 }
 
 /// The risk surface's three editable halves and the symbol they are read
-/// for, borrowed together.
-///
-/// One borrow and not three calls: an editor that writes the risk, the
-/// capital and the instrument money in one pass needs all three at once,
-/// and three `&mut self` accessors could never be held together.
+/// for, borrowed together: three `&mut self` accessors could never be held at once.
 pub struct RiskEditor<'a> {
     /// The instrument the book entry being edited belongs to.
     pub symbol: &'a str,
@@ -69,26 +51,13 @@ pub struct RiskEditor<'a> {
     pub capital: &'a mut Capital,
     /// What one point of each instrument is worth, by bare symbol.
     pub book: &'a mut InstrumentBook,
-    /// The catalog's money for the symbol: what the block
-    /// shows until the trader declares their own.
+    /// The catalog's money for the symbol, shown until the trader declares their own.
     pub seeded: Option<InstrumentMoney>,
 }
 
 impl PaperAccount {
-    // ------------------------------------------------------------------
-    // Risk, sizing and the bracket an entry carries
-    //
-    // The seam's reason for existing. Every one of these used to reach into
-    // the ticket for the ruler's notch count and the three typed boxes; each
-    // now takes an [`AccountEnv`] instead, and none of them can see a pixel.
-    // ------------------------------------------------------------------
-
-    /// The bracket an entry would carry at this size: the ruler first, then
-    /// the armed strategy, then the ticket's own offsets.
-    ///
-    /// The ruler leads because rolling it is the most recent thing the trader
-    /// did and it is the answer they are looking at. Rolling back to zero puts
-    /// the armed ladder in front again, so neither gesture costs the other.
+    /// The bracket an entry would carry at this size: the ruler first (the most
+    /// recent gesture), then the armed strategy, then the ticket's own offsets.
     pub fn aim_bracket(
         &self,
         side: Side,
@@ -101,9 +70,8 @@ impl PaperAccount {
             return Bracket::whole(Some(stop), Some(target));
         }
         if let Some(strategy) = self.selected_order_strategy() {
-            // A strategy edited into an invalid state falls through to the
-            // plainer sources rather than blocking the trade; the ticket
-            // names the reason beside the selector.
+            // An invalid strategy falls through rather than blocking the trade;
+            // the ticket names the reason beside the selector.
             if let Ok(bracket) = strategy.resolve(side, price, quantity, self.tick()) {
                 return bracket;
             }
@@ -111,8 +79,7 @@ impl PaperAccount {
         ticket
     }
 
-    /// What the risk per trade makes of an entry, and the bracket it would
-    /// rest with.
+    /// What the risk per trade makes of an entry, and the bracket it would rest with.
     pub fn risk_sized(
         &self,
         side: Side,
@@ -164,8 +131,7 @@ impl PaperAccount {
         self.aim_bracket(side, reference, quantity, ticket, env)
     }
 
-    /// The size and bracket an entry takes, or nothing with the reason
-    /// posted to the outbox.
+    /// The size and bracket an entry takes, or nothing with the reason posted.
     pub fn entry_size(
         &mut self,
         side: Side,
@@ -182,10 +148,8 @@ impl PaperAccount {
         if let Some(quantity) = state.derived_quantity() {
             return Some((quantity, resting));
         }
-        // Off, or nothing to size against: the typed quantity still rules,
-        // and a quantity that does not parse complains as it always did -
-        // in the ticket's own words, carried here by the form, after the
-        // route's.
+        // Off, or nothing to size against: the typed quantity rules, and an
+        // unparsable one complains in the ticket's own words, after the route's.
         match env.form.quantity.clone() {
             Ok(quantity) => Some((
                 quantity,
@@ -199,11 +163,8 @@ impl PaperAccount {
         }
     }
 
-    /// Why the lock refuses this intent, when it does.
-    ///
-    /// Reads the intent's *own* protection and quantity rather than the
-    /// ticket's: a named call states what it wants, and the ceiling has to
-    /// be measured against what was actually asked for.
+    /// Why the lock refuses this intent, when it does. Measures the intent's
+    /// *own* protection and quantity, not the ticket's.
     pub fn risk_refusal(&self, intent: &OrderIntent) -> Option<RiskRefusal> {
         if !self.risk.lock || self.risk.basis == risk_sizing::RiskBasis::Off {
             return None;
@@ -225,8 +186,7 @@ impl PaperAccount {
         (risk.amount > budget.amount).then_some(RiskRefusal { risk, budget })
     }
 
-    /// The same refusal as the sentence the trader reads - what the control
-    /// plane answers a refused `trade.order.place` with.
+    /// The refusal as the sentence the trader reads, for a refused `trade.order.place`.
     #[must_use]
     pub fn risk_refusal_for(&self, intent: &OrderIntent) -> Option<String> {
         self.risk_refusal(intent).map(|refusal| refusal.sentence())
@@ -239,23 +199,19 @@ impl PaperAccount {
         self.risk_from_hook
     }
 
-    /// What one trade may lose, and whether the lock stands.
     pub fn risk_settings(&self) -> &RiskSettings {
         &self.risk
     }
 
-    /// Replace the risk per trade. App-wide, like the ticket's other
-    /// settings: a ceiling a trader sets in one tab is one they mean in all.
+    /// Replace the risk per trade. App-wide: a ceiling set in one tab holds in all.
     pub fn set_risk_settings(&mut self, risk: RiskSettings) {
         self.risk = risk;
     }
 
-    /// The declared practice capital, one amount per currency.
     pub fn capital(&self) -> &Capital {
         &self.capital
     }
 
-    /// Replace the declared capital.
     pub fn set_capital(&mut self, capital: Capital) {
         self.capital = capital;
     }
@@ -265,13 +221,11 @@ impl PaperAccount {
         &self.instrument_money
     }
 
-    /// Replace the declared instrument money.
     pub fn set_instrument_money(&mut self, book: InstrumentBook) {
         self.instrument_money = book;
     }
 
-    /// The catalog's money for this account's symbol, whether or not a
-    /// declared record outranks it.
+    /// The catalog's money for this symbol, whether or not a declared one outranks it.
     #[must_use]
     pub fn seeded_money(&self) -> Option<&InstrumentMoney> {
         self.pnl_book().spec(&self.symbol).map(|spec| &spec.money)
@@ -313,8 +267,7 @@ impl PaperAccount {
         }
     }
 
-    /// The risk settings, the capital and the instrument book, borrowed
-    /// together for an editor that writes all three; see [`RiskEditor`].
+    /// The risk settings, capital and instrument book, borrowed together; see [`RiskEditor`].
     pub fn risk_editor(&mut self) -> RiskEditor<'_> {
         RiskEditor {
             symbol: &self.symbol,
@@ -329,19 +282,9 @@ impl PaperAccount {
         }
     }
 
-    /// What actually guards the open position, whatever shape it is in.
-    ///
-    /// The position's own `stop_loss`/`take_profit` answer only the plain
-    /// pair; under a ladder they are `None` and the working legs carry the
-    /// truth. Reading the pair alone left a laddered position drawn as if it
-    /// had no protection at all *and* offering the create-handles of an
-    /// unprotected one - and one drag on those replaces the whole ladder
-    /// with a single level. Folding the legs back into a bracket here means
-    /// every surface downstream sees the same shape for a position that it
-    /// already sees for an order.
-    ///
-    /// Grouped by OCO id, which is what a rung *is*, and walked in placement
-    /// order so the rungs read in the order the trader wrote them.
+    /// What actually guards the open position, whatever shape it is in: under a
+    /// ladder its own `stop_loss`/`take_profit` are `None`, so the working legs are
+    /// folded back into a bracket, grouped by OCO id (a rung) in placement order.
     pub fn position_bracket(&self, position: &Position) -> Bracket {
         let mut parts: Vec<(OcoId, quantick_trading::ExitPart)> = Vec::new();
         for leg in self
@@ -382,12 +325,8 @@ impl PaperAccount {
             .unwrap_or_else(|_| Bracket::whole(position.stop_loss, position.take_profit))
     }
 
-    /// The step an instrument gets before anyone names one.
-    ///
-    /// Half a basis point of the mark, rounded *up* the 1-2-5 ladder to a
-    /// whole number of ticks and never below one. Volatility scales with
-    /// price, so the same fraction gives a wheel that feels the same on an
-    /// instrument quoted at 78,000 and one quoted at 5.
+    /// The step an instrument gets before anyone names one: half a basis point
+    /// of the mark, rounded *up* the 1-2-5 ladder to whole ticks, never below one.
     #[must_use]
     pub fn derived_ruler_step(&self) -> Decimal {
         let tick = self.tick();
@@ -398,8 +337,7 @@ impl PaperAccount {
         if wanted <= tick {
             return tick;
         }
-        // Climb the 1-2-5 ladder in units of a tick until it covers `wanted`,
-        // so the step is always a whole number of ticks a price can land on.
+        // Climb the 1-2-5 ladder in units of a tick until it covers `wanted`.
         let mut multiple = Decimal::ONE;
         loop {
             for rung in [Decimal::ONE, Decimal::TWO, Decimal::from(5)] {
@@ -415,14 +353,9 @@ impl PaperAccount {
         }
     }
 
-    /// Round a pointer price to the precision the tape itself uses (the
-    /// mark's decimal places), so a dragged line lands on a price the
-    /// instrument can actually print.
-    ///
-    /// On a broker route whose instrument tick is known the price lands on
-    /// that grid instead: a dragged stop is wherever the pointer was, and B3
-    /// refuses an off-grid stop or target as "Invalid stops" (10016). The
-    /// simulator keeps the tape's precision.
+    /// Round a pointer price to the mark's precision, so a dragged line lands on
+    /// a price the instrument can print. A broker route with a known tick snaps to
+    /// that grid instead: B3 refuses an off-grid stop or target (10016).
     pub fn snap(&self, price: f64) -> Decimal {
         if let Some(tick) = self.price_tick
             && self.route_kind() != Route::Sim
@@ -435,13 +368,9 @@ impl PaperAccount {
                 .round_dp(tick.scale())
                 .normalize();
         }
-        // The instrument's own precision, learned from the tape - not the
-        // raw scale of the last print. A venue that quotes
-        // `79172.37000000` has a raw scale of eight, and snapping to it put
-        // eight decimals on every level this layer draws: `SL 79026.38465256`
-        // where the instrument trades in cents. The tick is the same one the
-        // ruler and the ladders step in, so every number on this surface
-        // rounds the same way.
+        // The instrument's own precision learned from the tape, not the raw
+        // scale of the last print (`79172.37000000` would put eight decimals
+        // on every level). The ruler and ladders step in the same tick.
         let places = if self.venue.mark_price().is_some() {
             self.tick_scale
         } else {
@@ -453,22 +382,8 @@ impl PaperAccount {
             .normalize()
     }
 
-    /// The preview the pointer and the held key describe this frame;
-    /// `None` hides the overlay. Both keys down at once is ambiguous and
-    /// shows nothing — so a shared binding degrades to "off", never to a
-    /// wrong side.
-    ///
-    /// **The aim is the last claimant on the canvas.** Its target is the
-    /// whole plot, so anything already holding the pixel outranks it: an
-    /// annotation or the canvas chrome (the pane says so), an armed
-    /// placement the trader is in the middle of, an overlay ✕ or bracket
-    /// handle, and this module's own draggable lines. Standing the aim
-    /// *down* rather than merely refusing its press is what keeps the
-    /// promise: no preview means nothing paints, no hand cursor, no place
-    /// — the label can never advertise an order the press will not make.
-    /// One tick of the instrument: the smallest price move its own prints
-    /// can express. Read from the mark the same way [`Self::snap`] reads it,
-    /// so the ruler steps in exactly the units a drag would land on.
+    /// One tick of the instrument, read from the mark as [`Self::snap`] reads it,
+    /// so the ruler steps in the units a drag lands on.
     #[must_use]
     pub fn tick_size(&self) -> Decimal {
         self.tick()
@@ -498,13 +413,7 @@ impl PaperAccount {
     }
 }
 /// The step a notch walks when the trader has named none, as a fraction of
-/// the mark.
-///
-/// Half a basis point: volatility scales with price, so one fraction serves
-/// an instrument quoted at 78,000 and one quoted at 5. It is rounded up the
-/// 1-2-5 ladder to a whole number of ticks, which lands on 5 points for
-/// BTCUSDT near 78,000 and 10 for the mini index near 138,000 — in both
-/// cases a twenty-to-forty point read is four to eight rolls away.
+/// the mark: half a basis point, since volatility scales with price.
 const RULER_DEFAULT_STEP_FRACTION: Decimal = Decimal::from_parts(5, 0, 0, false, 5);
 
 /// Price precision for snapped drags before any print reveals the

@@ -7,11 +7,9 @@ impl LiquidityHistory {
     /// delivered after the tape had reached `reach_ms`; `None` walks to the
     /// newest delivery, as [`Self::aggressions_since`] does.
     ///
-    /// Both ends bisect the running newest timestamp, so a cut an hour back
-    /// costs its own stretch, never the hour after it. A print delivered once
-    /// the tape was already past `reach_ms` is left out, which is why a past
-    /// window reaches one window beyond its end: a print later than that was
-    /// never on the live tape either.
+    /// Both ends bisect the running newest timestamp, so a cut an hour back costs its
+    /// own stretch. A print delivered once the tape was past `reach_ms` is left out: it
+    /// was never on the live tape either.
     pub fn aggressions_between(
         &self,
         from_ms: i64,

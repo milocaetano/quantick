@@ -1,16 +1,11 @@
 //! The pending prints' overlay cells, folded again only where new prints
 //! landed.
 //!
-//! Every frame used to cluster and fold every pending print again. While the
-//! worker keeps up that is a few hundred prints; while it lags, every second
-//! of lag adds about ten thousand WIN prints at 50x, and the frame paid a
-//! microsecond for each of them. A native cell's fold reads only its own
-//! key's prints and published cell ([`fold_dots`] folds each key alone, in
-//! an order of its own), so [`OverlayCells`] keeps each key's prints and
-//! folded cell, and a frame folds again only the keys its new prints touch.
-//! Anything else that could change a cell — another publication, a
-//! receipt, another grid or window, a lane start or horizon moving back —
-//! folds them all again, as before.
+//! A native cell's fold reads only its own key's prints and published cell
+//! ([`fold_dots`] folds each key alone), so [`OverlayCells`] keeps each key's
+//! prints and folded cell and a frame refolds only the keys its new prints
+//! touch. Another publication, a receipt, another grid or window, or a lane
+//! start or horizon moving back refolds them all.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -24,8 +19,7 @@ use crate::grouping::EffectiveGrouping;
 use crate::history::Aggression;
 use crate::interaction::{AggressionCluster, cluster_aggressions, cluster_order, sort_clusters};
 
-/// What the cells were folded against: a cell folded under anything else
-/// is another cell.
+/// What the cells were folded against.
 #[derive(Clone)]
 struct Basis {
     published: Arc<HeatmapProjection>,
@@ -49,8 +43,8 @@ impl Basis {
     }
 }
 
-/// One native key's pending prints, each its own raw cluster in the order
-/// the complete fold reads them, and the cell they fold into.
+/// One native key's pending prints (raw clusters, in the complete fold's
+/// order) and the cell they fold into.
 #[derive(Default)]
 struct KeyCells {
     prints: Vec<AggressionCluster>,
@@ -62,12 +56,10 @@ pub(super) struct OverlayCells {
     basis: Basis,
     from_ms: i64,
     evicted_through_ms: Option<i64>,
-    /// The newest pending ordinal read.
     through: u64,
     keys: BTreeMap<(i64, Decimal), KeyCells>,
 }
 
-/// Where one frame's overlay is folded, and what it reads.
 pub(super) struct OverlayFrame<'a> {
     pub(super) published: &'a Arc<HeatmapProjection>,
     pub(super) facts: &'a TapeFacts,
@@ -93,7 +85,6 @@ impl OverlayFrame<'_> {
         window_start(timestamp_ms, self.dots.tape_window_ms)
     }
 
-    /// A pending print's native key.
     fn key(&self, print: &AggressionCluster) -> (i64, Decimal) {
         let width = self.native.bucket_width;
         (
@@ -102,7 +93,6 @@ impl OverlayFrame<'_> {
         )
     }
 
-    /// Whether the tape reads a cell in `window` at all.
     fn reads(&self, window: i64) -> bool {
         window >= self.from_ms
             && self
@@ -110,7 +100,6 @@ impl OverlayFrame<'_> {
                 .is_none_or(|horizon| window > horizon)
     }
 
-    /// The published cell of `key`, which the key's prints fold onto.
     fn published_cell(&self, (start, bucket): (i64, Decimal)) -> Option<&AggressionCluster> {
         if !self.reads(start) {
             return None;
@@ -162,11 +151,9 @@ impl OverlayCells {
                 through: 0,
                 keys: BTreeMap::new(),
             });
-        // A lane start or horizon that moved on drops whole keys: every
-        // print of a key shares its window.
+        // A lane start or horizon that moved on drops whole keys.
         cells.keys.retain(|(window, _), _| frame.reads(*window));
-        // A lane start that moved back reaches prints already read and left
-        // out: they are read again, as the complete overlay reads them.
+        // A lane start that moved back rereads prints already left out.
         let reached = cells.from_ms;
         let returning = trades
             .iter()

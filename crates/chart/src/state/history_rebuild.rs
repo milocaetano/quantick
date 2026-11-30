@@ -73,9 +73,8 @@ impl HistoryRebuild {
 pub(super) fn rebuild_until(state: &mut ChartState, mut cancelled: impl FnMut() -> bool) -> bool {
     state.readings_held = false;
     let mut builder = state.spec.build();
-    // Readings first, prints after: the builder joins each print to the
-    // newest reading strictly before it, so the order between the two
-    // streams is immaterial as long as every reading is in hand.
+    // Readings first, prints after: the builder joins each print to the newest
+    // reading strictly before it, so only having every reading in hand matters.
     seed_deal_counter(&mut *builder, &state.deal_samples);
     let mut bars = Vec::new();
     let mut boundary = None;
@@ -97,8 +96,7 @@ pub(super) fn rebuild_until(state: &mut ChartState, mut cancelled: impl FnMut() 
             boundary = Some(first + late);
         }
     }
-    // Backfill covered every retained trade (no live yet): boundary is the
-    // end of the bar list.
+    // Backfill covered every retained trade (no live yet): boundary is the bar list's end.
     if state.backfill_done && boundary.is_none() {
         boundary = Some(bars.len());
     }

@@ -18,9 +18,8 @@ impl ViewportBubbleScale {
             .then_some(self)
     }
 
-    /// A common, reversible presentation factor. It responds continuously to
-    /// either axis, approaching the configured envelope without a hard zoom step.
-    /// No remembered camera, grouping scale or elapsed time enters this rule.
+    /// A common, reversible presentation factor, continuous in either axis. No
+    /// remembered camera, grouping scale or elapsed time enters this rule.
     #[must_use]
     pub fn radius_gain(self, px_per_x: f64, px_per_price: f64) -> f32 {
         if self.sanitized().is_none()

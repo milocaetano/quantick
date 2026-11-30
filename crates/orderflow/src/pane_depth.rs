@@ -17,9 +17,8 @@ pub(crate) struct CachedDepthPreview {
 impl CachedDepthPreview {
     /// The frame to draw `published` as at `now_ms`: the publication itself
     /// while its book is current ([`book_is_current`]), else the same frame
-    /// with [`VisibleOrderflow::current_book_live`] cleared. O(1): one check
-    /// of the publication's one book source, and at most one shallow copy
-    /// per publication that shares every cell, mark and gap.
+    /// with [`VisibleOrderflow::current_book_live`] cleared. O(1): at most one shallow
+    /// copy per publication.
     ///
     /// `now_ms` is the pane's market clock, anchored by market timestamps and
     /// advanced by monotonic elapsed time (or replay position), never wall

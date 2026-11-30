@@ -1,18 +1,9 @@
 //! Time-axis labels the way TradingView writes them: round instants a steady
-//! distance apart, each written as little as it takes.
-//!
-//! A step is chosen from a ladder of round durations — the smallest whose
-//! labels stand at least [`TIME_MARK_SPACING_PX`] apart at the chart's zoom —
-//! and a bar is labelled where its open crosses into a new step. What it
-//! crossed decides the text: a new year writes the year, a new month its
-//! name, a new day the day number alone, and anything else the clock as
-//! `HH:MM` (`HH:MM:SS` only when the step itself is under a minute). Labels
-//! that would touch give way to the more important one, so a day change is
-//! never hidden by the hour beside it.
-//!
-//! Pure: bar positions and open times in, labels out. Bars cut by ticks,
-//! volume or dollars open at irregular instants and work the same way; the
-//! step comes from the average pace across the view.
+//! distance apart, each written as little as it takes. A step is the smallest
+//! round duration whose labels stand at least [`TIME_MARK_SPACING_PX`] apart;
+//! what a bar's open crossed decides the text (year, month, day, else the
+//! clock), and touching labels give way to the weightier one. Pure: bar
+//! positions and open times in, labels out.
 
 use quantick_civil::{CivilDate, DAY_MS, TzOffset, month_abbr};
 
@@ -33,11 +24,8 @@ const HOUR_MS: i64 = 60 * MINUTE_MS;
 pub enum TimeStep {
     /// A whole divisor of a day, in milliseconds, aligned on local midnight.
     Clock(i64),
-    /// Whole days.
     Days(i64),
-    /// Whole months.
     Months(i64),
-    /// Whole years.
     Years(i64),
 }
 
@@ -114,7 +102,6 @@ pub enum MarkWeight {
     Year,
 }
 
-/// One label on the time axis.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TimeMark {
     /// The bar slot it labels.
@@ -227,10 +214,8 @@ fn text_at(before: i64, at: i64, tz: TzOffset, step: TimeStep) -> (String, MarkW
 }
 
 /// The sample a calendar chart's time labels are measured by, or `None`
-/// below a day, where the clock time is the label.
-///
-/// A daily, weekly or monthly bar opens at 00:00 UTC, so a clock time says
-/// nothing about it: every label would read the same. The date does.
+/// below a day, where the clock time is the label: a daily, weekly or
+/// monthly bar opens at 00:00 UTC, so only the date says anything.
 #[must_use]
 pub fn calendar_label_sample(interval_ms: i64) -> Option<&'static str> {
     if interval_ms < quantick_engine::time_bucket::DAY_MS {
@@ -245,13 +230,11 @@ pub fn calendar_label_sample(interval_ms: i64) -> Option<&'static str> {
     )
 }
 
-/// The time label of a bar opening at `open_ms` on a calendar chart: the
-/// UTC bucket it was cut in — a day or week as `07 Oct`, written as its year
-/// where the year changes from the bar labelled before it (`previous_ms`), a
-/// month as `Oct 2026`, and several months as the year. In UTC rather than
-/// the display zone because the buckets are UTC days: the label names the
-/// bucket, and a zone west of UTC would otherwise name the day before it.
-/// `None` below a day.
+/// The time label of a bar opening at `open_ms` on a calendar chart: the UTC
+/// bucket it was cut in (a day or week as `07 Oct`, or its year where the year
+/// changes from `previous_ms`; a month as `Oct 2026`; several months as the
+/// year). UTC because the buckets are UTC days: a zone west of UTC would name
+/// the day before. `None` below a day.
 #[must_use]
 pub fn fmt_calendar_label(
     open_ms: i64,
@@ -274,7 +257,6 @@ pub fn fmt_calendar_label(
             None if previous_ms.is_some_and(|previous| date(previous).ymd().0 != year) => {
                 format!("{year:04}")
             }
-            // `07 Oct`: the day, then the month's abbreviation.
             None => day.short(),
         },
     )
@@ -305,13 +287,11 @@ pub fn calendar_marks(
         .collect()
 }
 
-/// The time strip's labels for `bars` on a strip spanning `left..right`,
-/// each `width_of` its text wide: a chart cut at a day or longer
-/// (`interval_ms`) writes its UTC buckets' dates every few bars, as many as
-/// `px_per_bar` leaves room for; an intraday chart writes TradingView's
-/// round instants ([`time_marks`]). Only labels whose whole text fits are
-/// kept: one centred a few pixels from the end drew its other half over the
-/// gutter.
+/// The time strip's labels for `bars` on a strip spanning `left..right`, each
+/// `width_of` its text wide: a chart cut at a day or longer (`interval_ms`)
+/// writes its UTC buckets' dates every few bars, as many as `px_per_bar` leaves
+/// room for; an intraday chart writes TradingView's round instants
+/// ([`time_marks`]). Only labels whose whole text fits are kept.
 #[must_use]
 pub fn strip_marks(
     bars: &[BarAt],

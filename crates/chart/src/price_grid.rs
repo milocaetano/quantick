@@ -1,10 +1,8 @@
 //! Price gridlines spaced by room on screen rather than by a fixed count.
 //!
-//! A fixed ask of eight lines spreads them over whatever height the chart
-//! has, so a tall chart gets tall cells. TradingView instead keeps its price
-//! lines a steady distance apart: the smallest round step whose lines stand
-//! at least a given number of pixels apart, from 1, 2, 2.5, 4 and 5 times a
-//! power of ten. Its cells come out about twice as wide as they are tall.
+//! The step is the smallest round one whose lines stand at least a given
+//! number of pixels apart, from 1, 2, 2.5, 4 and 5 times a power of ten, so a
+//! tall chart gets more lines rather than taller cells.
 
 /// Multipliers of a power of ten a step may take, smallest first. Each is at
 /// most twice the one before, so the spacing chosen stays under twice the floor.

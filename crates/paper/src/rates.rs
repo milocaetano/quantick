@@ -1,17 +1,9 @@
-//! Money in another currency: only on request, always labelled, never
-//! guessed.
+//! Money in another currency: only on request, always labelled, never guessed.
 //!
-//! A merged report converts each trade's money into one currency at the
-//! rate of the civil day it closed on. The rate comes through
-//! [`RateSource`] — "one `from` is worth how much `to` on day `D`" — read
-//! from the local rates store ([`quantick_trading::rates::RateStore`]), which
-//! the feed side fills and this crate only ever reads. Which codes count as
-//! one currency (USDT and USDC as USD) and which pairs exist are the
-//! instrument catalog's `[currencies]` and `[[rates]]`, never code.
-//!
-//! A stored pair converts both ways: USDT→BRL at 5.80 is BRL→USDT at 1/5.80.
-//! A day with no stored rate has none — no neighbour is borrowed — and the
-//! caller lists what it could not convert.
+//! A merged report converts each trade's money at the rate of the civil day it
+//! closed on, read through [`RateSource`] from the local store the feed side fills.
+//! A stored pair converts both ways; a day with no stored rate has none, and no
+//! neighbour is borrowed.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

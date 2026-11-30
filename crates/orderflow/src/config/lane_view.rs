@@ -1,14 +1,10 @@
 //! The flow pane's three views, a layer over the lane's two switches.
 //!
-//! The pane shows the candles and the tape side by side, the candles alone or
-//! the tape alone. The screen calls the candles side the Trail. [`LaneView`] is
-//! not a third switch: it is the lane's `enabled` and `tape_only` read together,
-//! so nothing can disagree with them, and it is the one state: a side closed by
-//! dragging the divider to its edge is this same view.
-//!
-//! Beside the candles has one door, [`LiveLaneStyle::open_beside`], at the default
-//! width. Only a hand on the rail or a share set on purpose opens at another
-//! ([`LiveLaneStyle::show_by_hand`]).
+//! The screen calls the candles side the Trail. [`LaneView`] is not a third
+//! switch: it is the lane's `enabled` and `tape_only` read together, and a side
+//! closed by dragging the divider is this same view. Beside the candles has one
+//! door, [`LiveLaneStyle::open_beside`], at the default width; only a hand opens
+//! at another ([`LiveLaneStyle::show_by_hand`]).
 
 use super::lane::{DEFAULT_LIVE_LANE_SHARE, LiveLaneStyle};
 use super::lane_fold::LaneFold;
@@ -29,12 +25,10 @@ pub enum LaneView {
 pub enum LaneSide {
     /// The candles side.
     Trail,
-    /// The prints as they arrive.
     Tape,
 }
 
 impl LaneView {
-    /// Whether this view shows `side`.
     #[must_use]
     pub fn shows(self, side: LaneSide) -> bool {
         match (self, side) {
@@ -125,10 +119,8 @@ impl LiveLaneStyle {
     }
 
     /// Show `view`, the one write every door but a hand's goes through; answers
-    /// whether the view changed. A view already showing writes nothing, so a
-    /// `tape_only` a preset saved with the tape off stays and the preset reads
-    /// unedited. Moving to candles only clears `tape_only`, so the tape's own
-    /// switch brings back a tape beside the candles.
+    /// whether the view changed. A view already showing writes nothing; moving
+    /// to candles only clears `tape_only`.
     pub fn set_view(&mut self, view: LaneView) -> bool {
         if view == LaneView::Beside {
             self.open_beside()
@@ -138,9 +130,8 @@ impl LiveLaneStyle {
     }
 
     /// Move beside the candles at the default width: the one door every way back
-    /// but a hand's takes, however the side closed, the market's hold included. A
-    /// pane already showing beside the candles stays where it is. It stands the hold
-    /// down, or the hold would take straight back what was opened.
+    /// but a hand's takes. A pane already beside stays where it is. Stands the
+    /// market's hold down, or the hold would take straight back what was opened.
     pub fn open_beside(&mut self) -> bool {
         let released = self.market_held();
         if !self.write_view(LaneView::Beside) && !released {

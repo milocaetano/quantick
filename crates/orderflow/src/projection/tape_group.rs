@@ -2,13 +2,9 @@
 //! collision merge that decides which groups become one.
 //!
 //! A group's mark is always [`combine_tape_facts`] over its facts in key
-//! order, and a merge must keep it so. Refolding every fact of every merged
-//! group made each closed window cost the whole frontier's facts, which on a
-//! wide WIN tape held a whole-window reread for tens of seconds. So a merge
-//! reads only each group's moments ([`GroupDisc`]), a group that merged with
-//! nothing is kept as it is, and a group whose facts all follow another's
-//! continues that group's fold instead of starting it again: the same fold,
-//! step for step, so the same bytes.
+//! order. A merge reads only each group's moments ([`GroupDisc`]), keeps a
+//! lone group as it is, and lets a group whose facts all follow another's
+//! continue that fold: the same fold step for step, so the same bytes.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap};
@@ -35,16 +31,13 @@ pub(super) struct Group {
     // Native keys survive venue trade-ID restarts. Keeping their exact facts
     // also permits a late execution or canonical eviction to update one group.
     pub(super) sources: BTreeMap<NativeKey, AggressionPrimitive>,
-    /// The quantity-weighted mean time of the facts, from the mark.
     mean_ms: Decimal,
-    /// Where the last merge placed the group, which the next one usually
-    /// places it at again.
+    /// Where the last merge placed the group, usually reused by the next.
     placed: Placement,
 }
 
-/// Where one merge placed a group: its price's height in the merge's price
-/// window, which every window of one pass shares, and the radius the full
-/// size it was sized against gave it.
+/// Where one merge placed a group: its height in the merge's price window and
+/// its radius at the full size it was sized against.
 #[derive(Debug, Clone, Copy, Default)]
 struct Placement {
     y: Option<(PriceWindow, f64)>,
@@ -98,9 +91,9 @@ impl Group {
     }
 
     pub(super) fn retained_at(&self, now_ms: i64, window_ms: i64) -> bool {
-        // An expired aggregate still consumes its later native members until
-        // they leave the input. Retain their facts so a genuine late update
-        // can move the complete group's mean back into view without duplication.
+        // An expired aggregate keeps its later native members until they leave
+        // the input, so a late update can move its mean back into view without
+        // duplication.
         self.visible_at(now_ms, window_ms)
             || self
                 .sources
@@ -122,8 +115,7 @@ impl Group {
     }
 
     pub(super) fn reference_quantity(&self, opening_bursts: &[i64]) -> Decimal {
-        // Without a fact in an opening window the sum below is the fold's
-        // own quantity, addend for addend.
+        // Without a burst fact the sum below equals the fold's own quantity.
         if !self.bursting(opening_bursts) {
             return self.mark.quantity;
         }
@@ -181,10 +173,8 @@ impl Group {
             .expect("a group has native facts")
     }
 
-    /// [`Group::of`] over every member's facts. When the members' facts
-    /// follow one another in key order, the first member's fold goes on
-    /// over the rest, which is that fold itself; interleaved members are
-    /// folded again from their facts.
+    /// [`Group::of`] over every member's facts: members in key order continue
+    /// the first member's fold; interleaved members are refolded from facts.
     pub(super) fn merge(mut members: Vec<Self>) -> Self {
         members.sort_by_key(Self::first_key);
         if in_key_order(&members) {
@@ -200,8 +190,7 @@ impl Group {
         Self::of(sources)
     }
 
-    /// The mark and exact price moment [`Group::merge`] would give `members`,
-    /// read without taking them apart.
+    /// The mark and exact price moment [`Group::merge`] would give `members`.
     fn merged_mark(members: &[&Self]) -> (AggressionPrimitive, Decimal) {
         let mut members = members.to_vec();
         members.sort_by_key(|group| group.first_key());
@@ -228,8 +217,8 @@ impl Group {
         (mark, price_quantity)
     }
 
-    /// This group with the facts of `later`, groups in key order after it
-    /// and after each other, folded on as [`combine_tape_facts`] folds them.
+    /// This group with the facts of `later` (in key order after it), folded on
+    /// as [`combine_tape_facts`] folds them.
     fn followed_by(self, later: impl Iterator<Item = Self>) -> Self {
         let Self {
             mark,
@@ -265,22 +254,19 @@ pub(super) fn visible(
     timestamp_quantity >= Decimal::from(now_ms.saturating_sub(window_ms)) * quantity
 }
 
-/// A group as the collision merge reads it: where it sits in the merge's
-/// frame, how much it holds, and which groups it has absorbed. It moves as
-/// [`TapeMoment`] moves a whole mark, on exactly the same moments.
+/// A group as the collision merge reads it; it moves as [`TapeMoment`] moves
+/// a whole mark, on exactly the same moments.
 struct GroupDisc {
     x: f64,
     y: f64,
     quantity: Decimal,
     reference_quantity: Decimal,
-    /// The quantity-weighted positions once the disc has absorbed another;
-    /// until then they are its own position times its quantity.
+    /// Quantity-weighted positions once the disc has absorbed another.
     x_quantity: Option<Decimal>,
     y_quantity: Option<Decimal>,
     at_now: bool,
     agg_id: u64,
     first_timestamp_ms: i64,
-    /// The radius at the full size of this serial, and that size.
     radius_cache: Option<(u64, Decimal, f32)>,
     /// A lone group's radius from the last merge, used only against the very
     /// same full size, digit for digit.
@@ -352,8 +338,7 @@ impl MergeDisc for GroupDisc {
         _lane: &LiveLaneStyle,
         full: Full,
     ) -> f32 {
-        // Every group is a live mark of a native tape, which
-        // [`DotSizing::radius`] sizes by quantity alone.
+        // Every group is a native tape live mark, sized by quantity alone.
         if let Some((serial, _, radius)) = self.radius_cache
             && serial == full.serial
         {
@@ -390,10 +375,8 @@ impl MergeDisc for GroupDisc {
 }
 
 /// Which of `groups` merge, as the output's members in output order; `None`
-/// where the merge passes them through as they are. The existing geometric
-/// merger operates on indivisible retained groups: each is placed in a frame
-/// spanning just these groups, and temporary local IDs identify them, never a
-/// venue's reused IDs.
+/// where all pass through. Each group is placed in a frame spanning just these
+/// groups and identified by a temporary local ID, never a venue's reused IDs.
 fn merge_plan(
     groups: &[&Group],
     view: TapeDotView,
@@ -559,16 +542,14 @@ pub(super) fn merge_groups(
         .collect()
 }
 
-/// One dot the preview draws: its mark, and its volume eligible for the
-/// automatic reference when opening bursts are kept out of scale.
+/// One dot the preview draws, with its reference-eligible volume.
 pub(super) struct PreviewDot {
     pub(super) mark: AggressionPrimitive,
     pub(super) reference_quantity: Decimal,
 }
 
 /// The frontier and the forming windows as this frame draws them, merged at
-/// `now_ms` without taking a retained group apart: the frontier keeps its
-/// groups for the windows still to close.
+/// `now_ms` without taking a retained group apart.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn preview_groups(
     groups: &[&Group],
@@ -607,9 +588,7 @@ pub(super) fn preview_groups(
 }
 
 /// [`Group::reference_quantity`] of the group [`Group::merge`] would give
-/// `members` (the same sum, over the same facts in the same order); `None`
-/// where no fact is in an opening window, and the sum is the group's own
-/// quantity.
+/// `members`; `None` where no fact is in an opening window.
 fn merged_reference_quantity(members: &[&Group], opening_bursts: &[i64]) -> Option<Decimal> {
     if !members.iter().any(|group| group.bursting(opening_bursts)) {
         return None;
@@ -629,11 +608,9 @@ fn merged_reference_quantity(members: &[&Group], opening_bursts: &[i64]) -> Opti
 }
 
 /// The settled half of the reference a closing window's merge starts from,
-/// kept across one pass over the windows: the largest eligible and factual
-/// quantity among the settled groups still in view. The pass's clock only
-/// moves on, so a group that left the view is popped once and never read
-/// again, and ties go to the later group, as a fold over the settled groups
-/// in order leaves them.
+/// kept across one pass: the largest eligible and factual quantity among
+/// settled groups still in view. The pass's clock only moves on, so a group
+/// that left the view is popped once; ties go to the later group.
 #[derive(Default)]
 pub(super) struct SettledReference {
     eligible: BinaryHeap<Held>,
@@ -642,8 +619,7 @@ pub(super) struct SettledReference {
     held: usize,
 }
 
-/// One settled group's value, with the moments that say whether it is still
-/// in view.
+/// One settled group's value, with the moments that say whether it is in view.
 struct Held {
     value: Decimal,
     index: usize,
@@ -675,9 +651,8 @@ impl Ord for Held {
 
 impl SettledReference {
     /// The reference a merge at `(now_ms, window_ms)` starts from over
-    /// `settled`,
-    /// which only grew since the last call, and `candidates`: the largest
-    /// eligible quantity in view, else the largest factual one.
+    /// `settled` (which only grows between calls) and `candidates`: the
+    /// largest eligible quantity in view, else the largest factual one.
     pub(super) fn minimum_full(
         &mut self,
         settled: &[Group],

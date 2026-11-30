@@ -1,7 +1,6 @@
 //! A pane's own tape, apart from its worker: the market clock the host
 //! supplies, and the prints the pane draws on the frame they arrive, before
 //! the worker publishes them. Heavy book history stays on the worker.
-//!
 //! Told the time, never reads it: the host hands in its monotonic instant or
 //! the replay's position ([`PaneTape::follow_live`], [`PaneTape::follow_replay`]).
 //! What the worker must hear is returned, never sent from here.
@@ -41,15 +40,13 @@ pub struct PaneTape {
     /// Nothing is coming: the window stops short of the clock, which runs on.
     hold: Option<TapeHold>,
     pending: PendingTape,
-    /// The overlay frame last completed, while unpublished prints are drawn.
     frame: Option<Arc<VisibleOrderflow>>,
     depth: depth::CachedDepthPreview,
 }
 
 impl PaneTape {
     /// The lane's market clock. Only the native tape advances between market
-    /// events; ordinary lanes keep their event-anchored clock, BTC's
-    /// included.
+    /// events; ordinary lanes keep their event-anchored clock.
     #[must_use]
     pub fn lane_now_ms(&self, native_tape: bool) -> Option<i64> {
         if native_tape {

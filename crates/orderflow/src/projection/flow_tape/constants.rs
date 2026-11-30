@@ -1,5 +1,5 @@
 //! Tunable limits of the FLOW tape: worker bounds, merge reach, region
-//! support and streaming cadence. One place for later config wiring.
+//! support and streaming cadence.
 
 /// Retained worker cache bound, in executions, independent of per-frame
 /// source admission. The readback reports missing coverage if a larger
@@ -99,10 +99,8 @@ pub const PEAK_PROFILE_MAX_ROWS: usize = 4_096;
 /// The smoothing sigma, in pixels, as a share of the look's full-size
 /// radius. The profile's rows are the smallest power-of-two multiple of the
 /// tape's tick at least this tall at the held price scale, and two equal
-/// peaks stay two only past two sigma apart. At the mini index's default
-/// scale (about a point a pixel, an 18 px radius) a row stays the native
-/// 5-point tick, as the approved prototype read it; zooming price out
-/// coarsens the rows, so peaks the screen would pile become one mass.
+/// peaks stay two only past two sigma apart. Zooming price out coarsens the
+/// rows, so peaks the screen would pile become one mass.
 pub const PEAK_SIGMA_RADIUS_SHARE: f64 = 0.2;
 
 /// The most times the tick doubles into a profile row: a row of 2^40 ticks

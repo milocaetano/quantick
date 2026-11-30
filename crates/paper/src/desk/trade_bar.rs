@@ -1,9 +1,8 @@
 //! What the toolbar's TRADE group says this frame, decided in one read.
 //!
-//! The faces, hovers, the close label and the reason the group is locked
-//! all hang on the same size and the same risk read. Taking that read once
-//! here keeps the toolbar from asking the risk sizer once per string, and
-//! keeps the entries and the reverse locked by the one rule.
+//! The faces, hovers, the close label and the lock reason all hang on the
+//! same size and risk read, taken once here so entries and reverse are locked
+//! by one rule.
 
 use quantick_engine::Side;
 
@@ -11,16 +10,14 @@ use super::Desk;
 use super::ticket::{ENTRY_FACE_MAX_CHARS, entry_face, entry_label};
 use crate::PaperAccount;
 
-// The toolbar paints these widths; they live here so the reserved width
-// is decided beside the faces that must fit it.
+// The toolbar paints these widths; they live beside the faces that fit them.
 /// One TRADE button's own horizontal padding, in pixels.
 const TRADE_BUTTON_PAD_PX: f32 = 16.0;
 /// Estimated width of one strong glyph in a TRADE button, in pixels: upper
 /// case and digits, wider than the average label glyph.
 const TRADE_GLYPH_PX: f32 = 8.0;
-/// The one width both entry buttons wear, in every position state: room
-/// for the longest face the paper desk ever writes
-/// ([`ENTRY_FACE_MAX_CHARS`](super::ticket::ENTRY_FACE_MAX_CHARS)), so a press lands where it landed flat.
+/// The one width both entry buttons wear, in every position state, so a press
+/// lands where it landed flat.
 pub const TRADE_ENTRY_WIDTH_PX: f32 =
     TRADE_BUTTON_PAD_PX + ENTRY_FACE_MAX_CHARS as f32 * TRADE_GLYPH_PX;
 /// Gap between two TRADE buttons, in pixels.
@@ -34,13 +31,10 @@ pub const TRADE_CLOSE_WIDTH_PX: f32 =
     TRADE_BUTTON_PAD_PX + TRADE_CLOSE_FACE_CHARS as f32 * TRADE_GLYPH_PX;
 /// The reverse button's face.
 pub const TRADE_REVERSE_LABEL: &str = "Reverse";
-/// The reverse button's fixed width.
 pub const TRADE_REVERSE_WIDTH_PX: f32 =
     TRADE_BUTTON_PAD_PX + TRADE_REVERSE_LABEL.len() as f32 * TRADE_GLYPH_PX;
-/// TRADE's width in the collapse plan: the entry pair and the open-state
-/// close and reverse, reserved flat too. Opening or closing a position then
-/// never changes what folds, so nothing left of TRADE - and nothing in it -
-/// moves when a fill lands.
+/// TRADE's width in the collapse plan: the entry pair plus close and reverse,
+/// reserved even flat, so nothing moves when a fill lands.
 pub const W_TRADE: f32 =
     2.0 * TRADE_ENTRY_WIDTH_PX + TRADE_CLOSE_WIDTH_PX + TRADE_REVERSE_WIDTH_PX + 3.0 * TRADE_GAP_PX;
 
@@ -66,9 +60,7 @@ pub struct TradeBar {
     /// Why the entries and the reverse are off, when they are: no market
     /// yet, or the risk lock's own sentence. `None` enables them.
     pub blocked: Option<String>,
-    /// The buy button.
     pub buy: EntryTexts,
-    /// The sell button.
     pub sell: EntryTexts,
     /// `Close 1 LONG` while a position is open; `None` removes the close
     /// and the reverse buttons.
@@ -93,18 +85,15 @@ impl TradeBar {
 /// toolbar, the Trading panel and the chart HUD paint.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PositionActions {
-    /// Why Reverse is off, when it is. It opens the other side, so it is an
-    /// entry and is held by whatever holds one ([`TradeBar::blocked`]): a
-    /// parked broker venue, no market yet, the risk lock.
+    /// Why Reverse is off, when it is: it opens the other side, so whatever holds
+    /// an entry holds it ([`TradeBar::blocked`]).
     pub reverse_block: Option<String>,
-    /// Close, Close 50% and Flatten: they only take exposure off, so nothing
-    /// that holds an entry holds them - a parked broker venue still answers
-    /// the trader's hand. `false` only while flat.
+    /// Close, Close 50% and Flatten only take exposure off, so nothing that holds
+    /// an entry holds them. `false` only while flat.
     pub exits: bool,
 }
 
 impl PositionActions {
-    /// Whether Reverse may be pressed.
     #[must_use]
     pub fn reverse_ready(&self) -> bool {
         self.reverse_block.is_none()
@@ -148,9 +137,8 @@ impl Desk {
         }
     }
 
-    /// The TRADE group's words, from one risk read. `reverse_key` is the
-    /// reverse shortcut as the host spells it (`Shift+R`), named once where
-    /// the key is bound.
+    /// The TRADE group's words, from one risk read. `reverse_key` is the reverse
+    /// shortcut as the host spells it (`Shift+R`).
     #[must_use]
     pub fn trade_bar(&self, account: &PaperAccount, reverse_key: &str) -> TradeBar {
         let (state, locked) = self.risk_report(account);

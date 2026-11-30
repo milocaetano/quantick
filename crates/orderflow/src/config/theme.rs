@@ -4,11 +4,8 @@ pub use super::palette::PaletteChoice;
 use super::{BubbleStyle, HeatmapConfig, HeatmapTheme, LiveLaneStyle};
 use quantick_orderbook::BookSide;
 
-// A perceptually smoother Bookmap-style thermal ramp. It keeps the signature
-// deep-blue → cyan low end but restores the green and orange phases the classic
-// Bookmap heatmap passes through, so adjacent liquidity magnitudes stay
-// distinguishable instead of collapsing into one cyan-to-yellow jump. The floor
-// is pure black so quiet levels fade cleanly into the canvas.
+// Bookmap-style thermal ramp with green and orange phases, so adjacent
+// magnitudes stay distinguishable; the black floor fades quiet levels out.
 const BOOKMAP_RAMP: [ColorStop; 9] = [
     ColorStop::new(0.00, [0, 0, 0]),
     ColorStop::new(0.09, [4, 10, 40]),
@@ -54,8 +51,6 @@ pub struct OrderflowRenderStyle {
     pub edge_glow: f32,
     /// Every user-owned bubble choice, straight from the settings panel.
     pub bubbles: BubbleStyle,
-    /// The live lane's own choices: how wide the reserved band is, how its
-    /// prints cluster, and how much bigger their bubbles read.
     pub live_lane: LiveLaneStyle,
     /// How volume dots are sized on this screen: each dot's cell and its
     /// pane's full size. `None` draws the style's radii on the typed scale.
@@ -72,39 +67,25 @@ pub struct OrderflowRenderStyle {
     pub depth_layer: bool,
     /// Whether the aggression layer is active over the candles.
     pub aggression_layer: bool,
-    /// Whether the L2 depth layer is active on the tape.
-    ///
-    /// The two panes are switched apart because they are read apart: the
-    /// compressed history answers "where has size been resting", the rolling
-    /// tape answers "what is resting there right now". A trader clearing the
-    /// candles to read structure is not thereby asking to lose the book where
-    /// the book is being watched.
+    /// Whether the L2 depth layer is active on the tape, switched apart from
+    /// the candles' because the two panes are read apart.
     pub lane_depth_layer: bool,
     /// Whether the aggression layer is active on the tape. Same reasoning as
     /// [`lane_depth_layer`](Self::lane_depth_layer).
     pub lane_aggression_layer: bool,
     /// Per-layer display switches, mirroring the config flags. The projection
-    /// no longer filters the aggression primitives — several surfaces read
-    /// them — so for those two switches this is where the decision is made
-    /// in the renderer; for the rest the renderer's job is
-    /// keeping the legend honest about which layers can draw.
+    /// does not filter the aggression primitives, so the renderer decides the
+    /// two aggression switches; the rest keep the legend honest.
     pub show_liquidity: bool,
-    /// See [`show_liquidity`](Self::show_liquidity).
     pub show_buy: bool,
-    /// See [`show_liquidity`](Self::show_liquidity).
     pub show_sell: bool,
-    /// See [`show_liquidity`](Self::show_liquidity).
     pub show_aligned: bool,
-    /// See [`show_liquidity`](Self::show_liquidity).
     pub show_unattributed: bool,
-    /// See [`show_liquidity`](Self::show_liquidity).
     pub show_gaps: bool,
     pub legend_max_width: f32,
-    /// Vertical space already spoken for at the canvas's top-left corner: the
-    /// chart header, plus whatever the pane stacked under it (an indicator
-    /// chip per row). The legend starts below it, so the two can never print
-    /// over each other — they did, because this used to be a constant that
-    /// only knew about the header.
+    /// Vertical space already spoken for at the canvas's top-left corner (the
+    /// chart header plus whatever the pane stacked under it). The legend
+    /// starts below it.
     pub legend_top_inset: f32,
     /// Follows the chart canvas so the deterministic preview sits on the same
     /// ground as the live chart.
@@ -159,9 +140,6 @@ impl OrderflowRenderStyle {
         style
     }
     /// Resolve every renderer choice that has a corresponding user setting.
-    ///
-    /// The whole bubble vocabulary — alpha, radii, marks, colours — now comes
-    /// from the aggression panel in one struct.
     #[must_use]
     pub fn from_config(config: &HeatmapConfig, canvas_background: [u8; 4]) -> Self {
         Self {
@@ -178,20 +156,14 @@ impl OrderflowRenderStyle {
             ignore_opening_burst_in_scale: config.volume_dots.ignore_opening_burst_in_scale,
             live_lane: config.live_lane.clone(),
             show_legend: config.show_legend,
-            // A tape-only pane draws no candles, so nothing rides on them.
-            // The native tape keys every print on its own execution time and
-            // price, so beside the candles it leaves no candle-slot mark; the
-            // book still reaches the candles there.
+            // A tape-only pane draws no candles. The native tape leaves no
+            // candle-slot mark, though the book still reaches the candles.
             depth_layer: config.depth_visible() && !config.tape_only(),
             aggression_layer: config.show_aggressions && !config.native_tape(),
             lane_depth_layer: config.lane_depth_drawn(),
             lane_aggression_layer: config.lane_aggressions_drawn(),
-            // The trader's own four switches, carried raw. Whether a *pane*
-            // still draws a book is a second question, and it is asked where
-            // the pane is known — `draw_liquidity_events` for the reductions,
-            // the depth clip for the cells. Folding the two together here would
-            // answer "is a book drawn anywhere", which clears the candles only
-            // when the tape's map is off too.
+            // Carried raw. Whether a pane still draws a book is asked where the
+            // pane is known (`draw_liquidity_events`, the depth clip).
             show_liquidity: config.show_liquidity,
             show_buy: config.show_buy_aggressions,
             show_sell: config.show_sell_aggressions,
@@ -414,9 +386,8 @@ fn finite_clamp(value: f32, low: f32, high: f32, fallback: f32) -> f32 {
 }
 
 /// Colour and opacity of one resting-liquidity block — the heatmap's exact
-/// pipeline (quantized magnitude bands, thermal ramp, side tint), factored out
-/// so the live strip reads on the very same ramp by construction. `None`
-/// means the block is too faint to draw at all.
+/// pipeline, shared so the live strip reads on the same ramp. `None` means the
+/// block is too faint to draw at all.
 pub fn heat_fill_parts(
     style: &OrderflowRenderStyle,
     side: BookSide,
@@ -428,12 +399,9 @@ pub fn heat_fill_parts(
     if raw_intensity <= 0.0 || base_alpha <= 0.0 {
         return None;
     }
-    // Quantize magnitude into a few bands so the book's per-update jitter
-    // maps to the SAME colour: adjacent runs merge into one crisp, stable
-    // band instead of a flickering gradient that reads as "meteors". The
-    // faintest noise (rounding to zero) drops out entirely.
-    // The palette may read the ramp further up than the look's intensity
-    // and paint each cell opaque past a fade point (the lit pane on white).
+    // Quantize so per-update jitter maps to the same colour; noise rounding to
+    // zero drops out. The palette may read the ramp further up and paint cells
+    // opaque past a fade point (the lit pane on white).
     let intensity = quantize_heat(style.heat_position(raw_intensity));
     if intensity <= 0.0 {
         return None;
@@ -446,10 +414,9 @@ pub fn heat_fill_parts(
     Some((style.resting_rgb(side, intensity), alpha))
 }
 
-/// Number of discrete magnitude bands the heatmap collapses intensity into.
-/// Fewer bands read as flatter walls; more bands recover gradient but let the
-/// book's per-update jitter fragment a band. Eight keeps walls crisp while
-/// still separating quiet / medium / heavy liquidity.
+/// Number of discrete magnitude bands the heatmap collapses intensity into:
+/// enough to separate quiet / medium / heavy, few enough that jitter does not
+/// fragment a band.
 const HEAT_LEVELS: f32 = 8.0;
 
 /// Snap an intensity onto one of the `HEAT_LEVELS` bands, clamped to `[0, 1]`.

@@ -88,9 +88,7 @@ pub struct GroupingWindow {
     pub end_ms: i64,
     /// Latest timestamp for which book state is known.
     pub open_run_end_ms: i64,
-    /// Visible price floor.
     pub price_low: Decimal,
-    /// Visible price ceiling.
     pub price_high: Decimal,
 }
 
@@ -99,7 +97,6 @@ pub struct GroupingWindow {
 pub struct VisualLiquidityRun {
     /// Synchronization generation. Visual runs never bridge generations.
     pub generation: u64,
-    /// Resting side.
     pub side: RestingSide,
     /// Inclusive lower edge of the visual price range.
     pub price_bucket: Decimal,
@@ -119,9 +116,7 @@ pub struct VisualLiquidityRun {
 /// neutral "displayed liquidity decreased" events without inventing causes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiquidityTransition {
-    /// Synchronization generation.
     pub generation: u64,
-    /// Resting side.
     pub side: RestingSide,
     /// Inclusive lower edge of the visual price range.
     pub price_bucket: Decimal,

@@ -1,10 +1,8 @@
 //! Shared bubble paint measurements; toolkit colors remain with the painter.
 /// Label font size as a fraction of the bubble radius, and the range it is
-/// held to: too small to read is pointless, too large stops fitting inside.
+/// held to.
 pub const LABEL_FONT_SCALE: f32 = 0.68;
-/// See [`LABEL_FONT_SCALE`].
 pub const LABEL_MIN_FONT_PX: f32 = 8.0;
-/// See [`LABEL_FONT_SCALE`].
 pub const LABEL_MAX_FONT_PX: f32 = 11.0;
 
 /// Angle a pie starts at: straight up. Screen y grows downward, so a positive
@@ -12,15 +10,13 @@ pub const LABEL_MAX_FONT_PX: f32 = 11.0;
 pub const PIE_START_ANGLE: f32 = -std::f32::consts::FRAC_PI_2;
 
 /// Gap between a folded bubble's disc and the ring that marks it as a fold,
-/// in points. Wide enough to read as a separate ring at dot size, narrow
-/// enough that two neighbouring folds do not run into each other.
+/// in points.
 pub const FOLD_RING_GAP: f32 = 2.0;
 /// Stroke width of that ring.
 pub const FOLD_RING_WIDTH: f32 = 1.0;
 
-/// Its alpha. Below the rim's, because a fold ring is a caveat about the mark
-/// and not part of the mark: it has to be findable without competing with the
-/// pressure the bubble is there to show.
+/// Its alpha: below the rim's, because a fold ring is a caveat about the mark,
+/// not part of it.
 pub const FOLD_RING_ALPHA: f32 = 0.55;
 
 /// Width, in pixels, of the rule dividing the trail from the tape. It is the fold
@@ -29,45 +25,33 @@ pub const LANE_DIVIDER_WIDTH_PX: f32 = 2.0;
 
 /// Dash and gap of the live-time line.
 pub const LANE_NOW_DASH_PX: f32 = 6.0;
-/// See [`LANE_NOW_DASH_PX`].
 pub const LANE_NOW_GAP_PX: f32 = 3.0;
 /// Stroke width of the live-time line.
 pub const LANE_MARK_WIDTH_PX: f32 = 1.0;
 
-/// Pixel slack for deciding that a gap boundary coincides with the chart edge.
-/// Gap bounds arrive as normalized floats scaled into screen space, so an
-/// exact comparison would miss by a rounding bit and draw a stray frame line.
+/// Pixel slack for deciding that a gap boundary coincides with the chart edge:
+/// an exact float comparison would miss by a rounding bit.
 pub const GAP_EDGE_EPSILON: f32 = 0.5;
 
 /// How near a leading gap's boundary the pointer brings out its reason, and how
-/// far from the pointer the reason stands. A pointer in the stretch itself is
-/// just reading the chart.
+/// far from the pointer the reason stands.
 pub const GAP_HOVER_PX: f32 = 6.0;
 
 /// How far down the canvas the stack above the key may push it, as a share
-/// of the canvas height.
-///
-/// Past this the key would be reading as part of the chart rather than as its
-/// key — and a canvas whose top half is chips has no room for it at all, so it
-/// stands down instead of printing over them. Chrome yields to the chart;
-/// nothing it says is data (the layers keep drawing, and the trader can bring
-/// it back from the right-click menu).
+/// of the canvas height. Past it the key stands down instead of printing over
+/// the chips; nothing it says is data.
 pub const MAX_LEGEND_TOP_INSET_FRAC: f32 = 0.5;
 /// The key's hairline, included in its published painted footprint.
 pub const LEGEND_BORDER_WIDTH_PX: f32 = 0.75;
 
-/// Normalized sizes of the two sample prints in the settings preview: one
-/// near full size and one routine print, so the radius range is visible.
+/// Normalized sizes of the two sample prints in the settings preview.
 pub const PREVIEW_LARGE_PRINT_SIZE: f32 = 0.85;
-/// See [`PREVIEW_LARGE_PRINT_SIZE`].
 pub const PREVIEW_SMALL_PRINT_SIZE: f32 = 0.45;
 
-/// Matched fraction of the preview's consuming print. Mid-range, so the
-/// impact ring shows neither its floor nor its ceiling.
+/// Matched fraction of the preview's consuming print: mid-range.
 pub const PREVIEW_MATCHED_FRACTION: f32 = 0.6;
 
-/// Buy share of the preview's summarized print. Lopsided rather than even, so
-/// the two sectors are visibly unequal and the mark reads as a proportion.
+/// Buy share of the preview's summarized print, lopsided so the sectors differ.
 pub const PREVIEW_SUMMARY_BUY_SHARE: f32 = 0.62;
 
 /// A muted hairline keeps execution order readable behind the volume discs:
@@ -80,9 +64,8 @@ pub const PATH_RGBA: [u8; 4] = [142, 166, 177, 95];
 /// each laid on its own side of the spread
 /// ([`crate::projection::bbo_outward_offset_px`]).
 pub const BBO_LINE_WIDTH_PX: f32 = 3.0;
-/// The dark halo under each line, past the stroke on either side, so a line
-/// stays readable over the brightest heat rows. In the theme's label-shadow
-/// colour.
+/// The dark halo under each BBO line past the stroke on either side, in the
+/// theme's label-shadow colour.
 pub const BBO_HALO_PX: f32 = 1.0;
 
 /// Chart width below which the chart legend hides, in pixels.

@@ -77,7 +77,6 @@ pub struct BigTradesView {
     pub columns: [&'static str; 6],
     /// Threshold chips and whether each is the one in force.
     pub presets: Vec<(String, bool)>,
-    /// The `merge fills` chip.
     pub merge_fills: bool,
     /// Newest first.
     pub rows: Vec<BigTradeRowView>,
@@ -110,7 +109,6 @@ pub struct BigTradesLayout<'a> {
     pub presets: &'a [u32],
     /// The threshold in force, for the chips and the empty text.
     pub min_notional: Decimal,
-    /// Whether the merge chip is on.
     pub merge_fills: bool,
     /// Prices are written at this tick's precision.
     pub tick: Decimal,

@@ -1,15 +1,9 @@
 //! The report's numbers: the journal read back, cut to a window, and walked.
 //!
-//! The reading half of the journal the account writes. [`load_history`]
-//! reads every session file under the journal folder back into one
-//! closing-order timeline; [`ReportView::cut`] filters it by session source
-//! and by a period (measured back from the newest trade, never from a clock)
-//! or by a picked span of civil days, aggregates it with
-//! [`PerformanceReport::from_trades`] and walks its realized equity once.
-//!
-//! The window, the calendar grid, the trade list and every colour that shows
-//! these numbers stay in `app`; what is here is what a backtest or an
-//! operator with no window needs to get the same answer the window paints.
+//! [`load_history`] reads every session file under the journal folder into one
+//! closing-order timeline; [`ReportView::cut`] filters it by source and a period
+//! (measured back from the newest trade, never a clock) or picked civil days.
+//! The window and its colours stay in `app`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -43,9 +37,8 @@ use sessions::{SessionInfo, SessionKey};
 #[derive(Clone)]
 pub struct HistoryRow {
     pub symbol: String,
-    /// `None` — a file from before the source was recorded. The report's
-    /// Real view includes it: that era *was* live trading, and hiding it
-    /// would "lose" the user's history all over again.
+    /// `None` — a file from before the source was recorded; the Real view includes
+    /// it, since that era *was* live trading.
     pub source: Option<history::SessionSource>,
     pub trade: ClosedTrade,
     /// The session file the row was read from; `None` for a row no file
@@ -101,7 +94,6 @@ pub enum SourceFilter {
     Real,
     /// Replay-driven practice sessions only.
     Replay,
-    /// Everything, mixed.
     All,
 }
 
@@ -121,9 +113,7 @@ impl SourceFilter {
             Self::Simulator => "Simulator",
             Self::Real => "Sim live",
             Self::Replay => "Replay",
-            // Not "All": the period pills own that word on the same row,
-            // and two identical pills a hand-width apart invite the wrong
-            // click.
+            // Not "All": the period pills own that word on the same row.
             Self::All => "All sources",
         }
     }
@@ -143,9 +133,8 @@ impl SourceFilter {
         match self {
             Self::Broker => matches!(source, Some(history::SessionSource::Broker(_))),
             Self::Simulator => !matches!(source, Some(history::SessionSource::Broker(_))),
-            // Exhaustive on purpose: a future source variant must not fall
-            // into the real track record by default — adding one forces
-            // this match to say where it belongs.
+            // Exhaustive on purpose: a new source variant must say where it belongs
+            // rather than fall into the real track record.
             Self::Real => match source {
                 None | Some(history::SessionSource::Live) => true,
                 Some(history::SessionSource::Replay) => false,
@@ -257,10 +246,9 @@ pub fn load_history(dir: &Path, symbol: Option<&str>, exclude: &[PathBuf]) -> Lo
             ));
         }
     }
-    // A live file the scope left out still names and tags this session's
-    // own trades, which the ledger lists whatever the scope: without it a
-    // tag strip would open blank on tags the file holds, and Save would
-    // replace them.
+    // A live file the scope left out still names and tags this session's own
+    // trades, which the ledger lists whatever the scope; without it Save would
+    // replace tags the file holds.
     for path in exclude {
         if let Some(key) = SessionKey::of(dir, path)
             && !sessions.contains_key(&key)
@@ -282,9 +270,7 @@ pub fn load_history(dir: &Path, symbol: Option<&str>, exclude: &[PathBuf]) -> Lo
 }
 
 /// The report's period filter, measured back from the newest saved trade
-/// in scope — never from a wall clock. The engine has no clock, and a
-/// replayed session's trades may be years old; a wall-clock "7 days" would
-/// report a perfectly good replay as empty.
+/// in scope, never from a wall clock: a replayed session's trades may be years old.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReportPeriod {
     Today,
@@ -332,14 +318,10 @@ impl ReportPeriod {
 
     /// Oldest closing time still inside the period, measured back from
     /// `anchor_ms`; `None` keeps everything. "Today" is the anchor's civil
-    /// day in the chart's display timezone — the ledger renders local
-    /// times, so the day must break where the user sees midnight, not
-    /// where UTC does.
+    /// day in the chart's display timezone, where the user sees midnight.
     pub fn cutoff_ms(self, anchor_ms: i64, tz: TzOffset) -> Option<i64> {
         match self {
-            // The same civil day the calendar highlights and the ledger
-            // stamps: one date law, so a pill and a picked cell can never
-            // disagree about where midnight is.
+            // The same civil day the calendar highlights: one date law for pill and cell.
             Self::Today => Some(CivilDate::from_ms(anchor_ms, tz).start_ms(tz)),
             Self::Week => Some(anchor_ms.saturating_sub(7 * DAY_MS)),
             Self::Month => Some(anchor_ms.saturating_sub(30 * DAY_MS)),
@@ -352,8 +334,7 @@ impl ReportPeriod {
 
 /// Parse a typed period: a positive whole number and a unit — `m`
 /// (minutes), `h`, `d`, `w` — any case, blanks tolerated. `None` is a
-/// refusal the caller must say out loud: a silently-empty report is
-/// exactly the confusion the typed field exists to end.
+/// refusal the caller must say out loud, never a silently-empty report.
 pub fn parse_period(text: &str) -> Option<i64> {
     let text = text.trim();
     let unit = text.chars().last()?;
@@ -397,25 +378,19 @@ pub fn fmt_period_ms(period_ms: i64) -> String {
 pub struct ReportView {
     pub period: ReportPeriod,
     pub source: SourceSelection,
-    /// The picked days in force. Any day puts the report on absolute dates
-    /// and takes the anchor-relative pills out of the cut; none leaves them
-    /// in charge, which is exactly what the report did before a calendar
-    /// existed.
+    /// The picked days in force. Any day puts the report on absolute dates and
+    /// takes the anchor-relative pills out of the cut; none leaves them in charge.
     pub days: calendar::DaySet,
     /// The display timezone the view was cut with — "Today" moves with it,
     /// and so does which civil day a trade closed on.
     pub tz: TzOffset,
     /// Newest closing time in scope — what the period counts back from.
     pub anchor_ms: Option<i64>,
-    /// Saved trades the window keeps out — the honest answer to "where did
-    /// my old trades go": they exist, the filter just stops short of them.
+    /// Saved trades the window keeps out: they exist, the filter stops short of them.
     pub hidden_outside: usize,
     /// Loaded trades excluded by the source filter or session/day scope, before the time window.
     pub hidden_by_source_or_scope: usize,
-    /// The filtered trades, each still carrying the symbol folder and the
-    /// session source it was journaled under — the report lists them, and
-    /// a list that could not name its instrument would be the very gap
-    /// this window exists to close.
+    /// The filtered trades, each still carrying its symbol folder and session source.
     pub rows: Vec<HistoryRow>,
     /// The realized-equity walk over `rows`, cut with the view rather than
     /// re-walked on every frame.
@@ -438,11 +413,9 @@ impl ReportView {
     /// the rows that closed on a picked day when any is picked, or inside
     /// `period` measured back from the newest admitted trade when none is.
     ///
-    /// Picked days are an explicit answer to "which days"; it takes over
-    /// from the period rather than intersecting with it, so a chosen date
-    /// can never come back empty because a pill the trader had forgotten
-    /// about was cutting too. The anchor is the newest trade in scope —
-    /// after the Source filter, never a clock.
+    /// Picked days take over from the period rather than intersecting with it, so a
+    /// chosen date never comes back empty because a forgotten pill was cutting too.
+    /// The anchor is the newest trade after the Source filter, never a clock.
     #[must_use]
     pub fn cut(
         history: &LoadedHistory,
@@ -523,8 +496,7 @@ impl ReportView {
 
     /// The support line under the report's filters, stating the window out
     /// loud: a picked range in absolute dates, else the period counted back
-    /// from the newest saved trade (never the wall clock), then what it
-    /// keeps out — "where did my old trades go" gets a literal answer.
+    /// from the newest saved trade (never the wall clock), then what it keeps out.
     #[must_use]
     pub fn scope_line(&self) -> String {
         let window = match (self.days.is_empty(), self.anchor_ms) {

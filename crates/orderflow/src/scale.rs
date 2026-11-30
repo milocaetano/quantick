@@ -1,46 +1,11 @@
 //! The session-wide bubble size scales, maintained one print at a time.
 //!
-//! The automatic size references (P99 / max) answer one question: *what
-//! quantity deserves a full-size mark?* The answer must not depend on the
-//! viewport — zoom decides what is on screen, never what a quantity means —
-//! and it must not cost a pass over the whole retained tape every time the
-//! settled projection rebuilds, which under a dense feed is every rebuild
-//! cadence. So both scales are accumulated here, incrementally: every print
-//! folds into them as it is recorded, and a query reads what is already
-//! known.
-//!
-//! There are two, because the chart draws two kinds of mark an order of
-//! magnitude apart. [`SessionScale`] is the scale of a *print*: clusters at
-//! capture resolution, what the tape and an unsummarized slot draw.
-//! [`SummaryScale`] is the scale of a *pie*: a closed bar's whole flow at one
-//! price range, sized against the busiest minute a price level saw this
-//! session. One shared reference would peg every pie at the largest radius
-//! while flattening the tape into dots — the reason the tiers keep separate
-//! scales — but both scales obey the same law:
-//!
-//! - **Viewport-free.** A print clusters at native price grouping — same
-//!   side, same base bucket, within [`HeatmapConfig::bubble_cluster_ms`](
-//!   super::config::HeatmapConfig::bubble_cluster_ms) of the cluster's first
-//!   print. A summary total accumulates per native bucket over a fixed
-//!   [`SUMMARY_WINDOW_MS`] of tape time, deliberately not per bar: bars are a
-//!   display choice the way display grouping is, so "the busiest minute this
-//!   level saw" keeps its meaning across a bar-spec switch exactly as it
-//!   does across a zoom. Display grouping contributes nothing to either
-//!   scale: a mark the viewport merges past its scale simply saturates at
-//!   the maximum radius, the honest reading of "more than anything the scale
-//!   measures". Resync generations are ignored for the same reason — a
-//!   burst of aggression does not become two bursts because the book
-//!   resynchronized under it.
-//! - **The scale never forgets.** Retention trims what the chart *draws*;
-//!   it does not change what a quantity *means*. A sweep at 10:00 still
-//!   anchors the scale at 15:00, so the same quantity reads the same size
-//!   all session instead of slowly inflating as big prints age out. A scale
-//!   resets only when the session itself does (a symbol switch, a
-//!   price-grouping reset) or when its own clustering input changes — and a
-//!   rebuild then replays only what is still retained, which is everything
-//!   the chart can still show.
-//! - **Deterministic.** Integer time math, `Decimal` quantities, `BTreeMap`
-//!   everywhere: the same prints in the same order produce the same scales.
+//! [`SessionScale`] sizes a *print* (clusters at capture resolution); [`SummaryScale`]
+//! sizes a *pie* (a closed bar's flow at one price range, against the busiest minute).
+//! Both are viewport-free (native buckets, no display grouping, no resync split), never
+//! forget (retention trims what is drawn, not what a quantity means) and are deterministic
+//! (integer time math, `Decimal` quantities, `BTreeMap`). A mark the viewport merges past
+//! its scale simply saturates at the maximum radius.
 
 use std::collections::BTreeMap;
 use std::mem::size_of;
@@ -50,11 +15,9 @@ use rust_decimal::Decimal;
 
 /// Tape time behind one summary-scale total, per price bucket.
 ///
-/// Fixed, and deliberately not the bar duration: the full-size pie has to
-/// mean the same quantity whatever bars the chart is cut into, or switching
-/// from tick to time bars would silently rescale history. One minute is the
-/// same order of magnitude as the bars a summary is read on, so a typical
-/// pie lands mid-scale and only a violent bar saturates.
+/// Fixed, not the bar duration: the full-size pie must mean the same quantity
+/// whatever bars the chart is cut into. One minute is the order of magnitude of the
+/// bars a summary is read on, so a typical pie lands mid-scale.
 pub const SUMMARY_WINDOW_MS: i64 = 60_000;
 
 /// One open cluster: anchored at its first print, still accepting joins.
@@ -83,7 +46,6 @@ struct Distribution {
 }
 
 impl Distribution {
-    /// Count a fresh aggregate.
     fn insert(&mut self, quantity: Decimal) {
         *self.counts.entry(quantity).or_insert(0) += 1;
         self.total += 1;
@@ -100,16 +62,14 @@ impl Distribution {
         *self.counts.entry(grown).or_insert(0) += 1;
     }
 
-    /// Largest quantity counted.
     fn max(&self) -> Decimal {
         self.counts
             .last_key_value()
             .map_or(Decimal::ZERO, |(quantity, _)| *quantity)
     }
 
-    /// 99th-percentile quantity, by the same rank the projection's visible
-    /// percentile always used: over `n` quantities sorted ascending, the one
-    /// at rank `ceil(99·n / 100)`.
+    /// 99th-percentile quantity: over `n` quantities sorted ascending, the one at rank
+    /// `ceil(99·n / 100)`.
     fn p99(&self) -> Decimal {
         if self.total == 0 {
             return Decimal::ZERO;
@@ -163,7 +123,6 @@ impl SessionScale {
         }
     }
 
-    /// Fold one print into the scale.
     pub fn record(&mut self, timestamp_ms: i64, price: Decimal, quantity: Decimal, side: Side) {
         if quantity <= Decimal::ZERO {
             return;
@@ -241,7 +200,6 @@ impl SummaryScale {
         }
     }
 
-    /// Fold one print into the scale.
     pub fn record(&mut self, timestamp_ms: i64, price: Decimal, quantity: Decimal) {
         if quantity <= Decimal::ZERO {
             return;

@@ -32,7 +32,6 @@ pub struct Script {
     pub poll_print: Option<Trade>,
 }
 
-/// A simulator wearing a broker's reads.
 struct FakeBroker {
     sim: Simulator,
     facts: AccountFacts,

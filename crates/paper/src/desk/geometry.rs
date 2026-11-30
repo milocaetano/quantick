@@ -1,15 +1,9 @@
 //! The desk's plain geometry: where a price is, and what is under the pointer.
 //!
-//! Every rectangle a press has to agree with is computed here, from plain
-//! numbers, so the chart's paint and the desk's hit-test ask one function the
-//! same question and get the same answer: the ✕ is pressable exactly while it
-//! is painted. The host turns its toolkit's points and rectangles into
-//! [`Point`] and [`Bounds`] at the boundary and back again to draw; nothing
-//! here knows a toolkit exists.
-//!
-//! The arithmetic mirrors the toolkit's own (`min + size`, `(min + max) / 2`,
-//! inclusive containment) operation for operation, so a rectangle that makes
-//! the round trip lands on the very same floats it would have had.
+//! Every rectangle a press has to agree with is computed here from plain
+//! numbers, so paint and hit-test get one answer; the host converts to
+//! [`Point`] and [`Bounds`] at the boundary. The arithmetic mirrors the
+//! toolkit's own (`min + size`, `(min + max) / 2`, inclusive containment).
 
 /// A screen position, in pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -19,7 +13,6 @@ pub struct Point {
 }
 
 impl Point {
-    /// A point at `(x, y)`.
     #[must_use]
     pub const fn new(x: f32, y: f32) -> Self {
         Self { x, y }
@@ -92,11 +85,8 @@ impl Bounds {
     }
 }
 
-/// How a price meets the screen, as the chart's own scale states it.
-///
-/// A trait rather than a copy of the scale: price-to-pixel is one law, owned
-/// by the chart, and a second implementation here would be a second answer
-/// to "where is this price" that could drift from the first.
+/// How a price meets the screen, as the chart's own scale states it: a trait
+/// so price-to-pixel stays one law, owned by the chart.
 pub trait PriceAxis {
     /// The pixel row of `price`.
     fn y(&self, price: f64) -> f32;
@@ -131,24 +121,17 @@ pub const HANDLE_CLEAR_PX: f32 = 12.0;
 /// commits to creating one bracket leg — the drawings' drag threshold.
 pub const CREATE_DECIDE_THRESHOLD_PX: f32 = 4.0;
 /// Vertical clearance between a paper chip's centre and the last-price
-/// chip's, in pixels — just over one chip height, so the two can never
-/// overprint. At the instant a market order fills, the entry price *is* the
-/// last price, and without this the one persistent "you are long" statement
-/// is born unreadable.
+/// chip's, in pixels: just over one chip height, so a chip at the fill
+/// price is never overprinted by the last-price chip.
 pub const CHIP_CLEAR_PX: f32 = 16.0;
 
 /// A tag's vertical center: the line's row, kept fully inside the plot.
 #[must_use]
 pub fn clamp_tag_center(y: f32, top: f32, bottom: f32) -> f32 {
     let half = TAG_HEIGHT_PX / 2.0;
-    // A band too short to hold a tag has nothing to clamp into, and
-    // `f32::clamp` does not merely saturate there — it panics outright the
-    // moment its bounds cross. That band is reachable: `plot_split` floors
-    // the plot at 20 px, but `indicators::split_panes` then carves the
-    // indicator strips out of it with no floor of its own, so a squeezed
-    // window with enough panes really does leave the candles a few pixels.
-    // Centre the tag in what there is rather than taking a live session
-    // down.
+    // A band too short to hold a tag is reachable (indicator panes can
+    // squeeze the candles to a few px), and `f32::clamp` panics when its
+    // bounds cross: centre the tag in what there is.
     if bottom - top <= TAG_HEIGHT_PX {
         return f32::midpoint(top, bottom);
     }
@@ -156,10 +139,8 @@ pub fn clamp_tag_center(y: f32, top: f32, bottom: f32) -> f32 {
 }
 
 /// The band the paper tags, their ✕ and the bracket handles anchor in: the
-/// candles' band while it can hold a ✕, else the whole plot. Tape only lays
-/// the lane over the plot and leaves the candles no width, which would hang
-/// every tag off the plot's left edge. The paint and the press both ask this
-/// with the same two rects, so a ✕ is pressable exactly where it is painted.
+/// candles' band while it can hold a ✕, else the whole plot (tape leaves the
+/// candles no width). Paint and press both ask this with the same two rects.
 #[must_use]
 pub fn tag_band(candles: Bounds, plot: Bounds) -> Bounds {
     if candles.width() < TAG_GAP_PX + TAG_BUTTON_PX {
@@ -183,13 +164,9 @@ pub fn close_button_rect(tag_right: f32, center_y: f32) -> Bounds {
 
 /// Whether a bracket owner's `SL`/`TP` handles paint this frame.
 ///
-/// The pointer clause is the one that is easy to miss. A pane that is not
-/// feeding paper input has no pointer here, and `reveal` can still be true
-/// over there — an order's tag opens on *every* pane at once, by design, so
-/// one hover reads on both charts. Without the clause the other pane drew a
-/// pressable-looking handle beside an order whose presses it does not take:
-/// the exact inversion of the layer rule that an invisible control is not a
-/// control, and no better.
+/// The pointer clause matters: an order's tag opens on every pane at once,
+/// so `reveal` can be true on a pane that takes no paper input, and a handle
+/// painted there would look pressable without being so.
 #[must_use]
 pub fn handles_visible(pointer: Option<Point>, reveal: bool, over_handle: bool) -> bool {
     pointer.is_some() && (reveal || over_handle)
@@ -214,11 +191,8 @@ pub fn bracket_handle_rect(tag_right: f32, entry_y: f32, above: bool) -> Bounds 
 
 /// Keep a gutter chip legible when it would land on the last-price chip:
 /// push it just clear of the reserved row, towards its own side of the
-/// price, clamped into the pane. At the exact fill price (no distance at
-/// all) the chip steps down, below the last-price chip. When the reserved
-/// row itself hugs a pane edge the clamp can land the chip back inside the
-/// band — accepted: a chip pinned at the edge beats one pushed out of the
-/// pane, and the next print separates them.
+/// price (down at the exact fill price), clamped into the pane. Near an edge
+/// the clamp may land it back inside the band; the next print separates them.
 #[must_use]
 pub fn dodged_chip_y(y: f32, reserved: Option<f32>, top: f32, bottom: f32) -> f32 {
     let Some(reserved) = reserved else {
@@ -237,10 +211,8 @@ pub fn dodged_chip_y(y: f32, reserved: Option<f32>, top: f32, bottom: f32) -> f3
 }
 
 /// The row around a line where its in-plot tag counts as hovered: the
-/// line's own grab band, plus the row a tag was clamped into near a chart
-/// edge (where the two part company). Text-free geometry on purpose — a
-/// press-time hit-test has no painter to measure a galley with, and the
-/// paint must be able to ask the same question.
+/// line's grab band, plus the row a tag was clamped into near a chart edge.
+/// Text-free on purpose, so a press-time hit-test can ask it too.
 #[must_use]
 pub fn tag_row_hit(pointer: Point, y: f32, chart: Bounds) -> bool {
     if !chart.contains(pointer) {

@@ -30,8 +30,7 @@ pub fn regroup(fp: &BarFootprint, k: i64) -> BTreeMap<i64, FootprintLevel> {
 
 /// Abbreviate a quantity for a fixed-width cell: `58.1k`, `1.2M`, `736`,
 /// `0.52`, `0.004`. At most two decimals below 100 (a sub-cent value keeps
-/// its significant digits), so a dense ladder's cells stay the same
-/// visual weight.
+/// its significant digits), so a dense ladder's cells keep one visual weight.
 pub fn fmt_qty(qty: Decimal) -> String {
     let value = qty.to_f64().unwrap_or(0.0);
     let magnitude = value.abs();
@@ -45,11 +44,9 @@ pub fn fmt_qty(qty: Decimal) -> String {
     } else if magnitude >= QTY_WHOLE_FROM {
         format!("{value:.0}")
     } else if value == value.trunc() {
-        // A whole number of contracts is written as one. "92.00" spends two
-        // fifths of a cell on characters that carry nothing, and in a ladder
-        // that width is not free — it is taken out of the font size every
-        // other number is drawn at. Instruments that trade in fractions still
-        // get their decimals below.
+        // A whole number of contracts is written as one: "92.00" spends two
+        // fifths of a cell on characters that carry nothing, width taken out of
+        // the font size every other number is drawn at.
         format!("{value:.0}")
     } else {
         quantick_engine::display::display_f64(value)
@@ -138,13 +135,10 @@ pub fn coalesce_zones(mut zones: Vec<(usize, StackedZone)>, cap: usize) -> (Vec<
 }
 
 /// The adaptive imbalance quantity floor: the 60th percentile of per-row
-/// total volume over the newest closed bars. One fixed number cannot serve
-/// WIN contracts and BTC fractions at once (20 is right on one and absurd on
-/// the other); a percentile of what is actually printing adapts to the
-/// instrument and the regime. Closed bars only, independent of what is on
-/// screen: a floor that moved with every live print or every pan would
-/// rewrite the highlights of history while the trader reads them. The
-/// config surface adds a manual override on top.
+/// total volume over the newest closed bars; one fixed number cannot serve
+/// WIN contracts and BTC fractions at once. Closed bars only, independent of
+/// what is on screen, so the highlights of history never move while read.
+/// The config surface adds a manual override on top.
 pub fn adaptive_min_qty<'a>(ladders: impl Iterator<Item = &'a BarFootprint>) -> Decimal {
     let mut volumes: Vec<f64> = ladders
         .flat_map(|fp| fp.levels().values())
@@ -153,9 +147,8 @@ pub fn adaptive_min_qty<'a>(ladders: impl Iterator<Item = &'a BarFootprint>) -> 
     if volumes.is_empty() {
         return Decimal::ZERO;
     }
-    // Only the p60 is read, so partition around it instead of ordering the
-    // whole vector: linear rather than n log n over up to a few thousand
-    // rows. The caller caches this until its source changes.
+    // Only the p60 is read, so partition around it (linear) instead of sorting.
+    // The caller caches this until its source changes.
     let index = (volumes.len().saturating_sub(1)) * ADAPTIVE_FLOOR_PERCENTILE / 100;
     let (_, p60, _) = volumes.select_nth_unstable_by(index, f64::total_cmp);
     Decimal::from_f64(*p60).unwrap_or(Decimal::ZERO)

@@ -51,15 +51,10 @@ pub use lane_view::{LaneSide, LaneView};
 /// Contracts a volume dot holds at the largest radius, by default: a dot
 /// sums many prints, so it is drawn on a scale of its own, not on the
 /// prints' `size_reference_quantity`.
-/// 20 000 is tuned on the WINV26 replay with 2,000-tick bars, where a dot
-/// holds from tens to tens of thousands of contracts; a lighter market wants
-/// a smaller value, set per preset.
 pub const DEFAULT_VOLUME_DOT_FULL_QUANTITY: f64 = 20_000.0;
 
-/// See [`sane_volume_dot_full_quantity`].
 const MIN_VOLUME_DOT_FULL_QUANTITY: f64 = 1.0;
 
-/// See [`sane_volume_dot_full_quantity`].
 const MAX_VOLUME_DOT_FULL_QUANTITY: f64 = 10_000_000.0;
 
 /// Volume dots: whether bubbles are drawn as dots, and how many contracts a
@@ -68,12 +63,10 @@ const MAX_VOLUME_DOT_FULL_QUANTITY: f64 = 10_000_000.0;
 pub struct VolumeDotStyle {
     /// Optional shaded spheres over tick candles; never alters native tape sizing.
     pub tick_bubbles: Option<TickBubbleStyle>,
-    /// Bubbles are drawn as volume dots. The layer `bubble_overlap_merge`,
-    /// the preset key `overlap_merge`.
+    /// Bubbles are drawn as volume dots (layer `bubble_overlap_merge`, preset key `overlap_merge`).
     pub enabled: bool,
     /// Contracts a dot holds at the largest radius; area is proportional to
-    /// quantity below it, on both panes. The preset key
-    /// `volume_dot_full_quantity`.
+    /// quantity below it (preset key `volume_dot_full_quantity`).
     pub full_quantity: f64,
     /// Each pane sizes its dots against its own biggest dot on screen
     /// instead of `full_quantity`, so the biggest is always full size and the
@@ -108,53 +101,30 @@ pub fn sane_volume_dot_full_quantity(quantity: f64) -> f64 {
     }
 }
 
-/// Shortest history window accepted by the UI.
 pub const MIN_RETENTION_MS: i64 = 1_000;
-/// Longest in-memory history window accepted by the UI.
 pub const MAX_RETENTION_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 /// Default history window: thirty minutes, so the visible past keeps its
 /// story — where a wall lived, when it was eaten and when it was pulled.
-/// Affordable because projection only sweeps runs intersecting the visible
-/// window (on its own thread) and the run/byte caps below still bound memory;
-/// the adaptive capture bucket keeps dense books at ~10^4 runs per hour.
 pub const DEFAULT_RETENTION_MS: i64 = 30 * 60 * 1_000;
 /// Default number of price rows requested by adaptive visual grouping.
 /// Thin rows are the Bookmap look: aggregating too much sums liquidity until
-/// every band saturates into one yellow wall. Legibility comes from the
-/// default gamma contrast (quiet rows sink into the dark canvas), and the
-/// off-thread projection absorbs the extra cell cost.
+/// every band saturates into one yellow wall.
 pub const DEFAULT_ADAPTIVE_ROWS: u32 = 128;
-/// Smallest useful adaptive row target.
 pub const MIN_ADAPTIVE_ROWS: u32 = 16;
-/// Largest adaptive row target accepted from configuration.
 pub const MAX_ADAPTIVE_ROWS: u32 = 2_000;
-/// Largest explicit multiple accepted for visual grouping.
 pub const MAX_DISPLAY_GROUP_MULTIPLE: u32 = 1_000_000;
-/// Default temporal window used to cluster aggressive prints.
 pub const DEFAULT_BUBBLE_CLUSTER_MS: i64 = 200;
-/// Largest temporal window used to cluster aggressive prints.
 pub const MAX_BUBBLE_CLUSTER_MS: i64 = 2_000;
 /// Default window over which prints too small to read are folded together.
-/// Long enough to gather the dust of a quiet price range, short enough that
-/// the merged bubble still points at a moment rather than at the whole bar.
 pub const DEFAULT_BUBBLE_DUST_MERGE_MS: i64 = 1_500;
-/// Largest window accepted for folding unreadable prints together.
 pub const MAX_BUBBLE_DUST_MERGE_MS: i64 = 30_000;
 /// Widest regional fold accepted, in visual price rows per region.
-///
-/// One row is off — a region the width of a bucket is the bucket. The cap is
-/// a sanity bound, not a tuning value: past a few dozen rows a "region"
-/// spans more than a screen of prices and the mark stops pointing anywhere.
 pub const MAX_BUBBLE_REGION_ROWS: u32 = 64;
-/// Default temporal window of one regional fold. Wide enough to gather a
-/// sweep walking through a level band, short enough that two separate pushes
-/// at the same prices stay two marks.
+/// Default temporal window of one regional fold.
 pub const DEFAULT_BUBBLE_REGION_MS: i64 = 1_000;
-/// Largest temporal window accepted for the regional fold.
 pub const MAX_BUBBLE_REGION_MS: i64 = 10_000;
 /// Default distance accepted when correlating a depth reduction and aggression.
 pub const DEFAULT_LIQUIDITY_CORRELATION_MS: i64 = 250;
-/// Safe upper bound for depth/aggression correlation.
 pub const MAX_LIQUIDITY_CORRELATION_MS: i64 = 10_000;
 
 /// Renderer-only price grouping layered over the exact capture buckets.
@@ -226,9 +196,6 @@ pub enum HeatmapTheme {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IntensityMode {
     /// Use the 99th percentile of positive quantities visible in this frame.
-    ///
-    /// A percentile prevents a single unusually large wall from making every
-    /// other level effectively invisible.
     VisibleP99,
     /// Use an explicit quantity as full intensity.
     Fixed(Decimal),
@@ -252,25 +219,11 @@ fn finite_clamp(value: f32, low: f32, high: f32, fallback: f32) -> f32 {
 }
 
 /// Settings shared by history retention and the pure projection layer.
-///
-/// The two visual layers are independent switches:
-/// [`show_depth`](Self::show_depth) owns the L2 depth map,
-/// [`show_aggressions`](Self::show_aggressions) owns the aggression bubbles.
-/// Bubbles are built from the aggregate-trade stream the chart already
-/// consumes, so they never need the depth pipeline.
-///
-/// Recording and drawing are separate concerns. [`enabled`](Self::enabled) is
-/// the recorder and defaults to disabled — merely adding the feature cannot
-/// change feed load or memory use. `show_depth` is the display switch, and the
-/// projection only builds depth primitives when both are on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeatmapConfig {
     /// Whether L2 depth capture is running.
     ///
-    /// This is a data concern, not a visual one: the app keeps it on for every
-    /// feed that can stream depth, so hiding the map never punches a hole in
-    /// the recording. Only the depth map depends on it — the aggression layer
-    /// keeps working with capture off.
+    /// A data concern, not a visual one: hiding the map never punches a hole in the recording.
     pub enabled: bool,
     /// Maximum age retained in memory, measured in exchange milliseconds.
     pub retention_ms: i64,
@@ -287,21 +240,11 @@ pub struct HeatmapConfig {
     pub gamma: f32,
     /// Whether aggressive executions are retained and projected.
     ///
-    /// This is the aggression layer's own switch: it needs the trade stream
-    /// only, so it turns on and off without touching L2 depth capture. Hiding
-    /// bubbles is a visual choice and never discards factual history.
+    /// Needs only the trade stream, never L2 capture; hiding never discards history.
     pub show_aggressions: bool,
-    /// Whether a surface that is not the depth map or the bubbles is reading
-    /// the projection right now: the live strip beside the price axis, which
-    /// draws the same clusters, and the live lane's marks, which need the
-    /// frame's live edge.
-    ///
-    /// Not a user setting and never written to disk: the pane owns those
-    /// layers' visibility and states their demand here every frame, so this
-    /// field can have no second owner to disagree with. It exists because a
-    /// frame nobody builds is a surface nobody draws — hiding the bubbles used
-    /// to blank the strip, and switching every other flow layer off left the
-    /// lane reserved but unmarked while its menu entry still read as on.
+    /// Whether a non-layer surface reads the projection this frame (the live strip, the
+    /// live lane's marks). Not a user setting and never persisted: the pane states
+    /// that demand here every frame, so the field has no second owner.
     pub projection_demand: bool,
     /// Temporal window used to cluster compatible aggressive prints.
     ///
@@ -309,85 +252,50 @@ pub struct HeatmapConfig {
     pub bubble_cluster_ms: i64,
     /// Temporal window over which prints too small to read are folded into one
     /// bubble per visual price range.
-    ///
-    /// Zero draws every cluster, however small. The threshold itself is not a
-    /// setting: it is whatever quantity lands on
-    /// [`BubbleStyle::readable_min_radius`], so widening the radius range
-    /// moves the floor with it.
+    /// Zero draws every cluster. The threshold is not a setting: it is the quantity that
+    /// lands on [`BubbleStyle::readable_min_radius`], so it moves with the radius range.
     pub bubble_dust_merge_ms: i64,
     /// Height of one aggression region, in adjacent visual price rows.
     ///
-    /// One (the default) keeps today's per-row marks. Above one, clusters that
-    /// share a side land in regions `bubble_region_rows` rows tall and fold
-    /// into one bubble per region within
-    /// [`bubble_region_ms`](Self::bubble_region_ms), placed at the fold's
-    /// volume-weighted price. A dense tape then reads as pressure on a price
-    /// *area* — the Bookmap read — instead of a bead necklace of per-tick
-    /// marks. Folding happens after evidence association and sums exact
-    /// quantities, so nothing is dropped or re-attributed; with the candle
-    /// summary on, closed bars show one buy/sell pie per region.
+    /// One (the default) keeps per-row marks. Above one, same-side clusters in regions
+    /// `bubble_region_rows` rows tall fold into one bubble per region within
+    /// [`bubble_region_ms`](Self::bubble_region_ms), placed at the volume-weighted price.
+    /// Folding runs after evidence association and sums exact quantities, so nothing is
+    /// dropped or re-attributed.
     pub bubble_region_rows: u32,
     /// Temporal window of one regional fold, anchored at its first cluster.
     ///
-    /// Only read when [`bubble_region_rows`](Self::bubble_region_rows) is
-    /// above one.
+    /// Only read when [`bubble_region_rows`](Self::bubble_region_rows) is above one.
     pub bubble_region_ms: i64,
     /// Whether the prints of a closed bar are summarized into one bubble per
     /// visual price range, with buy and sell shown as sectors of a pie.
-    ///
-    /// Off by default. The live lane draws every print as it lands; once the
-    /// bar closes that detail is compressed into a single slot, where the two
-    /// sides stack on top of each other and read as a smear. The summary is
-    /// the alternative: one mark per price range per bar, carrying the summed
-    /// quantity of both sides and showing their proportion instead of hiding
-    /// one behind the other. Prints in the live lane are never summarized —
-    /// they have not finished happening.
+    /// Off by default. Prints in the live lane are never summarized.
     pub bubble_candle_summary: bool,
-    /// Whether bubbles are drawn as volume dots, Bookmap style, and how big a
-    /// dot is drawn.
-    ///
-    /// Off by default, and off draws exactly what it drew before. On, every
-    /// print lands in the dot keyed by its bar, a window of market time
-    /// anchored at exchange epoch 0 and a price level of whole native ticks
-    /// anchored at price zero; both sides share the dot, drawn as a pie. The
-    /// key is market data, so a window that has closed keeps its dot through
-    /// every roll, pan and refit; only a zoom across a ladder step picks
-    /// another window or level (`DOT_WINDOW_LADDER_MS`,
-    /// `DOT_LEVEL_LADDER_TICKS`). A dot is full size at
-    /// [`VolumeDotStyle::full_quantity`] contracts, one scale for every dot,
-    /// draws on the candles' radius range on both panes, sits at
-    /// its weighted price rounded to the tick and may overlap, the biggest on
-    /// top. The dust merge, the regional fold, the closed-bar summary and the
-    /// mark budget do not run; the [`BubbleStyle::min_quantity`] floor does.
+    /// Whether bubbles are drawn as Bookmap-style volume dots, and how big.
+    /// Off by default. On, every print lands in the dot keyed by its bar, a window of
+    /// market time anchored at exchange epoch 0 and a price level of whole native ticks
+    /// anchored at price zero; both sides share the dot, drawn as a pie. The key is
+    /// market data, so a closed window keeps its dot through every roll, pan and refit;
+    /// only a zoom across a ladder step (`DOT_WINDOW_LADDER_MS`, `DOT_LEVEL_LADDER_TICKS`)
+    /// picks another. The dust merge, regional fold, closed-bar summary and mark budget
+    /// do not run; the [`BubbleStyle::min_quantity`] floor does.
     pub volume_dots: VolumeDotStyle,
-    /// Everything else the aggression-bubble panel owns: geometry (including
-    /// the alpha and largest radius this used to carry as two flat fields),
-    /// colour, consumption marks and labels.
+    /// Everything else the aggression-bubble panel owns: geometry, colour, consumption
+    /// marks and labels.
     pub bubbles: BubbleStyle,
     /// How the reserved band right of the forming bar is drawn and clustered.
     pub live_lane: LiveLaneStyle,
     /// Whether the depth map is drawn at all — the toolbar's book-heatmap
     /// switch, and the master of the `show_*` flags under it.
-    ///
-    /// Display-only, like every `show_*` flag in this block: L2 capture keeps
-    /// running and retained history keeps accumulating, so switching the map
-    /// back on repaints the past it kept recording instead of opening a new
-    /// hole. With it off the projection builds no depth primitives at all, so
-    /// a hidden map costs nothing beyond the capture the recorder was doing
-    /// anyway.
+    /// Display-only: L2 capture keeps running, so switching the map back on repaints the
+    /// past it kept recording. With it off the projection builds no depth primitives.
     pub show_depth: bool,
-    /// Whether the resting-liquidity heat cells are drawn. Refines
-    /// [`show_depth`](Self::show_depth), which stays the depth layer's master
-    /// switch.
-    ///
-    /// Display-only, like every `show_*` flag in this block: L2 capture keeps
-    /// running and retained history keeps accumulating, so switching a layer
-    /// back on repaints the past it kept recording. Each flag matches one
-    /// legend entry, and the legend lists only the layers that are on.
+    /// Whether the resting-liquidity heat cells are drawn, under the master switch
+    /// [`show_depth`](Self::show_depth).
+    /// Display-only; each `show_*` flag matches one legend entry.
     pub show_liquidity: bool,
     /// Whether buy-side aggression bubbles are drawn. Refines
-    /// [`show_aggressions`](Self::show_aggressions), which stays the layer's
-    /// master switch (it is what starts trade retention at all).
+    /// [`show_aggressions`](Self::show_aggressions), the layer's master switch.
     pub show_buy_aggressions: bool,
     /// Whether sell-side aggression bubbles are drawn. See
     /// [`show_buy_aggressions`](Self::show_buy_aggressions).
@@ -401,15 +309,12 @@ pub struct HeatmapConfig {
     /// Whether L2 coverage gaps draw their boundary marks.
     pub show_gaps: bool,
     /// Smallest reduction fraction whose *unattributed* (depth-only) marker is
-    /// displayed. A busy book shrinks buckets by >10% constantly; drawing every
-    /// one is violet drizzle. Aggression-aligned reductions always display —
-    /// consumption is the feature's heart. Display-only: the underlying runs
-    /// and transitions stay factual and complete.
+    /// displayed: a busy book shrinks buckets by >10% constantly. Aggression-aligned
+    /// reductions always display. Display-only: runs and transitions stay complete.
     pub min_unattributed_reduction: f32,
     /// Smallest unattributed pull as a share of the visible full-intensity
-    /// liquidity reference (P99). A 50% pull of a tiny level is noise; a 50%
-    /// pull of a wall is the story. In a panic thousands of levels shrink at
-    /// once, and without a size gate the map turns violet. Display-only.
+    /// liquidity reference (P99): a 50% pull of a tiny level is noise, of a wall the
+    /// story. Display-only.
     pub min_unattributed_pull_share: f32,
     /// Maximum temporal distance for compatible aggression evidence.
     pub liquidity_correlation_ms: i64,
@@ -418,7 +323,6 @@ pub struct HeatmapConfig {
     /// Retired with the book's badge: nothing reads it. Kept so a stored asset
     /// written while it was a setting still parses.
     pub show_status_badge: bool,
-    /// Renderer palette.
     pub palette: theme::PaletteChoice,
     /// Maximum number of closed RLE runs retained. Active levels are separate.
     pub max_history_runs: usize,
@@ -431,7 +335,6 @@ pub struct HeatmapConfig {
     pub max_visible_cells: usize,
     /// Maximum number of aggression primitives returned by one projection.
     pub max_aggression_primitives: usize,
-    /// Quantity normalization policy.
     pub intensity_mode: IntensityMode,
 }
 
@@ -444,8 +347,7 @@ impl Default for HeatmapConfig {
             display_grouping: DisplayGrouping::default(),
             opacity: 0.9,
             // Above one so quiet liquidity sinks into the dark canvas and only
-            // real walls glow — the Bookmap contrast. Below one paints a dense
-            // book edge-to-edge (no walls stand out).
+            // real walls glow; below one paints a dense book edge-to-edge.
             gamma: 1.8,
             show_aggressions: false,
             projection_demand: false,
@@ -484,8 +386,7 @@ impl HeatmapConfig {
     /// How the tape's window is decided: the lane's own setting. With volume
     /// dots on, automatic no longer follows the bars, so the tape never
     /// rescales when a bar closes: it is [`DOT_TAPE_WINDOW_MS`] divided by
-    /// the lane's zoom, which the time-axis gesture still edits. A pinned
-    /// window is kept as it is. The one place the window is resolved.
+    /// the lane's zoom, which the time-axis gesture still edits. A pinned window is kept.
     #[must_use]
     pub fn lane_window(&self) -> LaneWindow {
         match self.live_lane.window {
@@ -529,8 +430,7 @@ impl HeatmapConfig {
         self.enabled && self.show_depth
     }
 
-    /// Whether the tape is on the canvas at all
-    /// ([`LiveLaneStyle::enabled`]).
+    /// Whether the tape is on the canvas at all ([`LiveLaneStyle::enabled`]).
     #[must_use]
     pub fn lane_enabled(&self) -> bool {
         self.live_lane.enabled
@@ -538,14 +438,11 @@ impl HeatmapConfig {
 
     /// Whether the depth map is *switched on* for the tape.
     ///
-    /// Capture still gates it — a map with nothing recorded behind it is not a
-    /// map on either pane — but the display choice is the lane's own, never the
-    /// chart's ([`LiveLaneStyle::show_depth`]).
-    ///
-    /// Deliberately blind to [`lane_enabled`](Self::lane_enabled): this answers
-    /// what the tape draws *when there is a tape*, so switching the whole tape
-    /// off and on again returns the tape that was switched off. What actually
-    /// reaches the canvas is [`lane_depth_drawn`](Self::lane_depth_drawn).
+    /// Capture still gates it, but the display choice is the lane's own
+    /// ([`LiveLaneStyle::show_depth`]), never the chart's.
+    /// Deliberately blind to [`lane_enabled`](Self::lane_enabled), so switching the tape
+    /// off and on returns the same tape; what reaches the canvas is
+    /// [`lane_depth_drawn`](Self::lane_depth_drawn).
     #[must_use]
     pub fn lane_depth_visible(&self) -> bool {
         self.enabled && self.live_lane.show_depth
@@ -589,15 +486,10 @@ impl HeatmapConfig {
         self.live_lane.shown_view() == LaneView::TapeOnly
     }
 
-    /// Whether the tape on the canvas is the native tape: execution
-    /// coordinates, the market clock, the whole window and a price axis
-    /// fitted by its prints, beside the candles or alone. Every processing
-    /// site asks this, never [`tape_only`](Self::tape_only).
-    ///
-    /// Tape only always draws it. Beside the candles it is a tape of
-    /// execution-coordinate volume dots, so the switch
-    /// ([`LiveLaneStyle::native_tape`]) builds it only with volume dots on;
-    /// without them the pane keeps the ordinary lane.
+    /// Whether the tape on the canvas is the native tape (execution coordinates, market
+    /// clock, whole window, price axis fitted by its prints). Every processing site asks
+    /// this, never [`tape_only`](Self::tape_only). Tape only always draws it; beside the
+    /// candles only with volume dots on ([`LiveLaneStyle::native_tape`]).
     #[must_use]
     pub fn native_tape(&self) -> bool {
         self.lane_enabled()
@@ -612,9 +504,8 @@ impl HeatmapConfig {
         self.native_tape() && self.volume_dots.enabled
     }
 
-    /// Leave the tape's opening burst out of its dot scale, or put it back:
-    /// the explicit display preference the panel and the control plane
-    /// share. Returns whether that changed anything.
+    /// Leave the tape's opening burst out of its dot scale, or put it back. Returns
+    /// whether that changed anything.
     pub fn set_ignore_opening_burst_in_scale(&mut self, enabled: bool) -> bool {
         if self.volume_dots.ignore_opening_burst_in_scale == enabled {
             return false;
@@ -623,10 +514,8 @@ impl HeatmapConfig {
         true
     }
 
-    /// Restore the depth map's defaults, keeping capture, its bucket and the
-    /// whole bubble layer as they are: the bubble layer owns its own panel
-    /// and its own reset, so its whole look (and the preset it came from)
-    /// stays.
+    /// Restore the depth map's defaults, keeping capture, its bucket and the whole
+    /// bubble layer, which owns its own panel and reset.
     pub fn reset_l2_visuals(&mut self) {
         *self = Self {
             enabled: self.enabled,
@@ -664,10 +553,8 @@ impl HeatmapConfig {
 
     /// Whether any pane still draws the depth map.
     ///
-    /// What decides that the projection has to keep building depth primitives:
-    /// hiding the map on the candles while the tape still shows it is a change
-    /// of view, never a reason to stop producing what the tape is reading. A
-    /// tape that is switched off reads nothing, so it asks for nothing.
+    /// Hiding the map on the candles while the tape still shows it never stops the
+    /// projection; a tape that is switched off asks for nothing.
     #[must_use]
     pub fn depth_visible_anywhere(&self) -> bool {
         self.depth_visible() || self.lane_depth_drawn()
@@ -684,15 +571,8 @@ impl HeatmapConfig {
     ///
     /// The depth map and the aggression bubbles are independent: either one
     /// alone keeps the pipeline alive, and neither can switch the other off.
-    /// Capture is not part of this question — the recorder runs on its own, so
-    /// a hidden map stops costing projections without stopping the recording.
-    ///
-    /// A surface that is not a layer of its own can ask too
-    /// ([`projection_demand`](Self::projection_demand)): the live strip draws
-    /// the same clusters the bubbles do, and it stays alive when they are
-    /// hidden. The tape's best bid/ask lines
-    /// ([`LiveLaneStyle::bbo_lines`]) are a layer of their own: on a tape
-    /// with neither its book nor its bubbles they still draw.
+    /// [`projection_demand`](Self::projection_demand) asks too, and the tape's best bid/ask
+    /// lines ([`LiveLaneStyle::bbo_lines`]) are a layer of their own.
     #[must_use]
     pub fn any_layer_enabled(&self) -> bool {
         self.depth_visible_anywhere()
@@ -704,8 +584,7 @@ impl HeatmapConfig {
     /// Whether displayed-liquidity reductions need to be computed at all.
     ///
     /// The two depletion layers share one computation; either alone keeps it
-    /// on. With both off, aggression bubbles also lose their consumption
-    /// marks — matched evidence comes from that same correlation.
+    /// on; with both off, bubbles also lose their consumption marks.
     #[must_use]
     pub fn liquidity_events_enabled(&self) -> bool {
         self.show_aligned_depletion || self.show_unattributed_reductions
