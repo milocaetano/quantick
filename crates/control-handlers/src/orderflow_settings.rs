@@ -4,7 +4,7 @@
 
 use quantick_control::{
     error::ControlError,
-    registry::{CapabilityDescriptor, EffectPersistence, IdempotencyPolicy, RegistryError},
+    registry::{CapabilityDescriptor, IdempotencyPolicy, RegistryError},
     wire::WireU64,
 };
 use quantick_control_host::actions::ReplayTrace;
@@ -260,7 +260,6 @@ pub trait OrderflowSettingsPort {
 /// A call on the panel: a tab saves its panel and the window its asset's folds.
 fn durable(spec: &CallSpec, stale_input_safety: &str) -> CapabilityDescriptor {
     CapabilityDescriptor {
-        persistence: EffectPersistence::Durable,
         stale_input_safety: Some(stale_input_safety.to_owned()),
         // `dock_call` sets both schemas from the call's own types.
         ..crate::wire::layout::descriptor(spec.id, spec.title, spec.description, Value::Null)
