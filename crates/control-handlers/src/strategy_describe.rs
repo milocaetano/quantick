@@ -1,37 +1,25 @@
-//! `strategy.describe.*`: the chart-aware strategy conversation, opened,
-//! read, sent a sentence, cancelled and saved as named calls. Provider
-//! credentials are never part of this contract.
-//!
-//! The conversation decides (`quantick_ui_model::strategy_describe`); the
-//! window lends it as [`StrategyDescribeHost`]. What is here is the wire,
-//! parsing, the size refusals and the journal. Availability is a host
-//! argument, so every mutation docks for the value the host was started with.
-
+//! `strategy.describe.*`: the chart-aware strategy conversation as named calls,
+//! docked available or not as the host says. Provider credentials are never part of this contract.
 use quantick_control::{
-    error::ControlError,
-    id::{AvailabilityReasonId, EffectId, RiskFlagId},
+    error::{ControlError, codes},
+    id::{AvailabilityReasonId, EffectId, ErrorCode, RiskFlagId},
     registry::{
-        Availability, AvailabilityStatus, CapabilityDescriptor, EffectPersistence,
-        IdempotencyPolicy, RegistryError,
+        AvailabilityStatus, CapabilityDescriptor, EffectPersistence, IdempotencyPolicy,
+        RegistryError,
     },
     schema::schema_document,
     wire::WireU64,
 };
-use quantick_control_host::actions::ReplayTrace;
-use quantick_control_host::authority::{
-    ANNOTATE_PERMISSION_ID, SCRIPT_PERMISSION_ID, STRATEGY_DESCRIBE_PERMISSION_ID,
-    STRATEGY_MODULE_ID, STRATEGY_PROVIDER_EFFECT_ID, STRATEGY_PROVIDER_RISK,
-};
+use quantick_control_host::{actions::ReplayTrace, authority as auth};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::marker::PhantomData;
 
-use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call, read_posture};
-use crate::dock::ActionDock;
 use crate::wire::readback::{Readback, journal};
 use crate::wire::script::{STRATEGY_NAME_MAX_BYTES, script_descriptor};
+use crate::{JournalAccess, dock::ActionDock};
 
 pub const OPEN_CAPABILITY_ID: &str = "strategy.describe.open";
 pub const READ_CAPABILITY_ID: &str = "strategy.describe.read";
@@ -43,26 +31,10 @@ const UNAVAILABLE_REASON: &str = "strategy.describe_unavailable";
 const UNAVAILABLE_NEXT_STEP: &str = "Read strategy.describe.read for conversation status.";
 pub const MAX_TEXT_BYTES: usize = 4096;
 
-/// The read tier, plus the trader's own words.
-const READ_PERMISSIONS: &[&str] = &["observe", "observe.user_text"];
-/// The indicator-script tier, the trader's words and the describe grant.
-const MUTATION_PERMISSIONS: &[&str] = &[
-    ANNOTATE_PERMISSION_ID,
-    SCRIPT_PERMISSION_ID,
-    "observe.user_text",
-    STRATEGY_DESCRIBE_PERMISSION_ID,
-];
-
 pub fn unavailable_error() -> ControlError {
-    let mut error = ControlError::new(
-        quantick_control::id::ErrorCode::new(
-            quantick_control::error::codes::CAPABILITY_UNAVAILABLE,
-        )
-        .expect("static error code"),
-        "Strategy description is unavailable",
-        false,
-    );
-    error.context.details = Some(serde_json::json!({"reason_code": UNAVAILABLE_REASON}));
+    let code = ErrorCode::new(codes::CAPABILITY_UNAVAILABLE).expect("static error code");
+    let mut error = ControlError::new(code, "Strategy description is unavailable", false);
+    error.context.details = Some(json!({"reason_code": UNAVAILABLE_REASON}));
     error.context.next_steps.push(UNAVAILABLE_NEXT_STEP.into());
     error
 }
@@ -140,142 +112,117 @@ pub enum Command {
     Save { revision: u64, id: String },
 }
 
-/// The window's conversation, lent for one call.
+/// The window's conversation, lent for one call; a refusal is its own.
 pub trait StrategyDescribeHost {
-    /// Run `command` on the conversation and answer its status.
-    ///
-    /// # Errors
-    ///
-    /// The conversation's refusal, such as [`unavailable_error`].
     fn describe(&mut self, command: Command) -> Result<Status, ControlError>;
 }
 
-/// Dock every `strategy.describe.*` call; `available` says whether a
-/// provider is configured, and the mutations publish it as their
-/// availability.
-///
-/// # Errors
-///
-/// A capability is already docked.
+/// Dock every call; the mutations publish whether a provider is `available`.
 pub fn register<D, H, A>(registry: &mut D, available: bool) -> Result<(), RegistryError>
 where
     D: ActionDock<H, A>,
     H: StrategyDescribeHost + ?Sized,
     A: JournalAccess,
 {
+    dock_call::<Describe<Read, true>, _, _, _>(registry)?;
     if available {
-        dock_every::<true, D, H, A>(registry)
+        dock_mutations::<true, D, H, A>(registry)
     } else {
-        dock_every::<false, D, H, A>(registry)
+        dock_mutations::<false, D, H, A>(registry)
     }
 }
 
-fn dock_every<const AVAILABLE: bool, D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+fn dock_mutations<const AVAILABLE: bool, D, H, A>(registry: &mut D) -> Result<(), RegistryError>
 where
     D: ActionDock<H, A>,
     H: StrategyDescribeHost + ?Sized,
     A: JournalAccess,
 {
     dock_call::<Describe<Open, AVAILABLE>, _, _, _>(registry)?;
-    dock_call::<Empty, _, _, _>(registry)?;
     dock_call::<Describe<Submit, AVAILABLE>, _, _, _>(registry)?;
-    dock_call::<Describe<Cancel, AVAILABLE>, _, _, _>(registry)?;
+    dock_call::<Describe<Revision, AVAILABLE>, _, _, _>(registry)?;
     dock_call::<Describe<Save, AVAILABLE>, _, _, _>(registry)
 }
 
-impl<H: StrategyDescribeHost + ?Sized> Call<H> for Empty {
-    type Input = Self;
-    type Answer = Status;
-
-    const SPEC: CallSpec = CallSpec {
-        id: READ_CAPABILITY_ID,
-        module: STRATEGY_MODULE_ID,
-        title: "Read strategy description",
-        description: "Read conversation progress, preview markers and saved identity.",
-        permissions: READ_PERMISSIONS,
-        event: None,
-        replay: ReplayTrace::Excluded,
-        posture: read_posture,
-    };
-
-    fn run<A: JournalAccess>(
-        Empty {}: Empty,
-        host: &mut H,
-        _cx: &mut CallCx<'_, A>,
-    ) -> Result<Status, ControlError> {
-        host.describe(Command::Read)
-    }
-}
-
-/// One conversation mutation: its spec and the command its input sends.
+/// One call: its spec and the command its input sends.
 trait DescribeCommand {
     type Input: DeserializeOwned + JsonSchema;
     const SPEC: CallSpec;
-    /// The command, or the size refusal the schema states but serde cannot.
-    const SEND: fn(Self::Input) -> Result<Command, ControlError>;
+    fn command(input: Self::Input) -> Command;
 }
 
-/// The call a mutation docks as, published available or not.
+/// The call a command docks as; an unavailable one publishes why.
 struct Describe<C, const AVAILABLE: bool>(PhantomData<C>);
 
-impl<H, C, const AVAILABLE: bool> Call<H> for Describe<C, AVAILABLE>
-where
-    H: StrategyDescribeHost + ?Sized,
-    C: DescribeCommand,
+impl<H: StrategyDescribeHost + ?Sized, C: DescribeCommand, const AVAILABLE: bool> Call<H>
+    for Describe<C, AVAILABLE>
 {
     type Input = C::Input;
     type Answer = Status;
-
     const SPEC: CallSpec = CallSpec {
         posture: if AVAILABLE {
-            mutation_posture
+            C::SPEC.posture
         } else {
-            unavailable_posture
+            unavailable
         },
         ..C::SPEC
     };
-
     fn run<A: JournalAccess>(
         input: C::Input,
         host: &mut H,
-        _cx: &mut CallCx<'_, A>,
+        _: &mut CallCx<'_, A>,
     ) -> Result<Status, ControlError> {
-        host.describe((C::SEND)(input)?)
+        host.describe(checked(C::command(input))?)
     }
-
     fn entry(_asked: Value, answer: &Value) -> Value {
         json!({"operation": C::SPEC.id, "revision": answer["revision"]})
     }
 }
 
-/// A mutation's spec: owned by the `strategy` module, journaled as
-/// [`EVENT`] and kept out of replay, since it reaches the provider.
-const fn command(id: &'static str, title: &'static str, description: &'static str) -> CallSpec {
-    CallSpec {
-        id,
-        module: STRATEGY_MODULE_ID,
-        title,
-        description,
-        permissions: MUTATION_PERMISSIONS,
-        event: Some(EVENT),
-        replay: ReplayTrace::Excluded,
-        posture: mutation_posture,
+/// The size refusals the schemas state but decoding does not enforce.
+fn checked(command: Command) -> Result<Command, ControlError> {
+    let refused = |text: &str, max| text.trim().is_empty() || text.len() > max;
+    match &command {
+        Command::Submit { text, .. } if refused(text, MAX_TEXT_BYTES) => Err(
+            ControlError::invalid_request("Message exceeds the size limit or is blank"),
+        ),
+        Command::Save { id, .. } if refused(id, STRATEGY_NAME_MAX_BYTES) => {
+            Err(ControlError::invalid_request("Invalid strategy file name"))
+        }
+        _ => Ok(command),
     }
 }
 
-/// The script tier's posture with the conversation's: a request key on
-/// every call, a durable save and a submit that reaches the provider.
-fn mutation_posture(spec: &CallSpec) -> CapabilityDescriptor {
-    let mut desc = script_descriptor(spec.id, spec.title, spec.description, Value::Null, Value::Null);
-    desc.persistence = if spec.id == SAVE_CAPABILITY_ID {
-        EffectPersistence::Durable
-    } else {
-        EffectPersistence::Transient
-    };
-    if spec.id == SUBMIT_CAPABILITY_ID {
-        desc.effect = EffectId::new(STRATEGY_PROVIDER_EFFECT_ID).expect("static effect id");
+/// A mutation's spec: the script tier, the trader's words and the describe
+/// grant, journaled as [`EVENT`]; no call replays, since each reaches the provider.
+const fn spec(id: &'static str, title: &'static str, description: &'static str) -> CallSpec {
+    CallSpec {
+        id,
+        module: auth::STRATEGY_MODULE_ID,
+        title,
+        description,
+        permissions: &[
+            auth::ANNOTATE_PERMISSION_ID,
+            auth::SCRIPT_PERMISSION_ID,
+            "observe.user_text",
+            auth::STRATEGY_DESCRIBE_PERMISSION_ID,
+        ],
+        event: Some(EVENT),
+        replay: ReplayTrace::Excluded,
+        posture,
+    }
+}
+
+fn posture(spec: &CallSpec) -> CapabilityDescriptor {
+    let (id, title, about) = (spec.id, spec.title, spec.description);
+    let mut desc = script_descriptor(id, title, about, Value::Null, Value::Null);
+    if id != SAVE_CAPABILITY_ID {
+        desc.persistence = EffectPersistence::Transient;
+    }
+    if id == SUBMIT_CAPABILITY_ID {
+        desc.effect = EffectId::new(auth::STRATEGY_PROVIDER_EFFECT_ID).expect("static effect id");
         desc.risk_flags
-            .insert(RiskFlagId::new(STRATEGY_PROVIDER_RISK).expect("static risk flag"));
+            .insert(RiskFlagId::new(auth::STRATEGY_PROVIDER_RISK).expect("static risk flag"));
         desc.reversible = false;
     }
     desc.idempotency = IdempotencyPolicy::Required;
@@ -285,14 +232,31 @@ fn mutation_posture(spec: &CallSpec) -> CapabilityDescriptor {
     desc
 }
 
-fn unavailable_posture(spec: &CallSpec) -> CapabilityDescriptor {
-    CapabilityDescriptor {
-        availability: Availability {
-            status: AvailabilityStatus::Unavailable,
-            reason_code: Some(AvailabilityReasonId::new(UNAVAILABLE_REASON).expect("static reason")),
-            next_step: Some(UNAVAILABLE_NEXT_STEP.into()),
-        },
-        ..mutation_posture(spec)
+fn unavailable(spec: &CallSpec) -> CapabilityDescriptor {
+    let mut desc = posture(spec);
+    desc.availability.status = AvailabilityStatus::Unavailable;
+    desc.availability.reason_code =
+        Some(AvailabilityReasonId::new(UNAVAILABLE_REASON).expect("static"));
+    desc.availability.next_step = Some(UNAVAILABLE_NEXT_STEP.into());
+    desc
+}
+
+struct Read;
+
+impl DescribeCommand for Read {
+    type Input = Empty;
+    const SPEC: CallSpec = CallSpec {
+        permissions: &["observe", "observe.user_text"],
+        event: None,
+        posture: read_posture,
+        ..spec(
+            READ_CAPABILITY_ID,
+            "Read strategy description",
+            "Read conversation progress, preview markers and saved identity.",
+        )
+    };
+    fn command(_: Empty) -> Command {
+        Command::Read
     }
 }
 
@@ -300,66 +264,53 @@ struct Open;
 
 impl DescribeCommand for Open {
     type Input = Empty;
-    const SPEC: CallSpec = command(
+    const SPEC: CallSpec = spec(
         OPEN_CAPABILITY_ID,
         "Open strategy description",
         "Start a conversation pinned to the focused chart.",
     );
-    const SEND: fn(Empty) -> Result<Command, ControlError> = |Empty {}| Ok(Command::Open);
+    fn command(_: Empty) -> Command {
+        Command::Open
+    }
 }
 
 impl DescribeCommand for Submit {
     type Input = Self;
-    const SPEC: CallSpec = command(
+    const SPEC: CallSpec = spec(
         SUBMIT_CAPABILITY_ID,
         "Submit a strategy description",
         "Send a sentence or clarification and pinned chart context to the configured provider.",
     );
-    const SEND: fn(Self) -> Result<Command, ControlError> = |Submit { revision, text }| {
-        if text.trim().is_empty() || text.len() > MAX_TEXT_BYTES {
-            return Err(ControlError::invalid_request(
-                "Message exceeds the size limit or is blank",
-            ));
-        }
-        Ok(Command::Submit {
-            revision: revision.get(),
-            text,
-        })
-    };
+    fn command(Self { revision, text }: Self) -> Command {
+        let revision = revision.get();
+        Command::Submit { revision, text }
+    }
 }
 
-struct Cancel;
-
-impl DescribeCommand for Cancel {
-    type Input = Revision;
-    const SPEC: CallSpec = command(
+impl DescribeCommand for Revision {
+    type Input = Self;
+    const SPEC: CallSpec = spec(
         CANCEL_CAPABILITY_ID,
         "Cancel strategy description",
         "Invalidate pending work for the named conversation revision.",
     );
-    const SEND: fn(Revision) -> Result<Command, ControlError> = |Revision { revision }| {
-        Ok(Command::Cancel {
-            revision: revision.get(),
-        })
-    };
+    fn command(Self { revision }: Self) -> Command {
+        let revision = revision.get();
+        Command::Cancel { revision }
+    }
 }
 
 impl DescribeCommand for Save {
     type Input = Self;
-    const SPEC: CallSpec = command(
+    const SPEC: CallSpec = spec(
         SAVE_CAPABILITY_ID,
         "Save described strategy",
         "Create a new strategy source and publish its prepared alarm-only instances.",
     );
-    const SEND: fn(Self) -> Result<Command, ControlError> = |Save { revision, id }| {
-        if id.trim().is_empty() || id.len() > STRATEGY_NAME_MAX_BYTES {
-            return Err(ControlError::invalid_request("Invalid strategy file name"));
-        }
-        Ok(Command::Save {
-            revision: revision.get(),
-            id,
-        })
-    };
+    fn command(Self { revision, id }: Self) -> Command {
+        let revision = revision.get();
+        Command::Save { revision, id }
+    }
 }
 
 const fn readback(capability: &'static str) -> Readback {
