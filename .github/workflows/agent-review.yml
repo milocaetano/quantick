@@ -10,14 +10,20 @@ name: Agent review
 # token and the API key and returns a structured verdict; `submit` holds
 # `pull-requests: write`, runs no model, and lets tools/ci/agent_review.py
 # decide the event, so an answer that is unsure, incomplete or malformed never
-# becomes an approval.
+# becomes an approval. A head the reviewer could not judge gets
+# REQUEST_CHANGES, so an earlier head's approval does not stand for it.
+#
+# `pull_request_target`, not `pull_request`: this file and the script run as
+# the base branch has them, so a PR cannot loosen the reviewer that judges it.
+# That is safe only because nothing here checks out or runs the PR's code and
+# fork PRs are skipped; keep it so.
 #
 # Owner setup: the repository secret ANTHROPIC_API_KEY, and Settings > Actions
 # > General > "Allow GitHub Actions to create and approve pull requests".
-# Without the secret `review` fails at its first step; without the setting an
-# APPROVE is refused. `ci-ok` does not need this workflow.
+# Without the secret every head gets the no-verdict REQUEST_CHANGES; without
+# the setting an APPROVE is refused. `ci-ok` does not need this workflow.
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, ready_for_review]
 
 # Every push supersedes the review of the push before it.
@@ -32,7 +38,8 @@ env:
 
 jobs:
   review:
-    # Fork PRs get no secrets, and drafts are reviewed when they turn ready.
+    # Fork PRs are never reviewed here: under `pull_request_target` they would
+    # get the secret. Drafts are reviewed when they turn ready.
     if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -41,6 +48,7 @@ jobs:
       pull-requests: read
     outputs:
       verdict: ${{ steps.claude.outputs.structured_output }}
+      moved: ${{ steps.context.outputs.moved }}
     steps:
       - name: Require the API key
         env:
@@ -64,6 +72,7 @@ jobs:
             AGENTS.md
           sparse-checkout-cone-mode: false
       - name: Gather the diff and the PR body
+        id: context
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -80,6 +89,7 @@ jobs:
           current=$(gh pr view "$PR" --repo "$REPO" --json headRefOid --jq .headRefOid)
           if [ "$current" != "$HEAD_SHA" ]; then
             echo "::error::The PR moved from $HEAD_SHA to $current; the newer run reviews it."
+            echo moved=true >> "$GITHUB_OUTPUT"
             exit 1
           fi
           wc -l review-context/pr.diff
@@ -117,28 +127,38 @@ jobs:
             Findings: one per problem, severity blocker (a failed check, wrong or unsafe behaviour, data loss, a broken CLAUDE.md rule) or follow-up. Anchor each by `path` and `line`, the line number on the NEW side of a line the diff shows (added or context); without such a line, use the nearest changed line of that file. Each body: the problem, then the fix, briefly.
 
             Return only the structured output.
+          # dontAsk denies every tool call no rule allows: no shell, no writes, no
+          # web, and no reads outside the work tree, where the runner's
+          # environment and the action's files live.
           claude_args: >-
             --model ${{ env.REVIEW_MODEL }}
             --setting-sources user
             --permission-mode dontAsk
-            --allowedTools Read,Glob,Grep
+            --allowedTools "Read(./review-context/**),Read(./CLAUDE.md),Read(./AGENTS.md)"
             --disallowedTools Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch
             --json-schema '{"type":"object","additionalProperties":false,"required":["verdict","summary","checklist","findings"],"properties":{"verdict":{"type":"string","enum":["APPROVE","REQUEST_CHANGES"]},"summary":{"type":"string"},"checklist":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["item","status","note"],"properties":{"item":{"type":"string","enum":["determinism","headless","rank_guard","schema_contract","tests_prove_behaviour","no_guard_loosened"]},"status":{"type":"string","enum":["pass","fail","unsure","n/a"]},"note":{"type":"string"}}}},"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["path","line","severity","body"],"properties":{"path":{"type":"string"},"line":{"type":"integer"},"severity":{"type":"string","enum":["blocker","follow-up"]},"body":{"type":"string"}}}}}}'
 
+
   submit:
     needs: review
+    # Also after a failed review, so a head nobody judged is not approved; not
+    # after a cancelled run or a moved head, which a newer run reviews.
+    if: ${{ !cancelled() && needs.review.result != 'skipped' && needs.review.outputs.moved != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: write
     steps:
+      # The base branch's script: `pull_request_target` checks out the base.
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           sparse-checkout: tools/ci/agent_review.py
           sparse-checkout-cone-mode: false
+      # Missing when `review` failed before uploading it.
       - uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: agent-review-context
           path: review-context
@@ -148,25 +168,34 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          VERDICT: ${{ needs.review.outputs.verdict }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          VERDICT: ${{ needs.review.result == 'success' && needs.review.outputs.verdict || '' }}
         run: |
           set -eu
           printf '%s' "$VERDICT" > "$RUNNER_TEMP/verdict.json"
-          python3 tools/ci/agent_review.py --verdict "$RUNNER_TEMP/verdict.json" \
-            --diff review-context/pr.diff --model "$REVIEW_MODEL" --head-sha "$HEAD_SHA" \
-            > "$RUNNER_TEMP/review.json"
-          jq -r '"Event \(.event), \(.comments | length) inline comment(s)"' "$RUNNER_TEMP/review.json"
+          payload() {
+            python3 tools/ci/agent_review.py --verdict "$RUNNER_TEMP/verdict.json" \
+              --diff review-context/pr.diff --model "$REVIEW_MODEL" --head-sha "$HEAD_SHA" \
+              --run-url "$RUN_URL" "$@"
+          }
           post() {
             gh api --method POST "repos/$REPO/pulls/$PR/reviews" --input "$1" \
               --jq '"Submitted \(.state): \(.html_url)"'
           }
+          # 3 is NO_VERDICT: the payload is a REQUEST_CHANGES notice.
+          status=0
+          payload > "$RUNNER_TEMP/review.json" || status=$?
+          [ "$status" = 0 ] || [ "$status" = 3 ] || exit "$status"
+          jq -r '"Event \(.event), \(.comments | length) inline comment(s)"' "$RUNNER_TEMP/review.json"
           if ! post "$RUNNER_TEMP/review.json"; then
             # GitHub refuses the whole review when it cannot place one inline
-            # comment; keep the verdict and move the comments into the body.
-            # A review with no inline comments failed for another reason.
+            # comment; keep the verdict with every finding in the body. A
+            # review without inline comments was refused for another reason.
             [ "$(jq '.comments | length' "$RUNNER_TEMP/review.json")" -gt 0 ] || exit 1
-            jq '.body += "\n\nInline comments GitHub could not place:\n"
-                  + ([.comments[] | "- `\(.path):\(.line)` \(.body)"] | join("\n"))
-                | .comments = []' "$RUNNER_TEMP/review.json" > "$RUNNER_TEMP/review-flat.json"
+            payload --flat > "$RUNNER_TEMP/review-flat.json"
             post "$RUNNER_TEMP/review-flat.json"
+          fi
+          if [ "$status" = 3 ]; then
+            echo "::error::The reviewer produced no usable verdict; this head got REQUEST_CHANGES."
+            exit 1
           fi

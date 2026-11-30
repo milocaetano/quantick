@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -12,6 +13,8 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import agent_review  # noqa: E402
+
+WORKFLOW = os.path.join(HERE, "..", "..", ".github", "workflows", "agent-review.yml")
 
 DIFF = """\
 diff --git a/src/lib.rs b/src/lib.rs
@@ -59,8 +62,21 @@ def finding(path="src/lib.rs", line=2, severity="follow-up", body="Name it."):
 
 class RightLines(unittest.TestCase):
     def test_anchors_are_new_side_lines_shown_in_the_diff(self):
-        self.assertEqual(agent_review.right_lines(DIFF),
-                         {"src/lib.rs": {1, 2, 3, 4, 11, 12}, "odd name.md": {1}})
+        # A form feed splits a line for splitlines(), ending the first hunk
+        # early so its last added line reads as a "+++ b/x" header.
+        form_feed = "+++ b/f\n@@ -0,0 +1,2 @@\n+a\x0c+b\n+++ b/x\n@@ -10,0 +11 @@\n+q\n"
+        # Without the "\r" strip, an empty context line is no line at all.
+        crlf = ("+++ b/f\r\n@@ -1,3 +1,3 @@\r\n a\r\n\r\n+b\r\n-c\r\n"
+                "+++ b/g\r\n@@ -0,0 +1 @@\r\n+z\r\n")
+        rows = [
+            ("files, hunks, deletion, quoted path", DIFF,
+             {"src/lib.rs": {1, 2, 3, 4, 11, 12}, "odd name.md": {1}}),
+            ("form feed inside a line", form_feed, {"f": {1, 2, 11}}),
+            ("CRLF line ends", crlf, {"f": {1, 2, 3}, "g": {1}}),
+        ]
+        for name, diff, expected in rows:
+            with self.subTest(name):
+                self.assertEqual(agent_review.right_lines(diff), expected, name)
 
 
 class Decide(unittest.TestCase):
@@ -100,6 +116,9 @@ class ParseVerdict(unittest.TestCase):
             ("line not an integer", json.dumps({**good, "findings": [finding(line="2")]})),
             ("line a boolean", json.dumps({**good, "findings": [finding(line=True)]})),
             ("unknown severity", json.dumps({**good, "findings": [finding(severity="nit")]})),
+            ("an item reported twice", json.dumps(
+                {**good, "checklist": [{"item": "determinism", "status": "fail", "note": ""}]
+                 + good["checklist"]})),
         ]
         for name, raw in rows:
             with self.subTest(name):
@@ -127,20 +146,65 @@ class BuildReview(unittest.TestCase):
         for title in agent_review.CHECKLIST.values():
             self.assertIn(f"| {title} | pass |", body)
 
-    def test_cli_writes_nothing_for_a_malformed_verdict(self):
+    def test_flat_moves_every_finding_into_the_body(self):
+        answer = verdict(findings=[finding(line=3, body="Placeable.")])
+        review = agent_review.build_review(answer, DIFF, "m", "s", flat=True)
+
+        self.assertEqual((review["event"], review["comments"]), ("APPROVE", []))
+        self.assertIn("`src/lib.rs:3` **follow-up**: Placeable.", review["body"])
+
+    def test_body_stays_under_the_cap(self):
+        answer = verdict(findings=[finding(body="x" * 1000)] * 100)
+        body = agent_review.build_review(answer, DIFF, "m", "s", flat=True)["body"]
+
+        self.assertLessEqual(len(body), agent_review.BODY_LIMIT + len("\n\n(truncated)"))
+        self.assertTrue(body.endswith("(truncated)"))
+
+
+class Cli(unittest.TestCase):
+    def run_cli(self, raw, diff=DIFF):
         with tempfile.TemporaryDirectory() as tmp:
             verdict_file = os.path.join(tmp, "verdict.json")
             diff_file = os.path.join(tmp, "pr.diff")
             with open(verdict_file, "w", encoding="utf-8") as handle:
-                handle.write("")
-            with open(diff_file, "w", encoding="utf-8") as handle:
-                handle.write(DIFF)
+                handle.write(raw)
+            if diff is not None:
+                with open(diff_file, "w", encoding="utf-8") as handle:
+                    handle.write(diff)
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = agent_review.main(["--verdict", verdict_file, "--diff", diff_file,
-                                          "--model", "m", "--head-sha", "s"])
-        self.assertEqual((code, out.getvalue()), (1, ""))
-        self.assertIn("no JSON verdict", err.getvalue())
+                                          "--model", "m", "--head-sha", "s",
+                                          "--run-url", "https://run/1"])
+        return code, json.loads(out.getvalue()), err.getvalue()
+
+    def test_no_usable_verdict_requests_changes(self):
+        code, review, err = self.run_cli("", diff=None)
+
+        self.assertEqual((code, review["event"], review["comments"]),
+                         (agent_review.NO_VERDICT, "REQUEST_CHANGES", []))
+        self.assertIn("no usable verdict", review["body"])
+        self.assertIn("https://run/1", review["body"])
+        self.assertIn("no JSON verdict", err)
+
+    def test_a_verdict_becomes_its_review(self):
+        code, review, _ = self.run_cli(json.dumps(verdict()))
+
+        self.assertEqual((code, review["event"]), (0, "APPROVE"))
+
+
+class Schema(unittest.TestCase):
+    def test_workflow_schema_enumerates_the_same_vocabulary(self):
+        with open(WORKFLOW, encoding="utf-8") as handle:
+            schema = json.loads(re.search(r"--json-schema '([^']+)'", handle.read())[1])
+        props = schema["properties"]
+        item = props["checklist"]["items"]["properties"]
+        found = props["findings"]["items"]["properties"]
+
+        self.assertEqual(props["verdict"]["enum"], ["APPROVE", "REQUEST_CHANGES"])
+        self.assertEqual(item["item"]["enum"], list(agent_review.CHECKLIST))
+        self.assertEqual(item["status"]["enum"], list(agent_review.STATUSES))
+        self.assertEqual(found["severity"]["enum"], list(agent_review.SEVERITIES))
 
 
 if __name__ == "__main__":
