@@ -50,9 +50,9 @@ Past ~50 build or repair tool calls since the last commit or handoff, commit a g
    A follow-up review checks the prior report, the delta and affected findings; changed base/scope or uncertain evidence requires a full current review.
    Each review brief lists the names above, asks for the tags and ends: `Last line: REVIEW-VERDICT: pass|fail <worktree> <HEAD>; pass = no unresolved blocker.` A hook records `code-review-ok` from it; never write it (Codex: the user runs pr-gate's command).
    If pr-gate still denies, stop at once with `BLOCKED` and the denial.
-6. **PR and delivery:** before first PR creation or actual handoff, read sibling `pr-context.md` once.
+6. **PR and delivery:** before the first PR or handoff, read sibling `pr-context.md` once.
    Push and open one non-draft PR with `--base <target>`, or update the existing one.
-   Never merge, auto-merge or force-push.
-   Verify all required CI on the current remote HEAD and provider merge revision where applicable; pending, failed, cancelled or missing/skipped checks are not green.
+   Never merge by hand or force-push; into `main`, enable head-pinned auto-merge after handoff.
+   Verify all required CI on the current remote HEAD and provider merge revision where applicable; only a passed check is green.
    Finish only with acceptance, independent review, test-agent evidence when applicable, no unresolved blockers and green CI.
    Report the full PR URL, SHA, review level/reason and test/CI/performance evidence; else a concrete `BLOCKED` cause.

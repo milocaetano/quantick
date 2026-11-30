@@ -116,5 +116,4 @@ coordinator handoff. The coordinator records the final immutable head, log
 hashes, independent architecture/AI/delivery outcomes and exact-head CI in
 [issue #333](https://github.com/milocaetano/quantick/issues/333) and its PR.
 Those review and CI outcomes are pending at implementation handoff; local test
-results do not substitute for them. Campaign merges remain serialized and main
-merge remains exclusively the user's action.
+results do not substitute for them. Campaign merges remain serialized.
