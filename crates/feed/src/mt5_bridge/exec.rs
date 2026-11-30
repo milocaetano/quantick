@@ -20,6 +20,7 @@
 use std::io::{BufRead as _, BufReader, Read};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use quantick_broker_mt5::{BridgeSecret, BrokerConfig, Mt5Venue, TcpBridgeLink};
 use quantick_control_local::secret_file::{PublishedSecret, publish_secret};
@@ -51,11 +52,17 @@ struct ExecAuth {
     file: PublishedSecret,
 }
 
+/// Connectors this process has published a secret for: the file stem's
+/// second number, so two connectors in one process never share a file that
+/// each would remove as its own.
+static PUBLISHED: AtomicU64 = AtomicU64::new(0);
+
 impl ExecAuth {
     fn publish() -> Option<Self> {
         let drawn = BridgeSecret::generate().map_err(|error| error.to_string());
         let published = drawn.and_then(|secret| {
-            let stem = format!("mt5-exec-{}", std::process::id());
+            let n = PUBLISHED.fetch_add(1, Ordering::Relaxed);
+            let stem = format!("mt5-exec-{}-{n}", std::process::id());
             publish_secret(&stem, secret.to_hex().as_bytes())
                 .map(|file| Self { secret, file })
                 .map_err(|error| error.to_string())
