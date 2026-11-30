@@ -10,7 +10,7 @@ use crate::wire::drawing_scope::{DrawingScopeInput, DrawingScopeResult};
 use crate::wire::evidence::{
     EvidenceCaptureInput, EvidenceChunkPage, EvidenceDocument, EvidenceManifest, EvidenceReadInput,
 };
-use crate::wire::feed::FeedSnapshot;
+use crate::feed_source::FeedSnapshot;
 use crate::wire::health::HealthSnapshot;
 use crate::wire::indicator_guide::{IndicatorGuideInput, IndicatorGuideResult};
 use crate::wire::interaction::{CursorSnapshot, SelectionSnapshot};
