@@ -558,8 +558,10 @@ fi
 run "gh pr ready without a code-review is denied" \
     pr-gate "$(json_bash "$root/wt" "gh pr ready 42")" deny "code-review-ok"
 
-run "gh pr merge to main without a code-review is still the user's" \
-    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --squash")" deny "reserved exclusively"
+run "an immediate merge to main is refused before the review is read" \
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --squash")" deny "No agent merges to main by hand"
+run "a head-pinned auto-merge to main still wants the code-review" \
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --squash --match-head-commit $head_sha")" deny "code-review-ok"
 
 # An untiered branch, through both hosts' shared hook entry point: the draft
 # is free, and leaving draft wants the code-review and full CI.
@@ -605,10 +607,12 @@ run "gh pr ready is denied without full CI at the exact head" \
     pr-gate "$(json_bash "$root/wt" "gh pr ready 42")" deny "Full final-head CI gates"
 run "the full-CI denial names the label that runs it" \
     pr-gate "$(json_bash "$root/wt" "gh pr ready 42")" deny "gh pr edit 42 --add-label full-ci"
-# A main merge is the user's whatever CI says, so its denial never suggests
-# waiting for CI and retrying.
-run "a main merge without full CI is refused as the user's, not as a CI wait" \
-    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --squash")" deny "reserved exclusively"
+# An immediate main merge is refused whatever CI says, so its denial never
+# suggests waiting for CI and retrying; an auto-merge owes full CI like ready.
+run "an immediate main merge without full CI is refused, not told to wait" \
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --squash")" deny "No agent merges to main by hand"
+run "a main auto-merge waits for full CI at the exact head" \
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Full final-head CI gates"
 set_full_ci unavailable
 run "an unreadable full-CI verdict asks rather than passes" \
     pr-gate "$(json_bash "$root/wt" "gh pr ready 42")" ask "unknown is not green"
@@ -618,17 +622,20 @@ run "a gate with no full_ci.sh beside it asks rather than passes" \
 mv "$root/hooks/full_ci.sh.away" "$root/hooks/full_ci.sh"
 set_full_ci green
 
-run "even reviewed main merges remain exclusively human" \
-    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --squash")" deny "reserved exclusively"
+run "a reviewed immediate merge to main is still refused" \
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --squash")" deny "No agent merges to main by hand"
+# No base reader beside this copy, so the PR cannot be verified: fail closed.
+run "a main auto-merge whose PR cannot be verified is refused" \
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"
 
 # The `cd <worktree> &&` prefix an agent needs to reach its worktree is read for
-# the integration form pins only. On a main-based branch it changes nothing: the
-# ready case still passes on its markers, and the merge is still the user's.
+# the pinned forms only. On a main-based branch it changes nothing: the ready
+# case still passes on its markers, and an immediate merge is still refused.
 run "a cd prefix leaves a main-based ready where it was" \
     pr-gate "$(json_bash "$root/wt" "cd $root/wt && gh pr ready 42")" silent
 
-run "a cd prefix does not make a main merge the agent's" \
-    pr-gate "$(json_bash "$root/wt" "cd $root/wt && gh pr merge 42 --squash")" deny "reserved exclusively"
+run "a cd prefix does not make an immediate main merge the agent's" \
+    pr-gate "$(json_bash "$root/wt" "cd $root/wt && gh pr merge 42 --squash")" deny "No agent merges to main by hand"
 
 # The PR number is named, never guessed: full CI and the integration checks are
 # read for one PR, and a guess would read another's.
@@ -822,7 +829,7 @@ gh pr merge 42 --admin' \
     "cmd //c 'gh pr merge 42'" \
     "pwsh -Command 'gh pr merge 42'"; do
     run "the gate sees the merge in: $spelling" \
-        pr-gate "$(json_cmd "$root/wt" "$spelling")" deny "reserved exclusively"
+        pr-gate "$(json_cmd "$root/wt" "$spelling")" deny "No agent merges to main by hand"
 done
 
 # Found by the independent test agent: gh keeps a flag's last value, takes
@@ -836,7 +843,7 @@ run "a later bare -d makes it a draft again" \
     pr-gate "$(json_cmd "$root/wt" 'gh pr create --fill --draft=false -d')" silent
 for spelling in 'gh pr -R o/r merge 42 --squash' 'gh pr --repo=o/r merge 42 --squash'; do
     run "flags before the subcommand: $spelling" \
-        pr-gate "$(json_cmd "$root/wt" "$spelling")" deny "reserved exclusively"
+        pr-gate "$(json_cmd "$root/wt" "$spelling")" deny "No agent merges to main by hand"
 done
 run "xargs hides the gh subcommand, so the gate asks" \
     pr-gate "$(json_cmd "$root/wt" 'echo merge 42 --squash | xargs gh pr')" ask "cannot tell"
@@ -967,7 +974,8 @@ run "a git statement's own text is a commit message" \
 
 # A merge to main is refused before the marker is read or `gh` runs, so the
 # hook's timeout cannot let it through: no marker, a `gh` that would hang, and
-# the denial still names the user.
+# the denial still names the merge. An auto-merge with no review stops at the
+# marker, before `gh` too.
 GUARDRAILS_UNDER_TEST="$GUARDRAILS"
 mkdir -p "$root/slowgh"
 printf '#!/bin/sh\n: > "%s/gh-called"\nsleep 30\n' "$root" > "$root/slowgh/gh"
@@ -975,7 +983,12 @@ chmod +x "$root/slowgh/gh"
 slow_path=$PATH
 PATH="$root/slowgh:$PATH"
 run "a main merge is refused before any marker read or gh call" \
-    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --squash")" deny "reserved exclusively"
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --squash")" deny "No agent merges to main by hand"
+slow_marker=$(cat "$wt_git_dir/code-review-ok" 2>/dev/null)
+set_marker code-review-ok ""
+run "an unreviewed main auto-merge is refused before any gh call" \
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "code-review-ok"
+set_marker code-review-ok "$slow_marker"
 PATH=$slow_path
 if [ -e "$root/gh-called" ]; then
     printf 'FAIL the main-merge refusal ran gh first\n'
@@ -1028,13 +1041,13 @@ run "an implement branch opens its PR on code-review alone" \
     pr-gate "$(json_bash "$root/wt" "gh pr create --fill")" silent
 run "an implement branch goes ready on code-review alone" \
     pr-gate "$(json_bash "$root/wt" "gh pr ready 7")" silent
-run "an implement branch still leaves the merge to main to the user" \
-    pr-gate "$(json_bash "$root/wt" "gh pr merge 7 --squash")" deny "reserved exclusively for the user"
+run "an implement branch never merges to main by hand" \
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 7 --squash")" deny "No agent merges to main by hand"
 # The merge grant names non-main targets only; a `main` line in it buys nothing.
 merge_grant="$(git -C "$root/wt" rev-parse --path-format=absolute --git-common-dir)/agent-merge-grant"
 printf 'main\n' > "$merge_grant"
 run "a merge grant cannot name main" \
-    pr-gate "$(json_bash "$root/wt" "gh pr merge 7 --squash")" deny "reserved exclusively for the user"
+    pr-gate "$(json_bash "$root/wt" "gh pr merge 7 --squash")" deny "No agent merges to main by hand"
 rm -f "$merge_grant"
 set_marker code-review-ok "stale"
 run "a code-review of another change does not count" \
@@ -1198,6 +1211,66 @@ printf 'main feat/granted %s OPEN false false %s CLEAN\n' "$granted_head" "$head
 run "a grant cannot merge a PR into another base" \
     pr-gate "$(json_bash "$root/granted" "$granted_merge")" deny "whose base is feature/demo"
 rm -f "$merge_grant"
+
+# --- pr-gate: auto-merge into main ------------------------------------------
+#
+# Into main an agent enables auto-merge pinned to its reviewed HEAD, alone,
+# once the review and full CI hold, on its own open PR; GitHub merges. Every
+# other merge form stays refused. The same stubs: `gh pr view` answers this
+# branch's PR into main.
+main_tip=$(git -C "$root/wt" rev-parse origin/main)
+main_identity() {
+    printf '%s feat/x %s OPEN %s false %s CLEAN\n' "$1" "$2" "$3" "$main_tip" > "$root/grant/identity"
+}
+set_marker code-review-ok "$wt_key"
+set_full_ci green
+for tier in "" implement; do
+    set_tier "$root/wt" "$tier"
+    main_identity main "$head_sha" false
+    for allowed in \
+        "gh pr merge 42 --auto --merge --match-head-commit $head_sha" \
+        "gh pr merge 42 --auto --squash --match-head-commit $head_sha" \
+        "cd $root/wt && gh pr merge 42 --auto --merge --match-head-commit $head_sha"; do
+        run "tier '$tier' enables head-pinned auto-merge into main: $allowed" \
+            pr-gate "$(json_bash "$root/wt" "$allowed")" silent
+    done
+    for refused in \
+        "gh pr merge 42 --merge --match-head-commit $head_sha" \
+        "gh pr merge 42 --squash" \
+        "gh pr merge 42 --auto --merge" \
+        "gh pr merge 42 --auto --match-head-commit $head_sha" \
+        "gh pr merge 42 --auto --rebase --match-head-commit $head_sha" \
+        "gh pr merge 42 --auto --merge --match-head-commit $main_tip" \
+        "gh pr merge --auto --merge --match-head-commit $head_sha" \
+        "gh pr merge 42 --admin --merge" \
+        "gh pr merge 42 --auto --merge --match-head-commit $head_sha --admin" \
+        "gh pr merge 42 --auto --merge --match-head-commit $head_sha --repo o/r" \
+        "gh pr -R o/r merge 42 --auto --merge --match-head-commit $head_sha" \
+        "gh pr merge 42 --auto --merge --match-head-commit $head_sha && echo x" \
+        "gh pr edit 42 --base main && gh pr merge 42 --auto --merge --match-head-commit $head_sha"; do
+        run "tier '$tier' refuses into main: $refused" \
+            pr-gate "$(json_bash "$root/wt" "$refused")" deny "No agent merges to main by hand"
+    done
+    main_identity feature/demo "$head_sha" false
+    run "tier '$tier' auto-merge refuses a PR into another base" \
+        pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"
+    main_identity main "$main_tip" false
+    run "tier '$tier' auto-merge refuses a PR at another head" \
+        pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"
+    main_identity main "$head_sha" true
+    run "tier '$tier' auto-merge refuses a draft PR" \
+        pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Auto-merge names"
+    main_identity main "$head_sha" false
+    set_full_ci missing
+    run "tier '$tier' auto-merge waits for full CI" \
+        pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "Full final-head CI gates"
+    set_full_ci green
+    set_marker code-review-ok "stale"
+    run "tier '$tier' auto-merge wants the current code-review" \
+        pr-gate "$(json_bash "$root/wt" "gh pr merge 42 --auto --merge --match-head-commit $head_sha")" deny "code-review-ok"
+    set_marker code-review-ok "$wt_key"
+done
+set_tier "$root/wt" ""
 unset QUANTICK_GRANT_FIXTURE
 PATH=$grant_path
 GUARDRAILS_UNDER_TEST="$GUARDRAILS"

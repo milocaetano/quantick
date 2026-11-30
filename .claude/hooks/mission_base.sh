@@ -45,7 +45,8 @@ case "$operation" in
         context_tip=$(git -C "$context_dir" rev-parse --verify "$context_base^{commit}")
         git -C "$context_dir" merge-base "$context_base" HEAD >/dev/null
         # Preserve legacy main review keys, which a parent-free target shares:
-        # only the user merges there, so the target moving stales nothing.
+        # a merge there lands the reviewed diff, so the target moving stales
+        # nothing.
         # /feature child keys additionally bind the target ref and its tip, so
         # another child merge invalidates reviews.
         if [ "$context_parent" = none ]; then
@@ -59,9 +60,12 @@ case "$operation" in
         context_pr=${3:-}
         context_action=${4:-ready}
         case "$context_pr" in ''|*[!0-9]*) fail 'Name one explicit PR number.' ;; esac
+        # Into main an agent only enables head-pinned auto-merge; GitHub merges.
         if [ "$context_action" = merge ]; then
-            [ "$context_base" != origin/main ] || fail 'Merge to main is reserved exclusively for the user.'
+            [ "$context_base" != origin/main ] || fail 'No agent merges to main by hand; enable head-pinned auto-merge.'
             [ "$context_grant" != none ] || fail 'No persisted authorization for agent merges.'
+        elif [ "$context_action" = auto-merge ]; then
+            [ "$context_base" = origin/main ] || fail 'Auto-merge is for PRs into main only.'
         fi
         cd "$context_dir"
         context_head=$(git rev-parse HEAD)
@@ -69,9 +73,11 @@ case "$operation" in
         set -- $context_remote
         [ "$#" = 8 ] || fail 'Incomplete PR identity.'
         [ "$1" = "${context_base#origin/}" ] && [ "$2" = "$context_branch" ] && [ "$3" = "$context_head" ] && [ "$4" = OPEN ] && [ "$6" = false ] || fail 'PR target or head differs from this reviewed task.'
-        [ "$7" = "$(git rev-parse "$context_base")" ] || fail 'The remote base advanced; fetch and review again.'
+        # A main review key is the diff alone, and GitHub's protections judge
+        # the branch against main's tip when auto-merge fires.
+        [ "$context_action" = auto-merge ] || [ "$7" = "$(git rev-parse "$context_base")" ] || fail 'The remote base advanced; fetch and review again.'
+        [ "$context_action" = ready ] || [ "$5" = false ] || fail 'A draft PR cannot be integrated.'
         if [ "$context_action" = merge ]; then
-            [ "$5" = false ] || fail 'A draft PR cannot be integrated.'
             [ "$8" = CLEAN ] || fail 'GitHub has not confirmed a clean, unblocked merge.'
             git merge-base --is-ancestor "$context_base" HEAD || fail 'Update the task from its base and validate again.'
             context_checks=$(gh pr checks "$context_pr" --json bucket --jq '.[].bucket') || fail 'PR checks are not green.'
@@ -90,8 +96,9 @@ case "$operation" in
         ;;
     implement-target)
         # A plain /implement PR into a feat/* or feature/* branch: a record
-        # exists and names no parent, so only the user can merge it.
+        # exists and names no parent, so only the user, or an agent under an
+        # `agent-merge-grant`, merges it; auto-merge is for main only.
         [ -e "$context_file" ] && [ "$context_parent" = none ] || fail 'Not a plain implement target.'
         ;;
-    *) fail 'Usage: mission_base.sh base|key|feature|implement-target|check-pr WORKTREE [PR ready|merge]' ;;
+    *) fail 'Usage: mission_base.sh base|key|feature|implement-target|check-pr WORKTREE [PR ready|merge|auto-merge]' ;;
 esac
