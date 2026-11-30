@@ -15,11 +15,11 @@ This path prepares PRs against `main`, `feat/*` or `feature/*`.
 For another target, stop without a plan or `/goal` line.
 
 # Minimal context
-Aim for <=200 tokens per plan; never pad.
+Aim for <=200 tokens a plan; never pad.
 Exceed only for essential contracts, safety or acceptance.
 Include only implementation/validation facts: no history, copied code/logs, explanations, repetition, empty sections or permanent rules.
 Search paths/symbols before reading files; stop when sufficient.
-Ask only blocking decisions, at most three short questions per round; never repeat answers available in the request/repo.
+Ask only blocking decisions, at most three short questions a round; never repeat answers available in the request/repo.
 
 # Generate
 1. Read repo root, status, PR target, its tip as base SHA, open PRs and relevant paths.
@@ -51,6 +51,6 @@ Set `Review:` only from a leading `small` (low), `medium` or `high`; otherwise o
 Recheck and compact the saved plan.
 Ask if a blocking decision remains; otherwise output only:
 ```text
-/goal Implement "<absolute-plan-path>" under its Rules; done only when its PR is open non-draft, its Evidence giving measured vs planned Size, tested by an independent agent, reviewed, CI green at the current remote HEAD, not merged; end by printing the PR's full URL.
+/goal Implement "<absolute-plan-path>" under its Rules; done only when its PR is open non-draft, its Evidence giving measured vs planned Size, tested by an independent agent, reviewed, CI green at the current remote HEAD, not hand-merged; end by printing the PR's full URL.
 ```
 Do not run it.

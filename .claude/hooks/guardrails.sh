@@ -575,7 +575,7 @@ effective_dir() {
 # The command with its single leading `cd <dir> &&` removed, trimmed at both
 # ends. Everything else is left exactly as written.
 #
-# The integration merge and ready statements below are pinned by string equality, and the function
+# The merge and ready statements below are pinned by string equality, and the function
 # above says why every agent command carries that prefix: the payload's `cwd`
 # is the session's and resets between calls, so the bare form the pin asks for
 # would be judged against the main checkout and denied as a merge to main. The
@@ -1066,16 +1066,30 @@ pr_gate() {
     [ -d "$dir" ] || exit 0
 
     # An `implement` branch owes its one code-review before any PR opens,
-    # draft included. Green CI and the user's own merge are what protect
+    # draft included. Green CI and the PR's protections are what protect
     # `main` past it. Against `main`, or a feat/* or feature/* branch recorded
     # with no parent issue; a /feature child keeps its own authorization and
     # identity checks in the full gate.
     implement_base=$(review_base "$dir" 2>/dev/null) || implement_base=
 
-    # Refused before any marker read or network call: the hook runs under a
-    # 10 s timeout, and a hook that times out lets the command through.
-    [ "$gate_action" = merge ] && [ "$implement_base" = "origin/$MAIN_BRANCH" ] &&
-        deny '"Merge to main is reserved exclusively for the user; do not enable auto-merge or enqueue it."'
+    # No agent merges to `main` by hand: after handoff it enables auto-merge
+    # pinned to the reviewed HEAD, run alone, and GitHub merges once the PR's
+    # protections pass. Any other form is refused before any marker read or
+    # network call: the hook runs under a 10 s timeout, and a hook that times
+    # out lets the command through. The review, full CI and PR identity are
+    # checked below, as for every merge.
+    if [ "$gate_action" = merge ] && [ "$implement_base" = "origin/$MAIN_BRANCH" ]; then
+        main_merge=$(gh_statement "$gate_lines" "gh pr merge" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+        main_pr=$(pr_number "$main_merge")
+        main_head=$(git -C "$dir" rev-parse HEAD 2>/dev/null)
+        [ -n "$main_pr" ] && [ -n "$main_head" ] && [ "$main_merge" = "$(bare_statement "$command")" ] &&
+            case "$main_merge" in
+                "gh pr merge $main_pr --auto --merge --match-head-commit $main_head" | \
+                    "gh pr merge $main_pr --auto --squash --match-head-commit $main_head") ;;
+                *) false ;;
+            esac ||
+            deny '"No agent merges to main by hand. After handoff enable auto-merge alone, as `gh pr merge <number> --auto --merge|--squash --match-head-commit <reviewed HEAD>`; no immediate merge, --admin or alternate repository."'
+    fi
 
     if [ "$(declared_tier "$dir")" = "$IMPLEMENT_TIER" ] &&
         { [ "$implement_base" = "origin/$MAIN_BRANCH" ] ||
@@ -1106,13 +1120,13 @@ pr_gate() {
         require_marker "$dir" "$implement_key" "$IMPLEMENT_MARKER" \
             "an implement branch opens its PR only after code-review" \
             "Run the code-review skill over \`git diff $implement_base...HEAD\` and fix its valid findings"
-        if [ "$gate_action" = merge ]; then
+        if [ "$gate_action" = merge ] && [ "$implement_target" != "$MAIN_BRANCH" ]; then
             # The trader may grant agent merges into a named non-main target by
             # listing it, one branch per line, in the common git dir's
             # `agent-merge-grant`. `main` is never grantable. A granted merge
             # still needs every PR check passing or skipped.
             implement_grant="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/agent-merge-grant"
-            if [ "$implement_target" != "$MAIN_BRANCH" ] && [ -f "$implement_grant" ] &&
+            if [ -f "$implement_grant" ] &&
                 grep -qxF "$implement_target" "$implement_grant"; then
                 implement_merge=$(gh_statement "$gate_lines" "gh pr merge")
                 implement_pr=$(pr_number "$implement_merge")
@@ -1144,7 +1158,8 @@ pr_gate() {
             sh "$(dirname "$0")/mission_base.sh" check-pr "$dir" "$implement_pr" ready >/dev/null 2>&1 ||
                 deny "\"Name one PR number whose base is $implement_target and whose head is this reviewed branch, after a fetch.\""
         fi
-        pass_pr_gate "$dir"
+        # A main auto-merge goes on to the full-CI and identity checks below.
+        [ "$gate_action" = merge ] || pass_pr_gate "$dir"
     fi
 
     if [ "$gate_action" = create ]; then
@@ -1192,7 +1207,7 @@ pr_gate() {
         deny "\"Full final-head CI gates \`gh pr $gate_action\`: $full_ci_reason The draft's fast job is a signal, not the verdict. Run full CI on this head with \`gh pr edit $gate_pr --add-label full-ci\`, wait for every full-CI job to pass, then retry.\""
     fi
 
-    if [ "$gate_action" = merge ]; then
+    if [ "$gate_action" = merge ] && [ "$gate_base" != "origin/$MAIN_BRANCH" ]; then
         # Only this explicit, head-pinned form is supported, bare or behind the
         # single `cd <worktree> &&` that reaches the task worktree. This also
         # rejects --admin, --auto, alternate repositories and merge-queue
@@ -1206,7 +1221,12 @@ pr_gate() {
             *) deny '"Agent merges require an explicit PR, --merge or --squash, and --match-head-commit with the reviewed HEAD; no auto-merge, admin override or alternate repository."' ;;
         esac
     fi
-    if [ "$gate_base" != "origin/$MAIN_BRANCH" ]; then
+    if [ "$gate_base" = "origin/$MAIN_BRANCH" ]; then
+        if [ "$gate_action" = merge ] &&
+            ! sh "$(dirname "$0")/mission_base.sh" check-pr "$dir" "$gate_pr" auto-merge >/dev/null 2>&1; then
+            deny '"Auto-merge names the open, non-draft PR from this branch into main, its head at this reviewed HEAD, after a fetch."'
+        fi
+    else
         if [ "$gate_action" = ready ]; then
             gate_ready=$(bare_statement "$command")
             [ "$gate_ready" = "gh pr ready $gate_pr" ] || deny '"Run one explicit ready command in the task worktree, without repository overrides or compound commands."'
