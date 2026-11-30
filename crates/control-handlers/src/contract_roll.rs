@@ -8,7 +8,7 @@ use crate::wire::contract_roll::{
     LIVE_SOURCE_PRECONDITION, NO_GESTURE_PRECONDITION, PAPER_FLAT_PRECONDITION,
     ROLL_CONFIGURED_PRECONDITION, TARGET_OFFERED_PRECONDITION,
 };
-use crate::wire::feed::MODULE_ID;
+use crate::wire::recovery::RECOVERY_MODULE_ID;
 use crate::{
     dock::ActionDock,
     market_tab::{
@@ -249,7 +249,7 @@ fn roll<H: MarketTabHost + ?Sized, A: NotifyAccess>(
 
 fn journal<A: NotifyAccess>(access: &mut A, actor: &ActorContext, payload: Value) {
     access.record_event(NewEvent::by(
-        MODULE_ID,
+        RECOVERY_MODULE_ID,
         CONTRACT_ROLL_EVENT_KIND,
         actor,
         payload,

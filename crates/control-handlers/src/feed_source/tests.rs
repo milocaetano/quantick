@@ -4,7 +4,7 @@ use crate::contract_roll::AutoRoll;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost};
 use crate::test_support::{FAKE_DEFAULT_REACH, FakeAccess, FakeWindow, fake_config};
-use quantick_control::registry::RevisionPolicy;
+use quantick_control::{registry::RevisionPolicy, wire::ActorContext};
 use quantick_control_host::{actions::ActionRegistry, journal::EventActor};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::history_reach::HistoryReach;
@@ -118,6 +118,15 @@ impl MarketTabHost for Window {
     fn carry_market_drawings(&mut self, _feed_id: &str, _from: &str, _to: &str) -> usize {
         0
     }
+}
+/// `feed.source.set` as `dock_call` docks it.
+fn select(
+    window: &mut Window,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    crate::call::handler::<FeedSourceInput, Window, FakeAccess>()(window, access, actor, input)
 }
 fn call(window: &mut Window, input: Value) -> Result<Value, ControlError> {
     select(
@@ -258,6 +267,7 @@ fn tab_market_set_is_the_source_switch_under_market_names() {
     let mut window = Window::on("spot", "BTCUSDT");
     let mut access = FakeAccess::with_budget(0);
     let actor = FakeWindow::assistant();
+    let set_market = crate::call::handler::<TabMarketSetInput, Window, FakeAccess>();
     let mut set =
         |window: &mut Window, input: Value| set_market(window, &mut access, &actor, &input);
     for invalid in [
@@ -293,4 +303,44 @@ fn tab_market_set_is_the_source_switch_under_market_names() {
         .map(|d| d.id.as_str().to_owned())
         .collect();
     assert_eq!(ids, ["feed.source.set", "tab.market.set"]);
+}
+
+#[test]
+fn the_notice_names_the_roll_on_offer_or_its_refusal_and_stays_v1() {
+    let attention = || FeedNoticeSnapshot::from_summary(("attention", true, true));
+    let bare = serde_json::to_value(attention()).unwrap();
+    assert_eq!(
+        bare,
+        serde_json::json!({
+            "kind": "attention",
+            "headline_present": true,
+            "next_step_present": true,
+            "text_availability": "redacted_pending_attention_scope",
+        }),
+        "a notice with no roll serializes exactly as v1 did"
+    );
+    let offered = attention().with_unlisted(Some("WINV26"), Some(Ok("WINZ26")));
+    assert_eq!(offered.roll_to.as_deref(), Some("WINZ26"));
+    assert_eq!(offered.roll_refused, None);
+    let refused = attention().with_unlisted(Some("WINV26"), Some(Err("Finish it first")));
+    assert_eq!(refused.roll_to, None);
+    assert_eq!(refused.roll_refused.as_deref(), Some("Finish it first"));
+    let read: FeedNoticeSnapshot = serde_json::from_value(bare).unwrap();
+    assert_eq!(read, attention(), "a v1 payload reads with no roll");
+}
+
+/// The flags of the retired Spot vs Perp, OI + Funding and Liquidations
+/// panes.
+#[test]
+fn a_snapshot_naming_a_retired_derivative_flag_still_reads() {
+    let caps = FeedCapabilitiesSnapshot::from(quantick_stores::config::FeedCapabilities::none());
+    for retired in ["spot_perp_pair", "open_interest", "funding", "liquidations"] {
+        let mut old = serde_json::to_value(&caps).unwrap();
+        old[retired] = serde_json::Value::Bool(true);
+        let read: FeedCapabilitiesSnapshot = serde_json::from_value(old).unwrap();
+        assert_eq!(
+            read, caps,
+            "{retired}: the retired field is ignored, not refused"
+        );
+    }
 }

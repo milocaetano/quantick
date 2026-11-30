@@ -1,6 +1,6 @@
 //! The connection state on the wire: what `feed.status` reports for one tab.
 
-use crate::wire::feed::ConnectionSnapshot;
+use crate::feed_source::ConnectionSnapshot;
 use quantick_chart::connection_state::{ConnectionTracker, Link};
 use quantick_sources::sync::Desync;
 

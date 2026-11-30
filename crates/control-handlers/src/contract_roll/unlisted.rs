@@ -14,7 +14,7 @@ use super::{RollRefusal, apply, resolve};
 use crate::JournalAccess;
 use crate::market_tab::{MarketTab as _, MarketTabHost, market};
 use crate::wire::contract_roll::{CONTRACT_ROLL_EVENT_KIND, ContractRollResult};
-use crate::wire::feed::MODULE_ID;
+use crate::wire::recovery::RECOVERY_MODULE_ID;
 use crate::workspace_book::Journal;
 use quantick_control::wire::WireU64;
 use quantick_control_host::journal::NewEvent;
@@ -101,7 +101,7 @@ impl Settled {
         if let Some((access, actor)) = journal {
             for payload in self.rolls {
                 access.record_event(NewEvent::by(
-                    MODULE_ID,
+                    RECOVERY_MODULE_ID,
                     CONTRACT_ROLL_EVENT_KIND,
                     actor,
                     payload,
