@@ -43,6 +43,29 @@ fn revive_relaunches_only_an_ended_bridge_behind_a_listener() {
     assert!(connector.bridge.is_none());
 }
 
+/// Two connectors in one process each own their secret file: the second
+/// neither replaces the first's nor takes it away when it goes.
+#[test]
+fn each_connector_keeps_its_own_secret_file() {
+    let settings = MetaTraderBrokerSettings {
+        exec_port: 0,
+        exec_bridge_command: Vec::new(),
+        ..MetaTraderBrokerSettings::default()
+    };
+    let mut first = Mt5Connector::new(settings.clone());
+    assert!(first.connect("WINZ26").is_some(), "the first venue is built");
+    let path = first.auth.as_ref().expect("a secret").file.path();
+    let secret = std::fs::read(path).expect("the first secret file");
+    let mut second = Mt5Connector::new(settings);
+    assert!(second.connect("WINZ26").is_some(), "the second venue is built");
+    drop(second);
+    assert_eq!(
+        std::fs::read(path).ok(),
+        Some(secret),
+        "the first connector's secret file is untouched"
+    );
+}
+
 #[test]
 fn an_empty_command_launches_nothing() {
     assert!(ExecBridge::launch(&[], 1, "WINZ26", std::path::Path::new("unused.secret")).is_none());
