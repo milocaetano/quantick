@@ -1,0 +1,8 @@
+# strategy.describe.* now docks through dock_call, so its port is a
+# control-handlers trait the registry's host must implement. The owners it
+# serves (the conversation surface and the focused chart) span app-owned types
+# and already reach the window through TabsMutPort::describe_owners; the orphan
+# rule forbids a blanket impl in app, so dyn ControlPort lends the port once,
+# forwarding to that owner path. QuantickApp gains no impl.
+window-reach +1
+!budget +1
