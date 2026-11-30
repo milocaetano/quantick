@@ -1,19 +1,11 @@
 //! The tape's large reconciliations, run beside the frame instead of in it.
 //!
-//! A zoom, a new seal lineage, a replay opening, a memory that fell behind
-//! or a worker that stalled can hand one tape frame the whole window to
-//! reconcile, and on a wide WIN window that held the trader's frames for
-//! seconds, once for half a minute. [`TapeRebuilds`] prices each frame's
-//! work first ([`tape_frame_work`], [`TapeWork::fits_frame`]); work too large
-//! for a frame is handed to a [`TapeRebuildRunner`] as a [`TapeRebuild`], and
-//! until it lands the frames draw the groups the pane already holds
-//! ([`project_retained_tape_frame`]). Nothing is copied on the frame to hand
-//! it over: the memory moves into a shared handle the stand-in reads and the
-//! runner takes. The rebuilt memory is the one the frame would have left
-//! behind, so every frame reconciled from it draws the tape the complete
-//! per-frame path draws; and a rebuild that lands behind the tape is priced
-//! again like any frame, so a slow one is followed by a short one, never by a
-//! frame that catches up in place.
+//! [`TapeRebuilds`] prices each frame's work first ([`tape_frame_work`],
+//! [`TapeWork::fits_frame`]); work too large for a frame goes to a
+//! [`TapeRebuildRunner`] as a [`TapeRebuild`], and until it lands the frames
+//! draw the groups the pane already holds ([`project_retained_tape_frame`]).
+//! The rebuilt memory is the one the frame would have left behind, so the
+//! tape drawn from it matches the complete per-frame path.
 
 use std::sync::Arc;
 use std::sync::atomic::{self, AtomicBool};
@@ -56,12 +48,9 @@ pub struct TapeRebuilds<R> {
     /// Advanced by every rebuild and every discarded memory, so a rebuild
     /// that lands after its memory was thrown away is dropped.
     generation: u64,
-    /// The running rebuild's generation, and the flag that stops it.
     running: Option<(u64, Arc<AtomicBool>)>,
-    /// What the frames draw while a rebuild runs: the memory the rebuild
-    /// started from, or the one a display change set aside.
+    /// What the frames draw while a rebuild runs.
     stand_in: Option<Arc<TapeDotMemory>>,
-    /// The work the last frame was priced at; `None` while a rebuild ran.
     last_work: Option<TapeWork>,
 }
 
@@ -77,7 +66,6 @@ impl<R: TapeRebuildRunner> TapeRebuilds<R> {
         }
     }
 
-    /// Whether a rebuild is running, so the frames draw a stand-in.
     #[must_use]
     pub fn is_running(&self) -> bool {
         self.running.is_some()
@@ -88,8 +76,8 @@ impl<R: TapeRebuildRunner> TapeRebuilds<R> {
         &self.runner
     }
 
-    /// The work the last frame was priced at, whether it ran in the frame or
-    /// beside it; `None` when a rebuild was already running.
+    /// The work the last frame was priced at; `None` when a rebuild was
+    /// already running.
     #[must_use]
     pub fn last_work(&self) -> Option<TapeWork> {
         self.last_work
@@ -162,8 +150,8 @@ impl<R: TapeRebuildRunner> TapeRebuilds<R> {
         )
     }
 
-    /// Start the rebuild of `memory` for `frame`, `memory` moving into it;
-    /// where no runner takes it, it runs here, once.
+    /// Start the rebuild of `memory` for `frame`; where no runner takes it,
+    /// it runs here, once.
     fn hand_over(
         &mut self,
         memory: &mut TapeDotMemory,
@@ -199,8 +187,7 @@ impl<R: TapeRebuildRunner> TapeRebuilds<R> {
                     "the tape reconciles beside the frame"
                 );
             }
-            // Nowhere to run it: this frame pays for it, and the next one
-            // hands over again.
+            // Nowhere to run it: this frame pays, the next hands over again.
             Err(rebuild) => {
                 drop(held);
                 *memory = (*rebuild).run();
@@ -225,8 +212,7 @@ impl<R: TapeRebuildRunner> TapeRebuilds<R> {
     }
 
     /// Set aside the memory a display change is about to clear, to draw from
-    /// until the rebuild the change forces lands; a rebuild of the old
-    /// display is dropped when it does.
+    /// until the forced rebuild lands; a rebuild of the old display is dropped.
     pub fn start_over(&mut self, memory: &mut TapeDotMemory) {
         self.forget_running();
         let held = std::mem::take(memory);
@@ -235,8 +221,7 @@ impl<R: TapeRebuildRunner> TapeRebuilds<R> {
         }
     }
 
-    /// Forget the tape entirely: it belongs to a market or an epoch that is
-    /// gone, so none of it may stand in either.
+    /// Forget the tape entirely, stand-in included.
     pub fn discard(&mut self) {
         self.forget_running();
         self.stand_in = None;

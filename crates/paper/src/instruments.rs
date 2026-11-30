@@ -1,30 +1,9 @@
 //! The instrument catalog: what one point of each instrument is worth, read
 //! from shipped config rather than typed per symbol.
 //!
-//! `crates/app/config/instruments.toml` is compiled into the binary as the
-//! default, and a trader's own `instruments.toml` in the cockpit home is laid
-//! over it key by key, so editing a value takes effect on the next launch
-//! without a build. A key is an exact symbol, a `PREFIX*` family, or the
-//! root of a B3 futures series (`series = "b3"`): the exact key first, else
-//! the longest matching root.
-//!
-//! A bare prefix crosses venues — `WIN*` would price Binance's `WINUSDT` —
-//! so the shipped B3 entries are series, matched on the contract code's own
-//! shape: the root, a month letter and a two-digit year (`WINV26`), or an
-//! MT5 continuous alias (`WIN$`, `WIN$N`). What an instrument is worth
-//! describes the instrument, not the tab that shows it, so a shipped entry
-//! names no feed and a saved trade reads the same from any tab. A trader's
-//! own entry may still name the `feeds` it prices, and their overlay can
-//! switch a shipped key off with `disabled = true`.
-//!
-//! Precedence above this file is the account's: a record the trader declares
-//! for a symbol (the ticket, `trade.instrument_money.set`) outranks it, and
-//! the readout names which one it used ([`MoneySource::Config`]).
-//!
-//! Decimals travel as strings, like the paper sidecar's: a TOML float would
-//! round a point value, and this is the number a position is sized on. A bad
-//! entry fails the whole file by name — the loader then keeps the shipped
-//! catalog — rather than leaving one symbol silently unpriced.
+//! The shipped `crates/app/config/instruments.toml` is the default; a trader's own
+//! `instruments.toml` overlays it key by key. Decimals travel as strings (a TOML
+//! float would round a point value); a bad entry fails the whole file by name.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,9 +16,7 @@ use serde::{Deserialize, Serialize};
 
 /// The declared money for each symbol, keyed by the bare symbol.
 ///
-/// Bare, like `ruler_steps` beside it: what a point of an instrument is
-/// worth describes the instrument, not who streams it, so a recorded
-/// session must not make a trader type it again.
+/// Bare: a point's worth describes the instrument, not who streams it.
 pub type InstrumentBook = BTreeMap<String, InstrumentMoney>;
 
 /// The catalog format this build reads.
@@ -48,7 +25,7 @@ const CATALOG_VERSION: u32 = 1;
 /// Marks a key as a family of symbols sharing a prefix (`WIN*`).
 const FAMILY_WILDCARD: char = '*';
 
-/// The `series` token for a B3 futures root.
+/// The `series` token for a B3 futures root; a bare `WIN*` prefix would price `WINUSDT`.
 const B3_SERIES: &str = "b3";
 
 /// B3's contract month letters, January (`F`) to December (`Z`).
@@ -95,9 +72,6 @@ impl PriceUnit {
 }
 
 /// Which figure leads a P&L readout; the other one always follows it.
-///
-/// Declared here because the catalog may name the default; the readouts
-/// live in [`crate::pnl`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(

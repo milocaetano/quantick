@@ -10,17 +10,14 @@ use std::time::Duration;
 
 /// Minimum interval between dirty rebuilds of the finished half of the chart.
 ///
-/// History or bar-boundary changes mark the projection dirty. This cadence
-/// coalesces a burst of updates, while a clean projection remains cached
-/// indefinitely. The live half ignores this interval entirely — see
-/// [`crate::engine::BookEngine::project_at`].
+/// History or bar-boundary changes mark the projection dirty; this cadence coalesces a
+/// burst, while a clean projection stays cached. The live half ignores it.
 pub const PROJECTION_INTERVAL: Duration = Duration::from_millis(220);
 
 /// Maximum raw book levels per side copied into a published
 /// [`crate::engine::BookLadder`]. Bounds the per-batch copy in
 /// [`crate::engine::BookEngine::published`] and the memory the UI clones per
-/// frame; deeper books stay fully captured in history, they are just not
-/// republished level-by-level.
+/// frame; history still captures deeper levels.
 pub const LADDER_LEVELS_PER_SIDE: usize = 128;
 
 /// The typical bar duration, in exchange milliseconds, a pending tape sizes
@@ -45,18 +42,15 @@ pub(crate) const RECORDED_DATES: i64 = 8;
 
 /// How far the window may reach before the first retained print, as a share
 /// of itself, when the tape is panned to the start of its history. The
-/// boundary then sits inside the tape, labelled, instead of scrolling out of
-/// view — an empty stretch the trader can see is history the chart never had.
+/// boundary then sits inside the tape, labelled, instead of scrolling out of view.
 pub const RETAINED_EDGE_SHARE: f64 = 0.5;
 
 // Bar timeline (`timeline.rs`).
 
 /// How many recent closed bars decide how much market time the lane shows.
 ///
-/// A single bar is too fragile a reference: one session break, one burst bar,
-/// and the lane would be calibrated to a duration that never repeats. A median
-/// over a short window follows the instrument's rhythm without letting one
-/// outlier set it.
+/// A median over a short window follows the instrument's rhythm without letting one
+/// outlier (a session break, a burst bar) set it.
 pub(crate) const RESERVE_SAMPLE_BARS: usize = 8;
 
 /// Market time the lane shows before any bar has closed, in exchange
@@ -65,9 +59,6 @@ pub(crate) const DEFAULT_RESERVE_MS: i64 = 1_000;
 
 /// Shortest window the lane will show, in exchange milliseconds.
 ///
-/// Bar durations are wildly uneven on an activity-sampled series: a burst
-/// closes a tick bar in well under a second while a quiet stretch takes a
-/// minute, so the median alone can collapse to almost nothing right after a
-/// busy patch and leave the tape empty. Below a few seconds there is no tape
-/// left to read, whatever the bars did.
+/// Bar durations are wildly uneven on an activity-sampled series, so the median can
+/// collapse right after a busy patch; below a few seconds there is no tape to read.
 pub(crate) const MIN_LANE_SPAN_MS: i64 = 4_000;

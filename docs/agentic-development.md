@@ -248,9 +248,11 @@ dossier, because prose alone did not hold the rule.
 
 ## What this does not claim
 
-The agents do not merge their own work; a human reviews and merges. The gates
-catch classes of failure — drift, unreviewed commits, untested surfaces,
-mouse-only capabilities — not all failure. And the process is only as good as
+No human reviews each PR any more: the owner delegated that supervision to
+agents. No agent merges to `main` by hand either; GitHub auto-merges a PR once
+CI passes and Copilot code review approves, and only a CODEOWNERS path waits
+for the owner. The gates catch classes of failure — drift, unreviewed commits,
+untested surfaces, mouse-only capabilities — not all failure. And the process is only as good as
 the acceptance criteria a plan writes down, which is a human judgement at
 the start of every session.
 

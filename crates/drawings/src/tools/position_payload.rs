@@ -1,10 +1,8 @@
-//! A position's own state and the edits its floating bar and the control
-//! plane make to it: the ratio, the two zone colours, the zone opacity and
-//! the drawn width.
+//! A position's own state and the edits its floating bar and the control plane make to it:
+//! the ratio, the two zone colours, the zone opacity and the drawn width.
 //!
-//! `ratio` is always the ratio the plan's three prices make. While the
-//! projected leg is free it places that leg; once a drag pins the leg,
-//! `ratio` follows the pin, so a saved default stores what the trader sees.
+//! `ratio` is always the ratio the plan's three prices make: it places a free projected
+//! leg, and follows a pinned one, so a saved default stores what the trader sees.
 
 use std::any::Any;
 
@@ -16,32 +14,28 @@ use crate::ChartPoint;
 
 /// The ratios the risk/reward menu offers, as reward per unit of risk.
 pub const RATIO_PRESETS: [f64; 3] = [1.0, 2.0, 3.0];
-/// The ratio a fresh position opens with, until the trader saves another
-/// as the tool's default.
+/// The ratio a fresh position opens with, until the trader saves another default.
 pub const DEFAULT_RATIO: f64 = 1.0;
-/// Factory zone colours: a position is the trader's own plan, not candle
-/// ink, so it never takes `Buy`/`Sell`. A green target and a black stop,
-/// the stop a light grey where black would vanish ([`factory_stop_rgb`]).
+/// Factory zone colours: the trader's plan, not candle ink, so never `Buy`/`Sell`. The stop
+/// is light grey where black would vanish ([`factory_stop_rgb`]).
 pub const FACTORY_TARGET_RGB: Rgb = [0x38, 0x8E, 0x3C];
 pub const FACTORY_STOP_RGB: Rgb = [0x00, 0x00, 0x00];
 pub const FACTORY_STOP_RGB_ON_DARK: Rgb = [0xB2, 0xB5, 0xBE];
-/// Factory zone opacity, in percent: one for both zones.
+/// Factory zone opacity, in percent, for both zones.
 pub const FACTORY_ZONE_OPACITY_PCT: u8 = 25;
-/// The most a zone may be filled, in percent: a solid zone hides the bars.
+/// The most a zone may be filled, in percent.
 pub const MAX_ZONE_OPACITY_PCT: u8 = 100;
 /// Two ratios this close are one preset.
 const PRESET_TOLERANCE: f64 = 1e-6;
 const FORMAT_VERSION: u32 = 1;
 
-/// Straight sRGB bytes.
 pub type Rgb = [u8; 3];
 
 /// The position's own state; see the module docs for `ratio`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PositionPayload {
     pub ratio: f64,
-    /// Once the trader drags the projected leg, its distance from the entry
-    /// — an offset, so moving the whole plan carries the leg with it.
+    /// The dragged projected leg's offset from the entry, so moving the plan carries it.
     pub projected_offset: Option<f64>,
     pub target_rgb: Rgb,
     pub stop_rgb: Rgb,
@@ -92,8 +86,8 @@ pub(super) fn valid_ratio(ratio: f64) -> bool {
     (MIN_RATIO..=MAX_RATIO).contains(&ratio)
 }
 
-/// Whether `theme`, a pane's drawing palette, paints on a light ground: the
-/// ground its saved defaults are read from too.
+/// Whether `theme`, a pane's drawing palette, paints on a light ground (the ground its
+/// saved defaults are read from).
 #[must_use]
 pub fn light_ground(theme: &quantick_appearance::ResolvedTheme) -> bool {
     use quantick_appearance::{Ground, Token};
@@ -119,12 +113,10 @@ pub fn preset_of(ratio: f64) -> Option<f64> {
 }
 
 impl PositionPayload {
-    /// The pinned projected price, for a plan entered at `entry`.
     #[must_use]
     pub fn pinned(&self, entry: f64) -> Option<f64> {
         self.projected_offset.map(|offset| entry + offset)
     }
-    /// The zone fill alpha its opacity makes.
     #[must_use]
     pub fn zone_alpha(&self) -> u8 {
         (u16::from(self.zone_opacity_pct.min(MAX_ZONE_OPACITY_PCT)) * 255 / 100) as u8
@@ -152,8 +144,7 @@ impl PositionPayload {
 /// The widest a position is set by a call, in bars.
 pub const MAX_WIDTH_BARS: f32 = 100_000.0;
 
-/// The drawn width in bars on the anchors' own chart: the anchors' span,
-/// never under [`MIN_WIDTH_BARS`].
+/// The drawn width in bars: the anchors' span, never under `MIN_WIDTH_BARS`.
 #[must_use]
 pub fn width_bars(anchors: &[ChartPoint]) -> f32 {
     match anchors {
@@ -162,13 +153,10 @@ pub fn width_bars(anchors: &[ChartPoint]) -> f32 {
     }
 }
 
-/// Make the position `bars` wide by moving its right-hand anchor in market
-/// time; the left one, and every price, stay. The width lives in the
-/// anchors, so it keeps its length in time on any timeframe and on a pane
-/// mirroring the drawing. A moved edge's time is measured at the anchors'
-/// mean pace, an estimate, so it is flagged
-/// [`ChartPoint::time_projected`]; the pane holding it re-stamps it
-/// (`SharedMarksMut::restamp`), exact again on a bar.
+/// Make the position `bars` wide by moving its right-hand anchor in market time; the left
+/// one and every price stay. The moved time is estimated at the anchors' mean pace, so it
+/// is flagged [`ChartPoint::time_projected`] until its pane re-stamps it
+/// (`SharedMarksMut::restamp`).
 ///
 /// # Errors
 /// A width out of range, or anchors that share a bar or carry no market
@@ -195,9 +183,8 @@ pub fn set_width_bars(anchors: &mut [ChartPoint], bars: f32) -> Result<(), Posit
     Ok(())
 }
 
-/// Set the plan's ratio: the target moves, the entry and the stop never do,
-/// whichever leg the trader measured when drawing. The edge anchor becomes
-/// the stop, so the target is the projected leg and follows `ratio`.
+/// Set the plan's ratio: the target moves, the entry and the stop never do. The edge
+/// anchor becomes the stop, so the target is the projected leg.
 ///
 /// # Errors
 /// A ratio outside the readable range, or anchors that make no plan.
@@ -244,8 +231,8 @@ pub fn parse_rgb_hex(text: &str) -> Option<Rgb> {
     Some([byte(0)?, byte(2)?, byte(4)?])
 }
 
-/// The look a preset and a saved default carry. Every field is optional on
-/// read: a payload written before colours existed takes the factory ones.
+/// The look a preset and a saved default carry. Every field is optional on read: an older
+/// payload takes the factory colours.
 #[derive(Serialize, Deserialize)]
 pub(super) struct PresetData {
     pub version: u32,
@@ -276,9 +263,8 @@ impl PositionPayload {
             zone_opacity_pct: Some(self.zone_opacity_pct),
         }
     }
-    /// The look `data` states, or `None` for one this version cannot read. A
-    /// field it never wrote keeps this payload's, which opened on the pane's
-    /// ground: a dark pane's stop, not black.
+    /// The look `data` states, or `None` for one this version cannot read. A missing field
+    /// keeps this payload's, which opened on the pane's ground.
     fn read_look(&self, data: &PresetData) -> Option<(f64, Rgb, Rgb, u8)> {
         let colour = |text: &Option<String>, held| match text {
             Some(text) => parse_rgb_hex(text),
@@ -305,17 +291,15 @@ impl PositionPayload {
 }
 
 impl DrawingPayload for PositionPayload {
-    /// A mark that keeps the factory look has no colour or opacity of the
-    /// trader's (an edit to one makes the look the trader's), so it wears the whole
-    /// factory look of its ground; its ratio is the plan's, never reset.
+    /// A mark with the factory look wears its ground's whole factory look; its ratio is the
+    /// plan's, never reset.
     fn apply_theme_defaults(&mut self, theme: &quantick_appearance::ResolvedTheme) {
         self.target_rgb = FACTORY_TARGET_RGB;
         self.stop_rgb = factory_stop_rgb(theme);
         self.zone_opacity_pct = FACTORY_ZONE_OPACITY_PCT;
     }
-    /// The look is the colours and the opacity. The ratio is the plan's: a
-    /// preset pick or a leg drag leaves the mark following its ground, so a
-    /// light pane's black stop still turns grey on a dark one.
+    /// The look is the colours and the opacity, not the ratio, so a light pane's black stop
+    /// still turns grey on a dark one after a preset pick or leg drag.
     fn same_look(&self, other: &dyn DrawingPayload) -> bool {
         other.as_any().downcast_ref::<Self>().is_some_and(|other| {
             (self.target_rgb, self.stop_rgb, self.zone_opacity_pct)
@@ -337,8 +321,7 @@ impl DrawingPayload for PositionPayload {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-    /// A preset is the look: ratio, colours and opacity. A pinned leg and a
-    /// width are one chart's geometry.
+    /// A preset is the look: ratio, colours and opacity, never a pinned leg or a width.
     fn export_preset(&self) -> Option<toml::Value> {
         toml::Value::try_from(self.look()).ok()
     }

@@ -1,7 +1,7 @@
 //! The REC control's capability: start or stop recording a tab's deal
 //! counter, from a script exactly as from the button.
 //!
-//! The reads live in [`super::feed`]'s `feed.status` scope, whose
+//! The reads live in [`crate::feed_source`]'s `feed.status` scope, whose
 //! `deal_recording` field is the same [`RecordingView`] every chrome surface
 //! draws. This module is the act. It sits in the `feed` module beside
 //! `feed.reconnect`, under the same cockpit permission: recording writes a

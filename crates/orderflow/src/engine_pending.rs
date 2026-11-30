@@ -112,11 +112,9 @@ impl VisibleOrderflow {
 
     /// [`Self::with_pending_tape`] for a painter that keeps the published
     /// tape ([`crate::projection::TapeDotMemory::project_sealed`]): a sealed
-    /// published frame is kept as it is, and the suffix travels beside it as
-    /// the cells it touches ([`Self::tape_overlay`]), so a frame costs what
-    /// the suffix touches rather than what the tape window holds. The
-    /// complete frame is built only where the kept one would not draw the
-    /// same tape.
+    /// published frame is kept as it is and the suffix travels beside it as the cells
+    /// it touches ([`Self::tape_overlay`]), so a frame costs what the suffix touches.
+    /// The complete frame is built only where the kept one would not draw the same tape.
     pub fn with_pending_overlay(
         pending: &PendingTape,
         config: &HeatmapConfig,
@@ -179,12 +177,9 @@ impl VisibleOrderflow {
             place.prices,
             &place.dots,
         );
-        // The published depth map, liquidity events and candle marks are
-        // normalized over the bar slice the worker built them on. Labelling
-        // them with this request's slice would shift and stretch them behind
-        // the candles on every pan, zoom or new bar until the worker
-        // republishes, so the frame keeps that slice and the pending prints
-        // move into its lane at the same place in the tape.
+        // The published layers are normalized over the worker's bar slice; relabelling
+        // them with this request's slice would shift them on every pan, zoom or new bar,
+        // so the frame keeps that slice and the pending prints move into its lane.
         let regions = place.timeline.region_count();
         let (first_bar_index, slot_count) = match published {
             Some(frame) if frame.live_edge.is_some() && frame.slot_count > 0 => {

@@ -38,8 +38,10 @@ use serde::{Deserialize, Serialize};
 
 use serde_json::Value;
 
-/// The module both recovery capabilities belong to.
+/// The feed module: the `feed.status` scope and every `feed.*` call.
 pub const RECOVERY_MODULE_ID: &str = "feed";
+
+pub const FEED_SCOPE_ID: &str = "feed.status";
 
 pub const RECONNECT_CAPABILITY_ID: &str = "feed.reconnect";
 

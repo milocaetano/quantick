@@ -1,18 +1,9 @@
 //! The averaged lane's runs, kept between requests.
 //!
-//! Every run the history closes is folded once into the display row it
-//! belongs to, onto bins on absolute time: a bin's edges are multiples of its
-//! width, never offsets from the lane's moving start, and the width comes
-//! from a fixed ladder. A stretch of history is therefore binned the same way
-//! on every frame — the averaged depth holds still while the clock advances —
-//! and a request costs the runs closed since the last one, not the lane.
-//!
-//! The averaging keeps the rules it always had. Each row's current constant
-//! interval stays exact; older intervals become duration-weighted means that
-//! count observed zero depth; a row begins at its first nonzero observation,
-//! never at an unknown before it; a deleted row's mean ends at its last
-//! observation; nothing is averaged across a transport gap, a generation or a
-//! side. Under the cap every interval is drawn exact.
+//! Every closed run is folded once into its display row, onto bins whose edges
+//! are multiples of a fixed-ladder width, so averaged depth holds still as the
+//! clock advances. Each row's current interval stays exact; means count observed
+//! zero depth and never cross a transport gap, a generation or a side.
 
 use std::collections::{BTreeMap, VecDeque};
 

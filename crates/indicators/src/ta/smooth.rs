@@ -3,8 +3,6 @@
 use super::{Window, zero_if_nan};
 
 /// `ta.sma(src, len)` — arithmetic mean of the last `len` inputs.
-///
-/// Incremental: running sum plus the ring, O(1) per push.
 #[derive(Debug, Clone)]
 pub struct Sma {
     window: Window,
@@ -37,23 +35,16 @@ impl Sma {
         }
     }
 
-    /// True while at least one input in the window is a non-zero number.
-    ///
-    /// Exists for [`Vwma`], whose denominator is this kernel: "did any volume
-    /// arrive?" must be answered by counting inputs, not by comparing the
-    /// running sum to zero, which retains a rounding residue after eviction.
+    /// True while at least one input in the window is a non-zero number
+    /// (counted exactly, unlike the running sum); [`Vwma`]'s volume gate.
     pub(crate) fn window_has_nonzero(&self) -> bool {
         self.window.has_nonzero()
     }
 }
 
 /// Shared engine of `ema`/`rma`: exponential smoothing seeded with the SMA of
-/// the first `len` values (our documented seed — deterministic and testable;
-/// TradingView parity is a non-goal).
-///
-/// NaN rule: a NaN input returns NaN and leaves the state untouched
-/// (skip-and-hold) — folding NaN into the recursion would poison every
-/// future bar.
+/// the first `len` values (our documented seed; TradingView parity is a
+/// non-goal). A NaN input returns NaN and leaves the state untouched.
 #[derive(Debug, Clone)]
 struct ExpSmooth {
     alpha: f64,
@@ -169,7 +160,6 @@ impl Wma {
         }
     }
 
-    /// Advance one bar; NaN during warmup / while a NaN is in the window.
     pub fn push(&mut self, x: f64) -> f64 {
         let clean = zero_if_nan(x);
         let evicted = self.window.push(x);
@@ -199,10 +189,8 @@ impl Wma {
 }
 
 /// `ta.vwma(src, volume, len)` — volume-weighted moving average:
-/// `sma(src·volume, len) / sma(volume, len)`.
-///
-/// A window whose volume sums to zero reads NaN (a volume-weighted price of
-/// no volume does not exist; IEEE would say ±inf, which is a lie on a chart).
+/// `sma(src·volume, len) / sma(volume, len)`. A window with no volume reads
+/// NaN, not IEEE's ±inf.
 #[derive(Debug, Clone)]
 pub struct Vwma {
     weighted: Sma,
@@ -225,9 +213,8 @@ impl Vwma {
     pub fn push(&mut self, src: f64, volume: f64) -> f64 {
         let num = self.weighted.push(src * volume);
         let den = self.volume.push(volume);
-        // Gate on the input count, not on `den == 0.0`: a window of zero
-        // volumes leaves a rounding residue in the running sum, and the ratio
-        // of two residues is a plausible-looking price made out of nothing.
+        // Gate on the input count, not `den == 0.0`: zero volumes leave a
+        // rounding residue, and a ratio of residues is a price out of nothing.
         if self.volume.window_has_nonzero() {
             num / den
         } else {

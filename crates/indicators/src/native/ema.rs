@@ -7,11 +7,8 @@ use crate::input::{InputSpec, InputValue, SourceId};
 use crate::output::{PlotBuffer, PlotId, PlotSpec, PlotStyle, PreviewFrame};
 use crate::ta;
 
-/// Exponential moving average of a selectable source.
-///
-/// Overlays the price chart when the source is price-scaled; an EMA of a
-/// flow series (delta, cvd, …) renders in its own pane — the scale decides,
-/// not the indicator kind.
+/// Exponential moving average of a selectable source. Overlays price when the
+/// source is price-scaled; an EMA of a flow series renders in its own pane.
 pub struct Ema {
     descriptor: IndicatorDescriptor,
     plots: PlotBuffer,
@@ -107,8 +104,6 @@ impl Indicator for Ema {
     }
 
     fn input_values(&self) -> Vec<InputValue> {
-        // What this instance is actually running with, not what a fresh one
-        // would declare.
         vec![
             InputValue::Int(i64::try_from(self.len).unwrap_or(i64::MAX)),
             InputValue::Source(self.source),

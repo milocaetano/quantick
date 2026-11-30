@@ -361,8 +361,7 @@ impl<R: FlowRunner> FlowSession<R> {
     /// The series was recut into `epoch` from the same tape — a History
     /// install, a footprint refold. Keep drawing `carry` of the frame on
     /// screen, moved into the new series' coordinates, until the new
-    /// epoch's newest-first fill covers its prints: the spheres neither
-    /// vanish nor refill from the oldest candle. Call it before
+    /// epoch's newest-first fill covers its prints. Call it before
     /// [`Self::project`] with the new epoch; anything else is a new tape.
     pub fn carry_across(
         &mut self,
@@ -463,9 +462,8 @@ impl<R: FlowRunner> FlowSession<R> {
                 else {
                     break;
                 };
-                // Keep the first partial small, then use the already accepted
-                // coverage to grow cold-fill throughput without an unbounded
-                // copy.
+                // Keep the first partial small, then grow cold-fill throughput from the
+                // already accepted coverage without an unbounded copy.
                 let chunk = self
                     .submitted
                     .count(request.requested.clone())

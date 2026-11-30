@@ -2,10 +2,8 @@
 //! lands on screen, and which pane — the candles' history or the live tape —
 //! it lands in.
 //!
-//! Every order-flow layer (the map, the bubbles, the legend, the pointer)
-//! asks this one mapping the same questions — `x`, `y`, `band`, `pane`,
-//! `layer_clip` — so they cannot grow two pixel mappings. It speaks
-//! [`FlowRect`]; the window converts at its edge. Nothing here paints.
+//! Every order-flow layer asks this one mapping, so they cannot grow two pixel
+//! mappings. It speaks [`FlowRect`], which the window converts; nothing here paints.
 
 use quantick_orderflow::HeatmapCell;
 pub use quantick_orderflow::projection::EventBand;
@@ -81,7 +79,6 @@ impl FlowRect {
         }
     }
 
-    /// The same box with its right edge at `right`.
     #[must_use]
     pub fn with_right(self, right: f32) -> Self {
         Self { right, ..self }
@@ -90,12 +87,9 @@ impl FlowRect {
 
 /// Screen x where the history pane ends and the live lane begins.
 ///
-/// The lane is a pane pinned to the right edge of the chart, so the divider is
-/// a property of the chart rect alone — no viewport, no bars. That is exactly
-/// what makes panning and zooming the candles leave the tape where it is.
-/// `None` when the frame has no lane, or when the lane would be wider than
-/// the chart. A lane exactly as wide as the chart is a tape-only pane: the
-/// divider sits on the chart's left edge and the candles get no room.
+/// A property of the chart rect alone, so panning and zooming leave the tape.
+/// `None` with no lane or a lane wider than the chart; a lane as wide as the
+/// chart is a tape-only pane, its divider on the chart's left edge.
 #[must_use]
 pub fn lane_divider_x(chart_rect: FlowRect, lane_width_px: f32) -> Option<f32> {
     (lane_width_px.is_finite() && lane_width_px > 0.0 && lane_width_px <= chart_rect.width())
@@ -113,15 +107,12 @@ pub struct ProjectedLayout<'a> {
     /// live lane when the frame has one.
     pub slot_count: usize,
     /// Width in pixels of the live lane's pane, taken off the right edge of
-    /// the chart. `0.0` means the frame has no lane and the candles own the
-    /// whole chart.
+    /// the chart; `0.0` means the frame has no lane.
     pub lane_width_px: f32,
     /// The live strip left of the divider: the candles' pane ends before it.
     pub trail_strip_px: f32,
-    /// Whether the chart is upside down. The projection speaks in fractions
-    /// of the price window and knows nothing of orientation; the flip happens
-    /// here, at the same boundary where the candles' own scale flips, so the
-    /// map, the bubbles and the bars they sit on turn over together.
+    /// Whether the chart is upside down; the flip happens here, where the candles'
+    /// own scale flips, so the map, the bubbles and the bars turn over together.
     pub inverted: bool,
     /// Every position is on the tape, its opening too: a held tape's book.
     pub lane_only: bool,
@@ -177,9 +168,8 @@ impl<'a> ProjectedLayout<'a> {
         let normalized = finite_unit_f64(normalized) as f32;
         let regions = self.slot_count as f32;
         // `region_pos` is the position in region units over `[0, regions]`.
-        // Bars go through the viewport, which owns everything left of the
-        // divider; the lane — the last region — is a fixed band of screen,
-        // mapped linearly and answering to nothing the candles do.
+        // Bars go through the viewport, left of the divider; the lane (the last
+        // region) is a fixed band of screen, mapped linearly.
         let region_pos = normalized * regions;
         let boundary = regions - 1.0;
         match self.lane_left_x() {
@@ -233,8 +223,7 @@ impl<'a> ProjectedLayout<'a> {
         }
     }
 
-    /// Whether a normalized position belongs to the tape rather than the
-    /// candles. `false` for every position when the frame has no lane.
+    /// Whether a normalized position belongs to the tape; always `false` with no lane.
     #[must_use]
     pub fn in_lane(self, normalized: f64) -> bool {
         let regions = self.slot_count as f64;
@@ -245,11 +234,8 @@ impl<'a> ProjectedLayout<'a> {
 
     /// The pane a normalized position belongs to.
     ///
-    /// Panning the candles into history sends the newest bars off the right of
-    /// their own pane, which is now the divider rather than the chart edge.
-    /// Clipping each primitive to its pane is what keeps the two from drawing
-    /// into each other — a candle scrolls out of sight behind the tape instead
-    /// of over it, and nothing on the tape reaches back across the divider.
+    /// Clipping each primitive to its pane keeps the two from drawing into each
+    /// other: a candle scrolls out of sight behind the tape instead of over it.
     #[must_use]
     pub fn pane(self, normalized: f64) -> FlowRect {
         if self.lane_left_x().is_none() {
@@ -264,12 +250,9 @@ impl<'a> ProjectedLayout<'a> {
 
     /// The pane a band spans.
     ///
-    /// One that crosses the divider — a resting level that has been there since
-    /// before the tape's window opened — belongs to both panes and is clipped
-    /// by neither, so it reads as the single continuous run it is. Unless its
-    /// history end has scrolled off the candles' pane: then only the part
-    /// inside the tape's own window is still on screen, and letting the rest
-    /// through would paint history time across the tape.
+    /// One that crosses the divider belongs to both panes and is clipped by
+    /// neither, unless its history end has scrolled off the candles' pane: then
+    /// only the part inside the tape's own window is painted.
     #[must_use]
     pub fn span_pane(self, x0: f64, x1: f64) -> FlowRect {
         let low = self.pane(x0.min(x1));
@@ -285,13 +268,9 @@ impl<'a> ProjectedLayout<'a> {
 
     /// The region a layer switched on for `chart`, `lane` or both may paint.
     ///
-    /// `None` when neither pane draws it, which is the whole layer switched
-    /// off. Returning a region rather than filtering primitives is what keeps
-    /// a run that crosses the divider honest: a resting level that has been
-    /// there since before the tape's window opened is one continuous band, and
-    /// hiding the map over the candles has to cut it at the divider, not drop
-    /// it. It is also free — one clip rect per frame, instead of a test per
-    /// cell on the densest layer the chart draws.
+    /// `None` when neither pane draws it. Returning a region rather than filtering
+    /// primitives keeps a run crossing the divider one band, cut at the divider
+    /// rather than dropped, at one clip rect per frame.
     #[must_use]
     pub fn layer_clip(self, chart: bool, lane: bool) -> Option<FlowRect> {
         match (chart, lane) {

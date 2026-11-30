@@ -1,18 +1,18 @@
 //! Feed, market-data capability, status, and provenance snapshot.
 
-pub(crate) use quantick_control_handlers::wire::feed::*;
-
 use crate::app::TabsPort;
 use quantick_control::{
     id::{ModuleId, SnapshotScopeId},
     registry::ModuleDescriptor,
     wire::WireU64,
 };
+use quantick_control_handlers::feed_source::*;
+use quantick_control_handlers::wire::recovery::{FEED_SCOPE_ID, RECOVERY_MODULE_ID};
 
 use super::registry::{CaptureContext, ProjectionRegistry, ProjectionRegistryError};
 
 pub(crate) fn register(registry: &mut ProjectionRegistry) -> Result<(), ProjectionRegistryError> {
-    let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");
+    let module_id = ModuleId::new(RECOVERY_MODULE_ID).expect("static module ID is valid");
     registry.register_module(
         ModuleDescriptor {
             id: module_id.clone(),
@@ -22,7 +22,7 @@ pub(crate) fn register(registry: &mut ProjectionRegistry) -> Result<(), Projecti
         revision,
     )?;
     registry.register_scope(
-        SnapshotScopeId::new(SCOPE_ID).expect("static scope ID is valid"),
+        SnapshotScopeId::new(FEED_SCOPE_ID).expect("static scope ID is valid"),
         module_id,
         SCHEMA_VERSION,
         "Feed status",
@@ -48,7 +48,7 @@ pub(crate) fn market_data_provenance(
     tab: &crate::tab::Tab,
     config: &crate::config::AppConfig,
 ) -> MarketDataProvenance {
-    quantick_control_handlers::wire::feed::market_data_provenance(
+    quantick_control_handlers::feed_source::market_data_provenance(
         tab.link.replay.is_some(),
         tab.capabilities(config).traded_volume,
         tab.side_note(config).is_some(),
@@ -58,7 +58,7 @@ pub(crate) fn market_data_provenance(
 fn snapshot<P: TabsPort + ?Sized>(app: &P, now_ms: Option<i64>) -> FeedSnapshot {
     let config = app.tab_reads().config();
     FeedSnapshot {
-        sources: quantick_control_handlers::wire::feed_source::choices(config),
+        sources: choices(config),
         tabs: app
             .tab_reads()
             .tabs()

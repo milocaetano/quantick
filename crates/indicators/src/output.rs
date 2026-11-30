@@ -1,10 +1,9 @@
 //! Plot output model: what an indicator declares it draws, and the committed
 //! values it has drawn.
 //!
-//! The plot *set* is fixed when an indicator loads (Pine's rule: `plot*` at
-//! top level only) — rendering, delta events and golden fixtures all rely on
-//! a stable column layout. Hiding a plot on some bars is done with `na`
-//! values, never by adding or removing plots at runtime.
+//! The plot set is fixed when an indicator loads (Pine: `plot*` at top level
+//! only), so the column layout is stable. A plot is hidden on a bar with `na`,
+//! never by adding or removing plots at runtime.
 
 /// Identifies one declared plot: an index into
 /// [`IndicatorDescriptor::plots`](crate::IndicatorDescriptor) and into the
@@ -13,13 +12,11 @@
 pub struct PlotId(usize);
 
 impl PlotId {
-    /// Wrap a plot index.
     #[must_use]
     pub const fn new(index: usize) -> Self {
         Self(index)
     }
 
-    /// The plot's column index.
     #[must_use]
     pub const fn index(self) -> usize {
         self.0
@@ -37,9 +34,7 @@ pub enum PlotStyle {
     Histogram,
     /// Wide vertical bars from zero.
     Columns,
-    /// A dot per bar.
     Circles,
-    /// A cross marker per bar.
     Cross,
     /// Filled area between the value and zero, plus the outline.
     Area,
@@ -48,24 +43,19 @@ pub enum PlotStyle {
 /// An RGBA color, UI-toolkit-agnostic (this crate never depends on egui).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rgba8 {
-    /// Red.
     pub r: u8,
-    /// Green.
     pub g: u8,
-    /// Blue.
     pub b: u8,
     /// Alpha (255 = opaque).
     pub a: u8,
 }
 
 impl Rgba8 {
-    /// A color from its four channels.
     #[must_use]
     pub const fn new(r: u8, g: u8, b: u8, a: u8) -> Self {
         Self { r, g, b, a }
     }
 
-    /// An opaque color.
     #[must_use]
     pub const fn opaque(r: u8, g: u8, b: u8) -> Self {
         Self::new(r, g, b, 255)
@@ -89,19 +79,10 @@ impl Rgba8 {
     }
 }
 
-/// Resolve a stack of bar paint requests — front of the stack first — into
-/// the one colour a candle wears.
-///
-/// **The last request wins.** Indicators are held in insertion order, which
-/// is render order: the overlay added later already draws over the ones added
-/// before it, so paint obeys the rule the chart already has. Where the later
-/// indicator asks for nothing on *this* bar, the one below it still shows
-/// through — the resolution is per bar, not per chart.
-///
-/// One function rather than one rule per consumer: the host answers for the
-/// backtest and the bot, the chart answers from its own mirror of the same
-/// indicators, and a bot that saw a different colour than the trader would be
-/// a quiet lie. Both go through here.
+/// Resolve a stack of bar paint requests (front of the stack first) into the
+/// one colour a candle wears. The last request wins, per bar: insertion order
+/// is render order, and a later indicator asking for nothing on a bar lets the
+/// one below show through. Host and chart both resolve through here.
 pub fn resolve_bar_paint<I>(stack: I) -> Option<Rgba8>
 where
     I: IntoIterator<Item = Option<Rgba8>>,
@@ -113,17 +94,12 @@ where
 /// A marker shape for `plotshape`/`plotchar` columns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MarkerShape {
-    /// `shape.triangleup`
     TriangleUp,
-    /// `shape.triangledown`
     TriangleDown,
-    /// `shape.circle`
     Circle,
     /// `shape.labelup` (a small up-pointing tag)
     LabelUp,
-    /// `shape.labeldown`
     LabelDown,
-    /// `shape.cross`
     Cross,
 }
 
@@ -143,9 +119,7 @@ pub enum MarkerLocation {
 /// [`MarkerLocation::Absolute`] the value is the y).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MarkerSpec {
-    /// What to draw.
     pub shape: MarkerShape,
-    /// Where to anchor it.
     pub location: MarkerLocation,
     /// Optional text under/over the marker (`plotshape(text=…)`, or the
     /// single character of `plotchar`).
@@ -156,9 +130,7 @@ pub struct MarkerSpec {
 /// both plots wherever the two cells are non-na.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FillSpec {
-    /// One side of the band.
     pub a: PlotId,
-    /// The other side.
     pub b: PlotId,
     /// The band color (usually translucent).
     pub color: Rgba8,
@@ -167,13 +139,10 @@ pub struct FillSpec {
 /// One declared plot: identity, label and rendering hints.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlotSpec {
-    /// Which column this spec describes.
     pub id: PlotId,
     /// Label shown in the UI and used as the golden-fixture column header.
     pub title: String,
-    /// Rendering style.
     pub style: PlotStyle,
-    /// Default color (per-bar overrides come later, with dynamic colors).
     pub base_color: Rgba8,
     /// Stroke width in points.
     pub width: f32,
@@ -185,44 +154,29 @@ pub struct PlotSpec {
 }
 
 /// The committed plot values of one indicator: one f64 column per declared
-/// plot, one row per closed bar. `NaN` cells are `na` — "nothing to draw
-/// here" (warmup, conditional plots) — and renderers break lines on them.
+/// plot, one row per closed bar. `NaN` cells are `na` (warmup, conditional
+/// plots) and renderers break lines on them.
 ///
-/// Alongside the plot columns sits the **bar paint channel**: the candle
-/// colour an indicator asks the chart to paint each bar with (Pine's
-/// `barcolor()`). It lives here, and not in a store of its own, because it is
-/// the same shape as a plot column — one value per committed bar, produced by
-/// the same commit run — and a second store would need its own alignment
-/// rules, its own clear, and its own way to be wrong.
-///
-/// Only *committed* rows live here; the forming bar's values travel in a
-/// [`PreviewFrame`] and are never appended.
+/// It also holds the bar paint channel (Pine's `barcolor()`), which has the
+/// same shape as a plot column. Only committed rows live here; the forming
+/// bar's values travel in a [`PreviewFrame`] and are never appended.
 #[derive(Debug, Clone, Default)]
 pub struct PlotBuffer {
     columns: Vec<Vec<f64>>,
     candle_specs: Vec<CandlePlotSpec>,
     candle_columns: Vec<Vec<Option<CandleSample>>>,
-    /// Packed `0xRRGGBBAA` paint per bar, `0` = this bar asked for none.
-    ///
-    /// Kept only as far as the last *painted* bar: an indicator that never
-    /// paints — every native one today — leaves it empty and pays a `Vec`
-    /// header, no allocation. Reads past the end answer "no paint", the same
-    /// honest out-of-range answer [`PlotBuffer::value`] gives.
-    ///
-    /// Fully transparent black packs to `0` and so collapses into "no paint".
-    /// Nothing renderable is lost: neither puts a pixel on screen.
+    /// Packed `0xRRGGBBAA` paint per bar, `0` = none. Kept only up to the last
+    /// painted bar, so an indicator that never paints allocates nothing; reads
+    /// past the end answer "no paint". Fully transparent black packs to `0`
+    /// and so also reads as "no paint" (neither draws a pixel).
     bar_paint: Vec<u32>,
-    /// Tracked explicitly rather than derived from a column: an indicator
-    /// with zero plots (a draw-objects-only script) still commits rows.
+    /// Not derived from a column: a zero-plot indicator still commits rows.
     rows: usize,
 }
 
 impl PlotBuffer {
-    /// A buffer with `plot_count` empty columns.
-    ///
-    /// Prefer [`PlotBuffer::for_plots`] when the declared specs are in hand:
-    /// it takes the column count from them instead of asking the caller to
-    /// keep two numbers in step.
+    /// A buffer with `plot_count` empty columns. Prefer
+    /// [`PlotBuffer::for_plots`] when the declared specs are in hand.
     #[must_use]
     pub fn new(plot_count: usize) -> Self {
         Self {
@@ -236,17 +190,10 @@ impl PlotBuffer {
 
     /// A buffer sized from the plots an indicator declares.
     ///
-    /// [`PlotSpec::id`] is defined as the spec's own position in
-    /// [`IndicatorDescriptor::plots`](crate::IndicatorDescriptor), and readers
-    /// rely on the two agreeing: the golden writer takes column headers from
-    /// iteration order and values from `spec.id`. Building the buffer from the
-    /// specs is what keeps that true.
-    ///
     /// # Panics
     ///
-    /// Panics if any spec's id differs from its position — the descriptor is
-    /// built once at load time, so a mismatch is a bug in the indicator, and
-    /// letting it through would mislabel every column downstream.
+    /// Panics if any spec's id differs from its position (the golden writer
+    /// takes headers from iteration order and values from `spec.id`).
     #[must_use]
     pub fn for_plots(plots: &[PlotSpec]) -> Self {
         for (index, spec) in plots.iter().enumerate() {
@@ -261,7 +208,6 @@ impl PlotBuffer {
         Self::new(plots.len())
     }
 
-    /// Number of plot columns.
     #[must_use]
     pub fn plot_count(&self) -> usize {
         self.columns.len()
@@ -273,7 +219,6 @@ impl PlotBuffer {
         self.rows
     }
 
-    /// True when no rows have been committed.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
@@ -283,9 +228,7 @@ impl PlotBuffer {
     ///
     /// # Panics
     ///
-    /// Panics if `row.len()` differs from the column count — a row of the
-    /// wrong shape is a bug upstream, and committing it would silently
-    /// misalign every later read.
+    /// Panics if `row.len()` differs from the column count.
     pub fn push_row(&mut self, row: &[f64]) {
         assert_eq!(
             row.len(),
@@ -303,11 +246,7 @@ impl PlotBuffer {
         self.rows += 1;
     }
 
-    /// Append one row together with the candle paint that bar asks for.
-    ///
-    /// `None` — the common case — costs nothing: the paint channel is only
-    /// extended when a bar actually asks for a colour, and the bars skipped
-    /// in between are filled with "no paint" at that moment.
+    /// Append one row with the candle paint that bar asks for.
     ///
     /// # Panics
     ///
@@ -315,9 +254,6 @@ impl PlotBuffer {
     pub fn push_row_painted(&mut self, row: &[f64], paint: Option<Rgba8>) {
         self.push_row(row);
         if let Some(color) = paint {
-            // Every bar between the previous painted one and this one asked
-            // for nothing; `0` is that answer, written only now so an
-            // indicator that never paints never allocates here.
             self.bar_paint.resize(self.rows - 1, 0);
             self.bar_paint.push(color.to_u32());
         }
@@ -333,9 +269,7 @@ impl PlotBuffer {
         }
     }
 
-    /// Whether this indicator has painted any bar at all — the cheap check a
-    /// renderer uses to skip the channel entirely for the indicators (all the
-    /// native ones today) that never touch it.
+    /// Whether any bar was painted; lets a renderer skip the channel.
     #[must_use]
     pub fn paints_any(&self) -> bool {
         !self.bar_paint.is_empty()
@@ -351,8 +285,7 @@ impl PlotBuffer {
         &self.columns[id.index()]
     }
 
-    /// One committed cell; NaN when `row` is out of range (an honest `na`,
-    /// consistent with series history reads).
+    /// One committed cell; NaN (`na`) when `row` is out of range.
     #[must_use]
     pub fn value(&self, id: PlotId, row: usize) -> f64 {
         self.columns[id.index()]
@@ -375,32 +308,23 @@ impl PlotBuffer {
 }
 
 /// The output of one preview run: what the forming bar would plot if it
-/// closed right now. Never committed anywhere — the renderer keeps only the
-/// latest frame and replaces it wholesale (latest-wins).
+/// closed now. Never committed; the renderer keeps only the latest frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PreviewFrame {
-    /// One value per declared plot, in [`PlotId`] order; NaN = nothing to
-    /// draw.
+    /// One value per declared plot, in [`PlotId`] order; NaN = nothing to draw.
     pub values: Vec<f64>,
     /// Headless OHLC samples in candle registry order.
     pub candles: Vec<Option<CandleSample>>,
-    /// The forming bar's draw objects (the full transient set), when the
-    /// indicator draws any: replaces the committed set while the bar forms,
-    /// exactly like plot previews (latest-wins).
+    /// The forming bar's full transient draw-object set, if the indicator
+    /// draws any; replaces the committed set while the bar forms.
     pub objects: Option<crate::objects::ObjectSnapshot>,
-    /// The candle paint the forming bar asks for, `None` = none.
-    ///
-    /// As transient as the rest of the frame: it is what the bar would commit
-    /// if it closed on this print, it is replaced wholesale by the next
-    /// preview, and it never reaches the committed channel. A bar that reads
-    /// as exhaustion at one moment and as plain force at the next therefore
-    /// changes colour on screen while it forms — the preview is honest about
-    /// the state of an unfinished bar, not a promise about the closed one.
+    /// The candle paint the forming bar asks for, `None` = none. Transient
+    /// like the rest of the frame: never committed, so it may change colour
+    /// from one print to the next.
     pub paint: Option<Rgba8>,
 }
 
 impl PreviewFrame {
-    /// A frame of plot values with no draw objects and no paint.
     #[must_use]
     pub fn new(values: Vec<f64>) -> Self {
         Self {
@@ -575,13 +499,11 @@ pub struct CandlePlotSpec {
 /// One complete OHLC sample. Missing any price is represented by `None`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CandleSample {
-    /// Opening price.
     pub open: f64,
     /// Maximum of the supplied OHLC components.
     pub high: f64,
     /// Minimum of the supplied OHLC components.
     pub low: f64,
-    /// Closing price.
     pub close: f64,
     /// Body/bar color; explicit na remains absent.
     pub color: Option<Rgba8>,

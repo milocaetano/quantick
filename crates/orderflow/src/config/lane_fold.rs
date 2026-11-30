@@ -1,24 +1,10 @@
 //! Closing a side of the flow pane with its divider.
 //!
-//! The divider between the candles and the tape drags across the whole chart.
-//! Let go within [`LANE_FOLD_AT_PX`] of the left edge and the view is tape only;
-//! of the right edge and it is candles only: the very states the Trail and Tape
-//! switches write ([`LaneView`]), with nothing kept apart from them. A pane
-//! showing one side keeps a rail [`LANE_FOLD_RAIL_PX`] wide at the closed edge,
-//! however it got there, and that rail reopens it: a click at the default width,
-//! a drag where the hand lets go.
-//!
-//! The numbers are the canvas pane fold's (the app's `canvas_layout` collapse
-//! constants, which assert they agree with these): the same rail, the same
-//! threshold and the same hit area, so the two feel alike.
-//!
-//! Mid-drag the close is only shown ([`LiveLaneStyle::drag_close`]): nothing is
-//! written until the hand lets go past the threshold, so crossing it and coming
-//! back leaves the tape as it was.
-//!
-//! [`LaneFold`] survives only as a word: what a file written while a closed side
-//! was stored apart still says, read once and never written, and what
-//! `orderflow.tape.fold.set` calls a view.
+//! Let go within [`LANE_FOLD_AT_PX`] of the left edge and the view is tape only,
+//! of the right edge candles only ([`LaneView`]); a closed side keeps a rail
+//! [`LANE_FOLD_RAIL_PX`] wide that reopens it. Mid-drag the close is only shown
+//! ([`LiveLaneStyle::drag_close`]) until release. The numbers match the app's
+//! `canvas_layout` collapse constants, which assert they agree.
 
 use serde::{Deserialize, Serialize};
 
@@ -38,7 +24,8 @@ pub const LANE_FOLD_AT_PX: f32 = 120.0;
 /// canvas rail's hit area, the floor a pointer target is held to.
 pub const LANE_FOLD_HIT_PX: f32 = 24.0;
 
-/// A view by the side it closes: an old file's word, and the wire's.
+/// A view by the side it closes: an old file's word (read once, never
+/// written), and what `orderflow.tape.fold.set` calls a view.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LaneFold {
@@ -52,13 +39,11 @@ pub enum LaneFold {
 }
 
 impl LaneFold {
-    /// Whether neither side is closed.
     #[must_use]
     pub fn is_open(&self) -> bool {
         *self == Self::Open
     }
 
-    /// The view this word names.
     #[must_use]
     pub fn view(self) -> LaneView {
         match self {
@@ -101,10 +86,9 @@ impl MarketHold {
     }
 }
 
-/// A file's old `fold = "tape"`, read and not yet carried out. Runtime only, like
-/// the hold, and never written. Compared, so a store entry holding it differs from
-/// what the view files and the next filing writes it out; the bubble look spends
-/// it, once.
+/// A file's old `fold = "tape"`, read and not yet carried out. Runtime only and
+/// never written; compared, so the next filing writes it out. The bubble look
+/// spends it, once.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OldTapeFold(pub bool);
 
@@ -137,9 +121,8 @@ pub(super) fn rail_px(chart_width: f32) -> f32 {
     LANE_FOLD_RAIL_PX.min(chart_width / 2.0)
 }
 
-/// The band beside the candles at `share` of a chart this wide. The floor
-/// yields on a narrow window: half a small chart beats a fixed band that would
-/// eat all of it.
+/// The band beside the candles at `share` of a chart this wide. The pixel
+/// floor yields to half the chart on a narrow window.
 pub(super) fn beside_width_px(chart_width: f32, share: f32) -> f32 {
     let floor = super::lane::MIN_LIVE_LANE_WIDTH_PX.min(chart_width / 2.0);
     (chart_width * share).max(floor)
@@ -156,10 +139,9 @@ fn measurable(chart_width: f32) -> bool {
 }
 
 impl LiveLaneStyle {
-    /// What a file written with a closed side apart from its view still says,
-    /// where the view was beside, since a view other than beside won on screen:
-    /// the candles' side closes; the tape's waits as [`Self::old_tape_fold`], since
-    /// the tape's switch is not a look's to carry. The share stays as saved.
+    /// Apply an old file's closed side, only where the view is beside: the
+    /// candles' side closes; the tape's waits as [`Self::old_tape_fold`]. The
+    /// share stays as saved.
     pub fn read_old_fold(&mut self, fold: LaneFold) {
         if self.view() != LaneView::Beside {
             return;
@@ -243,9 +225,8 @@ impl LiveLaneStyle {
         }
     }
 
-    /// The share of the frame's mark budget the tape spends: its share, or the
-    /// least while the market holds it away. Its share even alone on the pane,
-    /// since the live strip still reads the forming bar from the candles' marks.
+    /// The share of the frame's mark budget the tape spends: its share (even
+    /// alone on the pane), or zero while the market holds it away.
     #[must_use]
     pub fn budget_share(&self) -> f32 {
         if self.market_held() {
@@ -323,11 +304,9 @@ impl LiveLaneStyle {
     }
 }
 
-/// The tape widths the divider can leave open on a chart this wide: from
-/// the wider of the threshold and the share's floor (and the pixel floor) up to
-/// the narrower of the threshold and the share's ceiling. Past either end a side
-/// closes, so an open lane is always drawn where the hand put it rather than
-/// stopping at a clamp and then jumping to a rail.
+/// The tape widths the divider can leave open on a chart this wide, bounded by
+/// the threshold and the share's floor and ceiling. Past either end a side
+/// closes, so an open lane never stops at a clamp before jumping to a rail.
 fn open_range_px(chart_width: f32) -> (f32, f32) {
     let at = fold_at_px(chart_width);
     let floor_px = MIN_LIVE_LANE_WIDTH_PX.min(chart_width / 2.0);
@@ -336,10 +315,9 @@ fn open_range_px(chart_width: f32) -> (f32, f32) {
     (low, high)
 }
 
-/// The tape widths one drag leaves open: [`open_range_px`], reaching down to
-/// the share's floor or up to its ceiling when an open lane starts outside
-/// it, so a lane kept narrower or wider than the range moves with the hand from
-/// where it is rather than closing on the first pixel.
+/// The tape widths one drag leaves open: [`open_range_px`], extended to the
+/// share's floor or ceiling when an open lane starts outside it, so it does not
+/// close on the first pixel.
 fn drag_range_px(lane: &LiveLaneStyle, chart_width: f32) -> (f32, f32) {
     let (low, high) = open_range_px(chart_width);
     if lane.shown_view() != LaneView::Beside {
@@ -360,12 +338,9 @@ fn drag_range_px(lane: &LiveLaneStyle, chart_width: f32) -> (f32, f32) {
 
 /// One drag of the lane's divider or rail, from press to release.
 ///
-/// Follows the hand rather than summing clamped steps: the tape is as wide as
-/// the distance from the pointer to the chart's right edge, so dragging past
-/// an edge and back puts the divider under the pointer again. Closing a side
-/// gives the lane back the share the drag started from, and is only shown until
-/// the release ([`LiveLaneStyle::release_drag_close`]); opening one is written as
-/// the hand crosses, since a closed side has nothing to show.
+/// Follows the hand rather than summing clamped steps. Closing a side restores
+/// the starting share and is only shown until the release
+/// ([`LiveLaneStyle::release_drag_close`]); opening one is written as the hand crosses.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LaneDividerDrag {
     chart_width: f32,
@@ -399,8 +374,7 @@ impl LaneDividerDrag {
             return false;
         }
         if chart_width != self.chart_width {
-            // The pane resized under the hand: carry on from the band on
-            // screen rather than from a width measured on another chart.
+            // The pane resized under the hand: carry on from the band on screen.
             self.chart_width = chart_width;
             self.wanted_px = lane.drag_start_px(chart_width);
             self.open_px = drag_range_px(lane, chart_width);
@@ -417,9 +391,8 @@ impl LaneDividerDrag {
         lane.width_share = share;
         self.on_market_rail &= view == LaneView::CandlesOnly;
         lane.drag_close = None;
-        // A wiggle on the market's rail is not the trader's. Nor is a step still in
-        // the rail's range once a print has released the hold under the hand: the
-        // view saved must never be the held one.
+        // A step still on the market's rail is not the trader's: the view saved
+        // must never be the held one.
         if self.on_market_rail {
             return false;
         }
@@ -429,8 +402,7 @@ impl LaneDividerDrag {
         if view == lane.view() {
             return false;
         }
-        // One step from a closed side past the other's threshold still opens first:
-        // a close is only ever shown over a lane beside the candles.
+        // A close is only ever shown over a lane beside the candles.
         let opened = lane.view() != LaneView::Beside && lane.show_by_hand(LaneView::Beside);
         lane.drag_close = Some(view);
         opened

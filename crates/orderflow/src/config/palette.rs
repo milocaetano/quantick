@@ -140,7 +140,7 @@ impl OrderflowRenderStyle {
     /// How much of its ramp colour a cell of the look's `intensity` lays down,
     /// before the look's opacity: full from the palette's fade point up, linear
     /// below it. `None` where the palette authors none: opacity then follows
-    /// intensity, as on a ramp that starts at the dark ground.
+    /// intensity.
     #[must_use]
     pub fn heat_coverage(&self, intensity: f32) -> Option<f32> {
         let fade = self.palette.and_then(|p| p.heat_fade_below())?;

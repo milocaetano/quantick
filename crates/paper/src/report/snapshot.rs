@@ -82,42 +82,32 @@ impl ReportWindow {
     }
 }
 
-/// The open position as the ledger's top row needs it: the summary, the
-/// mark it is valued against, and how long it has been held.
-///
-/// One value rather than three reads. The ledger asks "is there a position
-/// and what does its row say"; splitting that into a summary, a mark price
-/// and a timestamp invites a caller to supply two of the three.
+/// The open position as the ledger's top row needs it: the summary, the mark it is
+/// valued against, and how long it has been held, as one value so no caller supplies
+/// two of the three.
 pub struct OpenRow {
     pub summary: PositionSummary,
     /// The price the open points are marked against; `None` before the
     /// first print.
     pub mark_price: Option<Decimal>,
-    /// Mark time less open time; `None` when either is unknown. Not read
-    /// from a clock — the tape says how long, so a replay's ages are the
-    /// recording's, not this afternoon's.
+    /// Mark time less open time; `None` when either is unknown. From the tape, not a
+    /// clock, so a replay's ages are the recording's.
     pub held_ms: Option<i64>,
     /// Where its trades come from: a live position is never unrecorded.
     pub source: quantick_sim::history::SessionSource,
 }
 
-/// What the report and the ledger read about the trading session they
-/// belong to, borrowed for one call.
-///
-/// Every field here is something the host already knows and this module
-/// has no way to learn: it holds no venue, opens no folder of its own and
-/// reads no clock. Borrowed rather than copied, for `SurfaceEnv`'s reason
-/// — a reader that kept its own copy of the symbol would answer for the
-/// market the chart used to be on.
+/// What the report and the ledger read about their trading session, borrowed for one
+/// call: what the host knows and this module cannot learn (no venue, folder or clock).
+/// Borrowed, not copied, so a reader never answers for the chart's previous market.
 pub struct ReportEnv<'a> {
     /// The chart's instrument. Empty before a market is chosen, which is
     /// why every read of it tests for that rather than assuming a name.
     pub symbol: &'a str,
     /// The journal folder every surface here reads from.
     pub dir: &'a Path,
-    /// Journal files this session is still writing. Excluded from the
-    /// ledger's history load: those trades are already in the simulator,
-    /// and reading them back would list every one of them twice.
+    /// Journal files this session is still writing, excluded from the history load
+    /// because those trades are already in the simulator.
     pub session_journal_paths: &'a [PathBuf],
     /// This session's closed round trips, oldest first — the ledger's live
     /// rows, and the only trades whose fills the tape on screen can prove.

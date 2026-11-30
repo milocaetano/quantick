@@ -1,10 +1,6 @@
-//! The closed-outline geometry the Shapes family shares.
-//!
-//! Rectangle, ellipse and triangle are the same object to a trader: an
-//! outline with an optional interior, selectable by its border always and by
-//! its middle only while that interior is visible. That last rule is the one
-//! worth sharing — get it wrong in one tool and an invisible fill starts
-//! swallowing clicks the chart should have received.
+//! The closed-outline geometry the Shapes family (rectangle, ellipse, triangle) shares: an
+//! outline with an optional interior, selectable by its border always and by its middle only
+//! while that interior is visible, so an invisible fill never swallows chart clicks.
 
 use crate::icons;
 use crate::{MarkScene, MarkShape, Px, PxRect, Stroke, pos2};
@@ -23,9 +19,8 @@ pub(super) const SHAPES_FAMILY: ToolFamily = ToolFamily {
     icon_letter: None,
 };
 
-/// Segments in an ellipse outline. Fixed, not derived from the on-screen
-/// size: the paint path must not change shape as the trader zooms, and 48
-/// segments are already sub-pixel on a full-height ellipse.
+/// Segments in an ellipse outline. Fixed so the shape does not change with zoom; 48 are
+/// already sub-pixel on a full-height ellipse.
 const ELLIPSE_SEGMENTS: usize = 48;
 
 /// The ellipse inscribed in the box spanned by two corners, as a closed
@@ -45,9 +40,8 @@ pub(super) fn ellipse_outline(corners: [Px; 2]) -> Vec<Px> {
         .collect()
 }
 
-/// Paint a closed outline with the drawing's fill and stroke. The fill is a
-/// separate pass so the halo (which carries `fill_alpha: 0`) paints only the
-/// outline, exactly like every other tool.
+/// Paint a closed outline with the drawing's fill and stroke. The fill is a separate pass,
+/// so the halo (`fill_alpha: 0`) paints only the outline.
 pub(super) fn paint_outline(painter: &mut MarkScene, style: DrawingStyle, outline: &[Px]) {
     if outline.len() < 3 {
         return;
@@ -85,9 +79,8 @@ fn inside(outline: &[Px], position: Px) -> bool {
     inside
 }
 
-/// Hit-test a closed outline: the border always, the interior only while the
-/// fill is actually visible. An outline-only shape lets clicks through its
-/// middle reach the chart, which is what makes a big zone usable at all.
+/// Hit-test a closed outline: the border always, the interior only while the fill is
+/// visible.
 pub(super) fn hit_outline(
     outline: &[Px],
     position: Px,

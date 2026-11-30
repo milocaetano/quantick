@@ -1,11 +1,9 @@
 //! [`FootprintBar`] — an engine [`Bar`] plus the summary of its footprint
 //! ladder that scripts read, and [`HostBar`], what the host accepts.
 //!
-//! The summary is taken from a ladder the caller captured over the bar's own
-//! trades. A bar that arrives without one — a candle chart with footprints
-//! off, a backtest, a lane rung — carries no summary and scripts read `na`;
-//! [`BarFootprint::approximated`] is never a source here, since a spread
-//! inferred from the bar's summary is not a point of control that traded.
+//! The summary comes only from a ladder captured over the bar's own trades;
+//! a bar without one reads `na`. [`BarFootprint::approximated`] is never a
+//! source: an inferred spread is not a point of control that traded.
 
 use quantick_engine::{Bar, BarFootprint};
 use rust_decimal::Decimal;
@@ -15,7 +13,6 @@ use crate::bar::{IndicatorBar, to_f64};
 /// An engine bar with its footprint summary.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FootprintBar {
-    /// The bar itself.
     pub bar: Bar,
     /// Price of the ladder's point of control (`poc` in scripts): the lower
     /// edge of its heaviest row, at the ladder's row width. `None` when the

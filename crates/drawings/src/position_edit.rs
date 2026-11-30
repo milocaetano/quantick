@@ -1,7 +1,6 @@
-//! The edits a position's floating bar and `annotate.position.set` make,
-//! decided once here: a zone colour, the zone opacity, the ratio and the
-//! width, each applied to a copy of the drawing the host stores as one
-//! undo step. The bar's risk/reward menu is read from here too.
+//! The edits a position's floating bar and `annotate.position.set` make: a
+//! zone colour, the zone opacity, the ratio and the width, each applied to a
+//! copy the host stores as one undo step; plus the bar's risk/reward menu.
 
 pub use quantick_appearance::Ground;
 
@@ -29,8 +28,7 @@ pub enum PositionEdit {
 }
 
 impl PositionEdit {
-    /// Whether the edit moves a price or a column — what a lock protects.
-    /// Colours and opacity stay open on a locked drawing, as on every tool.
+    /// Whether the edit moves a price or a column: what a lock protects.
     #[must_use]
     pub fn moves_geometry(self) -> bool {
         matches!(self, Self::Ratio(_) | Self::WidthBars(_))
@@ -72,8 +70,7 @@ pub fn position_of(
 /// when the edit names what already stands.
 ///
 /// # Errors
-/// Another tool's drawing, a geometry edit on a locked one, or a value out
-/// of range.
+/// Another tool's drawing, a geometry edit on a locked one, or a bad value.
 pub fn edited_position(
     drawing: &Drawing<DrawingTool>,
     edit: PositionEdit,
@@ -129,8 +126,7 @@ pub struct RatioMenu {
     pub rows: Vec<RatioRow>,
 }
 
-/// The risk/reward button and menu for `drawing`, `None` for another tool
-/// or a flat plan.
+/// The risk/reward button and menu; `None` for another tool or a flat plan.
 #[must_use]
 pub fn ratio_menu(drawing: &Drawing<DrawingTool>) -> Option<RatioMenu> {
     let ratio = plan_ratio(drawing)?;
@@ -157,8 +153,8 @@ pub fn ratio_menu(drawing: &Drawing<DrawingTool>) -> Option<RatioMenu> {
 /// The per-tool default a position's menus end with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PositionDefault {
-    /// New positions of this side open with this one's colours, opacity
-    /// and ratio — the ratio its prices make, custom or not.
+    /// New positions of this side open with this one's colours, opacity and
+    /// the ratio its prices make.
     Save,
     /// New positions of this side open with the factory look again.
     Reset,
@@ -171,8 +167,8 @@ pub enum PositionAsk {
     Default(PositionDefault),
 }
 
-/// Apply `action` to `drawing`'s tool on the pane's ground through the
-/// existing per-tool default. Drawings already placed never change.
+/// Save or reset `drawing`'s tool default on the pane's ground; placed
+/// drawings never change.
 ///
 /// # Errors
 /// A drawing of any other tool.
@@ -183,8 +179,7 @@ pub fn apply_position_default(
 ) -> Result<(), PositionEditRefusal> {
     let (_, payload) = position_of(drawing)?;
     match action {
-        // The ratio the bar shows — the plan's prices — not a stored one an
-        // older pinned plan or a drag past the range left behind.
+        // The ratio the plan's prices make, not a possibly stale stored one.
         PositionDefault::Save => {
             let mut shown = drawing.clone();
             let mut payload = payload.clone();

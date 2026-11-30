@@ -1,6 +1,7 @@
 //! Generated observer contracts committed under `schemas/control`: the list of
 //! documents whose types live below the app.
 
+use crate::feed_source::FeedSnapshot;
 use crate::orderflow::{
     BubblesSnapshot, FootprintSnapshot, HeatmapSnapshot, L2Snapshot, TapeSnapshot,
 };
@@ -13,7 +14,6 @@ use crate::wire::drawing_scope::{DrawingScopeInput, DrawingScopeResult};
 use crate::wire::evidence::{
     EvidenceCaptureInput, EvidenceChunkPage, EvidenceDocument, EvidenceManifest, EvidenceReadInput,
 };
-use crate::wire::feed::FeedSnapshot;
 use crate::wire::health::HealthSnapshot;
 use crate::wire::indicator_guide::{IndicatorGuideInput, IndicatorGuideResult};
 use crate::wire::interaction::{CursorSnapshot, SelectionSnapshot};

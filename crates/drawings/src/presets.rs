@@ -1,9 +1,8 @@
 //! Persistent storage of custom drawing presets.
 //!
 //! One versioned TOML file holds, per tool id, the named payload exports and
-//! the explicit "default for new objects" choice. Reading a file from a
-//! future version leaves the store empty rather than guessing — the file on
-//! disk is never rewritten until the user saves something again.
+//! the explicit "default for new objects" choice. A file from an unknown
+//! version leaves the store empty, and is not rewritten until the next save.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -14,15 +13,13 @@ use quantick_appearance::{ChartSurface, Ground};
 
 use crate::{DrawingStyle, PresetHost};
 
-/// The file's name inside the durable cockpit home; the window resolves where
-/// that is and hands the path in.
+/// The file's name inside the durable cockpit home.
 pub const PRESETS_FILE: &str = "quantick-drawing-presets.toml";
 /// Version this build writes and the only one it reads.
 const STORE_FORMAT_VERSION: u32 = 1;
 
-/// The common style, as it goes to disk. Written out field by field rather
-/// than deriving on `egui::Color32` so the file stays something a human can
-/// read and edit — the reason it is tracked at all.
+/// The common style, as it goes to disk, field by field so a human can read
+/// and edit the file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct StoredStyle {
     /// `#rrggbb`, the notation every other config in this repo uses.
@@ -46,9 +43,8 @@ impl StoredStyle {
         }
     }
 
-    /// A style the file could not express is no style at all: a hand-edited
-    /// colour that does not parse falls back to the built-in start rather
-    /// than to a silently different one.
+    /// A hand-edited colour that does not parse is no style at all, so the
+    /// built-in start applies rather than a silently different colour.
     fn to_style(&self) -> Option<DrawingStyle> {
         let color = if let Some(rgba) = self.color_premultiplied {
             quantick_appearance::PremultipliedRgba::from_premultiplied(rgba)
@@ -70,35 +66,22 @@ impl StoredStyle {
     }
 }
 
-/// Per-tool slot: named presets, the optional default-for-new choice, and the
-/// colour/width/fill new objects of this tool open with.
-/// `BTreeMap` keeps the file diff-stable across saves.
+/// Per-tool slot: named presets, the default-for-new choice and the saved
+/// defaults. `BTreeMap` keeps the file diff-stable across saves.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct ToolPresets {
     #[serde(default)]
     presets: BTreeMap<String, toml::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     default: Option<String>,
-    /// Added after the format shipped, so it is optional and absent by
-    /// default: a file written before it existed reads clean, and a build
-    /// without it ignores the key instead of refusing the file. That is why
-    /// the version does not move.
+    /// Optional, so older files and builds still read: the version stays put.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     style: Option<StoredStyle>,
-    /// The tool's own configuration for new objects — a payload export,
-    /// exactly the shape a named preset holds. Added the same way and for
-    /// the same reason as `style`: absent in an older file, ignored by an
-    /// older build, so the format version stays put.
-    ///
-    /// Stored as the tool's opaque export rather than parsed here: this file
-    /// knows about tools, not about Fib levels, and the tool that wrote the
-    /// table is the one that reads it back through `import_preset` — which
-    /// already refuses a table it does not recognise.
+    /// The tool's configuration for new objects: an opaque payload export, read
+    /// back by `import_preset`. Optional like `style`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     config: Option<toml::Value>,
-    /// `style` and `config` are the light ground's; these are the dark
-    /// ground's, added the same way for the same reason. A file written
-    /// before grounds keeps every default it held on the light ground.
+    /// `style` and `config` are the light ground's; these the dark's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     dark_style: Option<StoredStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -135,17 +118,16 @@ impl ToolPresets {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct StoreFile {
     version: u32,
-    /// Whether the defaults are kept per ground. A file written before
-    /// grounds holds one default per tool, saved on whatever chart the theme
-    /// painted; the first theme this store sees decides which ground that is.
+    /// Whether the defaults are kept per ground. In a file without grounds,
+    /// the first theme this store sees decides which ground they belong to.
     #[serde(default)]
     grounds: bool,
     #[serde(default)]
     tools: BTreeMap<String, ToolPresets>,
 }
 
-/// Parse a drawing-presets file, reporting why it is not one. The gate a
-/// bundle section goes through — see the window's `workspace_bundle`.
+/// Parse a drawing-presets file, reporting why it is not one: the gate a
+/// bundle section goes through.
 pub fn validate(text: &str) -> Result<(), String> {
     let file: StoreFile = toml::from_str(text).map_err(|error| error.to_string())?;
     if file.version == STORE_FORMAT_VERSION {
@@ -159,8 +141,7 @@ pub fn validate(text: &str) -> Result<(), String> {
 }
 
 /// The app-side [`PresetHost`]: an in-memory copy of the preset file that
-/// writes itself back after every mutation (preset edits are rare,
-/// event-driven work — never on the frame path).
+/// writes itself back after every mutation (never on the frame path).
 #[derive(Debug)]
 pub struct PresetStore {
     theme: Option<(u64, quantick_appearance::ResolvedTheme)>,
@@ -181,9 +162,8 @@ impl PresetStore {
         }
     }
 
-    /// Give the defaults of a file from before grounds to the ground the
-    /// trader was saving them on: the time chart's, under the theme the app
-    /// opens with. They load as the light ground's; on a dark theme they move.
+    /// Give the defaults of a file from before grounds to the time chart's
+    /// ground under the opening theme: they load as light's and move if dark.
     fn adopt_ungrounded_defaults(&mut self, ground: Ground) {
         self.grounds = true;
         let legacy = |slot: &ToolPresets| slot.style.is_some() || slot.config.is_some();
@@ -303,8 +283,7 @@ impl PresetHost for PresetStore {
     fn delete_custom_preset(&mut self, tool_id: &str, name: &str) {
         if let Some(slot) = self.tools.get_mut(tool_id) {
             slot.presets.remove(name);
-            // Deleting the default preset falls back to the built-in start;
-            // objects that already copied its values keep them.
+            // Objects that already copied the default's values keep them.
             if slot.default.as_deref() == Some(name) {
                 slot.default = None;
             }
@@ -315,8 +294,7 @@ impl PresetHost for PresetStore {
     fn default_preset(&self, tool_id: &str) -> Option<String> {
         let slot = self.tools.get(tool_id)?;
         let name = slot.default.clone()?;
-        // A dangling default (preset deleted by hand in the file) is no
-        // default at all.
+        // A dangling default (preset deleted by hand) is no default.
         slot.presets.contains_key(&name).then_some(name)
     }
 

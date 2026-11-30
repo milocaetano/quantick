@@ -1,15 +1,10 @@
-//! The bubble look on one view's screen: the presets it is picked from, the
-//! name it started from, the asset it is kept for and what launch hooks hold
-//! over it — every decision the panel and the asset make about it, apart from
-//! the window that draws it.
+//! The bubble look on one view's screen: its presets, the name it started
+//! from, the asset it is kept for and what launch hooks hold over it.
 //!
-//! The owner never holds the view's [`HeatmapConfig`]: each call is handed
-//! the screen it reads or dresses, and a look worn from an asset comes back
-//! to the caller, who puts it on screen and tells its worker
-//! ([`BubbleLook::follow_declared`], [`BubbleLook::sync`]). Saving and
-//! reloading take the presets file's writer and reader from the caller,
-//! which resolves where the file lives; only spending an old fold rewrites the
-//! file it was read from.
+//! The owner never holds the view's [`HeatmapConfig`]: each call is handed the
+//! screen, and a look worn from an asset comes back for the caller to put on
+//! screen. The caller supplies the presets writer and reader; only spending an
+//! old fold rewrites the file it was read from.
 
 use std::path::PathBuf;
 
@@ -22,17 +17,14 @@ mod preset;
 mod tick;
 pub use preset::PRESET_PAGE_MAX;
 
-/// The presets file as a loader reads it: the document, where it came from
-/// and why it could not be read, if it could not.
+/// The document, where it came from and why it could not be read, if not.
 pub type LoadedPresets = (BubblePresetFile, PresetSource, Option<String>);
 
 /// An asset's settings for the caller to put on screen.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Worn {
-    /// The settings to wear.
     pub settings: AssetBubbles,
-    /// Whether the lane's width and window stay where the view's own
-    /// gestures put them.
+    /// The lane's width and window stay where the view's gestures put them.
     pub keep_navigation: bool,
 }
 
@@ -49,38 +41,27 @@ enum OldTape {
     Closed,
 }
 
-/// The look one view shows, and everything that decides it.
 #[derive(Debug)]
 pub struct BubbleLook {
-    /// Named bubble looks, loaded from the versionable presets file.
     presets: BubblePresetFile,
-    /// Where those presets came from, shown in the panel.
     source: PresetSource,
-    /// Name being typed for the next save.
     name_draft: String,
     /// Last preset action (or failure), shown verbatim in the panel.
     status: Option<String>,
-    /// Name of the preset the look on screen started from; empty once the
-    /// panel's defaults replaced it. `presets.active` stays the file's own.
+    /// The preset the look on screen started from; empty once the panel's
+    /// defaults replaced it. `presets.active` stays the file's own.
     look_name: String,
-    /// The asset these settings belong to, bound by the tab.
     asset: Option<AssetBinding>,
-    /// An old file's closed tape, not yet carried out.
     old_tape: OldTape,
-    /// What launch hooks hold for this run, never filed: put back whenever
-    /// the view wears an asset's settings, so it reaches the asset a replay
-    /// autostart switches to. Empty outside a capture run.
     held: RunHold,
-    /// The tape window last set on purpose here — the active preset's at
-    /// open, then each [`Self::note_lane_set`]'s: what a reset returns to
-    /// while no asset is bound, or while the bound asset has not filed it.
+    /// The tape window last set on purpose here: what a reset returns to
+    /// while no asset is bound, or the bound asset has not filed it.
     lane_setting: LaneWindow,
 }
 
 impl BubbleLook {
-    /// Open on `loaded`, dressing `config` in its active preset: the presets
-    /// file is the record of how the tape should look, so the chart opens on
-    /// it instead of the compiled defaults.
+    /// Open on `loaded`, dressing `config` in its active preset rather than
+    /// the compiled defaults.
     #[must_use]
     pub fn open((presets, source, load_error): LoadedPresets, config: &mut HeatmapConfig) -> Self {
         let status = load_error.map(|message| {
@@ -116,42 +97,35 @@ impl BubbleLook {
         }
     }
 
-    /// The stored presets, which an asset's declared look names.
     #[must_use]
     pub fn presets(&self) -> &BubblePresetFile {
         &self.presets
     }
 
-    /// Where the presets came from.
     #[must_use]
     pub fn source(&self) -> &PresetSource {
         &self.source
     }
 
-    /// The last preset action or failure, for the panel.
     #[must_use]
     pub fn status(&self) -> Option<&str> {
         self.status.as_deref()
     }
 
-    /// Name of the preset the look on screen started from.
     #[must_use]
     pub fn look_name(&self) -> &str {
         &self.look_name
     }
 
-    /// The name typed for the next save.
     #[must_use]
     pub fn name_draft(&self) -> &str {
         &self.name_draft
     }
 
-    /// The name field the panel's next save and delete read.
     pub fn name_draft_mut(&mut self) -> &mut String {
         &mut self.name_draft
     }
 
-    /// The asset this view's settings belong to, once a tab has bound one.
     #[must_use]
     pub fn asset(&self) -> Option<&AssetBinding> {
         self.asset.as_ref()
@@ -164,15 +138,13 @@ impl BubbleLook {
         !name.is_empty() && self.presets.get(name).is_some()
     }
 
-    /// Hold what a launch hook asks for this run ([`RunHold`]) and put it on
-    /// `config`; never filed.
+    /// Hold what a launch hook asks for this run and put it on `config`.
     pub fn hold_for_run(&mut self, hold: impl FnOnce(&mut RunHold), config: &mut HeatmapConfig) {
         self.held.add(hold, config);
     }
 
-    /// A setting changed from `before` to `after`: a held switch the trader
-    /// set is theirs from now on, and the asset on screen files the change
-    /// at the next sync.
+    /// A held switch the trader set is theirs from now on; any change is
+    /// filed for the asset at the next sync.
     pub fn note_config_change(&mut self, before: &HeatmapConfig, after: &HeatmapConfig) {
         self.held.release(before, after);
         if after != before {
@@ -180,18 +152,16 @@ impl BubbleLook {
         }
     }
 
-    /// A setting outside the config changed: the look's name, the candles'
-    /// opening scale.
+    /// A setting outside the config changed (look name, candles' opening scale).
     pub fn note_edit(&mut self) {
         if let Some(binding) = &mut self.asset {
             binding.note_edit();
         }
     }
 
-    /// The tape window a reset returns to: what a launch hook holds for this
-    /// run, else the bound asset's filed setting, else the window last set on
-    /// purpose here — a set the asset has not filed yet included. Never the
-    /// window navigation shows, which is not a setting.
+    /// The tape window a reset returns to: the launch hook's, else the bound
+    /// asset's filed one, else the one last set on purpose here. Never the
+    /// window navigation shows.
     #[must_use]
     pub fn lane_window_setting(&self) -> LaneWindow {
         let filed = self
@@ -202,8 +172,8 @@ impl BubbleLook {
         self.held.window.or(filed).unwrap_or(self.lane_setting)
     }
 
-    /// The lane's width or window was set on purpose on `config`: a menu,
-    /// the panel, a preset or the panel's reset ([`AssetBinding::note_lane_set`]).
+    /// The lane's width or window was set on purpose on `config`
+    /// ([`AssetBinding::note_lane_set`]).
     pub fn note_lane_set(&mut self, config: &HeatmapConfig) {
         self.lane_setting = config.live_lane.window;
         if let Some(binding) = &mut self.asset {
@@ -211,8 +181,6 @@ impl BubbleLook {
         }
     }
 
-    /// The settings on `config`, with the flow pane's `candle_aggression`
-    /// and its opening rule.
     #[must_use]
     pub fn settings(
         &self,
@@ -230,21 +198,16 @@ impl BubbleLook {
         }
     }
 
-    /// Keep this view's settings for the asset `binding` names. The caller
-    /// then wears the settings the binding opened with.
+    /// Keep this view's settings for `binding`'s asset; the caller then wears
+    /// the settings the binding opened with.
     pub fn bind(&mut self, binding: AssetBinding) {
         self.asset = Some(binding);
     }
 
-    /// Put `settings` on `config` without counting it as an edit;
-    /// `keep_navigation` leaves the lane's width and window where this
-    /// view's own gestures put them, and what a launch hook holds stays. An old
-    /// file's closed side opens as that view: the candles' now, filed away at the
-    /// next sync; the tape's through [`Self::take_old_tape_fold`] once layer
-    /// visibility is restored, and kept until [`Self::settle_old_tape_fold`]. Any
-    /// other look ends a tape still waiting: an old preset's fold is that look's
-    /// alone, and a store keeps its own until it is filed away. The flow pane's
-    /// opening rule is the caller's to apply.
+    /// Put `settings` on `config` without counting it as an edit; launch-hook
+    /// holds stay. An old file's closed candles apply now; a closed tape waits
+    /// for [`Self::take_old_tape_fold`] after the layer restore. The flow
+    /// pane's opening rule is the caller's to apply.
     pub fn wear(
         &mut self,
         settings: &AssetBubbles,
@@ -279,9 +242,8 @@ impl BubbleLook {
         self.name_draft.clone_from(&settings.look.name);
     }
 
-    /// Whether an old file's closed tape waits to close on `config`, where the view
-    /// is beside: asked once, after the layer restore. Tape only won on screen and
-    /// wins here, which ends it.
+    /// Whether an old file's closed tape should close on `config` (view is
+    /// beside); asked once, after the layer restore. Tape-only on screen wins.
     pub fn take_old_tape_fold(&mut self, config: &HeatmapConfig) -> bool {
         if self.old_tape != OldTape::Waiting {
             return false;
@@ -296,10 +258,8 @@ impl BubbleLook {
         view == LaneView::Beside
     }
 
-    /// This view is now the one the layer mask observes, so the closed tape can go
-    /// from the asset's file to the Tape layer, global as the tape's switch is:
-    /// whether the caller must save that layer now. An old fold is never carried
-    /// off another tab's mask, and a tape someone reopened has nothing to save.
+    /// This view now owns the layer mask: whether the caller must save the
+    /// closed tape to the (global) Tape layer now. A reopened tape saves nothing.
     pub fn settle_old_tape_fold(&mut self, config: &HeatmapConfig) -> bool {
         if self.old_tape != OldTape::Closed {
             return false;
@@ -309,8 +269,6 @@ impl BubbleLook {
         config.live_lane.view() == LaneView::CandlesOnly
     }
 
-    /// The closed tape still to file with the asset's settings, or open once it is
-    /// gone or someone reopened it.
     fn old_tape_kept(&self, config: &HeatmapConfig) -> LaneFold {
         let closed = config.live_lane.view() == LaneView::CandlesOnly;
         match self.old_tape {
@@ -320,9 +278,8 @@ impl BubbleLook {
         }
     }
 
-    /// Take the presets another view reloaded: whether any arrived, and the
-    /// caller follows the declared look ([`Self::follow_declared`]). Never
-    /// any while no asset is bound.
+    /// Take presets another view reloaded; when true the caller follows the
+    /// declared look ([`Self::follow_declared`]). False while unbound.
     pub fn take_reloaded_presets(&mut self) -> bool {
         let reloaded = self
             .asset
@@ -335,10 +292,8 @@ impl BubbleLook {
         true
     }
 
-    /// Re-read the asset's declared look from the presets: an asset nobody
-    /// tuned wears the new one — returned for the caller to wear — and one
-    /// with settings of its own keeps them. Reloaded here, they go to every
-    /// view on the store first.
+    /// Re-read the declared look: an untuned asset's new look is returned to
+    /// wear; a tuned one keeps its own. Reloaded here, presets go to every view.
     pub fn follow_declared(&mut self, reloaded_here: bool) -> Option<Worn> {
         let binding = self.asset.as_mut()?;
         if reloaded_here {
@@ -365,11 +320,9 @@ impl BubbleLook {
         }
     }
 
-    /// File what this view changed, then hand back what another view filed
-    /// since ([`AssetBinding::file`], [`AssetBinding::adoption`]) for the
-    /// caller to wear: filing first, so an edit here is never dropped for
-    /// one filed elsewhere in the same pass. `config` is the screen as it
-    /// stands, with the flow pane's `candle_aggression` and opening rule.
+    /// File what this view changed, then return what another view filed since,
+    /// to wear. Filing first, so an edit here is never dropped for one filed
+    /// elsewhere in the same pass.
     pub fn sync(
         &mut self,
         config: &HeatmapConfig,
@@ -386,9 +339,8 @@ impl BubbleLook {
         Some(adopted)
     }
 
-    /// Switch "Save changes for this asset" ([`AssetBinding::set_save_changes`]):
-    /// switched on, what this view shows is filed at the next sync — or gives
-    /// way to stored settings newer than it. `None` when no asset is bound.
+    /// Switch "Save changes for this asset" ([`AssetBinding::set_save_changes`]).
+    /// `None` when no asset is bound.
     pub fn set_save_changes(&mut self, on: bool) -> Option<SaveSwitch> {
         let switch = self.asset.as_mut()?.set_save_changes(on);
         if let Some(status) = switch.status() {
@@ -397,15 +349,10 @@ impl BubbleLook {
         Some(switch)
     }
 
-    /// Apply the stored preset called `name` to `config`, reporting whether
-    /// it exists. `spheres` is the tick sphere rule's verdict for the pane
-    /// (`TickSpherePane::may_choose` in control-handlers, which every door
-    /// asks): the preset's spheres come along only where it admits them, and
-    /// where it does not the look keeps the spheres it wears.
-    ///
-    /// The choice is the asset's own: it is filed for the asset on screen.
-    /// An unknown name changes nothing and returns `false`; the caller
-    /// decides how loudly to say so.
+    /// Apply the stored preset `name` to `config` and file it for the asset;
+    /// an unknown name changes nothing and returns `false`. `spheres` is the
+    /// tick sphere rule's verdict (`TickSpherePane::may_choose`): when false
+    /// the look keeps the spheres it wears.
     pub fn apply_preset(&mut self, name: &str, config: &mut HeatmapConfig, spheres: bool) -> bool {
         self.apply_preset_with(
             name,
@@ -435,9 +382,8 @@ impl BubbleLook {
         true
     }
 
-    /// Save the look on `config` under the name field's name, through
-    /// `writer`, as a preset any asset can pick — never over a look other
-    /// assets open on.
+    /// Save the look under the name field's name through `writer`, never over
+    /// a look other assets open on.
     pub fn save_preset(
         &mut self,
         config: &HeatmapConfig,
@@ -470,8 +416,7 @@ impl BubbleLook {
         self.persist(format!("'{name}' saved"), writer);
     }
 
-    /// Remove the preset the name field holds from the presets file, through
-    /// `writer`, unless some asset opens on it.
+    /// Remove the name field's preset through `writer`, unless an asset opens on it.
     pub fn delete_preset(
         &mut self,
         writer: impl FnOnce(&BubblePresetFile) -> Result<PathBuf, String>,
@@ -484,9 +429,8 @@ impl BubbleLook {
         self.persist(format!("preset '{name}' removed"), writer);
     }
 
-    /// Take the presets file `loaded` again. A bound asset follows its
-    /// declared look — returned for the caller to wear — and an unbound view
-    /// re-applies the preset it wears to `config`.
+    /// Take the presets file again: a bound asset follows its declared look
+    /// (returned to wear); an unbound view re-applies its preset to `config`.
     pub fn reload(
         &mut self,
         (presets, source, error): LoadedPresets,
@@ -525,27 +469,22 @@ impl BubbleLook {
         worn
     }
 
-    /// The panel restored the bubble defaults: no stored preset is on screen
-    /// any more, so the picker must not keep claiming one, and the asset on
-    /// screen keeps them.
+    /// The panel restored the bubble defaults: no stored preset is on screen.
     pub fn defaults_restored(&mut self, config: &HeatmapConfig) {
         self.look_name.clear();
         self.note_lane_set(config);
         self.status = Some("bubble defaults restored for the asset on screen".to_owned());
     }
 
-    /// Refuse saving over or removing `name` when other assets open on it.
     fn refused_preset_name(&mut self, name: &str) -> bool {
         let asset = self.asset.as_ref();
         let refusal = asset.and_then(|asset| asset.refuses_preset_name(name, &self.presets));
         refusal.map(|refusal| self.status = Some(refusal)).is_some()
     }
 
-    /// Spend the old closed tape of the preset under `name`: whether it had one.
-    /// The file it was read from is rewritten at once, or every later read would
-    /// hold the fold again and close a tape reopened since. Each view keeps its
-    /// own copy, so the write starts from the file as it stands now: another
-    /// view's save survives, and a fold another view spent is not spent twice.
+    /// Spend `name`'s old closed tape: whether it had one. The source file is
+    /// rewritten at once (else every read would close the tape again), starting
+    /// from the file as it stands now so other views' saves survive.
     fn spend_old_tape_fold(&mut self, name: &str) -> bool {
         if !self.presets.spend_old_tape_fold(name) {
             return false;
@@ -556,8 +495,7 @@ impl BubbleLook {
         let path = path.clone();
         let (mut on_disk, read_from, _) = crate::bubble_presets::load_from(Some(path.clone()));
         if matches!(read_from, PresetSource::Embedded) {
-            // Gone or unreadable: there is nothing to rewrite, and never embedded
-            // presets over a file the trader can still repair.
+            // Never write embedded presets over a file the trader can repair.
             return true;
         }
         if !on_disk.spend_old_tape_fold(name) {
@@ -574,8 +512,7 @@ impl BubbleLook {
         success: String,
         writer: impl FnOnce(&BubblePresetFile) -> Result<PathBuf, String>,
     ) {
-        // `active` stays the file's: the look an undeclared asset opens on,
-        // never the asset on screen's choice.
+        // `active` stays the file's, never the asset on screen's choice.
         match writer(&self.presets) {
             Ok(path) => {
                 self.source = PresetSource::WorkingDir(path.clone());
@@ -596,10 +533,8 @@ impl BubbleLook {
     }
 }
 
-/// `config` in `preset` as a whole-preset pick wears it, the one place that
-/// says so: its spheres only where the tick sphere rule admits them. Where it
-/// does not, the look keeps the spheres it wears, none added and none taken:
-/// the look is the asset's, and the asset's tick chart wears it too.
+/// Dress `config` in a whole-preset pick: its spheres only when `spheres`,
+/// else the look keeps the spheres it wears.
 fn dress(
     preset: &BubblePreset,
     config: &mut HeatmapConfig,

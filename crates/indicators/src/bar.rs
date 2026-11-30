@@ -1,15 +1,10 @@
 //! [`IndicatorBar`] — the f64 projection of an engine [`Bar`].
 //!
-//! Indicator math is `f64` by locked decision: Pine itself is float64,
-//! indicator math tolerates float rounding by nature, and `Decimal` is an
-//! order of magnitude slower — hostile to the full-recompute budget. The
-//! conversion from the engine's exact `Decimal` happens **once per bar, here,
-//! at the crate boundary**; nothing downstream ever touches `Decimal` again.
-//!
-//! Derived series (`volume`, `delta`, `hl2`, …) are computed here rather than
-//! in scripts so every consumer sees identical values without re-deriving
-//! them. The one cross-bar series, `cvd`, is host-maintained (a running sum
-//! of `delta`) and travels in [`Ctx`](crate::Ctx), not in the bar.
+//! Indicator math is `f64` (Pine is float64; `Decimal` is an order of
+//! magnitude slower). The engine's `Decimal` is converted **once per bar, here,
+//! at the crate boundary**. Derived series (`volume`, `delta`, `hl2`, …) are
+//! computed here; `cvd` is host-maintained and travels in
+//! [`Ctx`](crate::Ctx), not in the bar.
 
 use quantick_engine::Bar;
 use rust_decimal::Decimal;
@@ -17,9 +12,8 @@ use rust_decimal::prelude::ToPrimitive as _;
 
 /// The f64 projection of an engine [`Bar`] plus the fields scripts read.
 ///
-/// `trade_count` is stored as `f64` because scripts consume it as a numeric
-/// series like any other; a bar cannot hold enough trades for f64 to lose
-/// integer precision (2^53).
+/// `trade_count` is `f64` because scripts read it as a numeric series; it is
+/// exact below 2^53.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct IndicatorBar {
     /// Timestamp of the first trade in the bar (epoch ms), exposed to scripts
@@ -43,14 +37,13 @@ pub struct IndicatorBar {
     /// Number of trades aggregated into the bar.
     pub trade_count: f64,
     /// Point-of-control price of the bar's footprint (`poc` in scripts);
-    /// `None` (`na`) when the bar came without a footprint. An `Option`
-    /// rather than NaN so two projections of one bar still compare equal.
+    /// `None` (`na`) without a footprint; an `Option`, not NaN, so two
+    /// projections of one bar still compare equal.
     pub poc: Option<f64>,
 }
 
-/// `Decimal` → `f64`, defensively: an unrepresentable value becomes NaN (`na`)
-/// rather than a silently wrong number. `Decimal`'s full range fits in f64, so
-/// this is a belt-and-suspenders honesty guard, not an expected path.
+/// `Decimal` → `f64`; an unrepresentable value (not expected: `Decimal`'s
+/// range fits in f64) becomes NaN (`na`), never a silently wrong number.
 pub(crate) fn to_f64(d: Decimal) -> f64 {
     d.to_f64().unwrap_or(f64::NAN)
 }

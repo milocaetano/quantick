@@ -1,13 +1,11 @@
 //! An axis-aligned screen rectangle and the anchoring of a box against a
-//! point, with `emath`'s arithmetic copied op for op so a tool's geometry
-//! lands on the same float the window computed before the tools moved here.
+//! point, with `emath`'s arithmetic copied op for op (same floats).
 
 use quantick_chart::geometry::PixelRect;
 
 use crate::Px;
 
-/// A rectangle in screen pixels, `min` the top-left and `max` the
-/// bottom-right corner.
+/// A rectangle in screen pixels, `min` top-left and `max` bottom-right.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PxRect {
     pub min: Px,

@@ -22,8 +22,8 @@ pub(super) struct Source {
 }
 
 impl PastTapeMemory {
-    /// Move the currently drawn live history here for a stable native pane.
-    /// Its exact groups return through [`Self::resume_live`].
+    /// Move the drawn live history here for a stable native pane; it returns
+    /// through [`Self::resume_live`].
     pub fn hold_live(&mut self, mut memory: TapeDotMemory) {
         if self.stable_block_ms.is_none() {
             self.stable_block_ms = memory.epoch.map(|epoch| epoch.window_ms.max(1));
@@ -81,9 +81,8 @@ impl PastTapeMemory {
             .saturating_mul(MAX_PAST_BLOCKS as i64)
             .max(view.window_ms);
         memory.retained_bucket_ms = Some(bucket_ms);
-        // Ownership is keyed on native facts, independent of the worker's
-        // window-sized fetch blocks. Existing groups consume their keys;
-        // only genuinely changed facts refresh their exact quantities.
+        // Ownership is keyed on native facts, not the worker's fetch blocks;
+        // only changed facts refresh their exact quantities.
         if !unchanged {
             let mut incoming = native_facts(
                 facts,
@@ -115,8 +114,6 @@ impl PastTapeMemory {
                 window_ms: view.window_ms,
             });
         }
-        // Partial fetched blocks can be retained too: a later native-cell
-        // replacement above updates facts without regrouping its neighbours.
         memory.trim_history(view, !unchanged);
         memory.draw_retained(
             &[],

@@ -1,12 +1,9 @@
 //! Audit an imbalance-bar target against a recorded session.
 //!
-//! The imbalance rule is adaptive: how long its bars actually run depends on
-//! the tape, not on the target alone, and the honest way to pick a target is
-//! to measure it against the session you trade. This example replays a
-//! recorded session straight through `ImbalanceBarBuilder` at one or more
-//! targets — in any of the three units — and prints the closed-bar length
-//! distribution, plus the tape's side-run structure that drives the closing
-//! speed.
+//! The imbalance rule is adaptive, so how long its bars run depends on the
+//! tape. This replays a session through `ImbalanceBarBuilder` at one or more
+//! targets, in any unit, and prints the closed-bar length distribution plus the
+//! tape's side-run structure.
 //!
 //! Usage:
 //!   cargo run -p quantick-replay --release --example imbalance_audit -- \
@@ -17,15 +14,11 @@
 //! same target in volume imbalance bars.
 //!
 //! `--tick-rule` re-derives every aggressor side from the recorded prices the
-//! way [`SideMode::TickRule`] does live, instead of trusting the sides in the
-//! file. A recording made from venue flags and the same symbol traded live
-//! under the tick rule are two different tapes, and the bar rule reads the
-//! side stream — so auditing a target for a live MT5 chart has to audit the
-//! side policy that chart actually runs.
+//! way [`SideMode::TickRule`] does live: venue-flag sides and tick-rule sides
+//! are different tapes, and the bar rule reads the side stream.
 //!
-//! `--hourly` breaks the same statistics down by session hour. A trader does
-//! not see a whole day at once; a rule that averages out over a session can
-//! still be unusable inside the window on screen.
+//! `--hourly` breaks the statistics down by session hour: a rule that averages
+//! out over a day can still be unusable inside the window on screen.
 
 use quantick_engine::{BarBuilder, ImbalanceBarBuilder, ImbalanceUnit, Side, Trade};
 use quantick_replay::ParseOptions;
@@ -39,27 +32,15 @@ fn percentile(sorted: &[u64], p: f64) -> u64 {
     sorted[idx]
 }
 
-/// Re-label every trade's side with López de Prado's tick rule — uptick buy,
-/// downtick sell, unchanged carries the previous side — the policy
-/// `feed-mt5`'s `SideMode::TickRule` runs live and the MT5 default.
+/// Re-label every trade's side with López de Prado's tick rule (uptick buy,
+/// downtick sell, unchanged carries the previous side), as `feed-mt5`'s
+/// `SideMode::TickRule` does live. Trades before the first price move are
+/// dropped, as the live mapper does.
 ///
-/// Trades before the first price move have no side to infer; the live mapper
-/// drops them, so this drops them too rather than inventing one.
-///
-/// **A deliberate second copy, and the reason it is one.** `feed-mt5`'s
-/// `map::tick_rule` calls itself "the one place the rule lives", and it is
-/// right to: this example cannot call it, because `replay` depending on
-/// `feed-mt5` would be a reverse edge (feeds are producers, and no domain
-/// crate links one). The rule is pure, deterministic and clock-free, so it
-/// belongs in `engine` with both callers delegating — a port extraction worth
-/// its own change, not a drive-by here.
-///
-/// Until then, the divergence to know about: the live mapper rejects bad
-/// prices, zero volumes and missing quotes *before* recording `prev_price`,
-/// so a rejected tick does not move the reference. This copy advances
-/// `prev_price` on every row, which is exact for a parsed recording — every
-/// row already survived `parse_file`'s validation — and would not be for a
-/// raw tick stream.
+/// A second copy of `feed-mt5`'s `map::tick_rule`: `replay` depending on
+/// `feed-mt5` would be a reverse edge. Divergence: the live mapper rejects bad
+/// ticks before recording `prev_price`, so they never move the reference; this
+/// copy advances it on every row, exact only because rows passed `parse_file`.
 fn relabel_tick_rule(trades: Vec<Trade>) -> Vec<Trade> {
     let mut prev_price = None;
     let mut prev_side = None;
@@ -100,10 +81,8 @@ fn main() {
     let rest: Vec<String> = args.collect();
     let tick_rule = rest.iter().any(|a| a == "--tick-rule");
     let hourly = rest.iter().any(|a| a == "--hourly");
-    // Reject unknown flags rather than ignoring them. A silently swallowed
-    // `--tickrule` would print a full, confident report built on the
-    // recording's venue sides — a different tape from the live one — and this
-    // is the tool a trader picks a live target with.
+    // Reject unknown flags: a swallowed `--tickrule` would print a confident
+    // report built on the venue sides, a different tape from the live one.
     if let Some(bad) = rest
         .iter()
         .find(|a| a.starts_with("--") && a != &"--tick-rule" && a != &"--hourly")
@@ -194,29 +173,22 @@ fn main() {
         let mut durs_ms: Vec<u64> = Vec::new();
         let mut cap_closes = 0usize;
         // Per clock hour, in the recording's own timezone: (bars, trades in
-        // them, bars that hit the cap). A `BTreeMap` so the report comes out
-        // in session order whatever the tape did. Only filled when `--hourly`
-        // asks for it — otherwise the whole map is built and thrown away once
-        // per target over a session of hundreds of thousands of rows.
+        // them, bars that hit the cap). Only filled when `--hourly` asks.
         let mut by_hour: std::collections::BTreeMap<i64, (u64, u64, u64)> =
             std::collections::BTreeMap::new();
         for t in &trades {
             if let Some(bar) = b.push(t) {
                 counts.push(bar.trade_count);
                 // The warm-up bar answers a fixed rule, not the adaptive one;
-                // keep every statistic below to the same post-warm-up
-                // population.
+                // keep every statistic to the post-warm-up population.
                 if counts.len() > 1 {
                     durs_ms.push((bar.close_time - bar.open_time).max(0) as u64);
                     if bar.trade_count >= cap {
                         cap_closes += 1;
                     }
                     if hourly {
-                        // Saturating like every other timestamp path in the
-                        // crate: `parse_file` builds `timestamp_ms` with
-                        // saturating arithmetic, so an absurd `Date` column
-                        // can reach `i64::MAX` and a plain `+` on an
-                        // east-of-UTC offset would panic a debug build.
+                        // Saturating: an absurd `Date` can reach `i64::MAX`,
+                        // and a plain `+` east of UTC would panic in debug.
                         let hour = bar
                             .close_time
                             .saturating_add(tz_ms)
@@ -277,9 +249,8 @@ fn main() {
             durs_ms.last().copied().unwrap_or(0) as f64 / 1000.0,
         );
         if hourly {
-            // What the trader actually sees: one hour on screen, not a day
-            // averaged. A target whose bar length swings between hours is a
-            // different chart every hour at the same setting.
+            // One hour on screen, not a day averaged: a target whose bar length
+            // swings between hours is a different chart every hour.
             for (hour, (bars, trades_in, capped)) in &by_hour {
                 println!(
                     "   h{hour:02}: bars={bars:<5} trades/bar={:<7.0} cap_closes={capped} ({:.0}%)",

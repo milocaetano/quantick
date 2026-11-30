@@ -1,10 +1,8 @@
 //! The ticket's money settings as a named call edits them.
 //!
-//! `trade.set_risk` and `trade.set_instrument_money` change the same risk per
-//! trade, declared capital and instrument money the ticket's fields do. The
-//! validation and the edit live here, beside the account they change, so a
-//! host only reads its input and hands it over: the refusals are the
-//! account's sentences, and a refused edit changes nothing.
+//! `trade.set_risk` and `trade.set_instrument_money` change what the ticket's
+//! fields do. Validation lives here so a host only hands input over: the
+//! refusals are the account's sentences, and a refused edit changes nothing.
 
 use quantick_trading::{Currency, InstrumentMoney, MoneySource};
 use rust_decimal::Decimal;
@@ -15,7 +13,6 @@ use crate::risk_sizing::RiskBasis;
 /// A risk-per-trade change, validated before any account is touched.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RiskEdit {
-    /// The basis the risk is measured on.
     pub basis: RiskBasis,
     /// The fixed amount one trade may lose; `None` keeps the current one.
     pub amount: Option<Decimal>,
@@ -30,20 +27,16 @@ pub struct RiskEdit {
     pub currency: Option<Currency>,
 }
 
-/// The fields of a risk-per-trade change, as text a caller typed.
+/// The fields of a risk-per-trade change as typed text; numbers are decimal strings.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RiskEditText<'a> {
     /// `off`, `amount` or `percent`.
     pub basis: &'a str,
-    /// The fixed amount, as a decimal string.
     pub amount: Option<&'a str>,
-    /// The percentage, as a decimal string.
     pub percent: Option<&'a str>,
-    /// The capital to declare, as a decimal string.
     pub capital: Option<&'a str>,
     /// The capital's currency code.
     pub currency: Option<&'a str>,
-    /// The lock.
     pub lock: Option<bool>,
 }
 
@@ -72,10 +65,8 @@ impl RiskEdit {
         let amount = decimal("amount", text.amount)?;
         let percent = decimal("percent", text.percent)?;
         let capital = decimal("capital", text.capital)?;
-        // The UI and the launch hook both refuse a non-positive risk; a third
-        // entry point that accepts one would persist it and fan it to every
-        // tab, leaving the ticket saying "set a risk per trade above zero"
-        // about a number the trader never typed - and surviving a restart.
+        // Refused like the UI and the launch hook do: a non-positive risk would
+        // persist, fan to every tab and survive a restart.
         for (field, value) in [("amount", amount), ("percent", percent)] {
             if value.is_some_and(|value| value <= Decimal::ZERO) {
                 return Err(format!("{field} must be above zero"));
@@ -109,9 +100,8 @@ impl RiskEdit {
 impl PaperAccount {
     /// Apply a validated risk-per-trade change.
     pub fn apply_risk_edit(&mut self, edit: RiskEdit) {
-        // The currency an amount set through this call is denominated in: the
-        // one the call named, or the chart's own instrument. Read before the
-        // mutation so it describes the instrument the caller was looking at.
+        // Read before the mutation so it describes the instrument the caller
+        // was looking at.
         let instrument_currency = self.symbol_money().map(|money| money.currency.clone());
         let mut risk = self.risk_settings().clone();
         risk.basis = edit.basis;
@@ -145,9 +135,8 @@ impl PaperAccount {
     ///
     /// # Errors
     ///
-    /// No symbol to declare for, a fact that is not a decimal or is not
-    /// above zero, or a blank currency. A refused declaration changes
-    /// nothing.
+    /// No symbol to declare for, a fact that is not a positive decimal, or a
+    /// blank currency. A refused declaration changes nothing.
     pub fn declare_instrument_money(
         &mut self,
         symbol: Option<&str>,

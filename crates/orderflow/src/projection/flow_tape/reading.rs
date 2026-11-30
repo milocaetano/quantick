@@ -42,8 +42,8 @@ impl FlowTapeFrame {
 
 /// What a FLOW frame leaves out or infers, as plain notes: volume still
 /// updating or partial, records left out, and how the opening is scaled. The
-/// chart paints none of them (they flickered with every recompute); the
-/// control plane's `flow_execution` readback carries them instead.
+/// chart paints none of them; the control plane's `flow_execution` readback
+/// carries them instead.
 #[must_use]
 pub fn flow_notes(frame: Option<&FlowTapeFrame>, progress: super::FlowProgress) -> Vec<String> {
     let mut hints = Vec::new();

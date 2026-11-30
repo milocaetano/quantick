@@ -1,25 +1,9 @@
 //! Where the paper-trading journal lives by default, and the consolidation
 //! that rescues history from the cwd-relative era.
 //!
-//! Before this module every quantick path was cwd-relative — launching the
-//! app from a different folder silently switched the journal, and even the
-//! sidecar remembering the user's picked folder. Trades were never deleted,
-//! but they were scattered; that is the "my old trades are gone" report.
-//! The durable home is the user's documents folder
-//! (`Documents/Quantick/paper-trades`), the one path that does not care
-//! where the app was launched from.
-//!
-//! Resolution keeps its spirit — an explicit ask always wins:
-//! `QUANTICK_TRADES_DIR` (one run) > the folder picked in-app
-//! (`paper-state.toml`) > `[paper] trades_dir` in the config > the
-//! documents home. Exactly once — recorded by a `.consolidated` marker in
-//! the home itself, so the one-time-ness holds from every launch
-//! directory — startup also *consolidates*: copy — never move, never
-//! delete — what the reachable legacy locations still hold into the home,
-//! retiring the pre-rescue pick. From then on a pick made in-app is a
-//! standing choice again and survives every restart. The copy skips
-//! byte-identical files, so the ongoing sweep of the cwd-relative legacy
-//! folder stays safe to repeat.
+//! Resolution, explicit ask first: `QUANTICK_TRADES_DIR` > the in-app pick >
+//! `[paper] trades_dir` > `Documents/Quantick/paper-trades`. Once (a `.consolidated`
+//! marker in the home), startup copies legacy history in: never moves, never deletes.
 
 use std::ffi::OsStr;
 
@@ -213,7 +197,6 @@ pub fn consolidate_into(dest: &Path, sources: &[PathBuf]) -> ImportSummary {
             continue;
         }
         if !source.exists() {
-            // A source that is simply not there holds nothing to rescue.
             continue;
         }
         let Ok(entries) = std::fs::read_dir(source) else {
@@ -267,10 +250,7 @@ pub fn is_history_file(path: &Path) -> bool {
 }
 
 /// One `<SYMBOL>/` folder: every readable history file inside goes to the
-/// same folder name under the home. Same parse gate as the loose-file
-/// path — a foreign `.csv` (a price export, another tool's data) must not
-/// be planted in the journal and then counted "unreadable" every session
-/// after.
+/// same folder name under the home. A foreign `.csv` is never planted there.
 pub fn copy_symbol_folder(folder: &Path, dest: &Path, summary: &mut ImportSummary) {
     let Some(name) = folder.file_name() else {
         return;

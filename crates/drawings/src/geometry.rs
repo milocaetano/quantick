@@ -1,10 +1,8 @@
 //! Screen-space geometry shared by the tools and the gestures.
 //!
-//! Every operation copies the `emath` arithmetic it replaces op for op —
-//! `length` is `hypot`, not a square root of a sum — so a hit threshold sits
-//! on exactly the pixel it sat on when the window did this maths, and a
-//! painted shape lands on exactly the same float. [`Px`] is both a position
-//! and an offset, the way a renderer's point and vector share one layout.
+//! Every operation copies the `emath` arithmetic op for op (`length` is
+//! `hypot`), so hit thresholds and painted shapes land on the same floats.
+//! [`Px`] is both a position and an offset.
 
 use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
@@ -16,7 +14,7 @@ pub const fn pos2(x: f32, y: f32) -> Px {
     Px { x, y }
 }
 
-/// An offset in screen pixels; the same type as a point.
+/// An offset in screen pixels, the same type as a point.
 #[must_use]
 pub const fn vec2(x: f32, y: f32) -> Px {
     Px { x, y }
@@ -35,7 +33,6 @@ impl Px {
         Self { x: value, y: value }
     }
 
-    /// The straight-line distance to `other`, as `emath::Pos2::distance`.
     #[must_use]
     pub fn distance(self, other: Self) -> f32 {
         (self - other).length()
@@ -155,9 +152,7 @@ pub fn distance_to_segment(position: Px, start: Px, end: Px) -> f32 {
     ))
 }
 
-/// The unit normal of `direction` — the axis a shape's thickness is measured
-/// along. A direction of no length has no normal of its own, so it is given
-/// the vertical, which is the axis a chart measures in.
+/// The unit normal of `direction`; a zero-length direction gets the vertical.
 #[must_use]
 pub fn unit_normal(direction: Px) -> Px {
     let length = direction.x.hypot(direction.y);
@@ -170,15 +165,9 @@ pub fn unit_normal(direction: Px) -> Px {
 /// Push `cursor` off the line through `start`–`end` until it stands at least
 /// `floor_px` away from it, keeping exactly where it sits *along* that line.
 ///
-/// The shared half of a tool's pending anchor: a tool whose third anchor
-/// gives a shape its thickness is degenerate when that anchor lands on the
-/// line the first two drew — a channel of no width, a triangle of no area —
-/// and that is precisely where the pointer is standing the instant a drag
-/// lets go. Sliding *along* the line is left alone, so the gesture still
-/// means what it always meant; only the collapsed case is refused.
-///
-/// A cursor exactly on the line opens the shape on the normal's own side, so
-/// the same gesture always produces the same object.
+/// Keeps a third, thickness-giving anchor from collapsing the shape onto the
+/// line the first two drew. A cursor exactly on the line goes to the normal's
+/// own side, so the same gesture always produces the same object.
 #[must_use]
 pub fn off_line_by(start: Px, end: Px, cursor: Px, floor_px: f32) -> Px {
     let normal = unit_normal(Px::new(end.x - start.x, end.y - start.y));
@@ -191,16 +180,9 @@ pub fn off_line_by(start: Px, end: Px, cursor: Px, floor_px: f32) -> Px {
     Px::new(cursor.x + normal.x * push, cursor.y + normal.y * push)
 }
 
-/// Hold `cursor` level with `anchor` — the same height, free to slide along
-/// the tape.
-///
-/// Level, and not "the nearest of 0°/45°/90°", because a chart's two axes are
-/// not the same kind of thing: one is a price and the other is time, their
-/// ratio changes with every zoom, and a 45° line drawn today is a different
-/// line after one scroll. Horizontal is the only angle that survives a zoom,
-/// and it is the one that means something — a level *is* a price a trader is
-/// holding constant. Vertical is an instant, which is what the vertical-line
-/// tool is for.
+/// Hold `cursor` level with `anchor`: the same height, free to slide along
+/// the tape. Not 45° snapping: price/time ratio changes with every zoom, and
+/// horizontal is the only angle that survives one.
 #[must_use]
 pub fn level_with(anchor: Px, cursor: Px) -> Px {
     Px::new(cursor.x, anchor.y)

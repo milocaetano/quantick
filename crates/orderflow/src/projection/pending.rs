@@ -31,7 +31,6 @@ pub struct PendingTape {
     newest_ms: Option<i64>,
     evicted_through_ms: Option<i64>,
     opening_bursts: RecordedOpenings,
-    /// The last overlay's cells, carried to the next frame's.
     overlay_cells: RefCell<Option<OverlayCells>>,
 }
 
@@ -194,11 +193,9 @@ impl PendingTape {
     }
 
     /// The suffix as the native cells it touches on a sealed `published`
-    /// tape, for a painter that keeps the rest of that tape: the same fold
-    /// [`Self::project`] runs on those keys, found by their window instead of
-    /// walking every published cell. `None` wherever only the complete
-    /// projection is exact: cells with depth evidence, no seal, no lane, or a
-    /// fold other than the native one.
+    /// tape: the same fold [`Self::project`] runs on those keys. `None` where
+    /// only the complete projection is exact: depth evidence, no seal, no
+    /// lane, or a non-native fold.
     pub(crate) fn overlay(
         &self,
         published: &Arc<HeatmapProjection>,
@@ -218,9 +215,7 @@ impl PendingTape {
             return None;
         }
         let evicted_through_ms = self.eviction_horizon(Some(facts));
-        // The same published cells, folded with the same prints, the
-        // complete fold takes; each key folded again only when a new print
-        // touches it ([`OverlayCells`]).
+        // Each key is folded again only when a new print touches it.
         let frame = OverlayFrame {
             published,
             facts,
@@ -251,8 +246,7 @@ impl PendingTape {
 }
 
 /// Whether `facts` are one native fold, so a suffix refolds only the keys it
-/// touches. The width check leaves a grouping transition on the complete
-/// fold path.
+/// touches; a grouping transition fails the width check.
 fn native_cells(facts: &TapeFacts, dots: &VolumeDots, native: EffectiveGrouping) -> bool {
     dots.native_tape
         && dots.tape_window_ms == DOT_WINDOW_LADDER_MS[0]
@@ -282,7 +276,6 @@ fn suffix_prints<'t>(
         .collect()
 }
 
-/// The native keys `clusters` land on.
 fn touched_keys(
     clusters: &[AggressionCluster],
     dots: &VolumeDots,
@@ -321,9 +314,8 @@ pub(super) fn project_suffix<'t>(
     let mut clusters = cluster_aggressions(&raw, &[], native, 0);
     let mut unchanged = Vec::new();
     if let Some(facts) = facts {
-        // A published native cell is already a canonical fold. Only keys
-        // touched by this suffix need to repeat that work. The width check
-        // leaves a grouping transition on the complete fold path.
+        // A published native cell is already a canonical fold; only keys
+        // touched by this suffix are folded again.
         if native_cells(facts, dots, native) {
             let touched = touched_keys(&clusters, dots, native);
             for cluster in &facts.clusters {
@@ -422,8 +414,8 @@ pub(super) fn project_suffix<'t>(
     projection
 }
 
-/// The live primitives are about to be replaced; copying their execution-id
-/// vectors only to discard them makes each accepted suffix pay for history.
+/// The live primitives are about to be replaced, so their id vectors are not
+/// copied.
 fn without_live_aggressions(frame: &HeatmapProjection) -> HeatmapProjection {
     HeatmapProjection {
         enabled: frame.enabled,

@@ -11,7 +11,6 @@ use super::scene::{Align, BAND_OPACITY, ROW_PX, WidgetScene, row_y, rows_between
 use super::{WidgetBar, WidgetCell, bar_px, price_text};
 use crate::footprint_projection::fmt_qty;
 
-/// The ladder's column heads, left to right.
 pub const DEPTH_COLUMNS: [&str; 6] = ["SOLD", "BID", "PRICE", "ASK", "BOUGHT", "VOLUME"];
 
 /// The footer's note when the published book misses the touch on a side.

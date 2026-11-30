@@ -1,10 +1,6 @@
-//! The rising / falling channel.
-//!
-//! Three anchors: the trend line, then the width. What the previous version
-//! lacked is the line traders actually trade off — the middle
-//! (`docs/ux/drawing-tools-2026-08.md` §D4) — plus the ability to project the
-//! rails past the swing that defined them, which is the whole point of
-//! drawing a channel on a live chart.
+//! The rising / falling channel: three anchors, the trend line then the width, with an
+//! optional middle line (`docs/ux/drawing-tools-2026-08.md` §D4) and rails that can be
+//! projected past the swing that defined them.
 
 use crate::{MarkScene, MarkShape, Px, PxRect, Stroke};
 #[cfg(test)]
@@ -20,15 +16,13 @@ pub(super) static TOOL: ParallelChannel = ParallelChannel;
 
 pub(super) struct ParallelChannel;
 
-/// Dash geometry of the middle line: present enough to trade off, dashed
-/// enough that it never reads as one of the two rails.
+/// Dash geometry of the middle line: dashed enough that it never reads as a rail.
 const MIDLINE_DASH_PX: f32 = 5.0;
 const MIDLINE_GAP_PX: f32 = 4.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChannelPayload {
-    /// The middle line. Default **on**: it is what a channel is drawn for,
-    /// and a channel without one is the odd one out, not the baseline.
+    /// The middle line. Default **on**: it is what a channel is drawn for.
     pub midline: bool,
     pub extend_left: bool,
     pub extend_right: bool,
@@ -45,7 +39,6 @@ impl Default for ChannelPayload {
 }
 
 impl ChannelPayload {
-    /// The two flags as the one rule the line core already implements.
     fn extend(self) -> Option<Extend> {
         match (self.extend_left, self.extend_right) {
             (false, false) => None,
@@ -85,8 +78,8 @@ impl DrawingPayload for ChannelPayload {
         );
         Some(toml::Value::Table(table))
     }
-    /// A preset applies the flags it names and leaves the rest alone, so an
-    /// older preset written before a flag existed does not silently reset it.
+    /// A preset applies the flags it names and leaves the rest alone, so an older preset
+    /// does not silently reset a newer flag.
     fn import_preset(&mut self, value: &toml::Value) -> bool {
         let Some(table) = value.as_table() else {
             return false;
@@ -115,9 +108,8 @@ fn payload_of(ctxt: &DrawContext<'_>) -> ChannelPayload {
         .unwrap_or_default()
 }
 
-/// The part of `span` that crosses the baseline. Width is measured across the
-/// channel and nowhere else: sliding a handle *along* the rails must leave the
-/// corridor exactly as wide as the trader set it.
+/// The part of `span` that crosses the baseline. Width is measured across the channel only,
+/// so sliding a handle *along* the rails leaves the width unchanged.
 fn across_baseline(baseline: Px, span: Px) -> Px {
     let baseline_length_sq = baseline.length_sq();
     if baseline_length_sq <= f32::EPSILON {
@@ -126,25 +118,14 @@ fn across_baseline(baseline: Px, span: Px) -> Px {
     span - baseline * (span.dot(baseline) / baseline_length_sq)
 }
 
-/// The perpendicular offset from the baseline to the opposite rail.
 fn channel_offset(points: &[Px]) -> Px {
     across_baseline(points[1] - points[0], points[2] - points[0])
 }
 
-/// The trader's grab points, in the order [`ParallelChannel::drag_handle`]
-/// reads them: a corner at each end of each rail, then the centre of each
-/// rail.
-///
-/// **Four corners, not two.** A channel is angled by dragging a corner, and a
-/// trader reads the corridor from whichever rail the price is respecting — so
-/// the rail they are looking at has to be the one they can grab. With corners
-/// on the trend line alone, angling the channel meant reaching across to the
-/// other side of it every time.
-///
-/// Every handle sits on the *anchored* span, never on the extended rails:
-/// extension is a view affordance, and a handle that ran off to the edge of
-/// the chart with it would be a grab point for a place the trader never put
-/// anything.
+/// The trader's grab points, in the order [`ParallelChannel::drag_handle`] reads them: a
+/// corner at each end of each rail, then the centre of each rail. Corners on both rails so
+/// the rail the trader is reading is the one they can grab. Every handle sits on the
+/// *anchored* span, never on the extended rails.
 const HANDLE_NEAR_START: usize = 0;
 const HANDLE_NEAR_END: usize = 1;
 const HANDLE_NEAR_CENTRE: usize = 2;
@@ -168,33 +149,20 @@ fn channel_handles(points: &[Px]) -> Option<Handles> {
     ]))
 }
 
-/// How far the far rail sits from the trend line, signed so that the side the
-/// corridor opens on survives every gesture.
+/// How far the far rail sits from the trend line, signed so the side the corridor opens
+/// on survives every gesture.
 fn signed_width(points: &[Px]) -> f32 {
     channel_offset(points).dot(unit_normal(points[1] - points[0]))
 }
 
-/// The thinnest corridor a channel may be **born** with, in pixels.
-///
-/// Width is measured across the trend line and nowhere else, so the moment a
-/// drag fixes that line and lets go, the pointer — still standing on it —
-/// implies a width of exactly zero. Under this many pixels the corridor reads
-/// as a single line whatever the numbers say, which is the one thing a
-/// channel must never be mistaken for.
-///
-/// This floors the *shaping* phase only. An existing channel is still dragged
-/// as thin as the trader likes by its own rail handles: this is what a new
-/// object opens at, not a constraint on the shape.
+/// The thinnest corridor a channel may be **born** with, in pixels: when the trend line is
+/// fixed the pointer still stands on it, implying a zero width that reads as one line.
+/// This floors the shaping phase only; an existing channel can be dragged thinner.
 const MIN_BORN_WIDTH_PX: f32 = 12.0;
 
-/// Rebuild the channel from a rail that runs from `start` to `end`, keeping
-/// the corridor exactly as wide as it is now.
-///
-/// This is what angling means for a parallel channel: the corner the trader
-/// holds moves, the opposite corner of that same rail stays, and the other
-/// rail follows at the same perpendicular distance. Width and angle are
-/// separate gestures — a corner never silently widens the channel, and a rail
-/// handle never tilts it.
+/// Rebuild the channel from a rail running `start` to `end`, keeping the width: the held
+/// corner moves, the opposite corner of that rail stays, and the other rail follows at
+/// the same perpendicular distance. A corner never widens; a rail handle never tilts.
 fn rebuild_from_rail(
     start: Px,
     end: Px,
@@ -219,13 +187,10 @@ fn rebuild_from_rail(
 
 /// Where the anchors land after dragging one handle to `to`.
 ///
-/// Two families of gesture, kept apart on purpose. A **corner** re-angles the
-/// channel around the opposite corner of its own rail and keeps the width. A
-/// **rail centre** changes the width from that edge alone and keeps the angle:
-/// dragging the far rail moves the far rail, dragging the near rail moves the
-/// trend line and holds the far rail still, so the corridor grows the other
-/// way. Only the component across the trend line counts for width, so sliding
-/// a handle along the rails does nothing at all.
+/// A **corner** re-angles the channel around the opposite corner of its own rail and keeps
+/// the width. A **rail centre** changes the width from that edge alone and keeps the
+/// angle: the far rail's centre moves the far rail; the near rail's moves the trend line
+/// and holds the far rail. Only the component across the trend line counts for width.
 fn channel_drag(
     points: &[Px],
     handle: usize,
@@ -235,16 +200,9 @@ fn channel_drag(
     if points.len() < 3 {
         return None;
     }
-    // Holding Shift on a corner lays that corner level with the corner it is
-    // pivoting around — the other end of its own rail. The rails are
-    // parallel, so levelling one levels the channel. A constraint that only
-    // existed while the object was being born would be no use at all: a
-    // corridor that came out a degree off is exactly the one the trader wants
-    // to straighten, and straightening is a corner drag.
-    //
-    // The rail-centre handles are absent on purpose. They set the width,
-    // which is measured across the trend line and never along it, so there is
-    // no angle for the constraint to hold.
+    // Shift on a corner levels it with the other end of its own rail, which levels the
+    // whole channel. Rail-centre handles are exempt: width is measured across the trend
+    // line, so there is no angle to hold.
     let to = match (constrain, handle) {
         (Constrain::Level, HANDLE_NEAR_START) => level_with(points[1], to),
         (Constrain::Level, HANDLE_NEAR_END) => level_with(points[0], to),
@@ -268,8 +226,7 @@ fn channel_drag(
             rebuild_from_rail(points[0] + channel_offset(points), to, width, previous, true)
         }
         HANDLE_NEAR_CENTRE => {
-            // The far rail is pinned: it stays where it is, and the trend
-            // line slides across to it.
+            // The far rail is pinned; the trend line slides across to it.
             let far = points[0] + channel_offset(points);
             let shift = across_baseline(baseline, to - centre);
             Handles::from_slice(&[
@@ -290,13 +247,9 @@ fn channel_drag(
     })
 }
 
-/// Where to park the width anchor on a rail that runs through `on_rail`.
-///
-/// Any point of the rail encodes the same channel — only the offset across
-/// the baseline is geometry. So keep the bar the trader originally put the
-/// anchor on: the Coordinates tab shows this anchor by number, and a width
-/// drag that silently rewrote its *bar* would look like the object moved
-/// sideways when nothing of the kind happened.
+/// Where to park the width anchor on a rail through `on_rail`. Any point of the rail is the
+/// same channel, so keep the anchor's original bar: the Coordinates tab shows it, and a
+/// width drag must not look like a sideways move.
 fn width_anchor_on(on_rail: Px, baseline: Px, previous: Px) -> Px {
     if baseline.x.abs() <= f32::EPSILON {
         return on_rail;
@@ -304,20 +257,13 @@ fn width_anchor_on(on_rail: Px, baseline: Px, previous: Px) -> Px {
     on_rail + baseline * ((previous.x - on_rail.x) / baseline.x)
 }
 
-/// Everything a channel is made of.
+/// Everything a channel is made of; paint and hit-test share it so they cannot disagree.
 ///
-/// **Open at both ends, on purpose.** An earlier version closed the corridor
-/// with cross-rail connectors at the anchors, and a closed parallelogram is
-/// the visual signature of a rectangle — the two tools became one mark. No
-/// professional platform caps a channel; where the trader anchored it is told
-/// by the selection handles, which is what handles are for.
-///
-/// One source of truth for the geometry, so paint and hit-test cannot come to
-/// disagree about what the object even is.
+/// **Open at both ends:** a closed parallelogram reads as a rectangle. The selection
+/// handles show where it was anchored.
 struct Channel {
     near: (Px, Px),
     far: (Px, Px),
-    /// The line traders actually trade off, when it is on.
     midline: Option<(Px, Px)>,
 }
 
@@ -336,16 +282,15 @@ impl Channel {
         })
     }
 
-    /// Every stroke the object has, for hit-testing. The corridor's interior
-    /// is not one of them: a channel is grabbed by its lines, exactly like
-    /// the trend line it is built from.
+    /// Every stroke, for hit-testing. The interior is not one: a channel is grabbed by its
+    /// lines, like a trend line.
     fn segments(&self) -> impl Iterator<Item = (Px, Px)> + '_ {
         [self.near, self.far].into_iter().chain(self.midline)
     }
 }
 
-/// The baseline after extension. Rails are parallel, so extending this one
-/// and adding the offset extends all three by construction.
+/// The baseline after extension. Rails are parallel, so extending this one and adding the
+/// offset extends all three.
 fn baseline(
     chart_rect: PxRect,
     points: &[Px],
@@ -372,9 +317,7 @@ impl MarkTool for ParallelChannel {
     fn icon(&self) -> &'static str {
         icons::PARALLELOGRAM
     }
-    /// Two slanted parallels — the channel's own geometry. The
-    /// `PARALLELOGRAM` glyph closed the shape into a lozenge, which reads
-    /// as a filled shape tool, not a pair of rails around a trend.
+    /// Two slanted parallels: the `PARALLELOGRAM` glyph read as a filled shape tool.
     fn icon_strokes(&self) -> super::IconStrokes {
         &[
             &[(0.08, 0.70), (0.76, 0.12)],
@@ -389,28 +332,16 @@ impl MarkTool for ParallelChannel {
     }
     fn placement_hint(&self, placed: usize) -> Option<&'static str> {
         match placed {
-            // The modifier is advertised on the step it applies to, beside
-            // the cursor, while the hand is already doing the gesture. A
-            // constraint nobody is told about is a constraint nobody uses.
+            // The modifier is advertised on the step it applies to.
             1 => Some("Drag out the trend line - hold Shift to keep it level"),
             2 => Some("Move to set the width, click to place"),
             _ => None,
         }
     }
-    /// Two anchors, two different questions.
-    ///
-    /// The **second** closes the trend line, and holding Shift there lays that
-    /// line level with the first — which makes the whole corridor level, since
-    /// the rails are parallel to it. A horizontal channel is a range, and a
-    /// range dragged by hand is never quite flat: the trader can see it is off
-    /// but cannot fix it, because there is nothing to fix it *against*.
-    ///
-    /// The **third** sets the width, which is measured across the trend line
-    /// and never along it, so the constraint has nothing to say there — the
-    /// floor does all the work (see [`MIN_BORN_WIDTH_PX`]).
-    ///
-    /// With no anchor down there is nothing to be level with, so the pointer
-    /// stands.
+    /// The **second** anchor closes the trend line; Shift lays it level with the first, which
+    /// levels the whole corridor. The **third** sets the width, where the constraint has
+    /// nothing to hold and the floor applies (see [`MIN_BORN_WIDTH_PX`]). With no anchor down
+    /// the pointer stands.
     fn pending_anchor(
         &self,
         placed: &[Px],
@@ -473,9 +404,8 @@ impl MarkTool for ParallelChannel {
         painter.line_segment([channel.near.0, channel.near.1], stroke);
         painter.line_segment([channel.far.0, channel.far.1], stroke);
 
-        // The halo pass is a widened copy of the stroke; a dashed line
-        // widened underneath itself reads as a smear, so the midline is
-        // geometry-only.
+        // The halo is a widened copy of the stroke and a widened dash smears, so the
+        // midline is geometry-only.
         if let Some((from, to)) = channel.midline.filter(|_| !ctxt.halo) {
             dashed_segment_within(
                 painter,

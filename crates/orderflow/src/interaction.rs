@@ -41,20 +41,14 @@ pub struct AggressionCluster {
     pub price_bucket: Decimal,
     /// Exact price height this cluster's range covers, starting at
     /// [`price_bucket`](Self::price_bucket): one visual row for a plain
-    /// cluster, the whole region for a regional fold. Consumers that draw the
-    /// range — the live strip's histogram — read this instead of assuming one
-    /// row, which is what keeps a four-row region from being drawn as one row
-    /// carrying four rows' quantity.
+    /// cluster, the whole region for a regional fold. Range-drawing consumers read this
+    /// instead of assuming one row.
     pub price_span: Decimal,
     /// Exact summed execution quantity.
     pub quantity: Decimal,
     /// The share of [`quantity`](Self::quantity) taken by buyers; the rest was
     /// taken by sellers.
-    ///
-    /// A cluster built by [`cluster_aggressions`] has one side, so this is
-    /// either all of the quantity or none of it. It becomes interesting after
-    /// [`summarize_clusters`], which is the one place both sides land in the
-    /// same mark.
+    /// One-sided (all or none) until [`summarize_clusters`] puts both sides in one mark.
     pub buy_quantity: Decimal,
     /// Quantity-weighted execution price.
     pub price: Decimal,
@@ -63,11 +57,8 @@ pub struct AggressionCluster {
     /// Exact sum of execution timestamp multiplied by execution quantity.
     /// Dividing by `quantity` preserves a fractional-millisecond mean.
     pub timestamp_quantity: Decimal,
-    /// Earliest exchange trade timestamp represented.
     pub first_timestamp_ms: i64,
-    /// Latest exchange trade timestamp represented.
     pub last_timestamp_ms: i64,
-    /// Number of aggregate trades represented.
     pub trade_count: usize,
     /// Quantity conservatively allocated to compatible liquidity reductions.
     pub matched_quantity: Decimal,
@@ -97,13 +88,10 @@ impl AggressionCluster {
 pub struct LiquidityEvent {
     /// Deterministic frame-local id.
     pub event_id: u64,
-    /// Synchronization generation.
     pub generation: u64,
-    /// Resting side.
     pub side: RestingSide,
     /// Inclusive lower edge of the visual price range.
     pub price_bucket: Decimal,
-    /// Exchange observation timestamp.
     pub timestamp_ms: i64,
     /// Displayed quantity immediately before the reduction.
     pub before: Decimal,
@@ -317,23 +305,17 @@ pub fn cluster_aggressions<'a>(
 
 /// Accumulator folding several clusters into one bubble.
 ///
-/// Both folds the projection performs — the dust merge below and the closed-bar
-/// summary — sum the same things in the same way: exact quantity, the buy share
-/// of it, matched evidence, ids and the time span. Only the grouping key and
-/// the admission rule differ, so those stay with the callers and the summing
-/// lives here once.
+/// Both folds (dust merge and closed-bar summary) sum the same things the same way;
+/// only the grouping key and admission rule differ, so those stay with the callers.
 #[derive(Debug)]
 struct ClusterFold {
     cluster: AggressionCluster,
     price_quantity: Decimal,
     /// Per original price bucket: summed quantity and price-weighted quantity.
     ///
-    /// Only the regional finisher reads it — the point of control is where the
-    /// most volume traded, so a regional bubble anchors at that bucket's own
-    /// weighted price instead of the fold-wide average, which in a contested
-    /// region is often a price where nothing traded at all. `BTreeMap` so the
-    /// deterministic tie-break (lowest bucket wins) costs nothing. The dust
-    /// and summary folds accumulate one entry and ignore it.
+    /// Only the regional finisher reads it, to anchor a regional bubble at the point of
+    /// control. `BTreeMap` so the deterministic tie-break (lowest bucket wins) is free;
+    /// the dust and summary folds accumulate one entry and ignore it.
     buckets: std::collections::BTreeMap<Decimal, (Decimal, Decimal)>,
     count: usize,
 }
@@ -397,8 +379,7 @@ impl ClusterFold {
         }
         // The side a mixed bubble reports is the one that took more. A tie
         // keeps the anchor's side, which is deterministic because the caller
-        // sorted the input. Single-sided folds are unaffected: every member
-        // contributed to the same total, so the winner is the side they share.
+        // sorted the input.
         let sell_quantity = self.cluster.quantity - self.cluster.buy_quantity;
         if self.cluster.buy_quantity > sell_quantity {
             self.cluster.side = AggressorSide::Buy;
@@ -426,13 +407,9 @@ impl ClusterFold {
     /// Finish as one regional bubble: anchored at the point of control, spread
     /// over the whole region.
     ///
-    /// The anchor is the member bucket that took the most quantity — lowest
-    /// bucket on a tie, which the ascending map walk gives deterministically —
-    /// at that bucket's own volume-weighted price. A contested region is often
-    /// bimodal (two defended levels, a hole between them), and the fold-wide
-    /// average lands in the hole: a mark at a price where nothing traded.
-    /// `price_bucket` reports the region's lower edge and `price_span` its
-    /// full height, so range-drawing consumers stay honest.
+    /// The anchor is the member bucket that took the most quantity (lowest bucket on a
+    /// tie), at its own volume-weighted price: the fold-wide average of a bimodal region
+    /// lands in the hole between two defended levels, where nothing traded.
     fn finish_regional(self, region_width: Decimal) -> AggressionCluster {
         let mut poc: Option<(Decimal, Decimal)> = None;
         for &(bucket_quantity, bucket_price_quantity) in self.buckets.values() {
@@ -524,9 +501,8 @@ fn fold_clusters<K: Ord>(
 
 /// Fold every cluster sharing a key into one, however far apart in time:
 /// the volume dots' fold, whose key already holds the window. It sums what
-/// every fold sums — quantity, the bought share, matched evidence, ids — so a
-/// dot built from clusters already matched to reductions keeps their evidence.
-/// A cluster with no key passes through untouched.
+/// every fold sums (quantity, the bought share, matched evidence, ids), so matched
+/// evidence survives. A cluster with no key passes through untouched.
 pub(crate) fn fold_by_key<K: Ord>(
     clusters: Vec<AggressionCluster>,
     key_of: impl Fn(&AggressionCluster) -> Option<K>,
@@ -536,9 +512,8 @@ pub(crate) fn fold_by_key<K: Ord>(
 
 /// Deterministic order every clustering and folding step emits its result in.
 ///
-/// Also what the projection restores after clustering the live lane and the
-/// history behind it separately: two sorted halves concatenated are not sorted,
-/// and iteration order must never leak into what the chart draws.
+/// The projection restores it after clustering the live lane and history separately:
+/// iteration order must never leak into what the chart draws.
 pub fn sort_clusters(clusters: &mut [AggressionCluster]) {
     clusters.sort_by(cluster_order);
 }
@@ -556,19 +531,13 @@ pub(crate) fn cluster_order(a: &AggressionCluster, b: &AggressionCluster) -> std
 /// Fold prints too small to draw as anything but a dot into one bubble per
 /// visual price range.
 ///
-/// The bulk of a busy tape is dust: clusters whose quantity puts them at the
-/// minimum radius, where neither the fill colour nor the side nudge survives.
-/// Drawn one by one they are a rash of identical specks that says only "trades
-/// happened here"; folded together they become a single mark carrying the same
-/// exact quantity, which is the part worth reading.
+/// The bulk of a busy tape is dust at the minimum radius; folded, it becomes one mark
+/// carrying the same exact quantity.
 ///
-/// A merge is anchored at its first cluster and never spans more than
-/// `window_ms`, so a quiet price range cannot pull unrelated prints together
-/// across the whole visible history, and a cluster above `dust_quantity` both
-/// passes through untouched and closes any open merge — a merged bubble is
-/// always contiguous in time. Quantities, ids and matched evidence are summed:
-/// nothing is dropped, and `trade_count` still reports every aggregate trade
-/// standing behind the mark.
+/// A merge is anchored at its first cluster and never spans more than `window_ms`;
+/// a cluster above `dust_quantity` passes through untouched and closes any open merge,
+/// so a merged bubble is always contiguous in time. Quantities, ids and matched
+/// evidence are summed and `trade_count` still reports every aggregate trade.
 #[must_use]
 pub fn merge_dust_clusters(
     clusters: Vec<AggressionCluster>,
@@ -595,29 +564,16 @@ pub fn merge_dust_clusters(
 
 /// Fold same-side clusters landing in one price region into a single bubble.
 ///
-/// A region is `region_width` tall — a whole number of visual price rows, the
-/// caller's choice — and a fold is anchored at its first cluster and never
-/// spans more than `window_ms`, the same admission rule the dust merge above
-/// uses. The difference is what qualifies: *every* cluster folds, not only the
-/// unreadable ones, because the point is the region itself. A dense tape
-/// stacks one mark per row into a bead necklace that hides the candles; folded
-/// by region the same prints become one mark per price area whose size carries
-/// the summed quantity — pressure on a zone, read the way a Bookmap trader
-/// reads it.
+/// A region is `region_width` tall (whole visual rows); a fold is anchored at its first
+/// cluster and never spans more than `window_ms`, like the dust merge, but *every*
+/// cluster folds, so a dense tape reads as pressure on a price area.
 ///
-/// Side stays in the key: a buy region and a sell region at the same prices
-/// remain two marks, because one covering the other is exactly the absorption
-/// read this layer exists to show. The two-sided pie stays the closed-bar
-/// summary's job. The bar stays in the key too: the WIN's tick bars close in
-/// seconds — often inside one region window — and a fold that crossed a bar
-/// boundary would credit its whole summed quantity to the bar its midpoint
-/// lands in, a mark claiming "this bar took X" about volume the neighbour
-/// traded. Clusters `bar_of` declines to place pass through untouched, the
-/// same rule the summary follows. Each fold anchors at its point of control
-/// (`ClusterFold::finish_regional`); `price_bucket` reports the region's
-/// lower edge and `price_span` its height. Quantities, ids and matched
-/// evidence are summed: nothing is dropped, and the caller runs this after
-/// evidence association, so folding moves no evidence.
+/// Side stays in the key: a buy and a sell region at the same prices stay two marks,
+/// because one covering the other is the absorption read. The bar stays in the key
+/// too: tick bars close in seconds, and a fold crossing a bar boundary would credit
+/// its quantity to the wrong bar. Clusters `bar_of` declines pass through untouched.
+/// Each fold anchors at its point of control (`ClusterFold::finish_regional`). Run
+/// after evidence association: sums are exact and folding moves no evidence.
 ///
 /// `window_ms <= 0` or a non-positive `region_width` folds nothing.
 #[must_use]
@@ -651,18 +607,12 @@ pub fn regionalize_clusters(
 /// Fold every print a closed bar left in one visual price range into a single
 /// bubble carrying both sides.
 ///
-/// The live lane draws prints one by one because it has the room to; a closed
-/// bar owns one slot, and the same prints compressed into it stack until buy
-/// and sell hide each other. The summary trades that pile for one honest mark
-/// per bar and price range: exact summed quantity, the buy share preserved in
-/// [`AggressionCluster::buy_quantity`] so the renderer can show the proportion,
-/// and every id and matched event still attached. Nothing is dropped and
-/// `trade_count` still reports every aggregate trade behind the mark.
+/// A closed bar owns one slot, where its prints stack until buy and sell hide each
+/// other; the summary draws one mark per bar and price range, with the buy share in
+/// [`AggressionCluster::buy_quantity`]. Nothing is dropped.
 ///
-/// `bar_of` reports which bar slot a cluster falls in; clusters it declines to
-/// place — the live lane's, which have not finished happening — pass through
-/// untouched. Coverage generation stays in the key, so a summary never spans a
-/// break in the recording.
+/// Clusters `bar_of` declines to place (the live lane's) pass through untouched.
+/// Coverage generation stays in the key, so a summary never spans a recording break.
 #[must_use]
 pub fn summarize_clusters(
     clusters: Vec<AggressionCluster>,

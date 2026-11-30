@@ -1,13 +1,8 @@
 //! Scanning a folder of recorded sessions, and saying plainly what does not fit.
 //!
-//! The scan is deliberately shallow — the chosen folder and one level of
-//! instrument sub-folders — so pointing quantick at a large directory can never
-//! turn into a disk-wide crawl. Each candidate file is identified from its first
-//! few kilobytes, so listing a folder of week-long recordings stays instant.
-//!
-//! Everything that is *not* a session is reported rather than skipped: a folder
-//! that looks empty because every file was quietly ignored is the worst possible
-//! answer to "why is my replay list blank?".
+//! The scan is shallow (the folder plus one level of instrument sub-folders)
+//! and identifies each file from its first few kilobytes, so it stays instant.
+//! Everything that is *not* a session is reported rather than silently skipped.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -16,9 +11,8 @@ use crate::context;
 use crate::format::{self, FormatError, FormatErrorKind, UtcOffset};
 use crate::session::{self, SessionDate};
 
-/// How much of a file is read to identify it. The metadata block and column
-/// header live in the first few lines; a session's trades are never touched
-/// while scanning.
+/// How much of a file is read to identify it; a session's trades are never
+/// touched while scanning.
 const HEAD_BYTES: u64 = 16 * 1024;
 
 /// How deep below the chosen folder the scan looks: the folder itself, plus one
@@ -100,9 +94,8 @@ impl ProblemKind {
 /// Something in the chosen folder that quantick could not play, with the reason.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
-    /// The file this is about; `None` when it is about the folder itself.
+    /// `None` when the problem is about the folder itself.
     pub path: Option<PathBuf>,
-    /// What kind of problem it is.
     pub kind: ProblemKind,
     /// What was found, in the folder's own words.
     pub detail: String,
@@ -121,7 +114,6 @@ impl Problem {
         )
     }
 
-    /// What to change so the folder loads.
     #[must_use]
     pub fn advice(&self) -> &'static str {
         self.kind.advice()
@@ -131,7 +123,6 @@ impl Problem {
 /// A session file found in the folder, identified without parsing its trades.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionEntry {
-    /// Full path to the file.
     pub path: PathBuf,
     /// Instrument, from the `# symbol=` line or the folder layout.
     pub symbol: String,
@@ -139,7 +130,6 @@ pub struct SessionEntry {
     pub date: Option<SessionDate>,
     /// File size, for the "this one is big" signal in the picker.
     pub size_bytes: u64,
-    /// Offset the file's clock readings are expressed in.
     pub timezone: UtcOffset,
     /// Whether the file declared that offset, or defaulted to UTC.
     pub timezone_declared: bool,
@@ -165,7 +155,6 @@ impl SessionEntry {
         }
     }
 
-    /// Just the file name.
     #[must_use]
     pub fn file_name(&self) -> String {
         self.path
@@ -190,7 +179,6 @@ impl SessionEntry {
 /// Everything the chosen folder holds: what can be played, and what cannot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Library {
-    /// The folder that was scanned.
     pub root: PathBuf,
     /// Playable sessions, sorted by instrument then day.
     pub sessions: Vec<SessionEntry>,
@@ -199,7 +187,6 @@ pub struct Library {
 }
 
 impl Library {
-    /// Whether the folder yielded nothing to play.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.sessions.is_empty()
@@ -267,9 +254,8 @@ pub fn scan(root: &Path) -> Library {
     });
     library.problems.sort_by(|a, b| a.path.cmp(&b.path));
 
-    // "Nothing here" only helps when nothing else was said. A folder whose files
-    // were all rejected already carries the reason, and burying that under a
-    // generic line is how a person ends up not reading either.
+    // "Nothing here" only when nothing else was said: a folder whose files were
+    // all rejected already carries the reasons.
     if library.sessions.is_empty() && library.problems.is_empty() {
         library.problems.insert(
             0,
@@ -315,12 +301,9 @@ fn visit(dir: &Path, depth: usize, library: &mut Library) {
     }
 }
 
-/// Decide what one file is, reading only its head.
 fn classify(path: &Path, size_bytes: u64, library: &mut Library) {
-    // A context file is not a session that failed to load — it belongs to one,
-    // and `Session::load` picks it up from beside the tape. Listing it would
-    // double every downloaded day in the browser; reporting it as a problem
-    // would accuse the user of a mistake they did not make.
+    // A context file belongs to a session (`Session::load` picks it up), so it
+    // is neither listed nor reported as a problem.
     if context::is_context_file(path) {
         return;
     }
@@ -332,7 +315,6 @@ fn classify(path: &Path, size_bytes: u64, library: &mut Library) {
 
     if extension != format::FILE_EXTENSION {
         // Only speak up about files a person might have expected to work.
-        // Screenshots and stray notes in the folder are not the user's mistake.
         let kind = match extension.as_str() {
             "ndjson" | "jsonl" => Some(ProblemKind::NeedsImport),
             "txt" | "json" | "scid" | "nrd" | "gz" | "zip" | "tsv" => {

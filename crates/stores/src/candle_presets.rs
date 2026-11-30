@@ -1,26 +1,15 @@
 //! Named chart appearances the trader saves and picks again, beside the
 //! built-in candle presets.
 //!
-//! Same store discipline as the footprint presets: a versioned TOML (override
-//! with `QUANTICK_CANDLE_PRESETS`), read once at startup, written on every
-//! change through [`crate::bundle::write_atomically`], and a file that cannot
-//! be read is ignored rather than costing the trader a chart. A file entry
-//! goes through the same gate a new save does, so every listed name can be
-//! applied and deleted; and a change that cannot be written is undone, so
-//! the list never claims a look the disk does not hold. A file entry that
-//! gate refuses is set aside, not dropped: it is logged at load, listed by
-//! [`CandlePresetStore::set_aside`], and written back as it was read, so a
-//! later save never deletes what a hand put in the file.
-//!
-//! A built-in preset changes the candles only, so applying one never repaints
-//! the trader's background. A saved preset is the whole look the trader saw
-//! when they saved it — candles and canvas — because that is what "save
-//! this" means; the two are told apart by name, and a custom name may not
-//! shadow a built-in one.
-//!
-//! The document is a mirror of the style, not the style itself: the chart
-//! crate stays free of serde, and a renamed field in memory cannot silently
-//! change what the file means.
+//! A versioned TOML (override with `QUANTICK_CANDLE_PRESETS`), read once at
+//! startup and written on every change through
+//! `crate::bundle::write_atomically`; an unreadable file is ignored. File
+//! entries pass the same gate a new save does; refused ones are set aside
+//! ([`CandlePresetStore::set_aside`]) and written back as read. A change that
+//! cannot be written is undone. A built-in preset changes the candles only; a
+//! saved one is the whole look (candles and canvas), and may not shadow a
+//! built-in name. The document mirrors the style so the chart crate stays
+//! free of serde.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -29,28 +18,24 @@ use crate::chart_style::StyleFile;
 use quantick_chart::style::{CandlePreset, ChartStyle};
 use serde::{Deserialize, Serialize};
 
-/// The file's name inside the durable cockpit home.
+/// In the durable cockpit home.
 pub const PRESETS_FILE: &str = "candle-presets.toml";
 /// Bumped on breaking layout changes; unknown versions are ignored.
 const FORMAT_VERSION: u32 = 1;
-/// Most saved looks one store keeps — a menu, not a database.
 pub const MAX_PRESETS: usize = 24;
-/// Longest a preset name may be.
+/// In characters.
 pub const MAX_NAME_LEN: usize = 40;
 
-/// Why a name was not saved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaveRefusal {
     /// Blank, or longer than [`MAX_NAME_LEN`].
     BadName,
-    /// The name is a built-in preset's; one name, one meaning.
     BuiltInName,
     /// [`MAX_PRESETS`] already, and the name is new: nothing is evicted.
     Full,
 }
 
 impl SaveRefusal {
-    /// The sentence a trader or an operator is shown.
     #[must_use]
     pub const fn message(self) -> &'static str {
         match self {
@@ -64,14 +49,12 @@ impl SaveRefusal {
 /// Why a preset change did not land. Either way, nothing changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PresetError {
-    /// The request was refused; the sentence says why.
     Refused(&'static str),
     /// The change could not be written to disk, so it was undone.
     NotWritten(String),
 }
 
 impl PresetError {
-    /// The sentence a trader or an operator is shown.
     #[must_use]
     pub fn message(&self) -> String {
         match self {
@@ -90,7 +73,6 @@ impl From<SaveRefusal> for PresetError {
 /// Why a file entry was set aside at load instead of listed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetAside {
-    /// The name a new save would refuse, for this reason.
     Refused(SaveRefusal),
     /// The name trims to one the file already lists.
     Duplicate,
@@ -109,17 +91,15 @@ impl SetAside {
     }
 }
 
-/// What a preset name resolves to.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Resolved {
-    /// A built-in: the candles change, the canvas stays.
+    /// The candles change, the canvas stays.
     BuiltIn(CandlePreset),
-    /// A saved look: candles and canvas.
+    /// Candles and canvas.
     Custom(ChartStyle),
 }
 
 impl Resolved {
-    /// The style `current` becomes when this preset is applied to it.
     #[must_use]
     pub fn apply_to(self, current: &ChartStyle) -> ChartStyle {
         match self {
@@ -133,7 +113,6 @@ impl Resolved {
     }
 }
 
-/// The saved looks this run knows about.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct CandlePresetStore {
     presets: BTreeMap<String, ChartStyle>,
@@ -152,11 +131,8 @@ impl CandlePresetStore {
         };
         match toml::from_str::<PresetsFile>(&text) {
             Ok(file) if file.version == FORMAT_VERSION => {
-                // The gate a new save goes through: a name it would refuse —
-                // blank, too long, a built-in's, past the cap, or one that
-                // trims onto a listed name — is set aside, and one it would
-                // trim is listed trimmed. Exact keys go first, so a padded
-                // twin is the one set aside.
+                // The new-save gate; a name it would trim is listed trimmed.
+                // Exact keys go first, so a padded twin is the one set aside.
                 let mut store = Self::default();
                 let (exact, padded): (Vec<_>, Vec<_>) = file
                     .presets
@@ -200,20 +176,18 @@ impl CandlePresetStore {
         }
     }
 
-    /// The file entries the load set aside, by raw key, and why. They are
-    /// not listed or applied, but every save writes them back.
+    /// File entries the load set aside, by raw key; every save writes them back.
     pub fn set_aside(&self) -> impl Iterator<Item = (&str, SetAside)> {
         self.set_aside
             .iter()
             .map(|(name, (why, _))| (name.as_str(), *why))
     }
 
-    /// Every saved name, alphabetically.
+    /// Alphabetical.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.presets.keys().map(String::as_str)
     }
 
-    /// The look saved under `name`.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&ChartStyle> {
         self.presets.get(name.trim())
@@ -227,9 +201,8 @@ impl CandlePresetStore {
             .or_else(|| self.get(name).copied().map(Resolved::Custom))
     }
 
-    /// The name the chart's current look answers to: a saved look that
-    /// matches whole, else a built-in whose candles match (canvas aside). The
-    /// whole-look match is the more exact answer, so it wins.
+    /// The name the current look answers to: a saved look matching whole
+    /// first, else a built-in whose candles match.
     #[must_use]
     pub fn matching(&self, style: &ChartStyle) -> Option<&str> {
         self.presets
@@ -256,13 +229,11 @@ impl CandlePresetStore {
         Ok(name.to_owned())
     }
 
-    /// Forget `name`; answers whether there was one.
     pub fn remove(&mut self, name: &str) -> bool {
         self.presets.remove(name.trim()).is_some()
     }
 
-    /// Save `style` under `name` and write the file; a write that fails
-    /// undoes the save. Returns the trimmed name it landed under.
+    /// `insert`, then write the file; a failed write undoes the save.
     pub fn save_as(
         &mut self,
         path: &Path,
@@ -278,8 +249,7 @@ impl CandlePresetStore {
         Ok(name)
     }
 
-    /// Forget `name` and write the file; a write that fails puts it back.
-    /// Answers whether there was one.
+    /// Forget `name` and write the file; a failed write puts it back.
     pub fn delete(&mut self, path: &Path, name: &str) -> Result<bool, PresetError> {
         let Some(style) = self.presets.remove(name.trim()) else {
             return Ok(false);
@@ -291,10 +261,8 @@ impl CandlePresetStore {
         Ok(true)
     }
 
-    /// Write the store. See the [module docs](self) for the discipline.
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        // Set-aside entries first, so a listed look saved under the same
-        // key since the load is the one the file keeps.
+        // Set-aside entries first, so a listed look under the same key wins.
         let presets = self
             .set_aside
             .iter()
@@ -329,8 +297,7 @@ impl CandlePresetStore {
     }
 }
 
-/// Parse a candle-presets file, reporting why it is not one — the gate a
-/// bundle section goes through.
+/// The bundle section gate: why `text` is not a candle-presets file.
 pub fn validate(text: &str) -> Result<(), String> {
     let file: PresetsFile = toml::from_str(text).map_err(|error| error.to_string())?;
     if file.version == FORMAT_VERSION {

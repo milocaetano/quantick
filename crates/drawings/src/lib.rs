@@ -1,20 +1,12 @@
 //! Chart drawings without a window: Model-View-Update over the marks a trader
 //! places on a chart.
 //!
-//! The functional core lives here. [`update`] folds a [`DrawingIntent`] into
-//! a pane's [`Drawings`] and returns the [`DrawingEffect`]s the shell must carry
-//! out; each [`MarkTool`] turns marks into a [`MarkScene`] and answers hit
-//! tests in screen pixels. The imperative shell, the window, only translates
-//! pointer and keyboard input into intents and paints scenes. It never decides
-//! what a mark is.
-//!
-//! The mark model lives here: what a mark is ([`Drawing`]), the per-pane
-//! book of them with its undo history ([`Drawings`]), how one is placed and
-//! re-anchored, what a new one opens with, and the preset file that
-//! remembers it. So do the tools ([`DRAWING_TOOLS`]): each paints a
-//! [`MarkScene`] in screen pixels ([`Px`]) and answers hit tests on the same
-//! geometry, and the window's one renderer turns the scene into its own
-//! primitives.
+//! [`update`] folds a [`DrawingIntent`] into a pane's [`Drawings`] and returns
+//! the [`DrawingEffect`]s the shell must carry out; each tool
+//! ([`DRAWING_TOOLS`], [`MarkTool`]) paints a [`MarkScene`] in screen pixels
+//! ([`Px`]) and answers hit tests on the same geometry. The window only
+//! translates input into intents and paints scenes; it never decides what a
+//! mark is.
 
 use quantick_chart::geometry as chart;
 
@@ -102,8 +94,7 @@ pub use update::{DrawingEffect, DrawingIntent, Placement, PlacementFailure, upda
 /// The facts the mark model needs about the tool a mark was drawn with.
 ///
 /// A mark holds its tool by a small `Copy` handle; the model asks the handle,
-/// never a central table, for what placing and naming a mark of that tool
-/// takes. The window's tool registry implements it until the tools move here.
+/// never a central table.
 pub trait ToolCatalog: Copy + PartialEq + std::fmt::Debug {
     /// The stable id presets and saved layouts store the tool under.
     fn id(self) -> &'static str;
@@ -111,9 +102,7 @@ pub trait ToolCatalog: Copy + PartialEq + std::fmt::Debug {
     fn name(self) -> &'static str;
     /// Anchors a placement takes; `0` for a free-hand tool the release ends.
     fn required_points(self) -> usize;
-    /// The tool-owned state a fresh mark starts with.
     fn default_payload(self) -> Box<dyn DrawingPayload>;
-    /// The built-in look a fresh mark opens with.
     fn default_style(self) -> DrawingStyle;
     /// Tool-owned semantic default, applied only at creation.
     fn themed_style(self, _theme: Option<&quantick_appearance::ResolvedTheme>) -> DrawingStyle {
@@ -138,8 +127,7 @@ pub trait ToolCatalog: Copy + PartialEq + std::fmt::Debug {
     }
 }
 
-/// A point (or an offset) in screen pixels, `x` rightwards and `y`
-/// downwards, as a renderer's coordinate system has it.
+/// A point (or an offset) in screen pixels, `x` rightwards and `y` downwards.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Px {
     pub x: f32,

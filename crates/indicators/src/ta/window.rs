@@ -24,9 +24,7 @@ impl ExtremeCore {
         Self {
             window: Window::new(len),
             // `len + 1`: a push appends before the out-of-window entry is
-            // popped, so on a monotone series the deque transiently holds one
-            // more than the window. Sizing for the peak keeps the per-bar
-            // path allocation-free instead of paying one regrowth.
+            // popped, so the deque can transiently hold one more than the window.
             deque: VecDeque::with_capacity(len + 1),
             seen: 0,
             is_max,
@@ -96,7 +94,6 @@ impl Highest {
         }
     }
 
-    /// Advance one bar; NaN during warmup / while a NaN is in the window.
     pub fn push(&mut self, x: f64) -> f64 {
         self.core.push(x).map_or(f64::NAN, |(_, v)| v)
     }
@@ -119,7 +116,6 @@ impl Lowest {
         }
     }
 
-    /// Advance one bar; NaN during warmup / while a NaN is in the window.
     pub fn push(&mut self, x: f64) -> f64 {
         self.core.push(x).map_or(f64::NAN, |(_, v)| v)
     }
@@ -143,7 +139,6 @@ impl HighestBars {
         }
     }
 
-    /// Advance one bar; NaN during warmup / while a NaN is in the window.
     pub fn push(&mut self, x: f64) -> f64 {
         match self.core.push(x) {
             Some((i, _)) => self.core.offset(i),
@@ -170,7 +165,6 @@ impl LowestBars {
         }
     }
 
-    /// Advance one bar; NaN during warmup / while a NaN is in the window.
     pub fn push(&mut self, x: f64) -> f64 {
         match self.core.push(x) {
             Some((i, _)) => self.core.offset(i),
@@ -182,14 +176,10 @@ impl LowestBars {
 /// `ta.stdev(src, len)` — **population** standard deviation over the window
 /// (divide by `len`, not `len − 1`; documented in the dialect reference).
 ///
-/// Incremental via running sum and sum of squares, both accumulated relative
-/// to an `offset` captured from the first real input. Variance is invariant
-/// under a shift, so this is the same number — but the sums then live at
-/// deviation scale instead of price scale, and `sum_sq/len − mean²` stops
-/// being a difference of two nearly equal large quantities. Without it, a
-/// tight spread around a 1e5 price loses most of its significant digits to
-/// cancellation, and the `.max(0.0)` below would be absorbing real error
-/// rather than the last-ulp negative it is meant for.
+/// Running sum and sum of squares are taken relative to an `offset` (the
+/// first real input), so they stay at deviation scale: unshifted, a tight
+/// spread around a 1e5 price loses its digits to cancellation in
+/// `sum_sq/len − mean²`, and `.max(0.0)` would absorb real error.
 #[derive(Debug, Clone)]
 pub struct Stdev {
     window: Window,
@@ -214,16 +204,13 @@ impl Stdev {
         }
     }
 
-    /// Advance one bar; NaN during warmup / while a NaN is in the window.
     pub fn push(&mut self, x: f64) -> f64 {
         if self.offset.is_nan() && !x.is_nan() {
             self.offset = x;
         }
-        // A NaN contributes 0.0 in shifted space, on the way in and on the way
-        // out — the same substitution `zero_if_nan` makes, expressed so that
-        // adding a value and later evicting it cancel exactly even though the
-        // offset was still unset when a leading NaN went in. The output is
-        // gated on the NaN count either way, so the substitute never leaks.
+        // A NaN contributes 0.0 in shifted space on the way in and out, so it
+        // cancels exactly even if the offset was unset when it went in; the
+        // NaN-count gate keeps the substitute out of the output.
         let shifted = |v: f64| if v.is_nan() { 0.0 } else { v - self.offset };
         let clean = shifted(x);
         if let Some(evicted) = self.window.push(x) {
@@ -244,8 +231,7 @@ impl Stdev {
     }
 }
 
-/// `math.sum(src, len)` — windowed sum (stateful; lives in the `math`
-/// namespace in scripts but is a window kernel like any other here).
+/// `math.sum(src, len)` — windowed sum.
 #[derive(Debug, Clone)]
 pub struct WindowSum {
     window: Window,
@@ -264,7 +250,6 @@ impl WindowSum {
         }
     }
 
-    /// Advance one bar; NaN during warmup / while a NaN is in the window.
     pub fn push(&mut self, x: f64) -> f64 {
         if let Some(evicted) = self.window.push(x) {
             self.sum -= zero_if_nan(evicted);
@@ -282,9 +267,6 @@ impl WindowSum {
 /// `occurrence`-th most recent bar where `cond` was true (0 = the most
 /// recent, which may be the current bar). NaN until that many occurrences
 /// exist.
-///
-/// Keeps only the last `occurrence + 1` occurrence values — O(occurrence)
-/// memory regardless of history length.
 #[derive(Debug, Clone)]
 pub struct ValueWhen {
     occurrence: usize,
@@ -324,7 +306,6 @@ pub struct BarsSince {
 }
 
 impl BarsSince {
-    /// Fresh state: no occurrence seen yet.
     #[must_use]
     pub fn new() -> Self {
         Self { since: None }

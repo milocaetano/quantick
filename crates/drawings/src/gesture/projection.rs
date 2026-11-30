@@ -22,15 +22,13 @@ use crate::{
 
 pub use quantick_chart::pane_series::PaneSeriesRead;
 
-/// What a press at a pixel takes under the Pointer tool. Press, hover
-/// cursor and the control plane's pick all read this one answer, so the
-/// cursor always names what the press does.
+/// What a press at a pixel takes under the Pointer tool. Press, hover cursor
+/// and the control plane's pick all read this one answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PressTarget {
     /// Handle `handle` of drawing `index`: the press reshapes it.
     Handle { index: usize, handle: usize },
-    /// The body of drawing `index`, and what its tool says the pointer
-    /// does there.
+    /// The body of drawing `index`, and its tool's pointer hint there.
     Body {
         index: usize,
         hint: Option<PointerHint>,
@@ -38,7 +36,6 @@ pub enum PressTarget {
 }
 
 impl PressTarget {
-    /// The drawing the press lands on.
     #[must_use]
     pub fn index(self) -> usize {
         match self {
@@ -59,23 +56,17 @@ pub enum ClickKind {
 mod projection_tests;
 
 /// Clamp a fractional bar coordinate onto the bars that exist:
-/// `0 ..= total - 1`. The candle magnet's time half — a snap that reads a
-/// candle must stand on one.
+/// `0 ..= total - 1`, so a snap that reads a candle stands on one.
 #[must_use]
 pub fn snap_bar_to_tape(bar: f32, total: usize) -> f32 {
     #[allow(clippy::cast_precision_loss)]
     bar.clamp(0.0, total.saturating_sub(1) as f32)
 }
 
-/// The open / high / low / close of `candle` nearest to the pointer on
-/// screen, when the pointer is on the candle or within `reach_px` of it.
-///
-/// This is the difference between a line that *looks* drawn off the swing
-/// high and one that is (`docs/ux/drawing-tools-2026-08.md` §D6). Reach is
-/// measured to the candle's span, not to each print, or a pointer inside a
-/// tall body missed. Off the candle and out of reach returns `None` and the
-/// free price is used — a magnet that always snaps is a magnet you cannot
-/// draw a diagonal with.
+/// The OHLC of `candle` nearest the pointer on screen, when the pointer is on
+/// the candle or within `reach_px` of its span (not of each print, or a
+/// pointer inside a tall body would miss) (§D6). `None` otherwise: the free
+/// price is used.
 #[must_use]
 pub fn magnet_price_of(
     candle: &quantick_engine::Bar,
@@ -114,13 +105,10 @@ fn reach_interval(scale: &PriceScale, pointer_y: f32) -> Option<(Decimal, Decima
     Some((Decimal::from_f64(a.min(b))?, Decimal::from_f64(a.max(b))?))
 }
 
-/// `anchor`, read back off the screen at `screen`, with each coordinate a
-/// tool copied from a source restored to that source's exact value: a pixel
-/// read back into a price is ulps off it, which left a magnet-snapped corner
-/// a hair above its high and crept the untouched corner on every drag frame.
-/// Matched by value because a tool answers positions only: an equal `f32`
-/// was copied from its source, or names the same pixel, which reads back
-/// to that source's value anyway.
+/// `anchor`, read back off the screen at `screen`, with each coordinate a tool
+/// copied from a source restored to that source's exact value: a pixel read
+/// back into a price is ulps off, which crept untouched corners every frame.
+/// Matched by `f32` equality, since a tool answers positions only.
 fn exact_coordinates(
     mut anchor: ChartPoint,
     screen: Px,
@@ -144,8 +132,7 @@ pub struct DrawingProjection<'a> {
 }
 
 /// Whether `pos` lands on `drawing`'s strokes: its hit-test with the fill
-/// off. The one rule a locked mark's press follows, on its own pane and on a
-/// pane mirroring it: strokes grip, fill does not.
+/// off. A locked mark's press rule, on its own pane and on a mirror.
 pub(crate) fn strokes_hit(
     drawing: &Mark,
     rect: PxRect,
@@ -163,10 +150,8 @@ pub(crate) fn strokes_hit(
 
 impl DrawingProjection<'_> {
     /// Convert a chart pixel into an overlay anchor. The x coordinate is a
-    /// fractional bar slot, so drawings follow pan/zoom instead of being stuck
-    /// to one screen pixel.
-    /// The x half is shared by every band — the panes ride the candles' time
-    /// axis — and only the y half asks which band it is being read against.
+    /// fractional bar slot shared by every band, so drawings follow pan/zoom;
+    /// only the y half asks which band it is read against.
     #[must_use]
     pub fn drawing_point_at(
         &self,
@@ -190,9 +175,7 @@ impl DrawingProjection<'_> {
             bar
         };
         let value = match snap {
-            // A mark lands where the pointer is. Its magnet snaps it to
-            // *its* extreme rather than to whichever of the four OHLC
-            // prices is nearest.
+            // A mark's magnet snaps to *its* extreme, not the nearest OHLC.
             AnchorSnap::BarLow => magnet.then(|| self.bar_extreme(band, bar, false)).flatten(),
             AnchorSnap::BarHigh => magnet.then(|| self.bar_extreme(band, bar, true)).flatten(),
             AnchorSnap::NearestOhlc => self.candle_nearest_ohlc(band, bar, pos.y, scale),
@@ -209,39 +192,22 @@ impl DrawingProjection<'_> {
         Some(point)
     }
 
-    /// The high or low of the bar `bar` falls on, on the price band only.
-    ///
-    /// An indicator band has no candle, so a mark dropped there keeps the
-    /// pointer's own value: inventing a high for a CVD pane would be the
-    /// data-honesty failure this repo refuses, and refusing the click
-    /// outright would read as a bug.
+    /// The high or low of the bar `bar` falls on, on the price band only: an
+    /// indicator band has no candle, so a mark there keeps the pointer's value.
     fn bar_extreme(&self, band: &Band, bar: f32, high: bool) -> Option<f64> {
         if !matches!(band.key, DrawingBand::Price) {
             return None;
         }
         let slot = Viewport::slot_of(bar)?;
-        // The forming bar counts. Marking the bar that is running *is* the
-        // live use of this tool — marking a closed one is review — and
-        // `closed_bar` stops one slot short of it, which would drop the mark
-        // back onto the pointer's own price: exactly the failure the snap
-        // exists to prevent, in the only moment it is used under pressure.
-        //
-        // The extreme is read at the instant of the click. A low that
-        // deepens afterwards leaves the mark where the bar was when it was
-        // marked, which is what the mark is a record of.
+        // The forming bar counts (`closed_bar` would skip it). The extreme
+        // is read at the click; a low that deepens later leaves the mark.
         let candle = self.series.candle_at_slot(slot)?;
         if high { candle.high } else { candle.low }.to_f64()
     }
 
-    /// The magnet, applied to the bar the pointer is over, on the band it
-    /// is over.
-    ///
-    /// Only that bar is considered: snapping to a neighbour would move the
-    /// anchor sideways, and the trader chose the bar by pointing at it. On an
-    /// indicator band the candidates are that pane's own plotted values plus
-    /// zero — without them a "CVD zero line" is drawn by eye while the pane's
-    /// own zero rule sits right there. Never across bands: a price would be a
-    /// meaningless place to snap a CVD level to.
+    /// The magnet, applied to the bar the pointer is over (never a neighbour),
+    /// on the band it is over (never across bands). On an indicator band the
+    /// candidates are that pane's own plotted values plus zero.
     fn magnet_value(
         &self,
         band: &Band,
@@ -251,12 +217,7 @@ impl DrawingProjection<'_> {
     ) -> Option<f64> {
         let row = Viewport::slot_of(bar)?;
         match &band.key {
-            // `candle_at_slot`, not `closed_bar`: the forming bar is a slot
-            // like any other and pointing at the live candle is when a magnet
-            // is used under pressure. Its two siblings — `bar_extreme` and
-            // `candle_nearest_ohlc` — already read it that way, and the odd
-            // one out silently returned "nothing to snap to" on the bar the
-            // trader was actually on.
+            // `candle_at_slot`, not `closed_bar`: the forming bar snaps too.
             DrawingBand::Price => magnet_price_of(
                 self.series.candle_at_slot(row)?,
                 pointer_y,
@@ -275,19 +236,12 @@ impl DrawingProjection<'_> {
         }
     }
 
-    /// The magnet for a level ([`AnchorSnap::VisibleLevels`]): the open,
-    /// high, low or close of any candle in view — the forming one included —
-    /// nearest `pointer_y` on screen within [`CANDLE_MAGNET_REACH_PX`]. The
-    /// candle under the pointer keeps its own rule ([`Self::magnet_value`]):
-    /// a pointer inside a tall body reaches that candle's nearest print even
-    /// past the reach.
-    ///
-    /// A level is drawn off a swing wherever it sits on screen, so the
-    /// candidates are not tied to the pointer's bar; only the value moves,
-    /// never the bar. A candle is in view when its centre is inside the band
-    /// (`left ..= history_right`): one mostly scrolled off an edge is no
-    /// candidate, as a level snapping to a print the trader cannot see reads
-    /// as a bug. An indicator band keeps its own magnet unchanged.
+    /// The magnet for a level ([`AnchorSnap::VisibleLevels`]): the OHLC of any
+    /// candle in view, forming one included, nearest `pointer_y` on screen
+    /// within [`CANDLE_MAGNET_REACH_PX`]; the candle under the pointer keeps
+    /// its own rule ([`Self::magnet_value`]). Only the value moves, never the
+    /// bar. In view: centre inside `left ..= history_right`. An indicator band
+    /// keeps its own magnet.
     fn visible_level_value(
         &self,
         band: &Band,
@@ -333,13 +287,12 @@ impl DrawingProjection<'_> {
             .min_by(|left, right| off(*left).total_cmp(&off(*right)))
     }
 
-    /// The magnet on a body drag: the edge of `points` nearest the pointer —
-    /// an anchor's level, or a straight line's value at the pointer's bar —
-    /// onto the print under the pointer (for levels, any visible print — see
-    /// [`Self::visible_level_value`] — whatever bar the pointer is on), and
-    /// the whole object shifted by the
-    /// same amount so it keeps its shape. The snapped anchor takes the print
-    /// exactly; nothing in reach leaves `points` as they are.
+    /// The magnet on a body drag: the edge of `points` nearest the pointer (an
+    /// anchor's level, or a line's value at the pointer's bar) onto the print
+    /// under the pointer (for levels, any visible print:
+    /// `Self::visible_level_value`), the whole object shifted by the same
+    /// amount. The snapped anchor takes the print exactly; nothing in reach
+    /// leaves `points` as they are.
     pub fn snap_body(
         &self,
         points: &mut [ChartPoint],
@@ -351,9 +304,8 @@ impl DrawingProjection<'_> {
         let (Some(scale), false) = (band.scale.as_ref(), body == BodySnap::Free) else {
             return;
         };
-        // The candle's own bar, so a line meets the print at the candle. A
-        // level reads every candle in view, so a pointer on no bar at all —
-        // left of the first — still snaps it; a line needs the bar.
+        // A line meets the print at the candle's own bar; a level reads every
+        // candle in view, so it snaps even with the pointer on no bar.
         let pointer_bar = self.viewport.bar_at_x(pointer.x, history_right, total);
         #[allow(clippy::cast_precision_loss)]
         let bar = match Viewport::slot_of(pointer_bar) {
@@ -395,10 +347,9 @@ impl DrawingProjection<'_> {
         }
     }
 
-    /// The unconditional candle magnet: the nearest of the bar's OHLC with
-    /// no reach limit, the forming bar included — [`AnchorSnap::NearestOhlc`]'s
-    /// value rule. Price band only; a band with no candles answers `None`
-    /// and the caller keeps the pointer's own value.
+    /// [`AnchorSnap::NearestOhlc`]'s value rule: the nearest of the bar's OHLC
+    /// with no reach limit, forming bar included. Price band only; `None`
+    /// elsewhere, and the caller keeps the pointer's value.
     fn candle_nearest_ohlc(
         &self,
         band: &Band,
@@ -429,13 +380,10 @@ impl DrawingProjection<'_> {
             .collect()
     }
 
-    /// What a double click at `pos` lands on in the candles' price `band`,
-    /// left of `history_right`, where the candles end:
-    /// a candle's body or wick opens the chart settings, open canvas returns
-    /// to live at the overview spacing. A band with no price scale yet has no
-    /// candle to hit, so it is open canvas: the gesture is never dead. `None`
-    /// on a drawing or its handle, and in any other band — each keeps its own
-    /// meaning for the gesture.
+    /// What a double click at `pos` lands on in the candles' price `band`, left
+    /// of `history_right`: a candle opens the chart settings, open canvas
+    /// (also a band with no price scale yet) returns to live. `None` on a
+    /// drawing or its handle, and in any other band.
     #[must_use]
     pub fn canvas_hit(
         &self,
@@ -472,8 +420,8 @@ impl DrawingProjection<'_> {
         })
     }
 
-    /// The topmost object of `band` under the pointer. Objects of the other
-    /// bands are not candidates at all — see [`band::drawing_in_band`].
+    /// The topmost object of `band` under the pointer; other bands' objects
+    /// are no candidates ([`band::drawing_in_band`]).
     #[must_use]
     pub fn drawing_at(
         &self,
@@ -505,10 +453,8 @@ impl DrawingProjection<'_> {
     }
 
     /// Whether a press at `pos` on a locked drawing grips it: its strokes do,
-    /// its fill does not. A locked mark cannot move, so its fill has nothing
-    /// to hold, and a filled zone extended across the pane would otherwise
-    /// take every press on the chart — no pan, no double click back to live.
-    /// The press stays the chart's; a click still selects the mark.
+    /// its fill does not, or a filled zone would take every press on the
+    /// chart. A click still selects the mark.
     #[must_use]
     pub fn locked_fill_only(
         &self,
@@ -566,10 +512,8 @@ impl DrawingProjection<'_> {
         }
     }
 
-    /// Which handle of one object the pointer is on. The tool answers what
-    /// its handles are, so the ring the trader sees is the ring they grab —
-    /// a channel's width handle sits at the centre of a rail, not on the
-    /// corner anchor that happens to define it.
+    /// Which handle of one object the pointer is on; the tool answers what
+    /// its handles are.
     #[must_use]
     pub fn drawing_handle_in(
         &self,
@@ -596,10 +540,8 @@ impl DrawingProjection<'_> {
             .hit_handle(band.rect, &projected, pos, DRAWING_ANCHOR_RADIUS_PX, &ctxt)
     }
 
-    /// What a pointer at `pos` is on: a drawing's handle first, then its
-    /// body. One function, so the press and the click that follows it can
-    /// never answer differently — grabbing a handle *is* clicking the object,
-    /// and the handle radius is the wider of the two.
+    /// What a pointer at `pos` is on: a drawing's handle first, then its body.
+    /// One function, so the press and the click that follows agree.
     #[must_use]
     pub fn drawing_pick_at(
         &self,
@@ -667,14 +609,10 @@ impl DrawingProjection<'_> {
         Some(side_line(index, hint).unwrap_or(PressTarget::Body { index, hint }))
     }
 
-    /// Apply one frame of a handle drag, with the pointer already resolved to
-    /// the chart point the trader is on (magnet included).
-    ///
-    /// A tool that owns its handles answers with every anchor's new screen
-    /// position and the host projects them back; the anchors it *derived* are
-    /// exact by construction and are never snapped a second time — the magnet
-    /// belongs to the point under the pointer, not to a rail computed from it.
-    /// Everything else is the plain "handle `handle` is anchor `handle`" move.
+    /// Apply one frame of a handle drag, the pointer already resolved to a
+    /// chart point (magnet included). A tool that owns its handles answers
+    /// every anchor's new screen position; derived anchors are never snapped
+    /// again. Otherwise handle `handle` is anchor `handle`.
     #[allow(clippy::too_many_arguments)]
     pub fn drag_drawing_handle(
         &self,
@@ -709,8 +647,7 @@ impl DrawingProjection<'_> {
         };
         let anchors: Option<SmallVec<[ChartPoint; 4]>> = moved
             .iter()
-            // Derived anchors are exact by construction — neither the magnet
-            // nor a tool's own snap rule applies to them a second time.
+            // Derived anchors are exact: no magnet or snap a second time.
             .map(|point| {
                 self.drawing_point_at(
                     *point,
@@ -778,9 +715,8 @@ impl DrawingProjection<'_> {
         }
     }
 
-    /// What the pointer at `pos` would do to drawing `drawing_index`, as
-    /// its tool announces it on hover. Same projection and context as the
-    /// hit-test, so the hint sits exactly where the click lands.
+    /// What the pointer at `pos` would do to drawing `drawing_index`, on the
+    /// hit-test's projection and context, so the hint sits where clicks land.
     #[must_use]
     pub fn drawing_pointer_hint(
         &self,
@@ -807,18 +743,13 @@ impl DrawingProjection<'_> {
         drawing.tool.pointer_hint(band.rect, &projected, pos, &ctxt)
     }
 
-    /// The drawing a click of `kind` at `pos` belongs to, with its payload as the click leaves it: the one the
-    /// press `picked` when it picked one, else the topmost visible object
-    /// whose tool would change there and whose *drawn* anchors enclose
-    /// `pos` - an outline-only rectangle's interior takes no part in the
-    /// click's hit-test, but its band's click and its double click still
-    /// land. The fallback reads the drawn extent, never the painted
-    /// one: a band run to the chart edges would otherwise swallow the
-    /// chart's own double click across its whole width. Locked objects, and
-    /// those `held` names (any strategy-bound region), never take one.
-    ///
-    /// The change is worked out on a copy, so the caller applies it whole
-    /// or not at all; hover reads [`Self::missed_click_hint`] instead.
+    /// The drawing a click of `kind` at `pos` belongs to, with its payload as
+    /// the click leaves it: the one the press `picked`, else the topmost
+    /// visible object whose tool would change there and whose *drawn* (never
+    /// painted) anchors enclose `pos`, so an outline-only interior still takes
+    /// clicks. Locked objects and those `held` names never take one. Worked out
+    /// on a copy, applied whole or not at all; hover reads
+    /// [`Self::missed_click_hint`].
     #[allow(clippy::too_many_arguments)]
     #[must_use]
     pub fn click_target(
@@ -854,11 +785,9 @@ impl DrawingProjection<'_> {
         }
     }
 
-    /// The hint a click at `pos` that missed every hit-test still answers
-    /// to: the topmost object whose drawn anchors enclose `pos` and whose
-    /// tool says one click acts there - the drawing [`Self::click_target`]'s
-    /// fallback hands that click. Read off the tool's hint, never by trying
-    /// the click, so hover copies nothing.
+    /// The hint for a click at `pos` that missed every hit-test: the drawing
+    /// [`Self::click_target`]'s fallback hands that click to. Read off the
+    /// tool's hint, never by trying the click.
     #[must_use]
     pub fn missed_click_hint(
         &self,
@@ -919,9 +848,8 @@ impl DrawingProjection<'_> {
         }
     }
 
-    /// The point handle - a drawing's own ring, never a side line - a press
-    /// at `pos` grabs, the selected object's first: what a held modifier
-    /// yields the canvas to.
+    /// The point handle (never a side line) a press at `pos` grabs, the
+    /// selected object's first: what a held modifier yields the canvas to.
     #[must_use]
     pub fn drawing_point_handle_at(
         &self,
@@ -982,11 +910,7 @@ impl DrawingProjection<'_> {
     }
 
     /// Rewrite the market instants behind the selected object's anchors after
-    /// a move that changed their bar positions (drag or keyboard nudge).
-    ///
-    /// Without this the mark moves on this chart and its shared twin stays
-    /// where it was: market time is what the other panes read, so a move that
-    /// does not update it has moved only half the object.
+    /// a move that changed their bar positions, so shared twins follow.
     pub fn retime_selected(&self, drawings: &mut Marks) {
         if let Some(index) = drawings.selected() {
             drawings.restamp(index, |point| self.series.stamp(point));

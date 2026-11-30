@@ -12,8 +12,7 @@ use crate::format::{fmt_decimal, position_word};
 use crate::pnl::{PnlPrimary, PnlReader, PnlTotal, SymbolPnl};
 
 impl PaperAccount {
-    /// Every P&L readout's lookups: the declared book, the catalog and the
-    /// display choice.
+    /// Every P&L readout's lookups: the declared book, catalog and display choice.
     #[must_use]
     pub fn pnl_reader(&self) -> PnlReader<'_> {
         PnlReader {
@@ -28,8 +27,7 @@ impl PaperAccount {
         self.pnl_reader().primary(&self.symbol)
     }
 
-    /// Pick the figure readouts lead with. App-wide once the host fans the
-    /// settings out, like the risk per trade beside them.
+    /// Pick the figure readouts lead with (app-wide once the host fans it out).
     pub fn set_pnl_primary(&mut self, primary: PnlPrimary) {
         self.pnl.chosen = Some(primary);
     }
@@ -40,8 +38,7 @@ impl PaperAccount {
     }
 
     /// Lead with the other figure: money gives way to points per contract,
-    /// either points figure to money. What a click on a chart leg asks for -
-    /// the same switch, so the ticket shows what the chart now reads.
+    /// either points figure to money. A click on a chart leg asks for this.
     pub fn flip_pnl_primary(&mut self) {
         self.set_pnl_primary(match self.pnl_primary() {
             PnlPrimary::Money => PnlPrimary::PointsPerContract,
@@ -85,8 +82,7 @@ impl PaperAccount {
         self.pnl_reader().word(&self.realized_total())
     }
 
-    /// The sign of [`Self::realized_pnl_text`]'s leading figure: what it
-    /// is coloured by.
+    /// The sign of [`Self::realized_pnl_text`]'s leading figure, for its tint.
     #[must_use]
     pub fn realized_pnl_tint(&self) -> Decimal {
         self.pnl_reader().tint(&self.realized_total())
@@ -128,12 +124,10 @@ impl PaperAccount {
         })
     }
 
-    /// The status-bar cell, honest about open versus flat: `SIM LONG 1 ·
-    /// +2 pts × 1 · — set pt value` while a position is open (side, size
-    /// and its open profit, in the P&L display's figures),
-    /// `SIM flat · +7 pts/ct · — set pt value` otherwise (the session's
-    /// realized total). `None`
-    /// while the simulator has never been touched.
+    /// The status-bar cell: `SIM LONG 1 · +2 pts × 1 · — set pt value` (side,
+    /// size, open profit) while a position is open, `SIM flat · +7 pts/ct · —
+    /// set pt value` (the session's realized total) otherwise; `None` while the
+    /// simulator has never been touched.
     #[must_use]
     pub fn status_cell(&self) -> Option<(String, std::cmp::Ordering)> {
         if let Some(position) = self.venue.position() {

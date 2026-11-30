@@ -1,11 +1,11 @@
 //! The order-flow engine: liquidity history, grouping, timeline and the
 //! settled/live heatmap projections built from L2 depth and prints.
 //!
-//! Nothing in this crate depends on `egui`, a renderer, a wall clock or the
-//! network. The live feed owns synchronization; this layer retains honest
-//! coverage, compresses displayed liquidity into runs and projects those runs
-//! onto the existing alternative-bar chart. The projection cache is *told*
-//! the time by its caller ([`engine::BookEngine::project_at`]).
+//! Nothing here depends on `egui`, a renderer, a wall clock or the network: the live
+//! feed owns synchronization; this layer retains honest coverage, compresses
+//! displayed liquidity into runs and projects those runs onto the existing
+//! alternative-bar chart. The projection cache is *told* the time
+//! ([`engine::BookEngine::project_at`]).
 
 pub mod config;
 mod constants;

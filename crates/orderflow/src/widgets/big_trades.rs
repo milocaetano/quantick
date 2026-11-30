@@ -2,16 +2,8 @@
 //! newest first, with buy and sell totals over the last five minutes of a
 //! clock the caller passes in.
 //!
-//! With merging on, fills one taker side sent in the same exchange
-//! millisecond fold into one row before the threshold applies — a sweep
-//! across several prices is one decision, and only merged can it clear the
-//! filter. A merged row keeps its fill count and says it was merged.
-//!
-//! The fold is one pass keyed on (millisecond, side). It does not go through
-//! `interaction`'s cluster folds: those key on a price bucket and dedupe
-//! aggregate-trade ids, and an id is not unique across a retained tape (an
-//! MT5 bridge restarts its sequence per session), so a fold by id would drop
-//! real fills. Every print counts once, by position.
+//! With merging on, one taker side's same-millisecond fills fold into one row before the
+//! threshold applies; every print counts once, by position (ids repeat across sessions).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -49,7 +41,6 @@ pub struct BigTrade {
     pub side: Side,
     /// Quantity-weighted price.
     pub price: Decimal,
-    /// Summed quantity.
     pub quantity: Decimal,
     /// Summed price times quantity, exact per print.
     pub notional: Decimal,

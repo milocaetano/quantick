@@ -1,32 +1,19 @@
 //! `quantick-symbols.toml` — instruments the user added from the UI.
 //!
-//! The shipped catalog names what quantick knows about; a venue's list moves
-//! underneath it. B3's mini index rotates contract every two months — WINQ26
-//! today, WINV26 next — and a broker serves the dated contract rather than the
-//! `WIN$N` alias. Adding one from the source picker writes it here, so the
-//! next launch still has it.
-//!
-//! A sidecar rather than the config itself: `quantick.toml` is hand-written,
-//! comments and all, and a program that rewrote it would eat them. This file
-//! is the app's to own — the header it writes says so, and deleting it loses
-//! the additions and nothing else.
-//!
-//! Same discipline as `indicators-state.toml`: a versioned TOML in the working
-//! directory (override with `QUANTICK_SYMBOLS`), read once at startup, written
-//! when the set changes. An unknown version or an unreadable file starts empty
-//! and says so.
+//! A sidecar, so the hand-written `quantick.toml` is never rewritten; deleting
+//! it loses the additions and nothing else. A versioned TOML (override with
+//! `QUANTICK_SYMBOLS`), read once at startup, written when the set changes;
+//! an unknown version or an unreadable file starts empty and says so.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// The file's name inside the durable cockpit home. See [`crate::store_home`].
+/// In the durable cockpit home.
 pub const SYMBOLS_FILE: &str = "quantick-symbols.toml";
 /// Bumped on breaking layout changes; unknown versions start empty.
 const FORMAT_VERSION: u32 = 1;
 
-/// What the app writes at the top of the file, so whoever finds it knows what
-/// it is without reading the source.
 const HEADER: &str = "\
 # quantick — symbols added from the app's source picker.
 #
@@ -39,29 +26,24 @@ const HEADER: &str = "\
 # one every couple of months.
 ";
 
-/// Symbols the user added, per feed id.
-///
-/// Ordered by feed id, and within a feed by when it was added — the picker
-/// shows the config's own list first and these after it, so the order a user
-/// sees is the order this file records.
+/// Symbols the user added, by feed id, each feed's in the order added (the
+/// order the picker shows after the config's own list).
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AddedSymbols {
     #[serde(default)]
     version: u32,
-    /// Feed id → the symbols added for it.
     #[serde(default)]
     feeds: BTreeMap<String, Vec<String>>,
 }
 
 impl AddedSymbols {
-    /// The symbols added for `feed_id`, oldest first.
+    /// Oldest first.
     #[must_use]
     pub fn for_feed(&self, feed_id: &str) -> &[String] {
         self.feeds.get(feed_id).map_or(&[], Vec::as_slice)
     }
 
-    /// Whether `symbol` was added by the user for `feed_id` — which is what
-    /// makes it removable; a shipped catalog entry is not the app's to drop.
+    /// Whether the user added `symbol` for `feed_id`, which makes it removable.
     #[must_use]
     pub fn contains(&self, feed_id: &str, symbol: &str) -> bool {
         self.for_feed(feed_id).iter().any(|s| s == symbol)
@@ -91,7 +73,6 @@ impl AddedSymbols {
         removed
     }
 
-    /// Every (feed id, symbols) pair, for the merge into the catalog.
     pub fn entries(&self) -> impl Iterator<Item = (&str, &[String])> {
         self.feeds
             .iter()
@@ -99,8 +80,7 @@ impl AddedSymbols {
     }
 }
 
-/// Parse an added-symbols file, reporting why it is not one. The gate a
-/// bundle section goes through — see [`crate::workspace_bundle`].
+/// The bundle section gate: why `text` is not an added-symbols file.
 pub fn validate(text: &str) -> Result<(), String> {
     let added: AddedSymbols = toml::from_str(text).map_err(|error| error.to_string())?;
     if added.version == FORMAT_VERSION {
@@ -119,9 +99,7 @@ pub fn validate(text: &str) -> Result<(), String> {
 pub fn load(path: &std::path::Path) -> AddedSymbols {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
-        // No file is the normal case — nothing has been added yet. Anything
-        // else is a file that exists and cannot be read, which costs the user
-        // their additions and should not do so quietly.
+        // No file is normal; any other read failure is reported.
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return AddedSymbols::default();
         }
@@ -171,10 +149,7 @@ pub fn load(path: &std::path::Path) -> AddedSymbols {
 ///
 /// # Errors
 ///
-/// Returns what went wrong, for the caller to surface with the path: a
-/// read-only working directory is a real thing, and an addition that looked
-/// like it stuck but did not is the kind of quiet loss the user only finds
-/// out about at the next launch.
+/// What went wrong, for the caller to surface with the path.
 pub fn save(path: &std::path::Path, added: &AddedSymbols) -> Result<(), String> {
     quantick_workspace::write_refusal::guard_write(path)?;
     let file = AddedSymbols {
@@ -182,9 +157,7 @@ pub fn save(path: &std::path::Path, added: &AddedSymbols) -> Result<(), String> 
         feeds: added.feeds.clone(),
     };
     let body = toml::to_string_pretty(&file).map_err(|error| error.to_string())?;
-    // Temp sibling + rename, like the indicator state: `fs::write` truncates
-    // first, so a crash mid-write would leave a half file that the next load
-    // reports unreadable and starts empty.
+    // Temp sibling + rename, so a crash never leaves a half file.
     let temp = path.with_extension("toml.tmp");
     let text = format!("{HEADER}\n{body}");
     std::fs::write(&temp, text)

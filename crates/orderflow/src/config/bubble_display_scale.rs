@@ -49,11 +49,9 @@ impl BubbleDisplayScale {
         })
     }
 
-    /// The gains a pane paints. The candle gain belongs to a tick chart:
-    /// both of its setters (the pane's "Tick bubble size" slider and
-    /// `orderflow.bubbles.size.set`) refuse it anywhere else, so a pane on
-    /// any other bar spec paints its candle prints at the default gain even
-    /// when the look carries one a tick chart set.
+    /// The gains a pane paints. The candle gain belongs to a tick chart (its
+    /// setters refuse it anywhere else), so any other pane paints candle prints
+    /// at the default gain even when the look carries one.
     #[must_use]
     pub fn painted(self, tick_chart: bool) -> Self {
         Self {
@@ -75,9 +73,9 @@ impl BubbleDisplayScale {
     }
 
     /// Set `target` to `scale` only when [`admitted_bubble_display_scale`]
-    /// admits it; a refused gain leaves the pair as it was. Answers whether
-    /// it was admitted. Every setter a person or a caller drives goes here,
-    /// never through the clamping [`Self::set`].
+    /// admits it; a refused gain leaves the pair as it was. Answers whether it
+    /// was admitted. Every person- or caller-driven setter goes here, never
+    /// through the clamping [`Self::set`].
     pub fn try_set(&mut self, target: BubbleScaleTarget, scale: f32) -> bool {
         let admitted = admitted_bubble_display_scale(f64::from(scale));
         if let Some(value) = admitted {

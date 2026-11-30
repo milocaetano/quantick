@@ -1,19 +1,9 @@
-//! Named tape-reading setups the trader saves and picks again.
+//! Named tape-reading setups (footprint configs) the trader saves and picks again.
 //!
-//! A footprint config is a reading *stance*: the scalper's 4:1 imbalance
-//! with numbers off reads nothing like the swing trader's coarse bands with
-//! every mark on. Retuning five knobs each time you switch stance is how a
-//! feature stops being used, so a stance gets a name and one click.
-//!
-//! Same store discipline as the drawing presets and the chart-layer state:
-//! a versioned TOML (override with `QUANTICK_FOOTPRINT_PRESETS`), read once
-//! at startup, written on every change, temp-file-and-rename so a crash
-//! mid-write cannot leave half a file. Anything unreadable is ignored
-//! entirely — a broken presets file must never cost a trader their chart.
-//!
-//! Presets store *appearance and thresholds only*, exactly like the bubble
-//! presets: picking one never switches the layer on, never touches which
-//! pane draws what, and never reaches the tape.
+//! A versioned TOML (`QUANTICK_FOOTPRINT_PRESETS` overrides), read once at startup,
+//! written on every change via temp file + rename. Anything unreadable is ignored
+//! entirely. Presets store appearance and thresholds only: picking one never
+//! switches the layer on, changes which pane draws what, or reaches the tape.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -22,21 +12,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::footprint_config::{self, FootprintConfig};
 
-/// The file's name inside the durable cockpit home. See [`crate::store_home`].
+/// The file's name inside the durable cockpit home; see `crate::home`.
 pub const PRESETS_FILE: &str = "footprint-presets.toml";
 /// Bumped on breaking layout changes; unknown versions are ignored.
 const FORMAT_VERSION: u32 = 1;
-/// Most presets one store keeps. A name list is a menu, not a database;
-/// past this the picker is worse than retuning by hand.
+/// Most presets one store keeps: a name list is a menu, not a database.
 pub const MAX_PRESETS: usize = 24;
-/// Longest a preset name may be — enough to say "scalp WIN numbers off".
+/// Longest a preset name may be.
 pub const MAX_NAME_LEN: usize = 40;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct PresetsFile {
     version: u32,
-    /// By name. `BTreeMap` so the picker's order is the file's order is
-    /// alphabetical — one answer, whatever wrote it.
+    /// By name; `BTreeMap`, so the picker order is alphabetical whatever wrote it.
     #[serde(default)]
     presets: BTreeMap<String, footprint_config::FootprintFile>,
 }
@@ -61,9 +49,8 @@ impl PresetStore {
                     .presets
                     .into_iter()
                     .take(MAX_PRESETS)
-                    // Through the same validation a hand-written file gets:
-                    // a preset with a meaning-breaking ratio degrades to the
-                    // default for that knob instead of drawing nonsense.
+                    // Same validation as a hand-written file: a meaning-breaking knob
+                    // degrades to its default.
                     .map(|(name, data)| (name, footprint_config::resolve(data)))
                     .collect(),
             },
@@ -99,7 +86,6 @@ impl PresetStore {
         self.presets.keys().map(String::as_str)
     }
 
-    /// The config saved under `name`.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&FootprintConfig> {
         self.presets.get(name)
@@ -111,9 +97,8 @@ impl PresetStore {
         self.presets.len() >= MAX_PRESETS
     }
 
-    /// Save `config` under `name`, replacing a preset of that name. Returns
-    /// whether it landed: a blank name has nothing to pick later, and a full
-    /// store refuses rather than silently evicting someone's stance.
+    /// Save `config` under `name`, replacing a preset of that name. Returns whether it
+    /// landed: a blank or over-long name, or a full store, refuses (never evicts).
     pub fn insert(&mut self, name: &str, config: &FootprintConfig) -> bool {
         let name = name.trim();
         if name.is_empty() || name.len() > MAX_NAME_LEN {
@@ -126,12 +111,11 @@ impl PresetStore {
         true
     }
 
-    /// Forget `name`.
     pub fn remove(&mut self, name: &str) -> bool {
         self.presets.remove(name).is_some()
     }
 
-    /// Write the store. See the [module docs](self) for the discipline.
+    /// Write the store. See the [module docs](self).
     pub fn save(&self, path: &Path) {
         if quantick_workspace::write_refusal::guard_write(path).is_err() {
             return;
@@ -164,8 +148,7 @@ impl PresetStore {
     }
 }
 
-/// Parse a footprint-presets file, reporting why it is not one. The gate a
-/// bundle section goes through — see [`crate::workspace_bundle`].
+/// Parse a footprint-presets file, reporting why it is not one (the bundle gate).
 pub fn validate(text: &str) -> Result<(), String> {
     let file: PresetsFile = toml::from_str(text).map_err(|error| error.to_string())?;
     if file.version == FORMAT_VERSION {

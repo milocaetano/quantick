@@ -2,34 +2,12 @@
 //! to the asset it shows.
 //!
 //! One [`AssetBubblesStore`] per app, shared by every view: an edit filed by
-//! one tab reaches every other tab on the same asset ([`AssetBinding::adoption`])
-//! instead of being overwritten by their stale copy. The store is read once
-//! and written once per change ([`AssetBubblesStore::flush`]), never per
-//! frame — a failed write is retried after a growing number of frames — and
-//! it says, per asset, when the file does not hold what is on screen
-//! ([`AssetBubblesStore::unsaved`]). A presets file one view reloads reaches
-//! every view ([`AssetBinding::publish_presets`]). The document and its I/O
-//! are [`crate::bubble_assets`].
-//!
-//! A setting is something the trader set: the panel, a menu, a control call,
-//! a layer switch. Wheeling or dragging the tape's window or width moves the
-//! view, not the asset: the lane's width and window are filed only when the
-//! caller says they were set on purpose ([`AssetBinding::note_lane_set`]).
-//!
-//! "Save changes for this asset" is the asset's own switch, stored with its
-//! settings ([`AssetBubblesStore::saves_changes`]). Off, a change stays on
-//! the screen it was made on for the session: it is not filed, so it is not
-//! written and no other tab wears it — another tab on the asset shows what
-//! is stored, and so does this one once it binds again or the app restarts.
-//! Switched on again, the screen of the view that switched it is filed and
-//! every other view on the asset wears that ([`AssetBinding::set_save_changes`])
-//! — unless the store moved since that view last looked, and then the store's
-//! word wins there too. The switch reports which happened ([`SaveSwitch`]),
-//! and a view whose held changes give way says so ([`Adoption::dropped`]).
-//!
-//! A launch hook is not a trader's edit: what one asks for — the tape's
-//! window, the aggression bubbles — is held on the view for the run and
-//! never filed ([`RunHold`]).
+//! one tab reaches every other tab on the same asset ([`AssetBinding::adoption`]).
+//! Written once per change, never per frame; a failed write backs off. The
+//! document and its I/O are [`crate::bubble_assets`]. Wheeling or dragging the
+//! tape moves the view, not the asset: the lane is filed only when set on
+//! purpose. With an asset's "Save changes" switch off, changes stay on their
+//! screen for the session, never filed. Launch hooks are never filed ([`RunHold`]).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,66 +25,53 @@ use crate::config::{AppConfig, BubbleAsset};
 #[path = "asset_mode_tests.rs"]
 mod asset_mode_tests;
 
-/// The store every view of one app shares.
 pub type SharedAssetBubbles = Rc<RefCell<AssetBubblesStore>>;
 
-/// `store` as an app opens it: migrated for `config` where it was read,
-/// before any view binds ([`AssetBubblesStore::migrate_identities`]).
+/// `store` migrated for `config`, before any view binds.
 #[must_use]
 pub fn open_asset_bubbles(store: &SharedAssetBubbles, config: &AppConfig) -> SharedAssetBubbles {
     store.borrow_mut().migrate_identities(config);
     Rc::clone(store)
 }
 
-/// The most flush opportunities — frames — a failing disk waits between two
-/// write attempts. The wait doubles from one up to this.
+/// The most flushes (frames) a failing disk waits between two write
+/// attempts; the wait doubles from one up to this.
 pub const MAX_WRITE_BACKOFF: u32 = 512;
 
 /// Every asset's own bubble settings, in memory, and whether the file holds
 /// them.
 #[derive(Debug, Default)]
 pub struct AssetBubblesStore {
-    /// Where the store is written; `None` keeps it in memory only.
+    /// `None` keeps the store in memory only.
     path: Option<PathBuf>,
     file: AssetBubblesFile,
-    /// Why the file could not be read. While set it is never written over:
-    /// edits stay in memory and every asset reports them unsaved.
+    /// While set the file is never written over; every asset reports unsaved.
     unreadable: Option<String>,
-    /// The assets changed since the file last held every one.
     unwritten: BTreeSet<String>,
-    /// A change waiting for [`Self::flush`].
     pending: bool,
-    /// Flushes to let pass before retrying a failed write, and the wait the
-    /// next failure doubles, so a failing disk is not tried every frame.
+    /// Flushes left before retrying a failed write, and the doubling wait.
     retry_in: u32,
     backoff: u32,
-    /// Why the last write failed.
     write_error: Option<String>,
     /// Counts changes; an asset's revision is the count at its last one.
     changes: u64,
     /// The count at the last reload, which changed every asset at once.
     reloaded_at: u64,
     revisions: BTreeMap<String, u64>,
-    /// The presets file a view last reloaded, and how many reloads there
-    /// were: every other view takes it at its next sync.
+    /// The presets file a view last reloaded; other views take it at sync.
     presets: Option<BubblePresetFile>,
     presets_revision: u64,
 }
 
 impl AssetBubblesStore {
     /// Carry each look a config asset mode re-keyed
-    /// ([`AppConfig::moved_asset_keys`]) to its new key, once per move: run
-    /// where the store is read, before any view binds. A saved look and a
-    /// save-off switch are copied only where the new key holds neither; each
-    /// copy is logged and asks for a write. Every move is settled the first
-    /// time it is read ([`AssetBubblesFile::moved_keys`], written with the
-    /// next write): a mode the config adds later still moves, and a look the
-    /// trader clears under a moved key is never brought back. A build that
-    /// rewrites the file without the record (main) sends it through here
-    /// again, which overwrites nothing it kept.
+    /// ([`AppConfig::moved_asset_keys`]) to its new key, once per move, before
+    /// any view binds. Copies only where the new key holds neither a look nor
+    /// a save-off switch. A move is settled the first time it is read
+    /// ([`AssetBubblesFile::moved_keys`]): a look cleared later is never back.
     pub fn migrate_identities(&mut self, config: &AppConfig) {
-        // Snapshot all old keys before writing any destination: migrating a
-        // family to one venue must not become another venue's legacy input.
+        // Snapshot all old keys first: one venue's migration must not become
+        // another venue's legacy input.
         let migrations: Vec<_> = config
             .moved_asset_keys()
             .into_iter()
@@ -118,11 +83,8 @@ impl AssetBubblesStore {
             })
             .collect();
         for (key, legacy, look, saving_off) in migrations {
-            // Settled now, carried or not: the old key may stay another
-            // asset's, and what it holds later is that asset's alone.
+            // Settled now, carried or not: the old key may stay another asset's.
             self.file.moved_keys.insert(key.clone());
-            // Either a saved look or a scoped save-off switch is an explicit
-            // destination choice. Neither may be overwritten by migration.
             let kept = self.file.get(&key).is_some() || !self.file.saves_changes(&key);
             if kept || (look.is_none() && !saving_off) {
                 continue;
@@ -153,16 +115,13 @@ impl AssetBubblesStore {
         store
     }
 
-    /// The store, shared by every view of one app.
     #[must_use]
     pub fn shared(self) -> SharedAssetBubbles {
         Rc::new(RefCell::new(self))
     }
 
-    /// Read the file again — a workspace import wrote it — migrate it like a
-    /// loaded one ([`Self::migrate_identities`]) and make every view adopt
-    /// its asset's settings from it at its next [`AssetBinding::adoption`].
-    /// What memory held unsaved gives way: the file is the newer word.
+    /// Read the file again (a workspace import wrote it), migrate it, and make
+    /// every view adopt from it. What memory held unsaved gives way.
     pub fn reload(&mut self, config: &AppConfig) {
         self.read();
         self.migrate_identities(config);
@@ -188,21 +147,18 @@ impl AssetBubblesStore {
         self.write_error = None;
     }
 
-    /// The settings stored for `key`, if the trader changed any.
     #[must_use]
     pub fn get(&self, key: &str) -> Option<&AssetBubbles> {
         self.file.get(key)
     }
 
-    /// Whether a change to `key`'s settings is filed and written.
     #[must_use]
     pub fn saves_changes(&self, key: &str) -> bool {
         self.file.saves_changes(key)
     }
 
-    /// Switch saving `key`'s changes on or off, written like a change.
-    /// Switching it on moves the asset's revision, so every view on it
-    /// drops what it held unsaved and wears what is filed next. Reports
+    /// Switch saving `key`'s changes, written like a change. On moves the
+    /// asset's revision, so every view drops what it held unsaved. Reports
     /// whether the switch moved.
     pub fn set_save_changes(&mut self, key: &str, on: bool) -> bool {
         if !self.file.set_save_changes(key, on) {
@@ -242,11 +198,9 @@ impl AssetBubblesStore {
         true
     }
 
-    /// Write the change waiting: `None` when none waited or a failed write
-    /// is still backing off, else the attempt's outcome, logged when it
-    /// failed. A failed write is retried after 1, 2, 4 … up to
-    /// [`MAX_WRITE_BACKOFF`] flushes; an unreadable file is never written
-    /// over, and neither it nor a memory-only store is retried.
+    /// Write the change waiting: `None` when none waited or a failed write is
+    /// backing off (1, 2, 4 … [`MAX_WRITE_BACKOFF`] flushes), else the outcome.
+    /// An unreadable file or a memory-only store is never retried.
     pub fn flush(&mut self) -> Option<Result<(), String>> {
         if !self.pending {
             return None;
@@ -258,9 +212,8 @@ impl AssetBubblesStore {
         Some(self.write())
     }
 
-    /// Write what the file does not hold now, backoff or not — a workspace
-    /// export captures the file next. Returns why the file still does not
-    /// hold every asset's settings; `None` when it does.
+    /// Write now, backoff or not (a workspace export reads the file next).
+    /// Returns why the file still lacks some asset's settings.
     pub fn write_now(&mut self) -> Option<String> {
         if self.pending {
             let _ = self.write();
@@ -312,8 +265,7 @@ impl AssetBubblesStore {
         })
     }
 
-    /// Why the file does not hold every asset's settings; `None` when it
-    /// does.
+    /// Why the file does not hold every asset's settings.
     #[must_use]
     pub fn unsaved_any(&self) -> Option<String> {
         if let Some(error) = &self.unreadable {
@@ -336,30 +288,22 @@ impl AssetBubblesStore {
 pub struct AssetBinding {
     store: SharedAssetBubbles,
     asset: BubbleAsset,
-    /// The flow pane's candle aggression an asset opens with.
     candle_default: bool,
     /// Every preset name some asset opens on, from the feed config.
     opening_presets: BTreeSet<String>,
     declared_source: AssetSource,
     declared: AssetBubbles,
-    /// What this view last filed or adopted for the asset.
     filed: AssetBubbles,
-    /// The asset's revision in the store when this view last filed or
-    /// adopted.
+    /// The asset's store revision when this view last filed or adopted.
     seen: u64,
-    /// The store's presets revision this view's presets reflect: a view
-    /// takes every reload at its next sync, so it binds current.
     presets_seen: u64,
-    /// The trader changed a setting since the last filing.
     edited: bool,
-    /// Among those changes, the lane's width or window, set on purpose.
+    /// The lane's width or window was set on purpose since the last filing.
     lane_set: bool,
-    /// What this view shows that differs from [`Self::filed`] while saving
-    /// is off for the asset: held on this screen, never filed.
+    /// What differs from `filed` while saving is off: held here, never filed.
     held: Option<AssetBubbles>,
-    /// Saving was switched on here while the store held something newer than
-    /// this view last saw: what it held gives way at the next adoption, and
-    /// nothing of it is filed before.
+    /// Saving came on here while the store was newer than this view saw:
+    /// the screen gives way at the next adoption, nothing filed before.
     gives_way: bool,
 }
 
@@ -368,15 +312,12 @@ pub struct AssetBinding {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Adoption {
     pub settings: AssetBubbles,
-    /// They put the lane's width or window elsewhere.
     pub lane_moved: bool,
-    /// Changes this view held with saving off are gone — logged as
-    /// `ASSET_BUBBLES_HELD_DROPPED`, for the view to tell the trader.
+    /// Changes this view held with saving off are gone; tell the trader.
     pub dropped: bool,
 }
 
 impl Adoption {
-    /// What the view tells the trader when changes it held gave way.
     #[must_use]
     pub fn notice(&self) -> Option<String> {
         self.dropped
@@ -388,27 +329,22 @@ impl Adoption {
 /// screen ([`AssetBinding::set_save_changes`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaveSwitch {
-    /// The switch already stood there: nothing moved.
     Unmoved,
-    /// Switched off: the screen stays, and later changes are held on it.
+    /// Switched off: later changes are held on this screen.
     Off,
-    /// Switched on: what the view shows is filed for the asset at its next
-    /// filing, and every other view on the asset wears it.
+    /// Switched on: this screen is filed next and every other view wears it.
     ScreenStored,
-    /// Switched on while the store held something newer than this view last
-    /// saw — another tab's filing, an import: the view's screen gives way to
-    /// the stored settings, and nothing of it is filed.
+    /// Switched on while the store was newer than this view saw: the screen
+    /// gives way to the stored settings, nothing of it filed.
     StoredTaken,
 }
 
 impl SaveSwitch {
-    /// Whether the switch moved.
     #[must_use]
     pub fn moved(self) -> bool {
         self != Self::Unmoved
     }
 
-    /// What the view tells the trader; `None` when nothing moved.
     #[must_use]
     pub fn status(self) -> Option<&'static str> {
         match self {
@@ -423,10 +359,9 @@ impl SaveSwitch {
     }
 }
 
-/// What launch hooks hold on a view for one run — the tape's window, the
-/// aggression bubbles switch: put back on every asset the view wears, so a
-/// hook reaches the asset a replay autostart switches to, and never filed.
-/// An env var is not a trader's edit. Empty outside a capture run.
+/// What launch hooks hold on a view for one run (tape window, bubbles
+/// switch): worn on every asset the view shows, never filed. Empty outside a
+/// capture run.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct RunHold {
     pub window: Option<LaneWindow>,
@@ -434,14 +369,12 @@ pub struct RunHold {
 }
 
 impl RunHold {
-    /// Hold what `hold` adds for the run, and put everything held on
-    /// `config`, the view's screen.
+    /// Hold what `hold` adds, then wear everything held on `config`.
     pub fn add(&mut self, hold: impl FnOnce(&mut Self), config: &mut HeatmapConfig) {
         hold(self);
         self.wear(config);
     }
 
-    /// Put what is held on `config`, the view's screen.
     pub fn wear(&self, config: &mut HeatmapConfig) {
         if let Some(window) = self.window {
             config.live_lane.window = window;
@@ -452,8 +385,7 @@ impl RunHold {
         }
     }
 
-    /// A setting changed on purpose from `before` to `after`: a bubbles
-    /// switch the trader set is theirs from now on, no longer held.
+    /// A bubbles switch the trader set is theirs from now on, no longer held.
     pub fn release(&mut self, before: &HeatmapConfig, after: &HeatmapConfig) {
         if before.show_aggressions != after.show_aggressions {
             self.bubbles = None;
@@ -471,10 +403,9 @@ impl RunHold {
     }
 }
 
-/// What a workspace export leaves out, as the caveat its report ends on:
-/// settings the file does not hold (`unsaved`, from
-/// [`AssetBubblesStore::write_now`]) and changes `views` hold with saving
-/// off, which are never filed. Empty when the bundle holds everything.
+/// The workspace export report's caveat: settings the file lacks (`unsaved`,
+/// from [`AssetBubblesStore::write_now`]) and changes `views` hold with
+/// saving off. Empty when the bundle holds everything.
 pub fn export_caveat<'a>(
     unsaved: Option<String>,
     views: impl Iterator<Item = &'a AssetBinding>,
@@ -493,11 +424,9 @@ pub fn export_caveat<'a>(
 
 impl AssetBinding {
     /// Bind to the asset `symbol` belongs to in a tab on `feed_id`
-    /// ([`AppConfig::bubble_asset`]). The settings to put on screen are its
-    /// stored ones, else the preset declared for it, else the presets file's
-    /// active look, else the code defaults. An unknown declared name is
-    /// reported and falls through — the presets file is user-edited, and a
-    /// typo must not restyle a market.
+    /// ([`AppConfig::bubble_asset`]). Settings: stored, else declared preset,
+    /// else the presets file's active look, else code defaults. An unknown
+    /// declared name is logged and falls through: a typo must not restyle.
     #[must_use]
     pub fn bind(
         store: SharedAssetBubbles,
@@ -549,20 +478,14 @@ impl AssetBinding {
         (binding, settings)
     }
 
-    /// The asset's key in the store.
     #[must_use]
     pub fn key(&self) -> &str {
         &self.asset.key
     }
 
-    /// The asset's factory look, which the panel's reset restores: what a
-    /// fresh open shows, nothing of the asset's own stored. The preset the
-    /// feed config declares for it comes from the shipped presets
-    /// ([`crate::bubble_presets::embedded`]), never from `presets`, the
-    /// operator's file, where that name may have been saved over; a name
-    /// not shipped, or none, opens on what `presets` gives — the operator's
-    /// own declared preset, else the file's active look. Its tick spheres
-    /// stay only where the config switches the asset's mode on.
+    /// The look the panel's reset restores. A declared preset that ships is
+    /// taken from [`crate::bubble_presets::embedded`], never from `presets`,
+    /// where that name may have been saved over; otherwise `presets` decides.
     #[must_use]
     pub fn factory_look(&self, presets: &BubblePresetFile) -> BubblePreset {
         static SHIPPED: OnceLock<BubblePresetFile> = OnceLock::new();
@@ -576,27 +499,21 @@ impl AssetBinding {
         declared(&self.asset, source, self.candle_default).1.look
     }
 
-    /// The mode the config switches on for the asset, if any.
     #[must_use]
     pub fn mode(&self) -> Option<&crate::config::AssetMode> {
         self.asset.mode.as_ref()
     }
 
-    /// What a quantity on the asset counts, when its mode names it.
     #[must_use]
     pub fn quantity_unit(&self) -> Option<&str> {
         self.mode().map(|mode| mode.quantity_unit.as_str())
     }
 
-    /// The store this binding files into, which the asset a switch arrives
-    /// at binds to as well.
     #[must_use]
     pub fn store(&self) -> &SharedAssetBubbles {
         &self.store
     }
 
-    /// Where the asset's settings come from: its own, once anything of it
-    /// is stored.
     #[must_use]
     pub fn source(&self) -> AssetSource {
         if self.store.borrow().get(&self.asset.key).is_some() {
@@ -606,10 +523,8 @@ impl AssetBinding {
         }
     }
 
-    /// Why the file does not hold the settings on screen; `None` when it
-    /// does. The store's own failure comes first — an unreadable file, a
-    /// write refused, the save switch's own included — then a change noted
-    /// but not filed yet, or held because saving is off.
+    /// Why the file does not hold the settings on screen: the store's own
+    /// failure first, then a change not filed yet or held with saving off.
     #[must_use]
     pub fn unsaved(&self) -> Option<String> {
         let screen = if self.holds_unsaved() {
@@ -627,40 +542,32 @@ impl AssetBinding {
         }
     }
 
-    /// Whether this view shows changes saving is off for: held on this
-    /// screen for the session, in no file and no export.
+    /// Whether this view shows changes held with saving off (no file, no export).
     #[must_use]
     pub fn holds_unsaved(&self) -> bool {
         !self.saves_changes() && (self.edited || self.held.is_some())
     }
 
-    /// What this view last filed or adopted.
     #[must_use]
     pub fn filed(&self) -> &AssetBubbles {
         &self.filed
     }
 
-    /// What this view showed at its last filing: what it holds unsaved
-    /// while saving is off, else what it filed or adopted.
+    /// What this view showed at its last filing: held, else filed.
     #[must_use]
     pub fn on_screen(&self) -> &AssetBubbles {
         self.held.as_ref().unwrap_or(&self.filed)
     }
 
-    /// Whether a change to the asset's settings is filed — the asset's
-    /// "Save changes for this asset", the same in every tab on it.
+    /// The asset's "Save changes" switch, the same in every tab on it.
     #[must_use]
     pub fn saves_changes(&self) -> bool {
         self.store.borrow().saves_changes(&self.asset.key)
     }
 
-    /// Switch saving the asset's changes on or off. Switched on, this view's
-    /// screen is filed at its next filing — the lane included when it was
-    /// set on purpose while saving was off — and every other view on the
-    /// asset drops what it held and wears that. When the store moved since
-    /// this view last looked — an import, another tab's filing — the store
-    /// is the newer word: this view drops what it held and wears it instead
-    /// ([`Self::adoption`]). Reports which happened.
+    /// Switch saving the asset's changes. On, this screen is filed next and
+    /// every other view wears it, unless the store moved since this view
+    /// looked: then this view wears the store instead ([`Self::adoption`]).
     pub fn set_save_changes(&mut self, on: bool) -> SaveSwitch {
         let mut store = self.store.borrow_mut();
         let behind = store.revision(&self.asset.key) != self.seen;
@@ -674,45 +581,37 @@ impl AssetBinding {
             self.gives_way = true;
             return SaveSwitch::StoredTaken;
         }
-        // This view's screen is the one to file, not one to give way.
         self.seen = store.revision(&self.asset.key);
         self.edited = true;
         SaveSwitch::ScreenStored
     }
 
-    /// A setting changed: the panel, a menu, a control call or a layer
-    /// switch — never a gesture, which moves the view and is not noted at
-    /// all. The lane's width and window are not filed by this; see
-    /// [`Self::note_lane_set`].
+    /// A setting changed (panel, menu, control call, layer switch), never a
+    /// gesture. Does not file the lane; see [`Self::note_lane_set`].
     pub fn note_edit(&mut self) {
         self.edited = true;
     }
 
-    /// The lane's width or window was set on purpose — a menu entry, the
-    /// panel, a preset — even to the value navigation already shows: the
-    /// next filing keeps the lane as it is on screen.
+    /// The lane's width or window was set on purpose, even to the value on
+    /// screen: the next filing keeps the lane as shown.
     pub fn note_lane_set(&mut self) {
         self.edited = true;
         self.lane_set = true;
     }
 
-    /// Whether a lane set on purpose waits for the next filing.
     #[must_use]
     pub fn lane_set_pending(&self) -> bool {
         self.lane_set
     }
 
-    /// Whether a setting changed since the last filing.
     #[must_use]
     pub fn edited(&self) -> bool {
         self.edited
     }
 
-    /// File `current`, what the view shows, for the asset. The lane's width
-    /// and window stay as filed — or as held, with saving off — unless they
-    /// were set on purpose since: navigation is never filed nor held.
-    /// Reports whether the store changed. With saving off nothing is filed:
-    /// what differs is held on this screen ([`Self::on_screen`]).
+    /// File `current` for the asset; reports whether the store changed. The
+    /// lane stays as filed (or held) unless set on purpose since. With saving
+    /// off nothing is filed: what differs is held ([`Self::on_screen`]).
     pub fn file(&mut self, mut current: AssetBubbles) -> bool {
         if !self.lane_set {
             let shown = &self.on_screen().look.live_lane;
@@ -728,9 +627,8 @@ impl AssetBinding {
         let mut store = self.store.borrow_mut();
         let key = self.asset.key.as_str();
         if self.gives_way || store.reloaded_at > self.seen {
-            // An import rewrote the store, or saving came on here behind
-            // another tab's filing: the store is the newer word, and the
-            // adoption that follows puts it on screen.
+            // The store is newer (import, or saving on behind another tab's
+            // filing); the adoption that follows puts it on screen.
             let by = if self.gives_way { "store" } else { "import" };
             tracing::warn!(target: "quantick::app", schema_version = 1_u8,
                 event_code = "ASSET_BUBBLES_EDIT_SUPERSEDED", asset = key, by,
@@ -755,10 +653,8 @@ impl AssetBinding {
         changed
     }
 
-    /// The settings another view filed for this asset since this one last
-    /// filed or adopted — or that a reload brought. Edits not yet filed
-    /// here, and changes held with saving off, give way to them. `None` when
-    /// nothing changed.
+    /// The settings another view filed (or a reload brought) since this one
+    /// last looked; unfiled and held changes here give way to them.
     pub fn adoption(&mut self) -> Option<Adoption> {
         let store = self.store.borrow();
         let revision = store.revision(&self.asset.key);
@@ -787,9 +683,7 @@ impl AssetBinding {
         })
     }
 
-    /// Hand `presets`, reloaded by this view, to every other view on the
-    /// store; each takes it at its next sync
-    /// ([`Self::take_reloaded_presets`]).
+    /// Hand `presets`, reloaded here, to every other view at its next sync.
     pub fn publish_presets(&mut self, presets: &BubblePresetFile) {
         let mut store = self.store.borrow_mut();
         store.presets = Some(presets.clone());
@@ -797,8 +691,7 @@ impl AssetBinding {
         self.presets_seen = store.presets_revision;
     }
 
-    /// The presets file another view reloaded since this one last looked,
-    /// for this view to hold and [`Self::refresh_declared`] from.
+    /// The presets file another view reloaded since this one last looked.
     pub fn take_reloaded_presets(&mut self) -> Option<BubblePresetFile> {
         let store = self.store.borrow();
         if store.presets_revision == self.presets_seen {
@@ -808,12 +701,9 @@ impl AssetBinding {
         store.presets.clone()
     }
 
-    /// Read the declared look again from `presets`, reloaded here or
-    /// elsewhere, so filing compares against the look the asset opens on
-    /// now. Returns it, with whether it moves the lane's width or window,
-    /// when the asset was on its declared look — nothing of its own stored,
-    /// nothing edited — for the view to put on screen: the presets file's
-    /// new word reaches an asset nobody tuned, and only that one.
+    /// Re-read the declared look from `presets`. Returns it, with whether it
+    /// moves the lane, only when the asset was untuned (nothing stored,
+    /// edited or held), for the view to put on screen.
     pub fn refresh_declared(&mut self, presets: &BubblePresetFile) -> Option<(AssetBubbles, bool)> {
         let untuned = !self.edited
             && self.held.is_none()
@@ -826,9 +716,8 @@ impl AssetBinding {
         })
     }
 
-    /// Why saving the look on screen as `name` is refused: some asset opens
-    /// on that preset — the presets file's `active` one or a name the feed
-    /// config declares — and overwriting it would restyle every one of them.
+    /// Why saving as `name` is refused: some asset opens on it (`active` or
+    /// feed-declared), and overwriting it would restyle every one of them.
     #[must_use]
     pub fn refuses_preset_name(&self, name: &str, presets: &BubblePresetFile) -> Option<String> {
         (name == presets.active || self.opening_presets.contains(name)).then(|| {
@@ -841,7 +730,6 @@ impl AssetBinding {
     }
 }
 
-/// Whether `to` puts the lane's width or window elsewhere than `from`.
 fn lane_moved(from: &AssetBubbles, to: &AssetBubbles) -> bool {
     let (was, is) = (&from.look.live_lane, &to.look.live_lane);
     was.window != is.window || was.width_share != is.width_share
@@ -865,8 +753,7 @@ fn declared(
     };
     let mut settings = AssetBubbles::declared(&preset, candle_default);
     if asset.mode.is_none() {
-        // A preset's tick spheres come along only where the config switches
-        // the asset's mode on (review #18).
+        // Tick spheres only where the config switches the asset's mode on.
         settings.look.tick_bubbles = None;
     }
     (source, settings)

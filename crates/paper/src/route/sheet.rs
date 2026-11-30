@@ -69,7 +69,6 @@ pub struct RouteNotice {
     pub dot: Dot,
 }
 
-/// How a row reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowState {
     /// The route in use.
@@ -82,7 +81,6 @@ pub enum RowState {
 /// What a press on a row does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowGesture {
-    /// One click selects the route.
     Click(Route),
     /// Press and hold [`super::HOLD_TO_ARM_MS`] to arm REAL.
     Hold,
@@ -103,11 +101,10 @@ pub struct AccountRow {
 }
 
 impl AccountRow {
-    /// What the pointer on this painted row asks this frame, from whether it
-    /// was clicked and whether it is held down: a click selects a click row;
-    /// the REAL row's hold starts, is reported still pressed every frame it
-    /// is painted (a hold whose row stops being painted ends rather than
-    /// arming unseen), and is let go.
+    /// What the pointer on this painted row asks this frame: a click selects a
+    /// click row; the REAL row's hold starts, is reported still pressed every
+    /// frame it is painted (so an unpainted hold ends rather than arming unseen),
+    /// and is let go.
     #[must_use]
     pub fn press(&self, clicked: bool, held: bool) -> Option<RoutePress> {
         match self.gesture {
@@ -126,7 +123,6 @@ pub struct Sheet {
     /// The panel title: `PAPER TRADING · SIM`, `TRADING · REAL`.
     pub title: String,
     pub tone: RouteTone,
-    /// The selector's caption.
     pub selector_label: &'static str,
     /// The selector's face: the same words as the notice.
     pub selector: String,
@@ -138,7 +134,6 @@ pub struct Sheet {
     pub footer: Option<String>,
     /// A leave with exposure waits for the trader's choice.
     pub leave_prompt: bool,
-    /// The account list is open.
     pub open: bool,
     /// The status line's words while a broker account is shown without a
     /// link: `no link with the broker for 14 s · disarmed`.
@@ -154,12 +149,10 @@ struct TicketFacts {
     quantity: Option<Decimal>,
 }
 
-/// The panel title for the simulator.
 pub const SIM_TITLE: &str = DockTab::Trading.title();
 
 /// The title a dock tab goes by while `sheet` is the route block shown
-/// (`None` while broker routes are not offered). The panel paints it and the
-/// control plane's scene reports it, so the words and the image agree.
+/// (`None` while broker routes are not offered), shared by the panel and the scene.
 #[must_use]
 pub fn dock_title(tab: DockTab, sheet: Option<&Sheet>) -> &str {
     match (tab, sheet) {
@@ -171,21 +164,18 @@ pub fn dock_title(tab: DockTab, sheet: Option<&Sheet>) -> &str {
 /// What the panel asks when a broker route with exposure is left.
 pub const LEAVE_PROMPT: &str = "Orders are open at the broker. Leave how?";
 
-/// The answers to [`LEAVE_PROMPT`], in the order they are offered; `None`
-/// stays on the broker route.
+/// The answers to [`LEAVE_PROMPT`], in offered order; `None` stays on the broker route.
 pub const LEAVE_CHOICES: [(&str, Option<Leave>); 3] = [
     ("Flatten first", Some(Leave::FlattenFirst)),
     ("Leave at broker", Some(Leave::LeaveAtBroker)),
     ("Stay", None),
 ];
 
-/// The notice's lead.
 pub const NOTICE_LEAD: &str = "orders →";
 const SIMULATED: &str = "Simulated";
 
-/// The toast a disarm leaves: the route that was disarmed, why, and where
-/// orders go now - `REAL: no link with the broker - disarmed, orders now go
-/// to Simulated`.
+/// The toast a disarm leaves: `REAL: no link with the broker - disarmed,
+/// orders now go to Simulated`.
 pub(super) fn disarm_toast(disarmed: Route, reason: Disarm) -> String {
     format!(
         "{}: {}, orders now go to {SIMULATED}",
@@ -405,8 +395,7 @@ fn rows(
         return (rows, None);
     }
     let Some(account) = venue.and_then(BrokerVenue::account) else {
-        // The list opening is what builds the venue: until the terminal has
-        // said which account it holds, the row is connecting.
+        // Until the terminal has said which account it holds, the row is connecting.
         let (hint, waiting) = match venue.map(BrokerVenue::link_state) {
             None => ("", NOT_CONNECTED),
             Some(LinkState::Lost) => ("", "no link with the execution bridge"),
@@ -479,9 +468,8 @@ fn balance_line(account: &AccountFacts, kind: Route) -> String {
     }
 }
 
-/// What the REAL row adds while it is held or in use: the instrument and
-/// size the next order takes, who else holds the symbol, and where the
-/// protection lives.
+/// What the REAL row adds while held or in use: the next order's instrument and
+/// size, who else holds the symbol, and where the protection lives.
 fn real_facts(venue: Option<&dyn BrokerVenue>, ticket: &TicketFacts) -> Vec<String> {
     let mut instrument = ticket.symbol.clone();
     if let Some(value) = &ticket.point_value {

@@ -1,14 +1,10 @@
-//! Feed & asset configuration, loaded from a TOML file rather than hard-coded.
+//! Feed & asset configuration, loaded from TOML rather than hard-coded: which
+//! feeds exist, which backend ([`ProviderKind`]) streams each, their symbols, and
+//! what to open on.
 //!
-//! The chart's feed and symbol selectors are driven entirely by an [`AppConfig`]:
-//! which feeds exist, which backend ([`ProviderKind`]) streams each one, which
-//! symbols they offer, and what to open on. Nothing about the exchange or the
-//! asset lives in code as a constant.
-//!
-//! Resolution order (see [`load`]): the `QUANTICK_CONFIG` env path, then
-//! `quantick.toml` in the working directory, then the built-in default embedded
-//! at compile time. An external file that is present but malformed is a hard
-//! error — a bad config is surfaced, never silently ignored (data-honesty rule).
+//! Resolution order (see `load`): `QUANTICK_CONFIG`, then `quantick.toml` in the
+//! working directory, then the embedded default. A present but malformed external
+//! file is a hard error, never silently ignored.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -30,33 +26,23 @@ pub use widgets::{DEFAULT_BIG_TRADE_PRESETS, NotionalKind, WidgetSetup};
 use crate::symbols_file::AddedSymbols;
 use quantick_sources::history_reach;
 
-// The feed-shaped half of this file lives below the adapters it describes, in
-// `quantick-sources`: which backend streams a feed, what that backend can report,
-// and how the MetaTrader listener is addressed. Re-exported here so every
-// caller of `crate::config` still reaches them by the name it always used.
-// `Mt5Endpoint` is deliberately absent: nothing in this crate names it — it is
-// produced and consumed entirely inside the feed host — and a re-export no
-// caller reads is a dead import the workspace lints reject.
+// The feed-shaped config lives in `quantick-sources`; re-exported under its old
+// names. `Mt5Endpoint` is absent: no caller here names it.
 pub use quantick_sources::config::{
     BackfillState, BrokerSettings, FeedCapabilities, HistoryBoundary, MetaTraderBrokerSettings,
     MetaTraderSettings, Mt5SideSource, ProviderKind, TapeBackfill, split_host_port,
 };
 
-/// The built-in default configuration, compiled into the binary so the app runs
+/// The shipped default (`crates/app/config/feeds.toml`), embedded so the app runs
 /// with no external file present.
-/// The shipped default, embedded so a fresh checkout opens on a chart. The
-/// file stays under `crates/app/config/`, where every document names it.
 pub const EMBEDDED_DEFAULT: &str = include_str!("../../app/config/feeds.toml");
 
-/// Conventional config file name looked up in the working directory.
 pub const CONFIG_FILENAME: &str = "quantick.toml";
 
-/// The tick size a flow pane opens on when neither the saved workspace nor
-/// the feed's `default_bars` names a spec. The type and its parameter are
-/// tunable live from the controls bar.
+/// The tick size a flow pane opens on when neither the saved workspace nor the
+/// feed's `default_bars` names a spec.
 pub const FACTORY_TICK_SIZE: u64 = 50;
 
-/// The factory flow spec, [`FACTORY_TICK_SIZE`] ticks.
 #[must_use]
 pub fn factory_flow_spec() -> quantick_chart::state::BarConfiguration {
     quantick_chart::state::BarSpec::Tick(FACTORY_TICK_SIZE).into()
@@ -64,46 +50,30 @@ pub fn factory_flow_spec() -> quantick_chart::state::BarConfiguration {
 
 pub use quantick_workspace::arrangement_document::DeclaredLayout;
 
-/// One selectable feed: a named backend and the symbols it offers.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct FeedConfig {
     /// Stable identifier, referenced by [`AppConfig::default_feed`] (unique).
     pub id: String,
-    /// Human label shown in the feed selector.
     pub name: String,
-    /// Which backend streams this feed.
     pub provider: ProviderKind,
     /// Assets offered for this feed; the first is used as a fallback when the
     /// current symbol is not valid for a newly selected feed.
     pub symbols: Vec<String>,
-    /// Bubble preset applied when this feed is selected, by name.
-    ///
-    /// A market dictates how its tape reads — the B3 mini index wants the
-    /// candle summary that a dense BTC tape does not — so a feed may declare
-    /// the look it opens with. Absent, the panel keeps the trader's active
-    /// appearance; leaving an automatically declared tape-only look restores
-    /// the appearance from before that source was selected. The
-    /// name must exist in the bubble presets file; an unknown name is reported
-    /// and ignored rather than silently altering the panel.
+    /// Bubble preset applied when this feed is selected, by name. Absent, the panel
+    /// keeps the trader's active appearance. An unknown name is reported and ignored.
     #[serde(default)]
     pub bubble_preset: Option<String>,
-    /// Bubble presets applied per asset — overriding
-    /// [`bubble_preset`](Self::bubble_preset) for the symbols a key matches.
+    /// Bubble presets per asset, overriding [`bubble_preset`](Self::bubble_preset).
     ///
-    /// A key is an exact symbol, or a prefix ending in `*` naming a family of
-    /// dated contracts (`WIN*` is WIN$N, WINV26 and every later roll). The
-    /// key is the asset: symbols it matches share one set of bubble settings
-    /// (see [`Self::bubble_asset`]). An exact key wins over a pattern, and a
-    /// longer pattern over a shorter one. A symbol no key matches is its own
-    /// asset, on the feed's declared preset and then the presets file's
-    /// active one. Keys must match a symbol this feed offers (the
-    /// added-symbols sidecar included), because a key that matches nothing
-    /// has silence as its only symptom; whether the preset *name* resolves
-    /// stays the presets file's business, reported when it is applied.
+    /// A key is an exact symbol or a `PREFIX*` family of dated contracts (`WIN*`);
+    /// symbols it matches share one set of bubble settings (see [`Self::bubble_asset`]).
+    /// Exact beats pattern, longer pattern beats shorter. Keys must match a symbol this
+    /// feed offers (added symbols included); whether the preset name resolves is the
+    /// presets file's business.
     #[serde(default)]
     pub symbol_bubble_presets: BTreeMap<String, String>,
-    /// Families of dated contracts that are one market for its drawings, on top
-    /// of the keys above: `"WDO*"`. A family here moves no saved bubble look.
+    /// Families of dated contracts that are one market for its drawings (`"WDO*"`).
+    /// A family here moves no saved bubble look.
     #[serde(default)]
     pub asset_families: Vec<String>,
     /// Other names an asset is searched by in "Open a market", keyed like
@@ -133,31 +103,19 @@ pub struct FeedConfig {
     #[serde(default)]
     pub contract_rolls: BTreeMap<String, String>,
     /// The canvas layout a tab on this feed opens showing.
-    ///
-    /// Startup-scoped, like `default_feed`: it decides what a *new* tab looks
-    /// like and never overrides a layout the user has since chosen. Absent,
-    /// nothing changes — the factory default stays the flow pane, quantick's
-    /// identity (UX audit §3).
+    /// The canvas layout a tab on this feed opens showing. Startup-scoped: it decides
+    /// what a *new* tab looks like, never overrides a layout the user chose.
     #[serde(default)]
     pub default_layout: Option<DeclaredLayout>,
-    /// The bar spec a tab on this feed opens on, as `kind:parameter` —
-    /// `time:1m`, `tick:50`, `volume:5`, `dollar:500000`, `imbalance:100`
-    /// (also `imbalance:volume:500` / `imbalance:dollar:500`)
-    /// (see `quantick_chart::state::BarSpec::parse`). It sets the flow pane's opening
-    /// spec; when [`default_layout`](Self::default_layout) shows a time pane
-    /// and this names a time spec, that pane opens on its interval too.
-    /// Absent, the factory default spec applies, exactly as before the field
-    /// existed.
+    /// The bar spec a tab on this feed opens on, as `kind:parameter` (`time:1m`,
+    /// `tick:50`, `imbalance:volume:500`, ...; see `quantick_chart::state::BarSpec::parse`).
+    /// When [`default_layout`](Self::default_layout) shows a time pane and this names a
+    /// time spec, that pane opens on its interval too. Absent, the factory spec.
     #[serde(default)]
     pub default_bars: Option<String>,
-    /// Whether a tab on this feed records the venue's session deal counter
-    /// as soon as the bridge declares one, without a click on REC.
-    ///
-    /// MetaTrader feeds only — the counter is a MetaTrader fact — and a
-    /// default rather than a command: the trader's saved choice in the
-    /// workspace overrides it, and REC always can. Off unless the config
-    /// says so, so a config written before the recorder existed writes
-    /// nothing to disk.
+    /// Whether a tab on this feed records the venue's session deal counter as soon as
+    /// the bridge declares one, without a click on REC. MetaTrader feeds only; a
+    /// default the trader's saved workspace choice overrides. Off when absent.
     #[serde(default)]
     pub record_deals: bool,
     /// The venue's short code on a market tab's tag (`BIN`, `HL`, `MT5`);
@@ -205,16 +163,12 @@ pub const SYMBOL_FAMILY_WILDCARD: char = '*';
 /// before the trader changes any.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BubbleAsset {
-    /// The stored settings' key: the matching declaration's key, or the
-    /// symbol itself when no declaration names it.
+    /// The stored settings' key: the matching declaration's key, or the symbol.
     pub key: String,
-    /// The preset declared for it, if any.
     pub preset: Option<String>,
-    /// The mode the config switches on for it, if any.
     pub mode: Option<AssetMode>,
 }
 
-/// Whether `key` (an exact symbol or a `PREFIX*` family) names `symbol`.
 fn key_matches(key: &str, symbol: &str) -> bool {
     match key.strip_suffix(SYMBOL_FAMILY_WILDCARD) {
         Some(prefix) => !prefix.is_empty() && symbol.starts_with(prefix),
@@ -222,8 +176,7 @@ fn key_matches(key: &str, symbol: &str) -> bool {
     }
 }
 
-/// The entry of a per-symbol table naming `symbol`: the exact key, else the
-/// longest family pattern.
+/// The entry of a per-symbol table naming `symbol`: exact key, else longest family.
 fn declared<'a, V>(table: &'a BTreeMap<String, V>, symbol: &str) -> Option<(&'a String, &'a V)> {
     table.get_key_value(symbol).or_else(|| {
         table
@@ -234,16 +187,14 @@ fn declared<'a, V>(table: &'a BTreeMap<String, V>, symbol: &str) -> Option<(&'a 
 }
 
 impl FeedConfig {
-    /// [`Self::idle_timeout_secs`] as a duration.
     #[must_use]
     pub fn idle_timeout(&self) -> std::time::Duration {
         std::time::Duration::from_secs(self.idle_timeout_secs)
     }
 
-    /// The asset `symbol` belongs to on this feed: its [mode](AssetMode)'s
-    /// when the config switches one on, else the exact key naming it, else
-    /// the longest family pattern matching it, else the symbol alone on the
-    /// feed-wide declaration.
+    /// The asset `symbol` belongs to on this feed: its [mode](AssetMode)'s when one is
+    /// switched on, else the exact key, else the longest family pattern, else the
+    /// symbol alone on the feed-wide declaration.
     #[must_use]
     pub fn bubble_asset(&self, symbol: &str) -> BubbleAsset {
         self.mode_asset(symbol)
@@ -259,8 +210,6 @@ impl FeedConfig {
         })
     }
 
-    /// The `symbol_bubble_presets` entry naming `symbol`, if any: the exact
-    /// key, else the longest family pattern.
     fn declared_asset(&self, symbol: &str) -> Option<BubbleAsset> {
         declared(&self.symbol_bubble_presets, symbol).map(|(key, preset)| BubbleAsset {
             key: key.clone(),
@@ -269,8 +218,7 @@ impl FeedConfig {
         })
     }
 
-    /// The bubble preset declared for `symbol` on this feed, if any: its
-    /// asset's entry when it has one, the feed-wide declaration otherwise.
+    /// The bubble preset declared for `symbol`: its asset's entry, else feed-wide.
     #[must_use]
     pub fn bubble_preset_for(&self, symbol: &str) -> Option<String> {
         self.bubble_asset(symbol).preset
@@ -281,10 +229,9 @@ impl FeedConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(default)]
 pub struct DealsSettings {
-    /// Where recordings go, one folder per symbol. Relative paths resolve
-    /// against quantick's working directory; the `QUANTICK_DEALS_DIR`
-    /// environment variable overrides this for one run. Absent, recordings
-    /// live under `deals/` in the cockpit home (`Documents/Quantick`).
+    /// Where recordings go, one folder per symbol. Relative paths resolve against the
+    /// working directory; `QUANTICK_DEALS_DIR` overrides for one run. Absent,
+    /// `deals/` in the cockpit home (`Documents/Quantick`).
     pub dir: Option<String>,
 }
 
@@ -292,17 +239,10 @@ pub struct DealsSettings {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(default)]
 pub struct PaperSettings {
-    /// Where the simulator saves closed trades — the per-symbol journals,
-    /// and the exports beside them. Absent, the journal lives in the
-    /// user's documents folder (`Documents/Quantick/paper-trades`), the
-    /// one home that does not move with the working directory; set, it
-    /// pins the journal somewhere else, relative paths resolving against
-    /// quantick's working directory. The `QUANTICK_TRADES_DIR` environment
-    /// variable still overrides either for one run (an env var is an
-    /// explicit request, like every autostart hook). The same folder is
-    /// the integration port for other producers: anything that writes the
-    /// `quantick-trades` format here — a bot runner, another tool — shows
-    /// up in the Trades ledger, the report and the export.
+    /// Where the simulator saves closed trades and exports. Absent,
+    /// `Documents/Quantick/paper-trades`; relative paths resolve against the working
+    /// directory; `QUANTICK_TRADES_DIR` overrides either for one run. Any producer
+    /// writing the `quantick-trades` format here shows up in the Trades ledger.
     pub trades_dir: Option<String>,
 }
 
@@ -323,32 +263,20 @@ impl PaperSettings {
 
 /// How far a *load older* press reaches (`[history]` in the TOML).
 ///
-/// Two shapes of market, one reach. The defaults are sized against B3's index
-/// future — the tape they were verified on — and neither of them is a fact
-/// about every venue: a market with a real lunch break wants a longer gap
-/// before a pause reads as a close, and a trader comparing an opening range
-/// may want more of yesterday than three hours. Both are the kind of value
-/// this repository puts in a config file rather than a `const`: a `const` still
-/// costs a rebuild, and a rebuild is the one thing the trader cannot do.
+/// In config rather than a `const`: defaults are sized on B3's index future, other
+/// venues differ, and the trader cannot rebuild.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct HistorySettings {
     /// A stretch with no prints longer than this reads as the market having
     /// been closed rather than as a quiet patch. Minutes.
     pub session_gap_minutes: u32,
-    /// Read and ignored: the old *previous session* reach's lead past a
-    /// close. The session targets now land on a session's open, so nothing
-    /// reads it; it stays so a config written for that reach still loads.
-    /// Minutes.
+    /// Read and ignored, so a config written for the old *previous session* reach
+    /// still loads. Minutes.
     pub previous_session_lead_minutes: u32,
-    /// What a workspace saved with the old *by time* reach (token `span`)
-    /// reaches back by, in minutes of **traded** time, rounded up to whole
-    /// hours of the `hours:N` target it now loads as.
-    ///
-    /// Here rather than as a `const` for the same reason as the two above, and
-    /// more so: this one is the trader's own answer to "how much more tape do
-    /// I want per press", and it differs between a contract printing a million
-    /// times a day and one printing a thousand.
+    /// What a workspace saved with the old *by time* reach (token `span`) reaches back
+    /// by, in minutes of **traded** time, rounded up to whole hours of the `hours:N`
+    /// target it now loads as.
     pub reach_span_minutes: u32,
 }
 
@@ -364,7 +292,6 @@ impl Default for HistorySettings {
 }
 
 impl HistorySettings {
-    /// The settings as the reach reads them: milliseconds.
     #[must_use]
     pub fn reach_bounds(&self) -> history_reach::ReachBounds {
         history_reach::ReachBounds {
@@ -380,9 +307,7 @@ impl HistorySettings {
                     .to_string(),
             );
         }
-        // No hours target reaches past the span cap, so a larger value here
-        // is a promise no press can keep. Refused at load with the number that
-        // would work, rather than silently clamped where nobody can see.
+        // No hours target reaches past the span cap; refused rather than silently clamped.
         let ceiling = history_reach::MAX_CAMPAIGN_SPAN_MS / 60_000;
         if i64::from(self.reach_span_minutes) > ceiling {
             return Err(format!(
@@ -403,14 +328,12 @@ impl HistorySettings {
     }
 }
 
-/// The whole feed/asset configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct AppConfig {
     /// The feed id the chart opens on.
     pub default_feed: String,
     /// The symbol the chart opens on (must belong to `default_feed`).
     pub default_symbol: String,
-    /// Every selectable feed.
     pub feeds: Vec<FeedConfig>,
     /// MetaTrader bridge settings; defaults apply when the section is absent.
     #[serde(default)]
@@ -419,45 +342,33 @@ pub struct AppConfig {
     /// off when the section is absent.
     #[serde(default)]
     pub broker: BrokerSettings,
-    /// Paper-trading settings; defaults apply when the section is absent.
     #[serde(default)]
     pub paper: PaperSettings,
-    /// Deal-recording settings; defaults apply when the section is absent.
     #[serde(default)]
     pub deals: DealsSettings,
-    /// How far a *load older* press reaches; defaults apply when the section
-    /// is absent.
     #[serde(default)]
     pub history: HistorySettings,
 }
 
 impl AppConfig {
-    /// The feed with the given id, if any.
     #[must_use]
     pub fn feed(&self, id: &str) -> Option<&FeedConfig> {
         self.feeds.iter().find(|f| f.id == id)
     }
 
-    /// The asset `symbol` belongs to in a tab on `feed_id`, and the look it
-    /// opens on. The tab's feed decides first: its exact key, else its
-    /// longest family pattern. A symbol that feed offers stops there, on the
-    /// feed-wide preset — a pattern on another venue never captures it. A
-    /// symbol it does not offer (a recording replayed in the tab, a dated
-    /// roll typed in the source picker) takes the key some other feed
-    /// declares for it — exact over pattern, longer pattern over shorter —
-    /// else the feed-wide preset of the first feed offering it, else the tab
-    /// feed's own. A key declared on several feeds opens on the first one's
-    /// preset, so one key has one declared look whichever tab shows it.
-    /// A symbol with an [asset mode](AssetMode) is decided by the feed
-    /// offering it alone, on the mode's key and that feed's declared look.
+    /// The asset `symbol` belongs to in a tab on `feed_id`. The tab's feed decides
+    /// first (exact key, else longest pattern); a symbol it offers stops there, on the
+    /// feed-wide preset. Otherwise the key another feed declares (exact over pattern,
+    /// longer over shorter), else the first offering feed's preset, else the tab
+    /// feed's. A key declared on several feeds opens on the first one's preset. A
+    /// symbol with an [asset mode](AssetMode) is decided by its offering feed alone.
     #[must_use]
     pub fn bubble_asset(&self, feed_id: &str, symbol: &str) -> BubbleAsset {
         self.mode_asset(feed_id, symbol)
             .unwrap_or_else(|| self.plain_bubble_asset(feed_id, symbol))
     }
 
-    /// [`Self::bubble_asset`] as it reads with no mode switched on: the key a
-    /// look was saved under before a mode moved it.
+    /// [`Self::bubble_asset`] with no mode switched on.
     fn plain_bubble_asset(&self, feed_id: &str, symbol: &str) -> BubbleAsset {
         let tab_feed = self.feed(feed_id);
         let offers = |feed: &FeedConfig| feed.symbols.iter().any(|offered| offered == symbol);
@@ -493,8 +404,6 @@ impl AppConfig {
         }
     }
 
-    /// Every preset name some asset opens on: each feed's `bubble_preset`
-    /// and every `symbol_bubble_presets` value.
     #[must_use]
     pub fn opening_bubble_presets(&self) -> std::collections::BTreeSet<String> {
         self.feeds
@@ -510,17 +419,9 @@ impl AppConfig {
 
     /// Fold the user's added symbols into the catalog, in place.
     ///
-    /// Config order first, additions after it, no duplicates: what the file
-    /// ships stays where it is and what the user added lands at the end of
-    /// the feed's list, which is the order the picker and the SOURCE combo
-    /// then show.
-    ///
-    /// Run *before* [`Self::validate`], so a user-added symbol is checked like
-    /// any other — the MetaTrader port cross-check in particular has to see
-    /// the catalog the app will actually run on, not the one on disk.
-    ///
-    /// An entry for a feed the config no longer has is dropped with a log
-    /// line: a renamed feed should cost its additions, not the launch.
+    /// Config order first, additions appended, no duplicates. Run *before*
+    /// [`Self::validate`] so added symbols pass the same checks. An entry for an
+    /// unknown feed is dropped with a log line.
     pub fn merge_added_symbols(&mut self, added: &AddedSymbols) {
         for (feed_id, symbols) in added.entries() {
             let Some(feed) = self.feeds.iter_mut().find(|feed| feed.id == feed_id) else {
@@ -543,8 +444,7 @@ impl AppConfig {
         }
     }
 
-    /// Add `symbol` to feed `id`'s catalog. `false` when the feed is unknown
-    /// or already offers it.
+    /// `false` when the feed is unknown or already offers `symbol`.
     pub fn add_symbol(&mut self, feed_id: &str, symbol: &str) -> bool {
         let Some(feed) = self.feeds.iter_mut().find(|feed| feed.id == feed_id) else {
             return false;
@@ -556,11 +456,8 @@ impl AppConfig {
         true
     }
 
-    /// Drop `symbol` from feed `id`'s catalog. `false` when the feed is
-    /// unknown or does not offer it.
-    ///
-    /// Refuses to empty a feed: `validate` rejects a feed with no symbols, so
-    /// a catalog that could reach that state is one the app could not reload.
+    /// `false` when the feed is unknown or does not offer `symbol`. Refuses to empty a
+    /// feed, since `validate` rejects a feed with no symbols.
     pub fn remove_symbol(&mut self, feed_id: &str, symbol: &str) -> bool {
         let Some(feed) = self.feeds.iter_mut().find(|feed| feed.id == feed_id) else {
             return false;
@@ -573,8 +470,7 @@ impl AppConfig {
         feed.symbols.len() != before
     }
 
-    /// `(id, label)` for every configured feed, for a picker. A provider that is
-    /// not streaming yet says "(soon)", so the list is honest about what connects.
+    /// `(id, label)` for every feed, for a picker; an unimplemented provider says "(soon)".
     #[must_use]
     pub fn feed_choices(&self) -> Vec<(String, String)> {
         self.feeds
@@ -590,16 +486,13 @@ impl AppConfig {
             .collect()
     }
 
-    /// The display name of feed `id`, or its id when the config has no such
-    /// feed — a borrow, because the chrome reads it every frame.
+    /// The display name of feed `id`, or its id when unknown.
     #[must_use]
     pub fn feed_name<'a>(&'a self, id: &'a str) -> &'a str {
         self.feed(id).map_or(id, |feed| feed.name.as_str())
     }
 
-    /// The short code of feed `id` for a tab's venue tag: its `short_name`,
-    /// else the initials of its display name ([`Self::feed_name`],
-    /// [`venue_initials`]).
+    /// The tab venue tag of feed `id`: its `short_name`, else [`venue_initials`] of its name.
     #[must_use]
     pub fn feed_code<'a>(&'a self, id: &'a str) -> Cow<'a, str> {
         match self.feed(id).and_then(|feed| feed.short_name.as_deref()) {
@@ -610,15 +503,8 @@ impl AppConfig {
 
     /// The symbol feed `id` should show given a `wanted` selection.
     ///
-    /// `Some(wanted)` when the feed offers it, otherwise the feed's first
-    /// symbol — picking a feed should not leave the chart pointed at an
-    /// instrument that feed does not have. `None` when the feed is unknown or
-    /// lists nothing, which is the caller's cue to leave the selection alone
-    /// rather than invent one.
-    ///
-    /// One rule, because there are two places that need it: the toolbar's
-    /// SOURCE group correcting a live selection, and the new-tab picker
-    /// deciding what its Open button would actually open.
+    /// `Some(wanted)` when the feed offers it, otherwise the feed's first symbol.
+    /// `None` when the feed is unknown or empty: leave the selection alone.
     #[must_use]
     pub fn resolve_symbol(&self, feed_id: &str, wanted: &str) -> Option<String> {
         let feed = self.feed(feed_id)?;
@@ -628,51 +514,41 @@ impl AppConfig {
         feed.symbols.first().cloned()
     }
 
-    /// The provider backing feed `id`, if the feed exists.
     #[must_use]
     pub fn provider_of(&self, id: &str) -> Option<ProviderKind> {
         self.feed(id).map(|f| f.provider)
     }
 
-    /// Each feed's provider and trade-stream idle timeout, in config order.
     #[must_use]
     pub fn idle_timeouts(&self) -> Vec<(ProviderKind, std::time::Duration)> {
         let timeout = |f: &FeedConfig| (f.provider, f.idle_timeout());
         self.feeds.iter().map(timeout).collect()
     }
 
-    /// How far behind feed `id` a chart may fall before new entries pause;
-    /// the defaults for a feed the config does not name.
+    /// How far behind feed `id` a chart may fall; defaults for an unknown feed.
     #[must_use]
     pub fn sync_limits(&self, id: &str) -> quantick_sources::sync::SyncLimits {
         self.feed(id).map(|f| f.sync).unwrap_or_default()
     }
 
-    /// Whether feed `id` asks its tabs to record the deal counter unasked.
     #[must_use]
     pub fn records_deals(&self, id: &str) -> bool {
         self.feed(id).is_some_and(|f| f.record_deals)
     }
 
-    /// Whether feed `id`'s markets record unasked: the trader's saved choice,
-    /// else what the feed asks.
+    /// Whether feed `id`'s markets record unasked: the saved choice, else the feed's.
     #[must_use]
     pub fn records_by_default(&self, saved: Option<bool>, id: &str) -> bool {
         saved.unwrap_or_else(|| self.records_deals(id))
     }
 
-    /// The configured recording directory, if the config names one.
     #[must_use]
     pub fn deals_dir(&self) -> Option<&str> {
         self.deals.dir.as_deref()
     }
 
-    /// The bar spec feed `id` declares its tabs open on, if it declares one.
-    ///
-    /// `validate` already proved the string parses, so `None` normally means
-    /// "nothing declared". A spec that stopped parsing anyway (a config
-    /// mutated in a test, say) is reported and treated as undeclared rather
-    /// than trusted half-way.
+    /// The bar spec feed `id` declares its tabs open on. A spec that no longer parses
+    /// (validation already ran) is logged and treated as undeclared.
     #[must_use]
     pub fn startup_spec_for(&self, id: &str) -> Option<quantick_chart::state::BarConfiguration> {
         let bars = self.feed(id)?.default_bars.as_deref()?;
@@ -701,17 +577,10 @@ impl AppConfig {
         self.startup_spec_for(id).unwrap_or_else(factory_flow_spec)
     }
 
-    /// Data-honesty label for how each print on feed `id` is known, and its
-    /// hover, or `None` when the venue reports true trades and true sides (§8,
-    /// the status bar's middle section). The label shares its row with the
-    /// machinery readouts, so it stays short and the full story is the hover.
-    ///
-    /// A recording's own note (`replay`) comes first. Then a venue that prints
-    /// nothing at all (`traded_volume` false) takes precedence over how sides
-    /// were decided: on a quote-driven feed *every* print is derived, and
-    /// saying so is the more important disclosure. Without it a chart of
-    /// one-unit prints reads as a market where every trade happened to be the
-    /// same size.
+    /// Data-honesty label for how each print on feed `id` is known, and its hover, or
+    /// `None` for true trades and true sides. A recording's note comes first; then a
+    /// quote-only venue (`traded_volume` false), since every print there is derived;
+    /// then the side note.
     #[must_use]
     pub fn print_note(
         &self,
@@ -731,10 +600,8 @@ impl AppConfig {
         self.side_note(id).map(|note| (note.to_owned(), None))
     }
 
-    /// Data-honesty label for how feed `id` decides the aggressor side of a
-    /// trade, or `None` when the venue reports true sides. Shown verbatim on
-    /// the status bar; this sits next to the provider → code-path map because
-    /// it is provider knowledge, not a UI affordance gate.
+    /// Data-honesty label for how feed `id` decides the aggressor side, or `None`
+    /// when the venue reports true sides. Shown verbatim on the status bar.
     #[must_use]
     pub fn side_note(&self, id: &str) -> Option<&'static str> {
         match self.provider_of(id)? {
@@ -748,7 +615,6 @@ impl AppConfig {
         }
     }
 
-    /// Every MetaTrader feed offering `symbol`, by id.
     fn metatrader_feeds_offering(&self, symbol: &str) -> Vec<&str> {
         self.feeds
             .iter()
@@ -760,15 +626,9 @@ impl AppConfig {
             .collect()
     }
 
-    /// Check the MetaTrader port map against the feed catalog it exists to
-    /// serve. Both failures here are silent at runtime, which is what makes
-    /// them worth a load-time refusal:
-    ///
-    /// - a key no MetaTrader feed offers is a typo or a leftover, and its only
-    ///   symptom is the symbol quietly using the shared port instead;
-    /// - a symbol two MetaTrader feeds both claim resolves to one port for
-    ///   both, so two brokers quoting `US500` would fight over one listener
-    ///   while the map looks perfectly well-formed.
+    /// Refuse a MetaTrader port map that would misbehave silently: a key no MetaTrader
+    /// feed offers (it would fall back to the shared port), or a symbol two MetaTrader
+    /// feeds both offer (both would share one listener).
     fn validate_ports_against_catalog(&self) -> Result<(), String> {
         for symbol in self.metatrader.ports.keys() {
             match self.metatrader_feeds_offering(symbol).as_slice() {
@@ -792,10 +652,8 @@ impl AppConfig {
         Ok(())
     }
 
-    /// Validate internal consistency: at least one feed, unique ids, non-empty
-    /// symbol lists, a default selection that actually resolves, and a
-    /// MetaTrader port map no two symbols can collide in — checked both on its
-    /// own and against the feeds it names.
+    /// Validate internal consistency: feeds present, unique ids, valid symbols, a
+    /// default selection that resolves, and a collision-free MetaTrader port map.
     ///
     /// # Errors
     ///
@@ -815,11 +673,7 @@ impl AppConfig {
             if feed.symbols.is_empty() {
                 return Err(format!("feed '{}' lists no symbols", feed.id));
             }
-            // Same rule the port map keys follow: a symbol is matched by exact
-            // string against what a venue calls an instrument, so padding is a
-            // silent mismatch and an empty entry names nothing at all. Checked
-            // for every feed, because the catalog the app runs on includes
-            // whatever the added-symbols sidecar merged into it.
+            // Symbols match the venue's names exactly, so padding is a silent mismatch.
             for symbol in &feed.symbols {
                 if !feed.provider.canonical_symbol(symbol) {
                     return Err(format!(
@@ -842,8 +696,7 @@ impl AppConfig {
             if self.feeds.iter().filter(|f| f.id == feed.id).count() > 1 {
                 return Err(format!("duplicate feed id '{}'", feed.id));
             }
-            // Whether the name resolves is the presets file's business (checked
-            // when the preset is applied); an empty name is a config typo.
+            // Whether the name resolves is the presets file's business.
             if feed
                 .bubble_preset
                 .as_ref()
@@ -851,10 +704,6 @@ impl AppConfig {
             {
                 return Err(format!("feed '{}' names an empty bubble_preset", feed.id));
             }
-            // Same two rules, one entry at a time: a key that names no symbol
-            // of this feed would have silence as its only symptom, and an
-            // empty preset name is a config typo. Whether the name resolves
-            // stays the presets file's business.
             feed.validate_asset_modes()?;
             feed.validate_asset_aliases()?;
             feed.validate_contract_rolls()?;
@@ -890,19 +739,14 @@ impl AppConfig {
                     ));
                 }
             }
-            // The same live-control rules apply to a declared opening spec: a
-            // config must not open a chart no control could have produced,
-            // and the only symptom of a typo here would be a silently
-            // factory-default chart.
+            // An opening spec must be one the live controls could produce.
             if let Some(bars) = &feed.default_bars {
                 let spec = quantick_engine::bar_registry::BUILTIN_BARS
                     .parse(bars)
                     .map_err(|message| {
                         format!("feed '{}' has an invalid default_bars: {message}", feed.id)
                     })?;
-                // A deal bar needs the venue's deal counter, which only a
-                // provider that may carry one can declare. Refused here rather
-                // than opened on a chart that would never cut a bar.
+                // A deal bar needs a deal counter only some providers carry.
                 if spec.kind().needs_deal_counter() && !feed.provider.may_count_deals() {
                     return Err(format!(
                         "feed '{}' opens on '{bars}', but trades bars need a deal counter and \
@@ -919,7 +763,7 @@ impl AppConfig {
                 ));
             }
         }
-        // Needs the catalog, so it waits until the catalog is known good.
+        // Needs the catalog validated first.
         self.validate_ports_against_catalog()?;
         let Some(default) = self.feed(&self.default_feed) else {
             return Err(format!(
@@ -937,14 +781,13 @@ impl AppConfig {
     }
 }
 
-/// Where a loaded [`AppConfig`] came from, for honest logging.
+/// Where a loaded [`AppConfig`] came from, for logging.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigSource {
     /// An explicit path from the `QUANTICK_CONFIG` environment variable.
     EnvPath(PathBuf),
     /// The conventional [`CONFIG_FILENAME`] in the working directory.
     WorkingDir(PathBuf),
-    /// The built-in default embedded in the binary.
     Embedded,
 }
 
@@ -958,7 +801,6 @@ impl std::fmt::Display for ConfigSource {
     }
 }
 
-/// Something went wrong loading the configuration.
 #[derive(Debug)]
 pub enum ConfigError {
     /// The file at the given path could not be read.
@@ -1038,13 +880,8 @@ impl std::fmt::Display for StartupSelectionError {
 
 impl std::error::Error for StartupSelectionError {}
 
-/// Change only the startup feed/symbol selection, preserving the loaded feed
-/// catalog and every provider setting.
-///
-/// Validation is atomic: neither default is changed unless the requested pair
-/// resolves. A feed override without a symbol override retains the configured
-/// default symbol, which can therefore produce a clear incompatibility error
-/// when the two feeds use different symbol names.
+/// Change only the startup feed/symbol selection. Atomic: neither default changes
+/// unless the pair resolves; a feed override alone keeps the configured symbol.
 ///
 /// # Errors
 ///
@@ -1077,12 +914,8 @@ pub fn apply_startup_selection(
     Ok(())
 }
 
-/// Parse a config from a TOML string tagged with its `source`, fold in the
-/// user's added symbols, and validate the result.
-///
-/// The merge happens before validation on purpose: a symbol added from the UI
-/// is part of the catalog the app runs on, so it has to pass the same checks —
-/// the MetaTrader port cross-check most of all.
+/// Parse `text`, fold in the user's added symbols, then validate (additions must
+/// pass the same checks).
 fn parse(text: &str, source: ConfigSource, added: &AddedSymbols) -> Result<AppConfig, ConfigError> {
     let mut config: AppConfig = toml::from_str(text).map_err(|e| ConfigError::Parse {
         source: source.clone(),
@@ -1096,18 +929,9 @@ fn parse(text: &str, source: ConfigSource, added: &AddedSymbols) -> Result<AppCo
     Ok(config)
 }
 
-/// Parse with the user's added symbols, falling back to the config alone when
-/// those additions are what makes it invalid.
-///
-/// A file the app wrote must never be able to stop the app starting. The
-/// picker refuses an addition that would not validate, so reaching this needs
-/// a hand-edited sidecar or a config that changed underneath one — both real,
-/// and neither a reason to exit with an error naming a file the user did not
-/// break. The additions are dropped, loudly, and the chart opens.
-///
-/// A config that fails on its own is still a hard error: that file *is* the
-/// user's, and silently running on something else would be worse than saying
-/// so.
+/// Parse with the added symbols, falling back to the config alone (with a warning)
+/// when the additions make it invalid: an app-written file must never stop the app
+/// starting. A config invalid on its own is still a hard error.
 fn parse_with_additions(
     text: &str,
     source: ConfigSource,
@@ -1133,18 +957,13 @@ fn parse_with_additions(
     Ok(clean)
 }
 
-/// Load the config from `explicit` when the caller resolved one, else from
-/// `quantick.toml` in the working directory, else the embedded default.
-///
-/// Returns the config together with where it came from. An external file (env
-/// path or working-directory file) that is present but unreadable, unparseable,
-/// or invalid is a hard error; the embedded default is only used when no external
-/// file exists.
+/// Load the config from `explicit`, else `quantick.toml` in the working directory,
+/// else the embedded default.
 ///
 /// # Errors
 ///
-/// Returns [`ConfigError`] when a present external file cannot be read, parsed,
-/// or validated. The embedded default is validated in tests, so it never errors.
+/// Returns [`ConfigError`] when a present external file cannot be read, parsed or
+/// validated. The embedded default is validated in tests.
 pub fn load_from(
     explicit: Option<PathBuf>,
     added_path: &Path,

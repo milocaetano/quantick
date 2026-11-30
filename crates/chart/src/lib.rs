@@ -2,18 +2,8 @@
 //!
 //! [`state::ChartState`] is the chart's side of the one-engine boundary —
 //! trades in, bars out, for whichever bar spec the trader picked.
-//! [`geometry`] maps those bars to pixels, [`viewport`] decides which of them
-//! are on screen, [`style`] says how a candle looks and [`live_strip`] shapes
-//! the forming bar's aggression. [`indicator_views`] is the UI's copy of the
-//! indicator session's output, and the height each indicator pane asks for.
-//! None of it names a renderer: every module is
-//! unit-tested in CI without a display, and a second consumer — a backtest
-//! report, an agent reading the chart — reaches the same code the window
-//! paints from.
-//!
-//! [`work_meter`] is the test instrument the budgets in this crate and in
-//! `app` are held with: the engine's counting allocator, re-exported here and
-//! installed by each test binary.
+//! None of it names a renderer, so every module is unit-tested without a display.
+//! [`work_meter`] is the counting allocator the test budgets here and in `app` use.
 
 pub mod bar_progress;
 pub mod candle_casing;

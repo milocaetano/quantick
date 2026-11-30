@@ -1,11 +1,6 @@
 //! The view a tool hands a renderer: shapes in screen pixels, in painting
-//! order. The tool did the price and time mapping; the renderer only turns
-//! each [`MarkShape`] into its own primitive.
-//!
-//! [`MarkScene`]'s methods are named after the painter calls they replace, so
-//! a tool reads as it did when it painted directly, and each shape maps to
-//! exactly one renderer primitive — which is what lets the scene golden in
-//! `app` prove the move changed no pixel.
+//! order. The tool did the price and time mapping; the renderer turns each
+//! [`MarkShape`] into exactly one of its own primitives.
 
 use quantick_chart::geometry::PixelRect;
 use quantick_chart::style::PremultipliedRgba;
@@ -22,7 +17,6 @@ pub struct Stroke {
 }
 
 impl Stroke {
-    /// No outline at all.
     pub const NONE: Self = Self {
         width: 0.0,
         color: TRANSPARENT,
@@ -62,24 +56,21 @@ pub enum MarkShape {
         dash_px: f32,
         gap_px: f32,
     },
-    /// An axis-aligned rectangle with rounded corners.
     Rect {
         rect: PixelRect,
         rounding_px: f32,
         fill: PremultipliedRgba,
         stroke: Stroke,
     },
-    /// A disc and its ring.
     Circle {
         center: Px,
         radius_px: f32,
         fill: PremultipliedRgba,
         stroke: Stroke,
     },
-    /// One line of text whose `anchor` point sits at `at`. Bare text is
-    /// made legible on the canvas by the renderer; text `on_plate` sits on
-    /// the drawing's own solid plate, was inked against it, and is painted
-    /// as given.
+    /// One line of text whose `anchor` point sits at `at`. The renderer makes
+    /// bare text legible on the canvas; text `on_plate` was inked against the
+    /// drawing's own plate and is painted as given.
     Text {
         at: Px,
         anchor: Align2,
@@ -91,7 +82,6 @@ pub enum MarkShape {
 }
 
 impl MarkShape {
-    /// An open polyline.
     #[must_use]
     pub fn line(points: Vec<Px>, stroke: Stroke) -> Self {
         Self::Path {
@@ -124,7 +114,6 @@ impl MarkShape {
         }
     }
 
-    /// A dashed polyline.
     #[must_use]
     pub fn dashed_line(points: &[Px], stroke: Stroke, dash_px: f32, gap_px: f32) -> Self {
         Self::DashedLine {
@@ -247,11 +236,9 @@ pub(crate) fn dashed_segment(
     walk.paint(scene, (0, walk.length), stroke);
 }
 
-/// Paint `from`–`to` as `dash_px` dashes separated by `gap_px` gaps,
-/// starting on a dash, for the part that can reach `clip`, in the phase the
-/// whole segment has: a line that runs far past the chart
-/// costs the dashes across the chart, not the dashes along its length, and
-/// the ones on screen land where the whole walk would put them.
+/// Paint `from`–`to` as `dash_px` dashes separated by `gap_px` gaps, starting
+/// on a dash, only for the part that can reach `clip` but in the whole
+/// segment's phase: cost follows the clip, not the segment's length.
 pub fn dashed_segment_within(
     scene: &mut MarkScene,
     clip: PxRect,
@@ -301,10 +288,9 @@ impl DashWalk {
         })
     }
 
-    /// The dashes from stride `first` to `end` pixels along the walk, each
-    /// starting on a stride of the whole walk. The stride is counted, not
-    /// accumulated: far enough out, adding a step to an `f32` changes
-    /// nothing, and a sum that stops moving never reaches `end`.
+    /// The dashes from stride `first` to `end` pixels along the walk. The
+    /// stride is counted, not accumulated: far out, adding a step to an `f32`
+    /// changes nothing and the loop would never reach `end`.
     fn paint(&self, scene: &mut MarkScene, (first, end): (u64, f32), stroke: Stroke) {
         for stride in first.. {
             let travelled = stride as f32 * self.step;

@@ -1,20 +1,10 @@
 //! What a painter may keep of the native tape from one frame to the next.
 //!
-//! A tape window of many minutes holds tens of thousands of native cells, and
-//! every one of them used to be re-read, re-folded and re-placed on every
-//! frame although only the newest few can still change. The worker therefore
-//! seals the cells before its newest window: a later publication of the same
-//! [`TapeLineage`] carries them unchanged, so the painter reconciles only what
-//! lies after the seal. The seal is proven rather than assumed — each
-//! publication is compared with the one before it below that one's seal, and
-//! any difference (a late print, a late reduction, a new configuration, a
-//! new price grid) starts a new lineage, which makes the painter reread
-//! everything once.
-//!
-//! The accepted prints the worker has not published yet travel beside the
-//! published frame as a [`TapeOverlay`]: the cells they touch, folded exactly
-//! as the complete pending projection folds them. That projection stays
-//! available, built only when a reader asks for it.
+//! The worker seals the cells before its newest window: a later publication
+//! of the same [`TapeLineage`] carries them unchanged, so the painter
+//! reconciles only what follows the seal. The seal is proven, not assumed:
+//! any difference below the previous seal starts a new lineage. Unpublished
+//! accepted prints travel beside the frame as a [`TapeOverlay`].
 
 use std::sync::{Arc, OnceLock};
 
@@ -46,13 +36,11 @@ pub struct TapeSeal {
     pub revision: u64,
     /// The native window the cells are keyed on.
     pub window_ms: i64,
-    /// The native price bucket the cells are keyed on. The capture grid can
-    /// change without a configuration revision — auto-sized from the tape's
-    /// prints — and cells on another grid are other cells.
+    /// The native price bucket the cells are keyed on; it can change without
+    /// a configuration revision (auto-sized from the prints).
     pub native_width: Decimal,
-    /// Whether any cell carries depth evidence. Such a cell is drawn by the
-    /// depth map too, at the frame's own placement, so only a complete
-    /// frame may carry pending prints beside it.
+    /// Whether any cell carries depth evidence; only a complete frame may then
+    /// carry pending prints beside it.
     pub evidence: bool,
     /// Where the tape the cells were folded for began.
     pub lane_from_ms: Option<i64>,
@@ -60,29 +48,23 @@ pub struct TapeSeal {
     pub recorded: u64,
 }
 
-/// What the worker knew when it sealed a tape, beside the cells themselves.
+/// What the worker knew when it sealed a tape; fields mirror `TapeSeal`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SealInputs {
-    /// The worker's configuration revision.
     pub(crate) revision: u64,
-    /// The native window the cells are keyed on.
     pub(crate) window_ms: i64,
-    /// The native price bucket the cells are keyed on.
     pub(crate) native_width: Decimal,
     /// Cells before this instant's window are sealed; `None` seals nothing.
     pub(crate) seal_from_ms: Option<i64>,
-    /// Where the tape began.
     pub(crate) lane_from_ms: Option<i64>,
-    /// Prints the history had accepted.
     pub(crate) recorded: u64,
 }
 
 /// Stamp `next` with the seal a painter may trust.
 ///
-/// Cells before the window of `seal_from_ms` are sealed: prints arrive in
-/// time order, so none of them should change again. When one does anyway,
-/// the comparison with `previous` below its own seal catches it and the new
-/// frame starts a new lineage.
+/// Cells before the window of `seal_from_ms` are sealed. If one changes
+/// anyway, the comparison with `previous` below its own seal starts a new
+/// lineage.
 pub(crate) fn seal_tape(next: &mut TapeFacts, previous: Option<&TapeFacts>, inputs: SealInputs) {
     let SealInputs {
         revision,
@@ -125,8 +107,7 @@ pub(crate) fn seal_tape(next: &mut TapeFacts, previous: Option<&TapeFacts>, inpu
 }
 
 /// The cells of `facts` from the window of `front` (the newer frame's oldest
-/// cell) up to `through_ms`. Cells are ordered by their first execution, so a
-/// window is one contiguous run.
+/// cell) up to `through_ms`.
 fn sealed_cells<'a>(
     facts: &'a TapeFacts,
     front: Option<&AggressionCluster>,
@@ -163,8 +144,8 @@ pub(super) fn window_run(
 /// cells they touch.
 #[derive(Debug)]
 pub struct TapeOverlay {
-    /// The touched cells after folding in the published cell of the same key:
-    /// each supersedes that published cell.
+    /// The touched cells, folded with the published cell of the same key,
+    /// which each supersedes.
     pub cells: Vec<AggressionCluster>,
     /// The pending lane's start: published cells before it are left out.
     pub from_ms: i64,
@@ -178,8 +159,7 @@ pub struct TapeOverlay {
     projection: OnceLock<HeatmapProjection>,
 }
 
-/// Everything the complete pending projection is built from, kept so a
-/// reader that needs it gets exactly the frame it used to.
+/// Everything the complete pending projection is built from.
 #[derive(Debug)]
 pub(crate) struct PendingInputs {
     pub(crate) trades: Vec<Trade>,
@@ -216,9 +196,8 @@ impl TapeOverlay {
         }
     }
 
-    /// The complete pending projection: the published frame with every
-    /// pending print placed on it, exactly as it was built before the
-    /// overlay existed. Built on first use.
+    /// The published frame with every pending print placed on it, built on
+    /// first use.
     pub fn projection(&self) -> &HeatmapProjection {
         self.projection.get_or_init(|| {
             let inputs = &self.complete;
@@ -240,10 +219,9 @@ impl TapeOverlay {
     }
 }
 
-/// Move the tape's marks from the lane of a frame split into `from` regions
-/// to the lane of one split into `to`: the lane is the last region, and a
-/// mark keeps its fraction of it. Only the pending tape's marks are live
-/// here; the published candle marks already speak in `to` regions.
+/// Move the live marks from the lane (last region) of a frame split into
+/// `from` regions to that of one split into `to`, keeping their fraction of
+/// it; the published candle marks already speak in `to` regions.
 pub(crate) fn into_lane_of(projection: &mut HeatmapProjection, from: usize, to: usize) {
     let relabel = lane_relabel(from, to);
     for mark in projection.aggressions.iter_mut().filter(|mark| mark.live) {
@@ -261,12 +239,8 @@ pub(crate) fn lane_relabel(from: usize, to: usize) -> impl Fn(f64) -> f64 {
 /// Whether the painter draws `mark` as a bubble: its pane's switch is on, it
 /// does not claim a side the canvas hides, and its side is shown.
 ///
-/// A projection is the fact the frame observed, and more than one surface
-/// reads it: the bubbles, the consumption carve, and the live strip's
-/// histogram. Each renderer therefore decides what it draws. A mark carrying
-/// both sides — a merged cluster, or a bar summary — is sized by the two
-/// together, so with one side hidden its area would state a quantity the
-/// canvas is not showing; it is withheld rather than drawn at a lie of a size.
+/// A two-sided mark is sized by both sides together, so with one side hidden
+/// it is withheld rather than drawn at a size the canvas does not show.
 #[must_use]
 pub fn draws_bubble(style: &OrderflowRenderStyle, mark: &AggressionPrimitive) -> bool {
     let pane = if mark.live {

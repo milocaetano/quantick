@@ -53,11 +53,9 @@ impl FlowReference {
     }
 
     /// Whether a first daily region past the reference stops at the radius
-    /// limit like any region. A typed reference is the pane's one scale, so
-    /// it does; visible regions, floored or not, draw such a region's earned
-    /// area past the limit. The sphere's radius and the caption's note on it
-    /// both read this, so the note never claims an area the sphere did not
-    /// draw.
+    /// limit like any region: a typed reference does; visible regions, floored
+    /// or not, draw its earned area past the limit. The sphere's radius and the
+    /// caption's note both read this, so the note never claims an undrawn area.
     fn caps_oversized_opening(self) -> bool {
         matches!(self, Self::Typed(_))
     }
@@ -394,9 +392,8 @@ enum Admission {
     Offscreen(usize),
     /// Merged with its region window's neighbours.
     Mergeable,
-    /// An oversized native cell: it cannot merge, and stays out of the
-    /// neighbour index, where near-identical centroids would cause
-    /// quadratic rejection.
+    /// An oversized native cell: it cannot merge, and stays out of the neighbour
+    /// index, where near-identical centroids would cause quadratic rejection.
     Standalone,
 }
 
@@ -417,7 +414,6 @@ fn admit(group: &Group, view: FlowTapeView) -> Admission {
     }
 }
 
-/// Whether a group's centre is outside the painted clip.
 fn offscreen(group: &Group, view: FlowTapeView) -> bool {
     let position = group.position_quantity / group.quantity();
     position < view.clip_left || position > view.clip_right

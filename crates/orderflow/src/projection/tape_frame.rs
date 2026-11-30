@@ -31,8 +31,7 @@ pub fn project_tape_frame<'a>(
 
 /// [`project_tape_frame`] for a frame carrying accepted prints beside its
 /// published tape ([`crate::engine::VisibleOrderflow::tape_overlay`]): the
-/// overlay supersedes the cells it touches. Every path that cannot read the
-/// sealed cells reads the complete marks, built from the overlay.
+/// overlay supersedes the cells it touches.
 #[allow(clippy::too_many_arguments)]
 pub fn project_tape_frame_with_overlay<'a>(
     marks: impl Into<Cow<'a, [AggressionPrimitive]>>,
@@ -127,8 +126,7 @@ pub fn project_past_tape_frame(
 }
 
 /// What [`project_tape_frame_with_overlay`] would ask of `memory` for this
-/// frame, measured without doing it, so that work too large for a frame can
-/// run where no frame waits for it ([`TapeRebuild`]).
+/// frame, measured without doing it ([`TapeRebuild`]).
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn tape_frame_work(
@@ -158,8 +156,6 @@ pub fn tape_frame_work(
             )
         })
         .unwrap_or_else(|| {
-            // The complete path reads the published marks and the pending
-            // prints folded onto them.
             let mut work = memory.complete_work(marks, view, sizing);
             work.cells += overlay.map_or(0, |overlay| overlay.cells.len());
             work
@@ -185,11 +181,9 @@ pub fn project_retained_tape_frame(
     Some(memory.draw_retained(marks, view, sizing, &style.bubbles, opening_bursts))
 }
 
-/// One frame's tape as a painter hands it over: the frame's projection, the
-/// style its marks are chosen by, and how the tape is drawn.
+/// One frame's tape as a painter hands it over.
 #[derive(Clone, Copy)]
 pub struct TapeFrameInputs<'a> {
-    /// The frame's projection: its aggressions and its tape facts.
     pub projection: &'a Arc<HeatmapProjection>,
     /// The style [`draws_bubble`] chooses the drawn marks by.
     pub bubbles: &'a OrderflowRenderStyle,
@@ -219,7 +213,6 @@ impl<'a> TapeFrameInputs<'a> {
         }
     }
 
-    /// The frame's published tape facts.
     #[must_use]
     pub fn facts(&self) -> Option<&'a TapeFacts> {
         self.projection.tape_facts.as_deref()
@@ -242,12 +235,9 @@ impl<'a> TapeFrameInputs<'a> {
     }
 }
 
-/// One frame's tape projection with everything it reads owned, so the
-/// reconciliation it runs on `memory` can happen off the painting thread.
-/// [`Self::run`] is [`project_tape_frame_with_overlay`] itself: the memory it
-/// returns is exactly the one that frame would have left behind. Nothing in
-/// it is copied on the painting thread: the memory and the frame are shared,
-/// and copied, if at all, where the rebuild runs.
+/// One frame's tape projection with everything it reads owned, so it can run
+/// off the painting thread. [`Self::run`] returns exactly the memory that
+/// frame would have left behind; nothing is copied on the painting thread.
 pub struct TapeRebuild {
     pub memory: Arc<TapeDotMemory>,
     /// Raised when the rebuild can no longer be adopted: it stops early.
@@ -291,9 +281,8 @@ impl TapeRebuild {
     }
 }
 
-/// The view and opening windows one frame projects with. The accepted prints
-/// beside a frame carry their own horizon and opening windows, spanning the
-/// published frame's.
+/// The view and opening windows one frame projects with; an overlay carries
+/// its own horizon and opening windows, spanning the published frame's.
 fn frame_view<'f>(
     time: (LiveEdge, i64),
     prices: PriceWindow,

@@ -156,7 +156,7 @@ pub const READBACKS: &[Readback] = &[
     snapshot(
         CATALOG_REMOVE_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
-        crate::wire::feed::SCOPE_ID,
+        crate::wire::recovery::FEED_SCOPE_ID,
         "sources[].symbols",
         "the feed's symbols no longer list the symbol",
         &[EVERY_OPTIONAL_TEST],

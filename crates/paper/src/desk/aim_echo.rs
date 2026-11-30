@@ -1,13 +1,9 @@
 //! The aim, seen from the panes it was not made in.
 //!
-//! One desk serves every pane of a split, so the price a held key aims at in
-//! one pane is a level every other pane can show. The pane the aim was made
-//! in paints the whole aim (line, label, chip and bracket). Every other pane
-//! paints an echo: a side-coloured dashed line at the aimed price on its
-//! *own* axis, and that price on its own gutter, so the trader reads where
-//! the order will go against tick, renko and minute bars at once. The echo
-//! is a picture and nothing else. It has no label and no click, because the
-//! click belongs to the pane the aim was made in.
+//! One desk serves every pane of a split. The pane the aim was made in paints
+//! the whole aim (line, label, chip, bracket); every other pane paints an echo:
+//! a side-coloured dashed line at the aimed price on its *own* axis and that
+//! price on its gutter. The echo is a picture only: no label, no click.
 
 use quantick_engine::Side;
 use rust_decimal::Decimal;
@@ -34,13 +30,10 @@ impl Desk {
     /// `band` is the pane's interactive plot, `aimed_here` whether this pane
     /// ran this frame's paper input and `axis` the pane's own price axis.
     ///
-    /// The host runs the input pane before it paints any pane, so the aim
-    /// is always this frame's and was always made in the pane that ran the
-    /// input. That pane is asked by identity, never by where the pointer is
-    /// now: a toast or menu over the band hides the pointer from the pane
-    /// without making it someone else's aim. It paints the whole aim, or
-    /// nothing when the aim's pointer lies outside `band` (a forced aim
-    /// parked outside the band), and never an echo of itself.
+    /// The host runs the input pane before painting, so the aim is this frame's.
+    /// That pane is asked by identity, never by pointer position: an overlay can
+    /// hide the pointer without making it another pane's aim. It paints the whole
+    /// aim, or nothing when the aim's pointer lies outside `band`, never an echo.
     #[must_use]
     pub fn aim_paint(
         &self,

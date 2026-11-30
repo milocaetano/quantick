@@ -8,10 +8,8 @@ use super::{
     Constrain, DrawContext, DrawingStyle, MarkTool, ToolFamily, drawing_stroke, off_line_by,
 };
 
-/// The shortest a triangle's third corner may stand off the side the first
-/// two drew, in pixels. Three collinear corners are a line, not a triangle —
-/// and that is exactly where the pointer sits the instant a drag lets go.
-/// It floors the shaping phase only; the corner handles move freely after.
+/// The shortest a born triangle's third corner may stand off the first side, in pixels:
+/// the pointer sits on that side when the drag lets go. Corner handles move freely after.
 const MIN_BORN_HEIGHT_PX: f32 = 12.0;
 
 pub(super) static TOOL: Triangle = Triangle;
@@ -44,12 +42,8 @@ impl MarkTool for Triangle {
             _ => None,
         }
     }
-    /// The third corner never lands on the side the first two drew — see
-    /// [`MIN_BORN_HEIGHT_PX`].
-    ///
-    /// The constraint is ignored: a triangle has three sides and no obvious
-    /// one for Shift to hold level, so guessing would be worse than leaving
-    /// the modifier free for a later decision.
+    /// The third corner never lands on the first side (see [`MIN_BORN_HEIGHT_PX`]). The
+    /// constraint is ignored: a triangle has no obvious side for Shift to hold level.
     fn pending_anchor(
         &self,
         placed: &[Px],
@@ -76,10 +70,8 @@ impl MarkTool for Triangle {
         _ctxt: &DrawContext<'_>,
     ) {
         match points {
-            // The first side, while the drag is shaping it. Without this the
-            // trader drags a triangle and watches nothing happen at all: the
-            // outline only exists once three corners do, and the rubber band
-            // is the whole feedback of the gesture.
+            // The first side while the drag shapes it: the outline only exists once three
+            // corners do, so this rubber band is the gesture's only feedback.
             [start, end] => {
                 painter.line_segment([*start, *end], drawing_stroke(style));
             }

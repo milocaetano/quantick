@@ -1,36 +1,9 @@
 //! Candle geometry in whole device pixels, by TradingView's rule.
 //!
-//! The width of a body, its contour and its wick are decided once per zoom
-//! from the bar pitch and the display scale, in device pixels, so every
-//! edge lands on a pixel boundary and nothing is antialiased. The rule is
-//! the one TradingView's open-source Lightweight Charts publishes
-//! (`optimalCandlestickWidth` and the candlestick renderer), which the
-//! trader's TradingView screenshots match row for row:
-//!
-//! - the body is the whole pitch up to 4 lines and drifts toward 80 % of
-//!   it as the candles widen; between [`SPECIAL_PITCH_FROM`] and
-//!   [`SPECIAL_PITCH_TO`] lines it is a fixed 3 lines. TradingView counts
-//!   these in logical px, one of which is its line; here they are counted
-//!   in lines, so the candles keep its proportions whatever the line
-//!   rounds to (below);
-//! - contour and wick are the style's line width in logical px, rounded to
-//!   whole device px and never under one. TradingView floors its one-px
-//!   line to `floor(scale)`, which at 1.5 px/pt is a single device px: half
-//!   the thickness its own chart has on the trader's screen, where it runs at
-//!   scale 2 and draws two. Rounding keeps a 1 px style at two device px
-//!   there, the same physical line, and a 0.5 px style is the thin single
-//!   pixel. Counting the layout in lines then draws, at 1.5 px/pt, the very
-//!   candles TradingView draws at scale 2 for the same pitch on screen;
-//! - the body's width and the wick's share a parity, so the wick sits
-//!   exactly in the middle;
-//! - a body with no room for a fill inside its contour (no wider than two
-//!   contours) is one solid bar in the contour colour, never a ring around a
-//!   sliver of fill;
-//! - a body is never narrower than its wick;
-//! - a body never overlaps the one before it: its left edge is cut back to
-//!   the previous right edge. Touching is allowed.
-//!
-//! The contour is inside the body's footprint, never added around it.
+//! Body, contour and wick widths are decided once per zoom from the bar pitch and
+//! display scale by Lightweight Charts' published rule, so every edge lands on a
+//! device-pixel boundary. Body and wick share a parity so the wick is centred, a
+//! body never overlaps the one before it, and the contour is inside the body.
 
 use std::f64::consts::FRAC_PI_2;
 
@@ -41,9 +14,8 @@ use crate::style::{CandleStyle, ResolvedCandlePaint};
 
 /// Narrowest pitch, in lines, of the fixed-width band.
 ///
-/// Lightweight Charts starts it at 2.5. The trader's captures put
-/// TradingView's own bound between 2.56 and 2.85, a pitch measured to a few
-/// per cent, so the published value stands.
+/// Lightweight Charts' value; captures of TradingView (2.56 to 2.85, measured to
+/// a few per cent) do not overrule it.
 pub const SPECIAL_PITCH_FROM: f64 = 2.5;
 /// Widest pitch, in lines, of the fixed-width band, and the pitch above
 /// which the body starts leaving a gap.
@@ -63,21 +35,16 @@ pub struct CandleWidths {
     pub body: i32,
     /// The contour's thickness on each side; zero with no contour.
     pub border: i32,
-    /// The wick's width.
     pub wick: i32,
-    /// No fill fits inside the contour: the whole body wears the contour
-    /// colour.
+    /// No fill fits inside the contour: the whole body wears the contour colour.
     pub solid: bool,
 }
 
 /// Body, contour and wick widths for bars `pitch_pt` logical px apart on a
 /// display with `pixels_per_point` device px per logical px.
-///
-/// `outline_pt` and `wick_pt` are the style's line widths in logical px,
-/// each rounded to whole device px. An `outline_pt` of zero means no
-/// contour, and the fill takes the whole body. The body is laid out in
-/// lines of the contour (of the wick without one), TradingView's rule with
-/// its logical px replaced by that line.
+/// `outline_pt` and `wick_pt` are the style's line widths, each rounded to whole
+/// device px; an `outline_pt` of zero means no contour. The body is laid out in
+/// lines of the contour (of the wick without one).
 #[must_use]
 pub fn candle_widths(
     pitch_pt: f32,
@@ -149,8 +116,7 @@ fn lines_around(body: i32, dpr: f64, outline_pt: f32, wick_pt: f32) -> CandleWid
 }
 
 /// A style line `width_pt` logical px wide, in whole device px: the nearest
-/// whole number, at least one. At 1.5 px/pt a 1 px line is two device px and
-/// a 0.5 px line one.
+/// whole number, at least one (at 1.5 px/pt a 1 px line is two device px).
 fn line_px(width_pt: f32, pixels_per_point: f64) -> i32 {
     let width = if width_pt.is_finite() {
         f64::from(width_pt)
@@ -162,10 +128,8 @@ fn line_px(width_pt: f32, pixels_per_point: f64) -> i32 {
 
 /// A straight line `width_pt` logical px thick at `at_pt`, on whole device
 /// pixels: its centre and width in logical px. The width rounds as a candle
-/// contour's does ([`candle_widths`]: a 1 px line is two device px at
-/// 1.5 px/pt), and the centre moves to the nearest place where both edges
-/// fall on pixel boundaries, so nothing is antialiased: on a pixel's centre
-/// for an odd width, between two pixels for an even one.
+/// contour's does ([`candle_widths`]), and the centre moves to the nearest
+/// place where both edges fall on pixel boundaries.
 #[must_use]
 pub fn crisp_line(at_pt: f32, width_pt: f32, pixels_per_point: f32) -> (f32, f32) {
     let dpr = scale(pixels_per_point);
@@ -180,8 +144,8 @@ pub fn crisp_line(at_pt: f32, width_pt: f32, pixels_per_point: f32) -> (f32, f32
     ((centre / dpr) as f32, (f64::from(width) / dpr) as f32)
 }
 
-/// [`crisp_line`] for a one-point line when `crisp`, else the one-point
-/// stroke where it falls: Light rules on whole pixels, Dark as it always has.
+/// [`crisp_line`] for a one-point line when `crisp` (Light rules), else the
+/// one-point stroke where it falls (Dark).
 #[must_use]
 pub fn crisp_or_point(crisp: bool, at_pt: f32, pixels_per_point: f32) -> (f32, f32) {
     if crisp {
@@ -218,8 +182,7 @@ impl DeviceRect {
         })
     }
 
-    /// The same rectangle in logical px, its edges on device-pixel
-    /// boundaries.
+    /// The same rectangle in logical px, on device-pixel boundaries.
     #[must_use]
     pub fn in_points(self, pixels_per_point: f32) -> PixelRect {
         let dpr = scale(pixels_per_point);
@@ -233,8 +196,7 @@ impl DeviceRect {
     }
 }
 
-/// One candle's vertical extent in logical px: high, body top, body bottom
-/// and low, top to bottom.
+/// One candle's vertical extent in logical px, top to bottom.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CandleYs {
     pub high: f32,
@@ -244,7 +206,6 @@ pub struct CandleYs {
 }
 
 impl CandleYs {
-    /// The extent from its four edges, top to bottom.
     #[must_use]
     pub const fn new(high: f32, body_top: f32, body_bottom: f32, low: f32) -> Self {
         Self {
@@ -293,12 +254,10 @@ pub enum PixelBodies {
     Fitted,
 }
 
-/// How a frame's candles draw. The time chart takes TradingView's widths in
-/// either theme, and while a footprint dresses them (fades the bodies it has
-/// a ladder for, or moves them into its lane) the footprint's width, still on
-/// whole pixels. The flow pane's candles, which the heatmap, the bubbles and
-/// the tape are laid against, stay where their geometry falls. A footprint
-/// layer that is on but leaves the candle alone at this zoom does not count.
+/// How a frame's candles draw: the time chart on whole pixels at TradingView's
+/// widths, or at the footprint's while a footprint dresses them; the flow pane's
+/// candles stay where their geometry falls. A footprint layer that leaves the
+/// candle alone at this zoom does not count.
 #[must_use]
 pub fn pixel_bodies(flow_pane: bool, footprint_dresses: bool) -> Option<PixelBodies> {
     match (flow_pane, footprint_dresses) {
@@ -338,8 +297,7 @@ impl CandlePixels {
 }
 
 /// One candle `body_pt` logical px wide on its own, centred at `centre_pt`,
-/// in the lines `paint` draws: the time chart's whole-pixel candle, as a
-/// style preview shows it.
+/// in the lines `paint` draws, as a style preview shows it.
 #[must_use]
 pub fn lone_candle(
     centre_pt: f32,
@@ -357,8 +315,7 @@ pub fn lone_candle(
     CandleRun::new(widths, pixels_per_point).place_painted(centre_pt, ys, paint)
 }
 
-/// Lays one zoom's candles out left to right so none overlaps the one
-/// before it.
+/// Lays one zoom's candles out left to right so none overlaps the one before it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CandleRun {
     widths: CandleWidths,
@@ -367,8 +324,7 @@ pub struct CandleRun {
 }
 
 impl CandleRun {
-    /// A run of candles `widths` wide on a display with `pixels_per_point`
-    /// device px per logical px.
+    /// A run of candles `widths` wide at `pixels_per_point` device px per logical px.
     #[must_use]
     pub fn new(widths: CandleWidths, pixels_per_point: f32) -> Self {
         Self {
@@ -381,10 +337,9 @@ impl CandleRun {
     /// The run one frame's candles are laid out in: bars `pitch_pt` apart,
     /// bodies `body_pt` wide when `bodies` is [`PixelBodies::Fitted`], and
     /// the lines `style` asks for, without a contour it cannot see. At
-    /// [`PixelBodies::Zoom`] the body is TradingView's width, narrowed to
-    /// `body_pt` only where the trader sized the body
-    /// ([`CandleStyle::sizes_its_body`]); it is never widened. The corner
-    /// radius has no place on whole pixels and is not drawn.
+    /// [`PixelBodies::Zoom`] the body is TradingView's width, narrowed to `body_pt`
+    /// only where the trader sized it ([`CandleStyle::sizes_its_body`]), never
+    /// widened. The corner radius is not drawn on whole pixels.
     #[must_use]
     pub fn for_frame(
         bodies: PixelBodies,
@@ -411,7 +366,6 @@ impl CandleRun {
         Self::new(widths, pixels_per_point)
     }
 
-    /// The widths every candle of the run is laid out with.
     #[must_use]
     pub fn widths(&self) -> CandleWidths {
         self.widths
@@ -419,9 +373,8 @@ impl CandleRun {
 
     /// Place `bar`, centred at `centre_pt` logical px on `scale`, in the
     /// `paint` it is drawn with: its body at least that paint's minimum
-    /// height, and its contour that paint's, so a bar whose own style draws
-    /// no contour gets no ring of contour pixels. The width stays the run's.
-    /// Bars must come in left-to-right order.
+    /// height and its contour that paint's (none if its style draws none). The
+    /// width stays the run's. Bars must come in left-to-right order.
     pub fn place_bar(
         &mut self,
         scale: &PriceScale,

@@ -1,13 +1,9 @@
 //! The playback clock: how much of a recorded session has been reached.
 //!
-//! Deterministic and clock-free — [`Playhead::advance`] is told how much real
-//! time passed, it never reads one. The same sequence of deltas always emits the
-//! same trades in the same batches, so playback is unit-tested without sleeping
-//! and a replay-driven backtest replays identically to the chart.
-//!
-//! The playhead owns no trades. Callers pass the session's trade slice into each
-//! method, which keeps this struct copyable, lifetime-free, and cheap to hand to
-//! a worker thread alongside an `Arc<[Trade]>`.
+//! Deterministic and clock-free: [`Playhead::advance`] is told how much real
+//! time passed and never reads one, so the same deltas always emit the same
+//! trades in the same batches. The playhead owns no trades; callers pass the
+//! session's slice into each method, which keeps it `Copy` and lifetime-free.
 
 use quantick_engine::Trade;
 
@@ -17,25 +13,17 @@ pub const SPEEDS: [f32; 7] = [1.0, 2.0, 3.0, 5.0, 10.0, 20.0, 50.0];
 /// Slowest and fastest speed the clock accepts, so a stray value cannot stall
 /// playback or run a session out in one frame.
 pub const MIN_SPEED: f32 = 0.1;
-/// See [`MIN_SPEED`].
 pub const MAX_SPEED: f32 = 1000.0;
 
-/// Market time that may pass with no prints before the clock jumps ahead.
-///
-/// Recorded sessions have holes — the lunch lull, a halt, the gap between the
-/// close and the next morning. Waiting through them in real time is not replay,
-/// it is staring at a still chart, so every platform that ships a replay skips
-/// them. Two seconds is short enough that the rhythm of live trading survives.
+/// Market time that may pass with no prints before the clock jumps ahead over
+/// the hole (lunch lull, halt, overnight). Two seconds keeps live rhythm.
 pub const DEFAULT_SKIP_IDLE_MS: i64 = 2_000;
 
-/// Most trades one [`Playhead::advance`] hands back.
-///
-/// A cap, not a filter: prints beyond it are delivered by the next call, and the
-/// clock stays with them instead of skipping ahead. Sized well above a real B3
-/// burst at 50×, so it only ever engages on pathological data.
+/// Most trades one [`Playhead::advance`] hands back. A cap, not a filter: the
+/// rest come on the next call and the clock stays with them. Sized well above a
+/// real B3 burst at 50×, so it only engages on pathological data.
 pub const DEFAULT_MAX_BATCH: usize = 20_000;
 
-/// How a session is played back.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlaybackConfig {
     /// Market seconds per real second.
@@ -43,7 +31,6 @@ pub struct PlaybackConfig {
     /// Jump forward when the next print is further away than this. `None` plays
     /// every idle gap in full.
     pub skip_idle_over_ms: Option<i64>,
-    /// Upper bound on trades returned per advance.
     pub max_batch: usize,
 }
 
@@ -69,7 +56,6 @@ pub struct Batch {
 }
 
 impl Batch {
-    /// An empty batch at `at`.
     #[must_use]
     pub fn empty(at: usize) -> Self {
         Self {
@@ -79,19 +65,16 @@ impl Batch {
         }
     }
 
-    /// How many trades the batch covers.
     #[must_use]
     pub fn len(self) -> usize {
         self.end.saturating_sub(self.start)
     }
 
-    /// Whether there is nothing to emit.
     #[must_use]
     pub fn is_empty(self) -> bool {
         self.end <= self.start
     }
 
-    /// The batch as a slice range.
     #[must_use]
     pub fn range(self) -> std::ops::Range<usize> {
         self.start..self.end
@@ -121,9 +104,8 @@ pub fn position_at_fraction(start_ms: i64, end_ms: i64, fraction: f32) -> i64 {
 }
 
 impl Playhead {
-    /// A playhead parked on the first trade of `trades`, paused.
-    ///
-    /// An empty session yields a playhead that is immediately finished.
+    /// A playhead parked on the first trade of `trades`, paused. An empty session
+    /// yields a playhead that is immediately finished.
     #[must_use]
     pub fn new(trades: &[Trade], config: PlaybackConfig) -> Self {
         Self::opening_at(trades, config, 0)
@@ -131,21 +113,16 @@ impl Playhead {
 
     /// A playhead whose session opens at `first`, paused on that print.
     ///
-    /// The prints before `first` are not part of the session being played:
-    /// they are the day joined in front of it, and the caller has already put
-    /// them on the chart as history. So the clock treats `first` as the open —
-    /// [`Playhead::restart`] returns there, a seek stays at or after it, and
-    /// [`Playhead::progress`] measures the session, not the joined stream.
-    /// They are still *in* the slice, because index and timestamp have to keep
-    /// meaning the same thing to every caller.
-    ///
-    /// `first` past the end parks a finished playhead: a joined day with no
-    /// session behind it has played out before it began.
+    /// Prints before `first` are a joined day the caller already charted as
+    /// history: [`Playhead::restart`] returns to `first`, a seek stays at or after
+    /// it, and [`Playhead::progress`] measures the session only. They stay in the
+    /// slice so indices and timestamps mean the same to every caller. `first` past
+    /// the end parks a finished playhead.
     #[must_use]
     pub fn opening_at(trades: &[Trade], config: PlaybackConfig, first: usize) -> Self {
         let first = first.min(trades.len());
-        // The session's own first print. Past the end there is none, and the
-        // last print of what was joined is the only honest reading left.
+        // Past the end there is no session print; the joined day's last print
+        // is the only honest reading left.
         let start_ms = trades
             .get(first)
             .or_else(|| trades.last())
@@ -160,10 +137,8 @@ impl Playhead {
             playing: false,
             config: PlaybackConfig {
                 speed: config.speed.clamp(MIN_SPEED, MAX_SPEED),
-                // A cap of zero would hand back an empty batch forever, leaving
-                // the cursor where it is: playback would stall in silence, with
-                // nothing to see and nothing to report. One print per advance is
-                // slow, but it always finishes.
+                // A cap of zero would return empty batches forever and stall
+                // playback silently; one print per advance always finishes.
                 max_batch: config.max_batch.max(1),
                 ..config
             },
@@ -187,8 +162,6 @@ impl Playhead {
         };
         let mut target = self.position_ms.saturating_add(delta);
 
-        // Nothing prints for a while: jump to the next print rather than
-        // playing an empty chart in real time.
         let mut skipped_gap = false;
         if let Some(limit) = self.config.skip_idle_over_ms
             && let Some(next) = trades.get(self.cursor)
@@ -202,8 +175,8 @@ impl Playhead {
         let end = due.min(self.cursor.saturating_add(self.config.max_batch));
 
         if end < due {
-            // Capped: stay with the prints that were not delivered instead of
-            // stepping over them. The clock falls behind, honestly.
+            // Capped: stay with the undelivered prints instead of stepping
+            // over them. The clock falls behind, honestly.
             self.position_ms = trades[end.saturating_sub(1)].timestamp_ms;
         } else {
             self.position_ms = target.min(self.end_ms);
@@ -250,18 +223,14 @@ impl Playhead {
         )
     }
 
-    /// Park back on the session's first trade, keeping speed and play state.
-    ///
-    /// Back to *the session's* open, never into a day joined in front of it: a
-    /// trader restarting a rehearsal is asking for the day again, not for its
-    /// run-up to replay.
+    /// Park back on the session's first trade (never into a joined day), keeping
+    /// speed and play state.
     pub fn restart(&mut self) {
         self.position_ms = self.start_ms;
         self.cursor = self.first;
     }
 
-    /// Start playing. A finished session restarts from the open, which is what
-    /// pressing play at the end of a replay is asking for.
+    /// Start playing. A finished session restarts from the open.
     pub fn play(&mut self) {
         if self.is_finished() {
             self.restart();
@@ -274,7 +243,6 @@ impl Playhead {
         self.playing = false;
     }
 
-    /// Toggle between playing and paused.
     pub fn toggle(&mut self) {
         if self.playing {
             self.pause();
@@ -289,25 +257,21 @@ impl Playhead {
         self.config.speed = speed.clamp(MIN_SPEED, MAX_SPEED);
     }
 
-    /// The current speed multiplier.
     #[must_use]
     pub fn speed(&self) -> f32 {
         self.config.speed
     }
 
-    /// Whether playback is running.
     #[must_use]
     pub fn is_playing(&self) -> bool {
         self.playing
     }
 
-    /// Whether every trade has been emitted.
     #[must_use]
     pub fn is_finished(&self) -> bool {
         self.cursor >= self.total
     }
 
-    /// Index of the next trade to emit.
     #[must_use]
     pub fn cursor(&self) -> usize {
         self.cursor
@@ -319,13 +283,11 @@ impl Playhead {
         self.position_ms
     }
 
-    /// Timestamp of the session's first trade.
     #[must_use]
     pub fn start_ms(&self) -> i64 {
         self.start_ms
     }
 
-    /// Timestamp of the session's last trade.
     #[must_use]
     pub fn end_ms(&self) -> i64 {
         self.end_ms

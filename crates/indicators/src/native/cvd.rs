@@ -13,7 +13,6 @@ pub struct Cvd {
 }
 
 impl Cvd {
-    /// A CVD pane indicator.
     #[must_use]
     pub fn new() -> Self {
         Self {

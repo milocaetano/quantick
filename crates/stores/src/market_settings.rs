@@ -14,15 +14,15 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-/// Beside `layouts.toml`: the file as it was before its drawings moved out, so
-/// an older build or a change of mind still has them. Written once, never over.
+/// Beside `layouts.toml`: the file as it was before its drawings moved out.
+/// Written once, never over.
 const LAYOUTS_BACKUP_EXTENSION: &str = "toml.pre-market-settings";
 const LAYOUTS_BACKUP_TEMP_EXTENSION: &str = "toml.pre-market-settings.tmp";
 
-/// The gate a bundle section goes through.
+/// The bundle section gate.
 ///
 /// # Errors
-/// Returns the parser's reason when the document is invalid.
+/// The parser's reason when the document is invalid.
 pub fn validate(text: &str) -> Result<(), String> {
     parse_settings(text)
         .map(|_| ())
@@ -35,15 +35,14 @@ pub struct Opened {
     pub settings: MarketSettings,
     /// This session's market settings must not replace the file.
     pub blocked: bool,
-    /// This session's layouts must not replace the file: it still holds
-    /// drawings only it has, because the market store or the backup failed.
+    /// This session's layouts must not replace the file: it still holds the
+    /// only copy of some drawings (market store or backup failed).
     pub layouts_blocked: bool,
     pub report: AbsorbReport,
 }
 
-/// Read the file. A file this build refuses is set aside under a `.broken`
-/// name, like a refused layouts file; `Err` says that failed too, and then the
-/// session must never save over the trader's only copy.
+/// Read the file. A refused file is set aside under a `.broken` name; `Err`
+/// means that failed too, and the session must never save over it.
 fn load(path: &Path) -> Result<MarketSettings, ()> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => Ok(text),
@@ -76,15 +75,13 @@ fn load(path: &Path) -> Result<MarketSettings, ()> {
     }
 }
 
-/// Write the document. Temp sibling + rename, like every other store. Returns
-/// whether it reached disk.
+/// Write the document via temp sibling + rename; returns whether it reached disk.
 pub fn save(path: &Path, settings: &MarketSettings) -> bool {
     write_document(path, settings, false)
 }
 
-/// `flushed` waits for the disk before the rename: a migration is about to take
-/// these drawings out of the only other file holding them. An ordinary save
-/// runs on the frame path and has the previous file to fall back on.
+/// `flushed` syncs before the rename: a migration is about to remove these
+/// drawings from the only other file holding them.
 fn write_document(path: &Path, settings: &MarketSettings, flushed: bool) -> bool {
     if guard_write(path).is_err() {
         return false;
@@ -139,8 +136,8 @@ pub fn open(
     }
 }
 
-/// The layouts and the market store a cockpit opens with, whatever drawings the
-/// book still held already moved to their markets. `blocked`: the book's load.
+/// The layouts and market store a cockpit opens with, legacy drawings already
+/// moved to their markets. `blocked`: the book's load.
 #[must_use]
 pub fn open_layout_store(
     mut book: LayoutBook,
@@ -171,9 +168,8 @@ pub fn open_cockpit(
     open_layout_store(book, layouts_path, blocked, market_path, assets)
 }
 
-/// A workspace import landed. Take the market file it brought, when it brought
-/// one, then whatever drawings the book it brought still holds, as an old
-/// export's do. Returns whether the layouts file must stay as it is.
+/// After a workspace import: take its market file, if any, then the legacy
+/// drawings its book holds. Returns whether the layouts file must stay as is.
 pub fn reload(
     market: &mut MarketSettingsStore,
     brought_market_file: bool,
@@ -214,9 +210,8 @@ pub fn save_settled(store: &mut LayoutStore, now: Instant) {
     act_on(store.market_mut(), market, now);
 }
 
-/// Both files now, whatever the debounce says: the way out on exit and the
-/// moment before an export reads them. Paused drawing scopes retain their disk
-/// snapshot; a market write that fails is owed again from `now`.
+/// Both files now, debounce or not (exit, before an export). Paused drawing
+/// scopes keep their disk snapshot; a failed market write is owed from `now`.
 pub fn flush(store: &mut LayoutStore, now: Instant) {
     let layouts = store.take_flush();
     write_layouts(store, layouts, now);
@@ -404,13 +399,11 @@ pub fn migrate_workspace_scopes(
     }
 }
 
-/// Commit specific enabled drawing scopes for durable alert publication.
-/// Paused scopes and unrelated drawings retain their disk snapshots.
-/// `Ok(true)` means a write occurred; `Ok(false)` means the file already held them.
+/// Commit specific enabled drawing scopes for durable alert publication; other
+/// scopes keep their disk snapshots. `Ok(false)`: the file already held them.
 ///
 /// # Errors
-/// Why the file was not written: the store is blocked, or the write failed.
-/// Nothing reads as saved until the write succeeds.
+/// The store is blocked or the write failed; nothing reads as saved.
 pub fn commit(market: &mut MarketSettingsStore, keys: &[DrawingKey]) -> Result<bool, String> {
     let Some(document) = market.commit_document(keys) else {
         return Ok(false);
@@ -448,9 +441,9 @@ fn write_committed(
     Ok(true)
 }
 
-/// Carry out what the commit policy decided; see [`crate::layouts::act_on`].
-/// The baseline moves only once the file holds the document; a failed write
-/// is owed again a quiet second after `now`.
+/// Carry out the commit policy's decision; see [`crate::layouts::act_on`].
+/// The baseline moves only once the write lands; a failed one is owed again a
+/// quiet second after `now`.
 pub fn act_on(market: &mut MarketSettingsStore, decision: LayoutSave, now: Instant) {
     match decision {
         LayoutSave::Wait => {}
@@ -477,11 +470,10 @@ fn blocked(market: &MarketSettingsStore) {
     );
 }
 
-/// Move `book`'s drawings into `settings` and persist the move in the only safe
-/// order: the old file kept, the market store written, then the layouts written
-/// without them. A crash between the last two re-runs harmlessly, since
-/// [`MarketSettings::absorb`] does not take an entry twice. Returns the report
-/// and whether the layouts must stay as they are on disk.
+/// Move `book`'s drawings into `settings` in the only safe order: backup kept,
+/// market store written, then layouts written without them. A crash between
+/// the last two re-runs harmlessly ([`MarketSettings::absorb`] takes an entry
+/// once). Returns the report and whether the layouts must stay as on disk.
 pub fn migrate(
     settings: &mut MarketSettings,
     market_blocked: bool,
@@ -525,8 +517,8 @@ fn keep_old_layouts(layouts_path: &Path) -> bool {
     if backup.exists() || !layouts_path.exists() {
         return true;
     }
-    // Through a temp sibling: this file is trusted for merely existing, so a
-    // copy cut short must never carry its name.
+    // Temp sibling: the backup is trusted for existing, so a cut copy never
+    // carries its name.
     let temp = layouts_path.with_extension(LAYOUTS_BACKUP_TEMP_EXTENSION);
     let copied = std::fs::copy(layouts_path, &temp)
         .and_then(|_| std::fs::OpenOptions::new().write(true).open(&temp))

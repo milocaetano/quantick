@@ -1,14 +1,9 @@
 //! `indicators-state.toml` — the active indicator set, persisted.
 //!
-//! Same discipline as the drawing presets store: a versioned TOML next to
-//! the config (override with `QUANTICK_INDICATORS_STATE`), loaded once at
-//! startup, written debounced after changes (add/remove/hide/inputs —
-//! rare, event-driven work, never on the frame path). Scripts are *files*:
-//! the state references them by library name, embedded built-ins by kind,
-//! so the file survives script edits and never embeds stale source text.
-//!
-//! An unknown version or unreadable file starts empty and says so —
-//! half-reading a state file would resurrect half a workspace.
+//! A versioned TOML (override with `QUANTICK_INDICATORS_STATE`), loaded once
+//! at startup. Scripts are referenced by library name, built-ins by kind, so
+//! no source text is embedded. An unknown version or unreadable file starts
+//! empty and says so, never half-read.
 
 use serde::{Deserialize, Serialize};
 
@@ -16,7 +11,7 @@ use quantick_indicators::{InputValue, Rgba8, SourceId};
 
 use quantick_chart::indicator_style::PlotOverride;
 
-/// The file's name inside the durable cockpit home. See [`crate::store_home`].
+/// In the durable cockpit home.
 pub const STATE_FILE: &str = "indicators-state.toml";
 /// Bumped on breaking layout changes; unknown versions start empty.
 const FORMAT_VERSION: u32 = 1;
@@ -46,9 +41,8 @@ impl SavedInputExt for SavedInput {
         }
     }
 
-    /// Back to a runtime value. An unknown source name yields `None` — the
-    /// worker then falls back to that input's declared default, which is
-    /// the honest recovery for a file edited by hand.
+    /// An unknown source name yields `None`: the worker falls back to the
+    /// input's declared default.
     fn to_value(&self) -> Option<InputValue> {
         Some(match self {
             SavedInput::Int(v) => InputValue::Int(*v),
@@ -92,8 +86,7 @@ struct StateFile {
     indicators: Vec<SavedIndicator>,
 }
 
-/// Parse an indicator-state file, reporting why it is not one. The gate a
-/// bundle section goes through — see [`crate::workspace_bundle`].
+/// The bundle section gate: why `text` is not an indicator-state file.
 pub fn validate(text: &str) -> Result<(), String> {
     let file: StateFile = toml::from_str(text).map_err(|error| error.to_string())?;
     if file.version == FORMAT_VERSION {
@@ -142,11 +135,8 @@ pub fn load(path: &std::path::Path) -> Vec<SavedIndicator> {
     }
 }
 
-/// Write the saved set (the debounced end of the save path).
-///
-/// Since layouts took over the file the app reads it once, to migrate, and
-/// never writes it again; the migration tests, here and in the window, write
-/// it to prove the migration.
+/// Write the saved set. The app only reads this file (to migrate into
+/// layouts); migration tests write it.
 pub fn save(path: &std::path::Path, indicators: &[SavedIndicator]) {
     if quantick_workspace::write_refusal::guard_write(path).is_err() {
         return;
@@ -157,10 +147,7 @@ pub fn save(path: &std::path::Path, indicators: &[SavedIndicator]) {
     };
     match toml::to_string_pretty(&file) {
         Ok(text) => {
-            // Temp sibling + rename: `fs::write` truncates first, so a crash
-            // or a power loss mid-write left a half file, and `load` then
-            // reports it unreadable and starts empty — the whole workspace
-            // gone rather than one stale entry.
+            // Temp sibling + rename, so a crash never leaves a half file.
             let temp = path.with_extension("toml.tmp");
             let written = std::fs::write(&temp, text).and_then(|()| std::fs::rename(&temp, path));
             if let Err(error) = written {

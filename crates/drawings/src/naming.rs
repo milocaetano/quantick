@@ -1,17 +1,15 @@
-//! Every mark this store holds answers to a name: the trader's own, or the
-//! one it got when placed, pasted or cleared — `zone-1`, `line-2`
-//! ([`quantick_workspace::drawing_names`]). The store reads its market's
-//! floors from the market store ([`Drawings::reserve_names`]) so a mark on
-//! one chart is not named like another chart's.
+//! Every mark answers to a name: the trader's own, or a generated one
+//! (`zone-1`, [`quantick_workspace::drawing_names`]). The store reads its
+//! market's floors ([`Drawings::reserve_names`]) so no two charts' marks
+//! share a name.
 
 use crate::{Drawing, Drawings, ToolCatalog};
 use quantick_workspace::drawing_names::{self, NameFloors};
 use quantick_workspace::market_settings::MarketKey;
 
 impl<T: ToolCatalog> Drawings<T> {
-    /// Never name a mark at or below `floors`: the generated numbers
-    /// `market`'s store already uses. Floors rise while the store holds one
-    /// market, and start over when it holds another.
+    /// Never name a mark at or below `floors`, the numbers `market` already
+    /// uses. Floors rise while the store holds one market, reset on another.
     pub fn reserve_names(&mut self, market: &MarketKey, floors: &NameFloors) {
         if self.name_market.as_ref() != Some(market) {
             self.name_floors.clear();

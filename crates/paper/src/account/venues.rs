@@ -1,11 +1,9 @@
 //! The two venues an account can route to, and which one orders go to.
 //!
 //! The simulator is always there. A broker venue is attached when a broker
-//! route is armed, and stays attached — *parked* — after the route goes back
-//! to the simulator while it still holds a position or orders, so their
-//! plates never leave the chart. Everything that reads "the venue" reads the
-//! one orders go to, through `Deref`, so the money path did not learn a
-//! second word for it.
+//! route is armed and stays *parked* after the route returns to the simulator
+//! while it still holds a position or orders. Everything that reads "the
+//! venue" reads the one orders go to, through `Deref`.
 
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
@@ -26,26 +24,21 @@ use crate::route::Route;
 /// a practice fill and a broker fill never share a file.
 pub use crate::report::journals::BROKER_TRADES_FOLDER;
 
-/// The simulator, and a broker venue when one is attached.
 pub(crate) struct Venues {
     sim: Box<dyn TradingVenue>,
     broker: Option<Guarded>,
 }
 
-/// An attached broker venue and whether orders are routed to it.
-///
-/// Parked (not routed) it still answers every read and every write that only
-/// takes risk off - a close, a cancel, a protective price - but refuses a new
-/// entry: the trader chose the simulator, and a press must never open a
-/// broker position they no longer see as the route.
+/// An attached broker venue and whether orders are routed to it. Parked, it
+/// still serves reads and risk-reducing writes (close, cancel, protective
+/// price) but refuses a new entry: the trader chose the simulator.
 pub(crate) struct Guarded {
     venue: Box<dyn BrokerVenue>,
     routed: bool,
     /// The route is reconnecting: every write is refused in its words.
     held: bool,
-    /// What the route must hear about the link and the account, from
-    /// whichever call drained it - a print drains the venue too - until
-    /// [`PaperAccount::poll_broker`] hands it over.
+    /// What the route must hear about the link and the account, from whichever
+    /// call drained it, until [`PaperAccount::poll_broker`] hands it over.
     for_route: Vec<VenueNotice>,
 }
 
@@ -97,13 +90,10 @@ impl Venues {
         &**self
     }
 
-    /// The venue orders go to.
     pub(crate) fn active_mut(&mut self) -> &mut dyn TradingVenue {
         &mut **self
     }
 
-    /// Whether the broker venue is the one shown and written to: routed, or
-    /// parked while it still holds something.
     fn broker_shown(&self) -> bool {
         self.broker
             .as_ref()
@@ -272,8 +262,7 @@ impl PaperAccount {
         }
     }
 
-    /// Refuse every write to the attached broker venue while `held`: the
-    /// route is reconnecting.
+    /// Refuse every write to the attached broker venue while `held` (reconnecting).
     pub fn hold_broker(&mut self, held: bool) {
         if let Some(broker) = self.venue.broker.as_mut() {
             broker.held = held;
@@ -303,7 +292,6 @@ impl PaperAccount {
             .map(|broker| broker.venue.as_ref())
     }
 
-    /// The attached broker venue, to act on.
     pub(super) fn venue_broker_mut(&mut self) -> Option<&mut (dyn BrokerVenue + 'static)> {
         self.venue
             .broker
@@ -312,8 +300,7 @@ impl PaperAccount {
     }
 
     /// The number a plate wears for `owner`: the broker's ticket while the
-    /// broker venue is shown and has one, else `None` (the plate keeps the
-    /// account's own `#n`).
+    /// venue is shown and has one, else `None` (the account's own `#n`).
     #[must_use]
     pub fn venue_ref(&self, owner: quantick_trading::BracketTarget) -> Option<u64> {
         let broker = self.broker().filter(|_| self.broker_shown())?;
@@ -323,8 +310,7 @@ impl PaperAccount {
         }
     }
 
-    /// The id a working order's plate shows: the broker's ticket once it
-    /// has one, else the account's own number.
+    /// The id a working order's plate shows: the broker's ticket, else the account's.
     #[must_use]
     pub fn plate_id(&self, id: OrderId) -> u64 {
         self.venue_ref(quantick_trading::BracketTarget::Order(id))
@@ -368,8 +354,7 @@ impl PaperAccount {
     }
 
     /// Whose orders the account shows and labels now: the simulator, or the
-    /// broker venue (routed, or parked with exposure) in its own word for
-    /// the account.
+    /// shown broker venue in its own word for the account.
     #[must_use]
     pub fn route_kind(&self) -> Route {
         if !self.broker_shown() {
@@ -380,9 +365,8 @@ impl PaperAccount {
             .map_or(Route::Real, |facts| Route::of_mode(facts.trade_mode))
     }
 
-    /// Why an entry is refused now on the broker shown, if one is: parked
-    /// exposure the trader left there, or the routed venue's own block. The
-    /// toolbar and the ticket read this one answer.
+    /// Why an entry is refused now on the broker shown, if one is (parked exposure
+    /// or the routed venue's block); the toolbar and the ticket read this one answer.
     #[must_use]
     pub fn entry_block(&self) -> Option<&'static str> {
         let broker = self.broker()?;
@@ -395,8 +379,7 @@ impl PaperAccount {
         broker.entry_block()
     }
 
-    /// Whether an entry button may be pressed: a price to trade against and
-    /// no broker block.
+    /// Whether an entry button may be pressed: a price and no broker block.
     #[must_use]
     pub fn entry_ready(&self) -> bool {
         self.ready() && self.entry_block().is_none()
@@ -428,9 +411,8 @@ impl PaperAccount {
         }
     }
 
-    /// Drain what the attached broker said, routed or parked, hand it the
-    /// time `now_ms` (a silent link is declared lost there), and return its
-    /// notices for the route to read.
+    /// Drain the attached broker, routed or parked, hand it `now_ms` (a silent link
+    /// is declared lost there), and return its notices for the route.
     pub fn poll_broker(&mut self, now_ms: i64) -> Vec<VenueNotice> {
         let route = self.route_kind();
         let Some(guarded) = self.venue.broker.as_mut() else {
@@ -445,9 +427,8 @@ impl PaperAccount {
         if route.is_broker() {
             self.handle_events_from(events, route);
         } else {
-            // Parked: its closes still belong in the broker's journal, its
-            // refusals and notices in the log, and nothing it says may reach
-            // the simulator's bot buffer.
+            // Parked: closes still go to the broker's journal and refusals and
+            // notices to the log; nothing may reach the simulator's bot buffer.
             for event in events {
                 super::broker_log::log_broker_event(&event, "parked", &self.symbol);
                 if let VenueEvent::Closed {
@@ -463,8 +444,7 @@ impl PaperAccount {
         notices
     }
 
-    /// The folder broker round trips go to: `real-trades` beside the paper
-    /// trades folder.
+    /// The folder broker round trips go to: `real-trades` beside the paper one.
     #[must_use]
     pub fn broker_trades_dir(&self) -> PathBuf {
         crate::report::journals::broker_dir(&self.dir)
@@ -476,9 +456,8 @@ impl PaperAccount {
             .chain(self.broker_journal.path.iter())
     }
 
-    /// Price the simulator's fills with `costs` from the next print on: the
-    /// host's `symbol_costs` for this symbol, free where it declares none. A
-    /// broker route charges its own fees and is never told.
+    /// Price the simulator's fills with `costs` from the next print on (free where
+    /// the host declares none); a broker route charges its own fees.
     pub fn set_fill_costs(&mut self, costs: FillCosts) {
         self.venue.sim.set_fill_costs(costs);
     }
@@ -506,8 +485,7 @@ impl PaperAccount {
         }
     }
 
-    /// Append one broker round trip to its own journal. Returns whether the
-    /// write landed.
+    /// Append one broker round trip to its own journal; returns whether it landed.
     pub(super) fn journal_broker(&mut self, trade: &ClosedTrade, mode: TradeMode) -> bool {
         if self.symbol.is_empty() {
             return false;

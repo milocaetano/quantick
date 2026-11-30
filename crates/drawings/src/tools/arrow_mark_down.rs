@@ -37,15 +37,9 @@ impl MarkTool for ArrowMarkDown {
     fn required_points(&self) -> usize {
         1
     }
-    /// `S` for sell, matching `B` for buy on its twin — deliberately *not*
-    /// `Shift+B`, which sends a simulated buy at market. Arming a drawing
-    /// tool must never share a chord with an order: the rail reads its keys
-    /// with `key_pressed`, which does not consume them, so a shared chord
-    /// fires both and one stray keystroke both trades and arms a tool.
-    ///
-    /// The pairing that survives is one letter per side, with the modifier
-    /// deciding mark-or-order: `B`/`S` mark, `Shift+B`/`Shift+S` trade. A
-    /// missed shift then costs a drawing, never an order.
+    /// `S` for sell, matching `B` on its twin, and deliberately *not* `Shift+B`, which buys at
+    /// market: the rail reads keys with `key_pressed`, which does not consume them, so a shared
+    /// chord would both trade and arm. `B`/`S` mark, `Shift+B`/`Shift+S` trade.
     fn shortcut(&self) -> Option<ToolShortcut> {
         Some(ToolShortcut {
             key: 'S',

@@ -1,15 +1,9 @@
 //! One answer per symbol to "is this chart being fed, and what is it waiting
 //! on?", read by every surface that says so: the header's chip and slot, the
 //! overlay over an empty pane and the status word. The clock is told, never
-//! read, so every threshold below is a table in the tests.
-//!
-//! The rule the trader set: messages about the connection look like a platform
-//! bug when they flicker. So a short blip shows nothing, and offline **latches**:
-//! once the stall has fired the state holds until data arrives, a hand presses
-//! Reconnect, or the transport has stayed up for [`CONNECTED_HOLD_MS`], whatever
-//! the feed's automatic retries do in between. A print answers the report it
-//! arrived under for good: only a new report can latch again, so a thin tape
-//! cannot bounce the words through its gaps.
+//! read, so every threshold below is a table in the tests. A short blip shows
+//! nothing, and offline **latches** until data arrives, a hand presses
+//! Reconnect, or the transport stays up for [`CONNECTED_HOLD_MS`].
 
 use quantick_orderflow::engine::CaptureStatus;
 
@@ -26,18 +20,15 @@ pub const SLOT_HOLD_MS: i64 = 500;
 /// How long the attempt a press started is shown, however fast it fails.
 pub const PRESS_HOLD_MS: i64 = 1_000;
 /// How long a transport must stay up, unbroken, to clear the offline latch on
-/// its own: a flapping feed never gets there, a closed market after a reconnect
-/// does and reaches its true word.
+/// its own: a flapping feed never gets there.
 pub const CONNECTED_HOLD_MS: i64 = 10_000;
 /// How long after a print the data still counts as flowing, whatever a report
 /// that arrives meanwhile says.
 pub const DATA_FLOWING_MS: i64 = 2_000;
-/// How long each step of the attempt's `.` `..` `...` lasts: the one sign,
-/// besides the logo, that the attempt is doing something.
+/// How long each step of the attempt's `.` `..` `...` lasts.
 pub const ATTEMPT_DOT_MS: i64 = 500;
-/// How long a print keeps answering the report standing over it. Longer than
-/// any thin tape's gap, short enough that a feed which died after that print
-/// is called offline rather than live for hours.
+/// How long a print keeps answering the report standing over it: longer than
+/// any thin tape's gap, short of calling a dead feed live for hours.
 pub const REPORT_ANSWER_MS: i64 = 60_000;
 /// How often a tab nobody is looking at is observed. The one on screen is
 /// observed every frame.
@@ -61,8 +52,7 @@ pub enum Transport {
 pub enum Verdict<'a> {
     /// Nothing beyond what the transport says.
     None,
-    /// Broken: the budget ran out, or the provider named a reason (its words
-    /// are carried only in that second case).
+    /// Broken: the budget ran out, or the provider named a reason.
     Failed { provider_says: Option<&'a str> },
     /// A connected transport with nothing coming down it.
     Quiet,
@@ -92,8 +82,7 @@ pub struct LinkFacts {
     pub quiet: bool,
     /// A print arrived within [`DATA_FLOWING_MS`].
     pub data_flowing: bool,
-    /// A print arrived after the report now standing: that report has been
-    /// answered, and the gap to the next print does not bring it back.
+    /// A print arrived after the report now standing, which stays answered.
     pub report_superseded: bool,
     /// A press's minimum attempt is still running.
     pub press_holding: bool,
@@ -103,14 +92,10 @@ pub struct LinkFacts {
 
 /// The next link, from the last one and this frame's facts.
 ///
-/// Data outranks every report: prints arriving are the answer to the question,
-/// and a report they answered stays answered, whatever the transport still says
-/// about it, until another one replaces it.
-/// Three things leave [`Link::Offline`]: a press (a respawned session, which
-/// holds), data, and a transport that has stayed up for [`CONNECTED_HOLD_MS`].
-/// An automatic retry changes `transport` or the notice behind `failed` on every
-/// tick, and none of that moves it, which is what stops the words bouncing while
-/// the feed's own loop runs.
+/// Data outranks every report, and a report a print answered stays answered
+/// until another replaces it. Three things leave [`Link::Offline`]: a press
+/// (a respawned session, which holds), data, and a transport up for
+/// [`CONNECTED_HOLD_MS`]. Automatic retries never move it, so the words do not bounce.
 #[must_use]
 pub fn next_link(previous: Link, facts: LinkFacts) -> Link {
     if !facts.has_transport {
@@ -280,7 +265,6 @@ pub struct ConnectionFacts<'a> {
     pub fraction: Option<f32>,
 }
 
-/// One chip dot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Dot {
     pub name: &'static str,
@@ -317,8 +301,7 @@ pub struct StatusWord {
     pub reconnect: bool,
 }
 
-/// The frame-to-frame memory behind [`ConnectionState`]. One per tab, which is
-/// one symbol.
+/// The frame-to-frame memory behind [`ConnectionState`], one per tab (one symbol).
 #[derive(Debug, Clone)]
 pub struct ConnectionTracker {
     symbol: String,
@@ -365,7 +348,6 @@ impl Default for ConnectionTracker {
 }
 
 impl ConnectionTracker {
-    /// A tracker that has seen nothing.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -670,11 +652,9 @@ impl ConnectionTracker {
     }
 
     /// Whether the overlay takes the whole canvas as of the last
-    /// [`Self::observe`]: it is up and not one pane holds a bar, so there is no
-    /// chart to keep in view and no pane's frame, header or band is drawn across
-    /// the logo. The first bar anywhere, or the overlay going down, hands the
-    /// canvas back to the panes. Read at the observed instant, so the canvas and
-    /// the overlay drawn on the same frame never disagree about it.
+    /// [`Self::observe`]: it is up and not one pane holds a bar, so no pane's
+    /// frame, header or band is drawn across the logo. Read at the observed
+    /// instant, so the canvas and the overlay on the same frame never disagree.
     #[must_use]
     pub fn overlay_owns_canvas(&self) -> bool {
         !self.any_bars && self.observed_ms.is_some_and(|now| self.overlay_up(now))
@@ -761,9 +741,8 @@ impl ConnectionTracker {
     }
 
     /// The one muted line in the empty part of a tape with nothing coming: the
-    /// overlay's headline and no more (§8.1 of the design model). `None` while
-    /// the link says something is, or may be, coming. Reads the link as it is
-    /// spoken, so a blip keeps these words as it keeps the overlay's.
+    /// overlay's headline and no more. `None` while the link says something is,
+    /// or may be, coming. Reads the link as spoken, so a blip keeps these words.
     #[must_use]
     pub fn seam_line(&self, symbol: &str, now_ms: i64) -> Option<String> {
         let verb = match self.spoken_link(now_ms)? {
@@ -812,9 +791,8 @@ impl ConnectionTracker {
         }
     }
 
-    /// The header chip's three dots, or `None` while every stream is well:
-    /// nothing is drawn then, and nothing is drawn for a source with no streams
-    /// or a session still settling.
+    /// The header chip's three dots, or `None` while every stream is well, for a
+    /// source with no streams, or while a session settles.
     #[must_use]
     pub fn chip(&self) -> Option<[Dot; 3]> {
         let state = self.state;

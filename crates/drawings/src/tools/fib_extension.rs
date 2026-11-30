@@ -32,16 +32,8 @@ impl MarkTool for FibExtension {
     fn icon_letter(&self) -> Option<super::IconLetter> {
         Some(fib::FIB_EXTENSION_LETTER)
     }
-    /// No key is named here, and that is deliberate: this tool gave up
-    /// `Shift+F` because that key flattens the position (see
-    /// [`Self::shortcut`]). The tooltip went on advertising it long after,
-    /// which told the trader to press the one key that closes their position
-    /// to reach a drawing tool.
-    ///
-    /// It does name the icon's letter. The registry calls this tool
-    /// *extension* and the icon says `P`, for the projection it draws; a
-    /// trader who has not met the pair yet meets them here, in the one place
-    /// they go to ask what a button is.
+    /// No key is named: `Shift+F` flattens the position (see [`Self::shortcut`]). It names the
+    /// icon's letter, `P` for the projection, since the registry calls the tool *extension*.
     fn hover_text(&self) -> &'static str {
         "Fib extension (P for projection) - drag the leg"
     }
@@ -54,19 +46,14 @@ impl MarkTool for FibExtension {
     fn required_points(&self) -> usize {
         FibKind::Extension.required_points()
     }
-    /// Two for every new extension, three for one saved before the gesture
-    /// lost its separate origin — that one keeps projecting from it.
+    /// Two for every new extension, three for a legacy one that keeps projecting from its
+    /// saved origin.
     fn accepts_points(&self, count: usize) -> bool {
         FibKind::Extension.accepts_points(count)
     }
-    /// No key of its own, and that is the fix rather than the omission.
-    ///
-    /// It used to be `Shift+F`, which is also *flatten* — close the position
-    /// and cancel every working order. The rail reads its shortcuts with
-    /// `key_pressed`, which does not consume them, so reaching for this tool
-    /// also flattened, and reaching for flatten also armed a Fib. The rail's
-    /// family flyout already reaches this tool in two clicks; an order key is
-    /// not something a drawing tool may share.
+    /// No key of its own: `Shift+F` is also *flatten*, and the rail reads shortcuts with
+    /// `key_pressed`, which does not consume them. An order key is not something a drawing
+    /// tool may share; the family flyout reaches it in two clicks.
     fn shortcut(&self) -> Option<ToolShortcut> {
         None
     }

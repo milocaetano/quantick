@@ -30,14 +30,12 @@ pub type AggressorSide = Side;
 pub struct LiquidityRun {
     /// Synchronization generation. Runs never cross a generation boundary.
     pub generation: u64,
-    /// Bid or ask liquidity.
     pub side: RestingSide,
     /// Inclusive lower edge of the exact Decimal price bucket.
     pub price_bucket: Decimal,
     /// Sum of displayed quantities inside the bucket when this run opened.
-    /// The live total may drift within the ±10% churn-merge band before a new
-    /// run is cut (see `quantity_diverged`); the tolerance is a deliberate,
-    /// disclosed granularity choice, not a silent patch.
+    /// The live total may drift within the ±10% churn-merge band before a new run is
+    /// cut (see `quantity_diverged`): a deliberate, disclosed granularity choice.
     pub quantity: Decimal,
     /// Exchange timestamp at which this value became observable.
     pub start_ms: i64,
@@ -45,19 +43,14 @@ pub struct LiquidityRun {
     pub end_ms: Option<i64>,
     /// The run ended because its level slid off the far end of a ladder that
     /// shows a fixed number of levels ([`BookCoverage::Window`]). That is the
-    /// end of the observation, not a reduction: the venue stopped reporting
-    /// the level, and what rests there afterwards is unknown.
+    /// end of the observation, not a reduction: what rests there afterwards is unknown.
     pub left_view: bool,
 }
 
 /// How old the newest mark on the tape is — or that there is no mark at all.
 ///
-/// Two states, kept apart because they are different sentences. "The last
-/// print was six seconds ago" sends the reader looking for a bubble that is
-/// on screen; "nothing has printed in the ninety seconds I have been watching"
-/// tells them there is nothing to find. Collapsing them into one number made
-/// the second case say the first, which is the case a market opened during a
-/// lull actually lands in.
+/// Kept apart because "the last print was six seconds ago" and "nothing has printed
+/// in the ninety seconds I have been watching" send the reader to different places.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TapeAge {
     /// A print exists, and it sits this far behind the lane's right edge.
@@ -69,13 +62,9 @@ pub enum TapeAge {
 /// One aggressive execution retained independently from the resting book.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Aggression {
-    /// Aggregate-trade id.
     pub agg_id: u64,
-    /// Exchange trade timestamp.
     pub timestamp_ms: i64,
-    /// Exact execution price.
     pub price: Decimal,
-    /// Exact executed quantity.
     pub quantity: Decimal,
     /// Taker side.
     pub side: AggressorSide,
@@ -116,7 +105,6 @@ pub enum HistoryStatus {
     Empty,
     /// A snapshot/delta generation is continuous.
     Synced {
-        /// Active generation.
         generation: u64,
         /// Last update id held by the order book.
         last_update_id: Option<u64>,
@@ -145,13 +133,11 @@ pub struct HistoryCounters {
     pub deltas_stale: u64,
     /// Continuity gaps opened.
     pub gaps: u64,
-    /// RLE runs created.
     pub runs_created: u64,
     /// RLE runs finalized.
     pub runs_closed: u64,
     /// Finalized runs removed by retention or capacity.
     pub runs_evicted: u64,
-    /// Aggressions accepted.
     pub aggressions_recorded: u64,
     /// Aggressions removed by retention or capacity.
     pub aggressions_evicted: u64,
@@ -166,7 +152,6 @@ pub struct GroupingReset {
     pub current: Decimal,
     /// Finalized and active runs discarded.
     pub dropped_runs: usize,
-    /// Aggressions discarded.
     pub dropped_aggressions: usize,
 }
 
@@ -181,14 +166,12 @@ pub enum HistoryError {
     BackwardsTimestamp {
         /// Last accepted book timestamp.
         last_ms: i64,
-        /// Timestamp supplied by the caller.
         got_ms: i64,
     },
     /// Every replacement snapshot must use a strictly newer generation.
     GenerationNotAdvanced {
         /// Last installed generation.
         previous: u64,
-        /// Generation supplied by the caller.
         got: u64,
     },
     /// Price bucket width must be strictly positive.
@@ -257,8 +240,7 @@ type LevelKey = (SideKey, Decimal);
 /// A run changes only when the *aggregated bucket total* changes meaningfully
 /// (more than ~10% relative, or a level appearing/vanishing — see
 /// `quantity_diverged`); smaller churn is absorbed into the open run, whose
-/// recorded quantity stays the value observed when it opened. Moving quantity
-/// between exchange levels inside one bucket therefore does not create noise.
+/// recorded quantity stays the value observed when it opened.
 /// Closed runs are bounded; active levels are retained separately so a
 /// capacity limit can never corrupt the current book view.
 #[derive(Debug, Clone)]
@@ -270,16 +252,11 @@ pub struct LiquidityHistory {
     latest_book_ms: Option<i64>,
     /// Most recent accepted print timestamp.
     ///
-    /// The tape's own clock. It exists because the live edge used to be read
-    /// off the *book*, so a feed that streams trades and no depth — MetaTrader
-    /// without market depth, a recorded replay — reported no live edge at all
-    /// and therefore had no tape, in any configuration. A tape drawn from
-    /// prints is anchored by prints.
+    /// The tape's own clock, so a feed that streams trades and no depth still has a
+    /// live edge: a tape drawn from prints is anchored by prints.
     latest_print_ms: Option<i64>,
     /// First instant any stream reached this history — the zero an
-    /// observation window is measured from when the tape has no print of its
-    /// own to be late. Without it a chart opened into a quiet stretch can say
-    /// nothing at all about why its tape is empty.
+    /// observation window is measured from when the tape has no print of its own.
     first_stream_ms: Option<i64>,
     opening_bursts: RecordedOpenings,
     /// The newest timestamp among the prints retention or a cap has evicted:
@@ -293,11 +270,9 @@ pub struct LiquidityHistory {
     aggressions: VecDeque<Aggression>,
     /// Index-aligned with `aggressions`: the newest timestamp among that
     /// print and every print recorded before it. Non-decreasing even where
-    /// the tape is not, so [`Self::aggressions_since`] can bisect it; an
-    /// evicted print only ever makes an entry larger than the retained
-    /// prints alone would, which can make a cut walk more, never less. Eight
-    /// bytes a print (800 KB at the 100,000-print cap), left out of
-    /// `approximate_history_bytes` so the byte cap evicts exactly as before.
+    /// the tape is not, so [`Self::aggressions_since`] can bisect it. Eight bytes a
+    /// print; an evicted print can only make a cut walk more, never less. Left out of
+    /// `approximate_history_bytes` so the byte cap is unaffected.
     aggression_max_ms: VecDeque<i64>,
     scale: SessionScale,
     summary_scale: SummaryScale,
@@ -305,11 +280,9 @@ pub struct LiquidityHistory {
     gaps: VecDeque<CoverageGap>,
     pending_gap: Option<usize>,
     counters: HistoryCounters,
-    /// The book's best bid and ask over time ([`BboTrail`]). Its bytes
-    /// ([`BboTrail::approximate_bytes`]) are left out of
-    /// `approximate_history_bytes`, like `aggression_max_ms`, so the byte cap
-    /// evicts exactly as it did before the trail, switch on or off; retention
-    /// and the cap prune it beside the runs.
+    /// The book's best bid and ask over time ([`BboTrail`]). Its bytes are left out of
+    /// `approximate_history_bytes`, like `aggression_max_ms`; retention and the cap
+    /// prune it beside the runs.
     bbo: BboTrail,
 }
 
@@ -343,7 +316,6 @@ impl LiquidityHistory {
         }
     }
 
-    /// Sanitized immutable configuration.
     #[must_use]
     pub fn config(&self) -> &HeatmapConfig {
         &self.config
@@ -363,9 +335,8 @@ impl LiquidityHistory {
             });
         }
         // A new clustering window changes what "one cluster" means, so the
-        // session scale restarts from the prints still retained — the honest
-        // best effort, since evicted prints cannot be replayed. Every other
-        // setting leaves the scale alone: it is an accumulation, not a view.
+        // session scale restarts from the prints still retained (evicted prints cannot
+        // be replayed). Other settings leave the scale alone: it is an accumulation.
         if next.bubble_cluster_ms != self.config.bubble_cluster_ms {
             let mut scale = SessionScale::new(next.price_grouping, next.bubble_cluster_ms);
             for trade in &self.aggressions {
@@ -382,7 +353,6 @@ impl LiquidityHistory {
         Ok(())
     }
 
-    /// Current deterministic order book.
     #[must_use]
     pub fn book(&self) -> &OrderBook {
         &self.book
@@ -410,7 +380,6 @@ impl LiquidityHistory {
         }
     }
 
-    /// Current counters.
     #[must_use]
     pub fn counters(&self) -> HistoryCounters {
         self.counters
@@ -430,9 +399,7 @@ impl LiquidityHistory {
 
     /// Most recent accepted print timestamp.
     ///
-    /// Kept beside [`latest_book_ms`](Self::latest_book_ms) rather than folded
-    /// into [`latest_ms`](Self::latest_ms) so a caller can tell which of the
-    /// two clocks moved.
+    /// Separate from [`latest_ms`](Self::latest_ms) so a caller can tell which clock moved.
     #[must_use]
     pub fn latest_print_ms(&self) -> Option<i64> {
         self.latest_print_ms
@@ -440,9 +407,7 @@ impl LiquidityHistory {
 
     /// The newest instant any recorded stream has reached — book or tape.
     ///
-    /// What the live edge is measured from. Reading it off the book alone was
-    /// the bug: the two streams are independent sources of "now", and a chart
-    /// fed by only one of them still has a now.
+    /// What the live edge is measured from: a chart fed by only one stream still has a now.
     #[must_use]
     pub fn latest_ms(&self) -> Option<i64> {
         match (self.latest_book_ms, self.latest_print_ms) {
@@ -453,28 +418,14 @@ impl LiquidityHistory {
 
     /// How far the newest print sits behind the instant the chart calls now.
     ///
-    /// The live lane's right edge is [`latest_ms`](Self::latest_ms), the newer
-    /// of two independent clocks, and the aggression bubbles are placed by the
-    /// print clock alone. So whenever the book runs ahead of the tape the
-    /// newest bubble lands this far *left* of the edge, and once the gap
-    /// exceeds the lane's window there is no bubble on the tape at all — the
-    /// prints are still on the chart, drawn in their bar's slot, but the tape
-    /// looks empty and says nothing about why.
+    /// The live lane's right edge is [`latest_ms`](Self::latest_ms), the newer of two
+    /// independent clocks, while bubbles are placed by the print clock alone; once this
+    /// gap exceeds the lane's window the tape looks empty. A quiet market and a delivery
+    /// backlog both produce it, so it is reported rather than smoothed away. `None` when
+    /// the two clocks agree or one has yet to move.
     ///
-    /// Two very different things produce it, and the chart cannot tell them
-    /// apart from here: a market that has not printed for a while (honest and
-    /// worth showing), and a delivery backlog between the venue and this
-    /// process (a defect, and worth showing more). Either way the trader is
-    /// reading marks that are this old, so the number is reported rather than
-    /// smoothed away. `None` when the two clocks agree or one of them has yet
-    /// to move.
-    ///
-    /// It is a distance between two *venue* clocks, never staleness against
-    /// this machine's. A session that dies stops both, so this figure freezes
-    /// where it was instead of growing — which is right for the lane's
-    /// geometry, and is why "is anything still arriving" is a different
-    /// question with a different answer (`Tab::tape_age_at`, which is handed
-    /// wall clock on purpose).
+    /// A distance between two *venue* clocks, never staleness against this machine's: a
+    /// dead session freezes it (`Tab::tape_age_at` answers whether anything still arrives).
     #[must_use]
     pub fn tape_age(&self) -> Option<TapeAge> {
         let book = self.latest_book_ms?;
@@ -483,11 +434,8 @@ impl LiquidityHistory {
                 .checked_sub(print_ms)
                 .filter(|age| *age > 0)
                 .map(TapeAge::Behind),
-            // A book streaming and not one print: the tape is empty and the
-            // only honest measure left is how long it has been watched. This
-            // is not the rare case it looks like — every restart and every
-            // symbol switch enters it, and a chart opened during a lull can
-            // sit here for minutes with an empty tape to explain.
+            // A book streaming and not one print: the only honest measure left is how
+            // long the tape has been watched. Every restart and symbol switch lands here.
             None => self
                 .first_stream_ms
                 .and_then(|start| book.checked_sub(start))
@@ -512,9 +460,8 @@ impl LiquidityHistory {
     }
 
     /// Oldest timestamp still renderable under the configured retention
-    /// window. Long-lived archived runs keep their original metadata; callers
-    /// clip them to this floor instead of rewriting the full archive on every
-    /// depth update.
+    /// window. Archived runs keep their original metadata; callers clip them to this
+    /// floor instead of rewriting the archive on every depth update.
     #[must_use]
     pub fn retention_start_ms(&self) -> Option<i64> {
         self.latest_book_ms
@@ -571,7 +518,6 @@ impl LiquidityHistory {
 
     /// Runs intersecting `[start_ms, end_ms)` after applying the retention
     /// floor.
-    ///
     /// Closed runs are appended in non-decreasing end-time order, so a binary
     /// search skips history that ended before the visible chart window. Active
     /// runs are always checked because they have no final end timestamp yet.
@@ -618,14 +564,9 @@ impl LiquidityHistory {
     /// Retained aggressive executions from the first one a caller cutting at
     /// `from_ms` must look at: every print at or after `from_ms` is in it, and
     /// the caller still filters by time.
-    ///
-    /// It starts at the first print whose running newest timestamp reaches
-    /// `from_ms`, found by bisection: every print before it is older than the
-    /// cut *and* older than every print before it, so none of them can belong
-    /// to the cut. The tape is only almost in time order, and this is why a
-    /// print delivered late can neither hide a print behind it nor turn the
-    /// bisection off — it just rides along, and the caller's time test drops
-    /// it. A per-frame cut costs what it keeps, not what is retained.
+    /// It starts at the first print whose running newest timestamp reaches `from_ms`
+    /// (bisection), so a late-delivered print can neither hide one behind it nor turn the
+    /// bisection off. A per-frame cut costs what it keeps, not what is retained.
     pub fn aggressions_since(&self, from_ms: i64) -> impl Iterator<Item = &Aggression> {
         let start = self
             .aggression_max_ms
@@ -633,7 +574,6 @@ impl LiquidityHistory {
         self.aggressions.range(start..)
     }
 
-    /// How many aggressive executions are retained.
     #[must_use]
     pub fn aggression_count(&self) -> usize {
         self.aggressions.len()
@@ -641,10 +581,9 @@ impl LiquidityHistory {
 
     /// Quantity that maps to a full-size bubble, on the session print scale.
     ///
-    /// The automatic modes read the scale accumulated since the session (or
-    /// the last structural reset) began — see [`SessionScale`] for why the
-    /// answer deliberately ignores the viewport and retention alike. `Fixed`
-    /// reads the quantity the user pinned.
+    /// The automatic modes read the scale accumulated since the session (or last
+    /// structural reset) began, ignoring viewport and retention ([`SessionScale`]).
+    /// `Fixed` reads the quantity the user pinned.
     #[must_use]
     pub fn bubble_size_reference(&self) -> Decimal {
         match self.config.bubbles.size_reference {
@@ -659,10 +598,7 @@ impl LiquidityHistory {
     }
 
     /// Quantity that maps to a full-size summary pie, on the session scale of
-    /// per-minute level totals — see [`SummaryScale`] for why a pie is
-    /// measured against the busiest minute rather than against whatever pies
-    /// happen to be on screen. `Fixed` reads the pinned quantity, exactly as
-    /// the print scale does.
+    /// per-minute level totals (see [`SummaryScale`]); `Fixed` reads the pinned quantity.
     #[must_use]
     pub fn bubble_summary_reference(&self) -> Decimal {
         match self.config.bubbles.size_reference {
@@ -1119,9 +1055,8 @@ impl LiquidityHistory {
 
 /// Whether a bucket's displayed quantity moved enough from its open run's value
 /// to warrant a new run. A relative threshold collapses the book's constant
-/// small churn into stable bands — one run per meaningful change, not one per
-/// depth update. That churn is both the dominant projection cost and the
-/// "mosaic" look on a dense book; a stable wall now stays a single band.
+/// small churn into stable bands: one run per meaningful change, not per depth update,
+/// which is both the dominant projection cost and the "mosaic" look on a dense book.
 fn quantity_diverged(run_quantity: Decimal, book_quantity: Decimal) -> bool {
     if run_quantity == book_quantity {
         return false;
@@ -1137,14 +1072,10 @@ fn quantity_diverged(run_quantity: Decimal, book_quantity: Decimal) -> bool {
 /// Where a sliding ladder's view ends on each side after an update, when a
 /// level missing past that end left the view rather than the book.
 ///
-/// Only a [`BookCoverage::Window`] source has such an end: it republishes
-/// the levels nearest the price and says nothing of the rest. A side that
-/// holds as many levels as before the update is still a full ladder, so a
-/// bucket lying wholly past its outermost level was pushed out by a level
-/// entering nearer the price. A side that got shallower had room, and a pull
-/// at the far edge is followed by the next level out, which moves the edge
-/// away from the price: both stay observed reductions. The edge is read off
-/// the whole book, never off a visible slice of it.
+/// Only a [`BookCoverage::Window`] source has such an end. A side holding as many
+/// levels as before is still full, so a bucket wholly past its outermost level was
+/// pushed out; a side that got shallower had room, so its reductions stay observed.
+/// The edge is read off the whole book, never off a visible slice of it.
 #[derive(Debug, Clone, Copy, Default)]
 struct ViewEdge {
     /// Buckets ending at or below this price hold no bid still in view.

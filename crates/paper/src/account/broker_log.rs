@@ -4,7 +4,6 @@
 
 use quantick_trading::{RejectReason, VenueEvent, VenueNotice};
 
-/// The log line one broker event earns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum BrokerLog {
     /// The venue, or its adapter before it, refused.
@@ -13,7 +12,6 @@ pub(crate) enum BrokerLog {
         retcode: Option<i64>,
         /// The venue's words, or the adapter's sentence, verbatim.
         comment: String,
-        /// Which request was refused, when the refusal answers one.
         request: Option<&'static str>,
         /// A protective price dropped at the fill rather than a request
         /// refused outright.
@@ -24,8 +22,7 @@ pub(crate) enum BrokerLog {
 }
 
 /// The line `event` earns, or `None` for an event that is no refusal and
-/// no notice (fills and closes have their own journal; an acknowledgement
-/// is every order's routine).
+/// no notice.
 pub(crate) fn broker_log(event: &VenueEvent) -> Option<BrokerLog> {
     let (reason, at_fill) = match event {
         VenueEvent::Rejected(reason) => (reason, false),
@@ -54,8 +51,6 @@ pub(crate) fn broker_log(event: &VenueEvent) -> Option<BrokerLog> {
     })
 }
 
-/// Log `event` from the broker on `route` trading `symbol`, if it earns a
-/// line.
 pub(crate) fn log_broker_event(event: &VenueEvent, route: &str, symbol: &str) {
     match broker_log(event) {
         Some(BrokerLog::Refused {

@@ -1,14 +1,9 @@
 //! The only transcendental call site in the crate.
 //!
-//! IEEE-754 `+ - * /`, `sqrt` and comparisons are bit-exact on every
-//! platform, but `f64::powf`, `exp`, `ln`, `log10` are *not* — std defers to
-//! the platform libm, and different platforms round differently. That would
-//! break the determinism rule (same bars in, same plots out, bit-exact,
-//! golden-tested in CI on every platform CI covers).
-//!
-//! So every transcendental goes through this module, which delegates to the
-//! pure-Rust `libm` crate. A grep-guard test (`tests/fmath_guard.rs`) fails
-//! the build the moment anyone calls the std versions elsewhere in `src/`.
+//! `f64::powf`, `exp`, `ln`, `log10` defer to the platform libm and round
+//! differently across platforms, breaking bit-exact determinism, so every
+//! transcendental goes through this module and the pure-Rust `libm` crate.
+//! `tests/fmath_guard.rs` fails the build on std calls elsewhere in `src/`.
 
 /// `base` raised to `exponent` (`math.pow`).
 #[must_use]

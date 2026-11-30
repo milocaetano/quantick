@@ -16,15 +16,9 @@ pub enum LegendGlyph {
 
 /// The legend keys for this style, one per layer that can actually draw.
 ///
-/// A layer draws when its family is active (L2 capture for the depth family,
-/// the bubbles switch for aggression) *and* its own display switch is on.
-/// Announcing anything else would describe a chart the viewer is not looking
-/// at — the legend is a key for what is on screen, not a feature list.
-///
-/// "On screen" means either pane. The canvas holds two of them and the layers
-/// are switched apart, so a key withheld because the candles are clear would
-/// deny a mark the tape is drawing right now — the legend has one canvas to
-/// describe, not one pane of it.
+/// A layer draws when its family is active (L2 capture for depth, the bubbles
+/// switch for aggression) and its own display switch is on, in either pane:
+/// the key describes what is on screen, not a feature list.
 #[must_use]
 pub fn legend_entries(
     style: &OrderflowRenderStyle,

@@ -1,13 +1,9 @@
 //! The footprint layer's level of detail: which [`DetailLevel`] a zoom
 //! supports and which display multiple of the capture grid its rows take,
-//! the row side held through auto-fit jitter by a two-sided dead band, the
-//! width side strict so a level enters and leaves at the same zoom.
+//! the row side held through a two-sided dead band, the width side strict.
 //!
-//! The effective level is the *minimum* of what the candle width and the
-//! price-row height allow; a thin base row is first answered by coarsening
-//! the display grouping (an integer multiple from [`GROUP_SNAP`]) before a
-//! level is dropped. Every answer here is a pure function of pixels; the
-//! window asks, then paints.
+//! The level is the *minimum* of what width and row height allow; a thin row
+//! first coarsens the grouping ([`GROUP_SNAP`]) before a level is dropped.
 
 pub mod typography;
 
@@ -38,18 +34,11 @@ pub enum DetailLevel {
 
 /// The shortest a display row may draw at each level, in pixels: the price
 /// rows merge (a coarser display multiple) until they reach it.
-///
-/// Profile's floor is the trader's band fineness; the two text levels share
-/// one configured floor, Compact a pixel under Detailed as the constants have
-/// it. Always passed whole, so no caller falls back to a default floor
-/// silently.
+/// Always passed whole, so no caller falls back to a default floor silently.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RowFloors {
-    /// Profile's band floor.
     pub profile: f32,
-    /// Compact's row floor.
     pub compact: f32,
-    /// Detailed's row floor.
     pub detailed: f32,
 }
 
@@ -86,13 +75,10 @@ pub struct LevelMemory {
 }
 
 impl LevelMemory {
-    /// Resolve zoom detail: the minimum of what the candle width allows,
-    /// answered strictly so a level enters and leaves at the same width
-    /// (`compact_min`, `detailed_min`), and what the row height allows, held
-    /// through a two-sided dead band against auto-fit jitter
+    /// Resolve zoom detail: the minimum of what the candle width allows, answered
+    /// strictly (`compact_min`, `detailed_min`), and what the row height allows,
+    /// held through a two-sided dead band against auto-fit jitter
     /// (`LEVEL_HYSTERESIS`, Marks/Profile the narrower `PROFILE_HYSTERESIS`).
-    /// The band never touches width in either direction, so rows sitting
-    /// inside it cannot make the way in differ from the way out.
     /// `floors` holds each level's row floor ([`RowFloors`]); the first
     /// frame takes the strict answer.
     pub fn resolve(
@@ -154,22 +140,17 @@ impl LevelMemory {
     }
 
     /// The display multiple, with the same dead band the level has: the
-    /// price auto-fit breathes with every new high of the live bar, and a
-    /// ladder that restructures from 2-tick to 5-tick rows on one print and
-    /// back on the next is unreadable. The current `k` survives until it is
-    /// 15% past failing its floor, and a finer one is adopted only once it
-    /// clears the floor with 15% to spare.
+    /// price auto-fit breathes with every new high of the live bar, and a ladder
+    /// restructuring on every print is unreadable. The current `k` survives until
+    /// it is 15% past failing its floor; a finer one needs 15% to spare.
     pub fn resolve_multiple(&mut self, base_row_px: f32, min_row_px: f32) -> Option<i64> {
         let strict = display_multiple(base_row_px, min_row_px);
         let snap_position = |k: i64| GROUP_SNAP.iter().position(|snap| *snap == k);
         let k = match (self.k, strict) {
             (Some(current), Some(strict_k)) if current != strict_k => {
-                // Same one-step rule as the level: the dead band defends
-                // boundary jitter, never a multiple wedged eras away (the
-                // snap quantization can leave the strict answer exactly on
-                // its floor, where the 15% adoption margin is unreachable —
-                // without this, a stale 10 000× from the first frames'
-                // auto-fit span holds forever).
+                // Same one-step rule as the level: the dead band defends boundary jitter,
+                // never a multiple wedged eras away, where the snap can leave the strict
+                // answer exactly on its floor and the 15% margin would hold it forever.
                 let one_step_apart = matches!(
                     (snap_position(current), snap_position(strict_k)),
                     (Some(a), Some(b)) if a.abs_diff(b) <= 1
@@ -196,10 +177,9 @@ impl LevelMemory {
 }
 
 /// What `candle_width` and the *achievable* row height allow. A thin base row
-/// is not a refusal — the display grouping can merge up to [`GROUP_SNAP`]'s
-/// largest multiple — so each level asks whether some multiple reaches its
-/// row floor ([`RowFloors`]). `compact_min` and `detailed_min` are the candle
-/// widths the two text levels start at.
+/// is not a refusal: each level asks whether some multiple from [`GROUP_SNAP`]
+/// reaches its row floor ([`RowFloors`]). `compact_min` and `detailed_min` are
+/// the candle widths the two text levels start at.
 #[must_use]
 pub fn level_for(
     candle_width: f32,
@@ -224,15 +204,10 @@ pub fn level_for(
 
 /// Where a style's Detailed starts, in the floors' units: the trader's ladder
 /// entry width (`detailed_from_px`) carried to the style by its typographic
-/// floor's ratio to the ladder's, so one setting moves every style, never
-/// under the style's own `typographic` floor. A width past the deepest zoom
-/// `detail_scale` allows is answered at that zoom instead, so a style the
-/// registry offers stays drawable. On screen that is the zoom ceiling, which
-/// every style's uncapped text floor fits under (pinned by
-/// `every_style_is_reachable_at_some_zoom_and_every_detail_scale`), so the
-/// cap never draws text that does not fit. High scales can push the full
-/// ladder there; Compact's entry is capped the same way but rarely reaches
-/// it.
+/// floor's ratio to the ladder's, never under the style's own `typographic`
+/// floor. A width past the deepest zoom `detail_scale` allows is answered at
+/// that zoom, so every style the registry offers stays drawable (pinned by
+/// `every_style_is_reachable_at_some_zoom_and_every_detail_scale`).
 #[must_use]
 pub fn detailed_entry_width(typographic: f32, detailed_from_px: f32, detail_scale: f32) -> f32 {
     let configured = (typographic * detailed_from_px / DETAILED_MIN_WIDTH).max(typographic);
@@ -241,8 +216,7 @@ pub fn detailed_entry_width(typographic: f32, detailed_from_px: f32, detail_scal
 
 /// Where Compact starts, in the floors' units: the trader's
 /// `compact_from_px`, never past the ladder's Detailed entry (`detailed_from_px`)
-/// — the summary numbers come before the full ladder, not after it — and
-/// never past the deepest zoom `detail_scale` allows, so the legend's "numbers
+/// and never past the deepest zoom `detail_scale` allows, so the legend's "numbers
 /// at N× this width" always names a zoom the wheel can reach.
 #[must_use]
 pub fn compact_entry_width(compact_from_px: f32, detailed_from_px: f32, detail_scale: f32) -> f32 {
@@ -253,8 +227,7 @@ pub fn compact_entry_width(compact_from_px: f32, detailed_from_px: f32, detail_s
 
 /// The level drawn at `candle_width` on screen, given the `scaled` level the
 /// width over `detail_scale` earned: the POC dot (Marks) keeps its own floor
-/// at every scale, so a scale raised to hold the profile and the numbers back
-/// never hides the POC at zoom-out.
+/// at every scale, so a raised scale never hides the POC at zoom-out.
 #[must_use]
 pub fn with_poc_floor(scaled: DetailLevel, candle_width: f32) -> DetailLevel {
     if candle_width >= MARKS_MIN_WIDTH {
@@ -271,11 +244,9 @@ fn deepest_width(detail_scale: f32) -> f32 {
 
 /// How many times taller the rows must draw before each capture-grid row is
 /// its own row, for the legend's "single rows at N× height", rounded up to a
-/// tenth. The last merge only lets go once the single row clears its floor by
-/// [`LevelMemory::resolve_multiple`]'s dead band, so the stretch named is
-/// that one, not the bare floor. `None` when rows are not merged, when `k`
-/// is the coarsest-snap fallback (`None` from `resolve_multiple`: no stretch
-/// the hint could name honestly), or past [`MAX_SPLIT_HINT_STRETCH`].
+/// tenth, measured past [`LevelMemory::resolve_multiple`]'s dead band. `None`
+/// when rows are not merged, when `k` is the coarsest-snap fallback, or past
+/// [`MAX_SPLIT_HINT_STRETCH`].
 #[must_use]
 pub fn height_to_split(k: Option<i64>, base_row_px: f32, min_row_px: f32) -> Option<f32> {
     if k? <= 1 || base_row_px <= 0.0 {
@@ -286,8 +257,7 @@ pub fn height_to_split(k: Option<i64>, base_row_px: f32, min_row_px: f32) -> Opt
 }
 
 /// The smallest snap multiple whose rows reach `min_row_px`, or `None` when
-/// even the coarsest is too thin (a chart zoomed so far out that one snap row
-/// is still under the floor).
+/// even the coarsest is too thin.
 #[must_use]
 pub fn display_multiple(base_row_px: f32, min_row_px: f32) -> Option<i64> {
     GROUP_SNAP
@@ -297,13 +267,9 @@ pub fn display_multiple(base_row_px: f32, min_row_px: f32) -> Option<i64> {
 
 /// How much of the candle body's fill survives at `candle_width`, `1.0`
 /// (untouched) through `0.0` (outline only).
-///
-/// The reference charts draw the candle as an outline box with the footprint
-/// living inside it. Rather than a hard switch, the body fades as the zoom
-/// crosses from "candles are the chart" (Marks) into "the inside is the
-/// chart" (Profile → Detailed): fully opaque up to the Profile floor, gone
-/// by `fade_end`, the configured Detailed entry (`body_fade_end_px`). Only
-/// applied while the layer is on — off, the candles are untouched at any zoom.
+/// The body fades as the zoom crosses from Marks into Profile and Detailed:
+/// fully opaque up to the Profile floor, gone by `fade_end`, the configured
+/// Detailed entry (`body_fade_end_px`). Only applied while the layer is on.
 pub fn candle_body_fade(candle_width: f32, fade_end: f32) -> f32 {
     let span = (fade_end - PROFILE_MIN_WIDTH).max(1.0);
     (1.0 - (candle_width - PROFILE_MIN_WIDTH) / span).clamp(0.0, 1.0)

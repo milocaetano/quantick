@@ -11,9 +11,8 @@ use super::crown::CROWN_WHITE_MIX;
 use super::dressing::{FLAT_RIM_PX, RIM_ALPHA, lit_halo_width, separator_ring_width};
 use super::theme::{Palette, mix_rgb};
 
-/// Resolved per draw call and never written back into [`Palette`]: the same
-/// theme colours keep driving the liquidity-response layer, which the bubble
-/// panel does not own.
+/// Resolved per draw call and never written back into [`Palette`], whose
+/// colours keep driving the liquidity-response layer.
 #[derive(Debug, Clone, Copy)]
 pub struct BubbleColors<C> {
     pub buy: C,
@@ -21,12 +20,10 @@ pub struct BubbleColors<C> {
     pub front: C,
     pub trail: C,
     pub text: C,
-    /// The crown's colour per side. Derived from the side colour rather than
-    /// from [`front`](Self::front), so consumption reads as the same event
-    /// hotter instead of introducing a third hue — unless the panel explicitly
-    /// overrode the consumption colour, which stays the one door to change it.
     pub crown_backing: C,
     pub separator: C,
+    /// The crown's colour per side, derived from the side colour rather than
+    /// from [`front`](Self::front) unless the panel overrode the consumption colour.
     pub crown_buy: C,
     pub crown_sell: C,
     /// Flat bubbles ringed in these, buy then sell, where the palette says so.
@@ -39,8 +36,7 @@ pub struct BubbleColors<C> {
 pub struct BubbleEdge<C> {
     /// Width of the separator ring laid just outside the disc.
     pub separator: f32,
-    /// The darker rim, [`FLAT_RIM_PX`] wide;
-    /// `Some` means the bubble is flat.
+    /// The darker rim, [`FLAT_RIM_PX`] wide; `Some` means the bubble is flat.
     pub flat_rim: Option<C>,
 }
 
@@ -96,9 +92,8 @@ impl<C: Copy> BubbleColors<C> {
     }
 
     /// How a dressed bubble of `radius` whose dominant side is `side` is
-    /// edged. A palette that rims its bubbles (the lit flow pane's) draws
-    /// them flat, a darker rim of [`FLAT_RIM_PX`]
-    /// inside a separator halo of [`lit_halo_width`]; any other keeps the
+    /// edged. A palette that rims its bubbles draws them flat, a darker rim of
+    /// [`FLAT_RIM_PX`] inside a halo of [`lit_halo_width`]; any other keeps the
     /// look's shading and hair.
     pub fn edge(&self, side: Side, radius: f32) -> BubbleEdge<C> {
         match self.flat_rims {
@@ -116,7 +111,6 @@ impl<C: Copy> BubbleColors<C> {
         }
     }
 
-    /// The fill of a print on `side`.
     pub fn for_side(self, side: Side) -> C {
         match side {
             Side::Buy => self.buy,
@@ -133,7 +127,6 @@ impl<C: Copy> BubbleColors<C> {
         }
     }
 
-    /// The crown of a print on `side`.
     pub fn crown_for_side(self, side: Side) -> C {
         match side {
             Side::Buy => self.crown_buy,

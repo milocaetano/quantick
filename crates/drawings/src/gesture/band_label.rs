@@ -8,18 +8,15 @@ use quantick_chart::indicator_views::{IndicatorViews, PaneSizing};
 use super::{Mark, pane_key};
 use crate::DrawingBand;
 
-/// How the chrome names the band an object lives on.
 pub enum BandLabel {
-    /// The candles. Says nothing anywhere: it is where drawings have always
-    /// been, and a chip on every existing object would be noise.
+    /// The candles. Says nothing anywhere: a chip on every object is noise.
     Price,
     /// A time-only object, which crosses every band.
     AllBands,
     /// One indicator pane, by the name that pane shows.
     Indicator(Arc<str>),
-    /// Its pane exists but is not painting right now — collapsed, hidden or
-    /// errored. The object is where it was put; the reason it is invisible is
-    /// the second field, said in the trader's own words.
+    /// Its pane exists but is not painting right now (collapsed, hidden or
+    /// errored); the second field is the reason, in the trader's words.
     Unpainted(Arc<str>, &'static str),
     /// The indicator it annotates is not on this chart right now. The object
     /// is kept, not deleted, and re-adopted when that indicator comes back.
@@ -72,11 +69,7 @@ pub fn label_for(indicators: &IndicatorViews, drawing: &Mark) -> BandLabel {
             .map_or_else(
                 || BandLabel::Parked(Arc::clone(&key.kind)),
                 |view| {
-                    // A band drawing can stop painting for four different
-                    // reasons, and only one of them is "the indicator is
-                    // gone". A mark that vanishes unexplained is what
-                    // teaches a trader to stop trusting the tool, so each
-                    // reason says its own name.
+                    // Each reason a band drawing stops painting names itself.
                     match () {
                         () if view.error.is_some() => BandLabel::Unpainted(
                             view.label_shared(),

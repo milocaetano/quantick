@@ -1,12 +1,9 @@
 //! The market-closed hold: a tape with nothing to say goes away by itself and
 //! comes back with the first print. Decided here from what the feed reports, so
 //! a replay, which has no transport to go quiet, never holds; the lane only
-//! holds the answer ([`MarketHold`]) and the window only passes the facts on.
-//!
-//! The hold is a display over the lane ([`LiveLaneStyle::shown_view`]): it shows
-//! the candles alone and writes neither the view nor the share a workspace saves,
-//! so the first print brings back what was showing, at the width it had.
-//!
+//! holds the answer ([`MarketHold`]). The hold is a display over the lane
+//! ([`LiveLaneStyle::shown_view`]): it writes neither the view nor the share a
+//! workspace saves, so the first print brings back what was showing.
 
 use quantick_orderflow::tape_clock::TapeHold;
 use quantick_orderflow::{LaneSide, LaneView, LiveLaneStyle, MarketHold};
@@ -34,18 +31,14 @@ fn says_closed(link: Link) -> bool {
     matches!(link, Link::Quiet | Link::Offline)
 }
 
-/// The hold after this frame's facts.
-///
-/// Reads the feed's link and not the spoken one because a blip cannot move it:
-/// it is always Attempting, which neither starts a hold nor ends one or a spell.
-///
-/// It starts beside the candles when the link says Quiet or Offline, the setting
-/// is on and no hand opened the tape during this closed spell. It ends at the first
-/// print, not at a change of link, so Offline to Attempting does not flicker; also
-/// with the setting off, a view change or a source with no transport. A hand's word
-/// ([`MarketHold::stand_down`]) holds it off until the next entry: an attempt inside
-/// a spell is not one, as the feed's retries would otherwise take away what the
-/// trader just opened.
+/// The hold after this frame's facts. Reads the feed's link, not the spoken
+/// one, because a blip (always Attempting) neither starts nor ends a hold or a
+/// spell. Starts beside the candles when the link says Quiet or Offline, the
+/// setting is on and no hand opened the tape during this closed spell. Ends at
+/// the first print, not at a change of link, so Offline to Attempting does not
+/// flicker; also with the setting off, a view change or a source with no
+/// transport. A hand's word ([`MarketHold::stand_down`]) holds it off until the
+/// next entry; the feed's retries inside a spell are not an entry.
 #[must_use]
 pub fn next_hold(hold: MarketHold, facts: MarketFacts) -> MarketHold {
     let printed = facts.last_data_at.is_some() && facts.last_data_at != hold.seen_print_at;
@@ -103,11 +96,10 @@ pub fn last_price(state: &ChartState) -> Option<f64> {
 }
 
 /// Whether nothing is coming to the tape, by the link as it is spoken
-/// ([`crate::connection_state::ConnectionTracker::spoken_link`]): every link but
-/// one delivering, and a source with no transport, whose clock is its own. A blip
-/// over a live tape still says Live, so its window never rewinds. An attempt not
-/// yet spoken with no word to keep is nothing coming too: the attempts a dead
-/// feed retries must not walk a held window on and back.
+/// ([`crate::connection_state::ConnectionTracker::spoken_link`]). A blip over a
+/// live tape still says Live, so its window never rewinds. An attempt not yet
+/// spoken with no word to keep is nothing coming too, so a dead feed's retries
+/// do not walk a held window on and back.
 fn nothing_coming(spoken: Option<Link>) -> bool {
     spoken.is_none_or(|link| matches!(link, Link::Quiet | Link::Attempting | Link::Offline))
 }

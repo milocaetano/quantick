@@ -26,7 +26,6 @@ pub enum LoadingTask {
 }
 
 impl LoadingTask {
-    /// Every task, in declaration order.
     pub const ALL: [Self; 6] = [
         Self::History,
         Self::BarRebuild,
@@ -61,22 +60,18 @@ impl LoadingTask {
 ///
 /// Counted rather than boolean because several requests of one kind can
 /// overlap (the feed command channel queues history loads) and the first
-/// reply must not hide the indicator while others are still out. Waits owned
-/// by someone else's state machine are mirrored level-style through
-/// [`Self::set_active`] instead.
+/// reply must not hide the indicator while others are still out.
 #[derive(Default)]
 pub struct LoadingTracker {
     counts: [usize; LoadingTask::ALL.len()],
 }
 
 impl LoadingTracker {
-    /// A tracker with nothing in flight.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// One more operation of this kind is in flight.
     pub fn begin(&mut self, task: LoadingTask) {
         let count = &mut self.counts[task.index()];
         *count = count.saturating_add(1);
@@ -102,19 +97,16 @@ impl LoadingTracker {
         self.counts[task.index()] = usize::from(active);
     }
 
-    /// How many operations of this kind are in flight.
     #[must_use]
     pub fn count(&self, task: LoadingTask) -> usize {
         self.counts[task.index()]
     }
 
-    /// Whether at least one operation of this kind is in flight.
     #[must_use]
     pub fn is_active(&self, task: LoadingTask) -> bool {
         self.count(task) > 0
     }
 
-    /// Whether anything at all is in flight.
     #[must_use]
     pub fn any_active(&self) -> bool {
         self.counts.iter().any(|&count| count > 0)

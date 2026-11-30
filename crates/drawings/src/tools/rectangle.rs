@@ -10,13 +10,11 @@ use super::{
     ToolFamily, ToolShortcut, drawing_fill, drawing_stroke,
 };
 
-/// Registry id, named like `frvp::TOOL_ID` for the callers that gate on
-/// this one shape (the strategy seat does: two anchors honestly bound a
-/// price region).
+/// Registry id, for callers that gate on this one shape (the strategy seat: two anchors
+/// honestly bound a price region).
 pub const TOOL_ID: &str = "rectangle";
 
-/// On-disk preset shape. Only the tool-owned config travels; coordinates
-/// never do.
+/// On-disk preset shape: only the tool-owned config, never coordinates.
 const PRESET_FORMAT_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -24,36 +22,28 @@ struct RectanglePresetData {
     version: u32,
     #[serde(default)]
     extend_right: bool,
-    /// Same vintage rule as `extend_right`: a preset or saved layout written
-    /// before the left extension existed loads with it off.
+    /// A preset or layout written before the left extension existed loads with it off.
     #[serde(default)]
     extend_left: bool,
 }
 
-/// The rectangle's own state beyond anchors and style.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RectanglePayload {
-    /// Keep the band running to the chart's right edge, whatever the second
-    /// anchor says — the "this zone holds until further notice" reading. The
-    /// anchors are untouched, so switching it off restores exactly the span
-    /// that was drawn. An armed strategy reads this too: with it on, the
-    /// region never expires off the right anchor.
+    /// Run the band to the chart's right edge, whatever the second anchor says. The anchors
+    /// are untouched, so switching it off restores the drawn span. An armed strategy reads it:
+    /// the region never expires off the right anchor.
     pub extend_right: bool,
-    /// The mirror of `extend_right`: run the band back to the chart's left
-    /// edge. An armed strategy reads it too: the region is then active
-    /// before its left anchor as well.
+    /// The mirror of `extend_right`, to the left edge; an armed strategy's region is then
+    /// active before its left anchor too.
     pub extend_left: bool,
 }
 
-/// About half a centimetre on a typical desktop display: how far inside the
-/// left or right side the band reaches whose click extends the rectangle
-/// that way.
+/// About half a centimetre: how far inside a side the band reaches whose click extends
+/// the rectangle that way.
 pub(crate) const EDGE_ZONE_PX: f32 = 18.0;
-/// Half the width of the strip around a side line that grabs that side: the
-/// line itself, thin enough to leave the band inside it room.
+/// Half the width of the strip around a side line that grabs that side.
 const BORDER_PX: f32 = 4.0;
-/// How near a corner the corner's own resize handle takes the pointer - the
-/// reach the pane gives a handle - so no side zone reaches a corner.
+/// How near a corner its own resize handle takes the pointer, so no side zone reaches it.
 const CORNER_PX: f32 = crate::gesture::DRAWING_ANCHOR_RADIUS_PX;
 /// The side handles' indices follow the four corner handles: the side line
 /// of the first anchor, then the second's.
@@ -66,24 +56,20 @@ enum Side {
     Right,
 }
 
-/// What the pointer is on, as the trader sketched it. Cursor, hit-test and
-/// click all read this one answer, so each zone acts exactly where its
-/// cursor shows.
+/// What the pointer is on. Cursor, hit-test and click all read this one answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Zone {
     /// On a side line, not a corner: a drag moves that side sideways.
     Border(Side),
-    /// The band just inside a side: one click runs that side to the chart
-    /// edge.
+    /// The band just inside a side: one click runs that side to the chart edge.
     Extend(Side),
     /// Anywhere else inside: a double click puts back the original size.
     Inside,
 }
 
-/// The zone under `position`, or `None` off the rectangle and on its
-/// corners. A side already run to the chart edge has no line to drag and
-/// nothing left to extend: all of it is inside. A narrow rectangle keeps an
-/// inside: each band takes at most a third of the drawn width.
+/// The zone under `position`, or `None` off the rectangle and on its corners. A side
+/// already run to the chart edge has no line or band; each band takes at most a third of
+/// the drawn width.
 fn zone_at(
     points: &[Px],
     chart_rect: PxRect,
@@ -127,8 +113,7 @@ fn zone_at(
 }
 
 impl RectanglePayload {
-    /// One click: a band runs its side to the chart edge. Answers whether
-    /// anything changed.
+    /// One click: a band runs its side to the chart edge. Answers whether anything changed.
     fn apply_click(&mut self, zone: Zone) -> bool {
         match zone {
             Zone::Extend(Side::Left) => self.extend_left = true,
@@ -138,9 +123,8 @@ impl RectanglePayload {
         true
     }
 
-    /// A double click inside, the bands included: back to the original
-    /// size. Answers whether anything changed - a rectangle at its original
-    /// size leaves the double click to the chart.
+    /// A double click inside: back to the original size. Answers whether anything changed;
+    /// a rectangle already at its original size leaves the double click to the chart.
     fn apply_double_click(&mut self, zone: Zone) -> bool {
         let extended = self.extend_left || self.extend_right;
         if matches!(zone, Zone::Border(_)) || !extended {
@@ -188,10 +172,8 @@ impl DrawingPayload for RectanglePayload {
     }
 }
 
-/// The rectangle's screen span: its two anchor corners, run to the chart's
-/// left and right edges when the payload extends it. Paint, hit-test and
-/// the double click share this so the clickable area is exactly the painted
-/// one.
+/// The rectangle's screen span, run to the chart's edges when the payload extends it.
+/// Paint, hit-test and the double click share it.
 fn screen_rect(points: &[Px], chart_rect: PxRect, payload: &RectanglePayload) -> PxRect {
     let mut rect = PxRect::from_two_pos(points[0], points[1]);
     if payload.extend_right {
@@ -210,12 +192,9 @@ fn payload_of<'a>(ctxt: &'a DrawContext<'_>) -> &'a RectanglePayload {
         .expect("a rectangle always carries a rectangle payload")
 }
 
-/// Four stable grab points built from the two diagonal anchors.
-///
-/// Handle identity follows anchor components instead of sorted screen sides.
-/// That distinction matters while a drag crosses the opposite corner: the
-/// active handle must keep following the pointer after left becomes right or
-/// top becomes bottom on the next frame.
+/// Four stable grab points built from the two diagonal anchors. Handle identity follows
+/// anchor components, not sorted screen sides, so a drag across the opposite corner keeps
+/// following the pointer.
 fn rectangle_handles(points: &[Px]) -> Option<Handles> {
     let [first, second] = points else {
         return None;
@@ -239,7 +218,6 @@ fn resize_from_corner(points: &[Px], handle: usize, to: Px) -> Option<Handles> {
         1 => (pos2(first.x, to.y), pos2(to.x, second.y)),
         2 => (*first, to),
         3 => (pos2(to.x, first.y), pos2(second.x, to.y)),
-        // A side line moves its own anchor's x alone.
         FIRST_SIDE_HANDLE => (pos2(to.x, first.y), *second),
         SECOND_SIDE_HANDLE => (*first, pos2(to.x, second.y)),
         _ => return None,
@@ -247,9 +225,7 @@ fn resize_from_corner(points: &[Px], handle: usize, to: Px) -> Option<Handles> {
     Some(Handles::from_slice(&[first, second]))
 }
 
-/// The handle of the side line on `side`. Handles follow anchors, not
-/// screen sides, so a drag that carries one side past the other keeps hold
-/// of it.
+/// The handle of the side line on `side`; it follows anchors, not screen sides.
 fn side_handle(points: &[Px], side: Side) -> usize {
     let first_is_left = points[0].x <= points[1].x;
     if (side == Side::Left) == first_is_left {
@@ -332,9 +308,8 @@ impl MarkTool for Rectangle {
         if !rect.expand(radius_px).contains(position) {
             return false;
         }
-        // The interior only takes part in the hit-test while the fill is
-        // visible; an outline-only rectangle is selectable by its border,
-        // and clicks through its middle keep belonging to the chart.
+        // The interior takes part only while the fill is visible; an outline-only
+        // rectangle lets clicks through its middle reach the chart.
         ctxt.style.fill_alpha > 0 || !rect.shrink(radius_px).contains(position)
     }
     fn handles(
@@ -352,8 +327,7 @@ impl MarkTool for Rectangle {
         handle: usize,
         to: Px,
         _ctxt: &DrawContext<'_>,
-        // A rectangle corner changes two independent edges; it has no line
-        // angle for the level constraint to preserve.
+        // A corner changes two independent edges; there is no angle to level.
         _constrain: Constrain,
     ) -> Option<Handles> {
         resize_from_corner(points, handle, to)
@@ -374,7 +348,6 @@ impl MarkTool for Rectangle {
                 handle: side_handle(points, side),
             }),
             Zone::Extend(_) => Some(PointerHint::ExtendSide),
-            // The inside is where the trader grabs the band to move it.
             Zone::Inside => None,
         }
     }

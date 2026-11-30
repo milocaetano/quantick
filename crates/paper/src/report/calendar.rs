@@ -26,10 +26,6 @@ pub fn month_name(month: i64) -> &'static str {
         .unwrap_or("???")
 }
 
-// ----------------------------------------------------------------------
-// The day index
-// ----------------------------------------------------------------------
-
 /// What one civil day holds — the calendar cell's whole story.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DayStat {
@@ -62,22 +58,16 @@ impl DayFace {
     }
 }
 
-/// Which civil days hold trades, and what each one did. Built once per
-/// history load and per timezone — never per frame: a calendar repainting
-/// at 60 fps must not walk months of history to decide a cell's colour.
+/// Which civil days hold trades, and what each one did. Built once per history load
+/// and per timezone, never per frame, so a 60 fps repaint never walks months of history.
 #[derive(Debug, Clone, Default)]
 pub struct DayIndex {
     days: BTreeMap<i64, DayStat>,
 }
 
 impl DayIndex {
-    /// Index every trade by the civil day it *closed* on. Closing time is
-    /// the one the ledger, the equity curve and the period filter already
-    /// agree on; indexing by open time would put a trade on a day whose
-    /// P&L it did not produce.
-    /// The index does not keep `tz`: which timezone it was cut with is the
-    /// caller's cache key (`report_days_key`), because the caller is what
-    /// decides when to rebuild.
+    /// Index every trade by the civil day it *closed* on, as the ledger, equity curve and
+    /// period filter do; `tz` is the caller's cache key (`report_days_key`), not kept.
     pub fn build<'a>(trades: impl Iterator<Item = &'a ClosedTrade>, tz: TzOffset) -> Self {
         let mut days: BTreeMap<i64, DayStat> = BTreeMap::new();
         for trade in trades {
@@ -125,7 +115,6 @@ impl DayIndex {
         }
     }
 
-    /// How many days hold at least one trade.
     pub fn len(&self) -> usize {
         self.days.len()
     }
@@ -135,15 +124,9 @@ impl DayIndex {
     }
 }
 
-// ----------------------------------------------------------------------
-// The selection
-// ----------------------------------------------------------------------
-
-/// The ledger calendar's click state machine. A first click picks a day and
-/// filters to it immediately — a trader asking "what happened on the 12th"
-/// should not have to click twice. A second click turns the pick into a
-/// span; clicking the picked day again clears, so the calendar is its own
-/// undo.
+/// The ledger calendar's click state machine. A first click picks a day and filters
+/// to it immediately; a second click turns the pick into a span; clicking the picked
+/// day again clears.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum DaySelection {
     /// Nothing picked — the anchor-relative period pills are in charge.
@@ -151,20 +134,16 @@ pub enum DaySelection {
     None,
     /// One day picked, and filtering to it; a second click extends.
     Anchor(CivilDate),
-    /// A closed span.
     Range(DateRange),
 }
 
 impl DaySelection {
-    /// Apply a click on `day`.
     pub fn click(self, day: CivilDate) -> Self {
         match self {
-            // Clicking the one picked day again is the deselect gesture.
             Self::Anchor(anchor) if anchor == day => Self::None,
             Self::Anchor(anchor) => Self::Range(DateRange::new(anchor, day)),
-            // A closed span restarts rather than growing: extending an
-            // existing range on click would make the two ends impossible
-            // to tell apart, and "start over" is what a second thought is.
+            // A closed span restarts rather than growing, or the
+            // two ends would be impossible to tell apart.
             Self::None | Self::Range(_) => Self::Anchor(day),
         }
     }
@@ -181,7 +160,6 @@ impl DaySelection {
         }
     }
 
-    /// Whether `day` sits inside the selection.
     pub fn contains(self, day: CivilDate) -> bool {
         self.range()
             .is_some_and(|range| day >= range.start && day <= range.end)
@@ -198,10 +176,6 @@ pub struct CalendarState {
     pub month: Option<CivilDate>,
     pub selection: DaySelection,
 }
-
-// ----------------------------------------------------------------------
-// The report's picked days
-// ----------------------------------------------------------------------
 
 /// How many runs a label names before it says "…": a chip has one line.
 const LABEL_RUNS: usize = 3;
@@ -232,8 +206,7 @@ impl DaySet {
         Self::span(day, day)
     }
 
-    /// Picked days in order. A click is a toggle: picking a picked day again
-    /// takes it out, so the grid is its own undo.
+    /// Picked days in order. A click is a toggle: picking a picked day again takes it out.
     pub fn toggle(&mut self, day: CivilDate) {
         if !self.days.remove(&day.day_number()) {
             self.days.insert(day.day_number());
@@ -334,12 +307,9 @@ impl DaySet {
         )
     }
 
-    /// Read a list of `YYYY-MM-DD` days. A day that is not a real date in
-    /// exactly that spelling refuses the whole list — a typo must never
-    /// select the wrong day — and so do more than [`MAX_LISTED_DAYS`]
-    /// distinct days, refused as soon as the set passes the cap, so the
-    /// work is bounded whatever the list's length. Duplicates collapse;
-    /// order does not matter.
+    /// Read a list of `YYYY-MM-DD` days. A day not a real date in exactly that spelling,
+    /// or more than [`MAX_LISTED_DAYS`] distinct days (refused as soon as the set passes
+    /// the cap), refuses the whole list. Duplicates collapse; order does not matter.
     pub fn parse_list<S: AsRef<str>>(days: &[S]) -> Result<Self, DayListError> {
         let mut set = Self::default();
         for text in days {
@@ -437,9 +407,8 @@ pub struct DayPick {
 }
 
 impl DayPick {
-    /// Replace the whole set (a preset, a call, a clear). Its newest day
-    /// becomes the anchor, so a Shift+click right after "This week" grows
-    /// the week rather than starting from nowhere.
+    /// Replace the whole set (a preset, a call, a clear); its newest day becomes the
+    /// anchor, so a Shift+click right after "This week" grows the week.
     #[must_use]
     pub fn of(days: DaySet) -> Self {
         let anchor = days.last();
@@ -472,8 +441,7 @@ pub struct MonthPicker {
 /// Read a harness hook's report-calendar spec: `1` opens the popover with
 /// nothing picked; otherwise a comma list of `YYYY-MM-DD` days and
 /// `YYYY-MM-DD..YYYY-MM-DD` spans (either order) opens it with those picked.
-/// A spec that is none of those is refused rather than guessed — a typo
-/// must reach no calendar, never the wrong month.
+/// Anything else is refused rather than guessed, so a typo reaches no calendar.
 pub fn parse_days(spec: &str) -> Option<DaySet> {
     let spec = spec.trim();
     if spec == "1" {

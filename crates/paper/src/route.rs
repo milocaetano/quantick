@@ -1,33 +1,9 @@
 //! Where orders go: the simulator, or the broker account the MetaTrader
 //! terminal is logged into, demo or real.
 //!
-//! One global route, decided here and nowhere else, with no clock and no
-//! window: the host hands over what it reads ([`RouteFacts`]) and the time,
-//! and carries out the [`RouteChange`] it gets back. Every rule a trader or
-//! an agent can run into is a test of this module.
-//!
-//! - **The simulator is where every run starts.** A broker route is never
-//!   remembered: [`AccountRoute::new`] is the restart.
-//! - **DEMO is one action, REAL is a held gesture.** A REAL account arms only
-//!   after its row is held for [`HOLD_TO_ARM_MS`]; releasing earlier cancels,
-//!   and so does a frame whose painted row did not report the press still
-//!   held. No named call can stand in for the hold.
-//! - **An agent never arms.** The control plane may take the account back to
-//!   the simulator - leaving the broker's exposure where it is, unless the
-//!   config allows agent orders; arming DEMO or REAL from it is refused with
-//!   a code, and its broker orders are refused unless the config allows them
-//!   and the route is armed. What the trader left at the broker answers the
-//!   trader's hand alone.
-//! - **Leaving never hides money.** Going back to the simulator with a
-//!   position or orders at the broker asks first: flatten them, or leave them
-//!   there (their plates stay on the chart).
-//! - **A brief link loss reconnects; anything else unsafe disarms**, with the
-//!   reason. An armed route whose link drops is *reconnecting*: every order
-//!   is refused with [`Refusal::Reconnecting`] while the venue is revived, and
-//!   the link coming back on the same [`AccountKey`] within
-//!   [`RECONNECT_GRACE_MS`] resumes it. Past that, another account or a
-//!   refused one, broker routes switched off, or a chart whose source cannot
-//!   route orders goes back to the simulator.
+//! One global route, decided here with no clock and no window: the host hands over
+//! [`RouteFacts`] and the time, and carries out the [`RouteChange`] it gets back.
+//! Every run starts on the simulator; REAL arms only by a held row; an agent never arms.
 
 use quantick_trading::{AccountFacts, TradeMode, VenueNotice};
 
@@ -54,7 +30,6 @@ pub const HOLD_TO_ARM_MS: i64 = 1_000;
 /// milliseconds.
 pub const RECONNECT_GRACE_MS: i64 = 30_000;
 
-/// Where orders go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Route {
     /// The deterministic paper simulator, filling from the tape.
@@ -153,7 +128,6 @@ pub struct RouteFacts {
     /// Which account that is: a route armed on one never stays armed on
     /// another, of the same kind or not.
     pub account_key: Option<AccountKey>,
-    /// The link to the broker is up.
     pub link_up: bool,
     /// A position or working orders sit at the broker.
     pub exposure: bool,
@@ -177,7 +151,6 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    /// The stable code.
     #[must_use]
     pub const fn code(self) -> &'static str {
         match self {
@@ -195,7 +168,6 @@ impl Refusal {
         }
     }
 
-    /// The sentence.
     #[must_use]
     pub const fn sentence(self) -> &'static str {
         match self {
@@ -321,7 +293,6 @@ impl AccountRoute {
         self.route
     }
 
-    /// The last automatic disarm and when it happened.
     #[must_use]
     pub fn last_disarm(&self) -> Option<(Disarm, i64)> {
         self.disarmed

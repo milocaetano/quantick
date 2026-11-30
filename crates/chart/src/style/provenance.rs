@@ -58,9 +58,8 @@ impl ChartStyle {
     }
     /// The first theme-owned field this style changes, as a refusal naming the
     /// ownership marker that would make the value the trader's. `stored` is the
-    /// style the pane holds and `shown` the style it paints: a value equal to
-    /// either is an echo, not an edit. A theme-owned value is replaced by the
-    /// theme on resolve, so accepting an edit would drop it silently.
+    /// style the pane holds and `shown` the style it paints: a value equal to either is
+    /// an echo. Accepting a theme-owned edit would drop it silently on resolve.
     pub fn theme_owned_edit(&self, stored: &Self, shown: &Self) -> Option<&'static str> {
         macro_rules! owned {
             ($marker:ident, $($path:ident).+) => {

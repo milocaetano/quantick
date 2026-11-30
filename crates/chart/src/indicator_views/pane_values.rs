@@ -5,8 +5,7 @@ use super::IndicatorView;
 const PANE_PAD_FRAC: f64 = 0.08;
 
 /// The value range a pane auto-fits to: its visible values plus breathing
-/// room above and below. `None` while everything visible is still NaN warmup
-/// — there is nothing to scale to yet, and no axis to draw.
+/// room above and below. `None` while everything visible is still NaN warmup.
 pub fn pane_auto_range(view: &IndicatorView, start: usize, end: usize) -> Option<(f64, f64)> {
     let (lo, hi) = value_range(view, start, end)?;
     let pad = (hi - lo).max(f64::EPSILON) * PANE_PAD_FRAC;
@@ -34,10 +33,8 @@ fn value_range(view: &IndicatorView, start: usize, end: usize) -> Option<(f64, f
     let mut lo = f64::INFINITY;
     let mut hi = f64::NEG_INFINITY;
     for (index, column) in view.columns.iter().enumerate() {
-        // A non-absolute marker column stages 1.0 as a flag, not as a value:
-        // it anchors to the pane's own edges and is never read as a y. Folding
-        // it into the fit collapses a real plot into a sliver — a CVD pane
-        // spanning 1e6..1.1e6 becomes 1.0..1.1e6.
+        // A non-absolute marker column stages 1.0 as a flag anchored to the pane's edges,
+        // never a y; folding it into the fit would collapse a real plot into a sliver.
         let is_flag_column = view.descriptor.plots.get(index).is_some_and(|spec| {
             spec.marker.as_ref().is_some_and(|marker| {
                 marker.location != quantick_indicators::MarkerLocation::Absolute

@@ -1,15 +1,9 @@
-//! Golden / snapshot harness for indicators.
-//!
-//! The determinism rule extends from bars to plots: same bars in, same plot
-//! values out, always, bit-exact. This harness guards it the same way the
-//! engine's [`golden`](quantick_engine::golden) module guards bar building —
-//! replay a committed trade fixture, compare against a committed expected
-//! output, and additionally run everything twice to catch non-determinism
-//! directly.
-//!
-//! Plot values are compared as **formatted strings** (`{:?}` on f64, which
-//! round-trips exactly and prints NaN as `NaN`): bit-exactness is the point,
-//! so the fixture format *is* the comparison format.
+//! Golden / snapshot harness for indicators, the plot-side counterpart of
+//! [`quantick_engine::golden`]: replay a committed trade fixture, compare
+//! against committed expected output, and run everything twice to catch
+//! non-determinism. Plot values compare as `{:?}`-formatted f64 strings
+//! (exact round-trip, NaN prints `NaN`), so the fixture format *is* the
+//! comparison format.
 
 use std::fmt::Write as _;
 
@@ -18,15 +12,13 @@ use quantick_engine::{BarBuilder, fixture, golden};
 use crate::bar::IndicatorBar;
 use crate::indicator::{Ctx, EvalError, Indicator};
 
-/// Replay a trade fixture through a bar builder and project the closed bars
-/// for indicator consumption. The trailing in-progress bar is intentionally
-/// excluded — golden runs cover committed history; preview behavior has its
-/// own tests.
+/// Replay a trade fixture through a bar builder and project the closed bars.
+/// The trailing in-progress bar is excluded: golden runs cover committed
+/// history.
 ///
 /// # Panics
 ///
-/// Panics if the fixture does not parse: a broken committed fixture is a bug
-/// in the repository, and the panic message is the diagnosis.
+/// Panics if the fixture does not parse.
 #[must_use]
 pub fn bars_from_trades_csv<B: BarBuilder>(builder: &mut B, trades_csv: &str) -> Vec<IndicatorBar> {
     let trades = fixture::parse_trades(trades_csv).expect("trade fixture should parse");
@@ -62,18 +54,10 @@ pub fn run_indicator(
 }
 
 /// Serialise an indicator's committed plot columns as CSV: a header of plot
-/// titles, then one row per bar of `{:?}`-formatted f64 values.
-///
-/// An indicator that painted at least one candle gets a trailing `bar_paint`
-/// column — `#RRGGBBAA` where it painted, `na` where it did not. The column
-/// is conditional so that the fixtures of the indicators that never paint
-/// stay exactly as they are: a colour channel nobody uses does not belong in
-/// their golden output. It also means a regression that stops the painting
-/// entirely removes the whole column, and the header diff says so.
-///
-/// Deterministic by construction (fixed order, exact float formatting, upper
-/// -case hex), so it doubles as the byte-identical representation two runs are
-/// diffed against.
+/// titles, then one row per bar of `{:?}`-formatted f64 values. An indicator
+/// that painted any candle gets a trailing `bar_paint` column (`#RRGGBBAA` or
+/// `na`); non-painting fixtures have none. Deterministic (fixed order, exact
+/// float formatting, upper-case hex).
 #[must_use]
 pub fn plot_csv(indicator: &dyn Indicator) -> String {
     let descriptor = indicator.descriptor();
@@ -150,9 +134,7 @@ pub fn diff_plot_csv(expected: &str, got: &str) -> Option<String> {
 /// deterministic.
 ///
 /// Both `make_indicator` and `make_builder` are factories so the harness can
-/// run the pipeline twice from scratch and require byte-identical output —
-/// an indicator reading a wall clock, randomness or map iteration order
-/// fails here even if it happens to match the fixture once.
+/// run the pipeline twice from scratch and require byte-identical output.
 ///
 /// # Panics
 ///

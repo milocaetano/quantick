@@ -4,26 +4,11 @@ use quantick_engine::FootprintLevel;
 use rust_decimal::{Decimal, prelude::ToPrimitive as _};
 use std::collections::BTreeMap;
 
-/// The heat ramp's scale: where each step's boundary falls, in quantity, for
-/// the ladders currently on screen.
-///
-/// **Ranks, not ratios.** Dividing a cell by a fixed reference sounds right
-/// and is not: per-cell volume is heavily skewed and the shape of that skew
-/// changes with the market, so one denominator paints every cell on the floor
-/// in a quiet stretch and saturates half of them in a busy one. Measured on a
-/// real capture, ratio-to-p95 put **47% of cells in the top step** — the
-/// brightest colour on screen was also the most common one, which leaves
-/// nothing for it to stand out against.
-///
-/// Cutting the visible distribution at fixed *percentiles* fixes both ends by
-/// construction: the busiest cells are always the top step and the quiet ones
-/// always the floor, whatever the regime. The cuts are uneven on purpose —
-/// most rows are ordinary, so the ramp spends its bright steps on the tail
-/// that is worth seeing.
-///
-/// Visible ladders, not the newest N of the series: the denominator has to
-/// describe what the trader is looking at. Reading the series instead made
-/// the colours depend on where the replay's live edge happened to be.
+/// Percentile cuts of the heat ramp over the visible ladders. Ranks, not ratios:
+/// per-cell volume is skewed and regime-dependent, so a fixed denominator floors
+/// quiet stretches and saturates busy ones; fixed percentiles keep the busiest cells
+/// on top and the quiet ones on the floor. Uneven on purpose, spending bright steps
+/// on the tail. Visible ladders, not the newest N: the scale describes what is seen.
 const HEAT_PERCENTILES: [usize; 5] = [45, 68, 83, 93, 98];
 
 /// One step's lower bound in quantity, ascending.  when there is
@@ -44,10 +29,8 @@ pub fn heat_scale<'a>(
         })
         .filter(|volume| *volume > 0.0)
         .collect();
-    // Display rows, not capture buckets. Cutting the raw grid and colouring
-    // the merged one is a scale for a different chart: a drawn cell is the sum
-    // of `k` buckets, so the same cut lands at a different place in the
-    // distribution at every zoom and every instrument tick.
+    // Display rows, not capture buckets: a drawn cell sums `k` buckets, so cutting the
+    // raw grid lands at a different place in the distribution at every zoom and tick.
     if sides.is_empty() {
         return None;
     }

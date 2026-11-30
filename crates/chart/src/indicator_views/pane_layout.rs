@@ -7,15 +7,13 @@ pub fn pane_heights(band_height: f32, sizing: &[PaneSizing], strip_height: f32) 
         return Vec::new();
     }
     let band_height = band_height.max(0.0);
-    // Strips are mandatory chrome; only the expansion above a strip has to be
-    // negotiated for.
+    // Strips are mandatory chrome; only the expansion above a strip is negotiated.
     let mandatory = strip_height * count as f32;
     let mut budget = (band_height - MIN_CHART_HEIGHT_PX - mandatory).max(0.0);
 
-    // Explicit choices are served first, in two passes over the same order:
-    // a pane the user dragged or expanded by hand must get its height even
-    // when the automatic ones above it would have spent the budget. Without
-    // this, clicking a collapsed strip open is a click that does nothing.
+    // Explicit choices are served first, in two passes over the same order: a pane
+    // the user dragged or expanded must get its height even when the automatic ones
+    // above it would have spent the budget.
     let mut heights = vec![strip_height; count];
     for explicit in [true, false] {
         for (index, sizing) in sizing[..count].iter().enumerate() {
@@ -39,8 +37,7 @@ pub fn pane_heights(band_height: f32, sizing: &[PaneSizing], strip_height: f32) 
     heights
 }
 
-/// Above this magnitude a headline value is shown with fewer decimals: a
-/// five-figure price needs no hundredths.
+/// Above this magnitude a headline value is shown with fewer decimals.
 const LARGE_VALUE_THRESHOLD: f64 = 1000.0;
 /// Decimals shown at or above [`LARGE_VALUE_THRESHOLD`].
 const LARGE_VALUE_DECIMALS: usize = 1;

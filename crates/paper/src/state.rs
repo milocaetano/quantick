@@ -1,19 +1,9 @@
 //! The paper-trading sidecar: in-app choices that must survive a restart.
 //!
-//! One value set, one home: the shipped base stays in the config
-//! (`[paper] trades_dir`), environment variables stay the explicit
-//! per-run overrides, and this sidecar records what the user changed
-//! *in-app* — the added-symbols pattern: an in-app edit must survive a
-//! restart without the app rewriting the user's hand-commented
-//! `quantick.toml` (a TOML writer would strip its comments, which is
-//! exactly what the config rules forbid). Today that is the journal
-//! folder picked with the panel's button and the cmd-trading settings.
-//!
-//! Same store discipline as the chart layers: a versioned TOML next to the
-//! config (override with `QUANTICK_PAPER_STATE`), read once at startup,
-//! written when a choice changes, temp-file-and-rename so a crash
-//! mid-write cannot leave half a file behind. Anything unreadable is
-//! ignored entirely.
+//! The config holds the shipped base and env vars the per-run overrides; this
+//! sidecar records in-app changes without rewriting the user's commented `quantick.toml`.
+//! A versioned TOML (override with `QUANTICK_PAPER_STATE`), read at startup and written
+//! by temp-file-and-rename; anything unreadable is ignored entirely.
 
 use std::path::Path;
 
@@ -49,9 +39,7 @@ pub struct PaperState {
     /// How the risk per trade is expressed: `off`, `amount` or `percent`.
     /// An unknown token falls back to the default at read time.
     ///
-    /// "Risk per trade", never a bare "risk": the direction is a *pair* of
-    /// ceilings, one for the open position and one for each trade, and the
-    /// day the first arrives this key must not have to be renamed.
+    /// "Risk per trade", never a bare "risk": a position ceiling may join it later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub risk_per_trade_basis: Option<String>,
     /// The fixed amount one trade may lose, as a decimal string.
@@ -64,9 +52,8 @@ pub struct PaperState {
     /// The percentage of the declared capital one trade may lose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub risk_per_trade_percent: Option<String>,
-    /// Whether an entry over the risk per trade is refused. `None` has never
-    /// been toggled, and the resolved default is on: a ceiling that can be
-    /// crossed without saying so is not a ceiling.
+    /// Whether an entry over the risk per trade is refused; `None` has never been
+    /// toggled, and the resolved default is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub risk_per_trade_lock: Option<bool>,
     /// Which figure P&L readouts lead with (`money`, `points_per_contract`
@@ -78,42 +65,26 @@ pub struct PaperState {
     /// one is picked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report_merge_currency: Option<String>,
-    /// Which named exit strategy the ticket is set to. A name this build no
-    /// longer knows selects nothing, which is the honest reading of "the
-    /// strategy you chose is gone".
+    /// Which named exit strategy the ticket is set to; an unknown name selects nothing.
     ///
-    /// Declared before `order_strategies` on purpose: TOML wants a table's
-    /// scalars before its tables, and an array of tables emitted first would
-    /// make every scalar after it unserialisable. Keep new scalar fields
-    /// above this line.
+    /// Declared before `order_strategies` on purpose: TOML wants a table's scalars
+    /// before its tables. Keep new scalar fields above this line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_order_strategy: Option<String>,
     /// How far one wheel notch walks the aim's ruler, in points, per
     /// instrument.
     ///
-    /// Keyed by the bare symbol: the step describes the instrument's price
-    /// geometry, not who streams it, so a recorded session must not make a
-    /// trader relearn their wheel. A `BTreeMap` because the order it writes
-    /// in has to be the same every time — a sidecar that reshuffles itself
-    /// on every save is a diff nobody can read.
+    /// Keyed by the bare symbol: the step describes the instrument, not who streams it.
+    /// A `BTreeMap` so the file writes in the same order every time.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub ruler_steps: std::collections::BTreeMap<String, String>,
     /// The practice capital, one amount per currency code.
-    ///
-    /// A map and not a number from the first commit. A trader charting B3 in
-    /// reais and BTCUSDT in dollars has two capitals; nothing in this
-    /// workspace converts between currencies, so nothing here may add them
-    /// either. A scalar would have to become this the first time anyone
-    /// asked what it meant on the second instrument.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub paper_capital: std::collections::BTreeMap<String, String>,
     /// What one point of each instrument is worth, keyed by the bare symbol.
     ///
-    /// Bare like `ruler_steps` above, and for the same reason: the money
-    /// describes the instrument, not who streams it. Declared by the trader
-    /// — nothing derives it from a price's decimal places or from a symbol's
-    /// name, because a wrong point value is a wrong position size and is
-    /// invisible until it fills.
+    /// Declared by the trader: a wrong point value is a wrong position size, invisible
+    /// until it fills, so nothing derives it.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub instrument_money:
         std::collections::BTreeMap<String, crate::risk_sizing::InstrumentMoneyRecord>,
@@ -135,11 +106,8 @@ pub struct PaperStateFile {
 
 /// Parse a paper-state file, reporting why it is not one.
 ///
-/// This store shares the durable home with the cockpit — losing the journal
-/// folder the trader picked because they launched from elsewhere is the same
-/// bug — but it deliberately never travels in a workspace bundle: a simulated
-/// account is a result, not an arrangement of the screen. See
-/// [`the cockpit home::COCKPIT_STORES`].
+/// This store shares the durable home with the cockpit but never travels in a
+/// workspace bundle: a simulated account is a result, not a screen arrangement.
 pub fn validate(text: &str) -> Result<(), String> {
     let file: PaperStateFile = toml::from_str(text).map_err(|error| error.to_string())?;
     if file.version == FORMAT_VERSION {

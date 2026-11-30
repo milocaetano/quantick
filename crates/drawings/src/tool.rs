@@ -1,8 +1,5 @@
 //! The implementation port a drawing tool plugs into, and the copyable
-//! handle the rest of the app holds it by.
-//!
-//! The registry that names the implementations is [`crate::tools`]: a new
-//! tool is still one implementation file plus one name there.
+//! handle the rest of the app holds it by. The registry is [`crate::tools`].
 
 use std::fmt;
 
@@ -16,33 +13,26 @@ use crate::{
 };
 use quantick_appearance::Token;
 
-/// One drawn mark, holding the registry tool that paints it.
 type Drawing = crate::Drawing<DrawingTool>;
 
-/// The implementation port every drawing plugs into. Selection visuals (halo
-/// and anchor handles) are common chrome painted by the wrapper, so a tool
-/// only ever paints its own geometry in the style it is given. Capability
-/// methods drive which inspector sections exist for the tool — an
-/// unsupported property is absent, never disabled.
+/// The implementation port every drawing plugs into. A tool paints only its
+/// own geometry; the wrapper paints selection halo and handles. Capability
+/// methods decide which inspector sections exist (absent, never disabled).
 pub trait MarkTool: Sync {
     fn id(&self) -> &'static str;
     /// Human name shown in the inspector header and the object manager.
     fn name(&self) -> &'static str;
     fn settings_title(&self) -> &'static str;
     fn icon(&self) -> &'static str;
-    /// Vector strokes painted in place of [`Self::icon`] when non-empty —
-    /// see [`IconStrokes`].
+    /// Vector strokes painted in place of [`Self::icon`] when non-empty.
     fn icon_strokes(&self) -> IconStrokes {
         &[]
     }
-    /// Anchor dots painted over [`Self::icon_strokes`] — see [`IconDots`].
-    /// Only meaningful alongside strokes: a font glyph draws its own.
+    /// Anchor dots painted over [`Self::icon_strokes`]; ignored for a font glyph.
     fn icon_dots(&self) -> IconDots {
         &[]
     }
-    /// A letter set into the vector icon — see [`IconLetter`]. Only
-    /// meaningful alongside strokes: a font glyph is somebody else's
-    /// drawing, with no corner reserved to put a letter in.
+    /// A letter set into the vector icon; ignored for a font glyph.
     fn icon_letter(&self) -> Option<IconLetter> {
         None
     }
@@ -55,50 +45,21 @@ pub trait MarkTool: Sync {
     fn accepts_points(&self, count: usize) -> bool {
         count == self.required_points()
     }
-    /// What the *next* click will do, with `placed` anchors already down.
-    ///
-    /// A multi-anchor tool that stops following the pointer looks broken:
-    /// the trader dragged, let go, and the object sat there waiting for a
-    /// click nobody told them about. The rail's `2/3` badge is true but it
-    /// is on the far side of the screen from where the eye is. A tool that
-    /// can say what it wants next says it here, and the draft prints it by
-    /// the cursor.
+    /// What the *next* click will do, with `placed` anchors already down; the
+    /// draft prints it by the cursor.
     fn placement_hint(&self, _placed: usize) -> Option<&'static str> {
         None
     }
-    /// Where the anchor the trader is still shaping really lands, given the
-    /// anchors already down and the pointer — both in screen space.
-    ///
-    /// Default: the pointer itself, which is every tool whose anchors mean
-    /// exactly where they were dropped.
-    ///
-    /// It exists because a tool of three anchors has a *shaping* phase the
-    /// raw pointer describes badly. A drag fixes a channel's trend line and
-    /// lets go with the pointer still sitting **on** that line, and a
-    /// channel's width is measured across the line and nowhere else — so the
-    /// width the pointer implies at that instant is exactly zero. The preview
-    /// draws a corridor of no width, which is a straight line, and the click
-    /// that looks like it confirms the shape commits one: a three-anchor
-    /// object that *is* a line. A tool that knows what it is refuses to be
-    /// born degenerate, and says so here rather than leaving the host to
-    /// special-case it by id.
-    ///
-    /// The host runs the preview *and* the commit through this, so the object
-    /// a click creates is always the one that was on screen when it was
-    /// clicked.
-    ///
-    /// `constrain` is what the trader is holding — see [`Constrain`]. A tool
-    /// that has an axis worth holding to says so here; the rest ignore it.
-    ///
-    /// Rate: per frame while a draft is in flight, over a handful of anchors.
+    /// Where the anchor still being shaped really lands, given the anchors
+    /// down and the pointer (screen space, `constrain` held); default the
+    /// pointer. Preview and commit both run through this, so a tool can refuse
+    /// a degenerate shape. Called per frame while a draft is in flight.
     fn pending_anchor(&self, _placed: &[Px], cursor: Px, _constrain: Constrain) -> Px {
         cursor
     }
-    /// The key that arms this tool from the chart, if it has one.
     fn shortcut(&self) -> Option<ToolShortcut> {
         None
     }
-    /// Where this tool's anchors land on the bar under the pointer.
     fn anchor_snap(&self) -> AnchorSnap {
         AnchorSnap::Pointer
     }
@@ -109,36 +70,22 @@ pub trait MarkTool: Sync {
         false
     }
     /// The words this object holds, when its content is words rather than
-    /// geometry. `None` for every tool but the note.
-    ///
-    /// Declaring it is what earns the on-chart editor: a tool that holds
-    /// text is placed *empty*, so the host puts the caret in the object
-    /// itself the moment it lands. That used to be answered by opening the
-    /// settings panel, which typed the note in one place and showed it in
-    /// another — the eye crossing the screen between keystrokes, and the
-    /// object under the pointer reading "Note" in grey the whole time.
-    ///
-    /// Borrowed, never cloned: this is read on the frame path while the
-    /// editor is open, and a note can be a paragraph.
+    /// geometry. Declaring it earns the on-chart editor: the tool is placed
+    /// empty with the caret in it. Borrowed: read per frame while editing.
     fn inline_text<'a>(&self, _payload: &'a dyn DrawingPayload) -> Option<&'a str> {
         None
     }
-    /// Write the words back. Paired with [`Self::inline_text`]: a tool that
-    /// answers one answers both, and the editor is the only caller.
+    /// Write the words back. A tool that answers [`Self::inline_text`]
+    /// answers both; the editor is the only caller.
     fn set_inline_text(&self, _payload: &mut dyn DrawingPayload, _text: String) {}
-    /// Whether this tool's content is words at all — asked of the *tool*,
-    /// with no object in hand, on the placement path. Answering it by
-    /// building a payload just to look at it would allocate a box to learn
-    /// something that is fixed at compile time. A test holds the two answers
-    /// together, so a tool cannot claim one and implement the other.
+    /// Whether this tool's content is words, asked with no object in hand on
+    /// the placement path. A test holds it consistent with [`Self::inline_text`].
     fn holds_text(&self) -> bool {
         false
     }
-    /// Whether this tool is placed by a held drag instead of by N clicks.
-    ///
-    /// A freehand tool answers `0` from [`Self::required_points`], because
-    /// the count is whatever the gesture gave: the host starts its draft on
-    /// the press, feeds it the path, and finishes it on the release.
+    /// Whether this tool is placed by a held drag instead of by N clicks. A
+    /// freehand tool answers `0` from [`Self::required_points`]: the draft
+    /// starts on the press, takes the path, and finishes on the release.
     fn freehand(&self) -> bool {
         false
     }
@@ -147,19 +94,9 @@ pub trait MarkTool: Sync {
         false
     }
     /// The rectangle this tool actually *paints*, given the box its anchors
-    /// span and the pane it is drawn in.
-    ///
-    /// The anchor box is the default and is right for most tools: a trend
-    /// line, a rectangle, a triangle all end where their anchors do. It is
-    /// badly wrong for the ones that do not. A fixed-range profile carries two
-    /// anchors at a single price and paints a histogram across the whole price
-    /// axis; a vertical line has one anchor and paints floor to ceiling.
-    ///
-    /// Anything that has to keep clear of an object — the settings inspector,
-    /// the context bar — asks for this, not for the anchors. Placing against
-    /// the anchors of a profile means walking around a thin horizontal sliver
-    /// and landing in the middle of the figure, which is precisely the bug
-    /// this exists to make impossible.
+    /// span and the pane it is drawn in. Default: the anchor box; a vertical
+    /// line or a fixed-range profile paints far past its anchors. Anything
+    /// that must keep clear of an object (inspector, context bar) asks this.
     fn painted_bounds(&self, anchors: PxRect, _chart: PxRect) -> PxRect {
         anchors
     }
@@ -173,88 +110,57 @@ pub trait MarkTool: Sync {
     ) -> PxRect {
         self.painted_bounds(anchors, chart)
     }
-    /// The colour a fresh object of this tool is born in, when the stock
-    /// blue would be the wrong answer. `None` — almost every tool — takes
-    /// [`DEFAULT_DRAWING_COLOR`].
-    ///
-    /// It exists for the tools whose colour *is* their meaning: a buy mark
-    /// that arrives blue is one the trader repaints every single time. The
-    /// trader's own saved default still wins over this, because that one was
-    /// chosen rather than assumed.
+    /// The colour a fresh object of this tool is born in, for tools whose
+    /// colour is their meaning. `None` takes [`DEFAULT_DRAWING_COLOR`]; the
+    /// trader's saved default still wins over this.
     fn default_color_token(&self) -> quantick_appearance::Token {
         quantick_appearance::Token::DrawingDefault
     }
     fn default_color(&self) -> Option<PremultipliedRgba> {
         None
     }
-    /// The stroke width a fresh object of this tool is born with, when the
-    /// stock hairline would be the wrong answer. The hairline rule (§D2) is
-    /// written for *annotations*; a tool that paints a derived **series** —
-    /// one value per bar competing with candle bodies — declares its weight
-    /// here instead of asking every trader to fix it by hand.
+    /// The stroke width a fresh object is born with, for a tool that paints a
+    /// derived series rather than a hairline annotation (§D2).
     fn default_width_px(&self) -> Option<f32> {
         None
     }
-    /// The fill alpha a fresh object opens with, when the stock value would
-    /// read as "the fill is broken" for this tool's geometry.
     fn default_fill_alpha(&self) -> Option<u8> {
         None
     }
     /// The chart's right-click menu entry that places this tool at the
-    /// clicked bar, if the tool wants one. The pane sweeps the registry —
-    /// the next series tool docks with a declaration, not a pane.rs edit.
+    /// clicked bar, if the tool wants one.
     fn context_menu_label(&self) -> Option<&'static str> {
         None
     }
-    /// The rail family this tool belongs to, if any. Consecutive registry
-    /// entries with the same family id share one rail slot.
+    /// Consecutive registry entries with the same family id share one rail slot.
     fn family(&self) -> Option<ToolFamily> {
         None
     }
-    /// Whether the tool paints an interior that the fill controls affect.
     fn supports_fill(&self) -> bool {
         false
     }
-    /// Whether this tool's anchors carry a meaningful *value*.
-    ///
-    /// Almost every tool's second coordinate means something on the axis it
-    /// was drawn against, which is what binds it to one band. A vertical line
-    /// and a date range mark instants: they belong to no band, so they are
-    /// placed as [`DrawingBand::AllBands`] and painted through every band as
-    /// one object (`docs/ux/drawing-tools-2026-08.md` §D10).
+    /// Whether this tool's anchors carry a meaningful *value*. A time-only
+    /// tool is placed as [`DrawingBand::AllBands`], through every band (§D10).
     fn value_axis(&self) -> bool {
         true
     }
-    /// Whether this tool only ever means something on the candles' price
-    /// axis. The mirror of [`Self::value_axis`]'s `false`: where a time-only
-    /// tool belongs to *every* band, a price-only tool belongs to the price
-    /// band whatever band it was started over — a volume profile's rows are
-    /// prices, and one drawn against a CVD axis would be the data-honesty
-    /// failure this repo refuses.
+    /// Whether this tool's values are always candle prices: it lands on the
+    /// price band whatever band it was started over.
     fn price_band_only(&self) -> bool {
         false
     }
-    /// Whether the tool paints a stroke the width control affects. Almost
-    /// every tool does; a text note has glyphs and no stroke at all, and a
-    /// width slider on its Style tab would move nothing.
     fn supports_stroke_width(&self) -> bool {
         true
     }
-    /// The object's own glyph size, for a tool drawn as a glyph rather than
-    /// a stroke — a text note, a trade mark. `None`, the answer for almost
-    /// every tool, means the object has no such size and the context bar
-    /// offers stroke width in that slot instead.
-    ///
-    /// The size is in screen pixels and stays in screen pixels: a note about
-    /// the chart that inflates with the zoom has quietly become a second
-    /// series.
+    /// The object's own glyph size, in screen px (it never scales with zoom),
+    /// for a tool drawn as a glyph. `None` means the context bar offers
+    /// stroke width in that slot instead.
     fn glyph_size(&self, _payload: &dyn DrawingPayload) -> Option<GlyphSize> {
         None
     }
-    /// Write a glyph size back. A tool that answers [`Self::glyph_size`]
-    /// must implement this, or its own control would move nothing.
+    /// Write a glyph size back; required of a tool that answers
+    /// [`Self::glyph_size`].
     fn set_glyph_size(&self, _payload: &mut dyn DrawingPayload, _px: f32) {}
-    /// Fresh tool-owned state for a newly placed object.
     fn default_payload(&self) -> Box<dyn DrawingPayload> {
         Box::new(NoPayload)
     }
@@ -270,18 +176,9 @@ pub trait MarkTool: Sync {
         points: &[Px],
         ctxt: &DrawContext<'_>,
     );
-    /// The part of this object that belongs *under* the candles, if any.
-    ///
-    /// Almost every tool draws nothing here, which is why the default is a
-    /// no-op: a line, a note, a Fibonacci grid is an annotation *on* the
-    /// chart, and burying it under the price would be losing it. A volume
-    /// profile is the exception that earns the pass — its histogram is
-    /// context the price is read *against*, like the liquidity map, and drawn
-    /// over the candles it tints every body it covers.
-    ///
-    /// Called before the candles, on the same geometry the over-candles pass
-    /// gets, with no selection halo and no handles: those are affordances,
-    /// and an affordance under the price is not one.
+    /// The part of this object that belongs *under* the candles (a volume
+    /// profile's histogram). Called before the candles on the same geometry
+    /// as `paint`, with no selection halo and no handles.
     fn paint_under(
         &self,
         _painter: &mut MarkScene,
@@ -291,31 +188,10 @@ pub trait MarkTool: Sync {
         _ctxt: &DrawContext<'_>,
     ) {
     }
-    /// The heights on the price axis this object *is*, for the axis to tag.
-    ///
-    /// A horizontal line does not merely cross a price, it names one: the
-    /// price is the whole object, and the trader who drew it wants to read it
-    /// off the axis without hunting for where the line meets the gutter — the
-    /// yellow tag every other platform puts there. So the tool declares its
-    /// levels and the window's price axis (`draw_drawing_axis_tags`) writes
-    /// them, in the object's own colour.
-    ///
-    /// Screen `y`, not price, because `points` are already projected and the
-    /// projection has exactly one owner: a tool that converted back to price
-    /// itself would be a second copy of the price scale, free to drift from
-    /// the one the axis labels are drawn with. The axis reads the price back
-    /// off the same scale it labels.
-    ///
-    /// The default is empty, and that is the answer for almost every tool: a
-    /// trend line crosses every price between its ends and names none of
-    /// them, and an axis tagged with everything drawn on the chart is an axis
-    /// nobody can read. Declaring a level is opting *in* to the gutter.
-    ///
-    /// `chart_rect` is the same rect [`MarkTool::paint`] gets, and it
-    /// is here for one reason: a tool must not declare a level it is not
-    /// drawing. A horizontal ray whose anchor projects past the right edge
-    /// paints no stroke at all, and a chip on the gutter for a line that is
-    /// not there is the axis claiming something the canvas is not.
+    /// The levels this object names, as screen `y` (the axis reads the price
+    /// back off its own scale), for the price axis to tag. Default empty.
+    /// `chart_rect` is the rect [`MarkTool::paint`] gets: a tool must not
+    /// declare a level it is not drawing.
     fn axis_levels(&self, _chart_rect: PxRect, _points: &[Px]) -> AxisLevels {
         AxisLevels::new()
     }
@@ -327,16 +203,9 @@ pub trait MarkTool: Sync {
         radius_px: f32,
         ctxt: &DrawContext<'_>,
     ) -> bool;
-    /// Where the trader grabs this object, in screen space. `None` — the
-    /// answer for almost every tool — means the raw anchors: the point you
-    /// clicked is the point you drag.
-    ///
-    /// A tool overrides this when its anchors are not where the gesture
-    /// belongs. A channel is the case that forced the port open: its third
-    /// anchor is a corner of the corridor, so the only way to widen one was
-    /// to find a lone dot off in the distance, and only ever that one edge.
-    /// The handle for a rail belongs at the centre of that rail, and there is
-    /// one per rail.
+    /// Where the trader grabs this object, in screen space. `None` means the
+    /// raw anchors. A tool overrides this when its anchors are not where the
+    /// gesture belongs (a channel's handle sits at the centre of each rail).
     fn handles(
         &self,
         _chart_rect: PxRect,
@@ -351,17 +220,13 @@ pub trait MarkTool: Sync {
         false
     }
     /// Handle target radius, or no target when the affordance is unavailable.
-    /// Defaults preserve existing tools; precise tools may require selection.
     fn handle_hit_radius(&self, radius_px: f32, _ctxt: &DrawContext<'_>) -> Option<f32> {
         Some(radius_px)
     }
     /// Apply a drag of handle `handle` to screen position `to`, answering the
-    /// object's new screen anchors — the tool decides which anchors a handle
-    /// moves, and a handle may well move more than one.
-    ///
-    /// `None` (the default) means the plain anchor move the host already
-    /// does. A tool that overrides [`MarkTool::handles`] must override
-    /// this too: a handle that is not an anchor has no default meaning.
+    /// object's new screen anchors (a handle may move several). `None` means
+    /// the host's plain anchor move. A tool that overrides
+    /// [`MarkTool::handles`] must override this too.
     fn drag_handle(
         &self,
         _chart_rect: PxRect,
@@ -387,10 +252,8 @@ pub trait MarkTool: Sync {
     ) -> Option<Box<dyn DrawingPayload>> {
         None
     }
-    /// The payload anchors moving from `before` to `after` leave behind,
-    /// whatever moved them — a handle, a body drag, a nudge, a linked pane:
-    /// a position keeps its projected leg where the trader left it. `None`
-    /// (the default) keeps the payload as it is.
+    /// The payload after anchors move from `before` to `after`, whatever
+    /// moved them. `None` (the default) keeps the payload as it is.
     fn reanchored_payload(
         &self,
         _payload: &dyn DrawingPayload,
@@ -410,14 +273,9 @@ pub trait MarkTool: Sync {
     fn handle_hint(&self, _handle: usize) -> Option<PointerHint> {
         None
     }
-    /// What the pointer at `position` on this object would do there, while
-    /// it rests: the cursor that announces it. `None` (the default) leaves
-    /// the object's own cursor; a double click may still act there. A
-    /// [`PointerHint::ResizeSide`] names the handle a press there grabs - a
-    /// rectangle's side line, a handle along a line rather than at a point.
-    ///
-    /// The host asks only the selected object and the topmost one under the
-    /// pointer, so the tool answers for its own geometry and nothing else.
+    /// What the pointer resting at `position` on this object would do there.
+    /// `None` (the default) leaves the object's own cursor. The host asks only
+    /// the selected object and the topmost one under the pointer.
     fn pointer_hint(
         &self,
         _chart_rect: PxRect,
@@ -439,9 +297,7 @@ pub trait MarkTool: Sync {
     ) -> bool {
         false
     }
-    /// Apply a double click at `position` to the object's payload. Answers
-    /// whether anything changed; the host folds the change into the open
-    /// gesture, so it is one undo step.
+    /// As `click`, for a double click.
     fn double_click(
         &self,
         _chart_rect: PxRect,
@@ -456,9 +312,7 @@ pub trait MarkTool: Sync {
 }
 
 /// A tool's answer to "what would the pointer do here", shown as the hover
-/// cursor in place of the object's move cursor, so the gesture is
-/// discoverable before it is made. One cursor, never a cursor and a glyph,
-/// and each hint its own cursor.
+/// cursor in place of the object's move cursor; each hint its own cursor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PointerHint {
     /// One click runs this side out to the chart edge.
@@ -495,27 +349,23 @@ impl DrawingTool {
         }
     }
 
-    /// Look up a registered tool by its stable id — how the saved favorites
-    /// list and the env hooks name tools. `None` for an id no registered
-    /// tool carries (a stale file survives a removed tool).
+    /// Look up a registered tool by its stable id. `None` for an id no
+    /// registered tool carries (a stale file survives a removed tool).
     #[must_use]
     pub fn by_id(id: &str) -> Option<Self> {
         DRAWING_TOOLS.into_iter().find(|tool| tool.id() == id)
     }
 
-    /// Vector icon strokes, `&[]` when the tool paints a font glyph.
     #[must_use]
     pub fn icon_strokes(self) -> IconStrokes {
         self.0.icon_strokes()
     }
 
-    /// Anchor dots of the vector icon, `&[]` when it has none.
     #[must_use]
     pub fn icon_dots(self) -> IconDots {
         self.0.icon_dots()
     }
 
-    /// The letter set into the vector icon, `None` when it needs none.
     #[must_use]
     pub fn icon_letter(self) -> Option<IconLetter> {
         self.0.icon_letter()
@@ -556,12 +406,10 @@ impl DrawingTool {
         self.0.freehand()
     }
 
-    /// See [`MarkTool::painted_bounds`].
     #[must_use]
     pub fn painted_bounds(self, anchors: PxRect, chart: PxRect) -> PxRect {
         self.0.painted_bounds(anchors, chart)
     }
-    /// See [`MarkTool::content_bounds`].
     pub fn content_bounds(
         self,
         payload: &dyn DrawingPayload,
@@ -572,25 +420,20 @@ impl DrawingTool {
         self.0.content_bounds(payload, anchors, chart, spacing)
     }
 
-    /// See [`MarkTool::axis_levels`].
     #[must_use]
     pub fn axis_levels(self, chart_rect: PxRect, points: &[Px]) -> AxisLevels {
         self.0.axis_levels(chart_rect, points)
     }
 
-    /// See [`MarkTool::inline_text`].
     #[must_use]
     pub fn inline_text(self, payload: &dyn DrawingPayload) -> Option<&str> {
         self.0.inline_text(payload)
     }
 
-    /// See [`MarkTool::set_inline_text`].
     pub fn set_inline_text(self, payload: &mut dyn DrawingPayload, text: String) {
         self.0.set_inline_text(payload, text);
     }
 
-    /// Whether this tool's content is words — the question the host asks a
-    /// freshly placed object to decide whether it needs the caret.
     #[must_use]
     pub fn holds_text(self) -> bool {
         self.0.holds_text()
@@ -628,10 +471,8 @@ impl DrawingTool {
     }
 
     /// The band a fresh object of this tool is placed on when the pointer is
-    /// over `band`. A time-only tool ignores the band it was drawn in — it
-    /// crosses all of them, and a band picker on it would be a control with
-    /// one correct setting. A price-only tool ignores it the other way: its
-    /// values are prices, so it lands on the price band wherever it started.
+    /// over `band`: the price band for a price-only tool, every band for a
+    /// time-only tool, `band` otherwise.
     #[must_use]
     pub fn band_for(self, band: &DrawingBand) -> DrawingBand {
         if self.0.price_band_only() {
@@ -644,9 +485,7 @@ impl DrawingTool {
     }
 
     /// Whether a mark of this tool can keep its values on `band`: the one
-    /// rule an operator's call, the quick range's action bar and a whole
-    /// placement share. A price-only tool holds the price band alone; a
-    /// time-only tool holds every band, since it carries no value to move.
+    /// rule every placement path shares. A time-only tool holds every band.
     #[must_use]
     pub fn holds_band(self, band: &DrawingBand) -> bool {
         !self.value_axis() || self.band_for(band) == *band
@@ -697,18 +536,14 @@ impl DrawingTool {
         self.0.placement_hint(placed)
     }
 
-    /// Where the anchor under the pointer really lands while the object is
-    /// still being shaped — see [`MarkTool::pending_anchor`].
     #[must_use]
     pub fn pending_anchor(self, placed: &[Px], cursor: Px, constrain: Constrain) -> Px {
         self.0.pending_anchor(placed, cursor, constrain)
     }
 
-    /// The style an object is painted in on `surface`: its own, with a colour
-    /// still its role's default taking the surface's colour for the role, and
-    /// a colour that has vanished there shaded, in its own hue, until legible.
-    /// The saved style is untouched — see
-    /// [`quantick_appearance::ResolvedTheme::legible_drawing_as`].
+    /// The style an object is painted in on `surface`: its own, made legible
+    /// there by [`quantick_appearance::ResolvedTheme::legible_drawing_as`].
+    /// The saved style is untouched.
     #[must_use]
     pub fn painted_style(
         self,
@@ -722,8 +557,6 @@ impl DrawingTool {
         }
     }
 
-    /// Paint the part of the object that goes under the candles — see
-    /// [`MarkTool::paint_under`]. No halo, no handles.
     pub fn paint_under(
         self,
         painter: &mut MarkScene,
@@ -737,8 +570,7 @@ impl DrawingTool {
     }
 
     /// Paint the object. Selection adds a halo *under* the geometry and, when
-    /// `show_handles` (not locked), white anchor handles on top — the object's
-    /// configured colour keeps carrying meaning either way.
+    /// `show_handles` (not locked), anchor handles on top.
     pub fn paint(
         self,
         painter: &mut MarkScene,
@@ -788,9 +620,8 @@ impl DrawingTool {
         }
     }
 
-    /// The grab points of this object — the tool's own when it declares them,
-    /// the raw anchors otherwise. Paint, hit-test and drag all ask here, so
-    /// what the trader sees is exactly what they can grab.
+    /// The grab points of this object: the tool's own, else the raw anchors.
+    /// Paint, hit-test and drag all ask here.
     #[must_use]
     pub fn handles(self, chart_rect: PxRect, points: &[Px], ctxt: &DrawContext<'_>) -> Handles {
         self.0
@@ -821,7 +652,6 @@ impl DrawingTool {
             .map(|(index, _)| index)
     }
 
-    /// See [`MarkTool::handle_hint`].
     #[must_use]
     pub fn handle_hint(self, handle: usize) -> Option<PointerHint> {
         self.0.handle_hint(handle)
@@ -843,10 +673,8 @@ impl DrawingTool {
         self.hit_handle(chart_rect, points, position, radius_px, ctxt)
     }
 
-    /// Whether this tool's handles *are* its anchors — true for almost every
-    /// tool. A host that can only express "move anchor N" (the cross-pane
-    /// shared edit) asks this before offering a handle at all, rather than
-    /// leaving a grab point that moves something other than what it sits on.
+    /// Whether this tool's handles *are* its anchors. A host that can only
+    /// express "move anchor N" (the cross-pane shared edit) asks this first.
     #[must_use]
     pub fn handles_are_anchors(
         self,
@@ -857,9 +685,6 @@ impl DrawingTool {
         self.0.handles(chart_rect, points, ctxt).is_none()
     }
 
-    /// New screen anchors after dragging `handle` to `to`, when the tool owns
-    /// the gesture. `None` means the host's plain "this handle is anchor
-    /// `handle`" move.
     #[must_use]
     pub fn drag_handle(
         self,
@@ -874,7 +699,6 @@ impl DrawingTool {
             .drag_handle(chart_rect, points, handle, to, ctxt, constrain)
     }
 
-    /// See [`MarkTool::drag_payload_handle`].
     #[must_use]
     pub fn drag_payload_handle(
         self,
@@ -888,7 +712,6 @@ impl DrawingTool {
             .drag_payload_handle(chart_rect, points, handle, to, ctxt)
     }
 
-    /// See [`MarkTool::placement_refusal`].
     #[must_use]
     pub fn placement_refusal(self, anchors: &[crate::ChartPoint]) -> Option<&'static str> {
         self.0.placement_refusal(anchors)
@@ -968,8 +791,6 @@ impl fmt::Debug for DrawingTool {
     }
 }
 
-/// The mark model asks the registry handle for what placing and naming a mark
-/// takes; each answer is the inherent one above.
 impl crate::ToolCatalog for DrawingTool {
     fn id(self) -> &'static str {
         Self::id(self)

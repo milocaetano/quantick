@@ -10,7 +10,6 @@ use crate::format::{self, CivilTime, FileHeader, FormatError, ParseOptions, Quot
 /// The calendar day a session file covers, taken from its file name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SessionDate {
-    /// Four-digit year.
     pub year: i32,
     /// Month, 1–12.
     pub month: u32,
@@ -41,11 +40,8 @@ impl SessionDate {
         format!("{:04}-{:02}-{:02}", self.year, self.month, self.day)
     }
 
-    /// Days since 1970-01-01, for measuring the gap between two session days.
-    ///
-    /// Read at UTC on purpose: only differences are ever taken from this, and
-    /// both days go through the same conversion, so the broker's clock cancels
-    /// out instead of having to be known here.
+    /// Days since 1970-01-01, read at UTC on purpose: only differences between
+    /// two days are taken, so the broker's clock cancels out.
     #[must_use]
     pub fn epoch_day(self) -> i64 {
         CivilTime {
@@ -63,36 +59,23 @@ impl SessionDate {
 }
 
 /// How far back a neighbouring tape may sit and still be the session before
-/// this one.
-///
-/// Carnival, Easter and a national holiday landing on a Monday can put five
-/// calendar days between two B3 sessions, so a week covers every real gap in a
-/// trading calendar with room to spare. Past it the newest file in the folder
-/// is not yesterday, it is an old recording that happens to be the closest one
-/// there — and joining that would put a three-month hole in the middle of the
-/// chart and present it as order flow.
+/// this one. Holidays can put five calendar days between two B3 sessions; past
+/// a week the nearest file is an old recording, and joining it would show a
+/// months-long hole as order flow.
 pub const MAX_DAY_BEFORE_GAP_DAYS: i64 = 7;
 
 /// The session day joined in front of a recording, when one was.
 #[derive(Debug, Clone)]
 pub struct JoinedDay {
-    /// The tape its prints came from.
     pub path: PathBuf,
     /// Its session day, when the file name followed the convention.
     pub date: Option<SessionDate>,
     /// How many prints at the head of [`Session::trades`] are its.
-    ///
-    /// A count, and named for what the interface calls them, because
-    /// `trades` next to [`Session::trades`] would be a `Vec` to every reader
-    /// who met it second.
     pub prints: usize,
 }
 
-/// Why the day before was not joined, when there was a file to join.
-///
-/// Carried rather than raised, exactly as a broken run-up is: refusing to
-/// replay a good day because the tape beside it is malformed would cost the
-/// trader the session over its context.
+/// Why the day before was not joined, when there was a file to join. Carried
+/// rather than raised: a malformed neighbour must not cost the trader the day.
 #[derive(Debug, Clone)]
 pub struct DayBeforeProblem {
     /// What went wrong, naming the file it is about.
@@ -101,12 +84,10 @@ pub struct DayBeforeProblem {
     pub advice: &'static str,
 }
 
-/// Why a session file could not be loaded.
 #[derive(Debug)]
 pub enum SessionError {
     /// The file could not be read from disk.
     Read {
-        /// The file that failed.
         path: PathBuf,
         /// The operating system's message.
         message: String,
@@ -121,7 +102,6 @@ pub enum SessionError {
 }
 
 impl SessionError {
-    /// The file this error is about.
     #[must_use]
     pub fn path(&self) -> &Path {
         match self {
@@ -129,7 +109,6 @@ impl SessionError {
         }
     }
 
-    /// What to change to make the file load.
     #[must_use]
     pub fn advice(&self) -> &'static str {
         match self {
@@ -156,7 +135,6 @@ impl std::fmt::Display for SessionError {
 
 impl std::error::Error for SessionError {}
 
-/// The file name alone, for messages that already name the folder.
 fn file_label(path: &Path) -> String {
     path.file_name().map_or_else(
         || path.display().to_string(),
@@ -167,38 +145,27 @@ fn file_label(path: &Path) -> String {
 /// One instrument's trades for one session day, ready to play.
 #[derive(Debug, Clone)]
 pub struct Session {
-    /// Where it was loaded from.
     pub path: PathBuf,
     /// Instrument, from the `# symbol=` line or the parent folder.
     pub symbol: String,
     /// Session day, from the file name, when it followed the convention.
     pub date: Option<SessionDate>,
-    /// The metadata block and column positions the file declared.
     pub header: FileHeader,
     /// Trades in chronological order — the replay's whole input.
     pub trades: Vec<Trade>,
     /// Quotes parallel to `trades`, when the caller asked to keep them.
     pub quotes: Vec<Quote>,
     /// Broker candles for the sessions before this one, from the sibling
-    /// context file when there is one. `None` means the recording has no
-    /// context — an honest absence, and the chart simply opens at the first
-    /// print.
+    /// context file. `None` is an honest absence: the chart opens at the first print.
     pub context: Option<ContextSeries>,
     /// Why the sibling context file was not used, when one exists but could
-    /// not be read.
-    ///
-    /// A broken context never fails the load: the tape is the recording, and
-    /// refusing to replay a good day because the candles beside it are
-    /// malformed would cost the trader the session over the decoration. The
-    /// problem is carried so the interface can say so rather than showing
-    /// blank space and letting it pass for "no context was downloaded".
+    /// not be read. Never fails the load; carried so the interface can say so.
     pub context_problem: Option<FormatError>,
     /// The session day joined in front of this one, when one was asked for and
-    /// found. Its prints are the first [`JoinedDay::trades`] of
-    /// [`trades`](Self::trades).
+    /// found. Its prints lead `trades` (see `JoinedDay::prints`).
     pub day_before: Option<JoinedDay>,
     /// Why the day before is not there, when a file for it was found and could
-    /// not be used. See [`DayBeforeProblem`].
+    /// not be used.
     pub day_before_problem: Option<DayBeforeProblem>,
 }
 
@@ -216,12 +183,8 @@ impl Session {
         Ok(session)
     }
 
-    /// The tape alone, with no sibling file read.
-    ///
-    /// What [`load`](Self::load) is before it picks up the run-up beside the
-    /// recording, and all a joined day needs: the day before contributes its
-    /// prints, never its own run-up, because the candles in front of the
-    /// chosen day already cover the week behind it.
+    /// The tape alone, with no sibling file read: all a joined day needs, since
+    /// the chosen day's run-up candles already cover the week behind it.
     fn load_tape(path: &Path, options: ParseOptions) -> Result<Self, SessionError> {
         let text = std::fs::read_to_string(path).map_err(|e| SessionError::Read {
             path: path.to_path_buf(),
@@ -231,20 +194,13 @@ impl Session {
     }
 
     /// Load `path` with the session day before it joined in front of its
-    /// prints, when one sits beside it in the folder.
-    ///
-    /// One recording, two days. A trader rehearsing an open reads the previous
-    /// session's order flow, which the broker candles of the run-up cannot
-    /// carry. The session stays *about* `path` - its day, its header, its
-    /// run-up - and says what was joined in [`day_before`](Self::day_before).
+    /// prints, when one sits beside it in the folder. The session stays *about*
+    /// `path` (its day, header, run-up) and says what was joined in
+    /// [`day_before`](Self::day_before).
     ///
     /// A neighbour that is absent, too far back, malformed or out of order is
-    /// not an error: the day the trader asked for loads either way, and the
-    /// reason reaches [`day_before_problem`](Self::day_before_problem) so the
-    /// interface can say it rather than showing an unexplained single day.
-    ///
-    /// Rare path - once per session opened - and it costs a second parse and a
-    /// second tape held in memory, which is the whole price of the feature.
+    /// not an error: the requested day loads either way, and the reason goes to
+    /// [`day_before_problem`](Self::day_before_problem).
     ///
     /// # Errors
     ///
@@ -268,21 +224,14 @@ impl Session {
 
     /// Put `before`'s prints in front of this session's own.
     ///
-    /// The joined stream is numbered once through. Two tapes carry two
-    /// independent id spaces - an export with no `Id` column numbers every
-    /// file from one - and a consumer keyed by print id must never be handed
-    /// the same id twice.
-    ///
-    /// Refused, with a reason, when the neighbour holds nothing or ends after
-    /// this session opens: the format requires prints that never step
-    /// backwards, and two days that overlap are not the day before and the
-    /// day, whatever their file names say.
+    /// The joined stream is numbered once through, so a consumer keyed by
+    /// print id never sees the same id twice across the two tapes. Refused,
+    /// with a reason, when the neighbour holds nothing or ends after this
+    /// session opens: prints must never step backwards.
     fn join_day_before(&mut self, path: &Path, before: Self) {
-        // Checked here as well as when the file was picked: the symbol in the
-        // metadata block outranks the one in the file name, so a file named
-        // for this contract can still hold another's prints. Two prices two
-        // orders of magnitude apart drawn as one series is the worst thing
-        // this feature could do.
+        // Checked here as well as when the file was picked: the metadata
+        // symbol outranks the file name, so a file named for this contract can
+        // still hold another's prints.
         if before.symbol != self.symbol {
             self.day_before_problem = Some(DayBeforeProblem {
                 detail: format!(
@@ -310,9 +259,8 @@ impl Session {
             return;
         }
         let joined = before.trades.len();
-        // Quotes are parallel to trades or they are nothing: a half-aligned
-        // column would put yesterday's bid beside today's print. Kept only
-        // when both days carry one for every print they hold.
+        // Quotes are parallel to trades or nothing: kept only when both days
+        // carry one for every print they hold.
         let quotes_align = before.quotes.len() == joined && self.quotes.len() == self.trades.len();
         let date = before.date;
 
@@ -340,11 +288,8 @@ impl Session {
     }
 
     /// Read the sibling context file into this session, if it is there.
-    ///
-    /// Absent is not a problem: most recordings have no context, and the chart
-    /// opens at the first print. Present-but-unreadable *is* a problem, and it
-    /// is recorded in [`context_problem`](Self::context_problem) rather than
-    /// failing the load — see that field.
+    /// Absent is fine; present-but-unreadable goes to
+    /// [`context_problem`](Self::context_problem) rather than failing the load.
     fn attach_context(&mut self, path: &Path) {
         let Ok(text) = std::fs::read_to_string(path) else {
             return;
@@ -355,8 +300,7 @@ impl Session {
         }
     }
 
-    /// Parse an already-read session file. Split out so the whole load path is
-    /// testable without touching a disk.
+    /// Parse an already-read session file (the load path without a disk).
     ///
     /// # Errors
     ///
@@ -395,24 +339,22 @@ impl Session {
         }
     }
 
-    /// Timestamp of the first trade, in epoch milliseconds - of the joined
-    /// day when there is one, because that is where the recording's prints
-    /// begin and where anything drawn in front of them has to stop.
+    /// Timestamp of the first trade, in epoch milliseconds, of the joined day
+    /// when there is one: where anything drawn in front of the prints must stop.
     #[must_use]
     pub fn start_ms(&self) -> i64 {
         self.trades.first().map_or(0, |t| t.timestamp_ms)
     }
 
-    /// How many prints at the head of [`trades`](Self::trades) came from the
-    /// day joined in front of this session. Zero when none was.
+    /// How many prints at the head of `trades` came from the joined day; zero
+    /// when none was.
     #[must_use]
     pub fn day_before_prints(&self) -> usize {
         self.day_before.as_ref().map_or(0, |joined| joined.prints)
     }
 
     /// Timestamp of the first print of the session's *own* day: where playback
-    /// opens, and where a restart returns to. The same as
-    /// [`start_ms`](Self::start_ms) unless a day was joined in front of it.
+    /// opens and a restart returns to.
     #[must_use]
     pub fn day_start_ms(&self) -> i64 {
         self.trades
@@ -421,8 +363,8 @@ impl Session {
             .map_or(0, |t| t.timestamp_ms)
     }
 
-    /// The joined day as a person reads it - `2026-03-13`, or the file name
-    /// when it does not follow the convention. `None` when nothing was joined.
+    /// The joined day as a person reads it (`2026-03-13`, or the file name
+    /// when it does not follow the convention). `None` when nothing was joined.
     #[must_use]
     pub fn day_before_label(&self) -> Option<String> {
         let joined = self.day_before.as_ref()?;
@@ -445,7 +387,6 @@ impl Session {
         self.end_ms().saturating_sub(self.start_ms())
     }
 
-    /// The offset the file's clock readings are expressed in.
     #[must_use]
     pub fn timezone(&self) -> UtcOffset {
         self.header.timezone
@@ -469,25 +410,13 @@ pub fn symbol_from_path(path: &Path) -> Option<String> {
 
 /// The tape of the session day before `path`, when one sits beside it.
 ///
-/// The newest file in the same folder whose day is strictly earlier - so a
-/// Monday reaches Friday without anything here knowing what a weekend is. The
-/// folder's own contents are the calendar, which is the only calendar that can
-/// be right for every venue.
+/// The newest file in the same folder for the same instrument (the flat layout
+/// puts every contract in one folder) whose day is strictly earlier: the
+/// folder's contents are the calendar, so a Monday reaches Friday.
 ///
-/// Only the same instrument. The flat layout the library also accepts —
-/// `SYMBOL-YYYYMMDD.csv`, all contracts in one folder — puts WDO's Friday
-/// beside WIN's Monday, and joining that would open the chart on another
-/// contract's order flow with a badge asserting it belongs. The instrument is
-/// read from the file the same way the session's own is, so the two answers
-/// cannot disagree.
-///
-/// `None` when `path` has no day in its name, when nothing earlier is there
-/// for this instrument, or when the nearest one is further back than
-/// [`MAX_DAY_BEFORE_GAP_DAYS`]. A folder that cannot be listed answers `None`
-/// too: the day the trader asked for still plays, which is the policy the
-/// run-up beside it already follows.
-///
-/// Rare path: one directory listing per session opened.
+/// `None` when `path` has no day in its name, nothing earlier is there, the
+/// nearest is further back than [`MAX_DAY_BEFORE_GAP_DAYS`], or the folder
+/// cannot be listed.
 #[must_use]
 pub fn day_before_path(path: &Path) -> Option<PathBuf> {
     let day = date_from_path(path)?;
@@ -502,24 +431,20 @@ pub fn day_before_path(path: &Path) -> Option<PathBuf> {
         {
             continue;
         }
-        // A `.context.csv` beside a tape carries no day in its stem, so it
-        // falls out here rather than needing a rule of its own.
+        // A `.context.csv` carries no day in its stem, so it falls out here.
         let Some(date) = date_from_path(&candidate) else {
             continue;
         };
         // Strictly earlier, which also drops `path` itself and any second
-        // spelling of the same day sitting in the folder.
+        // spelling of the same day.
         if date >= day {
             continue;
         }
         if symbol_from_path(&candidate) != symbol {
             continue;
         }
-        // Newer wins; a tie is broken by path so the answer is the same on
-        // every machine. `read_dir` yields in filesystem order, and a folder
-        // holding both spellings of one day would otherwise join whichever
-        // copy happened to be listed first — iteration order reaching the
-        // output, which this crate does not do.
+        // Newer wins; a tie is broken by path so `read_dir` order never
+        // reaches the output.
         let better = match best.as_ref() {
             None => true,
             Some((newest, path)) => date > *newest || (date == *newest && candidate < *path),

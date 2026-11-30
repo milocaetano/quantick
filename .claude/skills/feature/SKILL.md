@@ -99,5 +99,5 @@ A draft, pending or red PR is `blocked`, never done.
    After that the parent is `blocked`.
 5. **Report** PR, head and the `main` SHA that CI tested; do not chase later `main` moves.
    When nothing can advance, return the table, PR, failing job and `/feature resume <URL>`.
-   The user merges; close the parent after.
+   Then enable auto-merge as execute.md step 6 does; close the parent once merged.
    Keep only the table and receipts in context.

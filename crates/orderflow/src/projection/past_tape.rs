@@ -16,8 +16,7 @@ use crate::grouping::EffectiveGrouping;
 use crate::history::LiquidityHistory;
 use crate::timeline::{BarTimeline, LiveEdge};
 
-/// The rungs of a held tape drawn without volume dots: it folds no prints,
-/// and its blocks are the window itself.
+/// The rungs of a held tape drawn without volume dots.
 const NO_DOT_RUNGS: (i64, i64) = (0, 0);
 
 fn rungs_of(dots: Option<&VolumeDots>) -> (i64, i64) {
@@ -61,27 +60,24 @@ pub struct PastTape {
     /// Half-open stretch of market time the facts cover: whole blocks.
     pub from_ms: i64,
     pub until_ms: i64,
-    /// A block ending at or before this instant can no longer change: every
-    /// print that could still belong to it was delivered a window ago.
+    /// A block ending at or before this instant can no longer change.
     pub settled_through_ms: i64,
     /// First instant the retained tape is complete from.
     pub retained_from_ms: Option<i64>,
     /// The dot rungs the facts were folded on: tape window and level ticks;
-    /// `(0, 0)` for a tape drawn without volume dots.
+    /// `(0, 0)` without volume dots.
     pub rungs: (i64, i64),
     /// The native facts (`live` marks) and their exact tape facts; no marks
-    /// for a tape drawn without volume dots, whose book is still read.
+    /// without volume dots.
     pub projection: Arc<HeatmapProjection>,
-    /// The book the history kept over the same blocks.
     pub heat: Arc<PastHeat>,
 }
 
 impl PastTape {
     /// This stretch again for a window ending at `end_ms`, when nothing in it
-    /// can change: the same blocks and rungs, every print that could join
-    /// them delivered, none evicted. A held drag re-reads no history; its
-    /// book is re-read only when its price axis, grouping or lead moved, or
-    /// a trail read before its book was recorded can now be read.
+    /// can change (same blocks and rungs, all prints delivered, none evicted).
+    /// The book is re-read only when its price axis, grouping or lead moved,
+    /// or a trail read before its book was recorded can now be read.
     #[must_use]
     pub fn reused_at(
         &self,
@@ -127,8 +123,7 @@ impl PastTape {
         })
     }
 
-    /// Where the window's prints traded, `(low, high)`: the axis a held tape
-    /// fits, from the same facts it draws.
+    /// Where the window's prints traded, `(low, high)`: the axis a held tape fits.
     #[must_use]
     pub fn price_range(&self) -> Option<(f64, f64)> {
         let from = self.end_ms.saturating_sub(self.window_ms);
@@ -151,11 +146,10 @@ pub struct PastBars<'a> {
     pub partial: Option<&'a Bar>,
 }
 
-/// Project the native tape for a window ending at `end_ms`, through the same
-/// clustering, folding and flooring the live tape runs, beside the book the
-/// history kept over the same blocks. Depth reductions are matched on the
-/// live tape alone. Without volume dots the tape folds no prints, so only
-/// its book is read.
+/// Project the native tape for a window ending at `end_ms` through the live
+/// tape's clustering, folding and flooring, beside the book kept over the same
+/// blocks. Depth reductions are matched on the live tape alone; without volume
+/// dots only the book is read.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn project_past_tape(

@@ -40,8 +40,7 @@ pub fn pointer_time_label(ms: i64, tz: TzOffset) -> String {
 /// The widest form of the pointer's sub-day tag that `fits`: the full
 /// [`pointer_time_label`], then the weekday and day with the clock
 /// (`Fri 09 10:57:03`), then the clock (`10:57:03`), then the short clock
-/// (`10:57`). Each is true and shorter; a strip too narrow even for the last
-/// gets the last, clipped by the caller.
+/// (`10:57`), clipped by the caller when even that does not fit.
 #[must_use]
 pub fn pointer_time_fitting(ms: i64, tz: TzOffset, fits: impl Fn(&str) -> bool) -> String {
     let date = CivilDate::from_ms(ms, tz);
@@ -63,9 +62,8 @@ pub fn pointer_time_fitting(ms: i64, tz: TzOffset, fits: impl Fn(&str) -> bool) 
 /// Fed only the labels that are painted, so a label skipped for room, for a
 /// chip or for a missing open time never moves the comparison.
 ///
-/// A turn's name is never wider than the format's
-/// [`sample`](TimeLabelFormat::sample) — four characters at most against the
-/// clock's five — so the stride measured from the sample still holds.
+/// A turn's name, at most four characters, is never wider than the format's
+/// [`sample`](TimeLabelFormat::sample), so the stride measured from it holds.
 #[derive(Debug, Clone)]
 pub struct TickLabels {
     tz: TzOffset,
