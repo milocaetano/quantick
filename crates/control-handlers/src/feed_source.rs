@@ -500,7 +500,6 @@ pub fn market_data_provenance(
     }
 }
 
-
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FeedSourceChoice {
     pub feed_id: String,

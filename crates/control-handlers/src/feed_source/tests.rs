@@ -128,15 +128,6 @@ fn select(
 ) -> Result<Value, ControlError> {
     crate::call::handler::<FeedSourceInput, Window, FakeAccess>()(window, access, actor, input)
 }
-/// `tab.market.set` as `dock_call` docks it.
-fn set_market(
-    window: &mut Window,
-    access: &mut FakeAccess,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    crate::call::handler::<TabMarketSetInput, Window, FakeAccess>()(window, access, actor, input)
-}
 fn call(window: &mut Window, input: Value) -> Result<Value, ControlError> {
     select(
         window,
@@ -276,6 +267,7 @@ fn tab_market_set_is_the_source_switch_under_market_names() {
     let mut window = Window::on("spot", "BTCUSDT");
     let mut access = FakeAccess::with_budget(0);
     let actor = FakeWindow::assistant();
+    let set_market = crate::call::handler::<TabMarketSetInput, Window, FakeAccess>();
     let mut set =
         |window: &mut Window, input: Value| set_market(window, &mut access, &actor, &input);
     for invalid in [
@@ -341,8 +333,7 @@ fn the_notice_names_the_roll_on_offer_or_its_refusal_and_stays_v1() {
 /// panes.
 #[test]
 fn a_snapshot_naming_a_retired_derivative_flag_still_reads() {
-    let caps =
-        FeedCapabilitiesSnapshot::from(quantick_stores::config::FeedCapabilities::none());
+    let caps = FeedCapabilitiesSnapshot::from(quantick_stores::config::FeedCapabilities::none());
     for retired in ["spot_perp_pair", "open_interest", "funding", "liquidations"] {
         let mut old = serde_json::to_value(&caps).unwrap();
         old[retired] = serde_json::Value::Bool(true);
