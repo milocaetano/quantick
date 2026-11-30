@@ -39,7 +39,7 @@ pub(super) fn actions_for_strategy_describe(
         quantick_control_handlers::register_family_actions,
         &mut registry
     );
-    super::strategy_describe::register(&mut registry, available)?;
+    quantick_control_handlers::strategy_describe::register(&mut registry, available)?;
     Ok(registry)
 }
 
