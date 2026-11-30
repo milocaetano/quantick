@@ -122,7 +122,7 @@ pub fn descriptor() -> quantick_control::registry::CapabilityDescriptor {
         TickBubblesResult,
     >(
         TICK_BUBBLES_CAPABILITY_ID,
-        crate::wire::orderflow::MODULE_ID,
+        quantick_control_host::authority::ORDERFLOW_MODULE_ID,
         "Set tick chart sphere preset",
         "Applies only a named tick-chart sphere calibration to a tick pane whose asset the feed config switches an asset mode on for (symbol_asset_modes). Read available names from orderflow.bubbles.tick_presets. A null preset restores regional FLOW on any pane, whatever put the spheres on. Optional peak_spheres and opacity tune the named preset as the settings panel does (omitted keeps what the pane wears of that preset, else the preset's own; refused with a null preset); peak spheres divide zoom regions, so the readback reports zoom_regions true with them. Tape sizing, colors, grouping and source settings are preserved. Changes follow the asset save switch and are read back in orderflow.bubbles.tick_bubbles. The Bubbles layer must be enabled to draw the selected style.",
         "Stable tab and pane IDs and preset names are validated, and one rule shared with the settings picker (a tick chart and the asset's config mode) is asked, before any edit. Repeating a selection is a no-op.",
@@ -144,7 +144,7 @@ pub fn descriptor() -> quantick_control::registry::CapabilityDescriptor {
 pub const READBACKS: &[crate::wire::readback::Readback] = &[crate::wire::readback::snapshot(
     TICK_BUBBLES_CAPABILITY_ID,
     IdempotencyPolicy::Optional,
-    crate::wire::orderflow::BUBBLES_SCOPE_ID,
+    quantick_control_host::authority::ORDERFLOW_BUBBLES_SCOPE_ID,
     "tabs[].panes[].bubbles.tick_bubbles",
     "the addressed pane reports the selected tick sphere calibration independently of the tape",
     &[crate::wire::readback::EVERY_OPTIONAL_TEST],

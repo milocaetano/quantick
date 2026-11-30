@@ -2,7 +2,10 @@
 //! the window resolves the pane, the pane and its order-flow view serve it.
 use crate::bubble_pane::{BubbleLook, PaneBubblesPort, SphereRefusal};
 use crate::dock::ActionDock;
-use crate::wire::bubble_preset::{ApplyInput, ListInput, ResetInput, applied};
+use crate::orderflow::BubblesStateSnapshot;
+use crate::wire::bubble_preset::{
+    ApplyInput, ApplyResult, BubbleAssetSnapshot, ListInput, ResetInput,
+};
 use quantick_control::wire::{ActorContext, WireU64};
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_orderflow::TickTuning;
@@ -59,6 +62,49 @@ fn list<H: PaneBubblesPort + ?Sized, A>(
     let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;
     let owner = pane.bubble_look().ok_or_else(|| invalid(NO_VIEW))?;
     serde_json::to_value(owner.presets_page(&input).map_err(invalid)?).map_err(invalid)
+}
+
+/// What a whole look worn on the pane `(tab_id, pane_id)` answers.
+fn applied(
+    (tab_id, pane_id): (WireU64, WireU64),
+    changed: bool,
+    snapshot: BubblesStateSnapshot,
+    config: &quantick_orderflow::HeatmapConfig,
+) -> ApplyResult {
+    ApplyResult {
+        tab_id,
+        pane_id,
+        changed,
+        preset: snapshot.preset,
+        native_tape_requested: config.live_lane.native_tape,
+        native_tape: snapshot.native_tape,
+        stable_size: snapshot.stable_size,
+        depth_time_averaging: snapshot.depth_time_averaging,
+        forward_book_preview: snapshot.forward_book_preview,
+        tick_bubbles: snapshot.tick_bubbles,
+        asset: snapshot.asset,
+    }
+}
+
+/// The bubble layer a pane wearing `look` reports.
+pub fn snapshot(
+    config: &quantick_orderflow::HeatmapConfig,
+    floored: rust_decimal::Decimal,
+    scale: Option<&quantick_orderflow::DotScale>,
+    bursts: &[i64],
+    look: &quantick_stores::bubble_look::BubbleLook,
+) -> BubblesStateSnapshot {
+    let mut snapshot = BubblesStateSnapshot::from_config(
+        config,
+        floored,
+        scale,
+        bursts,
+        look.asset()
+            .map(|binding| BubbleAssetSnapshot::of(binding, look.look_name())),
+        look.tick_presets(),
+    );
+    snapshot.preset = look.look_name().to_owned();
+    snapshot
 }
 
 /// What a whole look answers: whether it moved, and the look it wears now.

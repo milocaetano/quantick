@@ -212,7 +212,7 @@ impl BubbleLook<()> for Shelf {
     fn wear_tick(&mut self, _: Option<&str>, _: TickTuning) -> Result<bool, String> {
         unreachable!("a listing wears nothing")
     }
-    fn look_snapshot(&self) -> crate::wire::orderflow::BubblesStateSnapshot {
+    fn look_snapshot(&self) -> crate::orderflow::BubblesStateSnapshot {
         unreachable!("a listing reads the page alone")
     }
     fn look_config(&self) -> &quantick_orderflow::HeatmapConfig {

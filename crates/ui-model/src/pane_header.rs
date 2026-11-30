@@ -7,7 +7,7 @@ use quantick_chart::pane_header::{
     PaneHeader, PaneIdentity, SAMPLE_RESET_SCALE, SegmentInk, SideRefusal, SideSegment,
     dragged_scale, side_description,
 };
-use quantick_control_handlers::wire::orderflow_settings::SceneRow;
+use quantick_control_handlers::orderflow_settings::SceneRow;
 use quantick_control_handlers::wire::scene::SceneRoleDto;
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_orderflow::LaneSide;

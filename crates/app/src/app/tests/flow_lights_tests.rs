@@ -2,9 +2,8 @@
 //! entry and its place in the saved tab.
 use super::*;
 use quantick_appearance::ChartSurface;
-use quantick_control_handlers::wire::orderflow_settings::{
-    LIGHTS_CAPABILITY_ID, LIGHTS_DESCRIPTION,
-};
+use quantick_control_handlers::orderflow_settings::LIGHTS_CAPABILITY_ID;
+use quantick_stores::ui_state::LIGHTS_DESCRIPTION;
 
 const BULB: HeaderControl = HeaderControl::Settings(PanelControl::Lights);
 

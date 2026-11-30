@@ -98,7 +98,7 @@ pub fn descriptor() -> CapabilityDescriptor {
         BubbleScaleResult,
     >(
         BUBBLE_SCALE_CAPABILITY_ID,
-        crate::wire::orderflow::MODULE_ID,
+        quantick_control_host::authority::ORDERFLOW_MODULE_ID,
         "Set bubble size",
         "Sets the independent radius multiplier for Tape or tick-chart bubbles on one pane. The target must already be active. One preserves its appearance; changing size preserves execution quantities, sides, membership, grouping, source positions and the other target's scale. The existing asset save switch governs persistence: saved for the displayed asset when enabled, otherwise retained for this pane's session.",
         "Stable tab and pane IDs select the display owner. The result and orderflow.bubbles report the actual multiplier; repeating a value has no further effect.",
@@ -120,7 +120,7 @@ pub fn descriptor() -> CapabilityDescriptor {
 pub const READBACKS: &[crate::wire::readback::Readback] = &[crate::wire::readback::snapshot(
     BUBBLE_SCALE_CAPABILITY_ID,
     IdempotencyPolicy::Optional,
-    crate::wire::orderflow::BUBBLES_SCOPE_ID,
+    quantick_control_host::authority::ORDERFLOW_BUBBLES_SCOPE_ID,
     "tabs[].panes[].bubbles.display_scale",
     "the addressed pane reports independent tape and candle bubble radius multipliers",
     &[crate::wire::readback::EVERY_OPTIONAL_TEST],

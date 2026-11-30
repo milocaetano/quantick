@@ -1,6 +1,9 @@
 //! Generated observer contracts committed under `schemas/control`: the list of
 //! documents whose types live below the app.
 
+use crate::orderflow::{
+    BubblesSnapshot, FootprintSnapshot, HeatmapSnapshot, L2Snapshot, TapeSnapshot,
+};
 use crate::wire::analysis::{DrawingsSnapshot, IndicatorsSnapshot};
 use crate::wire::chart::{ChartSnapshot, ChartWindowPage, ChartWindowQuery};
 use crate::wire::drawing_magnet::{
@@ -17,9 +20,6 @@ use crate::wire::interaction::{CursorSnapshot, SelectionSnapshot};
 use crate::wire::layers::{LayersSnapshot, SetVisibilityInput, VisibilityResult};
 use crate::wire::layout_v2::{LayoutResultV2, ResizeInputV2};
 use crate::wire::notify::{NotifyInput, NotifyResult};
-use crate::wire::orderflow::{
-    BubblesSnapshot, FootprintSnapshot, HeatmapSnapshot, L2Snapshot, TapeSnapshot,
-};
 use crate::wire::scene::SceneSnapshot;
 use crate::wire::script::{AttachInput, AttachResult, DetachInput, DetachResult, ScriptDiagnostic};
 use crate::wire::workspace::WorkspaceSnapshot;
@@ -82,7 +82,7 @@ pub fn documents() -> Vec<SchemaDocument> {
         document::<BubblesSnapshot>("observer-orderflow-bubbles-v1.schema.json"),
         document::<HeatmapSnapshot>("observer-orderflow-heatmap-v1.schema.json"),
         document::<L2Snapshot>("observer-orderflow-l2-v1.schema.json"),
-        document::<crate::wire::orderflow_settings::SettingsSnapshot>(
+        document::<crate::orderflow_settings::SettingsSnapshot>(
             "observer-orderflow-settings-v1.schema.json",
         ),
         document::<SceneSnapshot>("observer-scene-controls-v1.schema.json"),

@@ -62,7 +62,7 @@ pub fn descriptor() -> CapabilityDescriptor {
         OpeningScaleResult,
     >(
         OPENING_SCALE_CAPABILITY_ID,
-        crate::wire::orderflow::MODULE_ID,
+        quantick_control_host::authority::ORDERFLOW_MODULE_ID,
         "Set opening burst size reference",
         "Optionally changes opening calibration without changing executions, prices or grouping. The default target tape excludes the first recorded 100 ms burst per UTC date and caps its radius; it has no effect on a typed tape reference. Target candle requires active tick FLOW bubbles and has an independent pane preference. Both belong to the asset the pane shows (orderflow.bubbles names it): saved for it, and back whenever a tab shows it, while its save switch is on (asset.save_changes); off, the change lasts on this pane for the session only. Target candle: only the region containing the canonical first recorded execution per UTC date excludes its opening portion from the visible reference and may grow uncapped with area proportional to gross volume. Other first-window regions contribute their full volume. Offscreen or evicted anchors never transfer to visible regions. A frame with no ordinary reference uses an explicitly reported full-volume fallback. Both preferences default off; first recorded activity is not an exchange auction flag.",
         "Stable tab and pane IDs are resolved before changing only a reversible display preference; the result and orderflow.bubbles report its actual value.",
@@ -74,7 +74,7 @@ pub fn descriptor() -> CapabilityDescriptor {
 pub const READBACKS: &[crate::wire::readback::Readback] = &[crate::wire::readback::snapshot(
     OPENING_SCALE_CAPABILITY_ID,
     IdempotencyPolicy::Optional,
-    crate::wire::orderflow::BUBBLES_SCOPE_ID,
+    quantick_control_host::authority::ORDERFLOW_BUBBLES_SCOPE_ID,
     "tabs[].panes[].opening_scale",
     "the addressed pane reports independent tape and candle opening-burst scaling preferences",
     &[crate::wire::readback::EVERY_OPTIONAL_TEST],

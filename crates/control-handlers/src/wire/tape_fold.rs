@@ -79,7 +79,7 @@ impl TapeFoldInput {
 pub fn descriptor() -> CapabilityDescriptor {
     let mut descriptor = crate::wire::layout::transient_descriptor::<TapeFoldInput, TapeFoldResult>(
         TAPE_FOLD_CAPABILITY_ID,
-        crate::wire::orderflow::MODULE_ID,
+        quantick_control_host::authority::ORDERFLOW_MODULE_ID,
         "Close the tape or the candles",
         "Sets a flow pane's view by the side it closes, as dragging the divider to that edge does, an alias over orderflow.tape.view.set: candles closes the candles, which is tape only, tape closes the tape, which is the candles alone, open shows both at the default width share. Allowed from any view; a side keeps a thin rail at its edge either way. Open also stands down the market-closed hold, as a click on the rail does. Presentation only: executions are untouched.",
         "Stable tab and pane IDs select the pane; repeating a word has no further effect, and the result and orderflow.bubbles report the side closed.",
@@ -91,7 +91,7 @@ pub fn descriptor() -> CapabilityDescriptor {
 pub const READBACKS: &[Readback] = &[snapshot(
     TAPE_FOLD_CAPABILITY_ID,
     IdempotencyPolicy::Optional,
-    crate::wire::orderflow::BUBBLES_SCOPE_ID,
+    quantick_control_host::authority::ORDERFLOW_BUBBLES_SCOPE_ID,
     "tabs[].panes[].bubbles.tape_fold",
     "the addressed pane reports which side its view closes",
     &[
