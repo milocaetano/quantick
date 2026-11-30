@@ -89,7 +89,7 @@ macro_rules! control_families {
             session_reports { wire: [catalog, readbacks], handlers: [pub session_reports], actions: [register] }
             settings { wire: none, handlers: [pub settings], actions: [] }
             settings_sections { wire: [], handlers: [], actions: [] }
-            strategy_describe { wire: [catalog, readbacks], handlers: [], actions: [] }
+            strategy_describe { wire: [handler_catalog_readbacks: strategy_describe], handlers: [pub strategy_describe], actions: [] }
             strategy_desk { wire: [handler_catalog_readbacks: strategy_desk], handlers: [pub strategy_desk], actions: [register] }
             tabs { wire: none, handlers: [tabs], actions: [] }
             tape_fold { wire: [readbacks], handlers: [pub tape_fold], actions: [register] }

@@ -170,6 +170,22 @@ impl TabsMutPort for FakeWindow {
     }
 }
 
+/// The window's port as `ControlWindow` lends it: one command through the
+/// conversation's dispatch.
+impl quantick_control_handlers::strategy_describe::StrategyDescribeHost for FakeWindow {
+    fn describe(
+        &mut self,
+        command: quantick_ui_model::strategy_describe::Command,
+    ) -> Result<
+        quantick_control_handlers::strategy_describe::Status,
+        quantick_control::error::ControlError,
+    > {
+        let intent = quantick_ui_model::strategy_describe::Intent::Command(command);
+        let wiring = super::super::super::strategy_describe_wiring::dispatch;
+        wiring(&mut self.surfaces, &mut self.tabs, intent).map(Into::into)
+    }
+}
+
 impl quantick_control_handlers::native_window::NativeWindowHost for FakeWindow {}
 impl quantick_control_handlers::home_tab::HomeTabHost for FakeWindow {}
 impl quantick_control_handlers::market_palette::MarketPaletteOwners for FakeWindow {}

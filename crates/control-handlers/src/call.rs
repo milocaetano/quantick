@@ -124,7 +124,27 @@ where
     H: ?Sized,
     A: JournalAccess,
 {
-    let descriptor = descriptor::<C, H>();
+    dock_call_with::<C, D, H, A>(registry, |_| {})
+}
+
+/// [`dock_call`], with `edit` applied to the descriptor first: the posture
+/// only the host knows when it docks, such as whether a provider is set up.
+///
+/// # Errors
+///
+/// The capability is already docked.
+pub fn dock_call_with<C, D, H, A>(
+    registry: &mut D,
+    edit: fn(&mut CapabilityDescriptor),
+) -> Result<(), RegistryError>
+where
+    C: Call<H>,
+    D: ActionDock<H, A>,
+    H: ?Sized,
+    A: JournalAccess,
+{
+    let mut descriptor = descriptor::<C, H>();
+    edit(&mut descriptor);
     match C::SPEC.replay {
         ReplayTrace::Recorded => registry.register(descriptor, erased::<C, H, A>),
         ReplayTrace::Excluded => registry.register_outside_replay(descriptor, erased::<C, H, A>),
