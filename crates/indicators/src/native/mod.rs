@@ -1,18 +1,10 @@
-//! Native reference indicators.
-//!
-//! Hand-written Rust implementations of the [`Indicator`] contract. They
-//! exist for three reasons: they prove the whole pipe (host -> worker ->
-//! render) before the script frontend lands (M1 of the plan), they are the
-//! performance reference a scripted equivalent is benchmarked against, and
-//! they double as living documentation of how an indicator is written.
+//! Native reference indicators: hand-written Rust implementations of the
+//! [`Indicator`] contract, and the performance reference for scripts.
 //!
 //! Each lives in its own file and is registered here with one `pub use` and
-//! one [`NATIVES`] entry, so a fourth native is a new file plus one line —
-//! and that line is the whole registration, in this crate and above it. The
-//! application iterates the catalog; it never learns a native's name. Both
-//! shipped natives follow the preview discipline the trait demands: kernels
-//! are cloned for the preview push so committed state never advances inside a
-//! forming bar.
+//! one [`NATIVES`] entry; the application iterates the catalog and never names
+//! a native. Natives clone kernels for the preview push, so committed state
+//! never advances inside a forming bar.
 
 mod avwap;
 mod cvd;
@@ -32,23 +24,16 @@ use crate::indicator::Indicator;
 use crate::input::{InputSpec, InputValue};
 use crate::output::Rgba8;
 
-/// One native indicator, as everything above this crate sees it: a stable id
-/// that outlives any rename, the exact label a menu prints, and the
-/// constructor that yields a fresh instance at its declared defaults.
-///
-/// This struct is the docking port. Nothing above `indicators` names a
-/// particular native — the application iterates [`NATIVES`] and looks entries
-/// up by [`Native::id`], so a new native reaches the toolbar, the workspace
-/// file and the layout restore without a single edit outside this crate.
+/// One native indicator as everything above this crate sees it: a stable id,
+/// the exact menu label and a constructor at declared defaults. The docking
+/// port: the application iterates [`NATIVES`] and looks entries up by
+/// [`Native::id`], never naming a particular native.
 pub struct Native {
     /// Stable identity, serialised into the workspace and reported by the
     /// control plane. Never change one: a saved workspace names it.
     pub id: &'static str,
-    /// The menu entry a chart toolbar prints, verbatim. Held whole rather
-    /// than composed from a shorter name, so a caller cannot alter a
-    /// trader-facing string by changing how it assembles one.
+    /// The menu entry a chart toolbar prints, verbatim.
     pub menu_label: &'static str,
-    /// Builds a fresh instance at its declared defaults.
     construct: fn() -> Box<dyn Indicator>,
     /// Independent bottom band height, or the ordinary price/pane scale.
     pub bottom_scale_fraction: Option<f32>,
@@ -69,12 +54,8 @@ impl Native {
         (self.construct)()
     }
 
-    /// An instance with saved values bound, falling back to the declared
-    /// defaults for anything the values do not cover.
-    ///
-    /// Binding runs through [`Indicator::rebind`], which is generated from the
-    /// input spec, so a native that declares an input cannot forget to accept
-    /// it back — and one that declares none (the CVD) needs no arm here.
+    /// An instance with saved values bound through [`Indicator::rebind`],
+    /// falling back to the declared defaults for anything they do not cover.
     #[must_use]
     pub fn build_with(&self, values: &[InputValue]) -> Box<dyn Indicator> {
         let base = self.build();
@@ -85,23 +66,14 @@ impl Native {
     }
 
     /// The inputs a fresh instance declares, in binding order.
-    ///
-    /// Read off the constructor rather than restated in the entry: a second
-    /// copy of the defaults is a second thing to keep in step, and the
-    /// descriptor is already the one the settings panel is generated from.
     #[must_use]
     pub fn default_inputs(&self) -> Vec<InputSpec> {
         self.build().descriptor().inputs.to_vec()
     }
 }
 
-/// Every native this build ships, in the order a menu offers them.
-///
-/// The one registration line. Adding a native is its own file beside
-/// `ema.rs`, its `pub use` above, and one entry here — **appended**, never
-/// inserted: this order is the order of the chart's indicator menu, and a
-/// trader who reaches for the second entry without reading it should keep
-/// getting the CVD.
+/// Every native this build ships, in menu order. New entries are
+/// **appended**, never inserted: this order is the chart's indicator menu.
 pub static NATIVES: &[Native] = &[
     Native {
         id: "native.ema",
@@ -124,9 +96,7 @@ pub static NATIVES: &[Native] = &[
         bottom_scale_fraction: Some(0.25),
         measures_volume: true,
     },
-    // The whole registration of a native, and the reason the port can be
-    // tested rather than merely asserted. Feature-gated, never in a build a
-    // trader runs — see `fake.rs`.
+    // Feature-gated test native, never in a build a trader runs (`fake.rs`).
     #[cfg(feature = "fake-native")]
     Native {
         id: "native.fake",
@@ -137,11 +107,8 @@ pub static NATIVES: &[Native] = &[
     },
 ];
 
-/// The native with this id, or `None` for an id no build ships.
-///
-/// `None` is a real answer, not a shrug: a workspace saved by a newer build,
-/// or one naming a native that was withdrawn. Callers report it; none of them
-/// substitutes a different indicator for the one that was asked for.
+/// The native with this id, or `None` for an id no build ships (newer build,
+/// withdrawn native). Callers report it and never substitute another.
 #[must_use]
 pub fn native(id: &str) -> Option<&'static Native> {
     NATIVES.iter().find(|native| native.id == id)
@@ -150,18 +117,15 @@ pub fn native(id: &str) -> Option<&'static Native> {
 /// Stroke width of a native's plot, in points (`PlotSpec::width`'s unit).
 pub(crate) const PLOT_WIDTH_PT: f32 = 1.5;
 
-/// Default EMA line color.
 pub(crate) const EMA_COLOR: Rgba8 = Rgba8::opaque(255, 179, 0);
 
 /// Length a fresh EMA declares in its input spec.
 pub(crate) const EMA_DEFAULT_LEN: i64 = 9;
 
-/// CVD pane color.
 pub(crate) const CVD_COLOR: Rgba8 = Rgba8::opaque(41, 182, 246);
 
-/// Anchored VWAP center line color — the same reserved cyan the chart's
-/// drawing tool opens in (`theme::DRAW_CYAN`), stated here so a panel or
-/// script consumer of the kernel shows one feature in one color.
+/// Anchored VWAP center line color: the chart drawing tool's reserved cyan
+/// (`theme::DRAW_CYAN`), so one feature shows in one color.
 pub(crate) const AVWAP_COLOR: Rgba8 = Rgba8::opaque(77, 208, 225);
 
 /// Band line colors, pair 1..=3: same hue, fading with distance from vwap.
@@ -179,9 +143,8 @@ pub(crate) const AVWAP_FILL_COLORS: [Rgba8; 3] = [
     Rgba8::new(77, 208, 225, 8),
 ];
 
-/// Default σ multipliers a fresh Anchored VWAP declares for its three bands.
-/// Public: the chart's drawing tool seeds its own defaults from these, so
-/// the two surfaces cannot drift.
+/// Default σ multipliers a fresh Anchored VWAP declares for its three bands;
+/// the chart's drawing tool seeds its own defaults from these.
 pub const AVWAP_BAND_MULTS: [f64; 3] = [1.0, 2.0, 3.0];
 
 #[cfg(test)]

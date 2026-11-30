@@ -3,14 +3,13 @@ use quantick_workspace::layout_commit::LayoutSave;
 use quantick_workspace::layout_document::{LayoutBook, parse};
 use std::path::Path;
 
-/// The layout document filename inside the cockpit home.
+/// In the cockpit home.
 pub const LAYOUTS_FILE: &str = "layouts.toml";
 
-/// Parse a layouts file, reporting why it is not one. The gate a bundle
-/// section goes through — see [`crate::bundle`].
+/// The bundle section gate ([`crate::bundle`]).
 ///
 /// # Errors
-/// Returns the layout parser's reason when the document is invalid.
+/// The layout parser's reason when the document is invalid.
 pub fn validate(text: &str) -> Result<(), String> {
     parse(text).map(|_| ()).map_err(|error| error.to_string())
 }
@@ -18,27 +17,20 @@ pub fn validate(text: &str) -> Result<(), String> {
 /// What [`load`] found on disk.
 #[derive(Debug, PartialEq)]
 pub enum Loaded {
-    /// No file: a cockpit that has never had layouts, which the caller
-    /// migrates or starts fresh.
+    /// No file: the caller migrates or starts fresh.
     Missing,
     /// A file this build reads.
     Book(LayoutBook),
-    /// A file this build refuses, with why. Nothing of it is used: half a
-    /// book would resurrect half a workspace. The caller starts fresh, and
-    /// the refused file is set aside under a `.broken` name so the next save
-    /// does not write over the trader's only copy — `set_aside` says whether
-    /// that rename succeeded; when it did not, the caller must not save at
-    /// all.
+    /// A file this build refuses; none of it is used. It is renamed aside as
+    /// `.broken`; when `set_aside` is false the caller must not save at all.
     Refused { reason: String, set_aside: bool },
 }
 
-/// Read the layouts file.
 #[must_use]
 pub fn load(path: &Path) -> Loaded {
     let refused = |reason: String| {
         let aside = path.with_extension("toml.broken");
-        // A session that writes no store moves no file either; `false` then
-        // keeps the caller from saving over the trader's only copy.
+        // A saves-off session moves no file; `false` keeps the caller from saving.
         let set_aside = quantick_workspace::write_refusal::guard_write(path).is_ok()
             && std::fs::rename(path, &aside).is_ok();
         tracing::warn!(
@@ -61,10 +53,8 @@ pub fn load(path: &Path) -> Loaded {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Loaded::Missing,
-        // Not "no file": a file that is there and cannot be read — held by
-        // another process, denied, or not text. Refused like a file that
-        // does not parse, for the same reason: what this session starts on
-        // is not what the trader saved, and must never be written over it.
+        // A file that exists but cannot be read is refused like one that
+        // does not parse.
         Err(error) => return refused(error.to_string()),
     };
     match parse(&text) {
@@ -73,9 +63,8 @@ pub fn load(path: &Path) -> Loaded {
     }
 }
 
-/// Write the book. Temp sibling + rename, like every other store: a crash
-/// mid-write leaves the previous file, never half of the new one. Returns
-/// whether it reached disk.
+/// Write the book via temp sibling + rename, so a crash leaves the previous
+/// file. Returns whether it reached disk.
 pub fn save(path: &Path, book: &LayoutBook) -> bool {
     if quantick_workspace::write_refusal::guard_write(path).is_err() {
         return false;
@@ -113,12 +102,9 @@ pub fn save(path: &Path, book: &LayoutBook) -> bool {
     }
 }
 
-/// Read the layouts file, or migrate the indicator set a cockpit kept before
-/// layouts existed, or start with one empty layout.
-///
-/// The flag says whether the file must not be written back: a file this build
-/// could not read *and* could not set aside is the trader's only copy, and the
-/// empty book the session opens on must never be saved over it.
+/// Read the layouts file, else migrate the legacy indicator set, else start
+/// with one empty layout. The flag is true when the file could be neither
+/// read nor set aside: it must never be written back.
 #[must_use]
 pub fn load_or_starter(path: &Path, legacy_indicators: &Path) -> (LayoutBook, bool) {
     match load(path) {
@@ -141,8 +127,8 @@ pub fn load_or_starter(path: &Path, legacy_indicators: &Path) -> (LayoutBook, bo
     }
 }
 
-/// Carry out what the commit policy decided, which owns the debounce and the
-/// blocked condition and has consumed the pending change before this runs.
+/// Carry out the commit policy's decision; the policy owns the debounce and
+/// the blocked condition and has consumed the pending change.
 pub fn act_on(path: &Path, book: &LayoutBook, decision: LayoutSave) {
     match decision {
         LayoutSave::Wait => {}

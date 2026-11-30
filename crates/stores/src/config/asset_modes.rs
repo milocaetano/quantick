@@ -6,14 +6,11 @@ use serde::Deserialize;
 use super::{AppConfig, BubbleAsset, FeedConfig, declared};
 
 /// What an asset gets only because the config switches it on: tick-chart
-/// spheres sized in the asset's own quantity unit, under a saved-look key of
-/// its feed's own. The shipped file switches it on for Binance's BTC spot
-/// and perpetual; any other asset opts in the same way.
+/// spheres sized in its own quantity unit, under a saved-look key of its feed.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssetMode {
-    /// What a quantity on this asset counts (`"BTC"`): the sphere caption
-    /// and the settings say it.
+    /// What a quantity on this asset counts (`"BTC"`).
     pub quantity_unit: String,
     /// The key the asset's saved look lives under. Absent, `<feed id>:<symbol>`,
     /// so one venue's market never shares a look with another's.
@@ -87,10 +84,8 @@ impl AppConfig {
             .mode_asset(symbol)
     }
 
-    /// Every saved-look key a mode moved: `(the mode's key, the key the asset
-    /// had without it)` for each offered symbol whose two differ. What a
-    /// store migrates, once per move, so a look saved before the mode keeps
-    /// showing.
+    /// Every saved-look key a mode moved: `(mode key, key without the mode)` for each
+    /// offered symbol whose two differ; a store migrates each move once.
     #[must_use]
     pub fn moved_asset_keys(&self) -> Vec<(String, String)> {
         let mut moved = Vec::new();

@@ -1,45 +1,11 @@
-//! One file that holds the whole cockpit — the thing a trader can copy, keep
-//! and carry to another machine.
+//! One file that holds the whole cockpit, to copy, keep and carry to another
+//! machine: every cockpit store's file, parsed, under that store's key. No
+//! section knows it is in a bundle; a new store is one `COCKPIT_STORES` entry.
 //!
-//! The cockpit home ([`crate::home`]) fixed *where* the cockpit lives, so it stops
-//! disappearing between launches. This module answers the other half: a
-//! trader who has arranged a screen wants to keep that arrangement somewhere
-//! they can see — a file in Documents, next to everything else they own —
-//! and to come back to it later, or on another computer.
-//!
-//! **Why a bundle and not the workspace file.** `ui-state.toml` remembers the
-//! tabs and the chrome, and the named arrangements inside it remember those
-//! too. But which indicators are on and how they are tuned, the chart layers,
-//! the drawing colours, the footprint and the hand-added symbols each live in
-//! a store of their own. Reopening a named arrangement therefore brought back
-//! *part* of a cockpit, and — worse — gave the trader no way to see which
-//! part was missing. A bundle is every one of those stores under one roof:
-//! what you saved is what comes back.
-//!
-//! **Sections are the stores' own files, verbatim.** Each section is the
-//! parsed content of one store's file under that store's key. No section
-//! knows it is in a bundle, and adding a ninth store adds no code here — it
-//! adds one entry to the window's `COCKPIT_STORES`. That is what keeps this module from
-//! becoming a second, drifting description of everything the app remembers.
-//!
-//! **Importing is all-or-nothing.** Every section is parsed with its real
-//! type, and every replacement file is written, *before any store is
-//! replaced* ([`apply`]). A bundle that fails anywhere is refused whole, with
-//! the reason — half a cockpit is worse than none, because the trader cannot
-//! see the half that is missing. It is the same rule
-//! the arrangement store's `load` already applies to a single store, applied
-//! across all of them. The honest limit: the final phase is a sequence of
-//! renames, atomic one at a time but not as a group, so a failure *there* is
-//! reported by name rather than hidden.
-//!
-//! **A bundle carries a cockpit, not a machine.** Keys that describe this
-//! installation — the recent files, the named bookmarks, the replay folder —
-//! are stripped on capture and kept on apply
-//! ([`CockpitStore::local_keys`]), so opening a
-//! colleague's workspace never costs the trader their own.
-//!
-//! The paper sidecar shares the durable home but is deliberately not a
-//! section here: see the window's store table.
+//! Import is all-or-nothing: every section is parsed and every replacement
+//! staged before any store is replaced ([`apply`]); only the final renames are
+//! atomic one at a time, and a failure there is reported by name. Machine-local
+//! keys are stripped on capture and kept on apply ([`CockpitStore::local_keys`]).
 
 use std::path::{Path, PathBuf};
 
@@ -52,33 +18,23 @@ use quantick_workspace::bundle::{
 
 use crate::home::CockpitStore;
 
-/// The extension a workspace bundle carries. Its own rather than a bare
-/// `.toml` so the file picker can offer "quantick workspace" and a trader can
-/// tell one at a glance in a folder of other files.
+/// Its own extension so the file picker can offer "quantick workspace".
 pub const BUNDLE_EXTENSION: &str = "qws.toml";
 
 /// The folder inside the documents shelf where exports land by default.
 pub const BUNDLE_DIR: &str = "workspaces";
 
-/// Where a store's file is, so capture and apply can be pointed at scratch
-/// folders by a test instead of at the trader's real home.
+/// Where a store's file is; tests point it at scratch folders.
 pub type StorePath<'a> = &'a dyn Fn(&CockpitStore) -> PathBuf;
 
-/// The live resolver: every store where it actually lives this run, through
-/// the module's own `default_path` rather than a second copy of its rules —
-/// so a bundle written under test lands in the same scratch file the app is
-/// reading, and never in the trader's real cockpit.
+/// Every store where it lives this run, through its own `default_path`.
 pub fn live_paths(store: &CockpitStore) -> PathBuf {
     (store.path)()
 }
 
-/// Read every cockpit store into one bundle.
-///
-/// A store whose file is missing is skipped, not failed: a trader who never
-/// opened the footprint has no footprint settings, and refusing to export
-/// their cockpit over that would be absurd. A store whose file exists but
-/// cannot be parsed *is* an error — exporting it would write a bundle that
-/// could never be imported back.
+/// Read every cockpit store into one bundle. A missing file is skipped; a
+/// file that exists but cannot be parsed is an error, since the bundle could
+/// never be imported back.
 pub fn capture(
     name: &str,
     stores: &[CockpitStore],
@@ -120,9 +76,8 @@ pub fn apply<'stores>(
     stores: &'stores [CockpitStore],
     path_of: StorePath<'_>,
 ) -> Result<InstalledStores<'stores>, String> {
-    // A session that writes no store (DS7) opens no workspace file either:
-    // an import is every store written at once. Asked before the transaction
-    // starts, so no store path is resolved first.
+    // A saves-off session opens no workspace file; checked before any store
+    // path is resolved.
     quantick_workspace::write_refusal::guard_writes(&"workspace import")
         .map_err(|reason| format!("nothing was opened: {reason}"))?;
     apply_with_rename(bundle, stores, path_of, |temp, live| {
@@ -130,11 +85,8 @@ pub fn apply<'stores>(
     })
 }
 
-/// [`apply`] with the final rename injected and without the saves-off
-/// check, so a test can fail the Nth rename and prove what an interrupted
-/// install leaves behind. Public for the window's recovery tests
-/// (`workspace_bundle/recovery_tests.rs`), which drive it over the real
-/// store table; every production caller goes through [`apply`].
+/// [`apply`] with the final rename injected and without the saves-off check,
+/// for recovery tests; every production caller goes through [`apply`].
 pub fn apply_with_rename<'stores>(
     bundle: &Bundle,
     stores: &'stores [CockpitStore],
@@ -192,7 +144,6 @@ pub fn apply_with_rename<'stores>(
     }
 }
 
-/// The sentence for a bundle this build cannot read, on open and on apply.
 fn version_refused(found: u32) -> String {
     format!("workspace file version {found} (this build reads {FORMAT_VERSION})")
 }
@@ -237,19 +188,15 @@ pub fn read(path: &Path) -> Result<Bundle, String> {
         .map_err(|error| format!("could not read {}: {error}", path.display()))?;
     let bundle: Bundle = toml::from_str(&text)
         .map_err(|error| format!("{} is not a quantick workspace: {error}", path.display()))?;
-    // The version, on the way in, so a file this build cannot read is refused
-    // at the moment the trader chose it. The per-section check belongs to
-    // `apply`, which is the only thing that writes — running it here too
-    // would validate and render every section twice for one import, and log
-    // each unknown section twice as if two imports had happened.
+    // Only the version here; per-section checks belong to `apply`, so each
+    // section is validated (and logged) once per import.
     if bundle.version != FORMAT_VERSION {
         return Err(version_refused(bundle.version));
     }
     Ok(bundle)
 }
 
-/// Write a bundle to disk, creating its folder if need be. A saves-off
-/// session (DS7) is refused before the folder is made.
+/// Write a bundle, creating its folder; a saves-off session is refused first.
 pub fn write(path: &Path, bundle: &Bundle) -> Result<(), String> {
     quantick_workspace::write_refusal::guard_write(path)?;
     if let Some(parent) = path.parent()
@@ -263,10 +210,7 @@ pub fn write(path: &Path, bundle: &Bundle) -> Result<(), String> {
     write_atomically(path, &text).map_err(|error| format!("could not save the workspace: {error}"))
 }
 
-/// Temp sibling + rename, as every store in this app does: `fs::write`
-/// truncates first, so a crash mid-write would leave a half file that the
-/// next read reports unreadable — the whole cockpit gone rather than a
-/// stale one.
+/// Temp sibling + rename, so a crash mid-write never leaves a half file.
 pub(crate) fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
     quantick_workspace::write_refusal::guard_write(path).map_err(std::io::Error::other)?;
     let temp = path.with_extension("tmp");
@@ -279,12 +223,8 @@ pub(crate) fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
     }
 }
 
-/// The recent entries whose file is still there, newest first.
-///
-/// Filtered when the menu is built rather than when an entry is clicked, by
-/// the rule the arrangement's restore already sets: every name
-/// in a menu opens something. The stored list is left alone — a recording on
-/// a drive that is merely unplugged today comes back when it is plugged in.
+/// The recent entries whose file is still there, newest first. The stored
+/// list is left alone: an unplugged drive's entries come back later.
 pub fn existing_recent(recent: &[String]) -> Vec<PathBuf> {
     recent
         .iter()
@@ -293,8 +233,7 @@ pub fn existing_recent(recent: &[String]) -> Vec<PathBuf> {
         .collect()
 }
 
-/// What the Open-recent menu calls an entry: the file's own name, without the
-/// bundle extension, because that is what the trader typed when they saved it.
+/// The Open-recent label: the file name without the bundle extension.
 pub fn recent_label(path: &Path) -> String {
     path.file_name()
         .map(|name| {
@@ -306,8 +245,7 @@ pub fn recent_label(path: &Path) -> String {
         .unwrap_or_else(|| path.to_string_lossy().into_owned())
 }
 
-/// The status line after an export: where the file went, how many settings
-/// groups it holds, and `left_out`, what the bundle still does not carry.
+/// `left_out` is what the bundle still does not carry.
 pub fn exported_note(path: &Path, stores: usize, left_out: &str) -> String {
     format!(
         "Workspace exported to {} — {stores} settings groups{left_out}",
@@ -315,8 +253,6 @@ pub fn exported_note(path: &Path, stores: usize, left_out: &str) -> String {
     )
 }
 
-/// The status line after an import: the file by its menu name, and how many
-/// settings groups it restored.
 pub fn imported_note(path: &Path, stores: usize) -> String {
     format!(
         "Workspace \"{}\" opened — {stores} settings groups restored",
@@ -332,11 +268,8 @@ pub fn not_opened_note(error: &str) -> String {
     format!("Workspace not opened — {error}")
 }
 
-/// The status line after the file chooser closed without an answer.
 pub const PICKER_LOST_NOTE: &str = "The file chooser could not open — see the log. Try again.";
 
-/// The answer to "where does this thing save my setup?": the cockpit home,
-/// or where it falls back to on a system with no documents folder.
 pub fn cockpit_home_note(home: Option<&Path>) -> String {
     match home {
         Some(home) => format!("Cockpit saved in {}", home.display()),
@@ -346,12 +279,8 @@ pub fn cockpit_home_note(home: Option<&Path>) -> String {
     }
 }
 
-/// A file name for `name` that a file system will accept, keeping the
-/// trader's own words wherever it can.
-///
-/// Only the characters Windows forbids are replaced — a trader who called an
-/// arrangement "scalp WIN manhã" gets a file called `scalp WIN manhã`, not a
-/// transliterated one.
+/// A file name for `name`: only characters Windows forbids are replaced,
+/// never transliterated.
 pub fn file_name_for(name: &str) -> String {
     let safe: String = name
         .chars()

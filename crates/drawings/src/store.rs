@@ -3,23 +3,20 @@
 
 use crate::Drawing;
 
-/// Undo history depth. One entry per committed command (a whole drag or
-/// slider gesture is one command), so this bounds memory without cutting a
-/// working session short.
+/// Undo history depth, one entry per committed command (a whole drag or
+/// slider gesture is one).
 pub const UNDO_HISTORY_LIMIT: usize = 64;
 
 /// One undo step: the whole collection plus the global-hide layer. Selection,
-/// viewport and inspector state deliberately stay out, so undo never yanks
-/// the camera or the UI around.
+/// viewport and inspector state stay out, so undo never moves the camera.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UndoEntry<T> {
     pub(crate) items: Vec<Drawing<T>>,
     pub(crate) all_hidden: bool,
 }
 
-/// One call placing several objects, open on a store: the state before the
-/// first placement and the history set aside while the call runs, so the
-/// call commits as one undo step or retracts to exactly where it began.
+/// One call placing several objects: the state before it and the history set
+/// aside, so it commits as one undo step or retracts to where it began.
 #[derive(Debug)]
 #[must_use = "a batch is committed or retracted"]
 pub struct PlacementBatch<T> {
@@ -33,56 +30,45 @@ pub struct PlacementBatch<T> {
 pub struct Drawings<T> {
     pub(crate) text_spacing: crate::text_scale::TextSpacing,
     pub(crate) note_display: crate::NoteDisplay,
-    /// Bumped on every change to the collection — a placement, an edit, a
-    /// delete, an undo, a load. What the layout store compares against to
-    /// know a pane's drawings need writing, at the cost of one integer per
-    /// pane per frame rather than a walk of every object.
+    /// Bumped on every change to the collection; the layout store compares it
+    /// to know a pane's drawings need writing.
     pub(crate) revision: u64,
     pub(crate) items: Vec<Drawing<T>>,
     pub(crate) draft: Option<Drawing<T>>,
     pub(crate) selection: quantick_chart_interaction::pane::Selection,
-    /// Source of [`DrawingId`](crate::DrawingId)s: incremented on every allocation and never
-    /// rewound — not by undo, not by delete — so an id can never be reborn
-    /// as a different object.
+    /// Source of [`DrawingId`](crate::DrawingId)s: never rewound, not by undo
+    /// or delete, so an id is never reborn as a different object.
     pub(crate) next_id: u64,
-    /// Global hide layer. Independent from each drawing's own eye, so
-    /// "show all" restores exactly the per-object visibility it found.
+    /// Global hide layer, independent of each drawing's own eye.
     pub(crate) all_hidden: bool,
     pub(crate) undo: Vec<UndoEntry<T>>,
     pub(crate) redo: Vec<UndoEntry<T>>,
-    /// Snapshot taken when a pointer gesture starts; committed (as one undo
-    /// entry) on release, so a whole drag coalesces into one command.
+    /// Snapshot from a pointer gesture's start, committed as one undo entry.
     pub(crate) gesture_baseline: Option<UndoEntry<T>>,
-    /// The strip layout this store's chart shows, named by its host. `None`
-    /// shows everything it holds.
+    /// The strip layout this chart shows, named by its host; `None` shows all.
     pub(crate) layout: Option<quantick_workspace::layout_document::LayoutId>,
     /// The strip layouts the book holds, named by its host: a mark whose
     /// layout is not among them shows on every chart. Empty names no book.
     pub(crate) live_layouts: Vec<quantick_workspace::layout_document::LayoutId>,
-    /// New marks made before the host named [`Self::layout`]: the first
-    /// layout named claims them, so none is saved as from before layouts.
+    /// New marks made before [`Self::layout`] was named, for the first one.
     pub(crate) unclaimed: Vec<crate::DrawingId>,
-    /// The selection the last switch of layout let go of: a delete of the
-    /// layout it was on moves the mark after its charts, and takes it back.
+    /// The selection the last layout switch let go of; a delete of that layout
+    /// takes it back.
     pub(crate) let_go: Option<crate::DrawingId>,
-    /// The highest generated name number per prefix this store has handed
-    /// out or been told its market uses: never lowered while the store holds
-    /// [`Self::name_market`], so a deleted mark's name is not reborn.
+    /// The highest generated name number per prefix handed out or known for
+    /// [`Self::name_market`]; never lowered, so no name is reborn.
     pub(crate) name_floors: quantick_workspace::drawing_names::NameFloors,
     /// The market [`Self::name_floors`] were read from.
     pub(crate) name_market: Option<quantick_workspace::market_settings::MarketKey>,
-    /// The name a placement call brought, given to the mark it completes in
-    /// place of a generated one, so it spends no number.
+    /// The name a placement call brought, used instead of a generated one.
     pub(crate) pending_name: Option<String>,
-    /// The canvas the factory-look marks were last dressed for; see
-    /// [`Self::follow_ground`].
+    /// The canvas factory-look marks were last dressed for ([`Self::follow_ground`]).
     pub(crate) canvas: quantick_appearance::PaneCanvas,
     /// The palette they were dressed from; `None` before the first call.
     pub(crate) ground_ink: Option<crate::look::GroundInk>,
 }
 
-// By hand: a derive would ask the tool handle for a `Default` it has no
-// meaning for.
+// By hand: a derive would require `T: Default`.
 impl<T> Default for Drawings<T> {
     fn default() -> Self {
         Self {

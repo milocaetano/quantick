@@ -50,8 +50,7 @@ impl BubbleLook {
             Some(preset) if !name.trim().is_empty() => preset.clone(),
             _ => return Err("Unknown or empty bubble preset name".to_owned()),
         };
-        // Dressed as the pick dresses the screen, so a look worn without its
-        // spheres reads back as itself.
+        // Dressed as the pick does, so a look worn without spheres reads as itself.
         let mut desired = config.clone();
         super::dress(&preset, &mut desired, spheres, appearance);
         desired.sanitize();
@@ -64,15 +63,9 @@ impl BubbleLook {
     }
 
     /// The panel's reset: put the bound asset's factory look
-    /// ([`AssetBinding::factory_look`]) on `config`, the look a fresh open
-    /// shows — its tick spheres and an inherited palette, which follows the
-    /// theme, included, and the native tape as the look sets it — and name
-    /// it. Only the look: tape only is the pane's view and stays. With no
-    /// asset bound the code
-    /// defaults are restored ([`BubbleLook::defaults_restored`]). The asset
-    /// on screen files the change at the next sync. Returns whether
-    /// anything changed: a screen already on that look is left alone, and
-    /// nothing is noted for the asset.
+    /// ([`AssetBinding::factory_look`]) on `config`; tape-only, the pane's view,
+    /// stays. Unbound, the code defaults are restored. Returns whether anything
+    /// changed; a screen already on that look is left alone, nothing noted.
     ///
     /// [`AssetBinding::factory_look`]: crate::bubble_asset_store::AssetBinding::factory_look
     pub fn restore_factory(&mut self, config: &mut HeatmapConfig) -> bool {

@@ -1,65 +1,29 @@
-//! Where recorded sessions live by default, and how that choice survives a
-//! restart.
+//! Where recorded sessions live by default, and how that choice survives a restart.
 //!
-//! Market Replay used to know one folder: whatever `QUANTICK_REPLAY_DIR` said,
-//! and an empty string when it said nothing. Nothing was ever written down, so
-//! every launch opened the browser on nowhere — the recordings were on disk,
-//! intact, and the app simply did not look. A trader who downloads a week of
-//! tape then finds an empty list the next morning does not conclude "the folder
-//! field is blank"; they conclude replay is broken.
+//! Order: `QUANTICK_REPLAY_DIR` (one run) > the folder picked in-app (the workspace file) >
+//! `Documents/Quantick/replay`. The home is never created here: a missing folder scans to
+//! "no sessions" and the first download makes it.
 //!
-//! Resolution follows the journal home's order, for the same reasons —
-//! an explicit ask wins, a standing choice outlives it, and the fallback is a
-//! place the trader can find in their own file manager:
-//!
-//! `QUANTICK_REPLAY_DIR` (one run) > the folder picked in-app (the workspace
-//! file) > `Documents/Quantick/replay`.
-//!
-//! The home is never created here. A folder that does not exist yet scans to
-//! "no sessions", which is the truth, and the first download makes it — so a
-//! fresh install neither lies about what it holds nor litters the documents
-//! folder before the trader has asked for anything.
-//!
-//! # Why the documents folder is not always the answer
-//!
-//! One session day of B3 tape is ~60 MB and a trader keeps months of them.
-//! On a machine where the documents folder is inside OneDrive — which is the
-//! Windows default once the account is signed in — that puts gigabytes of
-//! recordings into a sync client: an upload per download, cloud quota spent on
-//! data the venue can re-serve, and, once Files On-Demand tiers an old file
-//! out, a replay that stalls fetching its own tape back. So tape lands beside
-//! the documents shelf rather than inside it, under the user's own home
-//! folder, which is just as easy to find and belongs to this machine. Small
-//! things quantick keeps — the journal, the broker clock — stay in documents,
-//! where syncing them is a feature.
+//! A session day of B3 tape is ~60 MB, so when the documents folder is inside OneDrive the tape
+//! lands under the user's home folder instead, which does not sync (see `tape_shelf`).
 
 use std::path::PathBuf;
 
-/// The environment variable OneDrive sets to its own root on Windows. Present
-/// only when the sync client is actually set up for this account, which is the
-/// question being asked — the folder's *name* is not evidence of anything.
+/// The environment variable OneDrive sets to its own root on Windows, present only when the sync
+/// client is set up for this account; the folder's name is not evidence of anything.
 pub const SYNCED_ROOT_ENV: &str = "OneDrive";
 
-/// The folder under quantick's documents shelf.
 const REPLAY_DIR: &str = "replay";
 
-/// The default home given a shelf — and a cwd-relative `replay` when the
-/// platform reports no folder to hang one off (headless CI, bare setups).
-///
-/// Inventing a path the trader cannot find would be worse than the honest
-/// relative one, which is the same call the journal's home makes.
+/// The default home given a shelf, or a cwd-relative `replay` when the platform reports no folder
+/// to hang one off (headless CI, bare setups).
 #[must_use]
 pub fn default_dir(shelf: Option<PathBuf>) -> PathBuf {
     shelf.map_or_else(|| PathBuf::from(REPLAY_DIR), |shelf| shelf.join(REPLAY_DIR))
 }
 
-/// The shelf recordings hang off: the documents one, unless it sits inside a
-/// synced folder — then the user's home folder, which does not sync.
-///
-/// See the module docs for why gigabytes of tape must not land in OneDrive.
-/// When the documents folder is synced but the platform reports no home
-/// folder, documents still wins: a real path the trader can open beats a
-/// guess, and the sync client is a slow problem rather than a broken one.
+/// The shelf recordings hang off: the documents one, unless it sits inside a synced folder; then
+/// the user's home folder. With no home folder reported, documents still wins.
 #[must_use]
 pub fn tape_shelf(
     shelf_name: &str,
@@ -77,13 +41,8 @@ pub fn tape_shelf(
     base.map(|base| base.join(shelf_name))
 }
 
-/// The folder before the environment has its say: the trader's own stored pick
-/// when there is one, else the documents home.
-///
-/// A stored pick that is blank is treated as no pick. An empty string is what
-/// the old field held when nothing had been chosen, and honouring it would
-/// resolve to the process's working directory — the bug this module exists to
-/// end, preserved in a file.
+/// The trader's stored pick when there is one, else the documents home. A blank stored pick is
+/// no pick: honouring it would resolve to the process's working directory.
 fn chosen(stored: Option<&str>, shelf: Option<PathBuf>) -> PathBuf {
     stored
         .map(str::trim)
@@ -91,9 +50,8 @@ fn chosen(stored: Option<&str>, shelf: Option<PathBuf>) -> PathBuf {
         .map_or_else(|| default_dir(shelf), PathBuf::from)
 }
 
-/// The replay folder for this run, given every input — the form the tests
-/// drive, because reading the environment inside a constructor makes the
-/// answer depend on the machine the suite runs on.
+/// The replay folder for this run, given every input; the environment is passed in so the
+/// answer does not depend on the machine the suite runs on.
 #[must_use]
 pub fn resolve_with(
     from_env: Option<&str>,

@@ -1,8 +1,5 @@
 //! The drawings collection itself: what it holds, what is selected, what is
 //! hidden or locked, and the undo history behind every change.
-//!
-//! Placement and the geometry edits that follow it live in
-//! [`super::placement`]; this module owns the book they write into.
 
 use crate::{
     DeleteOutcome, Drawing, DrawingId, Drawings, PlacementBatch, UNDO_HISTORY_LIMIT, UndoEntry,
@@ -23,20 +20,14 @@ impl<T: Clone + PartialEq> Drawings<T> {
         self.selection.clone()
     }
 
-    /// How many times the collection has changed. See [`Self::revision`]'s
-    /// field: equal readings mean nothing to write.
+    /// Change counter: equal readings mean nothing to write.
     #[must_use]
     pub fn revision(&self) -> u64 {
         self.revision + self.note_display.revision()
     }
 
-    /// Empty the store and hand back what it held — the way a pane puts its
-    /// drawings away when the layout or the market under it changes.
-    ///
-    /// The undo history goes with them: it described objects that are no
-    /// longer on this chart, and an undo that brought back a mark from
-    /// another market would be the very confusion the scoping exists to
-    /// prevent. Ids are not rewound.
+    /// Empty the store and hand back what it held. Undo history goes too, so no
+    /// undo brings back another market's mark. Ids are not rewound.
     pub fn take_all(&mut self) -> Vec<Drawing<T>> {
         self.revision += 1;
         self.draft = None;
@@ -47,16 +38,9 @@ impl<T: Clone + PartialEq> Drawings<T> {
         std::mem::take(&mut self.items)
     }
 
-    /// Fill an emptied store from saved objects.
-    ///
-    /// An object keeps the id it arrives with when that id is free here, so
-    /// whatever named it — a strategy armed on it, an agent's annotation —
-    /// still does; the counter moves past it so nothing later collides. An
-    /// object with no id (`0`), or one whose id this store already gave out,
-    /// takes a fresh one.
-    ///
-    /// Anchors keep the bar offsets they came with; the pane re-anchors them
-    /// against its own series right after, exactly as after a re-cut.
+    /// Fill an emptied store from saved objects. A free id is kept (the counter
+    /// moves past it); id `0` or a taken id gets a fresh one. Anchors keep their
+    /// bar offsets until the pane re-anchors them.
     pub fn adopt(&mut self, items: impl IntoIterator<Item = Drawing<T>>) {
         self.revision += 1;
         for mut drawing in items {
@@ -76,28 +60,21 @@ impl<T: Clone + PartialEq> Drawings<T> {
         &self.items
     }
 
-    /// Mutable access for **derived-state refresh only** — `frvp::refresh`
-    /// bringing cached profiles up to date. Never a user edit: nothing
-    /// reached through here may participate in payload equality, or a
-    /// refresh would register as an edit against the undo snapshots
-    /// (`Self::record` compares them). The cache exclusion in
-    /// `FrvpPayload::eq` is the other half of this contract.
+    /// Mutable access for **derived-state refresh only** (`frvp::refresh`).
+    /// Nothing reached through here may take part in payload equality, or a
+    /// refresh would register as an undo step; see `FrvpPayload::eq`.
     #[must_use]
     pub fn items_mut(&mut self) -> &mut [Drawing<T>] {
         &mut self.items
     }
 
-    /// The in-flight draft, under the same derived-state-only contract as
-    /// [`Self::items_mut`] — the profile refresh folds it so the histogram
-    /// is live while the range is still being placed.
+    /// The in-flight draft, under [`Self::items_mut`]'s contract.
     #[must_use]
     pub fn draft_mut(&mut self) -> Option<&mut Drawing<T>> {
         self.draft.as_mut()
     }
 
-    /// How many objects this chart shows are painted on the tab's other
-    /// panes as well — the per-frame reprojection cost, in the health
-    /// summary. A mark it only holds for merges paints nowhere from here.
+    /// How many shown objects the tab's other panes also paint.
     #[must_use]
     pub fn shared_count(&self) -> usize {
         self.shown().filter(|(_, item)| item.shared()).count()
@@ -108,9 +85,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         DrawingId(self.next_id)
     }
 
-    /// Where the object with this identity currently sits, if it still
-    /// exists. The answer is only good for this frame: every reorder or
-    /// delete moves it, which is the whole reason callers hold the id.
+    /// Current index of `id`, good only until the next reorder or delete.
     #[must_use]
     pub fn index_of(&self, id: DrawingId) -> Option<usize> {
         self.items.iter().position(|item| item.id == id)
@@ -121,8 +96,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         self.selection.get().and_then(|id| self.index_of(id))
     }
 
-    /// Select the object at `index`, or nothing. A mark this chart's layout
-    /// does not show is not this chart's to select: the call selects nothing.
+    /// Select the object at `index`, or nothing if this chart does not show it.
     pub fn select(&mut self, selected: Option<usize>) {
         self.let_go = None;
         self.selection.set(
@@ -195,13 +169,8 @@ impl<T: Clone + PartialEq> Drawings<T> {
         self.settle_selection();
     }
 
-    /// Whether a coalescing gesture is open on this store.
-    ///
-    /// Test-only, and it exists for one question: when a pane edits a mark it
-    /// does not own, did the gesture open on the store that holds the mark?
-    /// The answer is invisible from outside otherwise — the baseline is
-    /// private, as it should be. The layout store asks it too: a drag in
-    /// flight is not a change to write yet.
+    /// Whether a coalescing gesture is open on this store. The layout store
+    /// asks it: a drag in flight is not a change to write yet.
     #[must_use]
     pub fn in_gesture(&self) -> bool {
         self.gesture_baseline.is_some()
@@ -224,10 +193,9 @@ impl<T: Clone + PartialEq> Drawings<T> {
         }
     }
 
-    /// Reopen the last undo step as the open gesture's baseline, so what
-    /// the gesture changes folds into that step and one Ctrl+Z undoes both.
-    /// Only while nothing was recorded or undone since `revision`, the
-    /// reading taken right after that step.
+    /// Reopen the last undo step as the open gesture's baseline, so one Ctrl+Z
+    /// undoes both. Only while nothing was recorded or undone since
+    /// `revision`, read right after that step.
     pub fn fold_into_last_step(&mut self, revision: u64) {
         if revision == self.revision()
             && let Some(step) = self.undo.pop()
@@ -243,11 +211,9 @@ impl<T: Clone + PartialEq> Drawings<T> {
         }
     }
 
-    /// Record an already-applied edit to one object, given its pre-edit
-    /// state. Used by the inspector to coalesce slider/color gestures.
-    ///
-    /// A new pick of where it shows is made on this chart's layout
-    /// ([`Self::claim_for_layout`]).
+    /// Record an already-applied edit to one object, given its pre-edit state
+    /// (the inspector's coalesced slider/color gestures). A new pick of where
+    /// it shows is made on this chart's layout (`Self::claim_for_layout`).
     pub fn record_edit_of(&mut self, index: usize, before_drawing: Drawing<T>) {
         let mut before = self.snapshot();
         let Some(slot) = before.items.get_mut(index) else {
@@ -259,8 +225,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         self.record(before);
     }
 
-    /// Install the inspector's edited copy immediately, even when the
-    /// slider's undo step stays open for several frames.
+    /// Install the inspector's edited copy now, even while its undo step is open.
     pub fn replace_edited(&mut self, index: usize, mut edited: Drawing<T>) {
         if let Some(drawing) = self.items.get_mut(index) {
             edited.retain_legacy_text_zoom(drawing);
@@ -311,12 +276,8 @@ impl<T: Clone + PartialEq> Drawings<T> {
         true
     }
 
-    /// Remove every drawing as one undoable step, and report how many went.
-    /// Locked objects go too: the caller gates this behind a count-bearing
-    /// confirmation, and a lock protects against a stray click, not against
-    /// an explicit clear-everything — `Ctrl+Z` brings the whole set back.
-    /// A mark another layout owns is not this chart's to clear: it stays,
-    /// unseen here or lent to it through "All windows" ([`Self::owns`]).
+    /// Remove every drawing this chart owns ([`Self::owns`]), locked ones too,
+    /// as one undo step; returns how many went.
     pub fn delete_all(&mut self) -> usize {
         if self.owned_count() == 0 {
             return 0;
@@ -328,9 +289,8 @@ impl<T: Clone + PartialEq> Drawings<T> {
         count
     }
 
-    /// One delete command for every trigger (button, manager, keyboard).
-    /// A locked object is never deleted without `force`, and a mark this
-    /// chart's layout does not show is never deleted from it.
+    /// One delete command for every trigger. A locked object needs `force`; a
+    /// mark this chart does not show is never deleted.
     pub fn delete_selected(&mut self, force: bool) -> DeleteOutcome {
         let Some(index) = self.selected().filter(|&index| self.in_layout(index)) else {
             return DeleteOutcome::NothingSelected;
@@ -357,11 +317,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         }
     }
 
-    /// Remove one object by identity, wherever it sits and whatever is
-    /// selected — the removal an operator's own annotation gets, and the one
-    /// the trader's "remove what an assistant placed" gesture repeats.
-    /// Locked objects placed by an operator are included: a lock the trader
-    /// did not set is not a reason to keep someone else's mark.
+    /// Remove one object by identity, wherever it sits, selected or locked or not.
     pub fn remove_by_id(&mut self, id: DrawingId) -> bool {
         let Some(index) = self.items.iter().position(|drawing| drawing.id == id) else {
             return false;
@@ -386,16 +342,14 @@ impl<T: Clone + PartialEq> Drawings<T> {
         }
     }
 
-    /// The call succeeded: its placements fold into one undo step from the
-    /// state before the first one, so one Ctrl+Z takes them all back.
+    /// The call succeeded: its placements fold into one undo step.
     pub fn commit_placements(&mut self, batch: PlacementBatch<T>) {
         self.undo = batch.undo;
         self.redo = batch.redo;
         self.record(batch.baseline);
     }
 
-    /// The call failed part-way: objects, undo, redo and selection return
-    /// to exactly where the call began, so nothing keeps half of it.
+    /// The call failed part-way: everything returns to where the call began.
     pub fn retract_placements(&mut self, batch: PlacementBatch<T>) {
         self.undo = batch.undo;
         self.redo = batch.redo;
@@ -403,9 +357,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         self.select(batch.selected);
     }
 
-    /// Remove every object an operator other than the trader placed, and
-    /// report how many went. One gesture, one undo entry — the trader's way
-    /// back from an assistant that drew too much.
+    /// Remove every operator-placed object as one undo step; returns how many.
     pub fn remove_authored(&mut self) -> usize {
         if !self.items.iter().any(|drawing| drawing.author.is_some()) {
             return 0;
@@ -417,9 +369,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         previous - self.items.len()
     }
 
-    /// How many objects this store holds that an operator other than the
-    /// trader placed, whichever layout shows them — what the app-wide sweep
-    /// gesture shows before it offers itself.
+    /// How many held objects (any layout) an operator other than the trader placed.
     #[must_use]
     pub fn authored_count(&self) -> usize {
         self.items
@@ -428,11 +378,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
             .count()
     }
 
-    /// Say who placed one object, after the fact.
-    ///
-    /// The annotate tier stamps authorship as it places, so this exists for
-    /// the tests that need an object to *be* an assistant's without standing
-    /// up a gateway to produce one.
+    /// Set who placed one object after the fact, so tests need no gateway.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_author_at(&mut self, index: usize, author: Option<DrawingAuthor>) {
         if let Some(drawing) = self.items.get_mut(index) {
@@ -448,8 +394,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         }
     }
 
-    /// Turn one object's own magnet on or off as one undo step; answers
-    /// whether it moved.
+    /// Set one object's own magnet as one undo step; answers whether it moved.
     pub fn set_magnet_at(&mut self, index: usize, magnet: bool) -> bool {
         if self
             .items
@@ -485,13 +430,9 @@ impl<T: Clone + PartialEq> Drawings<T> {
         self.record(before);
     }
 
-    /// The *opening* hidden state, seeded as a pane is built.
-    ///
-    /// Deliberately not [`Self::set_all_hidden`]: that one records an undo
-    /// entry, which is right for a click and wrong for a pane that has just
-    /// come into existence. A time pane seeded through the recording setter
-    /// opens with a non-empty history on a store holding zero objects, so the
-    /// trader's first Ctrl+Z there un-hides drawings instead of doing nothing.
+    /// The *opening* hidden state, seeded as a pane is built. Not
+    /// [`Self::set_all_hidden`], which records an undo step: a new pane's
+    /// first Ctrl+Z would un-hide drawings instead of doing nothing.
     pub fn open_all_hidden(&mut self, hidden: bool) {
         self.all_hidden = hidden;
     }
@@ -502,16 +443,14 @@ impl<T: Clone + PartialEq> Drawings<T> {
         self.record(before);
     }
 
-    /// Whether every drawing is individually locked (used by the toolbox's
-    /// lock-all toggle). An empty collection is not "all locked".
+    /// Whether every owned drawing is locked; an empty collection is not.
     #[must_use]
     pub fn all_locked(&self) -> bool {
         let mut owned = self.items.iter().filter(|item| self.owns(item)).peekable();
         owned.peek().is_some() && owned.all(|item| item.locked)
     }
 
-    /// Reversible bulk protection: locks (or unlocks) every drawing this
-    /// chart owns ([`Self::owns`]) as one undo entry. Never deletes anything.
+    /// Lock or unlock every drawing this chart owns ([`Self::owns`]) as one undo step.
     pub fn set_all_locked(&mut self, locked: bool) {
         let before = self.snapshot();
         for item in self.owned_mut() {

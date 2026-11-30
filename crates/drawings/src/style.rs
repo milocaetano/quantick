@@ -5,10 +5,8 @@ use quantick_chart::style::PremultipliedRgba;
 
 pub const DEFAULT_DRAWING_COLOR: PremultipliedRgba = PremultipliedRgba::from_rgb(138, 180, 248);
 
-/// A drawing is an annotation *on* the chart, never a second series: the
-/// stock stroke is a hairline, thinner than the candle bodies it sits over
-/// (`docs/ux/drawing-tools-2026-08.md` §D2). The width slider keeps its full
-/// range — this is the default, not the ceiling.
+/// A hairline, thinner than the candle bodies it sits over
+/// (`docs/ux/drawing-tools-2026-08.md` §D2); the default, not the ceiling.
 pub const DEFAULT_DRAWING_WIDTH_PX: f32 = 1.0;
 
 pub const DEFAULT_DRAWING_FILL_ALPHA: u8 = 14;
@@ -30,9 +28,7 @@ pub const FIB_LABEL_OFFSET_PX: f32 = 3.0;
 
 pub const FIB_LABEL_SIZE_PX: f32 = 10.0;
 
-/// A glyph tool's own type size, and the range it accepts. The range travels
-/// with the value so a host offering sizes never has to know which tool it
-/// is talking to.
+/// A glyph tool's own type size, and the range it accepts.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GlyphSize {
     pub px: f32,
@@ -60,15 +56,12 @@ impl Default for DrawingStyle {
 /// Shared honesty fade for marks whose location this series does not prove.
 pub const CLAMPED_OPACITY: f32 = 0.45;
 
-/// Handles read as hollow rings, not solid discs: the core is the chart's own
-/// backdrop, so the handle marks the anchor without adding a bright blob over
-/// the candles (`docs/ux/drawing-tools-2026-08.md` §D2).
+/// Handles are hollow rings: the core is the chart's own backdrop
+/// (`docs/ux/drawing-tools-2026-08.md` §D2).
 pub const SELECTED_ANCHOR_FILL: PremultipliedRgba = crate::palette::CANVAS;
 
-/// Selection never repaints the object white: it keeps the configured colour
-/// and paints this soft halo underneath instead, plus ring anchor handles.
-/// Premultiplied ~11% white — enough to find the object under the pointer,
-/// not enough to double its visual weight.
+/// Selection keeps the object's colour and paints this soft halo underneath:
+/// premultiplied ~11% white, visible without doubling its weight.
 pub const SELECTION_HALO_COLOR: PremultipliedRgba =
     crate::color::rgba_premultiplied(28, 28, 28, 28);
 
@@ -98,8 +91,7 @@ pub fn painted_color<T>(drawing: &crate::Drawing<T>) -> PremultipliedRgba {
 
 /// `style` faded for a mark whose place in time the chart under it does not
 /// prove. Only the colour fades: its prices are still exact, so a zone keeps
-/// its fill and reads as the zone the trader drew rather than two stray
-/// border lines.
+/// its fill.
 #[must_use]
 pub fn faded_style(style: DrawingStyle) -> DrawingStyle {
     use crate::RgbaExt as _;

@@ -1,14 +1,10 @@
 //! Tool-owned state: the port a tool's own properties travel through.
-//!
-//! Kept apart from the object model so a tool that only needs the payload
-//! port reads this file and not the whole subsystem envelope.
 
 use std::any::Any;
 use std::fmt;
 
 /// Tool-owned state beyond anchors and common style. A property unique to
-/// one tool lives in that tool's payload, never in the shared envelope, so
-/// the next tool cannot force the model or the central inspector open.
+/// one tool lives here, never in the shared envelope.
 pub trait DrawingPayload: fmt::Debug {
     /// Called only for a fresh payload, before applying saved configuration.
     fn apply_theme_defaults(&mut self, _theme: &quantick_appearance::ResolvedTheme) {}
@@ -16,9 +12,8 @@ pub trait DrawingPayload: fmt::Debug {
     fn eq_dyn(&self, other: &dyn DrawingPayload) -> bool;
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
-    /// Whether `other` wears the same look, so an edit from it to this one
-    /// leaves a factory-look mark following its ground: by default the same
-    /// payload or the same preset export.
+    /// Whether `other` wears the same look (an edit between them keeps a
+    /// factory-look mark): by default the same payload or preset export.
     fn same_look(&self, other: &dyn DrawingPayload) -> bool {
         self.eq_dyn(other) || self.export_preset() == other.export_preset()
     }

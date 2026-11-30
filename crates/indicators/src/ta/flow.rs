@@ -4,18 +4,14 @@
 use super::Window;
 use super::smooth::Rma;
 
-/// `ta.cum(src)` — running sum from the first bar, no warmup.
-///
-/// NaN poisons the total permanently: a running total that silently skipped
-/// an input would be a lie (data honesty). The host's shared `cvd` avoids
-/// this by construction — bar deltas are never NaN.
+/// `ta.cum(src)` — running sum from the first bar, no warmup. NaN poisons
+/// the total permanently (the host's `cvd` never sees one: deltas are never NaN).
 #[derive(Debug, Clone)]
 pub struct Cum {
     sum: f64,
 }
 
 impl Cum {
-    /// A running total starting at zero.
     #[must_use]
     pub fn new() -> Self {
         Self { sum: 0.0 }
@@ -45,8 +41,7 @@ pub struct Change {
 impl Change {
     /// # Panics
     ///
-    /// Panics if `n == 0` — `src − src[0]` is identically zero, which is a
-    /// bug in the caller, not a series.
+    /// Panics if `n == 0` (`src − src[0]` is identically zero).
     #[must_use]
     pub fn new(n: usize) -> Self {
         assert!(n >= 1, "change lookback must be >= 1, got {n}");
@@ -71,9 +66,8 @@ pub type Mom = Change;
 /// `ta.rsi(src, len)` — `100 − 100 / (1 + rma(up, len) / rma(down, len))`
 /// over the bar-to-bar changes of `src`.
 ///
-/// Edge values fall straight out of IEEE arithmetic, no special cases: all
-/// gains → 100, all losses → 0, a fully flat window → NaN (0/0 — an RSI of
-/// nothing is honestly undefined).
+/// Edge values fall out of IEEE arithmetic: all gains → 100, all losses → 0,
+/// a fully flat window → NaN (0/0).
 #[derive(Debug, Clone)]
 pub struct Rsi {
     prev: f64,
@@ -134,7 +128,6 @@ impl Tr {
         }
     }
 
-    /// Advance one bar with the bar's high, low and close.
     pub fn push(&mut self, high: f64, low: f64, close: f64) -> f64 {
         let result = if self.prev_close.is_nan() {
             if self.handle_na { high - low } else { f64::NAN }
@@ -171,7 +164,6 @@ impl Atr {
         }
     }
 
-    /// Advance one bar with the bar's high, low and close.
     pub fn push(&mut self, high: f64, low: f64, close: f64) -> f64 {
         let tr = self.tr.push(high, low, close);
         self.rma.push(tr)
@@ -197,7 +189,6 @@ impl CrossOver {
         }
     }
 
-    /// Advance one bar with both series' current values.
     pub fn push(&mut self, a: f64, b: f64) -> bool {
         let fired = a > b && self.prev_a <= self.prev_b;
         self.prev_a = a;
@@ -230,7 +221,6 @@ impl CrossUnder {
         }
     }
 
-    /// Advance one bar with both series' current values.
     pub fn push(&mut self, a: f64, b: f64) -> bool {
         let fired = a < b && self.prev_a >= self.prev_b;
         self.prev_a = a;
@@ -263,7 +253,6 @@ impl Cross {
         }
     }
 
-    /// Advance one bar with both series' current values.
     pub fn push(&mut self, a: f64, b: f64) -> bool {
         // Both sub-kernels must advance every bar; `|` (not `||`) keeps the
         // second from being short-circuited into stale state.

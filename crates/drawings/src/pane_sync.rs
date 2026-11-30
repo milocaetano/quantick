@@ -1,19 +1,10 @@
 //! A pane's drawings kept in step with its market's store.
 //!
-//! Charts with the same market/workspace/layout key hold its all-timeframes marks.
-//! When another chart writes them, this one takes the new set in place of its
-//! own copy and keeps everything that is its own: its chart-only marks, their
-//! ids, its selection and its undo and redo history
-//! ([`Drawings::replace_shared`]). Ids are reserved above every id the market
-//! holds, so a mark one chart adds never takes an id another chart's mark has.
-//!
-//! The set is written against what the pane last loaded (its base): a chart
-//! that missed a refresh, a gesture being in flight on it or an edit not yet
-//! written, writes only what it changed, and catches up with the rest
-//! ([`PaneMarks::follow_write`]).
-//!
-//! Known limitation: a pane shows its market's all-timeframes marks under its
-//! own chart-only marks, whatever order they were drawn in.
+//! Charts with one market/workspace/layout key share its all-timeframes marks;
+//! a chart takes another's write and keeps its own ([`Drawings::replace_shared`]).
+//! Ids stay above the market's. Writes go against the pane's base, so a pane
+//! that fell behind writes only what it changed ([`PaneMarks::follow_write`]).
+//! Known limitation: shared marks paint under chart-only marks.
 use crate::{Drawing, DrawingId, DrawingTool, Drawings, SavedDrawingExt, UndoEntry};
 use quantick_workspace::layout_document::SavedDrawing;
 use quantick_workspace::market_settings::{DrawingKey, MarketSettings, PaneWrite};
@@ -33,17 +24,10 @@ impl<T: Clone + PartialEq> Drawings<T> {
     }
 
     /// Put `shared` (the market's all-timeframes marks) in place of this
-    /// store's copy of them, keeping its own: chart-only marks and their ids,
-    /// the selection, and the undo and redo history. Each step keeps what this
-    /// chart changed of the set laid over the new set ([`rebase`]), so Ctrl+Z
-    /// here still undoes a placement, move or delete made here; a step that
-    /// changes nothing any more is dropped.
-    ///
-    /// A mark of this chart's own under an id the set gives another chart's
-    /// mark takes a fresh id, here and in every step: a chart-only mark (two
-    /// charts drew in one frame), or one only a step still holds (an id that
-    /// left the market, issued again by a chart that never saw it). Nothing
-    /// else is renumbered.
+    /// store's copy, keeping chart-only marks, the selection and the history.
+    /// Each step keeps this chart's changes laid over the new set (`rebase`);
+    /// steps that change nothing are dropped. A chart-only or history-only mark
+    /// whose id the set uses gets a fresh id; nothing else is renumbered.
     pub fn replace_shared(&mut self, shared: Vec<Drawing<T>>) {
         let set: Vec<DrawingId> = shared.iter().map(|drawing| drawing.id).collect();
         self.reserve_ids(set.iter().map(|id| id.0).max().unwrap_or(0));
@@ -88,8 +72,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         self.select(index);
     }
 
-    /// The ids `set` holds that name another mark than this chart's under
-    /// them, each paired with a fresh id: see [`Self::replace_shared`].
+    /// Ids in `set` this chart uses for another mark, each with a fresh id.
     fn clashes_with(&mut self, set: &[DrawingId]) -> Vec<(DrawingId, DrawingId)> {
         let live: Vec<DrawingId> = self.items.iter().map(|drawing| drawing.id).collect();
         let chart_only = self
@@ -113,11 +96,9 @@ impl<T: Clone + PartialEq> Drawings<T> {
     }
 }
 
-/// `set` with what one step of a chart's history (`then`) holds otherwise
-/// than the chart holds now (`held`) laid over it, by id: a mark the step
-/// lacks is taken out, and one it holds otherwise, or alone, is put in. A mark
-/// the step did not touch stays as `set` has it, another chart's edit
-/// included.
+/// `set` with one history step's (`then`) differences from `held` laid over it
+/// by id: a mark the step lacks is taken out, one it holds differently or alone
+/// is put in, an untouched one stays as `set` has it.
 fn rebase<T: Clone + PartialEq>(
     set: &[Drawing<T>],
     held: &[Drawing<T>],
@@ -148,8 +129,7 @@ fn rebase<T: Clone + PartialEq>(
     next
 }
 
-/// Drop the steps of `stack` (oldest first) that no longer change anything:
-/// equal to the state above them.
+/// Drop the steps of `stack` (oldest first) equal to the state above them.
 fn drop_still_steps<T: PartialEq>(stack: &mut Vec<UndoEntry<T>>, now: &UndoEntry<T>) {
     let mut index = stack.len();
     while index > 0 {
@@ -188,9 +168,8 @@ pub fn adopt_pane(
     drawings.wear_ground();
 }
 
-/// Bring a pane's copy of its market's all-timeframes marks up to the store,
-/// keeping what is its own (see [`Drawings::replace_shared`]). The caller
-/// re-anchors the pane after, as after an adoption.
+/// Bring a pane's copy of its market's all-timeframes marks up to the store
+/// ([`Drawings::replace_shared`]). The caller re-anchors the pane after.
 pub fn refresh_shared(
     drawings: &mut Drawings<DrawingTool>,
     base: &mut Vec<SavedDrawing>,
@@ -234,9 +213,7 @@ pub fn persist_pane(
 pub enum PaneSync {
     /// An emptied pane fills: see [`adopt_pane`].
     Adopt,
-    /// A pane drops what it holds and takes it again, its selection kept by
-    /// id: the set that comes back may hold one more object, and an index
-    /// would point at another mark.
+    /// A pane drops what it holds and takes it again, its selection kept by id.
     Readopt,
     /// Only the market's all-timeframes marks: see [`refresh_shared`].
     Refresh,
@@ -290,8 +267,7 @@ fn keep_name_floors(
 }
 
 /// One pane's side of the store: its marks, its layout bookkeeping, the bars
-/// it is cut to now and how its host writes a bar rule. The host keeps only
-/// what needs its series: re-anchoring after the pane takes from the store.
+/// it is cut to now and how its host writes a bar rule.
 pub struct PaneMarks<'a, B> {
     pub drawings: &'a mut Drawings<DrawingTool>,
     pub layout: &'a mut PaneLayout<B>,
@@ -348,12 +324,10 @@ impl<B: Copy + PartialEq> PaneMarks<'_, B> {
         Some((key, write))
     }
 
-    /// Whether the pane takes a write now, and how: `write` names the
-    /// writer's key and what it changed, `None` asks after one it waited out.
-    /// A pane busy (a gesture or a draft in flight) or holding an edit not yet
-    /// written takes nothing: it is marked behind ([`PaneLayout::behind`]),
-    /// and its own write merges against its base, or it is asked again once
-    /// free. The caller syncs the answer and re-anchors.
+    /// Whether the pane takes a write now, and how: `write` names the writer's
+    /// key and what it changed, `None` asks after one it waited out. A busy or
+    /// dirty pane takes nothing and is marked behind ([`PaneLayout::behind`]).
+    /// The caller syncs the answer and re-anchors.
     #[must_use]
     pub fn follow_write(
         self,
@@ -378,10 +352,9 @@ impl<B: Copy + PartialEq> PaneMarks<'_, B> {
         Some((key, sync))
     }
 
-    /// Each frame before a write: the marks told the strip layout the pane
-    /// shows in `session` and the ones its book holds, ids stay above every id the market holds, and a
-    /// quiet re-cut moves only bars (`PaneLayout::recut_in_place`), asked
-    /// again whenever the store has moved.
+    /// Each frame before a write: tell the marks the pane's strip layout and
+    /// the book's layouts, keep ids above the market's, and let a quiet re-cut
+    /// move only bars (`PaneLayout::recut_in_place`).
     pub fn follow_store(self, store: &MarketSettingsStore, session: &LayoutSession) {
         let layout = self
             .layout

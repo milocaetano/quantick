@@ -1,16 +1,10 @@
 //! A native that exists only to prove the port, behind the `fake-native`
-//! feature.
+//! feature: this file plus one [`super::NATIVES`] entry is its whole cost, so
+//! a test driving it end to end shows a new native needs no edit above this
+//! crate.
 //!
-//! This file is the *whole* cost of a new native, and it is here to keep that
-//! claim honest: it was written by copying `cvd.rs`, and it reaches the
-//! toolbar, the workspace file and the layout restore through one entry in
-//! [`super::NATIVES`] and nothing else. A test that drives it end to end is
-//! therefore a test that a fourth *real* native needs no edit above this
-//! crate. Delete the entry and this file and the port is unchanged.
-//!
-//! The feature is enabled by `quantick-app` in its `[dev-dependencies]` only,
-//! so `cargo build --workspace` never ships it. Do not enable it anywhere a
-//! trader can reach; `--all-features` would.
+//! Enabled only by `quantick-app`'s `[dev-dependencies]`; never enable it
+//! anywhere a trader can reach (`--all-features` would).
 
 use super::{CVD_COLOR, PLOT_WIDTH_PT};
 use crate::bar::IndicatorBar;
@@ -18,11 +12,8 @@ use crate::indicator::{Ctx, EvalError, Indicator, IndicatorDescriptor};
 use crate::input::{InputSpec, InputValue};
 use crate::output::{PlotBuffer, PlotId, PlotSpec, PlotStyle, PreviewFrame};
 
-/// Plots the bar's close scaled by one integer input.
-///
-/// Declares an input on purpose: a native with none would not exercise the
-/// save-and-restore of input values, which is half of what the port has to
-/// carry.
+/// Plots the bar's close scaled by one integer input, so the port's
+/// save-and-restore of input values is exercised too.
 pub struct Fake {
     descriptor: IndicatorDescriptor,
     plots: PlotBuffer,
@@ -30,7 +21,6 @@ pub struct Fake {
 }
 
 impl Fake {
-    /// A fake native with the given multiplier.
     #[must_use]
     pub fn new(factor: i64) -> Self {
         Self {
@@ -63,7 +53,6 @@ impl Fake {
         }
     }
 
-    /// The value this indicator commits for a bar.
     fn value(&self, bar: &IndicatorBar) -> f64 {
         #[allow(clippy::cast_precision_loss)]
         let factor = self.factor as f64;

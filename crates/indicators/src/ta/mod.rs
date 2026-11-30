@@ -1,33 +1,17 @@
 //! Incremental `ta.*` kernels.
 //!
 //! Every kernel is a small `Clone` struct advanced one bar at a time:
-//! `push(x) -> f64`, amortized O(1) per bar. **No kernel re-scans its window
-//! on push** — windowed kernels keep running sums plus a ring of the last
-//! `len` inputs; `highest`/`lowest` use a monotonic deque. This is what makes
-//! the per-bar commit budget (§5 of the plan) achievable.
+//! `push(x) -> f64`, amortized O(1) per bar. No kernel re-scans its window on
+//! push: windowed kernels keep running sums plus a ring of the last `len`
+//! inputs; `highest`/`lowest` use a monotonic deque. The exception is
+//! `pivothigh`/`pivotlow`, O(left + right) per bar (a strict-extreme test on
+//! both sides), bounded by the script compiler's kernel-length cap.
 //!
-//! One documented exception: `pivothigh`/`pivotlow` compare the candidate
-//! against its whole `left + 1 + right` window on every push, because a
-//! pivot asks "is this bar the strict extreme of its neighbourhood", which a
-//! running extreme cannot answer as bars leave on both sides. The cost is
-//! O(left + right) per bar and the lengths are user-supplied, so it is
-//! bounded by the kernel-length cap the script compiler enforces.
-//!
-//! Two consequences of that choice, stated because they are easy to assume
-//! away:
-//!
-//! - **`Clone` is cheap, not free.** A windowed kernel owns a `Vec<f64>` of
-//!   `len`, so a preview snapshot of `ta.sma(close, 200)` copies 1.6 KB; the
-//!   extremes additionally carry a deque. Recursive kernels (`ema`, `rma`)
-//!   really are a few `f64`s. Size a preview budget from the windows in play,
-//!   not from "a kernel is small".
-//! - **A running sum carries its whole history.** The value at bar N is a
-//!   function of every input pushed, not only of the `len` still in the
-//!   window, so a kernel replayed from a different starting bar — history
-//!   paging, a trimmed backlog, a replay seek — can differ in the last ulps
-//!   from one fed the full stream. That is the price of not re-scanning;
-//!   determinism holds for a *given* sequence of pushes, which is what the
-//!   golden tests replay.
+//! - **`Clone` is cheap, not free**: a windowed kernel owns a `Vec<f64>` of
+//!   `len` (a preview snapshot of `ta.sma(close, 200)` copies 1.6 KB).
+//! - **A running sum carries its whole history**: a kernel replayed from a
+//!   different starting bar can differ in the last ulps from one fed the full
+//!   stream. Determinism holds for a *given* sequence of pushes.
 //!
 //! # Semantics (ours, documented — TradingView parity is a non-goal)
 //!
@@ -35,14 +19,12 @@
 //!   been seen; `ema`/`rma` seed with the SMA of the first `len` values.
 //! - **NaN, windowed kernels**: a NaN input occupies its window slot and the
 //!   result is NaN while any NaN remains in the window; once it slides out,
-//!   values resume. (Running sums substitute 0.0 for NaN internally and gate
-//!   the output on a NaN count, so recovery is exact.)
+//!   values resume (running sums substitute 0.0 and gate on a NaN count, so
+//!   recovery is exact).
 //! - **NaN, recursive kernels** (`ema`, `rma`, and `rsi`/`atr` built on
-//!   them): a NaN input returns NaN and leaves the state unchanged — a NaN
-//!   folded into a recursive average would poison every future bar, which
-//!   helps nobody; skip-and-hold is recoverable and honest.
-//! - **NaN, `cum`**: poisons permanently (a running total that silently
-//!   skipped an input would be a lie).
+//!   them): a NaN input returns NaN and leaves the state unchanged
+//!   (skip-and-hold) instead of poisoning every future bar.
+//! - **NaN, `cum`**: poisons permanently.
 //! - Comparisons with NaN are `false` (IEEE), which is exactly Pine's rule
 //!   for `crossover`/`crossunder`.
 
@@ -59,9 +41,8 @@ pub use window::{
     BarsSince, Highest, HighestBars, Lowest, LowestBars, Stdev, ValueWhen, WindowSum,
 };
 
-/// Ring of the last `len` inputs with NaN bookkeeping — the shared chassis of
-/// every windowed kernel. Tracks how many NaNs currently sit in the window so
-/// kernels can gate their output without ever re-scanning.
+/// Ring of the last `len` inputs with NaN bookkeeping, the shared chassis of
+/// every windowed kernel; the NaN count gates output without a re-scan.
 #[derive(Debug, Clone)]
 pub(crate) struct Window {
     buf: Vec<f64>,
@@ -70,18 +51,15 @@ pub(crate) struct Window {
     head: usize,
     filled: usize,
     nan_in_window: usize,
-    /// How many non-zero values sit in the window. A running sum cannot
-    /// answer "is every input zero?": eviction leaves a rounding residue, so
-    /// `sum == 0.0` reads false for a window of zeros whose neighbours were
-    /// added and subtracted in floating point. Counting is exact.
+    /// Exact count of non-zero values: a running sum's eviction residue makes
+    /// `sum == 0.0` unreliable for a window of zeros.
     nonzero_in_window: usize,
 }
 
 impl Window {
     /// # Panics
     ///
-    /// Panics if `len == 0` — a zero-length window is meaningless, and
-    /// silently coercing it would violate the data-honesty rule.
+    /// Panics if `len == 0`.
     pub(crate) fn new(len: usize) -> Self {
         assert!(len >= 1, "window length must be >= 1, got {len}");
         Self {
@@ -118,8 +96,7 @@ impl Window {
         evicted
     }
 
-    /// The oldest value in the window, only once the window is full (that is
-    /// the only moment "oldest" is well-defined for a fixed-length lookback).
+    /// The oldest value in the window, only once the window is full.
     pub(crate) fn oldest(&self) -> Option<f64> {
         if self.is_full() {
             Some(self.buf[self.head])

@@ -10,9 +10,8 @@ impl FeedConfig {
         self.contract_rolls.get(symbol).map(String::as_str)
     }
 
-    /// A key that names no symbol would have silence as its only symptom. A
-    /// target the feed does not offer is not checked here: the symbols sidecar
-    /// can take a symbol away at any time, so that is answered at the roll.
+    /// Validates keys name an offered symbol. A target the feed does not offer is
+    /// answered at the roll: the symbols sidecar can take one away at any time.
     pub(super) fn validate_contract_rolls(&self) -> Result<(), String> {
         for (symbol, next) in &self.contract_rolls {
             if !self.symbols.contains(symbol) {

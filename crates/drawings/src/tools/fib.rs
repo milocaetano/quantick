@@ -1,11 +1,9 @@
 //! Fib is a level model, not seven fixed lines.
 //!
-//! Retracement and extension share this one module: the editable level list,
-//! the built-in presets, the linear and log formulas, band fills, label
-//! formatting (cached — labels are re-formatted only when an anchor price or
-//! the configuration changes, never per frame) and the level-editor tab both
-//! tools mount in the inspector. Only the geometry and the price formula
-//! differ between the two kinds.
+//! Retracement and extension share the level list, presets, linear and log formulas, band
+//! fills, label formatting (cached: re-formatted only when an anchor price or the configuration
+//! changes, never per frame) and the inspector's level-editor tab. Only the geometry and the
+//! price formula differ between the two kinds.
 
 use crate::{
     Align2, FontSpec, MarkScene, MarkShape, Px, PxRect, RgbaExt, SELECTED_ANCHOR_RADIUS_PX, Stroke,
@@ -23,33 +21,15 @@ use super::{
     IconLetter, IconStrokes, PointerHint, ToolFamily, distance_to_segment, drawing_stroke,
 };
 
-/// Centre-x of the letter in both icons — one column, so on two stacked rail
-/// buttons the eye finds the letter in the same place and only the letter
-/// changes.
+/// Centre-x of the letter in both icons, so stacked rail buttons show it in one place.
 const FIB_LETTER_X: f32 = 0.20;
-/// Height of the letter in both icons, as a fraction of the glyph box.
-/// Large enough to read at rail size — at 0.46, and still at 0.70, the
-/// trader could not make the letters out. Shared for the same reason: an `R` and a `P` at one size are a choice
-/// between two tools, while two letters at two sizes read as two unrelated
-/// marks.
+/// Letter height as a fraction of the glyph box; smaller sizes were unreadable at rail size.
+/// Shared so `R` and `P` read as a choice between two tools.
 const FIB_LETTER_HEIGHT: f32 = 0.90;
-/// The leg the retracement was dragged across, named once: the strokes draw
-/// it and the dots mark its ends, so nudging the glyph cannot leave the
-/// anchors behind on the old line.
-///
-/// Its two ends are the 0 and the 1 of the level list — that is why they
-/// carry a dot and no line of their own.
+/// The retracement leg, shared by the strokes and the dots so they cannot drift apart.
 const RETRACEMENT_LEG: &[(f32, f32)] = &[(0.62, 0.92), (0.92, 0.30)];
 
-/// The retracement icon, drawn as the gesture is drawn on a chart: the leg
-/// across the move, its ends marked, and the levels hanging **between** those
-/// ends — inside the move, which is exactly what a retracement measures.
-///
-/// The levels' side of the leg is the whole difference from
-/// [`FIB_EXTENSION_ICON`], where the same lines sit *beyond* the move. Both
-/// then say in one picture what the tool does with the leg it was given, and
-/// the letter in the corner names it for the trader who would rather read
-/// than compare.
+/// Retracement icon: the leg, its ends, and the levels **between** them, inside the move.
 pub const FIB_RETRACEMENT_ICON: IconStrokes = &[
     &[(0.66, 0.42), (0.98, 0.42)],
     &[(0.66, 0.58), (0.98, 0.58)],
@@ -57,33 +37,23 @@ pub const FIB_RETRACEMENT_ICON: IconStrokes = &[
     RETRACEMENT_LEG,
 ];
 
-/// The two ends of the leg the retracement is dragged across. They carry no
-/// line of their own because they *are* 0 and 1, and every level the icon
-/// draws hangs between them.
+/// The leg's ends: levels 0 and 1, so they carry no line.
 pub const FIB_RETRACEMENT_DOTS: IconDots = RETRACEMENT_LEG;
 
-/// `R` for retracement — the half of the pair that measures *back into* a
-/// move already made. It takes the top-left corner because that is the one
-/// this icon's own drawing leaves empty.
+/// `R` for retracement, in the top-left corner this icon's drawing leaves empty.
 pub const FIB_RETRACEMENT_LETTER: IconLetter = IconLetter {
     text: "R",
     at: (FIB_LETTER_X, 0.33),
     height: FIB_LETTER_HEIGHT,
 };
 
-/// The extension's leg, named once for the same reason as
-/// [`RETRACEMENT_LEG`]: the one move the trader drags, whose far end is the
-/// origin the projection hangs from.
+/// The extension's leg; its far end is the origin the projection hangs from.
 const EXTENSION_LEG: &[(f32, f32)] = &[(0.62, 0.95), (0.94, 0.72)];
 
-/// The extension icon: the same rungs as the retracement, moved **above** the
-/// leg — price the move has not reached yet, which is what a projection is.
-/// The leg under them is the gesture, the same drag the retracement takes;
-/// the rungs' side of it is the whole difference.
+/// Extension icon: the retracement's rungs moved **above** the leg, onto price not yet reached.
 ///
-/// Neither icon reaches into the box's top-right corner: a pinned tool wears
-/// the favorites star there (`FAVORITE_BADGE_INSET_PX`), and an anchor under
-/// a star is an anchor the trader cannot see.
+/// Neither icon reaches the top-right corner: a pinned tool wears the favorites star there
+/// (`FAVORITE_BADGE_INSET_PX`), and an anchor under a star is hidden.
 pub const FIB_EXTENSION_ICON: IconStrokes = &[
     &[(0.66, 0.30), (0.98, 0.30)],
     &[(0.66, 0.43), (0.98, 0.43)],
@@ -91,24 +61,17 @@ pub const FIB_EXTENSION_ICON: IconStrokes = &[
     EXTENSION_LEG,
 ];
 
-/// The two anchors of the extension — where the move started and where it
-/// ended, which is also where the projection starts.
 pub const FIB_EXTENSION_DOTS: IconDots = EXTENSION_LEG;
 
-/// `P` for projection, not `E` for extension: the letter has to say what the
-/// tool does at a glance, and what this one does is throw the measured leg
-/// *forward*, past the move, onto price that has not traded yet. `E` beside
-/// `R` names the menu entry; `P` beside `R` names the difference. It takes
-/// the bottom-left corner — the empty one here, since this icon's levels are
-/// at the top.
+/// `P` for projection, not `E`: beside `R` it names what the tool does, throwing the leg
+/// forward. Bottom-left, the corner this icon leaves empty.
 pub const FIB_EXTENSION_LETTER: IconLetter = IconLetter {
     text: "P",
     at: (FIB_LETTER_X, 0.67),
     height: FIB_LETTER_HEIGHT,
 };
 
-/// The one rail family both Fib tools declare, shared here so the two
-/// members can never drift onto different family ids.
+/// The rail family both Fib tools declare, shared so they never drift apart.
 pub(super) const FIB_FAMILY: ToolFamily = ToolFamily {
     id: "fib",
     title: "Fibonacci",
@@ -126,8 +89,7 @@ pub const MAX_LEVEL_LABEL_LEN: usize = 40;
 pub const MAX_BAND_ALPHA: u8 = 153;
 /// Default band-fill alpha (~9%, inside the spec's recommended 8-18%).
 pub const DEFAULT_BAND_ALPHA: u8 = 24;
-/// Dash geometry of the anchor guides: shown while a retracement is
-/// selected, and always on an extension.
+/// Dash geometry of the anchor guides.
 const GUIDE_DASH_PX: f32 = 4.0;
 /// Anchors of an extension saved before it took two: impulse, pullback and
 /// a separate projection origin C. Such an object still loads and projects
@@ -138,13 +100,11 @@ pub const LEGACY_EXTENSION_POINTS: usize = 3;
 pub(super) const REACH_HANDLE: usize = LEGACY_EXTENSION_POINTS;
 /// Half the width of the strip at the reach's end that grabs it.
 const REACH_GRAB_PX: f32 = 4.0;
-/// The shortest reach drawn: a leg on one bar, or a reach pulled back over
-/// the leg, keeps its end clear of anchor B's handle rather than vanish
-/// under it or flip behind it.
+/// The shortest reach drawn: a one-bar leg or a reach pulled back over the leg keeps its end
+/// clear of anchor B's handle.
 const MIN_REACH_PX: f32 = crate::gesture::DRAWING_ANCHOR_RADIUS_PX + 2.0 * REACH_GRAB_PX;
-/// Inline capacity of the per-frame level projection — one slot above the
-/// largest built-in preset (Extended, 11 levels), so no shipped preset ever
-/// touches the heap while painting.
+/// Inline capacity of the per-frame level projection: one above the largest built-in preset
+/// (Extended, 11 levels), so no shipped preset allocates while painting.
 const PROJECTED_LEVELS_INLINE: usize = 12;
 /// Version stamp of the exported preset format.
 const PRESET_FORMAT_VERSION: u32 = 1;
@@ -152,8 +112,7 @@ const PRESET_FORMAT_VERSION: u32 = 1;
 /// Which price formula the object projects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FibKind {
-    /// Two anchors; levels give back part of the A→B move:
-    /// `P(r) = PA + (PB − PA)·r`.
+    /// Two anchors; levels give back part of the A→B move: `P(r) = PB + (PA − PB)·r`.
     Retracement,
     /// Two anchors; the A→B move is projected forward from B:
     /// `P(r) = PB + (PB − PA)·r`. A legacy object holding a third anchor C
@@ -167,8 +126,7 @@ impl FibKind {
         2
     }
 
-    /// Whether an object of this kind may hold `count` anchors: the two a
-    /// new one completes with, or the legacy three of an extension.
+    /// Whether this kind may hold `count` anchors: two, or an extension's legacy three.
     #[must_use]
     pub fn accepts_points(self, count: usize) -> bool {
         count == self.required_points()
@@ -176,7 +134,6 @@ impl FibKind {
     }
 }
 
-/// How a level's text is composed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum LabelMode {
     #[default]
@@ -198,7 +155,6 @@ impl LabelMode {
     }
 }
 
-/// Where the labels sit relative to the level span.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum LabelPosition {
     #[default]
@@ -223,33 +179,21 @@ impl LabelPosition {
 /// How far the level lines run horizontally.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Extend {
-    /// Between the anchors and nowhere else — what a fresh object of either
-    /// kind opens with (see [`Extend::for_kind`]), so the levels end where
-    /// the trader stopped clicking.
+    /// Between the anchors only; what a fresh object opens with (see [`Extend::for_kind`]).
     Anchors,
-    /// Forward from the *last* anchor only, on to the chart's right edge.
-    /// An opt-in on the Levels tab; this `Default` only answers for a value
-    /// nobody set, so a payload saved before the field existed keeps the
-    /// span it was drawn with.
-    ///
-    /// Starting at the last anchor rather than the first keeps the
-    /// projection off the leg it was measured from: the rays say "from here
-    /// on", which is what a target is.
+    /// Forward from the last anchor to the chart's right edge. The `Default` only answers for a
+    /// value nobody set, so a payload saved before the field existed keeps its span.
     #[default]
     Forward,
     /// The whole anchor span *and* the projection onward.
     Right,
     Both,
-    /// Forward from the last anchor over a finite reach the trader drags by
-    /// its end: [`FibPayload::reach_legs`] of the leg's width. A fresh
-    /// extension opens with it, the targets beside the move rather than over
-    /// the leg it was measured from. Only an extension offers it: a
-    /// retracement has no reach to drag.
+    /// Forward from the last anchor over a finite reach of [`FibPayload::reach_legs`] leg widths,
+    /// dragged by its end. A fresh extension opens with it; a retracement has no reach to drag.
     Projection,
 }
 
 impl Extend {
-    /// The spans the Levels tab offers an object of `kind`.
     #[must_use]
     pub fn choices(kind: FibKind) -> &'static [Self] {
         match kind {
@@ -264,23 +208,9 @@ impl Extend {
         }
     }
 
-    /// The span a fresh object of each kind opens with.
-    ///
-    /// **A retracement lives between its own anchors.** It measures how much
-    /// of one move was given back, so its lines belong to that move: the
-    /// trader drags from the swing low to the swing high and the levels fill
-    /// in the leg under the pointer, ending where the pointer is. Reported
-    /// twice from the running build — first opening at the *last* anchor,
-    /// which put every line on the far side of the cursor during the very
-    /// drag that defines them, then running on to the right edge, which is
-    /// the trader's own words: "a linha deve ir até o ponto onde eu tô
-    /// traçando e não ir para o infinito". Extending it is a choice on the
-    /// Levels tab, and one that can now be saved as the default.
-    ///
-    /// **An extension is finite too, and starts where the leg ends.** It
-    /// used to open projecting to the chart's right edge, then between its
-    /// anchors, laying the targets over the leg; the trader asked for them
-    /// past the leg, one leg wide, with an end to drag.
+    /// The span a fresh object of each kind opens with: a retracement stays between its anchors
+    /// so its lines end where the trader stopped dragging; an extension projects past the leg,
+    /// one leg wide, with an end to drag.
     #[must_use]
     pub fn for_kind(kind: FibKind) -> Self {
         match kind {
@@ -301,7 +231,6 @@ impl Extend {
     }
 }
 
-/// One configurable level of a Fib object.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FibLevelSpec {
     pub ratio: f64,
@@ -328,7 +257,7 @@ impl FibLevelSpec {
 }
 
 /// A named built-in ratio set. Built-ins are read-only; custom presets go
-/// through the [`PresetHost`].
+/// through the `PresetHost`.
 pub struct FibPreset {
     pub name: &'static str,
     pub ratios: &'static [f64],
@@ -385,7 +314,6 @@ struct LabelCache {
     labels: Vec<String>,
 }
 
-/// The tool-owned state of one Fib object.
 #[derive(Debug)]
 pub struct FibPayload {
     pub kind: FibKind,
@@ -397,10 +325,8 @@ pub struct FibPayload {
     pub label_mode: LabelMode,
     pub label_position: LabelPosition,
     pub extend: Extend,
-    /// How far a [`Extend::Projection`] runs past its last anchor, in widths
-    /// of its own leg: it scales with zoom, and a saved default means "this
-    /// many legs" on whatever move it is drawn next. `None` until the trader
-    /// drags its end: one leg.
+    /// How far a [`Extend::Projection`] runs past its last anchor, in widths of its own leg, so
+    /// it scales with zoom and a saved default means "this many legs". `None` means one leg.
     pub reach_legs: Option<f32>,
     /// Bumped by the editor so the label cache notices config edits.
     revision: u64,
@@ -419,9 +345,7 @@ impl Clone for FibPayload {
             extend: self.extend,
             reach_legs: self.reach_legs,
             revision: self.revision,
-            // The cache is memoization, not state: a clone (undo snapshot,
-            // inspector pre-edit copy) starts cold instead of copying
-            // formatted strings around.
+            // The cache is memoization, not state: a clone starts cold.
             cache: RefCell::new(LabelCache::default()),
         }
     }
@@ -582,21 +506,12 @@ pub fn log_scale_allowed(a: f64, b: f64, c: f64) -> bool {
     a > 0.0 && b > 0.0 && c > 0.0
 }
 
-/// The price of one level. `c` is ignored by retracement; for extension it
-/// is the projection origin. Log demands positive prices — `None` otherwise.
+/// The price of one level. `c` is ignored by retracement; for extension it is the projection
+/// origin (`b`, or a legacy three-anchor object's saved C). Log demands positive prices —
+/// `None` otherwise.
 ///
-/// **Retracement runs backwards along the move, not forwards.** A "61.8 %
-/// retracement" is a statement about how much of a move price has *given
-/// back*: 0 % sits at the end of the move (`b`), 100 % at where it started
-/// (`a`), and 61.8 % is 61.8 % of the way back from the end toward the start.
-/// Drawn top-down over a fall, that puts 61.8 % high on the chart, where a
-/// trader waits for the bounce to stall — the whole reason the level is
-/// drawn. Anchoring 0 % at `a` instead, as this did, mirrors every level
-/// through the middle of the move and names them all wrong.
-///
-/// Extension is the other question — where the *next* leg may reach — so it
-/// projects forward from `c` by the size of the `a`→`b` move. `c` is `b` on
-/// a two-anchor extension and the saved origin on a legacy three-anchor one.
+/// Retracement runs back from the end of the move: 0 % at `b`, 100 % at `a`, so 61.8 % is
+/// 61.8 % of the way back. Extension projects forward from `c` by the `a`→`b` move.
 #[must_use]
 pub fn level_price(
     kind: FibKind,
@@ -651,8 +566,7 @@ fn level_color(level: &FibLevelSpec, style: DrawingStyle) -> PremultipliedRgba {
     })
 }
 
-/// The effective log flag: the explicit choice, honoured only while every
-/// anchor price is positive (never a silent approximation).
+/// The explicit log choice, honoured only while every anchor price is positive.
 fn effective_log(payload: &FibPayload, a: f64, b: f64, c: f64) -> bool {
     payload.log_scale && log_scale_allowed(a, b, c)
 }
@@ -679,13 +593,11 @@ fn anchor_prices(payload: &FibPayload, ctxt: &DrawContext<'_>) -> Option<Anchors
     Some(Anchors { a, b, c })
 }
 
-/// The horizontal width of the leg the anchors span.
 fn leg_px(points: &[Px], chart_rect: PxRect) -> f32 {
     let (left, right) = level_span(points, chart_rect, Extend::Anchors, 0.0);
     right - left
 }
 
-/// The span `payload`'s levels are drawn over on this pane.
 fn payload_span(payload: &FibPayload, points: &[Px], chart_rect: PxRect) -> (f32, f32) {
     let reach = (leg_px(points, chart_rect) * payload.reach_legs.unwrap_or(1.0)).max(MIN_REACH_PX);
     level_span(points, chart_rect, payload.extend, reach)
@@ -715,9 +627,8 @@ fn level_span(points: &[Px], chart_rect: PxRect, extend: Extend, reach_px: f32) 
         .fold(f32::NEG_INFINITY, f32::max);
     match extend {
         Extend::Anchors => (left, right),
-        // The newest anchor, not the last one placed: "forward" is a
-        // statement about the market's direction, and a Fib drawn
-        // right-to-left means the same thing as one drawn left-to-right.
+        // The newest anchor, not the last one placed: a Fib drawn right-to-left means the
+        // same thing as one drawn left-to-right.
         Extend::Forward => (right, chart_rect.right()),
         Extend::Projection => (right, right + reach_px),
         Extend::Right => (left, chart_rect.right()),
@@ -797,8 +708,7 @@ pub(super) fn paint(
     let log = effective_log(payload, a, b, c);
     let (left, right) = payload_span(payload, points, chart_rect);
 
-    // Project every visible level once — the bands, the lines and the label
-    // slots all read this one pass, so they can never drift apart.
+    // Project every visible level once; bands, lines and labels all read this pass.
     struct ProjectedLevel<'a> {
         level: &'a FibLevelSpec,
         y: f32,
@@ -840,8 +750,7 @@ pub(super) fn paint(
         }
     }
 
-    // Level lines, with the cached labels on the real pass — the cache is
-    // borrowed, never copied, on the frame path.
+    // Level lines, with the cached labels (borrowed, never copied) on the real pass.
     let labels = (!ctxt.halo).then(|| labels_for(payload, a, b, c, log));
     for (index, level) in projected.iter().enumerate() {
         let line_stroke = if ctxt.halo {
@@ -853,10 +762,8 @@ pub(super) fn paint(
         if let Some(labels) = &labels
             && let Some(text) = labels.labels.get(index)
         {
-            // A span that runs to the chart's edge has no "outside" left to
-            // put a label in — it would be painted past the clip and simply
-            // vanish, which is what projecting the levels forward would
-            // otherwise cost. Fall inside instead.
+            // A span that runs to the chart's edge has no "outside": the label would be
+            // clipped away, so fall inside instead.
             let position = if right >= chart_rect.right() - FIB_LABEL_OFFSET_PX
                 && payload.label_position == LabelPosition::RightOutside
             {
@@ -886,14 +793,9 @@ pub(super) fn paint(
     paint_anchor_guides(painter, style, points, ctxt, payload.kind);
 }
 
-/// The dashed A-B guide and, for an extension, a dot on A and on B.
-///
-/// A retracement shows its guide only while selected: its levels already
-/// span the leg. An extension's levels start past its last anchor, so the
-/// move they were measured from would vanish the moment it is deselected;
-/// its leg and both ends therefore stay painted, selected or not. A legacy
-/// extension's B-C guide keeps its old rule and shows only while selected.
-/// Selection draws the normal handles over the dots.
+/// The dashed A-B guide and, for an extension, a dot on A and on B. A retracement shows its
+/// guide only while selected; an extension's leg and ends always stay painted, since its
+/// levels start past the leg. A legacy extension's B-C guide shows only while selected.
 fn paint_anchor_guides(
     painter: &mut MarkScene,
     style: DrawingStyle,
@@ -922,8 +824,7 @@ fn paint_anchor_guides(
     }
 }
 
-/// Rebuild the label cache if anchors or config changed, then hand out a
-/// borrow of it — the frame path never copies the formatted strings.
+/// Rebuild the label cache if anchors or config changed, then lend it out.
 fn labels_for(payload: &FibPayload, a: f64, b: f64, c: f64, log: bool) -> Ref<'_, LabelCache> {
     let key = (
         a.to_bits() ^ u64::from(log),

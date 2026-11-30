@@ -1,14 +1,9 @@
-//! The measurement readout the Measure family shares.
-//!
-//! Ruler, price range and date range ask the same question with different
-//! axes suppressed, so "how do we phrase a move" is written once here
+//! The measurement readout the Measure family shares: ruler, price range and date range
+//! word a move once here, with different axes suppressed
 //! (`docs/ux/drawing-tools-2026-08.md` §D5).
 //!
-//! What the readout deliberately does **not** show is ticks. A tick count
-//! needs the instrument's tick size, which several feeds never declare; a
-//! tick figure derived from a guessed step would be an invented number on a
-//! panel whose whole job is to be exact. Points and percent are computable
-//! from the anchors alone, and they are what is shown.
+//! No ticks: a tick count needs a tick size several feeds never declare. Points and percent
+//! are computable from the anchors alone.
 
 use crate::icons;
 use crate::{Align2, FontSpec, MarkScene, Px, PxRect, Stroke, TextMetrics, pos2, vec2};
@@ -58,8 +53,7 @@ const READOUT_PAD_Y_PX: f32 = 3.0;
 const READOUT_RADIUS_PX: f32 = 3.0;
 /// A light chart's readout edge (`paper::paper_readout`).
 const READOUT_EDGE_PX: f32 = 1.0;
-/// The ruler's anchor dots: big enough to find the end of the leg, small
-/// enough to stay under the selection ring.
+/// The ruler's anchor dots: small enough to stay under the selection ring.
 const RULER_DOT_RADIUS_PX: f32 = 3.0;
 /// The ruler's box is a hint, so it never outweighs the leg.
 const RULER_BOX_WIDTH_PX: f32 = 1.0;
@@ -68,20 +62,17 @@ const RULER_BOX_GAP_PX: f32 = 3.0;
 /// Narrower than this the box lies on the leg and says nothing.
 const RULER_BOX_MIN_SIDE_PX: f32 = 1.0;
 
-/// What the measured leg says, already worded. Empty lines never happen: an
-/// axis that is suppressed contributes no line at all.
+/// What the measured leg says, already worded. A suppressed axis contributes no line.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Readout {
     pub lines: Vec<String>,
-    /// `None` when the move is flat or the price axis is suppressed — the
-    /// readout is then painted in the object's own colour rather than
-    /// claiming a direction it does not have.
+    /// `None` when the move is flat or the price axis is suppressed; the readout then uses
+    /// the object's own colour.
     pub rising: Option<bool>,
 }
 
-/// Percent of the *starting* price, which is the convention every platform
-/// uses and the only one that makes a round trip read as zero. A start price
-/// at or below zero has no meaningful percentage, and none is shown.
+/// Percent of the *starting* price, so a round trip reads as zero. None for a start price
+/// at or below zero.
 fn percent_move(from: f64, to: f64) -> Option<f64> {
     (from > 0.0).then(|| (to - from) / from * 100.0)
 }
@@ -90,8 +81,7 @@ fn format_points(delta: f64) -> String {
     quantick_engine::display::display_signed_f64(delta)
 }
 
-/// Elapsed market time, coarsened to the largest unit that still carries
-/// information — a trader reads "4m 21s", never "261000 ms".
+/// Elapsed market time, coarsened to the largest informative unit ("4m 21s").
 fn format_elapsed(ms: i64) -> String {
     let total = ms.unsigned_abs();
     let seconds = total / 1_000;
@@ -114,7 +104,6 @@ fn format_elapsed(ms: i64) -> String {
     }
 }
 
-/// Word the move between two anchors.
 #[must_use]
 pub(super) fn readout(anchors: &[ChartPoint], axes: Axes, unit: ValueUnit<'_>) -> Option<Readout> {
     let [from, to, ..] = anchors else {
@@ -136,11 +125,8 @@ pub(super) fn readout(anchors: &[ChartPoint], axes: Axes, unit: ValueUnit<'_>) -
                     price_line.push_str(&format!("   {percent:+.2}%"));
                 }
             }
-            // On an indicator's own axis both price words are wrong. `pts`
-            // names a price unit, and a percent of a signed cumulative series
-            // is a false number rather than a coarse one — a move from -100
-            // to +100 is not "-200%". The delta and the series it was
-            // measured on are the whole honest answer.
+            // On an indicator's own axis both price words are wrong: `pts` names a price unit
+            // and a percent of a signed cumulative series is false. The delta alone is honest.
             ValueUnit::Indicator(label) => {
                 price_line.push_str(&format!("  ·  {label}"));
             }
@@ -151,9 +137,7 @@ pub(super) fn readout(anchors: &[ChartPoint], axes: Axes, unit: ValueUnit<'_>) -
     if axes.time {
         let bars = (to.bar - from.bar).abs().round() as i64;
         let mut time_line = format!("{bars} bar{}", if bars == 1 { "" } else { "s" });
-        // Elapsed time needs both anchors to know when they were: an anchor
-        // dropped past the newest bar has no instant behind it, and the
-        // readout says nothing rather than inventing one.
+        // An anchor past the newest bar has no instant behind it, so no elapsed time.
         if let (Some(start), Some(end)) = (from.time_ms, to.time_ms) {
             time_line.push_str(&format!("   {}", format_elapsed(end - start)));
         }
@@ -163,8 +147,7 @@ pub(super) fn readout(anchors: &[ChartPoint], axes: Axes, unit: ValueUnit<'_>) -
     (!lines.is_empty()).then_some(Readout { lines, rising })
 }
 
-/// The colour a readout is spoken in: the direction of the move, so the sign
-/// is readable without reading the sign.
+/// The colour a readout is spoken in: the direction of the move.
 #[must_use]
 pub(super) fn readout_color(
     readout: &Readout,
@@ -178,10 +161,8 @@ pub(super) fn readout_color(
     }
 }
 
-/// What is being measured, as opposed to where it is painted: the anchors,
-/// which axes take part, what the value axis means, and whether this is the
-/// halo pass. One bundle because they always travel together — a tool that
-/// knew its axes but not its unit could word a CVD move in points.
+/// What is being measured: the anchors, which axes take part, what the value axis means,
+/// and whether this is the halo pass. Bundled so a tool cannot word a CVD move in points.
 #[derive(Clone, Copy)]
 pub(super) struct Measured<'a> {
     pub appearance: &'a ResolvedTheme,
@@ -192,15 +173,11 @@ pub(super) struct Measured<'a> {
     /// Whether this is the band that prints the readout — see
     /// [`crate::DrawContext::primary_band`].
     pub primary_band: bool,
-    /// How big the readout's lines set.
     pub text: &'a dyn TextMetrics,
 }
 
-/// Paint the measured area, its leg and the readout plate.
-///
-/// `points` are the two screen anchors. The plate is centred on the leg and
-/// nudged so it stays inside the chart — a readout half off-screen is worse
-/// than no readout.
+/// Paint the measured area, its leg and the readout plate. `points` are the two screen
+/// anchors; the plate is centred on the leg and nudged to stay inside the chart.
 pub(super) fn paint_measure(
     painter: &mut MarkScene,
     chart_rect: PxRect,
@@ -233,9 +210,8 @@ pub(super) fn paint_measure(
         painter.rect_stroke(area, 0.0, stroke);
         painter.line_segment([*from, *to], stroke);
     }
-    // The stroke crosses every band a time-only measurement passes through;
-    // the plate is stamped once. Three copies of "17 bars 4m 21s" down the
-    // screen are not three facts.
+    // The stroke crosses every band a time-only measurement passes through; the
+    // plate is stamped once.
     if halo || !primary_band {
         return;
     }
@@ -254,10 +230,8 @@ pub(super) fn paint_measure(
     );
 }
 
-/// The ruler: a solid leg with a dot on each anchor, inside a thin dashed box
-/// that only hints at the span. Never filled — a tinted box hides the candles
-/// the leg is measuring. The halo pass widens the leg alone: a widened dash
-/// smears, and a widened dot is a blot.
+/// The ruler: a solid leg with a dot on each anchor inside a thin dashed box. Never filled,
+/// so the candles stay visible. The halo widens the leg alone (widened dashes smear).
 fn paint_ruler(
     painter: &mut MarkScene,
     chart_rect: PxRect,
@@ -291,8 +265,8 @@ fn paint_ruler(
     }
 }
 
-/// Dash the part of a box side inside `clip`, in the phase the whole side
-/// has there: an off-screen side costs nothing and the dashes never crawl.
+/// Dash the part of a box side inside `clip`, in the whole side's phase, so off-screen
+/// sides cost nothing and the dashes never crawl.
 fn dash_visible(painter: &mut MarkScene, clip: PxRect, side: [Px; 2], stroke: Stroke) {
     let [from, to] = side;
     dashed_segment_within(
@@ -348,17 +322,14 @@ fn paint_plate(
     );
 
     let mut plate = PxRect::from_center_size(centre, size);
-    // Nudge, never clamp to a corner: the readout must stay attached to the
-    // leg it describes.
+    // Nudge, never clamp to a corner: the readout stays attached to its leg.
     plate = plate.translate(vec2(
         (chart_rect.left() - plate.left()).max(0.0) + (chart_rect.right() - plate.right()).min(0.0),
         (chart_rect.top() - plate.top()).max(0.0) + (chart_rect.bottom() - plate.bottom()).min(0.0),
     ));
 
-    // A light chart lays the paper readout: a white plate edged in grey, in
-    // its primary ink, inking only the signed price line, which leads whenever
-    // the move has a direction (`paper_readout`). Elsewhere the plate follows
-    // the surface's `drawing_label_plates`.
+    // A light chart lays the paper readout (`paper_readout`); elsewhere the plate
+    // follows the surface's `drawing_label_plates`.
     let paper = paper::paper_readout(appearance);
     if paper.is_some() || appearance.drawing_label_plates {
         painter.rect_filled(
@@ -387,9 +358,8 @@ fn paint_plate(
     }
 }
 
-/// Hit-test a measurement: its border and its leg, plus the interior while
-/// the fill is visible — the same rule the shapes follow. The ruler is never
-/// filled, so its interior never takes the click.
+/// Hit-test a measurement: its border and its leg, plus the interior while the fill is
+/// visible. The ruler is never filled.
 pub(super) fn hit_measure(
     chart_rect: PxRect,
     style: DrawingStyle,

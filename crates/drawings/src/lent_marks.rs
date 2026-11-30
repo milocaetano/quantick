@@ -1,14 +1,11 @@
 //! The "All windows" marks of a market's layouts that no chart of a tab
 //! holds, lent to every chart of that tab.
 //!
-//! Contract: a chart holds its own market/workspace/layout set
-//! (`pane_sync`), and a chart of the same tab holding another layout's set
-//! lends its marks live, editable where they are held. A layout no chart of
-//! the tab holds has no chart to lend from, so its "All windows" marks are
-//! read here from the store, painted beside the charts' own and never
-//! copied into their sets: nothing here is written back, and nothing here
-//! takes an edit. Only the tab's workspace lends. Owner: the tab, which
-//! follows the store each frame.
+//! A chart of the tab holding another layout's set lends its marks live
+//! (`pane_sync`). A layout no chart holds has no lender, so its "All windows"
+//! marks are read here from the store and painted beside the charts' own:
+//! never written back, never edited. Only the tab's workspace lends. Owner:
+//! the tab, which follows the store each frame.
 
 use crate::gesture::SharedSource;
 use crate::{DrawingTool, Drawings};
@@ -21,14 +18,11 @@ use smallvec::SmallVec;
 #[path = "lent_marks_tests.rs"]
 mod lent_marks_tests;
 
-/// The charts of a tab whose shared marks the chart at `viewer` paints
-/// beside its own, given the drawing key each of the tab's `count` charts
-/// holds, in tab order. Every chart of a market and layout scope holds its
-/// set itself: one holding the viewer's adds nothing (another layout's lends
-/// its "All windows" marks), and of two holding another only the first does,
-/// or a shared mark would paint twice. A chart still settling its layout (a
-/// key without its scope) neither lends nor borrows: the set it holds is
-/// about to be replaced.
+/// The charts of a tab whose shared marks the chart at `viewer` paints beside
+/// its own, given each of the `count` charts' key in tab order. A chart
+/// holding the viewer's set adds nothing; of two holding another set only the
+/// first lends, or a mark would paint twice. A chart whose key has no scope
+/// yet (still settling) neither lends nor borrows.
 pub fn mirror_owners<'a>(
     count: usize,
     viewer: usize,
@@ -59,11 +53,10 @@ pub struct LentMarks {
 }
 
 impl LentMarks {
-    /// Read again what the market's other layouts lend a tab whose charts
-    /// hold `held`, once the store or those keys moved; an idle frame
-    /// compares and allocates nothing. A key without its scope (a chart
-    /// still settling its layout) neither holds nor asks. The marks wear
-    /// `ground`'s ink (the tab's flow chart's), as its own marks do.
+    /// Read again what the market's other layouts lend a tab whose charts hold
+    /// `held`, once the store or those keys moved; an idle frame allocates
+    /// nothing. A key without its scope is ignored. The marks wear `ground`'s
+    /// ink.
     pub fn follow<'a>(
         &mut self,
         store: &MarketSettingsStore,

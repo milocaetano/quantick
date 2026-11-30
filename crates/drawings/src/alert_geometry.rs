@@ -67,10 +67,8 @@ pub fn region_can_fire<T>(drawing: &Drawing<T>, closed_slots: usize) -> bool {
 /// Whether `id` can carry a strategy on a pane that has closed
 /// `closed_slots` bars, in the words the trader reads when it cannot.
 ///
-/// Re-validates everything the menu's gate promised: this is also the seam
-/// a programmatic caller comes through, and it must not be able to arm what
-/// the menu would refuse — the wrong shape, another band, a drawing with no
-/// footing here, or one nobody can see.
+/// Re-validates everything the menu's gate promised, since programmatic
+/// callers come through here too.
 pub fn check_arm(
     drawings: &Drawings<DrawingTool>,
     id: DrawingId,
@@ -96,10 +94,8 @@ pub fn check_arm(
     if target.hidden || drawings.all_hidden() {
         return Err("unhide the drawing first — an armed region stays visible".to_owned());
     }
-    // A region whose drawn span can no longer cover a future bar can never
-    // fire: the badge would show "armed" over a bot that is structurally
-    // done. One predicate, shared with re-arm and the badge, refuses it with
-    // the fix in hand.
+    // A span that cannot cover a future bar can never fire; the predicate is
+    // shared with re-arm and the badge.
     if !region_can_fire(target, closed_slots) {
         return Err(
             "the region ends before the next bar, so nothing can ever fire — \

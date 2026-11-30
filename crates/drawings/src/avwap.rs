@@ -1,21 +1,14 @@
 //! Refresh pass for anchored-VWAP drawings.
 //!
-//! The drawing owns *where* (one anchor, a bar on the tape); the `indicators`
-//! crate owns *what* — the golden-tested
-//! [`AnchoredVwap`](quantick_indicators::native::AnchoredVwap) kernel this
-//! module replays over the pane's bars into the payload's cache. It runs once
-//! per frame per pane, before the drawings paint, and it replays only when
-//! something the average depends on actually changed — the cache key names
-//! every such input, so the common frame costs one key comparison per object
-//! and no math at all.
+//! The drawing owns *where* (one anchor, a bar on the tape); the
+//! [`AnchoredVwap`](quantick_indicators::native::AnchoredVwap) kernel owns
+//! *what*, replayed over the pane's bars into the payload's cache. Runs once
+//! per frame per pane before the drawings paint; it replays only on a cache
+//! key miss (one comparison per object otherwise).
 //!
-//! Rate, declared: a key miss replays from the anchor to the live edge —
-//! O(bars since anchor) with a handful of multiplications per bar. The app
-//! increments the timeline key on ordinary live input as well as rebuilds. A bar
-//! close or a forming-bar change is therefore linear in the anchored span,
-//! never in the whole session, and a frame without tape movement replays
-//! nothing. Never on the per-trade path: ingestion does not know this module
-//! exists.
+//! Rate: a miss replays from the anchor to the live edge, O(bars since
+//! anchor); the timeline key moves on live input and rebuilds. Never on the
+//! per-trade path.
 
 use quantick_anchored_studies::{AnchoredAverage, AverageInputs, AverageRequest};
 use quantick_engine::Bar;
@@ -24,13 +17,11 @@ use quantick_chart::state::ChartState;
 
 use crate::{AvwapPayload, DrawingTool, Drawings};
 
-/// The registry id of the anchored-VWAP tool — the one string this module
-/// and the pane share to recognise its objects.
+/// The registry id of the anchored-VWAP tool.
 pub const TOOL_ID: &str = "anchored-vwap";
 
-/// Everything one refresh reads. The prefix is the pane's venue-history
-/// candles; the kernel folds them like any other bar — a candle carries the
-/// volume and OHLC the average needs, no tape required.
+/// Everything one refresh reads. The kernel folds prefix candles like any
+/// other bar: a candle carries the volume and OHLC the average needs.
 pub struct RefreshInputs<'a> {
     pub state: &'a ChartState,
     /// Venue-history bars in front of the trade-derived series.
@@ -39,9 +30,8 @@ pub struct RefreshInputs<'a> {
 
 /// Bring every anchored-VWAP drawing's cached rows up to date.
 ///
-/// Mutates only derived payload state ([`AvwapCache`]), which is excluded
-/// from payload equality — so this pass can never register as a user edit in
-/// the undo history, however often it runs.
+/// Mutates only derived payload state (`AvwapCache`), excluded from payload
+/// equality, so it is never an undo step.
 pub fn refresh(drawings: &mut Drawings<DrawingTool>, inputs: &RefreshInputs<'_>) {
     let core = AverageInputs {
         closed: inputs.state.bars(),
@@ -49,7 +39,6 @@ pub fn refresh(drawings: &mut Drawings<DrawingTool>, inputs: &RefreshInputs<'_>)
         prefix: inputs.prefix,
         timeline_revision: inputs.state.timeline_revision(),
     };
-    // A mark this chart holds for merges and does not show costs it nothing.
     for drawing in drawings.shown_mut() {
         if drawing.tool.id() != TOOL_ID {
             continue;

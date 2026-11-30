@@ -73,7 +73,7 @@ impl SavedDrawingExt for SavedDrawing {
     }
 
     /// A live drawing again, under `id`. `None` when this build has no tool
-    /// by that name — the entry stays in the file, it just does not draw.
+    /// by that name.
     fn to_drawing(&self, id: DrawingId) -> Option<Drawing<DrawingTool>> {
         let tool = DrawingTool::by_id(&self.tool)?;
         let mut payload = tool.default_payload();
@@ -149,13 +149,9 @@ impl SavedDrawingExt for SavedDrawing {
 /// [`MarketSettings::store_pane`]. A mark kept to this chart is pinned to
 /// `bars` unless it predates pinning. Entries of a tool this build lacks stay.
 ///
-/// `base` is the all-timeframes set the pane last loaded: see
-/// [`crate::persist_pane`], which keeps it. A mark that followed its ground
-/// there and still does is written with the look it loaded with: the pane
-/// resolving it on its own ground is no edit ([`Drawings::follow_ground`]),
-/// so the set never flips ink with whichever chart writes.
-///
-/// [`Drawings::follow_ground`]: crate::Drawings::follow_ground
+/// `base` is the all-timeframes set the pane last loaded. A mark that
+/// followed its ground there and still does is written with the look it
+/// loaded with, so the set never flips ink with whichever chart writes.
 pub fn store_marks(
     settings: &mut MarketSettings,
     key: &DrawingKey,
@@ -213,8 +209,7 @@ fn as_loaded(mark: &Drawing<DrawingTool>, base: &[SavedDrawing]) -> Drawing<Draw
 }
 
 /// The live marks a pane holding `key`, cut at `bars`, shows: see
-/// [`MarketSettings::pane_drawings`]. An entry of a tool this build lacks
-/// stays in the file and draws nothing.
+/// [`MarketSettings::pane_drawings`]. An entry of an unknown tool is skipped.
 #[must_use]
 pub fn pane_marks(
     settings: &MarketSettings,

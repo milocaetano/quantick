@@ -1,35 +1,18 @@
 //! Which days the Get data calendar picked, and what downloading them means.
 //!
-//! The calendar of a replay download is a set, not one day: "run me the whole
-//! week" is the question a trader preparing a rehearsal actually asks. This
-//! module owns every decision behind that, with no window and no process: a
-//! click toggles a day the provider offered, a Shift+click adds every offered
-//! day between it and the last one clicked, and a download of several days is
-//! a queue — oldest first, one single-day request at a time, skipping the days
-//! the replay folder already holds — whose rows say how each day went.
+//! A click toggles an offered day, a Shift+click adds every offered day from
+//! the last one clicked, and a several-day download is a queue: oldest first,
+//! one single-day request at a time, skipping days the folder already holds.
+//! [`DownloadDays`] is the tab's whole state; each row's request is built from
+//! a [`DayTemplate`] frozen when Download was clicked, so a mid-queue edit never
+//! reaches a later day. Days are `YYYY-MM-DD` strings, so a `BTreeSet<String>`
+//! iterates oldest first, which is the fetch order.
 //!
-//! [`DownloadDays`] is the tab's whole state for that: the picks, the cached
-//! days on disk, and the several-day download running over them. The panel in
-//! `app` paints it and launches each row's request, built from a
-//! [`DayTemplate`] frozen when Download was clicked, so a field edited
-//! mid-queue can never reach a later day.
-//!
-//! Days are the provider's own spelling, `YYYY-MM-DD`, which sorts in date
-//! order as a string, so a `BTreeSet<String>` iterates oldest first and that
-//! is the order the queue fetches in. Ordered collections only, as everywhere
-//! a set can reach what is drawn.
-//!
-//! # A day on disk is never fetched again
-//!
-//! The exporter writes each file beside its destination (`.csv.part`) and
-//! moves it into place only once whole, and the library never lists a `.part`
-//! file. So a tape in the folder is never a truncated one, and a several-day
-//! download skips every day whose tape is there: re-exporting it would
-//! overwrite a recording the trader may have imported or corrected by hand.
-//! A tape can still stand without its run-up file — a day before fetched with
-//! none, a broker that served none, a refusal or cancel after the tape
-//! landed — so a skipped day says so on its row and in the summary, read from
-//! the folder on every scan rather than remembered.
+//! A day whose tape is on disk is never fetched again: the exporter moves a
+//! file into place only once whole, so a tape there is never truncated, and
+//! re-exporting would overwrite a recording the trader may have corrected. A
+//! missing run-up beside a skipped day is said on its row, read from the
+//! folder on every scan.
 
 use std::collections::BTreeSet;
 use std::ops::Bound;
@@ -41,20 +24,16 @@ pub use crate::format::days_in_month;
 use crate::format::{CivilTime, UtcOffset};
 
 /// Roughly how many bytes one tick costs in the replay format, measured on a
-/// real B3 export: 19,139,000 bytes for 389,622 prints. Used only to size the
-/// estimate shown before a download starts, and labelled as approximate.
+/// real B3 export (19,139,000 bytes for 389,622 prints). Sizes the estimate
+/// only, labelled as approximate.
 pub const BYTES_PER_TICK: u64 = 49;
 
-/// Rough prints per session for the estimate, when nothing better is known.
-///
-/// A busy WIN day is over a million; this is deliberately a round,
-/// order-of-magnitude figure, and the interface says "about".
+/// Rough prints per session for the estimate, when nothing better is known:
+/// an order-of-magnitude figure, and the interface says "about".
 pub const TYPICAL_TICKS_PER_SESSION: u64 = 1_000_000;
 
-/// The days picked on the calendar.
-///
-/// The anchor is the last day clicked, picked or not: a Shift+click ranges
-/// from there, as it does in every list a trader has used.
+/// The days picked on the calendar. The anchor is the last day clicked, picked
+/// or not: a Shift+click ranges from there.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DaySelection {
     days: BTreeSet<String>,
@@ -66,8 +45,8 @@ impl DaySelection {
     ///
     /// A plain click toggles the day. A Shift+click adds every day `offered`
     /// holds between the anchor and `day`, both included, and never takes one
-    /// out; un-picking a day leaves no anchor behind. A day the provider does
-    /// not hold is never picked: it has no tape.
+    /// out; un-picking a day leaves no anchor behind. A day not in `offered` is
+    /// never picked.
     pub fn click(&mut self, day: &str, offered: &BTreeSet<String>, extend: bool) {
         if !offered.contains(day) {
             return;
@@ -97,26 +76,23 @@ impl DaySelection {
         self.anchor = Some(day.to_owned());
     }
 
-    /// Forget every pick and the anchor — what a new look-up means, because
-    /// another contract's days are not this one's.
+    /// Forget every pick and the anchor: another contract's days are not this
+    /// one's.
     pub fn clear(&mut self) {
         self.days.clear();
         self.anchor = None;
     }
 
-    /// Whether `day` is picked.
     #[must_use]
     pub fn contains(&self, day: &str) -> bool {
         self.days.contains(day)
     }
 
-    /// How many days are picked.
     #[must_use]
     pub fn len(&self) -> usize {
         self.days.len()
     }
 
-    /// Whether nothing is picked.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.days.is_empty()
@@ -139,10 +115,8 @@ impl DaySelection {
     }
 }
 
-/// The days of `symbol` whose tape the scanned folder holds, `YYYY-MM-DD`.
-///
-/// Another contract's tape of the same date is not this one's, so the symbol
-/// is matched exactly.
+/// The days of `symbol` whose tape the scanned folder holds, `YYYY-MM-DD`; the
+/// symbol is matched exactly.
 #[must_use]
 pub fn held_days(library: &Library, symbol: &str) -> BTreeSet<String> {
     days_of(library, symbol, false)
@@ -205,7 +179,6 @@ impl HeldDays {
 /// was clicked: the symbol, the run-up, the stated clock and the folder.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DayTemplate {
-    /// The instrument.
     pub symbol: String,
     /// Sessions of run-up candles in front of each day.
     pub context_sessions: u32,
@@ -218,16 +191,13 @@ pub struct DayTemplate {
 /// Where one day of a several-day download stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DayStatus {
-    /// Not started yet.
     Waiting,
-    /// Downloading, with prints written so far.
     Running {
         /// Prints written so far.
         ticks: u64,
         /// Sessions of run-up written so far.
         run_up: u32,
     },
-    /// On disk.
     Fetched {
         /// Prints it holds.
         ticks: u64,
@@ -235,8 +205,7 @@ pub enum DayStatus {
         /// asked for — or none.
         run_up: u32,
     },
-    /// Already in the folder, so skipped: re-exporting it would cost minutes
-    /// and overwrite a recording the trader may have corrected by hand.
+    /// Already in the folder, so skipped.
     AlreadyHere {
         /// Whether its run-up file sits beside it.
         run_up: bool,
@@ -255,12 +224,9 @@ pub enum DayStatus {
     Cancelled,
 }
 
-/// One day of a several-day download.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatchRow {
-    /// The day, `YYYY-MM-DD`.
     pub day: String,
-    /// Where it stands.
     pub status: DayStatus,
 }
 
@@ -381,13 +347,11 @@ impl DayBatch {
         Self { rows, template }
     }
 
-    /// Every row, oldest first.
     #[must_use]
     pub fn rows(&self) -> &[BatchRow] {
         &self.rows
     }
 
-    /// What every day is asked with.
     #[must_use]
     pub fn template(&self) -> &DayTemplate {
         &self.template
@@ -416,7 +380,6 @@ impl DayBatch {
         Some(row.day.clone())
     }
 
-    /// The day downloading now.
     #[must_use]
     pub fn running(&self) -> Option<&str> {
         self.rows
@@ -443,10 +406,8 @@ impl DayBatch {
         self.settle(|ticks, run_up| DayStatus::Fetched { ticks, run_up });
     }
 
-    /// The running day was refused. When `every_day` — no interpreter, no
-    /// terminal, an unknown clock, an instrument the broker does not serve —
-    /// the days still waiting would only be refused the same way, so they
-    /// are not asked for.
+    /// The running day was refused. When `every_day` (no interpreter, no
+    /// terminal, unknown clock, unserved instrument), the waiting days are not asked for.
     pub fn refuse(&mut self, headline: String, fix: Option<String>, every_day: bool) {
         self.settle(|_, _| DayStatus::Refused { headline, fix });
         if every_day {
@@ -466,7 +427,6 @@ impl DayBatch {
         self.running().is_none() && self.to_fetch() == 0
     }
 
-    /// The counts so far.
     #[must_use]
     pub fn summary(&self) -> BatchSummary {
         let mut summary = BatchSummary::default();
@@ -516,11 +476,9 @@ impl DayBatch {
     }
 }
 
-/// The day the provider holds immediately before `day`, when it holds one.
-///
-/// The broker's own list of days is the calendar: a Monday reaches Friday and
-/// a holiday is skipped without anyone owning a table of market closures it
-/// would have to keep right for every venue. `None` on the oldest day held.
+/// The day the provider holds immediately before `day`, when it holds one. The
+/// broker's own list is the calendar, so weekends and holidays need no table.
+/// `None` on the oldest day held.
 #[must_use]
 pub fn day_before<'a>(offered: &'a BTreeSet<String>, day: &str) -> Option<&'a str> {
     // Bounds rather than `..day`: a `RangeTo<&str>` cannot address a set of
@@ -534,15 +492,9 @@ pub fn day_before<'a>(offered: &'a BTreeSet<String>, day: &str) -> Option<&'a st
 /// The day a single-day download would fetch behind the chosen one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DayBeforeTarget {
-    /// The day itself, `YYYY-MM-DD`.
     pub day: String,
-    /// Whether the replay folder already holds it.
-    ///
-    /// It still joins the chosen day on the chart — that is what makes the
-    /// setting worth having on a folder the trader has been filling for weeks
-    /// — but nothing is downloaded for it. Re-exporting a tape they already
-    /// have costs tens of megabytes and minutes, and overwrites a recording
-    /// they may have imported or hand-corrected.
+    /// Whether the replay folder already holds it: it still joins the chosen
+    /// day on the chart, but nothing is downloaded for it.
     pub on_disk: bool,
 }
 
@@ -555,19 +507,15 @@ impl DayBeforeTarget {
 }
 
 /// The Get data tab's days: what is picked, what the folder holds, and the
-/// several-day download running over them, with the bookkeeping that keeps
-/// the three agreeing.
+/// several-day download running over them, kept agreeing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DownloadDays {
-    /// The days picked on the calendar.
     pub selection: DaySelection,
-    /// The days on disk for the typed symbol.
     pub held: HeldDays,
     batch: Option<DayBatch>,
 }
 
 impl DownloadDays {
-    /// The several-day download asked for last.
     #[must_use]
     pub fn batch(&self) -> Option<&DayBatch> {
         self.batch.as_ref()
@@ -578,7 +526,6 @@ impl DownloadDays {
         self.batch = None;
     }
 
-    /// The day of a several-day download being fetched now.
     #[must_use]
     pub fn running(&self) -> Option<&str> {
         self.batch.as_ref()?.running()
@@ -594,25 +541,21 @@ impl DownloadDays {
         ));
     }
 
-    /// Start the next waiting day: its date and the frozen request to ask
-    /// it with.
+    /// Start the next waiting day: its date and the frozen request to ask it with.
     pub fn begin_next(&mut self) -> Option<(String, DayTemplate)> {
         let batch = self.batch.as_mut()?;
         let day = batch.begin_next()?;
         Some((day, batch.template.clone()))
     }
 
-    /// Prints written so far for the running day.
     pub fn progress(&mut self, ticks: u64) {
         self.batch_mut(|batch| batch.progress(ticks));
     }
 
-    /// The running day's run-up landed, `sessions` of it.
     pub fn run_up(&mut self, sessions: u32) {
         self.batch_mut(|batch| batch.run_up(sessions));
     }
 
-    /// The running day landed.
     pub fn finish(&mut self) {
         self.batch_mut(DayBatch::finish);
     }
@@ -622,7 +565,6 @@ impl DownloadDays {
         self.batch_mut(|batch| batch.refuse(headline, fix, every_day));
     }
 
-    /// Cancel the running day and every waiting one.
     pub fn cancel(&mut self) {
         self.batch_mut(DayBatch::cancel);
     }
@@ -633,9 +575,8 @@ impl DownloadDays {
         self.selection.len() > 1 && self.selection.iter().all(|d| self.held.contains(d))
     }
 
-    /// The sentence above the Download button for several picks: every
-    /// picked day counted, sized by the ones that will actually be fetched.
-    /// Counted straight from the picks, since it is drawn every frame.
+    /// The sentence above the Download button for several picks: every picked
+    /// day counted, sized by the ones that will actually be fetched.
     #[must_use]
     pub fn estimate(&self, context_sessions: u32) -> String {
         let picked = self.selection.len();
@@ -674,11 +615,10 @@ impl DownloadDays {
         })
     }
 
-    /// The sentence under the *day before* tick: which day the download
-    /// would reach for, or why it would reach for none. The tick decides
-    /// which sentence is true — never the picked day, which only decides how
-    /// precise it can be — and before the look-up has answered nothing is
-    /// claimed about what the broker holds.
+    /// The sentence under the *day before* tick: which day the download would
+    /// reach for, or why none. The tick decides which sentence is true, never
+    /// the picked day; before the look-up answers nothing is claimed about what
+    /// the broker holds.
     #[must_use]
     pub fn day_before_note(
         &self,
@@ -745,7 +685,6 @@ pub fn parse_day(iso: &str) -> Option<(i64, u32, u32)> {
     Some((year, month, day))
 }
 
-/// The month before `(year, month)`.
 #[must_use]
 pub fn previous_month(year: i64, month: u32) -> (i64, u32) {
     if month == 1 {
@@ -755,7 +694,6 @@ pub fn previous_month(year: i64, month: u32) -> (i64, u32) {
     }
 }
 
-/// The month after `(year, month)`.
 #[must_use]
 pub fn next_month(year: i64, month: u32) -> (i64, u32) {
     if month == 12 {
@@ -785,10 +723,8 @@ pub fn month_name(month: u32) -> &'static str {
     NAMES.get((month as usize).wrapping_sub(1)).unwrap_or(&"—")
 }
 
-/// Which column a date falls in, with Monday at 0.
-///
-/// Derived from this crate's own civil-date arithmetic rather than a second
-/// calendar implementation: a date means one thing in this app.
+/// Which column a date falls in, with Monday at 0, from this crate's own
+/// civil-date arithmetic.
 #[must_use]
 pub fn weekday_monday_first(year: i64, month: u32, day: u32) -> usize {
     let ms = CivilTime {
@@ -806,7 +742,6 @@ pub fn weekday_monday_first(year: i64, month: u32, day: u32) -> usize {
     usize::try_from((days + 3).rem_euclid(7)).unwrap_or(0)
 }
 
-/// A size a person reads at a glance.
 #[must_use]
 pub fn size_label(bytes: u64) -> String {
     const MB: u64 = 1024 * 1024;

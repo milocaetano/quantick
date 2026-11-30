@@ -41,12 +41,10 @@ pub fn capsule_fill(colour: WorkspaceColour, theme: &ResolvedTheme, lit: bool) -
 /// How finely [`symbol_ink`] walks a colour toward black or white.
 const SYMBOL_SHIFT_STEPS: u8 = 32;
 
-/// The open tab's symbol ink on `theme`: the workspace's colour, walked toward
-/// black or white, whichever stands further from the tab's sheet, by the
-/// fewest of [`SYMBOL_SHIFT_STEPS`] that keep
-/// [`tab_strip::WORKSPACE_SYMBOL_CONTRAST`] on it. A colour that already reads
-/// is painted as it is; black or white keeps 4.58:1 on any sheet, so the walk
-/// always ends.
+/// The open tab's symbol ink on `theme`: the workspace's colour walked toward
+/// black or white (whichever is further from the sheet) by the fewest steps
+/// that keep [`tab_strip::WORKSPACE_SYMBOL_CONTRAST`]. Black or white keeps
+/// 4.58:1 on any sheet, so the walk always ends.
 #[must_use]
 pub fn symbol_ink(colour: WorkspaceColour, theme: &ResolvedTheme) -> Rgb {
     let rgb = colour.rgb(theme.dark);
@@ -76,7 +74,7 @@ pub fn path_beside(layouts: &Path) -> PathBuf {
     layouts.with_file_name(WORKSPACES_FILE)
 }
 
-/// The gate a bundle section goes through.
+/// The bundle section gate.
 ///
 /// # Errors
 /// The parser's reason when the document is invalid.
@@ -86,9 +84,8 @@ pub fn validate(text: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-/// Read the file; the flag says it must not be written back. A file this build
-/// refuses is set aside under a `.broken` name; when that fails too it is the
-/// trader's only copy, and the session must never save over it.
+/// Read the file; the flag says it must not be written back. A refused file is
+/// set aside under a `.broken` name; if that fails, never save over it.
 #[must_use]
 pub fn load(path: &Path) -> (WorkspaceBook, bool) {
     let text = match std::fs::read_to_string(path) {
@@ -118,11 +115,10 @@ pub fn load(path: &Path) -> (WorkspaceBook, bool) {
     (WorkspaceBook::default(), !set_aside)
 }
 
-/// Write the book through a temp sibling and a rename, like every other store.
+/// Write the book through a temp sibling and a rename.
 ///
 /// # Errors
-/// The reason nothing reached the disk: this session writes no store, or the
-/// write failed. The caller shows it; a saved workspace is never claimed.
+/// This session writes no store, or the write failed; nothing reached disk.
 pub fn save(path: &Path, book: &WorkspaceBook) -> Result<(), String> {
     guard_write(path)?;
     let written = toml::to_string_pretty(book)
@@ -161,13 +157,11 @@ pub struct WorkspaceBookStore {
 }
 
 impl WorkspaceBookStore {
-    /// Read the book beside a layouts file.
     #[must_use]
     pub fn open_beside(layouts: &Path) -> Self {
         Self::open_at(path_beside(layouts))
     }
 
-    /// Read the book at `path`.
     #[must_use]
     pub fn open_at(path: PathBuf) -> Self {
         let (book, blocked) = load(&path);
@@ -301,18 +295,15 @@ impl WorkspaceBookStore {
         }
     }
 
-    /// Whether layout edits are written through as they are made.
     #[must_use]
     pub fn autosave(&self) -> bool {
         self.book.autosave()
     }
-    /// Turn autosave on or off, as the desk file says.
     pub fn set_autosave(&mut self, on: bool) {
         self.book.set_autosave(on);
     }
 
-    /// What the snapshot and the chip read for a tab: a tab the book has not met
-    /// is on `Default`, clean, as a new tab is.
+    /// A tab's workspace name and dirty flag; an unknown tab is on `Default`, clean.
     #[must_use]
     pub fn tab_row(&self, tab: u64) -> (String, bool) {
         self.book.tab_state(tab).map_or_else(
@@ -321,7 +312,6 @@ impl WorkspaceBookStore {
         )
     }
 
-    /// The workspace this tab belongs to, as last saved.
     pub fn saved_recipe(&self, tab: u64) -> Option<&WorkspaceRecipe> {
         self.book.recipe(&self.tab_row(tab).0)
     }
@@ -352,7 +342,6 @@ impl WorkspaceBookStore {
         )
     }
 
-    /// The window's side of the book.
     #[must_use]
     pub fn sync(&self) -> &TabRecipeSync {
         &self.sync
@@ -362,35 +351,29 @@ impl WorkspaceBookStore {
         &mut self.sync
     }
 
-    /// The book and the window's side of it, together, to read.
     #[must_use]
     pub fn parts(&self) -> (&WorkspaceBook, &TabRecipeSync) {
         (&self.book, &self.sync)
     }
 
-    /// The book and the window's side of it, together, to change.
     pub fn parts_mut(&mut self) -> (&mut WorkspaceBook, &mut TabRecipeSync) {
         (&mut self.book, &mut self.sync)
     }
 
-    /// Each open tab's workspace, for the layout session to share copies by:
-    /// `quantick_workspace::book_upkeep::tab_holdings`.
     pub fn tab_holdings(&self) -> impl Iterator<Item = (u64, &str, bool)> + Clone {
         quantick_workspace::book_upkeep::tab_holdings(self.parts())
     }
 
-    /// Before a save: `quantick_workspace::book_upkeep::take_shown_sets`.
     pub fn take_shown_sets(&mut self, tab: u64) {
         quantick_workspace::book_upkeep::take_shown_sets(&mut self.book, &self.sync, tab);
     }
 
-    /// A tab closed: nothing of it stays.
     pub fn forget_tab(&mut self, tab: u64) {
         self.book.close_tab(tab);
         self.sync.forget(tab);
     }
 
-    /// Read the file again: an import wrote it under the running window.
+    /// Read the file again after an import wrote it.
     pub fn reload(&mut self) {
         let autosave = self.book.autosave();
         (self.book, self.blocked) = load(&self.path);
@@ -399,7 +382,6 @@ impl WorkspaceBookStore {
         self.drawing_reservation.set((0, None));
     }
 
-    /// Follow a layouts file moved to another folder.
     pub fn move_beside(&mut self, layouts: &Path) {
         self.path = path_beside(layouts);
         self.drawing_reservation.set((0, None));
@@ -408,8 +390,8 @@ impl WorkspaceBookStore {
     /// Write the recipes.
     ///
     /// # Errors
-    /// Why nothing reached the disk, as [`save`] says, or that the file holds
-    /// what this session could not read and must not be written over.
+    /// As [`save`], or the file holds what this session could not read and
+    /// must not be written over.
     pub fn persist(&self) -> Result<(), String> {
         if self.blocked {
             return Err(format!(
@@ -423,8 +405,7 @@ impl WorkspaceBookStore {
         Ok(())
     }
 
-    /// Write what the frame's upkeep asked for. A refused write leaves the
-    /// seeded workspaces for this session only, and says so in the log.
+    /// Write what the frame's upkeep asked for; a refused write is logged.
     pub fn save_upkeep(&self, save: UpkeepSave) {
         match save {
             UpkeepSave::Nothing => {}

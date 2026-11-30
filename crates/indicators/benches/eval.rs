@@ -1,13 +1,10 @@
 //! Indicator hot-path benchmark: kernel pushes, host commit runs and host
 //! previews over a large deterministic bar burst.
 //!
-//! The §5 budgets this guards: commit run ≤ 50 µs and preview ≤ 60 µs per
-//! typical indicator (native ones must sit orders of magnitude under —
-//! they are the performance reference scripts are compared against), full
-//! recompute non-blocking. Dependency-free like `engine/benches/hot_path.rs`
-//! (no criterion); run with `cargo bench -p quantick-indicators`. The
-//! workload is fully deterministic, so numbers are comparable across
-//! commits; report them in PR descriptions.
+//! Budgets: commit run ≤ 50 µs and preview ≤ 60 µs per typical indicator
+//! (natives orders of magnitude under). Dependency-free (no criterion); run
+//! with `cargo bench -p quantick-indicators`. The workload is deterministic,
+//! so numbers are comparable across commits.
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -105,11 +102,9 @@ fn bench_host(bars: &[Bar]) {
     }
     report("host preview (EMA+CVD)", previews, start.elapsed());
 
-    // Native full recompute. This is *not* the §5 budget's workload: that
-    // budget is 10 scripts x 5000 bars <= 1.5 s, and a script costs several
-    // times what a native does per bar (see `pine/benches/interp.rs`, which
-    // measures the scripted path this number must not be read as). Reported
-    // here as what it is — the host's own replay cost over the burst.
+    // Native full recompute: the host's own replay cost over the burst, not
+    // the scripted budget (10 scripts x 5000 bars <= 1.5 s), which
+    // `pine/benches/interp.rs` measures.
     let start = Instant::now();
     host.rebuild(bars, None);
     let elapsed = start.elapsed();
@@ -119,14 +114,9 @@ fn bench_host(bars: &[Bar]) {
     );
 }
 
-/// The live lane's ladder: one walk is what a chart pays per drained worker
-/// batch to draw its panes across the tape, and it is a multiple of the
-/// preview above — `rungs` previews per indicator, not one.
-///
-/// Reported per *walk* rather than per rung, because a walk is the unit the
-/// chart actually pays. At 64 rungs (the renderer's ceiling, reached only by
-/// a very wide lane) it is 64x the preview cost, and the cadence consuming it
-/// is the worker's own coalesced drain, never the feed's print rate.
+/// The live lane's ladder: one walk (`rungs` previews per indicator) is what a
+/// chart pays per drained worker batch, so it is reported per walk. At 64
+/// rungs (the renderer's ceiling) it is 64x the preview cost.
 fn bench_lane_ladder(bars: &[Bar]) {
     let mut host = IndicatorHost::new();
     host.add(Box::new(Ema::new(21, SourceId::Close)));

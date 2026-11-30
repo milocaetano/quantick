@@ -1,13 +1,10 @@
 //! The drawing tools: one implementation file each, registered by name.
 //!
-//! Each tool implements [`MarkTool`] in its own file. The registry macro is
-//! the only docking point: add a module name there and the toolbox,
-//! placement state, renderer and hit-testing all see the new tool. Market
-//! data remains immutable and the deterministic engine never learns about
-//! marks.
+//! Each tool implements [`MarkTool`] in its own file. The registry macro is the only docking
+//! point: the toolbox, placement, renderer and hit-testing all see a module named there.
+//! Market data stays immutable and the deterministic engine never learns about marks.
 
-// Geometry shared by a family of tools. Not tools themselves, so they are not
-// in the registry — a family core exists so its members stay declarations.
+// Geometry shared by a family of tools; not tools, so not in the registry.
 mod fib;
 mod line_core;
 mod mark_core;
@@ -37,10 +34,8 @@ macro_rules! register_drawing_tools {
     };
 }
 
-// The extension port: a new tool is one implementation file plus one name
-// here. Order is rail order, and consecutive entries declaring the same
-// family fold into one rail slot — so the grouping below is the grouping the
-// trader sees, and adding a tool cannot silently reorder the rail.
+// The extension port: a new tool is one file plus one name here. Order is rail
+// order, and consecutive entries of one family fold into one rail slot.
 register_drawing_tools!(
     // Lines
     trend_line,
@@ -80,8 +75,8 @@ register_drawing_tools!(
 
 pub(crate) use line_core::LINES_FAMILY;
 
-// The tool-owned payloads, ids and limits the window's inspector tabs,
-// refresh passes and strategy seat name.
+// Tool-owned payloads, ids and limits named by the window's inspector tabs,
+// refresh passes and strategy seat.
 pub use anchored_vwap::{AVWAP_SOURCES, AvwapPayload};
 pub use fib::{
     DEFAULT_BAND_ALPHA, EXTENSION_PRESETS, Extend as FibExtend, FIB_EXTENSION_DOTS,

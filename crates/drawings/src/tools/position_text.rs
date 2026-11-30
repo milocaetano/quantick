@@ -30,8 +30,7 @@ pub fn custom_row(ratio: f64) -> String {
     format!("Custom 1:{}", ratio_number(ratio))
 }
 
-/// The risk/reward button, short so the bar stays small: `R/R 1:2`. Its
-/// menu says whether the plan is a preset.
+/// The risk/reward button, short so the bar stays small: `R/R 1:2`.
 #[must_use]
 pub fn ratio_button(ratio: f64) -> String {
     format!("R/R 1:{}", ratio_number(ratio))

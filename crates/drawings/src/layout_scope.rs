@@ -1,13 +1,9 @@
 //! Which charts of a market show a mark on all timeframes.
 //!
-//! Every chart holding one market/workspace/layout scope holds its marks itself
-//! (`pane_sync`), because a merge needs the whole set. What it *shows* is
-//! additionally filtered by legacy display metadata: the layout it shows and marks
-//! marked "All windows", plus marks read from before layouts were
-//! recorded, or whose layout the book no longer holds ([`Drawing::home`]). A
-//! layout is a strip layout; a pane's own copy counts as the one it came
-//! from. Everything that paints, hit-tests, lists, selects, clears or edits
-//! by id goes through [`Drawings::shows`] and the reads built on it.
+//! Every chart of a scope holds all its marks (`pane_sync`: a merge needs the
+//! whole set); what it *shows* is filtered by layout, "All windows" and
+//! [`Drawing::home`]. Everything that paints, hit-tests, lists, selects,
+//! clears or edits by id goes through [`Drawings::shows`].
 
 use crate::{Drawing, DrawingId, DrawingScope, Drawings, PaneMarks};
 use quantick_workspace::layout_document::LayoutId;
@@ -18,11 +14,9 @@ use quantick_workspace::market_settings::MarketSettings;
 mod layout_scope_tests;
 
 impl<T: Clone + PartialEq> Drawings<T> {
-    /// Name the strip layout this store's chart shows. Cheap when nothing
-    /// moved, so the host names it every frame; a mark that stops showing
-    /// lets go of its selection here ([`Self::retarget_layout`] may take it
-    /// back), and the new marks made before any layout was named become this
-    /// one's.
+    /// Name the strip layout this chart shows (cheap when unchanged). A mark
+    /// that stops showing lets go of its selection ([`Self::retarget_layout`]
+    /// may take it back); marks made before any layout was named become its.
     pub fn set_layout(&mut self, layout: Option<LayoutId>) {
         if self.layout != layout {
             self.layout = layout;
@@ -33,8 +27,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         }
     }
 
-    /// Name the strip layouts the book holds, for [`Drawing::home`]. Cheap
-    /// when the book did not move, so the host names them every frame.
+    /// Name the strip layouts the book holds, for [`Drawing::home`]; cheap.
     pub fn set_live_layouts(&mut self, live: impl IntoIterator<Item = LayoutId> + Clone) {
         if !self.live_layouts.iter().copied().eq(live.clone()) {
             self.live_layouts.clear();
@@ -49,26 +42,21 @@ impl<T: Clone + PartialEq> Drawings<T> {
         self.layout
     }
 
-    /// Whether this chart shows `drawing` at all: the one rule every read of
-    /// what it shows goes through ([`Drawing::shows_in`] against the layout
-    /// and the book this store was told). Its eye and the hide-all layer are
-    /// [`Self::is_visible`]'s to add.
+    /// Whether this chart shows `drawing`: the one rule every read goes
+    /// through. Its eye and hide-all are [`Self::is_visible`]'s.
     #[must_use]
     pub fn shows(&self, drawing: &Drawing<T>) -> bool {
         drawing.shows_in(self.layout, &self.live_layouts)
     }
 
-    /// Whether this chart shows `drawing` as its own: shown, and not lent by
-    /// another layout the book holds through its "All windows". What a bulk
-    /// edit made here (clear, lock all) reaches; a lent mark stays as its
-    /// own layout left it. A store that names no layout owns all it shows.
+    /// Shown and not lent by another held layout's "All windows": what bulk
+    /// edits reach. A store that names no layout owns all it shows.
     #[must_use]
     pub fn owns(&self, drawing: &Drawing<T>) -> bool {
         owned_in(drawing, self.layout, &self.live_layouts)
     }
 
-    /// How many objects this chart owns ([`Self::owns`]): what a clear of it
-    /// removes, and its confirmation counts.
+    /// How many objects this chart owns ([`Self::owns`]).
     #[must_use]
     pub fn owned_count(&self) -> usize {
         self.items
@@ -84,8 +72,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         items.filter(move |drawing| owned_in(drawing, layout, live))
     }
 
-    /// Remove every object this chart owns ([`Self::owns`]); answers how many
-    /// went.
+    /// Remove every object this chart owns; answers how many went.
     pub(crate) fn remove_owned(&mut self) -> usize {
         let (layout, live) = (self.layout, &self.live_layouts);
         let before = self.items.len();
@@ -102,36 +89,31 @@ impl<T: Clone + PartialEq> Drawings<T> {
             .is_some_and(|drawing| self.shows(drawing))
     }
 
-    /// The objects this chart shows, each with its index: what its lists read.
+    /// The objects this chart shows, each with its index.
     pub fn shown(&self) -> impl DoubleEndedIterator<Item = (usize, &Drawing<T>)> {
         let items = self.items.iter().enumerate();
         items.filter(|(_, drawing)| self.shows(drawing))
     }
 
-    /// The objects this chart shows, for a derived-state refresh
-    /// ([`Self::items_mut`]'s contract).
+    /// The objects this chart shows, under [`Self::items_mut`]'s contract.
     pub(crate) fn shown_mut(&mut self) -> impl Iterator<Item = &mut Drawing<T>> {
         let (layout, live) = (self.layout, &self.live_layouts);
         let items = self.items.iter_mut();
         items.filter(move |drawing| drawing.shows_in(layout, live))
     }
 
-    /// How many objects this chart shows: what its list and its counts read.
     #[must_use]
     pub fn shown_count(&self) -> usize {
         self.shown().count()
     }
 
-    /// Where the object with this identity sits, if this chart shows it: the
-    /// lookup every edit addressed by id goes through. A mark this chart only
-    /// holds for merges is not its to edit, select or read back.
+    /// Index of `id` if this chart shows it: the lookup every edit by id uses.
     #[must_use]
     pub fn shown_index_of(&self, id: DrawingId) -> Option<usize> {
         self.index_of(id).filter(|&index| self.in_layout(index))
     }
 
-    /// The object with this identity, if this chart shows it: the read side of
-    /// [`Self::shown_index_of`].
+    /// The read side of [`Self::shown_index_of`].
     #[must_use]
     pub fn shown_by_id(&self, id: DrawingId) -> Option<&Drawing<T>> {
         self.shown_index_of(id).map(|index| &self.items[index])
@@ -145,8 +127,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
     }
 
     /// Whether every chart of its market shows the object at `index`,
-    /// whatever layout ([`Drawing::in_all_windows`] against the book this
-    /// store was told): what the "All windows" switch and the wire read.
+    /// whatever layout ([`Drawing::in_all_windows`]).
     #[must_use]
     pub fn in_all_windows(&self, index: usize) -> bool {
         let live = &self.live_layouts;
@@ -155,10 +136,8 @@ impl<T: Clone + PartialEq> Drawings<T> {
             .is_some_and(|drawing| drawing.in_all_windows(live))
     }
 
-    /// The marks this store lends another pane of its tab showing `viewer`,
-    /// each with its index: shared, not hidden, and shown on a chart showing
-    /// `viewer` by the rule of [`Self::shows`], never by this chart's own
-    /// layout.
+    /// The marks this store lends a pane of its tab showing `viewer`, with
+    /// indices: shared, not hidden, and shown under `viewer`'s layout.
     pub fn lent_to(
         &self,
         viewer: Option<LayoutId>,
@@ -178,15 +157,10 @@ impl<T: Clone + PartialEq> Drawings<T> {
         self.pick_where_shown(index, scope, Some(on))
     }
 
-    /// Where the object at `index` shows, picked on this chart as one undo
-    /// step: its scope, and its "All windows" when named. Answers whether it
-    /// moved. "All windows" moves only when what shows would, or to clear a
-    /// pick left on a mark kept to its chart: a mark every chart already
-    /// shows stays as it is when asked on, and one kept to its chart is
-    /// never turned on: "All windows" is for a mark on all timeframes.
-    /// Turned off, a mark with no [`Drawing::home`] becomes this layout's;
-    /// turned off on a layout that is not its own, the mark leaves this
-    /// chart, and its selection with it.
+    /// Where the object at `index` shows, picked here as one undo step: its
+    /// scope, and "All windows" when named; answers whether it moved. "All
+    /// windows" moves only when what shows would, or to clear it on a
+    /// chart-kept mark (never turned on there).
     pub fn pick_where_shown(
         &mut self,
         index: usize,
@@ -216,11 +190,9 @@ impl<T: Clone + PartialEq> Drawings<T> {
         true
     }
 
-    /// A pick of where the object at `index` shows was made on this chart;
-    /// `before` is the object ahead of it. Put on or off all timeframes, it
-    /// becomes this layout's: the trader turned it on looking at this
-    /// layout. Its "All windows" moved, a mark with no [`Drawing::home`]
-    /// becomes this layout's, and one with a home keeps it.
+    /// A pick of where the object at `index` shows was made here; `before` is
+    /// the object ahead of it. A scope change makes it this layout's; an
+    /// "All windows" change does only when it has no [`Drawing::home`].
     pub(crate) fn claim_for_layout(&mut self, index: usize, before: &Drawing<T>) {
         let (here, live) = (self.layout, &self.live_layouts);
         let Some(drawing) = self.items.get_mut(index) else {
@@ -233,12 +205,9 @@ impl<T: Clone + PartialEq> Drawings<T> {
         }
     }
 
-    /// The layout a new mark made on this chart belongs to: the one it shows.
-    /// Made before the host named one, the mark is remembered, and the first
-    /// layout named claims it ([`Self::set_layout`]): a new mark is never
-    /// saved as one from before layouts were recorded. The ones remembered
-    /// that the store no longer holds, the history included, are let go, so
-    /// a store never named a layout remembers no more than it holds.
+    /// The layout a new mark made on this chart belongs to. Before any layout
+    /// is named, the mark is remembered for the first one ([`Self::set_layout`]);
+    /// remembered ids the store no longer holds are dropped.
     pub(crate) fn new_mark_layout(&mut self, id: DrawingId) -> Option<LayoutId> {
         if self.layout.is_none() {
             if !self.unclaimed.is_empty() {
@@ -251,8 +220,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         self.layout
     }
 
-    /// The new marks made before a layout was named become the named one's,
-    /// in the history and in the open draft too.
+    /// Marks made before a layout was named become its, history and draft too.
     fn claim_unclaimed(&mut self) {
         let Some(here) = self.layout.filter(|_| !self.unclaimed.is_empty()) else {
             return;
@@ -266,10 +234,8 @@ impl<T: Clone + PartialEq> Drawings<T> {
     }
 
     /// Strip layout `from` was deleted and its charts moved to `to`: every
-    /// mark this store holds that belonged to it, in the history too, belongs
-    /// to `to` now, and so does this chart if it showed `from`. Marks and
-    /// chart move together, so a selection on one of them holds, and one the
-    /// chart's switch to `to` let go of comes back.
+    /// held mark of `from` (history included), and this chart if it showed
+    /// `from`, now belong to `to`. A selection the switch let go of comes back.
     pub fn retarget_layout(&mut self, from: LayoutId, to: LayoutId) {
         let moved = |drawing: &Drawing<T>| drawing.layout == Some(from);
         let back = self.let_go.take();
@@ -289,8 +255,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         }
     }
 
-    /// Let go of a selection this chart no longer shows: a mark that left it
-    /// cannot stay the target of a delete or an edit made here.
+    /// Let go of a selection this chart no longer shows.
     pub(crate) fn settle_selection(&mut self) {
         let shown = self.selected().is_some_and(|index| self.in_layout(index));
         if !shown {
@@ -298,8 +263,7 @@ impl<T: Clone + PartialEq> Drawings<T> {
         }
     }
 
-    /// Every mark the store holds: the history, an open gesture's baseline
-    /// and the open draft included.
+    /// Every mark the store holds, history, gesture baseline and draft included.
     fn every_mark(&self) -> impl Iterator<Item = &Drawing<T>> {
         let steps = self.undo.iter().chain(self.redo.iter());
         let steps = steps.chain(self.gesture_baseline.iter());
@@ -326,8 +290,7 @@ fn owned_in<T>(drawing: &Drawing<T>, layout: Option<LayoutId>, live: &[LayoutId]
 }
 
 /// Retarget legacy unscoped marks after a strip layout is deleted. Scoped
-/// panes keep their current drawing owner until the normal scope transition
-/// puts those marks away and adopts the next layout's independent marks.
+/// panes are skipped: their scope transition swaps their marks.
 pub fn retarget_layout<'a, B: 'a>(
     settings: &mut MarketSettings,
     from: LayoutId,

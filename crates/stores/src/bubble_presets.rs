@@ -1,20 +1,10 @@
 //! Named, versioned presets for the aggression-bubble panel.
 //!
-//! A preset is the "aggression bubbles" panel captured under a name: how prints
-//! are clustered and every visual choice in [`BubbleStyle`]. They live in
-//! [`PRESETS_PATH`] — `config/bubbles.toml`, a tracked file next to the rest of
-//! the project's configuration — so a look that works on the mini index is
-//! shared, reviewed and rolled back like code. See `config/README.md`.
-//!
-//! Resolution order mirrors [`crate::config`]: the `QUANTICK_BUBBLES` path, then
-//! [`PRESETS_PATH`] relative to the working directory, then the built-in file
-//! embedded at compile time.
-//!
-//! Unlike the feed configuration, a broken presets file is **not** fatal: the
-//! chart keeps running on the embedded presets and the parse error is returned
-//! to the caller, which shows it in the panel and logs it. Losing the tape
-//! because a colour tuple has three commas would be the worse failure — but the
-//! error is never swallowed either.
+//! A preset is the "aggression bubbles" panel's look captured under a name,
+//! stored in the tracked [`PRESETS_PATH`]. Resolution: the `QUANTICK_BUBBLES`
+//! path, then [`PRESETS_PATH`] relative to the working directory, then the
+//! embedded file. A broken presets file is not fatal: the embedded presets are
+//! used and the parse error is returned for the caller to show and log.
 
 use std::path::{Path, PathBuf};
 
@@ -26,9 +16,6 @@ use quantick_orderflow::{
 };
 
 /// Tracked presets file, read and written relative to the working directory.
-///
-/// Under `config/` rather than the repository root: the name alone should say
-/// what the file is, and project configuration belongs in one obvious place.
 pub const PRESETS_PATH: &str = "config/bubbles.toml";
 
 /// Resolve an operator override without duplicating the document's default.
@@ -72,74 +59,57 @@ const fn default_volume_dot_full_quantity() -> f64 {
     quantick_orderflow::DEFAULT_VOLUME_DOT_FULL_QUANTITY
 }
 
-/// One named snapshot of the aggression-bubble panel's *appearance*.
+/// One named snapshot of the aggression-bubble panel's *appearance*, never
+/// whether the layer draws: a presets file can never turn capture on.
 ///
-/// Deliberately not a switch: whether the layer draws at all stays a live
-/// decision in the UI, so opening the chart with a presets file present can
-/// never turn capture on by itself.
-///
-/// Field order matters: TOML requires plain values before tables, so the two
-/// tables — [`bubbles`](Self::bubbles) and [`live_lane`](Self::live_lane) —
-/// stay at the end.
+/// Field order matters: TOML requires plain values before tables, so the
+/// tables `bubbles` and `live_lane` stay at the end.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BubblePreset {
-    /// Unique, human-chosen name shown in the picker.
+    /// Unique name shown in the picker.
     pub name: String,
     /// Absent in historical files means the historical Bookmap palette.
     #[serde(default = "quantick_orderflow::config::theme::PaletteChoice::legacy")]
     pub palette: quantick_orderflow::config::theme::PaletteChoice,
-    /// Temporal window used to cluster compatible prints, in milliseconds.
+    /// Window clustering compatible prints, in ms.
     #[serde(default = "default_cluster_ms")]
     pub cluster_ms: i64,
-    /// Window over which prints too small to read fold together, in
-    /// milliseconds. Part of the look: how crowded the tape is allowed to get.
+    /// Window over which prints too small to read fold together, in ms.
     #[serde(default = "default_dust_merge_ms")]
     pub dust_merge_ms: i64,
-    /// Whether closed bars are folded into one two-sided bubble per price
-    /// range. As much a look as the radius range: it decides whether history
-    /// reads as a tape or as a summary.
+    /// Fold closed bars into one two-sided bubble per price range.
     #[serde(default)]
     pub candle_summary: bool,
-    /// Whether bubbles are drawn as Bookmap-style volume dots. Off unless a
-    /// preset says so, so a file written before the switch existed draws
-    /// exactly what it drew.
+    /// Draw bubbles as volume dots. Absent (older files) is off.
     #[serde(default)]
     pub overlap_merge: bool,
-    /// Contracts a volume dot holds at the largest radius. A file written
-    /// before dots had a scale of their own loads the default.
+    /// Contracts a volume dot holds at the largest radius.
     #[serde(default = "default_volume_dot_full_quantity")]
     pub volume_dot_full_quantity: f64,
-    /// The full size is still to be read from the market once. A file
-    /// written before the automatic scale existed loads it on.
+    /// The full size is still to be read from the market once; absent is on.
     #[serde(default = "default_true")]
     pub volume_dot_auto_full: bool,
-    /// Exclude the first recorded native burst from the tape's automatic
-    /// reference while retaining all its executions. Older looks leave it off.
+    /// Exclude the first recorded native burst from the automatic reference,
+    /// keeping its executions. Absent is off.
     #[serde(default)]
     pub volume_dot_ignore_opening_burst_in_scale: bool,
-    /// Height of one aggression region in visual price rows; one is off. A
-    /// preset written before regions existed simply omits the key and keeps
-    /// per-row marks.
+    /// Height of one aggression region in price rows; one (the default) is off.
     #[serde(default = "default_region_rows")]
     pub region_rows: u32,
-    /// Temporal window of one regional fold, in milliseconds.
+    /// Window of one regional fold, in ms.
     #[serde(default = "default_region_ms")]
     pub region_ms: i64,
-    /// Every visual choice for the bubbles themselves.
     #[serde(default)]
     pub bubbles: BubbleStyle,
     /// Optional tick-chart sphere appearance. Absent preserves regional FLOW.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tick_bubbles: Option<quantick_orderflow::TickBubbleStyle>,
-    /// The live lane's own width, window, clustering and radius scale — how
-    /// the tape *looks*, never whether its layers are drawn. See
-    /// [`Self::apply_to`].
+    /// How the live lane looks, never whether its layers draw.
     #[serde(default)]
     pub live_lane: LiveLaneStyle,
 }
 
 impl BubblePreset {
-    /// Capture the current panel state under `name`.
     #[must_use]
     pub fn capture(name: impl Into<String>, config: &HeatmapConfig) -> Self {
         Self {
@@ -159,14 +129,8 @@ impl BubblePreset {
             bubbles: config.bubbles.clone(),
             tick_bubbles: config.volume_dots.tick_bubbles,
             live_lane: LiveLaneStyle {
-                // A preset is a look, so it records none of the tape's
-                // visibility — neither whether the tape is on the canvas nor
-                // which of its layers are drawn. Captured, these would come
-                // back as an instruction to switch the tape the next time the
-                // look is chosen, which is the one thing `apply_to` promises
-                // never to do. The defaults are written instead of the live
-                // values so a hand-read preset file cannot be mistaken for a
-                // record of what was on screen.
+                // A look records none of the tape's visibility: defaults are
+                // written, never the live switches.
                 enabled: LiveLaneStyle::default().enabled,
                 show_depth: LiveLaneStyle::default().show_depth,
                 show_aggressions: LiveLaneStyle::default().show_aggressions,
@@ -212,11 +176,7 @@ impl BubblePreset {
         config.bubble_region_rows = self.region_rows;
         config.bubble_region_ms = self.region_ms;
         config.bubbles = self.bubbles.clone();
-        // The lane's visibility is not the preset's to carry: choosing a look
-        // may not blank the tape, take it off the canvas, or put it back, and
-        // a preset file edited by hand may not switch layers on behind the
-        // trader. Everything else in the lane's style is exactly what the
-        // preset stored.
+        // Keep the lane's visibility: choosing a look never switches layers.
         let visibility = (
             config.live_lane.enabled,
             config.live_lane.show_depth,
@@ -259,13 +219,12 @@ impl BubblePreset {
     }
 }
 
-/// The presets file as a whole.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BubblePresetFile {
     /// Name of the preset the panel opens on. Empty means "none".
     #[serde(default)]
     pub active: String,
-    /// Every stored preset, in file order.
+    /// In file order.
     #[serde(default)]
     pub presets: Vec<BubblePreset>,
 }
@@ -278,13 +237,12 @@ impl BubblePresetFile {
         preset.is_some_and(|preset| std::mem::take(&mut preset.live_lane.old_tape_fold.0))
     }
 
-    /// The preset stored under `name`, if any.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&BubblePreset> {
         self.presets.iter().find(|preset| preset.name == name)
     }
 
-    /// Store `preset`, replacing any existing one with the same name.
+    /// Store `preset`, replacing any with the same name.
     pub fn upsert(&mut self, preset: BubblePreset) {
         match self
             .presets
@@ -306,11 +264,7 @@ impl BubblePresetFile {
         self.presets.len() != before
     }
 
-    /// Drop unusable entries and clamp every stored style.
-    ///
-    /// Nameless or duplicate presets are the only things discarded; a preset
-    /// with out-of-range numbers is kept and clamped, so hand-editing the file
-    /// never costs the whole entry.
+    /// Drop nameless or duplicate presets; clamp the rest, never drop them.
     fn sanitize(&mut self) {
         let mut seen: Vec<String> = Vec::with_capacity(self.presets.len());
         self.presets.retain_mut(|preset| {
@@ -329,14 +283,12 @@ impl BubblePresetFile {
     }
 }
 
-/// Where a loaded presets file came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PresetSource {
     /// An explicit path from `QUANTICK_BUBBLES`, read by the launch root.
     EnvPath(PathBuf),
     /// [`PRESETS_PATH`] relative to the working directory.
     WorkingDir(PathBuf),
-    /// The built-in presets embedded in the binary.
     Embedded,
 }
 
@@ -366,12 +318,9 @@ pub fn embedded() -> BubblePresetFile {
     parse(EMBEDDED_DEFAULT).unwrap_or_default()
 }
 
-/// Load presets from `explicit` (an operator's path) or [`PRESETS_PATH`],
-/// falling back to the embedded file.
-///
-/// Returns the presets, where they came from, and — when an external file
-/// exists but could not be read or parsed — the error to surface. In that case
-/// the returned presets are the embedded ones, and the source says so.
+/// Load presets from `explicit` or [`PRESETS_PATH`], else the embedded file.
+/// When an external file exists but fails to read or parse, returns the
+/// embedded presets with source `Embedded` and the error to surface.
 #[must_use]
 pub fn load_from(explicit: Option<PathBuf>) -> (BubblePresetFile, PresetSource, Option<String>) {
     let (path, source): (PathBuf, fn(PathBuf) -> PresetSource) = match explicit {
@@ -394,25 +343,13 @@ pub fn load_from(explicit: Option<PathBuf>) -> (BubblePresetFile, PresetSource, 
     }
 }
 
-/// Keys a presets file may still carry from before a setting was replaced,
-/// each paired with what took the job over.
-///
-/// Serde ignoring an unknown key is what lets an old file keep loading, and
-/// that is the behaviour we want — but *silently* is not the same as
-/// *honestly*. Someone who wrote `show_consumption_front` asked for a specific
-/// mark by name, and the chart now draws a different one. Saying so once at
-/// load is the difference between a documented default change and what reads
-/// from the outside like the setting broke.
+/// Retired keys paired with their replacement. Serde ignores them so old
+/// files load; they are reported at load so the change is not silent.
 const RETIRED_KEYS: [(&str, &str); 1] = [("show_consumption_front", "consumption_mark")];
 
-/// Retired keys actually *set* by this presets text, as
-/// `(retired, replacement)`.
-///
-/// A line scan rather than a second parse: this runs once at startup, and the
-/// shape being matched — a key at the start of a line followed by `=` — is
-/// exactly what TOML assignment looks like. It deliberately does not match a
-/// mention inside a comment, because the shipped file documents the migration
-/// by name and would otherwise warn about itself on every launch.
+/// Retired keys actually assigned by this text, as `(retired, replacement)`.
+/// A line scan that ignores `#` comments, since the shipped file names the
+/// migration in one.
 #[must_use]
 pub fn retired_keys(text: &str) -> Vec<(&'static str, &'static str)> {
     let assigns = |key: &str| {
@@ -429,7 +366,6 @@ pub fn retired_keys(text: &str) -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
-/// Log every retired key a presets file still carries.
 pub fn report_retired_keys(text: &str, path: &Path) {
     for (retired, replacement) in retired_keys(text) {
         tracing::warn!(
@@ -446,15 +382,11 @@ pub fn report_retired_keys(text: &str, path: &Path) {
     }
 }
 
-/// Write `file` to `path`, returning where it landed.
-///
-/// Creates the parent directory when missing, so saving works in a fresh
-/// checkout or when the app runs from somewhere without a `config/` yet.
+/// Write `file` to `path`, creating the parent directory when missing.
 ///
 /// # Errors
 ///
-/// Returns a human-readable message when the file cannot be serialized or
-/// written.
+/// A human-readable message when the file cannot be serialized or written.
 pub fn save_to(path: PathBuf, file: &BubblePresetFile) -> Result<PathBuf, String> {
     quantick_workspace::write_refusal::guard_write(&path)?;
     if let Some(parent) = path
@@ -469,11 +401,7 @@ pub fn save_to(path: PathBuf, file: &BubblePresetFile) -> Result<PathBuf, String
     Ok(path)
 }
 
-/// Render the presets file as the exact text a save writes.
-///
-/// Split out of [`save`] so the bytes that land in a tracked file can be
-/// asserted in a test without touching the filesystem: this file only earns
-/// being in git if a save produces a diff a human can read.
+/// The exact text a save writes; tested so a save yields a readable diff.
 fn render(file: &BubblePresetFile) -> Result<String, String> {
     let body = toml::to_string(file).map_err(|error| error.to_string())?;
     Ok(format!("{PRESET_FILE_HEADER}{body}"))

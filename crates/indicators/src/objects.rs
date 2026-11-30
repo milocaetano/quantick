@@ -1,43 +1,29 @@
 //! Draw objects: lines, boxes and labels an indicator retains across bars.
 //!
 //! Coordinates are **bar index + price** only (`xloc.bar_time` is outside
-//! the dialect): bar indices map 1:1 onto chart slots, which is the whole
-//! point of scripting on activity-sampled bars.
+//! the dialect); bar indices map 1:1 onto chart slots.
 //!
-//! Each indicator owns one [`ObjectStore`] with a hard cap of
-//! [`MAX_OBJECTS_PER_KIND`] per kind — creating one past the cap
-//! garbage-collects the oldest (Pine's rule, and our render-cost
-//! guarantee). The store is `Clone` with bounded size, which is what makes
-//! the preview snapshot discipline affordable; a preview's objects travel
-//! to the renderer as a [`ObjectSnapshot`] and are discarded on the next
-//! run.
+//! Each indicator owns one [`ObjectStore`], capped at [`MAX_OBJECTS_PER_KIND`]
+//! per kind, so cloning it for a preview snapshot stays cheap. A preview's
+//! objects reach the renderer as an [`ObjectSnapshot`].
 
 use crate::output::Rgba8;
 
-/// Hard cap per object kind per indicator. Creating the 501st line
-/// garbage-collects the oldest — bounded render and clone cost by
-/// construction.
+/// Hard cap per object kind per indicator (Pine's rule); creating the 501st
+/// line garbage-collects the oldest.
 pub const MAX_OBJECTS_PER_KIND: usize = 500;
 
-/// A straight segment between two (bar index, price) anchors.
-/// The bar index of an object whose x coordinate is missing (`na`).
-///
-/// Negative on purpose: every renderer already drops objects at a negative
-/// bar, so "no bar" draws nothing instead of being silently patched to bar
-/// zero. The y side of the same call answers NaN for the same reason.
+/// The bar index of an object whose x coordinate is missing (`na`). Negative
+/// so renderers drop it instead of drawing at bar zero; the y side is NaN.
 pub const OFF_CHART_BAR: i64 = -1;
 
+/// A straight segment between two (bar index, price) anchors.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LineObj {
-    /// First anchor's bar index.
     pub x1: i64,
-    /// First anchor's price.
     pub y1: f64,
-    /// Second anchor's bar index.
     pub x2: i64,
-    /// Second anchor's price.
     pub y2: f64,
-    /// Stroke color.
     pub color: Rgba8,
     /// Stroke width in points.
     pub width: f32,
@@ -46,15 +32,14 @@ pub struct LineObj {
 /// An axis-aligned rectangle between two (bar index, price) corners.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BoxObj {
-    /// Left edge's bar index.
+    /// Bar index.
     pub left: i64,
-    /// Top edge's price.
+    /// Price.
     pub top: f64,
-    /// Right edge's bar index.
+    /// Bar index.
     pub right: i64,
-    /// Bottom edge's price.
+    /// Price.
     pub bottom: f64,
-    /// Border color.
     pub border_color: Rgba8,
     /// Fill color (transparent = no fill).
     pub bg_color: Rgba8,
@@ -82,26 +67,21 @@ pub struct LabelObj {
     pub x: i64,
     /// Anchor price.
     pub y: f64,
-    /// The text shown.
     pub text: String,
     /// Background color.
     pub color: Rgba8,
-    /// Text color.
     pub text_color: Rgba8,
-    /// Placement relative to the anchor.
     pub style: LabelStyle,
 }
 
-/// Handle to one object (id within its indicator's store, per kind). Ids
-/// are never reused within a store's lifetime — a stale handle misses
-/// instead of mutating a stranger.
+/// Handle to one object in its indicator's store. Ids are never reused
+/// within a store's lifetime, so a stale handle misses instead of mutating
+/// a stranger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ObjectId(pub u32);
 
-/// The retained draw objects of one indicator.
-///
-/// Every mutation bumps `revision`, which is how the worker knows to
-/// re-publish the set — cheaper than diffing and impossible to forget.
+/// The retained draw objects of one indicator. Every mutation bumps
+/// `revision`, which tells the worker to re-publish the set.
 #[derive(Debug, Clone, Default)]
 pub struct ObjectStore {
     lines: Vec<(u32, LineObj)>,
@@ -145,7 +125,6 @@ impl ObjectStore {
         }
     }
 
-    /// An empty store.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -194,14 +173,9 @@ impl ObjectStore {
         ObjectId(id)
     }
 
-    /// Mutable access for a `set_*` call. Newest-first search: scripts
-    /// overwhelmingly mutate the object they just created.
-    ///
-    /// The revision moves only on a hit. A handle the cap already collected —
-    /// the documented outcome once a script passes the per-kind limit — used
-    /// to bump it on every bar, and the worker reads that as "the set
-    /// changed": a full snapshot of up to 1500 objects republished every bar,
-    /// forever, for no visible difference.
+    /// Mutable access for a `set_*` call; searches newest first. The revision
+    /// moves only on a hit, so a handle the cap already collected does not
+    /// make the worker republish the whole set every bar.
     pub fn line_mut(&mut self, id: ObjectId) -> Option<&mut LineObj> {
         let hit = self.lines.iter().rev().any(|(i, _)| *i == id.0);
         if !hit {
@@ -252,7 +226,6 @@ impl ObjectStore {
         }
     }
 
-    /// Delete a box.
     pub fn delete_box(&mut self, id: ObjectId) {
         let before = self.boxes.len();
         self.boxes.retain(|(i, _)| *i != id.0);
@@ -261,7 +234,6 @@ impl ObjectStore {
         }
     }
 
-    /// Delete a label.
     pub fn delete_label(&mut self, id: ObjectId) {
         let before = self.labels.len();
         self.labels.retain(|(i, _)| *i != id.0);
@@ -278,13 +250,9 @@ impl ObjectStore {
         self.revision += 1;
     }
 
-    /// Roll the store back to `previous` without rewinding the id counter.
-    ///
-    /// A preview run is discarded wholesale, but ids handed out during it
-    /// must not be handed out again: a `varip` handle survives the rollback
-    /// (that is what `varip` means), and if `next_id` rewound with the rest
-    /// it would later point at a different object — the exact "mutating a
-    /// stranger" this store's ids exist to prevent.
+    /// Roll the store back to `previous` without rewinding the id counter:
+    /// a `varip` handle survives a preview rollback and must never come to
+    /// point at a different object.
     pub fn restore_from(&mut self, previous: Self) {
         let next_id = self.next_id.max(previous.next_id);
         *self = previous;
@@ -308,22 +276,17 @@ impl ObjectStore {
     }
 }
 
-/// What the renderer receives: plain object lists, no ids. Committed sets
-/// travel on the worker's `Objects` event; a preview's set rides its
-/// [`PreviewFrame`](crate::PreviewFrame) and replaces the committed view
-/// while the bar forms (latest-wins, like plot previews).
+/// What the renderer receives: plain object lists, no ids, oldest first.
+/// A preview's set rides its [`PreviewFrame`](crate::PreviewFrame) and
+/// replaces the committed view while the bar forms.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ObjectSnapshot {
-    /// Lines, oldest first.
     pub lines: Vec<LineObj>,
-    /// Boxes, oldest first.
     pub boxes: Vec<BoxObj>,
-    /// Labels, oldest first.
     pub labels: Vec<LabelObj>,
 }
 
 impl ObjectSnapshot {
-    /// True when there is nothing to draw.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.lines.is_empty() && self.boxes.is_empty() && self.labels.is_empty()

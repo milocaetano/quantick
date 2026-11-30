@@ -22,8 +22,6 @@ use crate::output::{FillSpec, PlotBuffer, PlotId, PlotSpec, PlotStyle, PreviewFr
 pub const AVWAP_BAND_PAIRS: usize = 3;
 
 /// One plot column per value: vwap + (upper, lower) per band pair.
-/// Public for the same reason as [`AVWAP_BAND_PAIRS`]: a consumer caching
-/// rows sizes them from here, never from a copied literal.
 pub const AVWAP_PLOT_COUNT: usize = 1 + 2 * AVWAP_BAND_PAIRS;
 
 /// The volume-weighted running state — three sums, nothing else.
@@ -48,10 +46,9 @@ impl Sums {
 /// Volume-weighted average price anchored at a user-chosen instant, with up
 /// to three σ-band pairs.
 ///
-/// `Clone` is part of the contract: a consumer that snapshots committed
-/// state (the chart's per-object cache does, for undo records) clones the
-/// whole indicator — plots and sums together, so the copy can keep
-/// evaluating from where the original stood.
+/// `Clone` is part of the contract: a consumer snapshotting committed state
+/// (the chart's undo records) clones plots and sums together, so the copy can
+/// keep evaluating from where the original stood.
 #[derive(Debug, Clone)]
 pub struct AnchoredVwap {
     descriptor: IndicatorDescriptor,

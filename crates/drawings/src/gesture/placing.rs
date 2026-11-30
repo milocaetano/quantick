@@ -21,16 +21,14 @@ pub struct PlacementFrame<'a> {
     pub surface_active: bool,
     /// The pointer's latest position, wherever it is.
     pub latest: Option<Px>,
-    /// Where the primary button went down this frame, if it did.
+    /// Primary-button press and release positions this frame, and whether held.
     pub pressed: Option<Px>,
-    /// Where the primary button came up this frame, if it did.
     pub released: Option<Px>,
-    /// Whether the primary button is held.
     pub down: bool,
     /// Whether floating chrome (a panel, a flyout) sits over a position.
     pub over_chrome: &'a dyn Fn(Px) -> bool,
-    /// Whether a position is on the pane's own chrome — an indicator pane's
-    /// chevron, header or divider.
+    /// Whether a position is on the pane's own chrome (an indicator pane's
+    /// chevron, header or divider).
     pub on_pane_chrome: &'a dyn Fn(Px) -> bool,
 }
 
@@ -65,7 +63,6 @@ pub struct PlacementOutcome {
     // Inactive placement leaves the pane's existing hover alone.
     pub hover_position: Option<Option<Px>>,
     pub completion: PlacementCompletion,
-    /// The cursor the surface asks for, when it asks for one.
     pub cursor: Option<GestureCursor>,
     /// Why the band under the pointer refuses an anchor, for the hover text.
     pub refusal: Option<&'static str>,

@@ -1,15 +1,8 @@
-//! The pencil: a freehand stroke, anchored to the tape like everything else.
+//! The pencil: a freehand stroke, placed by a *held drag* ([`MarkTool::freehand`]). The host
+//! captures the path; the tool only draws it.
 //!
-//! This is the first tool in the registry placed by a *held drag* rather
-//! than by N clicks, which is what [`MarkTool::freehand`] exists to
-//! say. The host captures the path; the tool only draws it.
-//!
-//! The honest compromise, and it is the trader's own call: every point is
-//! anchored in (bar, price), so a circled cluster deforms into an ellipse
-//! when the vertical zoom changes — but it stays on top of the thing that
-//! was circled. Anchoring only the first point and keeping the shape in
-//! pixels would look better and would start pointing at the wrong bars.
-//! Deforming is acceptable; lying is not.
+//! Every point is anchored in (bar, price), so a circled cluster deforms when the vertical
+//! zoom changes but stays on what was circled; a pixel shape would point at the wrong bars.
 
 use crate::{MarkScene, MarkShape, Px, PxRect, Stroke};
 #[cfg(test)]
@@ -25,8 +18,7 @@ pub(super) static TOOL: Brush = Brush;
 
 pub(super) struct Brush;
 
-/// The rail family the freehand tools share. `highlighter` is the obvious
-/// second member when it lands.
+/// The rail family the freehand tools share.
 pub(super) const BRUSH_FAMILY: ToolFamily = ToolFamily {
     id: "brush",
     title: "Freehand",
@@ -46,24 +38,22 @@ impl MarkTool for Brush {
     fn settings_title(&self) -> &'static str {
         "Pencil settings"
     }
-    /// The instrument, not the result: a scribble read as a snake on the
-    /// rail, and the trader asked for the pencil the tool is named after.
+    /// The instrument, not the result: a scribble read as a snake on the rail.
     fn icon(&self) -> &'static str {
         icons::PENCIL_SIMPLE
     }
     fn hover_text(&self) -> &'static str {
         "Pencil - hold and draw (P)"
     }
-    /// Zero means "as many as the gesture gives": the host never completes
-    /// this draft on an anchor count, it completes it on the release.
+    /// Zero means "as many as the gesture gives": the draft completes on release, not on an
+    /// anchor count.
     fn required_points(&self) -> usize {
         0
     }
     fn freehand(&self) -> bool {
         true
     }
-    /// The trader picks a colour and width while sketching, then expects the
-    /// next stroke to carry on with them.
+    /// The colour and width chosen while sketching carry on to the next stroke.
     fn remembers_last_style(&self) -> bool {
         true
     }
@@ -79,13 +69,8 @@ impl MarkTool for Brush {
     fn family(&self) -> Option<ToolFamily> {
         Some(BRUSH_FAMILY)
     }
-    /// No handles at all, deliberately.
-    ///
-    /// The default would put one ring on every captured point — a cloud of
-    /// discs nobody can aim at, over a shape whose individual points mean
-    /// nothing. A scribble is moved as a whole, which dragging its body
-    /// already does; a trader who wants a point they can place exactly is
-    /// reaching for the line tool, not this one.
+    /// No handles: a ring on every captured point is an unaimable cloud. A scribble is moved
+    /// as a whole by dragging its body.
     fn handles(
         &self,
         _chart_rect: PxRect,
@@ -103,9 +88,8 @@ impl MarkTool for Brush {
         _ctxt: &DrawContext<'_>,
         _constrain: Constrain,
     ) -> Option<Handles> {
-        // Unreachable: there are no handles to drag. Answered explicitly
-        // because the port asks a tool that owns its handles to own their
-        // drag too, and "none" is an answer, not an omission.
+        // Unreachable: there are no handles. Answered explicitly because a tool that
+        // owns its handles owns their drag too.
         None
     }
     fn paint(

@@ -1,24 +1,11 @@
-//! The position drawing the long and short tools share: an entry, a stop
-//! zone and a target zone, planned on the chart and never sent.
+//! The position drawing the long and short tools share: an entry, a stop zone and a target
+//! zone, planned on the chart and never sent.
 //!
-//! Two anchors hold the trader's measurement — the entry where the drag
-//! started and the edge where it ended. Which leg that edge is follows from
-//! the side alone: on the trade's profit side it is the target, on its loss
-//! side the stop. The other leg is projected by the payload's ratio
-//! (reward per unit of risk) until the trader drags it, which pins it.
-//!
-//! Unselected, a position is its two zones and their thin edges. Selected,
-//! it adds the entry line, the Target plate beyond the target edge, the Stop
-//! plate beyond the stop edge and the plan plate on the entry line, all three
-//! centred on the box and solid in their leg's colour, and the handles: a
-//! circle at the entry line's left end, squares at the target and stop
-//! corners and at the entry line's right end. Every zone and plate colour is
-//! the drawing's own ([`PositionPayload`]), never the theme's buy and sell
-//! ink.
-//!
-//! No tick count and no tick snap: a drawing does not know the instrument's
-//! tick size (`measure_core.rs` states the same honesty rule), so legs read
-//! in points and the projected price is the exact ratio.
+//! Two anchors hold the entry and a measured edge; the side alone says whether that edge is
+//! the target or the stop. The other leg is projected by the payload's ratio until dragged,
+//! which pins it. Zone and plate colours are the drawing's own ([`PositionPayload`]), never
+//! the theme's buy/sell ink. No tick snap: a drawing does not know the tick size, so legs
+//! read in points and the projected price is the exact ratio.
 
 use quantick_appearance::{FontRole, ResolvedTheme, Token};
 use quantick_chart::style::PremultipliedRgba;
@@ -32,33 +19,27 @@ use super::{
     ToolFamily,
 };
 
-/// The ratios a saved or imported payload may hold. Outside them a plan is
-/// unreadable on screen — one leg collapses onto the entry line.
+/// The ratios a saved or imported payload may hold; outside them one leg collapses onto
+/// the entry line.
 pub const MIN_RATIO: f64 = 0.1;
 pub const MAX_RATIO: f64 = 20.0;
 /// The narrowest a position is drawn, in bars: a drag on one bar still
 /// leaves zones wide enough to read.
 pub const MIN_WIDTH_BARS: f32 = 14.0;
 
-/// The grab points, in [`handles`] order. The circle at the entry line's left
-/// end moves the entry: its price and the left edge in time. The square at
-/// its right end resizes the width and nothing else. The squares at the
-/// projected and measured legs' left corners move that leg's price, as a
-/// press on its line does. The anchors have no dot of their own: the entry
-/// anchor sits on one end of the entry line, so a dot there would take the
-/// press.
+/// The grab points, in [`handles`] order: the entry circle moves the entry's price and the
+/// left edge in time; the right square resizes the width only; the legs' corner squares
+/// move that leg's price. The anchors have no dot: the entry line's end would take the press.
 pub(super) const ENTRY_HANDLE: usize = 0;
 pub(super) const RIGHT_EDGE_HANDLE: usize = 1;
 pub(super) const PROJECTED_HANDLE: usize = 2;
 pub(super) const MEASURED_LINE_HANDLE: usize = 3;
-/// Lines with no point of their own, grabbed anywhere along them: the entry
-/// line moves the entry's price; the box's left and right sides move that
-/// side in time, as the right square does.
+/// Lines grabbed anywhere along them: the entry line moves the entry's price; the box's
+/// sides move that side in time.
 pub(super) const ENTRY_LINE_HANDLE: usize = 4;
 pub(super) const LEFT_SIDE_HANDLE: usize = 5;
 pub(super) const RIGHT_SIDE_HANDLE: usize = 6;
-/// The least contrast white text keeps on a plate before the theme's ink
-/// replaces it: white on the factory green and black plates.
+/// The least contrast white text keeps on a plate before the theme's ink replaces it.
 const WHITE_TEXT_CONTRAST: f32 = 3.0;
 
 const GRAB_PX: f32 = 5.0;
@@ -81,7 +62,6 @@ pub(super) const POSITION_FAMILY: ToolFamily = ToolFamily {
     icon_letter: None,
 };
 
-/// A box split by the entry, the arrow pointing to the target.
 pub(super) const LONG_ICON: super::IconStrokes = &[
     &[
         (0.15, 0.12),
@@ -147,8 +127,7 @@ impl Legs {
     pub fn reward(&self) -> f64 {
         (self.target - self.entry).abs()
     }
-    /// Reward per unit of risk, as the plan stands — the chosen ratio, or
-    /// the one a dragged leg left behind.
+    /// Reward per unit of risk: the chosen ratio, or the one a dragged leg left behind.
     #[must_use]
     pub fn ratio(&self) -> f64 {
         self.reward() / self.risk()
@@ -162,11 +141,10 @@ impl Legs {
     }
 }
 
-/// The plan an entry and a measured edge make on `side`: the edge is the
-/// target on the profit side and the stop on the loss side, and the other
-/// leg sits `ratio` times further (or `1 / ratio` nearer) from the entry,
-/// unless `pinned` holds it at a price still on its own side. `None` for a
-/// flat measurement, which says neither where the stop is nor the target.
+/// The plan an entry and a measured edge make on `side`: the edge is the target on the
+/// profit side and the stop on the loss side; the other leg sits `ratio` times further (or
+/// `1 / ratio` nearer) from the entry, unless `pinned` holds it at a price on its own side.
+/// `None` for a flat measurement.
 #[must_use]
 pub fn legs(side: Side, entry: f64, edge: f64, ratio: f64, pinned: Option<f64>) -> Option<Legs> {
     if !(entry.is_finite() && edge.is_finite() && ratio.is_finite() && ratio > 0.0) {
@@ -208,7 +186,6 @@ fn payload_of(ctxt: &DrawContext<'_>) -> PositionPayload {
         .unwrap_or_default()
 }
 
-/// The plan `payload` and `anchors` make on `side`.
 fn plan_of(side: Side, anchors: &[crate::ChartPoint], payload: &PositionPayload) -> Option<Legs> {
     let [entry, edge, ..] = anchors else {
         return None;
@@ -222,7 +199,6 @@ fn plan_of(side: Side, anchors: &[crate::ChartPoint], payload: &PositionPayload)
     )
 }
 
-/// One position as it stands on screen.
 struct Frame {
     legs: Option<Legs>,
     left: f32,
@@ -252,8 +228,7 @@ impl Frame {
     }
 }
 
-/// The columns a position spans: its anchors', never narrower than
-/// [`MIN_WIDTH_BARS`].
+/// The columns a position spans, never narrower than [`MIN_WIDTH_BARS`].
 fn columns(a: Px, b: Px, px_per_bar: f32) -> (f32, f32) {
     let left = a.x.min(b.x);
     (
@@ -299,8 +274,7 @@ fn plate_ink(appearance: &ResolvedTheme, plate: PremultipliedRgba) -> Premultipl
     }
 }
 
-/// The entry line: black on a light ground, the theme's text ink on a dark
-/// one, where black would vanish.
+/// The entry line: black on a light ground, the theme's text ink on a dark one.
 fn entry_ink(appearance: &ResolvedTheme) -> PremultipliedRgba {
     if light_ground(appearance) {
         crate::rgba_unmultiplied(0, 0, 0, u8::MAX)
@@ -381,8 +355,7 @@ pub(super) fn paint(
         Stroke::new(EDGE_PX, entry_ink(ctxt.appearance)),
     );
     paint_leg_plates(painter, chart_rect, &frame, &legs, ctxt, &payload);
-    // Centred on the entry line, in the target's colour, held on the pane
-    // when the box sits at its edge; the handles paint over it.
+    // Centred on the entry line, held on the pane at its edge; handles paint over it.
     let tag = plan_plate(side, legs.ratio(), legs.entry);
     let font = FontSpec::themed(ctxt.appearance, FontRole::Monospace, LABEL_TEXT_PX);
     let half = ctxt.text.size(&tag, font).x / 2.0 + LABEL_PAD_X_PX;
@@ -398,9 +371,8 @@ pub(super) fn paint(
     label(painter, ctxt, at, Align2::CENTER_CENTER, &tag, plate);
 }
 
-/// The Target plate beyond the target edge and the Stop plate beyond the
-/// stop edge, outside the box, held on the chart when that edge is off it
-/// and absent when the whole zone is: no plate for a level not in view.
+/// The Target and Stop plates beyond their edges, outside the box, held on the chart when
+/// the edge is off it, and absent when the whole zone is out of view.
 fn paint_leg_plates(
     painter: &mut MarkScene,
     chart_rect: PxRect,
@@ -471,8 +443,8 @@ pub(super) fn hit_test(
         .contains(position)
 }
 
-/// The entry line's two ends, then the projected and measured legs' left
-/// corners; a flat measurement, no plan, has only the entry line's ends.
+/// The entry line's two ends, then the legs' left corners; a flat measurement has only
+/// the entry line's ends.
 pub(super) fn handles(points: &[Px], ctxt: &DrawContext<'_>, side: Side) -> Option<Handles> {
     let frame = frame(points, ctxt, side)?;
     let mut handles = Handles::from_slice(&[
@@ -486,9 +458,8 @@ pub(super) fn handles(points: &[Px], ctxt: &DrawContext<'_>, side: Side) -> Opti
     Some(handles)
 }
 
-/// The line under `position`, as the handle a press there grabs: the
-/// projected leg first (it is the one the trader adjusts), then the entry,
-/// then the measured edge.
+/// The line under `position`, as the handle a press there grabs: the projected leg first,
+/// then the entry, then the measured edge.
 fn line_at(points: &[Px], position: Px, ctxt: &DrawContext<'_>, side: Side) -> Option<usize> {
     let frame = frame(points, ctxt, side)?;
     if !frame.spans(position.x) {
@@ -526,9 +497,8 @@ pub(super) fn pointer_hint(
     line_at(points, position, ctxt, side).and_then(line_hint)
 }
 
-/// What a press on a line or a handle grabs, as its cursor says it: the box's
-/// sides and the width square move sideways, the TP, SL and entry levels up
-/// or down; the entry circle moves both ways and keeps the plain resize.
+/// What a press grabs, as its cursor says it: sides and the width square move sideways,
+/// TP, SL and entry levels vertically; the entry circle moves both ways.
 pub(super) fn line_hint(handle: usize) -> Option<PointerHint> {
     match handle {
         RIGHT_EDGE_HANDLE | LEFT_SIDE_HANDLE | RIGHT_SIDE_HANDLE => {
@@ -541,15 +511,11 @@ pub(super) fn line_hint(handle: usize) -> Option<PointerHint> {
     }
 }
 
-/// A line grab moves that line's price and nothing else: the entry and the
-/// measured edge keep their bars, so a press mid-line never jumps an anchor
-/// sideways to the pointer.
-///
-/// The width square and either side moves that side's anchor in time and
-/// nothing else; the entry circle moves the entry's price and the left-hand
-/// anchor in time. The width lives in the anchors, so it keeps its length in market
-/// time on any timeframe and on a pane mirroring the drawing. The other edge
-/// holds, never closer than [`MIN_WIDTH_BARS`].
+/// A line grab moves that line's price only, so a mid-line press never jumps an anchor
+/// sideways. The width square and the sides move that side's anchor in time; the entry
+/// circle moves the entry's price and the left anchor in time. The width lives in the
+/// anchors, so it holds in market time on any timeframe; the other edge holds, never
+/// closer than [`MIN_WIDTH_BARS`].
 fn drag_line(points: &[Px], handle: usize, to: Px, px_per_bar: f32) -> Option<Handles> {
     let [a, b, ..] = points else {
         return None;
@@ -574,9 +540,8 @@ fn drag_line(points: &[Px], handle: usize, to: Px, px_per_bar: f32) -> Option<Ha
     Some(moved)
 }
 
-/// Dragging the projected leg pins it at the price under the pointer, on
-/// its own side of the entry, and the ratio becomes the one the three
-/// prices make.
+/// Dragging the projected leg pins it at the pointer's price on its own side of the entry;
+/// the ratio becomes the one the three prices make.
 pub(super) fn drag_payload(
     points: &[Px],
     handle: usize,
@@ -604,8 +569,7 @@ fn drag_projected(
     let plan = |pinned| legs(side, entry.price, edge.price, payload.ratio, pinned);
     let held = plan(payload.pinned(entry.price))?.projected();
     let price = ctxt.scale.price_at(to.y);
-    // `legs` keeps a pin only on its own side of the entry; past it, the
-    // leg stays where it was.
+    // `legs` keeps a pin only on its own side of the entry.
     let dragged = plan(Some(price))?;
     let projected = if dragged.projected() == price {
         price
@@ -619,10 +583,8 @@ fn drag_projected(
     Some(Box::new(payload))
 }
 
-/// The projected leg across an anchor move. A rigid move (both anchors by
-/// the same price) carries it along by construction, its offset being from
-/// the entry. A reshape pins it where it stood, so the line the trader
-/// grabbed is the only one that moves, and the ratio follows.
+/// The projected leg across an anchor move: a rigid move carries it along (its offset is
+/// from the entry); a reshape pins it where it stood, so only the grabbed line moves.
 fn reanchored(
     payload: &dyn DrawingPayload,
     before: &[crate::ChartPoint],
@@ -671,8 +633,7 @@ pub fn position_plan(
     plan_of(position_side(tool)?, anchors, payload)
 }
 
-/// One side's position tool. Both sides are this one implementation; the
-/// registry's `long_position` and `short_position` entries each name one.
+/// One side's position tool; the registry's long and short entries each name one.
 pub(super) struct PositionTool {
     pub side: Side,
     pub id: &'static str,
@@ -745,10 +706,8 @@ impl MarkTool for PositionTool {
     fn default_payload(&self) -> Box<dyn DrawingPayload> {
         Box::new(PositionPayload::default())
     }
-    /// The projected zone reaches past the anchors by the pinned offset,
-    /// or `ratio` (or `1 / ratio`) times the measured height, on a side the
-    /// anchors alone do not say: both sides are reserved, and the columns
-    /// the plan is painted across, so no popup lands on it.
+    /// The projected zone reaches past the anchors on a side the anchors do not say, so both
+    /// sides are reserved across the painted columns and no popup lands on the plan.
     fn content_bounds(
         &self,
         payload: &dyn DrawingPayload,
@@ -773,8 +732,7 @@ impl MarkTool for PositionTool {
                 .x
                 .max(anchors.min.x + MIN_WIDTH_BARS * px_per_bar),
         );
-        // The Target and Stop plates hang outside the zones' far edges; a
-        // flat measurement is no plan and shows none.
+        // The plates hang outside the zones' far edges; a flat measurement shows none.
         let plate = if anchors.height() > 0.0 || payload.projected_offset.is_some() {
             LABEL_TEXT_PX + 2.0 * LABEL_PAD_Y_PX + LABEL_INSET_PX
         } else {

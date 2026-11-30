@@ -18,40 +18,26 @@ use quantick_appearance::{ResolvedTheme, Token};
 use crate::palette::CASING_EXTRA_PX;
 use crate::{DrawContext, DrawingStyle, drawing_stroke};
 
-/// Which side of the candles one pass of the profile paints on.
-///
-/// A volume profile is two different kinds of thing wearing one name. Its
-/// histogram is *context* — the shape the price is read against, like the
-/// liquidity map — and painted over the candles it tints every body it
-/// covers. Its edges, value-area lines, POC and status line are *annotation*,
-/// and buried under the price they would simply be lost.
+/// Which side of the candles one pass of the profile paints on: the histogram is
+/// *context*, painted under the candles so it does not tint them; edges, value-area lines,
+/// POC and status line are *annotation*, painted over them so they are not lost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum FrvpPass {
-    /// Before the candles: the histogram.
     Under,
-    /// After them: everything else.
     Over,
 }
 
-/// One straight piece of the silhouette, with the value-area membership that
-/// picks its ink weight. Collected first and stroked in two passes — every
-/// casing under every ink — so a corner never has a later casing overpainting
-/// an earlier ink.
+/// One straight piece of the silhouette, with the value-area membership that picks its ink
+/// weight. Stroked in two passes, every casing under every ink, so a later casing never
+/// overpaints an earlier ink at a corner.
 struct SilhouetteSegment {
     from: Px,
     to: Px,
     in_va: bool,
 }
 
-/// Both halves of the object, from one function.
-///
-/// The two passes share every measurement — the range's edges, the price
-/// extent, the level cap, the value-area test, the row geometry, the
-/// fill/silhouette cut — so they share the [`ProfileFrame`] that holds them.
-/// Split into two functions measuring on their own this would have copied
-/// thirty lines of arithmetic that must agree exactly, and the day they
-/// stopped agreeing the histogram would sit a pixel off the outline drawn
-/// over it.
+/// Both passes of the object, from one function, so they share one [`ProfileFrame`] and
+/// the histogram can never sit a pixel off the outline drawn over it.
 pub(super) fn paint_body(
     painter: &mut MarkScene,
     chart_rect: PxRect,
@@ -82,10 +68,8 @@ pub(super) fn paint_body(
     }
     let mut frame = ProfileFrame::new(painter, chart_rect, style, points, ctxt, payload);
 
-    // The range's edges — the stroke geometry, which is all the halo
-    // pass paints. Over the candles: an edge is where the object *ends*,
-    // and a boundary buried under the price is one the trader cannot
-    // follow.
+    // The range's edges: all the halo pass paints. Over the candles, so the boundary
+    // stays followable.
     if pass == FrvpPass::Over {
         frame.paint_edges(stroke);
     }
@@ -111,18 +95,14 @@ pub(super) fn paint_body(
         }
     }
 
-    // Everything from here down is words and plates: the status line, the
-    // POC/VAH/VAL prices, the handles. All annotation, none of it legible
-    // under a candle.
+    // The rest is annotation, none of it legible under a candle.
     if pass == FrvpPass::Under || !ctxt.primary_band || !payload.show_labels {
         return;
     }
     frame.paint_labels(profile, cache);
 }
 
-/// Everything one frame of the profile measures once and every pass reads:
-/// the range's screen edges and price extent, and where the fill gives way
-/// to the silhouette.
+/// Everything one frame of the profile measures once and every pass reads.
 struct ProfileFrame<'a> {
     painter: &'a mut MarkScene,
     chart_rect: PxRect,
@@ -133,12 +113,9 @@ struct ProfileFrame<'a> {
     right: f32,
     top: f32,
     bottom: f32,
-    /// Where the fill gives way to the silhouette: the left boundary of the
-    /// liquidity map, expressed in this object's own coordinates. Left of
-    /// the cut the profile composes over candles exactly as before; right of
-    /// it a fill would compose into the map's cells (worst case measured at
-    /// 1.002:1 contrast) — so the shape is drawn instead, and not one
-    /// uncovered pixel of the map is altered.
+    /// Where the fill gives way to the silhouette: the liquidity map's left boundary in this
+    /// object's coordinates. Right of it a fill would compose into the map's cells (measured
+    /// 1.002:1 contrast), so the shape is outlined and no uncovered map pixel is altered.
     cut_x: Option<f32>,
     /// Whether the cut falls inside the range, so part of it is outlined.
     outline_active: bool,
@@ -171,7 +148,6 @@ impl<'a> ProfileFrame<'a> {
         }
     }
 
-    /// Whether `bucket` paints with the value area's weight.
     fn in_va(&self, value_area: Option<ValueArea>, bucket: i64) -> bool {
         self.payload.show_value_area
             && value_area.is_some_and(|area| bucket >= area.val && bucket <= area.vah)
@@ -184,9 +160,7 @@ impl<'a> ProfileFrame<'a> {
         }
     }
 
-    /// The histogram itself — the one part of this object that is *context*
-    /// rather than annotation, and the reason the tool takes the
-    /// under-candles pass at all.
+    /// The histogram: the one part that is context rather than annotation.
     fn paint_histogram(&mut self, geometry: &ProfileGeometry<'_>, value_area: Option<ValueArea>) {
         let left = self.left;
         let fill_limit = if self.outline_active {
@@ -200,8 +174,7 @@ impl<'a> ProfileFrame<'a> {
             let level = row.level;
             let tip = row.tip;
             let width = tip - left;
-            // The fill stops at the map's boundary; the silhouette pass
-            // carries the rest of the row.
+            // The fill stops at the map's boundary; the silhouette carries the rest.
             let fill_tip = fill_limit.map_or(tip, |cut| tip.min(cut));
             if fill_tip <= left {
                 continue;
@@ -212,8 +185,7 @@ impl<'a> ProfileFrame<'a> {
                 ROW_ALPHA_OUT_VA
             };
             if self.payload.delta_coloring {
-                // The row split by aggressor: buys from the edge, sells
-                // continuing — the same quantities the footprint shows.
+                // The row split by aggressor: buys from the edge, then sells.
                 let volume = to_f64(level.volume()).max(f64::MIN_POSITIVE);
                 #[allow(clippy::cast_possible_truncation)]
                 let buy_width = ((to_f64(level.buy) / volume) as f32) * width;
@@ -240,15 +212,9 @@ impl<'a> ProfileFrame<'a> {
         }
     }
 
-    /// The silhouette: the histogram's staircase envelope right of the cut,
-    /// double-stroked — casing under ink, all casings first so a corner
-    /// never has a later casing overpainting an earlier ink. The value area
-    /// keeps its by-weight reading in the ink's width and brightness; rows
-    /// short of the cut hug the boundary, so the filled and outlined halves
-    /// read as one object.
-    ///
-    /// Over the candles, unlike the fill: it is a line, and a line is read
-    /// as a shape rather than as a wash, so burying it would only lose it.
+    /// The silhouette: the histogram's staircase envelope right of the cut, double-stroked
+    /// (all casings first). The value area keeps its by-weight reading in the ink's width and
+    /// brightness; rows short of the cut hug the boundary so both halves read as one object.
     fn paint_silhouette(&mut self, geometry: &ProfileGeometry<'_>, value_area: Option<ValueArea>) {
         let style = self.style;
         let mut segments: Vec<SilhouetteSegment> = Vec::new();
@@ -286,8 +252,7 @@ impl<'a> ProfileFrame<'a> {
         }
     }
 
-    /// POC and the value-area bounds: levels, and a level is annotation — it
-    /// is read *against* the price, so it goes over it.
+    /// POC and the value-area bounds, painted over the price they are read against.
     fn paint_levels(&mut self, profile: &VolumeProfile, area: ValueArea) {
         let (style, left, right) = (self.style, self.left, self.right);
         let scale = &self.ctxt.scale;
@@ -295,10 +260,8 @@ impl<'a> ProfileFrame<'a> {
         if self.payload.show_poc {
             let y = scale.y(to_f64(levels.poc));
             let width = style.width_px.max(1.0);
-            // The casing carries the POC over the map's yellow band —
-            // #FFD54F against it is the worst number of the scene
-            // (1.05:1); against the casing it is ~21:1. Over plain
-            // canvas the casing is near-invisible, so it simply stays.
+            // The casing carries the POC over the map's yellow band (1.05:1 without it,
+            // ~21:1 against it); over plain canvas it is near-invisible.
             self.painter.line_segment(
                 [pos2(left, y), pos2(right, y)],
                 Stroke::new(width + CASING_EXTRA_PX, self.ctxt.appearance.color(Token::Casing)),
@@ -309,9 +272,8 @@ impl<'a> ProfileFrame<'a> {
             );
         }
         if self.payload.show_value_area {
-            // VAH tops its row, VAL bottoms its row: the dashes hug
-            // the area they bound. Casing dashes share the geometry,
-            // so the phase matches and the map shows through the gaps.
+            // VAH tops its row, VAL bottoms it. Casing dashes share the geometry, so the
+            // phase matches and the map shows through the gaps.
             let vah_y = scale.y(to_f64(levels.vah));
             let val_y = scale.y(to_f64(levels.val));
             let width = style.width_px.max(0.75);
@@ -333,10 +295,8 @@ impl<'a> ProfileFrame<'a> {
         }
     }
 
-    /// The status line under the range: what the profile is made of, in the
-    /// footprint legend's language. Everything honesty demands lives here —
-    /// coverage, effective rows, why the range is empty — plus the
-    /// POC/VAH/VAL price plates at the range's right edge.
+    /// The status line under the range (coverage, effective rows, why the range is empty)
+    /// plus the POC/VAH/VAL price plates at its right edge.
     fn paint_labels(
         &mut self,
         profile: Option<&(VolumeProfile, Option<ValueArea>)>,
@@ -348,7 +308,6 @@ impl<'a> ProfileFrame<'a> {
             (Some((profile, value_area)), Some(cache)) => {
                 status.push_str(&status_line(profile, &cache, payload, self.outline_active));
                 if let Some(area) = value_area {
-                    // POC/VAH/VAL price plates at the right edge of the range.
                     for (name, price, color) in
                         level_plates(profile, *area, payload, self.ctxt.appearance).into_iter().flatten()
                     {
@@ -370,18 +329,15 @@ impl<'a> ProfileFrame<'a> {
                 }
             }
             (None, Some(cache)) => status.push_str(&match (cache.folding, cache.empty) {
-                // A fold that has not reached a bar with tape yet has nothing
-                // to draw *yet* — which is not the same as a range with
-                // nothing in it, and must not borrow that sentence.
+                // A fold that has not reached a bar with tape yet has nothing to draw *yet*,
+                // which must not read as an empty range.
                 (true, _) => {
                     format!("loading {} of {} bars", cache.bars_folded, cache.bars_total)
                 }
                 (false, Some(FrvpEmpty::Blocked)) => "feed reports no traded volume".to_owned(),
                 (false, _) => "no tape in range".to_owned(),
             }),
-            // Not refreshed yet (first frame of a fresh object): say nothing
-            // rather than guessing. A profile without a cache cannot exist —
-            // the profile *lives in* the cache — but the tuple can't say so.
+            // Not refreshed yet (first frame of a fresh object): say nothing.
             (_, None) => {}
         }
         if !status.is_empty() {
@@ -398,9 +354,8 @@ impl<'a> ProfileFrame<'a> {
     }
 }
 
-/// What the three price plates say, in paint order, `None` where the payload
-/// hides that level. Kept out of the painter so a test can read the printed
-/// price and hold it against the line the pointer can find.
+/// What the three price plates say, in paint order, `None` where the payload hides that
+/// level. Pure, so a test can hold the printed price against the hit line.
 pub(super) fn level_plates(
     profile: &VolumeProfile,
     area: ValueArea,

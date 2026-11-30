@@ -1,27 +1,20 @@
 //! Input model: what an indicator lets the user configure.
 //!
 //! Inputs are *declared* ([`InputSpec`], extracted once at load time) and
-//! *valued* ([`InputValue`]). The app builds its settings UI from the specs
-//! alone — this crate never renders anything. Changing a value means a full
-//! recompute of that indicator: scripts never observe an input changing
-//! mid-stream, which keeps every run a pure function of (bars, inputs).
+//! *valued* ([`InputValue`]); the app builds its settings UI from the specs.
+//! Changing a value means a full recompute of that indicator, so every run is
+//! a pure function of (bars, inputs).
 
 use crate::bar::IndicatorBar;
 use crate::output::Rgba8;
 
 /// A selectable price/flow series — the value set of a `source` input.
-///
-/// This is a closed enum rather than a string so a persisted state file or a
-/// script that names an unknown source fails at load, not at bar one.
+/// Closed, so an unknown source name fails at load, not at bar one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceId {
-    /// First trade price of the bar.
     Open,
-    /// Highest trade price of the bar.
     High,
-    /// Lowest trade price of the bar.
     Low,
-    /// Last trade price of the bar.
     Close,
     /// `(high + low) / 2`.
     Hl2,
@@ -35,11 +28,8 @@ pub enum SourceId {
     Volume,
     /// Buy volume minus sell volume.
     Delta,
-    /// Taker-buy quantity.
     BuyVolume,
-    /// Taker-sell quantity.
     SellVolume,
-    /// Trades aggregated in the bar.
     TradeCount,
     /// Cumulative volume delta (host-maintained running sum of `delta`).
     Cvd,
@@ -64,8 +54,8 @@ impl SourceId {
         SourceId::Cvd,
     ];
 
-    /// Resolve this source against one bar. `cvd` is passed in because it is
-    /// the one cross-bar series — the host maintains it, the bar cannot.
+    /// Resolve this source against one bar. `cvd` is the host-maintained
+    /// cross-bar running sum.
     #[must_use]
     pub fn value(self, bar: &IndicatorBar, cvd: f64) -> f64 {
         match self {
@@ -86,9 +76,8 @@ impl SourceId {
         }
     }
 
-    /// True when this series lives on the price scale — an overlay of it
-    /// belongs on the price chart. Flow series (volume, delta, cvd, …) need
-    /// their own pane; drawing them over price would be a scale lie.
+    /// True when this series lives on the price scale and may overlay price.
+    /// Flow series (volume, delta, cvd, …) need their own pane.
     #[must_use]
     pub fn is_price_scaled(self) -> bool {
         matches!(
@@ -126,71 +115,53 @@ impl SourceId {
     }
 }
 
-/// One declared input: its identity, label, default and constraints. The
-/// settings UI is generated from this — every widget the user sees maps to
-/// exactly one variant here.
+/// One declared input: its identity, label, default and constraints. Each
+/// settings widget maps to exactly one variant.
 #[derive(Debug, Clone, PartialEq)]
 pub enum InputSpec {
     /// Whole-number input (`input.int`).
     Int {
         /// Stable identifier (persistence key, script argument name).
         name: String,
-        /// Label shown in the settings UI.
         title: String,
-        /// Value used until the user changes it.
         default: i64,
         /// Inclusive lower bound, if constrained.
         min: Option<i64>,
         /// Inclusive upper bound, if constrained.
         max: Option<i64>,
-        /// UI increment, if constrained.
         step: Option<i64>,
-        /// When non-empty, the value must be one of these (rendered as a
-        /// dropdown instead of a numeric field).
+        /// When non-empty, the value must be one of these (a dropdown).
         options: Vec<i64>,
     },
     /// Floating-point input (`input.float`).
     Float {
-        /// Stable identifier (persistence key, script argument name).
         name: String,
-        /// Label shown in the settings UI.
         title: String,
-        /// Value used until the user changes it.
         default: f64,
         /// Inclusive lower bound, if constrained.
         min: Option<f64>,
         /// Inclusive upper bound, if constrained.
         max: Option<f64>,
-        /// UI increment, if constrained.
         step: Option<f64>,
         /// When non-empty, the value must be one of these.
         options: Vec<f64>,
     },
     /// Checkbox (`input.bool`).
     Bool {
-        /// Stable identifier.
         name: String,
-        /// Label shown in the settings UI.
         title: String,
-        /// Value used until the user changes it.
         default: bool,
     },
     /// Color picker (`input.color`).
     Color {
-        /// Stable identifier.
         name: String,
-        /// Label shown in the settings UI.
         title: String,
-        /// Value used until the user changes it.
         default: Rgba8,
     },
     /// Text input, optionally constrained to fixed options (`input.string`).
     Str {
-        /// Stable identifier.
         name: String,
-        /// Label shown in the settings UI.
         title: String,
-        /// Value used until the user changes it.
         default: String,
         /// When non-empty, the value must be one of these.
         options: Vec<String>,
@@ -198,17 +169,13 @@ pub enum InputSpec {
     /// Series selector (`input.source`), including the flow series Pine
     /// doesn't have (`delta`, `cvd`, …).
     Source {
-        /// Stable identifier.
         name: String,
-        /// Label shown in the settings UI.
         title: String,
-        /// Series used until the user changes it.
         default: SourceId,
     },
 }
 
 impl InputSpec {
-    /// The stable identifier of this input.
     #[must_use]
     pub fn name(&self) -> &str {
         match self {
@@ -221,7 +188,6 @@ impl InputSpec {
         }
     }
 
-    /// The label shown in the settings UI.
     #[must_use]
     pub fn title(&self) -> &str {
         match self {
@@ -251,51 +217,35 @@ impl InputSpec {
 /// A concrete value for one declared input, same variant as its spec.
 #[derive(Debug, Clone, PartialEq)]
 pub enum InputValue {
-    /// Value of an [`InputSpec::Int`].
     Int(i64),
-    /// Value of an [`InputSpec::Float`].
     Float(f64),
-    /// Value of an [`InputSpec::Bool`].
     Bool(bool),
-    /// Value of an [`InputSpec::Color`].
     Color(Rgba8),
-    /// Value of an [`InputSpec::Str`].
     Str(String),
-    /// Value of an [`InputSpec::Source`].
     Source(SourceId),
 }
 
 /// What [`bind_by_position`] made of a saved value set.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BoundInputs {
-    /// One value per declared input, in declaration order — ready to hand to
-    /// an indicator.
+    /// One value per declared input, in declaration order.
     pub values: Vec<InputValue>,
-    /// How many saved cells were taken as they stood. Anything less than the
-    /// number of saved cells means the rest fell back to a default, which is
-    /// a trader's setting quietly changing under them: say so.
+    /// How many saved cells were taken as they stood. Fewer than were saved
+    /// means some setting fell back to its default: tell the trader.
     pub kept: usize,
 }
 
 /// Bind saved values to declared inputs **by position**, cell by cell.
 ///
-/// Saved input sets carry no names — neither the state file nor a preset
-/// stores one — so position is the only key there is, and a value is taken
-/// only when the input now at its index still has its type. Everything else
-/// takes its declared default: an input added since (there is no saved cell
-/// at its index), an input removed (the saved tail is ignored), an input
-/// whose type changed, and a cell that could not be read at all, which is why
-/// `saved` holds `Option`s — a dropped cell must hold its place or every
-/// value after it binds to the wrong input.
+/// Saved sets (state file, presets) carry no names, so a value is taken only
+/// when the input now at its index still has its type. Otherwise the declared
+/// default applies: an input added since, a changed type, or an unreadable
+/// cell (`None`, which holds its place so later values do not shift). A saved
+/// tail past the declared inputs is ignored.
 ///
-/// This is only safe under one rule, and the rule is on the script author:
-/// **new inputs are appended**. An input inserted in the middle shifts every
-/// value saved before it onto its neighbour, silently, because a `bool`
-/// matches a `bool`. Scripts pin their input order in a test.
-///
-/// One function rather than one copy per persistence path: the state file and
-/// the preset file are two ways of storing the same thing, and a binding rule
-/// that lives twice diverges on the third change.
+/// Safe only if **new inputs are appended**: an inserted input silently shifts
+/// same-typed values onto their neighbours. Scripts pin their input order in a
+/// test.
 #[must_use]
 pub fn bind_by_position(specs: &[InputSpec], saved: &[Option<InputValue>]) -> BoundInputs {
     let mut kept = 0;

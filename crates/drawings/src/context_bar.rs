@@ -1,6 +1,5 @@
 //! Which cells the selected drawing's context bar shows, decided from what
-//! the object can be asked for. Painting, sizes and input stay with the
-//! host; this is the part a script or a test can ask without a window.
+//! the object can be asked for. Painting, sizes and input stay with the host.
 
 use smallvec::SmallVec;
 
@@ -8,11 +7,9 @@ use smallvec::SmallVec;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slot {
     Grip,
-    /// Present only for an object an operator other than the trader placed:
-    /// the chart says whose hand it was before the trader acts on it.
+    /// Present only for an object an operator other than the trader placed.
     Author,
-    /// Arm the tool that drew this object again, so the next stroke starts
-    /// from the bar the release just opened instead of from the rail.
+    /// Arm the tool that drew this object again.
     DrawAgain,
     Color,
     Width,
@@ -35,43 +32,35 @@ pub enum Slot {
     Delete,
 }
 
-/// What the selected object can actually be asked for. The bar is built from
-/// this and nothing else — an unsupported property is absent, never a grey
-/// button, which is the rule [`crate::MarkTool`] already states for
-/// the inspector. Sharing is the one exception: every drawing supports it, so
-/// its slot stays, disabled with [`UNSHAREABLE_REASON`], and the gear beside
-/// it never shifts under the hand.
+/// What the selected object can actually be asked for. An unsupported
+/// property is absent, never a grey button ([`crate::MarkTool`]). Sharing is
+/// the exception: its slot stays, disabled with [`UNSHAREABLE_REASON`], so
+/// the gear beside it never shifts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Capabilities {
     pub stroke_width: bool,
     pub glyph_size: bool,
-    /// Whether this object was placed by something other than the trader.
     pub authored: bool,
-    /// Whether the gear earns its slot. It does not when the inspector is
-    /// pinned: its destination is already on screen.
+    /// Whether the gear earns its slot; not when the inspector is pinned.
     pub settings: bool,
-    /// Whether the OHLC magnet moves this object's anchors: a tool that
-    /// snaps by its own rule has no magnet to switch.
+    /// Whether the OHLC magnet moves this object's anchors.
     pub magnet: bool,
-    /// A long or short position: its two zone colours and its risk/reward
-    /// take the colour and width cells, and every setting lives on the bar,
-    /// so it has no gear.
+    /// A long or short position: zone colours and risk/reward replace the
+    /// colour and width cells, and it has no gear.
     pub position: bool,
-    /// Whether this object's tool is one the trader keeps drawing with —
-    /// a freehand stroke — so the bar offers to arm it again.
+    /// Whether the bar offers to arm the tool again (a freehand stroke).
     pub draw_again: bool,
 }
 
 /// Why a drawing cannot show on other charts, wherever its sharing control
-/// is disabled: an anchor names no market time, the one coordinate two charts
-/// agree on (a pasted copy until it is dragged, a chart with no bars yet).
+/// is disabled: an anchor names no market time.
 pub const UNSHAREABLE_REASON: &str =
     "An anchor has no market time yet, so it cannot show on other charts";
 
 /// The cells of a bar for an object with these capabilities.
 ///
-/// A `SmallVec`, not a `Vec`: this is rebuilt on every frame something is
-/// selected, and the bar never holds more cells than fit inline.
+/// A `SmallVec`: rebuilt every frame something is selected, and the bar never
+/// holds more cells than fit inline.
 #[must_use]
 pub fn slots(caps: Capabilities) -> SmallVec<[Slot; 14]> {
     let mut slots = SmallVec::from_slice(&[Slot::Grip]);
@@ -96,8 +85,7 @@ pub fn slots(caps: Capabilities) -> SmallVec<[Slot; 14]> {
     }
     slots.push(Slot::Separator);
     slots.push(Slot::Duplicate);
-    // A position is a plan the trader reshapes, not a level to pin or snap:
-    // its bar stays small, with no lock and no magnet.
+    // A position is a plan to reshape, not a level: no lock, no magnet.
     if !caps.position {
         slots.push(Slot::Lock);
     }
@@ -109,9 +97,8 @@ pub fn slots(caps: Capabilities) -> SmallVec<[Slot; 14]> {
     if caps.settings && !caps.position {
         slots.push(Slot::Settings);
     }
-    // The hairline before the trash is not decoration. It turns the 4 px gap
-    // into 9 px, so a hand that misses the gear by a few pixels lands on
-    // nothing instead of on the one irreversible button.
+    // The separator widens the gap before the trash (4 px to 9 px), so a
+    // near miss of the gear lands on nothing.
     slots.push(Slot::Separator);
     slots.push(Slot::Delete);
     slots

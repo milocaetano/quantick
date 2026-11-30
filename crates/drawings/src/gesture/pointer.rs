@@ -14,8 +14,8 @@ pub struct PointerFrame<'a> {
     // Shared marks use the prior paint's carve, not the new local input carve.
     pub cached_bands: &'a [Band],
     pub pointer: &'a SharedPointer,
-    /// Whether the pointer is on the pane's own chrome — an indicator pane's
-    /// chevron, header or divider — which no drawing gesture may take.
+    /// Whether the pointer is on the pane's own chrome (an indicator pane's
+    /// chevron, header or divider), which no drawing gesture may take.
     pub on_pane_chrome: bool,
     /// Alt held: a click walks down the z-order.
     pub alt: bool,
@@ -28,9 +28,8 @@ pub struct PointerFrame<'a> {
     pub pointer_tool: bool,
     pub shared_pick: Option<SharedPick>,
     pub shared: SharedInteraction,
-    /// Whether a strategy instance is bound to this drawing, armed or not:
-    /// its extent is that strategy's window, so a double click must not
-    /// move it.
+    /// Whether a strategy instance is bound to this drawing, armed or not: its
+    /// extent is that strategy's window, so a double click must not move it.
     pub held: &'a dyn Fn(DrawingId) -> bool,
 }
 
@@ -60,9 +59,7 @@ const DOUBLE_CLICK_SLOP_PX: f32 = 6.0;
 /// The last release the Pointer tool read as a click.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LastClick {
-    /// Where it pressed.
     pub press: Px,
-    /// The drawing it left selected, if any.
     pub drawing: Option<DrawingId>,
     /// The store's revision right after a tool took it and recorded its
     /// undo step; the double click it begins folds into that step.
@@ -134,8 +131,7 @@ impl PaneGestures {
             if let Some(cursor) = cursor {
                 outcome.set_cursor(cursor);
             }
-            // Release-as-click precedes a new press. The press answer survives
-            // inspector resize, including a captured miss (Some(None)).
+            // Release-as-click precedes a new press.
             if pointer.released && self.drag_pending_from.is_some() {
                 click_press = self.drag_pending_from;
                 let answer = self.select_released_press(
@@ -215,43 +211,25 @@ impl PaneGestures {
             history_right,
             total,
         } = pick;
-        // Alt+click walks down the z-order through overlapping
-        // objects; a plain click selects the topmost hit.
-        //
-        // A click selects what the *press* grabbed. The release must
-        // not re-decide, because opening the panel moves the chart
-        // under the pointer (see `drawing_press_pick`) and the object
-        // the user pressed on is no longer at that pixel — the
-        // release would wipe the selection the press just made, and
-        // the panel would flicker open and shut with the mouse
-        // standing still.
-        //
-        // Alt+click keeps re-deciding on purpose: it walks down the
-        // z-order from the current selection, so it only ever runs
-        // while a selection already exists and the layout is settled.
+        // A plain click selects what the *press* grabbed: opening the panel
+        // moves the chart under the pointer, so the release must not
+        // re-decide. Alt+click re-decides, walking down the z-order from the
+        // current selection, once the layout is settled.
         let selected = if alt {
             pointer_band.and_then(|band| {
                 projection.drawing_below_selection(drawings, position, band, history_right, total)
             })
         } else {
             self.press_pick.take().unwrap_or_else(|| {
-                // No press was recorded (it landed on chrome, or off
-                // any band): fall back to asking now.
+                // No press was recorded: ask now.
                 pointer_band.and_then(|band| {
                     projection.drawing_pick_at(drawings, position, band, history_right, total)
                 })
             })
         };
         drawings.select(selected);
-        // A note under the pointer takes a double click: its words
-        // *are* the object, so pointing at one and double clicking
-        // asks to type in it — the same reading as double clicking a
-        // curve to open its settings. It is read here rather than in
-        // the free-chart branch above because a click on an object
-        // starts a translate gesture, which is exactly what clears
-        // that branch's `primary_free`. Without this, fixing a typo
-        // meant hunting for a field in a panel that placing a note no
-        // longer opens.
+        // A double click on a note types in it. Read here, not in the
+        // free-chart branch: a click on an object clears `primary_free`.
         if double_clicked
             && let Some(index) = selected
             && drawings
@@ -262,14 +240,10 @@ impl PaneGestures {
             self.content_editing = Some(index);
             return ReleaseAnswer::TextEdit;
         }
-        // Any other tool may own a click or a double click on its body: a
-        // click in a rectangle's band extends that side, a double click
-        // inside puts its original size back. A press that grabbed a
-        // resize handle stays a resize, Alt+click only walks the z-order,
-        // and a drawing a strategy is bound to keeps its extent, that
-        // strategy's window. The change arrives already worked out, so
-        // selecting and applying it cannot half happen: either the object
-        // changes and takes the click, or nothing moves and the chart reads it.
+        // Any other tool may own a click or a double click on its body. Not
+        // after a handle grab, an Alt+click, or on a strategy-bound drawing.
+        // The change arrives worked out: either the object changes and takes
+        // the click, or nothing moves and the chart reads it.
         if alt || matches!(self.drag, DrawingDrag::Handle { .. }) {
             return ReleaseAnswer::Plain;
         }
@@ -290,8 +264,6 @@ impl PaneGestures {
         };
         // egui's double click is time-only: it completes the last click only
         // when its press lands near that one's, on that click's drawing.
-        // Anything else - the left band, then quickly the right - is a click
-        // of its own. A first click that hit no drawing names none to match.
         let repeat = self.last_click.filter(|last| {
             double_clicked
                 && self
@@ -341,8 +313,7 @@ impl PaneGestures {
         let Some(band) = band else {
             return false;
         };
-        // One question, asked once, on the geometry the user was
-        // actually looking at when they pressed - the one hover asks too.
+        // Asked once, on the geometry the user saw at the press, as hover does.
         let target = projection.press_target(drawings, position, band, history_right, total);
         self.press_pick = Some(target.map(PressTarget::index));
         self.drag_pending_from = Some(position);
@@ -375,10 +346,8 @@ impl PaneGestures {
                 self.drag = DrawingDrag::Translate;
             }
         }
-        // A press that hits no geometry is not ours to interpret: it
-        // belongs to whatever the window routed it to (inspector, manager,
-        // chart pan). Deselection happens through the window-routed
-        // click above, which already respects floating windows.
+        // A press that hits no geometry belongs to whatever the window routed
+        // it to; deselection happens through the window-routed click above.
         self.drag.is_active()
     }
 
@@ -441,10 +410,8 @@ impl PaneGestures {
         drawings.commit_gesture();
         self.drag = DrawingDrag::None;
         self.translate_from = None;
-        // A press that ended in a drag rather than a click leaves its
-        // answer unconsumed; it must not survive to decide the *next*
-        // click, which may be somewhere else entirely. The click path
-        // above already ran this frame and took it if it was a click.
+        // A press that ended in a drag leaves its answer unconsumed; it must
+        // not decide the *next* click.
         self.press_pick = None;
         self.drag_pending_from = None;
     }
@@ -463,13 +430,9 @@ impl PaneGestures {
     }
 }
 
-/// The hover cursor, and the hint the object under the pointer offers.
-/// Both read the press's own target, so the cursor names what a press
-/// does: a handle answers with its own cursor, a body with the move grip
-/// and its tool's hint (none on a drawing a strategy is bound to, which
-/// refuses the click). Off every object's hit-test, the hint is the one the
-/// click's fallback answers to, so an outline rectangle's bands announce
-/// themselves exactly where the click acts.
+/// The hover cursor, and the hint the object under the pointer offers, both
+/// read off the press's own target (no hint on a strategy-bound drawing). Off
+/// every hit-test, the hint is the one the click's fallback answers to.
 fn local_hover_cursor(
     drawings: &Marks,
     projection: &DrawingProjection<'_>,
@@ -501,8 +464,7 @@ fn local_hover_cursor(
     }
     match target {
         PressTarget::Handle { handle, .. } => (Some(handle_cursor(drawing, handle)), None),
-        // The move grip, unless the tool says the pointer acts otherwise
-        // here: the caller then shows that cursor instead.
+        // The move grip, unless the tool's hint names another cursor.
         PressTarget::Body { hint, .. } => (
             Some(GestureCursor::Move),
             hint.filter(|_| !held(drawing.id)),
@@ -539,11 +501,9 @@ fn move_handle(
     let pointer_position = frame.pointer.position;
     let history_right = frame.pointer.history_right;
     let total = frame.pointer.total;
-    // One read of the grabbed object. Its own band, not the one under the
-    // pointer: dragging a CVD anchor up into the candles stretches it to the
-    // top of its pane, and never writes a price into a CVD anchor. A
-    // magnetic mark stays glued to a bar's extreme: the rule that placed it
-    // is the rule that holds it. The magnet is the rail's, or the object's own.
+    // The grabbed object's own band, not the one under the pointer, so a CVD
+    // anchor never takes a price. A magnetic mark stays on a bar's extreme;
+    // the magnet is the rail's, or the object's own.
     let dragged = drawings.items().get(drawing_index).and_then(|drawing| {
         let magnet = frame.pointer.magnet || drawing.own_magnet();
         Some((
@@ -556,8 +516,7 @@ fn move_handle(
         && let Some(pointer) = pointer_position
     {
         let y = pointer.y.clamp(band.rect.top(), band.rect.bottom());
-        // An extent no anchor holds may run past the candles: only the
-        // band bounds it, and it never becomes a chart point.
+        // An extent no anchor holds is bounded by the band alone.
         let reshaped = projection.drag_drawing_payload_handle(
             drawings,
             drawing_index,
@@ -602,9 +561,8 @@ fn move_handle(
     }
 }
 
-/// Move the grabbed drawing by this frame's travel of the hand, then let its
-/// anchors land the way placing them would: by the tool's own snap, or with
-/// the magnet on, onto the print under the pointer.
+/// Move the grabbed drawing by this frame's travel of the hand, then land its
+/// anchors as placing would: the tool's snap, or the magnet onto the print.
 fn translate_body(
     drawings: &mut Marks,
     projection: &DrawingProjection<'_>,
@@ -624,9 +582,7 @@ fn translate_body(
         && let Some(scale) = band.scale
     {
         let (right, total) = (pointer.history_right, pointer.total);
-        // Both ends read under this frame's axes — per band, so a CVD level
-        // follows the hand, and inverted or not, so the object tracks the
-        // pointer rather than the price axis.
+        // Both ends read under this frame's axes, per band, inverted or not.
         let bar_at = |x| projection.viewport.bar_at_x(x, right, total);
         let delta_bar = bar_at(position.x) - bar_at(from.last.x);
         let delta_value = scale.price_at(position.y) - scale.price_at(from.last.y);
@@ -663,10 +619,7 @@ fn translate_body(
             }
         }
         drawings.set_points(index, &moved);
-        // Market time is what every other pane reads the
-        // object through; a move that left it behind
-        // would drag the mark here and leave its shared
-        // twin standing where it used to be.
+        // Retime the anchors' market time so shared twins follow.
         projection.retime_selected(drawings);
     }
 }

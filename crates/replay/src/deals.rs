@@ -303,10 +303,8 @@ mod tests {
     }
 }
 
-/// Keep the characters real venue symbols use (`WDO$`, `WIN@N`… stay
-/// recognizable); anything else becomes `_` so a symbol can never traverse
-/// paths. One rule for every folder a symbol names: the deal recorder's and
-/// the paper journal's.
+/// Keep the characters real venue symbols use (`WDO$`, `WIN@N`…); anything else
+/// becomes `_`, so a symbol can never traverse paths.
 #[must_use]
 pub fn sanitize_symbol(symbol: &str) -> String {
     let cleaned: String = symbol
@@ -326,15 +324,13 @@ pub fn sanitize_symbol(symbol: &str) -> String {
     }
 }
 
-/// `2301455` as `2 301 455`: the grouping every count of prints or deals is
-/// shown with, readable at a glance where a bare seven-digit number is not.
+/// `2301455` as `2 301 455`.
 #[must_use]
 pub fn thousands(value: usize) -> String {
     grouped(value as u64, ' ')
 }
 
-/// `value` in groups of three digits joined by `separator` — the one digit
-/// grouping every count in the app is drawn with, whatever mark it uses.
+/// `value` in groups of three digits joined by `separator`.
 #[must_use]
 pub fn grouped(value: u64, separator: char) -> String {
     let digits = value.to_string();

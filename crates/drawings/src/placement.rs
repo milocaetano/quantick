@@ -1,8 +1,6 @@
 //! Placement rules: how a new object is drafted anchor by anchor, and how an
-//! object already on the chart is re-anchored, translated or shifted.
-//!
-//! The collection these write into, and the undo history they record through,
-//! live in [`super::collection`].
+//! object already on the chart is re-anchored, translated or shifted. The
+//! collection and its undo history live in [`super::collection`].
 
 use crate::{
     ChartPoint, Drawing, DrawingBand, DrawingPayload, DrawingScope, Drawings, Duplicated,
@@ -13,9 +11,7 @@ use crate::{
 use crate::DrawingStyle;
 
 impl<T: ToolCatalog> Drawings<T> {
-    /// [`Self::place_with`] with the tool's stock look — the test-side
-    /// shorthand; the app always goes through `place_with` to honour the
-    /// trader's saved defaults.
+    /// [`Self::place_with`] with the tool's stock look: a test-side shorthand.
     #[cfg(any(test, feature = "test-support"))]
     pub fn place(&mut self, tool: T, point: ChartPoint) -> bool {
         self.place_on(tool, &DrawingBand::Price, point)
@@ -29,10 +25,8 @@ impl<T: ToolCatalog> Drawings<T> {
         })
     }
 
-    /// [`Self::place`] with a caller-chosen look for a new draft — how the
-    /// app applies the trader's saved defaults to newly created objects only.
-    /// Objects that already exist are never touched by a default changing;
-    /// see [`Drawings::follow_ground`].
+    /// `Self::place` with a caller-chosen look for a new draft: how the app
+    /// applies the trader's saved defaults to newly created objects only.
     pub fn place_with(
         &mut self,
         tool: T,
@@ -50,9 +44,7 @@ impl<T: ToolCatalog> Drawings<T> {
                 name: None,
                 tool,
                 points: Vec::with_capacity(tool.required_points()),
-                // The band the *first* anchor landed in owns the whole
-                // object: an in-flight draft that changed axis halfway
-                // through would have anchors in two value spaces.
+                // The band the *first* anchor landed in owns the whole object.
                 band: tool.band_for(band),
                 style: fresh.style,
                 look: fresh.look,
@@ -74,19 +66,14 @@ impl<T: ToolCatalog> Drawings<T> {
         let draft = self.draft.as_mut().expect("draft was installed above");
         draft.bind_text_zoom(self.text_spacing);
         draft.points.push(point);
-        // A freehand tool declares no anchor count: its draft is finished by
-        // the release, through `finish_draft`, never by arithmetic here.
+        // A freehand draft (no anchor count) is finished by `finish_draft`.
         if tool.required_points() > 0 && draft.points.len() == tool.required_points() {
             let before = self.snapshot();
             let placed = self.draft.take().expect("draft has points");
             let placed = self.named(placed);
             self.items.push(truthful_scope(placed));
             self.select(Some(self.items.len() - 1));
-            // Drawing while hide-all is engaged releases it (audit M8): the
-            // act of placing a new object is the strongest possible request
-            // to see drawings, and a mark that vanishes on the click that
-            // finished it reads as a broken tool. One undo entry with the
-            // placement — undoing the object restores the hidden state too.
+            // Placing releases hide-all, in the placement's one undo entry.
             self.all_hidden = false;
             self.record(before);
             true
@@ -99,12 +86,8 @@ impl<T: ToolCatalog> Drawings<T> {
         self.draft = None;
     }
 
-    /// Finish a freehand draft: what the release does for a tool whose
-    /// anchor count is whatever the hand gave.
-    ///
-    /// A stroke of fewer than two points is a click that missed, not a
-    /// drawing — it is dropped rather than stored as an invisible object the
-    /// trader can neither see nor select to delete.
+    /// Finish a freehand draft on the release. A stroke of fewer than two
+    /// points is dropped rather than stored as an invisible object.
     pub fn finish_draft(&mut self) -> bool {
         let Some(draft) = self.draft.take() else {
             return false;
@@ -116,8 +99,7 @@ impl<T: ToolCatalog> Drawings<T> {
         let draft = self.named(draft);
         self.items.push(truthful_scope(draft));
         self.select(Some(self.items.len() - 1));
-        // Same rule as a clicked placement: drawing releases hide-all, and
-        // it does so inside the one undo entry the gesture records.
+        // As a clicked placement: releases hide-all, in the one undo entry.
         self.all_hidden = false;
         self.record(before);
         true
@@ -135,11 +117,8 @@ impl<T: ToolCatalog> Drawings<T> {
     }
 
     /// Duplicate the selected object as one undo entry: the copy lands
-    /// `offset_bars` to the right, unlocked, and becomes the selection.
-    ///
-    /// Returns the pair so the layer above can carry whatever rides the
-    /// drawing without living in it. `#[must_use]`: dropping the answer is
-    /// how a copied band silently loses its bot.
+    /// `offset_bars` to the right, unlocked, and becomes the selection. The
+    /// pair lets the layer above carry what rides the drawing (a band's bot).
     #[must_use]
     pub fn duplicate_selected(&mut self, offset_bars: f32) -> Option<Duplicated> {
         let index = self.selected().filter(|&index| index < self.items.len())?;
@@ -149,40 +128,19 @@ impl<T: ToolCatalog> Drawings<T> {
         Some(Duplicated { source, copy })
     }
 
-    /// Re-express every anchor against a series that was cut again — a
-    /// timeframe or bar-kind switch, a replay seek, a reconnect, a symbol
-    /// change.
+    /// Re-express every anchor against a series that was cut again (timeframe
+    /// or bar-kind switch, replay seek, reconnect, symbol change) through the
+    /// market instant it captured at placement (§D7).
     ///
-    /// A bar index means nothing across two cuts of the tape; the market
-    /// instant each anchor captured at placement does, and it is the same
-    /// coordinate that already carries a drawing between the panes of a tab
-    /// (`docs/ux/drawing-tools-2026-08.md` §D7). So the object is not
-    /// discarded and not left pointing at a stale index: it is asked where
-    /// its own timestamps landed.
-    ///
-    /// `slot_of` answers where a market instant sits on the new series, or
-    /// `None` when the series does not reach it — before its first bar, or on
-    /// an instrument that never traded at that moment. Those anchors clamp to
-    /// the nearest edge and the object is flagged [`Drawing::off_series`], so
-    /// it fades and says so rather than pretending to sit on data.
-    ///
-    /// An anchor with no timestamp at all is one dropped past the newest bar,
-    /// where the tape has written nothing (see `ChartPoint::time_ms`). It has
-    /// no instant to look up, so it keeps its distance past the end of the
-    /// series instead — which is exactly where the trader put it. A mark just
-    /// read from the file is the exception ([`Drawing::saved_frame`]).
-    ///
-    /// A projected time ([`ChartPoint::time_projected`]) is an instant only
-    /// up to `dated_until` (`PaneSeriesRead::projected_dated_until`): every
-    /// one where the series cuts by time, and elsewhere one the newest bar
-    /// has opened past. A later one is a guess at a pace the re-cut no longer
-    /// has, and the anchor keeps its distance past the end like an undated
-    /// one, never clamped onto the newest bar.
-    ///
-    /// Rate: once per re-cut, never per frame or per trade, over a handful of
-    /// objects. The undo stacks travel with the live items for the same
-    /// reason [`Self::shift_bars`] moves them — undoing later must not
-    /// resurrect coordinates from a series that no longer exists.
+    /// `slot_of` answers where an instant sits on the new series, or `None`
+    /// when the series does not reach it: that anchor parks on slot 0 and the
+    /// object is flagged [`Drawing::off_series`]. An undated anchor (dropped
+    /// past the newest bar) keeps its distance past the end, except in a mark
+    /// just read from the file ([`Drawing::saved_frame`]). A projected time
+    /// ([`ChartPoint::time_projected`]) counts as an instant only up to
+    /// `dated_until` (`PaneSeriesRead::projected_dated_until`); later, it is
+    /// treated as undated. Runs once per re-cut, over every copy of the
+    /// objects, undo stacks included.
     pub fn reanchor(
         &mut self,
         old_slots: usize,
@@ -197,32 +155,22 @@ impl<T: ToolCatalog> Drawings<T> {
         });
     }
 
-    /// Re-ask the series for the marks it could not reach, once older
-    /// history has arrived in front of it.
-    ///
-    /// A re-cut onto a short series parks the anchors it cannot place on slot
-    /// 0 and flags the object [`Drawing::off_series`] ([`Self::reanchor`]).
-    /// The history that lands next only shifts indices, so without this the
-    /// mark stayed faded on whatever bar the shift left it, after the series
-    /// had grown to cover its instant. Only flagged objects are re-asked: a
-    /// mark the series already backs keeps the exact spot the trader gave it.
-    ///
-    /// Rate: once per history arrival, over a handful of objects.
-    /// `dated_until` as for [`Self::reanchor`].
+    /// Re-ask the series for the marks it could not reach, once older history
+    /// has arrived in front of it. Only [`Drawing::off_series`] objects are
+    /// re-asked; the rest keep their exact spot. Runs once per history
+    /// arrival; `dated_until` as for [`Self::reanchor`].
     pub fn resettle_off_series(&mut self, dated_until: i64, slot_of: impl Fn(i64) -> Option<f32>) {
         self.each_copy(|items| {
             for drawing in items.iter_mut().filter(|drawing| drawing.off_series) {
-                // Same length either side: an undated anchor already moved
-                // with the shift and has nothing to re-ask.
+                // Same length either side: undated anchors already shifted.
                 reanchor_drawing(drawing, (0, 0), dated_until, &slot_of);
             }
         });
     }
 
     /// Every copy of the objects a change of bar space has to reach: the live
-    /// items, the draft, the undo and redo snapshots and a gesture's baseline.
-    /// Undoing later must not resurrect coordinates from a series that no
-    /// longer exists.
+    /// items, the draft, the undo and redo snapshots and a gesture's baseline,
+    /// so undoing later never resurrects a stale bar space.
     pub(crate) fn each_copy(&mut self, mut apply: impl FnMut(&mut [Drawing<T>])) {
         apply(&mut self.items);
         if let Some(draft) = self.draft.as_mut() {
@@ -236,16 +184,9 @@ impl<T: ToolCatalog> Drawings<T> {
         }
     }
 
-    /// Mark every object as belonging to a market this tab no longer shows.
-    ///
-    /// Called on the one transition that changes the instrument under the
-    /// marks. Everything present at that moment was drawn on the old market;
-    /// anything placed afterwards is on the new one and starts clean.
-    ///
-    /// The undo stacks travel with the live items, for the same reason
-    /// [`Self::reanchor`] moves them: undoing back to a state from before the
-    /// switch must not restore a mark that claims to be a level on this
-    /// instrument.
+    /// Mark every object, undo stacks included, as belonging to a market this
+    /// tab no longer shows. Called on the one transition that changes the
+    /// instrument under the marks; later placements start clean.
     pub fn mark_market_changed(&mut self) {
         let mark = |items: &mut [Drawing<T>]| {
             for drawing in items {
@@ -264,27 +205,18 @@ impl<T: ToolCatalog> Drawings<T> {
         }
     }
 
-    /// Rewrite the market instants behind one object's anchors, after a move
-    /// that changed their bar positions.
-    ///
-    /// [`Self::translate_selected`] and the keyboard nudge shift bar indices
-    /// directly; the timestamp behind each anchor is what every *other* pane
-    /// reads, so leaving it stale would drag a mark on one chart and leave
-    /// its shared twin standing where it used to be. Only the pane knows how
-    /// to name the instant under a slot, a projected one included
-    /// (`PaneSeriesRead::stamp`), so it names each anchor's here.
+    /// Rewrite the market instants behind one object's anchors after a move
+    /// that changed their bar positions ([`Self::translate_selected`], the
+    /// nudge), so shared twins follow. The pane names each instant
+    /// (`PaneSeriesRead::stamp`).
     pub fn restamp(&mut self, index: usize, stamp: impl FnMut(&mut ChartPoint)) {
         if let Some(drawing) = self.items.get_mut(index) {
             drawing.points.iter_mut().for_each(stamp);
         }
     }
 
-    // There is deliberately no `clear`. A re-cut of the bars used to wipe the
-    // store, on the reasoning that a bar index cannot survive one; the anchors
-    // carry market time, so they are re-expressed instead
-    // ([`Self::reanchor`]). The only way a drawing leaves is the trader
-    // removing it — [`Self::delete_selected`] or [`Self::delete_all`], both of
-    // which are undoable.
+    // No `clear`: a re-cut re-expresses anchors (`reanchor`); a drawing leaves
+    // only by an undoable delete.
 
     pub fn shift_bars(&mut self, delta: isize) {
         if delta == 0 {
@@ -304,9 +236,7 @@ impl<T: ToolCatalog> Drawings<T> {
                 point.bar += delta;
             }
         }
-        // History snapshots hold the same bar-index coordinates, so a prepend
-        // shifts them too — undoing later must not re-anchor objects to bars
-        // that moved underneath them.
+        // History snapshots hold the same bar-index coordinates: shift them too.
         for entry in self.undo.iter_mut().chain(self.redo.iter_mut()) {
             shift(&mut entry.items);
         }
@@ -353,8 +283,8 @@ impl<T: ToolCatalog> Drawings<T> {
         true
     }
 
-    /// Replace one object's payload — what a handle that sets an extent no
-    /// anchor holds produces. Locked objects stay put.
+    /// Replace one object's payload (a handle that sets an extent no anchor
+    /// holds). Locked objects stay put.
     pub fn set_payload(&mut self, drawing_index: usize, payload: Box<dyn DrawingPayload>) -> bool {
         let Some(drawing) = self.items.get_mut(drawing_index) else {
             return false;
@@ -366,11 +296,8 @@ impl<T: ToolCatalog> Drawings<T> {
         true
     }
 
-    /// Replace every anchor of one object at once — what a tool-owned handle
-    /// drag produces, because a handle that moves a rail moves the anchors
-    /// that define it together. Locked geometry stays put, and an anchor
-    /// count that does not match is refused rather than reshaping the object
-    /// into something the tool cannot paint.
+    /// Replace every anchor of one object at once (a tool-owned handle drag).
+    /// Refused for locked geometry or a mismatched anchor count.
     pub fn set_points(&mut self, drawing_index: usize, points: &[ChartPoint]) -> bool {
         let Some(drawing) = self.items.get_mut(drawing_index) else {
             return false;
@@ -385,8 +312,8 @@ impl<T: ToolCatalog> Drawings<T> {
     }
 }
 
-/// Let the tool carry its payload across an anchor move — the one place
-/// every move (handle, body, nudge, linked pane) passes through.
+/// Let the tool carry its payload across an anchor move: the one place every
+/// move passes through.
 fn reanchor_payload<T: ToolCatalog>(drawing: &mut crate::Drawing<T>, before: &[ChartPoint]) {
     if let Some(payload) =
         drawing
@@ -398,14 +325,9 @@ fn reanchor_payload<T: ToolCatalog>(drawing: &mut crate::Drawing<T>, before: &[C
 }
 
 /// One object re-expressed against a re-cut series of `new_slots` that held
-/// `old_slots`, setting [`Drawing::off_series`].
-///
-/// A mark still in its file's bar space ([`Drawing::saved_frame`]) has no
-/// `old_slots` worth the name: the file never recorded the length of the
-/// series it was saved on, so a distance past that end would throw an
-/// undated anchor as far as the reopened series is long. Its undated anchors
-/// move with its first dated anchor instead, which keeps the span the trader
-/// saw at the close on the same bars rebuilt from the same prints.
+/// `old_slots`, setting [`Drawing::off_series`]. A mark still in its file's
+/// bar space ([`Drawing::saved_frame`]) has no known `old_slots`: its undated
+/// anchors move with its first dated anchor instead.
 fn reanchor_drawing<T>(
     drawing: &mut Drawing<T>,
     slots: (usize, usize),
@@ -433,8 +355,7 @@ fn reanchor_drawing<T>(
     for point in undated {
         point.bar += shift;
     }
-    // Dated anchors keep their own rule; undated ones moved above and see no
-    // change of length here.
+    // Undated anchors moved above: no change of length here.
     drawing.off_series = reanchor_points(&mut drawing.points, (0, 0), dated_until, slot_of);
     // Parked on slot 0, the reference has not left the file's frame yet:
     // the history that settles it later must carry the undated anchors too.

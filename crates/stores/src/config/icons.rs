@@ -1,5 +1,4 @@
-//! Each asset's tab icon (`symbol_icons`): a glyph and a disc colour, keyed
-//! like `symbol_bubble_presets`. No symbol in code names an icon; an asset
+//! Each asset's tab icon (`symbol_icons`): a glyph and a disc colour. An asset
 //! the config does not name wears its first letter on a neutral disc.
 
 use serde::Deserialize;
@@ -10,7 +9,6 @@ use super::{FeedConfig, declared};
 /// 16 pt disc, two at a squeeze.
 pub const ICON_GLYPH_MAX_CHARS: usize = 2;
 
-/// One asset's icon.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssetIcon {

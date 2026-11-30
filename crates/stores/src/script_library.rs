@@ -1,15 +1,9 @@
 //! The script library: where `.pine` sources come from.
 //!
-//! Two origins, one list: **embedded** starter scripts compiled into the
-//! binary (`include_str!`, the `EMBEDDED_DEFAULT` pattern from `config.rs`)
-//! so the feature works with an empty folder, and **files** found by
-//! scanning the indicators directory. The directory is created on first
-//! scan so "drop a .pine file here" has a here.
-//!
-//! The window resolves the directory and hands it in; nothing here reads the
-//! environment. The scan itself runs once at startup — the menu is fixed
-//! for the session — but a loaded file-backed script follows its file: the
-//! window polls mtimes on a debounce and reloads on a save.
+//! Embedded starter scripts plus the `.pine` files in the indicators
+//! directory (created on first scan). The window hands the directory in;
+//! nothing here reads the environment. The scan runs once at startup; the
+//! window reloads a loaded file-backed script when its mtime changes.
 
 use std::path::{Path, PathBuf};
 
@@ -19,21 +13,16 @@ mod persistence;
 pub use catalog::{EMBEDDED_SCRIPTS, POPULAR_INDICATORS, ScriptMetadata, script_title};
 pub const MAX_SOURCE_BYTES: usize = 256 * 1024;
 
-/// One loadable script.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScriptEntry {
     /// Menu label (the file name).
     pub name: String,
-    /// Where the text lives.
     pub origin: ScriptOrigin,
 }
 
-/// Where a script's text comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScriptOrigin {
-    /// Compiled into the binary.
     Embedded(&'static str),
-    /// A `.pine` file in the indicators directory.
     File(PathBuf),
 }
 
@@ -68,7 +57,6 @@ pub enum ScriptEditorAction {
     Close,
 }
 
-/// The scanned library.
 #[derive(Debug, Default)]
 pub struct ScriptLibrary {
     entries: Vec<ScriptEntry>,
@@ -76,9 +64,8 @@ pub struct ScriptLibrary {
 }
 
 impl ScriptLibrary {
-    /// Embedded scripts plus a scan of the indicators directory `dir`
-    /// (created on first run). File-system problems degrade to
-    /// embedded-only — an unreadable folder must not take the feature down.
+    /// Embedded scripts plus a scan of `dir` (created on first run). File
+    /// system problems degrade to embedded-only.
     pub fn open(dir: &Path) -> Self {
         if let Err(error) = std::fs::create_dir_all(dir) {
             tracing::warn!(
@@ -107,7 +94,6 @@ impl ScriptLibrary {
         }
     }
 
-    /// The embedded scripts, which every library starts from.
     fn embedded() -> Vec<ScriptEntry> {
         EMBEDDED_SCRIPTS
             .iter()
@@ -118,18 +104,12 @@ impl ScriptLibrary {
             .collect()
     }
 
-    /// Embedded scripts plus the `.pine` files in `dir`.
-    ///
-    /// Split from [`ScriptLibrary::open`] so the file half is testable
-    /// without mutating process-global env — the same shape
-    /// `quantick_replay::library::scan(root)` already uses.
+    /// Embedded scripts plus the `.pine` files in `dir`, without creating it.
     pub fn scan_dir(dir: &Path) -> Self {
         let mut entries = Self::embedded();
         let read = match std::fs::read_dir(dir) {
             Ok(read) => read,
             Err(error) => {
-                // Its sibling `create_dir_all` failure logs; this one used to
-                // swallow the error into an empty list.
                 tracing::warn!(
                     target: "quantick::app",
                     schema_version = 1_u8,
@@ -150,11 +130,7 @@ impl ScriptLibrary {
             .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
             .map(|entry| entry.path())
             .filter(|path| {
-                // Lowercased, like the replay scan: on the primary dev
-                // platform `EMA.PINE` is the same file to the OS and would
-                // otherwise never appear in the menu. And directories named
-                // `x.pine` are skipped above — a menu entry that can only
-                // fail to load is worse than no entry.
+                // Case-insensitive: on Windows `EMA.PINE` is a `.pine` file.
                 path.extension()
                     .and_then(|ext| ext.to_str())
                     .is_some_and(|ext| ext.eq_ignore_ascii_case("pine"))
@@ -167,8 +143,7 @@ impl ScriptLibrary {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| path.display().to_string());
-            // A bundled identity stays immutable even if a same-named file is
-            // dropped into the user directory. Editable copies need distinct ids.
+            // A same-named file never shadows a bundled script.
             if entries
                 .iter()
                 .any(|entry| entry.name.eq_ignore_ascii_case(&name))
@@ -191,8 +166,7 @@ impl ScriptLibrary {
         &self.entries
     }
 
-    /// The file behind an entry (embedded scripts have none) plus its
-    /// modification time — what the hot-reload poll compares.
+    /// The file behind an entry and its mtime, for the hot-reload poll.
     pub fn file_info(&self, index: usize) -> Option<(std::path::PathBuf, std::time::SystemTime)> {
         match &self.entries.get(index)?.origin {
             ScriptOrigin::Embedded(_) => None,
@@ -203,8 +177,7 @@ impl ScriptLibrary {
         }
     }
 
-    /// Read a script's text. Embedded text is free; a file read can fail and
-    /// the caller surfaces that as the slot's error.
+    /// A script's text; a failed file read is the slot's error.
     pub fn read(&self, index: usize) -> Option<Result<String, String>> {
         let entry = self.entries.get(index)?;
         Some(match &entry.origin {
@@ -213,13 +186,11 @@ impl ScriptLibrary {
         })
     }
 
-    /// The index of the entry named `name`, the key every by-name caller uses.
     pub fn index_of(&self, name: &str) -> Option<usize> {
         self.entries.iter().position(|entry| entry.name == name)
     }
 
-    /// Keep `source` as the new library file `name`: the strategy desk's
-    /// "save as" of a running script.
+    /// Keep `source` as the new library file `name` (the desk's "save as").
     ///
     /// # Errors
     ///
@@ -237,8 +208,7 @@ impl ScriptLibrary {
         })
     }
 
-    /// What the entry at `index` loads, as a menu add picks it; `None` when
-    /// the library has no entry there.
+    /// What the entry at `index` loads; `None` when there is none.
     pub fn load_at(&self, index: usize) -> Option<LoadedScript> {
         Some(match self.read(index)? {
             Ok(text) => LoadedScript::Read { index, text },
@@ -267,7 +237,6 @@ pub enum LoadedScript {
 }
 
 impl LoadedScript {
-    /// The library index, for every case that has one.
     pub fn index(&self) -> Option<usize> {
         match self {
             Self::Read { index, .. } | Self::Unreadable { index, .. } => Some(*index),
