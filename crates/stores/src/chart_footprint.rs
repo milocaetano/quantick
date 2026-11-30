@@ -1,9 +1,6 @@
-//! One chart's footprint setup against the window's.
-//!
-//! The window keeps the last setup a trader settled on, and a chart follows
-//! it until it is configured on its own. A tab's workspace holds a footprint
-//! style, so a tab keeps that style while every other knob still follows the
-//! window: an edit on another tab reaches this one's knobs, never its style.
+//! One chart's footprint setup against the window's. A chart follows the window's
+//! last setup until configured on its own; a tab whose workspace pins a style keeps
+//! that style while every other knob follows the window.
 
 use crate::footprint_config::{FootprintConfig, FootprintStyle};
 
@@ -17,7 +14,6 @@ pub struct ChartFootprint {
 }
 
 impl ChartFootprint {
-    /// The setup this chart draws with.
     #[must_use]
     pub fn resolve<'a>(&'a self, window: &'a FootprintConfig) -> &'a FootprintConfig {
         self.config.as_ref().unwrap_or(window)

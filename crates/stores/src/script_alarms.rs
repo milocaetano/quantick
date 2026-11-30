@@ -1,20 +1,17 @@
 //! The alarms indicator scripts raised this session, newest kept, for the
 //! sound/toast delivery and the `alerts.script.history` read.
 //!
-//! Session-scoped and never persisted: a script alarm is a fact about a bar
-//! that closed while the app watched, and it is raised again only by a bar
-//! that closes again.
+//! Session-scoped and never persisted.
 use quantick_alerts::SourceContext;
 use quantick_engine::bar_registry::BarConfiguration;
-/// The alarm a [`Raised`] carries, for readers the dependency graph keeps
-/// off the indicator crate (control-handlers).
+/// Re-exported for readers kept off the indicator crate (control-handlers).
 pub use quantick_indicators::{FiredAlert, ScriptAlarm};
 use std::collections::VecDeque;
 
 /// How many alarms the log keeps; the oldest goes first.
 pub const SCRIPT_ALARM_CAPACITY: usize = 256;
 
-/// An alarm labelled with the market and the chart whose bar raised it.
+/// An alarm labelled with the market and chart whose bar raised it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Raised {
     /// The live feed, or the recording a replay plays.
@@ -25,8 +22,7 @@ pub struct Raised {
     pub alarm: ScriptAlarm,
 }
 
-/// Where a tab's bars close, borrowed so a print can be tagged without
-/// allocating.
+/// Where a tab's bars close, borrowed so tagging a print does not allocate.
 #[derive(Debug, Clone, Copy)]
 pub enum SourceRef<'a> {
     Live(&'a str),
@@ -57,9 +53,8 @@ impl SourceRef<'_> {
     }
 }
 
-/// How many market and chart labels a tab remembers, least recently used
-/// out first: alarms arrive from the indicator worker a frame or so after
-/// their bar closed, so only the last few can still have alarms in flight.
+/// Labels a tab remembers, least recently used out first: alarms arrive a
+/// frame or so after their bar closed, so only the last few are in flight.
 pub const LABELS_KEPT: usize = 16;
 
 #[derive(Debug)]
@@ -70,10 +65,9 @@ struct Label {
     chart: BarConfiguration,
 }
 
-/// A tab's market and chart labels by tag. Each closed bar is sent to the
-/// indicators with the tag of the market and chart it closed on, and each
-/// alarm echoes it, so a market switch or a bar change between the close
-/// and the alarm's arrival cannot relabel the alarm.
+/// A tab's market and chart labels by tag. Each closed bar carries its tag to
+/// the indicators and each alarm echoes it, so a switch between the close and
+/// the alarm's arrival cannot relabel it.
 #[derive(Debug, Default)]
 pub struct AlarmLabels {
     labels: VecDeque<Label>,
@@ -81,8 +75,8 @@ pub struct AlarmLabels {
 }
 
 impl AlarmLabels {
-    /// The tag for bars `chart` closes on `source` and `symbol` now; a new
-    /// one only for a label not already kept.
+    /// The tag for bars `chart` closes on `source`/`symbol`; new only for a
+    /// label not already kept.
     pub fn tag(&mut self, source: SourceRef<'_>, symbol: &str, chart: BarConfiguration) -> u64 {
         let kept = self.labels.iter().rposition(|label| {
             label.chart == chart && label.symbol == symbol && source.is(&label.source)
@@ -117,8 +111,7 @@ impl AlarmLabels {
         }
     }
 
-    /// `alarm` under the market and chart its tag names; `None` for a tag
-    /// this tab never handed out or has forgotten.
+    /// `alarm` labelled by its tag; `None` for a tag unknown or forgotten.
     #[must_use]
     pub fn raise(&self, alarm: ScriptAlarm) -> Option<Raised> {
         let label = self.labels.iter().find(|label| label.tag == alarm.tag)?;
@@ -131,8 +124,7 @@ impl AlarmLabels {
     }
 }
 
-/// A tab's labels bound to one print's market, so each chart the print
-/// lands on asks for its tag with its own bars only.
+/// A tab's labels bound to one print's market.
 pub struct Tagger<'a> {
     labels: &'a mut AlarmLabels,
     source: SourceRef<'a>,
@@ -140,7 +132,6 @@ pub struct Tagger<'a> {
 }
 
 impl Tagger<'_> {
-    /// The tag for the bars `chart` closes on this print's market.
     pub fn tag(&mut self, chart: BarConfiguration) -> u64 {
         self.labels.tag(self.source, self.symbol, chart)
     }
@@ -156,7 +147,7 @@ pub struct ScriptAlarmEntry {
 }
 
 impl ScriptAlarmEntry {
-    /// What the toast says; a replay's alarm says so.
+    /// The toast text; a replay's alarm says so.
     #[must_use]
     pub fn notice(&self) -> String {
         let Raised {
@@ -178,18 +169,15 @@ impl ScriptAlarmEntry {
     }
 }
 
-/// The shortest gap between two script-alarm sounds, across every tab: a
-/// fast replay or a burst of panes would otherwise ring on every frame.
+/// The shortest gap between two script-alarm sounds, across every tab.
 pub const RING_GAP_MS: u64 = 3_000;
 
-/// When script alarms may sound. The first alarm after a quiet gap rings at
-/// once; alarms within [`RING_GAP_MS`] of a ring wait, and once the gap has
-/// passed one ring names the newest with `(+N)` for the others. The gate
-/// decides the sound and the toast only; every alarm is still recorded and
-/// journaled when it arrives. Told the time, never reads it.
+/// When script alarms may sound. The first after a quiet gap rings at once;
+/// alarms within [`RING_GAP_MS`] wait, then one ring names the newest with
+/// `(+N)`. Sound and toast only: every alarm is still recorded. Told the time.
 #[derive(Debug, Default)]
 struct RingGate {
-    /// When the last ring sounded, on the caller's monotonic clock.
+    /// Caller's monotonic clock, ms.
     last_ring_ms: Option<u64>,
     /// The newest alarm waiting to ring, and how many wait with it.
     held: Option<(ScriptAlarmEntry, usize)>,
@@ -251,10 +239,9 @@ impl ScriptAlarmLog {
         recorded
     }
 
-    /// The toast to show with one alarm sound now, if the alarms recorded
-    /// since the last ring may sound at `now_ms` (a monotonic clock, in
-    /// milliseconds). Ask every frame: a burst's last alarms ring once the
-    /// gap has passed, with no new alarm to prompt them.
+    /// The toast to show with one sound now, if the alarms since the last
+    /// ring may sound at `now_ms` (monotonic ms). Ask every frame: a burst's
+    /// last alarms ring once the gap passes, unprompted.
     pub fn ring(&mut self, now_ms: u64) -> Option<String> {
         self.gate.ring(now_ms)
     }

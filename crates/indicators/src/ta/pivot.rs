@@ -1,10 +1,9 @@
 //! Pivot kernels: `ta.pivothigh`, `ta.pivotlow`.
 //!
 //! A pivot high at bar `p` is a value strictly greater than the `left` bars
-//! before it and the `right` bars after it. It can only be *known* once
-//! those `right` bars have printed, so the kernel returns the pivot value on
-//! the confirming bar — `right` bars after the pivot itself — and NaN
-//! everywhere else (plan §2.5: the pivot sits at `bar_index − right`).
+//! before it and the `right` bars after it. The kernel returns the pivot value
+//! on the confirming bar, `right` bars after the pivot (which sits at
+//! `bar_index − right`), and NaN everywhere else.
 
 use super::Window;
 
@@ -43,9 +42,8 @@ impl PivotCore {
         if !self.window.is_full() || self.window.has_nan() {
             return f64::NAN;
         }
-        // The candidate sits `right` slots before the newest. `head` points
-        // at the oldest slot now; newest is head+len-1, candidate is
-        // newest − right.
+        // `head` is the oldest slot now; the candidate is `right` before the
+        // newest (head+len-1).
         let candidate_slot = (self.head + self.left) % len;
         let candidate = self.values[candidate_slot];
         for (slot, &value) in self.values.iter().enumerate() {
@@ -75,8 +73,7 @@ pub struct PivotHigh {
 impl PivotHigh {
     /// # Panics
     ///
-    /// Panics if `left + 1 + right == 0` overflows the window rule (a zero
-    /// window is impossible here since the candidate itself counts).
+    /// Panics if `left + 1 + right` overflows.
     #[must_use]
     pub fn new(left: usize, right: usize) -> Self {
         Self {
@@ -84,7 +81,6 @@ impl PivotHigh {
         }
     }
 
-    /// Advance one bar.
     pub fn push(&mut self, x: f64) -> f64 {
         self.core.push(x)
     }
@@ -105,7 +101,6 @@ impl PivotLow {
         }
     }
 
-    /// Advance one bar.
     pub fn push(&mut self, x: f64) -> f64 {
         self.core.push(x)
     }

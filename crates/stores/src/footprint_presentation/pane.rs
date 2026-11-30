@@ -1,41 +1,25 @@
-//! The candle footprint layer's own state: whether it is on, how it is
-//! configured here, and the forming bar's ladder as last snapshotted.
-//!
-//! Five fields on the chart pane answered for one layer, and they are
-//! read together everywhere they are read at all — the draw asks whether the
-//! layer is on, which thresholds this chart uses, how coarse the zoom has made
-//! it and what the live edge held at the last snapshot, in that order and in
-//! one pass. The range-profile drawings ask the last two as a cache key.
+//! The candle footprint layer's own state on a chart pane: whether it is on, how
+//! it is configured here, its LOD memory, and the forming bar's ladder as last
+//! snapshotted.
 
-/// The footprint layer as this pane has it. See the module docs.
+/// The footprint layer as this pane has it.
 #[derive(Default)]
 pub struct PaneFootprint {
-    /// Whether the candle footprint layer is on. What a fresh launch opens
-    /// with is `config/chart-layers.toml`, not this initialiser — see
-    /// the layer document; the ladder still follows the zoom's LOD, so it
-    /// draws nothing where the candle is too narrow to read.
+    /// Whether the layer is on. A fresh launch's value comes from
+    /// `config/chart-layers.toml`, not this initialiser.
     pub visible: bool,
-    /// This chart's own footprint setup, once it has been configured here.
-    ///
-    /// The default means "follow the window's last setup", which
-    /// keeps the common case (one chart, one taste) behaving like a global
-    /// setting. A split layout is two readings of the same market (a 90-day
-    /// context chart beside a 50-tick flow chart) and one set of thresholds
-    /// cannot serve both, so the moment a chart is configured on its own it
-    /// keeps its own. A tab's workspace pins only the style.
+    /// This chart's own footprint setup. The default follows the window's last
+    /// setup; once configured on its own, a chart keeps its own (a split layout
+    /// reads one market two ways). A tab's workspace pins only the style.
     pub config: crate::chart_footprint::ChartFootprint,
     /// The footprint's sticky detail level (hysteresis on zoom-out).
     pub lod: super::FootprintLod,
-    /// The forming bar's ladder as last snapshotted for drawing, with the
-    /// frame time it was taken and the slot it belongs to. Refreshed at
-    /// ~10 Hz, not per print — the eye reads patterns, and a frozen layout
-    /// cannot reflow under the pointer — but *immediately* when the slot
-    /// changes: at a bar close the previous bar's ladder must never linger
-    /// on the new bar, not even for one throttle interval.
+    /// The forming bar's ladder as last snapshotted, with its frame time and slot.
+    /// Refreshed at ~10 Hz, but *immediately* when the slot changes, so a closed
+    /// bar's ladder never lingers on the new bar.
     pub live: Option<(f64, usize, quantick_engine::BarFootprint)>,
-    /// Bumped whenever [`Self::live`] is re-taken or cleared — the cache key
-    /// the range-profile drawings use to notice the live edge moved, so they
-    /// re-fold at the snapshot cadence, never per paint.
+    /// Bumped whenever [`Self::live`] is re-taken or cleared: the range-profile
+    /// drawings' cache key, so they re-fold at the snapshot cadence, never per paint.
     pub live_version: u64,
 }
 

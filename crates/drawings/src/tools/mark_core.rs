@@ -1,31 +1,17 @@
-//! The shared body of the trade marks: a filled arrow stamped on one bar,
-//! at the pointer's price or, with the magnet, clear of the candle.
+//! The shared body of the trade marks: a filled arrow stamped on one bar, at the pointer's
+//! price or, with the magnet, clear of the candle. Unlike the two-anchor [`super::arrow`]
+//! vector, a mark is a one-click stamp: "I acted on this bar".
 //!
-//! A mark is not the [`super::arrow`] tool with fewer clicks. That one is a
-//! *vector* — tail here, point there, "look at this" — and it takes two
-//! anchors because both ends carry meaning. A mark is a *stamp*: one click,
-//! no direction, "I acted on this bar". The two coexist because they answer
-//! different questions, and folding them together would cost the stamp the
-//! single click that is its entire reason to exist.
-//!
-//! Two rules make it read as a mark rather than as a shape:
-//!
-//! * **It lands where the trader puts it.** The anchor follows the pointer
-//!   to any price. With the magnet on (the rail's, or the object's own) it
-//!   snaps to the bar's low (up) or high (down) through
-//!   [`super::AnchorSnap`]. Either way the glyph is offset from the anchor
-//!   in *pixels*: an offset in price would drift off the candle the moment
-//!   the vertical zoom changed.
-//! * **It does not grow with the zoom.** Its size is screen pixels, chosen
-//!   by the trader. A note about the chart that inflates with the chart has
-//!   quietly become a second series.
+//! The magnet ([`super::AnchorSnap`]) snaps to the bar's low (up) or high (down). The glyph
+//! is offset from the anchor and sized in screen *pixels*, so it neither drifts off the
+//! candle nor grows when the zoom changes.
 
 use crate::{MarkScene, MarkShape, Px, PxRect, Stroke, pos2};
 
 use super::{DrawContext, DrawingPayload, DrawingStyle, GlyphSize, ToolFamily};
 
-/// The rail family the marks share. They are not Lines: "mark my entry" and
-/// "draw a trend" are not looked for in the same place.
+/// The rail family the marks share; not Lines, since marking an entry and drawing a trend
+/// are not looked for in the same place.
 pub(super) const MARKS_FAMILY: ToolFamily = ToolFamily {
     id: "marks",
     title: "Marks",
@@ -35,8 +21,7 @@ pub(super) const MARKS_FAMILY: ToolFamily = ToolFamily {
     icon_letter: None,
 };
 
-/// Gap between the candle's extreme and the tip of the mark, in pixels, so
-/// the mark never touches the bar it is about.
+/// Gap between the candle's extreme and the mark's tip, in pixels.
 const MARK_GAP_PX: f32 = 6.0;
 pub(super) const DEFAULT_MARK_PX: f32 = 24.0;
 pub(super) const MIN_MARK_PX: f32 = 10.0;
@@ -96,9 +81,8 @@ impl DrawingPayload for MarkPayload {
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
         self
     }
-    /// A preset carries the size. It does not carry the colour — that is the
-    /// shared style's job — which is what lets "my big buy arrow" apply to
-    /// both directions without either of them turning green.
+    /// A preset carries the size, not the colour (the shared style's job), so one preset
+    /// applies to both directions.
     fn export_preset(&self) -> Option<toml::Value> {
         let mut table = toml::value::Table::new();
         table.insert(
@@ -142,19 +126,15 @@ fn size_of(ctxt: &DrawContext<'_>) -> f32 {
 
 /// The seven points of the arrow, tip first, in screen space.
 ///
-/// `anchor` is the pointer's price, or the bar's extreme with the magnet on;
-/// the whole shape hangs off it in pixels, so with the magnet this is the
-/// function that keeps the mark outside the candle, and the one a test can
-/// ask about without a chart. `inverted` mirrors the hang: the anchor is a
-/// *price*, and upside down the outside of the candle is the other screen
-/// direction.
+/// `anchor` is the pointer's price, or the bar's extreme with the magnet on; the shape hangs
+/// off it in pixels, keeping the mark outside the candle. `inverted` mirrors the hang: the
+/// anchor is a *price*, and upside down the outside of the candle is the other direction.
 pub(super) fn outline(anchor: Px, direction: Direction, size_px: f32, inverted: bool) -> Vec<Px> {
     let sign = direction.sign() * if inverted { -1.0 } else { 1.0 };
     let head = size_px * HEAD_SHARE;
     let head_half = size_px * HEAD_HALF_WIDTH;
     let shaft_half = size_px * SHAFT_HALF_WIDTH;
-    // Tip nearest the candle, tail pointing away from it: the mark reads as
-    // an arrow *into* the bar it marks.
+    // Tip nearest the candle, so the mark reads as an arrow *into* its bar.
     let tip = pos2(anchor.x, anchor.y + sign * MARK_GAP_PX);
     let shoulder = tip.y + sign * head;
     let tail = tip.y + sign * size_px;
@@ -188,21 +168,17 @@ pub(super) fn paint(
         ));
         return;
     }
-    // Solid, not outlined: a filled silhouette reads as a mark placed on the
-    // chart, where a thin outline reads as something drawn by hand. The
-    // arrow is not convex, and a convex fill of it notches the shoulders;
-    // it is painted as the two convex parts it is made of.
+    // Solid, not outlined, so it reads as a placed mark. The arrow is not convex, so
+    // it is painted as its two convex parts.
     let opaque = style.color.to_array()[3] == u8::MAX;
     for part in convex_parts(&outline, opaque) {
         painter.add(MarkShape::convex_polygon(part, style.color, Stroke::NONE));
     }
 }
 
-/// The arrow [`outline`] split into its convex parts: the head's triangle
-/// and the shaft's rectangle. An opaque shaft starts inside the head, so the
-/// anti-aliased seam between them is covered and never shows as a line; a
-/// translucent one butts at the shoulders, since an overlap would composite
-/// twice and show as a darker band.
+/// The arrow [`outline`] split into the head's triangle and the shaft's rectangle. An
+/// opaque shaft starts inside the head to cover the anti-aliased seam; a translucent one
+/// butts at the shoulders, since an overlap would composite twice into a darker band.
 pub(super) fn convex_parts(outline: &[Px], opaque: bool) -> [Vec<Px>; 2] {
     let [
         tip,
@@ -245,9 +221,8 @@ pub(super) fn hit_test(
     };
     let size = size_of(ctxt);
     let outline = outline(*anchor, direction, size, ctxt.scale.is_inverted());
-    // The bounding box of the shape, grown by the grab radius. A mark is
-    // small and solid; asking a trader to hit a triangle's true edge on a
-    // moving chart would make it the hardest object on the canvas to grab.
+    // The shape's bounding box grown by the grab radius: a small solid mark on a
+    // moving chart is too hard to hit on its true edge.
     let mut bounds = PxRect::from_min_max(outline[0], outline[0]);
     for point in &outline {
         bounds.extend_with(*point);

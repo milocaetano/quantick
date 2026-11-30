@@ -1,11 +1,6 @@
 //! The update of Model-View-Update: one [`DrawingIntent`] folded into a
 //! pane's marks, answering the [`DrawingEffect`]s only the window can carry
-//! out — a toast, a strategy that rode a removed mark, a confirmation.
-//!
-//! The intents are the edits made to the marks themselves, already
-//! translated out of the window's key and click vocabulary or a control
-//! call's wire shape; what a key or a call means is its caller's, what the
-//! edit does is decided here.
+//! out: a toast, a strategy that rode a removed mark, a confirmation.
 
 use crate::{
     ChartPoint, DeleteOutcome, DrawingAuthor, DrawingBand, DrawingId, DrawingTool, Drawings,
@@ -18,16 +13,12 @@ use crate::{
 pub struct Placement {
     pub tool: DrawingTool,
     pub points: Vec<ChartPoint>,
-    /// The value axis the points' prices are on: the candles', or one
-    /// indicator pane's. A band the tool cannot hold
-    /// ([`DrawingTool::holds_band`]) is refused, never moved: a CVD value
-    /// placed as a price would be a level on the wrong axis.
+    /// The value axis the points' prices are on. A band the tool cannot hold
+    /// ([`DrawingTool::holds_band`]) is refused, never moved.
     pub band: DrawingBand,
-    /// The look the mark opens with, read through the same door a click
-    /// reads it: one is enough, the draft asks for it once.
+    /// The look the mark opens with, read through the same door a click uses.
     pub opening: NewDrawing,
-    /// `None` is the trader's own hand; anything else is shown as its
-    /// author's and is the only thing [`DrawingIntent::RemoveAuthored`] takes.
+    /// `None` is the trader's own hand, which [`DrawingIntent::RemoveAuthored`] refuses.
     pub author: Option<DrawingAuthor>,
     pub name: Option<String>,
     /// The words of a tool that holds text; ignored by one that does not.
@@ -39,24 +30,18 @@ pub struct Placement {
 pub enum PlacementFailure {
     /// The tool did not finish from the anchors it was given.
     Incomplete,
-    /// The tool finished but the placed mark could not be read back.
-    ///
-    /// The mark stays: a single placement does not retract it, as the
-    /// path before the fold did not.
+    /// The placed mark could not be read back; a single placement leaves it.
     Unreadable,
-    /// The trader is mid-gesture: a placement would push its anchor onto
-    /// their draft or replace it, so nothing is touched.
+    /// The trader has a draft open; nothing is touched.
     DraftInProgress,
-    /// The tool cannot hold the band asked for: a price-only tool on an
-    /// indicator pane. Nothing is touched.
+    /// The tool cannot hold the band asked for; nothing is touched.
     BandRefused,
 }
 
 /// An edit the window asks the drawings to make.
 #[derive(Debug)]
 pub enum DrawingIntent {
-    /// Take back the last anchor of the mark being placed; the draft goes
-    /// when its last anchor does.
+    /// Take back the draft's last anchor; the draft goes with its last one.
     StepBackDraft,
     /// Undo the last committed edit.
     Undo,
@@ -66,30 +51,24 @@ pub enum DrawingIntent {
     ToggleLockSelected,
     /// Hide the selected mark, or show it.
     ToggleHideSelected,
-    /// Show the selected mark on every chart of its market whatever layout,
-    /// or on its own layout's alone ([`Drawings::set_all_windows_at`]).
+    /// Toggle the selected mark's "All windows" ([`Drawings::set_all_windows_at`]).
     ToggleAllWindowsSelected,
     /// Delete the selected mark; `force` overrides its lock.
     DeleteSelected { force: bool },
     /// Place one finished mark through the door a click uses.
     Place(Placement),
-    /// Place every mark or none, as one undo step: when one fails, the
-    /// marks, undo, redo and selection return to where the intent began.
+    /// Place every mark or none, as one undo step.
     PlaceAll(Vec<Placement>),
-    /// Remove the mark `id`, and only if an operator other than the trader
-    /// placed it: work done by hand is never discarded this way.
+    /// Remove the mark `id`, only if an operator other than the trader placed it.
     RemoveAuthored(DrawingId),
 }
 
 /// What an edit asks the window to carry out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DrawingEffect {
-    /// Undo or redo replaced the marks wholesale: whatever rode a mark that
-    /// is no longer there has to be let go.
+    /// Undo or redo replaced the marks wholesale: let go of whatever rode them.
     HistoryReplaced,
-    /// The selected mark is gone, as one undoable step. `label` names it the
-    /// way the trader knows it — their own name, else the tool's — because
-    /// "drawing deleted" on a crowded chart leaves the undo useless.
+    /// The selected mark is gone (one undo step); `label` is its name, else the tool's.
     Deleted { id: DrawingId, label: String },
     /// The selected mark is locked: deleting it takes a confirmation.
     ConfirmDelete,
@@ -108,8 +87,7 @@ pub enum DrawingEffect {
 }
 
 impl DrawingEffect {
-    /// Whether any of `effects` took marks that something may have ridden:
-    /// the window sweeps whatever lost its mark.
+    /// Whether any of `effects` took marks something may have ridden.
     pub fn any_strand_riders(effects: &[Self]) -> bool {
         effects
             .iter()
@@ -167,8 +145,7 @@ pub fn update(store: &mut Drawings<DrawingTool>, intent: DrawingIntent) -> Vec<D
 }
 
 fn delete_selected(store: &mut Drawings<DrawingTool>, force: bool) -> Vec<DrawingEffect> {
-    // Read the name before the object is gone: the trader has to know
-    // *what* they lost to know whether they want it back.
+    // Read the name before the object is gone.
     let doomed = store.selected().and_then(|index| {
         let drawing = store.items().get(index)?;
         let label = drawing
@@ -210,8 +187,7 @@ fn place_all(store: &mut Drawings<DrawingTool>, placements: Vec<Placement>) -> V
     effects
 }
 
-/// Feed every anchor through the click door, then stamp who placed the mark,
-/// its name and its words.
+/// Feed every anchor through the click door, then stamp author, name and words.
 fn place(
     store: &mut Drawings<DrawingTool>,
     placement: Placement,
@@ -228,11 +204,9 @@ fn place(
     if !tool.holds_band(&band) {
         return Err(PlacementFailure::BandRefused);
     }
-    // A tool that still accepts an older, longer anchor count completes at
-    // its new one through the click door; the extra anchors then join the
-    // object as they were given, instead of starting a second draft.
-    // A count the tool does not accept never reaches the store: too many
-    // would open a second draft with no opening look left to give it.
+    // A tool accepting an older, longer anchor count completes at its new one;
+    // the extra anchors then join the object as given, not a second draft.
+    // A count the tool does not accept never reaches the store.
     let mut points = points;
     let required = tool.required_points();
     if required > 0 && !tool.accepts_points(points.len()) {

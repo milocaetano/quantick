@@ -1,56 +1,29 @@
-//! Where the cockpit's stores live, and the one-time rescue of the
-//! cwd-relative era: the store row a window registers, the resolution of a
-//! store's file inside a home, and the copy pass that brings a launch
-//! directory's files into the durable home once.
-//!
-//! The window supplies the home, the launch directory, its store table and
-//! the "is this store overridden?" question; nothing here reads the
-//! environment or asks the platform for a folder.
+//! Where the cockpit's stores live: the store row a window registers, a
+//! store's file inside a home, and the one-time copy of a launch directory's
+//! files into the durable home. The window supplies the home, the launch
+//! directory, its store table and the override question; nothing here reads
+//! the environment or asks the platform for a folder.
 
 use std::path::{Path, PathBuf};
 
-/// One store that remembers part of the cockpit.
-///
-/// The registry below is the port: a ninth store is one entry here plus the
-/// one line in its own module that resolves its file. Nothing else in the
-/// app learns a new name — the consolidation sweep and the workspace bundle
-/// both read this list rather than keeping their own.
+/// One store that remembers part of the cockpit. The consolidation sweep and
+/// the workspace bundle both read the window's list of these.
 pub struct CockpitStore {
-    /// The section this store occupies in a workspace bundle, and the label
-    /// a log line uses. Stable across renames of the file itself.
+    /// The store's workspace bundle section and log label; stable across
+    /// renames of the file.
     pub key: &'static str,
-    /// The file's name, in the durable home and in the legacy launch
-    /// directory alike. One name, so the rescue is a copy and not a mapping.
+    /// The file's name, in the durable home and the legacy launch directory.
     pub file: &'static str,
-    /// Where this store's file actually is for this run — the module's own
-    /// `default_path`, not a second copy of its resolution.
-    ///
-    /// A field rather than `resolve(env, file)` because each module decides
-    /// its own answer, and under test that answer is a scratch file. Reading
-    /// the trader's real cockpit from a test — or worse, writing it — is the
-    /// failure this closes.
+    /// The module's own `default_path` for this run (a scratch file under test).
     pub path: fn() -> PathBuf,
-    /// Parse this store's file with its real type, reporting why it is not
-    /// one. The gate that lets a bundle be checked whole before any of it is
-    /// written — see the workspace bundle.
+    /// Parse this store's file with its real type, so a bundle is checked
+    /// whole before any of it is written.
     pub validate: fn(&str) -> Result<(), String>,
-    /// Whether this store travels in a workspace bundle.
-    ///
-    /// Every store here shares the durable home, because losing any of them
-    /// to a launch directory is the same bug. Not every one is part of an
-    /// *arrangement* a trader would hand to someone else: the paper sidecar
-    /// records a simulated account and the folder its journal lives in, which
-    /// are results and machine facts, not a screen.
+    /// Whether this store travels in a workspace bundle (the paper sidecar,
+    /// results and machine facts, does not).
     pub in_bundle: bool,
-    /// Top-level keys that describe *this installation* rather than the
-    /// arrangement, and so never travel in a bundle.
-    ///
-    /// A workspace file carries a cockpit, not a machine. Without this, a
-    /// bundle from a colleague would overwrite the recent-files list, the
-    /// named bookmarks and the replay folder of whoever opened it — the very
-    /// thing those fields' own doc comments say must not happen
-    /// (the workspace's recent list). They are stripped
-    /// on capture and preserved on apply.
+    /// Top-level keys describing this installation (recent files, bookmarks,
+    /// replay folder): stripped on capture and preserved on apply.
     pub local_keys: &'static [&'static str],
 }
 
@@ -69,63 +42,44 @@ impl quantick_workspace::bundle::BundleStore for CockpitStore {
     }
 }
 
-/// The file that marks the home as already consolidated. It lives in the home
-/// itself so the one-time rescue stays one-time from every launch directory —
-/// a flag written beside the launch directory would not.
+/// Marks the home as consolidated; in the home itself so the rescue stays
+/// one-time from every launch directory.
 pub const CONSOLIDATED_MARKER: &str = ".cockpit-consolidated";
 
-/// The window's `resolve` with its home injected, so the decision is testable without a
-/// real documents folder.
+/// The window's `resolve` with its home injected.
 pub fn resolve_in(home: Option<PathBuf>, file: &str) -> PathBuf {
     home.map_or_else(|| PathBuf::from(file), |home| home.join(file))
 }
 
-/// What one consolidation pass did. Copies only — the launch directory keeps
-/// every file, which is what makes running the pass again safe.
+/// What one consolidation pass did. Copies only: the launch directory keeps
+/// every file, so running the pass again is safe.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct RescueSummary {
-    /// Files copied into the home because it did not have them yet.
     pub copied: usize,
-    /// Files the home already had — left exactly as they are.
+    /// Files the home already had, left as they are.
     pub kept: usize,
     /// Copies that failed with an I/O error (logged, source left in place).
     pub failed: usize,
 }
 
 impl RescueSummary {
-    /// Whether this pass may stamp the home as consolidated.
-    ///
-    /// A pass that copied nothing may *not*: it saw one launch directory, and
-    /// the trader's real cockpit is very likely in a different one. Stamping
-    /// on an empty pass is how the rescue would disable itself before ever
-    /// reaching the folder that mattered — a trader who happens to open the
-    /// app once from a desktop shortcut would lose their arrangement
-    /// permanently, which is the exact failure this module exists to end.
-    /// A pass that failed may not either: it must run again rather than
-    /// declare the rescue done.
-    ///
-    /// The cost of not stamping is one `exists` per store on later launches
-    /// (microseconds), against losing a cockpit — so the bar is deliberately
-    /// this high.
+    /// Whether this pass may stamp the home as consolidated. Not when it
+    /// copied nothing (the real cockpit may be in another launch directory)
+    /// nor when a copy failed: the pass must run again.
     pub const fn rescued_something(&self) -> bool {
         self.copied > 0 && self.failed == 0
     }
 }
 
 /// The window's `consolidate_once` with its home, legacy directory and the
-/// "is this store overridden?" question injected — so the whole decision tree
-/// is testable against scratch folders without a test having to set a process
-/// -wide environment variable that its neighbours would see.
+/// override question injected, testable without process-wide env vars.
 pub fn rescue_into(
     home: &Path,
     legacy: &Path,
     stores: &[CockpitStore],
     overridden: &dyn Fn(&str) -> bool,
 ) -> Option<RescueSummary> {
-    // Before the marker check, not after: a trader who deleted the folder
-    // still has a marker-less home *and* one that no store could write to,
-    // and the cheap `create_dir_all` on an existing folder is the price of
-    // the app never silently failing to save again.
+    // Before the marker check: a deleted home must exist again for stores to save.
     if let Err(error) = std::fs::create_dir_all(home) {
         tracing::warn!(
             target: "quantick::app",
@@ -142,21 +96,16 @@ pub fn rescue_into(
     if marker.exists() {
         return None;
     }
-    // A pass that copies nothing must not reach the marker: see
-    // `RescueSummary::rescued_something`.
     let mut summary = RescueSummary::default();
     for store in stores {
-        // A store pointed somewhere by its own environment variable is not
-        // part of this installation's cockpit — a QA or autostart run must
-        // not have its scratch file copied into the trader's home.
+        // An env-overridden store (QA, autostart) is never copied into the home.
         if overridden(store.file) {
             continue;
         }
         let source = legacy.join(store.file);
         let dest = home.join(store.file);
         if dest.exists() {
-            // The home is the truth once it has an answer. A stale copy left
-            // in some old checkout must never reach back and replace it.
+            // The home is the truth; a stale launch-directory copy never replaces it.
             summary.kept += 1;
             continue;
         }
@@ -198,13 +147,8 @@ pub fn rescue_into(
     Some(summary)
 }
 
-/// What the trader is told after a rescue, or `None` when nothing moved.
-///
-/// A silent rescue would look like the app relocated their settings behind
-/// their back — and worse, they would not know the folder to back up. Says
-/// "copies" out loud and names the folder, the way
-/// the paper home's import toast does for the journal: one app, one
-/// way of reporting a one-time import.
+/// What the trader is told after a rescue (names the folder, says "copied"),
+/// or `None` when nothing moved.
 pub fn rescue_toast(summary: &RescueSummary, home: &Path) -> Option<String> {
     if summary.copied == 0 {
         return None;
@@ -216,9 +160,8 @@ pub fn rescue_toast(summary: &RescueSummary, home: &Path) -> Option<String> {
     ))
 }
 
-/// Stamp the home as consolidated. A failed write only means the rescue
-/// re-runs next launch — it copies nothing it already copied, so that is
-/// safe.
+/// Stamp the home as consolidated. A failed write re-runs the rescue next
+/// launch, which is safe: it never copies over what the home has.
 fn write_marker(marker: &Path) {
     if let Err(error) = std::fs::write(
         marker,

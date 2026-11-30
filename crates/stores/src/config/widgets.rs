@@ -1,7 +1,5 @@
-//! What the widget panes need to know about an asset that only the config
-//! knows (`symbol_widgets`): its tick, what price times quantity is
-//! counted in, and the Big Trades thresholds. A points-quoted future and a
-//! dollar pair differ here, and no symbol in code says which is which.
+//! What the widget panes need about an asset that only the config knows
+//! (`symbol_widgets`): its tick, notional unit and Big Trades thresholds.
 
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -91,8 +89,8 @@ impl FeedConfig {
             .unwrap_or_default()
     }
 
-    /// `symbol`'s configured price tick on this feed, without copying its
-    /// whole widget setup: read every frame by the tab's paper account.
+    /// `symbol`'s configured price tick, without cloning its widget setup (read
+    /// every frame).
     #[must_use]
     pub fn widget_tick(&self, symbol: &str) -> Option<Decimal> {
         declared(&self.symbol_widgets, symbol).and_then(|(_, setup)| setup.tick())
@@ -135,7 +133,6 @@ impl FeedConfig {
 }
 
 impl AppConfig {
-    /// `symbol`'s widget setup on `feed_id`.
     #[must_use]
     pub fn widget_setup(&self, feed_id: &str, symbol: &str) -> WidgetSetup {
         self.feed(feed_id)

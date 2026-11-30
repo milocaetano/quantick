@@ -1,13 +1,8 @@
 //! The palette a workspace's colour is chosen from, apart from its pixels:
-//! the sixteen presets and the last custom colour as swatches, which one is
-//! current and who holds the others; what a pick does (applies, or asks to
-//! swap, in the question's words); and the Custom picker's warnings, which
-//! never block. The menu's header popover and Manage apply a pick at once
-//! and ask to swap a held colour; the create dialogs only choose, and lock
-//! every colour another workspace holds ([`choosing`]).
-//!
-//! The warnings need the book and the bundled themes' trade and strip
-//! colours, and this is the lowest crate that sees both.
+//! sixteen presets plus the last custom colour, who holds each, what a pick
+//! does (apply, or ask to swap) and the Custom picker's non-blocking warnings.
+//! The create dialogs only choose and lock held colours ([`choosing`]).
+//! Lives here: the lowest crate that sees the book and the bundled themes.
 
 use quantick_appearance::contrast::{contrast_ratio, oklab, oklab_distance};
 use quantick_appearance::{PremultipliedRgba, ResolvedTheme, Token};
@@ -19,24 +14,20 @@ use super::WorkspaceBook;
 
 /// The seventeenth swatch's key: the last custom colour.
 pub const LAST_CUSTOM_KEY: &str = "last_custom";
-/// What a malformed Custom field says under it, Apply disabled.
+/// Shown under a malformed Custom field, Apply disabled.
 pub const HEX_HINT: &str = "Use #RRGGBB, for example #3A7BD5";
-/// Between a swatch's name and what it says of itself.
 const SEPARATOR: &str = " \u{b7} ";
 
-/// One colour to pick.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Swatch {
-    /// The word a call and the scene name it by: `sky`, or [`LAST_CUSTOM_KEY`].
+    /// `sky`, or [`LAST_CUSTOM_KEY`].
     pub key: String,
     pub colour: WorkspaceColour,
-    /// The words under it: a preset's name, or the custom `#RRGGBB`.
+    /// A preset's name, or the custom `#RRGGBB`.
     pub name: String,
-    /// The workspace's own colour.
     pub current: bool,
     /// The workspace holding it, if another does.
     pub holder: Option<String>,
-    /// [`Self::holder`]'s initials, as the swatch shows them.
     pub initials: Option<String>,
     /// Held, in a palette that only chooses: hatched, no press.
     pub locked: bool,
@@ -63,16 +54,13 @@ impl Swatch {
     }
 }
 
-/// The palette as `book` stands for workspace `workspace`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Palette {
     pub workspace: String,
     pub current: WorkspaceColour,
-    /// The sixteen presets, in the palette's order.
     pub presets: Vec<Swatch>,
-    /// The seventeenth swatch, once a custom colour was applied.
+    /// Present once a custom colour was applied.
     pub last_custom: Option<Swatch>,
-    /// The colour a new workspace would take now.
     pub next_free: WorkspaceColour,
     /// For a workspace not made yet: a pick only chooses, and a colour
     /// another workspace holds is refused, never swapped.
@@ -89,7 +77,6 @@ pub fn said(colour: WorkspaceColour) -> String {
     }
 }
 
-/// The palette for workspace `name`; `None` for a name the book lacks.
 #[must_use]
 pub fn palette(book: &WorkspaceBook, name: &str) -> Option<Palette> {
     Some(built(book, name, book.colour(name)?, false))
@@ -151,36 +138,32 @@ fn built(book: &WorkspaceBook, name: &str, current: WorkspaceColour, choosing: b
     }
 }
 
-/// What picking a colour does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pick {
     /// Free, or the workspace's own: set at once.
     Apply(WorkspaceColour),
-    /// One other workspace holds it: the question replaces the grid.
+    /// One other workspace holds it.
     Ask(SwapQuestion),
-    /// No swap can free it; the reason.
+    /// No swap can free it.
     Refused(String),
 }
 
-/// The question a held colour asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SwapQuestion {
     pub colour: WorkspaceColour,
     pub owner: String,
-    /// What the owner holds after a swap: the workspace's old colour.
+    /// The workspace's old colour, which the owner gets.
     pub owner_gets: WorkspaceColour,
     /// `Sky is used by Scalp. Swap? Scalp becomes Violet.`
     pub words: String,
 }
 
 impl Palette {
-    /// Every swatch in focus order: the presets, then the seventeenth.
+    /// Focus order: the presets, then the seventeenth.
     pub fn swatches(&self) -> impl Iterator<Item = &Swatch> {
         self.presets.iter().chain(&self.last_custom)
     }
 
-    /// The swatch a call's or a press's word names: a preset's key or
-    /// [`LAST_CUSTOM_KEY`].
     #[must_use]
     pub fn swatch(&self, key: &str) -> Option<&Swatch> {
         self.swatches().find(|swatch| swatch.key == key)
@@ -247,23 +230,19 @@ pub const NEAR_TRADE_DELTA_E: f32 = 0.06;
 /// A trade colour with less OKLCh chroma than this is no hue (Light's black
 /// `sell`), so nothing is near it.
 pub const TRADE_MIN_CHROMA: f32 = 0.05;
-/// Below this contrast against a theme's tab strip a colour is lost there:
-/// #978's "lost on the strip" number.
+/// Below this contrast against a theme's tab strip a colour is lost there.
 pub const LOW_STRIP_CONTRAST: f32 = 1.5;
 
-/// Whether two colours `distance` apart are hard to tell apart.
 #[must_use]
 pub fn is_close(distance: f32) -> bool {
     distance < CLOSE_DELTA_E
 }
 
-/// Whether a colour `distance` from a trade colour reads as one.
 #[must_use]
 pub fn is_near_trade(distance: f32) -> bool {
     distance < NEAR_TRADE_DELTA_E
 }
 
-/// Whether a colour at `ratio` on a tab strip is lost there.
 #[must_use]
 pub fn is_low_contrast(ratio: f32) -> bool {
     ratio < LOW_STRIP_CONTRAST
@@ -286,7 +265,6 @@ pub enum ColourWarning {
 }
 
 impl ColourWarning {
-    /// The line under the field.
     #[must_use]
     pub fn words(&self) -> String {
         match self {
@@ -332,9 +310,8 @@ pub fn trade_inks() -> Vec<TradeInk> {
     found
 }
 
-/// Every warning picking `colour` for workspace `name` raises, in order:
-/// each workspace it is close to in the book's order, the buy green, the
-/// sell red, then the Dark and the Light tab strip.
+/// Every warning picking `colour` for `name` raises, in order: close
+/// workspaces in book order, buy, sell, then the Dark and Light tab strips.
 #[must_use]
 pub fn warnings(book: &WorkspaceBook, name: &str, colour: WorkspaceColour) -> Vec<ColourWarning> {
     let mut found = Vec::new();

@@ -1,21 +1,10 @@
-//! Anchored VWAP: one anchor picks the bar the average starts at, the object
-//! shows the volume-weighted average price from that bar to the live edge,
-//! with up to three standard-deviation band pairs.
+//! Anchored VWAP: one anchor picks the bar the average starts at; the object shows the
+//! volume-weighted average from it to the live edge, with up to three σ-band pairs. The
+//! math is the `indicators` kernel ([`AnchoredVwap`](quantick_indicators::native::AnchoredVwap)),
+//! replayed into the cache by the window's `avwap::refresh`; this file only paints it.
 //!
-//! The anchor carries *where* (a bar on the tape); the math lives in the
-//! `indicators` crate's [`AnchoredVwap`](quantick_indicators::native::AnchoredVwap)
-//! kernel — the same golden-tested code path a scripted consumer would run,
-//! never a fork of it. the window's `avwap::refresh` replays that kernel into the
-//! payload's cache whenever something it depends on changes; this file only
-//! projects and paints the cached rows.
-//!
-//! Honesty rules the paint keeps:
-//! - a bar the kernel answered `na` for (zero traded volume since the anchor)
-//!   breaks the line rather than being bridged over;
-//! - the anchor marker sits on the bar that actually seeds the sums — the
-//!   candle the click landed on, at its own time;
-//! - a pane that cannot name its bar width (`px_per_bar <= 0`) draws only
-//!   the anchor, never a guessed series.
+//! Honesty: an `na` bar breaks the line; the marker sits on the bar that seeds the sums; a
+//! pane that cannot name its bar width (`px_per_bar <= 0`) draws only the anchor.
 
 use crate::{MarkScene, MarkShape, pos2, Px, PxRect, RgbaExt, Stroke};
 use quantick_chart::style::PremultipliedRgba;
@@ -34,37 +23,32 @@ pub(super) static TOOL: AnchoredVwapTool = AnchoredVwapTool;
 pub(super) struct AnchoredVwapTool;
 
 const PRESET_FORMAT_VERSION: u32 = 1;
-/// The kernel's own counts and defaults, re-used rather than copied: a
-/// fourth band pair added there fails to compile here instead of silently
-/// mis-sizing every cached row.
+/// The kernel's own counts and defaults, re-used so a fourth band pair fails to compile
+/// here instead of mis-sizing every cached row.
 pub use quantick_indicators::native::{
     AVWAP_BAND_MULTS as AVWAP_DEFAULT_MULTS, AVWAP_BAND_PAIRS,
 };
-/// Band *lines* fade with distance from the vwap; the trader's colour keeps
-/// carrying the object, so these are alphas over `style.color`, not hues.
+/// Band *lines* fade with distance from the vwap: alphas over `style.color`, not hues.
 const BAND_LINE_ALPHA: [f32; AVWAP_BAND_PAIRS] = [0.55, 0.40, 0.30];
-/// Band fills as fractions of the style's own `fill_alpha`, so the existing
-/// fill slider governs the whole stack and three pairs never add up to paint.
+/// Band fills as fractions of the style's `fill_alpha`, so the fill slider governs the
+/// whole stack.
 const BAND_FILL_FRAC: [f32; AVWAP_BAND_PAIRS] = [1.0, 0.65, 0.40];
-/// Band line width relative to the vwap's own stroke: the hairline of an
-/// annotation — the bands frame, the vwap leads.
+/// Band line width relative to the vwap's own stroke: the bands frame, the vwap leads.
 const BAND_WIDTH_FRAC: f32 = 0.5;
 /// Thinnest a band line may be drawn, whatever the vwap's own stroke.
 const BAND_MIN_WIDTH_PX: f32 = 0.5;
-/// The anchor marker: a ring on the seed bar, a shade wider than the
-/// selection handles (3.5 px) so the two never blur into one blob.
+/// The anchor marker: a ring on the seed bar, wider than the selection handles (3.5 px)
+/// so the two never blur together.
 const ANCHOR_RADIUS_PX: f32 = 4.0;
 const ANCHOR_RING_PX: f32 = 1.5;
-/// A fresh anchored VWAP is a derived series, not a note: it opens in the
-/// palette's reserved cyan, heavier than the annotation hairline, and with
-/// enough fill for the one default band pair to actually read.
+/// A fresh anchored VWAP is a derived series: reserved cyan, heavier than the annotation
+/// hairline, with enough fill for the default band pair to read.
 const AVWAP_DEFAULT_COLOR: PremultipliedRgba = crate::palette::DRAW_CYAN;
 const AVWAP_DEFAULT_WIDTH_PX: f32 = 2.0;
 const AVWAP_DEFAULT_FILL_ALPHA: u8 = 24;
 
-/// The sources an anchored VWAP may average. Price-scaled only: a VWAP of
-/// delta or cvd would put a flow series on the price axis — the scale lie
-/// `SourceId::is_price_scaled` exists to prevent.
+/// The sources an anchored VWAP may average. Price-scaled only: a VWAP of delta or cvd
+/// would put a flow series on the price axis (see `SourceId::is_price_scaled`).
 pub const AVWAP_SOURCES: [SourceId; 7] = [
     SourceId::Open,
     SourceId::High,
@@ -75,8 +59,7 @@ pub const AVWAP_SOURCES: [SourceId; 7] = [
     SourceId::Ohlc4,
 ];
 
-/// The versioned on-disk shape of a saved preset — config only, never
-/// coordinates or cache.
+/// The versioned on-disk shape of a saved preset: config only, never coordinates or cache.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct AvwapPresetData {
     version: u32,
@@ -88,7 +71,6 @@ struct AvwapPresetData {
 
 #[derive(Debug, Clone)]
 pub struct AvwapPayload {
-    /// The price series the average weighs.
     pub source: SourceId,
     /// The σ-band pairs, nearest first.
     pub bands: [AvwapBand; AVWAP_BAND_PAIRS],
@@ -172,15 +154,11 @@ impl DrawingPayload for AvwapPayload {
             band.on = data.band_on[pair];
             band.mult = data.band_mult[pair];
         }
-        // The cache key carries source and bands, so the next refresh
-        // replays; nothing to invalidate by hand.
         true
     }
 }
 
-/// x of an absolute slot through the anchor's own position and the pane's
-/// bar width — a series tool's one-anchor version of the profile's affine
-/// two-anchor map.
+/// x of an absolute slot through the anchor's own position and the pane's bar width.
 fn slot_x(anchor_x: f32, anchor_bar: f32, px_per_bar: f32, slot: usize) -> f32 {
     #[allow(clippy::cast_precision_loss)]
     let bar = slot as f32;
@@ -211,8 +189,7 @@ fn visible_rows(
     lo..hi.max(lo)
 }
 
-/// Stroke a cached column as a polyline, breaking on `na` — the honest gap,
-/// never a bridge.
+/// Stroke a cached column as a polyline, breaking on `na`, never bridging.
 #[allow(clippy::too_many_arguments)]
 fn stroke_column(
     painter: &mut MarkScene,
@@ -246,8 +223,8 @@ fn stroke_column(
     }
 }
 
-/// Fill between a band pair's columns, one quad per adjacent slot where both
-/// rows have both values.
+/// Fill between a band pair's columns, one quad per adjacent slot where both rows have
+/// both values.
 #[allow(clippy::too_many_arguments)]
 fn fill_pair(
     painter: &mut MarkScene,
@@ -364,8 +341,7 @@ impl MarkTool for AnchoredVwapTool {
         {
             let range = visible_rows(&cache, anchor.x, anchor_bar, ctxt.px_per_bar, chart_rect);
             if !ctxt.halo {
-                // Fills behind everything, farthest pair first so the nearer,
-                // denser fills layer on top.
+                // Fills behind everything, farthest pair first so the nearer ones layer on top.
                 for pair in (0..AVWAP_BAND_PAIRS).rev() {
                     if !payload.bands[pair].on || style.fill_alpha == 0 {
                         continue;
@@ -423,15 +399,12 @@ impl MarkTool for AnchoredVwapTool {
             );
         }
 
-        // While selected, the shared anchor handle (same ring language, same
-        // point) is the one marker — two concentric rings half a pixel apart
-        // read as a smudge, not as an affordance.
+        // While selected, the shared anchor handle is the one marker: two concentric
+        // rings half a pixel apart read as a smudge.
         if !ctxt.halo && !ctxt.selected {
-            // The anchor marker: a ring on the bar that actually seeds the
-            // sums, at the average's own first value — not on the raw click.
-            // A click past the newest bar clamps to it, and the ring saying
-            // so is the honesty the marker owes. Falls back to the clicked
-            // point only while no cache exists yet.
+            // The ring sits on the bar that seeds the sums, at the average's first value,
+            // not on the raw click (a click past the newest bar clamps to it). Falls back to
+            // the clicked point while no cache exists.
             let marker = match (payload.cache.as_ref().map(AvwapCache::output), anchor_bar) {
                 (Some(cache), Some(anchor_bar))
                     if ctxt.px_per_bar > 0.0
@@ -482,9 +455,8 @@ fn hit_output(
         if anchor.distance_sq(position) <= radius_px * radius_px {
             return true;
         }
-        // Near the vwap line: resolve the bar under the pointer and compare
-        // against that slot's cached value (and its neighbours', so a steep
-        // segment is still grabbable between two centres).
+        // Near the vwap line: compare against the slot under the pointer and its
+        // neighbours', so a steep segment stays grabbable between two centres.
         let (Some(cache), Some(anchor_point)) = (cache, ctxt.anchors.first())
         else {
             return false;

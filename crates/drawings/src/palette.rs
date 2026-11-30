@@ -1,7 +1,5 @@
 //! The window theme's tokens a mark paints with, as the chart's own colour
-//! type. The window's theme owns every one of them; `app` pins each copy
-//! here to its token with a test, so a theme change that forgets this file
-//! fails rather than leaving a mark in last season's colour.
+//! type; `app` pins each copy to its token with a test.
 
 use quantick_chart::style::PremultipliedRgba;
 

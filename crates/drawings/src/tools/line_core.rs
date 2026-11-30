@@ -1,11 +1,6 @@
-//! The geometry every straight-line tool shares.
-//!
-//! Trend line, ray, extended line, horizontal ray, vertical line and arrow
-//! are one shape with two questions attached: how far does it run past its
-//! anchors, and does it end in a head. Keeping that in one place means the
-//! seven tools in the Lines family are seven declarations, not seven
-//! copies of the same segment maths — and a fix to the hit-test fixes all
-//! of them at once.
+//! The geometry every straight-line tool shares: trend line, ray, extended line,
+//! horizontal ray, vertical line and arrow differ only in how far they run past their
+//! anchors and whether they end in a head, so the segment maths and hit-test live here once.
 
 use crate::icons;
 use crate::{MarkScene, Px, PxRect, pos2, vec2};
@@ -15,13 +10,9 @@ use super::{
     level_with,
 };
 
-/// The one level a single-anchor horizontal object names, for the price axis
-/// to tag — [`super::MarkTool::axis_levels`]'s answer for the two tools
-/// whose whole meaning is a price.
-///
-/// Shared for the same reason the segment maths is: "this object is one price"
-/// is one rule, and a horizontal line and a horizontal ray that answered it
-/// separately would be free to tag different pixels for the same anchor.
+/// The one level a single-anchor horizontal object names, for the price axis to tag
+/// ([`super::MarkTool::axis_levels`]). Shared so a horizontal line and ray tag the same
+/// pixel for the same anchor.
 pub(super) fn single_level(points: &[Px]) -> AxisLevels {
     points
         .first()
@@ -29,13 +20,9 @@ pub(super) fn single_level(points: &[Px]) -> AxisLevels {
         .map_or_else(AxisLevels::new, |point| AxisLevels::from_elem(point.y, 1))
 }
 
-/// The far end of a two-point line while the trader holds Shift: level with
-/// the end it started from, and still free to slide along the tape.
-///
-/// Shared here rather than written out per tool, because "a line held level"
-/// is one rule and every tool built on this core wants the same one. A tool
-/// adopts it by forwarding its shaping port to this and nothing else, which
-/// is what keeps the gesture meaning the same thing everywhere it exists.
+/// The far end of a two-point line while the trader holds Shift: level with the end it
+/// started from, still free to slide along the tape. Shared so the gesture means the same
+/// on every tool built on this core.
 pub(super) fn levelled_far_end(placed: &[Px], cursor: Px, constrain: Constrain) -> Px {
     match (placed, constrain) {
         ([start], Constrain::Level) => level_with(*start, cursor),
@@ -43,8 +30,8 @@ pub(super) fn levelled_far_end(placed: &[Px], cursor: Px, constrain: Constrain) 
     }
 }
 
-/// The one rail family every straight-line tool declares. Shared here so
-/// the members cannot drift apart on the title or the pre-arm icon.
+/// The one rail family every straight-line tool declares, shared so the members cannot
+/// drift apart on the title or the pre-arm icon.
 pub(crate) const LINES_FAMILY: ToolFamily = ToolFamily {
     id: "lines",
     title: "Lines",
@@ -61,8 +48,7 @@ pub(super) enum Extend {
     None,
     /// A ray: past the second anchor to the chart edge.
     Forward,
-    /// A ray the other way: past the first anchor to the chart edge. Not a
-    /// tool of its own — the channel's "extend left" is expressed with it.
+    /// A ray the other way, past the first anchor; used by the channel's "extend left".
     Backward,
     /// An infinite line: past both anchors to the chart edge.
     Both,
@@ -75,11 +61,8 @@ const ARROWHEAD_MIN_PX: f32 = 8.0;
 /// Half-angle of the arrowhead, in radians (~24°).
 const ARROWHEAD_HALF_ANGLE: f32 = 0.42;
 
-/// The largest step from `origin` along `dir` that stays inside `rect`.
-///
-/// `dir` need not be normalised. A direction with no component on an axis
-/// simply never bounds `t` on it; a line that cannot reach any edge (a zero
-/// direction) stays at its origin rather than running to infinity.
+/// The largest step from `origin` along `dir` that stays inside `rect`. `dir` need not be
+/// normalised; a zero direction stays at its origin rather than running to infinity.
 fn edge_step(origin: Px, dir: Px, rect: PxRect) -> f32 {
     const EPSILON: f32 = 1e-4;
     let mut step = f32::INFINITY;
@@ -96,9 +79,8 @@ fn edge_step(origin: Px, dir: Px, rect: PxRect) -> f32 {
     if step.is_finite() { step.max(0.0) } else { 0.0 }
 }
 
-/// The two screen points a line with this extension actually runs between.
-/// `None` while the draft still has fewer than two anchors, or when both
-/// anchors landed on the same pixel (nothing to draw a direction from).
+/// The two screen points a line with this extension runs between. `None` with fewer than
+/// two anchors, or when both land on the same pixel.
 pub(super) fn line_ends(chart_rect: PxRect, points: &[Px], extend: Extend) -> Option<(Px, Px)> {
     let (&start, &end) = match points {
         [start, end, ..] => (start, end),
@@ -121,10 +103,8 @@ pub(super) fn line_ends(chart_rect: PxRect, points: &[Px], extend: Extend) -> Op
     Some((tail, head))
 }
 
-/// Paint a straight line, optionally ending in an arrowhead at `points[1]`.
-///
-/// The head is skipped on the halo pass: a halo is a widened copy of the
-/// stroke, and painting the head twice would blunt it into a blob.
+/// Paint a straight line, optionally ending in an arrowhead at `points[1]`. The head is
+/// skipped on the halo pass, where a widened copy would blunt it.
 pub(super) fn paint_line(
     painter: &mut MarkScene,
     chart_rect: PxRect,
@@ -168,8 +148,7 @@ pub(super) fn hit_line(
         .is_some_and(|(tail, head)| distance_to_segment(position, tail, head) <= radius_px)
 }
 
-/// A single-anchor line running across the whole chart on one axis.
-/// Horizontal line and vertical line differ only in which axis they pin.
+/// A single-anchor line across the whole chart on one axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Axis {
     Horizontal,
@@ -203,8 +182,8 @@ pub(super) fn paint_axis(
     }
 }
 
-/// Shared hit-test for the single-anchor axis lines. The cross-axis bound
-/// keeps a line selectable only where it is actually painted.
+/// Shared hit-test for the single-anchor axis lines; the cross-axis bound keeps a line
+/// selectable only where it is painted.
 pub(super) fn hit_axis(
     chart_rect: PxRect,
     points: &[Px],

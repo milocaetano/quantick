@@ -1,8 +1,5 @@
-//! Convert recorded MT5 order-flow NDJSON into quantick replay sessions.
-//!
-//! The recorders used around the desk write one JSON object per line, mixing
-//! `tick` and `book_update` events. This turns the trade prints into the folder
-//! layout the chart's Market Replay reads:
+//! Convert recorded MT5 order-flow NDJSON (one JSON object per line, `tick` and
+//! `book_update` events) into the replay folder layout:
 //!
 //! ```text
 //! cargo run -p quantick-replay --example import_mt5_ndjson -- \
@@ -21,25 +18,16 @@
 //! --timezone <offset>      override the offset the rows are written in
 //! ```
 //!
-//! # What it does with an inferred aggressor
+//! The default side policy reads the aggressor from the print against the
+//! recorded bid/ask, falling back to the tick rule without a quote (MT5 flags are
+//! broker-dependent). The policy is written to `# side_source=`, and the run
+//! reports how often each rule decided and disagreed with the broker's flags.
 //!
-//! MT5 tick flags are broker-dependent, so the default policy reads the side
-//! from the print's position against the recorded bid/ask and falls back to the
-//! tick rule when there is no quote. Whichever policy runs is written into the
-//! session's `# side_source=` line, and the run prints how often each rule
-//! decided — including how often it disagreed with the broker's own flags.
+//! These recordings stamp trades to the second. `--spread-within-second` spreads
+//! each second's prints evenly for smoother playback; those times are made up,
+//! so the session is marked `# time_resolution=1s_interpolated`.
 //!
-//! # About the one-second timestamps
-//!
-//! These recordings stamp trades to the second. Replay therefore delivers a
-//! whole second of prints at once, which is honest but visibly stepped.
-//! `--spread-within-second` distributes the prints of each second evenly across
-//! it for smoother playback; because those sub-second times are made up, the
-//! session is marked `# time_resolution=1s_interpolated` and the chart says so.
-//!
-//! Every diagnostic line is a single JSON object with an `event_code`, so a
-//! person with `jq` — or an AI reading the log — can follow the run without
-//! scraping prose.
+//! Every diagnostic line is a single JSON object with an `event_code`.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead as _, BufWriter, Write as _};
@@ -58,7 +46,6 @@ const TICK_FLAG_BUY: u64 = 32;
 /// MQL5 tick flag: a seller-initiated trade, per the broker.
 const TICK_FLAG_SELL: u64 = 64;
 
-/// How the aggressor side is decided.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SidePolicy {
     /// Compare the print against the recorded bid/ask; tick rule as fallback.
@@ -88,7 +75,6 @@ impl SidePolicy {
     }
 }
 
-/// Emit one structured diagnostic line to stderr.
 macro_rules! emit {
     ($code:expr $(, $key:ident = $value:expr)* $(,)?) => {{
         let mut fields = serde_json::Map::new();
@@ -98,7 +84,6 @@ macro_rules! emit {
     }};
 }
 
-/// One converted print, before it is written out.
 struct Row {
     timestamp_ms: i64,
     price: Decimal,
@@ -107,9 +92,8 @@ struct Row {
     quote: Option<Quote>,
 }
 
-/// The prints of one instrument-day, with the recordings they came from. The
-/// provenance is per session, not per run: a session must name the file it was
-/// actually built from, even when one command converts several recordings.
+/// The prints of one instrument-day, with the recordings they came from:
+/// provenance is per session, even when one command converts several files.
 #[derive(Default)]
 struct SessionRows {
     rows: Vec<Row>,
@@ -546,8 +530,8 @@ fn write_session(
         side_source: policy.label().to_string(),
         source: Some(source.to_string()),
     });
-    // The resolution line goes above the column header, where the reader keeps
-    // metadata; splice it in rather than re-implementing the writer.
+    // The resolution line goes above the column header; splice it in rather
+    // than re-implementing the writer.
     let resolution = if interpolated {
         "1s_interpolated"
     } else {
@@ -589,8 +573,7 @@ fn write_session(
 /// wrote instead of round-tripping through a float twice.
 fn number(value: Option<&Value>) -> Option<Decimal> {
     let value = value?;
-    // Trailing zeros carry no information here and would show up in every
-    // written row ("182035.0"), so the digits are normalised once on the way in.
+    // Normalised once on the way in so rows do not read "182035.0".
     if let Some(text) = value.as_str() {
         return Decimal::from_str(text).ok().map(|d| d.normalize());
     }

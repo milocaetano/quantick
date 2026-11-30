@@ -29,14 +29,11 @@ impl MarkTool for TrendLine {
     fn required_points(&self) -> usize {
         2
     }
-    /// Advertised on the step it applies to, beside the cursor, while the
-    /// hand is already doing the gesture — a modifier nobody is told about is
-    /// a modifier nobody uses.
+    /// Advertised on the step it applies to, beside the cursor.
     fn placement_hint(&self, placed: usize) -> Option<&'static str> {
         (placed == 1).then_some("Drag out the line - hold Shift to keep it level")
     }
-    /// Shift lays the far end at the price the near end is on: a level the
-    /// trader drew *as* a line, rather than a level that is nearly one.
+    /// Shift lays the far end at the near end's price.
     fn pending_anchor(
         &self,
         placed: &[Px],

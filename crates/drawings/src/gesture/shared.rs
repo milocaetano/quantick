@@ -1,19 +1,8 @@
-//! Marks shared between the panes of one tab: the contract the tab carries
-//! between them, and the pane's side of it.
-//!
-//! The two panes cut the same trades into different bars, so a bar index means
-//! nothing across them; the market timestamp each anchor captured at placement
-//! is the only coordinate they share (`docs/ux/drawing-tools-2026-08.md` §D7).
-//! Everything here speaks in market time and price: `reproject` reads a foreign
-//! mark into this pane's slots, `shared_scenes` paints it, `shared_pick_in`
-//! and `PaneGestures::interact_shared` let the trader take hold of it here, and
-//! [`SharedMarksMut::apply_edit`] lands the edit back on the pane that owns the
-//! object. Gesture updates live in `pointer`; this module keeps the
-//! shared contract, projection and destination-store adapter.
-//!
-//! The read side runs on the last frame's geometry, which the window lends
-//! out; the write side is [`SharedMarksMut`], the owning pane's store beside
-//! the projection its instants resolve through. Neither holds the pane.
+//! Marks shared between the panes of one tab. Two panes cut the same trades
+//! into different bars, so the only shared coordinate is each anchor's market
+//! timestamp (`docs/ux/drawing-tools-2026-08.md` §D7): everything here speaks
+//! market time and price. The read side runs on the last frame's geometry; the
+//! write side is [`SharedMarksMut`], which lands an edit on the owning pane.
 
 use quantick_workspace::layout_document::LayoutId;
 use smallvec::SmallVec;
@@ -34,20 +23,13 @@ use crate::{
 #[path = "shared_tests.rs"]
 mod shared_tests;
 
-/// What a pane resolved on *another* pane's shared marks this frame.
-///
-/// Said in market time and price, because those are the only coordinates two
-/// panes of a tab agree on — a bar index means nothing across two cuts of the
-/// same tape (`docs/ux/drawing-tools-2026-08.md` §D7). The pane that holds the
-/// object turns them back into its own bar space, so the trader edits the one
-/// object rather than a copy of it.
+/// What a pane resolved on *another* pane's shared marks this frame, in market
+/// time and price; the owning pane turns them back into its own bar space.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SharedEdit {
-    /// Take the selection, without moving anything.
     Select(usize),
-    /// Put one anchor at this instant and price. `time_projected`: the
-    /// other chart projected the instant ([`ChartPoint::time_projected`]),
-    /// and the anchor says so here too.
+    /// Put one anchor at this instant and price. `time_projected`: the other
+    /// chart projected the instant, and the anchor says so here too.
     MoveAnchor {
         index: usize,
         anchor: usize,
@@ -69,32 +51,20 @@ pub enum SharedEdit {
 /// A shared mark under the pointer, as the tab resolved it for one pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SharedPick {
-    /// Which pane's store holds it, as a [`PaneIndex`].
-    ///
-    /// Explicit rather than "the other pane": with a context stack beside the
-    /// flow pane there is more than one other, and a mark shared across three
-    /// panes has two panes mirroring it. An edit that guessed its owner would
-    /// land on whichever chart the guess named.
+    /// Which pane's store holds it. Explicit: with a context stack there is
+    /// more than one "other pane".
     pub owner: PaneIndex,
     /// Its index in the owning pane's store.
     pub index: usize,
     /// Which handle was grabbed, or `None` for the body.
     pub anchor: Option<usize>,
-    /// Locked geometry refuses to move, exactly as it does on its own pane.
     pub locked: bool,
-    /// The object's own magnet, which snaps its drag here as on its own pane:
-    /// [`crate::Drawing::own_magnet`], so a tool that snaps by its
-    /// own rule carries none. Read at the press and held for the gesture
-    /// (`shared_drag_magnet`): the pick under a moving pointer is not the
-    /// held mark, and this pane cannot read the owner's store mid-drag. The
-    /// switch cannot move under the hand anyway — the context bar stands
-    /// down while a drag runs — and a scripted flip lands from the next press.
+    /// [`crate::Drawing::own_magnet`], read at the press and held for the
+    /// gesture (`shared_drag_magnet`): this pane cannot read the owner's store
+    /// mid-drag.
     pub magnet: bool,
-    /// The object's tool's snap ([`crate::DrawingTool::anchor_snap`]), so
-    /// the magnet reads the same candidates here as on its own pane: a level
-    /// ([`AnchorSnap::VisibleLevels`]) takes any visible candle's print on
-    /// this chart too. Every other tool keeps the candle under the pointer.
-    /// Held for the gesture with [`Self::magnet`].
+    /// The tool's snap ([`crate::DrawingTool::anchor_snap`]), so the magnet
+    /// reads the same candidates as on its own pane. Held with [`Self::magnet`].
     pub snap: AnchorSnap,
 }
 
@@ -116,13 +86,10 @@ impl SharedPick {
 }
 
 /// The side holding a tab's drawing selection, which is not always the
-/// `focused` one. A shared mark can be taken from any chart it appears on
-/// and stays in the store of the pane it was drawn on, so the inspector, the
-/// keyboard and the object manager follow the *object*, not the pane under
-/// the pointer: selecting a level on a context chart and pressing Delete
-/// deletes that level, wherever it lives. One pane holds a selection at a
-/// time (the tab drops the taker's on [`SharedEdit::Select`]), so `focused`
-/// is asked first, then the first other of `sides` that `holds` one.
+/// `focused` one: inspector, keyboard and object manager follow the *object*.
+/// One pane holds a selection at a time (the tab drops the taker's on
+/// [`SharedEdit::Select`]), so `focused` is asked first, then the first other
+/// of `sides` that `holds` one.
 pub fn selection_side<S: Copy + PartialEq>(
     focused: S,
     sides: impl IntoIterator<Item = S>,
@@ -135,19 +102,13 @@ pub fn selection_side<S: Copy + PartialEq>(
     others.find(|side| holds(*side)).unwrap_or(focused)
 }
 
-/// What a pane did to another pane's marks in one frame.
-///
-/// The gesture flags bracket the edits so a whole drag lands on the owning
-/// store as one undo entry — the same coalescing a drag on the object's own
-/// chart gets, because it is the same gesture on the same object.
+/// What a pane did to another pane's marks in one frame. The gesture flags
+/// bracket the edits so a whole drag lands on the owning store as one undo
+/// entry.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct SharedInteraction {
-    /// The pane whose store this lands on.
-    ///
-    /// Carried rather than recomputed: a drag outlives the pick that started
-    /// it — `commit_gesture` fires on release, by which time the pointer may
-    /// be nowhere near the mark — so the owner is remembered with the gesture
-    /// or it is lost exactly when it is needed.
+    /// The pane whose store this lands on. Carried with the gesture: by the
+    /// release (`commit_gesture`) the pointer may be nowhere near the mark.
     pub owner: Option<PaneIndex>,
     pub edit: Option<SharedEdit>,
     pub begin_gesture: bool,
@@ -156,24 +117,13 @@ pub struct SharedInteraction {
 
 /// What the pointer is doing this frame, as the shared-mark handler needs it.
 pub struct SharedPointer {
-    /// Where it is, wherever that is. The band below decides what counts.
     pub position: Option<Px>,
-    /// The band drawings live in on this pane, this frame.
-    ///
-    /// A press must land inside it. A drag already running is *clamped* into
-    /// it instead, exactly as a drag on this pane's own marks is: the canvas
-    /// narrows by the inspector's width on the very frame a press opens it
-    /// (§D8), and a gesture that stopped whenever the pointer left the
-    /// shrunken pane would die on the frame it was born.
+    /// The band drawings live in on this pane, this frame. A press must land
+    /// inside it; a running drag is clamped into it instead, since the canvas
+    /// narrows by the inspector on the frame a press opens it (§D8).
     pub area: PxRect,
-    /// Whether floating chrome — the inspector, the manager, a flyout — is
-    /// under it right now.
-    ///
-    /// Read at press time only, like every other pointer path here:
-    /// continuity, not priority. A drag that started on the canvas keeps
-    /// running while the pointer crosses a panel, which matters most here of
-    /// all — the press that selects a mark is what *opens* the inspector, and
-    /// the inspector opens over the chart the mark is on.
+    /// Whether floating chrome is under the pointer. Read at press time only:
+    /// a drag that started on the canvas keeps running across a panel.
     pub over_chrome: bool,
     pub pressed: bool,
     pub down: bool,
@@ -184,11 +134,7 @@ pub struct SharedPointer {
 }
 
 /// Where a pane sits in its tab: `0` is the flow pane, `1..` the context
-/// stack, top to bottom.
-///
-/// An address, never a position on screen — the context stack is drawn left of
-/// the flow pane, and a reader who took this for a left-to-right order would
-/// mirror every edit.
+/// stack, top to bottom. An address, not a left-to-right screen order.
 pub type PaneIndex = usize;
 
 /// A gesture a pane is running on another pane's mark.
@@ -214,26 +160,16 @@ impl SharedDrag {
 #[derive(Clone, Copy)]
 pub struct SharedSource<'a> {
     pub drawings: &'a Marks,
-    /// The object living on the source pane whose words are being typed.
-    /// Left hardcoded, a shared note being typed kept painting its old words
-    /// on the companion chart — the same double render the editor stands the
-    /// original down to avoid.
+    /// The object on the source pane whose words are being typed, so the
+    /// mirror does not paint its old words.
     pub content_editing: Option<usize>,
 }
 
 impl DrawingProjection<'_> {
-    /// What a pointer at `pos` grabs among `source`'s shared marks in `band`
-    /// (the band the pointer is in): a handle anywhere first, then the
-    /// topmost body — the same order, and the same primitives, this pane
-    /// uses on its own objects. Only marks this pane, showing layout
-    /// `viewer`, shows ([`Marks::lent_to`]).
-    ///
-    /// The window runs it on the projection cached by the last frame, which
-    /// is the geometry the trader was looking at when they pressed (§D8: no
-    /// gesture re-measures a world it moved).
-    ///
-    /// Per-frame cost: nothing until a mark is actually shared, and bounded by
-    /// the handful of objects on the chart when one is.
+    /// What a pointer at `pos` grabs among `source`'s shared marks in `band`:
+    /// a handle anywhere first, then the topmost body, as on own objects. Only
+    /// marks this pane, showing layout `viewer`, shows ([`Marks::lent_to`]).
+    /// Runs on the last frame's cached projection (§D8).
     #[must_use]
     pub fn shared_pick_in(
         &self,
@@ -271,13 +207,8 @@ impl DrawingProjection<'_> {
                 // A hit test sets no label.
                 text: &UNMEASURED,
             };
-            // Handle drags cross the pane boundary as "move anchor N", so a
-            // tool whose handles are not its anchors — a channel's rail
-            // handles move anchors they do not sit on — offers none on the
-            // mirror. The mark still selects and still moves as a whole
-            // there; reshaping it happens on the chart it was drawn on. An
-            // invisible grab point on the mirror would be worse than an
-            // absent one: the ring the trader sees is the ring they get.
+            // Handle drags cross panes as "move anchor N", so a tool whose
+            // handles are not its anchors offers none on the mirror.
             if let Some(anchor) = drawing.tool.hit_shared_handle(
                 band.rect,
                 &points,
@@ -292,9 +223,7 @@ impl DrawingProjection<'_> {
                     .tool
                     .hit_test(band.rect, &points, pos, DRAWING_SELECT_RADIUS_PX, &ctxt)
             {
-                // A locked mark's fill is no grip on the mirror either: only
-                // its strokes take the press, or a locked zone mirrored across
-                // the pane would hold every press on the chart.
+                // A locked mark's fill is no grip on the mirror: only strokes.
                 if !drawing.locked
                     || super::projection::strokes_hit(drawing, band.rect, &points, pos, &mut ctxt)
                 {
@@ -306,23 +235,10 @@ impl DrawingProjection<'_> {
     }
 
     /// The scenes of the shared drawings that live on `source`, re-expressed
-    /// on this pane (`docs/ux/drawing-tools-2026-08.md` §D7), each handed to
+    /// on this pane through its own `slot_at_time` (§D7), each handed to
     /// `paint` with the band rect it clips to: the ones this pane, showing
-    /// layout `viewer`, shows ([`Marks::lent_to`]).
-    ///
-    /// The two panes cut the same trades into different bars, so a bar index
-    /// means nothing across them — the market timestamp each anchor captured
-    /// at placement is the only coordinate they share. Every anchor goes back
-    /// through this pane's own `slot_at_time`.
-    ///
-    /// Read-only here, on purpose: selection, dragging and the inspector
-    /// belong to the pane the object was drawn on. A mark that could be
-    /// grabbed in two places would be two versions of one object, which is
-    /// exactly the confusion sharing exists to remove.
-    ///
-    /// Per-frame cost: nothing at all until a drawing is actually shared —
-    /// the loop below runs over `source.drawings` and does nothing for the
-    /// `ThisChart` default every object opens with.
+    /// layout `viewer`, shows ([`Marks::lent_to`]). Costs nothing until a
+    /// drawing is actually shared.
     pub fn shared_scenes(
         &self,
         (source, viewer): (SharedSource<'_>, Option<LayoutId>),
@@ -335,24 +251,15 @@ impl DrawingProjection<'_> {
             let Some((anchors, clamped)) = self.reproject(drawing) else {
                 continue;
             };
-            // A clamped anchor is an honest half-truth: the object really is
-            // off the end of this pane's series, and it says so by fading
-            // rather than by pretending to sit on the edge bar. Its prices are
-            // still exact, so a zone keeps its fill — the same fade the owning
-            // pane paints an off-series mark with.
+            // A clamped anchor is off the end of this pane's series: fade it
+            // rather than pretend it sits on the edge bar.
             let style = if clamped {
                 faded_style(drawing.style)
             } else {
                 drawing.style
             };
-            // A value is portable only inside the same value space. The x half
-            // crosses through market time, but a CVD level means nothing on a
-            // price axis — so a band drawing appears on this pane only where
-            // the same indicator does, and nowhere else. Refused by
-            // construction, not by a warning the trader could ignore.
-            //
-            // A time-only object is the case where sharing is most obviously
-            // right: one instant, marked through every band of both charts.
+            // A value is portable only inside the same value space: a band
+            // drawing appears here only where the same indicator does.
             for (band_index, band) in bands.iter().enumerate() {
                 if !band::drawing_in_band(drawing, band) {
                     continue;
@@ -360,16 +267,13 @@ impl DrawingProjection<'_> {
                 let Some(scale) = band.scale else {
                     continue;
                 };
-                // Stack-allocated: this is a per-frame path, and every shipped
-                // tool has at most three anchors, so the heap is never touched.
+                // Stack-allocated: per-frame path, at most three anchors.
                 let points: SmallVec<[Px; 4]> = anchors
                     .iter()
                     .map(|anchor| self.drawing_screen_point(*anchor, history_right, total, &scale))
                     .collect();
-                // A mark selected here shows it here. The trader can take and
-                // move it from this pane (`PaneGestures::interact_shared`),
-                // and a selection that painted only on the other chart would
-                // leave the gesture with no visible subject.
+                // A mark selected here shows it here: it can be moved from this
+                // pane (`PaneGestures::interact_shared`).
                 let selected = source.drawings.selected_id() == Some(drawing.id);
                 let ctxt = DrawContext {
                     appearance,
@@ -382,29 +286,16 @@ impl DrawingProjection<'_> {
                     style,
                     selected,
                     halo: false,
-                    // The object lives on `source`, so that is the pane that
-                    // knows whether its words are in an editor right now.
                     content_editing: source.content_editing == Some(index),
                     text,
                 };
-                // Both halves, so a shared object is the same object on both
-                // charts. A tool whose body lives in the background pass —
-                // the volume profile's histogram — would otherwise cross to
-                // the companion pane as two edge lines and a level, with the
-                // volume shape the trader shared missing entirely.
-                //
-                // The mirrored copy paints over the candles rather than under
-                // them: this pass runs after the host pane's own candles are
-                // down, and reaching under them would mean carving a third
-                // time on the far pane's geometry. A shared mark is a
-                // reference to something living on another chart, and reading
-                // as one is the honest outcome.
+                // Both halves, so a profile's histogram crosses too. The mirror
+                // paints both over the candles: this pass runs after them.
                 let mut scene = MarkScene::default();
                 drawing
                     .tool
                     .paint_under(&mut scene, band.rect, style, &points, &ctxt);
-                // Locked geometry shows no handles on either chart: they would
-                // advertise a drag that is refused.
+                // Locked geometry shows no handles: its drag is refused.
                 drawing.tool.paint(
                     &mut scene,
                     band.rect,
@@ -424,9 +315,8 @@ impl DrawingProjection<'_> {
 }
 
 impl DrawingProjection<'_> {
-    /// Re-express a foreign drawing's anchors in this pane's bar space.
-    /// Returns the anchors and whether any of them had to be clamped to the
-    /// end of this pane's series.
+    /// Re-express a foreign drawing's anchors in this pane's bar space, and
+    /// whether any had to be clamped to an end of this pane's series.
     fn reproject(&self, drawing: &Mark) -> Option<(SmallVec<[ChartPoint; 4]>, bool)> {
         let slots = self.series.slots();
         if slots == 0 {
@@ -438,21 +328,14 @@ impl DrawingProjection<'_> {
             let time = point.time_ms?;
             let slot = match self.series.slot_at_time(time) {
                 Some(slot) => slot.min(slots - 1),
-                // Before this pane's first bar: the series does not reach
-                // back that far, so the anchor sits on the oldest bar and is
-                // marked as clamped.
+                // Before this pane's first bar: clamped to the oldest.
                 None => {
                     clamped = true;
                     0
                 }
             };
-            // A time chart can also place an instant *past* its newest bar,
-            // on the same fixed interval its bars already run on — which is
-            // where a trend line pointing into the future belongs. Without
-            // this the future end of a shared line would pile up on the right
-            // edge instead of running on. A time projected past the newest bar
-            // of a tick, volume or renko chart runs on at this pane's pace, as
-            // on its own: pinned and faded here, it would jump under the hand.
+            // An instant past the newest bar runs on: a time chart on its fixed
+            // interval, a projected time on this pane's pace, as on its own.
             let projected = point.time_projected;
             let projected = projected.then(|| self.series.projected_slot_at_time(time));
             let future = self.series.future_slot_at_time(time);
@@ -463,14 +346,9 @@ impl DrawingProjection<'_> {
                 });
                 continue;
             }
-            // The other clamp: a time past the end of this pane's series
-            // lands on the newest slot because `slot_at_time` cannot go
-            // further than the tape has. Only a *closed* bar can prove that,
-            // by having ended before the anchor's instant — a time inside the
-            // forming bar is simply now, and fading it would be a lie in the
-            // other direction. On any older slot the instant merely fell in
-            // the quiet between that bar's last print and the next bar's
-            // first, which is inside the series, not off its end.
+            // Past the end of the series: clamped only when the newest slot
+            // is a *closed* bar that ended before the instant. A time inside
+            // the forming bar is now; on an older slot it fell between bars.
             clamped |= slot == slots - 1
                 && self
                     .series
@@ -494,22 +372,16 @@ pub struct SharedMarksMut<'a> {
 }
 
 impl SharedMarksMut<'_> {
-    /// Name every anchor of the mark at `index` its market time as the
-    /// trader's hand would after a move (`PaneSeriesRead::stamp`): exact on
-    /// a bar or a time chart's clock, projected past the newest bar of a
-    /// chart that does not cut by time. What an edit made without this
-    /// pane's series (a width set by a call) settles through.
+    /// Name every anchor of the mark at `index` its market time as a move
+    /// would (`PaneSeriesRead::stamp`). What an edit made without this pane's
+    /// series (a width set by a call) settles through.
     pub fn restamp(self, index: usize) {
         let series = self.projection.series;
         self.drawings.restamp(index, |point| series.stamp(point));
     }
 
     /// Apply an edit another pane of this tab made to one of this pane's
-    /// shared marks, back in this pane's own bar space.
-    ///
-    /// The instants arrive as they were read off the other chart and are
-    /// resolved here, which is what makes the two views one object rather than
-    /// two copies of one.
+    /// shared marks; its instants are resolved in this pane's bar space.
     pub fn apply_edit(self, edit: SharedEdit) {
         match edit {
             SharedEdit::Select(index) => self.drawings.select(Some(index)),
@@ -539,19 +411,10 @@ impl SharedMarksMut<'_> {
         }
     }
 
-    /// Move a whole shared object by an amount of market time and price.
-    ///
-    /// Time, not bars: the two panes cut the tape differently, so the same
-    /// drag is a different number of bars on each — and market time is what
-    /// both of them mean by it.
-    ///
-    /// Resolved in full before anything is written. A drag that would put part
-    /// of the object where this pane's series cannot reach moves nothing at
-    /// all, rather than leaving a shape with one end on a bar and the other on
-    /// an instant that has none.
-    ///
-    /// A projected time stays projected, and a projected delta makes the
-    /// anchors it moves projected: a guess is never saved as exact.
+    /// Move a whole shared object by an amount of market time (not bars) and
+    /// price. Resolved in full before anything is written: if any anchor lands
+    /// where this pane's series cannot reach, nothing moves. A projected time
+    /// or delta makes the moved anchors projected: a guess is never exact.
     fn translate(self, index: usize, delta_ms: i64, delta_price: f64, projected: bool) {
         let Some(drawing) = self.drawings.items().get(index) else {
             return;
@@ -579,9 +442,8 @@ impl SharedMarksMut<'_> {
     }
 }
 
-/// The pointer's side of a gesture on another pane's mark: pressing takes it,
-/// travel past the drag threshold moves it in market time and price, and the
-/// release commits it on the pane that owns it.
+/// The pointer's side of a gesture on another pane's mark: the press takes it,
+/// travel past the drag threshold moves it, the release commits it.
 impl PaneGestures {
     pub(super) fn interact_shared(
         &mut self,
@@ -643,8 +505,7 @@ impl PaneGestures {
                 .filter(|position| pointer.area.contains(*position))
                 .zip(shared_pick)
         {
-            // Selecting is not moving (§D9): the press takes the object
-            // whether or not the drag that may follow is allowed.
+            // Selecting is not moving (§D9).
             outcome.shared.owner = Some(pick.owner);
             outcome.shared.edit = Some(SharedEdit::Select(pick.index));
             // A locked mark is selected, never held: its drag pans the chart.
@@ -698,8 +559,7 @@ impl PaneGestures {
         let Some(time_ms) = mark.time_ms else {
             return;
         };
-        // Every edit this gesture emits belongs to the pane the gesture took
-        // hold of, whatever the pointer is over now.
+        // Every edit belongs to the pane the gesture took hold of.
         outcome.shared.owner = self.shared_drag_owner;
         match self.shared_drag {
             SharedDrag::Anchor { index, anchor } => {
@@ -730,10 +590,9 @@ impl PaneGestures {
     }
 }
 
-/// The gesture a press on a mirrored object starts. A magnetic mark has one
-/// anchor, and a drag of its body hangs it from the bar under the hand, as
-/// its own pane does — a translate would carry its offset from the old
-/// bar's extreme onto the new one.
+/// The gesture a press on a mirrored object starts. A magnetic bar-extreme
+/// mark's body drag moves its one anchor, as on its own pane: a translate
+/// would carry its offset from the old bar's extreme onto the new one.
 pub(super) fn shared_drag_of(pick: &SharedPick, magnet: bool) -> SharedDrag {
     let index = pick.index;
     match pick.anchor {
@@ -775,8 +634,7 @@ fn shared_hover_cursor(
     pointer: &SharedPointer,
     shared_pick: Option<SharedPick>,
 ) -> Option<GestureCursor> {
-    // Hover feedback, so a mirrored mark does not feel deader than the
-    // object it is: the same three cursors its own pane shows.
+    // The same hover cursors the mark's own pane shows.
     if !pointer.over_chrome
         && pointer
             .position

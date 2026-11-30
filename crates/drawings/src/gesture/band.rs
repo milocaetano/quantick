@@ -1,10 +1,7 @@
-//! A band: one value axis of one chart pane, as the gestures read it.
-//!
-//! The window carves a pane into bands each frame (the candles' price band,
-//! plus one per expanded indicator pane); drawings are placed, projected,
-//! picked and painted band by band, so a CVD level is a CVD level everywhere
-//! it is touched. A band's drawings and its curve project through the *same*
-//! `PriceScale`, built from the range the renderer actually drew.
+//! A band: one value axis of one chart pane, as the gestures read it. The
+//! window carves a pane into bands each frame (price, plus one per expanded
+//! indicator pane); drawings are placed, picked and painted band by band,
+//! through the same `PriceScale` the band's curve was drawn with.
 
 use std::sync::Arc;
 
@@ -18,8 +15,7 @@ use crate::{DrawingBand, PaneKey, Px, PxRect, ValueUnit};
 /// Most bands a chart pane can carry: the candles plus every indicator pane.
 pub const MAX_BANDS: usize = 1 + MAX_PANES;
 
-/// The carve's own container. Inline for every real chart, so a per-frame
-/// carve never touches the heap for the bands themselves.
+/// Inline for every real chart, so a per-frame carve never allocates.
 pub type Bands = SmallVec<[Band; MAX_BANDS]>;
 
 /// One value axis of one chart pane.
@@ -29,44 +25,34 @@ pub struct Band {
     /// The drawable rows: the band's own height, x-clipped at the live lane.
     pub rect: PxRect,
     /// The scale this band's curve was drawn with. `None` while the band has
-    /// nothing to project against, which is exactly when it refuses.
+    /// nothing to project against.
     pub scale: Option<PriceScale>,
-    /// What the band is called, for readouts and the inspector title.
-    ///
-    /// Shared, not cloned: the label is stable data and the carve runs twice
-    /// per pane per frame (input pass and draw pass).
+    /// For readouts and the inspector title; shared, since the carve runs
+    /// twice per pane per frame.
     pub label: Arc<str>,
     /// Why the band refuses an anchor right now, if it does.
     pub refusal: Option<&'static str>,
 }
 
 impl Band {
-    /// Whether an anchor may be placed here at all.
     #[must_use]
     pub fn drawable(&self) -> bool {
         self.refusal.is_none() && self.scale.is_some()
     }
 
-    /// What this band's second coordinate measures — the difference between
-    /// a ruler that says `pts` and one that says `CVD`.
     #[must_use]
     pub fn unit(&self) -> ValueUnit<'_> {
         match self.key {
             DrawingBand::Price => ValueUnit::Price,
-            // A time-only object carries no value, so the unit it is painted
-            // with is never read; naming the band it is passing through is
-            // the honest answer either way.
+            // A time-only object's unit is never read; name the band anyway.
             DrawingBand::Indicator(_) | DrawingBand::AllBands => ValueUnit::Indicator(&self.label),
         }
     }
 }
 
-/// The durable identity of the pane `view` draws in: the band key an
-/// object anchored there stores.
-///
-/// Both halves are fixed at birth, so nothing a trader does to the *other*
-/// indicators — hiding one, collapsing one, removing one — can move a
-/// drawing from the pane it was placed on.
+/// The durable identity of the pane `view` draws in: the band key an object
+/// anchored there stores. Both halves are fixed at birth, so changes to other
+/// indicators never move a drawing off its pane.
 #[must_use]
 pub fn pane_key(view: &IndicatorView) -> PaneKey {
     PaneKey {
@@ -82,14 +68,11 @@ pub const COLLAPSED_BAND_REFUSAL: &str = "collapsed - click the chevron to draw 
 /// never added.
 pub const ABSENT_BAND_REFUSAL: &str = "this chart shows no such indicator pane";
 
-/// Why the pane whose indicators are `views` takes no anchor on `band`
-/// right now; `None` when it does. `collapsed` is the layout's verdict on
-/// each visible pane, top to bottom.
-///
-/// The one rule the window's carve and an operator's call both read, so a
-/// call cannot draw where the hand is refused: the price band and a
-/// time-only object always take one, an indicator band while its indicator
-/// has an expanded pane of its own.
+/// Why the pane whose indicators are `views` takes no anchor on `band` right
+/// now; `None` when it does. `collapsed` is the layout's verdict on each
+/// visible pane, top to bottom. The one rule the window's carve and an
+/// operator's call both read: price and time-only always take one, an
+/// indicator band while its indicator has an expanded pane.
 #[must_use]
 pub fn band_refusal(
     views: &IndicatorViews,
@@ -128,17 +111,16 @@ pub fn asked_band<'a>(
     Ok(band.scale.is_some().then_some(band))
 }
 
-/// The band under a pointer, drawable or not — a refusing band still owns its
-/// pixels, which is what lets the cursor explain the refusal.
+/// The band under a pointer, drawable or not: a refusing band still owns its
+/// pixels, so the cursor can explain the refusal.
 #[must_use]
 pub fn band_at(bands: &[Band], pos: Px) -> Option<&Band> {
     bands.iter().find(|band| band.rect.contains(pos))
 }
 
-/// The band an existing object is anchored to, when it is on the chart right
-/// now. `None` is the parked case: the indicator it annotates is not on this
-/// chart, so the object neither paints nor hit-tests — and it is not deleted
-/// either (the manager still lists it).
+/// The band an existing object is anchored to, when it is on the chart now.
+/// `None` is the parked case: the object neither paints nor hit-tests, and is
+/// not deleted.
 #[must_use]
 pub fn band_of<'a>(bands: &'a [Band], drawing: &Mark) -> Option<&'a Band> {
     match &drawing.band {
@@ -149,22 +131,16 @@ pub fn band_of<'a>(bands: &'a [Band], drawing: &Mark) -> Option<&'a Band> {
     }
 }
 
-/// Whether `drawing` takes part in `band`: its own band, or any band at all
-/// when it is time-only. Hit-testing never crosses bands — a price trend line
-/// and a CVD trend line can be one pixel apart on screen and mean unrelated
-/// things.
+/// Whether `drawing` takes part in `band`: its own band, or any band when it
+/// is time-only. Hit-testing never crosses bands.
 #[must_use]
 pub fn drawing_in_band(drawing: &Mark, band: &Band) -> bool {
     drawing.band == DrawingBand::AllBands || drawing.band == band.key
 }
 
 /// The magnet's candidates on an indicator band: every value the pane plots
-/// at this bar, plus zero.
-///
-/// Zero earns its place because so many pane series are signed — a CVD zero
-/// line is the single most-drawn level on the band, and eyeballing it against
-/// the pane's own zero rule is exactly the imprecision the magnet exists to
-/// remove. Out-of-reach candidates snap nothing, as on the candles.
+/// at this bar, plus zero (many pane series are signed). Out-of-reach
+/// candidates snap nothing.
 #[must_use]
 pub fn magnet_value_of(
     view: &IndicatorView,

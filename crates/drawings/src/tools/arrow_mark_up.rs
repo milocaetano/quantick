@@ -28,9 +28,7 @@ impl MarkTool for ArrowMarkUp {
     fn settings_title(&self) -> &'static str {
         "Arrow mark settings"
     }
-    /// The *filled* arrow, not one of the rail's line arrows. A solid
-    /// silhouette reads as a mark placed on the chart; an outlined one reads
-    /// as a stroke someone drew.
+    /// The *filled* arrow, not a line arrow: a solid silhouette reads as a placed mark.
     fn icon(&self) -> &'static str {
         icons::ARROW_FAT_UP
     }
@@ -49,8 +47,7 @@ impl MarkTool for ArrowMarkUp {
     fn family(&self) -> Option<ToolFamily> {
         Some(MARKS_FAMILY)
     }
-    /// Free by default; the magnet (the rail's, or the object's own) hangs
-    /// it off the bar's low.
+    /// Free by default; the magnet hangs it off the bar's low.
     fn anchor_snap(&self) -> AnchorSnap {
         AnchorSnap::BarLow
     }
@@ -67,8 +64,7 @@ impl MarkTool for ArrowMarkUp {
     fn default_payload(&self) -> Box<dyn DrawingPayload> {
         Box::new(MarkPayload::default())
     }
-    /// Born in the buy colour, not the shared drawing blue: a buy mark that
-    /// arrives blue makes the trader repaint it every single time.
+    /// Born in the buy colour, so the trader need not repaint every mark.
     fn default_color_token(&self) -> quantick_appearance::Token {
         quantick_appearance::Token::DrawingBuy
     }

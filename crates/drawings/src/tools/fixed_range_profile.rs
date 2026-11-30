@@ -1,23 +1,12 @@
-//! Fixed range volume profile: two anchors pick a bar range, the object shows
-//! where inside that range the volume actually traded.
+//! Fixed range volume profile: two anchors pick a bar range, the object shows where inside
+//! it the volume traded. The anchors carry time; the rows span the prices the range printed.
+//! The engine folds ([`VolumeProfile::merge`]); this file projects and paints what
+//! `frvp::refresh` cached in the payload.
 //!
-//! The anchors carry the *time* axis of the object; the price axis comes from
-//! the data — the profile's rows span whatever prices the range printed, not
-//! whatever heights the anchors were dropped at. The engine does the folding
-//! ([`VolumeProfile::merge`] over the range's per-bar footprint ladders); this
-//! file only projects and paints what `frvp::refresh` cached in the payload.
-//!
-//! Honesty rules the paint must keep:
-//! - a range whose bars carry no tape (venue prefix candles, a feed with no
-//!   traded volume) says so instead of showing an empty histogram as "quiet";
-//! - every profile names how many bars it folded, so one `vol` figure can be
-//!   compared with another's without counting candles by eye;
-//! - partial coverage is spoken (`N of M bars`), never blended away;
-//! - the range that folds is the rectangle that was drawn — an anchor's
-//!   integer bar coordinate is a candle's centre, the same convention the
-//!   viewport paints with (see [`crate::frvp::refresh`]);
-//! - a cap-coarsened profile names its effective row width, like the
-//!   footprint legend does.
+//! Honesty rules the paint keeps: a range with no tape says so instead of looking quiet;
+//! every profile names its bar count; partial coverage is spoken (`N of M bars`); the range
+//! folded is the rectangle drawn (an anchor's integer bar is a candle's centre, see
+//! [`crate::frvp::refresh`]); a cap-coarsened profile names its row width.
 
 use crate::{Align2, FontSpec, MarkScene, pos2, Px, PxRect, vec2};
 use quantick_chart::style::PremultipliedRgba;
@@ -57,20 +46,17 @@ const LABEL_OFFSET_PX: f32 = 4.0;
 const HANDLE_EDGE_MARGIN_PX: f32 = 8.0;
 const VA_DASH_PX: f32 = 4.0;
 const VA_GAP_PX: f32 = 3.0;
-/// Row fills inside vs outside the value area — the area is read by weight,
-/// not by outline.
+/// Row fills inside vs outside the value area: the area is read by weight, not outline.
 const ROW_ALPHA_IN_VA: f32 = 0.55;
 const ROW_ALPHA_OUT_VA: f32 = 0.30;
-/// Silhouette ink weights: the value area keeps its by-weight reading in an
-/// axis the heatmap does not occupy (stroke width + brightness), replacing
-/// the fill alphas that a variable background destroys.
+/// Silhouette ink weights: over the heatmap the value area is read by stroke width and
+/// brightness instead of the fill alphas a variable background destroys.
 const OUTLINE_IN_VA_PX: f32 = 1.9;
 const OUTLINE_OUT_VA_PX: f32 = 1.25;
 const OUTLINE_OUT_VA_BRIGHTNESS: f32 = 0.6;
 
-/// Why the payload holds no profile, spoken to the trader as-is.
-/// The versioned on-disk shape of a saved preset. Coordinates and cache never
-/// travel with it, only the tool-owned config.
+/// The versioned on-disk shape of a saved preset: only the tool-owned config, never
+/// coordinates or cache.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct FrvpPresetData {
     version: u32,
@@ -81,16 +67,13 @@ struct FrvpPresetData {
     delta_coloring: bool,
     #[serde(default, rename = "labels")] // `show_labels` was never an opt-in
     show_labels: bool,
-    /// Added after v1 presets shipped; absent in older files, so it defaults
-    /// rather than invalidating them.
+    /// Added after v1 presets shipped; absent in older files, so it defaults.
     #[serde(default)]
     extend_right: bool,
-    /// Same vintage rule as `extend_right`: older presets default to the
-    /// honest behaviour (outline over the map).
+    /// Older presets default to the outline over the map.
     #[serde(default = "default_true")]
     outline_over_heatmap: bool,
-    /// Same vintage rule again: approximating venue history is the default
-    /// because the label speaks whenever it happens.
+    /// Older presets default to approximating, since the label speaks whenever it happens.
     #[serde(default = "default_true")]
     approximate_history: bool,
 }
@@ -101,7 +84,6 @@ fn default_true() -> bool {
 
 #[derive(Debug, Clone)]
 pub struct FrvpPayload {
-    /// The value-area fraction, in percent — 70 is the classic convention.
     pub value_area_pct: u8,
     /// Histogram width as a fraction of the range width at full volume.
     pub width_frac: f32,
@@ -110,20 +92,15 @@ pub struct FrvpPayload {
     /// Split each row into its buy and sell quantities instead of one bar.
     pub delta_coloring: bool,
     pub show_labels: bool,
-    /// The developing mode: the range's right edge is the newest bar (the
-    /// forming one included), whatever the second anchor says — the profile
-    /// keeps growing as the tape prints. The anchors are untouched, so
-    /// switching this off restores exactly the range that was drawn.
+    /// The developing mode: the range's right edge is the newest bar (forming one included),
+    /// whatever the second anchor says. The anchors are untouched, so switching it off
+    /// restores the drawn range.
     pub extend_right: bool,
-    /// Over the liquidity heatmap the profile draws as a silhouette (double
-    /// stroke over an untouched map) instead of a fill that composes into
-    /// the cells. Off = always fill, for whoever prefers the solid object
-    /// and accepts the fight.
+    /// Over the liquidity heatmap, draw a silhouette (double stroke over an untouched map)
+    /// instead of a fill. Off = always fill.
     pub outline_over_heatmap: bool,
-    /// Venue-history candles (no tape) join the fold as approximated
-    /// ladders — volume spread over each candle's high–low, labeled
-    /// `approximated from OHLC` in the status. Off = those bars contribute
-    /// nothing, exactly as before this option existed.
+    /// Venue-history candles (no tape) join the fold as ladders spread over each candle's
+    /// high–low, labeled `approximated from OHLC`. Off = those bars contribute nothing.
     pub approximate_history: bool,
     /// Derived state, refreshed by `frvp::refresh`; see [`FrvpCache`].
     pub cache: Option<FrvpCache>,
@@ -166,15 +143,9 @@ impl PartialEq for FrvpPayload {
 }
 
 impl DrawingPayload for FrvpPayload {
-    /// The clone carries the config and **drops the cache**.
-    ///
-    /// Every undo step snapshots every drawing, twice per edit, as deep as the
-    /// history goes. Copying the fold into all of them would hold a capped
-    /// ladder, a second capped map and a batch of pending spreads per profile
-    /// per step — for state no undo can use, since the cache is excluded from
-    /// equality and the next refresh rebuilds it regardless. The frame after
-    /// an undo pays one re-fold; the alternative was megabytes of dead history
-    /// per object.
+    /// The clone carries the config and **drops the cache**: every undo step snapshots every
+    /// drawing, and the cache is excluded from equality and rebuilt by the next refresh, so
+    /// copying it would only hold megabytes of dead history per object.
     fn clone_box(&self) -> Box<dyn DrawingPayload> {
         Box::new(Self {
             cache: None,
@@ -229,17 +200,12 @@ impl DrawingPayload for FrvpPayload {
         self.extend_right = data.extend_right;
         self.outline_over_heatmap = data.outline_over_heatmap;
         self.approximate_history = data.approximate_history;
-        // The cache key carries the value-area fraction, so the next refresh
-        // recomputes; nothing to invalidate by hand.
         true
     }
 }
 
-/// The horizontal edges of the range, in screen space. Normally the two
-/// anchors' x's; in the developing mode the right edge is the newest covered
-/// bar instead, found by extending the anchors' own bar→x line — the mapping
-/// is affine across the history region, so two anchors are enough to name
-/// any slot's x without asking the pane.
+/// The horizontal edges of the range, in screen space. In the developing mode the right
+/// edge is the newest covered bar, found by extending the anchors' affine bar→x line.
 fn range_edges(payload: &FrvpPayload, points: &[Px], ctxt: &DrawContext<'_>) -> (f32, f32) {
     let left = points[0].x.min(points[1].x);
     let mut right = points[0].x.max(points[1].x);
@@ -250,8 +216,7 @@ fn range_edges(payload: &FrvpPayload, points: &[Px], ctxt: &DrawContext<'_>) -> 
         let bar_span = b.bar - a.bar;
         if bar_span.abs() > f32::EPSILON {
             let slot_width = (points[1].x - points[0].x) / bar_span;
-            // The right boundary of the newest covered slot: its centre is
-            // `end_slot`, its trailing edge half a slot further — the same
+            // The newest covered slot's trailing edge: centre `end_slot` plus half a slot, the
             // centre-is-the-integer convention the fold reads anchors with.
             #[allow(clippy::cast_precision_loss)]
             let live_x = points[0].x + (cache.key.end_slot as f32 + 0.5 - a.bar) * slot_width;
@@ -261,16 +226,8 @@ fn range_edges(payload: &FrvpPayload, points: &[Px], ctxt: &DrawContext<'_>) -> 
     (left, right)
 }
 
-/// The status line under a range: what the profile is made of, in the
-/// footprint legend's language. Pure, so what the object owes the trader can
-/// be asserted in a test rather than rest on someone reading a screenshot.
-///
-/// The bar count is unconditional, and that is the point. Printing it only
-/// when something was *wrong* left the ordinary case — an exact, fully
-/// covered range — showing a `vol` figure with no denominator, so two
-/// profiles side by side could not be told apart between "different window"
-/// and "different market". A total without its span is not a comparable
-/// number.
+/// The status line under a range, in the footprint legend's language. The bar count is
+/// unconditional: a `vol` figure without its span cannot be compared with another's.
 fn status_line(
     profile: &VolumeProfile,
     cache: &ProfileOutput<'_>,
@@ -284,8 +241,7 @@ fn status_line(
         profile.group()
     );
     if profile.is_aggregated() {
-        // The rows are coarser than the capture grid — spoken, like the
-        // footprint legend speaks its coarsening.
+        // The rows are coarser than the capture grid; spoken, like the footprint legend.
         status.push_str(" · grouped");
     }
     status.push_str(&format!(
@@ -294,38 +250,21 @@ fn status_line(
         if cache.bars_total == 1 { "bar" } else { "bars" }
     ));
     if payload.extend_right {
-        // The developing mode: this profile follows the tape.
         status.push_str(" · to live");
     }
     if cache.key.include_partial {
-        // One of those bars is still forming, so it holds only as much of
-        // its interval as has traded so far. Without this the same range
+        // A forming bar holds only what has traded so far; without this the same range
         // reads differently a second later for no stated reason.
         status.push_str(" · incl. forming bar");
     }
     if cache.bars_partly_covered > 0 {
-        // The tape's first bar opened mid-interval, so it holds less than the
-        // interval it occupies — and where a venue prefix exists, the candle
-        // that did cover the rest was dropped at the seam. The shortfall is
-        // real and unmeasurable from here, so it is named, not topped up.
-        //
-        // "first tape bar", not "seam bar": a pane with no venue history has
-        // no seam, and its first bar is short all the same.
+        // The tape's first bar opened mid-interval and holds less than its interval; the
+        // shortfall is unmeasurable here, so it is named, not topped up.
         status.push_str(" · first tape bar partly covered");
     }
     if cache.folding {
-        // Still folding. The histogram on screen is honest about the bars it
-        // has and says nothing about the ones it does not — reading it as the
-        // whole range would be reading a number that is still moving, so the
-        // count that is still to come is stated rather than implied by a
-        // spinner. Said *before* the coverage caveat below, which counts the
-        // same unfolded bars as "missing" until the fold reaches them.
-        //
-        // "loading", not "folding": the fold is the engine's word for what is
-        // happening, and this line is read by someone in their first week. The
-        // two sentences it sits beside — `profile from N of M bars` for
-        // coverage, this one for progress — keep different verbs on purpose:
-        // they mean opposite things about the bars they leave out.
+        // Still folding: stated before the coverage caveat, which would count the same
+        // unfolded bars as "missing". Progress and coverage keep different verbs.
         status.push_str(&format!(
             " · loading {} of {} bars",
             cache.bars_folded, cache.bars_total
@@ -338,32 +277,26 @@ fn status_line(
         ));
     }
     if cache.bars_approximated > 0 {
-        // Venue candles joined without tape: their placement is approximated,
-        // and the profile says so at the point of reading, never in a
-        // tooltip. Phrased as a count of *approximated* bars — the old
-        // "approximated from OHLC (85 of 85 bars)" read as a coverage
-        // reassurance when it meant the exact opposite.
+        // Venue candles joined without tape: named at the point of reading as a count of
+        // approximated bars, never as a coverage reassurance.
         status.push_str(&format!(
             " · {} of {} approximated from OHLC",
             cache.bars_approximated, cache.bars_total
         ));
     }
     if cache.key.side_inferred {
-        // The delta and the buy/sell split rest on guessed aggressor sides —
-        // same label the footprint legend uses.
+        // The delta and buy/sell split rest on guessed aggressor sides.
         status.push_str(" · side inferred");
     }
     if outline_active {
-        // The object changed its look on its own; the app says why, in the
-        // same chain as everything else it does.
+        // The object changed its look on its own; the app says why.
         status.push_str(" · outline over heatmap");
     }
     status
 }
 
-/// x of an arbitrary bar coordinate through the anchors' own affine bar→x
-/// map — the same trick the developing mode's live edge uses. `None` when
-/// the anchors share a bar and the map has no slope.
+/// x of a bar coordinate through the anchors' affine bar→x map. `None` when the anchors
+/// share a bar.
 fn bar_x(points: &[Px], anchors: &[super::ChartPoint], bar: f32) -> Option<f32> {
     let (a, b) = (anchors.first()?, anchors.get(1)?);
     let span = b.bar - a.bar;
@@ -374,9 +307,8 @@ fn bar_x(points: &[Px], anchors: &[super::ChartPoint], bar: f32) -> Option<f32> 
     Some(points[0].x + (bar - a.bar) * slot_width)
 }
 
-/// Text with a glyph knockout: the same galley painted four times offset in
-/// the casing colour and once in its own — no plate, so no rectangle of the
-/// map is covered to make room for a word.
+/// Text with a glyph knockout: painted four times offset in the casing colour and once in
+/// its own, so no plate covers the map.
 fn knockout_text(
     painter: &mut MarkScene,
     ctxt: &DrawContext<'_>,
@@ -398,37 +330,20 @@ fn knockout_text(
     painter.text(corner, Align2::LEFT_TOP, text, font, color);
 }
 
-/// The status line, slid left when it would otherwise run past the right of
-/// `bounds`.
+/// Where a left-aligned label `width` px wide must start to stay inside `bounds`.
 ///
-/// It starts at the range's left edge and grows rightwards, so a range near
-/// the newest bar had its tail clipped by the pane edge — and the tail is
-/// where every caveat lives. A `vol` figure whose bar count and "approximated
-/// from OHLC" notice were cut off reads as a complete, exact number, which is
-/// the one thing this label must never do. Truncation that hides a caveat is
-/// worse than a label that leaves its range.
-/// Where a left-aligned label `width` px wide must start to stay inside
-/// `bounds`, given where it would rather start.
-///
-/// The left edge wins when the label is wider than the pane: the head of the
-/// line (`vol`, `Δ`) is what a truncated read must keep, and losing the tail
-/// to the right edge is exactly the failure this clamp exists to prevent.
+/// Clipping the tail would hide the caveats and make the `vol` figure read as complete.
+/// The left edge wins when the label is wider than the pane: the head (`vol`, `Δ`) is
+/// what a truncated read must keep.
 fn clamped_label_x(preferred_x: f32, width: f32, bounds: PxRect) -> f32 {
     (preferred_x.min(bounds.right() - width)).max(bounds.left())
 }
 
-/// The same clamp down the price axis, and for the same reason.
+/// The same clamp down the price axis: a long range's bottom can lie below the pane,
+/// taking the caveats with it.
 ///
-/// The status line hangs under the object's own bottom, and a profile's bottom
-/// is where its *data* ends — a range folding a long history spans more price
-/// than the window shows, so the line was painted below the pane and every
-/// caveat on it went with it. That is worst exactly where it matters most: the
-/// longest ranges are the ones that fold in stages, and the ones whose
-/// coverage is partial.
-///
-/// Only clamped while some part of the object is on screen: a profile scrolled
-/// entirely out of view keeps its label out of view too, because a caption
-/// with no object under it names something the trader cannot see.
+/// Only clamped while some part of the object is on screen: a caption with no visible
+/// object under it names something the trader cannot see.
 fn clamped_label_y(preferred_y: f32, span: (f32, f32), height: f32, bounds: PxRect) -> f32 {
     let (top, bottom) = span;
     if bottom < bounds.top() || top > bounds.bottom() {
@@ -437,9 +352,8 @@ fn clamped_label_y(preferred_y: f32, span: (f32, f32), height: f32, bounds: PxRe
     (preferred_y.min(bounds.bottom() - height)).max(bounds.top())
 }
 
-/// Lays the text out exactly as many times as [`knockout_text`] does — the
-/// clamp reads its width off the galley it is about to paint, so keeping the
-/// label on screen costs no extra layout on the per-frame path.
+/// [`knockout_text`] that clamps inside `bounds`, reading the width off the galley it
+/// paints, so no extra layout is spent per frame.
 fn knockout_text_within(
     painter: &mut MarkScene,
     ctxt: &DrawContext<'_>,
@@ -465,9 +379,8 @@ fn knockout_text_within(
     painter.text(corner, Align2::LEFT_TOP, text, font, color);
 }
 
-/// The vertical span the object occupies: the profile's own price extent when
-/// there is one — the data owns the price axis — else the anchors' heights,
-/// which is all a draft or an empty range has to say.
+/// The vertical span the object occupies: the profile's own price extent, else the
+/// anchors' heights (a draft or an empty range).
 fn price_extent(
     payload: &FrvpPayload,
     points: &[Px],
@@ -492,9 +405,8 @@ fn price_extent(
     (top, bottom)
 }
 
-/// One row's screen rect data: bottom edge y, height, and the x the fill runs
-/// to. Height comes from the scale's f64 density × the profile's group —
-/// never `y(a) - y(b)`, whose f32 rounding drifts across a tall ladder.
+/// Row height from the scale's f64 density × the profile's group, never `y(a) - y(b)`,
+/// whose f32 rounding drifts across a tall ladder.
 fn row_height(profile: &VolumeProfile, ctxt: &DrawContext<'_>) -> f32 {
     #[allow(clippy::cast_possible_truncation)]
     let height = (ctxt.scale.px_per_price() * to_f64(profile.group())) as f32;
@@ -505,13 +417,8 @@ fn fmt_qty(value: Decimal) -> String {
     crate::chart::compact_value(to_f64(value))
 }
 
-/// A signed quantity, with the `+` written out.
-///
-/// Delta's sign *is* the reading — buyers or sellers took the range — and a
-/// bare `214.24` against `-214.24` puts that entire meaning in a three-pixel
-/// hyphen, at 10 px, in one flat muted colour, with `delta_coloring` off by
-/// default. Two people already read the wrong side off this label. Zero is
-/// written unsigned: it took neither side.
+/// A signed quantity, with the `+` written out: delta's sign *is* the reading, and a bare
+/// hyphen at 10 px was misread. Zero is written unsigned.
 fn fmt_signed_qty(value: Decimal) -> String {
     let body = fmt_qty(value);
     if value > Decimal::ZERO {
@@ -560,8 +467,8 @@ impl MarkTool for FixedRangeProfile {
     fn default_color_token(&self) -> Token {
         Token::DrawingProfile
     }
-    /// Profile rows are prices. Started over an indicator band, the object
-    /// still belongs to the candles' price axis — see `price_band_only`.
+    /// Profile rows are prices: started over an indicator band, the object still belongs to
+    /// the candles' price axis.
     fn price_band_only(&self) -> bool {
         true
     }
@@ -612,12 +519,8 @@ impl MarkTool for FixedRangeProfile {
         ))
     }
 
-    /// The grab points live on the object, not on the anchors: the profile's
-    /// price extent comes from the data, so the raw anchors sit at whatever
-    /// heights they were dropped at — possibly far from the histogram, or
-    /// off screen after a drag. A resize handle nobody can find is a resize
-    /// handle that does not exist (the channel's rail handles set the
-    /// precedent). Each handle keeps its anchor's x and centres itself in
+    /// The grab points live on the object, not the anchors, whose heights are arbitrary
+    /// since the data owns the price axis. Each handle keeps its anchor's x and centres in
     /// the drawn extent, so it is visible whenever the object is.
     fn handles(
         &self,
@@ -629,9 +532,8 @@ impl MarkTool for FixedRangeProfile {
         if points.len() < 2 {
             return None;
         }
-        // Centre of the *visible* slice of the extent, not of the extent
-        // itself: a profile taller than the viewport would put its midpoint
-        // off screen and hide the handles all over again.
+        // Centre of the *visible* slice of the extent, or a profile taller than the
+        // viewport would hide the handles.
         let (top, bottom) = price_extent(payload, points, ctxt);
         let visible_top = top.max(chart_rect.top());
         let visible_bottom = bottom.min(chart_rect.bottom());
@@ -650,10 +552,8 @@ impl MarkTool for FixedRangeProfile {
         ]))
     }
 
-    /// A handle drag resizes the range: the grabbed edge's anchor follows the
-    /// pointer in time and keeps its price — the profile ignores anchor
-    /// prices, and letting them wander with every resize would scatter the
-    /// anchors for no visible effect.
+    /// A handle drag moves the grabbed edge's anchor in time and keeps its price, which the
+    /// profile ignores.
     fn drag_handle(
         &self,
         _chart_rect: PxRect,

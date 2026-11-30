@@ -1,18 +1,9 @@
-//! The footprint layer's tunables: the signal thresholds the team consult
-//! kept, nothing more.
+//! The footprint layer's tunables (docs/footprint-design.md): imbalance ratio and
+//! its min-qty floor (adaptive by default: a percentile of what is printing), the
+//! stack length of a zone, the POC line and the extreme ratio badges.
 //!
-//! Four knobs and two switches (docs/footprint-design.md): the diagonal
-//! imbalance ratio and its minimum-quantity floor, the stack length that
-//! makes a zone, the POC line and the extreme ratio badges. The min-qty floor
-//! defaults to *adaptive* — a percentile of what is actually printing —
-//! because one fixed number cannot serve WIN contracts and BTC fractions at
-//! once; the file can pin it for an instrument the trader knows better.
-//!
-//! Same resolution and tolerance discipline as the bubble presets: an env
-//! override (`QUANTICK_FOOTPRINT`), then `./config/footprint.toml`, then the
-//! built-in defaults. A missing file *is* the defaults — config presence
-//! never switches the layer on — and an unreadable one is logged and
-//! ignored, never fatal.
+//! Resolution: `QUANTICK_FOOTPRINT`, then `./config/footprint.toml`, then defaults.
+//! A missing file *is* the defaults; an unreadable one is logged and ignored.
 
 use std::path::Path;
 
@@ -20,89 +11,59 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::{FromPrimitive as _, ToPrimitive as _};
 use serde::{Deserialize, Serialize};
 
-/// Default file, next to the working directory's config.
 pub const FOOTPRINT_FILE: &str = "config/footprint.toml";
-/// Where the in-app edits persist, next to the chart-layers file. Separate
-/// from `config/footprint.toml` on purpose: that file is a hand-written,
-/// commented preset the app must never rewrite; this one is app state.
+/// Where the in-app edits persist. Separate from `config/footprint.toml`, a
+/// hand-written preset the app must never rewrite.
 pub const SETTINGS_FILE: &str = "footprint-settings.toml";
-/// Bumped on breaking layout changes; unknown versions are ignored. v2
-/// moved the knobs under a `[config]` table, the shape presets share.
+/// Bumped on breaking layout changes; unknown versions are ignored. v2 moved the
+/// knobs under a `[config]` table, the shape presets share.
 const SETTINGS_VERSION: u32 = 2;
 
 /// How a bar's ladder is drawn.
 ///
-/// This enum is the layer's **registry**, not a switch: one entry per style,
-/// and everything the rest of the app needs to know about a style is a method
-/// here. The panel iterates [`FootprintStyle::ALL`] rather than listing
-/// styles, the file format reads [`FootprintStyle::id`], and the env hook
-/// resolves the same token — so a style that exists is a style that is
-/// reachable by TOML, by hook and by click, without three lists agreeing by
-/// hand.
-///
-/// It grew into a registry because the draw code had four `if style ==` tests
-/// for two styles. That scales to two. It does not scale to four.
+/// The layer's **registry**: everything the app needs to know about a style is a
+/// method here. The panel iterates [`FootprintStyle::ALL`], files and the env hook
+/// read [`FootprintStyle::id`], so every style is reachable by TOML, hook and click.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FootprintStyle {
-    /// The default, after the boss's reference charts: a two-sided display
-    /// inside the candle — total-volume profile on the right (neutral), a
-    /// delta bar per row on the left colored by the winning side, delta
-    /// numbers at deep zoom, yellow POC line.
+    /// The default: total-volume profile on the right, a delta bar per row on the
+    /// left colored by the winning side, delta numbers at deep zoom, yellow POC line.
     Split,
     /// The classic sell|buy ladder: two number columns per row.
     Ladder,
-    /// Both sides at absolute size, no digits: two mirrored bars per row on
-    /// one shared scale. The split shows total and difference; this shows the
-    /// two amounts, because 400×380 and 40×20 share a delta and are not the
-    /// same market.
+    /// Both sides at absolute size, no digits: two mirrored bars per row on one
+    /// scale (400×380 and 40×20 share a delta and are not the same market).
     BidAsk,
-    /// The reference chart's cluster: each bar in its own boxed ladder, three
-    /// columns per row (`bid | ask | total`), the cell tinted by how much
-    /// volume it holds, and the candle beside the box rather than behind it.
+    /// Each bar in its own boxed ladder, three columns per row (`bid | ask | total`),
+    /// the cell tinted by its volume, the candle beside the box rather than behind it.
     Cluster,
-    /// Not a look of its own: the richest reading the zoom can pay for, picked
-    /// again on every frame.
-    ///
-    /// The layer already changes *how much* it says as the zoom moves — full
-    /// numbers, then one delta, then a textless shape, then marks. This
-    /// changes *which reading* says it, so one wheel walks the whole ladder:
-    /// three columns up close, two below that, and a shape once digits stop
-    /// fitting. Picking a concrete style pins it, exactly as before.
+    /// Not a look of its own: the richest reading the zoom can pay for, picked again
+    /// every frame. Picking a concrete style pins it.
     Auto,
 }
 
 /// How the candle itself is treated while a style draws inside or beside it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CandleTreatment {
-    /// The ladder lives *inside* the candle, so the body fades to an outline
-    /// as the zoom crosses into detail and hands its interior over.
+    /// The ladder lives *inside* the candle, so the body fades to an outline as the
+    /// zoom crosses into detail.
     Fade,
-    /// The ladder lives in its own box, so the candle steps aside into a lane
-    /// of its own at the left of the slot — nothing is behind anything, and
-    /// nothing fades.
+    /// The ladder lives in its own box; the candle steps aside into a lane at the
+    /// left of the slot and nothing fades.
     Sidebar,
 }
 
-/// Width of the lane a [`CandleTreatment::Sidebar`] candle keeps for itself,
-/// in pixels: body, wick and a hair of air before the box begins.
-///
-/// Wide enough that the candle is a candle. At seven the body was five pixels
-/// and the wick one — four fifths of a bar drawn as a thread — which reads as
-/// a scratch beside the box rather than the instrument the box describes.
+/// Width of the lane a [`CandleTreatment::Sidebar`] candle keeps, in pixels: body,
+/// wick and a hair of air. Narrower reads as a scratch, not a candle.
 pub const CANDLE_LANE_PX: f32 = 13.0;
-/// Air between one bar's content and the next, in pixels.
-///
-/// A [`CandleTreatment::Sidebar`] style does not use the candle style's body
-/// fraction, and that is the point: that fraction exists to leave a gap
-/// between neighbouring *candle bodies*, and here the candle has moved out of
-/// the box entirely. Charging the box for it too cost a quarter of the
-/// horizontal budget — air the code chose, paid for twice, and taken straight
-/// out of the digits.
+/// Air between one bar's content and the next, in pixels. A
+/// [`CandleTreatment::Sidebar`] style ignores the candle body fraction: the candle
+/// is out of the box, so only neighbours need air.
 pub const SLOT_GAP_PX: f32 = 5.0;
 
 impl CandleTreatment {
-    /// How much of the slot's left side the candle claims before the layer's
-    /// content starts. Zero while the candle is *behind* the content.
+    /// How much of the slot's left side the candle claims before the content. Zero
+    /// while the candle is *behind* the content.
     #[must_use]
     pub fn content_inset(self) -> f32 {
         match self {
@@ -111,13 +72,8 @@ impl CandleTreatment {
         }
     }
 
-    /// Half the width this treatment gives the layer's content, for a slot
-    /// `candle_width` wide.
-    ///
-    /// `Fade` answers with the candle's own body half-width, because the
-    /// content lives *inside* the candle and must not outgrow it. `Sidebar`
-    /// answers with the slot less one gap: nothing is inside anything, so the
-    /// only air needed is between neighbours.
+    /// Half the content width for a slot `candle_width` wide: `Fade` uses the body
+    /// half-width (content must not outgrow the candle); `Sidebar` the slot less one gap.
     #[must_use]
     pub fn content_half_width(self, candle_width: f32, body_half_width: f32) -> f32 {
         match self {
@@ -130,17 +86,15 @@ impl CandleTreatment {
 /// What a style paints under its own content before drawing it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StylePlate {
-    /// The canvas colour at partial strength — enough that the layer owns its
-    /// interior, little enough that the map stays visible between candles.
+    /// The canvas colour at partial strength: the layer owns its interior, the map
+    /// stays visible between candles.
     Backdrop,
-    /// The full casing. Digits have no geometric fallback, so their floor has
-    /// to be a constant rather than whatever is underneath.
+    /// The full casing. Digits have no geometric fallback, so their floor is constant.
     Casing,
 }
 
 impl FootprintStyle {
-    /// Every style, in the order the panel offers them: the two that read as
-    /// shapes first, then the two that read as numbers.
+    /// Every style, in panel order: the shape styles first, then the number styles.
     pub const ALL: [Self; 5] = [
         Self::Auto,
         Self::Split,
@@ -149,10 +103,7 @@ impl FootprintStyle {
         Self::Cluster,
     ];
 
-    /// The concrete styles `Auto` walks, richest first. Each one is tried
-    /// against the zoom in turn and the first that fits wins, so adding a
-    /// style to the chain is one entry here — the same registry edit adding a
-    /// style anywhere else is.
+    /// The concrete styles `Auto` walks, richest first; the first that fits wins.
     pub const AUTO_CHAIN: [Self; 3] = [Self::Cluster, Self::Ladder, Self::Split];
 
     /// The token stored in files and accepted by `QUANTICK_FOOTPRINT_STYLE`.
@@ -167,8 +118,7 @@ impl FootprintStyle {
         }
     }
 
-    /// The name on the panel's selector — what the columns *are*, never a
-    /// brand for them.
+    /// The name on the panel's selector: what the columns *are*.
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
@@ -180,8 +130,7 @@ impl FootprintStyle {
         }
     }
 
-    /// The hover that teaches the style to someone meeting it for the first
-    /// time. This window is where a newcomer learns the vocabulary.
+    /// The hover that teaches the style to a newcomer.
     #[must_use]
     pub fn hover(self) -> &'static str {
         match self {
@@ -207,31 +156,21 @@ impl FootprintStyle {
         }
     }
 
-    /// How wide a candle must be before this style's deepest level fits its
-    /// text, as a multiple of one quantity's typographic budget.
-    ///
-    /// A style declares its own floor instead of borrowing the ladder's: the
-    /// cluster writes three quantities across a row where the ladder writes
-    /// two, and a shared constant would either starve the cluster or make the
-    /// ladder wait for room it does not need.
+    /// How wide a candle must be before this style's deepest level fits its text, as
+    /// a multiple of one quantity's typographic budget. Per style: the cluster writes
+    /// three quantities where the ladder writes two.
     #[must_use]
     pub fn detailed_quantity_columns(self, config: &FootprintConfig) -> f32 {
         match self {
-            // Neither draws a full ladder of digits at Detailed: the split
-            // writes one delta over its left half, and `bidask` writes none.
+            // Neither draws a full digit ladder: split writes one delta, bidask none.
             Self::Split | Self::BidAsk => 2.0,
             Self::Ladder => 2.0,
-            // The config, not a constant: the third column is a switch, and
-            // the whole reason to turn it off is to reach the style at a
-            // shallower zoom. A floor that stayed at three columns made that
-            // switch do nothing a trader could see, while the file and the
-            // panel both promised otherwise.
+            // The config, not a constant: turning the third column off must let the style
+            // arrive at a shallower zoom.
             Self::Cluster if config.cluster_show_total => 3.0,
             Self::Cluster => 2.0,
-            // Never asked at draw time — `Auto` resolves to a concrete style
-            // before anything is measured — but it answers with the cheapest
-            // link in its chain, because that is the floor below which it
-            // still draws *something*.
+            // Never asked at draw time (`Auto` resolves first); answers with the cheapest
+            // link in its chain.
             Self::Auto => 2.0,
         }
     }
@@ -249,8 +188,7 @@ impl FootprintStyle {
     #[must_use]
     pub fn plate(self) -> StylePlate {
         match self {
-            // Geometry survives any background; a plate would only hide the
-            // map for nothing.
+            // Geometry survives any background; a plate would only hide the map.
             Self::BidAsk | Self::Auto => StylePlate::Backdrop,
             Self::Split => StylePlate::Backdrop,
             Self::Ladder | Self::Cluster => StylePlate::Casing,
@@ -258,16 +196,13 @@ impl FootprintStyle {
     }
 
     /// Whether this style paints per-row cells the delta-number path draws.
-    /// The two shape styles own their whole row and return early.
     #[must_use]
     pub fn draws_own_rows(self) -> bool {
         matches!(self, Self::Split | Self::BidAsk | Self::Cluster)
     }
 
-    /// The style this one falls back to when the zoom cannot pay for it, and
-    /// `None` when it is already the cheapest reading of its family.
-    ///
-    /// Degradation is never silent: the legend names both.
+    /// The style this one falls back to when the zoom cannot pay for it, `None` when
+    /// it is already the cheapest. The legend names both.
     #[must_use]
     pub fn fallback(self) -> Option<Self> {
         match self {
@@ -276,8 +211,8 @@ impl FootprintStyle {
         }
     }
 
-    /// What the legend calls this style's deepest level — the columns named,
-    /// so the numbers are never misread as prices.
+    /// What the legend calls this style's deepest level: the columns named, so the
+    /// numbers are never misread as prices.
     #[must_use]
     pub fn detailed_legend(self) -> &'static str {
         match self {
@@ -289,13 +224,9 @@ impl FootprintStyle {
         }
     }
 
-    /// The richest link in [`Self::AUTO_CHAIN`] that `fits` accepts, or the
-    /// last one when none do — `Auto` always draws something, so the chain
-    /// ends on a style that needs no digits at all.
-    ///
-    /// The caller supplies the test rather than a width, because "does this
-    /// fit" is arithmetic the render module owns and this one should not
-    /// learn: the floors are typography, and typography is pixels.
+    /// The richest link in [`Self::AUTO_CHAIN`] that `fits` accepts, else the last
+    /// (which needs no digits). The caller supplies the test: fitting is pixel
+    /// arithmetic the render module owns.
     #[must_use]
     pub fn resolve_auto(self, fits: impl Fn(Self) -> bool) -> Self {
         if self != Self::Auto {
@@ -307,8 +238,8 @@ impl FootprintStyle {
             .unwrap_or(Self::AUTO_CHAIN[Self::AUTO_CHAIN.len() - 1])
     }
 
-    /// Resolve a stored token. Unknown tokens are `None` — a file written by
-    /// a newer build keeps its owner's default rather than guessing.
+    /// Resolve a stored token. Unknown tokens are `None`, so a newer build's file
+    /// keeps the default.
     #[must_use]
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|style| style.id() == id)
@@ -318,76 +249,46 @@ impl FootprintStyle {
 /// The resolved tunables the render layer reads every frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FootprintConfig {
-    /// How the ladder is drawn (see [`FootprintStyle`]).
     pub style: FootprintStyle,
-    /// Diagonal imbalance: one side must be at least this many times its
-    /// diagonal neighbour. 3:1 is the industry's centre of gravity.
+    /// Diagonal imbalance: one side must be at least this many times its diagonal
+    /// neighbour.
     pub imbalance_ratio: Decimal,
-    /// Absolute floor on the imbalance difference. `None` (the default) means
-    /// adaptive — the 60th percentile of per-row volume over the newest
-    /// closed bars.
+    /// Absolute floor on the imbalance difference. `None` (default) is adaptive: the
+    /// 60th percentile of per-row volume over the newest closed bars.
     pub imbalance_min_qty: Option<Decimal>,
     /// Consecutive same-side imbalances that make a stacked zone.
     pub stacked_count: usize,
-    /// The thinnest a profile row may draw, in pixels. Lower = finer bands
-    /// (more rows per candle before the display grouping merges them);
-    /// clamped to 2–10 px — under 2 px a band is a moiré, over 10 the
-    /// profile is a staircase. The number levels have their own floor,
-    /// [`Self::number_row_px`].
+    /// The thinnest a profile row may draw, in pixels, before display grouping merges
+    /// rows; clamped to 2-10 px (under 2 px a band is moiré).
     pub profile_row_px: f32,
-    /// The shortest a price row with numbers may draw, in pixels, before
-    /// neighbouring prices merge into one row. Lower = each price gets its own
-    /// row at less vertical stretch, with tighter text (the font never drops
-    /// under the ladder's 7 px); higher = roomier text, rows merge sooner.
-    /// Detailed's floor; Compact keeps a pixel under it. Clamped to
-    /// [`NUMBER_ROW_PX_RANGE`]; the default is the fixed floor it replaces.
+    /// The shortest a price row with numbers may draw, in pixels, before neighbouring
+    /// prices merge. Detailed's floor; Compact keeps a pixel under it. Clamped to
+    /// [`NUMBER_ROW_PX_RANGE`].
     pub number_row_px: f32,
-    /// How early the ladder's levels arrive, as a multiplier on the
-    /// candle-width each one needs. Marks (the POC dot and zone marks) never
-    /// wait longer than their own floor: above 1 only the other levels wait.
-    ///
-    /// `1.0` is the typographic budget itself — the width at which that
-    /// level's text is drawn at its smallest legible size. Below 1 the levels
-    /// arrive at narrower candles and the numbers sit tighter; above 1 they
-    /// wait for more room. Clamped to [`DETAIL_SCALE_RANGE`]: the low end
-    /// still fits the digits it draws, and no level ever waits past the
-    /// deepest zoom - high values can push the full ladder there, while the
-    /// summary numbers still follow `compact_from_px`.
+    /// How early the ladder's levels arrive, as a multiplier on the candle width each
+    /// needs: `1.0` is the typographic budget, below 1 earlier and tighter, above 1
+    /// later. Marks never wait past their own floor. Clamped to [`DETAIL_SCALE_RANGE`].
     pub detail_scale: f32,
-    /// The candle width, in pixels, at which Compact (one summary number per
-    /// row) starts — zooming in it appears there, zooming out it leaves
-    /// there. Measured at a `detail_scale` of 1; the scale stretches it like
-    /// every other floor. Clamped to [`COMPACT_FROM_PX_RANGE`].
+    /// The candle width, in pixels at a `detail_scale` of 1, at which Compact (one
+    /// summary number per row) starts, in both zoom directions. Clamped to
+    /// [`COMPACT_FROM_PX_RANGE`].
     pub compact_from_px: f32,
-    /// The candle width, in pixels, at which the ladder's Detailed starts, in
-    /// both zoom directions. Styles that write more columns keep their
-    /// typographic ratio to it, so one slider moves them all. Clamped to
+    /// The candle width, in pixels, at which the ladder's Detailed starts, in both zoom
+    /// directions; wider styles keep their ratio to it. Clamped to
     /// [`DETAILED_FROM_PX_RANGE`].
     pub detailed_from_px: f32,
-    /// The POC line per bar.
     pub show_poc: bool,
     /// The aggression ratio badges at a bar's extremes (Detailed level only).
     pub extreme_ratio_badge: bool,
-    /// Badges below this ratio are suppressed: "1.0x" is the absence of
-    /// aggression, and a badge that always appears is anti-signal.
+    /// Badges below this ratio are suppressed: "1.0x" is the absence of aggression.
     pub badge_min_ratio: Decimal,
-    /// The per-row numbers inside the candles. Off leaves the bars, chips,
-    /// POC and badges — the shape of the fight without the digits, which is
-    /// how some traders prefer to read a dense tape.
+    /// The per-row numbers inside the candles. Off leaves bars, chips, POC and badges.
     pub show_numbers: bool,
-    /// The per-bar delta totals along the chart's bottom edge.
     pub show_delta_totals: bool,
-    /// The cluster style's third column, the row total.
-    ///
-    /// It is what makes the style read like the reference chart, and it costs
-    /// roughly a third more candle width before the numbers fit — so it is a
-    /// switch rather than a decision taken for everyone. Off, the style keeps
-    /// bid and ask and arrives at the same zoom the ladder does.
+    /// The cluster style's third column, the row total. Off, the style arrives at
+    /// the ladder's zoom (the total costs about a third more width).
     pub cluster_show_total: bool,
     /// The cluster style's raised-cell relief, at the deepest zoom only.
-    ///
-    /// Not offered at shallower levels at any price: relief on a four-pixel
-    /// cell is dirt, the same argument that keeps this layer free of fades.
     pub cluster_bevel: bool,
 }
 
@@ -415,8 +316,8 @@ impl Default for FootprintConfig {
 }
 
 impl FootprintConfig {
-    /// The candle width in the floors' units: over `detail_scale`, taken as 1
-    /// when not positive so a bad value never unlocks every level.
+    /// The candle width in the floors' units: over `detail_scale`, taken as 1 when not
+    /// positive so a bad value never unlocks every level.
     #[must_use]
     pub fn scaled_width(&self, candle_width: f32) -> f32 {
         if self.detail_scale > 0.0 {
@@ -426,15 +327,13 @@ impl FootprintConfig {
         }
     }
 
-    /// Each level's row floor: the band fineness and the number-row floor.
     #[must_use]
     pub fn row_floors(&self) -> quantick_chart::footprint_lod::RowFloors {
         quantick_chart::footprint_lod::RowFloors::new(self.profile_row_px, self.number_row_px)
     }
 
-    /// Where Compact starts, in the floors' units (candle width over
-    /// `detail_scale`): [`Self::effective_compact_from_px`], capped at the
-    /// deepest zoom. The level and the legend's hint both read it.
+    /// Where Compact starts, in the floors' units: [`Self::effective_compact_from_px`],
+    /// capped at the deepest zoom.
     #[must_use]
     pub fn compact_entry_width(&self) -> f32 {
         quantick_chart::footprint_lod::compact_entry_width(
@@ -445,8 +344,7 @@ impl FootprintConfig {
     }
 
     /// The bounds `compact_from_px` may take: [`COMPACT_FROM_PX_RANGE`] cut at
-    /// `detailed_from_px`, because the summary numbers come before the full
-    /// ladder. The settings slider offers exactly this range.
+    /// `detailed_from_px`. The settings slider offers exactly this range.
     #[must_use]
     pub fn compact_from_px_range(&self) -> std::ops::RangeInclusive<f32> {
         let start = *COMPACT_FROM_PX_RANGE.start();
@@ -454,22 +352,17 @@ impl FootprintConfig {
         start..=end.max(start)
     }
 
-    /// The Compact entry the chart uses: `compact_from_px` as the trader set
-    /// it, ordered under `detailed_from_px` - the summary numbers come before
-    /// the full ladder. The one ordering source: the chart, the settings
-    /// slider and the snapshot all read this, while the store and the saved
-    /// file keep the trader's own value, so a Detailed edit passing below it
-    /// on the way (typing "100" goes through "1") never loses it.
+    /// The Compact entry the chart uses: `compact_from_px` ordered under
+    /// `detailed_from_px`. The one ordering source; the store and saved file keep the
+    /// trader's own value, so a Detailed edit passing below it never loses it.
     #[must_use]
     pub fn effective_compact_from_px(&self) -> f32 {
         let range = self.compact_from_px_range();
         self.compact_from_px.clamp(*range.start(), *range.end())
     }
 
-    /// The candle width, in pixels on screen, by which a fading candle body
-    /// is gone: the ladder's configured Detailed entry, stretched by
-    /// `detail_scale` like the level itself, so the body finishes fading
-    /// where the numbers arrive.
+    /// The on-screen candle width, in pixels, by which a fading body is gone: the
+    /// Detailed entry stretched by `detail_scale`, so the fade ends where numbers arrive.
     #[must_use]
     pub fn body_fade_end_px(&self) -> f32 {
         use quantick_chart::footprint_lod::{DETAILED_MIN_WIDTH, detailed_entry_width};
@@ -478,49 +371,32 @@ impl FootprintConfig {
     }
 }
 
-/// The bounds [`FootprintConfig::profile_row_px`] is clamped to, shared by
-/// the file guard and the settings window's slider.
+/// The bounds [`FootprintConfig::profile_row_px`] is clamped to.
 pub const PROFILE_ROW_PX_RANGE: std::ops::RangeInclusive<f32> = 2.0..=10.0;
 
-/// The bounds [`FootprintConfig::number_row_px`] is clamped to. The low end
-/// keeps Compact's floor (a pixel under it) a pixel above the ladder's 7 px
-/// font - under that digits overlap the next row; past 16 px rows merge so
-/// early the numbers stop being per price.
+/// The bounds [`FootprintConfig::number_row_px`] is clamped to. The low end keeps
+/// Compact's floor above the ladder's 7 px font; past 16 px numbers stop being
+/// per price.
 pub const NUMBER_ROW_PX_RANGE: std::ops::RangeInclusive<f32> = 9.0..=16.0;
 
-/// The bounds [`FootprintConfig::detail_scale`] is clamped to.
-///
-/// The floors it scales are already derived from the smallest font the ladder
-/// draws, so `1.0` is where the numbers exactly fit their candle. Below it a
-/// trader is deliberately trading room for earliness — the digits start to
-/// crowd their neighbour — and 0.8 is as far as that stays a chart rather
-/// than a smear. The ceiling is generous: waiting longer for detail costs
-/// nothing but zoom, and a level that would wait past the deepest zoom
-/// arrives there instead (`footprint_lod::detailed_entry_width`). High
-/// values can push the full ladder to the deepest zoom (about 3.3 at the
-/// default `detailed_from_px`); the summary numbers still follow
-/// `compact_from_px`.
+/// The bounds [`FootprintConfig::detail_scale`] is clamped to. Under 0.8 digits
+/// smear; a level that would wait past the deepest zoom arrives there instead
+/// (`footprint_lod::detailed_entry_width`).
 pub const DETAIL_SCALE_RANGE: std::ops::RangeInclusive<f32> = 0.8..=6.0;
 
-/// The bounds [`FootprintConfig::compact_from_px`] is clamped to. The low end
-/// sits under the one-number floor (33 px), for a trader who accepts digits
-/// touching the next candle; past the high end numbers effectively never
-/// come.
+/// The bounds [`FootprintConfig::compact_from_px`] is clamped to. The low end sits
+/// under the one-number floor (33 px) for a trader who accepts touching digits.
 pub const COMPACT_FROM_PX_RANGE: std::ops::RangeInclusive<f32> = 24.0..=160.0;
 
-/// The bounds [`FootprintConfig::detailed_from_px`] is clamped to. The low
-/// end is the ladder's two-number floor (~68 px) rounded up to a whole pixel,
-/// so the slider's one-pixel steps land on whole pixels: unlike the summary
-/// number, the full ladder is never offered at a width its text does not fit,
-/// so every style's entry stays at or above its own floor.
+/// The bounds [`FootprintConfig::detailed_from_px`] is clamped to. The low end is
+/// the ladder's two-number floor rounded up to a whole pixel: the full ladder is
+/// never offered at a width its text does not fit.
 pub const DETAILED_FROM_PX_RANGE: std::ops::RangeInclusive<f32> =
     quantick_chart::footprint_lod::DETAILED_MIN_WIDTH.ceil()..=240.0;
 
-/// The file's shape, and the canonical serde form of a config: the
-/// hand-written preset, each saved named preset and the settings file all
-/// speak it. Every field optional — an absent knob keeps its default, so a
-/// one-line file tuning the ratio changes exactly the ratio, and a file
-/// written by an older build still loads.
+/// The file's shape and the canonical serde form of a config (preset, named
+/// presets, settings file). Every field optional: an absent knob keeps its
+/// default, so a one-line file changes one knob and older files still load.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct FootprintFile {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -557,8 +433,7 @@ pub struct FootprintFile {
     pub cluster_bevel: Option<bool>,
 }
 
-/// A config as the canonical serde shape — the inverse of [`resolve`], for
-/// whoever writes one down (the settings file, a named preset).
+/// A config as the canonical serde shape: the inverse of [`resolve`].
 #[must_use]
 pub fn to_file(config: &FootprintConfig) -> FootprintFile {
     FootprintFile {
@@ -581,8 +456,6 @@ pub fn to_file(config: &FootprintConfig) -> FootprintFile {
     }
 }
 
-/// The persisted shape of the in-app edits: a version and the config in the
-/// same vocabulary every other footprint file speaks.
 #[derive(Debug, Serialize, Deserialize)]
 struct SettingsFile {
     version: u32,
@@ -590,7 +463,7 @@ struct SettingsFile {
 }
 
 /// Parse a footprint-settings file, reporting why it is not one. The gate a
-/// bundle section goes through — see [`crate::workspace_bundle`].
+/// bundle section goes through.
 pub fn validate_settings(text: &str) -> Result<(), String> {
     let file: SettingsFile = toml::from_str(text).map_err(|error| error.to_string())?;
     if file.version == SETTINGS_VERSION {
@@ -603,13 +476,11 @@ pub fn validate_settings(text: &str) -> Result<(), String> {
     }
 }
 
-/// Resolve the config for this run: the preset file (env >
-/// `config/footprint.toml` > defaults), then whatever the user last set in
-/// the app on top — a knob touched in the menu outlives the restart, exactly
-/// like a layer switch does. See the [module docs](self).
+/// Resolve the config for this run: the preset file, then the user's in-app edits
+/// on top. See the [module docs](self).
 #[must_use]
-/// `preset` is the launch-time preset file the settings overlay; the
-/// window resolves it, since only the window reads the environment.
+/// `preset` is the launch-time preset file; the window resolves it, since only the
+/// window reads the environment.
 pub fn load(settings: &Path, preset: &Path) -> FootprintConfig {
     let base = load_preset(preset);
     let Ok(text) = std::fs::read_to_string(settings) else {
@@ -644,8 +515,7 @@ pub fn load(settings: &Path, preset: &Path) -> FootprintConfig {
     }
 }
 
-/// Persist the in-app edits. Temp sibling + rename, the store discipline
-/// every state file here follows.
+/// Persist the in-app edits (temp sibling + rename).
 pub fn save(settings: &Path, config: &FootprintConfig) {
     if quantick_workspace::write_refusal::guard_write(settings).is_err() {
         return;
@@ -696,8 +566,7 @@ pub fn load_preset(path: &Path) -> FootprintConfig {
 }
 
 /// Apply the file over the defaults, refusing values that would break the
-/// signals' meaning (a ratio under 1 inverts the test; a stack of 1 is not a
-/// stack) rather than letting them through to draw nonsense.
+/// signals' meaning (a ratio under 1 inverts the test; a stack of 1 is not a stack).
 pub fn resolve(file: FootprintFile) -> FootprintConfig {
     let defaults = FootprintConfig::default();
     let detailed_from_px = clamped_px(file.detailed_from_px, &DETAILED_FROM_PX_RANGE)
@@ -705,8 +574,7 @@ pub fn resolve(file: FootprintFile) -> FootprintConfig {
     let compact_from_px = clamped_px(file.compact_from_px, &COMPACT_FROM_PX_RANGE)
         .unwrap_or(defaults.compact_from_px);
     let config = FootprintConfig {
-        // An unknown style token (a file from a newer build) keeps the
-        // default rather than failing the whole config.
+        // An unknown style token keeps the default rather than failing the config.
         style: file
             .style
             .as_deref()
@@ -749,12 +617,11 @@ pub fn resolve(file: FootprintFile) -> FootprintConfig {
             .unwrap_or(defaults.cluster_show_total),
         cluster_bevel: file.cluster_bevel.unwrap_or(defaults.cluster_bevel),
     };
-    // A hand-edit that puts Compact past Detailed keeps its value; the
-    // chart answers it at Detailed's width (`effective_compact_from_px`).
+    // Compact past Detailed keeps its value; see `effective_compact_from_px`.
     config
 }
 
-/// A pixel width (or the detail scale) from the file, clamped to `range`; `None` when absent or
+/// A pixel width (or the detail scale) clamped to `range`; `None` when absent or
 /// not a number, so the default stands.
 fn clamped_px(value: Option<f64>, range: &std::ops::RangeInclusive<f32>) -> Option<f32> {
     value

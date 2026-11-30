@@ -1,15 +1,9 @@
-//! The context file: broker candles either side of a recorded session.
+//! The context file: broker candles either side of a recorded session, so a
+//! replay opens with the market's recent past visible.
 //!
-//! A replay opens on the day the trader chose, and to its left there is
-//! nothing — the chart starts at the first print with empty space before it.
-//! That empty space is the problem this file solves: a trader needs to see
-//! where the market came from before pressing play.
-//!
-//! The candles are *not* tape. They are the broker's own minute bars, and the
-//! difference is carried rather than smoothed over — see [`ContextSeries`].
-//! They live in a sibling file per session, following the rule the crate
-//! documents for depth (`lib.rs`): data that is not a trade never gets
-//! smuggled into the trade rows.
+//! The candles are *not* tape: they are the broker's minute bars, and the
+//! difference is carried rather than smoothed over (see [`ContextSeries`]).
+//! They live in a sibling file per session, never in the trade rows.
 //!
 //! ```text
 //! <replay folder>/
@@ -29,14 +23,9 @@
 //! 2026-08-11,09:00:00.000,167500,167600,167450,167580,1234,0
 //! ```
 //!
-//! # One interval, folded locally
-//!
-//! Only the base interval is ever stored — a minute, as every provider
-//! delivers. The 2m/5m/15m a trader switches between are folds over these bars,
-//! computed in the app, so changing timeframe costs no download and the four
-//! views can never disagree with each other. The interval is written down
-//! rather than assumed: a consumer resampling must never guess what it is
-//! resampling *from*.
+//! Only the base interval (a minute) is stored; coarser timeframes are folds
+//! computed in the app. The interval is written down, never assumed, so a
+//! consumer resampling knows what it resamples *from*.
 
 use std::path::{Path, PathBuf};
 
@@ -47,7 +36,6 @@ use crate::format::{
     self, FormatError, FormatErrorKind, UtcOffset, parse_date, parse_decimal, parse_time,
 };
 
-/// Marker on the first line of a context file.
 pub const CONTEXT_FORMAT_NAME: &str = "quantick-context";
 
 /// Version this build writes and reads.
@@ -63,24 +51,14 @@ pub const CANONICAL_CONTEXT_HEADER: &str = "Date,Time,Open,High,Low,Close,Volume
 
 /// Broker candles for the sessions around a recording.
 ///
-/// # What these bars are, and are not
-///
-/// They are the broker's minute candles, carrying exactly what a broker
-/// publishes — which is less than the tape does. Three consequences, recorded
-/// here rather than discovered later:
-///
 /// - **No aggressor split exists.** `buy_volume` and `sell_volume` each carry
-///   half the candle's volume, which keeps [`Bar::volume`] exact and makes
-///   [`Bar::delta`] identically zero. That zero reads as *not measured* — never
-///   as measured and found balanced. Anything showing order flow over this
-///   stretch has to say it has none.
-/// - **`open_time` is the bucket start**, and `close_time` the bucket end minus
-///   one millisecond: the interval the candle *covers*. An engine bar instead
-///   stamps its first and last trade, so its times sit strictly inside its
-///   bucket. Joining the two series means reconciling that seam explicitly.
-/// - **Empty intervals are absent, not flat.** A minute nothing traded in is
-///   simply not there, following the engine's empty-interval rule. A
-///   carried-forward price would be a fabricated one.
+///   half the candle's volume, keeping [`Bar::volume`] exact and [`Bar::delta`]
+///   identically zero, which reads as *not measured*, never as balanced.
+/// - **`open_time` is the bucket start**, `close_time` the bucket end minus one
+///   millisecond. An engine bar stamps its first and last trade instead, so
+///   joining the two series must reconcile that seam explicitly.
+/// - **Empty intervals are absent, not flat**: a carried-forward price would be
+///   a fabricated one.
 #[derive(Debug, Clone)]
 pub struct ContextSeries {
     /// Instrument, from the `# symbol=` line.
@@ -91,15 +69,11 @@ pub struct ContextSeries {
     pub interval_ms: i64,
     /// Whether the file covers the whole span its writer set out to fetch.
     ///
-    /// `false` means the answer is short and *known* to be short — a download
-    /// cancelled partway, a broker that stopped answering, a block clipped to a
-    /// cap. It does not mean the same thing as a short series: an instrument
-    /// younger than the span genuinely has fewer candles, and that answer is
-    /// complete. The bar count cannot tell those two apart, which is why this
-    /// is carried rather than derived.
+    /// `false` means the answer is *known* short (download cancelled, broker
+    /// stopped answering, block clipped to a cap). A young instrument with fewer
+    /// candles is complete; the bar count cannot tell the two apart.
     pub complete: bool,
-    /// Where the candles came from, e.g. the broker and terminal that served
-    /// them. Free text, shown to the trader.
+    /// Where the candles came from (free text, shown to the trader).
     pub source: Option<String>,
     /// Candles ascending by `open_time`.
     pub bars: Vec<Bar>,
@@ -119,11 +93,9 @@ impl ContextSeries {
     }
 }
 
-/// The context file belonging to a session file.
-///
-/// `…/2026-08-12.csv` → `…/2026-08-12.context.csv`. A path whose name does not
-/// end in the session extension gets the suffix appended, which keeps the
-/// mapping total rather than optional.
+/// The context file belonging to a session file:
+/// `…/2026-08-12.csv` → `…/2026-08-12.context.csv`. A name not ending in the
+/// session extension gets the suffix appended, so the mapping is total.
 #[must_use]
 pub fn context_path(session: &Path) -> PathBuf {
     let name = session
@@ -135,10 +107,8 @@ pub fn context_path(session: &Path) -> PathBuf {
     session.with_file_name(format!("{stem}{CONTEXT_SUFFIX}"))
 }
 
-/// Whether a file name is a context file rather than a session.
-///
-/// The library scan uses this to pass over context files in silence: they are
-/// not sessions that failed to load, they belong to one.
+/// Whether a file name is a context file rather than a session. The library
+/// scan passes over these in silence: they belong to a session.
 #[must_use]
 pub fn is_context_file(path: &Path) -> bool {
     path.file_name()
@@ -146,7 +116,6 @@ pub fn is_context_file(path: &Path) -> bool {
         .is_some_and(|n| n.ends_with(CONTEXT_SUFFIX))
 }
 
-/// Which column sits where, resolved once from the header.
 struct ContextColumns {
     date: usize,
     time: usize,
@@ -270,8 +239,7 @@ pub fn parse_context(text: &str) -> Result<ContextSeries, FormatError> {
             format!("no column header; expected `{CANONICAL_CONTEXT_HEADER}`"),
         ));
     };
-    // Declared, never guessed: a consumer folding these to 5m has to know what
-    // it is folding from, and a wrong assumption would misplace every bucket.
+    // Declared, never guessed: a wrong assumption would misplace every bucket.
     let Some(interval_ms) = interval_ms else {
         return Err(FormatError::at(
             header_line,
@@ -301,16 +269,12 @@ pub fn parse_context(text: &str) -> Result<ContextSeries, FormatError> {
         }
         let date_ms = parse_date(fields[columns.date], line_no)?;
         let time_ms = parse_time(fields[columns.time], line_no)?;
-        // Wall clock in the file's declared offset, back to epoch UTC — the
-        // same arithmetic the tape rows go through.
+        // Wall clock in the file's declared offset, back to epoch UTC.
         let open_time = date_ms
             .saturating_add(time_ms)
             .saturating_sub(timezone.millis());
         let volume = parse_decimal(fields[columns.volume], "Volume", line_no)?;
-        // Halved rather than left whole: `Bar` has no undivided volume field,
-        // and half each is what keeps `Bar::volume` exact while making
-        // `Bar::delta` identically zero — the shape that reads as "not
-        // measured". See `ContextSeries`.
+        // Halved: see `ContextSeries` for why delta must read as "not measured".
         let half = volume / Decimal::TWO;
         let trade_count = match columns.trades {
             // 0 means "not reported", not "no trades": a candle with no trades
@@ -361,17 +325,12 @@ pub fn parse_context(text: &str) -> Result<ContextSeries, FormatError> {
     })
 }
 
-/// The metadata a context file is written with.
 pub struct ContextHeader {
-    /// Instrument the candles belong to.
     pub symbol: String,
-    /// Offset the `Date`/`Time` columns are written in.
     pub timezone: UtcOffset,
-    /// What one candle covers, in milliseconds.
     pub interval_ms: i64,
     /// Whether the writer got the whole span it asked for.
     pub complete: bool,
-    /// Where the candles came from.
     pub source: Option<String>,
 }
 

@@ -8,9 +8,7 @@ pub(super) static TOOL: HorizontalRay = HorizontalRay;
 
 pub(super) struct HorizontalRay;
 
-/// The painted span: from the anchor bar to the right edge. A level only
-/// becomes a level once it has been touched, so a horizontal ray says
-/// "from here on" — which is exactly what a horizontal line cannot say.
+/// The painted span: from the anchor bar to the right edge, "from here on".
 fn span(chart_rect: PxRect, point: Px) -> (Px, Px) {
     (
         pos2(point.x.min(chart_rect.right()), point.y),
@@ -19,8 +17,7 @@ fn span(chart_rect: PxRect, point: Px) -> (Px, Px) {
 }
 
 impl MarkTool for HorizontalRay {
-    /// From its anchor to the right edge: the drawing runs forward to the
-    /// live edge. See [`MarkTool::painted_bounds`].
+    /// From its anchor to the right edge. See [`MarkTool::painted_bounds`].
     fn painted_bounds(&self, anchors: PxRect, chart: PxRect) -> PxRect {
         PxRect::from_min_max(
             anchors.min,
@@ -64,14 +61,9 @@ impl MarkTool for HorizontalRay {
             painter.line_segment([from, to], drawing_stroke(style));
         }
     }
-    /// The price it names, tagged on the axis like the horizontal line's —
-    /// the two say the same kind of thing and differ only in where they start.
-    ///
-    /// And that difference is why this one asks about the rect: a ray runs
-    /// from its anchor to the right edge, so an anchor that has been panned
-    /// past that edge leaves [`span`] a zero-length stroke and nothing on the
-    /// canvas. A chip on the gutter then would be the axis marking a level
-    /// whose line is gone, which is exactly what the tags must not do.
+    /// The price it names, tagged on the axis like the horizontal line's. It asks about the
+    /// rect because an anchor panned past the right edge leaves no line, and the axis must
+    /// not tag a level whose line is gone.
     fn axis_levels(&self, chart_rect: PxRect, points: &[Px]) -> AxisLevels {
         match points.first() {
             Some(point) if point.x < chart_rect.right() => single_level(points),

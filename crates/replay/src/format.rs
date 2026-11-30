@@ -1,8 +1,4 @@
-//! The quantick market-replay tick file: one executed trade per line, CSV.
-//!
-//! The shape follows the tick-data export every retail platform already speaks
-//! (Sierra Chart ASCII, NinjaTrader tick import, the CSVs sold by tick-data
-//! vendors): a `Date,Time,Price,Bid,Ask,Volume,Side` row per print, in
+//! The quantick market-replay tick file: one executed trade per line, CSV, in
 //! chronological order, preceded by `#` metadata lines.
 //!
 //! ```text
@@ -15,26 +11,23 @@
 //! 2026-03-16,10:01:09.000,182025,182025,182030,4,S
 //! ```
 //!
-//! # Why the columns are read by name
+//! # Columns
 //!
-//! The header line is parsed into a [`ColumnMap`], so column *order* is free and
-//! unknown columns are ignored instead of rejected. A file that also carries an
-//! `Id` or an exchange-specific column still loads, and a future quantick can
-//! start reading a new column without invalidating a single recorded session.
+//! The header is parsed into a [`ColumnMap`]: column *order* is free and unknown
+//! columns are ignored, so a future quantick can read a new column without
+//! invalidating a recorded session.
 //!
 //! # Timestamps
 //!
-//! `Date`/`Time` are wall-clock in the exchange's own timezone, which is what a
-//! trader reads on a chart. The `# timezone=` metadata line declares the offset
-//! (e.g. `-03:00` for B3); everything downstream works in epoch milliseconds
-//! UTC. A file with no `timezone=` line is read as UTC — declared, not guessed.
+//! `Date`/`Time` are wall-clock in the exchange's timezone, declared by
+//! `# timezone=` (e.g. `-03:00` for B3); downstream everything is epoch ms UTC.
+//! A file with no `timezone=` line is read as UTC.
 //!
 //! # Aggressor side
 //!
 //! `Side` is the **aggressor**: `B` when the buyer crossed the spread, `S` when
-//! the seller did. It is deliberately not `A`/`B` for "at ask"/"at bid" — that
-//! vocabulary inverts between vendors and would silently mirror the order flow.
-//! Where the side had to be inferred, the recorder says so in `# side_source=`.
+//! the seller did. Never `A`/`B` for "at ask"/"at bid": that vocabulary inverts
+//! between vendors. Where the side was inferred, `# side_source=` says so.
 
 use std::fmt::Write as _;
 use std::str::FromStr as _;
@@ -49,16 +42,13 @@ pub const FORMAT_NAME: &str = "quantick-replay";
 /// Version of the layout described in this module.
 pub const FORMAT_VERSION: u32 = 1;
 
-/// The only file extension scanned as a replay session.
 pub const FILE_EXTENSION: &str = "csv";
 
 /// The header line [`write_header`] emits. Reading accepts any column order.
 pub const CANONICAL_HEADER: &str = "Date,Time,Price,Bid,Ask,Volume,Side";
 
-/// The format, explained for a person who just picked the wrong folder.
-///
-/// Shown verbatim in the UI next to whatever went wrong, so the fix never
-/// requires opening the documentation.
+/// The format, explained for a person who just picked the wrong folder. Shown
+/// verbatim in the UI next to whatever went wrong.
 pub const FORMAT_HELP: &str = "\
 Expected layout — one folder per instrument, one CSV per session day:
 
@@ -88,11 +78,8 @@ Recordings you already have can be converted with:
     cargo run -p quantick-replay --example import_mt5_ndjson -- \\
         --in <recording.ndjson> --out <replay folder>";
 
-/// A fixed offset from UTC, in minutes, as declared by `# timezone=`.
-///
-/// Fixed on purpose: a replay session is a recording of one day, and applying a
-/// DST rule to a timestamp that was already stamped by the exchange would move
-/// prints the recorder never moved.
+/// A fixed offset from UTC, in minutes, as declared by `# timezone=`. Fixed on
+/// purpose: a DST rule applied to exchange-stamped prints would move them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UtcOffset(i32);
 
@@ -134,7 +121,6 @@ impl UtcOffset {
         Self::from_minutes(sign * (hours * 60 + minutes))
     }
 
-    /// Minutes east of UTC.
     #[must_use]
     pub fn minutes(self) -> i32 {
         self.0
@@ -164,7 +150,6 @@ impl Default for UtcOffset {
     }
 }
 
-/// What went wrong while reading a replay file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FormatErrorKind {
     /// The file holds no data rows at all.
@@ -195,7 +180,6 @@ pub enum FormatErrorKind {
 }
 
 impl FormatErrorKind {
-    /// A short, stable token for logs and tests.
     #[must_use]
     pub fn code(self) -> &'static str {
         match self {
@@ -214,7 +198,6 @@ impl FormatErrorKind {
         }
     }
 
-    /// What to change to make the file load.
     #[must_use]
     pub fn advice(self) -> &'static str {
         match self {
@@ -255,14 +238,12 @@ impl FormatErrorKind {
 pub struct FormatError {
     /// 1-based line number; `0` when the problem is the file as a whole.
     pub line: usize,
-    /// The category of problem.
     pub kind: FormatErrorKind,
     /// What was found, in the file's own words.
     pub detail: String,
 }
 
 impl FormatError {
-    /// Build an error at `line`.
     #[must_use]
     pub fn at(line: usize, kind: FormatErrorKind, detail: impl Into<String>) -> Self {
         Self {
@@ -272,7 +253,6 @@ impl FormatError {
         }
     }
 
-    /// What to change to make the file load.
     #[must_use]
     pub fn advice(&self) -> &'static str {
         self.kind.advice()
@@ -292,9 +272,6 @@ impl std::fmt::Display for FormatError {
 impl std::error::Error for FormatError {}
 
 /// Where each field sits on a row, resolved once from the header line.
-///
-/// Reading by index after this is a slice lookup, so a million-row file costs
-/// one header parse instead of a million name comparisons.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColumnMap {
     date: usize,
@@ -305,7 +282,6 @@ pub struct ColumnMap {
     bid: Option<usize>,
     ask: Option<usize>,
     id: Option<usize>,
-    /// How many fields the header declared.
     width: usize,
     /// Header names that quantick does not read, kept so the UI can say what
     /// was ignored rather than silently dropping data.
@@ -360,9 +336,8 @@ impl ColumnMap {
             *slot = Some(index);
         }
 
-        // A file exported with a semicolon or tab separator reads as one long
-        // column, and "header has no `Date` column" would send someone looking
-        // for a column that is plainly there. Name the real problem instead.
+        // A semicolon- or tab-separated export reads as one long column; name
+        // the real problem instead of "no `Date` column".
         if !header.contains(',')
             && let Some(separator) = ['\t', ';', '|'].into_iter().find(|s| header.contains(*s))
         {
@@ -421,13 +396,11 @@ impl ColumnMap {
         .map_or(0, |max| max + 1)
     }
 
-    /// How many fields the header declared.
     #[must_use]
     pub fn width(&self) -> usize {
         self.width
     }
 
-    /// Header names quantick does not read.
     #[must_use]
     pub fn ignored(&self) -> &[String] {
         &self.ignored
@@ -440,12 +413,10 @@ impl ColumnMap {
     }
 }
 
-/// The `#` metadata block plus the resolved column positions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileHeader {
     /// Format version from `# quantick-replay <n>`, when present.
     pub version: Option<u32>,
-    /// Instrument from `# symbol=`, when present.
     pub symbol: Option<String>,
     /// Offset the `Date`/`Time` columns are expressed in.
     pub timezone: UtcOffset,
@@ -453,16 +424,13 @@ pub struct FileHeader {
     pub timezone_declared: bool,
     /// How the recorder decided the aggressor side, from `# side_source=`.
     pub side_source: Option<String>,
-    /// Where each field sits on a row.
     pub columns: ColumnMap,
     /// 1-based line number of the column header.
     pub header_line: usize,
 }
 
-/// Read the metadata block and column header from the start of a file.
-///
-/// Only reads far enough to find the header line, so scanning a folder of large
-/// recordings does not parse a single trade.
+/// Read the metadata block and column header from the start of a file, without
+/// parsing a single trade.
 ///
 /// # Errors
 ///
@@ -542,10 +510,8 @@ pub struct Quote {
     pub ask: Decimal,
 }
 
-/// Everything one file yielded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedFile {
-    /// Metadata and column positions.
     pub header: FileHeader,
     /// Trades, in file order (oldest first).
     pub trades: Vec<Trade>,
@@ -553,22 +519,18 @@ pub struct ParsedFile {
     pub quotes: Vec<Quote>,
 }
 
-/// Tuning for [`parse_file`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ParseOptions {
-    /// Also collect the `Bid`/`Ask` columns into [`ParsedFile::quotes`].
-    ///
-    /// Off by default: the chart replays trades, and keeping quotes for a
-    /// multi-million-row session costs memory nothing reads yet.
+    /// Also collect the `Bid`/`Ask` columns into [`ParsedFile::quotes`]. Off by
+    /// default: nothing reads quotes for a multi-million-row session yet.
     pub keep_quotes: bool,
 }
 
 /// Parse a whole replay file.
 ///
-/// Trades come out in file order with a synthetic `agg_id` — the sequence
-/// number of the print within the file, unless the file carries an `Id` column.
-/// Rows must be chronologically non-decreasing; the first row that steps
-/// backwards is an error rather than a silently reordered print.
+/// Trades come out in file order with `agg_id` from the `Id` column, else the
+/// print's sequence number in the file. Rows must be chronologically
+/// non-decreasing; the first row that steps backwards is an error.
 ///
 /// # Errors
 ///
@@ -581,8 +543,7 @@ pub fn parse_file(text: &str, options: ParseOptions) -> Result<ParsedFile, Forma
     let tz_ms = header.timezone.millis();
     let want_quotes = options.keep_quotes && columns.has_quotes();
 
-    // One allocation sized from the file: ~60 bytes per row is the shape of a
-    // real B3 session, and over-reserving beats re-growing a 250k-row vector.
+    // ~60 bytes per row is the shape of a real B3 session.
     let estimate = text.len() / 60;
     let mut trades = Vec::with_capacity(estimate);
     let mut quotes = if want_quotes {
@@ -680,22 +641,15 @@ pub fn parse_file(text: &str, options: ParseOptions) -> Result<ParsedFile, Forma
     })
 }
 
-/// Drop a UTF-8 byte-order mark, if the file opens with one.
-///
-/// Windows puts one on everything: PowerShell's `Set-Content -Encoding utf8`,
-/// Excel's "CSV UTF-8", most editors' default save. It is invisible, it sits in
-/// front of the first `#`, and without this the file is rejected for a missing
-/// `Date` column — the single most baffling way a valid recording could fail to
-/// load. Stripping it costs one comparison per file.
+/// Drop a UTF-8 byte-order mark, if the file opens with one. Windows tools add
+/// one in front of the first `#`, and the file would then be rejected for a
+/// missing `Date` column.
 pub(crate) fn strip_bom(text: &str) -> &str {
     text.strip_prefix('\u{feff}').unwrap_or(text)
 }
 
-/// Milliseconds at midnight UTC of a `YYYY-MM-DD` date.
-///
-/// Shared with [`crate::context`]: a date means the same thing in a context
-/// file as in a tape row, and two spellings of "what is a valid date" would be
-/// two answers waiting to drift.
+/// Milliseconds at midnight UTC of a `YYYY-MM-DD` date. Shared with
+/// [`crate::context`] so both files agree on what a valid date is.
 pub(crate) fn parse_date(text: &str, line_no: usize) -> Result<i64, FormatError> {
     let err = || {
         FormatError::at(
@@ -784,9 +738,8 @@ fn parse_side(text: &str, line_no: usize) -> Result<Side, FormatError> {
     if text.eq_ignore_ascii_case("sell") {
         return Ok(Side::Sell);
     }
-    // `A`/`ASK` reads as "traded at the ask" in some exports and "ask-side
-    // aggressor" in others, which are opposite sides. Guessing would mirror the
-    // whole session's order flow, so it is rejected by name.
+    // `A`/`ASK` means "traded at the ask" in some exports and "ask-side
+    // aggressor" in others, opposite sides, so it is rejected by name.
     let detail = if text.eq_ignore_ascii_case("a")
         || text.eq_ignore_ascii_case("ask")
         || text.eq_ignore_ascii_case("bid")
@@ -804,8 +757,7 @@ fn parse_side(text: &str, line_no: usize) -> Result<Side, FormatError> {
 }
 
 /// Days since the Unix epoch for a proleptic-Gregorian date (Howard Hinnant's
-/// `days_from_civil`). Pure integer maths — no calendar dependency, and the
-/// same answer on every platform.
+/// `days_from_civil`): pure integer maths, the same on every platform.
 fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     let year = if month <= 2 { year - 1 } else { year };
     let era = if year >= 0 { year } else { year - 399 } / 400;
@@ -857,7 +809,6 @@ fn is_leap(year: i64) -> bool {
 /// own. Pair it with a [`UtcOffset`] to get an instant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CivilTime {
-    /// Four-digit year.
     pub year: i64,
     /// Month, 1–12.
     pub month: u32,
@@ -874,12 +825,9 @@ pub struct CivilTime {
 }
 
 impl CivilTime {
-    /// The instant this reading names when read at `offset`.
-    ///
-    /// The inverse of [`civil_parts`]. Out-of-range parts are not rejected here
-    /// — callers reading untrusted text validate first (see [`parse_file`]);
-    /// this is the arithmetic, shared so recorders and readers agree to the
-    /// millisecond.
+    /// The instant this reading names when read at `offset`; the inverse of
+    /// [`civil_parts`]. Out-of-range parts are not rejected here: callers
+    /// reading untrusted text validate first (see [`parse_file`]).
     #[must_use]
     pub fn epoch_millis(self, offset: UtcOffset) -> i64 {
         let days = days_from_civil(self.year, self.month, self.day);
@@ -928,7 +876,6 @@ pub fn civil_parts(timestamp_ms: i64, offset: UtcOffset) -> CivilTime {
     }
 }
 
-/// Format the `Date` and `Time` fields for one instant.
 #[must_use]
 pub fn format_datetime(timestamp_ms: i64, offset: UtcOffset) -> (String, String) {
     let civil = civil_parts(timestamp_ms, offset);
@@ -938,7 +885,6 @@ pub fn format_datetime(timestamp_ms: i64, offset: UtcOffset) -> (String, String)
 /// Metadata written above the column header by [`write_header`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WriteHeader {
-    /// Instrument the session belongs to.
     pub symbol: String,
     /// Offset the `Date`/`Time` columns are written in.
     pub timezone: UtcOffset,
@@ -948,7 +894,6 @@ pub struct WriteHeader {
     pub source: Option<String>,
 }
 
-/// Write the metadata block and column header.
 #[must_use]
 pub fn write_header(header: &WriteHeader) -> String {
     let mut out = String::with_capacity(256);

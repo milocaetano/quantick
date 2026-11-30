@@ -1,27 +1,14 @@
-//! Deal recording — the venue's session deal counter, kept and written down.
+//! Deal recording: the venue's session deal counter, kept and written down.
 //!
-//! MetaTrader folds several exchange deals into one tick and keeps no count
-//! per tick; the session's running total is the only deal count it has, and
-//! it exists only while the session is on. So a chart that cuts bars every
-//! N deals (the `trades` kind) can be rebuilt for a day only from what
-//! *someone wrote down while it happened*. This module is that someone:
-//! it holds the readings a feed delivers, appends them to one file per
-//! symbol and day, and reads such a file back so the day reopens as the
-//! same chart — after a restart, or a week later.
+//! MetaTrader keeps no deal count per tick, only a running session total that
+//! exists while the session is on, so a `trades` chart (bars every N deals) can
+//! be rebuilt for a day only from readings written down live. This module holds
+//! those readings, appends them to one file per symbol and day, and reads them
+//! back. Recording belongs to the **asset**, never to the pane.
 //!
-//! Recording belongs to the **asset**, never to the pane. Switching the pane
-//! from `trades` to `tick` changes what is drawn and nothing else; the
-//! recorder keeps writing, and the readings keep being retained by every
-//! pane on the tab, so switching back rebuilds from the whole series.
-//!
-//! Three states a trader has to be able to tell apart, and this module
-//! names them so every surface says the same word:
-//!
-//! - [`RecState::Recording`] — the market is being written down now.
-//! - [`RecState::Recorded`] — what is on screen came from a file; nothing is
-//!   being written.
-//! - no deal count — prints the rule cannot place, before the first reading
-//!   or on a day nobody recorded. Reported as a number, never as a bar.
+//! [`RecState::Recording`] means written down now; [`RecState::Recorded`] means
+//! what is on screen came from a file. Prints the rule cannot place (before the
+//! first reading, or an unrecorded day) are reported as a number, never a bar.
 //!
 //! # The file
 //!
@@ -34,11 +21,10 @@
 //! ```
 //!
 //! The first data line is absolute, every later one a delta from the line
-//! before — a poll every 20 ms all day is a million lines, and deltas keep
-//! that at a few megabytes rather than forty. The day is the one the first
-//! reading fell on in the display timezone; a reading that falls on the next
-//! day rotates to the next file. The directory is `QUANTICK_DEALS_DIR`, then
-//! the `[deals] dir` config key, then `deals/` in the cockpit home
+//! before (a 20 ms poll all day is a million lines). The day is the one the
+//! first reading fell on in the display timezone; a reading on the next day
+//! rotates to the next file. The directory is `QUANTICK_DEALS_DIR`, then the
+//! `[deals] dir` config key, then `deals/` in the cockpit home
 //! (`Documents/Quantick`).
 
 use std::fs;
@@ -52,11 +38,10 @@ use std::rc::Rc;
 use quantick_civil::{CivilDate, TzOffset, civil_utc};
 use quantick_engine::DealSample;
 
-/// How long the counter may stand still while prints keep coming before
-/// REC calls it stale: three of the terminal's readings, which refresh about
-/// every 31 seconds (measured over a whole B3 session). Distinct from the
-/// engine's `READING_MAX_AGE_MS`, which is how long a reading still counts
-/// prints: the interface warns long before the builder gives up.
+/// How long the counter may stand still while prints keep coming before REC
+/// calls it stale: three terminal readings (~31 s apart on B3). Distinct from
+/// the engine's `READING_MAX_AGE_MS`: the interface warns long before the
+/// builder gives up.
 pub const STALE_AFTER_MS: i64 = 90_000;
 
 /// How often the file buffer reaches the disk while recording.
@@ -66,7 +51,6 @@ pub const FLUSH_EVERY_MS: i64 = 1_000;
 /// counter had barely started when the recording did.
 pub const FROM_OPEN_MAX_DEALS: u64 = 1_000;
 
-/// The scripted REC state, if the launch asked for one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordingHook {
     /// Start recording as soon as the feed can count, whatever the default.
@@ -78,7 +62,6 @@ pub enum RecordingHook {
 }
 
 impl RecordingHook {
-    /// The three words the hook accepts.
     #[must_use]
     pub fn parse(value: Option<&str>) -> Option<Self> {
         match value? {
@@ -89,7 +72,6 @@ impl RecordingHook {
         }
     }
 
-    /// The default this hook imposes, when it imposes one.
     #[must_use]
     pub fn default_override(self) -> Option<bool> {
         match self {
@@ -100,16 +82,12 @@ impl RecordingHook {
     }
 }
 
-/// What the REC control asks the tab to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DealRecordingAction {
-    /// Start counting and writing, from the next reading on.
     Start,
     /// Stop writing. What was written stays; the day reopens as partial.
     Stop,
-    /// Switch the focused pane to `trades` bars.
     ShowAsTrades,
-    /// Reveal the recording folder in the file manager.
     OpenFolder,
     /// Load the readings of a recorded day into the tab's panes, by index
     /// into [`RecordingView::days`].
@@ -147,7 +125,6 @@ impl std::fmt::Display for DealRecordingError {
 
 impl std::error::Error for DealRecordingError {}
 
-/// The word every surface uses for the recorder's state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecState {
     /// The feed has no deal counter: no REC at all here.
@@ -162,22 +139,18 @@ pub enum RecState {
     Recorded,
 }
 
-/// One recorded day, as the directory scan found it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordedDay {
     /// `YYYY-MM-DD`, from the file name.
     pub day: String,
-    /// The first and last readings the file holds.
     pub first: DealSample,
     pub last: DealSample,
-    /// How many readings the file holds.
     pub samples: u64,
     pub path: PathBuf,
 }
 
 impl RecordedDay {
-    /// Whether the recording started with the counter barely begun — the
-    /// session's open, as near as a counter can say.
+    /// Whether the recording started with the counter barely begun: the open.
     #[must_use]
     pub fn started_at_open(&self) -> bool {
         self.first.session_deals < FROM_OPEN_MAX_DEALS
@@ -208,12 +181,10 @@ impl RecordedDay {
 
 type Recording = crate::deals::DealRecordingWriter;
 
-/// Read one recording through the headless replay-owned codec.
 pub fn read_file(path: &Path) -> io::Result<crate::deals::DealFile> {
     crate::deals::read_file(path)
 }
 
-/// Cache entries use the same headless day metadata every consumer sees.
 pub type DayCache = crate::deals::DayCache;
 
 /// Every recorded day under \`dir/symbol\`, oldest first.
@@ -234,49 +205,35 @@ pub fn scan_days(dir: &Path, symbol: &str, cache: &mut DayCache) -> Rc<[Recorded
     )
 }
 
-/// The recorder for one asset: what it is doing, and what it wrote.
 #[derive(Debug)]
 pub struct DealRecorder {
-    /// The feed this recorder was built for; see [`Self::is_for`].
     feed_id: String,
     symbol: String,
     dir: PathBuf,
     tz_minutes: i32,
-    /// The display offset the open file's day was named in, kept for as
-    /// long as that file is open: a display timezone changed mid-session
-    /// must not rotate a running recording into a second file.
+    /// The display offset the open file's day was named in: a display timezone
+    /// changed mid-session must not rotate a running recording into a second file.
     file_tz_minutes: i32,
-    /// The feed says its prints come with a deal counter.
     available: bool,
     /// Start on the first frame the feed can count, unless already decided.
     default_on: bool,
     /// The default has been applied (or declined by a hand); never twice.
     auto_started: bool,
     enabled: bool,
-    /// The first reading of this run, written or not.
     first_reading: Option<DealSample>,
-    /// The newest reading of this run.
     latest: Option<DealSample>,
-    /// Where the open file starts: its first line, resumed or written. What
-    /// the button and the chip call "since".
+    /// Where the open file starts: its first line, resumed or written ("since").
     recording_since_ms: Option<i64>,
     recording: Option<Recording>,
     error: Option<String>,
-    /// Shared with every view handed out this frame: a clone is a refcount.
     days: Rc<[RecordedDay]>,
-    /// What the last scan parsed, keyed by file, so the next parses less.
     day_cache: DayCache,
     loaded_days: Vec<String>,
-    /// Built by the app for this tab's market, as opposed to the placeholder
-    /// a tab is constructed with. See [`Self::is_for`].
     configured: bool,
-    /// The live market's readings, put aside while a replay holds the
-    /// panes, to go back when the market does. See [`Self::stash`].
     stash: Vec<DealSample>,
 }
 
 impl DealRecorder {
-    /// A recorder for `symbol`, writing under `dir`, opening on `default_on`.
     #[must_use]
     pub fn new(symbol: impl Into<String>, dir: PathBuf, default_on: bool) -> Self {
         Self::with_cache(symbol, dir, default_on, DayCache::new())
@@ -292,9 +249,6 @@ impl DealRecorder {
         mut day_cache: DayCache,
     ) -> Self {
         let symbol = symbol.into();
-        // A recorder with no folder records nowhere — a placeholder, or an
-        // override that resolved to nothing — and scans nothing; a real
-        // recorder lists its symbol's days.
         let configured = !dir.as_os_str().is_empty();
         let days = if dir.as_os_str().is_empty() {
             Rc::from(Vec::new())
@@ -324,9 +278,8 @@ impl DealRecorder {
         }
     }
 
-    /// Put the live market's readings aside: a replay is another day's
-    /// prints and must not join to them, and the reset that clears the panes
-    /// for it would otherwise lose a morning counted with REC off.
+    /// Put the live market's readings aside: a replay's prints must not join
+    /// them, and the pane reset would otherwise lose readings counted with REC off.
     pub fn stash(&mut self, readings: Vec<DealSample>) {
         // A replay opened over a replay hands in the first one's empty
         // panes; the live readings already put aside are the ones to keep.
@@ -335,19 +288,16 @@ impl DealRecorder {
         }
     }
 
-    /// The readings put aside, for the panes now that the market is back.
     pub fn take_stash(&mut self) -> Vec<DealSample> {
         std::mem::take(&mut self.stash)
     }
 
-    /// The scan cache, handed to the recorder that replaces this one.
     pub fn take_day_cache(&mut self) -> DayCache {
         std::mem::take(&mut self.day_cache)
     }
 
-    /// The recorder a tab is constructed with, before the app knows which
-    /// market it streams: records nothing, scans nothing, and answers
-    /// [`Self::is_for`] with `false` so the app replaces it.
+    /// The recorder a tab is constructed with, before the app knows its market:
+    /// records nothing, scans nothing, and answers [`Self::is_for`] with `false`.
     #[must_use]
     pub fn placeholder(symbol: impl Into<String>) -> Self {
         let mut recorder = Self::new(symbol, PathBuf::new(), false);
@@ -355,29 +305,25 @@ impl DealRecorder {
         recorder
     }
 
-    /// Whether this recorder was built for `symbol` — the check the app
-    /// runs every frame so a restored tab, a market switch and a fresh tab
-    /// all end up with a recorder for the market they stream.
+    /// Whether this recorder was built for `symbol`; checked every frame so
+    /// every tab ends up with a recorder for the market it streams.
     #[must_use]
     pub fn is_for(&self, feed_id: &str, symbol: &str) -> bool {
         self.configured && self.feed_id == feed_id && self.symbol == symbol
     }
 
-    /// Name the feed this recorder serves. A tab that switches feed under
-    /// the same symbol gets a new recorder: the default and the counter are
-    /// the feed's, and two feeds must not append to one file.
+    /// Name the feed this recorder serves. Two feeds must not append to one
+    /// file, so a feed switch under the same symbol gets a new recorder.
     #[must_use]
     pub fn for_feed(mut self, feed_id: impl Into<String>) -> Self {
         self.feed_id = feed_id.into();
         self
     }
 
-    /// The display timezone the day names and the readouts use.
     pub fn set_timezone(&mut self, tz_minutes: i32) {
         self.tz_minutes = tz_minutes;
     }
 
-    /// What the feed said about its counter, re-read every frame.
     pub fn set_available(&mut self, available: bool) {
         self.available = available;
     }
@@ -387,19 +333,17 @@ impl DealRecorder {
         self.default_on = default_on;
     }
 
-    /// Whether the default asks this frame to start recording.
     #[must_use]
     pub fn auto_start_due(&self) -> bool {
         self.available && self.default_on && !self.auto_started && !self.enabled
     }
 
     /// Start recording. Returns the readings today's file already held, for
-    /// the caller to hand to its panes — a restart resumes the day.
+    /// the caller's panes: a restart resumes the day.
     pub fn start(&mut self, now_ms: i64) -> Vec<DealSample> {
         if !self.configured {
             // A placeholder has no folder: writing would land beside the
-            // working directory. Said, and refused, until the app hands the
-            // tab its real recorder.
+            // working directory.
             self.error = Some("the recorder is not configured for this market yet".to_owned());
             return Vec::new();
         }
@@ -407,19 +351,17 @@ impl DealRecorder {
             return Vec::new();
         }
         if !self.available {
-            // Reachable from the control plane, where a recorded day on disk
-            // keeps the capability answering; the button never offers it.
+            // Reachable from the control plane; the button never offers it.
             self.error = Some("this source declares no deal counter; nothing to record".to_owned());
             return Vec::new();
         }
-        // Decided only now: a start refused above — before the hello, on a
-        // placeholder — must leave the config's default to fire later.
+        // Decided only now: a start refused above must leave the config's
+        // default to fire later.
         self.auto_started = true;
         self.enabled = true;
         self.error = None;
         // The tape's day while the reading in hand is current, the clock's
-        // otherwise: a file is named for the day its readings belong to, and
-        // a reading left over from last night names yesterday.
+        // otherwise: a reading left over from last night names yesterday.
         let current = self
             .latest
             .filter(|s| now_ms.saturating_sub(s.time_ms) <= STALE_AFTER_MS);
@@ -429,25 +371,19 @@ impl DealRecorder {
         if self.recording.is_some()
             && let Some(latest) = current
         {
-            // The reading already in hand — drained in the same frame as
-            // the hello, before the default fired — is the file's first
-            // line, or a restart resumes from the next one and the first
-            // window is uncounted.
+            // The reading already in hand is the file's first line, or the
+            // first window goes uncounted.
             self.append(latest, now_ms);
         }
         if self.recording.is_none() {
-            // The open failed and said why. Not recording, then — the
-            // surfaces say Off with the reason in the popover, and REC
-            // pressed again retries, instead of a red button over readings
-            // being dropped.
+            // The open failed and said why: Off with the reason, and REC
+            // pressed again retries.
             self.enabled = false;
         }
         resumed
     }
 
-    /// Start recording and report a refusal as a typed result for non-visual
-    /// callers. The ordinary UI still reads the same sticky error from the
-    /// view, while a control call cannot mistake failure for success.
+    /// Start, reporting a refusal as a typed result for control callers.
     pub fn start_checked(&mut self, now_ms: i64) -> Result<Vec<DealSample>, DealRecordingError> {
         if !self.configured {
             return Err(DealRecordingError::NotConfigured);
@@ -480,9 +416,8 @@ impl DealRecorder {
         let folder = self.dir.join(crate::deals::sanitize_symbol(&self.symbol));
         match Recording::open(&folder, &self.symbol, day, self.tz_minutes) {
             Ok((recording, existing)) => {
-                // A resumed day is the recording, not a loaded one: its
-                // readings reach the panes, and a later Stop leaves the chart
-                // counting live rather than "from a recording".
+                // A resumed day is the recording, not a loaded one: a later
+                // Stop leaves the chart counting live.
                 self.recording = Some(recording);
                 self.file_tz_minutes = self.tz_minutes;
                 existing
@@ -499,10 +434,8 @@ impl DealRecorder {
             if let Err(error) = recording.flush() {
                 self.error = Some(format!("cannot write the recording: {error}"));
             }
-            // What the scan would read the whole file back for, this
-            // recorder already knows: the entry goes into the cache under
-            // the flushed file's stamp, and the scan finds it there instead
-            // of parsing a day of lines on the interface's thread.
+            // Cache the entry under the flushed file's stamp so the scan does
+            // not re-parse a day of lines on the interface's thread.
             if let (Some(first), Some(last)) = (recording.first, recording.last) {
                 let stamp = fs::metadata(&recording.path)
                     .map(|meta| (meta.len(), meta.modified().ok()))
@@ -521,32 +454,29 @@ impl DealRecorder {
         self.days = scan_days(&self.dir, &self.symbol, &mut self.day_cache);
     }
 
-    /// One reading from the feed, at wall-clock `now_ms`. Returns the
-    /// readings a day file already held when this reading rotated into it
-    /// — a resumed day, like [`Self::start`] — for the caller's panes.
+    /// One reading from the feed, at wall-clock `now_ms`. Returns the readings
+    /// a day file already held when this reading rotated into it, like
+    /// [`Self::start`].
     pub fn observe(&mut self, sample: DealSample, now_ms: i64) -> Vec<DealSample> {
         self.first_reading.get_or_insert(sample);
         self.latest = Some(sample);
         if !self.enabled {
             return Vec::new();
         }
-        // Judged in the open file's own offset while one is open, so a
-        // display timezone changed mid-session names the *next* day's file
-        // and never rotates this one.
+        // Judged in the open file's own offset, so a display timezone changed
+        // mid-session names the *next* day's file and never rotates this one.
         let tz_minutes = if self.recording.is_some() {
             self.file_tz_minutes
         } else {
             self.tz_minutes
         };
         let day = day_of(sample.time_ms, tz_minutes);
-        // Forward only: a reading stamped behind the open file — a bridge
-        // restarted with another clock offset — belongs to the open day,
-        // where `append` keeps it, never to a file rotated back to.
+        // Forward only: a reading stamped behind the open file (a bridge
+        // restarted with another clock offset) stays in the open day.
         if self.recording.as_ref().is_none_or(|r| day > r.day) {
-            // Midnight in the display timezone: the day's own file, opened
-            // now. An open that fails turns recording off with its reason,
-            // so no reading retries it fifty times a second; REC, pressed
-            // again, retries once.
+            // Midnight in the display timezone: open the day's file. A failed
+            // open turns recording off with its reason, so readings do not
+            // retry it fifty times a second.
             let resumed = self.open_day(&day);
             self.recording_since_ms = resumed.first().map(|s| s.time_ms);
             if self.recording.is_none() {
@@ -573,7 +503,6 @@ impl DealRecorder {
         }
     }
 
-    /// Reach the disk once a second while recording.
     pub fn flush_if_due(&mut self, now_ms: i64) {
         if let Some(recording) = self.recording.as_mut()
             && let Err(error) = recording.flush_if_due(now_ms, FLUSH_EVERY_MS)
@@ -583,16 +512,14 @@ impl DealRecorder {
     }
 
     /// Read a recorded day's readings for the caller's panes, by index into
-    /// [`Self::days`].
+    /// the recorder's `days`.
     pub fn load_day(&mut self, index: usize) -> Vec<DealSample> {
         let Some(day) = self.days.get(index).cloned() else {
             return Vec::new();
         };
         if self.recording.as_ref().is_some_and(|r| r.day == day.day) {
-            // The popover hides this row; the control plane does not. The
-            // day being recorded is on the chart already, and marking it
-            // loaded would read "recorded" after a Stop while live readings
-            // keep cutting.
+            // The popover hides this row; the control plane does not. Marking
+            // the day being recorded as loaded would read "recorded" after Stop.
             self.error = Some(format!(
                 "{} is the day being recorded; its readings are already on the chart",
                 day.day
@@ -614,8 +541,7 @@ impl DealRecorder {
         }
     }
 
-    /// Load a day and preserve refusal/failure as a typed result for control
-    /// clients instead of asking them to inspect a sticky display field.
+    /// Load a day, reporting refusal or failure as a typed result.
     pub fn load_day_checked(
         &mut self,
         index: usize,
@@ -637,21 +563,18 @@ impl DealRecorder {
         Ok(loaded)
     }
 
-    /// The state, judged on the tape's own clock: `latest_trade_ms` is the
-    /// newest print the tab holds. A counter is stale when prints keep
-    /// arriving [`STALE_AFTER_MS`] past the newest reading — no wall clock,
-    /// so a quiet tape is never mistaken for a stopped counter.
+    /// The state, judged on the tape's own clock (`latest_trade_ms` is the
+    /// newest print the tab holds): stale when prints keep arriving
+    /// [`STALE_AFTER_MS`] past the newest reading, so a quiet tape never reads
+    /// as a stopped counter.
     #[must_use]
     pub fn state(&self, latest_trade_ms: Option<i64>) -> RecState {
-        // Writing first: a feed reload resets the capabilities until the
-        // next hello, and a recorder still appending must not read as
-        // "unsupported" for the seconds in between.
+        // Writing first: a feed reload resets capabilities until the next
+        // hello, and an appending recorder must not read as "unsupported".
         if !self.enabled {
-            // "Recorded" — the counts on screen come from a file — only
-            // while no live counter is arriving: a loaded day beside a
-            // moving counter is a chart counting live, not written to disk.
-            // Live means a reading fresh against the tape: no print yet, or
-            // no reading, is not live, and a counter that stopped is not.
+            // "Recorded" only while no live counter arrives: a loaded day beside
+            // a moving counter is counting live. Live means a reading fresh
+            // against the tape.
             let live = self.available
                 && self
                     .counter_age_ms(latest_trade_ms)
@@ -669,8 +592,7 @@ impl DealRecorder {
         }
     }
 
-    /// The counter stands still while prints keep coming: judged once, for
-    /// the button, the chip, the cell and the wire alike, REC on or off.
+    /// The counter stands still while prints keep coming, REC on or off.
     fn counter_stale(&self, latest_trade_ms: Option<i64>) -> bool {
         self.counter_age_ms(latest_trade_ms)
             .is_some_and(|age| age >= STALE_AFTER_MS)
@@ -683,7 +605,6 @@ impl DealRecorder {
         latest_trade_ms.map(|trade| trade.saturating_sub(newest).max(0))
     }
 
-    /// Everything a surface draws, in one value.
     #[must_use]
     pub fn view(&self, latest_trade_ms: Option<i64>) -> RecordingView {
         RecordingView {
@@ -705,9 +626,8 @@ impl DealRecorder {
         }
     }
 
-    /// Per drain: learn what the feed can count, honour the default once,
-    /// and reach the disk on schedule. Returns what a start resumed from
-    /// today's file, for the caller to hand to its panes.
+    /// Per drain: learn what the feed can count, honour the default once, and
+    /// flush on schedule. Returns what a start resumed from today's file.
     pub fn tick(&mut self, available: bool, now_ms: i64) -> Vec<DealSample> {
         self.set_available(available);
         let resumed = if self.auto_start_due() {
@@ -729,24 +649,20 @@ impl DealRecorder {
         latest_trade_ms: Option<i64>,
     ) -> Option<RecordingView> {
         if replaying {
-            // A replay is another tape and declares no counter: the live
-            // market's recorder, and its recorded days, are not for it.
             return None;
         }
         let view = self.view(latest_trade_ms);
         view.supported().then_some(view)
     }
 
-    /// What the chart-corner chip reads. Not [`Self::live_view`]: the one
-    /// chip a feed with no counter owes, a `trades` pane with nothing to cut
-    /// on, is exactly the case that view withholds.
+    /// What the chart-corner chip reads. Not [`Self::live_view`], which
+    /// withholds the no-count chip a counterless `trades` pane owes.
     #[must_use]
     pub fn chip_view(&self, replaying: bool, latest_trade_ms: Option<i64>) -> RecordingView {
         let mut view = self.view(latest_trade_ms);
         if replaying {
-            // A replay carries no counter and is not this recorder's tape:
-            // the one chip it can earn is the no-count one, on a trades pane,
-            // never "recording" over another day's prints.
+            // A replay is not this recorder's tape: the only chip it can earn is
+            // the no-count one, never "recording" over another day's prints.
             view.state = RecState::Unsupported;
             view.loaded_days.clear();
         }
@@ -754,37 +670,32 @@ impl DealRecorder {
     }
 }
 
-/// What every REC surface reads: the toolbar button and its popover, the
-/// chart-corner chip, the status cell and the control plane.
+/// What every REC surface reads: button, popover, chip, status cell, control plane.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordingView {
     pub symbol: String,
     pub state: RecState,
     /// The newest reading, if any arrived this session.
     pub reading: Option<u64>,
-    /// Where the open file starts, on the tape's clock — the recording's
-    /// own "since", resumed or written this run.
+    /// Where the open file starts, on the tape's clock, resumed or written.
     pub since_ms: Option<i64>,
     /// When the first reading of this run arrived, written or not.
     pub first_reading_ms: Option<i64>,
-    /// How far the tape has moved past the newest reading.
     pub counter_age_ms: Option<i64>,
     /// Lines written to the open file this run.
     pub written: u64,
-    /// The file being written, while recording.
     pub path: Option<PathBuf>,
     pub dir: PathBuf,
     pub error: Option<String>,
-    /// The recorded days, oldest first — shared, not copied, per view.
+    /// The recorded days, oldest first, shared per view.
     pub days: Rc<[RecordedDay]>,
     /// Days whose readings were loaded into the panes this session.
     pub loaded_days: Vec<String>,
     pub tz_minutes: i32,
     /// The standing choice this recorder opens on: record by default.
     pub default_on: bool,
-    /// The counter has not moved for [`STALE_AFTER_MS`] of tape while
-    /// prints kept coming — REC on or off. With `reading == Some(0)` it
-    /// never moved at all.
+    /// The counter has not moved for [`STALE_AFTER_MS`] of tape while prints
+    /// kept coming, REC on or off. With `reading == Some(0)` it never moved.
     pub counter_stale: bool,
 }
 
@@ -792,8 +703,7 @@ impl RecordingView {
     /// Whether the feed offers a REC control at all.
     #[must_use]
     pub fn supported(&self) -> bool {
-        // A recorded day on disk is reachable with no bridge connected —
-        // a weekend, the pre-open — so the control that lists it is drawn.
+        // A recorded day on disk is reachable with no bridge connected.
         self.state != RecState::Unsupported || !self.days.is_empty()
     }
 
@@ -849,7 +759,6 @@ impl RecordingView {
         }
     }
 
-    /// The sentence the popover opens with.
     #[must_use]
     pub fn headline(&self) -> String {
         match self.state {
@@ -923,18 +832,14 @@ pub fn chip_for(
                 return None;
             }
             if view.state == RecState::Unsupported {
-                // A trades pane on a feed with no counter — a spec restored
-                // from a workspace or a config before the hello, or a quoted
-                // instrument — is a blank chart unless something says why.
+                // A trades pane on a feed with no counter is a blank chart
+                // unless something says why.
                 (
                     "no deal count · this source has no deal counter".to_owned(),
                     "trades bars need MetaTrader B3's session deal counter; this feed declares none"
                         .to_owned(),
                 )
             } else if view.counter_stale {
-                // The counter stands still while prints keep coming, REC on
-                // or off: the trades pane is the one that suffers, so it is
-                // the one that says so.
                 if view.reading == Some(0) {
                     (
                         "no deal count · counter stuck at 0".to_owned(),
@@ -954,8 +859,7 @@ pub fn chip_for(
                     )
                 }
             } else if view.reading.is_some() {
-                // Readings arrive and cut bars whether or not REC is on;
-                // what REC adds is the file. Say exactly that.
+                // Readings cut bars whether or not REC is on; REC adds the file.
                 (
                     "counting · not written to disk".to_owned(),
                     "bars are cut from the live counter; press REC to keep them for a restart"
@@ -996,24 +900,20 @@ pub fn chip_for(
 /// `YYYY-MM-DD` of `time_ms` in the display timezone.
 #[must_use]
 pub fn day_of(time_ms: i64, tz_minutes: i32) -> String {
-    // The paper journal's own day: one rule for which day a print belongs to.
     CivilDate::from_ms(time_ms, TzOffset::new(tz_minutes)).iso()
 }
 
 /// `HH:MM:SS` of `time_ms` in the display timezone.
 #[must_use]
 pub fn fmt_hms(time_ms: i64, tz_minutes: i32) -> String {
-    // The civil clock the time axis reads too: one arithmetic, one spelling.
     let (_, _, _, hours, minutes, seconds) =
         civil_utc(time_ms.saturating_add(TzOffset::new(tz_minutes).offset_ms()));
     format!("{hours:02}:{minutes:02}:{seconds:02}")
 }
 
-/// `2301455` as `2 301 455` — the grouping the mock uses, readable at a
-/// glance where a bare seven-digit number is not.
+/// `2301455` as `2 301 455`.
 #[must_use]
 pub fn fmt_count(n: u64) -> String {
-    // The replay browser's grouping, so a count reads the same everywhere.
     crate::deals::thousands(usize::try_from(n).unwrap_or(usize::MAX))
 }
 

@@ -57,11 +57,9 @@ impl MarkTool for HorizontalLine {
     ) {
         paint_axis(painter, chart_rect, style, points, Axis::Horizontal);
     }
-    /// The price it names. This tool exists to say one, so the axis says it
-    /// too — see [`MarkTool::axis_levels`].
+    /// The price it names, tagged on the axis (see [`MarkTool::axis_levels`]).
     fn axis_levels(&self, _chart_rect: PxRect, points: &[Px]) -> AxisLevels {
-        // Edge to edge: this tool's stroke spans the whole width whatever its
-        // anchor's x, so there is no rect it can be outside of.
+        // Edge to edge whatever its anchor's x: there is no rect it can be outside of.
         single_level(points)
     }
     fn hit_test(

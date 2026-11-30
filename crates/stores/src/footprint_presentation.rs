@@ -12,14 +12,9 @@ use quantick_chart::style::CandleStyle;
 use quantick_engine::BarFootprint;
 use rust_decimal::Decimal;
 
-/// Clearance between a number and the bar's central axis, per side.
-///
-/// The floors below are budgets for text anchored *at* `xc`; the ladder
-/// anchors at `xc ± this`, and for two releases the difference was simply
-/// missing from the arithmetic — 3 px a side of quantity that the floor never
-/// bought, so at the floor exactly the digits reached past the body they were
-/// drawn in. Naming it is what keeps the two in step: the draw call and the
-/// floor now read the same constant, and the test models it.
+/// Clearance between a number and the bar's central axis, per side. The ladder
+/// anchors text at `xc ± this`, so the floors must budget it too: draw call and
+/// floor read the same constant.
 pub const CENTER_GUTTER_PX: f32 = AXIS_CLEARANCE_PX;
 
 /// Quantities the sell|buy ladder writes across a row. Fixed, unlike the
@@ -35,17 +30,9 @@ fn ladder_detailed_min_width() -> f32 {
     detailed_min_width_for(FootprintStyle::Ladder, LADDER_QUANTITY_COLUMNS)
 }
 
-/// The candle width at which a style's deepest level fits what it writes, in
-/// pixels — the typographic budget restated as arithmetic, so a retune has to
-/// move a number that means something.
-///
-/// Two terms, and the second is the one that bites. The *text* term is how
-/// many quantities the style writes; the *furniture* term is everything the
-/// style puts around them. A floor that counts only the text is a floor that
-/// promises room it does not have — the cluster spends 17 px per bar on its
-/// candle lane, its box padding and its gutters before a digit is drawn, and
-/// with those unbudgeted its columns overlap at exactly the width the floor
-/// declares legible.
+/// The candle width, in pixels, at which a style's deepest level fits what it
+/// writes: a *text* term (quantities written) plus a *furniture* term (lane, box
+/// padding, gutters), without which columns overlap at the declared floor.
 ///
 /// Moved by the trader's `detailed_from_px` ([`detailed_entry_width`]).
 pub fn detailed_min_width(
@@ -56,7 +43,6 @@ pub fn detailed_min_width(
     detailed_entry_width(typographic, config.detailed_from_px, config.detail_scale)
 }
 
-/// The same, for a column count already known.
 fn detailed_min_width_for(style: FootprintStyle, columns: f32) -> f32 {
     let furniture = if style == FootprintStyle::Cluster {
         (columns - 1.0) * CLUSTER_GUTTER_PX
@@ -74,17 +60,12 @@ fn detailed_min_width_for(style: FootprintStyle, columns: f32) -> f32 {
 const DEFAULT_FLOORS: RowFloors = RowFloors::new(4.0, DETAILED_MIN_ROW);
 
 /// What a *painting* footprint layer does to the candles under it: the lane it
-/// takes at the left of each slot, and the candle style it leaves behind
-/// (`None` meaning "the chart's own, untouched").
+/// takes at the left of each slot, and the candle style it leaves (`None`: the
+/// chart's own).
 ///
-/// One function because the two answers are one decision, and because the
-/// decision has exactly one input that is easy to get wrong. `paints` is
-/// whether the layer will actually *draw* this frame — not whether the
-/// ladders are accumulating. The two diverge: a fixed-range volume profile
-/// folds the same ladders with the layer hidden, and for a while that switch
-/// was what reached here, so dropping a profile on a chart moved every candle
-/// into a sidebar lane and faded its body to an outline for a layer that drew
-/// nothing. The layer that does not paint does not dress.
+/// `paints` is whether the layer *draws* this frame, not whether ladders are
+/// accumulating (a fixed-range profile folds them with the layer hidden). The
+/// layer that does not paint does not dress.
 #[must_use]
 pub fn candle_dressing(
     paints: bool,
@@ -97,9 +78,7 @@ pub fn candle_dressing(
         return (0.0, None);
     }
     match treatment {
-        // The candle cedes its interior to the ladder as the zoom crosses
-        // into detail: the body fill fades out and the outline steps in — the
-        // reference charts' outline-box candles.
+        // The body fill fades out and the outline steps in as the zoom crosses into detail.
         CandleTreatment::Fade => {
             let body = candle_body_fade(candle_width, fade_end);
             let dressed = (body < 1.0).then(|| {
@@ -110,9 +89,8 @@ pub fn candle_dressing(
             });
             (treatment.content_inset(), dressed)
         }
-        // Beside the box, the candle is a solid sliver again: nothing is
-        // behind anything, so there is nothing to fade *for*, and a 3 px
-        // outline-only bar would read as a scratch.
+        // Beside the box the candle is solid again: nothing is behind it, and an
+        // outline-only sliver reads as a scratch.
         CandleTreatment::Sidebar => {
             let mut sidebar = base;
             sidebar.fill_opacity = 1.0;
@@ -121,14 +99,9 @@ pub fn candle_dressing(
     }
 }
 
-/// The bar slots a footprint has a ladder to draw in: the only candles it
-/// may dress.
-///
-/// The layer fades a body so its numbers can be read inside it. A bar with
-/// no ladder — the venue's history prefix, which carries no tape, or a bar
-/// that traded nothing the layer saw — has nothing to read there, and
-/// fading it anyway washed a whole chart of venue history out to pastels as
-/// the trader zoomed in, under a layer that drew nothing on any of it.
+/// The bar slots a footprint has a ladder to draw in: the only candles it may
+/// dress. A bar with no ladder (history prefix with no tape, or nothing traded)
+/// has nothing to read inside its body, so it is not faded.
 #[derive(Debug, Clone, Copy)]
 pub struct LadderSlots<'a> {
     first_state_slot: usize,
@@ -154,7 +127,6 @@ impl<'a> LadderSlots<'a> {
         }
     }
 
-    /// Whether the bar at `slot` has a ladder with at least one level.
     #[must_use]
     pub fn carries(&self, slot: usize) -> bool {
         self.partial_slot == Some(slot)
@@ -165,8 +137,8 @@ impl<'a> LadderSlots<'a> {
     }
 }
 
-/// The styles one frame's candles paint in: the chart's own, and the one a
-/// footprint dresses the bars it has a ladder for in.
+/// The styles one frame's candles paint in: the chart's own, and the footprint's
+/// for the bars it has a ladder for.
 #[derive(Debug, Clone, Copy)]
 pub struct CandleStyles<'a> {
     base: &'a CandleStyle,
@@ -187,14 +159,13 @@ impl<'a> CandleStyles<'a> {
         }
     }
 
-    /// The style the frame's candle layout follows: the dressed one while
-    /// the footprint dresses, so every bar keeps one width.
+    /// The style the frame's candle layout follows: the dressed one while the
+    /// footprint dresses, so every bar keeps one width.
     #[must_use]
     pub fn frame(&self) -> &'a CandleStyle {
         self.dressed.map_or(self.base, |(style, _)| style)
     }
 
-    /// The style the bar at `slot` paints in.
     #[must_use]
     pub fn of(&self, slot: usize) -> &'a CandleStyle {
         if self.dresses(slot) {
@@ -204,28 +175,24 @@ impl<'a> CandleStyles<'a> {
         }
     }
 
-    /// Whether the footprint dresses the bar at `slot`: it has a ladder
-    /// there.
+    /// Whether the footprint dresses the bar at `slot`: it has a ladder there.
     #[must_use]
     pub fn dresses(&self, slot: usize) -> bool {
         self.dressed
             .is_some_and(|(_, ladders)| ladders.carries(slot))
     }
 
-    /// The candle lane, `lane` px, that the bar at `slot` moves into: only a
-    /// dressed bar's. A bar with no ladder keeps the chart's own candle in
-    /// its own slot, not a sliver beside a box that is not drawn.
+    /// The candle lane, `lane` px, that the bar at `slot` moves into: only a dressed
+    /// bar's.
     #[must_use]
     pub fn lane(&self, slot: usize, lane: f32) -> f32 {
         if self.dresses(slot) { lane } else { 0.0 }
     }
 }
 
-/// The smallest detail level — and the row multiple — with hysteresis
-/// applied, per pane.
+/// The detail level and row multiple with hysteresis applied, per pane.
 #[derive(Debug, Default)]
 pub struct FootprintLod {
-    /// The detail level and row multiple, each held through its dead band.
     pub levels: LevelMemory,
     /// The adaptive imbalance floor and the state it was computed from:
     /// `(closed bar count, capture group)`. See [`Self::adaptive_floor`].
@@ -236,30 +203,18 @@ pub struct FootprintLod {
     heat: Option<(usize, usize, usize, i64, Option<HeatScale>)>,
     /// The style the last painted frame actually drew, after any handover.
     ///
-    /// Published because the *candle* has to be laid out before the layer
-    /// paints, and its layout depends on which style is really drawing: a
-    /// boxed style moves the candle into a lane beside it, and a style that
-    /// handed over does not. Reading the requested style instead squeezed the
-    /// candle into a lane that the style which actually drew then painted
-    /// straight over.
-    ///
-    /// One frame behind, and that is the whole cost: width carries no dead
-    /// band, so a zoom across a style's floor lays the candle out for the old
-    /// style for exactly one frame, and the next frame reads the new one.
+    /// Published because the candle is laid out before the layer paints, and a boxed
+    /// style moves it into a lane while a style that handed over does not. One frame
+    /// behind: a zoom across a style's floor lays the candle out for the old style
+    /// for exactly one frame.
     pub drawn_style: Option<crate::footprint_config::FootprintStyle>,
     /// Candles per aggression-summary mark, held through a steady zoom.
     pub candle_groups: quantick_orderflow::projection::CandleGroupMemory,
 }
 
 impl FootprintLod {
-    /// The adaptive imbalance floor, recomputed only when the closed-bar
-    /// count or the capture grid changes.
-    ///
-    /// The value is a fact about the newest closed bars, not about the
-    /// frame — its own doc says so — but computing it per frame walked
-    /// every row of 50 ladders and sorted them, at 60 Hz, for a number that
-    /// changes once per bar. The cache key is what the answer depends on;
-    /// `bars` growing is exactly "a bar closed".
+    /// The adaptive imbalance floor, recomputed only when the closed-bar count or the
+    /// capture grid changes (it is a fact about closed bars, not the frame).
     pub fn adaptive_floor(
         &mut self,
         bars: usize,
@@ -277,8 +232,8 @@ impl FootprintLod {
         floor
     }
 
-    /// The style the previous painted frame drew, or `requested` before there
-    /// has been one. See [`Self::drawn_style`].
+    /// The style the previous painted frame drew, or `requested` before there has
+    /// been one. See [`Self::drawn_style`].
     #[must_use]
     pub fn effective_style(
         &self,
@@ -286,34 +241,20 @@ impl FootprintLod {
     ) -> crate::footprint_config::FootprintStyle {
         use crate::footprint_config::FootprintStyle;
         match self.drawn_style {
-            // `auto` is a question, not a look: whatever concrete style the
-            // last frame answered with is the one the candle must be laid out
-            // for.
+            // `auto` is a question: the last frame's concrete answer is the layout.
             Some(drawn) if requested == FootprintStyle::Auto => drawn,
-            // A handover from a concrete style only ever goes one way, so a
-            // remembered style that is not this one is meaningful only while
-            // it is this one's fallback.
+            // A handover only goes one way: a remembered style counts only as this one's
+            // fallback.
             Some(drawn) if requested.fallback() == Some(drawn) => drawn,
             _ => requested,
         }
     }
 
-    /// The heat ramp's cuts, recomputed only when the window they describe
-    /// moves.
+    /// The heat ramp's cuts, recomputed only when the window they describe moves.
     ///
-    /// The cuts are a fact about the ladders on screen, not about the frame.
-    /// Computing them per frame means allocating and sorting every visible
-    /// cell at 60 Hz for an answer that changes when the trader pans, zooms or
-    /// a bar closes — the same trade [`Self::adaptive_floor`] makes, and for
-    /// the same reason.
-    ///
-    /// The key is everything the answer depends on, and the fourth part is the
-    /// one that is easy to miss: the cuts are measured on *display* rows, so
-    /// they move when the display multiple does — and that multiple answers to
-    /// the **price** zoom, not the time zoom. Dragging the price gutter
-    /// regroups every row without touching which slots are visible or how many
-    /// bars have closed, so a key made only of those three would hand back
-    /// cuts for a grid that no longer exists.
+    /// The key includes the display multiple `k`: the cuts are measured on display
+    /// rows, which regroup with the **price** zoom even when the visible slots and
+    /// bar count stay put.
     pub fn heat_scale(
         &mut self,
         visible: (usize, usize),

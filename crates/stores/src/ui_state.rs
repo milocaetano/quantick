@@ -1,38 +1,12 @@
-//! `ui-state.toml` — the workspace quantick reopens on.
+//! `ui-state.toml`: the workspace quantick reopens on (tabs, charts, bar rules,
+//! dock, rail, timezone, window). Written by `Workspace → Save workspace` and, when
+//! `Save on exit` is on (the default), at window close. It owns only the
+//! arrangement no other store owns (one field, one file).
 //!
-//! A trader arranges a cockpit once: the markets in the strip, the charts each
-//! tab shows, the bar rule on each of them, the dock, the rail, the timezone,
-//! the window. Before this file every one of those reset on every launch, and
-//! rebuilding the workspace was the first ten minutes of every session (UX
-//! audit §6, "the biggest single lever"). This is the file that remembers.
-//!
-//! **Two tiers, named apart.** `Workspace → Save workspace` writes this file
-//! on demand and says so; `Save on exit` (on by default) writes it when the
-//! window closes. The explicit action exists because a trader who deliberately
-//! arranges a screen wants to *know* it is kept, and an autosave alone can
-//! never answer that question. The automatic tier exists because the trader who
-//! never opens the menu should still reopen where they left off.
-//!
-//! **What lives here, and what deliberately does not.** This file owns the
-//! arrangement no other store owns. Chart layers stay in `chart-layers.toml`,
-//! the indicator set in `indicators-state.toml`, drawing presets and paper
-//! state in theirs. One field, one file: two stores describing one switch
-//! would eventually disagree about a pixel, and the user would have no way to
-//! tell which one won.
-//!
-//! **Restoring is filtered, never trusted.** The config is the catalogue of
-//! what exists; this file is only a memory of what was open. A feed or symbol
-//! that has since left the config is dropped with a log line rather than
-//! resurrected — see [`Workspace::restore`]. A tab is only as good as its
-//! market, so a workspace whose every tab is stale restores as nothing and the
-//! app opens on its configured defaults, exactly as it did before this file.
-//!
-//! Same store discipline as its siblings: a versioned TOML next to the config
-//! (override with `QUANTICK_UI_STATE`), read once at startup, written on an
-//! explicit save or at exit, temp-file-and-rename so a crash mid-write cannot
-//! leave half a workspace behind. Anything unreadable or from an unknown
-//! version is ignored *entirely* — half-restoring a cockpit is worse than not
-//! restoring one, because the trader cannot see which half is missing.
+//! Restoring is filtered, never trusted: a feed or symbol that left the config is
+//! dropped with a log line (see `restore`). Versioned TOML (`QUANTICK_UI_STATE`
+//! overrides), temp file + rename; an unreadable or unknown-version file is ignored
+//! *entirely*, since a half-restored cockpit hides which half is missing.
 
 use std::path::Path;
 
@@ -52,30 +26,20 @@ pub use quantick_workspace::orderflow_panel::{
     AssetFolds, LIGHTS_DESCRIPTION, LIGHTS_NAME, OrderFlowPanel, PanelControl, PanelSection,
 };
 
-/// The file's name inside the durable cockpit home. See [`crate::store_home`].
+/// The file's name inside the durable cockpit home; see `crate::home`.
 pub const UI_STATE_FILE: &str = "ui-state.toml";
 pub use quantick_workspace::workspace_document::{
     FORMAT_VERSION, MAX_WORKSPACE_NAME, NamedArrangement, Workspace, clean_workspace_name,
 };
 
-/// The [`SavedTab::context_layouts`] entry for a pane whose layout the file
-/// does not state.
-///
-/// Zero is a value no layout can hold: ids are handed out from `1`
-/// ([`crate::layouts::LayoutBook::starter`]) and only ever grow, so a
-/// hand-edited file claiming `0` names no layout and the pane opens on the
-/// book's active one — where an absent entry sends it too.
+/// The [`SavedTab::context_layouts`] entry for a pane whose layout the file does
+/// not state. Zero names no layout (ids start at `1`), so the pane opens on the
+/// book's active one, as for an absent entry.
 pub use quantick_workspace::arrangement_document::LAYOUT_UNRECORDED;
 
-/// The keys in this file that describe *this installation* rather than the
-/// arrangement, and so never travel in a workspace bundle.
-///
-/// Each of these already documents itself as a fact about the machine rather
-/// than about a screen — the recent files, the named bookmarks, the replay
-/// folder, whether this copy autosaves. A bundle carries a cockpit; opening a
-/// colleague's must not replace the trader's own bookmarks with theirs, nor
-/// re-point where their recordings live. See
-/// [`crate::store_home::CockpitStore::local_keys`].
+/// The keys in this file that describe *this installation* (recent files,
+/// bookmarks, replay folder, autosave) rather than the arrangement, and so never
+/// travel in a workspace bundle. See `crate::home::CockpitStore`.
 pub const LOCAL_KEYS: &[&str] = &[
     "recent_workspaces",
     "saved",
@@ -84,26 +48,11 @@ pub const LOCAL_KEYS: &[&str] = &[
     "auto_save",
 ];
 
-/// Application configuration and persistence effects over the shared document.
+/// The saved workspace with every tab the live `config` can no longer open removed
+/// and every out-of-range value brought back inside its control's domain.
 ///
-/// `clamp_split` is the divider's own clamp, handed in by the window that
-/// owns the divider: a hand-edited fraction must land exactly where a drag
-/// could have left it, and two constants for one domain is how they drift.
-/// The saved workspace with every tab the live `config` can no longer open
-/// removed, and every out-of-range value brought back inside the domain
-/// its control enforces.
-///
-/// The config is the catalogue of what exists; this file is a memory of
-/// what was open. A feed removed from the config, a symbol a broker
-/// stopped offering, a bar spec left over from an older vocabulary — each
-/// is dropped and logged rather than opened, because a tab whose market
-/// cannot resolve is a tab that would sit dead on screen with no
-/// explanation.
-///
-/// Symbols the user added from the source picker live in
-/// `quantick-symbols.toml` and are folded into the catalogue before the
-/// app restores, so a dated B3 contract added by hand survives a restart
-/// like any shipped one.
+/// `clamp_split` is the divider's own clamp, handed in by the window that owns it,
+/// so a hand-edited fraction lands exactly where a drag could have left it.
 #[must_use]
 pub fn restore(
     mut workspace: Workspace,
@@ -116,16 +65,13 @@ pub fn restore(
         config,
         clamp_split,
     );
-    // Bookmarks go through exactly the same gate. A named arrangement is
-    // reopened months after it was saved, so it is *more* likely than the
-    // startup one to name a market that has since left the config — and a
-    // bookmark that resurrects a dead feed on click would be worse than
-    // one that quietly comes back one tab lighter and says so in the log.
+    // Bookmarks go through the same gate: reopened months later, they are more
+    // likely to name a market that has left the config.
     for entry in &mut workspace.saved {
         entry.active_tab = filter_tabs(&mut entry.tabs, entry.active_tab, config, clamp_split);
     }
-    // A bookmark with nothing left to open is not a bookmark. Dropping it
-    // keeps the menu honest: every name in it opens something.
+    // A bookmark with nothing left to open is dropped: every name in the menu opens
+    // something.
     workspace.saved.retain(|entry| {
         if entry.tabs.is_empty() {
             tracing::info!(
@@ -155,17 +101,9 @@ fn named<'a>(workspace: &'a Workspace, name: &str) -> Option<&'a NamedArrangemen
 
 /// Lift starred tools out of the old chrome key and leave nothing behind.
 ///
-/// Read once, on load, so every reader of this file — the app at startup,
-/// the read-swap-write that records a single standing choice — sees one
-/// answer in one place. The startup chrome is the only source: it is the
-/// list the rail was actually wearing, since restoring a bookmark used to
-/// apply that bookmark's copy and then the app captured it back here. The
-/// bookmarks' copies are dropped rather than merged — nothing reads them
-/// any more, and a key that is written but never applied is a lie a later
-/// reader would believe.
-///
-/// A file that already carries the top-level list keeps it: the trader's
-/// current stars win over whatever an arrangement remembers.
+/// Run once on load, so every reader sees one answer. Only the startup chrome is
+/// lifted; bookmarks' copies are dropped, not merged. A file that already has the
+/// top-level list keeps it.
 fn lift_legacy_favorites(workspace: &mut Workspace) {
     let lifted = if workspace.favorite_tools.is_empty() {
         let chrome = workspace
@@ -197,12 +135,9 @@ fn lift_legacy_favorites(workspace: &mut Workspace) {
     }
 }
 
-/// Drop every tab `config` can no longer open, bring the survivors' values
-/// back inside the domains their controls enforce, and return an active-tab
-/// index that still points at one of them.
-///
-/// Shared by the startup arrangement and every named one, so a bookmark can
-/// never be restored under looser rules than the screen the app opens on.
+/// Drop every tab `config` can no longer open, bring the survivors' values back
+/// inside their controls' domains, and return an active-tab index that still points
+/// at one of them. Shared by the startup and every named arrangement.
 pub fn filter_tabs(
     tabs: &mut Vec<SavedTab>,
     active_tab: usize,
@@ -243,8 +178,7 @@ pub fn filter_tabs(
         true
     });
     if tabs.len() != before {
-        // A dropped tab shifts the strip under the saved index, and the clamp
-        // below is what keeps it pointing at a tab that exists.
+        // A dropped tab shifts the strip under the saved index; the clamp below fixes it.
         tracing::info!(
             target: "quantick::app",
             schema_version = 1_u8,
@@ -256,14 +190,9 @@ pub fn filter_tabs(
         );
     }
     for tab in tabs.iter_mut() {
-        // The divider's own clamp, not a second copy of its range: a
-        // hand-edited fraction must land exactly where a drag could have left
-        // it, and two constants for one domain is how they drift.
         tab.split_fraction = tab.split_fraction.map(clamp_split);
-        // A time interval that no longer parses costs the pane its saved
-        // interval, not the tab its market: the header's default is a
-        // perfectly good chart, and dropping a whole market over the second
-        // pane's parameter would be out of proportion.
+        // A time interval that no longer parses costs the pane its interval, not the
+        // tab its market.
         if let Some(spec) = &tab.time_bars
             && !quantick_engine::bar_registry::BUILTIN_BARS
                 .parse(spec)
@@ -275,13 +204,8 @@ pub fn filter_tabs(
     active_tab.min(tabs.len().saturating_sub(1))
 }
 
-/// Parse a workspace file, reporting why it is not one.
-///
-/// The gate a bundle section goes through before anything is written — see
-/// [`crate::workspace_bundle`]. Deliberately stricter than [`load`], which
-/// answers "open on the defaults" for a broken file because a trader
-/// launching the app wants a window either way; an *import* has a trader
-/// watching, and must say what was wrong instead.
+/// Parse a workspace file, reporting why it is not one: the bundle import gate.
+/// Stricter than [`load`], which opens on defaults; an import must say what was wrong.
 pub fn validate(text: &str) -> Result<(), String> {
     let workspace: Workspace = toml::from_str(text).map_err(|error| error.to_string())?;
     if workspace.format_version() == FORMAT_VERSION {
@@ -294,21 +218,13 @@ pub fn validate(text: &str) -> Result<(), String> {
     }
 }
 
-/// What reading the file produced, before a caller decides what to do about
-/// one it cannot use.
-///
-/// The two readers below want opposite things from a file this build cannot
-/// parse — [`load`] wants a window on screen, [`load_for_edit`] wants the file
-/// left alone — and the parse itself is the same either way. Naming the
-/// outcomes keeps that one parse in one place.
+/// What reading the file produced. [`load`] and [`load_for_edit`] handle an
+/// unusable file oppositely; the parse is shared.
 enum Read {
     /// Parsed, this build's version, legacy fields already lifted.
     Workspace(Box<Workspace>),
-    /// No file here yet.
     Missing,
-    /// A file that is here and did not parse.
     Unreadable(String),
-    /// A file from a version this build does not know.
     UnknownVersion(u32),
 }
 
@@ -328,8 +244,8 @@ fn read(path: &Path) -> Read {
     }
 }
 
-/// Load the saved workspace; the default (nothing saved) when the file is
-/// missing, unreadable or from an unknown version — reported, never half-read.
+/// Load the saved workspace; the default (nothing saved) when the file is missing,
+/// unreadable or from an unknown version: reported, never half-read.
 #[must_use]
 pub fn load(path: &Path) -> Workspace {
     match read(path) {
@@ -362,19 +278,12 @@ pub fn load(path: &Path) -> Workspace {
     }
 }
 
-/// The file as it stands, for an edit that changes one field and writes the
-/// rest back untouched. `None` means "do not write here".
+/// The file as it stands, for an edit that changes one field and writes the rest
+/// back untouched. `None` means "do not write here".
 ///
-/// [`load`] answers "open on the defaults" for a file it cannot use, which is
-/// right at startup: a trader launching the app wants a window either way, and
-/// nothing is written until they ask for it. It is the wrong answer for a
-/// read-swap-write. Swapping one field into `Workspace::default()` and saving
-/// *that* would replace a workspace this build merely failed to understand —
-/// one written by a newer build, one a bad shutdown truncated — with an empty
-/// one, and it would happen on a single click, with the trader's tabs,
-/// bookmarks and replay folder inside the file being discarded.
-///
-/// A missing file is `Some(default)`: writing the first one loses nothing.
+/// Unlike [`load`], an unreadable or unknown-version file is `None`: swapping a
+/// field into the default and saving would erase a workspace this build merely
+/// failed to understand. A missing file is `Some(default)`.
 #[must_use]
 pub fn load_for_edit(path: &Path) -> Option<Workspace> {
     match read(path) {
@@ -407,9 +316,8 @@ pub fn load_for_edit(path: &Path) -> Option<Workspace> {
     }
 }
 
-/// Write the workspace. `true` when it reached the disk — the Workspace menu
-/// says so on the status line either way, and a trader who is told "saved"
-/// when nothing was written would find out at the worst possible moment.
+/// Write the workspace. `true` when it reached the disk, so the status line never
+/// says "saved" when nothing was written.
 pub fn save(path: &Path, workspace: &Workspace) -> bool {
     if quantick_workspace::write_refusal::guard_write(path).is_err() {
         return false;
@@ -429,9 +337,8 @@ pub fn save(path: &Path, workspace: &Workspace) -> bool {
             return false;
         }
     };
-    // Temp sibling + rename, as the sibling stores do: `fs::write` truncates
-    // first, so a crash mid-write would leave a half file that `load` then
-    // reports unreadable — the whole cockpit gone rather than one stale field.
+    // Temp sibling + rename: `fs::write` truncates first, so a crash mid-write would
+    // leave a half file that `load` reports unreadable.
     let temp = path.with_extension("toml.tmp");
     match std::fs::write(&temp, text).and_then(|()| std::fs::rename(&temp, path)) {
         Ok(()) => true,
@@ -487,12 +394,10 @@ pub fn save_cockpit(
     saved
 }
 
-/// Forget the saved workspace: the next launch opens on the configured
-/// defaults. `true` when nothing is left on disk — a file that was never
-/// written is already forgotten, so a missing file is a success.
+/// Forget the saved workspace: the next launch opens on the configured defaults.
+/// `true` when nothing is left on disk (a missing file is a success).
 pub fn forget(path: &Path) -> bool {
-    // Deleting the file is a store write too: a session that writes no store
-    // (DS7) leaves it where it is.
+    // Deleting the file is a store write too, so the write refusal applies.
     if quantick_workspace::write_refusal::guard_write(path).is_err() {
         return false;
     }

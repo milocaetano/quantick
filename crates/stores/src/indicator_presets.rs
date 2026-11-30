@@ -1,18 +1,10 @@
 //! Named input setups the trader saves per indicator and picks again.
 //!
-//! A tuned Copilot is a stance the same way a footprint config is: the
-//! choppy-day tolerance and the trend-day aggression bar are different
-//! numbers, and retyping sixteen of them is how a calibration gets lost.
-//! A preset names the whole input set of one indicator *kind* — a Copilot
-//! preset never offers itself to an EMA.
-//!
-//! Same store discipline as [`crate::footprint_presets`]: a versioned TOML
-//! (override with `QUANTICK_INDICATOR_PRESETS`), read once at startup,
-//! written on every change, temp-file-and-rename so a crash mid-write
-//! cannot leave half a file. Anything unreadable is ignored entirely.
-//! Values persist as [`SavedInput`]s in declaration order, exactly like the
-//! state file — the built-in "Default" preset is not stored here at all,
-//! it is the script's own declared defaults.
+//! A preset names the whole input set of one indicator *kind*. A versioned
+//! TOML (override with `QUANTICK_INDICATOR_PRESETS`), read once at startup,
+//! written on every change via temp file and rename; anything unreadable is
+//! ignored. Values persist as [`SavedInput`]s in declaration order; "Default"
+//! is not stored, it is the script's declared defaults.
 
 use std::path::Path;
 
@@ -20,17 +12,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::indicator_state::{SavedInput, SavedKind};
 
-/// The file's name inside the durable cockpit home. See [`crate::store_home`].
+/// In the durable cockpit home.
 pub const PRESETS_FILE: &str = "indicator-presets.toml";
 /// Bumped on breaking layout changes; unknown versions are ignored.
 const FORMAT_VERSION: u32 = 1;
-/// Most presets one indicator kind keeps; same menu-not-database bound as
-/// the footprint store.
 pub const MAX_PRESETS_PER_KIND: usize = 24;
-/// Longest a preset name may be.
+/// In bytes.
 pub const MAX_NAME_LEN: usize = 40;
 
-/// One saved setup: which indicator it belongs to, its name, its values.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct PresetEntry {
     kind: SavedKind,
@@ -45,7 +34,6 @@ struct PresetsFile {
     presets: Vec<PresetEntry>,
 }
 
-/// The named setups this run knows about, across every indicator kind.
 #[derive(Debug, Default)]
 pub struct PresetStore {
     /// Sorted by (kind's TOML form, name) at load and on insert, so the
@@ -54,8 +42,7 @@ pub struct PresetStore {
 }
 
 impl PresetStore {
-    /// Load from `path`; empty when the file is missing, unreadable or from
-    /// an unknown version.
+    /// Empty when the file is missing, unreadable or from an unknown version.
     #[must_use]
     pub fn load(path: &Path) -> Self {
         let Ok(text) = std::fs::read_to_string(path) else {
@@ -96,7 +83,7 @@ impl PresetStore {
         }
     }
 
-    /// Every preset name saved for `kind`, in stable (alphabetical) order.
+    /// Alphabetical.
     pub fn names_for<'a>(&'a self, kind: &'a SavedKind) -> impl Iterator<Item = &'a str> {
         self.presets
             .iter()
@@ -104,7 +91,6 @@ impl PresetStore {
             .map(|entry| entry.name.as_str())
     }
 
-    /// The values saved for `kind` under `name`.
     #[must_use]
     pub fn get(&self, kind: &SavedKind, name: &str) -> Option<&[SavedInput]> {
         self.presets
@@ -113,15 +99,13 @@ impl PresetStore {
             .map(|entry| entry.inputs.as_slice())
     }
 
-    /// Whether another preset would fit for `kind`.
     #[must_use]
     pub fn is_full(&self, kind: &SavedKind) -> bool {
         self.names_for(kind).count() >= MAX_PRESETS_PER_KIND
     }
 
-    /// Save `inputs` for `kind` under `name`, replacing a preset of that
-    /// name. Returns whether it landed: a blank name has nothing to pick
-    /// later, and a full store refuses rather than silently evicting.
+    /// Save `inputs` for `kind` under `name`, replacing one of that name.
+    /// Refuses (false) a blank or too-long name, or a new name when full: never evicts.
     pub fn insert(&mut self, kind: &SavedKind, name: &str, inputs: Vec<SavedInput>) -> bool {
         let name = name.trim();
         if name.is_empty() || name.len() > MAX_NAME_LEN {
@@ -147,7 +131,6 @@ impl PresetStore {
         true
     }
 
-    /// Forget `name` for `kind`.
     pub fn remove(&mut self, kind: &SavedKind, name: &str) -> bool {
         let before = self.presets.len();
         self.presets
@@ -155,7 +138,6 @@ impl PresetStore {
         self.presets.len() != before
     }
 
-    /// Write the store. See the [module docs](self) for the discipline.
     pub fn save(&self, path: &Path) {
         if quantick_workspace::write_refusal::guard_write(path).is_err() {
             return;
@@ -183,9 +165,7 @@ impl PresetStore {
         }
     }
 
-    /// One order whoever wrote the file: by kind's serialized form, then
-    /// name. `SavedKind` has no `Ord` of its own; its TOML text is the
-    /// stable key the file already exposes.
+    /// By kind's TOML form (`SavedKind` has no `Ord`), then name.
     fn sort(&mut self) {
         self.presets.sort_by(|a, b| {
             let ka = toml::to_string(&a.kind).unwrap_or_default();
@@ -195,8 +175,7 @@ impl PresetStore {
     }
 }
 
-/// Parse an indicator-presets file, reporting why it is not one. The gate a
-/// bundle section goes through — see [`crate::workspace_bundle`].
+/// The bundle section gate: why `text` is not an indicator-presets file.
 pub fn validate(text: &str) -> Result<(), String> {
     let file: PresetsFile = toml::from_str(text).map_err(|error| error.to_string())?;
     if file.version == FORMAT_VERSION {

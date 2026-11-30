@@ -1,14 +1,9 @@
 //! An anchored note.
 //!
-//! The chosen pixel size is relative to the chart's time and value scales at
-//! placement or the last size change, following whichever axis shrank most.
-//! Saved objects retain that reference; style presets do not.
-//! Rendering is bounded to 0.5..=512 pixels at extreme zoom levels.
-//!
-//! The only tool whose content is words, so it is the only one that has to
-//! answer "what does an empty one look like?". It looks like a placeholder in
-//! muted type — never nothing, because an invisible object the trader cannot
-//! find to delete is worse than a visible empty one.
+//! The chosen pixel size is relative to the chart's time and value scales at placement or
+//! the last size change, following whichever axis shrank most. Saved objects retain that
+//! reference; style presets do not. Rendering is bounded to 0.5..=512 pixels. An empty note
+//! paints a muted placeholder, never nothing, so it can still be found and deleted.
 
 use crate::{Align2, FontSpec, FontFamily, MarkScene, MarkShape, Stroke, Px, PxRect, vec2, rgba_unmultiplied};
 #[cfg(test)]
@@ -97,9 +92,7 @@ impl DrawingPayload for TextPayload {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-    /// A preset carries the type size, never the words: a saved "big red
-    /// heading" style applied to a new note must not also paste someone
-    /// else's sentence into it.
+    /// A preset carries the type size, never the words.
     fn export_preset(&self) -> Option<toml::Value> {
         let mut table = toml::value::Table::new();
         table.insert(
@@ -136,15 +129,12 @@ impl DrawingPayload for TextPayload {
     }
 }
 
-/// Borrowed, never cloned: paint and hit-test both run every frame, and a
-/// note's words can be a paragraph.
+/// Borrowed, never cloned: paint and hit-test run every frame on what may be a paragraph.
 fn payload_of<'a>(ctxt: &'a DrawContext<'_>) -> Option<&'a TextPayload> {
     ctxt.payload.as_any().downcast_ref::<TextPayload>()
 }
 
-/// The words as painted, and the colour they are painted in — an empty note
-/// shows its placeholder muted, so it reads as "nothing typed yet" rather
-/// than as content.
+/// The words as painted and their colour; an empty note shows its placeholder muted.
 fn shown<'a>(payload: &'a TextPayload, style: DrawingStyle, appearance: &quantick_appearance::ResolvedTheme) -> (&'a str, PremultipliedRgba) {
     if payload.text.trim().is_empty() {
         (PLACEHOLDER, appearance.color(quantick_appearance::Token::TextMuted))
@@ -184,14 +174,11 @@ impl MarkTool for Text {
             shift: false,
         })
     }
-    /// Words have no stroke: the size lives on the Text tab, and the Style
-    /// tab must not offer a width slider that moves nothing.
+    /// Words have no stroke: the size lives on the Text tab, so the Style tab offers no width.
     fn supports_stroke_width(&self) -> bool {
         false
     }
-    /// The one tool placed empty: its words are its content, so it takes the
-    /// caret on the chart the moment it lands. Placing a note and being shown
-    /// only style icons left the trader with a grey "Note" and no way in.
+    /// The one tool placed empty: it takes the caret on the chart the moment it lands.
     fn inline_text<'a>(&self, payload: &'a dyn DrawingPayload) -> Option<&'a str> {
         payload
             .as_any()
@@ -206,8 +193,7 @@ impl MarkTool for Text {
     fn holds_text(&self) -> bool {
         true
     }
-    /// …and what the width slot offers instead: the type size, so the size
-    /// of a note is one click away from the note itself.
+    /// …and the width slot offers the type size instead.
     fn glyph_size(&self, payload: &dyn DrawingPayload) -> Option<GlyphSize> {
         payload
             .as_any()
@@ -237,11 +223,9 @@ impl MarkTool for Text {
         points: &[Px],
         ctxt: &DrawContext<'_>,
     ) {
-        // The halo pass widens strokes; type has none, and a second draw of
-        // the same glyphs would only smear them.
-        //
-        // The editor holding these words paints them itself, so the object
-        // stands down while it is open — see `DrawContext::content_editing`.
+        // The halo widens strokes and type has none. While the editor holding these
+        // words is open it paints them, so the object stands down
+        // (`DrawContext::content_editing`).
         if ctxt.halo || ctxt.content_editing {
             return;
         }

@@ -4,20 +4,17 @@ use crate::config::AssetMode;
 use quantick_orderflow::{TickBubbleStyle, TickTuning};
 
 impl BubbleLook {
-    /// The mode the config switches on for the bound asset, if any.
     #[must_use]
     pub fn asset_mode(&self) -> Option<&AssetMode> {
         self.asset().and_then(|asset| asset.mode())
     }
 
-    /// What a quantity on the bound asset counts, when its mode names it.
     #[must_use]
     pub fn quantity_unit(&self) -> Option<&str> {
         self.asset().and_then(|asset| asset.quantity_unit())
     }
 
-    /// The sphere presets this asset offers: every preset carrying tick
-    /// spheres, and none unless the config switches the asset's mode on.
+    /// Every preset carrying tick spheres; none unless the asset's mode is on.
     #[must_use]
     pub fn tick_presets(&self) -> Vec<String> {
         if self.asset_mode().is_none() {
@@ -31,9 +28,8 @@ impl BubbleLook {
             .collect()
     }
 
-    /// The spheres `preset` names, or none: dropping spheres is always
-    /// allowed, whatever put them on (review #29); a named preset must be one
-    /// this asset offers.
+    /// The spheres `preset` names. `None` (drop spheres) is always allowed; a
+    /// named preset must be one this asset offers.
     pub fn tick_style(&self, preset: Option<&str>) -> Result<Option<TickBubbleStyle>, String> {
         let Some(name) = preset else {
             return Ok(None);
@@ -53,9 +49,8 @@ impl BubbleLook {
     }
 
     /// The spheres `preset` names with `tuning` applied; a field `tuning`
-    /// leaves out keeps what `worn` wears when `worn` is that preset already
-    /// (`orderflow.bubbles.tick.set` setting one field never resets the
-    /// other), and is the preset's own otherwise.
+    /// leaves out keeps `worn`'s value when `worn` is that preset already,
+    /// else the preset's own.
     pub fn tick_style_tuned(
         &self,
         preset: Option<&str>,
@@ -107,8 +102,7 @@ impl BubbleLook {
             .find(|name| self.tick_style(Some(name)).ok().map(tuned) == Some(current))
     }
 
-    /// The settings line under the sphere picker: the unit the asset's mode
-    /// counts in, and never one it does not name.
+    /// The line under the sphere picker, naming the unit only when the mode does.
     #[must_use]
     pub fn tick_hint(&self) -> String {
         match self.quantity_unit() {

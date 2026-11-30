@@ -1,7 +1,5 @@
-//! The glyphs the tool rail shows for each tool: codepoints of the Phosphor
-//! icon font the window ships. A glyph is data here — the window owns the
-//! font and paints it — and `app` pins each codepoint to the font crate's
-//! own constant with a test.
+//! The tool rail's glyphs: Phosphor icon font codepoints, which `app` pins
+//! to the font crate's constants with a test.
 
 pub const ANCHOR_SIMPLE: &str = "\u{E5D8}";
 pub const ARROWS_HORIZONTAL: &str = "\u{EB06}";

@@ -43,14 +43,10 @@ impl FeedConfig {
 }
 
 impl AppConfig {
-    /// The asset `symbol` belongs to on `venue`, stable across contract rolls: a
-    /// real venue answers only for itself, by its declared family, else the key
-    /// its bubble settings are shared under, else the symbol alone. A venue with
-    /// no feed (a recording) takes the family any feed declares, so WINUSDT on
-    /// a crypto venue never joins the mini index on another.
-    ///
-    /// Modes are left out on purpose: a mode's look key may name its venue, and
-    /// the venue is already the other half of a market's key.
+    /// The asset `symbol` belongs to on `venue`, stable across contract rolls: a real
+    /// venue answers for itself (declared family, else its bubble key, else the
+    /// symbol). A venue with no feed (a recording) takes any feed's family. Modes are
+    /// left out: the venue is already the other half of a market's key.
     #[must_use]
     pub fn market_asset(&self, venue: &str, symbol: &str) -> String {
         if let Some(feed) = self.feed(venue) {
@@ -67,8 +63,7 @@ impl AppConfig {
             .unwrap_or_else(|| self.plain_bubble_asset(venue, symbol).key)
     }
 
-    /// The letter a venue's markets wear (B, H, 5): the palette's rows and
-    /// the toolbar's market button read this one answer.
+    /// The letter a venue's markets wear (B, H, 5).
     #[must_use]
     pub fn venue_chip(&self, feed_id: &str) -> char {
         match self.feed(feed_id).map(|feed| feed.provider) {

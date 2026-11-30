@@ -65,11 +65,9 @@ impl CostSetup {
 }
 
 impl FeedConfig {
-    /// What a paper fill of `symbol` costs on this feed: the exact key, else
-    /// the longest family pattern, else free. The tick is the one
-    /// `symbol_widgets` declares for the costs key itself, the same lookup
-    /// [`Self::validate_costs`] proves at load, so a declared table never
-    /// degrades to free for a symbol the key matches.
+    /// What a paper fill of `symbol` costs on this feed: exact key, else longest
+    /// family, else free. The tick is `symbol_widgets`' for the costs key itself, as
+    /// `Self::validate_costs` proves at load.
     #[must_use]
     pub fn fill_costs(&self, symbol: &str) -> FillCosts {
         declared(&self.symbol_costs, symbol)
