@@ -156,17 +156,10 @@ pub(super) fn app_backfilled_with(
             notices: feed::silent_notices(),
             capabilities: feed::fixed_capabilities(FeedCapabilities {
                 transport: true,
-                book_capture: false,
                 history_paging: true,
-                history_boundary: None,
                 traded_volume: true,
-                deal_counter: false,
                 ohlcv_history: true,
-                ohlcv_generation: 0,
-                ohlcv_daily_generation: 0,
-                ohlcv_aggressor_split: false,
-                native_candle_intervals: false,
-                order_routing: false,
+                ..FeedCapabilities::none()
             }),
             latency: feed::unsplit_latency(),
             commands: cmd_tx,

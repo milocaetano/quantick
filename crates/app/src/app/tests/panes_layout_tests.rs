@@ -1683,17 +1683,10 @@ fn a_feed_declaring_layout_and_bars_opens_wearing_them() {
             notices: feed::silent_notices(),
             capabilities: feed::fixed_capabilities(FeedCapabilities {
                 transport: true,
-                book_capture: false,
                 history_paging: true,
-                history_boundary: None,
                 traded_volume: true,
-                deal_counter: false,
                 ohlcv_history: true,
-                ohlcv_generation: 0,
-                ohlcv_daily_generation: 0,
-                ohlcv_aggressor_split: false,
-                native_candle_intervals: false,
-                order_routing: false,
+                ..FeedCapabilities::none()
             }),
             latency: feed::unsplit_latency(),
             commands: cmd_tx,
@@ -1733,25 +1726,9 @@ fn a_feed_declaring_layout_and_bars_opens_wearing_them() {
 fn a_new_tab_takes_the_feeds_declared_defaults_over_inheritance() {
     let mut config = test_config();
     config.feeds.push(FeedConfig {
-        id: "mt".to_string(),
-        name: "MetaTrader 5".to_string(),
-        provider: ProviderKind::MetaTrader,
-        symbols: vec!["WINQ26".to_string()],
-        bubble_preset: None,
-        symbol_bubble_presets: Default::default(),
-        asset_families: Vec::new(),
-        asset_aliases: Default::default(),
-        symbol_asset_modes: Default::default(),
-        symbol_widgets: Default::default(),
-        symbol_costs: Default::default(),
-        symbol_icons: Default::default(),
-        contract_rolls: Default::default(),
         default_layout: Some(crate::config::DeclaredLayout::TimeAndFlow),
         default_bars: Some("tick:7".to_string()),
-        record_deals: false,
-        short_name: None,
-        sync: Default::default(),
-        idle_timeout_secs: 30,
+        ..FeedConfig::new("mt", "MetaTrader 5", ProviderKind::MetaTrader, &["WINQ26"])
     });
     let mut app = app_on(config, "binance", "TESTUSDT");
     assert_eq!(app.active_tab().canvas.layout, CanvasLayout::Single);
@@ -3119,17 +3096,10 @@ fn the_flow_pane_cutting_time_bars_earns_the_venue_prefix() {
             notices: feed::silent_notices(),
             capabilities: feed::fixed_capabilities(FeedCapabilities {
                 transport: true,
-                book_capture: false,
                 history_paging: true,
-                history_boundary: None,
                 traded_volume: true,
-                deal_counter: false,
                 ohlcv_history: true,
-                ohlcv_generation: 0,
-                ohlcv_daily_generation: 0,
-                ohlcv_aggressor_split: false,
-                native_candle_intervals: false,
-                order_routing: false,
+                ..FeedCapabilities::none()
             }),
             latency: feed::unsplit_latency(),
             commands: cmd_tx,
