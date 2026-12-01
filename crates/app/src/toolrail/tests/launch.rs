@@ -1,5 +1,4 @@
 use super::*;
-use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
 
 #[test]
 fn launch_capture_reads_each_input_once_in_legacy_order_without_mutation() {

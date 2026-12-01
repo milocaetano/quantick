@@ -190,7 +190,9 @@ fn candle_aggression_on_a_win_tab_does_not_reach_a_btc_tab_after_a_restart() {
         .mask(&win.runtime.style);
     win.runtime.workspace.layers_mut().record(mask);
     switch_layer(&mut win, ChartLayer::CandleAggression, true);
-    win.workspace_calls().layers().maintain(&egui::Context::default());
+    win.workspace_calls()
+        .layers()
+        .maintain(&egui::Context::default());
 
     let mut btc = app_on(shipped_config(), "binance", "BTCUSDT");
     btc.runtime.workspace.set_chart_layers_path(path);
@@ -270,7 +272,9 @@ fn a_win_recording_in_a_btc_tab_wears_the_win_look() {
 }
 
 pub(super) fn maintain(app: &mut QuantickApp) {
-    app.workspace_calls().layers().maintain(&egui::Context::default());
+    app.workspace_calls()
+        .layers()
+        .maintain(&egui::Context::default());
 }
 
 fn source(app: &QuantickApp) -> AssetSource {

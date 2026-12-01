@@ -6,7 +6,7 @@
 pub(crate) use quantick_control_handlers::wire::drawing_magnet::*;
 
 use crate::app::control_host::ControlPort;
-use crate::app::{GatewayPort, TabsMutPort as _, TabsPort};
+use crate::app::{GatewayPort, TabsPort};
 use quantick_control_handlers::drawing_magnet::{RailMagnetHost, RailMagnetPort};
 
 use crate::drawings::DrawingId;
