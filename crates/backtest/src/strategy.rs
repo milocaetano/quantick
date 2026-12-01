@@ -19,8 +19,7 @@
 use quantick_engine::Bar;
 use quantick_indicators::{Indicator, IndicatorHost, InstanceId, PlotId};
 use quantick_strategy::runner::{StrategyPort, apply_and_echo};
-use quantick_trading::Command;
-use quantick_trading::{Order, Position, VenueEvent};
+use quantick_trading::{Command, Order, Position, VenueEvent};
 use rust_decimal::Decimal;
 
 /// A trading rule the harness can run.

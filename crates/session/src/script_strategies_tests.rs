@@ -4,8 +4,7 @@
 use quantick_engine::{Bar, Side};
 use quantick_strategy::Region;
 use quantick_strategy::runner::StrategyPort;
-use quantick_trading::Command;
-use quantick_trading::{EntryKind, Order, OrderId, OrderRole, VenueEvent};
+use quantick_trading::{Command, EntryKind, Order, OrderId, OrderRole, VenueEvent};
 use rust_decimal::Decimal;
 
 use crate::script_strategies::{

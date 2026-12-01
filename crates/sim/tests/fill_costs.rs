@@ -5,9 +5,8 @@
 
 use quantick_engine::{Side, Trade};
 use quantick_sim::Simulator;
-use quantick_trading::Command;
 use quantick_trading::{
-    Bracket, ClosedTrade, Commission, ExitPart, ExitReason, Fill, FillCosts, FillRole,
+    Bracket, ClosedTrade, Command, Commission, ExitPart, ExitReason, Fill, FillCosts, FillRole,
     TradingVenue, VenueEvent,
 };
 use rust_decimal::Decimal;

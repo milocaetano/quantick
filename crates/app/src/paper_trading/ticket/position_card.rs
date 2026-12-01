@@ -9,8 +9,7 @@
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_trading::Command;
-use quantick_trading::Position;
+use quantick_trading::{Command, Position};
 use rust_decimal::Decimal;
 
 use crate::paper_chrome::{

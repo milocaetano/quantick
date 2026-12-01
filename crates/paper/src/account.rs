@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 
 use quantick_engine::{Side, Trade};
 use quantick_sim::{Simulator, history};
-use quantick_trading::Command;
-use quantick_trading::{Bracket, CloseAmount, ClosedTrade, OrderIntent, TradingVenue, VenueEvent};
+use quantick_trading::{
+    Bracket, CloseAmount, ClosedTrade, Command, OrderIntent, TradingVenue, VenueEvent,
+};
 use rust_decimal::Decimal;
 
 use crate::format::{PositionSummary, fmt_decimal, position_word};

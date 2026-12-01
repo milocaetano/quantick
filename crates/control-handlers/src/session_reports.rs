@@ -9,6 +9,7 @@ use quantick_control::{
     wire::{ActorContext, WireU64},
 };
 use quantick_control_host::{admission::known_error, journal::NewEvent, wire::canonical_decimal};
+use quantick_engine::civil::{CivilDate, TzOffset, parse_iso_date};
 use quantick_paper::pnl::PnlPick;
 use quantick_paper::rates::Currency;
 use quantick_paper::report::{
@@ -205,12 +206,12 @@ fn report(
     desk: &mut dyn crate::trade::TradeDesk,
     action: &str,
     change: Option<ReportChange>,
-    tz: quantick_engine::civil::TzOffset,
+    tz: TzOffset,
 ) -> Result<ReportOutput, ControlError> {
     Ok(readout(desk.report_change(change, tz), action, tz))
 }
 
-fn readout(view: ReportReadout, action: &str, tz: quantick_engine::civil::TzOffset) -> ReportOutput {
+fn readout(view: ReportReadout, action: &str, tz: TzOffset) -> ReportOutput {
     use crate::wire::journal_sessions::JournalSourceFilter as WireSource;
     let sources = [WireSource::Broker, WireSource::Real, WireSource::Replay]
         .into_iter()
@@ -303,8 +304,8 @@ fn key(session: String) -> Result<SessionKey, ControlError> {
         .ok_or_else(|| crate::journal_sessions::refusal(SessionEditError::InvalidKey(session)))
 }
 
-fn civil_day(day: &str) -> Result<quantick_engine::civil::CivilDate, ControlError> {
-    quantick_engine::civil::parse_iso_date(day)
+fn civil_day(day: &str) -> Result<CivilDate, ControlError> {
+    parse_iso_date(day)
         .ok_or_else(|| ControlError::invalid_request("day must be a valid YYYY-MM-DD"))
 }
 
@@ -318,7 +319,7 @@ fn report_origin(origin: WireOrigin) -> ReportOrigin {
 fn scoped(
     desk: &mut dyn crate::trade::TradeDesk,
     dir: &std::path::Path,
-    tz: quantick_engine::civil::TzOffset,
+    tz: TzOffset,
     request: ReportRequest,
 ) -> Result<ReportOutput, ControlError> {
     let prepared = scope::prepare(dir, request, tz).map_err(crate::journal_sessions::refusal)?;

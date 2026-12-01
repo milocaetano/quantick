@@ -10,8 +10,7 @@ use quantick_strategy::{
     ArmedStrategy, BreakPolicy, DisarmReason, Execution, ForceParams, ForceTrigger, Rearm, Region,
     StrategyParams,
 };
-use quantick_trading::Command;
-use quantick_trading::{Bracket, EntryKind, Order, OrderId, OrderRole, VenueEvent};
+use quantick_trading::{Bracket, Command, EntryKind, Order, OrderId, OrderRole, VenueEvent};
 use rust_decimal::Decimal;
 
 use crate::strategies::{Print, TabStrategies};

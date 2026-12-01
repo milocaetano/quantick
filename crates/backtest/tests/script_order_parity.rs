@@ -19,8 +19,7 @@ use quantick_sim::Simulator;
 use quantick_strategy::runner::{self, StrategyPort};
 use quantick_strategy::script::{Script, ScriptInstance, ScriptPlacement};
 use quantick_strategy::{OrderQuantity, PriceBracket, SignalAction, SignalOrder};
-use quantick_trading::Command;
-use quantick_trading::{ClosedTrade, VenueEvent};
+use quantick_trading::{ClosedTrade, Command, VenueEvent};
 use rust_decimal::Decimal;
 
 /// The harness run's fills, recorded when script orders landed.

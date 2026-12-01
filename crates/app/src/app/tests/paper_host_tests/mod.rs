@@ -12,8 +12,7 @@ use eframe::egui;
 use quantick_engine::{Side, Trade};
 use quantick_paper::desk::PaperControl;
 use quantick_sim::history;
-use quantick_trading::Command;
-use quantick_trading::{ClosedTrade, EntryKind};
+use quantick_trading::{ClosedTrade, Command, EntryKind};
 use rust_decimal::Decimal;
 
 use crate::chart::PriceScale;

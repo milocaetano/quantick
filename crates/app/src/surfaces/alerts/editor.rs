@@ -292,11 +292,11 @@ fn expiration(ui: &mut egui::Ui, draft: &mut Draft, book: &AlertBook) {
                 )
                 .changed();
         });
-        ui.label(quantick_engine::civil::TzOffset::new(draft.context.display_offset_minutes).label());
+        let tz = quantick_engine::civil::TzOffset::new(draft.context.display_offset_minutes);
+        ui.label(tz.label());
         if let Some(date) = quantick_engine::civil::parse_iso_date(&draft.custom_date) {
-            draft.custom_expiry = date.start_ms(quantick_engine::civil::TzOffset::new(
-                draft.context.display_offset_minutes,
-            )) + i64::from(draft.custom_hour) * 3_600_000
+            draft.custom_expiry = date.start_ms(tz)
+                + i64::from(draft.custom_hour) * 3_600_000
                 + i64::from(draft.custom_minute) * 60_000;
         } else {
             draft.expiration_error = Some("Enter a valid date as YYYY-MM-DD.".into());

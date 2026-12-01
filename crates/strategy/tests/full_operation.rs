@@ -9,8 +9,7 @@ use quantick_strategy::{
     ArmedState, ArmedStrategy, ForceParams, ForceTrigger, PriceBracket, Rearm, Region,
     StrategyParams,
 };
-use quantick_trading::Command;
-use quantick_trading::{ClosedTrade, ExitReason, Position};
+use quantick_trading::{ClosedTrade, Command, ExitReason, Position};
 use rust_decimal::Decimal;
 
 fn dec(s: &str) -> Decimal {

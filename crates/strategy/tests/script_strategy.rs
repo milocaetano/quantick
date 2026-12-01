@@ -8,8 +8,7 @@ use quantick_strategy::script::{
     ArmRefusal, ResolvedPlacement, Script, ScriptInstance, ScriptPlacement, ScriptState,
 };
 use quantick_strategy::{DisarmReason, Region, SignalAction};
-use quantick_trading::Command;
-use quantick_trading::VenueEvent;
+use quantick_trading::{Command, VenueEvent};
 use rust_decimal::Decimal;
 
 const RENKO_POC_FLIP: &str = include_str!("../../app/scripts/renko_poc_flip.pine");

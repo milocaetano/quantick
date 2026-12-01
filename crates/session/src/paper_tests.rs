@@ -11,8 +11,7 @@ use std::path::PathBuf;
 use quantick_engine::{Side, Trade};
 use quantick_paper::PaperAccount;
 use quantick_strategy::runner::StrategyPort;
-use quantick_trading::Command;
-use quantick_trading::VenueEvent;
+use quantick_trading::{Command, VenueEvent};
 use rust_decimal::Decimal;
 
 use crate::paper::TabPaper;

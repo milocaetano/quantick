@@ -12,9 +12,8 @@
 
 use quantick_engine::{Side, Trade};
 use quantick_sim::Simulator;
-use quantick_trading::Command;
 use quantick_trading::{
-    Bracket, CancelReason, ExitPart, Fill, FillRole, Order, OrderId, OrderRole, VenueEvent,
+    Bracket, CancelReason, Command, ExitPart, Fill, FillRole, Order, OrderId, OrderRole, VenueEvent,
 };
 use rust_decimal::Decimal;
 
