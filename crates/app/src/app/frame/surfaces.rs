@@ -1,5 +1,4 @@
-//! The floating surfaces' stages: requests the panes raised for them, the
-//! environment they read, and the scripts the indicator dialogs watch.
+//! The floating surfaces' stages: requests the panes raised for them and their environment.
 //!
 //! Each function takes the owners it reads and writes, never the window:
 //! a surface cannot be handed the trunk it is being kept out of.
@@ -15,7 +14,7 @@ use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::footprint_config::FootprintConfig;
 use crate::pane::PaneSide;
 use crate::style::ChartStyle;
-use crate::surfaces::{StrategyPopupSurface, SurfaceEnv, Surfaces};
+use crate::surfaces::{StrategyPopupSurface, SurfaceEnv, Surfaces, indicator_picker};
 use quantick_chart::bar_progress::BarProgressReading;
 use quantick_ui_model::indicator_settings::State as SettingsState;
 use quantick_ui_model::late_effects::LateEffects;
@@ -104,30 +103,12 @@ pub(super) fn draw_surfaces(
     // collapsed pane is focus on nothing.
     let focused_side = focused_tab.focused_side();
     let focused_pane = focused_tab.pane(focused_side);
-    let picker = &registry.indicator_picker.model_state.picker;
-    let picker_indicators: Vec<_> = if staging || picker.target.is_some() {
-        focused_pane
-            .indicators
-            .all()
-            .iter()
-            .map(|view| quantick_ui_model::indicator_picker::ActiveEntry {
-                slot: view.slot.0,
-                label: view.label().to_owned(),
-                hidden: view.hidden,
-                errored: view.error.is_some(),
-                stale: view.stale.is_some(),
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    registry.update(crate::surfaces::HostIntent::IndicatorPicker(Box::new(
-        quantick_ui_model::indicator_picker::Intent::Refresh {
-            target: (tabs.active_id(), focused_pane.id),
-            scripts: indicators.script_library.entries().to_vec(),
-            active: picker_indicators,
-        },
-    )));
+    indicator_picker::refresh(
+        registry,
+        (tabs.active_id(), focused_pane.id),
+        focused_pane.indicators.all(),
+        indicators.script_library.entries(),
+    );
     let (editor_pane, pinned) =
         settings::prepare(ctx, registry, tabs, focused_side, style, footprint_config);
     let alert_context = (staging || registry.alerts.is_open()).then(|| {
@@ -223,15 +204,6 @@ fn indicator_preview_area(tabs: &ArrangementHost, settings: &SettingsState) -> O
         .and_then(|tab| tab.pane_at(target.side.index()))
         .filter(|pane| pane.id == target.pane)
         .and_then(|pane| pane.frame.chart_area)
-}
-
-/// Hand every script file that changed on disk to the pane that runs it.
-pub(super) fn reload_changed_scripts(
-    indicators: &mut IndicatorState,
-    tabs: &mut ArrangementHost,
-    store: &crate::workspace_store::LayoutStore,
-) {
-    super::super::script_reload::reload_changed_scripts(indicators, tabs, store);
 }
 
 #[cfg(test)]

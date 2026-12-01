@@ -255,6 +255,33 @@ pub(crate) fn effects(effects: Vec<Effect>) -> SurfaceResponse {
     )
 }
 
+/// The pre-draw refresh; rows only while open or a launch hook may open it in this draw.
+pub(crate) fn refresh(
+    registry: &mut super::Surfaces,
+    target: (u64, u64),
+    views: &[quantick_chart::indicator_views::IndicatorView],
+    scripts: &[quantick_stores::script_library::ScriptEntry],
+) {
+    let picker = &registry.indicator_picker.model_state.picker;
+    let open = registry.hooks_pending() || picker.target.is_some();
+    let views = if open { views } else { &[] };
+    let refresh = Intent::Refresh {
+        target,
+        scripts: scripts.to_vec(),
+        active: views
+            .iter()
+            .map(|view| ActiveEntry {
+                slot: view.slot.0,
+                label: view.label().to_owned(),
+                hidden: view.hidden,
+                errored: view.error.is_some(),
+                stale: view.stale.is_some(),
+            })
+            .collect(),
+    };
+    registry.update(super::HostIntent::IndicatorPicker(Box::new(refresh)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
