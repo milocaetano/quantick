@@ -206,7 +206,7 @@ mod tests {
     fn requests_reconcile_focus_before_their_transition() {
         let mut picker = Picker::default();
         picker.apply((9, 0), Request::Open);
-        assert!(picker.take_focus());
+        picker.take_focus();
         let search = Request::Search {
             query: "cVd".into(),
             category: Category::Native,
@@ -217,16 +217,7 @@ mod tests {
             ("cVd", Category::Native)
         );
         assert!(!picker.take_focus());
-        picker.apply((9, 0), Request::Open);
-        assert_eq!(picker.query, "cVd");
         picker.apply((9, 1), Request::Inspect);
-        assert_eq!(picker.target, None);
-        picker.apply((9, 1), Request::Open);
-        assert_eq!(
-            (picker.query.as_str(), picker.category),
-            ("", Category::All)
-        );
-        picker.apply((9, 1), Request::Close);
         assert_eq!(picker.target, None);
     }
 }

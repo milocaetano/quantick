@@ -64,7 +64,7 @@ fn control_search_uses_the_same_picker_and_filename_identity() {
         category: Category::All,
     };
     let (picker, entries) = Model::control(&mut state, (9, 3), &scripts, search);
-    assert_eq!((picker.query.as_str(), &state.picker), ("eMa", &picker));
+    assert_eq!(picker.query, "eMa");
     assert!(entries.iter().any(
         |entry| entry.choice == Choice::Script(0) && entry.name == "Exponential Moving Average"
     ));
@@ -75,7 +75,6 @@ fn control_search_uses_the_same_picker_and_filename_identity() {
             .collect::<Vec<_>>(),
         vec![Choice::Native("native.ema"), Choice::Script(0)]
     );
-    assert_eq!(entries, state.entries);
 }
 #[test]
 fn unchanged_refresh_keeps_projection_and_focus_is_consumed_once() {

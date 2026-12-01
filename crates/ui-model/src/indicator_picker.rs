@@ -96,6 +96,13 @@ pub enum Effect {
     ViewSource(String),
     Active(u64, ActiveAction),
 }
+/// A dialog edit goes through the owner's one transition, on the pane the
+/// sitting holds; with no sitting there is nothing to edit.
+fn edit(picker: &mut Picker, request: Request) {
+    if let Some(target) = picker.target {
+        picker.apply(target, request);
+    }
+}
 pub struct Model;
 impl Model {
     /// Apply a control request through the same projection the dialog
@@ -140,10 +147,16 @@ impl crate::Model for Model {
                     changed = true;
                 }
             }
-            Intent::Open(target) => state.picker.open(target),
-            Intent::Close => state.picker.close(),
-            Intent::Query(query) => state.picker.query = query,
-            Intent::Category(category) => state.picker.category = category,
+            Intent::Open(target) => state.picker.apply(target, Request::Open),
+            Intent::Close => edit(&mut state.picker, Request::Close),
+            Intent::Query(query) => {
+                let category = state.picker.category;
+                edit(&mut state.picker, Request::Search { query, category });
+            }
+            Intent::Category(category) => {
+                let query = state.picker.query.clone();
+                edit(&mut state.picker, Request::Search { query, category });
+            }
             Intent::FocusHandled => state.focus_requested = false,
             Intent::Control {
                 target,
