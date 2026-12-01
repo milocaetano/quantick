@@ -2321,6 +2321,10 @@ fn the_scene_reads_the_header_rows_filter_and_footer() {
         "{} rows in view",
         rows.len()
     );
+    assert!(
+        rows.iter().all(|row| row.description.is_some()),
+        "the scene carries each row's summary"
+    );
     let (own, _) = app.runtime.workspace.book.tab_row(first);
     let lit = rows
         .iter()

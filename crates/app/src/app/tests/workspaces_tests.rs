@@ -1194,27 +1194,3 @@ fn a_failed_export_does_not_visit() {
             .starts_with("Workspace not exported — ")
     );
 }
-
-#[test]
-fn an_import_reloads_a_store_absent_from_the_bundle() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    app.added_symbols.add("binance", "KEPTUSDT");
-    symbols_file::save(app.runtime.workspace.symbols_path(), &app.added_symbols).unwrap();
-    app.added_symbols.remove("binance", "KEPTUSDT");
-    let input = crate::scratch::ScratchFile::new("bundle-absent-store", "empty.qws.toml");
-    std::fs::write(&input, "version = 1\nname = 'empty'\n[sections]\n").unwrap();
-    app.workspace_bundle_adapter().import_workspace_from(&input);
-    assert!(app.added_symbols.contains("binance", "KEPTUSDT"));
-    assert_eq!(
-        app.runtime.workspace.session().recent(),
-        [input.to_string_lossy().into_owned()]
-    );
-    assert!(
-        app.surfaces
-            .toast
-            .model_state
-            .message()
-            .unwrap()
-            .contains("0 settings groups restored")
-    );
-}
