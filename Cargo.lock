@@ -2929,15 +2929,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "quantick-anchored-studies"
-version = "0.1.0"
-dependencies = [
- "quantick-engine",
- "quantick-indicators",
- "rust_decimal",
-]
-
-[[package]]
 name = "quantick-app"
 version = "0.1.0"
 dependencies = [
@@ -2948,7 +2939,6 @@ dependencies = [
  "getrandom 0.3.4",
  "png",
  "quantick-alerts",
- "quantick-anchored-studies",
  "quantick-appearance",
  "quantick-backpressure",
  "quantick-broker-mt5",
@@ -3148,7 +3138,6 @@ name = "quantick-drawings"
 version = "0.1.0"
 dependencies = [
  "quantick-alerts",
- "quantick-anchored-studies",
  "quantick-appearance",
  "quantick-chart",
  "quantick-chart-interaction",

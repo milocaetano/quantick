@@ -27,7 +27,6 @@ Load only relevant `.agents/skills/` adapters.
 | `alerts` | Alerts and sounds. |
 | `appearance` | Colors and typography. |
 | `chart` | Chart model. |
-| `anchored-studies` | Resumable profile and anchored-average state. |
 | `pine` | "Quantick Pine", a Pine v5 subset; zero external dependencies. |
 | `strategy` | Regions, brackets, `SignalAlarm`, presets, drawing anchors. |
 | `control-local` | Instance directory and loopback client. |

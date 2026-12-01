@@ -4,7 +4,6 @@ members = [
     "crates/ui-model",
     "crates/alerts",
     "crates/appearance",
-    "crates/anchored-studies",
     "crates/backpressure",
     "crates/chart",
     "crates/chart-interaction",

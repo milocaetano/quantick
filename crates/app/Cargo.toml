@@ -27,7 +27,6 @@ scenario-harness = [
 quantick-ui-model = { path = "../ui-model" }
 quantick-alerts = { path = "../alerts" }
 quantick-appearance = { path = "../appearance" }
-quantick-anchored-studies = { path = "../anchored-studies" }
 # Bounded admission between the window and its workers, and their progress.
 quantick-backpressure = { path = "../backpressure" }
 # The headless chart model: bar state, geometry, viewport, style.

@@ -281,7 +281,7 @@ A Cargo workspace of one-way-dependent crates. The domain below the app is headl
 | Feeds and replay | `feed`, `feed-binance`, `feed-hyperliquid`, `feed-mt5`, `replay`, `sources` |
 | Agent control plane | `control`, `control-host`, `control-handlers`, `control-local`, `mcp` |
 | Desktop app | `app`, `platform` |
-| Shared support | `session`, `stores`, `backpressure`, `operability`, `anchored-studies`, `guards` |
+| Shared support | `session`, `stores`, `backpressure`, `operability`, `guards` |
 
 ### Design principles
 
