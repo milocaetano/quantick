@@ -83,7 +83,7 @@ fn show<H: HomeTabHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let _: HomeShowInput = parse(&value)?;
+    let _: HomeShowInput = parse(value)?;
     show_home(app)?;
     answer(&HomeShowResult {
         active_surface: ActiveSurfaceDto::Home,
@@ -96,7 +96,7 @@ fn leave<H: HomeTabHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let _: HomeLeaveInput = parse(&value)?;
+    let _: HomeLeaveInput = parse(value)?;
     leave_home(app)?;
     answer(&HomeLeaveResult {
         active_surface: ActiveSurfaceDto::Market,

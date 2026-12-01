@@ -36,7 +36,7 @@ fn reset_time<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A>(
     _actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: TimeAxisResetInput = parse(&value)?;
+    let input: TimeAxisResetInput = parse(value)?;
     let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
     let tape = input.axis == TimeAxis::Tape;
     let applied = match input.to {

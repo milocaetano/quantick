@@ -34,15 +34,8 @@
 //! than half a unit in the sixth place.
 
 use crate::call::answer;
-use crate::wire::layout::*;
-use crate::wire::layout_v2::{ResizeInputV2, descriptor, exact};
-use quantick_control::{
-    error::ControlError,
-    registry::{CapabilityDescriptor, RegistryError},
-    wire::ActorContext,
-};
-use quantick_control_host::actions::ActionHandler;
-use quantick_control_host::authority::spec_descriptor;
+use crate::wire::layout_v2::{ResizeInputV2, exact};
+use quantick_control::{error::ControlError, wire::ActorContext};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde_json::Value;
 
@@ -51,58 +44,8 @@ use serde_json::Value;
 use crate::wire::workspace::SPLIT_FRACTION_DECIMAL_PLACES as FRACTION_DECIMAL_PLACES;
 
 use super::{LayoutHost, parse};
-use quantick_control_host::actions::ActionRegistry;
 
-/// Dock v2 of every layout call that answers its exact fraction. Each v2
-/// descriptor is the v1 descriptor with the version, the result schema and
-/// — for resize — the input schema replaced, so the two cannot drift apart in
-/// anything but what v2 changes.
-pub(super) fn register<H: LayoutHost + ?Sized, A>(
-    registry: &mut ActionRegistry<H, A>,
-) -> Result<(), RegistryError> {
-    let calls: [(CapabilityDescriptor, ActionHandler<H, A>); 10] = [
-        (
-            spec_descriptor::<ApplyPresetInput, LayoutResult>(&APPLY_PRESET),
-            apply_preset,
-        ),
-        (
-            spec_descriptor::<MovePaneInput, LayoutResult>(&MOVE_PANE),
-            move_pane,
-        ),
-        (
-            spec_descriptor::<ResizeInput, LayoutResult>(&RESIZE),
-            resize,
-        ),
-        (
-            spec_descriptor::<TabTarget, LayoutResult>(&COLLAPSE),
-            collapse,
-        ),
-        (spec_descriptor::<TabTarget, LayoutResult>(&EXPAND), expand),
-        (
-            spec_descriptor::<TabTarget, LayoutResult>(&FLOW_COLLAPSE),
-            collapse_flow,
-        ),
-        (
-            spec_descriptor::<TabTarget, LayoutResult>(&FLOW_EXPAND),
-            expand_flow,
-        ),
-        (spec_descriptor::<FocusInput, LayoutResult>(&FOCUS), focus),
-        (
-            spec_descriptor::<IntervalInput, LayoutResult>(&INTERVAL),
-            set_interval,
-        ),
-        (
-            spec_descriptor::<BarSpecInput, LayoutResult>(&BAR_SPEC),
-            set_bar_spec,
-        ),
-    ];
-    for (v1, handler) in calls {
-        registry.register(descriptor(v1), handler)?;
-    }
-    Ok(())
-}
-
-fn apply_preset<H: LayoutHost + ?Sized, A>(
+pub(super) fn apply_preset<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -111,7 +54,7 @@ fn apply_preset<H: LayoutHost + ?Sized, A>(
     exact(super::apply_preset(app, access, actor, input)?)
 }
 
-fn move_pane<H: LayoutHost + ?Sized, A>(
+pub(super) fn move_pane<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -120,7 +63,7 @@ fn move_pane<H: LayoutHost + ?Sized, A>(
     exact(super::move_pane(app, access, actor, input)?)
 }
 
-fn collapse<H: LayoutHost + ?Sized, A>(
+pub(super) fn collapse<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -129,7 +72,7 @@ fn collapse<H: LayoutHost + ?Sized, A>(
     exact(super::collapse(app, access, actor, input)?)
 }
 
-fn expand<H: LayoutHost + ?Sized, A>(
+pub(super) fn expand<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -138,7 +81,7 @@ fn expand<H: LayoutHost + ?Sized, A>(
     exact(super::expand(app, access, actor, input)?)
 }
 
-fn collapse_flow<H: LayoutHost + ?Sized, A>(
+pub(super) fn collapse_flow<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -147,7 +90,7 @@ fn collapse_flow<H: LayoutHost + ?Sized, A>(
     exact(super::collapse_flow(app, access, actor, input)?)
 }
 
-fn expand_flow<H: LayoutHost + ?Sized, A>(
+pub(super) fn expand_flow<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -156,7 +99,7 @@ fn expand_flow<H: LayoutHost + ?Sized, A>(
     exact(super::expand_flow(app, access, actor, input)?)
 }
 
-fn focus<H: LayoutHost + ?Sized, A>(
+pub(super) fn focus<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -165,7 +108,7 @@ fn focus<H: LayoutHost + ?Sized, A>(
     exact(super::focus(app, access, actor, input)?)
 }
 
-fn set_interval<H: LayoutHost + ?Sized, A>(
+pub(super) fn set_interval<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -174,7 +117,7 @@ fn set_interval<H: LayoutHost + ?Sized, A>(
     exact(super::set_interval(app, access, actor, input)?)
 }
 
-fn set_bar_spec<H: LayoutHost + ?Sized, A>(
+pub(super) fn set_bar_spec<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -185,7 +128,7 @@ fn set_bar_spec<H: LayoutHost + ?Sized, A>(
 
 /// Resize, with the share read as an exact decimal and handed to the v1 body
 /// as the number it has always taken — in process, where no wire is crossed.
-fn resize<H: LayoutHost + ?Sized, A>(
+pub(super) fn resize<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,

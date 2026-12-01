@@ -85,7 +85,7 @@ fn set<H: NativeWindowHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: WindowInput = parse(&value)?;
+    let input: WindowInput = parse(value)?;
     let window_id = app.request_targeted_native_window(input)?;
     answer(&WindowResult {
         requested: input.state,

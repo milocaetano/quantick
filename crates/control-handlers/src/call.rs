@@ -7,9 +7,9 @@
 //! [`dock_call`] builds the descriptor from the spec and the two types' own
 //! schemas, so the published contract cannot drift from what is decoded, and
 //! docks one erasure that parses, runs, journals and encodes. [`parse`] and
-//! [`answer`] are that erasure's two ends, for a hand-written handler too. The impls live in this
-//! crate, beside the family's other handlers, so an owner gains no dependency
-//! on the control plane.
+//! [`answer`] are that erasure's two ends, for a hand-written handler too.
+//! The impls live in this crate, beside the family's other handlers, so an
+//! owner gains no dependency on the control plane.
 
 use quantick_control::{
     error::ControlError,
@@ -69,12 +69,6 @@ pub trait Call<H: ?Sized> {
     }
 }
 
-/// The descriptor `C` publishes.
-#[must_use]
-pub fn descriptor<C: Call<H>, H: ?Sized>() -> CapabilityDescriptor {
-    spec_descriptor::<C::Input, C::Answer>(&C::SPEC.spec)
-}
-
 /// Decode a caller's input as `T`; a value that does not fit is refused in
 /// the decoder's words.
 ///
@@ -123,7 +117,7 @@ where
     H: ?Sized,
     A: JournalAccess,
 {
-    let mut descriptor = descriptor::<C, H>();
+    let mut descriptor = spec_descriptor::<C::Input, C::Answer>(&C::SPEC.spec);
     edit(&mut descriptor);
     match C::SPEC.replay {
         ReplayTrace::Recorded => registry.register(descriptor, erased::<C, H, A>),

@@ -40,7 +40,7 @@ fn apply<H: PaneBubblesPort + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: ApplyInput = parse(&input)?;
+    let input: ApplyInput = parse(input)?;
     let theme = host.bubble_theme();
     let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;
     // A whole look brings its spheres by the rule tick.set asks.
@@ -58,7 +58,7 @@ fn reset<H: PaneBubblesPort + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: ResetInput = parse(&input)?;
+    let input: ResetInput = parse(input)?;
     let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;
     let owner = pane.bubble_look().ok_or_else(|| invalid(NO_VIEW))?;
     let changed = owner.restore_factory_look();
@@ -71,7 +71,7 @@ fn list<H: PaneBubblesPort + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: ListInput = parse(&input)?;
+    let input: ListInput = parse(input)?;
     let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;
     let owner = pane.bubble_look().ok_or_else(|| invalid(NO_VIEW))?;
     crate::call::answer(&owner.presets_page(&input).map_err(invalid)?)
@@ -159,7 +159,7 @@ fn tick<H: PaneBubblesPort + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: crate::wire::tick_bubbles::TickBubblesInput = parse(&input)?;
+    let input: crate::wire::tick_bubbles::TickBubblesInput = parse(input)?;
     let preset = input.preset.as_deref();
     let tuning = tick_tuning(&input)?;
     let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;

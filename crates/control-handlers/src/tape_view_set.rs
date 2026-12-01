@@ -31,7 +31,7 @@ fn set<H: AddressedPanePort<Pane: TapeViewPort> + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: TapeViewSetInput = parse(&input)?;
+    let input: TapeViewSetInput = parse(input)?;
     answer(host.addressed_pane(input.tab_id, input.pane_id)?, input)
 }
 

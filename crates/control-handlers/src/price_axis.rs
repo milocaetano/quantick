@@ -44,7 +44,7 @@ fn set_price<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A>(
     _actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: PriceAxisInput = parse(&value)?;
+    let input: PriceAxisInput = parse(value)?;
     let range = input.mode.range()?;
     let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
     match range {
@@ -65,7 +65,7 @@ fn set_tape<H: AddressedPanePort<Pane: AxisPane> + ?Sized, A>(
     _actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: TapeViewInput = parse(&value)?;
+    let input: TapeViewInput = parse(value)?;
     let (end, window) = input.request()?;
     let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
     let tape = pane.native_tape().ok_or_else(|| invalid(NO_NATIVE_TAPE))?;

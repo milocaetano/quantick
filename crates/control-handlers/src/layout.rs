@@ -18,13 +18,16 @@
 
 use crate::call::parse;
 use crate::wire::layout::*;
+use crate::wire::layout_v2;
 use quantick_chart::state::{BarConfiguration, BarKind, SpecSelector};
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_control::registry::CapabilityDescriptor;
 use quantick_control::{
     error::ControlError,
     registry::RegistryError,
     wire::{ActorContext, ActorKind, WireU64},
 };
+use quantick_control_host::actions::ActionHandler;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_workspace::canvas_layout::{self, LayoutPreset};
@@ -143,63 +146,101 @@ pub fn layout_tabs(
         .collect()
 }
 
+/// A call docked at versions 1 and 2: its v1 descriptor and both handlers.
+type BothVersions<H, A> = (
+    CapabilityDescriptor,
+    ActionHandler<H, A>,
+    ActionHandler<H, A>,
+);
+
 pub fn register<H: LayoutHost + ?Sized, A>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(
-        spec_descriptor::<ResizePairInput, ResizePairResult>(&RESIZE_PAIR),
-        stack::resize,
-    )?;
-    registry.register(
-        spec_descriptor::<ApplyPresetInput, LayoutResult>(&APPLY_PRESET),
-        apply_preset,
-    )?;
-    registry.register(
-        spec_descriptor::<MovePaneInput, LayoutResult>(&MOVE_PANE),
-        move_pane,
-    )?;
-    registry.register(
-        spec_descriptor::<ResizeInput, LayoutResult>(&RESIZE),
-        resize,
-    )?;
-    registry.register(
-        spec_descriptor::<TabTarget, LayoutResult>(&COLLAPSE),
-        collapse,
-    )?;
-    registry.register(spec_descriptor::<TabTarget, LayoutResult>(&EXPAND), expand)?;
-    registry.register(
-        spec_descriptor::<TabTarget, LayoutResult>(&FLOW_COLLAPSE),
-        collapse_flow,
-    )?;
-    registry.register(
-        spec_descriptor::<TabTarget, LayoutResult>(&FLOW_EXPAND),
-        expand_flow,
-    )?;
-    registry.register(spec_descriptor::<FocusInput, LayoutResult>(&FOCUS), focus)?;
-    registry.register(
-        spec_descriptor::<IntervalInput, LayoutResult>(&INTERVAL),
-        set_interval,
-    )?;
-    registry.register(
-        spec_descriptor::<BarSpecInput, LayoutResult>(&BAR_SPEC),
-        set_bar_spec,
-    )?;
-    registry.register(
-        spec_descriptor::<SwitchLayoutTabInput, LayoutTabResult>(&TAB_SWITCH),
-        tab_switch,
-    )?;
-    registry.register(
-        spec_descriptor::<CreateLayoutTabInput, LayoutTabResult>(&TAB_CREATE),
-        tab_create,
-    )?;
-    registry.register(
-        spec_descriptor::<RenameLayoutTabInput, LayoutTabResult>(&TAB_RENAME),
-        tab_rename,
-    )?;
+    // Each call that answers its exact fraction also docks as version 2
+    // (`v2`): the v1 descriptor with the version, the result schema and —
+    // for resize — the input schema replaced, so the two cannot drift apart
+    // in anything but what v2 changes.
+    let answering: [BothVersions<H, A>; 10] = [
+        (
+            spec_descriptor::<ApplyPresetInput, LayoutResult>(&APPLY_PRESET),
+            apply_preset,
+            v2::apply_preset,
+        ),
+        (
+            spec_descriptor::<MovePaneInput, LayoutResult>(&MOVE_PANE),
+            move_pane,
+            v2::move_pane,
+        ),
+        (
+            spec_descriptor::<ResizeInput, LayoutResult>(&RESIZE),
+            resize,
+            v2::resize,
+        ),
+        (
+            spec_descriptor::<TabTarget, LayoutResult>(&COLLAPSE),
+            collapse,
+            v2::collapse,
+        ),
+        (
+            spec_descriptor::<TabTarget, LayoutResult>(&EXPAND),
+            expand,
+            v2::expand,
+        ),
+        (
+            spec_descriptor::<TabTarget, LayoutResult>(&FLOW_COLLAPSE),
+            collapse_flow,
+            v2::collapse_flow,
+        ),
+        (
+            spec_descriptor::<TabTarget, LayoutResult>(&FLOW_EXPAND),
+            expand_flow,
+            v2::expand_flow,
+        ),
+        (
+            spec_descriptor::<FocusInput, LayoutResult>(&FOCUS),
+            focus,
+            v2::focus,
+        ),
+        (
+            spec_descriptor::<IntervalInput, LayoutResult>(&INTERVAL),
+            set_interval,
+            v2::set_interval,
+        ),
+        (
+            spec_descriptor::<BarSpecInput, LayoutResult>(&BAR_SPEC),
+            set_bar_spec,
+            v2::set_bar_spec,
+        ),
+    ];
+    for (v1, handler, v2_handler) in answering {
+        registry.register(layout_v2::descriptor(v1.clone()), v2_handler)?;
+        registry.register(v1, handler)?;
+    }
+    let tabs: [(CapabilityDescriptor, ActionHandler<H, A>); 4] = [
+        (
+            spec_descriptor::<ResizePairInput, ResizePairResult>(&RESIZE_PAIR),
+            stack::resize,
+        ),
+        (
+            spec_descriptor::<SwitchLayoutTabInput, LayoutTabResult>(&TAB_SWITCH),
+            tab_switch,
+        ),
+        (
+            spec_descriptor::<CreateLayoutTabInput, LayoutTabResult>(&TAB_CREATE),
+            tab_create,
+        ),
+        (
+            spec_descriptor::<RenameLayoutTabInput, LayoutTabResult>(&TAB_RENAME),
+            tab_rename,
+        ),
+    ];
+    for (descriptor, handler) in tabs {
+        registry.register(descriptor, handler)?;
+    }
     // `layout.tab.delete` is deliberately not registered: it destroys an
     // indicator set, and no effect policy allows a destructive capability yet
     // (`contract.rs`, `allows_destructive: false`); the strip and menu delete.
-    v2::register(registry)
+    Ok(())
 }
 
 /// The tab a call resolved, or the refusal every tab-scoped action gives

@@ -37,7 +37,7 @@ fn set<H: ChartStylePort + ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: Input = parse(&input)?;
+    let input: Input = parse(input)?;
     let (on, changed) = host.drawing_autosave(input.tab_id.get(), input.pane_id.get(), input.on)?;
     let result = Output {
         tab_id: input.tab_id,

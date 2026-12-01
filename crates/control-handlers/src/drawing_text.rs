@@ -25,7 +25,7 @@ where
     registry.register(
         spec_descriptor::<SetInput, TextResult>(&TEXT_SET),
         |host, access, actor, value| {
-            let input: SetInput = parse(&value)?;
+            let input: SetInput = parse(value)?;
             let result = set(pane(host, &input.target)?, &input)?;
             answer(access, actor, CHANGED, result)
         },
@@ -33,7 +33,7 @@ where
     registry.register(
         spec_descriptor::<RepeatInput, TextResult>(&TEXT_REPEAT),
         |host, access, actor, value| {
-            let input: RepeatInput = parse(&value)?;
+            let input: RepeatInput = parse(value)?;
             let (kind, client) = access
                 .recorded_actor()
                 .unwrap_or((actor.actor_kind, actor.client_name.as_str()));

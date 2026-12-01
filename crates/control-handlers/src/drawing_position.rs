@@ -48,7 +48,7 @@ where
     registry.register(
         spec_descriptor::<PositionSetInput, PositionSetResult>(&POSITION_SET),
         |host, access, actor, input| {
-            let input: PositionSetInput = parse(&input)?;
+            let input: PositionSetInput = parse(input)?;
             let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
             let result = set(pane.marks(), &input)?;
             // A width moves an edge at an estimated pace; the pane names its time.
@@ -62,7 +62,7 @@ where
     registry.register(
         spec_descriptor::<PositionDefaultInput, PositionDefaultResult>(&POSITION_DEFAULT),
         |host, access, actor, input| {
-            let input: PositionDefaultInput = parse(&input)?;
+            let input: PositionDefaultInput = parse(input)?;
             let marks = host.addressed_pane(input.tab_id, input.pane_id)?.marks();
             let (drawing, pane) = (
                 drawing(marks, &input.drawing_id)?.clone(),

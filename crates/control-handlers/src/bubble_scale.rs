@@ -148,7 +148,7 @@ fn set<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: BubbleScaleInput = parse(&input)?;
+    let input: BubbleScaleInput = parse(input)?;
     let scale = input.validated_scale()?;
     answer(
         host.addressed_pane(input.tab_id, input.pane_id)?,

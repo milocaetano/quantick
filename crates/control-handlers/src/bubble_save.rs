@@ -23,7 +23,7 @@ fn set<H: PaneBubblesPort + ?Sized, A>(
     _actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: SaveChangesInput = parse(&value)?;
+    let input: SaveChangesInput = parse(value)?;
     let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;
     let view = pane
         .asset_save()

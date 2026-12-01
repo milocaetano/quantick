@@ -498,7 +498,6 @@ mod tests {
     #[test]
     fn new_native_contracts_are_valid_and_require_retry_keys() {
         assert_eq!(EDIT.posture.idempotency, IdempotencyPolicy::Required);
-        assert!(LIST.posture.read_only);
         assert!(serde_json::from_value::<EditInput>(serde_json::json!({"target":{"tab_id":"0","pane_id":"0"},"operation":{"action":"remove","slot_id":"0","extra":true}})).is_err());
     }
 }

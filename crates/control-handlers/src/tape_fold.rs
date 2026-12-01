@@ -34,7 +34,7 @@ fn set<H: AddressedPanePort<Pane: TapeFoldPort> + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: TapeFoldInput = parse(&input)?;
+    let input: TapeFoldInput = parse(input)?;
     answer(host.addressed_pane(input.tab_id, input.pane_id)?, input)
 }
 

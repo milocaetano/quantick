@@ -115,7 +115,7 @@ pub fn set_rail<J>(
     set: impl FnOnce(bool) -> bool,
     journal: impl FnOnce(&'static str, Value) -> J,
 ) -> Result<Value, ControlError> {
-    let input: DrawingMagnetInput = parse(&input)?;
+    let input: DrawingMagnetInput = parse(input)?;
     let result = DrawingMagnetResult {
         enabled: input.enabled,
         changed: set(input.enabled),
@@ -138,7 +138,7 @@ pub fn set_object<'a, J>(
     pane: impl FnOnce(WireU64, WireU64) -> Result<&'a mut Drawings<DrawingTool>, ControlError>,
     journal: impl FnOnce(&'static str, Value) -> J,
 ) -> Result<Value, ControlError> {
-    let input: ObjectMagnetInput = parse(&input)?;
+    let input: ObjectMagnetInput = parse(input)?;
     let drawings = pane(input.tab_id, input.pane_id)?;
     let changed = drawings.set_own_magnet(DrawingId(input.drawing_id.get()), input.enabled);
     let result = input.result(changed.map_err(|tool| input.refusal(tool))?);

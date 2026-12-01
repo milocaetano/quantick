@@ -129,7 +129,7 @@ fn set_visibility<H: ChartPort + ChartStylePort + ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: SetVisibilityInput = parse(&value)?;
+    let input: SetVisibilityInput = parse(value)?;
     let (tab_id, pane_id) = (input.tab_id, input.pane_id);
     let before = chart_layer(host, tab_id, pane_id, &input.layer_id)?;
     if let Some(blocked) = before.blocked {

@@ -31,7 +31,7 @@ fn set<H: ChartStylePort + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: PriceTagProgressInput = parse(&input)?;
+    let input: PriceTagProgressInput = parse(input)?;
     let changed = host.set_price_tag_progress(input.tab_id.get(), input.pane_id.get(), input.on)?;
     answer(&input.result(changed))
 }

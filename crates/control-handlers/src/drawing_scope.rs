@@ -67,7 +67,7 @@ pub fn call<'a, J>(
     pane: impl FnOnce(WireU64, WireU64) -> Result<(&'a mut Drawings<DrawingTool>, String), ControlError>,
     journal: impl FnOnce(&'static str, Value) -> J,
 ) -> Result<Value, ControlError> {
-    let input: DrawingScopeInput = parse(&input)?;
+    let input: DrawingScopeInput = parse(input)?;
     let (drawings, bars) = pane(input.tab_id, input.pane_id)?;
     let result = set_scope(drawings, &input, &bars)?;
     let _ = journal(DRAWING_SCOPE_EVENT_KIND, event_payload(&result));

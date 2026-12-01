@@ -249,7 +249,7 @@ fn set<H: ChartStylePort + ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: ChartSettingsInput = parse(&input)?;
+    let input: ChartSettingsInput = parse(input)?;
     let result = host.apply_chart_settings(input).map_err(preset_error)?;
     let payload = json!({ "chart_settings": result });
     access.record_event(NewEvent::by(
