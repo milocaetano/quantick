@@ -222,7 +222,7 @@ impl PaperAccount {
     /// Apply a raw simulator command through the normal event funnel
     /// (tests only) — for arranging sim state the UI would need gestures
     /// to reach.
-    pub(crate) fn apply_sim_command_for_tests(&mut self, command: quantick_sim::Command) {
+    pub(crate) fn apply_sim_command_for_tests(&mut self, command: quantick_trading::Command) {
         let events = self.core.dispatch(command);
         self.handle_events(events);
     }

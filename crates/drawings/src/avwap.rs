@@ -10,7 +10,7 @@
 //! anchor); the timeline key moves on live input and rebuilds. Never on the
 //! per-trade path.
 
-use quantick_anchored_studies::{AnchoredAverage, AverageInputs, AverageRequest};
+use crate::anchored::{AnchoredAverage, AverageInputs, AverageRequest};
 use quantick_engine::Bar;
 
 use quantick_chart::state::ChartState;
@@ -64,8 +64,8 @@ pub fn refresh(drawings: &mut Drawings<DrawingTool>, inputs: &RefreshInputs<'_>)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::anchored::AvwapBand;
     use crate::{ChartPoint, DRAWING_TOOLS};
-    use quantick_anchored_studies::AvwapBand;
     use quantick_engine::Trade;
     use rust_decimal::Decimal;
 

@@ -5,8 +5,9 @@
 //! owner here. The prices are computed in [`super::risk`].
 
 use quantick_engine::Side;
-use quantick_sim::Command;
-use quantick_trading::{Bracket, BracketTarget, EntryKind, OrderId, OrderIntent, VenueEvent};
+use quantick_trading::{
+    Bracket, BracketTarget, Command, EntryKind, OrderId, OrderIntent, VenueEvent,
+};
 use rust_decimal::Decimal;
 
 use super::{AccountEnv, Leg, PaperAccount};

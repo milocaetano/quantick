@@ -19,7 +19,7 @@ one, the routed ones name a fixed set and let a property pick which, and
 
 | Tool | Capability | What it answers |
 | --- | --- | --- |
-| `quantick_describe` | `control.describe` | Without `instance_id`: the live instances. With one: version, profile, scopes, modules, capabilities and their availability, snapshot scopes, limits. Call it first. |
+| `quantick_describe` | `control.describe`, indexed | Without `instance_id`: the live instances. With one: an index — version, protocol, effective profile, scopes and limits, module IDs, one `{id, version, title, effect}` row per capability (`availability` only when it is not available) and snapshot scopes as `{id, title, required_permissions}`. Call it first. A capability's required permissions, schemas and description come from the `capability_id` lookup; the profile and permission catalogs and the whole document are `quantick_invoke` on `control.describe`. |
 | `quantick_get_snapshot` | `snapshot.read` | One coherent capture of the requested scopes, taken in a single pass on the application thread, with one capture revision and every module revision it observed. |
 | `quantick_get_chart_window` | `chart.window.read` | A paginated, append-only page of closed bars for one pane: OHLC, volume, delta, trade count and timestamps as exact decimal strings. The forming bar belongs to the snapshot's `chart.summary` scope, not to this series. |
 | `quantick_get_scene` | `scene.read` | Every control on screen with a frame-stable ID, its owner, whether it is selected, and a coded reason when it cannot be operated. Chart canvases carry their rectangle in logical points, not device pixels. |
@@ -28,7 +28,7 @@ one, the routed ones name a fixed set and let a property pick which, and
 | `quantick_capture_chart` | `evidence.capture`, `evidence.read` | A native MCP PNG image of the entire Quantick window plus capture metadata. Validates every chunk and the assembled document/image before returning pixels; requires the screenshot and evidence grants. |
 | `quantick_read_events` | `events.read` | A page of the semantic event journal after a cursor or from `oldest`/`latest`, with `dropped_before` when retention passed the cursor. |
 | `quantick_wait_for_change` | `events.wait` | Parks (≤ 30 s) until the journal moves past the cursor, then the page that completes the call. |
-| `quantick_search_capabilities` | `control.describe`, filtered | Capabilities and scopes by substring or module, with availability and the reason when one is unavailable. |
+| `quantick_search_capabilities` | `control.describe`, filtered | Capabilities and scopes by substring or module, with availability and the reason when one is unavailable. With `capability_id`: that capability's whole registry entry — description, permissions and schemas — beside the effective scopes. |
 | `quantick_invoke` | any registered capability | The long tail, under the same authority checks as the named tools. Omit `capability_version` and it calls the newest version the instance registers for that ID, read from `control.describe`; the result's `capability_version` says which one answered, and a refused describe is returned as the answer, retryable as given. An explicit version is sent as given. Optional `idempotency_key` is validated and passed unchanged in the request envelope, never inside the capability payload. |
 
 With the **annotator** profile the trader granted, the tool set also carries

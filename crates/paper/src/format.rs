@@ -136,8 +136,6 @@ pub fn fmt_compact_signed_points(value: Decimal) -> String {
     format!("{sign}{figure}{suffix}")
 }
 
-pub use quantick_replay::deals::sanitize_symbol;
-
 /// The value of `word` when it is a signed figure (`+24.77`, `-3`), the only
 /// words a financial text writes in an outcome ink.
 pub fn signed_figure(word: &str) -> Option<Decimal> {

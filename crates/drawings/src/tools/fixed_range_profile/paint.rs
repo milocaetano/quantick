@@ -2,7 +2,7 @@
 //! the passes that read it — edges, histogram, silhouette, levels, labels.
 
 use crate::{Align2, MarkScene, MarkShape, Px, PxRect, RgbaExt, Stroke, pos2};
-use quantick_anchored_studies::{FrvpEmpty, LevelPrices, ProfileOutput};
+use crate::anchored::{FrvpEmpty, LevelPrices, ProfileOutput};
 use quantick_chart::style::PremultipliedRgba;
 use quantick_engine::{ValueArea, VolumeProfile};
 use rust_decimal::Decimal;

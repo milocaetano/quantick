@@ -103,7 +103,7 @@ fn pick(draw: &mut Draw<'_>, row: &str, label: &str) -> Option<SessionPress> {
 
 #[test]
 fn right_click_session_menu_emits_exact_session_and_clicked_day_requests() {
-    let day = quantick_civil::parse_iso_date("2026-11-18").unwrap();
+    let day = quantick_engine::civil::parse_iso_date("2026-11-18").unwrap();
     for (label, selected_day, key, origin) in [
         ("Session report", None, "broker/WINZ26/a.csv", "Broker"),
         ("Day report", Some(day), "WINZ26/a.csv", "Simulator"),
@@ -143,7 +143,7 @@ fn right_click_session_menu_emits_exact_session_and_clicked_day_requests() {
 
 #[test]
 fn right_click_day_header_offers_a_report_per_origin_it_holds() {
-    let day = quantick_civil::parse_iso_date("2026-11-18").unwrap();
+    let day = quantick_engine::civil::parse_iso_date("2026-11-18").unwrap();
     let net = (Decimal::ONE, "+1".to_owned());
     let origins = [ReportOrigin::Simulator, ReportOrigin::Broker];
     let mut draw = |ui: &mut egui::Ui| {
