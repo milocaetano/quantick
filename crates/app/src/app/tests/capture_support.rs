@@ -2,8 +2,8 @@ use super::*;
 
 /// A workspace with something in every collection the snapshot scopes walk.
 ///
-/// The benchmark below exists to answer "what does a capture cost", and an
-/// empty workspace cannot answer it: every loop the analysis, order-flow
+/// The heap guards below answer "what does a capture cost", and an empty
+/// workspace cannot answer it: every loop the analysis, order-flow
 /// and session scopes add runs zero times over `app_with_history` alone —
 /// no indicators, no drawings, no book ladder, no replay link, no paper
 /// rows — so a measurement taken there reports the cost of nine empty
@@ -146,7 +146,7 @@ pub(super) fn loaded_observer_workspace(bars: u64) -> (QuantickApp, mpsc::Receiv
     (app, commands)
 }
 
-/// The shape of the loaded benchmark workspace. Chosen to sit at or above
+/// The shape of the loaded observer workspace. Chosen to sit at or above
 /// what a working chart carries, so the measured cost is an upper bound on
 /// a real one rather than a best case.
 pub(super) const BENCH_INDICATORS_PER_PANE: usize = 6;
@@ -200,7 +200,7 @@ impl CaptureHeap {
     }
 }
 
-/// Count the core capture's heap work on the fixture its bench times.
+/// Count the core capture's heap work on the loaded observer workspace.
 pub(super) fn measure_core_capture_heap() -> CaptureHeap {
     const WARMUP_CAPTURES: usize = 25;
     const MEASURED_CAPTURES: usize = 50;
@@ -222,8 +222,7 @@ pub(super) fn measure_core_capture_heap() -> CaptureHeap {
     heap
 }
 
-/// Count the maximum chart-window capture's heap work on the fixture its
-/// bench times.
+/// Count the maximum chart-window capture's heap work on its largest page.
 pub(super) fn measure_max_chart_window_capture_heap() -> CaptureHeap {
     use crate::control::chart::chart_window;
 

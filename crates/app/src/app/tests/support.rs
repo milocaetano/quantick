@@ -574,3 +574,17 @@ pub(super) fn two_metatrader_feeds() -> AppConfig {
         history: Default::default(),
     }
 }
+
+/// Leave the desk picker pending on `pick`, as an open dialog would, and hand
+/// back the dialog's side of the channel.
+pub(super) fn pending_picker(
+    app: &mut QuantickApp,
+    pick: crate::workspace_store::WorkspacePick,
+) -> std::sync::mpsc::Sender<Option<std::path::PathBuf>> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    app.runtime
+        .workspace
+        .picker_mut()
+        .set_pending_for_test(pick, receiver);
+    sender
+}

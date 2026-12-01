@@ -672,11 +672,7 @@ fn a_recent_desk_click_imports_its_file() {
 fn a_second_desk_open_keeps_the_pending_picker() {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
-    let (sender, receiver) = std::sync::mpsc::channel();
-    app.runtime
-        .workspace
-        .picker_mut()
-        .set_pending_for_test(crate::workspace_store::WorkspacePick::Export, receiver);
+    let sender = pending_picker(&mut app, crate::workspace_store::WorkspacePick::Export);
     for label in ["Export desk to file…", "Import desk from file…"] {
         let output = open_bundle_menu(&mut app, &ctx, TEST_WINDOW);
         click_bundle_label(&mut app, &ctx, TEST_WINDOW, &output, label);

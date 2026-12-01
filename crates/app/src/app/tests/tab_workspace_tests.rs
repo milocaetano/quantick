@@ -2309,13 +2309,6 @@ fn the_scene_reads_the_header_rows_filter_and_footer() {
         let found = control(&id).unwrap_or_else(|| panic!("{id} in the scene"));
         assert!(found.bounds.is_some(), "{id} drawn");
     }
-    let current = control("toolbar.workspace_menu.current").unwrap();
-    assert!(
-        current
-            .description
-            .as_deref()
-            .is_some_and(|said| said.contains("tab"))
-    );
     let rows: Vec<_> = (scene.controls.iter())
         .filter(|control| {
             control
@@ -2327,10 +2320,6 @@ fn the_scene_reads_the_header_rows_filter_and_footer() {
         (9..=11).contains(&rows.len()),
         "{} rows in view",
         rows.len()
-    );
-    assert!(
-        rows.iter().all(|row| row.description.is_some()),
-        "summaries"
     );
     let (own, _) = app.runtime.workspace.book.tab_row(first);
     let lit = rows

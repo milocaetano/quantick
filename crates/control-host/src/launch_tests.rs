@@ -41,12 +41,7 @@ fn launch_hooks_parse_exactly() {
         ("access padded", "QUANTICK_CONTROL_ACCESS", " 1", None),
         ("access word", "QUANTICK_CONTROL_ACCESS", "true", None),
         ("blank mark", "QUANTICK_CONTROL_MARK", "   ", None),
-        (
-            "raw mark",
-            "QUANTICK_CONTROL_MARK",
-            " note ",
-            Some(" note "),
-        ),
+        ("padded mark", "QUANTICK_CONTROL_MARK", " 1 ", Some(" 1 ")),
         ("blank annotation", "QUANTICK_CONTROL_ANNOTATE", " ", None),
         (
             "raw annotation",
@@ -79,6 +74,7 @@ fn launch_hooks_parse_exactly() {
 #[test]
 fn each_notification_channel_names_its_capability() {
     for (request, capability, message) in [
+        ("hello", "notify.toast", "hello"),
         ("toast:hi", "notify.toast", "hi"),
         ("popup:hi", "notify.popup", "hi"),
         ("sound: hi", "notify.sound", " hi"),
@@ -109,17 +105,6 @@ fn enable_and_mark_are_consumed_once() {
     assert!(!launch.take_enable());
     assert_eq!(launch.take_mark().as_deref(), Some(" 1 "));
     assert_eq!(launch.take_mark(), None);
-}
-
-#[test]
-fn a_bare_notification_goes_to_the_toast() {
-    let mut launch = LaunchScenarios::default();
-    launch.queue_notification("hello".to_owned());
-    let Some(NotificationStep::Ready { capability, input }) = launch.notification() else {
-        panic!("a bare message must be a toast");
-    };
-    assert_eq!(capability, "notify.toast");
-    assert_eq!(input["message"], "hello");
 }
 
 #[test]

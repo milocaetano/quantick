@@ -27,9 +27,9 @@
 //! on the way out; under `--test-threads=1` the main thread runs them and the
 //! process exits without that, leaving one directory per label behind.
 //!
-//! Every path opens with the mounting crate's package name (`quantick-stores`
-//! for `app`'s), so one `ls` finds a crate's leftovers and two crates never
-//! share a folder.
+//! Every path opens with the mounting crate's package name, so one `ls` finds
+//! a crate's leftovers. `app` reaches this copy compiled into `stores`, so its
+//! paths open `quantick-stores` too; the run token still keeps two runs apart.
 
 // Each mounting crate uses its own subset of this module.
 #![allow(dead_code)]
@@ -180,6 +180,9 @@ pub fn thread_dir(label: &str) -> PathBuf {
     OWNED.with(|owned| {
         let mut dirs = owned.borrow_mut();
         if let Some((_, dir)) = dirs.iter().find(|(known, _)| known == label) {
+            // Re-created if a test removed it, so a later caller on this
+            // thread still gets a directory that exists.
+            let _ = fs::create_dir_all(dir.path());
             return dir.path().to_path_buf();
         }
         let dir = ScratchDir::new(label);

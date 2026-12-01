@@ -1109,13 +1109,7 @@ fn the_day_before_alone_does_not_keep_a_reset_file() {
 fn an_idle_or_pending_picker_allocates_nothing() {
     let (mut app, _evt, _cmd, _book) = test_app();
     for pending in [false, true] {
-        let (_sender, receiver) = std::sync::mpsc::channel();
-        if pending {
-            app.runtime
-                .workspace
-                .picker_mut()
-                .set_pending_for_test(WorkspacePick::Import, receiver);
-        }
+        let _sender = pending.then(|| pending_picker(&mut app, WorkspacePick::Import));
         let before = crate::work_meter::tally();
         for _ in 0..1000 {
             app.workspace_bundle_adapter().poll_picker();
@@ -1143,11 +1137,7 @@ fn an_idle_or_pending_picker_allocates_nothing() {
 #[test]
 fn a_lost_picker_clears_and_reports_once() {
     let (mut app, _evt, _cmd, _book) = test_app();
-    let (sender, receiver) = std::sync::mpsc::channel();
-    app.runtime
-        .workspace
-        .picker_mut()
-        .set_pending_for_test(WorkspacePick::Import, receiver);
+    let sender = pending_picker(&mut app, WorkspacePick::Import);
     drop(sender);
     app.workspace_bundle_adapter().poll_picker();
     assert!(!app.runtime.workspace.picker_open());
@@ -1164,11 +1154,7 @@ fn a_lost_picker_clears_and_reports_once() {
 fn a_chosen_export_writes_and_visits() {
     let (mut app, _evt, _cmd, _book) = test_app();
     let output = crate::scratch::ScratchFile::new("bundle-picker-export", "chosen.qws.toml");
-    let (sender, receiver) = std::sync::mpsc::channel();
-    app.runtime
-        .workspace
-        .picker_mut()
-        .set_pending_for_test(WorkspacePick::Export, receiver);
+    let sender = pending_picker(&mut app, WorkspacePick::Export);
     sender.send(Some(output.to_path_buf())).unwrap();
     app.workspace_bundle_adapter().poll_picker();
     assert!(!app.runtime.workspace.picker_open());
