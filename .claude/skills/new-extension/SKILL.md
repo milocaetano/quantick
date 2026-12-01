@@ -5,7 +5,7 @@ description: Recipe for adding a new capability to quantick as an additive packa
 
 # New extension — ship a package, not a patch
 
-Design so `CLAUDE.md`'s docking rule — a new file plus one registration line — holds by construction.
+Design so `CLAUDE.md`'s docking rule (a new file plus one registration line) holds by construction.
 
 ## 1. Pick the docking port
 
@@ -22,7 +22,7 @@ Design so `CLAUDE.md`'s docking rule — a new file plus one registration line �
 | Sim/backtest behaviour | `sim` fill model + metrics | `sim`, consumed by chart and runner alike |
 
 Prefer a `.pine` script whenever the dialect can express the kernel.
-An id no build ships becomes an error slot naming it.
+An id no build ships becomes an error slot naming it, never a substitute.
 
 **The shape to copy** — a surface: a model in `crates/ui-model/src/` owns `State`, `Intent`, `Effects` and a pure `update` (no egui, no clock); a dumb `View` in `crates/app/src/surfaces/` paints state and emits intents; one entry in `crates/ui-model/src/catalog.rs` declares both, the slot and the effect conversion ([references/headless-ui.md](references/headless-ui.md)); a port: `TradingVenue` in `crates/trading/src/venue.rs`; a decision: the pure plan in `crates/feed/src/ohlcv_plan.rs` (inputs handed in, no clock or socket).
 State owners implement ports; a split-borrow adapter (`LayoutAdapter`) only when state spans app types.
@@ -42,12 +42,12 @@ Gate on capabilities (`FeedCapabilities`), never identities — a consumer `matc
 - New options default to today's behaviour; existing files get registration lines, not rewrites.
 - Config *presence* never activates anything — the user or an explicit hook does.
 - Tunables: named config or unit-suffixed constants (`_MS`, `_PX`, `_TICKS`).
-- Blast radius before the PR: files added vs. edited **and lines added vs. lines poured into existing files**.
+- Blast radius before the PR: files added vs edited **and lines added vs lines poured into existing files**.
   Mostly edits → a port was missed or needs carving; say which in the PR.
 
 ## 4. Performance is part of the port
 
-Declare the rate class at design time:
+Declare the rate class up front:
 
 - **Per-trade / per-depth** — zero allocation, no locks, bounded work per event; a per-tick allocation means redesign before code.
 - **Per-frame** — recompute only what changed; cache projections, invalidate on event; batch into the existing meshes.
