@@ -123,6 +123,18 @@ fn the_hook_setter_moves_the_same_flag_the_button_does() {
     Model::update(&mut rail, Intent::ConfirmMagnet(false));
     assert!(!rail.magnet);
 }
+
+/// The rail's port answers whether the switch moved: the `changed` that
+/// `annotate.magnet.set` reports.
+#[test]
+fn switching_the_rail_magnet_answers_whether_it_moved() {
+    use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
+    let mut rail = State::default();
+    for (on, moved) in [(true, true), (true, false), (false, true), (false, false)] {
+        assert_eq!(rail.switch_rail_magnet(on), moved, "switch to {on}");
+        assert_eq!(rail.magnet, on, "switch to {on}");
+    }
+}
 #[test]
 fn toolrail_has_one_owner_for_host_and_view_inputs() {
     let mut rail = crate::Adapter::<Model, (), Vec<Effect>>::new((), |effects| effects);

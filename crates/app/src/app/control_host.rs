@@ -26,7 +26,6 @@ use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::toolrail::ToolRailExt as _;
 use eframe::egui;
-use quantick_control_handlers::drawing_magnet::RailMagnetPort;
 use quantick_control_handlers::home_tab::{HomeTab, HomeTabHost};
 use quantick_control_handlers::indicator_host::{IndicatorControlHost, IndicatorOwner};
 use quantick_control_handlers::market_palette::{MarketPaletteOwners, MarketTabs, PaletteShowing};
@@ -50,7 +49,6 @@ use quantick_feed::history_reach;
 
 use super::QuantickApp;
 use super::arrangement_host::ArrangementHost;
-use super::chart_layers_wiring::LayerWiring;
 use super::workspace_calls::WorkspaceCalls;
 use super::workspace_runtime::WorkspaceRuntime;
 use quantick_control_handlers::health::FrameReading;
@@ -69,9 +67,7 @@ pub(crate) trait ControlPort:
     + HealthPort
     + quantick_control_handlers::notify::AttentionHost
     + quantick_control_handlers::alerts::AlertDefinitionsPort
-    + LayersPort
     + IndicatorControlHost
-    + RailMagnetPort
     + GatewayPort
 {
 }
@@ -84,9 +80,7 @@ impl<T> ControlPort for T where
         + HealthPort
         + quantick_control_handlers::notify::AttentionHost
         + quantick_control_handlers::alerts::AlertDefinitionsPort
-        + LayersPort
         + IndicatorControlHost
-        + RailMagnetPort
         + GatewayPort
         + ?Sized
 {
@@ -136,11 +130,6 @@ pub(crate) trait ChromePort:
 /// and the session flags an operator reads back after setting them.
 pub(crate) trait HealthPort {
     fn health_reads(&self) -> HealthReads<'_>;
-}
-
-/// The chart-layer owner.
-pub(crate) trait LayersPort {
-    fn layer_wiring(&mut self) -> super::chart_layers_wiring::LayerWiring<'_>;
 }
 
 /// The gateway's own seat on the window, and the doors every in-window
@@ -807,22 +796,9 @@ impl quantick_control_handlers::notify::AttentionHost for QuantickApp {
     }
 }
 
-impl LayersPort for QuantickApp {
-    fn layer_wiring(&mut self) -> LayerWiring<'_> {
-        let chart_settings = &mut self.surfaces.chart_settings.model_state;
-        LayerWiring::of(&mut self.runtime, chart_settings)
-    }
-}
-
 impl IndicatorControlHost for QuantickApp {
     fn indicators(&mut self) -> Box<dyn IndicatorOwner + '_> {
         Box::new(self.indicator_wiring())
-    }
-}
-
-impl RailMagnetPort for QuantickApp {
-    fn switch_rail_magnet(&mut self, on: bool) -> bool {
-        self.surfaces.toolrail.set_magnet(on)
     }
 }
 

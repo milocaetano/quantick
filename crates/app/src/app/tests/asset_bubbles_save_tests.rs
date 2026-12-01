@@ -6,7 +6,7 @@ use super::*;
 const ACTION: &str = "orderflow.bubbles.save_changes.set";
 
 fn maintain(app: &mut QuantickApp) {
-    app.layer_wiring().maintain(&egui::Context::default());
+    app.workspace_calls().layers().maintain(&egui::Context::default());
 }
 
 fn input(app: &QuantickApp, save_changes: bool) -> Value {

@@ -36,6 +36,11 @@ impl<'a> WorkspaceCalls<'a> {
         let runtime = self.runtime.bound_mut(&self.presentation.binding);
         layout_adapter!(runtime, self.surfaces)
     }
+    /// The chart layers and the chart settings window they answer to.
+    pub(crate) fn layers(&mut self) -> super::chart_layers_wiring::LayerWiring<'_> {
+        let chart_settings = &mut self.surfaces.chart_settings.model_state;
+        super::chart_layers_wiring::LayerWiring::of(self.runtime, chart_settings)
+    }
 
     fn save_adapter(&mut self) -> super::workspace_save_adapter::WorkspaceSaveAdapter<'_> {
         arrangement_adapter!(self).into_save(&self.surfaces.replay_browser)

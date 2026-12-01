@@ -1,7 +1,7 @@
 //! The OHLC magnet's two calls: the rail's (`annotate.magnet.set`) and one
 //! drawing's own (`annotate.drawing_magnet.set`), decided here beside
 //! `drawing_scope`, whose call docks with them. The window only lends the
-//! rail's switch ([`RailMagnetPort`]) or the addressed pane
+//! rail ([`RailMagnetHost::tool_rail`]) or the addressed pane
 //! ([`AddressedPanePort::addressed_pane`]).
 
 pub use crate::wire::drawing_magnet::*;
@@ -20,10 +20,16 @@ use crate::drawing_scope;
 use crate::invalid;
 use crate::pane_marks::PaneMarks;
 
-/// The drawing rail's magnet switch, owned by the tool rail.
+/// The drawing rail's magnet switch, implemented by the tool rail's state.
 pub trait RailMagnetPort {
     /// Turn the rail magnet on or off; answers whether it moved.
     fn switch_rail_magnet(&mut self, on: bool) -> bool;
+}
+
+/// The door to the window's tool rail, the [`RailMagnetPort`] owner.
+pub trait RailMagnetHost {
+    /// The rail, borrowed for one call.
+    fn tool_rail(&mut self) -> &mut dyn RailMagnetPort;
 }
 
 /// Dock the magnet's two calls and `annotate.drawing_scope.set`: the rail's
@@ -35,7 +41,7 @@ pub trait RailMagnetPort {
 pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
 where
     D: ActionDock<H, A>,
-    H: RailMagnetPort + AddressedPanePort<Pane: PaneMarks> + ?Sized,
+    H: RailMagnetHost + AddressedPanePort<Pane: PaneMarks> + ?Sized,
     A: JournalAccess,
 {
     registry.register(rail_descriptor(), rail)?;
@@ -51,7 +57,7 @@ fn journal<'a, A: JournalAccess>(
     |kind, value| access.record_event(NewEvent::by(ANNOTATE_MODULE_ID, kind, actor, value))
 }
 
-fn rail<H: RailMagnetPort + ?Sized, A: JournalAccess>(
+fn rail<H: RailMagnetHost + ?Sized, A: JournalAccess>(
     host: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -59,7 +65,7 @@ fn rail<H: RailMagnetPort + ?Sized, A: JournalAccess>(
 ) -> Result<Value, ControlError> {
     set_rail(
         input,
-        |on| host.switch_rail_magnet(on),
+        |on| host.tool_rail().switch_rail_magnet(on),
         journal(access, actor),
     )
 }

@@ -5,6 +5,7 @@
 // `gesture/placing_tests.rs`, `gesture/pointer.rs`).
 
 use super::*;
+use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
 use rust_decimal::prelude::ToPrimitive;
 
 /// Bars of `TRADES_PER_BAR` prints: open, high, low, close, in that order.
@@ -84,7 +85,7 @@ fn bar_x(app: &QuantickApp, bar: f32) -> f32 {
 fn magnet_app() -> (QuantickApp, mpsc::Receiver<FeedCommand>, egui::Context) {
     let (mut app, commands) = app_with_candles();
     let ctx = egui::Context::default();
-    app.surfaces.toolrail.set_magnet(true);
+    app.surfaces.toolrail.model_state.switch_rail_magnet(true);
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     (app, commands, ctx)
@@ -144,9 +145,9 @@ fn drag_through(app: &mut QuantickApp, ctx: &egui::Context, from: egui::Pos2, pa
 /// Place `id` through `anchors` with the magnet off, so the object starts
 /// on free prices, then switch the magnet on for the move under test.
 fn place_free(app: &mut QuantickApp, ctx: &egui::Context, id: &str, anchors: &[egui::Pos2]) {
-    app.surfaces.toolrail.set_magnet(false);
+    app.surfaces.toolrail.model_state.switch_rail_magnet(false);
     place_drawing(app, ctx, id, anchors);
-    app.surfaces.toolrail.set_magnet(true);
+    app.surfaces.toolrail.model_state.switch_rail_magnet(true);
     run_frame(app, ctx);
 }
 
@@ -172,7 +173,7 @@ fn a_horizontal_line_dragged_by_its_body_lands_on_a_print() {
 #[test]
 fn the_context_bar_flips_the_selected_drawings_own_magnet() {
     let (mut app, _commands, ctx) = magnet_app();
-    app.surfaces.toolrail.set_magnet(false);
+    app.surfaces.toolrail.model_state.switch_rail_magnet(false);
     let at = egui::pos2(bar_x(&app, 52.0), price_y(&app, PaneSide::Flow, 104.3));
     let index = place_drawing(&mut app, &ctx, "horizontal-line", &[at]);
     run_frame(&mut app, &ctx);
@@ -202,7 +203,7 @@ fn the_context_bar_flips_the_selected_drawings_own_magnet() {
 fn shared_mirror_drag(rail: bool, own: bool) -> f64 {
     let ctx = egui::Context::default();
     let (mut app, _commands, on_the_time_pane) = split_with_a_shared_line(&ctx);
-    app.surfaces.toolrail.set_magnet(rail);
+    app.surfaces.toolrail.model_state.switch_rail_magnet(rail);
     app.active_tab_mut()
         .flow_pane
         .drawings

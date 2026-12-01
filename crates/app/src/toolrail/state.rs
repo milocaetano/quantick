@@ -2,6 +2,7 @@
 use super::{Intent, RailControl, Tool, ToolRail, ToolboxDock};
 use crate::drawings::DrawingTool;
 use eframe::egui;
+use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
 pub(crate) trait ToolRailExt {
     #[cfg(test)]
     fn new_rail() -> Self;
@@ -25,7 +26,6 @@ pub(crate) trait ToolRailExt {
     fn set_band_offset(&mut self, offset: f32);
     fn repeat(&self) -> bool;
     fn magnet(&self) -> bool;
-    fn set_magnet(&mut self, magnet: bool) -> bool;
     fn take_magnet_request(&mut self) -> Option<bool>;
     fn magnet_painted(&self) -> bool;
     #[cfg(any(feature = "drawing-harness", test))]
@@ -125,11 +125,6 @@ impl ToolRailExt for ToolRail {
     fn magnet(&self) -> bool {
         self.model_state.magnet
     }
-    fn set_magnet(&mut self, magnet: bool) -> bool {
-        let changed = self.model_state.magnet != magnet;
-        self.update(Intent::ConfirmMagnet(magnet));
-        changed
-    }
     fn take_magnet_request(&mut self) -> Option<bool> {
         let request = self.model_state.magnet_request;
         self.update(Intent::AcknowledgeMagnet);
@@ -195,7 +190,7 @@ impl ToolRailExt for ToolRail {
             self.arm(Tool::Drawing(tool));
         }
         if launch.magnet {
-            self.set_magnet(true);
+            self.model_state.switch_rail_magnet(true);
         }
         let favorites_staged = launch.favorites.is_some();
         if let Some(ids) = launch.favorites {

@@ -14,7 +14,7 @@ use quantick_control_handlers::{
 };
 use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
 
-use crate::app::{ChromePort, GatewayPort, LayersPort, TabsPort};
+use crate::app::{ChromePort, GatewayPort, TabsPort};
 use crate::layouts::LayoutError;
 use crate::{canvas_layout::LayoutPreset, chart_layers::ChartLayer, dock::DockTab};
 use crate::{layout_strip::StripAction, toolrail::ToolboxDock, ui_state::PanelSection};
@@ -111,7 +111,6 @@ impl MenuCall {
     where
         W: TabsPort
             + ChromePort
-            + LayersPort
             + LayoutHost
             + GatewayPort
             + AlertDefinitionsPort
@@ -130,7 +129,8 @@ impl MenuCall {
                 let visible = !pane.layer_visible(layer, style);
                 if blocked.is_none() {
                     window
-                        .layer_wiring()
+                        .workspace_calls()
+                        .layers()
                         .set_visible(index, side, layer, visible);
                 }
             }
