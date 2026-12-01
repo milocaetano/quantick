@@ -140,3 +140,73 @@ fn price_range_and_absent_scenarios_target_only_the_requested_pane() {
     assert_eq!(input["mode"]["low"], "90.5");
     assert_eq!(input["mode"]["high"], "110.5");
 }
+
+#[test]
+fn layer_hooks_switch_the_flow_pane_through_the_layer_call() {
+    for (hook, value, footprint, expected) in [
+        (
+            "QUANTICK_BOOK_AUTOSTART",
+            "1",
+            false,
+            vec![("heatmap", true)],
+        ),
+        (
+            "QUANTICK_LIVE_STRIP_AUTOSTART",
+            "1",
+            false,
+            vec![("live_strip", true)],
+        ),
+        (
+            "QUANTICK_TAPE_LAYERS",
+            "no-heatmap,bubbles",
+            false,
+            vec![("tape_heatmap", false), ("tape_bubbles", true)],
+        ),
+        (
+            "QUANTICK_BOOK_AUTOSTART",
+            "0",
+            true,
+            vec![("footprint", true)],
+        ),
+    ] {
+        let mut window = Window::default();
+        Scenario(&captured(&[(hook, value)])).before_seed(&mut window, footprint, None);
+        let calls: Vec<_> = window
+            .ops
+            .iter()
+            .map(|op| match op {
+                Op::Call((id, input)) => {
+                    let layers =
+                        quantick_control_handlers::wire::layers::SET_VISIBILITY_CAPABILITY_ID;
+                    assert_eq!(*id, layers, "{hook}");
+                    assert_eq!(
+                        (&input["tab_id"], &input["pane_id"]),
+                        (&"13".into(), &"72".into()),
+                        "{hook}"
+                    );
+                    (
+                        input["layer_id"].as_str().unwrap(),
+                        input["visible"].as_bool().unwrap(),
+                    )
+                }
+                _ => panic!("{hook}: expected only layer calls"),
+            })
+            .collect();
+        assert_eq!(calls, expected, "{hook}={value}");
+    }
+}
+
+#[test]
+fn a_dock_tab_naming_a_panel_section_opens_it_through_the_panel_call() {
+    let mut window = Window::default();
+    Scenario(&captured(&[("QUANTICK_DOCK_TAB", "bubbles")])).after_replay(&mut window);
+    let [Op::Call((id, input))] = window.ops.as_slice() else {
+        panic!("expected a single registered call");
+    };
+    assert_eq!(
+        *id,
+        quantick_control_handlers::orderflow_settings::OPEN_CAPABILITY_ID
+    );
+    assert_eq!(input["tab_id"], "13");
+    assert_eq!(input["section"], "bubbles");
+}

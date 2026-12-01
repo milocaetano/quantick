@@ -17,8 +17,6 @@ pub(super) fn apply_launch_phase<D: OwnersDesk + GatewayPort + TabsPort>(
     let lookup = |name: &str| env.var(name);
     #[cfg(any(feature = "scenario-harness", test))]
     let scenario = quantick_ui_model::launch_scenario::Scenario(&lookup);
-    #[cfg(any(feature = "scenario-harness", test))]
-    scenario.book_and_strip(&mut native::Desk(desk));
     #[cfg(any(feature = "control-harness", test))]
     {
         let owners = desk.owners();
@@ -77,52 +75,3 @@ pub(super) fn apply_launch_phase<D: OwnersDesk + GatewayPort + TabsPort>(
     #[cfg(any(feature = "scenario-harness", test))]
     scenario.toast(&mut native::Desk(desk));
 }
-
-#[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks![
-    "QUANTICK_BOOK_AUTOSTART",
-    "QUANTICK_BUBBLES_AUTOSTART",
-    "QUANTICK_BUBBLE_BUDGET",
-    "QUANTICK_DOCK_TAB",
-    "QUANTICK_CONTEXT_LOWER_COLLAPSED",
-    "QUANTICK_CONTEXT_UPPER_COLLAPSED",
-    "QUANTICK_FOOTPRINT_STYLE",
-    "QUANTICK_HISTORY_REACH",
-    "QUANTICK_HISTORY_REACH_SPAN_MINUTES",
-    "QUANTICK_INDICATORS_AUTOSTART",
-    "QUANTICK_INDICATOR_SCRIPTS_AUTOSTART",
-    "QUANTICK_INVERTED",
-    "QUANTICK_LAYOUT",
-    "QUANTICK_PANE_MENU",
-    "QUANTICK_LAYOUT_DELETE",
-    "QUANTICK_LAYOUT_RENAME",
-    "QUANTICK_LAYOUT_TAB",
-    "QUANTICK_LEDGER_FOLD",
-    "QUANTICK_LEDGER_PAGES",
-    "QUANTICK_LEDGER_SCOPE",
-    "QUANTICK_LEGEND_COLLAPSED",
-    "QUANTICK_LIVE_STRIP_AUTOSTART",
-    "QUANTICK_PANE_LAYOUTS",
-    "QUANTICK_PANE_COLLAPSED",
-    "QUANTICK_FLOW_PANE_COLLAPSED",
-    "QUANTICK_PAPER_CALENDAR",
-    "QUANTICK_PAPER_REPORT_AUTOSTART",
-    "QUANTICK_PAPER_REPORT_LIST",
-    "QUANTICK_PAPER_REPORT_SCROLL",
-    "QUANTICK_PRICE_RANGE",
-    "QUANTICK_PROGRESSIVE_HISTORY",
-    "QUANTICK_REPLAY_AUTOSTART",
-    "QUANTICK_REPLAY_BROWSER",
-    "QUANTICK_REPLAY_DAY_BEFORE",
-    "QUANTICK_REPLAY_SESSION",
-    "QUANTICK_REPLAY_SPEED",
-    "QUANTICK_TAPE",
-    "QUANTICK_TAPE_LAYERS",
-    "QUANTICK_TAPE_STARVE_AFTER_MS",
-    "QUANTICK_TAPE_WINDOW",
-    "QUANTICK_VENUE_LEAD_IN",
-    "QUANTICK_WORKSPACE_EXPORT",
-    "QUANTICK_WORKSPACE_IMPORT",
-    "QUANTICK_WORKSPACE_MENU",
-    "QUANTICK_WORKSPACE_SAVE"
-];

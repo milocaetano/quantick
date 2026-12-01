@@ -39,6 +39,15 @@ pub enum SettingsSection {
     Bubbles,
 }
 
+impl From<PanelSection> for SettingsSection {
+    fn from(section: PanelSection) -> Self {
+        match section {
+            PanelSection::L2 => Self::L2,
+            PanelSection::Bubbles => Self::Bubbles,
+        }
+    }
+}
+
 impl From<SettingsSection> for PanelSection {
     fn from(section: SettingsSection) -> Self {
         match section {

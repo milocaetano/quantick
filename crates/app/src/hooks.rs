@@ -134,8 +134,8 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
         crate::surfaces::indicator_picker::HOOKS,
     ),
     (
-        "crates/app/src/app/launch_hooks.rs",
-        crate::app::launch_hooks::HOOKS,
+        "crates/ui-model/src/launch_scenario.rs",
+        quantick_ui_model::launch_scenario::HOOKS,
     ),
     (
         "crates/app/src/deal_recording.rs",
@@ -254,7 +254,7 @@ pub(crate) struct ScenarioInputs(std::collections::BTreeMap<&'static str, Option
 impl ScenarioInputs {
     /// The owners whose hooks travel in these inputs.
     const OWNERS: &[&[HookSpec]] = &[
-        crate::app::launch_hooks::HOOKS,
+        quantick_ui_model::launch_scenario::HOOKS,
         crate::harness::HOOKS,
         crate::deal_recording::HOOKS,
         crate::replay_view::HOOKS,

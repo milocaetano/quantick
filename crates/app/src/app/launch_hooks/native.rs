@@ -1,6 +1,5 @@
 //! Native targets for transient scenario commands.
 use super::{GatewayPort, OwnersDesk, TabsPort};
-use crate::app::menu_bar::MenuCall;
 use crate::{
     indicator_worker::IndicatorSource, indicators::state_file::SavedKind, tab::CanvasLayout,
 };
@@ -54,14 +53,6 @@ impl<D: OwnersDesk + GatewayPort + TabsPort> launch_scenario::Desk for Desk<'_, 
         let tz = runtime.tz;
         let tab = runtime.active_tab_mut();
         match op {
-            Op::Book => tab.tape_mut().set_depth_visible(true),
-            Op::LiveStrip => {
-                tab.flow_pane.set_layer_visible(
-                    crate::chart_layers::ChartLayer::LiveStrip,
-                    true,
-                    &mut Default::default(),
-                );
-            }
             Op::Bubbles => tab
                 .tape_mut()
                 .hold_for_run(|held| held.bubbles = Some(true)),
@@ -70,12 +61,9 @@ impl<D: OwnersDesk + GatewayPort + TabsPort> launch_scenario::Desk for Desk<'_, 
                     pane.price_view.set_inverted(true);
                 }
             }
-            Op::LaneDepth(on) => tab.tape_mut().set_lane_depth_visible(on),
-            Op::LaneBubbles(on) => tab.tape_mut().set_lane_bubbles_enabled(on),
             Op::Window(window) => tab
                 .tape_mut()
                 .hold_for_run(|held| held.window = Some(window)),
-            Op::Footprint => tab.flow_pane.presentation.footprint.visible = true,
             Op::Style(style) => runtime.footprint_config.style = style,
             Op::CandleWidth(px) => tab.flow_pane.model.viewport.open_at_px_per_bar(px),
             Op::Budget(n) => {
@@ -114,9 +102,6 @@ impl<D: OwnersDesk + GatewayPort + TabsPort> launch_scenario::Desk for Desk<'_, 
                     .apply_strip_action(crate::layout_strip::StripAction::Delete(active));
             }
             Op::Script(name) => add_script(desk, name),
-            Op::Panel(section) => {
-                let _ = MenuCall::OpenOrderFlowPanel(section).run(desk.as_window());
-            }
             Op::Dock(name) => owners.surfaces.dock.open_tab(name),
             Op::Report => tab.paper.account_mut().autostart_report(),
             Op::ReportScroll(value) => tab.paper.account_mut().report.arm_scroll_probe(&value),

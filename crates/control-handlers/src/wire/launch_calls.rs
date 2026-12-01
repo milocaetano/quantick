@@ -4,8 +4,10 @@
 
 use quantick_control::wire::{CanonicalDecimal, WireU64};
 use quantick_layers::ChartLayer;
+use quantick_workspace::orderflow_panel::PanelSection;
 use serde_json::{Value, json};
 
+use crate::orderflow_settings;
 use crate::wire::{layers, layout, price_axis};
 
 /// A registered capability and the input a launch runs it with.
@@ -43,14 +45,33 @@ pub fn tape(value: &str, tab_id: u64, pane_id: u64) -> Option<LaunchCall> {
         "off" => false,
         _ => return None,
     };
+    layer(ChartLayer::TapeChart, visible, tab_id, pane_id)
+}
+
+/// One layer switch on one pane, as its menu row moves it.
+#[must_use]
+pub fn layer(layer: ChartLayer, visible: bool, tab_id: u64, pane_id: u64) -> Option<LaunchCall> {
     let input = layers::SetVisibilityInput {
         tab_id: WireU64::new(tab_id),
         pane_id: WireU64::new(pane_id),
-        layer_id: ChartLayer::TapeChart.id().to_owned(),
+        layer_id: layer.id().to_owned(),
         visible,
     };
     Some((
         layers::SET_VISIBILITY_CAPABILITY_ID,
+        serde_json::to_value(input).ok()?,
+    ))
+}
+
+/// The order-flow panel opened on `section`, as the window menu opens it.
+#[must_use]
+pub fn orderflow_panel(tab_id: u64, section: PanelSection) -> Option<LaunchCall> {
+    let input = orderflow_settings::SettingsOpenInput {
+        tab_id: WireU64::new(tab_id),
+        section: Some(section.into()),
+    };
+    Some((
+        orderflow_settings::OPEN_CAPABILITY_ID,
         serde_json::to_value(input).ok()?,
     ))
 }
