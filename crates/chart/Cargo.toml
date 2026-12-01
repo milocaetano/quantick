@@ -10,10 +10,10 @@ publish.workspace = true
 quantick-appearance = { path = "../appearance" }
 quantick-chart-interaction = { path = "../chart-interaction" }
 quantick-engine = { path = "../engine" }
-quantick-indicator-session = { path = "../indicator-session" }
 quantick-indicators = { path = "../indicators" }
 quantick-layers = { path = "../layers" }
 quantick-orderflow = { path = "../orderflow" }
+quantick-pine = { path = "../pine" }
 quantick-workspace = { path = "../workspace" }
 rust_decimal = { workspace = true }
 

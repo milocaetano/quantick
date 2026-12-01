@@ -17,7 +17,6 @@ members = [
     "crates/operability",
     "crates/engine",
     "crates/indicators",
-    "crates/indicator-session",
     "crates/orderbook",
     "crates/orderflow",
     "crates/pine",

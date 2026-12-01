@@ -47,7 +47,6 @@ quantick-control-local = { path = "../control-local" }
 quantick-control-host = { path = "../control-host" }
 quantick-control-handlers = { path = "../control-handlers" }
 quantick-engine = { path = "../engine" }
-quantick-indicator-session = { path = "../indicator-session" }
 # The feed host: the FeedEvent/FeedCommand port, the venue adapters that run
 # it, and the feed-shaped config types this crate re-exports.
 quantick-feed = { path = "../feed" }

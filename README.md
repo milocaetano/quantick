@@ -275,7 +275,7 @@ A Cargo workspace of one-way-dependent crates. The domain below the app is headl
 | --- | --- |
 | Bar engine | `engine` |
 | Order book and order flow | `orderbook`, `orderflow` |
-| Indicators and scripting | `indicators`, `indicator-session`, `pine` |
+| Indicators and scripting | `indicators`, `pine` |
 | Chart, drawings and layout | `chart`, `chart-interaction`, `drawings`, `layers`, `workspace`, `appearance` |
 | Trading, paper and backtest | `trading`, `sim`, `paper`, `strategy`, `backtest` |
 | Feeds and replay | `feed`, `feed-binance`, `feed-hyperliquid`, `feed-mt5`, `replay`, `sources` |

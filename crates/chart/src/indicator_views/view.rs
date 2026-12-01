@@ -7,7 +7,7 @@ use quantick_indicators::{
     EvalError, IndicatorDescriptor, InputValue, ObjectSnapshot, PlotSpec, PreviewFrame, Rgba8,
 };
 
-use quantick_indicator_session::{LaneSample, SlotId};
+use crate::indicator_session::{LaneSample, SlotId};
 
 use crate::indicator_style::{ResolvedPlot, theme_ink};
 use crate::price_view::PriceView;

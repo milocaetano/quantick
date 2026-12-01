@@ -1,4 +1,4 @@
-use crate::IndicatorSource;
+use crate::indicator_session::IndicatorSource;
 use quantick_engine::Trade;
 use quantick_indicators::{
     EvalError, FootprintBar, IndicatorDescriptor, InputValue, ObjectSnapshot, PreviewFrame, Rgba8,

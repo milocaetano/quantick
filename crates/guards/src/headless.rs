@@ -93,7 +93,6 @@ pub const HEADLESS_CRATES: &[&str] = &[
     "control-handlers",
     "operability",
     "indicators",
-    "indicator-session",
     "pine",
     "replay",
     "session",
