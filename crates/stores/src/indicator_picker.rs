@@ -49,6 +49,16 @@ pub struct Entry {
     pub category: Category,
 }
 
+/// One already-validated change a caller asks of a sitting; bounds and
+/// parsing stay with the caller, so an invalid request never reaches it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    Inspect,
+    Open,
+    Close,
+    Search { query: String, category: Category },
+}
+
 /// A modal sitting is tied to a stable tab and pane, and ends if focus changes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Picker {
@@ -73,6 +83,20 @@ impl Picker {
     pub fn retain_target(&mut self, target: (u64, u64)) {
         if self.target.is_some_and(|old| old != target) {
             self.close();
+        }
+    }
+    /// Apply `request` from the pane `target` names: a sitting on another
+    /// pane ends first, so even an inspection reconciles a focus change.
+    pub fn apply(&mut self, target: (u64, u64), request: Request) {
+        self.retain_target(target);
+        match request {
+            Request::Inspect => (),
+            Request::Open => self.open(target),
+            Request::Close => self.close(),
+            Request::Search { query, category } => {
+                self.query = query;
+                self.category = category;
+            }
         }
     }
     pub fn take_focus(&mut self) -> bool {
@@ -176,6 +200,33 @@ mod tests {
         assert!(picker.query.is_empty());
         assert!(picker.take_focus());
         picker.close();
+        assert_eq!(picker.target, None);
+    }
+    #[test]
+    fn requests_reconcile_focus_before_their_transition() {
+        let mut picker = Picker::default();
+        picker.apply((9, 0), Request::Open);
+        assert!(picker.take_focus());
+        let search = Request::Search {
+            query: "cVd".into(),
+            category: Category::Native,
+        };
+        picker.apply((9, 0), search);
+        assert_eq!(
+            (picker.query.as_str(), picker.category),
+            ("cVd", Category::Native)
+        );
+        assert!(!picker.take_focus());
+        picker.apply((9, 0), Request::Open);
+        assert_eq!(picker.query, "cVd");
+        picker.apply((9, 1), Request::Inspect);
+        assert_eq!(picker.target, None);
+        picker.apply((9, 1), Request::Open);
+        assert_eq!(
+            (picker.query.as_str(), picker.category),
+            ("", Category::All)
+        );
+        picker.apply((9, 1), Request::Close);
         assert_eq!(picker.target, None);
     }
 }

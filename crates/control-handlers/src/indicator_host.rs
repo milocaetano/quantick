@@ -2,12 +2,12 @@
 //! of the bound workspace's indicators, and that owner serves every call —
 //! the picker, the scripts, the source editor, native indicators and the
 //! per-indicator guide.
-use crate::wire::indicator_picker::{PickerInput, PickerResult};
 use quantick_control::error::{ControlError, codes};
 use quantick_control_host::{admission::known_error, wire::PaneSideDto};
 
 use crate::wire::native_indicator as wire;
 use crate::wire::script_editor::{EditorResult, NumericValue, ScriptDocument, ScriptEditorAction};
+use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::indicator_state::SavedIndicator;
 
 /// The window's indicator job: lend the owner of the bound workspace's
@@ -35,12 +35,9 @@ impl<T> IndicatorOwner for T where
 
 /// The searchable indicator dialog's shared state.
 pub trait IndicatorPickerPort {
-    /// Drive the picker on the focused pane of the tab on screen.
-    ///
-    /// # Errors
-    ///
-    /// The picker's refusal of the input.
-    fn indicator_picker(&mut self, input: PickerInput) -> Result<PickerResult, IndicatorRefusal>;
+    /// Apply a validated request on the focused pane of the tab on screen;
+    /// answers the sitting it leaves and every entry matching it.
+    fn indicator_picker(&mut self, request: Request) -> (Picker, Vec<Entry>);
 }
 
 /// Indicator scripts an operator attaches and detaches.
@@ -176,8 +173,8 @@ pub enum IndicatorRefusal {
     InputsUnavailable,
     /// The library holds no script by that id.
     UnknownLibraryScript,
-    /// A lower layer refused in its own words: the request schema, the
-    /// picker model or the script library.
+    /// A lower layer refused in its own words: the request schema or
+    /// the script library.
     Rejected(String),
 }
 

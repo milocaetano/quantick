@@ -4,10 +4,10 @@ use crate::indicator_host::{
     AttachedScript, IndicatorGuidePort, IndicatorPickerPort, IndicatorRefusal, NativePort,
     ScriptEditorPort, ScriptsPort,
 };
-use crate::wire::indicator_picker::{PickerInput, PickerResult};
 use crate::wire::native_indicator as wire;
 use crate::wire::script_editor::{EditorResult, NumericValue, ScriptDocument, ScriptEditorAction};
 use quantick_control_host::wire::PaneSideDto;
+use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::indicator_state::SavedIndicator;
 
 /// A fake indicator owner: what each indicator and script call reached it
@@ -26,7 +26,9 @@ pub(crate) struct FakeIndicators {
     pub applied: Vec<(Option<u64>, wire::Prepared)>,
     /// The saved native indicators every target reads.
     pub saved: Vec<(u64, SavedIndicator, bool)>,
-    /// What the picker, guide, editor and `saved` calls answer instead of
+    /// The picker every request reaches, on tab 1's pane 0.
+    pub picker: Picker,
+    /// What the guide, editor and `saved` calls answer instead of
     /// succeeding; attach, detach and `apply` keep their own rules.
     pub refusal: Option<IndicatorRefusal>,
 }
@@ -38,19 +40,9 @@ impl FakeIndicators {
 }
 
 impl IndicatorPickerPort for &mut FakeIndicators {
-    fn indicator_picker(&mut self, input: PickerInput) -> Result<PickerResult, IndicatorRefusal> {
-        self.refused()?;
-        Ok(PickerResult {
-            open: true,
-            tab_id: None,
-            pane_id: None,
-            query: String::new(),
-            category: String::new(),
-            categories: Vec::new(),
-            entries: Vec::new(),
-            total: 0,
-            next_offset: Some(input.offset),
-        })
+    fn indicator_picker(&mut self, request: Request) -> (Picker, Vec<Entry>) {
+        self.picker.apply((1, 0), request);
+        (self.picker.clone(), Vec::new())
     }
 }
 

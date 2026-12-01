@@ -57,46 +57,25 @@ fn migration_preserves_state_and_effects() {
 }
 #[test]
 fn control_search_uses_the_same_picker_and_filename_identity() {
-    use quantick_control_handlers::wire::indicator_picker::PickerAction;
     let mut state = fixture();
     let scripts = state.scripts.clone();
-    Model::update(
-        &mut state,
-        Intent::Control {
-            target: (9, 3),
-            scripts,
-            input: PickerInput {
-                operation: PickerAction::Search {
-                    query: "eMa".into(),
-                    category: "all".into(),
-                },
-                offset: 0,
-                limit: 64,
-            },
-        },
-    );
-    let result = state.control_result.take().unwrap().unwrap();
-    assert_eq!(state.picker.query, "eMa");
-    assert!(
-        result
-            .entries
-            .iter()
-            .all(|entry| entry.name.to_lowercase().contains("ema") || entry.id == "script.0")
-    );
-    assert!(
-        result
-            .entries
-            .iter()
-            .any(|entry| entry.id == "script.0" && entry.name == "Exponential Moving Average")
-    );
+    let search = Request::Search {
+        query: "eMa".into(),
+        category: Category::All,
+    };
+    let (picker, entries) = Model::control(&mut state, (9, 3), &scripts, search);
+    assert_eq!((picker.query.as_str(), &state.picker), ("eMa", &picker));
+    assert!(entries.iter().any(
+        |entry| entry.choice == Choice::Script(0) && entry.name == "Exponential Moving Average"
+    ));
     assert_eq!(
-        state
-            .entries
+        entries
             .iter()
             .map(|entry| entry.choice.clone())
             .collect::<Vec<_>>(),
         vec![Choice::Native("native.ema"), Choice::Script(0)]
     );
+    assert_eq!(entries, state.entries);
 }
 #[test]
 fn unchanged_refresh_keeps_projection_and_focus_is_consumed_once() {

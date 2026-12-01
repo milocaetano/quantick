@@ -1160,7 +1160,7 @@ mod tests {
 
     #[test]
     fn picker_event_bundle_redacts_search_and_script_names_preserving_navigation() {
-        use crate::wire::indicator_picker::{PickerAction, PickerInput};
+        use crate::wire::indicator_picker::{PickerAction, PickerInput, request, result};
         use quantick_stores::{
             indicator_picker::Picker,
             script_library::{ScriptEntry, ScriptOrigin},
@@ -1172,20 +1172,16 @@ mod tests {
             });
         let mut picker = Picker::default();
         picker.open((7, 19));
-        let result = crate::wire::indicator_picker::apply(
-            &mut picker,
-            &scripts,
-            (7, 19),
-            PickerInput {
-                operation: PickerAction::Search {
-                    query: "Private setup".into(),
-                    category: "scripts".into(),
-                },
-                offset: 0,
-                limit: 1,
+        let input = PickerInput {
+            operation: PickerAction::Search {
+                query: "Private setup".into(),
+                category: "scripts".into(),
             },
-        )
-        .unwrap();
+            offset: 0,
+            limit: 1,
+        };
+        picker.apply((7, 19), request(&input).unwrap());
+        let result = result(&picker, picker.entries(&scripts), &input);
         // This is the exact nested payload emitted by the picker control handler.
         let mut payload = json!({"indicator_picker": result});
         redact_prose_value(&mut payload);
