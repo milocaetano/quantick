@@ -495,8 +495,8 @@ either way. Clients that depend on one version's shape pass it explicitly.
 `quantick_search_capabilities` given `capability_id` (and optionally
 `capability_version`) is an exact lookup rather than a search: it answers
 `instance_id`, the connection's `effective_scopes` and `capability`, the one
-registry entry `quantick_describe` lists for that ID at the same version
-selection `invoke` uses. Its size does not grow with unrelated registrations.
+registry entry `control.describe` registers for that ID at the same version
+selection `invoke` uses: its description, permissions and schemas. Its size does not grow with unrelated registrations.
 The entry's `availability` (runtime readiness) and `required_permissions`
 (the static grant) stay as registered beside `effective_scopes`; the gateway
 still decides admission, including permissions a payload adds. An unlisted ID
@@ -550,7 +550,15 @@ live instance, omission selects it. With zero instances, the call returns
 is no hidden mutable "current instance." The adapter may also be launched with
 `--instance <id>` to pin every call and fail if that instance disappears.
 `quantick_describe` is the exception: without an ID it lists live instances;
-with an ID it describes that instance and its current grant and capabilities.
+with an ID it answers an index of that instance's `control.describe` document,
+inside the same `{instance_id, result}` envelope: application version and
+commit, protocol version, effective profile, scopes and limits, module IDs, one
+`{id, version, title, effect}` row per registered capability version
+(`availability` only when it is not available) and snapshot scopes as
+`{id, title, required_permissions}`. Profiles, permissions, schemas and
+descriptions come from the `capability_id` lookup; the full document is
+`quantick_invoke` on `control.describe`, unchanged. A search row carries no
+description either; the search still matches on it.
 
 For STDIO, `quantick-mcp` reserves standard output exclusively for MCP protocol
 frames. Redacted diagnostics go to standard error. A panic, tracing subscriber,

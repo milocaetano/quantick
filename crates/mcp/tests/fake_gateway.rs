@@ -423,6 +423,29 @@ fn the_adapter_discovers_authenticates_and_reads_through_the_real_transport() {
         described["structuredContent"]["instance_id"],
         gateway.instance_id.to_string()
     );
+    assert!(
+        described["structuredContent"]["result"]["capabilities"][0]
+            .get("description")
+            .is_none(),
+        "quantick_describe is an index; the lookup carries the prose"
+    );
+    // Wire compatibility: the registry document itself is still one invoke
+    // away, unchanged.
+    let document = call(
+        &mut server,
+        8,
+        tools::INVOKE,
+        json!({ "capability_id": tools::DESCRIBE_CAPABILITY }),
+    );
+    assert_eq!(document["isError"], false, "{document}");
+    assert_eq!(
+        document["structuredContent"]["result"]["capabilities"][0]["description"],
+        "Report the instance"
+    );
+    assert_eq!(
+        document["structuredContent"]["result"]["snapshot_scopes"][0]["schema"],
+        json!({ "type": "object" })
+    );
 
     // One live instance: no routing id needed, and the routing id never
     // reaches the gateway's payload.
