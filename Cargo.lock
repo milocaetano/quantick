@@ -3342,7 +3342,6 @@ dependencies = [
  "quantick-chart-interaction",
  "quantick-engine",
  "quantick-paper",
- "quantick-sim",
  "quantick-sources",
  "quantick-strategy",
  "quantick-trading",

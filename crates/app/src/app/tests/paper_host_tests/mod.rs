@@ -11,7 +11,8 @@ mod light_plate_tests;
 use eframe::egui;
 use quantick_engine::{Side, Trade};
 use quantick_paper::desk::PaperControl;
-use quantick_sim::{Command, history};
+use quantick_sim::history;
+use quantick_trading::Command;
 use quantick_trading::{ClosedTrade, EntryKind};
 use rust_decimal::Decimal;
 

@@ -10,8 +10,8 @@ use std::path::PathBuf;
 
 use quantick_engine::{Side, Trade};
 use quantick_paper::PaperAccount;
-use quantick_sim::Command;
 use quantick_strategy::runner::StrategyPort;
+use quantick_trading::Command;
 use quantick_trading::VenueEvent;
 use rust_decimal::Decimal;
 

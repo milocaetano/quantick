@@ -27,7 +27,7 @@
 //! lends it the paper account and the harness its simulator.
 
 use quantick_engine::Bar;
-use quantick_sim::Command;
+use quantick_trading::Command;
 use quantick_trading::VenueEvent;
 use rust_decimal::Decimal;
 

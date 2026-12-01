@@ -5,8 +5,8 @@
 use core::str::FromStr;
 
 use quantick_engine::{Bar, Side};
-use quantick_sim::Command;
 use quantick_trading::Bracket;
+use quantick_trading::Command;
 use rust_decimal::Decimal;
 
 use crate::{

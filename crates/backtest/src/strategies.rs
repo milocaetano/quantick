@@ -17,9 +17,9 @@ use quantick_indicators::{
     native::{Cvd, Ema},
 };
 use quantick_pine::{CompiledScript, PineError, ScriptIndicator};
-use quantick_sim::Command;
 use quantick_strategy::runner;
 use quantick_trading::Bracket;
+use quantick_trading::Command;
 use rust_decimal::Decimal;
 
 use crate::strategy::{Account, BarView, Signals, SimPort, Strategy};

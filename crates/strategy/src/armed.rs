@@ -10,7 +10,7 @@
 //! the chart, never a silent halt.
 
 use quantick_engine::{Bar, Side};
-use quantick_sim::Command;
+use quantick_trading::Command;
 use quantick_trading::{Bracket, OrderId, RejectReason, VenueEvent};
 use rust_decimal::Decimal;
 

@@ -8,7 +8,8 @@
 use std::path::{Path, PathBuf};
 
 use quantick_engine::{Side, Trade};
-use quantick_sim::{Command, Simulator, history};
+use quantick_sim::{Simulator, history};
+use quantick_trading::Command;
 use quantick_trading::{Bracket, CloseAmount, ClosedTrade, OrderIntent, TradingVenue, VenueEvent};
 use rust_decimal::Decimal;
 

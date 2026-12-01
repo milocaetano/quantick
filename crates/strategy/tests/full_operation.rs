@@ -4,11 +4,12 @@
 //! in the workspace keeps.
 
 use quantick_engine::{BarBuilder as _, Side, TickBarBuilder, Trade};
-use quantick_sim::{Command, Simulator};
+use quantick_sim::Simulator;
 use quantick_strategy::{
     ArmedState, ArmedStrategy, ForceParams, ForceTrigger, PriceBracket, Rearm, Region,
     StrategyParams,
 };
+use quantick_trading::Command;
 use quantick_trading::{ClosedTrade, ExitReason, Position};
 use rust_decimal::Decimal;
 
