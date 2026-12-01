@@ -8,9 +8,10 @@ use super::sessions::{
     place_session_rows, session_title, source_word, span_of,
 };
 use super::snapshot::OpenRow;
-use crate::format::{fmt_decimal, fmt_duration_ms, position_word, sanitize_symbol};
+use crate::format::{fmt_decimal, fmt_duration_ms, position_word};
 use crate::pnl::{PnlReader, SymbolPnl};
 use quantick_engine::Side;
+use quantick_engine::civil::sanitize_symbol;
 use quantick_engine::civil::{CivilDate, TzOffset};
 use quantick_sim::history::SessionSource;
 use quantick_trading::ClosedTrade;

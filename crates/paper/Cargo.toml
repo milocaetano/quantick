@@ -11,8 +11,6 @@ publish.workspace = true
 # draws, runs a thread or reads a clock: the host tells it what time it is.
 [dependencies]
 quantick-engine = { path = "../engine" }
-# The folder a symbol names, shared with the deal recorder.
-quantick-replay = { path = "../replay" }
 quantick-sim = { path = "../sim" }
 # The order vocabulary from its owner; `sim` stays for the venue and the history.
 quantick-trading = { path = "../trading" }

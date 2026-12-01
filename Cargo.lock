@@ -3296,7 +3296,6 @@ name = "quantick-paper"
 version = "0.1.0"
 dependencies = [
  "quantick-engine",
- "quantick-replay",
  "quantick-sim",
  "quantick-trading",
  "quantick-workspace",

@@ -5,7 +5,7 @@
 //! [`TzOffset`] is the display timezone — a fixed offset applied only when a
 //! UTC epoch-millisecond timestamp is shown. The rest is the civil-date law:
 //! which day a trade closed on, where that day starts and ends, and how a
-//! journal file is named from venue time. The report cuts on it, the journal
+//! journal file and its symbol folder are named. The report cuts on it, the journal
 //! names files by it and the ledger stamps rows with it, so it lives with
 //! them below every surface rather than in the UI that happens to paint them.
 //!
@@ -412,6 +412,27 @@ pub fn parse_iso_date(text: &str) -> Option<CivilDate> {
     (date.ymd() == (year, month, day)).then_some(date)
 }
 
+/// Keep the characters real venue symbols use (`WDO$`, `WIN@N`…); anything else
+/// becomes `_`, so a symbol can never traverse paths.
+#[must_use]
+pub fn sanitize_symbol(symbol: &str) -> String {
+    let cleaned: String = symbol
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || "-_.$#".contains(character) {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() {
+        "_".to_owned()
+    } else {
+        cleaned
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -621,5 +642,13 @@ mod tests {
         assert_eq!(date.iso(), "2026-08-17");
         assert_eq!(date.short(), "17 Aug");
         assert_eq!(date.long(), "Mon 17 Aug 2026");
+    }
+
+    #[test]
+    fn a_symbol_names_a_folder_it_cannot_escape() {
+        assert_eq!(sanitize_symbol("WDO$"), "WDO$");
+        assert_eq!(sanitize_symbol("BTCUSDT"), "BTCUSDT");
+        assert_eq!(sanitize_symbol("../evil"), ".._evil");
+        assert_eq!(sanitize_symbol(""), "_");
     }
 }

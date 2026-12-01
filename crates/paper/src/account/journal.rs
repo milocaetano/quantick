@@ -13,11 +13,12 @@ use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 
 use super::{PaperAccount, utc_compact};
-use crate::format::{fmt_exact, sanitize_symbol};
+use crate::format::fmt_exact;
 use crate::pnl::{PnlBook, TradePnl, csv_cells};
 use crate::report::HistoryRow;
 use crate::report::sessions::{JournaledTrade, SessionKey};
 use quantick_engine::civil::civil_utc;
+use quantick_engine::civil::sanitize_symbol;
 
 impl PaperAccount {
     /// This session's closed round trips as history rows, each stamped with

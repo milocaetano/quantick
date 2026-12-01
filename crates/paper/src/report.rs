@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use quantick_sim::{PerformanceReport, history};
 use quantick_trading::ClosedTrade;
 
-use crate::format::sanitize_symbol;
+use quantick_engine::civil::sanitize_symbol;
 use quantick_engine::civil::{CivilDate, DAY_MS, TzOffset};
 
 pub mod fit;
