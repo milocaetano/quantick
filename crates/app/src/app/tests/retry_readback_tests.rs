@@ -74,6 +74,8 @@ mod drawing_magnet_control;
 mod drawing_text_control;
 #[path = "layer_control_tests.rs"]
 mod layer_control;
+#[path = "native_indicator_operator_tests.rs"]
+mod native_indicator_operator;
 #[path = "native_tape_readback_tests.rs"]
 mod native_tape_readback_tests;
 #[path = "pane_header_tests.rs"]
