@@ -13,7 +13,8 @@
 
 use std::collections::BTreeMap;
 
-use quantick_control::id::{IdempotencyKey, InstanceId};
+use quantick_control::error::{ControlError, codes};
+use quantick_control::id::{ErrorCode, IdempotencyKey, InstanceId};
 use quantick_control::limits::CONTROL_IDEMPOTENCY_KEY_MAX_BYTES;
 use serde_json::{Map, Value, json};
 
@@ -93,6 +94,8 @@ const FIRST_CAPABILITY_VERSION: u32 = 1;
 const INSTANCE_ID_PROPERTY: &str = "instance_id";
 /// Counted in characters, as JSON Schema's `maxLength` is.
 const SEARCH_QUERY_MAX_CHARS: usize = 128;
+/// The search argument that switches to the exact-ID lookup.
+const LOOKUP_ID_PROPERTY: &str = "capability_id";
 
 /// The committed contract documents these tools embed, so the tool list
 /// describes exactly what the application validates. Regenerated and
@@ -261,7 +264,7 @@ pub fn tools_with_sensitive_edits(profile_ceiling: &str, allow_sensitive_edits: 
         Tool {
             name: SEARCH_CAPABILITIES.to_owned(),
             title: "Search the registered capabilities and snapshot scopes".to_owned(),
-            description: "Find capabilities and snapshot scopes by a substring of their ID, title, description or module, as the running instance currently registers them — with availability and the reason when one is unavailable. The long tail is reached with quantick_invoke.".to_owned(),
+            description: "Find capabilities and snapshot scopes by a substring of their ID, title, description or module, as the running instance currently registers them — with availability and the reason when one is unavailable. capability_id: only its describe entry plus effective_scopes. The long tail is reached with quantick_invoke.".to_owned(),
             input_schema: search_schema(),
             output_schema: None,
             annotations: ToolAnnotations::observer_read("Search capabilities"),
@@ -565,7 +568,7 @@ pub fn call(
                 .ok_or_else(|| RpcError::new(INVALID_PARAMS, "capability_id is required"))?
                 .to_owned();
             let mut target = instance;
-            let capability_version = match arguments.get("capability_version") {
+            let capability_version = match requested_version(&arguments)? {
                 // D20: an omitted version is the newest the instance
                 // registers, read from its own registry — never a table here.
                 // The call then goes to the instance that answered, so the
@@ -581,13 +584,7 @@ pub fn call(
                     }
                     Err(refused) => return Ok(refused),
                 },
-                Some(value) => value
-                    .as_u64()
-                    .and_then(|version| u32::try_from(version).ok())
-                    .filter(|version| *version >= 1)
-                    .ok_or_else(|| {
-                        RpcError::new(INVALID_PARAMS, "capability_version is a positive integer")
-                    })?,
+                Some(version) => version,
             };
             let payload = arguments
                 .get("payload")
@@ -683,11 +680,36 @@ fn result_of(
     }
 }
 
+/// The explicit `capability_version` argument, `None` when omitted.
+fn requested_version(arguments: &Map<String, Value>) -> Result<Option<u32>, RpcError> {
+    arguments
+        .get("capability_version")
+        .map(|value| {
+            value
+                .as_u64()
+                .and_then(|version| u32::try_from(version).ok())
+                .filter(|version| *version >= 1)
+                .ok_or_else(|| {
+                    RpcError::new(INVALID_PARAMS, "capability_version is a positive integer")
+                })
+        })
+        .transpose()
+}
+
 fn search(
     link: &mut dyn ControlLink,
     instance: Option<&InstanceId>,
     arguments: &Map<String, Value>,
 ) -> Result<ToolResult, RpcError> {
+    if arguments.contains_key(LOOKUP_ID_PROPERTY) {
+        return lookup(link, instance, arguments);
+    }
+    if arguments.contains_key("capability_version") {
+        return Err(RpcError::new(
+            INVALID_PARAMS,
+            "capability_version needs capability_id",
+        ));
+    }
     let query = optional_string(arguments, "query")?.map(|query| query.to_lowercase());
     let module = optional_string(arguments, "module")?;
     let (instance_id, described) = match described(link, instance) {
@@ -776,6 +798,67 @@ fn search(
         "capabilities": capabilities,
         "snapshot_scope_count": snapshot_scopes.len(),
         "snapshot_scopes": snapshot_scopes,
+    })))
+}
+
+/// The exact-ID mode of `quantick_search_capabilities`: one registry row, as
+/// `quantick_describe` lists it, beside the connection's effective scopes.
+/// The row keeps `availability` (runtime readiness) and
+/// `required_permissions` (the static grant) as the registry states them;
+/// nothing here folds them into one verdict, since the gateway may also
+/// require permissions a payload names.
+fn lookup(
+    link: &mut dyn ControlLink,
+    instance: Option<&InstanceId>,
+    arguments: &Map<String, Value>,
+) -> Result<ToolResult, RpcError> {
+    if arguments.contains_key("query") || arguments.contains_key("module") {
+        return Err(RpcError::new(
+            INVALID_PARAMS,
+            "capability_id is an exact lookup; omit query and module",
+        ));
+    }
+    let capability_id = match arguments.get(LOOKUP_ID_PROPERTY) {
+        Some(Value::String(id)) => id.as_str(),
+        _ => {
+            return Err(RpcError::new(INVALID_PARAMS, "capability_id is a string"));
+        }
+    };
+    let version = requested_version(arguments)?;
+    let (instance_id, described) = match described(link, instance) {
+        Ok(described) => described,
+        Err(refused) => return Ok(refused),
+    };
+    let selected = version.or_else(|| newest_registered_version(&described, capability_id));
+    let row = selected.and_then(|version| {
+        described
+            .get(DESCRIBED_CAPABILITIES_KEY)
+            .and_then(Value::as_array)?
+            .iter()
+            .find(|capability| {
+                capability.get(CAPABILITY_ID_KEY).and_then(Value::as_str) == Some(capability_id)
+                    && capability
+                        .get(CAPABILITY_VERSION_KEY)
+                        .and_then(Value::as_u64)
+                        == Some(u64::from(version))
+            })
+    });
+    let Some(capability) = row else {
+        // The gateway's own refusal for an unregistered ID or version.
+        let mut error = ControlError::new(
+            ErrorCode::new(codes::CAPABILITY_UNKNOWN).expect("static error code is valid"),
+            "capability ID or version is not registered",
+            false,
+        );
+        error.context.next_steps = vec![
+            "List registered IDs and versions with quantick_search_capabilities query or quantick_describe.".to_owned(),
+        ];
+        return Ok(ToolResult::control_error(&error));
+    };
+    Ok(ToolResult::structured(json!({
+        "instance_id": instance_id,
+        "effective_scopes": described.get("effective_scopes").cloned().unwrap_or(Value::Null),
+        "capability": capability,
     })))
 }
 
@@ -917,6 +1000,15 @@ fn search_schema() -> Value {
                 "type": "string",
                 "maxLength": SEARCH_QUERY_MAX_CHARS,
                 "description": "Restrict to one owning module ID, such as chart or health."
+            },
+            LOOKUP_ID_PROPERTY: {
+                "type": "string",
+                "description": "Exact lookup; not with query or module."
+            },
+            "capability_version": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Omitted: newest."
             }
         },
         "additionalProperties": false
@@ -1557,6 +1649,126 @@ mod cockpit_ceiling_tests {
                 cockpit.contains(name),
                 "the cockpit ceiling dropped {name}, which the tier below it has"
             );
+        }
+    }
+
+    /// A fake instance registering chart.window.read at v1 (canned) and v2
+    /// (with schemas), so the lookup has a version to select.
+    fn catalog() -> crate::fake::FakeLink {
+        let mut link = crate::fake::FakeLink::default();
+        link.add_instance(InstanceId::from_bytes([6; 16]));
+        link.extra_capabilities.push(json!({
+            "id": CHART_WINDOW_CAPABILITY,
+            "version": 2,
+            "title": "Chart window v2",
+            "description": "Read closed bars",
+            "module": "chart",
+            "input_schema": { "type": "object", "properties": { "pane": { "type": "string" } } },
+            "output_schema": { "type": "object" },
+            "availability": { "status": "unavailable", "reason_code": "chart.no_pane" },
+            "required_permissions": ["observe", "observe.chart"]
+        }));
+        link
+    }
+
+    fn structured(result: ToolResult) -> Value {
+        result.structured_content.expect("structured content")
+    }
+
+    #[test]
+    fn the_lookup_returns_describes_entry_for_the_selected_version() {
+        for (version, expected) in [(None, 2), (Some(1), 1), (Some(2), 2)] {
+            let mut link = catalog();
+            let mut arguments = json!({ "capability_id": CHART_WINDOW_CAPABILITY });
+            if let Some(version) = version {
+                arguments["capability_version"] = json!(version);
+            }
+            let found = structured(call(&mut link, SEARCH_CAPABILITIES, arguments).unwrap());
+            let id = InstanceId::from_bytes([6; 16]);
+            let described = structured(
+                call(
+                    &mut link,
+                    DESCRIBE,
+                    json!({ "instance_id": id.to_string() }),
+                )
+                .unwrap(),
+            );
+            let entry = described["result"]["capabilities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["id"] == CHART_WINDOW_CAPABILITY && row["version"] == expected)
+                .expect("describe lists the version");
+            assert_eq!(&found["capability"], entry, "version {version:?}");
+            assert_eq!(
+                found["effective_scopes"], described["result"]["effective_scopes"],
+                "version {version:?}"
+            );
+            assert_eq!(found["instance_id"], json!(id), "version {version:?}");
+        }
+    }
+
+    #[test]
+    fn registering_unrelated_capabilities_does_not_grow_the_lookup() {
+        let lookup = |link: &mut crate::fake::FakeLink| {
+            let found = call(
+                link,
+                SEARCH_CAPABILITIES,
+                json!({ "capability_id": CHART_WINDOW_CAPABILITY }),
+            )
+            .unwrap();
+            serde_json::to_string(&structured(found)).unwrap()
+        };
+        let mut link = catalog();
+        let before = lookup(&mut link);
+        for index in 0..50 {
+            link.extra_capabilities.push(json!({
+                "id": format!("unrelated.cap{index}"),
+                "version": 1,
+                "title": "Unrelated",
+                "description": "Another module's capability",
+                "module": "unrelated",
+                "input_schema": { "type": "object" },
+                "output_schema": { "type": "object" },
+                "availability": { "status": "available" },
+                "required_permissions": ["observe"]
+            }));
+        }
+        assert_eq!(lookup(&mut link), before);
+    }
+
+    #[test]
+    fn an_unregistered_id_or_version_is_capability_unknown() {
+        for arguments in [
+            json!({ "capability_id": "paper.order.place" }),
+            json!({ "capability_id": CHART_WINDOW_CAPABILITY, "capability_version": 9 }),
+        ] {
+            let result = call(&mut catalog(), SEARCH_CAPABILITIES, arguments.clone())
+                .expect("a refusal is a tool result");
+            assert!(result.is_error, "{arguments}");
+            assert_eq!(
+                structured(result)["error"]["code"],
+                codes::CAPABILITY_UNKNOWN,
+                "{arguments}"
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_lookup_arguments_are_refused_before_discovery() {
+        for arguments in [
+            json!({ "capability_id": CHART_WINDOW_CAPABILITY, "query": "chart" }),
+            json!({ "capability_id": CHART_WINDOW_CAPABILITY, "module": "chart" }),
+            json!({ "capability_version": 1 }),
+            json!({ "capability_id": 7 }),
+            json!({ "capability_id": CHART_WINDOW_CAPABILITY, "capability_version": 0 }),
+        ] {
+            let mut link = catalog();
+            assert!(
+                call(&mut link, SEARCH_CAPABILITIES, arguments.clone()).is_err(),
+                "{arguments}"
+            );
+            assert!(link.calls.is_empty(), "{arguments} reached the instance");
         }
     }
 }
