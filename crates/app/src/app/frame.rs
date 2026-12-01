@@ -316,7 +316,7 @@ impl QuantickApp {
             ),
             FrameStage::Surfaces => self.draw_surface_stage(ctx, now),
             FrameStage::IndicatorMaintenance => {
-                surfaces::reload_changed_scripts(
+                super::script_reload::reload_changed_scripts(
                     &mut self.runtime.indicators,
                     &mut self.runtime.tabs,
                     self.runtime.workspace.layouts(),
