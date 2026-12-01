@@ -39,6 +39,8 @@ pub struct RecordedCall {
 pub struct FakeLink {
     instances: Vec<InstanceId>,
     pub calls: Vec<RecordedCall>,
+    /// Registry rows appended to the canned describe document's two.
+    pub extra_capabilities: Vec<Value>,
 }
 
 impl FakeLink {
@@ -124,7 +126,7 @@ impl ControlLink for FakeLink {
         });
         let outcome = match capability_id {
             DESCRIBE_CAPABILITY => ResponseOutcome::Success {
-                result: describe_document(&instance_id),
+                result: describe_document(&instance_id, &self.extra_capabilities),
             },
             SNAPSHOT_CAPABILITY
             | DIAGNOSTICS_CAPABILITY
@@ -157,9 +159,9 @@ impl ControlLink for FakeLink {
 }
 
 /// A describe document shaped like the real one, with two capabilities and
-/// two scopes so searches have something to distinguish.
-fn describe_document(instance_id: &InstanceId) -> Value {
-    json!({
+/// two scopes so searches have something to distinguish, plus any `extra`.
+fn describe_document(instance_id: &InstanceId, extra: &[Value]) -> Value {
+    let mut document = json!({
         "instance_id": instance_id,
         "application_version": "0.1.0-fake",
         "application_commit": "fake",
@@ -201,7 +203,11 @@ fn describe_document(instance_id: &InstanceId) -> Value {
             { "id": "system.info", "module_id": "system", "title": "System", "description": "Build identity", "schema_version": 1, "required_permissions": ["observe"], "schema": { "type": "object" } },
             { "id": "chart.summary", "module_id": "chart", "title": "Chart summary", "description": "Panes and bars", "schema_version": 1, "required_permissions": ["observe", "observe.chart"], "schema": { "type": "object" } }
         ]
-    })
+    });
+    if let Some(rows) = document["capabilities"].as_array_mut() {
+        rows.extend_from_slice(extra);
+    }
+    document
 }
 
 fn known(code: &str, message: &str, retryable: bool) -> ControlError {

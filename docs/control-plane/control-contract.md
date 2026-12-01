@@ -492,6 +492,17 @@ version is guessed and nothing is invoked. An explicit version is sent
 unchanged, and an ID the instance does not register is refused as unknown
 either way. Clients that depend on one version's shape pass it explicitly.
 
+`quantick_search_capabilities` given `capability_id` (and optionally
+`capability_version`) is an exact lookup rather than a search: it answers
+`instance_id`, the connection's `effective_scopes` and `capability`, the one
+registry entry `quantick_describe` lists for that ID at the same version
+selection `invoke` uses. Its size does not grow with unrelated registrations.
+The entry's `availability` (runtime readiness) and `required_permissions`
+(the static grant) stay as registered beside `effective_scopes`; the gateway
+still decides admission, including permissions a payload adds. An unlisted ID
+or version is `control.capability_unknown`; `query` or `module` beside
+`capability_id` is an invalid call.
+
 High-frequency workflows may earn a named tool after usage evidence. The first
 planned write tools are `quantick_annotate`, `quantick_notify`, and
 `quantick_attach_script`; each still resolves to the same registry entry that
