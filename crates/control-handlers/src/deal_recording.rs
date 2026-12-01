@@ -11,6 +11,7 @@
 //! Rate class: a human or an agent asking about, or flipping, the recorder.
 //! Never per trade.
 
+use crate::call::parse;
 use crate::wire::deal_recording::{
     DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, SET,
 };
@@ -49,8 +50,7 @@ fn set<H: DeskHost + TabDirectory + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: DealRecordingInput = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: DealRecordingInput = parse(input)?;
     let index = tab_index(host, input.tab_id)?;
     let tab_id = host.tab_id_at(index);
     let mut desk = host.desk().ok_or_else(unavailable)?;

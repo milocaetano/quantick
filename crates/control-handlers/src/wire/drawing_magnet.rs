@@ -117,6 +117,8 @@ pub fn no_magnet(tool_name: &str, tool_id: &str) -> ControlError {
 }
 
 /// `annotate.magnet.set`: the drawing rail's magnet.
+/// Neither magnet call rearranges a canvas, so neither asks for the layout
+/// permission.
 pub const RAIL_MAGNET: Spec = Spec {
     id: DRAWING_MAGNET_CAPABILITY_ID,
     module: ANNOTATE_MODULE_ID,

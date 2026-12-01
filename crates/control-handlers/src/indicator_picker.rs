@@ -1,6 +1,6 @@
 //! The searchable indicator dialog's call: the picker contract over the
 //! indicator owner.
-use crate::call::answer;
+use crate::call::{answer, parse};
 use crate::indicator_host::IndicatorControlHost;
 use crate::tabs::JournalAccess;
 use crate::wire::indicator_picker::{
@@ -25,8 +25,7 @@ fn set<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: PickerInput = serde_json::from_value(input.clone())
-        .map_err(|e| ControlError::invalid_request(e.to_string()))?;
+    let input: PickerInput = parse(input)?;
     let request = request(&input).map_err(ControlError::invalid_request)?;
     let (picker, entries) = host.indicators().indicator_picker(request);
     let result = result(&picker, entries, &input);

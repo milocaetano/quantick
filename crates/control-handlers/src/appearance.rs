@@ -1,5 +1,5 @@
 //! Appearance decisions and errors over a headless store port.
-use crate::call::answer;
+use crate::call::{answer, parse};
 use crate::wire::appearance::{
     APPEARANCE, AppearanceSnapshot, ApplyInput, ApplyResult, MODULE_ID, SCOPE_ID,
 };
@@ -74,8 +74,7 @@ fn apply<H: AppearancePort + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: ApplyInput = serde_json::from_value(value.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: ApplyInput = parse(value)?;
     let before = host.appearance_store().revision();
     apply_input(host, input)?;
     host.publish_appearance();

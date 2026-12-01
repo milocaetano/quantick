@@ -1,7 +1,7 @@
 //! `alerts.script.history` and the `alerts.script.fired` journal event: the
 //! alarms indicator scripts raised, read from the alert runtime that keeps
 //! them and journaled as the window delivers them.
-use crate::call::answer;
+use crate::call::{answer, parse};
 use crate::wire::alerts::MODULE_ID;
 use crate::wire::script_alarms::{self as wire, FIRED_EVENT_KIND, History, Input, ScriptAlarm};
 use quantick_control::error::ControlError;
@@ -32,8 +32,7 @@ fn request<H: AlertDefinitionsPort + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: wire::Input = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: wire::Input = parse(input)?;
     answer(&history(&host.alert_runtime().script_alarms, &input))
 }
 

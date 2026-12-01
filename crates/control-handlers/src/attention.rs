@@ -15,6 +15,7 @@
 
 pub use crate::wire::attention::*;
 
+use crate::call::parse;
 use crate::wire::interaction::CursorSnapshot;
 use quantick_control::{
     error::ControlError,
@@ -157,8 +158,7 @@ fn resolve_mark<P: OpenTabs<Tab: MarkTab> + ?Sized>(
     _actor: &ActorContext,
     input: Value,
 ) -> Result<Value, ControlError> {
-    let input: MarkInput = serde_json::from_value(input)
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: MarkInput = parse(&input)?;
     let (target, target_source) = match input.target {
         Some(target) => (target, MarkTargetSource::Supplied),
         None => (active_cursor(app)?, MarkTargetSource::Pointer),
@@ -180,8 +180,7 @@ pub fn create_mark<P: ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: MarkCanonicalInput = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: MarkCanonicalInput = parse(input)?;
     if input
         .note
         .as_ref()

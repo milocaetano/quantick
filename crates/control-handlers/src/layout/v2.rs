@@ -33,7 +33,6 @@
 //! the fraction it reads back: an `f32` in 0..1 is accurate to far better
 //! than half a unit in the sixth place.
 
-use crate::call::answer;
 use crate::wire::layout_v2::{ResizeInputV2, exact};
 use quantick_control::{error::ControlError, wire::ActorContext};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
@@ -173,7 +172,7 @@ pub(super) fn resize<H: LayoutHost + ?Sized, A>(
     let share = fraction
         .to_f64()
         .ok_or_else(|| ControlError::invalid_request("fraction is out of range"))?;
-    let mut v1_input = answer(&input.target)?;
+    let mut v1_input = serde_json::to_value(input.target).map_err(crate::invalid)?;
     v1_input["fraction"] = Value::from(share);
     exact(super::resize(app, access, actor, &v1_input)?)
 }

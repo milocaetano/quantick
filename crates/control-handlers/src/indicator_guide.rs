@@ -1,5 +1,5 @@
 //! Durable per-indicator price-hover guide, shared by UI and automation.
-use crate::call::answer;
+use crate::call::{answer, parse};
 use crate::indicator_host::IndicatorControlHost;
 use crate::tabs::JournalAccess;
 use crate::wire::indicator_guide::{
@@ -27,8 +27,7 @@ fn set<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: IndicatorGuideInput = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: IndicatorGuideInput = parse(input)?;
     host.indicators().set_indicator_guide(
         input.tab_id.get(),
         input.pane_id.get(),

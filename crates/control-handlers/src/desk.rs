@@ -21,8 +21,7 @@ use quantick_control::{
     registry::RegistryError,
     wire::ActorContext,
 };
-use quantick_control_host::authority::DESK_MODULE_ID;
-use quantick_control_host::authority::spec_descriptor;
+use quantick_control_host::authority::{DESK_MODULE_ID, spec_descriptor};
 use quantick_control_host::journal::NewEvent;
 use serde_json::{Value, json};
 

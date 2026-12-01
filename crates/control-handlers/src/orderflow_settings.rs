@@ -7,7 +7,7 @@ use quantick_control::{
     registry::{IdempotencyPolicy, RegistryError},
     wire::WireU64,
 };
-use quantick_control_host::actions::ReplayTrace;
+use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, ORDERFLOW_MODULE_ID, Spec};
 use quantick_stores::ui_state::{
     AssetFolds, LIGHTS_DESCRIPTION, LIGHTS_NAME, OrderFlowPanel, PanelControl, PanelSection,
@@ -19,7 +19,6 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
 use crate::wire::scene::SceneRoleDto;
-use quantick_control_host::actions::ActionRegistry;
 
 pub const OPEN_CAPABILITY_ID: &str = "orderflow.settings.open";
 pub const CLOSE_CAPABILITY_ID: &str = "orderflow.settings.close";

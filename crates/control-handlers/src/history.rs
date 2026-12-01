@@ -3,7 +3,7 @@
 //! [`HistoryAct`] and judges its outcome; the act runs on the tab through
 //! [`run_history`], the toolbar press's own path, and the tab's own cancel.
 
-use crate::call::answer;
+use crate::call::{answer, parse};
 use crate::wire::history::{
     CANCEL, HistoryCancelInput, HistoryCancelResult, HistoryLoadInput, HistoryLoadResult,
     HistoryLoadSnapshot, LOAD,
@@ -67,8 +67,7 @@ fn load<H: MarketTabHost + ?Sized, A>(
     _actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: HistoryLoadInput = serde_json::from_value(value.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: HistoryLoadInput = parse(value)?;
     let reach = HistoryReach::parse(&input.reach).map_err(|error| {
         refused(
             error.to_string(),
@@ -114,8 +113,7 @@ fn cancel<H: MarketTabHost + ?Sized, A>(
     _actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: HistoryCancelInput = serde_json::from_value(value.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: HistoryCancelInput = parse(value)?;
     let index = tab_index(app, input.tab_id)?;
     let tab_id = app.tab_id_at(index);
     let (outcome, session) = dispatch(app, index, HistoryAct::Cancel).ok_or_else(tab_closed)?;

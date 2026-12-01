@@ -27,8 +27,7 @@ use quantick_control::{
     registry::RegistryError,
     wire::{ActorContext, ActorKind, WireU64},
 };
-use quantick_control_host::actions::ActionHandler;
-use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::actions::{ActionHandler, ActionRegistry};
 use quantick_control_host::authority::spec_descriptor;
 use quantick_workspace::canvas_layout::{self, LayoutPreset};
 use quantick_workspace::layout_document::{LayoutBook, LayoutError, LayoutId};

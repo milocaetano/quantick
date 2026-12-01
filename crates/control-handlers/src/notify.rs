@@ -15,6 +15,7 @@
 //! Rate class: a human or an agent asking for attention. Never per trade,
 //! never per frame.
 
+use crate::call::parse;
 use quantick_control_host::authority::{ANNOTATE_PERMISSION_ID, spec_descriptor};
 use std::time::Duration;
 
@@ -138,8 +139,7 @@ fn raise<H: AttentionHost + ?Sized, A: NotifyAccess>(
     input: &Value,
     channel: NotifyChannel,
 ) -> Result<Value, ControlError> {
-    let input: NotifyInput = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: NotifyInput = parse(input)?;
     // The budget is per actor, checked before anything is shown: a client
     // that floods is refused at the door rather than after the tenth popup.
     if let Err(retry_after) = access.allow_notification(actor) {

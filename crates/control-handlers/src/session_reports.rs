@@ -1,5 +1,5 @@
 //! Report gestures docked outside replay; the paper owner resolves their scope.
-use crate::call::answer;
+use crate::call::{answer, parse};
 use crate::wire::session_reports::{
     EVENT_KIND, MergedWire, REPORT_OPEN, RateUsedWire, ReportInput, ReportOrigin as WireOrigin,
     ReportOutput, ReportResult, UnconvertedWire,
@@ -47,8 +47,7 @@ fn open<H: PaperHost + ?Sized, A: NotifyAccess>(
     actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: ReportInput = serde_json::from_value(value.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: ReportInput = parse(value)?;
     let mut owner = host.paper();
     let tz = owner.journal_timezone();
     let dir = owner.journal_scope().dir;

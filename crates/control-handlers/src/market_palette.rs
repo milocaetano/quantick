@@ -12,8 +12,7 @@ use crate::wire::market_palette::{
 use quantick_control::wire::WireU64;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::MARKET_MODULE_ID;
-use quantick_control_host::authority::spec_descriptor;
+use quantick_control_host::authority::{MARKET_MODULE_ID, spec_descriptor};
 use quantick_control_host::journal::NewEvent;
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
 use quantick_stores::market_list::{

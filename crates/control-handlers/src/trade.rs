@@ -46,7 +46,7 @@ use quantick_control::{
     registry::{EffectPersistence, IdempotencyPolicy, RegistryError},
     wire::ActorContext,
 };
-use quantick_control_host::actions::ReplayTrace;
+use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{Posture, Spec, TRADE_EFFECT_ID, TRANSIENT};
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
@@ -69,7 +69,6 @@ use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal, snapshot};
 use crate::wire::session::PAPER_SCOPE_ID;
 use quantick_control::registry::IdempotencyPolicy::{Forbidden, Optional};
-use quantick_control_host::actions::ActionRegistry;
 
 pub const PLACE_CAPABILITY_ID: &str = "trade.order.place";
 

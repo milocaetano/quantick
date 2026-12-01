@@ -1,8 +1,7 @@
 //! Durable per-indicator price-hover guide, shared by UI and automation.
 
 use quantick_control::wire::WireU64;
-use quantick_control_host::authority::SCRIPT_MODULE_ID;
-use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, SCRIPT_MODULE_ID, Spec};
 
 use schemars::JsonSchema;
 

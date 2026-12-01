@@ -234,6 +234,7 @@ pub fn descriptor(id: &'static str) -> CapabilityDescriptor {
     descriptor.output_schema = output_schema(id);
     descriptor
 }
+
 #[must_use]
 pub fn documents() -> Vec<(&'static str, Value)> {
     vec![

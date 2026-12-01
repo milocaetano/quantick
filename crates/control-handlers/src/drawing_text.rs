@@ -48,22 +48,18 @@ where
     )
 }
 
-fn invalid(message: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(message.to_string())
-}
-
 fn pane<'a, H: AnnotatePort + ?Sized>(
     host: &'a mut H,
     target: &TextTarget,
 ) -> Result<&'a mut dyn AnnotatedPane, ControlError> {
     let index = (0..host.tab_count())
         .find(|index| host.tab_id_at(*index) == target.tab_id.get())
-        .ok_or_else(|| invalid("unknown tab"))?;
+        .ok_or_else(|| crate::invalid("unknown tab"))?;
     let side = host
         .sides(index)
         .into_iter()
         .find(|side| host.pane_mut(index, *side).pane_id() == target.pane_id.get())
-        .ok_or_else(|| invalid("unknown pane on tab"))?;
+        .ok_or_else(|| crate::invalid("unknown pane on tab"))?;
     Ok(host.pane_mut(index, side))
 }
 
@@ -87,9 +83,9 @@ fn index(pane: &dyn AnnotatedPane, target: &TextTarget) -> Result<usize, Control
     let index = pane
         .drawings()
         .shown_index_of(DrawingId(target.drawing_id.get()))
-        .ok_or_else(|| invalid("unknown drawing in pane"))?;
+        .ok_or_else(|| crate::invalid("unknown drawing in pane"))?;
     if !pane.drawings().items()[index].tool.holds_text() {
-        return Err(invalid("drawing is not a text note"));
+        return Err(crate::invalid("drawing is not a text note"));
     }
     Ok(index)
 }
@@ -97,7 +93,7 @@ fn index(pane: &dyn AnnotatedPane, target: &TextTarget) -> Result<usize, Control
 fn anchor(pane: &dyn AnnotatedPane, input: &TextAnchor) -> Result<ChartPoint, ControlError> {
     let slot = pane
         .slot_at_time(input.time_unix_ms)
-        .ok_or_else(|| invalid("anchor time is outside loaded chart data"))?;
+        .ok_or_else(|| crate::invalid("anchor time is outside loaded chart data"))?;
     Ok(ChartPoint::at_time(
         slot as f32 + 0.5,
         parse_price(&input.price)?,
@@ -107,7 +103,7 @@ fn anchor(pane: &dyn AnnotatedPane, input: &TextAnchor) -> Result<ChartPoint, Co
 
 fn validate_text(text: Option<&str>) -> Result<(), ControlError> {
     if text.is_some_and(|text| text.len() > MAX_TEXT_BYTES) {
-        return Err(invalid("text exceeds 16384 UTF-8 bytes"));
+        return Err(crate::invalid("text exceeds 16384 UTF-8 bytes"));
     }
     Ok(())
 }
@@ -117,9 +113,9 @@ fn pixels(
     min: f32,
     max: f32,
 ) -> Result<f32, ControlError> {
-    let value = value.as_str().parse::<f64>().map_err(invalid)?;
+    let value = value.as_str().parse::<f64>().map_err(crate::invalid)?;
     if !value.is_finite() || !(f64::from(min)..=f64::from(max)).contains(&value) {
-        return Err(invalid(format!(
+        return Err(crate::invalid(format!(
             "pixel value must be between {min} and {max}"
         )));
     }
@@ -132,10 +128,10 @@ pub fn set(pane: &mut dyn AnnotatedPane, input: &SetInput) -> Result<TextResult,
     let before = pane.drawings().items()[index].clone();
     let editing = input.properties.is_some() || input.text.is_some() || input.anchor.is_some();
     if editing && before.locked {
-        return Err(invalid("locked text cannot be edited"));
+        return Err(crate::invalid("locked text cannot be edited"));
     }
     if editing && pane.drawings().draft().is_some() {
-        return Err(invalid("finish the active drawing gesture first"));
+        return Err(crate::invalid("finish the active drawing gesture first"));
     }
     let mut after = before.clone();
     if let Some(at) = &input.anchor {
@@ -145,7 +141,7 @@ pub fn set(pane: &mut dyn AnnotatedPane, input: &SetInput) -> Result<TextResult,
         .payload
         .as_any_mut()
         .downcast_mut::<TextPayload>()
-        .ok_or_else(|| invalid("invalid text payload"))?;
+        .ok_or_else(|| crate::invalid("invalid text payload"))?;
     if let Some(properties) = &input.properties {
         let size_px = pixels(
             &properties.size_px,
@@ -200,7 +196,7 @@ pub fn repeat(
     let drawing = &pane.drawings().items()[source];
     let band = drawing.band.clone();
     if let Some(reason) = pane.band_refusal(&band) {
-        return Err(invalid(reason));
+        return Err(crate::invalid(reason));
     }
     let placement = Placement {
         tool: DrawingTool::by_id("text").expect("registered text"),
@@ -218,7 +214,7 @@ pub fn repeat(
             DrawingEffect::Placed { id, .. } => Some(*id),
             _ => None,
         })
-        .ok_or_else(|| invalid("finish the active drawing gesture before repeating text"))?;
+        .ok_or_else(|| crate::invalid("finish the active drawing gesture before repeating text"))?;
     let mut target = input.source.clone();
     target.drawing_id = quantick_control::wire::WireU64::new(id.0);
     result(pane, &target, true)
@@ -234,14 +230,14 @@ fn result(
         .payload
         .as_any()
         .downcast_ref::<TextPayload>()
-        .ok_or_else(|| invalid("invalid text payload"))?;
+        .ok_or_else(|| crate::invalid("invalid text payload"))?;
     let [r, g, b, _] = quantick_drawings::opaque(drawing.style.color).to_array();
     let alpha = drawing.style.color.to_array()[3];
     Ok(TextResult {
         target: target.clone(),
         properties: TextProperties {
             size_px: quantick_control::wire::CanonicalDecimal::new(payload.size_px.to_string())
-                .map_err(invalid)?,
+                .map_err(crate::invalid)?,
             family: match payload.family {
                 FontFamily::Proportional => Family::Proportional,
                 FontFamily::Monospace => Family::Monospace,
@@ -256,7 +252,7 @@ fn result(
                 .wrap_width_px
                 .map(|width| {
                     quantick_control::wire::CanonicalDecimal::new(width.to_string())
-                        .map_err(invalid)
+                        .map_err(crate::invalid)
                 })
                 .transpose()?,
         },

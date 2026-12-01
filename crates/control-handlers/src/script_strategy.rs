@@ -16,14 +16,14 @@
 //! footprint warmup, and the journal. The tab lends itself through
 //! [`MarketTab::script_tab`](crate::market_tab::MarketTab::script_tab).
 
-use crate::call::answer;
+use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_control::error::ControlError;
 use quantick_control::registry::{EffectPersistence, IdempotencyPolicy, RegistryError};
 use quantick_control::schema::schema_document;
 use quantick_control::wire::WireU64;
-use quantick_control_host::actions::ReplayTrace;
-use quantick_control_host::authority::STRATEGY_MODULE_ID;
+use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::authority::{Posture, READ, STRATEGY_MODULE_ID, Spec};
 use quantick_control_host::journal::NewEvent;
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::{Bar, Side};
@@ -39,14 +39,11 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 use crate::JournalAccess;
-use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::invalid;
 use crate::market_tab::{LentTab, MarketTabHost};
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
 use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Readback, journal};
 use crate::wire::script::{SCRIPT, SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
-use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::{Posture, READ, Spec};
 
 pub const ARM_CAPABILITY_ID: &str = "strategy.script.arm";
 pub const LIST_CAPABILITY_ID: &str = "strategy.script.list";

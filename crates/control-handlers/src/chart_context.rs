@@ -4,7 +4,7 @@
 //! owner's saved slots, the addressed pane's marks — and the strategies
 //! through [`ArmedTab`], the tab's own reading of them.
 
-use crate::call::answer;
+use crate::call::{answer, parse};
 use crate::wire::chart_context::{
     self as wire, Document, Drawing, Input, MAX_DRAWINGS, MAX_STRATEGIES, Strategy,
 };
@@ -64,8 +64,7 @@ fn request<H: ChartContextHost + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: wire::Input = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: wire::Input = parse(input)?;
     let document = read(host, &input)?;
     answer(&document)
 }

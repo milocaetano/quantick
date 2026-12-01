@@ -3,6 +3,7 @@
 //! A roll is a source switch that keeps the tab's marks: the same mutation as
 //! the selectors, after the drawings were copied to the contract they are
 //! about to be looked up under. The next contract is only ever the config's.
+use crate::call::parse;
 use crate::wire::contract_roll::{
     CONTRACT_ROLL_EVENT_KIND, ContractRollInput, ContractRollResult, FROM_SYMBOL_PRECONDITION,
     LIVE_SOURCE_PRECONDITION, NO_GESTURE_PRECONDITION, PAPER_FLAT_PRECONDITION,
@@ -189,8 +190,7 @@ fn roll<H: MarketTabHost + ?Sized, A: NotifyAccess>(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: ContractRollInput = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: ContractRollInput = parse(input)?;
     let index = tab_index(host, Some(input.tab_id))?;
     let current = market(host, index).ok_or_else(tab_closed)?;
     if current.replay {
@@ -214,7 +214,7 @@ fn roll<H: MarketTabHost + ?Sized, A: NotifyAccess>(
         }
         let carried =
             host.carry_market_drawings(&current.feed_id, &input.from_symbol, &current.symbol);
-        return answer(ContractRollResult {
+        return crate::call::answer(&ContractRollResult {
             tab_id: input.tab_id,
             feed_id: current.feed_id,
             symbol: current.symbol,
@@ -241,7 +241,7 @@ fn roll<H: MarketTabHost + ?Sized, A: NotifyAccess>(
     }
     let carried = apply(host, index, &next).ok_or_else(tab_closed)?;
     let selected = market(host, index).ok_or_else(tab_closed)?;
-    let result = answer(ContractRollResult {
+    let result = crate::call::answer(&ContractRollResult {
         tab_id: input.tab_id,
         feed_id: selected.feed_id,
         symbol: selected.symbol,
@@ -260,10 +260,6 @@ fn journal<A: NotifyAccess>(access: &mut A, actor: &ActorContext, payload: Value
         actor,
         payload,
     ));
-}
-
-fn answer(result: ContractRollResult) -> Result<Value, ControlError> {
-    crate::call::answer(&result)
 }
 
 #[cfg(test)]

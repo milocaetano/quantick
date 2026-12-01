@@ -12,17 +12,17 @@
 //! `changed: false` and journals nothing, bar a delete, which is refused with
 //! `workspace.unknown`.
 
-use crate::wire::workspace::{BOOK_WRITE, TAB_CHANGE};
-use quantick_control_host::authority::LAYOUT_PERMISSIONS;
-use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::authority::{DESK_PERMISSIONS, READ, Spec};
+use crate::wire::workspace::{BOOK_WRITE, MODULE_ID, TAB_CHANGE};
+use quantick_control_host::authority::{
+    DESK_PERMISSIONS, LAYOUT_PERMISSIONS, OBSERVE_PERMISSION_ID, READ, Spec, TAB_MODULE_ID,
+    spec_descriptor,
+};
 use std::marker::PhantomData;
 
 use quantick_control::error::ControlError;
 use quantick_control::registry::{IdempotencyPolicy, RegistryError};
 use quantick_control::wire::{ActorContext, WireU64};
-use quantick_control_host::actions::ReplayTrace;
-use quantick_control_host::authority::{OBSERVE_PERMISSION_ID, TAB_MODULE_ID};
+use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_stores::workspaces::{RenameOutcome, WorkspaceColour, WorkspaceRefusal};
 use quantick_workspace::workspace_book::RevertOutcome;
 use schemars::JsonSchema;
@@ -38,7 +38,6 @@ use super::{
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
-use crate::wire::workspace::MODULE_ID;
 use crate::wire::workspace_colour::{
     ColourWarningDto, WORKSPACE_COLOUR_PALETTE, WORKSPACE_COLOUR_POPOVER,
     WorkspaceColourPaletteInput, WorkspaceColourPaletteResult, WorkspaceColourPopoverInput,
@@ -48,7 +47,6 @@ use crate::wire::workspace_manage::{
     WORKSPACE_DELETE_UNDO, WORKSPACE_DIALOG_OPEN, WorkspaceDeleteUndoInput,
     WorkspaceDeleteUndoResult, WorkspaceDialogOpenInput, WorkspaceDialogOpenResult,
 };
-use quantick_control_host::actions::ActionRegistry;
 
 /// A workspace call: its spec, and what it runs on the book the host lends.
 pub(super) trait BookCall {

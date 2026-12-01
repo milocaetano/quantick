@@ -27,18 +27,14 @@ fn set<H: PaneBubblesPort + ?Sized, A>(
     let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;
     let view = pane
         .asset_save()
-        .ok_or_else(|| invalid("the requested pane has no order-flow view"))?;
+        .ok_or_else(|| crate::invalid("the requested pane has no order-flow view"))?;
     let unbound =
-        || invalid("the requested pane's bubbles belong to no asset; address the flow pane");
+        || crate::invalid("the requested pane's bubbles belong to no asset; address the flow pane");
     let asset = view.asset_key().ok_or_else(unbound)?.to_owned();
     let switch = view
         .switch_asset_save(input.save_changes)
         .ok_or_else(unbound)?;
     answer(&input.result(asset, switch))
-}
-
-fn invalid(error: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(error.to_string())
 }
 
 #[cfg(test)]

@@ -1,7 +1,8 @@
 //! Whole bubble looks, shared with the Bubbles settings picker.
 use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
-use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, READ, Spec};
-use quantick_control_host::authority::{ORDERFLOW_BUBBLES_SCOPE_ID, ORDERFLOW_MODULE_ID};
+use quantick_control_host::authority::{
+    DURABLE, LAYOUT_PERMISSIONS, ORDERFLOW_BUBBLES_SCOPE_ID, ORDERFLOW_MODULE_ID, READ, Spec,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

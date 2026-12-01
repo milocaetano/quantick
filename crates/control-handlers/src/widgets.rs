@@ -8,8 +8,8 @@
 //! last print, the book's time or the body's size. The tape is copied once
 //! per change and shared by every pane that reads it.
 
-use crate::call::answer;
-use quantick_control_host::authority::spec_descriptor;
+use crate::call::{answer, parse};
+use quantick_control_host::authority::{WIDGET_MODULE_ID, spec_descriptor};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -24,7 +24,6 @@ use quantick_chart::widgets::depth::{
 use quantick_chart::widgets::scene::WidgetScene;
 use quantick_civil::TzOffset;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
-use quantick_control_host::authority::WIDGET_MODULE_ID;
 use quantick_control_host::journal::NewEvent;
 use quantick_engine::trade_tape::TradeTape;
 use quantick_orderflow::engine::BookLadder;
@@ -402,7 +401,7 @@ fn toggle<H: WidgetHost + ?Sized, A: NotifyAccess>(
     input: &Value,
     open: bool,
 ) -> Result<Value, ControlError> {
-    let input = parse(input)?;
+    let input: WidgetInput = parse(input)?;
     let state = widget(app, &input.id, Some(open))
         .map_err(ControlError::invalid_request)?
         .state;
@@ -422,14 +421,9 @@ fn read_action<H: WidgetHost + ?Sized, A>(
     _: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input = parse(input)?;
+    let input: WidgetInput = parse(input)?;
     let read = widget(app, &input.id, None).map_err(ControlError::invalid_request)?;
     answer(&read)
-}
-
-fn parse(input: &Value) -> Result<WidgetInput, ControlError> {
-    serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))
 }
 
 #[cfg(test)]

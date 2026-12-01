@@ -23,7 +23,6 @@ use quantick_control::{
 };
 use quantick_control_host::authority::module;
 use quantick_control_host::contract::ScopeCatalogue;
-use serde::Deserialize;
 use serde_json::Value;
 
 use super::{
@@ -251,7 +250,7 @@ pub(super) fn prepare_describe(
     _scopes: ScopeCatalogue<'_>,
     payload: &Value,
 ) -> Result<PreparedCapability, ControlError> {
-    let _: EmptyInput = decode_payload(payload)?;
+    let _: EmptyInput = crate::call::parse(payload)?;
     Ok(PreparedCapability {
         dispatch: PreparedDispatch::Worker(Box::new(DescribeInvocation)),
         dynamic_permissions: BTreeSet::new(),
@@ -262,7 +261,7 @@ pub(super) fn prepare_snapshot(
     scopes: ScopeCatalogue<'_>,
     payload: &Value,
 ) -> Result<PreparedCapability, ControlError> {
-    let input: SnapshotReadInput = decode_payload(payload)?;
+    let input: SnapshotReadInput = crate::call::parse(payload)?;
     let mut unique = BTreeSet::new();
     let mut required = BTreeSet::new();
     for scope in &input.scopes {
@@ -292,7 +291,7 @@ pub(super) fn prepare_evidence_capture(
     scopes: ScopeCatalogue<'_>,
     payload: &Value,
 ) -> Result<PreparedCapability, ControlError> {
-    let input: EvidenceCaptureInput = decode_payload(payload)?;
+    let input: EvidenceCaptureInput = crate::call::parse(payload)?;
     let mut unique = BTreeSet::new();
     let mut scope_permissions = Vec::with_capacity(input.scopes.len());
     for scope in &input.scopes {
@@ -319,7 +318,7 @@ pub(super) fn prepare_evidence_read(
     _scopes: ScopeCatalogue<'_>,
     payload: &Value,
 ) -> Result<PreparedCapability, ControlError> {
-    let input: EvidenceReadInput = decode_payload(payload)?;
+    let input: EvidenceReadInput = crate::call::parse(payload)?;
     Ok(PreparedCapability {
         dispatch: PreparedDispatch::Worker(Box::new(EvidenceReadInvocation { input })),
         // The bundle's own source scopes are rechecked inside the store, from
@@ -333,7 +332,7 @@ pub(super) fn prepare_chart_window(
     _scopes: ScopeCatalogue<'_>,
     payload: &Value,
 ) -> Result<PreparedCapability, ControlError> {
-    let input: ChartWindowInput = decode_payload(payload)?;
+    let input: ChartWindowInput = crate::call::parse(payload)?;
     let canonical_query = serde_json::to_value(&input.query)
         .map_err(|error| ControlError::invalid_request(format!("invalid chart query: {error}")))?;
     Ok(PreparedCapability {
@@ -349,7 +348,7 @@ pub(super) fn prepare_events_read(
     _scopes: ScopeCatalogue<'_>,
     payload: &Value,
 ) -> Result<PreparedCapability, ControlError> {
-    let input: EventsReadInput = decode_payload(payload)?;
+    let input: EventsReadInput = crate::call::parse(payload)?;
     if input.cursor.is_some() == input.start.is_some() {
         return Err(known_error(
             codes::CURSOR_INVALID,
@@ -371,7 +370,7 @@ pub(super) fn prepare_events_wait(
     _scopes: ScopeCatalogue<'_>,
     payload: &Value,
 ) -> Result<PreparedCapability, ControlError> {
-    let input: EventsWaitInput = decode_payload(payload)?;
+    let input: EventsWaitInput = crate::call::parse(payload)?;
     if input.cursor.is_some() == input.start.is_some() {
         return Err(known_error(
             codes::CURSOR_INVALID,
@@ -397,7 +396,7 @@ pub(super) fn prepare_diagnostics(
     _scopes: ScopeCatalogue<'_>,
     payload: &Value,
 ) -> Result<PreparedCapability, ControlError> {
-    let _: EmptyInput = decode_payload(payload)?;
+    let _: EmptyInput = crate::call::parse(payload)?;
     Ok(PreparedCapability {
         dispatch: PreparedDispatch::Ui(Box::new(SnapshotInvocation {
             scopes: vec![SnapshotScopeId::new("health.summary").expect("static scope ID is valid")],
@@ -413,7 +412,7 @@ pub(super) fn prepare_scene(
     _scopes: ScopeCatalogue<'_>,
     payload: &Value,
 ) -> Result<PreparedCapability, ControlError> {
-    let input: crate::wire::scene::SceneReadInput = decode_payload(payload)?;
+    let input: crate::wire::scene::SceneReadInput = crate::call::parse(payload)?;
     Ok(PreparedCapability {
         dispatch: PreparedDispatch::Ui(Box::new(SnapshotInvocation {
             window_id: input.window_id,
@@ -473,9 +472,4 @@ pub(super) fn bindings() -> [(CapabilityDescriptor, PrepareHandler); 9] {
             prepare_evidence_read,
         ),
     ]
-}
-
-fn decode_payload<T: for<'de> Deserialize<'de>>(payload: &Value) -> Result<T, ControlError> {
-    serde_json::from_value(payload.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))
 }

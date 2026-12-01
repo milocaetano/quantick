@@ -1,5 +1,5 @@
 //! Native mutation validation and dispatch over the existing indicator owner.
-use crate::call::answer;
+use crate::call::{answer, parse};
 use crate::indicator_host::{IndicatorControlHost, IndicatorRefusal, NativePort};
 use crate::tabs::JournalAccess;
 use crate::wire::native_indicator as wire;
@@ -77,8 +77,7 @@ fn edit_request<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input = serde_json::from_value(input.clone())
-        .map_err(|e| ControlError::invalid_request(e.to_string()))?;
+    let input = parse(input)?;
     let result = edit(&mut *host.indicators(), input)?;
     access.record_event(NewEvent::by(
         "indicator",
@@ -95,8 +94,7 @@ fn list_request<H: IndicatorControlHost + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input = serde_json::from_value(input.clone())
-        .map_err(|e| ControlError::invalid_request(e.to_string()))?;
+    let input = parse(input)?;
     let result = list(&mut *host.indicators(), input)?;
     answer(&result)
 }

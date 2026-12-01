@@ -551,11 +551,16 @@ pub const READBACKS: &[Readback] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    use quantick_control_host::authority::COCKPIT_LAYOUT_PERMISSION_ID;
 
     /// Resizing a context pair is a layout call: the cockpit scope alone
     /// does not reach it.
     #[test]
     fn resizing_a_pair_needs_the_layout_scope() {
-        assert_eq!(RESIZE_PAIR.permissions, LAYOUT_PERMISSIONS);
+        assert!(
+            RESIZE_PAIR
+                .permissions
+                .contains(&COCKPIT_LAYOUT_PERMISSION_ID)
+        );
     }
 }

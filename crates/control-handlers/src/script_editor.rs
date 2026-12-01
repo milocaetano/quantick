@@ -1,5 +1,5 @@
 //! Source editor dispatch over the indicator owner, with no app dependency.
-use crate::call::answer;
+use crate::call::{answer, parse};
 use crate::indicator_host::{IndicatorControlHost, IndicatorRefusal, ScriptEditorPort};
 use crate::tabs::JournalAccess;
 use crate::wire::script_editor::{
@@ -27,8 +27,7 @@ fn edit<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: EditorInput = serde_json::from_value(input.clone())
-        .map_err(|e| ControlError::invalid_request(e.to_string()))?;
+    let input: EditorInput = parse(input)?;
     let result = run(&mut *host.indicators(), input)?;
     access.record_event(NewEvent::by(
         "indicator",

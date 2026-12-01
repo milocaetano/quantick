@@ -49,17 +49,13 @@ fn answer<P: OpeningScalePort + ?Sized>(
     input: OpeningScaleInput,
 ) -> Result<Value, ControlError> {
     if input.target == OpeningScaleTarget::Candle && !pane.tick_flow_active()? {
-        return Err(invalid(
+        return Err(crate::invalid(
             "regional opening scale requires active tick FLOW bubbles",
         ));
     }
     let ignore = input.ignore_opening_burst_in_scale;
     let changed = pane.set_opening_scale(input.target, ignore)?;
     crate::call::answer(&input.result(changed))
-}
-
-fn invalid(error: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(error.to_string())
 }
 
 #[cfg(test)]
@@ -94,7 +90,7 @@ mod tests {
     fn call(pane: &mut Pane, target: &str, ignore: bool) -> Result<Value, ControlError> {
         let input = json!({"tab_id": "1", "pane_id": "0", "target": target,
             "ignore_opening_burst_in_scale": ignore});
-        answer(pane, serde_json::from_value(input).map_err(invalid)?)
+        answer(pane, serde_json::from_value(input).map_err(crate::invalid)?)
     }
 
     /// The candle target is refused before anything is kept unless tick FLOW

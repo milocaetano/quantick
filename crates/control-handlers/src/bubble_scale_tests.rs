@@ -113,19 +113,19 @@ fn size_set_refusals_name_the_precondition_and_the_step_that_meets_it() {
         assert!(!error.retryable, "{facts:?} {target}");
         assert_eq!(error.context.next_steps.len(), 1, "{facts:?} {target}");
     }
-    let declared: Vec<String> =
-        spec_descriptor::<BubbleScaleInput, BubbleScaleResult>(&BUBBLE_SCALE)
-            .preconditions
-            .iter()
-            .map(|declared| declared.id.as_str().to_owned())
-            .collect();
+    let descriptor = spec_descriptor::<BubbleScaleInput, BubbleScaleResult>(&BUBBLE_SCALE);
+    let declared: Vec<String> = descriptor
+        .preconditions
+        .iter()
+        .map(|declared| declared.id.as_str().to_owned())
+        .collect();
     assert_eq!(
         declared,
         [TICK_CHART_PRECONDITION, DISPLAY_ACTIVE_PRECONDITION],
         "the descriptor declares every precondition a refusal names"
     );
     assert_eq!(
-        spec_descriptor::<BubbleScaleInput, BubbleScaleResult>(&BUBBLE_SCALE).persistence,
+        descriptor.persistence,
         quantick_control::registry::EffectPersistence::Durable,
         "a size is saved with the pane's look"
     );

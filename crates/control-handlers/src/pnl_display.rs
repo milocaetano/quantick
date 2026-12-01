@@ -12,7 +12,6 @@
 //!
 //! Rate class: a human or an agent changing a preference. Never per trade.
 
-use crate::call::answer;
 use crate::trade::no_chart_open;
 use crate::wire::pnl_display::{
     PNL_DISPLAY, PNL_DISPLAY_EVENT_KIND, PnlDisplayResult, SetPnlDisplayInput,
@@ -58,11 +57,11 @@ fn pnl_display<H: PaperHost + ?Sized, A: NotifyAccess>(
         .ok_or_else(no_chart_open)?
         .account_mut();
     let Some(primary) = input.primary else {
-        return to_value(&describe(account, false));
+        return crate::call::answer(&describe(account, false));
     };
     if account.pnl_settings().chosen == Some(primary) {
         // The same mode again: nothing moves, nothing is saved or journaled.
-        return to_value(&describe(account, false));
+        return crate::call::answer(&describe(account, false));
     }
     account.set_pnl_primary(primary);
     paper.persist(SharedChange::RiskSettings);
@@ -70,14 +69,14 @@ fn pnl_display<H: PaperHost + ?Sized, A: NotifyAccess>(
         paper.active_desk().ok_or_else(no_chart_open)?.account(),
         true,
     );
-    let payload = json!({ "asked": value, "pnl_display": to_value(&result)? });
+    let payload = json!({ "asked": value, "pnl_display": crate::call::answer(&result)? });
     access.record_event(NewEvent::by(
         MODULE_ID,
         PNL_DISPLAY_EVENT_KIND,
         actor,
         payload,
     ));
-    to_value(&result)
+    crate::call::answer(&result)
 }
 
 /// A refusal a caller can branch on, listing the modes `primary` takes.
@@ -119,10 +118,6 @@ pub fn describe(account: &PaperAccount, changed: bool) -> PnlDisplayResult {
         money_source: money.map(|money| money.source.token().to_owned()),
         changed,
     }
-}
-
-fn to_value(result: &PnlDisplayResult) -> Result<Value, ControlError> {
-    answer(&result)
 }
 
 #[cfg(test)]

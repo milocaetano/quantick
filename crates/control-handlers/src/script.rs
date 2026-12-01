@@ -7,6 +7,7 @@
 //! parse "line 4, column 12: …" back out of prose cannot fix its own script
 //! reliably.
 use crate::annotate::AnnotateAccess;
+use crate::call::parse;
 use crate::indicator_host::IndicatorControlHost;
 use crate::tabs::JournalAccess;
 use crate::wire::script::{
@@ -50,8 +51,7 @@ where
     H: IndicatorControlHost + ?Sized,
     A: JournalAccess + AnnotateAccess,
 {
-    let input: AttachInput = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: AttachInput = parse(input)?;
     // Compile before touching the chart: the diagnostics are the point of
     // this capability, and a script that cannot run never becomes a slot the
     // trader has to clean up.
@@ -90,8 +90,7 @@ where
     H: IndicatorControlHost + ?Sized,
     A: JournalAccess + AnnotateAccess,
 {
-    let input: DetachInput = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: DetachInput = parse(input)?;
     let detached = host
         .indicators()
         .detach_operator_script(input.slot_id.get())?;

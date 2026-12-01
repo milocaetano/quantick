@@ -15,6 +15,7 @@
 //! descriptor, and the answer is the whole reason the trader is offered a
 //! choice at all.
 
+use crate::call::parse;
 use crate::wire::recovery::{
     RECONNECT, RECONNECT_CAPABILITY_ID, RECOVERY_MODULE_ID, RELOAD, RELOAD_CAPABILITY_ID,
     RELOAD_EVENT_KIND, RecoveryInput, RecoveryResult,
@@ -112,8 +113,7 @@ fn recover<H: MarketTabHost + ?Sized>(
     input: &Value,
     recovery: Recovery,
 ) -> Result<RecoveryResult, ControlError> {
-    let input: RecoveryInput = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: RecoveryInput = parse(input)?;
     let index = tab_index(app, input.tab_id)?;
     let tab_id = app.tab_id_at(index);
     // Asked of the tab rather than inferred from one of its fields, and

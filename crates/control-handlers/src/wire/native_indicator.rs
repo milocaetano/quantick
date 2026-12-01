@@ -497,7 +497,13 @@ mod tests {
     }
     #[test]
     fn new_native_contracts_are_valid_and_require_retry_keys() {
-        assert_eq!(EDIT.posture.idempotency, IdempotencyPolicy::Required);
+        let edit =
+            quantick_control_host::authority::spec_descriptor::<EditInput, EditResult>(&EDIT);
+        assert_eq!(edit.idempotency, IdempotencyPolicy::Required);
+        assert!(
+            quantick_control_host::authority::spec_descriptor::<ListInput, ListResult>(&LIST)
+                .read_only
+        );
         assert!(serde_json::from_value::<EditInput>(serde_json::json!({"target":{"tab_id":"0","pane_id":"0"},"operation":{"action":"remove","slot_id":"0","extra":true}})).is_err());
     }
 }

@@ -145,6 +145,7 @@ pub const fn notification(
         pagination: None,
     }
 }
+
 pub const NOTIFY_TEST: &str = "an_interrupted_notification_is_resolved_by_its_readback";
 /// How a client reconciles an interrupted notification.
 ///

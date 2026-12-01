@@ -45,10 +45,10 @@ fn apply<H: PaneBubblesPort + ?Sized, A>(
     let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;
     // A whole look brings its spheres by the rule tick.set asks.
     let spheres = pane.tick_sphere_pane().may_choose();
-    let owner = pane.bubble_look().ok_or_else(|| invalid(NO_VIEW))?;
+    let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
     let changed = owner
         .wear_preset(&input.preset, spheres, &theme)
-        .map_err(invalid)?;
+        .map_err(crate::invalid)?;
     answer(input.tab_id, input.pane_id, changed, owner)
 }
 
@@ -60,7 +60,7 @@ fn reset<H: PaneBubblesPort + ?Sized, A>(
 ) -> Result<Value, ControlError> {
     let input: ResetInput = parse(input)?;
     let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;
-    let owner = pane.bubble_look().ok_or_else(|| invalid(NO_VIEW))?;
+    let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
     let changed = owner.restore_factory_look();
     answer(input.tab_id, input.pane_id, changed, owner)
 }
@@ -73,8 +73,8 @@ fn list<H: PaneBubblesPort + ?Sized, A>(
 ) -> Result<Value, ControlError> {
     let input: ListInput = parse(input)?;
     let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;
-    let owner = pane.bubble_look().ok_or_else(|| invalid(NO_VIEW))?;
-    crate::call::answer(&owner.presets_page(&input).map_err(invalid)?)
+    let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
+    crate::call::answer(&owner.presets_page(&input).map_err(crate::invalid)?)
 }
 
 /// What a whole look worn on the pane `(tab_id, pane_id)` answers.
@@ -136,10 +136,6 @@ fn answer<T>(
     ))
 }
 
-fn invalid(error: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(error.to_string())
-}
-
 /// The chart-only selector: the rule reads the pane's facts, and the pane's
 /// view wears what it admitted. The policy stays here.
 pub fn register_tick<H: PaneBubblesPort + ?Sized, A>(
@@ -164,8 +160,8 @@ fn tick<H: PaneBubblesPort + ?Sized, A>(
     let tuning = tick_tuning(&input)?;
     let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;
     pane.tick_sphere_pane().admit(preset)?;
-    let owner = pane.bubble_look().ok_or_else(|| invalid(NO_VIEW))?;
-    let changed = owner.wear_tick(preset, tuning).map_err(invalid)?;
+    let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
+    let changed = owner.wear_tick(preset, tuning).map_err(crate::invalid)?;
     let worn = owner.look_config().volume_dots.tick_bubbles;
     crate::call::answer(&crate::wire::tick_bubbles::TickBubblesResult {
         tab_id: input.tab_id,
@@ -191,7 +187,7 @@ fn tick_tuning(
                 .ok()
                 .filter(|opacity| OPACITY_RANGE.contains(opacity))
                 .ok_or_else(|| {
-                    invalid(format!(
+                    crate::invalid(format!(
                         "opacity must be a decimal from {} to {}",
                         OPACITY_RANGE.start(),
                         OPACITY_RANGE.end()
@@ -204,7 +200,7 @@ fn tick_tuning(
         opacity,
     };
     if input.preset.is_none() && tuning != TickTuning::default() {
-        return Err(invalid(SphereRefusal::NoNamedPreset.reason()));
+        return Err(crate::invalid(SphereRefusal::NoNamedPreset.reason()));
     }
     Ok(tuning)
 }
