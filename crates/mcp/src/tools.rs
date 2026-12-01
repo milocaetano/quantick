@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use quantick_control::error::{ControlError, codes};
 use quantick_control::id::{ErrorCode, IdempotencyKey, InstanceId};
 use quantick_control::limits::CONTROL_IDEMPOTENCY_KEY_MAX_BYTES;
+use quantick_control::wire::ResponseOutcome;
 use serde_json::{Map, Value, json};
 
 use crate::{
@@ -208,7 +209,7 @@ pub fn tools_with_sensitive_edits(profile_ceiling: &str, allow_sensitive_edits: 
         Tool {
             name: DESCRIBE.to_owned(),
             title: "Describe the running Quantick instance".to_owned(),
-            description: "Without instance_id: list the live Quantick instances this adapter can reach (empty, with a next step, when none is running — the adapter never starts one). With instance_id: describe that instance — application version, negotiated protocol, effective profile and scopes, registered modules, capabilities with their availability, snapshot scopes and limits. Call this first.".to_owned(),
+            description: "Without instance_id: list the live Quantick instances this adapter can reach (empty, with a next step, when none is running — the adapter never starts one). With instance_id: an index of it — version, protocol, profile, scopes, limits, module IDs, capability and snapshot scope IDs, availability when not available. Call this first; a capability_id search gives schemas.".to_owned(),
             input_schema: instance_only_schema(),
             output_schema: Some(describe_output_schema()),
             annotations: ToolAnnotations::observer_read("Describe"),
@@ -449,7 +450,20 @@ pub fn call(
                 )),
                 Err(error) => Ok(ToolResult::control_error(&error)),
             },
-            Some(id) => forward(link, Some(&id), DESCRIBE_CAPABILITY, json!({})),
+            Some(id) => match link.invoke(
+                Some(&id),
+                DESCRIBE_CAPABILITY,
+                FIRST_CAPABILITY_VERSION,
+                json!({}),
+            ) {
+                Ok(mut response) => {
+                    if let ResponseOutcome::Success { result } = &mut response.outcome {
+                        *result = describe_index(result);
+                    }
+                    Ok(result_of(response, None))
+                }
+                Err(error) => Ok(ToolResult::control_error(&error)),
+            },
         },
         GET_SNAPSHOT => forward(
             link,
@@ -661,7 +675,7 @@ fn result_of(
     answered_version: Option<u32>,
 ) -> ToolResult {
     match response.outcome {
-        quantick_control::wire::ResponseOutcome::Success { result } => {
+        ResponseOutcome::Success { result } => {
             let mut envelope = json!({
                 "instance_id": response.instance_id,
                 "capture_revision": response.capture_revision,
@@ -674,9 +688,7 @@ fn result_of(
             }
             ToolResult::structured(envelope)
         }
-        quantick_control::wire::ResponseOutcome::Failure { error } => {
-            ToolResult::control_error(&error)
-        }
+        ResponseOutcome::Failure { error } => ToolResult::control_error(&error),
     }
 }
 
@@ -741,24 +753,22 @@ fn search(
                 .iter()
                 .filter(|capability| matches(capability, &["id", "title", "description", "module"]))
                 .map(|capability| {
-                    let mut summary = Map::new();
-                    for field in [
-                        "id",
-                        "version",
-                        "title",
-                        "description",
-                        "module",
-                        "effect",
-                        "read_only",
-                        "availability",
-                        "required_permissions",
-                        "pagination",
-                    ] {
-                        if let Some(value) = capability.get(field) {
-                            summary.insert(field.to_owned(), value.clone());
-                        }
-                    }
-                    Value::Object(summary)
+                    // The description is matched, not repeated: the exact
+                    // lookup by capability_id carries it.
+                    Value::Object(picked(
+                        capability,
+                        &[
+                            "id",
+                            "version",
+                            "title",
+                            "module",
+                            "effect",
+                            "read_only",
+                            "availability",
+                            "required_permissions",
+                            "pagination",
+                        ],
+                    ))
                 })
                 .collect::<Vec<_>>()
         })
@@ -773,21 +783,18 @@ fn search(
                 .map(|scope| {
                     // The describe document carries each scope's whole
                     // schema; the search names the scope and leaves the
-                    // document to `quantick_describe`.
-                    let mut summary = Map::new();
-                    for field in [
-                        "id",
-                        "module_id",
-                        "title",
-                        "description",
-                        "schema_version",
-                        "required_permissions",
-                    ] {
-                        if let Some(value) = scope.get(field) {
-                            summary.insert(field.to_owned(), value.clone());
-                        }
-                    }
-                    Value::Object(summary)
+                    // document to `quantick_invoke` on `control.describe`.
+                    Value::Object(picked(
+                        scope,
+                        &[
+                            "id",
+                            "module_id",
+                            "title",
+                            "description",
+                            "schema_version",
+                            "required_permissions",
+                        ],
+                    ))
                 })
                 .collect::<Vec<_>>()
         })
@@ -802,7 +809,7 @@ fn search(
 }
 
 /// The exact-ID mode of `quantick_search_capabilities`: one registry row, as
-/// `quantick_describe` lists it, beside the connection's effective scopes.
+/// `control.describe` registers it, beside the connection's effective scopes.
 /// The row keeps `availability` (runtime readiness) and
 /// `required_permissions` (the static grant) as the registry states them;
 /// nothing here folds them into one verdict, since the gateway may also
@@ -878,13 +885,59 @@ fn described(
         )
         .map_err(|error| ToolResult::control_error(&error))?;
     match response.outcome {
-        quantick_control::wire::ResponseOutcome::Success { result } => {
-            Ok((response.instance_id, result))
-        }
-        quantick_control::wire::ResponseOutcome::Failure { error } => {
-            Err(ToolResult::control_error(&error))
-        }
+        ResponseOutcome::Success { result } => Ok((response.instance_id, result)),
+        ResponseOutcome::Failure { error } => Err(ToolResult::control_error(&error)),
     }
+}
+
+/// What `quantick_describe` answers for one instance: an index of its
+/// `control.describe` document, read before every task, so it carries IDs and
+/// state and none of the per-capability prose or schemas — those cost a model
+/// context on every describe and are one `capability_id` lookup away. The full
+/// document stays reachable unchanged through `quantick_invoke`.
+fn describe_index(document: &Value) -> Value {
+    let rows = |key: &str| {
+        document
+            .get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+    };
+    let mut index = picked(
+        document,
+        &[
+            "application_version",
+            "application_commit",
+            "protocol_version",
+            "effective_profile",
+            "effective_scopes",
+            "effective_limits",
+        ],
+    );
+    let module_ids = rows("modules").filter_map(|module| module.get("id").cloned());
+    index.insert("module_ids".to_owned(), module_ids.collect());
+    let capabilities = rows(DESCRIBED_CAPABILITIES_KEY).map(|capability| {
+        let mut row = picked(capability, &["id", "version", "title", "effect"]);
+        if let Some(availability) = capability.get("availability")
+            && availability.get("status").and_then(Value::as_str) != Some("available")
+        {
+            row.insert("availability".to_owned(), availability.clone());
+        }
+        Value::Object(row)
+    });
+    index.insert("capabilities".to_owned(), capabilities.collect());
+    let scopes = rows("snapshot_scopes")
+        .map(|scope| Value::Object(picked(scope, &["id", "title", "required_permissions"])));
+    index.insert("snapshot_scopes".to_owned(), scopes.collect());
+    Value::Object(index)
+}
+
+/// The named fields `source` carries, in that order; absent ones are skipped.
+fn picked(source: &Value, fields: &[&str]) -> Map<String, Value> {
+    fields
+        .iter()
+        .filter_map(|field| Some(((*field).to_owned(), source.get(*field)?.clone())))
+        .collect()
 }
 
 /// The describe document's keys the version resolution reads. Named once so
@@ -1046,15 +1099,10 @@ fn invoke_schema() -> Value {
 }
 
 /// The `quantick_describe` output: either the instance list (no ID given) or
-/// the instance's describe result.
+/// the instance's [`describe_index`], whose identifiers and states keep the
+/// contract's definitions.
 fn describe_output_schema() -> Value {
-    let describe = parse_schema(DESCRIBE_RESULT_SCHEMA);
-    let mut definitions = definitions_of(&describe);
-    let mut described = describe;
-    if let Some(object) = described.as_object_mut() {
-        object.remove("$defs");
-        object.remove("$schema");
-    }
+    let mut definitions = definitions_of(&parse_schema(DESCRIBE_RESULT_SCHEMA));
     definitions.insert(
         "InstanceList".to_owned(),
         json!({
@@ -1080,12 +1128,51 @@ fn describe_output_schema() -> Value {
             "required": ["instances", "issues", "next_steps"]
         }),
     );
-    definitions.insert("DescribeResult".to_owned(), described);
-    // The capability response wraps the describe result like every other
-    // forwarded capability result does; the error branch is the same.
+    let id_list = |definition: &str| json!({ "type": "array", "items": { "$ref": format!("#/$defs/{definition}") } });
+    definitions.insert(
+        "DescribeIndex".to_owned(),
+        json!({
+            "type": "object",
+            "properties": {
+                "application_version": { "type": "string" },
+                "application_commit": { "type": "string" },
+                "protocol_version": { "type": "integer", "minimum": 0 },
+                "effective_profile": { "$ref": "#/$defs/ProfileId" },
+                "effective_scopes": id_list("PermissionId"),
+                "effective_limits": { "$ref": "#/$defs/ProtocolLimits" },
+                "module_ids": id_list("ModuleId"),
+                "capabilities": { "type": "array", "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": { "$ref": "#/$defs/CapabilityId" },
+                        "version": { "type": "integer", "minimum": 1 },
+                        "title": { "type": "string" },
+                        "effect": { "$ref": "#/$defs/EffectId" },
+                        "availability": { "$ref": "#/$defs/Availability", "description": "Present only when the capability is not available." }
+                    },
+                    "required": ["id", "version", "title", "effect"],
+                    "additionalProperties": false
+                } },
+                "snapshot_scopes": { "type": "array", "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": { "$ref": "#/$defs/SnapshotScopeId" },
+                        "title": { "type": "string" },
+                        "required_permissions": id_list("PermissionId")
+                    },
+                    "required": ["id", "title", "required_permissions"],
+                    "additionalProperties": false
+                } }
+            },
+            "required": ["application_version", "application_commit", "protocol_version", "effective_profile", "effective_scopes", "effective_limits", "module_ids", "capabilities", "snapshot_scopes"],
+            "additionalProperties": false
+        }),
+    );
+    // The capability response wraps the index like every other forwarded
+    // capability result does; the error branch is the same.
     definitions.insert(
         "CapabilityResponse".to_owned(),
-        response_wrapper_schema(json!({ "$ref": "#/$defs/DescribeResult" })),
+        response_wrapper_schema(json!({ "$ref": "#/$defs/DescribeIndex" })),
     );
     add_error_branch(&mut definitions);
     json!({
@@ -1249,8 +1336,7 @@ mod tests {
         let response = link
             .invoke(Some(&id), DESCRIBE_CAPABILITY, 1, json!({}))
             .unwrap();
-        let quantick_control::wire::ResponseOutcome::Success { result, .. } = response.outcome
-        else {
+        let ResponseOutcome::Success { result, .. } = response.outcome else {
             panic!("the fake describes itself");
         };
         let scopes = result["snapshot_scopes"].as_array().expect("scopes");
@@ -1543,11 +1629,11 @@ mod tests {
                 if self.by_transport {
                     return Err(busy);
                 }
-                quantick_control::wire::ResponseOutcome::Failure { error: busy }
+                ResponseOutcome::Failure { error: busy }
             } else {
                 self.invoked
                     .push((capability_id.to_owned(), capability_version));
-                quantick_control::wire::ResponseOutcome::Success { result: json!({}) }
+                ResponseOutcome::Success { result: json!({}) }
             };
             Ok(quantick_control::wire::ResponseEnvelope {
                 protocol_version: 1,
@@ -1688,8 +1774,8 @@ mod cockpit_ceiling_tests {
             let described = structured(
                 call(
                     &mut link,
-                    DESCRIBE,
-                    json!({ "instance_id": id.to_string() }),
+                    INVOKE,
+                    json!({ "instance_id": id.to_string(), "capability_id": DESCRIBE_CAPABILITY }),
                 )
                 .unwrap(),
             );
@@ -1706,6 +1792,83 @@ mod cockpit_ceiling_tests {
             );
             assert_eq!(found["instance_id"], json!(id), "version {version:?}");
         }
+    }
+
+    fn described_index(link: &mut crate::fake::FakeLink) -> Value {
+        let id = InstanceId::from_bytes([6; 16]);
+        structured(call(link, DESCRIBE, json!({ "instance_id": id.to_string() })).unwrap())
+    }
+
+    /// The committed catalog is the whole registry the application publishes:
+    /// its index names each registered version once and repeats none of the
+    /// prose or schemas a `capability_id` lookup carries.
+    #[test]
+    fn the_describe_index_lists_each_registered_version_once_without_prose_or_schemas() {
+        let published: Value = serde_json::from_str(include_str!(
+            "../../../schemas/control/observer-capability-catalog-v1.json"
+        ))
+        .expect("the catalog parses");
+        let mut link = catalog();
+        link.describe = Some(published.clone());
+        let index = described_index(&mut link);
+        let rows = index["result"]["capabilities"].as_array().expect("rows");
+        let key = |row: &Value| format!("{}@{}", row["id"], row["version"]);
+        let registered = published["capabilities"].as_array().expect("registry");
+        assert_eq!(rows.len(), registered.len());
+        for capability in registered {
+            let listed = rows
+                .iter()
+                .filter(|row| key(row) == key(capability))
+                .count();
+            assert_eq!(listed, 1, "{} is listed {listed} times", key(capability));
+        }
+        let scopes = index["result"]["snapshot_scopes"]
+            .as_array()
+            .expect("scopes");
+        assert_eq!(
+            scopes.len(),
+            published["snapshot_scopes"].as_array().unwrap().len()
+        );
+        for row in rows.iter().chain(scopes) {
+            assert_eq!(
+                row.as_object()
+                    .unwrap()
+                    .keys()
+                    .filter(|key| {
+                        ["input_schema", "output_schema", "description", "schema"]
+                            .contains(&key.as_str())
+                    })
+                    .count(),
+                0,
+                "{row} repeats what the lookup carries"
+            );
+        }
+        assert_eq!(
+            index["result"]["module_ids"].as_array().unwrap().len(),
+            published["modules"].as_array().unwrap().len()
+        );
+    }
+
+    /// Availability is listed only when it is news, and the index is what the
+    /// published output schema promises.
+    #[test]
+    fn the_describe_index_carries_only_unavailable_states_and_matches_its_schema() {
+        let mut link = catalog();
+        link.extra_capabilities[0]["effect"] = json!("observe");
+        let index = described_index(&mut link);
+        let rows = index["result"]["capabilities"].as_array().expect("rows");
+        assert_eq!(
+            rows[2],
+            json!({
+                "id": CHART_WINDOW_CAPABILITY, "version": 2, "title": "Chart window v2", "effect": "observe",
+                "availability": { "status": "unavailable", "reason_code": "chart.no_pane" }
+            })
+        );
+        assert!(rows[0].get("availability").is_none(), "{}", rows[0]);
+        assert_eq!(index["result"]["module_ids"], json!(["control", "chart"]));
+        assert_eq!(index["instance_id"], json!(InstanceId::from_bytes([6; 16])));
+        quantick_control::schema::validate_instance(&describe_output_schema(), &index)
+            .unwrap_or_else(|problem| panic!("the index breaks its schema: {problem}"));
     }
 
     #[test]
