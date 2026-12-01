@@ -1,22 +1,23 @@
 //! Chart settings decisions shared by the desktop and other adapters, and
 //! `chart.settings.set`, which reaches the same owner the double click, the
 //! toolbar and the menus reach ([`crate::chart::ChartPort::apply_chart_settings`]).
+use crate::call::{answer, parse};
 use crate::wire::chart::MODULE_ID;
 use crate::wire::chart_settings::{
-    CHART_SETTINGS_EVENT_KIND, ChartSettingsInput, ChartSettingsResult, ChartSettingsTab,
-    ChartSettingsTarget, descriptor, style_wire,
+    CHART_SETTINGS, CHART_SETTINGS_EVENT_KIND, ChartSettingsInput, ChartSettingsResult,
+    ChartSettingsTab, ChartSettingsTarget, style_wire,
 };
 use quantick_chart::pane_style::{StyleEditor, StyleSurface, StyleTarget};
 use quantick_chart::style::{CandlePreset, ChartStyle};
 use quantick_control::error::{ControlError, codes};
 use quantick_control::wire::{ActorContext, WireU64};
 use quantick_control::{id::ErrorCode, registry::RegistryError};
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
-use crate::dock::ActionDock;
-use crate::invalid;
+use quantick_control_host::actions::ActionRegistry;
 use quantick_stores::candle_presets::PresetError;
 use quantick_stores::candle_settings::CandleSettings;
 use quantick_stores::chart_style::StyleFile;
@@ -233,10 +234,13 @@ pub trait ChartStylePort {
 ///
 /// # Errors
 /// A capability already docked.
-pub fn register<D: ActionDock<H, A>, H: ChartStylePort + ?Sized, A: JournalAccess>(
-    registry: &mut D,
+pub fn register<H: ChartStylePort + ?Sized, A: JournalAccess>(
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(descriptor(), set)
+    registry.register(
+        spec_descriptor::<ChartSettingsInput, ChartSettingsResult>(&CHART_SETTINGS),
+        set,
+    )
 }
 
 fn set<H: ChartStylePort + ?Sized, A: JournalAccess>(
@@ -245,7 +249,7 @@ fn set<H: ChartStylePort + ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: ChartSettingsInput = serde_json::from_value(input.clone()).map_err(invalid)?;
+    let input: ChartSettingsInput = parse(&input)?;
     let result = host.apply_chart_settings(input).map_err(preset_error)?;
     let payload = json!({ "chart_settings": result });
     access.record_event(NewEvent::by(
@@ -254,7 +258,7 @@ fn set<H: ChartStylePort + ?Sized, A: JournalAccess>(
         actor,
         payload,
     ));
-    serde_json::to_value(result).map_err(invalid)
+    answer(&result)
 }
 
 /// A refusal is the caller's to fix; a failed write is the disk's, nothing

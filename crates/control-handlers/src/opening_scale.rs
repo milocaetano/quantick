@@ -3,9 +3,13 @@
 //! an order-flow view — lives here; the port reads that fact and keeps the
 //! preference.
 use crate::addressed_pane::AddressedPanePort;
-use crate::dock::ActionDock;
-use crate::wire::opening_scale::{OpeningScaleInput, OpeningScaleTarget, descriptor};
+use crate::call::parse;
+use crate::wire::opening_scale::{
+    OPENING_SCALE, OpeningScaleInput, OpeningScaleResult, OpeningScaleTarget,
+};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use serde_json::Value;
 
 /// The opening-scale capability's narrow port on the pane.
@@ -21,10 +25,13 @@ pub trait OpeningScalePort {
     ) -> Result<bool, ControlError>;
 }
 
-pub fn register<D: ActionDock<H, A>, H: AddressedPanePort<Pane: OpeningScalePort> + ?Sized, A>(
-    registry: &mut D,
+pub fn register<H: AddressedPanePort<Pane: OpeningScalePort> + ?Sized, A>(
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(descriptor(), set)
+    registry.register(
+        spec_descriptor::<OpeningScaleInput, OpeningScaleResult>(&OPENING_SCALE),
+        set,
+    )
 }
 
 fn set<H: AddressedPanePort<Pane: OpeningScalePort> + ?Sized, A>(
@@ -33,7 +40,7 @@ fn set<H: AddressedPanePort<Pane: OpeningScalePort> + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: OpeningScaleInput = serde_json::from_value(input.clone()).map_err(invalid)?;
+    let input: OpeningScaleInput = parse(&input)?;
     answer(host.addressed_pane(input.tab_id, input.pane_id)?, input)
 }
 
@@ -48,7 +55,7 @@ fn answer<P: OpeningScalePort + ?Sized>(
     }
     let ignore = input.ignore_opening_burst_in_scale;
     let changed = pane.set_opening_scale(input.target, ignore)?;
-    serde_json::to_value(input.result(changed)).map_err(invalid)
+    crate::call::answer(&input.result(changed))
 }
 
 fn invalid(error: impl std::fmt::Display) -> ControlError {
@@ -113,7 +120,7 @@ mod tests {
     #[test]
     fn no_target_means_the_tape_and_the_answer_echoes_the_preference() {
         assert_eq!(
-            descriptor().persistence,
+            spec_descriptor::<OpeningScaleInput, OpeningScaleResult>(&OPENING_SCALE).persistence,
             quantick_control::registry::EffectPersistence::Durable
         );
         let mut pane = Pane::default();

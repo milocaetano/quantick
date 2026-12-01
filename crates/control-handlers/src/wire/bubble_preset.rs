@@ -1,11 +1,7 @@
 //! Whole bubble looks, shared with the Bubbles settings picker.
-use quantick_control::{
-    registry::{CapabilityDescriptor, EffectPersistence, IdempotencyPolicy},
-    wire::WireU64,
-};
-use quantick_control_host::authority::{
-    ORDERFLOW_BUBBLES_SCOPE_ID, ORDERFLOW_MODULE_ID, ReadSpec, read_descriptor,
-};
+use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, READ, Spec};
+use quantick_control_host::authority::{ORDERFLOW_BUBBLES_SCOPE_ID, ORDERFLOW_MODULE_ID};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -164,43 +160,45 @@ pub fn page(
     })
 }
 
-pub fn apply_descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<ApplyInput, ApplyResult>(
-        BUBBLE_PRESET_CAPABILITY_ID,
-        ORDERFLOW_MODULE_ID,
-        "Apply whole bubble preset",
-        "Applies or reapplies an exact named whole look through the Bubbles picker owner. Discover names with orderflow.bubbles.presets.list. Preset tape navigation and appearance are applied; layer visibility is preserved. Changes follow the asset save switch, including session-only changes when off. Read selection and effective policies in orderflow.bubbles; tick-only selection remains independent.",
+pub const BUBBLE_PRESET_APPLY: Spec = Spec {
+    id: BUBBLE_PRESET_CAPABILITY_ID,
+    module: ORDERFLOW_MODULE_ID,
+    title: "Apply whole bubble preset",
+    description: "Applies or reapplies an exact named whole look through the Bubbles picker owner. Discover names with orderflow.bubbles.presets.list. Preset tape navigation and appearance are applied; layer visibility is preserved. Changes follow the asset save switch, including session-only changes when off. Read selection and effective policies in orderflow.bubbles; tick-only selection remains independent.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Stable tab/pane IDs and exact preset names are checked before mutation. Same-name drift is corrected; identical selection and configuration are a no-op. Keyed retries replay the first answer.",
-    );
-    descriptor.persistence = EffectPersistence::Durable;
-    descriptor
-}
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 
-pub fn reset_descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<ResetInput, ApplyResult>(
-        BUBBLE_RESET_CAPABILITY_ID,
-        ORDERFLOW_MODULE_ID,
-        "Reset bubble look to the asset's factory preset",
-        "Does what the Bubbles settings button reset bubble visuals does: puts back the look a fresh open of the pane's asset shows, tick spheres included. That is the preset the feed config declares for the asset as the shipped presets hold it (never the operator's edited copy of that name); without a shipped declared preset, the look the operator's presets open the asset on. Only the look, the native tape it sets included: the pane's tape-only view stays. A pane with no asset gets the code defaults and an empty preset; otherwise preset names the look worn. Changes follow the asset save switch. Read selection and effective policies in orderflow.bubbles.",
+pub const BUBBLE_RESET: Spec = Spec {
+    id: BUBBLE_RESET_CAPABILITY_ID,
+    module: ORDERFLOW_MODULE_ID,
+    title: "Reset bubble look to the asset's factory preset",
+    description: "Does what the Bubbles settings button reset bubble visuals does: puts back the look a fresh open of the pane's asset shows, tick spheres included. That is the preset the feed config declares for the asset as the shipped presets hold it (never the operator's edited copy of that name); without a shipped declared preset, the look the operator's presets open the asset on. Only the look, the native tape it sets included: the pane's tape-only view stays. A pane with no asset gets the code defaults and an empty preset; otherwise preset names the look worn. Changes follow the asset save switch. Read selection and effective policies in orderflow.bubbles.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Stable tab/pane IDs are checked before mutation. A pane already on its factory look is a no-op answering changed false. Keyed retries replay the first answer.",
-    );
-    descriptor.persistence = EffectPersistence::Durable;
-    descriptor
-}
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 
-pub fn list_descriptor() -> CapabilityDescriptor {
-    read_descriptor::<ListInput, ListResult>(&ReadSpec {
-        id: BUBBLE_PRESETS_LIST_CAPABILITY_ID,
-        module: ORDERFLOW_MODULE_ID,
-        title: "List whole bubble presets",
-        description: "Lists 1..64 exact whole-look names in picker order for a pane, with selected name, total and next_offset. Offset starts at zero. Reloading presets may change the order; restart pagination after a reload. This read does not apply or save anything.",
-        permissions: &["observe", "observe.orderflow"],
-        pagination: Some((
-            quantick_control::cursor::PaginationConsistency::RevisionLocked,
-            MAX_PRESETS,
-        )),
-    })
-}
+pub const BUBBLE_PRESETS_LIST: Spec = Spec {
+    id: BUBBLE_PRESETS_LIST_CAPABILITY_ID,
+    module: ORDERFLOW_MODULE_ID,
+    title: "List whole bubble presets",
+    description: "Lists 1..64 exact whole-look names in picker order for a pane, with selected name, total and next_offset. Offset starts at zero. Reloading presets may change the order; restart pagination after a reload. This read does not apply or save anything.",
+    permissions: &["observe", "observe.orderflow"],
+    stale_input_safety: None,
+    posture: READ,
+    pagination: Some((
+        quantick_control::cursor::PaginationConsistency::RevisionLocked,
+        MAX_PRESETS,
+    )),
+};
 
 pub const READBACKS: &[crate::wire::readback::Readback] = &[
     crate::wire::readback::snapshot(

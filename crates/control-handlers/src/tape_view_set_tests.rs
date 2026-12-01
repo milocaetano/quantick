@@ -2,6 +2,8 @@
 //! call keeps nothing.
 
 use super::*;
+use crate::wire::tape_view_set::TapeViewSetResult;
+use quantick_control_host::authority::spec_descriptor;
 use serde_json::json;
 
 struct Pane {
@@ -32,7 +34,7 @@ fn pane(view: TapeView) -> Pane {
 
 fn call(pane: &mut Pane, view: Value) -> Result<Value, ControlError> {
     let input = json!({"tab_id": "1", "pane_id": "0", "view": view});
-    answer(pane, serde_json::from_value(input).map_err(invalid)?)
+    answer(pane, serde_json::from_value(input).map_err(crate::invalid)?)
 }
 
 const VIEWS: [(&str, TapeView); 3] = [
@@ -55,7 +57,11 @@ fn a_view_is_allowed_from_any_view_and_idempotent() {
             assert_eq!(again["changed"], false);
         }
     }
-    assert!(descriptor().preconditions.is_empty());
+    assert!(
+        spec_descriptor::<TapeViewSetInput, TapeViewSetResult>(&TAPE_VIEW_SET)
+            .preconditions
+            .is_empty()
+    );
 }
 
 /// Malformed input and a pane without a view are refused and keep nothing.

@@ -1,4 +1,5 @@
 //! C0: alternate surface, control host and library share the docked contracts.
+use quantick_control_host::authority::spec_descriptor;
 use std::collections::BTreeMap;
 use std::time::Instant;
 
@@ -154,7 +155,10 @@ fn actor() -> ActorContext {
 #[test]
 fn script_library_extension_contract() {
     let mut registry: ActionRegistry<FakeEditor, ()> = ActionRegistry::new();
-    let mut descriptor = quantick_control_handlers::wire::indicator_picker::descriptor();
+    let mut descriptor = spec_descriptor::<
+        quantick_control_handlers::wire::indicator_picker::PickerInput,
+        quantick_control_handlers::wire::indicator_picker::PickerResult,
+    >(&quantick_control_handlers::wire::indicator_picker::PICKER);
     descriptor.id = quantick_control::id::CapabilityId::new("indicator.fake_editor").unwrap();
     descriptor.input_schema = quantick_control::schema::generated_schema::<Value>();
     descriptor.output_schema = quantick_control::schema::generated_schema::<Value>();

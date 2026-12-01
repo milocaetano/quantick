@@ -1,7 +1,7 @@
 //! Appearance decisions and errors over a headless store port.
-use crate::dock::{ActionDock, ProjectionDock};
+use crate::call::answer;
 use crate::wire::appearance::{
-    AppearanceSnapshot, ApplyInput, ApplyResult, MODULE_ID, SCOPE_ID, descriptor,
+    APPEARANCE, AppearanceSnapshot, ApplyInput, ApplyResult, MODULE_ID, SCOPE_ID,
 };
 use quantick_control::{
     error::ControlError,
@@ -9,7 +9,9 @@ use quantick_control::{
     registry::{ModuleDescriptor, RegistryError},
     wire::{ActorContext, WireU64},
 };
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::projection::{CaptureContext, ProjectionRegistryError};
+use quantick_control_host::{actions::ActionRegistry, projection::ProjectionRegistry};
 use quantick_stores::appearance::{AppearanceError, AppearanceStore};
 use serde_json::{Value, json};
 
@@ -20,13 +22,16 @@ pub trait AppearancePort {
     fn publish_appearance(&mut self);
 }
 
-pub fn register_actions<D: ActionDock<H, A>, H: AppearancePort + ?Sized, A>(
-    registry: &mut D,
+pub fn register_actions<H: AppearancePort + ?Sized, A>(
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register_outside_replay(descriptor(), apply)
+    registry.register_outside_replay(
+        spec_descriptor::<ApplyInput, ApplyResult>(&APPEARANCE),
+        apply,
+    )
 }
-pub fn register<D: ProjectionDock<H>, H: AppearancePort + ?Sized + 'static>(
-    registry: &mut D,
+pub fn register<H: AppearancePort + ?Sized + 'static>(
+    registry: &mut ProjectionRegistry<H>,
 ) -> Result<(), ProjectionRegistryError> {
     let module = ModuleId::new(MODULE_ID).expect("static module");
     registry.register_module(
@@ -74,11 +79,10 @@ fn apply<H: AppearancePort + ?Sized, A>(
     let before = host.appearance_store().revision();
     apply_input(host, input)?;
     host.publish_appearance();
-    serde_json::to_value(ApplyResult {
+    answer(&ApplyResult {
         changed: host.appearance_store().revision() != before,
         state: snapshot(host),
     })
-    .map_err(|error| ControlError::invalid_request(error.to_string()))
 }
 pub fn apply_input<H: AppearancePort + ?Sized>(
     host: &mut H,

@@ -4,9 +4,8 @@
 //! capped; its total says how many there were.
 use crate::wire::native_indicator::Value;
 use quantick_control::annotation::AnnotationBand;
-use quantick_control::registry::CapabilityDescriptor;
 use quantick_control::wire::{CanonicalDecimal, WireU64};
-use quantick_control_host::authority::{ReadSpec, read_descriptor};
+use quantick_control_host::authority::{READ, Spec};
 use quantick_control_host::wire::BarSpecDto;
 use quantick_stores::indicator_state::{SavedIndicator, SavedInputExt, SavedKind};
 use schemars::JsonSchema;
@@ -121,24 +120,24 @@ pub struct Strategy {
     pub badge: String,
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    read_descriptor::<Input, Document>(&ReadSpec {
-        id: CONTEXT_CAPABILITY_ID,
-        module: "chart",
-        title: "Read one chart's context",
-        description: "Reads one exact pane as a single document: feed, symbol and bar type with its parameter; indicators (up to 64) with kind, id, hidden and loaded state and their committed input values; drawings this chart's layout shows (up to 256) with id, name, tool kind, value band, anchor prices (null where not finite), and selected, locked and hidden (own or hide-all) flags; strategies armed on its drawings (up to 64) with the drawing they ride, preset, side, quantity, take-profit and stop multiples, break policy, execution, rearm, state and badge. Every drawing carries a name: the trader's, or one generated per kind on placement and on load (zone-1, line-2), stable across save and load. Each list reports its total. Script inputs list values in declaration order without names. Changes nothing.",
-        permissions: &[
-            "observe",
-            "observe.market",
-            "observe.chart",
-            "observe.indicators",
-            "observe.drawings",
-            "observe.paper",
-            "observe.user_text",
-        ],
-        pagination: None,
-    })
-}
+pub const CONTEXT: Spec = Spec {
+    id: CONTEXT_CAPABILITY_ID,
+    module: "chart",
+    title: "Read one chart's context",
+    description: "Reads one exact pane as a single document: feed, symbol and bar type with its parameter; indicators (up to 64) with kind, id, hidden and loaded state and their committed input values; drawings this chart's layout shows (up to 256) with id, name, tool kind, value band, anchor prices (null where not finite), and selected, locked and hidden (own or hide-all) flags; strategies armed on its drawings (up to 64) with the drawing they ride, preset, side, quantity, take-profit and stop multiples, break policy, execution, rearm, state and badge. Every drawing carries a name: the trader's, or one generated per kind on placement and on load (zone-1, line-2), stable across save and load. Each list reports its total. Script inputs list values in declaration order without names. Changes nothing.",
+    permissions: &[
+        "observe",
+        "observe.market",
+        "observe.chart",
+        "observe.indicators",
+        "observe.drawings",
+        "observe.paper",
+        "observe.user_text",
+    ],
+    stale_input_safety: None,
+    posture: READ,
+    pagination: None,
+};
 
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
     use quantick_control::schema::generated_schema as s;

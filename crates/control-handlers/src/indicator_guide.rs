@@ -1,18 +1,24 @@
 //! Durable per-indicator price-hover guide, shared by UI and automation.
+use crate::call::answer;
 use crate::indicator_host::IndicatorControlHost;
+use crate::tabs::JournalAccess;
 use crate::wire::indicator_guide::{
-    INDICATOR_GUIDE_EVENT_KIND, IndicatorGuideInput, IndicatorGuideResult, descriptor,
+    INDICATOR_GUIDE, INDICATOR_GUIDE_EVENT_KIND, IndicatorGuideInput, IndicatorGuideResult,
 };
-use crate::{dock::ActionDock, tabs::JournalAccess};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{authority::SCRIPT_MODULE_ID, journal::NewEvent};
 use serde_json::Value;
 
 /// Dock the guide call.
 pub fn register<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
-    registry: &mut impl ActionDock<H, A>,
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(descriptor(), set)
+    registry.register(
+        spec_descriptor::<IndicatorGuideInput, IndicatorGuideResult>(&INDICATOR_GUIDE),
+        set,
+    )
 }
 
 fn set<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
@@ -42,7 +48,7 @@ fn set<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
         actor,
         payload,
     ));
-    serde_json::to_value(result).map_err(|error| ControlError::invalid_request(error.to_string()))
+    answer(&result)
 }
 
 #[cfg(test)]

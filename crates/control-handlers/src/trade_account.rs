@@ -11,7 +11,7 @@
 //! asked for what.
 
 use quantick_control::error::{ControlError, codes};
-use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy, RegistryError};
+use quantick_control::registry::{IdempotencyPolicy, RegistryError};
 use quantick_control::wire::{ActorContext, ActorKind};
 use quantick_control_host::actions::ReplayTrace;
 use quantick_control_host::admission::known_error;
@@ -25,11 +25,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::JournalAccess;
-use crate::call::{Call, CallCx, CallSpec, dock_call, read_posture};
-use crate::dock::ActionDock;
-use crate::trade::{PaperHost, PaperOwner, TRADE_PERMISSION_ID, descriptor};
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::trade::{PaperHost, PaperOwner, RETRYABLE, TRADE_PERMISSION_ID};
 use crate::wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal};
 use IdempotencyPolicy::Optional;
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::{Posture, READ, Spec};
 
 pub const READ_CAPABILITY_ID: &str = "trade.account.read";
 
@@ -234,38 +235,23 @@ fn route_to<H: PaperHost + ?Sized, A: JournalAccess>(
     current(paper)
 }
 
-/// A route change's posture: the trade family's, retryable because asking
-/// for the route in force changes nothing.
-fn route_posture(
-    spec: &CallSpec,
-    risk_reducing: bool,
-    stale_input_safety: &str,
-) -> CapabilityDescriptor {
-    CapabilityDescriptor {
-        idempotency: IdempotencyPolicy::Optional,
-        ..descriptor(
-            spec.id,
-            spec.title,
-            spec.description,
-            risk_reducing,
-            stale_input_safety,
-        )
-    }
-}
-
 impl<H: PaperHost + ?Sized> Call<H> for AccountReadInput {
     type Input = Self;
     type Answer = AccountRouteResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: READ_CAPABILITY_ID,
-        module: TRADE_MODULE_ID,
-        title: "Read where orders go",
-        description: "Reads the account route - the simulator, or the broker account the MetaTrader terminal is logged into, demo or real - with the account list the Trading panel shows, each row's facts and why a row is off. Changes nothing.",
-        permissions: &["observe", "observe.paper"],
+        spec: Spec {
+            id: READ_CAPABILITY_ID,
+            module: TRADE_MODULE_ID,
+            title: "Read where orders go",
+            description: "Reads the account route - the simulator, or the broker account the MetaTrader terminal is logged into, demo or real - with the account list the Trading panel shows, each row's facts and why a row is off. Changes nothing.",
+            permissions: &["observe", "observe.paper"],
+            stale_input_safety: None,
+            posture: READ,
+            pagination: None,
+        },
         event: None,
         replay: ReplayTrace::Recorded,
-        posture: read_posture,
     };
 
     fn run<A: JournalAccess>(
@@ -282,21 +268,21 @@ impl<H: PaperHost + ?Sized> Call<H> for AccountSelectInput {
     type Answer = AccountRouteResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: SELECT_CAPABILITY_ID,
-        module: TRADE_MODULE_ID,
-        title: "Choose where orders go",
-        description: "Routes orders to the simulator, or asks for the broker's DEMO account. Only the trader's own hand arms a broker account: any other caller is refused (`route.agent_cannot_arm`), and a REAL account arms only by holding its row in the Trading panel (`route.real_needs_hold`). Leaving a broker route with a position or orders open needs `leave`.",
-        permissions: &[TRADE_PERMISSION_ID],
+        spec: Spec {
+            id: SELECT_CAPABILITY_ID,
+            module: TRADE_MODULE_ID,
+            title: "Choose where orders go",
+            description: "Routes orders to the simulator, or asks for the broker's DEMO account. Only the trader's own hand arms a broker account: any other caller is refused (`route.agent_cannot_arm`), and a REAL account arms only by holding its row in the Trading panel (`route.real_needs_hold`). Leaving a broker route with a position or orders open needs `leave`.",
+            permissions: &[TRADE_PERMISSION_ID],
+            stale_input_safety: Some(
+                "The call answers with the route now in force. Asking for the route already in force changes nothing, so a retried call is harmless.",
+            ),
+            posture: RETRYABLE,
+            pagination: None,
+        },
         // Journaled by `route_to`, refusals included.
         event: None,
         replay: ReplayTrace::Recorded,
-        posture: |spec| {
-            route_posture(
-                spec,
-                false,
-                "The call answers with the route now in force. Asking for the route already in force changes nothing, so a retried call is harmless.",
-            )
-        },
     };
 
     fn run<A: JournalAccess>(
@@ -318,21 +304,24 @@ impl<H: PaperHost + ?Sized> Call<H> for AccountDisarmInput {
     type Answer = AccountRouteResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: DISARM_CAPABILITY_ID,
-        module: TRADE_MODULE_ID,
-        title: "Go back to the simulator",
-        description: "Disarms any broker route: orders go to the simulator from now on. Risk-reducing. With a position or orders open at the broker, `leave` says whether to flatten them first or leave them there, their plates staying on the chart.",
-        permissions: &[TRADE_PERMISSION_ID],
+        spec: Spec {
+            id: DISARM_CAPABILITY_ID,
+            module: TRADE_MODULE_ID,
+            title: "Go back to the simulator",
+            description: "Disarms any broker route: orders go to the simulator from now on. Risk-reducing. With a position or orders open at the broker, `leave` says whether to flatten them first or leave them there, their plates staying on the chart.",
+            permissions: &[TRADE_PERMISSION_ID],
+            stale_input_safety: Some(
+                "Disarming an unarmed account changes nothing, so a retried call is harmless.",
+            ),
+            posture: Posture {
+                risk_reducing: true,
+                ..RETRYABLE
+            },
+            pagination: None,
+        },
         // Journaled by `route_to`, refusals included.
         event: None,
         replay: ReplayTrace::Recorded,
-        posture: |spec| {
-            route_posture(
-                spec,
-                true,
-                "Disarming an unarmed account changes nothing, so a retried call is harmless.",
-            )
-        },
     };
 
     fn run<A: JournalAccess>(
@@ -350,15 +339,14 @@ impl<H: PaperHost + ?Sized> Call<H> for AccountDisarmInput {
 /// # Errors
 ///
 /// A capability is already docked.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: PaperHost + ?Sized,
     A: JournalAccess,
 {
-    dock_call::<AccountReadInput, _, _, _>(registry)?;
-    dock_call::<AccountSelectInput, _, _, _>(registry)?;
-    dock_call::<AccountDisarmInput, _, _, _>(registry)
+    dock_call::<AccountReadInput, _, _>(registry)?;
+    dock_call::<AccountSelectInput, _, _>(registry)?;
+    dock_call::<AccountDisarmInput, _, _>(registry)
 }
 
 /// How a client reconciles an interrupted route change.

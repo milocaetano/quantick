@@ -431,45 +431,45 @@ pub(super) fn prepare_scene(
 pub(super) fn bindings() -> [(CapabilityDescriptor, PrepareHandler); 9] {
     use quantick_control_host::authority::{
         CHART_WINDOW, DESCRIBE, DIAGNOSTICS, EVENTS_READ, EVENTS_WAIT, EVIDENCE_CAPTURE,
-        EVIDENCE_READ, SCENE, SNAPSHOT, read_descriptor,
+        EVIDENCE_READ, SCENE, SNAPSHOT, spec_descriptor,
     };
     [
         (
-            read_descriptor::<EmptyInput, DescribeResult>(&DESCRIBE),
+            spec_descriptor::<EmptyInput, DescribeResult>(&DESCRIBE),
             prepare_describe,
         ),
         (
-            read_descriptor::<SnapshotReadInput, SerializedSnapshotCapture>(&SNAPSHOT),
+            spec_descriptor::<SnapshotReadInput, SerializedSnapshotCapture>(&SNAPSHOT),
             prepare_snapshot,
         ),
         (
-            read_descriptor::<ChartWindowInput, ChartWindowPage>(&CHART_WINDOW),
+            spec_descriptor::<ChartWindowInput, ChartWindowPage>(&CHART_WINDOW),
             prepare_chart_window,
         ),
         (
-            read_descriptor::<EmptyInput, SerializedSnapshotCapture>(&DIAGNOSTICS),
+            spec_descriptor::<EmptyInput, SerializedSnapshotCapture>(&DIAGNOSTICS),
             prepare_diagnostics,
         ),
         (
-            read_descriptor::<crate::wire::scene::SceneReadInput, SerializedSnapshotCapture>(
+            spec_descriptor::<crate::wire::scene::SceneReadInput, SerializedSnapshotCapture>(
                 &SCENE,
             ),
             prepare_scene,
         ),
         (
-            read_descriptor::<EventsReadInput, EventPage>(&EVENTS_READ),
+            spec_descriptor::<EventsReadInput, EventPage>(&EVENTS_READ),
             prepare_events_read,
         ),
         (
-            read_descriptor::<EventsWaitInput, EventPage>(&EVENTS_WAIT),
+            spec_descriptor::<EventsWaitInput, EventPage>(&EVENTS_WAIT),
             prepare_events_wait,
         ),
         (
-            read_descriptor::<EvidenceCaptureInput, EvidenceManifest>(&EVIDENCE_CAPTURE),
+            spec_descriptor::<EvidenceCaptureInput, EvidenceManifest>(&EVIDENCE_CAPTURE),
             prepare_evidence_capture,
         ),
         (
-            read_descriptor::<EvidenceReadInput, EvidenceChunkPage>(&EVIDENCE_READ),
+            spec_descriptor::<EvidenceReadInput, EvidenceChunkPage>(&EVIDENCE_READ),
             prepare_evidence_read,
         ),
     ]

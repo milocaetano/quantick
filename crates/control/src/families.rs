@@ -37,7 +37,6 @@ macro_rules! control_families {
             deal_recorder { wire: none, handlers: [pub deal_recorder], actions: [] }
             deal_recording { wire: [], handlers: [pub deal_recording], actions: [register] }
             desk { wire: [catalog, readbacks], handlers: [pub desk], actions: [register] }
-            dock { wire: none, handlers: [pub dock], actions: [] }
             drawing_autosave { wire: [catalog, readbacks], handlers: [pub drawing_autosave], actions: [register] }
             drawing_magnet { wire: [readbacks], handlers: [pub drawing_magnet], actions: [register] }
             drawing_position { wire: [readbacks], handlers: [pub drawing_position], actions: [register] }

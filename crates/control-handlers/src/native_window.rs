@@ -1,7 +1,9 @@
 //! Native presentation requests through a headless host port.
-use crate::dock::ActionDock;
-use crate::wire::native_window::{WindowInput, WindowResult, WindowState, descriptor};
+use crate::call::{answer, parse};
+use crate::wire::native_window::{WINDOW_STATE, WindowInput, WindowResult, WindowState};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use serde_json::Value;
 
 pub trait NativeWindowHost {
@@ -69,9 +71,12 @@ pub trait NativeWindowHost {
 }
 
 pub fn register<H: NativeWindowHost + ?Sized, A>(
-    registry: &mut impl ActionDock<H, A>,
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register_outside_replay(descriptor(), set)
+    registry.register_outside_replay(
+        spec_descriptor::<WindowInput, WindowResult>(&WINDOW_STATE),
+        set,
+    )
 }
 
 fn set<H: NativeWindowHost + ?Sized, A>(
@@ -80,12 +85,10 @@ fn set<H: NativeWindowHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let invalid = |error: serde_json::Error| ControlError::invalid_request(error.to_string());
-    let input: WindowInput = serde_json::from_value(value.clone()).map_err(invalid)?;
+    let input: WindowInput = parse(&value)?;
     let window_id = app.request_targeted_native_window(input)?;
-    serde_json::to_value(WindowResult {
+    answer(&WindowResult {
         requested: input.state,
         window_id: Some(window_id),
     })
-    .map_err(invalid)
 }

@@ -2,6 +2,7 @@
 //! call, the context bar and the inspector agree. The app only finds the pane
 //! and journals.
 
+use crate::call::{answer, parse};
 pub use crate::wire::drawing_scope::*;
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
@@ -66,10 +67,9 @@ pub fn call<'a, J>(
     pane: impl FnOnce(WireU64, WireU64) -> Result<(&'a mut Drawings<DrawingTool>, String), ControlError>,
     journal: impl FnOnce(&'static str, Value) -> J,
 ) -> Result<Value, ControlError> {
-    let invalid = |error: serde_json::Error| ControlError::invalid_request(error.to_string());
-    let input: DrawingScopeInput = serde_json::from_value(input.clone()).map_err(invalid)?;
+    let input: DrawingScopeInput = parse(&input)?;
     let (drawings, bars) = pane(input.tab_id, input.pane_id)?;
     let result = set_scope(drawings, &input, &bars)?;
     let _ = journal(DRAWING_SCOPE_EVENT_KIND, event_payload(&result));
-    serde_json::to_value(result).map_err(invalid)
+    answer(&result)
 }

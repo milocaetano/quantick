@@ -1,18 +1,24 @@
 //! Source editor dispatch over the indicator owner, with no app dependency.
+use crate::call::answer;
 use crate::indicator_host::{IndicatorControlHost, IndicatorRefusal, ScriptEditorPort};
+use crate::tabs::JournalAccess;
 use crate::wire::script_editor::{
-    EVENT_KIND, EditorInput, EditorOperation, EditorResult, MAX_PAGE, descriptor,
+    EVENT_KIND, EditorInput, EditorOperation, EditorResult, MAX_PAGE, SCRIPT_EDITOR,
 };
-use crate::{dock::ActionDock, tabs::JournalAccess};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
 use serde_json::Value;
 
 /// Dock the editor call; a replay never records or runs it.
 pub fn register<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
-    registry: &mut impl ActionDock<H, A>,
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register_outside_replay(descriptor(), edit)
+    registry.register_outside_replay(
+        spec_descriptor::<EditorInput, EditorResult>(&SCRIPT_EDITOR),
+        edit,
+    )
 }
 
 fn edit<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
@@ -33,7 +39,7 @@ fn edit<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
             "dirty": result.dirty, "compiling": result.compiling,
         }}),
     ));
-    serde_json::to_value(result).map_err(|e| ControlError::invalid_request(e.to_string()))
+    answer(&result)
 }
 
 /// Run one editor request and read the editor back.

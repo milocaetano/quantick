@@ -9,9 +9,9 @@
 //! ledger through the same state its filter row and fold carets change.
 
 use crate::wire::journal_sessions::{
-    JOURNAL_SESSIONS_EVENT_KIND, JournalDeleteInput, JournalLedgerView, JournalSessionSnapshot,
-    JournalSessionsInput, JournalSessionsResult, JournalSourceFilter, JournalTaggedTrade,
-    MAX_LISTED_SESSIONS, MAX_LISTED_TAGGED_TRADES, delete_descriptor, descriptor,
+    JOURNAL_DELETE, JOURNAL_SESSIONS, JOURNAL_SESSIONS_EVENT_KIND, JournalDeleteInput,
+    JournalLedgerView, JournalSessionSnapshot, JournalSessionsInput, JournalSessionsResult,
+    JournalSourceFilter, JournalTaggedTrade, MAX_LISTED_SESSIONS, MAX_LISTED_TAGGED_TRADES,
 };
 use crate::wire::session::MODULE_ID;
 use quantick_civil::{DateRange, parse_iso_date};
@@ -20,6 +20,7 @@ use quantick_control::{
     registry::RegistryError,
     wire::{ActorContext, WireU64},
 };
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{admission::known_error, journal::NewEvent, wire::canonical_decimal};
 use quantick_paper::report::SourceFilter;
 use quantick_paper::report::journals::load as load_history;
@@ -31,22 +32,27 @@ use quantick_paper::report::sessions::{
 
 use serde_json::{Value, json};
 
-use crate::dock::ActionDock;
 use crate::notify::NotifyAccess;
 use crate::trade::{PaperHost, PaperOwner};
+use quantick_control_host::actions::ActionRegistry;
 
 /// Dock both capabilities. An edit journals through the access the notify
 /// handlers journal through, on its clock. Both act on the trader's trades
 /// journal, which no tape owns: a replay's control trace never records them,
 /// and a replay never renames, tags or deletes a session by itself.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: PaperHost + ?Sized,
     A: NotifyAccess,
 {
-    registry.register_outside_replay(descriptor(), journal_sessions)?;
-    registry.register_outside_replay(delete_descriptor(), journal_delete)
+    registry.register_outside_replay(
+        spec_descriptor::<JournalSessionsInput, JournalSessionsResult>(&JOURNAL_SESSIONS),
+        journal_sessions,
+    )?;
+    registry.register_outside_replay(
+        spec_descriptor::<JournalDeleteInput, JournalSessionsResult>(&JOURNAL_DELETE),
+        journal_delete,
+    )
 }
 
 fn journal_sessions<H: PaperHost + ?Sized, A: NotifyAccess>(
@@ -399,7 +405,7 @@ pub(crate) fn refusal(error: SessionEditError) -> ControlError {
 }
 
 fn to_value(result: &JournalSessionsResult) -> Result<Value, ControlError> {
-    serde_json::to_value(result).map_err(|error| ControlError::invalid_request(error.to_string()))
+    crate::call::answer(&result)
 }
 
 #[cfg(test)]

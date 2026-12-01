@@ -1,19 +1,15 @@
 //! Drawing visibility within one market, workspace and named layout, shared
 //! by its context bar, inspector and automation.
 
-use std::collections::BTreeSet;
-
+use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec};
 use schemars::JsonSchema;
 
 use crate::wire::analysis::DRAWINGS_SCOPE_ID;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
 use quantick_control::error::ControlError;
-use quantick_control::id::PermissionId;
 use quantick_control::registry::IdempotencyPolicy::Optional;
-use quantick_control::registry::{CapabilityDescriptor, EffectPersistence};
 use quantick_control::wire::WireU64;
-use quantick_control_host::authority::COCKPIT_PERMISSION_ID;
 use serde::{Deserialize, Serialize};
 
 pub const DRAWING_SCOPE_CAPABILITY_ID: &str = "annotate.drawing_scope.set";
@@ -161,23 +157,18 @@ pub fn all_windows_needs_all_charts(tool_id: &str) -> ControlError {
 
 /// `annotate.drawing_scope.set`: where one drawing shows, the switch its
 /// context bar and inspector flip.
-#[must_use]
-pub fn descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<
-        DrawingScopeInput,
-        DrawingScopeResult,
-    >(
-        DRAWING_SCOPE_CAPABILITY_ID,
-        ANNOTATE_MODULE_ID,
-        "Set where one drawing shows",
-        "Sets one drawing's scope, named by the `tab_id`, `pane_id` and `drawing_id` analysis.drawings lists (a drawing id is unique only within its pane, and a pane lists only what its layout shows): `all_charts` shows it at any timeframe on every chart of its market (feed and asset), workspace and named layout, placed by market time and price; `this_chart`, a new drawing's default, keeps it to its chart, pinned to the bars that chart is cut to now. Optional `all_windows` also shows an `all_charts` drawing on every chart of the same market and workspace, whatever layout it shows; absent leaves it as it stands. The inspector's \"Show on all timeframes\" and \"All windows\"; saved with the market's drawings and read back as `scope`, `all_windows` and `layout_id`. Refused with control.invalid_request: `all_charts` on a drawing with an anchor that names no market time, past the newest bar of a chart with too few bars to project one (`reason` `anchor_without_market_time`; an anchor past the newest bar of a tick, volume or renko chart takes a projected time, read back as `time_projected`), `all_windows: true` beside `this_chart` (`reason` `all_windows_needs_all_charts`), and an id the named pane does not show.",
+pub const DRAWING_SCOPE: Spec = Spec {
+    id: DRAWING_SCOPE_CAPABILITY_ID,
+    module: ANNOTATE_MODULE_ID,
+    title: "Set where one drawing shows",
+    description: "Sets one drawing's scope, named by the `tab_id`, `pane_id` and `drawing_id` analysis.drawings lists (a drawing id is unique only within its pane, and a pane lists only what its layout shows): `all_charts` shows it at any timeframe on every chart of its market (feed and asset), workspace and named layout, placed by market time and price; `this_chart`, a new drawing's default, keeps it to its chart, pinned to the bars that chart is cut to now. Optional `all_windows` also shows an `all_charts` drawing on every chart of the same market and workspace, whatever layout it shows; absent leaves it as it stands. The inspector's \"Show on all timeframes\" and \"All windows\"; saved with the market's drawings and read back as `scope`, `all_windows` and `layout_id`. Refused with control.invalid_request: `all_charts` on a drawing with an anchor that names no market time, past the newest bar of a chart with too few bars to project one (`reason` `anchor_without_market_time`; an anchor past the newest bar of a tick, volume or renko chart takes a projected time, read back as `time_projected`), `all_windows: true` beside `this_chart` (`reason` `all_windows_needs_all_charts`), and an id the named pane does not show.",
+    permissions: COCKPIT_PERMISSIONS,
+    stale_input_safety: Some(
         "The call names the scope it wants rather than flipping it; repeating it is harmless and the result reads the scope back.",
-    );
-    descriptor.persistence = EffectPersistence::Durable;
-    descriptor.required_permissions =
-        BTreeSet::from([PermissionId::new(COCKPIT_PERMISSION_ID).expect("static permission ID")]);
-    descriptor
-}
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 
 /// How a client reconciles an interrupted call that sets a drawing's scope.
 pub const READBACKS: &[Readback] = &[snapshot(

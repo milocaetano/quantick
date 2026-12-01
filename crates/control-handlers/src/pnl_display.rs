@@ -12,31 +12,35 @@
 //!
 //! Rate class: a human or an agent changing a preference. Never per trade.
 
+use crate::call::answer;
 use crate::trade::no_chart_open;
 use crate::wire::pnl_display::{
-    PNL_DISPLAY_EVENT_KIND, PnlDisplayResult, SetPnlDisplayInput, descriptor,
+    PNL_DISPLAY, PNL_DISPLAY_EVENT_KIND, PnlDisplayResult, SetPnlDisplayInput,
 };
 use crate::wire::session::MODULE_ID;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
 use quantick_paper::account::PaperAccount;
 use quantick_paper::pnl::PnlPrimary;
 use serde_json::{Value, json};
 
-use crate::dock::ActionDock;
 use crate::notify::NotifyAccess;
 use crate::trade::PaperHost;
+use quantick_control_host::actions::ActionRegistry;
 use quantick_session::paper::SharedChange;
 
 /// Dock the capability. A display preference belongs to no tape, so a
 /// replay's control trace never re-runs it.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: PaperHost + ?Sized,
     A: NotifyAccess,
 {
-    registry.register_outside_replay(descriptor(), pnl_display)
+    registry.register_outside_replay(
+        spec_descriptor::<SetPnlDisplayInput, PnlDisplayResult>(&PNL_DISPLAY),
+        pnl_display,
+    )
 }
 
 fn pnl_display<H: PaperHost + ?Sized, A: NotifyAccess>(
@@ -118,7 +122,7 @@ pub fn describe(account: &PaperAccount, changed: bool) -> PnlDisplayResult {
 }
 
 fn to_value(result: &PnlDisplayResult) -> Result<Value, ControlError> {
-    serde_json::to_value(result).map_err(|error| ControlError::invalid_request(error.to_string()))
+    answer(&result)
 }
 
 #[cfg(test)]

@@ -11,24 +11,12 @@
 //! Rate class: a human or an agent asking for attention. Never per trade,
 //! never per frame.
 
+use quantick_control_host::authority::{DURABLE, Posture, Spec};
 use quantick_control_host::authority::{
-    ANNOTATE_PERMISSION_ID, CAPABILITY_VERSION, NO_CONFIRMATION_ID, NOTIFY_EFFECT_ID,
-    NOTIFY_MODULE_ID, UI_BOUNDED_COST_ID, USER_INTERRUPT_RISK_FLAG,
+    NOTIFY_EFFECT_ID, NOTIFY_MODULE_ID, USER_INTERRUPT_RISK_FLAG,
 };
 
-use std::collections::BTreeSet;
-
-use quantick_control::{
-    id::{
-        CapabilityId, ConfirmationClassId, CostClassId, EffectId, ModuleId, PermissionId,
-        RiskFlagId,
-    },
-    registry::{
-        Availability, CapabilityDescriptor, EffectPersistence, ExpectedCost, IdempotencyPolicy,
-        RevisionPolicy,
-    },
-    schema::generated_schema,
-};
+use quantick_control::registry::{EffectPersistence, IdempotencyPolicy};
 
 use schemars::JsonSchema;
 
@@ -118,61 +106,45 @@ pub struct AgentPopup {
     pub author: String,
 }
 
-pub fn notify_descriptor(
-    id: &str,
-    title: &str,
-    description: &str,
-    scope: &str,
-    audible: bool,
-) -> CapabilityDescriptor {
-    let mut risk_flags = BTreeSet::from([
-        RiskFlagId::new(USER_INTERRUPT_RISK_FLAG).expect("static risk flag is valid")
-    ]);
-    if audible {
-        risk_flags
-            .insert(RiskFlagId::new(AUDIBLE_OUTPUT_RISK_FLAG).expect("static risk flag is valid"));
-    }
-    CapabilityDescriptor {
-        id: CapabilityId::new(id).expect("static capability ID is valid"),
-        version: CAPABILITY_VERSION,
-        title: title.to_owned(),
-        description: description.to_owned(),
-        module: ModuleId::new(NOTIFY_MODULE_ID).expect("static module ID is valid"),
-        input_schema: generated_schema::<NotifyInput>(),
-        output_schema: generated_schema::<NotifyResult>(),
-        examples: Vec::new(),
-        effect: EffectId::new(NOTIFY_EFFECT_ID).expect("static effect ID is valid"),
-        risk_flags,
-        read_only: false,
-        idempotency: IdempotencyPolicy::Forbidden,
-        revision_policy: RevisionPolicy::OptionalForAdditive,
+/// A notification: transient and irreversible, it has already been seen or
+/// heard. It changes no state a later call depends on.
+pub const NOTIFY: Posture = Posture {
+    effect: NOTIFY_EFFECT_ID,
+    risk_flags: &[USER_INTERRUPT_RISK_FLAG],
+    idempotency: IdempotencyPolicy::Forbidden,
+    persistence: EffectPersistence::Transient,
+    reversible: false,
+    ..DURABLE
+};
+
+/// A notification that makes a sound.
+pub const AUDIBLE: Posture = Posture {
+    risk_flags: &[USER_INTERRUPT_RISK_FLAG, AUDIBLE_OUTPUT_RISK_FLAG],
+    ..NOTIFY
+};
+
+/// A notification capability behind `permissions`.
+#[must_use]
+pub const fn notification(
+    id: &'static str,
+    title: &'static str,
+    description: &'static str,
+    permissions: &'static [&'static str],
+    posture: Posture,
+) -> Spec {
+    Spec {
+        id,
+        module: NOTIFY_MODULE_ID,
+        title,
+        description,
+        permissions,
         stale_input_safety: Some(
-            "A notification changes no state a later call depends on; a stale caller interrupts once and is attributed."
-                .to_owned(),
+            "A notification changes no state a later call depends on; a stale caller interrupts once and is attributed.",
         ),
-        dry_run_supported: false,
-        // Transient and irreversible: it has already been seen or heard.
-        persistence: EffectPersistence::Transient,
-        reversible: false,
-        destructive: false,
-        risk_reducing: false,
-        required_permissions: [ANNOTATE_PERMISSION_ID, scope]
-            .into_iter()
-            .map(|id| PermissionId::new(id).expect("static permission ID is valid"))
-            .collect(),
-        preconditions: Vec::new(),
-        confirmation_class: ConfirmationClassId::new(NO_CONFIRMATION_ID)
-            .expect("static confirmation class is valid"),
-        availability: Availability::available(),
-        expected_cost: ExpectedCost {
-            class: CostClassId::new(UI_BOUNDED_COST_ID).expect("static cost ID is valid"),
-            max_items: None,
-            max_response_bytes: Some(quantick_control::limits::CONTROL_MAX_RESPONSE_BYTES),
-        },
+        posture,
         pagination: None,
     }
 }
-
 pub const NOTIFY_TEST: &str = "an_interrupted_notification_is_resolved_by_its_readback";
 /// How a client reconciles an interrupted notification.
 ///

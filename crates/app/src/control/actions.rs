@@ -18,8 +18,8 @@ use crate::app::ControlWindow;
 use super::gateway::ControlAccess;
 
 /// The registry over this application: the headless registry in
-/// `quantick_control_host::actions` with the window as its host. Families
-/// dock through `quantick_control_handlers::dock::ActionDock`, which the host registry implements.
+/// `quantick_control_host::actions` with the window as its host, which every
+/// family docks into.
 pub(crate) type ActionRegistry =
     quantick_control_host::actions::ActionRegistry<ControlWindow, ControlAccess>;
 

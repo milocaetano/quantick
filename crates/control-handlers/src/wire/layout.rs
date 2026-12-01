@@ -12,28 +12,13 @@
 //! under a grant whose own words deny it would be a trust bug with no surface
 //! to find it on.
 
-use quantick_control_host::authority::{
-    CAPABILITY_VERSION, COCKPIT_EFFECT_ID, COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID,
-    NO_CONFIRMATION_ID, SNAPSHOT_CAPABILITY_ID, UI_BOUNDED_COST_ID,
-};
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, SNAPSHOT_CAPABILITY_ID, Spec};
 
-use std::collections::BTreeSet;
-
-use quantick_control::{
-    id::{CapabilityId, CostClassId, ModuleId, PermissionId, RiskFlagId},
-    registry::{
-        Availability, CapabilityDescriptor, EffectPersistence, ExpectedCost, IdempotencyPolicy,
-        RevisionPolicy,
-    },
-    schema::generated_schema,
-    wire::WireU64,
-};
+use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
 
 use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
-
-use serde_json::Value;
 
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, UNKNOWN_OUTCOME_TEST, snapshot};
 use crate::wire::{chart, workspace};
@@ -226,227 +211,158 @@ pub struct LayoutResult {
     pub changed: bool,
 }
 
-pub fn tab_descriptor(
-    id: &str,
-    title: &str,
-    description: &str,
-    input_schema: Value,
-) -> CapabilityDescriptor {
-    let mut descriptor = descriptor(id, title, description, input_schema);
-    descriptor.output_schema = generated_schema::<LayoutTabResult>();
-    descriptor.stale_input_safety = Some(
-        "Switching, creating or renaming a layout removes no work: every layout keeps its indicators and drawings while another is showing. A stale caller can only show the wrong layout, which the result it gets back names."
-            .to_owned(),
-    );
-    descriptor
-}
+/// What a stale caller can do to the canvas.
+pub const REARRANGE_STALE: Option<&str> = Some(
+    "Rearranging a canvas removes no work: a chart taken off the screen keeps its drawings, its indicators and its bars, and comes back with them. A stale caller can only show the wrong charts, which the result it gets back names.",
+);
 
-pub fn layout_permissions() -> BTreeSet<PermissionId> {
-    [COCKPIT_PERMISSION_ID, COCKPIT_LAYOUT_PERMISSION_ID]
-        .into_iter()
-        .map(|id| PermissionId::new(id).expect("static permission ID is valid"))
-        .collect()
-}
+/// What a stale caller can do to the layout strip.
+const TAB_STALE: Option<&str> = Some(
+    "Switching, creating or renaming a layout removes no work: every layout keeps its indicators and drawings while another is showing. A stale caller can only show the wrong layout, which the result it gets back names.",
+);
 
-pub fn descriptor(
-    id: &str,
-    title: &str,
-    description: &str,
-    input_schema: Value,
-) -> CapabilityDescriptor {
-    CapabilityDescriptor {
-        id: CapabilityId::new(id).expect("static capability ID is valid"),
-        version: CAPABILITY_VERSION,
-        title: title.to_owned(),
-        description: description.to_owned(),
-        module: ModuleId::new(LAYOUT_MODULE_ID).expect("static module ID is valid"),
-        input_schema,
-        output_schema: generated_schema::<LayoutResult>(),
-        examples: Vec::new(),
-        effect: quantick_control::id::EffectId::new(COCKPIT_EFFECT_ID)
-            .expect("static effect ID is valid"),
-        risk_flags: BTreeSet::<RiskFlagId>::new(),
-        read_only: false,
-        // Applying the same arrangement twice leaves the same arrangement, so
-        // a client may retry a dropped call without wondering what the first
-        // one did. The gateway makes that exact: a repeat under the same key
-        // replays the first answer rather than acting again, for as long as
-        // the connection that made it lasts. A client that reconnects arrives
-        // as a new principal and its keys start over --
-        // `gateway/idempotency.rs` says why.
-        idempotency: IdempotencyPolicy::Optional,
-        revision_policy: RevisionPolicy::OptionalForAdditive,
-        stale_input_safety: Some(
-            "Rearranging a canvas removes no work: a chart taken off the screen keeps its drawings, its indicators and its bars, and comes back with them. A stale caller can only show the wrong charts, which the result it gets back names."
-                .to_owned(),
-        ),
-        dry_run_supported: false,
-        persistence: EffectPersistence::Durable,
-        reversible: true,
-        destructive: false,
-        risk_reducing: false,
-        required_permissions: layout_permissions(),
-        preconditions: Vec::new(),
-        confirmation_class: quantick_control::id::ConfirmationClassId::new(NO_CONFIRMATION_ID)
-            .expect("static confirmation class is valid"),
-        availability: Availability::available(),
-        expected_cost: ExpectedCost {
-            class: CostClassId::new(UI_BOUNDED_COST_ID).expect("static cost ID is valid"),
-            max_items: None,
-            max_response_bytes: Some(quantick_control::limits::CONTROL_MAX_RESPONSE_BYTES),
-        },
-        pagination: None,
-    }
-}
+pub const APPLY_PRESET: Spec = Spec {
+    id: APPLY_PRESET_CAPABILITY_ID,
+    module: LAYOUT_MODULE_ID,
+    title: "Apply a layout preset",
+    description: "Switches the canvas to a named arrangement from the layout registry — the same registry the toolbar picker and the window menu read.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: REARRANGE_STALE,
+    posture: DURABLE,
+    pagination: None,
+};
 
-/// A transient cockpit capability another module owns: [`descriptor`]'s
-/// effect, permissions and retry policy, with its own module, output schema
-/// and stale-input note. Nothing it changes is saved, unless its description
-/// names the one input that saves.
-pub(crate) fn transient_descriptor<Input: schemars::JsonSchema, Output: schemars::JsonSchema>(
-    id: &str,
-    module: &str,
-    title: &str,
-    description: &str,
-    stale_input_safety: &str,
-) -> CapabilityDescriptor {
-    let mut descriptor = descriptor(id, title, description, generated_schema::<Input>());
-    descriptor.module = ModuleId::new(module).expect("static module ID");
-    descriptor.output_schema = generated_schema::<Output>();
-    descriptor.persistence = EffectPersistence::Transient;
-    descriptor.stale_input_safety = Some(stale_input_safety.to_owned());
-    descriptor
-}
+pub const MOVE_PANE: Spec = Spec {
+    id: MOVE_PANE_CAPABILITY_ID,
+    module: LAYOUT_MODULE_ID,
+    title: "Move a chart within the stack",
+    description: "Moves one context chart up or down the column beside the heatmap. The flow pane does not move: its column is the one thing every preset agrees on.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: REARRANGE_STALE,
+    posture: DURABLE,
+    pagination: None,
+};
 
-#[must_use]
-pub fn apply_preset_descriptor() -> CapabilityDescriptor {
-    descriptor(
-        APPLY_PRESET_CAPABILITY_ID,
-        "Apply a layout preset",
-        "Switches the canvas to a named arrangement from the layout registry — the same registry the toolbar picker and the window menu read.",
-        generated_schema::<ApplyPresetInput>(),
-    )
-}
+pub const RESIZE: Spec = Spec {
+    id: RESIZE_CAPABILITY_ID,
+    module: LAYOUT_MODULE_ID,
+    title: "Resize the context column",
+    description: "Sets the context column's share of the canvas, held inside the same floor a divider drag is held to.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: REARRANGE_STALE,
+    posture: DURABLE,
+    pagination: None,
+};
 
-#[must_use]
-pub fn move_pane_descriptor() -> CapabilityDescriptor {
-    descriptor(
-        MOVE_PANE_CAPABILITY_ID,
-        "Move a chart within the stack",
-        "Moves one context chart up or down the column beside the heatmap. The flow pane does not move: its column is the one thing every preset agrees on.",
-        generated_schema::<MovePaneInput>(),
-    )
-}
+pub const COLLAPSE: Spec = Spec {
+    id: COLLAPSE_CAPABILITY_ID,
+    module: LAYOUT_MODULE_ID,
+    title: "Collapse the context column",
+    description: "Puts the context charts away, leaving the rail that brings them back. The width they had is kept, so expanding returns the layout the trader chose.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: REARRANGE_STALE,
+    posture: DURABLE,
+    pagination: None,
+};
 
-#[must_use]
-pub fn resize_descriptor() -> CapabilityDescriptor {
-    descriptor(
-        RESIZE_CAPABILITY_ID,
-        "Resize the context column",
-        "Sets the context column's share of the canvas, held inside the same floor a divider drag is held to.",
-        generated_schema::<ResizeInput>(),
-    )
-}
+pub const EXPAND: Spec = Spec {
+    id: EXPAND_CAPABILITY_ID,
+    module: LAYOUT_MODULE_ID,
+    title: "Expand the context column",
+    description: "Brings the context charts back at the width they had before they were collapsed.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: REARRANGE_STALE,
+    posture: DURABLE,
+    pagination: None,
+};
 
-#[must_use]
-pub fn collapse_descriptor() -> CapabilityDescriptor {
-    descriptor(
-        COLLAPSE_CAPABILITY_ID,
-        "Collapse the context column",
-        "Puts the context charts away, leaving the rail that brings them back. The width they had is kept, so expanding returns the layout the trader chose.",
-        generated_schema::<TabTarget>(),
-    )
-}
+pub const FLOW_COLLAPSE: Spec = Spec {
+    id: FLOW_COLLAPSE_CAPABILITY_ID,
+    module: LAYOUT_MODULE_ID,
+    title: "Collapse the flow chart",
+    description: "Folds the right flow chart to a draggable rail and preserves its width for reopening.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: REARRANGE_STALE,
+    posture: DURABLE,
+    pagination: None,
+};
 
-#[must_use]
-pub fn expand_descriptor() -> CapabilityDescriptor {
-    descriptor(
-        EXPAND_CAPABILITY_ID,
-        "Expand the context column",
-        "Brings the context charts back at the width they had before they were collapsed.",
-        generated_schema::<TabTarget>(),
-    )
-}
+pub const FLOW_EXPAND: Spec = Spec {
+    id: FLOW_EXPAND_CAPABILITY_ID,
+    module: LAYOUT_MODULE_ID,
+    title: "Expand the flow chart",
+    description: "Restores the right flow chart at its previous width.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: REARRANGE_STALE,
+    posture: DURABLE,
+    pagination: None,
+};
 
-#[must_use]
-pub fn flow_collapse_descriptor() -> CapabilityDescriptor {
-    descriptor(
-        FLOW_COLLAPSE_CAPABILITY_ID,
-        "Collapse the flow chart",
-        "Folds the right flow chart to a draggable rail and preserves its width for reopening.",
-        generated_schema::<TabTarget>(),
-    )
-}
+pub const FOCUS: Spec = Spec {
+    id: FOCUS_CAPABILITY_ID,
+    module: LAYOUT_MODULE_ID,
+    title: "Focus a chart",
+    description: "Moves focus to one pane: the chart the status bar speaks for, and the one an indicator or drawing command lands on.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: REARRANGE_STALE,
+    posture: DURABLE,
+    pagination: None,
+};
 
-#[must_use]
-pub fn flow_expand_descriptor() -> CapabilityDescriptor {
-    descriptor(
-        FLOW_EXPAND_CAPABILITY_ID,
-        "Expand the flow chart",
-        "Restores the right flow chart at its previous width.",
-        generated_schema::<TabTarget>(),
-    )
-}
+pub const INTERVAL: Spec = Spec {
+    id: INTERVAL_CAPABILITY_ID,
+    module: LAYOUT_MODULE_ID,
+    title: "Set a chart's timeframe",
+    description: "Sets one context chart's interval, the same value its own header selector writes.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: REARRANGE_STALE,
+    posture: DURABLE,
+    pagination: None,
+};
 
-#[must_use]
-pub fn focus_descriptor() -> CapabilityDescriptor {
-    descriptor(
-        FOCUS_CAPABILITY_ID,
-        "Focus a chart",
-        "Moves focus to one pane: the chart the status bar speaks for, and the one an indicator or drawing command lands on.",
-        generated_schema::<FocusInput>(),
-    )
-}
+pub const BAR_SPEC: Spec = Spec {
+    id: BAR_SPEC_CAPABILITY_ID,
+    module: LAYOUT_MODULE_ID,
+    title: "Set a chart's bar rule",
+    description: "Sets one pane's complete alternative-bar rule through the same recut path the toolbar and recording popover use.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: REARRANGE_STALE,
+    posture: DURABLE,
+    pagination: None,
+};
 
-#[must_use]
-pub fn interval_descriptor() -> CapabilityDescriptor {
-    descriptor(
-        INTERVAL_CAPABILITY_ID,
-        "Set a chart's timeframe",
-        "Sets one context chart's interval, the same value its own header selector writes.",
-        generated_schema::<IntervalInput>(),
-    )
-}
+pub const TAB_SWITCH: Spec = Spec {
+    id: TAB_SWITCH_CAPABILITY_ID,
+    module: LAYOUT_MODULE_ID,
+    title: "Switch layout tab",
+    description: "Puts one of the workspace's layouts on one pane — the focused pane of the active tab unless `tab_id`/`pane` name another: its indicators replace what that chart shows, and its drawings stay, being the market's. Panes on other layouts are untouched. The same call the strip's click and Alt+1..9 make.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: TAB_STALE,
+    posture: DURABLE,
+    pagination: None,
+};
 
-#[must_use]
-pub fn bar_spec_descriptor() -> CapabilityDescriptor {
-    descriptor(
-        BAR_SPEC_CAPABILITY_ID,
-        "Set a chart's bar rule",
-        "Sets one pane's complete alternative-bar rule through the same recut path the toolbar and recording popover use.",
-        generated_schema::<BarSpecInput>(),
-    )
-}
+pub const TAB_CREATE: Spec = Spec {
+    id: TAB_CREATE_CAPABILITY_ID,
+    module: LAYOUT_MODULE_ID,
+    title: "Create layout tab",
+    description: "Adds an empty layout after the others and puts it on one pane — the focused pane of the active tab, the way the strip's + does. The panes on other layouts are untouched.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: TAB_STALE,
+    posture: DURABLE,
+    pagination: None,
+};
 
-#[must_use]
-pub fn tab_switch_descriptor() -> CapabilityDescriptor {
-    tab_descriptor(
-        TAB_SWITCH_CAPABILITY_ID,
-        "Switch layout tab",
-        "Puts one of the workspace's layouts on one pane — the focused pane of the active tab unless `tab_id`/`pane` name another: its indicators replace what that chart shows, and its drawings stay, being the market's. Panes on other layouts are untouched. The same call the strip's click and Alt+1..9 make.",
-        generated_schema::<SwitchLayoutTabInput>(),
-    )
-}
-
-#[must_use]
-pub fn tab_create_descriptor() -> CapabilityDescriptor {
-    tab_descriptor(
-        TAB_CREATE_CAPABILITY_ID,
-        "Create layout tab",
-        "Adds an empty layout after the others and puts it on one pane — the focused pane of the active tab, the way the strip's + does. The panes on other layouts are untouched.",
-        generated_schema::<CreateLayoutTabInput>(),
-    )
-}
-
-#[must_use]
-pub fn tab_rename_descriptor() -> CapabilityDescriptor {
-    tab_descriptor(
-        TAB_RENAME_CAPABILITY_ID,
-        "Rename layout tab",
-        "Renames one layout. Names are unique within the workspace and bounded to what a tab can show.",
-        generated_schema::<RenameLayoutTabInput>(),
-    )
-}
+pub const TAB_RENAME: Spec = Spec {
+    id: TAB_RENAME_CAPABILITY_ID,
+    module: LAYOUT_MODULE_ID,
+    title: "Rename layout tab",
+    description: "Renames one layout. Names are unique within the workspace and bounded to what a tab can show.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: TAB_STALE,
+    posture: DURABLE,
+    pagination: None,
+};
 
 pub const RESIZE_PAIR_CAPABILITY_ID: &str = "layout.pane.resize_pair";
 
@@ -473,18 +389,18 @@ pub struct ResizePairResult {
 }
 
 /// The adjacent-charts call as the registry lists it.
-#[must_use]
-pub fn resize_pair_descriptor() -> CapabilityDescriptor {
-    let mut descriptor = descriptor(
-        RESIZE_PAIR_CAPABILITY_ID,
-        "Resize adjacent context charts",
-        "Moves the divider between the named upper and lower context panes. Uses the same neighbor floors as a pointer drag, keeps other boundaries and column width unchanged, and returns the applied position. The current stack must have been drawn.",
-        generated_schema::<ResizePairInput>(),
-    );
-    descriptor.output_schema = generated_schema::<ResizePairResult>();
-    descriptor.stale_input_safety = Some("Stable pane IDs must still name adjacent visible charts; otherwise the request is refused before any height changes.".to_owned());
-    descriptor
-}
+pub const RESIZE_PAIR: Spec = Spec {
+    id: RESIZE_PAIR_CAPABILITY_ID,
+    module: LAYOUT_MODULE_ID,
+    title: "Resize adjacent context charts",
+    description: "Moves the divider between the named upper and lower context panes. Uses the same neighbor floors as a pointer drag, keeps other boundaries and column width unchanged, and returns the applied position. The current stack must have been drawn.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
+        "Stable pane IDs must still name adjacent visible charts; otherwise the request is refused before any height changes.",
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 
 /// The scene reports the same splitter's current bounds after an uncertain call.
 pub const READBACK: Readback = Readback {
@@ -640,8 +556,6 @@ mod tests {
     /// does not reach it.
     #[test]
     fn resizing_a_pair_needs_the_layout_scope() {
-        let needed = resize_pair_descriptor().required_permissions;
-        assert_eq!(needed, layout_permissions());
-        assert!(needed.contains(&PermissionId::new(COCKPIT_LAYOUT_PERMISSION_ID).unwrap()));
+        assert_eq!(RESIZE_PAIR.permissions, LAYOUT_PERMISSIONS);
     }
 }

@@ -1,8 +1,6 @@
 //! Opening a Trades report by stable session identity, a civil day or a tag.
-use quantick_control::{
-    registry::{CapabilityDescriptor, EffectPersistence},
-    schema::generated_schema,
-};
+use quantick_control::schema::generated_schema;
+use quantick_control_host::authority::{COCKPIT_PERMISSIONS, Posture, Spec, TRANSIENT};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -176,22 +174,21 @@ pub enum ReportOutput {
     },
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::recovery::descriptor(
-        REPORT_OPEN_CAPABILITY_ID,
-        "Open or filter a performance report",
-        "Open the same performance report as the Trades session context menu. action=session selects only that session; action=day requires YYYY-MM-DD in the display timezone and selects every instrument and session of that origin on the clicked day. The session must hold a trade on that day. action=whole_day takes origin (simulator or broker) and day instead of a session and selects every trade of that origin closed that day, as the day header's context menu does. action=tag takes origin and a tag (with or without #, case ignored) and selects every trade of that origin carrying it over all history, as a trade's Report #tag menu does. Simulator and broker are never summed. action=ordinary restores the ordinary Sim live report for the chart symbol over all time; pass no session or day. action=sources with sources sets their union, exits session/day context scope and preserves visible symbol/date filters: broker, real (Sim live including legacy), replay, simulator (real + replay), both (all). An empty array selects none. Omitting sources reads the current report without opening it or emitting session.report.opened. action=inspect also reads without opening or emitting. action=days sets the picked days outright, as the report's Dates popover does: days is a list of up to 92 distinct YYYY-MM-DD civil days in the display timezone, any order, contiguous or not; a trade is in when the day it closed on is listed. Repeating the call sets the same days; an empty list clears them. A day that is not a real YYYY-MM-DD date refuses the whole call. action=symbols sets the symbols the report reads outright, as its multi-select does (empty reads every symbol); a symbol with no journal folder refuses with unknown_symbol. action=merge with a currency merges every curve into one money curve in it: each trade converted at the stored rate of the civil day it closed on, USDT and USDC read as USD, a pair converting both ways; trades with no point value or no rate that day are left out and listed in merged.unconverted, never guessed. The currency must be one listed in currencies (the selection's currencies plus USD), else invalid_currency; it becomes the default Merge all reads in. currency null reads per asset. Points never merge across instruments: a points report keeps one curve per instrument and says so in merge_note. These actions return symbols, currencies, merge and merged (currency, assets, rates per day, unconverted, net, caption). action=clear_dates clears the picked days, restoring the selected period. action=period sets Today, 7d, 30d, 90d, All or a custom duration such as 12h anchored to the newest close, and clears picked days. Date and period edits retain symbol, sources and tag restrictions; picked days other than a day context's own day take a whole-session or day context out of force and keep its origin. These actions return applied_days (oldest first; past 92 days, only the newest 92), applied_day_count and timezone. Refusals carry details.code invalid_dates or invalid_period. Returns normalized sources, window, context, open/loaded status, trade count and net points. Retries set the same selection, never toggle. Session keys are <symbol>/<file>.csv for the simulator and broker/<symbol>/<file>.csv for real-trades, independent of custom names. Session, day and ordinary actions replace prior symbol, period, source and session filters. Returns the opened scope, trade count, net points and counts of unreadable files and skipped rows in the scanned history; events.read reconciles a lost open response through session.report.opened. Refusals: invalid_currency, unknown_symbol, invalid_session, session_not_found, session_unreadable, day_not_in_session, invalid_tag, no_trades_in_scope, no_ledger. Never places orders or writes history.",
-        false,
-        generated_schema::<ReportInput>(),
-    );
-    descriptor.module = quantick_control::id::ModuleId::new(crate::wire::session::MODULE_ID)
-        .expect("static module ID");
-    descriptor.output_schema = generated_schema::<ReportOutput>();
-    descriptor.persistence = EffectPersistence::Transient;
-    descriptor.stale_input_safety = Some("Repeating a request opens the same scope from current history; deleted sessions are refused before changing the report.".to_owned());
-    descriptor.expected_cost.max_response_bytes = Some(8192);
-    descriptor
-}
+pub const REPORT_OPEN: Spec = Spec {
+    id: REPORT_OPEN_CAPABILITY_ID,
+    module: crate::wire::session::MODULE_ID,
+    title: "Open or filter a performance report",
+    description: "Open the same performance report as the Trades session context menu. action=session selects only that session; action=day requires YYYY-MM-DD in the display timezone and selects every instrument and session of that origin on the clicked day. The session must hold a trade on that day. action=whole_day takes origin (simulator or broker) and day instead of a session and selects every trade of that origin closed that day, as the day header's context menu does. action=tag takes origin and a tag (with or without #, case ignored) and selects every trade of that origin carrying it over all history, as a trade's Report #tag menu does. Simulator and broker are never summed. action=ordinary restores the ordinary Sim live report for the chart symbol over all time; pass no session or day. action=sources with sources sets their union, exits session/day context scope and preserves visible symbol/date filters: broker, real (Sim live including legacy), replay, simulator (real + replay), both (all). An empty array selects none. Omitting sources reads the current report without opening it or emitting session.report.opened. action=inspect also reads without opening or emitting. action=days sets the picked days outright, as the report's Dates popover does: days is a list of up to 92 distinct YYYY-MM-DD civil days in the display timezone, any order, contiguous or not; a trade is in when the day it closed on is listed. Repeating the call sets the same days; an empty list clears them. A day that is not a real YYYY-MM-DD date refuses the whole call. action=symbols sets the symbols the report reads outright, as its multi-select does (empty reads every symbol); a symbol with no journal folder refuses with unknown_symbol. action=merge with a currency merges every curve into one money curve in it: each trade converted at the stored rate of the civil day it closed on, USDT and USDC read as USD, a pair converting both ways; trades with no point value or no rate that day are left out and listed in merged.unconverted, never guessed. The currency must be one listed in currencies (the selection's currencies plus USD), else invalid_currency; it becomes the default Merge all reads in. currency null reads per asset. Points never merge across instruments: a points report keeps one curve per instrument and says so in merge_note. These actions return symbols, currencies, merge and merged (currency, assets, rates per day, unconverted, net, caption). action=clear_dates clears the picked days, restoring the selected period. action=period sets Today, 7d, 30d, 90d, All or a custom duration such as 12h anchored to the newest close, and clears picked days. Date and period edits retain symbol, sources and tag restrictions; picked days other than a day context's own day take a whole-session or day context out of force and keep its origin. These actions return applied_days (oldest first; past 92 days, only the newest 92), applied_day_count and timezone. Refusals carry details.code invalid_dates or invalid_period. Returns normalized sources, window, context, open/loaded status, trade count and net points. Retries set the same selection, never toggle. Session keys are <symbol>/<file>.csv for the simulator and broker/<symbol>/<file>.csv for real-trades, independent of custom names. Session, day and ordinary actions replace prior symbol, period, source and session filters. Returns the opened scope, trade count, net points and counts of unreadable files and skipped rows in the scanned history; events.read reconciles a lost open response through session.report.opened. Refusals: invalid_currency, unknown_symbol, invalid_session, session_not_found, session_unreadable, day_not_in_session, invalid_tag, no_trades_in_scope, no_ledger. Never places orders or writes history.",
+    permissions: COCKPIT_PERMISSIONS,
+    stale_input_safety: Some(
+        "Repeating a request opens the same scope from current history; deleted sessions are refused before changing the report.",
+    ),
+    posture: Posture {
+        cost: 8192,
+        ..TRANSIENT
+    },
+    pagination: None,
+};
 
 pub const READBACKS: &[crate::wire::readback::Readback] = &[crate::wire::readback::journal(
     REPORT_OPEN_CAPABILITY_ID,

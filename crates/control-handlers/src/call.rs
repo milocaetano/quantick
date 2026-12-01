@@ -4,45 +4,36 @@
 //! `impl Call` here: what the call publishes ([`CallSpec`]) and what it runs.
 //! Calls that share one input are zero-sized markers naming it as
 //! [`Call::Input`], so the shared input publishes one schema.
-//! [`dock_call`] builds the descriptor from the two types' own schemas, so
-//! the published contract cannot drift from what is decoded, and docks one
-//! erasure that parses, runs, journals and encodes. The impls live in this
+//! [`dock_call`] builds the descriptor from the spec and the two types' own
+//! schemas, so the published contract cannot drift from what is decoded, and
+//! docks one erasure that parses, runs, journals and encodes. [`parse`] and
+//! [`answer`] are that erasure's two ends, for a hand-written handler too. The impls live in this
 //! crate, beside the family's other handlers, so an owner gains no dependency
 //! on the control plane.
 
 use quantick_control::{
     error::ControlError,
-    id::{CapabilityId, ModuleId, PermissionId},
     registry::{CapabilityDescriptor, RegistryError},
-    schema::generated_schema,
     wire::ActorContext,
 };
-use quantick_control_host::authority::{ReadSpec, read_descriptor};
-use quantick_control_host::{actions::ReplayTrace, journal::NewEvent};
+use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::authority::{Spec, spec_descriptor};
+use quantick_control_host::journal::NewEvent;
 use schemars::JsonSchema;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::JournalAccess;
-use crate::dock::ActionDock;
 use crate::invalid;
 
-/// What a call publishes besides its two schemas.
+/// What a call publishes besides its two schemas, and how it journals.
 #[derive(Clone, Copy, Debug)]
 pub struct CallSpec {
-    pub id: &'static str,
-    pub module: &'static str,
-    pub title: &'static str,
-    pub description: &'static str,
-    pub permissions: &'static [&'static str],
+    pub spec: Spec,
     /// The journal kind a successful call appends under; `None` journals
     /// nothing.
     pub event: Option<&'static str>,
     pub replay: ReplayTrace,
-    /// The family's effect, idempotency, cost and risk posture: every
-    /// descriptor field the spec and the two schemas do not state. The
-    /// adapter sets those over whatever this returns.
-    pub posture: fn(&CallSpec) -> CapabilityDescriptor,
 }
 
 /// What a running call may reach besides its host: who asked and the
@@ -78,38 +69,29 @@ pub trait Call<H: ?Sized> {
     }
 }
 
-/// The posture of a read that changes nothing; [`dock_call`] sets both
-/// schemas from the call's own types.
-#[must_use]
-pub fn read_posture(spec: &CallSpec) -> CapabilityDescriptor {
-    read_descriptor::<(), ()>(&ReadSpec {
-        id: spec.id,
-        module: spec.module,
-        title: spec.title,
-        description: spec.description,
-        permissions: spec.permissions,
-        pagination: None,
-    })
-}
-
 /// The descriptor `C` publishes.
 #[must_use]
 pub fn descriptor<C: Call<H>, H: ?Sized>() -> CapabilityDescriptor {
-    let spec = C::SPEC;
-    CapabilityDescriptor {
-        id: CapabilityId::new(spec.id).expect("static capability ID is valid"),
-        module: ModuleId::new(spec.module).expect("static module ID is valid"),
-        title: spec.title.to_owned(),
-        description: spec.description.to_owned(),
-        required_permissions: spec
-            .permissions
-            .iter()
-            .map(|id| PermissionId::new(*id).expect("static permission ID is valid"))
-            .collect(),
-        input_schema: generated_schema::<C::Input>(),
-        output_schema: generated_schema::<C::Answer>(),
-        ..(spec.posture)(&spec)
-    }
+    spec_descriptor::<C::Input, C::Answer>(&C::SPEC.spec)
+}
+
+/// Decode a caller's input as `T`; a value that does not fit is refused in
+/// the decoder's words.
+///
+/// # Errors
+///
+/// The input is not a `T`.
+pub fn parse<T: DeserializeOwned>(input: &Value) -> Result<T, ControlError> {
+    serde_json::from_value(input.clone()).map_err(invalid)
+}
+
+/// Encode an answer for the wire.
+///
+/// # Errors
+///
+/// The answer does not encode.
+pub fn answer<T: Serialize>(answer: &T) -> Result<Value, ControlError> {
+    serde_json::to_value(answer).map_err(invalid)
 }
 
 /// Dock `C` into `registry`.
@@ -117,14 +99,13 @@ pub fn descriptor<C: Call<H>, H: ?Sized>() -> CapabilityDescriptor {
 /// # Errors
 ///
 /// The capability is already docked.
-pub fn dock_call<C, D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn dock_call<C, H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
     C: Call<H>,
-    D: ActionDock<H, A>,
     H: ?Sized,
     A: JournalAccess,
 {
-    dock_call_with::<C, D, H, A>(registry, |_| {})
+    dock_call_with::<C, H, A>(registry, |_| {})
 }
 
 /// [`dock_call`], with `edit` applied to the descriptor first: the posture
@@ -133,13 +114,12 @@ where
 /// # Errors
 ///
 /// The capability is already docked.
-pub fn dock_call_with<C, D, H, A>(
-    registry: &mut D,
+pub fn dock_call_with<C, H, A>(
+    registry: &mut ActionRegistry<H, A>,
     edit: fn(&mut CapabilityDescriptor),
 ) -> Result<(), RegistryError>
 where
     C: Call<H>,
-    D: ActionDock<H, A>,
     H: ?Sized,
     A: JournalAccess,
 {
@@ -164,13 +144,12 @@ fn erased<C: Call<H>, H: ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let asked: C::Input = serde_json::from_value(input.clone()).map_err(invalid)?;
+    let asked: C::Input = parse(input)?;
     let mut cx = CallCx { actor, access };
-    let answer = C::run(asked, host, &mut cx)?;
-    let answer = serde_json::to_value(answer).map_err(invalid)?;
+    let answer = answer(&C::run(asked, host, &mut cx)?)?;
     if let Some(kind) = C::SPEC.event {
         let entry = C::entry(input.clone(), &answer);
-        access.record_event(NewEvent::by(C::SPEC.module, kind, actor, entry));
+        access.record_event(NewEvent::by(C::SPEC.spec.module, kind, actor, entry));
     }
     Ok(answer)
 }

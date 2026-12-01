@@ -1,10 +1,13 @@
 //! Save drawing uses the same addressed owner as the chart's native checkbox.
+use crate::call::{answer, parse};
 use crate::wire::{
     chart::MODULE_ID,
     drawing_autosave::{self as wire, Input, Output},
 };
-use crate::{JournalAccess, chart_settings::ChartStylePort, dock::ActionDock, invalid};
+use crate::{JournalAccess, chart_settings::ChartStylePort};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
 use serde_json::{Value, json};
 
@@ -19,10 +22,13 @@ pub fn unavailable(reason: String) -> ControlError {
     error
 }
 
-pub fn register<D: ActionDock<H, A>, H: ChartStylePort + ?Sized, A: JournalAccess>(
-    registry: &mut D,
+pub fn register<H: ChartStylePort + ?Sized, A: JournalAccess>(
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register_outside_replay(wire::descriptor(), set)
+    registry.register_outside_replay(
+        spec_descriptor::<Input, Output>(&wire::DRAWING_AUTOSAVE),
+        set,
+    )
 }
 
 fn set<H: ChartStylePort + ?Sized, A: JournalAccess>(
@@ -31,7 +37,7 @@ fn set<H: ChartStylePort + ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: Input = serde_json::from_value(input.clone()).map_err(invalid)?;
+    let input: Input = parse(&input)?;
     let (on, changed) = host.drawing_autosave(input.tab_id.get(), input.pane_id.get(), input.on)?;
     let result = Output {
         tab_id: input.tab_id,
@@ -47,7 +53,7 @@ fn set<H: ChartStylePort + ?Sized, A: JournalAccess>(
             json!({ "drawing_autosave": result }),
         ));
     }
-    serde_json::to_value(result).map_err(invalid)
+    answer(&result)
 }
 
 #[cfg(test)]

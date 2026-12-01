@@ -6,11 +6,9 @@
 //! becomes. Progress and the honest end are read in `feed.status`, under
 //! `tabs[].history_load`, from the same run the button draws.
 
-use quantick_control::{
-    registry::{CapabilityDescriptor, EffectPersistence},
-    schema::generated_schema,
-    wire::WireU64,
-};
+use crate::wire::recovery::RECOVERY_MODULE_ID;
+use quantick_control::wire::WireU64;
+use quantick_control_host::authority::{COCKPIT_PERMISSIONS, Spec, TRANSIENT};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -96,42 +94,31 @@ pub struct HistoryLoadSnapshot {
     pub pages: Option<u32>,
 }
 
-fn descriptor<Input: JsonSchema, Output: JsonSchema>(
-    id: &str,
-    title: &str,
-    description: &str,
-    stale_input_safety: &str,
-) -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::recovery::descriptor(
-        id,
-        title,
-        description,
-        false,
-        generated_schema::<Input>(),
-    );
-    descriptor.output_schema = generated_schema::<Output>();
-    descriptor.persistence = EffectPersistence::Transient;
-    descriptor.stale_input_safety = Some(stale_input_safety.to_owned());
-    descriptor
-}
-
-pub fn load_descriptor() -> CapabilityDescriptor {
-    descriptor::<HistoryLoadInput, HistoryLoadResult>(
-        LOAD_CAPABILITY_ID,
-        "Load a chart's history back to a target",
-        "The History button's press: `hours:N` loads N more hours of traded time before the oldest print (nights and weekends crossed, not counted); `sessions:N` loads back to the open of the Nth previous session, found from the tape's overnight gaps and counted from the live edge (24 h of tape per day on a market that never closes). Pages are fetched one at a time and the chart is rebuilt once when the run ends, so the visible bars hold still while it loads. A press while the session is still loading is queued; a press while a run pages starts nothing new. Budgets scale with the target and the run ends partial, with the reason, rather than claiming a target it did not reach. Progress and the outcome read in feed.status as tabs[].history_load and tabs[].history_reach_note.",
+pub const LOAD: Spec = Spec {
+    id: LOAD_CAPABILITY_ID,
+    module: RECOVERY_MODULE_ID,
+    title: "Load a chart's history back to a target",
+    description: "The History button's press: `hours:N` loads N more hours of traded time before the oldest print (nights and weekends crossed, not counted); `sessions:N` loads back to the open of the Nth previous session, found from the tape's overnight gaps and counted from the live edge (24 h of tape per day on a market that never closes). Pages are fetched one at a time and the chart is rebuilt once when the run ends, so the visible bars hold still while it loads. A press while the session is still loading is queued; a press while a run pages starts nothing new. Budgets scale with the target and the run ends partial, with the reason, rather than claiming a target it did not reach. Progress and the outcome read in feed.status as tabs[].history_load and tabs[].history_reach_note.",
+    permissions: COCKPIT_PERMISSIONS,
+    stale_input_safety: Some(
         "A stale caller can only load more history than it meant, which costs memory and requests within the run's budgets and removes nothing; the result names the tab and target it acted on.",
-    )
-}
+    ),
+    posture: TRANSIENT,
+    pagination: None,
+};
 
-pub fn cancel_descriptor() -> CapabilityDescriptor {
-    descriptor::<HistoryCancelInput, HistoryCancelResult>(
-        CANCEL_CAPABILITY_ID,
-        "Stop loading a chart's history",
-        "The loading History button's click (or Esc): stops the run where it stands and keeps every page that arrived; the chart is rebuilt once with them and the note says where it stopped and how far it got. A queued press is dropped. Cancelling when nothing runs changes nothing.",
+pub const CANCEL: Spec = Spec {
+    id: CANCEL_CAPABILITY_ID,
+    module: RECOVERY_MODULE_ID,
+    title: "Stop loading a chart's history",
+    description: "The loading History button's click (or Esc): stops the run where it stands and keeps every page that arrived; the chart is rebuilt once with them and the note says where it stopped and how far it got. A queued press is dropped. Cancelling when nothing runs changes nothing.",
+    permissions: COCKPIT_PERMISSIONS,
+    stale_input_safety: Some(
         "Stopping twice stops once; a stale caller can only end a run early, keeping what arrived.",
-    )
-}
+    ),
+    posture: TRANSIENT,
+    pagination: None,
+};
 
 pub const READBACKS: &[Readback] = &[
     snapshot(

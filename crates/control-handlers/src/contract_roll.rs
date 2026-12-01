@@ -10,7 +10,6 @@ use crate::wire::contract_roll::{
 };
 use crate::wire::recovery::RECOVERY_MODULE_ID;
 use crate::{
-    dock::ActionDock,
     market_tab::{
         MarketTab as _, MarketTabHost, feed_offers, market, next_contract, switch_market,
     },
@@ -18,6 +17,8 @@ use crate::{
     tabs::{tab_closed, tab_index},
 };
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
 use serde_json::{Value, json};
 
@@ -168,13 +169,18 @@ pub fn offer<H: MarketTabHost + ?Sized>(host: &H) -> Option<(String, Option<&'st
 }
 
 /// Dock the capability.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: MarketTabHost + ?Sized,
     A: NotifyAccess,
 {
-    registry.register(crate::wire::contract_roll::descriptor(), roll)
+    registry.register(
+        spec_descriptor::<
+            crate::wire::contract_roll::ContractRollInput,
+            crate::wire::contract_roll::ContractRollResult,
+        >(&crate::wire::contract_roll::CONTRACT_ROLL),
+        roll,
+    )
 }
 
 fn roll<H: MarketTabHost + ?Sized, A: NotifyAccess>(
@@ -257,7 +263,7 @@ fn journal<A: NotifyAccess>(access: &mut A, actor: &ActorContext, payload: Value
 }
 
 fn answer(result: ContractRollResult) -> Result<Value, ControlError> {
-    serde_json::to_value(result).map_err(|error| ControlError::invalid_request(error.to_string()))
+    crate::call::answer(&result)
 }
 
 #[cfg(test)]

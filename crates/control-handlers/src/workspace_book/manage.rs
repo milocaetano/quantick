@@ -26,10 +26,11 @@ use serde_json::{Value, json};
 use super::cell_menu::state_of;
 use super::colour_popover::{act_on, pressed};
 use super::{
-    Journal, WorkspaceOwner, answer, delete_journaled, input, journal, refused, rename_journaled,
-    unavailable, wires,
+    Journal, WorkspaceOwner, delete_journaled, journal, refused, rename_journaled, unavailable,
+    wires,
 };
 use crate::JournalAccess;
+use crate::call::{answer, parse};
 use crate::tabs::TabDirectory;
 
 /// Carry out a press or key in Manage workspaces; answers what to tell the
@@ -293,7 +294,7 @@ pub(super) fn dialog_open<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
         timeframe_ms,
         charts,
         custom_hex,
-    } = input(value)?;
+    } = parse(value)?;
     let tab = tab_of(app, tab_id)?;
     if mode != WorkspaceDialog::New
         && (timeframe_ms.is_some() || charts.is_some() || custom_hex.is_some())
@@ -365,7 +366,7 @@ pub(super) fn undo_call<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let WorkspaceDeleteUndoInput { name } = input(value)?;
+    let WorkspaceDeleteUndoInput { name } = parse(value)?;
     let now_ms = actor.requested_at_unix_ms;
     let undone = undo_journaled(app, &mut Some((access, actor)), &name, now_ms)?;
     if let Some(dialog) = app.workspace_menu().and_then(|menu| menu.0.manage.as_mut()) {

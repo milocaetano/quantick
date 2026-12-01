@@ -12,7 +12,7 @@
 //! Never per trade.
 
 use crate::wire::deal_recording::{
-    DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, descriptor,
+    DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, SET,
 };
 use quantick_control::{
     error::{ControlError, codes},
@@ -20,23 +20,27 @@ use quantick_control::{
     registry::RegistryError,
     wire::{ActorContext, WireU64},
 };
+use quantick_control_host::authority::spec_descriptor;
 use quantick_replay::recorder::{DealRecordingError, RecState, RecordingView};
 
 use serde_json::Value;
 
 use crate::desk::{DeskHost, unavailable};
-use crate::dock::ActionDock;
 use crate::settings::SettingsAct;
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
+use quantick_control_host::actions::ActionRegistry;
 
 /// Dock `feed.deal_recording.set`.
 ///
 /// # Errors
 /// A capability already docked.
-pub fn register<D: ActionDock<H, A>, H: DeskHost + TabDirectory + ?Sized, A>(
-    registry: &mut D,
+pub fn register<H: DeskHost + TabDirectory + ?Sized, A>(
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(descriptor(), set)
+    registry.register(
+        spec_descriptor::<DealRecordingInput, DealRecordingResult>(&SET),
+        set,
+    )
 }
 
 fn set<H: DeskHost + TabDirectory + ?Sized, A>(

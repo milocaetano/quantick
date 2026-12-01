@@ -1,15 +1,20 @@
 //! "Save changes for this asset" over the addressed pane's bubble look: the
 //! window resolves the pane, the look's asset binding answers the switch.
 use crate::bubble_pane::PaneBubblesPort;
-use crate::dock::ActionDock;
-use crate::wire::bubble_save::{SaveChangesInput, descriptor};
+use crate::call::{answer, parse};
+use crate::wire::bubble_save::{SAVE_CHANGES, SaveChangesInput, SaveChangesResult};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use serde_json::Value;
 
-pub fn register<D: ActionDock<H, A>, H: PaneBubblesPort + ?Sized, A>(
-    registry: &mut D,
+pub fn register<H: PaneBubblesPort + ?Sized, A>(
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(descriptor(), set)
+    registry.register(
+        spec_descriptor::<SaveChangesInput, SaveChangesResult>(&SAVE_CHANGES),
+        set,
+    )
 }
 
 fn set<H: PaneBubblesPort + ?Sized, A>(
@@ -18,7 +23,7 @@ fn set<H: PaneBubblesPort + ?Sized, A>(
     _actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: SaveChangesInput = serde_json::from_value(value.clone()).map_err(invalid)?;
+    let input: SaveChangesInput = parse(&value)?;
     let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;
     let view = pane
         .asset_save()
@@ -29,7 +34,7 @@ fn set<H: PaneBubblesPort + ?Sized, A>(
     let switch = view
         .switch_asset_save(input.save_changes)
         .ok_or_else(unbound)?;
-    serde_json::to_value(input.result(asset, switch)).map_err(invalid)
+    answer(&input.result(asset, switch))
 }
 
 fn invalid(error: impl std::fmt::Display) -> ControlError {

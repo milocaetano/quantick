@@ -1,15 +1,20 @@
 //! `orderflow.tape.market_fold.set` over the fold's narrow port.
 use crate::addressed_pane::AddressedPanePort;
-use crate::dock::ActionDock;
+use crate::call::parse;
 use crate::tape_fold::TapeFoldPort;
-use crate::wire::tape_market_fold::{TapeMarketFoldInput, descriptor};
+use crate::wire::tape_market_fold::{TAPE_MARKET_FOLD, TapeMarketFoldInput, TapeMarketFoldResult};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use serde_json::Value;
 
-pub fn register<D: ActionDock<H, A>, H: AddressedPanePort<Pane: TapeFoldPort> + ?Sized, A>(
-    registry: &mut D,
+pub fn register<H: AddressedPanePort<Pane: TapeFoldPort> + ?Sized, A>(
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(descriptor(), set)
+    registry.register(
+        spec_descriptor::<TapeMarketFoldInput, TapeMarketFoldResult>(&TAPE_MARKET_FOLD),
+        set,
+    )
 }
 
 fn set<H: AddressedPanePort<Pane: TapeFoldPort> + ?Sized, A>(
@@ -18,7 +23,7 @@ fn set<H: AddressedPanePort<Pane: TapeFoldPort> + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: TapeMarketFoldInput = serde_json::from_value(input.clone()).map_err(invalid)?;
+    let input: TapeMarketFoldInput = parse(&input)?;
     answer(host.addressed_pane(input.tab_id, input.pane_id)?, input)
 }
 
@@ -27,11 +32,7 @@ fn answer<P: TapeFoldPort + ?Sized>(
     input: TapeMarketFoldInput,
 ) -> Result<Value, ControlError> {
     let changed = pane.set_tape_market_fold(input.enabled)?;
-    serde_json::to_value(input.result(changed)).map_err(invalid)
-}
-
-fn invalid(error: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(error.to_string())
+    crate::call::answer(&input.result(changed))
 }
 
 #[cfg(test)]
@@ -57,7 +58,7 @@ mod tests {
     #[test]
     fn the_setting_is_kept_and_a_repeat_says_so() {
         let call = |pane: &mut Pane, input: Value| {
-            answer(pane, serde_json::from_value(input).map_err(invalid)?)
+            answer(pane, serde_json::from_value(input).map_err(crate::invalid)?)
         };
         let input = json!({"tab_id": "1", "pane_id": "0", "enabled": false});
         let mut pane = Pane(true);

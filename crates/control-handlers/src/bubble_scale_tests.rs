@@ -2,7 +2,9 @@
 //! rule decides before anything is set, and a refused call edits nothing.
 
 use super::*;
+use crate::wire::bubble_scale::BubbleScaleResult;
 use quantick_control::wire::WireU64;
+use quantick_control_host::authority::spec_descriptor;
 use serde_json::json;
 
 const T: bool = true;
@@ -111,18 +113,19 @@ fn size_set_refusals_name_the_precondition_and_the_step_that_meets_it() {
         assert!(!error.retryable, "{facts:?} {target}");
         assert_eq!(error.context.next_steps.len(), 1, "{facts:?} {target}");
     }
-    let declared: Vec<String> = descriptor()
-        .preconditions
-        .iter()
-        .map(|declared| declared.id.as_str().to_owned())
-        .collect();
+    let declared: Vec<String> =
+        spec_descriptor::<BubbleScaleInput, BubbleScaleResult>(&BUBBLE_SCALE)
+            .preconditions
+            .iter()
+            .map(|declared| declared.id.as_str().to_owned())
+            .collect();
     assert_eq!(
         declared,
         [TICK_CHART_PRECONDITION, DISPLAY_ACTIVE_PRECONDITION],
         "the descriptor declares every precondition a refusal names"
     );
     assert_eq!(
-        descriptor().persistence,
+        spec_descriptor::<BubbleScaleInput, BubbleScaleResult>(&BUBBLE_SCALE).persistence,
         quantick_control::registry::EffectPersistence::Durable,
         "a size is saved with the pane's look"
     );
@@ -163,7 +166,7 @@ impl BubbleScalePort for Pane {
 
 fn call(pane: &mut Pane, target: &str, scale: Value) -> Result<Value, ControlError> {
     let input = json!({"tab_id": "1", "pane_id": "2", "target": target, "scale": scale});
-    let input: BubbleScaleInput = serde_json::from_value(input).map_err(invalid)?;
+    let input: BubbleScaleInput = serde_json::from_value(input).map_err(crate::invalid)?;
     let scale = input.validated_scale()?;
     answer(pane, input, scale)
 }

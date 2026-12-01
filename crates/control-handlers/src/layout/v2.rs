@@ -33,6 +33,7 @@
 //! the fraction it reads back: an `f32` in 0..1 is accurate to far better
 //! than half a unit in the sixth place.
 
+use crate::call::answer;
 use crate::wire::layout::*;
 use crate::wire::layout_v2::{ResizeInputV2, descriptor, exact};
 use quantick_control::{
@@ -41,6 +42,7 @@ use quantick_control::{
     wire::ActorContext,
 };
 use quantick_control_host::actions::ActionHandler;
+use quantick_control_host::authority::spec_descriptor;
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde_json::Value;
 
@@ -49,26 +51,50 @@ use serde_json::Value;
 use crate::wire::workspace::SPLIT_FRACTION_DECIMAL_PLACES as FRACTION_DECIMAL_PLACES;
 
 use super::{LayoutHost, parse};
-use crate::dock::ActionDock;
+use quantick_control_host::actions::ActionRegistry;
 
 /// Dock v2 of every layout call that answers its exact fraction. Each v2
 /// descriptor is the v1 descriptor with the version, the result schema and
 /// — for resize — the input schema replaced, so the two cannot drift apart in
 /// anything but what v2 changes.
 pub(super) fn register<H: LayoutHost + ?Sized, A>(
-    registry: &mut impl ActionDock<H, A>,
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     let calls: [(CapabilityDescriptor, ActionHandler<H, A>); 10] = [
-        (apply_preset_descriptor(), apply_preset),
-        (move_pane_descriptor(), move_pane),
-        (resize_descriptor(), resize),
-        (collapse_descriptor(), collapse),
-        (expand_descriptor(), expand),
-        (flow_collapse_descriptor(), collapse_flow),
-        (flow_expand_descriptor(), expand_flow),
-        (focus_descriptor(), focus),
-        (interval_descriptor(), set_interval),
-        (bar_spec_descriptor(), set_bar_spec),
+        (
+            spec_descriptor::<ApplyPresetInput, LayoutResult>(&APPLY_PRESET),
+            apply_preset,
+        ),
+        (
+            spec_descriptor::<MovePaneInput, LayoutResult>(&MOVE_PANE),
+            move_pane,
+        ),
+        (
+            spec_descriptor::<ResizeInput, LayoutResult>(&RESIZE),
+            resize,
+        ),
+        (
+            spec_descriptor::<TabTarget, LayoutResult>(&COLLAPSE),
+            collapse,
+        ),
+        (spec_descriptor::<TabTarget, LayoutResult>(&EXPAND), expand),
+        (
+            spec_descriptor::<TabTarget, LayoutResult>(&FLOW_COLLAPSE),
+            collapse_flow,
+        ),
+        (
+            spec_descriptor::<TabTarget, LayoutResult>(&FLOW_EXPAND),
+            expand_flow,
+        ),
+        (spec_descriptor::<FocusInput, LayoutResult>(&FOCUS), focus),
+        (
+            spec_descriptor::<IntervalInput, LayoutResult>(&INTERVAL),
+            set_interval,
+        ),
+        (
+            spec_descriptor::<BarSpecInput, LayoutResult>(&BAR_SPEC),
+            set_bar_spec,
+        ),
     ];
     for (v1, handler) in calls {
         registry.register(descriptor(v1), handler)?;
@@ -204,8 +230,7 @@ fn resize<H: LayoutHost + ?Sized, A>(
     let share = fraction
         .to_f64()
         .ok_or_else(|| ControlError::invalid_request("fraction is out of range"))?;
-    let mut v1_input = serde_json::to_value(input.target)
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let mut v1_input = answer(&input.target)?;
     v1_input["fraction"] = Value::from(share);
     exact(super::resize(app, access, actor, &v1_input)?)
 }

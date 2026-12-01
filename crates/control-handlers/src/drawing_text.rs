@@ -1,15 +1,15 @@
 //! Validated note editing and style-only repetition through the drawing store.
+use crate::annotate::{AnnotateAccess, AnnotatePort, AnnotatedPane};
+use crate::call::parse;
 pub use crate::wire::drawing_text::*;
-use crate::{
-    annotate::{AnnotateAccess, AnnotatePort, AnnotatedPane},
-    dock::ActionDock,
-};
 use quantick_control::{
     annotation::{ANNOTATE_MODULE_ID, parse_price},
     error::ControlError,
     registry::RegistryError,
     wire::ActorContext,
 };
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{journal::NewEvent, wire::actor_kind_name};
 use quantick_drawings::{
     ChartPoint, DrawingAuthor, DrawingEffect, DrawingId, DrawingIntent, DrawingTool, FontFamily,
@@ -17,29 +17,35 @@ use quantick_drawings::{
 };
 use serde_json::Value;
 
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: AnnotatePort + ?Sized,
     A: AnnotateAccess,
 {
-    registry.register(set_descriptor(), |host, access, actor, value| {
-        let input: SetInput = serde_json::from_value(value.clone()).map_err(invalid)?;
-        let result = set(pane(host, &input.target)?, &input)?;
-        answer(access, actor, CHANGED, result)
-    })?;
-    registry.register(repeat_descriptor(), |host, access, actor, value| {
-        let input: RepeatInput = serde_json::from_value(value.clone()).map_err(invalid)?;
-        let (kind, client) = access
-            .recorded_actor()
-            .unwrap_or((actor.actor_kind, actor.client_name.as_str()));
-        let author = (kind != quantick_control::wire::ActorKind::HumanUi).then(|| DrawingAuthor {
-            actor_kind: actor_kind_name(kind).into(),
-            client_name: client.into(),
-        });
-        let result = repeat(pane(host, &input.source)?, &input, author)?;
-        answer(access, actor, REPEATED, result)
-    })
+    registry.register(
+        spec_descriptor::<SetInput, TextResult>(&TEXT_SET),
+        |host, access, actor, value| {
+            let input: SetInput = parse(&value)?;
+            let result = set(pane(host, &input.target)?, &input)?;
+            answer(access, actor, CHANGED, result)
+        },
+    )?;
+    registry.register(
+        spec_descriptor::<RepeatInput, TextResult>(&TEXT_REPEAT),
+        |host, access, actor, value| {
+            let input: RepeatInput = parse(&value)?;
+            let (kind, client) = access
+                .recorded_actor()
+                .unwrap_or((actor.actor_kind, actor.client_name.as_str()));
+            let author =
+                (kind != quantick_control::wire::ActorKind::HumanUi).then(|| DrawingAuthor {
+                    actor_kind: actor_kind_name(kind).into(),
+                    client_name: client.into(),
+                });
+            let result = repeat(pane(host, &input.source)?, &input, author)?;
+            answer(access, actor, REPEATED, result)
+        },
+    )
 }
 
 fn invalid(message: impl std::fmt::Display) -> ControlError {
@@ -67,7 +73,7 @@ fn answer<A: AnnotateAccess>(
     event: &str,
     result: TextResult,
 ) -> Result<Value, ControlError> {
-    let value = serde_json::to_value(result).map_err(invalid)?;
+    let value = crate::call::answer(&result)?;
     access.record_event(NewEvent::by(
         ANNOTATE_MODULE_ID,
         event,

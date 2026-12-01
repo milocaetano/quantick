@@ -1,5 +1,6 @@
 //! Alert control contracts. Definitions use the domain's serialized vocabulary.
 use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
+use quantick_control_host::authority::{self, DURABLE, Posture, Spec};
 use serde_json::{Value, json};
 pub const OPEN_CAPABILITY_ID: &str = "alerts.open";
 pub const OPEN: &str = OPEN_CAPABILITY_ID;
@@ -155,78 +156,84 @@ pub fn spec_schema() -> Value {
     schema
 }
 
+/// A change to the alert book: keyed, since a repeated create makes two.
+const MUTATION: Posture = Posture {
+    idempotency: IdempotencyPolicy::Required,
+    cost: quantick_control::limits::CONTROL_IDEMPOTENCY_RECORD_MAX_BYTES,
+    ..DURABLE
+};
+
+/// A removal from the alert book, behind its own grant. Like journal
+/// deletion, `destructive: false` avoids the unsupported envelope
+/// expected-revisions policy. It does not imply that removal is reversible.
+const REMOVAL: Posture = Posture {
+    effect: authority::ALERT_DELETE_EFFECT_ID,
+    risk_flags: &[authority::ALERT_REMOVED_RISK_FLAG],
+    reversible: false,
+    ..MUTATION
+};
+
 pub fn descriptor(id: &'static str) -> CapabilityDescriptor {
-    if id == OPEN {
-        let mut descriptor = crate::wire::layout::transient_descriptor::<Value, Value>(
+    let spec = match id {
+        OPEN => Spec {
             id,
-            MODULE_ID,
-            "Open Alerts",
-            "Open the local Alerts manager beside the chart.",
-            "Opening an open manager leaves it open; inspect dock.alerts selected state.",
-        );
-        descriptor.input_schema = input_schema(id);
-        descriptor.output_schema = output_schema(id);
-        return descriptor;
-    }
-    let read = matches!(id, LIST | READ | VALIDATE | HISTORY);
-    let mut descriptor = if read {
-        quantick_control_host::authority::read_descriptor::<Value, Value>(
-            &quantick_control_host::authority::ReadSpec {
-                id,
-                module: MODULE_ID,
-                title: id,
-                description: "Read or validate bounded local alert state. No notification or mutation.",
-                permissions: &[quantick_control_host::authority::OBSERVE_PERMISSION_ID],
-                pagination: None,
+            module: MODULE_ID,
+            title: "Open Alerts",
+            description: "Open the local Alerts manager beside the chart.",
+            permissions: authority::LAYOUT_PERMISSIONS,
+            stale_input_safety: Some(
+                "Opening an open manager leaves it open; inspect dock.alerts selected state.",
+            ),
+            posture: authority::TRANSIENT,
+            pagination: None,
+        },
+        LIST | READ | VALIDATE | HISTORY => Spec {
+            id,
+            module: MODULE_ID,
+            title: id,
+            description: "Read or validate bounded local alert state. No notification or mutation.",
+            permissions: &[authority::OBSERVE_PERMISSION_ID],
+            stale_input_safety: None,
+            posture: authority::READ,
+            pagination: None,
+        },
+        DELETE | CLEAR_HISTORY => Spec {
+            id,
+            module: MODULE_ID,
+            title: id,
+            description: if id == DELETE {
+                "Permanently remove one alert definition. Recorded history remains. Requires cockpit.alert.delete; no command restores the definition."
+            } else {
+                "Permanently clear all recorded alert history at execution time. Definitions remain. Requires cockpit.alert.delete; no command restores events."
             },
-        )
-    } else {
-        let mut d = crate::wire::layout::descriptor(
+            permissions: &[
+                authority::COCKPIT_PERMISSION_ID,
+                authority::COCKPIT_ALERT_DELETE_PERMISSION_ID,
+            ],
+            stale_input_safety: Some(
+                "Required idempotency keys deduplicate only within the same connection and bounded retention window. After reconnect or unknown outcome, reconcile alerts.list/read/history and alerts.changed before retrying. Delete requires payload.expected_revision for the selected definition; this is distinct from unsupported envelope.expected_revisions. Clear history has no revision guard and removes all events present at execution, including events recorded after the last read.",
+            ),
+            posture: REMOVAL,
+            pagination: None,
+        },
+        _ => Spec {
             id,
-            id,
-            "Persist local alert definitions or a durable drawing binding. Never places orders or sends a notification during this command.",
-            input_schema(id),
-        );
-        d.module = quantick_control::id::ModuleId::new(MODULE_ID).expect("static module");
-        d.required_permissions = [quantick_control::id::PermissionId::new(
-            quantick_control_host::authority::COCKPIT_PERMISSION_ID,
-        )
-        .expect("static permission")]
-        .into();
-        d.idempotency = IdempotencyPolicy::Required;
-        d.expected_cost.max_response_bytes =
-            Some(quantick_control::limits::CONTROL_IDEMPOTENCY_RECORD_MAX_BYTES);
-        d.stale_input_safety = Some("Idempotency keys deduplicate within the same connection and bounded retention window only. After reconnect or unknown outcome, read back before retrying. Mutations require idempotency keys. Edits, deletion and lifecycle changes require the definition revision; target resolution persists the same identity before returning it.".into());
-        d
+            module: MODULE_ID,
+            title: id,
+            description: "Persist local alert definitions or a durable drawing binding. Never places orders or sends a notification during this command.",
+            permissions: authority::COCKPIT_PERMISSIONS,
+            stale_input_safety: Some(
+                "Idempotency keys deduplicate within the same connection and bounded retention window only. After reconnect or unknown outcome, read back before retrying. Mutations require idempotency keys. Edits, deletion and lifecycle changes require the definition revision; target resolution persists the same identity before returning it.",
+            ),
+            posture: MUTATION,
+            pagination: None,
+        },
     };
-    if matches!(id, DELETE | CLEAR_HISTORY) {
-        use quantick_control::id::{PermissionId, RiskFlagId};
-        use quantick_control_host::authority;
-        descriptor.effect = authority::effect(authority::ALERT_DELETE_EFFECT_ID);
-        descriptor.required_permissions.insert(
-            PermissionId::new(authority::COCKPIT_ALERT_DELETE_PERMISSION_ID)
-                .expect("static permission"),
-        );
-        descriptor
-            .risk_flags
-            .insert(RiskFlagId::new(authority::ALERT_REMOVED_RISK_FLAG).expect("static risk flag"));
-        descriptor.reversible = false;
-        // Like journal deletion, destructive:false avoids the unsupported envelope
-        // expected-revisions policy. It does not imply that removal is reversible.
-        descriptor.description = if id == DELETE {
-            "Permanently remove one alert definition. Recorded history remains. Requires cockpit.alert.delete; no command restores the definition."
-        } else {
-            "Permanently clear all recorded alert history at execution time. Definitions remain. Requires cockpit.alert.delete; no command restores events."
-        }.into();
-        descriptor.stale_input_safety = Some(
-            "Required idempotency keys deduplicate only within the same connection and bounded retention window. After reconnect or unknown outcome, reconcile alerts.list/read/history and alerts.changed before retrying. Delete requires payload.expected_revision for the selected definition; this is distinct from unsupported envelope.expected_revisions. Clear history has no revision guard and removes all events present at execution, including events recorded after the last read.".into(),
-        );
-    }
+    let mut descriptor = authority::spec_descriptor::<Value, Value>(&spec);
     descriptor.input_schema = input_schema(id);
     descriptor.output_schema = output_schema(id);
     descriptor
 }
-
 #[must_use]
 pub fn documents() -> Vec<(&'static str, Value)> {
     vec![

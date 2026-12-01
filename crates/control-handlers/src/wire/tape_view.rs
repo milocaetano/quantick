@@ -4,9 +4,10 @@
 
 use quantick_control::{
     error::ControlError,
-    registry::{CapabilityDescriptor, IdempotencyPolicy},
+    registry::IdempotencyPolicy,
     wire::{CanonicalDecimal, WireU64},
 };
+use quantick_control_host::authority::{LAYOUT_PERMISSIONS, Spec, TRANSIENT};
 use quantick_control_host::wire::canonical_f32;
 use quantick_orderflow::LaneWindow;
 use quantick_orderflow::tape_view::TapeEnd;
@@ -176,17 +177,20 @@ pub struct TapeViewResult {
     pub tape: TapeViewSnapshot,
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    // Transient, as the registry has no conditional persistence: the description
-    // names `file` as the one input that also saves.
-    crate::wire::layout::transient_descriptor::<TapeViewInput, TapeViewResult>(
-        TAPE_VIEW_CAPABILITY_ID,
-        MODULE_ID,
-        "Move the native tape through time",
-        "Holds the native tape's right edge at a past instant or pins it to live, and sets how much market time it shows. Transient by default: the window is navigation, as the wheel's, and nothing is saved. `file: true` is the one exception that saves: the window becomes the asset's setting, as the tape header's window selector and its window menu set it, written to disk while the asset save switch is on. Never moves the candles beside it.",
+/// Transient, as the registry has no conditional persistence: the description
+/// names `file` as the one input that also saves.
+pub const TAPE_VIEW: Spec = Spec {
+    id: TAPE_VIEW_CAPABILITY_ID,
+    module: MODULE_ID,
+    title: "Move the native tape through time",
+    description: "Holds the native tape's right edge at a past instant or pins it to live, and sets how much market time it shows. Transient by default: the window is navigation, as the wheel's, and nothing is saved. `file: true` is the one exception that saves: the window becomes the asset's setting, as the tape header's window selector and its window menu set it, written to disk while the asset save switch is on. Never moves the candles beside it.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Stable tab and pane IDs select one tape; the same end or window again is harmless, and the result reports the end after clamping.",
-    )
-}
+    ),
+    posture: TRANSIENT,
+    pagination: None,
+};
 
 pub const READBACKS: &[Readback] = &[snapshot(
     TAPE_VIEW_CAPABILITY_ID,

@@ -12,16 +12,17 @@
 //! `changed: false` and journals nothing, bar a delete, which is refused with
 //! `workspace.unknown`.
 
+use crate::wire::workspace::{BOOK_WRITE, TAB_CHANGE};
+use quantick_control_host::authority::LAYOUT_PERMISSIONS;
+use quantick_control_host::authority::spec_descriptor;
+use quantick_control_host::authority::{DESK_PERMISSIONS, READ, Spec};
 use std::marker::PhantomData;
 
 use quantick_control::error::ControlError;
-use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy, RegistryError};
+use quantick_control::registry::{IdempotencyPolicy, RegistryError};
 use quantick_control::wire::{ActorContext, WireU64};
 use quantick_control_host::actions::ReplayTrace;
-use quantick_control_host::authority::{
-    COCKPIT_DESK_PERMISSION_ID, COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID,
-    OBSERVE_PERMISSION_ID, TAB_MODULE_ID,
-};
+use quantick_control_host::authority::{OBSERVE_PERMISSION_ID, TAB_MODULE_ID};
 use quantick_stores::workspaces::{RenameOutcome, WorkspaceColour, WorkspaceRefusal};
 use quantick_workspace::workspace_book::RevertOutcome;
 use schemars::JsonSchema;
@@ -35,17 +36,19 @@ use super::{
     tab_on_book, unavailable, wires,
 };
 use crate::JournalAccess;
-use crate::call::{Call, CallCx, CallSpec, dock_call, read_posture};
-use crate::dock::ActionDock;
-use crate::wire::layout::transient_descriptor;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
-use crate::wire::workspace::{MODULE_ID, bounded, writes_the_book};
+use crate::wire::workspace::MODULE_ID;
 use crate::wire::workspace_colour::{
-    ColourWarningDto, workspace_colour_palette_descriptor, workspace_colour_popover_descriptor,
+    ColourWarningDto, WORKSPACE_COLOUR_PALETTE, WORKSPACE_COLOUR_POPOVER,
+    WorkspaceColourPaletteInput, WorkspaceColourPaletteResult, WorkspaceColourPopoverInput,
+    WorkspaceColourPopoverResult,
 };
 use crate::wire::workspace_manage::{
-    workspace_delete_undo_descriptor, workspace_dialog_open_descriptor,
+    WORKSPACE_DELETE_UNDO, WORKSPACE_DIALOG_OPEN, WorkspaceDeleteUndoInput,
+    WorkspaceDeleteUndoResult, WorkspaceDialogOpenInput, WorkspaceDialogOpenResult,
 };
+use quantick_control_host::actions::ActionRegistry;
 
 /// A workspace call: its spec, and what it runs on the book the host lends.
 pub(super) trait BookCall {
@@ -78,18 +81,29 @@ impl<H: WorkspaceBookHost + ?Sized, C: BookCall> Call<H> for Book<C> {
     /// Outside the replay trace, journaling its own events only when
     /// something changed.
     const SPEC: CallSpec = CallSpec {
-        id: C::SPEC.id,
-        module: C::SPEC.module,
-        title: C::SPEC.title,
-        description: C::SPEC.description,
-        permissions: match C::SPEC.tier {
-            Tier::Arranges(_) => ARRANGES,
-            Tier::Writes(_) => WRITES,
-            Tier::Reads => READS,
+        spec: Spec {
+            id: C::SPEC.id,
+            module: C::SPEC.module,
+            title: C::SPEC.title,
+            description: C::SPEC.description,
+            permissions: match C::SPEC.tier {
+                Tier::Arranges(_) => LAYOUT_PERMISSIONS,
+                Tier::Writes(_) => DESK_PERMISSIONS,
+                Tier::Reads => READS,
+            },
+            stale_input_safety: match C::SPEC.tier {
+                Tier::Arranges(retry) | Tier::Writes(retry) => Some(retry),
+                Tier::Reads => None,
+            },
+            posture: match C::SPEC.tier {
+                Tier::Arranges(_) => TAB_CHANGE,
+                Tier::Writes(_) => BOOK_WRITE,
+                Tier::Reads => READ,
+            },
+            pagination: None,
         },
         event: None,
         replay: ReplayTrace::Excluded,
-        posture: posture::<C>,
     };
 
     fn run<A: JournalAccess>(
@@ -110,14 +124,9 @@ pub(super) fn on_book<C: BookCall, O: WorkspaceOwner + ?Sized, A: JournalAccess>
     actor: &ActorContext,
     value: &serde_json::Value,
 ) -> Result<serde_json::Value, ControlError> {
-    super::answer(&C::run(super::input(value)?, app, access, actor)?)
+    crate::call::answer(&C::run(crate::call::parse(value)?, app, access, actor)?)
 }
 
-/// What moves a tab's charts asks for: the layout tier.
-const ARRANGES: &[&str] = &[COCKPIT_PERMISSION_ID, COCKPIT_LAYOUT_PERMISSION_ID];
-/// What writes the book asks for: the desk's consent, since it changes what
-/// the trader comes back to.
-const WRITES: &[&str] = &[COCKPIT_PERMISSION_ID, COCKPIT_DESK_PERMISSION_ID];
 /// A read an observer granted `observe.workspace` may make.
 const READS: &[&str] = &[OBSERVE_PERMISSION_ID, "observe.workspace"];
 
@@ -136,18 +145,6 @@ enum Tier {
     Arranges(&'static str),
     Writes(&'static str),
     Reads,
-}
-
-/// The posture `C`'s tier states: transient changes capped by [`bounded`],
-/// writes behind [`writes_the_book`].
-fn posture<C: BookCall>(spec: &CallSpec) -> CapabilityDescriptor {
-    let (id, module, title, description) = (spec.id, spec.module, spec.title, spec.description);
-    let transient = |retry| transient_descriptor::<(), ()>(id, module, title, description, retry);
-    match C::SPEC.tier {
-        Tier::Arranges(retry) => bounded(transient(retry)),
-        Tier::Writes(retry) => writes_the_book(transient(retry)),
-        Tier::Reads => read_posture(spec),
-    }
 }
 
 /// A registered entry point for `handler` that reaches the host's
@@ -169,38 +166,45 @@ macro_rules! through_workspaces {
 /// # Errors
 ///
 /// A capability is already docked.
-pub fn register<H, A, D>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
     H: WorkspaceBookHost + ?Sized,
     A: JournalAccess,
-    D: ActionDock<H, A>,
 {
-    dock_call::<Book<TabWorkspaceSetInput>, _, _, _>(registry)?;
-    dock_call::<Book<SaveTo>, _, _, _>(registry)?;
-    dock_call::<Book<Revert>, _, _, _>(registry)?;
-    dock_call::<Book<RevertUndo>, _, _, _>(registry)?;
-    dock_call::<Book<WorkspaceSaveAsInput>, _, _, _>(registry)?;
-    dock_call::<Book<WorkspaceNewInput>, _, _, _>(registry)?;
-    dock_call::<Book<WorkspaceAutosaveInput>, _, _, _>(registry)?;
-    dock_call::<Book<WorkspaceRenameInput>, _, _, _>(registry)?;
-    dock_call::<Book<WorkspaceColourSetInput>, _, _, _>(registry)?;
-    dock_call::<Book<WorkspaceListInput>, _, _, _>(registry)?;
-    dock_call::<Book<TabCloseInput>, _, _, _>(registry)?;
-    dock_call::<Book<WorkspaceDeleteInput>, _, _, _>(registry)?;
+    dock_call::<Book<TabWorkspaceSetInput>, _, _>(registry)?;
+    dock_call::<Book<SaveTo>, _, _>(registry)?;
+    dock_call::<Book<Revert>, _, _>(registry)?;
+    dock_call::<Book<RevertUndo>, _, _>(registry)?;
+    dock_call::<Book<WorkspaceSaveAsInput>, _, _>(registry)?;
+    dock_call::<Book<WorkspaceNewInput>, _, _>(registry)?;
+    dock_call::<Book<WorkspaceAutosaveInput>, _, _>(registry)?;
+    dock_call::<Book<WorkspaceRenameInput>, _, _>(registry)?;
+    dock_call::<Book<WorkspaceColourSetInput>, _, _>(registry)?;
+    dock_call::<Book<WorkspaceListInput>, _, _>(registry)?;
+    dock_call::<Book<TabCloseInput>, _, _>(registry)?;
+    dock_call::<Book<WorkspaceDeleteInput>, _, _>(registry)?;
     registry.register_outside_replay(
-        workspace_delete_undo_descriptor(),
+        spec_descriptor::<WorkspaceDeleteUndoInput, WorkspaceDeleteUndoResult>(
+            &WORKSPACE_DELETE_UNDO,
+        ),
         through_workspaces!(manage::undo_call),
     )?;
     registry.register_outside_replay(
-        workspace_dialog_open_descriptor(),
+        spec_descriptor::<WorkspaceDialogOpenInput, WorkspaceDialogOpenResult>(
+            &WORKSPACE_DIALOG_OPEN,
+        ),
         through_workspaces!(manage::dialog_open),
     )?;
     registry.register_outside_replay(
-        workspace_colour_palette_descriptor(),
+        spec_descriptor::<WorkspaceColourPaletteInput, WorkspaceColourPaletteResult>(
+            &WORKSPACE_COLOUR_PALETTE,
+        ),
         through_workspaces!(colour_popover::palette_read),
     )?;
     registry.register_outside_replay(
-        workspace_colour_popover_descriptor(),
+        spec_descriptor::<WorkspaceColourPopoverInput, WorkspaceColourPopoverResult>(
+            &WORKSPACE_COLOUR_POPOVER,
+        ),
         through_workspaces!(colour_popover::popover_call),
     )
 }

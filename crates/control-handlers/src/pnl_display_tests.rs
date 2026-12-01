@@ -2,6 +2,7 @@
 //! set reaches the account, persists once and is journaled, and the answer
 //! names both figures' units and the point value's source.
 
+use quantick_control_host::authority::spec_descriptor;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -208,7 +209,7 @@ fn a_repeated_set_is_idempotent() {
 
 #[test]
 fn the_capability_is_a_cockpit_display_preference() {
-    let descriptor = descriptor();
+    let descriptor = spec_descriptor::<SetPnlDisplayInput, PnlDisplayResult>(&PNL_DISPLAY);
     assert_eq!(descriptor.id.as_str(), "session.pnl_display.set");
     assert_eq!(descriptor.module.as_str(), "session");
     let permissions: Vec<&str> = descriptor

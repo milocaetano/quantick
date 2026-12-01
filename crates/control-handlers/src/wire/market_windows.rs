@@ -1,7 +1,10 @@
 //! Market-tab presentation and native-window inspection. Runtime ownership stays in workspace.
 use quantick_control::{
-    registry::{CapabilityDescriptor, IdempotencyPolicy},
+    registry::IdempotencyPolicy,
     wire::{CanonicalDecimal, WireU64},
+};
+use quantick_control_host::authority::{
+    LAYOUT_MODULE_ID, LAYOUT_PERMISSIONS, Posture, Spec, TRANSIENT,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -190,30 +193,45 @@ pub enum TabOperation {
     Close(WindowTarget),
 }
 
-pub fn descriptor<I: JsonSchema>(id: &str, title: &str, description: &str) -> CapabilityDescriptor {
-    let mut value = crate::wire::layout::transient_descriptor::<I, TabOperationResult>(
+/// A native window act: keyed, since repeating one would act twice.
+const KEYED: Posture = Posture {
+    idempotency: IdempotencyPolicy::Required,
+    cost: 2048,
+    ..TRANSIENT
+};
+
+/// A tab or window operation, answered with [`TabOperationResult`].
+#[must_use]
+pub const fn operation(id: &'static str, title: &'static str, description: &'static str) -> Spec {
+    Spec {
         id,
-        crate::wire::layout::LAYOUT_MODULE_ID,
+        module: LAYOUT_MODULE_ID,
         title,
         description,
-        "A required idempotency key replays the original structured result without repeating the operation. Invalid or stale targets change nothing. Inspect workspace.windows for the current presentation; native effects are asynchronous.",
-    );
-    value.idempotency = IdempotencyPolicy::Required;
-    value.expected_cost.max_response_bytes = Some(2048);
-    value
+        permissions: LAYOUT_PERMISSIONS,
+        stale_input_safety: Some(
+            "A required idempotency key replays the original structured result without repeating the operation. Invalid or stale targets change nothing. Inspect workspace.windows for the current presentation; native effects are asynchronous.",
+        ),
+        posture: KEYED,
+        pagination: None,
+    }
 }
-pub fn placement_descriptor() -> CapabilityDescriptor {
-    let mut value = crate::wire::layout::transient_descriptor::<PlacementInput, PlacementResult>(
-        PLACE_WINDOW_CAPABILITY_ID,
-        crate::wire::layout::LAYOUT_MODULE_ID,
-        "Place a native market window",
-        "Requests outer origin and inner size in physical desktop pixels for the named window, or the focused window when omitted. Coordinates may be negative. The OS can clamp the requested rectangle; workspace.windows reports the actual native viewport separately. No market, feed or worker is recreated.",
+
+pub const PLACEMENT: Spec = Spec {
+    id: PLACE_WINDOW_CAPABILITY_ID,
+    module: LAYOUT_MODULE_ID,
+    title: "Place a native market window",
+    description: "Requests outer origin and inner size in physical desktop pixels for the named window, or the focused window when omitted. Coordinates may be negative. The OS can clamp the requested rectangle; workspace.windows reports the actual native viewport separately. No market, feed or worker is recreated.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "A required key replays the accepted placement without issuing it again.",
-    );
-    value.idempotency = IdempotencyPolicy::Required;
-    value.expected_cost.max_response_bytes = Some(1024);
-    value
-}
+    ),
+    posture: Posture {
+        cost: 1024,
+        ..KEYED
+    },
+    pagination: None,
+};
 
 pub const READBACKS: &[crate::wire::readback::Readback] = &[
     crate::wire::readback::snapshot(

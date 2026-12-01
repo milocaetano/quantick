@@ -16,6 +16,7 @@
 //! them its layout book through [`LayoutHost`] and each tab through
 //! [`LayoutTab`], whose every act is the one the window's own gesture makes.
 
+use crate::call::parse;
 use crate::wire::layout::*;
 use quantick_chart::state::{BarConfiguration, BarKind, SpecSelector};
 use quantick_chart_interaction::pane::PaneSide;
@@ -24,11 +25,13 @@ use quantick_control::{
     registry::RegistryError,
     wire::{ActorContext, ActorKind, WireU64},
 };
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use quantick_workspace::canvas_layout::{self, LayoutPreset};
 use quantick_workspace::layout_document::{LayoutBook, LayoutError, LayoutId};
 use serde_json::Value;
 
-use crate::{TabDirectory, dock::ActionDock, tabs::tab_closed};
+use crate::{TabDirectory, tabs::tab_closed};
 
 mod stack;
 mod v2;
@@ -141,31 +144,62 @@ pub fn layout_tabs(
 }
 
 pub fn register<H: LayoutHost + ?Sized, A>(
-    registry: &mut impl ActionDock<H, A>,
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(resize_pair_descriptor(), stack::resize)?;
-    registry.register(apply_preset_descriptor(), apply_preset)?;
-    registry.register(move_pane_descriptor(), move_pane)?;
-    registry.register(resize_descriptor(), resize)?;
-    registry.register(collapse_descriptor(), collapse)?;
-    registry.register(expand_descriptor(), expand)?;
-    registry.register(flow_collapse_descriptor(), collapse_flow)?;
-    registry.register(flow_expand_descriptor(), expand_flow)?;
-    registry.register(focus_descriptor(), focus)?;
-    registry.register(interval_descriptor(), set_interval)?;
-    registry.register(bar_spec_descriptor(), set_bar_spec)?;
-    registry.register(tab_switch_descriptor(), tab_switch)?;
-    registry.register(tab_create_descriptor(), tab_create)?;
-    registry.register(tab_rename_descriptor(), tab_rename)?;
+    registry.register(
+        spec_descriptor::<ResizePairInput, ResizePairResult>(&RESIZE_PAIR),
+        stack::resize,
+    )?;
+    registry.register(
+        spec_descriptor::<ApplyPresetInput, LayoutResult>(&APPLY_PRESET),
+        apply_preset,
+    )?;
+    registry.register(
+        spec_descriptor::<MovePaneInput, LayoutResult>(&MOVE_PANE),
+        move_pane,
+    )?;
+    registry.register(
+        spec_descriptor::<ResizeInput, LayoutResult>(&RESIZE),
+        resize,
+    )?;
+    registry.register(
+        spec_descriptor::<TabTarget, LayoutResult>(&COLLAPSE),
+        collapse,
+    )?;
+    registry.register(spec_descriptor::<TabTarget, LayoutResult>(&EXPAND), expand)?;
+    registry.register(
+        spec_descriptor::<TabTarget, LayoutResult>(&FLOW_COLLAPSE),
+        collapse_flow,
+    )?;
+    registry.register(
+        spec_descriptor::<TabTarget, LayoutResult>(&FLOW_EXPAND),
+        expand_flow,
+    )?;
+    registry.register(spec_descriptor::<FocusInput, LayoutResult>(&FOCUS), focus)?;
+    registry.register(
+        spec_descriptor::<IntervalInput, LayoutResult>(&INTERVAL),
+        set_interval,
+    )?;
+    registry.register(
+        spec_descriptor::<BarSpecInput, LayoutResult>(&BAR_SPEC),
+        set_bar_spec,
+    )?;
+    registry.register(
+        spec_descriptor::<SwitchLayoutTabInput, LayoutTabResult>(&TAB_SWITCH),
+        tab_switch,
+    )?;
+    registry.register(
+        spec_descriptor::<CreateLayoutTabInput, LayoutTabResult>(&TAB_CREATE),
+        tab_create,
+    )?;
+    registry.register(
+        spec_descriptor::<RenameLayoutTabInput, LayoutTabResult>(&TAB_RENAME),
+        tab_rename,
+    )?;
     // `layout.tab.delete` is deliberately not registered: it destroys an
     // indicator set, and no effect policy allows a destructive capability yet
     // (`contract.rs`, `allows_destructive: false`); the strip and menu delete.
     v2::register(registry)
-}
-
-fn parse<T: serde::de::DeserializeOwned>(input: &Value) -> Result<T, ControlError> {
-    serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))
 }
 
 /// The tab a call resolved, or the refusal every tab-scoped action gives
