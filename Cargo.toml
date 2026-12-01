@@ -28,7 +28,6 @@ members = [
     "crates/sources",
     "crates/stores",
     "crates/paper",
-    "crates/civil",
     "crates/layers",
     "crates/workspace",
     "crates/trading",

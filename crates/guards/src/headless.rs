@@ -101,7 +101,6 @@ pub const HEADLESS_CRATES: &[&str] = &[
     "sources",
     "stores",
     "paper",
-    "civil",
     "strategy",
 ];
 

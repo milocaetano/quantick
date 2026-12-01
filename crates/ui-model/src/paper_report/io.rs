@@ -8,7 +8,7 @@ use super::{Effects, Intent, Load, LoadedLedger, LoadedReport};
 pub fn report(
     updates: &mut crate::UpdateSession<'_, super::Model>,
     change: Option<ReportChange>,
-    tz: quantick_civil::TzOffset,
+    tz: quantick_engine::civil::TzOffset,
     env: &ReportEnv<'_>,
 ) -> ReportReadout {
     if let Some(change) = change {

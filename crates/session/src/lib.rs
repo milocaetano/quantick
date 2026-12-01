@@ -50,7 +50,7 @@ pub mod workspace_menu;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use quantick_civil::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_engine::{Bar, Trade};
 use quantick_sources::candle_base::CandleAsk;
 pub use quantick_sources::candle_series::{SeriesState, SeriesStatus};

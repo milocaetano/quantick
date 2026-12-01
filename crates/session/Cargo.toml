@@ -11,8 +11,6 @@ publish.workspace = true
 # of it, and the history state and view effects a prefix install decides.
 quantick-chart = { path = "../chart" }
 quantick-chart-interaction = { path = "../chart-interaction" }
-# The clock face a history note is written in, and the sentence's time.
-quantick-civil = { path = "../civil" }
 quantick-engine = { path = "../engine" }
 # The desk and account a tab trades on (`paper`).
 quantick-paper = { path = "../paper" }

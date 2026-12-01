@@ -292,9 +292,9 @@ fn expiration(ui: &mut egui::Ui, draft: &mut Draft, book: &AlertBook) {
                 )
                 .changed();
         });
-        ui.label(quantick_civil::TzOffset::new(draft.context.display_offset_minutes).label());
-        if let Some(date) = quantick_civil::parse_iso_date(&draft.custom_date) {
-            draft.custom_expiry = date.start_ms(quantick_civil::TzOffset::new(
+        ui.label(quantick_engine::civil::TzOffset::new(draft.context.display_offset_minutes).label());
+        if let Some(date) = quantick_engine::civil::parse_iso_date(&draft.custom_date) {
+            draft.custom_expiry = date.start_ms(quantick_engine::civil::TzOffset::new(
                 draft.context.display_offset_minutes,
             )) + i64::from(draft.custom_hour) * 3_600_000
                 + i64::from(draft.custom_minute) * 60_000;
@@ -333,10 +333,10 @@ fn expiration(ui: &mut egui::Ui, draft: &mut Draft, book: &AlertBook) {
         display_offset_minutes,
     } = draft.spec.expiration
     {
-        let tz = quantick_civil::TzOffset::new(display_offset_minutes);
+        let tz = quantick_engine::civil::TzOffset::new(display_offset_minutes);
         ui.label(format!(
             "{} {}",
-            quantick_civil::fmt_offset_minute(utc_ms, tz),
+            quantick_engine::civil::fmt_offset_minute(utc_ms, tz),
             tz.label()
         ));
     }

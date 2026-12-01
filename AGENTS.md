@@ -46,7 +46,6 @@ Load only relevant `.agents/skills/` adapters.
 | `engine` | Trades in, bars out. Deterministic, no clock. |
 | `orderbook` | L2 book core. |
 | `control` | Control-plane contracts and `fake` ports. |
-| `civil` | Civil dates and the display offset. |
 | `workspace` | Layout documents and pane membership. |
 | `chart-interaction` | Pane state, menus, quick ranges, anchors. |
 | `layers` | Layer visibility and persistence. |

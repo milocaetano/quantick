@@ -35,8 +35,8 @@ use std::path::{Path, PathBuf};
 
 use std::rc::Rc;
 
-use quantick_civil::{CivilDate, TzOffset, civil_utc};
 use quantick_engine::DealSample;
+use quantick_engine::civil::{CivilDate, TzOffset, civil_utc};
 
 /// How long the counter may stand still while prints keep coming before REC
 /// calls it stale: three terminal readings (~31 s apart on B3). Distinct from

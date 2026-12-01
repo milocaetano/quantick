@@ -10,7 +10,6 @@ publish.workspace = true
 # the bot drive one account. It links the domain crates and nothing that
 # draws, runs a thread or reads a clock: the host tells it what time it is.
 [dependencies]
-quantick-civil = { path = "../civil" }
 quantick-engine = { path = "../engine" }
 # The folder a symbol names, shared with the deal recorder.
 quantick-replay = { path = "../replay" }

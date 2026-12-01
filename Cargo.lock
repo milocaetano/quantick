@@ -2922,7 +2922,7 @@ checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 name = "quantick-alerts"
 version = "0.1.0"
 dependencies = [
- "quantick-civil",
+ "quantick-engine",
  "quantick-workspace",
  "serde",
  "toml 0.8.20",
@@ -2954,7 +2954,6 @@ dependencies = [
  "quantick-broker-mt5",
  "quantick-chart",
  "quantick-chart-interaction",
- "quantick-civil",
  "quantick-control",
  "quantick-control-handlers",
  "quantick-control-host",
@@ -3053,7 +3052,6 @@ version = "0.1.0"
 dependencies = [
  "quantick-appearance",
  "quantick-chart-interaction",
- "quantick-civil",
  "quantick-engine",
  "quantick-indicator-session",
  "quantick-indicators",
@@ -3071,10 +3069,6 @@ dependencies = [
  "quantick-layers",
  "quantick-orderflow",
 ]
-
-[[package]]
-name = "quantick-civil"
-version = "0.1.0"
 
 [[package]]
 name = "quantick-control"
@@ -3101,7 +3095,6 @@ dependencies = [
  "quantick-alerts",
  "quantick-chart",
  "quantick-chart-interaction",
- "quantick-civil",
  "quantick-control",
  "quantick-control-host",
  "quantick-drawings",
@@ -3324,7 +3317,6 @@ dependencies = [
 name = "quantick-paper"
 version = "0.1.0"
 dependencies = [
- "quantick-civil",
  "quantick-engine",
  "quantick-replay",
  "quantick-sim",
@@ -3359,7 +3351,6 @@ dependencies = [
 name = "quantick-replay"
 version = "0.1.0"
 dependencies = [
- "quantick-civil",
  "quantick-engine",
  "rust_decimal",
  "serde_json",
@@ -3371,7 +3362,6 @@ version = "0.1.0"
 dependencies = [
  "quantick-chart",
  "quantick-chart-interaction",
- "quantick-civil",
  "quantick-engine",
  "quantick-paper",
  "quantick-sim",
@@ -3446,7 +3436,6 @@ dependencies = [
 name = "quantick-trading"
 version = "0.1.0"
 dependencies = [
- "quantick-civil",
  "quantick-engine",
  "rust_decimal",
  "schemars",
@@ -3461,7 +3450,6 @@ dependencies = [
  "quantick-appearance",
  "quantick-chart",
  "quantick-chart-interaction",
- "quantick-civil",
  "quantick-control",
  "quantick-control-handlers",
  "quantick-drawings",

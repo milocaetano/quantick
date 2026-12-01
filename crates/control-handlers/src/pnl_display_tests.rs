@@ -62,7 +62,7 @@ impl PaperOwner for FakeDesk {
     fn journal_scope(&self) -> JournalScope {
         NoDesk.journal_scope()
     }
-    fn journal_timezone(&self) -> quantick_civil::TzOffset {
+    fn journal_timezone(&self) -> quantick_engine::civil::TzOffset {
         NoDesk.journal_timezone()
     }
     fn edit_journal(&mut self, edit: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError> {

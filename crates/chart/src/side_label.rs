@@ -5,7 +5,7 @@
 //! [`crate::connection_state::Link`] speaks, so a blip the other surfaces keep
 //! quiet about stays quiet here too. The window only shows the result.
 
-use quantick_civil::TzOffset;
+use quantick_engine::civil::TzOffset;
 
 use crate::connection_state::Link;
 use crate::geometry::{TimeLabelFormat, time_label};

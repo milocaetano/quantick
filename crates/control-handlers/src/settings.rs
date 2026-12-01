@@ -6,7 +6,7 @@
 //! Rate class: a human or an agent changing a setting. Never per trade.
 
 use crate::wire::desk::SettingsResult;
-use quantick_civil::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_control::error::ControlError;
 use quantick_stores::appearance::Builtin;
 

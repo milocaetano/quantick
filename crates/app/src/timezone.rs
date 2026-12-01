@@ -5,4 +5,4 @@
 //! documented as never seeing a timezone. The name stays here so the chart
 //! axis, the workspace file and the control plane keep one address for it.
 
-pub use quantick_civil::TzOffset;
+pub use quantick_engine::civil::TzOffset;

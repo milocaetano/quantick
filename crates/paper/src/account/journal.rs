@@ -17,7 +17,7 @@ use crate::format::{fmt_exact, sanitize_symbol};
 use crate::pnl::{PnlBook, TradePnl, csv_cells};
 use crate::report::HistoryRow;
 use crate::report::sessions::{JournaledTrade, SessionKey};
-use quantick_civil::civil_utc;
+use quantick_engine::civil::civil_utc;
 
 impl PaperAccount {
     /// This session's closed round trips as history rows, each stamped with

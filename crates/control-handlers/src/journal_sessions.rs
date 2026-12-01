@@ -14,7 +14,7 @@ use crate::wire::journal_sessions::{
     MAX_LISTED_SESSIONS, MAX_LISTED_TAGGED_TRADES, delete_descriptor, descriptor,
 };
 use crate::wire::session::MODULE_ID;
-use quantick_civil::{DateRange, parse_iso_date};
+use quantick_engine::civil::{DateRange, parse_iso_date};
 use quantick_control::{
     error::{ControlError, codes},
     registry::RegistryError,

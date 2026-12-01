@@ -91,7 +91,6 @@ pub const RANK: &[(&str, u8)] = &[
     ("trading", 1),
     ("appearance", 0),
     ("backpressure", 0),
-    ("civil", 0),
     ("control", 0),
     ("engine", 0),
     ("guards", 0),
@@ -118,9 +117,7 @@ const TOP_OF_THE_GRAPH: &str = "app";
 /// Shrink-only, like the size ratchet: going over is a finding, and so is
 /// sitting under it, which asks for the lower number. A crate only a test
 /// needs goes to `[dev-dependencies]`; one only a harness needs is optional.
-/// 30 since `quantick-sim` stopped re-exporting the order vocabulary: `app`
-/// already linked `quantick-trading` through it, now it names the owner.
-pub const APP_DEPENDENCY_CEILING: usize = 30;
+pub const APP_DEPENDENCY_CEILING: usize = 29;
 
 /// What a `feed-*` venue crate may reach, and nothing else. A feed produces
 /// trades; it links the vocabulary of a trade and of a book, and the source
