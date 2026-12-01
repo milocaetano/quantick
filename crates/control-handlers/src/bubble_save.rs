@@ -2,6 +2,7 @@
 //! window resolves the pane, the look's asset binding answers the switch.
 use crate::bubble_pane::PaneBubblesPort;
 use crate::dock::ActionDock;
+use crate::invalid;
 use crate::wire::bubble_save::{SaveChangesInput, descriptor};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use serde_json::Value;
@@ -30,10 +31,6 @@ fn set<H: PaneBubblesPort + ?Sized, A>(
         .switch_asset_save(input.save_changes)
         .ok_or_else(unbound)?;
     serde_json::to_value(input.result(asset, switch)).map_err(invalid)
-}
-
-fn invalid(error: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(error.to_string())
 }
 
 #[cfg(test)]

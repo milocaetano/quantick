@@ -114,15 +114,8 @@ pub fn descriptor() -> CapabilityDescriptor {
 
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
     use quantick_control::schema::generated_schema as s;
-    vec![
-        ("alerts-script-history-input-v1.schema.json", s::<Input>()),
-        (
-            "alerts-script-history-result-v1.schema.json",
-            s::<History>(),
-        ),
-        (
-            "alerts-script-fired-event-v1.schema.json",
-            s::<ScriptAlarm>(),
-        ),
-    ]
+    vec![(
+        "alerts-script-fired-event-v1.schema.json",
+        s::<ScriptAlarm>(),
+    )]
 }

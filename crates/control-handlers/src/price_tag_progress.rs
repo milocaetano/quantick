@@ -8,6 +8,7 @@
 //! Rate class: a human or an agent changing a preference. Never per trade.
 use crate::chart_settings::ChartStylePort;
 use crate::dock::ActionDock;
+use crate::invalid;
 use crate::wire::price_tag_progress::{PriceTagProgressInput, descriptor};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use serde_json::Value;
@@ -27,10 +28,6 @@ fn set<H: ChartStylePort + ?Sized, A>(
     let input: PriceTagProgressInput = serde_json::from_value(input.clone()).map_err(invalid)?;
     let changed = host.set_price_tag_progress(input.tab_id.get(), input.pane_id.get(), input.on)?;
     serde_json::to_value(input.result(changed)).map_err(invalid)
-}
-
-fn invalid(error: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(error.to_string())
 }
 
 #[cfg(test)]

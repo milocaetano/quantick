@@ -3,6 +3,7 @@
 //! repeating one changes nothing.
 use crate::addressed_pane::AddressedPanePort;
 use crate::dock::ActionDock;
+use crate::invalid;
 use crate::wire::tape_fold::{TapeFold, TapeFoldInput, descriptor};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use serde_json::Value;
@@ -39,10 +40,6 @@ fn answer<P: TapeFoldPort + ?Sized>(
 ) -> Result<Value, ControlError> {
     let changed = pane.set_tape_fold(input.fold)?;
     serde_json::to_value(input.result(changed)).map_err(invalid)
-}
-
-fn invalid(error: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(error.to_string())
 }
 
 #[cfg(test)]

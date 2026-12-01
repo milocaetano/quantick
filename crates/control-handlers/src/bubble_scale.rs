@@ -3,6 +3,7 @@
 //! `orderflow.bubbles.size.set` both ask it, so they cannot disagree.
 use crate::addressed_pane::AddressedPanePort;
 use crate::dock::ActionDock;
+use crate::invalid;
 use crate::wire::bubble_scale::{
     BubbleScaleInput, BubbleScaleTarget, DISPLAY_ACTIVE_PRECONDITION, TICK_CHART_PRECONDITION,
     descriptor,
@@ -161,10 +162,6 @@ fn answer<P: BubbleScalePort + ?Sized>(
     pane.bubble_scale_pane()?.admit(input.target)?;
     let (changed, kept) = pane.set_bubble_scale(input.target, scale)?;
     serde_json::to_value(input.result(kept, changed)?).map_err(invalid)
-}
-
-fn invalid(error: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(error.to_string())
 }
 
 #[cfg(test)]

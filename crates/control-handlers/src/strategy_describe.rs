@@ -304,9 +304,6 @@ pub const READBACKS: &[Readback] = &[
 pub fn documents() -> Vec<(&'static str, Value)> {
     vec![
         schema_document::<Empty>("strategy-describe-empty-input-v1.schema.json"),
-        schema_document::<Submit>("strategy-describe-submit-input-v1.schema.json"),
-        schema_document::<Revision>("strategy-describe-cancel-input-v1.schema.json"),
-        schema_document::<Save>("strategy-describe-save-input-v1.schema.json"),
         schema_document::<Status>("strategy-describe-result-v1.schema.json"),
     ]
 }

@@ -28,6 +28,7 @@ use serde_json::{Value, json};
 
 use crate::deal_recorder::DealRecordingPort;
 use crate::dock::ActionDock;
+use crate::invalid;
 use crate::notify::NotifyAccess;
 use crate::settings::{SettingsAct, SettingsOwner, offered_zone};
 
@@ -93,10 +94,6 @@ where
     registry.register_outside_replay(desk_import_descriptor(), import)?;
     registry.register_outside_replay(desk_forget_descriptor(), forget)?;
     registry.register_outside_replay(desk_reopen_descriptor(), reopen)
-}
-
-fn invalid(error: &serde_json::Error) -> ControlError {
-    ControlError::invalid_request(error.to_string())
 }
 
 fn input<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, ControlError> {

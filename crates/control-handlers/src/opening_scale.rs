@@ -4,6 +4,7 @@
 //! preference.
 use crate::addressed_pane::AddressedPanePort;
 use crate::dock::ActionDock;
+use crate::invalid;
 use crate::wire::opening_scale::{OpeningScaleInput, OpeningScaleTarget, descriptor};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use serde_json::Value;
@@ -49,10 +50,6 @@ fn answer<P: OpeningScalePort + ?Sized>(
     let ignore = input.ignore_opening_burst_in_scale;
     let changed = pane.set_opening_scale(input.target, ignore)?;
     serde_json::to_value(input.result(changed)).map_err(invalid)
-}
-
-fn invalid(error: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(error.to_string())
 }
 
 #[cfg(test)]

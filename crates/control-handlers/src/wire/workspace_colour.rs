@@ -189,29 +189,6 @@ pub const READBACKS: &[Readback] = &[journal(
     &[EVERY_OPTIONAL_TEST],
 )];
 
-/// Published schemas of the colour calls.
-pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
-    use quantick_control::schema::generated_schema as schema;
-    vec![
-        (
-            "workspace-colour-palette-input-v1.schema.json",
-            schema::<WorkspaceColourPaletteInput>(),
-        ),
-        (
-            "workspace-colour-palette-result-v1.schema.json",
-            schema::<WorkspaceColourPaletteResult>(),
-        ),
-        (
-            "workspace-colour-popover-input-v1.schema.json",
-            schema::<WorkspaceColourPopoverInput>(),
-        ),
-        (
-            "workspace-colour-popover-result-v1.schema.json",
-            schema::<WorkspaceColourPopoverResult>(),
-        ),
-    ]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

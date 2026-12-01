@@ -2,6 +2,7 @@
 //! the window resolves the pane, the pane and its order-flow view serve it.
 use crate::bubble_pane::{BubbleLook, PaneBubblesPort, SphereRefusal};
 use crate::dock::ActionDock;
+use crate::invalid;
 use crate::orderflow::BubblesStateSnapshot;
 use crate::wire::bubble_preset::{
     ApplyInput, ApplyResult, BubbleAssetSnapshot, ListInput, ResetInput,
@@ -122,10 +123,6 @@ fn answer<T>(
         owner.look_config(),
     ))
     .map_err(invalid)
-}
-
-fn invalid(error: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(error.to_string())
 }
 
 /// The chart-only selector: the rule reads the pane's facts, and the pane's

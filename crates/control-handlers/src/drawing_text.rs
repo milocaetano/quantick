@@ -3,6 +3,7 @@ pub use crate::wire::drawing_text::*;
 use crate::{
     annotate::{AnnotateAccess, AnnotatePort, AnnotatedPane},
     dock::ActionDock,
+    invalid,
 };
 use quantick_control::{
     annotation::{ANNOTATE_MODULE_ID, parse_price},
@@ -40,10 +41,6 @@ where
         let result = repeat(pane(host, &input.source)?, &input, author)?;
         answer(access, actor, REPEATED, result)
     })
-}
-
-fn invalid(message: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(message.to_string())
 }
 
 fn pane<'a, H: AnnotatePort + ?Sized>(

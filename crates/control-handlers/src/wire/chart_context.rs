@@ -140,14 +140,6 @@ pub fn descriptor() -> CapabilityDescriptor {
     })
 }
 
-pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
-    use quantick_control::schema::generated_schema as s;
-    vec![
-        ("chart-context-read-input-v1.schema.json", s::<Input>()),
-        ("chart-context-read-result-v1.schema.json", s::<Document>()),
-    ]
-}
-
 /// The first [`MAX_INDICATORS`] of the pane's saved slots, each with whether
 /// it runs; natives name their inputs from the catalog.
 pub fn indicators(saved: Vec<(u64, SavedIndicator, bool)>) -> Vec<Indicator> {

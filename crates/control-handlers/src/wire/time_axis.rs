@@ -115,18 +115,3 @@ pub const READBACKS: &[Readback] = &[snapshot(
         "the_live_centre_calls_match_the_canvas_double_and_triple_click",
     ],
 )];
-
-/// Published schemas of the time axis reset.
-pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
-    use quantick_control::schema::generated_schema as schema;
-    vec![
-        (
-            "chart-time-axis-reset-input-v1.schema.json",
-            schema::<TimeAxisResetInput>(),
-        ),
-        (
-            "chart-time-axis-reset-result-v1.schema.json",
-            schema::<TimeAxisResetResult>(),
-        ),
-    ]
-}

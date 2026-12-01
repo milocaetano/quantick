@@ -1,6 +1,7 @@
 //! `orderflow.tape.market_fold.set` over the fold's narrow port.
 use crate::addressed_pane::AddressedPanePort;
 use crate::dock::ActionDock;
+use crate::invalid;
 use crate::tape_fold::TapeFoldPort;
 use crate::wire::tape_market_fold::{TapeMarketFoldInput, descriptor};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
@@ -28,10 +29,6 @@ fn answer<P: TapeFoldPort + ?Sized>(
 ) -> Result<Value, ControlError> {
     let changed = pane.set_tape_market_fold(input.enabled)?;
     serde_json::to_value(input.result(changed)).map_err(invalid)
-}
-
-fn invalid(error: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(error.to_string())
 }
 
 #[cfg(test)]

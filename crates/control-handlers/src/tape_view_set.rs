@@ -3,6 +3,7 @@
 //! `orderflow.tape.fold.set` open does.
 use crate::addressed_pane::AddressedPanePort;
 use crate::dock::ActionDock;
+use crate::invalid;
 use crate::wire::tape_view_set::{TapeView, TapeViewSetInput, descriptor};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use serde_json::Value;
@@ -36,10 +37,6 @@ fn answer<P: TapeViewPort + ?Sized>(
 ) -> Result<Value, ControlError> {
     let changed = pane.set_tape_view(input.view)?;
     serde_json::to_value(input.result(changed)).map_err(invalid)
-}
-
-fn invalid(error: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(error.to_string())
 }
 
 #[cfg(test)]

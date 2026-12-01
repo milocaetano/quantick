@@ -287,27 +287,6 @@ pub const READBACKS: &[crate::wire::readback::Readback] = &[crate::wire::readbac
     "the event names the created or edited slot; indicator.native.list reads committed settings",
     &["an_edit_is_validated_before_it_is_applied_and_journaled_once"],
 )];
-pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
-    use quantick_control::schema::generated_schema as s;
-    vec![
-        (
-            "indicator-native-edit-input-v1.schema.json",
-            s::<EditInput>(),
-        ),
-        (
-            "indicator-native-edit-result-v1.schema.json",
-            s::<EditResult>(),
-        ),
-        (
-            "indicator-native-list-input-v1.schema.json",
-            s::<ListInput>(),
-        ),
-        (
-            "indicator-native-list-result-v1.schema.json",
-            s::<ListResult>(),
-        ),
-    ]
-}
 
 /// The shared owner hands over saved documents, never preview inputs.
 pub fn capture(

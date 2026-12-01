@@ -96,17 +96,3 @@ pub fn descriptor() -> CapabilityDescriptor {
     ];
     descriptor
 }
-
-/// Published schemas of the roll.
-pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
-    vec![
-        (
-            "feed-contract-roll-input-v1.schema.json",
-            generated_schema::<ContractRollInput>(),
-        ),
-        (
-            "feed-contract-roll-result-v1.schema.json",
-            generated_schema::<ContractRollResult>(),
-        ),
-    ]
-}
