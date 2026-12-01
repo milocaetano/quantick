@@ -1,10 +1,5 @@
 use super::*;
 
-/// Measure the coherent capture of every initial scope in batches:
-/// `(best median, best p99, worst of the best batch)` in microseconds,
-/// where "best" is the batch with the lowest p99. A noisy neighbour can
-/// only make a batch look slower, never faster, so the best batch is the
-/// honest reading of the capture's own cost.
 /// A workspace with something in every collection the snapshot scopes walk.
 ///
 /// The benchmark below exists to answer "what does a capture cost", and an
@@ -164,6 +159,47 @@ pub(super) const BENCH_BOOK_LEVELS_PER_SIDE: i64 = 128;
 
 pub(super) const BENCH_CLOSED_TRADES: usize = 120;
 
+/// The heap work of one capture, counted on the capturing thread.
+///
+/// Unlike a stopwatch, this reading cannot move with the host's speed or
+/// load, so it can fail only when the capture itself does more work.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct CaptureHeap {
+    pub(super) allocs: u64,
+    pub(super) alloc_bytes: u64,
+}
+
+impl CaptureHeap {
+    /// The fewest allocations and the fewest bytes any of `captures` runs
+    /// of `capture` needed, each judged on its own.
+    pub(super) fn least_of(captures: usize, mut capture: impl FnMut()) -> Self {
+        let mut least = Self {
+            allocs: u64::MAX,
+            alloc_bytes: u64::MAX,
+        };
+        for _ in 0..captures {
+            let before = crate::work_meter::tally();
+            capture();
+            let spent = crate::work_meter::tally().since(before);
+            least.allocs = least.allocs.min(spent.allocs);
+            least.alloc_bytes = least.alloc_bytes.min(spent.alloc_bytes);
+        }
+        least
+    }
+
+    /// Fail when this capture exceeds either ceiling, naming the path.
+    pub(super) fn assert_within(self, path: &str, max_allocs: u64, max_alloc_bytes: u64) {
+        let Self {
+            allocs,
+            alloc_bytes,
+        } = self;
+        assert!(
+            allocs <= max_allocs && alloc_bytes <= max_alloc_bytes,
+            "{path} does {allocs} allocations of {alloc_bytes} bytes; the ceilings are {max_allocs} and {max_alloc_bytes}"
+        );
+    }
+}
+
 /// Count the core capture's heap work on the fixture its bench times.
 pub(super) fn measure_core_capture_heap() -> CaptureHeap {
     const WARMUP_CAPTURES: usize = 25;
@@ -184,46 +220,6 @@ pub(super) fn measure_core_capture_heap() -> CaptureHeap {
     });
     println!("CONTROL_CORE_CAPTURE_HEAP {heap:?}");
     heap
-}
-
-/// Measure the core capture in batches; see [`BestBatches`].
-pub(super) fn measure_core_capture_us() -> BestBatches {
-    const WARMUP_CAPTURES: usize = 25;
-    const MEASURED_CAPTURES: usize = 500;
-    const BATCHES: usize = 3;
-
-    let (app, _commands) = loaded_observer_workspace(2_000);
-    let mut registry = crate::control::standard_registry().unwrap();
-    let scopes = registry
-        .descriptors()
-        .map(|descriptor| descriptor.scope_id.clone())
-        .collect::<Vec<_>>();
-    let instance = observer_instance();
-    for _ in 0..WARMUP_CAPTURES {
-        drop(registry.capture(&app, &instance, &scopes).unwrap());
-    }
-    let mut readings = Vec::with_capacity(BATCHES);
-    for _ in 0..BATCHES {
-        let mut elapsed_us = Vec::with_capacity(MEASURED_CAPTURES);
-        for _ in 0..MEASURED_CAPTURES {
-            drop(registry.capture(&app, &instance, &scopes).unwrap());
-            elapsed_us.push(registry.performance().last_capture_us);
-        }
-        let BatchReading {
-            median_us,
-            p99_us,
-            worst_us,
-        } = BatchReading::of(elapsed_us);
-        println!(
-            "CONTROL_CORE_CAPTURE {{\"capture_median_us\":{median_us},\"capture_p99_us\":{p99_us},\"capture_worst_us\":{worst_us},\"captures\":{MEASURED_CAPTURES}}}"
-        );
-        readings.push(BatchReading {
-            median_us,
-            p99_us,
-            worst_us,
-        });
-    }
-    BestBatches::of(&readings)
 }
 
 /// Count the maximum chart-window capture's heap work on the fixture its
@@ -264,46 +260,6 @@ pub(super) fn max_chart_window_fixture() -> (QuantickApp, crate::control::chart:
         page_size: CONTROL_CHART_WINDOW_MAX_PAGE_ITEMS,
     };
     (app, query)
-}
-
-/// Measure the maximum chart-window capture (the reviewed 32-bar page) in
-/// batches; see [`BestBatches`].
-pub(super) fn measure_max_chart_window_capture_us() -> BestBatches {
-    use crate::control::chart::chart_window;
-    use quantick_control::limits::CONTROL_CHART_WINDOW_MAX_PAGE_ITEMS;
-
-    const WARMUP_CAPTURES: usize = 10;
-    const MEASURED_CAPTURES: usize = 100;
-    const BATCHES: usize = 3;
-
-    let (app, query) = max_chart_window_fixture();
-    let instance = observer_instance();
-    for _ in 0..WARMUP_CAPTURES {
-        drop(chart_window(&app, &instance, &query, None).unwrap());
-    }
-    let mut readings = Vec::with_capacity(BATCHES);
-    for _ in 0..BATCHES {
-        let mut elapsed_us = Vec::with_capacity(MEASURED_CAPTURES);
-        for _ in 0..MEASURED_CAPTURES {
-            let started = std::time::Instant::now();
-            drop(chart_window(&app, &instance, &query, None).unwrap());
-            elapsed_us.push(u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX));
-        }
-        let BatchReading {
-            median_us,
-            p99_us,
-            worst_us,
-        } = BatchReading::of(elapsed_us);
-        println!(
-            "CONTROL_MAX_CHART_WINDOW_CAPTURE {{\"capture_median_us\":{median_us},\"capture_p99_us\":{p99_us},\"capture_worst_us\":{worst_us},\"captures\":{MEASURED_CAPTURES},\"bars\":{CONTROL_CHART_WINDOW_MAX_PAGE_ITEMS}}}"
-        );
-        readings.push(BatchReading {
-            median_us,
-            p99_us,
-            worst_us,
-        });
-    }
-    BestBatches::of(&readings)
 }
 
 /// One capture of the scene scope, as a client would read it.

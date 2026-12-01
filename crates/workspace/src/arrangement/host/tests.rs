@@ -99,6 +99,10 @@ fn the_last_tab_cannot_be_closed_and_a_stale_plan_is_refused() {
         Some(ArrangementError::StaleTransition)
     );
     assert_eq!(tabs.len(), 3);
+    assert!(
+        tabs.iter().all(|tab| !tab.closed),
+        "a refused close settles no runtime"
+    );
 }
 
 #[test]

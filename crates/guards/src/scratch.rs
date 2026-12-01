@@ -35,11 +35,10 @@ use crate::Finding;
 
 /// What a test-side path has to go through: modules whose whole job is
 /// minting scratch paths that remove themselves. `crates/stores/src/scratch.rs`
-/// is the shared copy, which every other crate's tests mount with `#[path]`.
-/// `app` keeps its own because `extension_boundary` refuses `#[path]` modules
-/// under `crates/app/src`, and `guards` because it depends on nothing at all.
+/// is the shared copy, which other crates' tests mount with `#[path]` and
+/// `app` reaches through `stores`' `test-support` feature. `guards` keeps its
+/// own because it depends on nothing at all.
 const SCRATCH_MODULES: &[&str] = &[
-    "crates/app/src/scratch.rs",
     "crates/guards/src/scratch_dir.rs",
     "crates/stores/src/scratch.rs",
 ];
@@ -202,8 +201,9 @@ mod tests {
     fn only_a_scratch_module_may_ask_for_the_temporary_directory() {
         let root = crate::scratch_dir::ScratchDir::new("scratch-guard");
         fs::create_dir_all(root.join("crates/app/src")).expect("scratch dirs are creatable");
+        fs::create_dir_all(root.join("crates/stores/src")).expect("scratch dirs are creatable");
         fs::write(
-            root.join("crates/app/src/scratch.rs"),
+            root.join("crates/stores/src/scratch.rs"),
             format!("fn dir() {{ std::{NEEDLE}; }}\n"),
         )
         .expect("the scratch module is writable");

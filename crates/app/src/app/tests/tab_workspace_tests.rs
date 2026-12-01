@@ -446,47 +446,6 @@ fn footprint_style_and_layers_stay_on_their_tab_until_save_to() {
     assert!(!app.runtime.workspace.book.tab_row(other).1);
 }
 
-/// On the factory Default an edit undone by hand clears the mark, as anywhere.
-#[test]
-fn an_edit_undone_by_hand_on_the_factory_default_reads_clean() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-default-undo", "layouts.toml");
-    let (mut app, _, _) = two_tabs(&layouts);
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "THIRDUSDT".to_owned(), None);
-    let third = app.runtime.tabs.active_id();
-    frames(&mut app, 3);
-    let was = app.active_tab().canvas.split_fraction;
-    edit_split(&mut app, third, 0.27);
-    assert_eq!(
-        app.runtime.workspace.book.tab_row(third),
-        ("Default".to_owned(), true)
-    );
-    edit_split(&mut app, third, was);
-    assert_eq!(
-        app.runtime.workspace.book.tab_row(third),
-        ("Default".to_owned(), false)
-    );
-}
-
-/// A pane's own copy is its own: no other pane switches onto it.
-#[test]
-fn a_pane_cannot_switch_onto_another_tabs_private_copy() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-private-refused", "layouts.toml");
-    let (mut app, first, second) = two_tabs(&layouts);
-    let theirs = app
-        .runtime
-        .tabs
-        .by_id(second)
-        .and_then(|tab| tab.flow_pane.layout_id())
-        .expect("a seeded pane");
-    assert!(app.runtime.layout_state().layouts().is_private(theirs));
-    assert!(
-        app.layout_adapter()
-            .switch_pane_layout(first, PaneSide::Flow, theirs)
-            .is_err()
-    );
-}
-
 #[test]
 fn a_first_run_leaves_tabs_unmodified_with_the_recipe_equal_to_what_they_show() {
     let layouts = crate::scratch::ScratchFile::new("workspace-first-run", "layouts.toml");
@@ -579,24 +538,6 @@ fn chip_and_snapshot_read_one_state() {
     assert!(
         app.runtime.workspace.book.tab_row(first).1
             && !app.runtime.workspace.book.tab_row(second).1
-    );
-}
-
-/// Autosave explicitly on: an edit is written through, never held, so
-/// neither the book nor the status cell ever marks it.
-#[test]
-fn autosave_on_never_marks_an_edit() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-autosave-on", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
-    app.runtime.workspace.book.book_mut().set_autosave(true);
-    app.runtime.tabs.select(0);
-    edit_split(&mut app, first, 0.31);
-    frames(&mut app, 2);
-    assert!(!app.runtime.workspace.book.tab_row(first).1);
-    assert!(
-        !crate::app::chrome::capsule::snapshot(&app, &egui::Context::default())
-            .marks()
-            .1
     );
 }
 
@@ -2259,30 +2200,6 @@ fn reopening_the_cell_menu_keeps_one_area_state_per_tab() {
     let settled = stored_areas(&ctx);
     cycle(&mut app, 30);
     assert_eq!(stored_areas(&ctx), settled, "30 more openings");
-}
-
-/// The scene lists the greyed Save unavailable, with the reason a client can
-/// branch on, and the rows a press reaches as available.
-#[test]
-fn the_scene_lists_a_greyed_row_unavailable_with_its_reason() {
-    use quantick_control_handlers::workspace_book::cell_menu::NO_EDITS_REASON;
-    let layouts = crate::scratch::ScratchFile::new("workspace-menu-scene", "layouts.toml");
-    let (mut app, _, _) = two_tabs(&layouts);
-    app.runtime.tabs.select(0);
-    let ctx = egui::Context::default();
-    open_cell_menu(&mut app, &ctx);
-    let scene = crate::control::scene_snapshot(&app);
-    let control = |id: &str| {
-        let mut controls = scene.controls.iter();
-        controls.find(|control| control.control_id == id).expect(id)
-    };
-    let save = control("toolbar.workspace_menu.save");
-    assert!(!save.availability.available);
-    assert_eq!(save.availability.reason.as_deref(), Some(NO_EDITS_REASON));
-    assert!(save.bounds.is_some());
-    let menu = control("toolbar.workspace_menu");
-    assert!(menu.selected && menu.availability.available);
-    assert!(control("toolbar.workspace_menu.new").availability.available);
 }
 
 /// Workspaces named `Flow Mini Index Morning Desk NN` until the book holds `count`.

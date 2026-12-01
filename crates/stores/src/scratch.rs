@@ -3,10 +3,11 @@
 //! Test-side, and the shared copy: every crate whose tests touch a real disk
 //! mounts this file with `#[path = "../../stores/src/scratch.rs"]` instead of
 //! carrying its own, because a shared crate would be a dependency every crate
-//! with tests gains for a hundred lines of `std`. Two keep their own:
-//! `crates/app/src/scratch.rs`, since `extension_boundary` refuses `#[path]`
-//! modules under `crates/app/src`, and `crates/guards/src/scratch_dir.rs`,
-//! since `guards` depends on nothing. The repository guard
+//! with tests gains for a hundred lines of `std`. `app`, which already depends
+//! on `stores` and whose `extension_boundary` refuses `#[path]` modules, uses
+//! it through the `test-support` feature instead. Only
+//! `crates/guards/src/scratch_dir.rs` keeps its own, since `guards` depends on
+//! nothing. The repository guard
 //! `crates/guards/src/scratch.rs` names these files and refuses
 //! `std::env::temp_dir()` anywhere else.
 //!
@@ -26,8 +27,9 @@
 //! on the way out; under `--test-threads=1` the main thread runs them and the
 //! process exits without that, leaving one directory per label behind.
 //!
-//! Every path opens with the mounting crate's package name, so one `ls` finds
-//! a crate's leftovers and two crates never share a folder.
+//! Every path opens with the mounting crate's package name (`quantick-stores`
+//! for `app`'s), so one `ls` finds a crate's leftovers and two crates never
+//! share a folder.
 
 // Each mounting crate uses its own subset of this module.
 #![allow(dead_code)]
@@ -46,7 +48,7 @@ const PREFIX: &str = env!("CARGO_PKG_NAME");
 ///
 /// Read **once** per process, not once per call: a per-call read would make
 /// two resolutions of the same stable [`thread_dir`] path disagree.
-pub(crate) fn run_token() -> &'static str {
+pub fn run_token() -> &'static str {
     static TOKEN: OnceLock<String> = OnceLock::new();
     TOKEN.get_or_init(|| {
         // A clock that refuses to answer is not a reason to fail a test run;
@@ -63,12 +65,12 @@ pub(crate) fn run_token() -> &'static str {
 ///
 /// Keep it alive for as long as the files matter: a `ScratchDir` dropped at
 /// the end of the statement that created it takes its files with it.
-pub(crate) struct ScratchDir(PathBuf);
+pub struct ScratchDir(PathBuf);
 
 impl ScratchDir {
     /// A fresh directory named `<package>-<pid>-<nanos>-<counter>-<label>`,
     /// created so a caller can write into it at once.
-    pub(crate) fn new(label: &str) -> Self {
+    pub fn new(label: &str) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
             "{PREFIX}-{}-{}-{label}",
@@ -80,18 +82,18 @@ impl ScratchDir {
     }
 
     /// The directory itself.
-    pub(crate) fn path(&self) -> &Path {
+    pub fn path(&self) -> &Path {
         &self.0
     }
 
     /// A path inside it. The file need not exist — a test asking what happens
     /// to a missing file wants exactly this.
-    pub(crate) fn join(&self, relative: impl AsRef<Path>) -> PathBuf {
+    pub fn join(&self, relative: impl AsRef<Path>) -> PathBuf {
         self.0.join(relative)
     }
 
     /// Write `contents` at `relative`, creating parent folders as needed.
-    pub(crate) fn write(&self, relative: impl AsRef<Path>, contents: &str) -> PathBuf {
+    pub fn write(&self, relative: impl AsRef<Path>, contents: &str) -> PathBuf {
         let path = self.join(relative);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).expect("a scratch parent is creatable");
@@ -126,7 +128,7 @@ impl Drop for ScratchDir {
 
 /// One scratch *file*, in a directory of its own that removes itself. It
 /// stands where a `&Path` naming a file is wanted.
-pub(crate) struct ScratchFile {
+pub struct ScratchFile {
     /// Held only for its `Drop`: removing the directory removes the file.
     _dir: ScratchDir,
     path: PathBuf,
@@ -134,14 +136,14 @@ pub(crate) struct ScratchFile {
 
 impl ScratchFile {
     /// `name` inside a fresh directory labelled `label`.
-    pub(crate) fn new(label: &str, name: &str) -> Self {
+    pub fn new(label: &str, name: &str) -> Self {
         let dir = ScratchDir::new(label);
         let path = dir.join(name);
         Self { _dir: dir, path }
     }
 
     /// The file's path. It does not exist until something writes it.
-    pub(crate) fn path(&self) -> &Path {
+    pub fn path(&self) -> &Path {
         &self.path
     }
 }
@@ -174,7 +176,7 @@ thread_local! {
 /// `thread_dir` path to anything that outlives the test's thread, and never
 /// expect a spawned thread to resolve the same path — a test that needs one
 /// directory across threads wants a [`ScratchDir`] it passes by path.
-pub(crate) fn thread_dir(label: &str) -> PathBuf {
+pub fn thread_dir(label: &str) -> PathBuf {
     OWNED.with(|owned| {
         let mut dirs = owned.borrow_mut();
         if let Some((_, dir)) = dirs.iter().find(|(known, _)| known == label) {

@@ -32,6 +32,72 @@ fn a_capture_reads_the_panel_scopes_and_a_bare_mark() {
     assert!(!quiet.panel && quiet.scopes.is_none());
 }
 
+/// The hook grammar, row by row: the panel and access switches take exactly
+/// `1`, a blank text hook is unset, and every other text is kept raw.
+#[test]
+fn launch_hooks_parse_exactly() {
+    let rows: &[(&str, &str, &str, Option<&str>)] = &[
+        ("panel padded", "QUANTICK_CONTROL_PANEL", " 1 ", None),
+        ("access padded", "QUANTICK_CONTROL_ACCESS", " 1", None),
+        ("access word", "QUANTICK_CONTROL_ACCESS", "true", None),
+        ("blank mark", "QUANTICK_CONTROL_MARK", "   ", None),
+        (
+            "raw mark",
+            "QUANTICK_CONTROL_MARK",
+            " note ",
+            Some(" note "),
+        ),
+        ("blank annotation", "QUANTICK_CONTROL_ANNOTATE", " ", None),
+        (
+            "raw annotation",
+            "QUANTICK_CONTROL_ANNOTATE",
+            " a b ",
+            Some(" a b "),
+        ),
+        ("blank evidence", "QUANTICK_CONTROL_EVIDENCE", "  ", None),
+        (
+            "raw evidence",
+            "QUANTICK_CONTROL_EVIDENCE",
+            " all , ",
+            Some(" all , "),
+        ),
+    ];
+    for (row, hook, raw, kept) in rows {
+        let launch = captured(&[(hook, raw)]);
+        let pending = launch.scenarios.pending();
+        let read = match *hook {
+            "QUANTICK_CONTROL_PANEL" => launch.panel.then_some(*raw),
+            "QUANTICK_CONTROL_ACCESS" => pending.enable.then_some(*raw),
+            "QUANTICK_CONTROL_MARK" => pending.mark,
+            "QUANTICK_CONTROL_ANNOTATE" => pending.annotation,
+            _ => pending.evidence,
+        };
+        assert_eq!(read, *kept, "{row}");
+    }
+}
+
+#[test]
+fn each_notification_channel_names_its_capability() {
+    for (request, capability, message) in [
+        ("toast:hi", "notify.toast", "hi"),
+        ("popup:hi", "notify.popup", "hi"),
+        ("sound: hi", "notify.sound", " hi"),
+    ] {
+        let mut launch = LaunchScenarios::default();
+        launch.queue_notification(request.to_owned());
+        let Some(NotificationStep::Ready {
+            capability: got,
+            input,
+        }) = launch.notification()
+        else {
+            panic!("{request} is a known channel");
+        };
+        assert_eq!(got, capability, "{request}");
+        assert_eq!(input["message"], message, "{request}");
+        assert_eq!(input["title"], "From your assistant", "{request}");
+    }
+}
+
 #[test]
 fn enable_and_mark_are_consumed_once() {
     let mut launch = LaunchScenarios::new(LaunchRequests {
