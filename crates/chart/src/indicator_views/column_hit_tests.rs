@@ -1,6 +1,6 @@
 use super::*;
+use crate::indicator_session::IndicatorEvent;
 use crate::indicator_views::IndicatorViews;
-use quantick_indicator_session::IndicatorEvent;
 use quantick_indicators::{Indicator, PreviewFrame, native::Volume};
 
 fn fixture() -> IndicatorViews {

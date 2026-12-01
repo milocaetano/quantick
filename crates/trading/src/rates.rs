@@ -16,7 +16,7 @@
 
 use std::collections::BTreeMap;
 
-use quantick_civil::{CivilDate, TzOffset, parse_iso_date};
+use quantick_engine::civil::{CivilDate, TzOffset, parse_iso_date};
 use rust_decimal::Decimal;
 
 use crate::Currency;

@@ -3,7 +3,7 @@
 //! candles, the labels that write the day number, month or year where it
 //! changes, and the pointer's dated time tag.
 
-use quantick_civil::{CivilDate, TzOffset, month_abbr, weekday_abbr};
+use quantick_engine::civil::{CivilDate, TzOffset, month_abbr, weekday_abbr};
 
 use crate::geometry::{TimeLabelFormat, time_label};
 use crate::viewport::Viewport;
@@ -12,7 +12,7 @@ use crate::viewport::Viewport;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DayTurn {
     pub slot: usize,
-    /// The date the new day opens, from `quantick_civil::day_starts`.
+    /// The date the new day opens, from `quantick_engine::civil::day_starts`.
     pub date: CivilDate,
 }
 

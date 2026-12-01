@@ -32,6 +32,7 @@
 use std::fmt::Write as _;
 use std::str::FromStr as _;
 
+use quantick_engine::civil::{civil_from_days, days_from_civil};
 use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
 
@@ -668,7 +669,7 @@ pub(crate) fn parse_date(text: &str, line_no: usize) -> Result<i64, FormatError>
     if !(1..=12).contains(&month) || day < 1 || day > days_in_month(year, month) {
         return Err(err());
     }
-    Ok(days_from_civil(year, month, day) * 86_400_000)
+    Ok(days_from_civil(year, i64::from(month), i64::from(day)) * 86_400_000)
 }
 
 /// Milliseconds since midnight of a `HH:MM:SS[.mmm]` time.
@@ -756,38 +757,6 @@ fn parse_side(text: &str, line_no: usize) -> Result<Side, FormatError> {
     Err(FormatError::at(line_no, FormatErrorKind::Side, detail))
 }
 
-/// Days since the Unix epoch for a proleptic-Gregorian date (Howard Hinnant's
-/// `days_from_civil`): pure integer maths, the same on every platform.
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = if year >= 0 { year } else { year - 399 } / 400;
-    let year_of_era = year - era * 400;
-    let month = i64::from(month);
-    let shifted = if month > 2 { month - 3 } else { month + 9 };
-    let day_of_year = (153 * shifted + 2) / 5 + i64::from(day) - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
-}
-
-/// The inverse of [`days_from_civil`], for writing files.
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let day_of_era = z - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146_096) / 365;
-    let year = year_of_era + era * 400;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let shifted = (5 * day_of_year + 2) / 153;
-    let day = (day_of_year - (153 * shifted + 2) / 5 + 1) as u32;
-    let month = if shifted < 10 {
-        shifted + 3
-    } else {
-        shifted - 9
-    } as u32;
-    (if month <= 2 { year + 1 } else { year }, month, day)
-}
-
 /// How many days `month` of `year` has, leap years included; 0 for a month
 /// that does not exist.
 #[must_use]
@@ -830,7 +799,7 @@ impl CivilTime {
     /// reading untrusted text validate first (see [`parse_file`]).
     #[must_use]
     pub fn epoch_millis(self, offset: UtcOffset) -> i64 {
-        let days = days_from_civil(self.year, self.month, self.day);
+        let days = days_from_civil(self.year, i64::from(self.month), i64::from(self.day));
         let in_day =
             (i64::from(self.hour) * 3600 + i64::from(self.minute) * 60 + i64::from(self.second))
                 * 1000
@@ -867,8 +836,8 @@ pub fn civil_parts(timestamp_ms: i64, offset: UtcOffset) -> CivilTime {
     let seconds = in_day / 1000;
     CivilTime {
         year,
-        month,
-        day,
+        month: month as u32,
+        day: day as u32,
         hour: (seconds / 3600) as u32,
         minute: ((seconds % 3600) / 60) as u32,
         second: (seconds % 60) as u32,
@@ -1259,20 +1228,5 @@ Date,Time,Price,Volume,Side
             "# timezone=-03:00\nDate,Time,Price,Volume,Side\n2026-03-16,10:01:08.250,1,1,B\n";
         let parsed = parse_file(text, ParseOptions::default()).unwrap();
         assert_eq!(parsed.trades[0].timestamp_ms, ms);
-    }
-
-    #[test]
-    fn civil_days_round_trip_across_boundaries() {
-        for (y, m, d) in [
-            (1970, 1, 1),
-            (1999, 12, 31),
-            (2000, 3, 1),
-            (2026, 3, 16),
-            (2028, 2, 29),
-            (2100, 3, 1),
-        ] {
-            let days = days_from_civil(y, m, d);
-            assert_eq!(civil_from_days(days), (y, m, d), "{y}-{m}-{d}");
-        }
     }
 }

@@ -3,7 +3,7 @@
 //! does.
 
 use super::*;
-use quantick_indicator_session::{IndicatorEvent, SlotId};
+use crate::indicator_session::{IndicatorEvent, SlotId};
 use quantick_indicators::{
     EvalError, IndicatorDescriptor, PlotId, PlotSpec, PlotStyle, PreviewFrame, Rgba8,
 };

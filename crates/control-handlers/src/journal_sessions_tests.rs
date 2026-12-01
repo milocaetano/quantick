@@ -10,7 +10,7 @@ use serde_json::json;
 use super::*;
 use crate::test_support::{FakeAccess, FakeWindow, PaperDesk};
 use crate::trade::{PaperOwner, TradeDesk};
-use quantick_civil::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_paper::report::session_edit::JournalScope;
 use quantick_session::paper::SharedChange;
 

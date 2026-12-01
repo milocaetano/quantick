@@ -249,7 +249,12 @@ impl Client {
         ctx: &egui::Context,
         enabled: bool,
     ) {
-        let described = self.tool(app, ctx, "quantick_describe", json!({}));
+        let described = self.tool(
+            app,
+            ctx,
+            "quantick_invoke",
+            json!({"capability_id":"control.describe"}),
+        );
         let found = self.tool(
             app,
             ctx,

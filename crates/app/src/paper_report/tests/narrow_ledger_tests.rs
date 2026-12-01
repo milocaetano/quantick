@@ -310,7 +310,7 @@ fn trade_rows_and_session_headers_never_wrap_at_the_docked_widths() {
         assert!(texts.iter().any(|(text, ..)| text.starts_with("SHORT 6")));
 
         let head = SessionHead {
-            day: quantick_civil::CivilDate::from_day_number(0),
+            day: quantick_engine::civil::CivilDate::from_day_number(0),
             key: SessionKey::parse("WINZ26/2026-11-09-replay.csv").unwrap(),
             title: "Replay · rerun 2 · 09:04–12:02".to_owned(),
             count: 12,
@@ -450,7 +450,7 @@ fn a_trade_row_shows_its_whole_prices_and_instrument_at_the_docked_widths() {
 #[test]
 fn a_session_row_at_the_docked_width_keeps_its_span_and_count() {
     let head = SessionHead {
-        day: quantick_civil::CivilDate::from_day_number(0),
+        day: quantick_engine::civil::CivilDate::from_day_number(0),
         key: SessionKey::parse("WINZ26/2026-10-21-replay.csv").unwrap(),
         title: "morning replay of the opening drive · 10:50–10:58".to_owned(),
         count: 11,

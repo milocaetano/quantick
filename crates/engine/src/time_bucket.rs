@@ -2,6 +2,8 @@
 //! Calendar month: a whole `n` (1..=[`MAX_CALENDAR_MONTHS`]) of [`CALENDAR_MONTH_MS`], counted from
 //! Jan 1970. Whole weeks open Monday 00:00 UTC. Anything else is epoch-aligned and floor-divided.
 
+use crate::civil::{civil_from_days, days_from_civil};
+
 /// One UTC day.
 pub const DAY_MS: i64 = 86_400_000;
 
@@ -151,45 +153,9 @@ fn month_start_ms(index: i64) -> i64 {
     days_from_civil(year, month, 1).saturating_mul(DAY_MS)
 }
 
-/// `(year, month 1..=12, day 1..=31)` of the day `days` after 1970-01-01, in
-/// the proleptic Gregorian calendar (Howard Hinnant's `civil_from_days`).
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    (year, month, day)
-}
-
-/// Days from 1970-01-01 to `year-month-day` (Hinnant's `days_from_civil`).
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let yoe = year.rem_euclid(400);
-    let mp = if month > 2 { month - 3 } else { month + 9 };
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_civil_conversions_are_inverses() {
-        for days in [-800_000, -1, 0, 1, 59, 60, 11_016, 19_782, 2_000_000] {
-            let (y, m, d) = civil_from_days(days);
-            assert_eq!(days_from_civil(y, m, d), days, "{y}-{m}-{d}");
-        }
-        assert_eq!(civil_from_days(0), (1970, 1, 1));
-        assert_eq!(civil_from_days(-1), (1969, 12, 31));
-    }
 
     const FEB_2024_MS: i64 = 19_754 * DAY_MS;
     const MAR_2024_MS: i64 = 19_783 * DAY_MS;

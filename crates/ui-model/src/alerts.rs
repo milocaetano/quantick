@@ -402,9 +402,9 @@ fn create(state: &mut State, context: &Context, target: Option<DurableDrawingRef
         focus_name: true,
         expiration_choice: 0,
         custom_expiry: context.utc_ms,
-        custom_date: quantick_civil::CivilDate::from_ms(
+        custom_date: quantick_engine::civil::CivilDate::from_ms(
             context.utc_ms,
-            quantick_civil::TzOffset::new(context.display_offset_minutes),
+            quantick_engine::civil::TzOffset::new(context.display_offset_minutes),
         )
         .iso(),
         custom_hour: 23,
@@ -437,11 +437,11 @@ fn existing(spec: AlertSpec, revision: u64, context: Option<Context>, delete: bo
             (4, utc_ms)
         }
     };
-    let tz = quantick_civil::TzOffset::new(context.display_offset_minutes);
-    let (_, _, _, hour, minute, _) = quantick_civil::civil_utc(
+    let tz = quantick_engine::civil::TzOffset::new(context.display_offset_minutes);
+    let (_, _, _, hour, minute, _) = quantick_engine::civil::civil_utc(
         custom_expiry.saturating_add(i64::from(context.display_offset_minutes) * 60_000),
     );
-    let custom_date = quantick_civil::CivilDate::from_ms(custom_expiry, tz).iso();
+    let custom_date = quantick_engine::civil::CivilDate::from_ms(custom_expiry, tz).iso();
     Draft {
         spec,
         revision: Some(revision),

@@ -256,7 +256,7 @@ impl ViewHost {
     fn publish(&mut self, target: TabSlot, overlay: bool) {
         let mut views = crate::indicator_views::IndicatorViews::new();
         assert_eq!(views.allocate_slot("test"), target.slot);
-        views.apply(quantick_indicator_session::IndicatorEvent::Rebuilt {
+        views.apply(crate::indicator_session::IndicatorEvent::Rebuilt {
             slot: target.slot,
             descriptor: quantick_indicators::IndicatorDescriptor {
                 title: "test".into(),

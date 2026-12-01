@@ -2,7 +2,7 @@
 
 use super::FakeWindow;
 use crate::trade::{PaperHost, PaperOwner, TradeDesk};
-use quantick_civil::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_paper::PaperAccount;
 use quantick_paper::format::PositionSummary;
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
@@ -162,7 +162,7 @@ impl TradeDesk for PaperDesk {
             _ => None,
         };
         let code = |text| quantick_paper::rates::Currency::new(text).expect("fixture code");
-        let day = quantick_civil::CivilDate::from_ymd(2026, 11, 20);
+        let day = quantick_engine::civil::CivilDate::from_ymd(2026, 11, 20);
         let merge = quantick_paper::report::merge::MergeView {
             request: self.report_merge.clone(),
             readout: self.report_merge.clone().map(|currency| {
