@@ -147,7 +147,7 @@ pub fn fmt_pointer_time(open_ms: i64, interval_ms: Option<i64>, tz: TzOffset) ->
     else {
         return quantick_chart::day_turn::pointer_time_label(open_ms, tz);
     };
-    let day = quantick_civil::CivilDate::from_ms(
+    let day = quantick_engine::civil::CivilDate::from_ms(
         quantick_engine::time_bucket::time_bucket_start(open_ms, interval),
         TzOffset::new(0),
     );

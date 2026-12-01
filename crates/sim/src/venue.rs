@@ -19,68 +19,11 @@ use quantick_engine::Trade;
 use rust_decimal::Decimal;
 
 use quantick_trading::{
-    Bracket, BracketTarget, CloseAmount, ClosedTrade, EntryKind, FillCosts, Order, OrderId,
-    OrderIntent, Position, RejectReason, TradingVenue, VenueEvent,
+    Bracket, BracketTarget, CloseAmount, ClosedTrade, Command, EntryKind, FillCosts, Order,
+    OrderId, OrderIntent, Position, RejectReason, TradingVenue, VenueEvent,
 };
 
-use crate::simulator::{Command, QueuedAction, Simulator};
-
-impl Command {
-    /// Deliver this command to whatever venue is attached.
-    ///
-    /// The strategy kernel and the backtest harness emit [`Command`]s, and
-    /// the chart hosts a [`TradingVenue`] it does not name. This is the one
-    /// place the two meet, so a command reaching a broker one day travels
-    /// the same road as one reaching the simulator — there is no second
-    /// translation to keep in step with this one.
-    #[must_use]
-    pub fn dispatch(self, venue: &mut dyn TradingVenue) -> Vec<VenueEvent> {
-        match self {
-            Self::PlaceMarket {
-                side,
-                quantity,
-                bracket,
-            } => venue.submit(OrderIntent::market(side, quantity).with_bracket(bracket)),
-            Self::PlaceLimit {
-                side,
-                quantity,
-                price,
-                bracket,
-                cancel_at,
-                flat_only,
-            } => {
-                let mut intent = OrderIntent::limit(side, quantity, price)
-                    .with_bracket(bracket)
-                    .with_cancel_at(cancel_at);
-                if flat_only {
-                    intent = intent.only_when_flat();
-                }
-                venue.submit(intent)
-            }
-            Self::PlaceStop {
-                side,
-                quantity,
-                trigger,
-                bracket,
-            } => venue.submit(OrderIntent::stop(side, quantity, trigger).with_bracket(bracket)),
-            Self::ModifyOrder { id, price } => venue.amend_price(id, price),
-            Self::CancelOrder { id } => venue.cancel(id),
-            Self::SetOrderBracket { id, bracket } => {
-                venue.amend_bracket(BracketTarget::Order(id), bracket)
-            }
-            Self::SetBracket {
-                stop_loss,
-                take_profit,
-            } => venue.amend_bracket(
-                BracketTarget::Position,
-                Bracket::whole(stop_loss, take_profit),
-            ),
-            Self::ClosePosition => venue.close(CloseAmount::All),
-            Self::ClosePartial { quantity } => venue.close(CloseAmount::Partial(quantity)),
-            Self::Flatten => venue.flatten(),
-        }
-    }
-}
+use crate::simulator::{QueuedAction, Simulator};
 
 impl TradingVenue for Simulator {
     fn set_fill_costs(&mut self, costs: FillCosts) {

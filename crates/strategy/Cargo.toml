@@ -1,6 +1,6 @@
 [package]
 name = "quantick-strategy"
-description = "Deterministic strategy kernel: closed bars and a human-drawn region in, sim commands out"
+description = "Deterministic strategy kernel: closed bars and a human-drawn region in, order commands out"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,7 +13,6 @@ quantick-engine = { path = "../engine" }
 quantick-indicators = { path = "../indicators" }
 # The compiler, the alert titles it reads and the runtime fault it keeps.
 quantick-pine = { path = "../pine" }
-quantick-sim = { path = "../sim" }
 quantick-trading = { path = "../trading" }
 # The one store-write gate (DS7) the bank asks before it writes.
 quantick-workspace = { path = "../workspace" }
@@ -22,6 +21,10 @@ rust_decimal = { workspace = true }
 serde = { workspace = true }
 toml = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+# `tests/full_operation.rs` runs the kernel against the paper simulator.
+quantick-sim = { path = "../sim" }
 
 [lints]
 workspace = true

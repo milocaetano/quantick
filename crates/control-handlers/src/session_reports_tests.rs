@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_support::{FakeAccess, FakeWindow, PaperDesk};
 use crate::trade::{PaperOwner, TradeDesk};
-use quantick_civil::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_paper::report::session_edit::{JournalEdit, JournalEditOutcome, JournalScope};
 
 #[test]
@@ -34,7 +34,7 @@ fn sources_call_normalizes_unions_and_rejects_invalid_input_without_success_even
     assert_eq!(dates["applied_days"], json!([]));
     assert_eq!(dates["applied_day_count"], "0");
     let input_schema = crate::wire::session_reports::descriptor().input_schema;
-    let first = quantick_civil::CivilDate::from_ymd(2026, 11, 1);
+    let first = quantick_engine::civil::CivilDate::from_ymd(2026, 11, 1);
     let too_many: Vec<String> = (0..=MAX_LISTED_DAYS as i64)
         .map(|offset| first.offset_days(offset).iso())
         .collect();
@@ -392,7 +392,7 @@ fn a_long_pick_reads_back_its_newest_days() {
     let mut desk = PaperDesk::new(quantick_paper::PaperAccount::with_trades_dir(
         scratch.path().to_owned(),
     ));
-    let first = quantick_civil::CivilDate::from_ymd(2026, 8, 1);
+    let first = quantick_engine::civil::CivilDate::from_ymd(2026, 8, 1);
     let last = first.offset_days(99);
     desk.report_days = DaySet::span(first, last);
     let mut host = Host {

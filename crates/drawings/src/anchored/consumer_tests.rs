@@ -1,4 +1,5 @@
-use quantick_anchored_studies::{
+//! Both owners refreshed the way the desktop drives them, over golden bars.
+use crate::anchored::{
     AnchoredAverage, AverageInputs, AverageRequest, AvwapBand, ProfileInputs, ProfileRequest,
     RangeProfile,
 };

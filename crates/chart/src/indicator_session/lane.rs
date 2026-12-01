@@ -1,4 +1,4 @@
-use crate::{IndicatorSession, LaneSample, SlotId, session::SlotMirror};
+use crate::indicator_session::{IndicatorSession, LaneSample, SlotId, session::SlotMirror};
 use quantick_engine::forming_run::FormingRun;
 use quantick_indicators::IndicatorHost;
 use std::collections::BTreeMap;

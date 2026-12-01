@@ -28,9 +28,8 @@ feed consumed by `app` only; it is the one crate below `app` allowed runtimes, t
 backpressure consumed by `app` only; the owner-to-worker admission discipline (park, fold, never drop) moved out of `app` in #542, told the time. Open: `feed` workers still use their own channels.
 platform consumed by `app` only; the OS-window exception: the native window calls egui does not supply (DPI adapter, hidden-root paint pump, exposed-window lookup) behind safe functions, so `app` holds no `unsafe` for them. One consumer is the design: only the window draws native windows.
 
-# `anchored-studies` left the list in #660, gaining `drawings` as a second
-# consumer. `drawings` joined it the same change, and left it when the
-# annotate handlers in `control-handlers` began folding through its update.
+# `drawings` left the list when the annotate handlers in `control-handlers`
+# began folding through its update.
 # `session` left it when `control-handlers` began driving the History press
 # through it.
 # `operability` left it when `feed` and `control-schema` began keeping and

@@ -1,5 +1,5 @@
 use super::super::*;
-use quantick_indicator_session::IndicatorEvent;
+use crate::indicator_session::IndicatorEvent;
 use quantick_indicators::{Indicator, PreviewFrame, native::Volume};
 
 fn views() -> IndicatorViews {

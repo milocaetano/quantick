@@ -23,12 +23,10 @@ Load only relevant `.agents/skills/` adapters.
 | `stores` | Cockpit documents; the alert observer cache. |
 | `ui-model` | UI contracts and catalog. |
 | `session` | Candles, paging, draft choices. |
-| `drawings` | Chart marks: store, update, scenes. |
+| `drawings` | Chart marks: store, update, scenes; anchored studies. |
 | `alerts` | Alerts and sounds. |
 | `appearance` | Colors and typography. |
-| `chart` | Chart model. |
-| `indicator-session` | Bindings, batches, deltas. |
-| `anchored-studies` | Resumable profile and anchored-average state. |
+| `chart` | Chart model; indicator sessions. |
 | `pine` | "Quantick Pine", a Pine v5 subset; zero external dependencies. |
 | `strategy` | Regions, brackets, `SignalAlarm`, presets, drawing anchors. |
 | `control-local` | Instance directory and loopback client. |
@@ -43,10 +41,9 @@ Load only relevant `.agents/skills/` adapters.
 | `feed-binance`, `feed-hyperliquid`, `feed-mt5` | Produce trades. |
 | `sources` | Feed config vocabulary and history reach. |
 | `orderflow` | Liquidity history, grouping, timeline, heatmaps; told the time. |
-| `engine` | Trades in, bars out. Deterministic, no clock. |
+| `engine` | Trades in, bars out; civil dates. Deterministic, no clock. |
 | `orderbook` | L2 book core. |
 | `control` | Control-plane contracts and `fake` ports. |
-| `civil` | Civil dates and the display offset. |
 | `workspace` | Layout documents and pane membership. |
 | `chart-interaction` | Pane state, menus, quick ranges, anchors. |
 | `layers` | Layer visibility and persistence. |

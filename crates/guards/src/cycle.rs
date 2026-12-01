@@ -399,7 +399,11 @@ pub fn components(edges: &BTreeMap<String, BTreeSet<(String, String)>>) -> Vec<C
 /// also measured as the crate it was: its submodules are the nodes, its
 /// `use crate::<module>::` imports the edges, and its cycles count against
 /// the host crate.
-const FOLDED: &[(&str, &str)] = &[("crates/control-handlers", "wire")];
+const FOLDED: &[(&str, &str)] = &[
+    ("crates/chart", "indicator_session"),
+    ("crates/control-handlers", "wire"),
+    ("crates/drawings", "anchored"),
+];
 
 /// The cycles in one crate, given its directory.
 fn measure_crate(crate_dir: &Path, crate_path: &str, unreadable: &mut Vec<String>) -> Vec<Cycle> {

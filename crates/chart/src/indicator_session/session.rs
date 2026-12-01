@@ -1,4 +1,4 @@
-use crate::{IndicatorEvent, IndicatorSource, SessionEffects, SlotId};
+use crate::indicator_session::{IndicatorEvent, IndicatorSource, SessionEffects, SlotId};
 use quantick_engine::forming_run::FormingRun;
 use quantick_indicators::{EvalError, IndicatorHost, InputValue, InstanceId};
 use std::collections::BTreeMap;
@@ -112,7 +112,8 @@ impl IndicatorSession {
                 // error: a script that does not compile is shown,
                 // with lines and codes, never silently dropped.
                 let title = source.fallback_title();
-                for event in crate::unloaded_script_events(slot, title, message) {
+                for event in crate::indicator_session::unloaded_script_events(slot, title, message)
+                {
                     effects.event(event);
                 }
                 slots.insert(
@@ -242,7 +243,7 @@ mod reload_tests {
     struct Silent;
     impl SessionEffects for Silent {
         fn event(&mut self, _: IndicatorEvent) {}
-        fn inputs_rebound(&mut self, _: crate::InputsRebound<'_>) {}
+        fn inputs_rebound(&mut self, _: crate::indicator_session::InputsRebound<'_>) {}
     }
     fn source(default: i64) -> IndicatorSource {
         IndicatorSource::Script {
