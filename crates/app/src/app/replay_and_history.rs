@@ -271,9 +271,8 @@ impl Harness {
             .map(|trade| trade.timestamp_ms);
         let outcome = ReachOutcome::ended(tab.session.main_history_reach(), end, oldest);
         let tz = tab.session.history_frame().tz;
-        tab.raise_history_note(
-            outcome.sentence(|ms| quantick_engine::civil::fmt_weekday_minute(ms, tz)),
-        );
+        let note = outcome.sentence(|ms| quantick_engine::civil::fmt_weekday_minute(ms, tz));
+        tab.raise_history_note(note);
     }
 
     /// The `QUANTICK_LOAD_OLDER_CANDLES` hook: the history menu's "+ older

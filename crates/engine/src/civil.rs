@@ -12,7 +12,7 @@
 //! Pure integer arithmetic. No clock is read here: "today" is the caller's
 //! question, answered with a timestamp it already holds.
 //!
-//! The offset only ever relabels: the engine works in UTC epoch
+//! The offset only ever relabels: bar building works in UTC epoch
 //! milliseconds and never sees it, so the determinism rule is untouched.
 //! Offsets are whole minutes, so fractional zones (India UTC+05:30, Nepal
 //! UTC+05:45) stay exact rather than being silently rounded (data honesty).
