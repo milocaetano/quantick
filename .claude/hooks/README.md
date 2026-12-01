@@ -28,9 +28,8 @@ A task that targets a `feat/*` or `feature/*` branch records
 its key binds the target ref and tip as well as the diff. Invalid records fail
 closed; ready verifies the PR base/head, and merge additionally requires the
 persisted grant, current base, passing CI and the explicit head-pinned
-command. Auto-merge and queue shortcuts into these bases stay the user's;
-main takes the auto-merge in *Where the gate sits*. GitHub branch protections
-are the security boundary.
+command. Auto-merge and queue shortcuts into these bases stay the user's.
+GitHub branch protections are the security boundary.
 
 ## Where the gate sits
 
@@ -62,7 +61,7 @@ One full CI run is the jobs in `FULL_CI_CHECKS` (`.claude/hooks/full_ci.sh`):
 `gate`, `ci`, `linux-tests` and `harness` on Linux, `windows`, `windows-tests`,
 `windows-heavy-tests` and `windows-app-tests` on Windows, in parallel once
 `classify` picks the head's mode: `build`, `prose` (only Markdown or `docs/`
-paths no crate names, into the default branch) or `reused` (a `full-ci` draft
+paths that no crate names, into the default branch) or `reused` (a `full-ci` draft
 flipped to ready whose full jobs are already green at this head). Anything
 but `build` skips the Rust jobs and runs `rust-skip`. `gate` is the fast
 part: fmt, guards, generated-file drift, this hook suite and the cargo-free
@@ -76,9 +75,6 @@ Python suites.
 | Push to a ready PR, push to `main` | `gate`, then the nine full jobs |
 | Any of these on a prose-only pull request | `gate`, then `rust-skip` |
 | An unrelated label | `read-cost`; every other job posts skipped |
-
-`fast` runs clippy and tests over the crates `tools/ci/affected_crates.py`
-selects, always including `quantick-guards`.
 
 **The verdict.** `full_ci.sh verify <worktree> [<sha>]` is the one definition.
 It reads the check runs GitHub Actions posted for the exact commit, drops
@@ -114,9 +110,12 @@ session started, so a branch editing the script tests it with
 `pr-gate` splits the command into shell statements, unwrapping wrappers and
 nested shells, and rescans the flattened rest, so a quoted commit message
 passes. An agent's write of `code-review-ok` is denied, and `gh api` merge,
-draft and ref writes are refused outright. Not detected, by design: command
-words built at run time, aliases, and anything run through the PowerShell
-tool. The markers are workflow evidence, not a security boundary; GitHub's
+draft and ref writes are refused outright. Not detected, by design: a program
+read from a file, a command word or marker name built at run time, aliases and
+functions defined earlier in the session, a misread inside a `git` statement's
+own text, and anything run through the PowerShell tool; text piped into a
+shell or interpreter (`echo … | sh`, `python -c`) is caught only by the
+flattened scan. The markers are workflow evidence, not a security boundary; GitHub's
 protections own enforcement. `worktree-guard` likewise does not see writes
 driven from a shell.
 
