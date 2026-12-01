@@ -1,7 +1,6 @@
 //! Indicator library interaction policy over the authoritative stores picker.
-use quantick_control_handlers::wire::indicator_picker::{PickerInput, PickerResult};
 use quantick_stores::{
-    indicator_picker::{Category, Choice, Entry, Picker},
+    indicator_picker::{Category, Choice, Entry, Picker, Request},
     script_library::ScriptEntry,
 };
 
@@ -39,7 +38,6 @@ pub struct State {
     pub entries: Vec<Entry>,
     pub active: Vec<ActiveEntry>,
     pub focus_requested: bool,
-    pub control_result: Option<Result<PickerResult, String>>,
     scripts: Vec<ScriptEntry>,
     indicators: Vec<ActiveEntry>,
     projected: Option<Picker>,
@@ -89,7 +87,7 @@ pub enum Intent {
     Control {
         target: (u64, u64),
         scripts: Vec<ScriptEntry>,
-        input: PickerInput,
+        request: Request,
     },
 }
 #[derive(Debug, PartialEq, Eq)]
@@ -98,26 +96,32 @@ pub enum Effect {
     ViewSource(String),
     Active(u64, ActiveAction),
 }
+/// A dialog edit goes through the owner's one transition, on the pane the
+/// sitting holds; with no sitting there is nothing to edit.
+fn edit(picker: &mut Picker, request: Request) {
+    if let Some(target) = picker.target {
+        picker.apply(target, request);
+    }
+}
 pub struct Model;
 impl Model {
+    /// Apply a control request through the same projection the dialog
+    /// paints; answers the sitting and every entry matching it.
     pub fn control(
         state: &mut State,
         target: (u64, u64),
         scripts: &[ScriptEntry],
-        input: PickerInput,
-    ) -> Result<PickerResult, String> {
+        request: Request,
+    ) -> (Picker, Vec<Entry>) {
         <Self as crate::Model>::update(
             state,
             Intent::Control {
                 target,
                 scripts: scripts.to_vec(),
-                input,
+                request,
             },
         );
-        state
-            .control_result
-            .take()
-            .expect("control intent returns its result")
+        (state.picker.clone(), state.entries.clone())
     }
 }
 impl crate::Model for Model {
@@ -143,26 +147,27 @@ impl crate::Model for Model {
                     changed = true;
                 }
             }
-            Intent::Open(target) => state.picker.open(target),
-            Intent::Close => state.picker.close(),
-            Intent::Query(query) => state.picker.query = query,
-            Intent::Category(category) => state.picker.category = category,
+            Intent::Open(target) => state.picker.apply(target, Request::Open),
+            Intent::Close => edit(&mut state.picker, Request::Close),
+            Intent::Query(query) => {
+                let category = state.picker.category;
+                edit(&mut state.picker, Request::Search { query, category });
+            }
+            Intent::Category(category) => {
+                let query = state.picker.query.clone();
+                edit(&mut state.picker, Request::Search { query, category });
+            }
             Intent::FocusHandled => state.focus_requested = false,
             Intent::Control {
                 target,
                 scripts,
-                input,
+                request,
             } => {
                 if state.scripts != scripts {
                     state.scripts = scripts;
                     changed = true;
                 }
-                state.control_result = Some(quantick_control_handlers::wire::indicator_picker::apply(
-                    &mut state.picker,
-                    &state.scripts,
-                    target,
-                    input,
-                ));
+                state.picker.apply(target, request);
             }
             Intent::SelectEntry(choice) => {
                 if state.picker.target.is_some()

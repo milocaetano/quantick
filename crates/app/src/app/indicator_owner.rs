@@ -11,14 +11,14 @@ use quantick_control_handlers::indicator_host::{
     AttachedScript, IndicatorGuidePort, IndicatorPickerPort, IndicatorRefusal, NativePort,
     ScriptEditorPort, ScriptsPort,
 };
-use quantick_control_handlers::wire::indicator_picker::{PickerInput, PickerResult};
 use quantick_control_handlers::wire::native_indicator as wire;
 use quantick_control_handlers::wire::script_editor::{EditorResult, NumericValue};
+use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::indicator_state::SavedIndicator;
 use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction};
 
 impl IndicatorPickerPort for IndicatorWiring<'_> {
-    fn indicator_picker(&mut self, input: PickerInput) -> Result<PickerResult, IndicatorRefusal> {
+    fn indicator_picker(&mut self, request: Request) -> (Picker, Vec<Entry>) {
         let target = (
             self.runtime.tabs.active_id(),
             self.runtime.active_tab().focused_pane().id,
@@ -27,9 +27,8 @@ impl IndicatorPickerPort for IndicatorWiring<'_> {
             &mut self.surfaces.indicator_picker.model_state,
             target,
             self.runtime.indicators.script_library.entries(),
-            input,
+            request,
         )
-        .map_err(IndicatorRefusal::Rejected)
     }
 }
 

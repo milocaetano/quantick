@@ -4,10 +4,7 @@ use quantick_control::{
     registry::{CapabilityDescriptor, IdempotencyPolicy},
     wire::WireU64,
 };
-use quantick_stores::{
-    indicator_picker::{Category, Choice, Picker},
-    script_library::ScriptEntry,
-};
+use quantick_stores::indicator_picker::{Category, Choice, Entry, Picker, Request};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -55,48 +52,42 @@ pub struct PickerResult {
     pub next_offset: Option<usize>,
 }
 
-/// Validate the whole request before editing the shared modal state.
-pub fn apply(
-    state: &mut Picker,
-    scripts: &[ScriptEntry],
-    target: (u64, u64),
-    input: PickerInput,
-) -> Result<PickerResult, String> {
+/// Validate the whole request into the owner's transition; a refused request
+/// never reaches the picker, so not even a focus change is reconciled.
+///
+/// # Errors
+///
+/// A page limit outside 1..=64, a query over 256 bytes or an unknown category.
+pub fn request(input: &PickerInput) -> Result<Request, String> {
     if input.limit == 0 || input.limit > MAX_PAGE {
         return Err("limit must be in 1..=64".into());
     }
-    let search = match &input.operation {
+    Ok(match &input.operation {
+        PickerAction::Inspect => Request::Inspect,
+        PickerAction::Open => Request::Open,
+        PickerAction::Close => Request::Close,
         PickerAction::Search { query, category } => {
             if query.len() > MAX_QUERY_BYTES {
                 return Err("query exceeds 256 bytes".into());
             }
-            Some((
-                query.clone(),
-                Category::parse(category).ok_or("unknown indicator category")?,
-            ))
+            Request::Search {
+                query: query.clone(),
+                category: Category::parse(category).ok_or("unknown indicator category")?,
+            }
         }
-        _ => None,
-    };
-    state.retain_target(target);
-    match input.operation {
-        PickerAction::Open => state.open(target),
-        PickerAction::Close => state.close(),
-        PickerAction::Search { .. } => {
-            let (query, category) = search.expect("validated search");
-            state.query = query;
-            state.category = category;
-        }
-        PickerAction::Inspect => (),
-    }
-    let entries = state.entries(scripts);
+    })
+}
+/// One page of the owner's sitting and the entries matching it.
+#[must_use]
+pub fn result(picker: &Picker, entries: Vec<Entry>, input: &PickerInput) -> PickerResult {
     let total = entries.len();
     let next = input.offset.saturating_add(input.limit);
-    Ok(PickerResult {
-        open: state.target.is_some(),
-        tab_id: state.target.map(|t| WireU64::new(t.0)),
-        pane_id: state.target.map(|t| WireU64::new(t.1)),
-        query: state.query.clone(),
-        category: state.category.id().into(),
+    PickerResult {
+        open: picker.target.is_some(),
+        tab_id: picker.target.map(|t| WireU64::new(t.0)),
+        pane_id: picker.target.map(|t| WireU64::new(t.1)),
+        query: picker.query.clone(),
+        category: picker.category.id().into(),
         categories: Category::ALL.iter().map(|c| c.id().into()).collect(),
         entries: entries
             .into_iter()
@@ -113,7 +104,7 @@ pub fn apply(
             .collect(),
         total,
         next_offset: (next < total).then_some(next),
-    })
+    }
 }
 pub fn descriptor() -> CapabilityDescriptor {
     let mut descriptor = crate::wire::layout::transient_descriptor::<PickerInput, PickerResult>(
@@ -155,50 +146,82 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn bad_search_is_atomic_and_pages_are_bounded() {
-        let mut state = Picker::default();
-        state.open((9, 0));
-        let before = state.clone();
-        let request = |action, limit| PickerInput {
-            operation: action,
-            offset: 0,
+    fn input(operation: PickerAction, offset: usize, limit: usize) -> PickerInput {
+        PickerInput {
+            operation,
+            offset,
             limit,
-        };
-        assert!(
-            apply(
-                &mut state,
-                &[],
-                (9, 0),
-                request(
-                    PickerAction::Search {
-                        query: "a".repeat(257),
-                        category: "native".into(),
-                    },
-                    64
-                )
-            )
-            .is_err()
-        );
-        assert_eq!(state, before);
-        assert!(apply(&mut state, &[], (9, 0), request(PickerAction::Close, 0)).is_err());
-        assert_eq!(state, before);
-        let page = apply(&mut state, &[], (9, 0), request(PickerAction::Inspect, 1)).unwrap();
-        assert_eq!(page.entries.len(), 1);
-        assert_eq!(page.next_offset, Some(1));
-        let result = apply(
-            &mut state,
-            &[],
-            (9, 0),
-            request(
-                PickerAction::Search {
-                    query: "cVd".into(),
-                    category: "native".into(),
-                },
-                64,
+        }
+    }
+    fn search(query: String, category: &str) -> PickerAction {
+        PickerAction::Search {
+            query,
+            category: category.into(),
+        }
+    }
+    #[test]
+    fn requests_are_refused_whole_before_the_owner() {
+        for (row, operation, limit, error) in [
+            ("limit 0", PickerAction::Close, 0, "limit must be in 1..=64"),
+            (
+                "limit 65",
+                PickerAction::Inspect,
+                65,
+                "limit must be in 1..=64",
             ),
-        )
-        .unwrap();
-        assert_eq!(result.entries[0].id, "native.cvd");
+            (
+                "long query",
+                search("a".repeat(257), "native"),
+                64,
+                "query exceeds 256 bytes",
+            ),
+            (
+                "bad category",
+                search("ema".into(), "community"),
+                64,
+                "unknown indicator category",
+            ),
+        ] {
+            assert_eq!(
+                request(&input(operation, 0, limit)).err().as_deref(),
+                Some(error),
+                "{row}"
+            );
+        }
+        assert_eq!(
+            request(&input(search("a".repeat(256), "scripts"), 0, 64)),
+            Ok(Request::Search {
+                query: "a".repeat(256),
+                category: Category::Scripts
+            })
+        );
+    }
+    #[test]
+    fn pages_are_bounded_and_entries_keep_their_wire_identity() {
+        let mut picker = Picker::default();
+        picker.apply((9, 0), Request::Open);
+        let entries = vec![
+            Entry {
+                choice: Choice::Native("native.cvd"),
+                name: "CVD".into(),
+                category: Category::Native,
+            },
+            Entry {
+                choice: Choice::Script(3),
+                name: "x".repeat(600),
+                category: Category::Scripts,
+            },
+        ];
+        let page = result(
+            &picker,
+            entries.clone(),
+            &input(PickerAction::Inspect, 0, 1),
+        );
+        assert_eq!(page.entries[0].id, "native.cvd");
+        assert_eq!((page.total, page.next_offset), (2, Some(1)));
+        let last = result(&picker, entries, &input(PickerAction::Inspect, 1, 64));
+        assert_eq!(last.entries[0].id, "script.3");
+        assert_eq!(last.entries[0].name.len(), 512);
+        assert_eq!(last.next_offset, None);
     }
 }
