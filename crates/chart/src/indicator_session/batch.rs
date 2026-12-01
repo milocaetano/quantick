@@ -1,4 +1,4 @@
-use crate::{
+use crate::indicator_session::{
     IndicatorCommand, IndicatorSession, LaneDiagnostics, LaneSample, SessionEffects, SlotId,
 };
 use quantick_indicators::FootprintBar;
@@ -138,7 +138,7 @@ impl<'s> Applying<'s> {
         let lane = self
             .lane_request
             .map(|rungs| {
-                crate::lane::walk_lane(
+                crate::indicator_session::lane::walk_lane(
                     &mut self.session.host,
                     &self.session.slots,
                     &self.session.lane_run,
@@ -156,7 +156,7 @@ impl<'s> Applying<'s> {
 impl Publishing<'_> {
     /// Emit one delta at a time; no output collection or cancellation on failure.
     pub fn publish(mut self, effects: &mut impl SessionEffects) {
-        crate::publication::publish_deltas(
+        crate::indicator_session::publication::publish_deltas(
             &self.session.host,
             &mut self.session.slots,
             effects,

@@ -20,14 +20,13 @@
 use std::collections::BTreeMap;
 
 use quantick_engine::{Bar, BarProgress};
-use quantick_sim::Command;
 use quantick_strategy::anchors::{AlarmMark, AnchoredInstance, StrategyAnchors};
 use quantick_strategy::presets::{CompiledPreset, StoredPreset};
 use quantick_strategy::runner::{self, StrategyPort};
 use quantick_strategy::script::ScriptInstance;
 use quantick_strategy::sound::Cue;
 use quantick_strategy::{ArmedState, ArmedStrategy, DisarmReason, ForceTrigger, Region};
-use quantick_trading::VenueEvent;
+use quantick_trading::{Command, VenueEvent};
 use rust_decimal::Decimal;
 
 use crate::strategy_desk_book::{DeskBook, InstanceRef};

@@ -1,4 +1,6 @@
-use crate::{IndicatorEvent, LaneSample, SessionEffects, SlotId, session::SlotMirror};
+use crate::indicator_session::{
+    IndicatorEvent, LaneSample, SessionEffects, SlotId, session::SlotMirror,
+};
 use quantick_indicators::{IndicatorHost, Rgba8};
 use std::collections::BTreeMap;
 

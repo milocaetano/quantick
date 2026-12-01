@@ -1,20 +1,18 @@
-//! quantick-civil — the display offset and the date law every trade surface
-//! shares.
+//! The display offset and the date law every trade surface shares, and the
+//! one Hinnant civil-date implementation the engine's month buckets and the
+//! replay file format use too.
 //!
-//! Two halves that used to live in `app` beside the widgets that draw them,
-//! and a crate of their own because more than one crate reads them: the
-//! paper account, and the chart and control plane above it.
 //! [`TzOffset`] is the display timezone — a fixed offset applied only when a
 //! UTC epoch-millisecond timestamp is shown. The rest is the civil-date law:
 //! which day a trade closed on, where that day starts and ends, and how a
-//! journal file is named from venue time. The report cuts on it, the journal
+//! journal file and its symbol folder are named. The report cuts on it, the journal
 //! names files by it and the ledger stamps rows with it, so it lives with
-//! them in this crate rather than in the UI that happens to paint the dates.
+//! them below every surface rather than in the UI that happens to paint them.
 //!
 //! Pure integer arithmetic. No clock is read here: "today" is the caller's
 //! question, answered with a timestamp it already holds.
 //!
-//! The offset only ever relabels: the engine works in UTC epoch
+//! The offset only ever relabels: bar building works in UTC epoch
 //! milliseconds and never sees it, so the determinism rule is untouched.
 //! Offsets are whole minutes, so fractional zones (India UTC+05:30, Nepal
 //! UTC+05:45) stay exact rather than being silently rounded (data honesty).
@@ -140,7 +138,8 @@ pub fn civil_utc(timestamp_ms: i64) -> (i64, i64, i64, i64, i64, i64) {
 
 /// `(year, month, day)` from a day number counted from 1970-01-01 —
 /// Hinnant's `civil_from_days`.
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
+#[must_use]
+pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let day_of_era = z.rem_euclid(146_097);
@@ -155,7 +154,8 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 }
 
 /// The exact inverse of [`civil_from_days`] — Hinnant's `days_from_civil`.
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+#[must_use]
+pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let year = year - i64::from(month <= 2);
     let era = year.div_euclid(400);
     let year_of_era = year - era * 400;
@@ -412,6 +412,27 @@ pub fn parse_iso_date(text: &str) -> Option<CivilDate> {
     (date.ymd() == (year, month, day)).then_some(date)
 }
 
+/// Keep the characters real venue symbols use (`WDO$`, `WIN@N`…); anything else
+/// becomes `_`, so a symbol can never traverse paths.
+#[must_use]
+pub fn sanitize_symbol(symbol: &str) -> String {
+    let cleaned: String = symbol
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || "-_.$#".contains(character) {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() {
+        "_".to_owned()
+    } else {
+        cleaned
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -526,12 +547,33 @@ mod tests {
 
     #[test]
     fn civil_days_round_trip_through_the_epoch_and_back() {
-        for day in [-100_000_i64, -1, 0, 1, 19_952, 100_000] {
+        for day in [
+            -800_000_i64,
+            -100_000,
+            -1,
+            0,
+            1,
+            59,
+            60,
+            11_016,
+            19_952,
+            2_000_000,
+        ] {
             let (year, month, date) = civil_from_days(day);
             assert_eq!(
                 days_from_civil(year, month, date),
                 day,
                 "{year:04}-{month:02}-{date:02} must come back to day {day}"
+            );
+        }
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(-1), (1969, 12, 31));
+        for (year, month, date) in [(2000, 3, 1), (2028, 2, 29), (2100, 3, 1)] {
+            let day = days_from_civil(year, month, date);
+            assert_eq!(
+                civil_from_days(day),
+                (year, month, date),
+                "{year}-{month}-{date}"
             );
         }
     }
@@ -600,5 +642,13 @@ mod tests {
         assert_eq!(date.iso(), "2026-08-17");
         assert_eq!(date.short(), "17 Aug");
         assert_eq!(date.long(), "Mon 17 Aug 2026");
+    }
+
+    #[test]
+    fn a_symbol_names_a_folder_it_cannot_escape() {
+        assert_eq!(sanitize_symbol("WDO$"), "WDO$");
+        assert_eq!(sanitize_symbol("BTCUSDT"), "BTCUSDT");
+        assert_eq!(sanitize_symbol("../evil"), ".._evil");
+        assert_eq!(sanitize_symbol(""), "_");
     }
 }

@@ -41,6 +41,8 @@ pub struct FakeLink {
     pub calls: Vec<RecordedCall>,
     /// Registry rows appended to the canned describe document's two.
     pub extra_capabilities: Vec<Value>,
+    /// Answers `control.describe` in place of the canned document.
+    pub describe: Option<Value>,
 }
 
 impl FakeLink {
@@ -126,7 +128,10 @@ impl ControlLink for FakeLink {
         });
         let outcome = match capability_id {
             DESCRIBE_CAPABILITY => ResponseOutcome::Success {
-                result: describe_document(&instance_id, &self.extra_capabilities),
+                result: self
+                    .describe
+                    .clone()
+                    .unwrap_or_else(|| describe_document(&instance_id, &self.extra_capabilities)),
             },
             SNAPSHOT_CAPABILITY
             | DIAGNOSTICS_CAPABILITY
@@ -168,7 +173,7 @@ fn describe_document(instance_id: &InstanceId, extra: &[Value]) -> Value {
         "protocol_version": 1,
         "effective_profile": "observer",
         "effective_scopes": ["observe", "observe.chart"],
-        "effective_limits": {},
+        "effective_limits": quantick_control::handshake::ProtocolLimits::default(),
         "modules": [
             { "id": "control", "title": "Control", "description": "The control plane itself" },
             { "id": "chart", "title": "Chart", "description": "Charts and bars" }

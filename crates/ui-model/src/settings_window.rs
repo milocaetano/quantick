@@ -1,9 +1,9 @@
 //! Settings: whether it is up, the section on screen, the facts its rows show and
 //! what a row asked for. The host owns every value; a row only asks.
 use quantick_appearance::Builtin;
-use quantick_civil::TzOffset;
 use quantick_control_handlers::settings::{SettingsAct, SettingsReadings};
 use quantick_control_handlers::wire::settings_sections::{SettingRow, SettingsSection};
+use quantick_engine::civil::TzOffset;
 
 /// The values the rows show, read from their owners while Settings is up.
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -1046,7 +1046,7 @@ impl ChartPane {
         }
         let series = self.series_read();
         let slots = frame.start.saturating_sub(1)..frame.end;
-        let starts = quantick_civil::day_starts(
+        let starts = quantick_engine::civil::day_starts(
             slots.filter_map(|slot| Some((slot, series.slot_open_time(slot)?))),
             chrome.tz,
         );

@@ -12,7 +12,7 @@
 //! nothing here needs to know what a drawing is beyond telling two apart.
 
 use quantick_engine::{Bar, BarProgress};
-use quantick_sim::Command;
+use quantick_trading::Command;
 
 use crate::presets::StoredPreset;
 use crate::sound::Cue;
@@ -559,7 +559,7 @@ mod tests {
     /// with no bot is the one thing removal must not orphan.
     #[test]
     fn removal_sweeps_the_pending_entry() {
-        use quantick_sim::Command;
+        use quantick_trading::Command;
         use quantick_trading::OrderId;
 
         let mut anchors = StrategyAnchors::default();
@@ -578,7 +578,7 @@ mod tests {
     /// and never a bot on another drawing.
     #[test]
     fn deleting_a_drawing_disarms_every_instance_on_it() {
-        use quantick_sim::Command;
+        use quantick_trading::Command;
         use quantick_trading::OrderId;
 
         let mut anchors = StrategyAnchors::default();

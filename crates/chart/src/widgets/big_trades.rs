@@ -3,8 +3,8 @@
 //! footer.
 
 use quantick_appearance::Token;
-use quantick_civil::TzOffset;
 use quantick_engine::Side;
+use quantick_engine::civil::TzOffset;
 use quantick_orderflow::widgets::big_trades::{
     BIG_TRADES_WINDOW_MS, BigTrade, BigTrades, MIN_NOTIONAL_PRESETS,
 };

@@ -1,7 +1,7 @@
 // Currency rules and stored rates: equivalence, both directions, a day
 // with no rate, and a bad rule refused by name.
 
-use quantick_civil::parse_iso_date;
+use quantick_engine::civil::parse_iso_date;
 
 use super::*;
 
