@@ -2,8 +2,6 @@
 use super::{Intent, RailControl, Tool, ToolRail, ToolboxDock};
 use crate::drawings::DrawingTool;
 use eframe::egui;
-#[cfg(any(feature = "drawing-harness", test))]
-use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
 pub(crate) trait ToolRailExt {
     #[cfg(test)]
     fn new_rail() -> Self;
@@ -191,6 +189,7 @@ impl ToolRailExt for ToolRail {
             self.arm(Tool::Drawing(tool));
         }
         if launch.magnet {
+            use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
             self.model_state.switch_rail_magnet(true);
         }
         let favorites_staged = launch.favorites.is_some();
