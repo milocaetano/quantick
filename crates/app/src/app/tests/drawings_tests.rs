@@ -454,7 +454,8 @@ fn quick_range_serialization_failure_keeps_range_without_refusal_toast() {
         .is_none()
     );
     app.surfaces.toast.model_state = Default::default();
-    app.resolve_drawing_response(
+    resolve_drawing_response(
+        &mut app,
         DrawingChromeAsk {
             place_quick_range: Some(placement),
             ..DrawingChromeAsk::default()
@@ -491,7 +492,8 @@ fn quick_range_action_refusal_finishes_the_token_and_explains_the_retry() {
         .unwrap();
     app.active_tab_mut().flow_pane.rebuild_bars();
     app.surfaces.toast.model_state = Default::default();
-    app.resolve_drawing_response(
+    resolve_drawing_response(
+        &mut app,
         DrawingChromeAsk {
             place_quick_range: Some(placement),
             ..DrawingChromeAsk::default()
@@ -5541,7 +5543,7 @@ fn drawing_controller_registered_conversion_precedes_ordinary_deletion() {
         ..Default::default()
     };
     ask.delete_all = true;
-    app.resolve_drawing_response(ask, Instant::now());
+    resolve_drawing_response(&mut app, ask, Instant::now());
     assert!(
         app.active_tab().flow_pane.drawings.items().is_empty(),
         "ordinary deletion must see the newly registered drawing"

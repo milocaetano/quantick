@@ -120,7 +120,7 @@ mod chart_settings_wiring;
 mod chrome;
 pub(crate) mod control_host;
 pub(crate) use control_host::{
-    ChromePort, ControlWindow, GatewayPort, HealthPort, LayersPort, TabsMutPort, TabsPort,
+    ChromePort, ControlWindow, GatewayPort, HealthPort, LayersPort, TabsPort,
 };
 pub(crate) mod deal_recording_wiring;
 mod demo_hooks;
@@ -130,7 +130,7 @@ use owners_desk::OwnersDesk as _;
 
 mod frame;
 mod frame_calls;
-pub(crate) use drawing_controller::DrawingResponsePort;
+pub(crate) use drawing_controller::resolve_drawing_response;
 use frame_calls::FrameCalls;
 mod frame_tail;
 mod health;

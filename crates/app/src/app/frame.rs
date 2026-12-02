@@ -21,7 +21,7 @@ use super::owners_desk::OwnersDesk as _;
 #[cfg(test)]
 use super::paper_wiring::panel_effects::paper_panel_steps;
 use super::paper_wiring::panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
-use super::{DrawingResponsePort as _, FrameCalls as _, GatewayPort as _};
+use super::{FrameCalls as _, GatewayPort as _, resolve_drawing_response};
 use crate::strategy_desk;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
@@ -378,7 +378,7 @@ impl QuantickApp {
             &mut self.surfaces,
             &self.runtime.tabs,
         );
-        self.resolve_drawing_response(ask, now);
+        resolve_drawing_response(self, ask, now);
     }
 
     /// Every alarm raised this tick sounds, and the script alarms among them
@@ -645,7 +645,7 @@ impl QuantickApp {
             &self.surfaces.toolrail,
             &self.runtime.alerts.core.book,
         );
-        self.resolve_drawing_response(ask, now);
+        resolve_drawing_response(self, ask, now);
     }
 
     fn run_frame_tail(

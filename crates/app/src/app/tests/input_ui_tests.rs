@@ -931,7 +931,8 @@ fn drawing_controller_characterization_delete_precedes_stale_manager_rows() {
         .toolrail
         .arm(Tool::Drawing(drawing_tool("horizontal-line")));
     click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    app.resolve_drawing_response(
+    resolve_drawing_response(
+        &mut app,
         crate::surfaces::drawing_chrome::DrawingChromeAsk {
             delete_all: true,
             manager_select: Some(0),
@@ -963,7 +964,8 @@ fn drawing_controller_characterization_cancel_follows_locked_delete_request() {
         .flow_pane
         .drawings
         .set_selected_locked(true);
-    app.resolve_drawing_response(
+    resolve_drawing_response(
+        &mut app,
         crate::surfaces::drawing_chrome::DrawingChromeAsk {
             request_delete: true,
             cancel_delete: true,
@@ -986,7 +988,8 @@ fn drawing_controller_preserves_undo_before_deferred_preference_notice() {
         .arm(Tool::Drawing(drawing_tool("horizontal-line")));
     click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
     app.surfaces.toast.model_state = Default::default();
-    app.resolve_drawing_response(
+    resolve_drawing_response(
+        &mut app,
         crate::surfaces::drawing_chrome::DrawingChromeAsk {
             force_delete: true,
             saved_default: Some(crate::surfaces::drawing_chrome::SavedDefault::OneTool(
@@ -1024,7 +1027,8 @@ fn drawing_controller_combined_destructive_notices_keep_last_undo() {
     drawings.select(Some(2));
     drawings.set_selected_locked(true);
     app.surfaces.toast.model_state = Default::default();
-    app.resolve_drawing_response(
+    resolve_drawing_response(
+        &mut app,
         crate::surfaces::drawing_chrome::DrawingChromeAsk {
             request_delete: true,
             cancel_delete: true,

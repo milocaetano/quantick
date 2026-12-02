@@ -62,7 +62,6 @@ pub(crate) type ControlWindow = dyn ControlPort;
 pub(crate) trait ControlPort:
     quantick_control_handlers::appearance::AppearancePort
     + TabsPort
-    + TabsMutPort
     + ChromePort
     + HealthPort
     + quantick_control_handlers::notify::AttentionHost
@@ -76,7 +75,6 @@ pub(crate) trait ControlPort:
 impl<T> ControlPort for T where
     T: quantick_control_handlers::appearance::AppearancePort
         + TabsPort
-        + TabsMutPort
         + ChromePort
         + HealthPort
         + quantick_control_handlers::notify::AttentionHost
@@ -107,12 +105,6 @@ impl quantick_control_handlers::TabDirectory for dyn ControlPort {
     fn tab_id_at(&self, index: usize) -> u64 {
         self.tab_reads().tabs().id_at(index)
     }
-}
-
-/// Tabs and panes, changed: the tab or pane an action targets.
-pub(crate) trait TabsMutPort {
-    fn describe_owners(&mut self) -> (&mut crate::surfaces::Surfaces, &mut ArrangementHost);
-    fn tabs_mut(&mut self) -> TabsMut<'_>;
 }
 
 /// Chrome and layout: what the window drew around the tab on screen.
@@ -151,6 +143,11 @@ pub(crate) trait GatewayPort {
     fn workspace(&self) -> &WorkspaceRuntime;
     /// The desk, book, layout, paper and route owners, lent for one act.
     fn workspace_calls(&mut self) -> WorkspaceCalls<'_>;
+    /// Tabs and panes, changed: the tab or pane an action targets, built by
+    /// the owners [`Self::workspace_calls`] lends.
+    fn tabs_mut(&mut self) -> TabsMut<'_> {
+        self.workspace_calls().tabs_mut()
+    }
 
     /// Invoke one registered control action from inside the application,
     /// attributed to the human at this window (or to automation when a
@@ -682,20 +679,6 @@ impl TabsPort for QuantickApp {
             &self.drawings.presets,
         )
         .with_appearance(self.runtime.appearance.resolved())
-    }
-}
-
-impl TabsMutPort for QuantickApp {
-    fn describe_owners(&mut self) -> (&mut crate::surfaces::Surfaces, &mut ArrangementHost) {
-        (&mut self.surfaces, &mut self.runtime.tabs)
-    }
-
-    fn tabs_mut(&mut self) -> TabsMut<'_> {
-        self.runtime
-            .resolve(&self.presentation.binding)
-            .expect("bound workspace");
-        let reach = &mut self.runtime.history.history_reach;
-        TabsMut::new(&mut self.runtime.tabs, &self.config, reach)
     }
 }
 

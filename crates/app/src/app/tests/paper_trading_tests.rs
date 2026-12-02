@@ -2738,7 +2738,8 @@ fn drawing_owner_cleanup_case(operation: &str, focused_owner: bool) {
     assert_eq!(app.active_tab().focused_side(), app.active_tab().focus);
     let ctx = egui::Context::default();
     if operation == "delete_all" {
-        app.resolve_drawing_response(
+        resolve_drawing_response(
+            &mut app,
             crate::surfaces::drawing_chrome::DrawingChromeAsk {
                 delete_all: true,
                 ..Default::default()
