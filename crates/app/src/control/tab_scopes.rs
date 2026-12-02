@@ -1,11 +1,11 @@
-//! The window's part in the session, analysis, mark, paper and chart-context
-//! calls: it lends its open tabs, the config, the rail's magnet and the
-//! workspace's paper owner; each tab answers the read scopes itself.
+//! The window's part in the session, analysis, mark and chart-context calls:
+//! it lends its open tabs, the config and the rail's magnet; each tab answers
+//! the read scopes itself.
 use quantick_control_handlers::OpenTabs;
 use quantick_control_handlers::analysis::{AnalysisPaneEntry, AnalysisTab};
 use quantick_control_handlers::attention::MarkTab;
 use quantick_control_handlers::session::{ReplayRead, SessionTab};
-use quantick_control_handlers::trade::{PaperHost, PaperOwner, TradeDesk};
+use quantick_control_handlers::trade::TradeDesk;
 use quantick_control_handlers::wire::interaction::CursorSnapshot;
 
 use crate::app::control_host::ControlPort;
@@ -26,12 +26,6 @@ impl OpenTabs for dyn ControlPort {
     }
     fn rail_magnet(&self) -> bool {
         self.chrome_reads().tool_rail().magnet()
-    }
-}
-
-impl PaperHost for dyn ControlPort {
-    fn paper(&mut self) -> Box<dyn PaperOwner + '_> {
-        Box::new(self.workspace_calls())
     }
 }
 

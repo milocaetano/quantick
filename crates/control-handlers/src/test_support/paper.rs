@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 use super::FakeWindow;
+use crate::lend::WorkspaceLender;
 use crate::trade::{PaperHost, PaperOwner, TradeDesk};
 use quantick_engine::civil::TzOffset;
 use quantick_paper::PaperAccount;
@@ -47,13 +48,6 @@ impl PaperOwner for NoDesk {
         _edit: &JournalEdit,
     ) -> Result<JournalEditOutcome, SessionEditError> {
         Err(SessionEditError::Io("the fake keeps no journal".to_owned()))
-    }
-}
-
-/// A test's own paper owner is its own door, lent for the one call.
-impl<T: PaperOwner> PaperHost for T {
-    fn paper(&mut self) -> Box<dyn PaperOwner + '_> {
-        Box::new(self)
     }
 }
 
@@ -251,6 +245,15 @@ impl DeskWindow {
             desk: PaperDesk::new(account),
             persisted: Vec::new(),
         }
+    }
+}
+
+/// The trade tests' window: it lends itself, as the app's window lends its
+/// calls.
+impl WorkspaceLender for DeskWindow {
+    type Calls<'a> = &'a mut Self;
+    fn calls(&mut self) -> &mut Self {
+        self
     }
 }
 

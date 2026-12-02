@@ -114,6 +114,13 @@ struct Host {
     desk: Option<PaperDesk>,
     dir: std::path::PathBuf,
 }
+impl crate::lend::WorkspaceLender for Host {
+    type Calls<'a> = &'a mut Self;
+    fn calls(&mut self) -> &mut Self {
+        self
+    }
+}
+
 impl PaperOwner for Host {
     fn active_desk(&self) -> Option<&dyn TradeDesk> {
         self.desk.as_ref().map(|desk| desk as &dyn TradeDesk)

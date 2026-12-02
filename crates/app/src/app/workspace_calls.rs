@@ -27,6 +27,17 @@ pub(crate) struct WorkspaceCalls<'a> {
     pub(super) drawings: &'a mut super::drawing_controller::DrawingController,
 }
 
+/// The window's write lend, over the workspace it shows: each family that
+/// writes is a blanket host over it, as `trade::PaperHost` is.
+impl quantick_control_handlers::lend::WorkspaceLender for super::ControlWindow {
+    type Calls<'a> = WorkspaceCalls<'a>;
+    fn calls(&mut self) -> WorkspaceCalls<'_> {
+        let mut calls = self.workspace_calls();
+        calls.runtime = calls.runtime.bound_mut(&calls.presentation.binding);
+        calls
+    }
+}
+
 impl<'a> WorkspaceCalls<'a> {
     /// The bank of saved drawing defaults and named presets.
     pub(crate) fn drawing_presets(self) -> &'a mut crate::drawings::presets::PresetStore {

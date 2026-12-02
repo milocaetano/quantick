@@ -1,13 +1,6 @@
-//! The paper simulator's settings owner: where its trades are saved and what
-//! is persisted when the trader changes a ticket setting.
-//!
-//! Nothing here decides anything about a simulated trade -- that is
-//! [`crate::paper`] and [`crate::paper_account`]. This owner holds the one
-//! rule the window used to spell out four times: a ticket setting is
-//! app-wide, so every tab is told and the sidecar (`paper-state.toml`) is
-//! written, in that order. The window builds a [`PaperSettingsAdapter`] over
-//! the two ports it needs and hands it a message; the adapter never sees the
-//! rest of the app.
+//! Paper's wiring: the window's lent calls are the paper owner (the
+//! `trade.*` calls reach it through `WorkspaceLender`), and the settings
+//! adapter tells every tab a ticket setting, then writes `paper-state.toml`.
 
 pub(super) mod panel_effects;
 

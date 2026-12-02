@@ -47,6 +47,13 @@ impl FakeDesk {
     }
 }
 
+impl crate::lend::WorkspaceLender for FakeDesk {
+    type Calls<'a> = &'a mut Self;
+    fn calls(&mut self) -> &mut Self {
+        self
+    }
+}
+
 impl PaperOwner for FakeDesk {
     fn active_desk(&self) -> Option<&dyn TradeDesk> {
         self.desk.as_ref().map(|desk| desk as &dyn TradeDesk)

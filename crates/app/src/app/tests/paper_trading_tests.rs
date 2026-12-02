@@ -2575,6 +2575,22 @@ fn a_trade_action_reaches_the_active_desk_and_the_journal() {
         recorded.actor.as_ref().expect("an actor is recorded").kind,
         quantick_control::wire::ActorKind::HumanUi
     );
+
+    // The lend resolves the window's bound workspace after a rebind to
+    // another native viewport, as presenting a second window does.
+    let second = egui::ViewportId::from_hash_of("second-native-window");
+    app.presentation.rebind(&app.runtime, second).unwrap();
+    app.control_action(
+        quantick_control_handlers::trade::FLATTEN_CAPABILITY_ID,
+        quantick_control_handlers::trade::CAPABILITY_VERSION,
+        crate::control::ActionOrigin::Human,
+        serde_json::json!({}),
+    )
+    .expect("the flatten dispatches");
+    assert!(
+        app.active_tab().paper.working_orders().is_empty(),
+        "the flatten reached the same desk"
+    );
 }
 
 /// The report window paints every close the frame journaled, in that
