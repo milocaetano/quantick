@@ -6,11 +6,10 @@ use crate::app::GatewayPort;
 use crate::app::control_host::ControlPort;
 use crate::pane::PaneSide;
 use crate::tab::Tab;
-pub(crate) use quantick_control_handlers::wire::layout::*;
+pub(crate) use quantick_control_handlers::layout::*;
 
 use quantick_chart::state::{BarConfiguration, SpecSelector};
 use quantick_control::wire::ActorKind;
-use quantick_control_handlers::layout::{CanvasReading, LayoutHost, LayoutTab};
 use quantick_workspace::canvas_layout::LayoutPreset;
 use quantick_workspace::layout_document::{LayoutBook, LayoutError, LayoutId};
 

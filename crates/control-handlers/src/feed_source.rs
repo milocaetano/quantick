@@ -588,14 +588,6 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
             "feed-source-result-v1.schema.json",
             schema::<FeedSourceResult>(),
         ),
-        (
-            "tab-market-set-input-v1.schema.json",
-            schema::<TabMarketSetInput>(),
-        ),
-        (
-            "tab-market-set-result-v1.schema.json",
-            schema::<TabMarketSetResult>(),
-        ),
     ]
 }
 

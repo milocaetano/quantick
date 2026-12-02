@@ -17,10 +17,8 @@ pub(super) struct NativeWindows {
     titles: BTreeMap<WindowId, TitleBarState>,
     strips: BTreeMap<WindowId, Strip>,
     positions: BTreeMap<WindowId, Point>,
-    placements:
-        BTreeMap<WindowId, quantick_control_handlers::wire::market_windows::PhysicalPlacement>,
-    observed:
-        BTreeMap<WindowId, quantick_control_handlers::wire::market_windows::NativeObservation>,
+    placements: BTreeMap<WindowId, quantick_control_handlers::wire::workspace::PhysicalPlacement>,
+    observed: BTreeMap<WindowId, quantick_control_handlers::wire::workspace::NativeObservation>,
     pub(super) gesture: Gesture,
     pointer: Option<Point>,
     released: bool,

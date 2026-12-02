@@ -1,7 +1,7 @@
 //! Real gateway admission and per-viewport paint/image correlation.
 use super::*;
 use quantick_control::wire::ResponseOutcome;
-use quantick_control_handlers::native_window::NativeWindowHost;
+use quantick_control_handlers::market_windows::NativeWindowHost;
 use quantick_workspace::arrangement::{
     TabId,
     windows::{TransferTarget, WindowId},
@@ -267,8 +267,8 @@ fn targeted_scene_and_snapshot_readback_observe_native_state_and_leave_home_on_s
         .unwrap();
     quantick_control_handlers::home_tab::show_home(&mut app).unwrap();
     app.operate_market_tabs(
-        quantick_control_handlers::wire::market_windows::TabOperation::Select(
-            quantick_control_handlers::wire::market_windows::SelectInput {
+        quantick_control_handlers::market_windows::TabOperation::Select(
+            quantick_control_handlers::market_windows::SelectInput {
                 tab_id: quantick_control::wire::WireU64::new(tab),
                 window_id: quantick_control::wire::WireU64::new(child.0),
             },

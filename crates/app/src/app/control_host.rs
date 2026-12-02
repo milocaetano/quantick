@@ -24,9 +24,7 @@
 
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
-use crate::toolrail::ToolRailExt as _;
 use eframe::egui;
-use quantick_control_handlers::drawing_magnet::RailMagnetPort;
 use quantick_control_handlers::home_tab::{HomeTab, HomeTabHost};
 use quantick_control_handlers::indicator_host::{IndicatorControlHost, IndicatorOwner};
 use quantick_control_handlers::market_palette::{MarketPaletteOwners, MarketTabs, PaletteShowing};
@@ -71,7 +69,6 @@ pub(crate) trait ControlPort:
     + quantick_control_handlers::alerts::AlertDefinitionsPort
     + LayersPort
     + IndicatorControlHost
-    + RailMagnetPort
     + GatewayPort
 {
 }
@@ -86,7 +83,6 @@ impl<T> ControlPort for T where
         + quantick_control_handlers::alerts::AlertDefinitionsPort
         + LayersPort
         + IndicatorControlHost
-        + RailMagnetPort
         + GatewayPort
         + ?Sized
 {
@@ -121,7 +117,7 @@ pub(crate) trait TabsMutPort {
 
 /// Chrome and layout: what the window drew around the tab on screen.
 pub(crate) trait ChromePort:
-    quantick_control_handlers::native_window::NativeWindowHost
+    quantick_control_handlers::market_windows::NativeWindowHost
     + quantick_control_handlers::home_tab::HomeTabHost
     + quantick_control_handlers::market_palette::MarketPaletteOwners
     + quantick_control_handlers::widgets::WidgetHost
@@ -817,12 +813,6 @@ impl LayersPort for QuantickApp {
 impl IndicatorControlHost for QuantickApp {
     fn indicators(&mut self) -> Box<dyn IndicatorOwner + '_> {
         Box::new(self.indicator_wiring())
-    }
-}
-
-impl RailMagnetPort for QuantickApp {
-    fn switch_rail_magnet(&mut self, on: bool) -> bool {
-        self.surfaces.toolrail.set_magnet(on)
     }
 }
 

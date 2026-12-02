@@ -64,16 +64,16 @@ fn the_tape_switch_reads_on_and_off_and_nothing_else() {
 fn a_layout_tab_switches_to_a_known_name_and_creates_an_unknown_one() {
     assert_eq!(
         layout_tab("Scalp", true).0,
-        layout::TAB_SWITCH_CAPABILITY_ID
+        workspace::TAB_SWITCH_CAPABILITY_ID
     );
     let (id, input) = layout_tab("Scalp", false);
-    assert_eq!(id, layout::TAB_CREATE_CAPABILITY_ID);
+    assert_eq!(id, workspace::TAB_CREATE_CAPABILITY_ID);
     assert_eq!(input, json!({ "name": "Scalp" }));
 }
 
 #[test]
 fn a_switch_runs_its_call_only_on_one() {
-    let id = layout::COLLAPSE_CAPABILITY_ID;
+    let id = "layout.pane.collapse";
     assert_eq!(when_one(Some("1"), id), Some((id, json!({}))));
     assert_eq!(when_one(Some("0"), id), None);
     assert_eq!(when_one(Some("true"), id), None);

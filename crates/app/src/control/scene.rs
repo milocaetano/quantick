@@ -667,7 +667,7 @@ fn push_settings<P: ChromePort + ?Sized>(controls: &mut Vec<SceneControlSnapshot
             bounds: None,
             bounds_availability: bounds_not_recorded(),
             capability_id: (section != SettingsSection::AgentAccess).then(|| {
-                quantick_control_handlers::wire::desk::SETTINGS_OPEN_CAPABILITY_ID.to_owned()
+                quantick_control_handlers::settings::SETTINGS_OPEN_CAPABILITY_ID.to_owned()
             }),
         });
     }

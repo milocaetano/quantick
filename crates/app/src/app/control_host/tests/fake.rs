@@ -171,7 +171,7 @@ impl quantick_control_handlers::strategy_describe::StrategyDescribeHost for Fake
     }
 }
 
-impl quantick_control_handlers::native_window::NativeWindowHost for FakeWindow {}
+impl quantick_control_handlers::market_windows::NativeWindowHost for FakeWindow {}
 impl quantick_control_handlers::home_tab::HomeTabHost for FakeWindow {}
 impl quantick_control_handlers::market_palette::MarketPaletteOwners for FakeWindow {}
 impl quantick_control_handlers::widgets::WidgetHost for FakeWindow {}
@@ -211,11 +211,5 @@ struct FakeSpeaker;
 impl crate::audio::AlertSink for FakeSpeaker {
     fn play(&mut self, _cues: &[crate::audio::Cue]) -> Result<(), &'static str> {
         Ok(())
-    }
-}
-
-impl quantick_control_handlers::drawing_magnet::RailMagnetPort for FakeWindow {
-    fn switch_rail_magnet(&mut self, _on: bool) -> bool {
-        false
     }
 }

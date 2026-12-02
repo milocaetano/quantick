@@ -7,19 +7,20 @@
 //! The model behind them is `quantick_workspace::canvas`; these are its wire
 //! words. Slots are the canvas's stable pane ids.
 
-use crate::wire::layout::REARRANGE_STALE;
+use crate::call::CallSpec;
+use crate::layout::REARRANGE_STALE;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
-use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
+use crate::wire::workspace::{CanvasDimension, CanvasPaneDto};
+use quantick_control::registry::IdempotencyPolicy;
 use quantick_control::wire::CanonicalDecimal;
 use quantick_control_host::authority::{
-    CANVAS_MODULE_ID, DURABLE, LAYOUT_PERMISSIONS, OBSERVE_PERMISSION_ID, Posture, READ, Spec,
-    TRANSIENT, spec_descriptor,
+    CANVAS_MODULE_ID, DURABLE, LAYOUT_PERMISSIONS, Posture, Spec,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Nine panes with their modes, the preset id and the flags fit well inside.
-const RESULT_MAX_BYTES: usize = 2048;
+pub(super) const RESULT_MAX_BYTES: usize = 2048;
 
 pub const OPEN_WINDOW_MENU_CAPABILITY_ID: &str = "canvas.window_menu.open";
 pub const PICK_LAYOUT_CAPABILITY_ID: &str = "canvas.layout.pick";
@@ -27,7 +28,7 @@ pub const PICK_LAYOUT_CAPABILITY_ID: &str = "canvas.layout.pick";
 /// stays out of [`CANVAS_CAPABILITY_IDS`].
 pub const LAYOUT_PICKER_CAPABILITY_ID: &str = "canvas.layout.picker";
 /// Sixteen cells with their names and hints fit well inside.
-const PICKER_MAX_BYTES: usize = 8192;
+pub(super) const PICKER_MAX_BYTES: usize = 8192;
 pub const MINIMIZE_CAPABILITY_ID: &str = "canvas.pane.minimize";
 pub const MAXIMIZE_CAPABILITY_ID: &str = "canvas.pane.maximize";
 pub const RESTORE_CAPABILITY_ID: &str = "canvas.pane.restore";
@@ -83,35 +84,6 @@ pub enum CanvasCorner {
     TopRight,
     BottomLeft,
     BottomRight,
-}
-
-/// What a pane is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum CanvasPaneKind {
-    Time,
-    Flow,
-}
-
-/// How a pane is shown.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum CanvasPaneMode {
-    Docked,
-    Minimized,
-    Maximized,
-    Floating,
-    OsWindow,
-}
-
-/// Which way a docked chart is resized.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum CanvasDimension {
-    /// Along a split that lays charts left to right.
-    Width,
-    /// Along a split that lays charts top to bottom.
-    Height,
 }
 
 /// A rectangle in canvas points (a monitor's points for an OS window).
@@ -311,79 +283,6 @@ pub struct SeamDragInput {
     pub travel: CanonicalDecimal,
 }
 
-/// One pane of the canvas after the call.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct CanvasPaneDto {
-    pub slot: u32,
-    pub kind: CanvasPaneKind,
-    pub mode: CanvasPaneMode,
-    /// A docked chart's share of the nearest split laying charts left to
-    /// right, to six places; absent when none holds it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub width_share: Option<CanonicalDecimal>,
-    /// The same along the nearest split laying them top to bottom.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub height_share: Option<CanonicalDecimal>,
-    /// A `minimized` chart a seam drag or a collapse call folded to a rail,
-    /// not to its menu strip; absent otherwise.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub railed: bool,
-}
-
-/// One tab's canvas as the workspace summary reads it: the readback every
-/// canvas edit reconciles against.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct CanvasView {
-    /// The preset the docked panes match; absent for a custom arrangement.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub preset_id: Option<String>,
-    /// Every pane, in slot order.
-    pub panes: Vec<CanvasPaneDto>,
-    /// Where each floating pane stands, in whole points: over the canvas, or
-    /// on `monitor` for one in its own window.
-    #[serde(default)]
-    pub floating: Vec<CanvasPlaceDto>,
-    /// Every seam between docked panes, as `canvas.seam.drag` addresses it:
-    /// the root split's first, then each child split's, depth first. One
-    /// fewer than the docked panes at most; none while a chart is maximized.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub seams: Vec<CanvasSeamDto>,
-}
-
-/// One seam of the docked tree: what `canvas.seam.drag` takes as `path` and
-/// `index`, which way it moves, and the rail beside it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct CanvasSeamDto {
-    /// The child indices from the root down to the split it divides; empty
-    /// for the root split.
-    #[schemars(length(max = 8))]
-    pub path: Vec<u32>,
-    /// It lies after child `index` of that split.
-    pub index: u32,
-    /// What a drag of it trades: the widths of charts side by side, or the
-    /// heights of charts stacked.
-    pub dimension: CanvasDimension,
-    /// Whether a drag moves it: false beside menu strips up to the split's
-    /// end.
-    pub resizable: bool,
-    /// The first chart of the rail folded right beside it, which dragging
-    /// the seam back reopens; absent with no rail there.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rail_slot: Option<u32>,
-}
-
-/// A floating pane's place, rounded to whole points.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct CanvasPlaceDto {
-    pub slot: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub monitor: Option<String>,
-    pub x: i32,
-    pub y: i32,
-    pub w: i32,
-    pub h: i32,
-}
-
 /// The canvas as it stands after a canvas call.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CanvasResult {
@@ -403,8 +302,12 @@ pub struct CanvasResult {
 
 /// A canvas change: the layout tier's, its answer capped at
 /// [`RESULT_MAX_BYTES`].
-const fn canvas(id: &'static str, title: &'static str, description: &'static str) -> Spec {
-    Spec {
+pub(super) const fn canvas(
+    id: &'static str,
+    title: &'static str,
+    description: &'static str,
+) -> CallSpec {
+    CallSpec::traced(Spec {
         id,
         module: CANVAS_MODULE_ID,
         title,
@@ -416,111 +319,7 @@ const fn canvas(id: &'static str, title: &'static str, description: &'static str
             ..DURABLE
         },
         pagination: None,
-    }
-}
-
-/// The descriptor of canvas capability `id`, or `None` for another name.
-#[must_use]
-pub fn descriptor(id: &str) -> Option<CapabilityDescriptor> {
-    let descriptor = match id {
-        LAYOUT_PICKER_CAPABILITY_ID => {
-            spec_descriptor::<LayoutPickerInput, LayoutPickerResult>(&Spec {
-                id: LAYOUT_PICKER_CAPABILITY_ID,
-                module: CANVAS_MODULE_ID,
-                title: "Read the layout picker",
-                description: "Reads the active tab's layout picker as the toolbar's layout button draws it: the workspace, its save state (Saved: <layout> or Not saved · Ctrl+S), and every cell of the 4 x 4 grid with its preset id, display name, hint, group, row, column and whether the canvas draws it or the workspace saved it. While a pick confirms it also names Changed to <layout> and the preset Ctrl+Z restores. Pick a cell with canvas.layout.pick.",
-                permissions: &[OBSERVE_PERMISSION_ID, "observe.workspace"],
-                stale_input_safety: None,
-                posture: Posture {
-                    cost: PICKER_MAX_BYTES,
-                    ..READ
-                },
-                pagination: None,
-            })
-        }
-        OPEN_WINDOW_MENU_CAPABILITY_ID => {
-            spec_descriptor::<WindowMenuInput, WindowMenuResult>(&Spec {
-                id: OPEN_WINDOW_MENU_CAPABILITY_ID,
-                module: CANVAS_MODULE_ID,
-                title: "Open the window menu",
-                description: "Opens the window menu below the toolbar's list door, as a click on it does: the same rows as the title bar's menu, its submenus opening rightwards.",
-                permissions: LAYOUT_PERMISSIONS,
-                stale_input_safety: Some("Opening an open menu leaves it open."),
-                posture: Posture {
-                    cost: RESULT_MAX_BYTES,
-                    ..TRANSIENT
-                },
-                pagination: None,
-            })
-        }
-        PICK_LAYOUT_CAPABILITY_ID => spec_descriptor::<PickLayoutInput, CanvasResult>(&canvas(
-            PICK_LAYOUT_CAPABILITY_ID,
-            "Pick a canvas layout",
-            "Lays the docked charts out as a preset from the layout catalogue, as a cell of the layout popover does. Charts already docked keep their place where the preset has one of their kind; folds and maximize are cleared; floating charts stay.",
-        )),
-        MINIMIZE_CAPABILITY_ID => spec_descriptor::<PaneInput, CanvasResult>(&canvas(
-            MINIMIZE_CAPABILITY_ID,
-            "Minimize a chart",
-            "Folds a docked chart to a strip at its edge; the other charts take the space. Never asks. The last unfolded chart is refused.",
-        )),
-        MAXIMIZE_CAPABILITY_ID => spec_descriptor::<PaneInput, CanvasResult>(&canvas(
-            MAXIMIZE_CAPABILITY_ID,
-            "Maximize a chart",
-            "Fills the canvas with one docked chart until canvas.pane.restore, Esc or another maximize.",
-        )),
-        RESTORE_CAPABILITY_ID => spec_descriptor::<PaneInput, CanvasResult>(&canvas(
-            RESTORE_CAPABILITY_ID,
-            "Restore a chart",
-            "Unfolds a minimized chart, or brings a maximized one back to its place.",
-        )),
-        REMOVE_CAPABILITY_ID => spec_descriptor::<RemovePaneInput, CanvasResult>(&canvas(
-            REMOVE_CAPABILITY_ID,
-            "Remove a chart",
-            "Takes a chart off the canvas. When the saved workspace holds it the call is refused unless confirm is true, as the trader's dialog asks first. Removing the last flow chart lays the rest out as a TIMEFRAMES layout; the last docked chart stays.",
-        )),
-        ADD_WIDGET_CAPABILITY_ID => spec_descriptor::<AddWidgetInput, CanvasResult>(&canvas(
-            ADD_WIDGET_CAPABILITY_ID,
-            "Add a widget",
-            "Opens a new chart from the add menu's registry, floating and centred over the canvas. The result's slot names it.",
-        )),
-        FLOAT_CAPABILITY_ID => spec_descriptor::<FloatPaneInput, CanvasResult>(&canvas(
-            FLOAT_CAPABILITY_ID,
-            "Float a chart",
-            "Floats a chart over the canvas at rect: a docked chart leaves the layout, a floating one moves.",
-        )),
-        DOCK_CAPABILITY_ID => spec_descriptor::<DockPaneInput, CanvasResult>(&canvas(
-            DOCK_CAPABILITY_ID,
-            "Dock a chart",
-            "Inserts a floating chart into the layout, as a drop does: at a canvas edge (edge), beside a docked chart (beside with side: it joins that chart's split along that side for a fair share, or that chart splits in half), or in a docked chart's place (swap_with: that chart floats where this one stood over the canvas; a chart in its own window cannot swap). A docked chart named in slot moves there instead, and swapping two docked charts trades their places. Name exactly one. The result names the preset the layout now matches, if any.",
-        )),
-        PARK_CAPABILITY_ID => spec_descriptor::<ParkPaneInput, CanvasResult>(&canvas(
-            PARK_CAPABILITY_ID,
-            "Park a chart in a corner",
-            "Snaps a chart floating over the canvas into a corner with a 12 px margin, keeping its size.",
-        )),
-        POP_OUT_CAPABILITY_ID => spec_descriptor::<PopOutInput, CanvasResult>(&canvas(
-            POP_OUT_CAPABILITY_ID,
-            "Open a chart in its own window",
-            "Moves a chart into its own OS window, as Open in new window does. It keeps its feed and its bars.",
-        )),
-        RETURN_CAPABILITY_ID => spec_descriptor::<PaneInput, CanvasResult>(&canvas(
-            RETURN_CAPABILITY_ID,
-            "Return a chart to the canvas",
-            "Brings a chart from its own window back over the canvas, floating and centred.",
-        )),
-        SEAM_DRAG_CAPABILITY_ID => spec_descriptor::<SeamDragInput, CanvasResult>(&canvas(
-            SEAM_DRAG_CAPABILITY_ID,
-            "Drag a seam between docked charts",
-            "Runs the hand's seam drag: the seam after child index of the split at path (workspace.summary lists each tab's canvas.seams with both) moves travel points; within the collapse threshold of the pair's edge that side folds to its rail (the result's panes read railed), and travel back past it from a rail reopens it. slot names the first chart that folded or reopened. Refused with canvas.no_seam while a chart is maximized or the seam does not exist.",
-        )),
-        RESIZE_CAPABILITY_ID => spec_descriptor::<ResizePaneInput, CanvasResult>(&canvas(
-            RESIZE_CAPABILITY_ID,
-            "Resize a docked chart",
-            "Moves the seam between a docked chart and its neighbour, as dragging the divider between them does: the chart's branch takes share (0..1, six places) of the nearest split along dimension, held to the minimum a drag keeps. The result's panes carry each chart's width_share and height_share.",
-        )),
-        _ => return None,
-    };
-    Some(descriptor)
+    })
 }
 
 /// How a client reconciles an interrupted canvas call: the window menu reads
@@ -589,14 +388,6 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
             "canvas-pick-layout-input-v1.schema.json",
             schema::<PickLayoutInput>(),
         ),
-        (
-            "canvas-layout-picker-input-v1.schema.json",
-            schema::<LayoutPickerInput>(),
-        ),
-        (
-            "canvas-layout-picker-result-v1.schema.json",
-            schema::<LayoutPickerResult>(),
-        ),
         ("canvas-pane-input-v1.schema.json", schema::<PaneInput>()),
         (
             "canvas-remove-input-v1.schema.json",
@@ -626,54 +417,6 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
             "canvas-resize-input-v1.schema.json",
             schema::<ResizePaneInput>(),
         ),
-        (
-            "canvas-seam-drag-input-v1.schema.json",
-            schema::<SeamDragInput>(),
-        ),
         ("canvas-result-v1.schema.json", schema::<CanvasResult>()),
     ]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_canvas_id_has_one_descriptor_and_extra_fields_are_rejected() {
-        for id in CANVAS_CAPABILITY_IDS {
-            let descriptor = descriptor(id).unwrap_or_else(|| panic!("{id} has no descriptor"));
-            assert_eq!(descriptor.id.as_str(), *id);
-            assert!(!descriptor.description.is_empty());
-        }
-        assert!(descriptor("canvas.unknown").is_none());
-        let extra = serde_json::json!({"slot": 1, "tab_id": "1"});
-        assert!(serde_json::from_value::<PaneInput>(extra).is_err());
-        assert!(
-            serde_json::from_value::<DockPaneInput>(
-                serde_json::json!({"slot": 1, "edge": "middle"})
-            )
-            .is_err()
-        );
-        let beside = serde_json::json!({"slot": 3, "beside": 1, "side": "bottom"});
-        let beside = serde_json::from_value::<DockPaneInput>(beside).unwrap();
-        assert_eq!(
-            (beside.beside, beside.side),
-            (Some(1), Some(CanvasEdge::Bottom))
-        );
-        let edge =
-            serde_json::from_value::<DockPaneInput>(serde_json::json!({"slot": 3, "edge": "left"}));
-        assert_eq!(
-            edge.unwrap().edge,
-            Some(CanvasEdge::Left),
-            "edge alone still docks"
-        );
-        let resize = |share: serde_json::Value| {
-            serde_json::from_value::<ResizePaneInput>(
-                serde_json::json!({"slot": 0, "dimension": "width", "share": share}),
-            )
-        };
-        assert!(resize("0.6".into()).is_ok());
-        assert!(resize(serde_json::json!(0.6)).is_err(), "no JSON floats");
-        assert!(resize("0.60".into()).is_err(), "canonical decimals only");
-    }
 }

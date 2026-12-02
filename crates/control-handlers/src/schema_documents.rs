@@ -17,8 +17,7 @@ use crate::wire::evidence::{
 use crate::wire::health::HealthSnapshot;
 use crate::wire::indicator_guide::{IndicatorGuideInput, IndicatorGuideResult};
 use crate::wire::interaction::{CursorSnapshot, SelectionSnapshot};
-use crate::wire::layers::{LayersSnapshot, SetVisibilityInput, VisibilityResult};
-use crate::wire::layout_v2::{LayoutResultV2, ResizeInputV2};
+use crate::wire::layers::LayersSnapshot;
 use crate::wire::notify::{NotifyInput, NotifyResult};
 use crate::wire::scene::SceneSnapshot;
 use crate::wire::script::{AttachInput, AttachResult, DetachInput, DetachResult, ScriptDiagnostic};
@@ -34,6 +33,7 @@ use quantick_control_host::system::SystemSnapshot;
 use serde_json::Value;
 
 use crate::attention::{MarkInput, MarkResult};
+use crate::layout::v2::{LayoutResultV2, ResizeInputV2};
 
 /// One file under `schemas/control`.
 pub struct SchemaDocument {
@@ -127,8 +127,6 @@ pub fn documents() -> Vec<SchemaDocument> {
         document::<LayoutResultV2>("layout-result-v2.schema.json"),
         document::<ResizeInputV2>("layout-resize-input-v2.schema.json"),
         document::<LayersSnapshot>("observer-layers-visibility-v1.schema.json"),
-        document::<SetVisibilityInput>("layers-visibility-set-input-v1.schema.json"),
-        document::<VisibilityResult>("layers-visibility-set-result-v1.schema.json"),
     ];
     documents.extend(
         quantick_control::control_families!(family_documents)
