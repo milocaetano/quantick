@@ -14,15 +14,10 @@ pub(crate) mod state_file;
 // keeps the egui `panes` split local.
 mod panes;
 
-#[cfg(test)]
-pub(crate) use panes::split_panes;
 pub(crate) use panes::{PaneSlot, split_panes_with_header};
 pub(crate) use quantick_chart::indicator_views::{
     IndicatorView, IndicatorViews, MAX_PANES, MIN_PANE_HEIGHT_PX, PaneSizing,
 };
-
-#[cfg(test)]
-mod tests;
 
 #[cfg(test)]
 mod appearance_layout_tests {

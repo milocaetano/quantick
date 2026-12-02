@@ -522,6 +522,3 @@ impl BarEdit {
         edited
     }
 }
-
-#[cfg(test)]
-mod tests;

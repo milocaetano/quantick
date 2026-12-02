@@ -7,13 +7,6 @@
 //! every refresh, and the `QUANTICK_FRVP_FOLD_BUDGET` capture hook that
 //! overrides it.
 
-#[cfg(test)]
-use crate::drawings::{Drawings, FrvpPayload};
-#[cfg(test)]
-use crate::state::ChartState;
-#[cfg(test)]
-use quantick_drawings::anchored::RangeProfile as FrvpCache;
-
 pub use quantick_drawings::frvp::{DEFAULT_FOLD_BUDGET, RefreshInputs, TOOL_ID, refresh};
 
 /// The budget the *process* was launched with: [`DEFAULT_FOLD_BUDGET`], or
@@ -49,6 +42,3 @@ pub fn fold_budget() -> usize {
 
 #[cfg(any(feature = "scenario-harness", test))]
 crate::hooks::declare_hooks!["QUANTICK_FRVP_FOLD_BUDGET"];
-
-#[cfg(test)]
-mod tests;

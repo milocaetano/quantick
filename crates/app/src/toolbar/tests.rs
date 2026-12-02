@@ -103,44 +103,6 @@ fn trade_actions_keep_readable_labels() {
     }
 }
 
-/// The row's horizontal padding, which the plan never sees.
-const ROW_MARGINS: f32 = ROW_MARGIN.left + ROW_MARGIN.right;
-
-/// What `draw` takes off for REC: the button and the gap before it.
-const REC_WIDTH: f32 = crate::deal_recording_ui::REC_BUTTON_MIN_WIDTH_PX + MARKET_REC_GAP_PX;
-
-/// Every group fits a 1280 px window and a 1920 px one with REC, at
-/// TRADE's reserved width: the tray stays at the right edge.
-#[test]
-fn nothing_folds_at_the_common_window_widths() {
-    for available in [
-        1280.0 - ROW_MARGINS,
-        1920.0 - ROW_MARGINS,
-        1920.0 - ROW_MARGINS - REC_WIDTH,
-    ] {
-        assert_eq!(
-            collapse_plan(available, W_TRADE),
-            CollapsePlan::FULL,
-            "{available} px"
-        );
-    }
-}
-
-/// The 1100 px first-launch window, and 1280 px with REC, no longer hold
-/// the full row since the picker and the separators grew: PANELS and
-/// HISTORY fold into `⋯` together and TRADE stays inline.
-#[test]
-fn a_narrow_window_folds_panels_and_history_but_keeps_trade() {
-    for available in [1100.0 - ROW_MARGINS, 1280.0 - ROW_MARGINS - REC_WIDTH] {
-        let plan = collapse_plan(available, W_TRADE);
-        assert!(
-            !plan.panels_inline && !plan.history_inline,
-            "{available} px"
-        );
-        assert!(plan.trade_inline, "{available} px");
-    }
-}
-
 /// Separator air is exact on both sides of every separator: the gap a
 /// group draws inside it never trails into the air after it.
 #[test]

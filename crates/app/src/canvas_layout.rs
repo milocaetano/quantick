@@ -45,13 +45,7 @@ fn carve(split: Split, band: impl Fn(Span) -> egui::Rect) -> RowAreas {
 }
 
 #[cfg(test)]
-mod row_tests;
-
-#[cfg(test)]
 mod registry_tests;
 
 #[cfg(test)]
 mod column_tests;
-
-#[cfg(test)]
-mod collapse_tests;

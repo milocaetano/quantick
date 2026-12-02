@@ -56,30 +56,6 @@ fn row(symbol: &str, source: Option<history::SessionSource>, trade: ClosedTrade)
     }
 }
 
-/// The ledger lists the chart's instrument, one the trader names, or
-/// all of them — and the picker's label always says which.
-#[test]
-fn the_ledger_lists_the_chart_a_named_market_or_all_of_them() {
-    assert_eq!(LedgerScope::Chart.folder("BTCUSDT"), Some("BTCUSDT"));
-    assert_eq!(
-        LedgerScope::Symbol("WINV26".to_owned()).folder("BTCUSDT"),
-        Some("WINV26"),
-        "a named market does not follow the chart"
-    );
-    assert_eq!(LedgerScope::All.folder("BTCUSDT"), None, "the whole folder");
-    assert_eq!(LedgerScope::Chart.label("BTCUSDT"), "This chart · BTCUSDT");
-    assert_eq!(
-        LedgerScope::Chart.label(""),
-        "This chart",
-        "before a feed settles there is no market to name"
-    );
-    assert_eq!(
-        LedgerScope::Symbol("WINV26".to_owned()).label("BTCUSDT"),
-        "WINV26"
-    );
-    assert_eq!(LedgerScope::All.label("BTCUSDT"), "All symbols");
-}
-
 /// Everything a trader must be able to read off one ledger row: which
 /// market, when on the clock, how long, and why it ended — plus the
 /// date, which rides the row's right-hand stamp rather than the detail

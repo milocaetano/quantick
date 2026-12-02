@@ -187,3 +187,88 @@ fn the_strip_keeps_only_whole_labels_and_strides_calendar_dates() {
     let stride = crate::geometry::time_label_stride(4.0, width(sample));
     assert_eq!(dates, calendar_marks(&daily, DAY_MS, None, stride));
 }
+
+/// The pointer's tag on a day, week or month chart names the bucket's
+/// date, not the display zone's clock at its UTC midnight.
+#[test]
+fn the_pointer_tag_names_the_date_on_a_calendar_chart() {
+    use quantick_engine::time_bucket::{CALENDAR_MONTH_MS, DAY_MS, WEEK_MS};
+    let oct_7 = 1_791_331_200_000;
+    let brt = TzOffset::new(-180);
+    assert_eq!(
+        fmt_pointer_time(oct_7, Some(DAY_MS), brt),
+        "Wed 07 Oct 2026"
+    );
+    assert_eq!(
+        fmt_pointer_time(oct_7, Some(WEEK_MS), brt),
+        "Mon 05 Oct 2026"
+    );
+    assert_eq!(
+        fmt_pointer_time(oct_7, Some(CALENDAR_MONTH_MS), brt),
+        "Oct 2026"
+    );
+    assert_eq!(
+        fmt_pointer_time(oct_7, Some(3 * CALENDAR_MONTH_MS), brt),
+        "Oct 2026"
+    );
+    // Below a day the tag is the instant with its date in the zone.
+    let tag = "Tue 06 Oct '26 21:00:00";
+    assert_eq!(fmt_pointer_time(oct_7, Some(60_000), brt), tag);
+    assert_eq!(fmt_pointer_time(oct_7, None, brt), tag);
+}
+
+#[test]
+fn a_calendar_chart_labels_its_bars_by_date() {
+    use quantick_engine::time_bucket::{CALENDAR_MONTH_MS, DAY_MS, WEEK_MS};
+    // 2025-12-29 (a Monday) and 2026-10-07 (a Wednesday), 00:00 UTC.
+    let dec_29 = 20_451 * DAY_MS;
+    let oct_7 = 20_733 * DAY_MS;
+    assert_eq!(
+        fmt_calendar_label(oct_7, 3_600_000, None),
+        None,
+        "1h keeps clock times"
+    );
+    assert_eq!(
+        fmt_calendar_label(oct_7, DAY_MS, None).as_deref(),
+        Some("07 Oct")
+    );
+    assert_eq!(
+        fmt_calendar_label(oct_7 + 5 * 3_600_000, DAY_MS, Some(oct_7 - DAY_MS)).as_deref(),
+        Some("07 Oct"),
+        "the bucket's date, whatever time the bar's first trade had"
+    );
+    assert_eq!(
+        fmt_calendar_label(dec_29 + 3 * DAY_MS, DAY_MS, Some(dec_29)).as_deref(),
+        Some("2026"),
+        "the year where it changes"
+    );
+    assert_eq!(
+        fmt_calendar_label(oct_7, WEEK_MS, None).as_deref(),
+        Some("05 Oct"),
+        "a week by its Monday"
+    );
+    assert_eq!(
+        fmt_calendar_label(oct_7, CALENDAR_MONTH_MS, None).as_deref(),
+        Some("Oct 2026")
+    );
+    assert_eq!(
+        fmt_calendar_label(oct_7, 3 * CALENDAR_MONTH_MS, None).as_deref(),
+        Some("2026")
+    );
+    assert_eq!(calendar_label_sample(DAY_MS), Some("00 Mmm"));
+}
+
+#[test]
+fn fmt_time_in_utc() {
+    // Epoch: 1970-01-01 00:00:00 UTC, then +1h 2m 3s.
+    assert_eq!(fmt_time(0, TzOffset::new(0)), "00:00:00");
+    assert_eq!(fmt_time(3_723_000, TzOffset::new(0)), "01:02:03");
+}
+
+#[test]
+fn fmt_time_applies_the_offset() {
+    // UTC midnight shown in UTC−03:00 is 21:00 of the previous day.
+    assert_eq!(fmt_time(0, TzOffset::new(-180)), "21:00:00");
+    // UTC midnight in UTC+05:30 is 05:30.
+    assert_eq!(fmt_time(0, TzOffset::new(330)), "05:30:00");
+}

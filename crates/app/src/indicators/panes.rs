@@ -7,12 +7,6 @@ use eframe::egui;
 
 use quantick_chart::indicator_views::{COLLAPSED_PANE_HEIGHT_PX, PaneSizing};
 
-/// Shortest the candles may be squeezed to by the pane band. The candles are
-/// what the panes are *about*; a band that leaves them a sliver has inverted
-/// the chart.
-#[cfg(test)]
-pub use quantick_chart::indicator_views::MIN_CHART_HEIGHT_PX;
-
 /// One pane's band, and whether it is showing its curve or only its name.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PaneSlot {
@@ -35,19 +29,18 @@ pub struct PaneSlot {
 ///   becomes a collapsed strip rather
 ///   than a squeezed one. Three slivers are worth less than one readable pane
 ///   and two labelled strips.
-/// - **The candles keep [`MIN_CHART_HEIGHT_PX`].** Panes are read against the
-///   bars; a band that eats the bars has inverted the chart.
+/// - **The candles keep
+///   [`MIN_CHART_HEIGHT_PX`](quantick_chart::indicator_views::MIN_CHART_HEIGHT_PX).**
+///   Panes are read against the bars; a band that eats the bars has inverted
+///   the chart.
 ///
 /// Room is granted top-down, so the first pane — the one the user added first,
 /// and the one the eye lands on — is the last to lose its curve. Every pane
 /// always gets at least a strip: an indicator that is on must never be
 /// silently absent.
 ///
-/// Pure, so the split is unit-testable without a display.
-#[cfg(test)]
-pub fn split_panes(chart: egui::Rect, sizing: &[PaneSizing]) -> (egui::Rect, Vec<PaneSlot>) {
-    split_panes_with_header(chart, sizing, 18.0)
-}
+/// The heights are [`quantick_chart::indicator_views::pane_heights`], tested
+/// there; this lays them out over a window rect.
 pub fn split_panes_with_header(
     chart: egui::Rect,
     sizing: &[PaneSizing],

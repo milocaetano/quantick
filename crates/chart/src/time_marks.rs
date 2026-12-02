@@ -315,6 +315,37 @@ pub fn strip_marks(
         .collect()
 }
 
+/// Format a UTC epoch-millisecond timestamp as `HH:MM:SS` in the display
+/// timezone `tz`, for the time axis.
+pub fn fmt_time(ms: i64, tz: TzOffset) -> String {
+    crate::geometry::time_label(ms, tz, crate::geometry::TimeLabelFormat::Full)
+}
+
+/// The pointer's time tag for a bar opening at `open_ms`: below a day the
+/// instant to the second with its date, `Fri 09 Oct '26 10:57:03`, and on a
+/// calendar chart the date of its UTC bucket,
+/// as the axis labels name it — `Wed 07 Oct 2026` for a day or a week,
+/// `Oct 2026` for a month or several. A clock time alone there would read
+/// the same `21:00:00` on every bar west of UTC.
+#[must_use]
+pub fn fmt_pointer_time(open_ms: i64, interval_ms: Option<i64>, tz: TzOffset) -> String {
+    let Some(interval) = interval_ms.filter(|interval| calendar_label_sample(*interval).is_some())
+    else {
+        return crate::day_turn::pointer_time_label(open_ms, tz);
+    };
+    let day = CivilDate::from_ms(
+        quantick_engine::time_bucket::time_bucket_start(open_ms, interval),
+        TzOffset::new(0),
+    );
+    if quantick_engine::time_bucket::calendar_months(interval).is_some() {
+        let (year, _, _) = day.ymd();
+        let short = day.short();
+        format!("{} {year:04}", short.get(3..).unwrap_or_default())
+    } else {
+        day.long()
+    }
+}
+
 #[cfg(test)]
 #[path = "time_marks_tests.rs"]
 mod tests;

@@ -122,3 +122,7 @@ mod tests {
         assert!(!tall.contains(&strip), "room for every pane: {tall:?}");
     }
 }
+
+#[cfg(test)]
+#[path = "pane_split_tests.rs"]
+mod pane_split_tests;

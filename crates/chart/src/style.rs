@@ -541,6 +541,21 @@ fn rgba(rgb: [u8; 3], opacity: f32) -> [u8; 4] {
     [rgb[0], rgb[1], rgb[2], alpha]
 }
 
+/// Whether a bar reads as bullish, and so which of the two candle colours it
+/// wears.
+///
+/// A bar that closed exactly where it opened counts as bullish, which also
+/// makes a freshly opened forming bar — where close still equals open — start
+/// on the up colour rather than flickering.
+///
+/// Shared so that everything colouring by direction agrees by construction:
+/// the candle and the last-price chip sit on the same canvas at the same
+/// price, and a reader would take any disagreement between them as data.
+#[must_use]
+pub fn is_bullish(bar: &quantick_engine::Bar) -> bool {
+    bar.close >= bar.open
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1070,5 +1085,55 @@ mod tests {
             forming.outline[3] < closed.outline[3],
             "a forming bar reads as unfinished whatever colour it wears"
         );
+    }
+
+    fn dec(text: &str) -> rust_decimal::Decimal {
+        <rust_decimal::Decimal as std::str::FromStr>::from_str(text).unwrap()
+    }
+
+    fn bar(open: &str, close: &str) -> quantick_engine::Bar {
+        let open = dec(open);
+        let close = dec(close);
+        quantick_engine::Bar {
+            open_time: 0,
+            close_time: 0,
+            open,
+            high: open.max(close),
+            low: open.min(close),
+            close,
+            buy_volume: rust_decimal::Decimal::ZERO,
+            sell_volume: rust_decimal::Decimal::ZERO,
+            trade_count: 1,
+        }
+    }
+
+    #[test]
+    fn direction_reads_a_flat_bar_as_bullish() {
+        assert!(is_bullish(&bar("100", "101")));
+        assert!(is_bullish(&bar("100", "100")));
+        assert!(!is_bullish(&bar("100", "99")));
+    }
+
+    /// The last-price chip picks its colour straight from the candle palette
+    /// using this predicate. Both are on the same canvas at the same price, so
+    /// a reader would take any disagreement as information — this pins them
+    /// to one another.
+    #[test]
+    fn the_candle_outline_follows_the_same_direction_the_chip_would_use() {
+        let style = CandleStyle::default();
+        for (open, close) in [("100", "101"), ("100", "100"), ("100", "99")] {
+            let bar = bar(open, close);
+            let chip = if is_bullish(&bar) {
+                style.bull_outline
+            } else {
+                style.bear_outline
+            };
+            let candle = style.resolved(is_bullish(&bar), false);
+            assert_eq!(
+                [candle.outline[0], candle.outline[1], candle.outline[2]],
+                chip,
+                "{open}->{close} painted a candle and a chip of different colours"
+            );
+        }
     }
 }

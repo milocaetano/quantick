@@ -481,3 +481,51 @@ fn a_caption_names_the_kind_and_its_parameter() {
     assert_eq!(caption("time:1m"), "1m", "a time chart by its interval");
     assert_eq!(caption("tick:50"), "Tick 50");
 }
+
+/// The default has to be one of the offered presets, or the pane opens on
+/// a value its bars menu lists under Custom… alone.
+#[test]
+fn the_default_interval_is_one_of_the_named_presets() {
+    assert!(
+        quantick_engine::bar_registry::TIME_PRESETS
+            .iter()
+            .any(|(_, ms)| *ms == quantick_engine::DEFAULT_TIME_INTERVAL_MS)
+    );
+}
+
+/// Every preset the bars menu lists is a value the interval drag beside it
+/// accepts, and reads as the spec it sets.
+#[test]
+fn every_preset_lies_inside_the_shared_interval_domain() {
+    for (label, ms) in quantick_engine::bar_registry::TIME_PRESETS {
+        assert!(
+            quantick_engine::bar_registry::is_time_interval(ms),
+            "{label} is outside the interval domain the drag shares"
+        );
+        assert_eq!(
+            quantick_engine::fmt_time_interval(ms),
+            label,
+            "a preset reads as the spec it sets"
+        );
+    }
+}
+
+/// A typed `1mo` or `3mo` sets the month, never four weeks; a drag past
+/// four weeks stops there, and below the shortest interval at it.
+#[test]
+fn a_typed_month_sets_the_month_and_never_four_weeks() {
+    use quantick_engine::time_bucket::admit_interval;
+    let (min, max) = (
+        quantick_engine::MIN_TIME_INTERVAL_MS,
+        quantick_engine::MAX_TIME_INTERVAL_MS,
+    );
+    for typed in ["1mo", "3mo", "12mo"] {
+        let ms = quantick_engine::parse_time_interval(typed).expect("an interval");
+        assert_eq!(admit_interval(ms, min, max), ms, "{typed}");
+        assert_eq!(quantick_engine::fmt_time_interval(ms), typed);
+    }
+    assert_eq!(admit_interval(max + 1, min, max), max, "four weeks at most");
+    assert_eq!(admit_interval(0, min, max), min);
+    let week = quantick_engine::time_bucket::WEEK_MS;
+    assert_eq!(admit_interval(week, min, max), week);
+}

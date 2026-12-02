@@ -92,3 +92,7 @@ pub fn split(start: f32, extent: f32, widths: &[PaneWidth]) -> Split {
     out.panes[count - 1] = span(head.min(end), end);
     out
 }
+
+#[cfg(test)]
+#[path = "split_tests.rs"]
+mod tests;
