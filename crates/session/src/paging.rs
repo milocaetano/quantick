@@ -9,8 +9,8 @@
 
 use std::time::Instant;
 
-use quantick_civil::fmt_weekday_minute;
 use quantick_engine::Trade;
+use quantick_engine::civil::fmt_weekday_minute;
 use quantick_sources::history_reach::{HistoryReach, ReachOutcome, TapeFacts};
 use quantick_sources::history_run::{Cancelled, HistoryRun, Poll, Press, RunAction, RunStatus};
 

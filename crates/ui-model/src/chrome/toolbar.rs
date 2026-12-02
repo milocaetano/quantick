@@ -188,7 +188,7 @@ pub struct ReplaySource {
 pub struct HistoryButton {
     pub main: HistoryReach,
     pub status: RunStatus,
-    pub tz: quantick_civil::TzOffset,
+    pub tz: quantick_engine::civil::TzOffset,
 }
 impl HistoryButton {
     pub fn action(self) -> Action {
@@ -299,7 +299,7 @@ pub fn available_bar_inputs(
 }
 impl HistoryButton {
     pub fn label(self, clock: &str, cancel: &str) -> String {
-        let at = |ms| quantick_civil::fmt_weekday_minute(ms, self.tz);
+        let at = |ms| quantick_engine::civil::fmt_weekday_minute(ms, self.tz);
         match self.status {
             RunStatus::Idle => format!("{clock} History: {}", self.main.label()),
             RunStatus::Queued(reach) => format!("Queued {}\u{2026} {cancel}", reach.label()),
@@ -357,7 +357,7 @@ mod tests {
     #[test]
     fn the_history_button_names_its_target_and_cancels_a_run() {
         use quantick_sources::history_reach::ReachProgress;
-        let tz = quantick_civil::TzOffset::new(-180);
+        let tz = quantick_engine::civil::TzOffset::new(-180);
         let idle = HistoryButton {
             main: HistoryReach::Sessions(1),
             status: RunStatus::Idle,
@@ -399,7 +399,7 @@ mod tests {
         let button = HistoryButton {
             main: HistoryReach::Sessions(1),
             status: RunStatus::Idle,
-            tz: quantick_civil::TzOffset::new(-180),
+            tz: quantick_engine::civil::TzOffset::new(-180),
         };
         assert_eq!(
             button.action(),

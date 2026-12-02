@@ -285,9 +285,9 @@ fn minute_interval_and_expiry_cutoff() {
     }
     assert_eq!(out.len(), 3);
     assert_eq!(book.views().unwrap()[0].status, AlertStatus::Expired);
-    let tz = quantick_civil::TzOffset::new(-180);
-    let jan = quantick_civil::CivilDate::from_ymd(2024, 1, 31).start_ms(tz) + 1234;
-    let feb = quantick_civil::CivilDate::from_ymd(2024, 2, 29).start_ms(tz) + 1234;
+    let tz = quantick_engine::civil::TzOffset::new(-180);
+    let jan = quantick_engine::civil::CivilDate::from_ymd(2024, 1, 31).start_ms(tz) + 1234;
+    let feb = quantick_engine::civil::CivilDate::from_ymd(2024, 2, 29).start_ms(tz) + 1234;
     assert_eq!(
         book.resolve_expiration(ExpirationChoice::CalendarMonth, jan, -180)
             .unwrap(),
@@ -300,7 +300,7 @@ fn minute_interval_and_expiry_cutoff() {
         book.resolve_expiration(ExpirationChoice::EndOfDay, jan, -180)
             .unwrap(),
         Expiration::At {
-            utc_ms: quantick_civil::CivilDate::from_ymd(2024, 2, 1).start_ms(tz),
+            utc_ms: quantick_engine::civil::CivilDate::from_ymd(2024, 2, 1).start_ms(tz),
             display_offset_minutes: -180
         }
     );

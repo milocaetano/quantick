@@ -489,24 +489,11 @@ fn spread_within_second(rows: &mut [Row]) {
 /// `<out>/<SYMBOL>/<YYYYMMDD>.csv` for a day index in the session's timezone.
 fn session_path(out: &Path, symbol: &str, day: i64, offset: UtcOffset) -> PathBuf {
     let civil = format::civil_parts(day * 86_400_000 - offset.millis(), offset);
-    out.join(sanitize(symbol)).join(format!(
-        "{:04}{:02}{:02}.csv",
-        civil.year, civil.month, civil.day
-    ))
-}
-
-/// Keep instrument names usable as folder names (`WDO$` is a real B3 symbol).
-fn sanitize(symbol: &str) -> String {
-    symbol
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '$' | '#') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
+    out.join(quantick_engine::civil::sanitize_symbol(symbol))
+        .join(format!(
+            "{:04}{:02}{:02}.csv",
+            civil.year, civil.month, civil.day
+        ))
 }
 
 fn write_session(

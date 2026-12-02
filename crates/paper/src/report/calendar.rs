@@ -1,5 +1,5 @@
 //! Calendar statistics, selection and date labels shared by report surfaces.
-use quantick_civil::{CivilDate, DateRange, TzOffset, parse_iso_date};
+use quantick_engine::civil::{CivilDate, DateRange, TzOffset, parse_iso_date};
 use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, BTreeSet};
@@ -277,9 +277,12 @@ impl DaySet {
         let name = |day: CivilDate| {
             let (year, month, date) = day.ymd();
             if with_year {
-                format!("{} {date} {year}", quantick_civil::month_abbr(month))
+                format!(
+                    "{} {date} {year}",
+                    quantick_engine::civil::month_abbr(month)
+                )
             } else {
-                format!("{} {date}", quantick_civil::month_abbr(month))
+                format!("{} {date}", quantick_engine::civil::month_abbr(month))
             }
         };
         let runs = self.runs();

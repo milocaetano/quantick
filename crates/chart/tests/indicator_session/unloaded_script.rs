@@ -1,5 +1,5 @@
 //! A script that never reached the worker still takes its slot.
-use quantick_indicator_session::{
+use quantick_chart::indicator_session::{
     IndicatorEvent as Event, IndicatorSource, SlotId, unloaded_script_events,
 };
 

@@ -8,9 +8,9 @@
 
 use crate::{MarkScene, MarkShape, pos2, Px, PxRect, RgbaExt, Stroke};
 use quantick_chart::style::PremultipliedRgba;
-use quantick_anchored_studies::{AnchoredAverage as AvwapCache, AverageOutput, AvwapBand};
+use crate::anchored::{AnchoredAverage as AvwapCache, AverageOutput, AvwapBand};
 #[cfg(test)]
-use quantick_anchored_studies::AvwapCacheKey;
+use crate::anchored::AvwapCacheKey;
 use crate::icons;
 use quantick_indicators::SourceId;
 use serde::{Deserialize, Serialize};
@@ -531,9 +531,9 @@ mod tests {
             quantity: rust_decimal::Decimal::ONE, side: quantick_engine::Side::Buy,
         }, &mut closed);
         let bar = closed.pop().unwrap();
-        AvwapCache::refresh(&mut payload.cache, quantick_anchored_studies::AverageRequest {
+        AvwapCache::refresh(&mut payload.cache, crate::anchored::AverageRequest {
             anchor_bar: 2.0, source: payload.source, bands: payload.bands,
-        }, &quantick_anchored_studies::AverageInputs {
+        }, &crate::anchored::AverageInputs {
             closed: &[bar.clone(), bar.clone(), bar], partial: None, prefix: &[], timeline_revision: 0,
         });
         assert!(payload.cache.is_some());

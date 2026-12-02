@@ -23,7 +23,7 @@ const CLEAR_OF_THE_ROWS_X: f32 = 400.0;
 /// reproduced against: the heaviest row is bucket 9501, low edge 95010, centre
 /// 95015.
 fn grouped_cache(rows: &[(i64, i64)], group: Decimal) -> FrvpCache {
-    use quantick_anchored_studies::{ProfileInputs, ProfileRequest};
+    use crate::anchored::{ProfileInputs, ProfileRequest};
     use quantick_engine::{BarSpec, Side, Trade, bar_registry::BarConfiguration};
     let mut builder = BarConfiguration::from(BarSpec::Tick(1)).build();
     let mut footprint = quantick_engine::FootprintBuilder::new(group, 4096);

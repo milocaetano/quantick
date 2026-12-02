@@ -1,4 +1,4 @@
-use crate::{InputsRebound, SessionEffects};
+use crate::indicator_session::{InputsRebound, SessionEffects};
 use quantick_indicators::{Indicator, InputValue, native::native};
 
 /// What to instantiate behind a slot.
@@ -168,7 +168,7 @@ impl IndicatorSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::IndicatorEvent;
+    use crate::indicator_session::IndicatorEvent;
     use quantick_indicators::SourceId;
     struct Silent;
     impl SessionEffects for Silent {

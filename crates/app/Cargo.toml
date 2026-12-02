@@ -27,14 +27,12 @@ scenario-harness = [
 quantick-ui-model = { path = "../ui-model" }
 quantick-alerts = { path = "../alerts" }
 quantick-appearance = { path = "../appearance" }
-quantick-anchored-studies = { path = "../anchored-studies" }
 # Bounded admission between the window and its workers, and their progress.
 quantick-backpressure = { path = "../backpressure" }
 # The headless chart model: bar state, geometry, viewport, style.
 quantick-chart = { path = "../chart" }
 quantick-workspace = { path = "../workspace" }
 quantick-chart-interaction = { path = "../chart-interaction" }
-quantick-civil = { path = "../civil" }
 # Headless chart drawings: the mark store, its update and the scenes painted.
 quantick-drawings = { path = "../drawings" }
 # Reaching back: venue candles and trade-history paging behind one command bus.
@@ -48,7 +46,6 @@ quantick-control-local = { path = "../control-local" }
 quantick-control-host = { path = "../control-host" }
 quantick-control-handlers = { path = "../control-handlers" }
 quantick-engine = { path = "../engine" }
-quantick-indicator-session = { path = "../indicator-session" }
 # The feed host: the FeedEvent/FeedCommand port, the venue adapters that run
 # it, and the feed-shaped config types this crate re-exports.
 quantick-feed = { path = "../feed" }

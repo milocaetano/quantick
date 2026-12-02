@@ -1,8 +1,8 @@
 //! Owned indicator identities, provenance and deferred view state for one workspace.
 //! Hosts retain allocation and workers; adapters retain clocks, file I/O and layout mirroring.
+use crate::indicator_session::{IndicatorSource, SlotId};
 use crate::indicator_style::StyleOverride;
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_indicator_session::{IndicatorSource, SlotId};
 use quantick_workspace::{indicator_document::SavedKind, lifetime::WorkspaceId};
 use std::collections::BTreeSet;
 use std::time::SystemTime;
