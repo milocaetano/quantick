@@ -15,24 +15,25 @@
 //! descriptor, and the answer is the whole reason the trader is offered a
 //! choice at all.
 
+use crate::call::parse;
 use crate::wire::recovery::{
-    RECONNECT_CAPABILITY_ID, RECOVERY_MODULE_ID, RELOAD_CAPABILITY_ID, RELOAD_EVENT_KIND,
-    RecoveryInput, RecoveryResult, descriptor,
+    RECONNECT, RECONNECT_CAPABILITY_ID, RECOVERY_MODULE_ID, RELOAD, RELOAD_CAPABILITY_ID,
+    RELOAD_EVENT_KIND, RecoveryInput, RecoveryResult,
 };
 use quantick_control::{
     error::ControlError,
     registry::RegistryError,
-    schema::generated_schema,
     wire::{ActorContext, WireU64},
 };
 use quantick_control_host::journal::NewEvent;
 use quantick_sources::recovery::Recovery;
 use serde_json::{Value, json};
 
-use crate::dock::ActionDock;
 use crate::market_tab::MarketTabHost;
 use crate::notify::NotifyAccess;
 use crate::tabs::{tab_closed, tab_index};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 
 /// The capability a recovery control calls.
 ///
@@ -50,30 +51,17 @@ pub const fn capability_id(recovery: Recovery) -> &'static str {
 
 /// Dock both recovery capabilities. A reload that rebuilt a timeline
 /// journals through the access the notify handlers journal through.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: MarketTabHost + ?Sized,
     A: NotifyAccess,
 {
     registry.register(
-        descriptor(
-            capability_id(Recovery::Reconnect),
-            "Reconnect a stalled feed",
-            "Respawns the transport and keeps everything the chart has built: bars, drawings, indicators, armed strategies and any open paper position. The window the new session replays is dropped rather than counted twice, and a silence long enough to leave a hole in the tape is marked on the chart. The same call the Reconnect button in the chart's offline corner makes.",
-            false,
-            generated_schema::<RecoveryInput>(),
-        ),
+        spec_descriptor::<RecoveryInput, RecoveryResult>(&RECONNECT),
         reconnect,
     )?;
     registry.register(
-        descriptor(
-            capability_id(Recovery::Reload),
-            "Reload a chart from a new feed session",
-            "Throws the timeline away and rebuilds it: refetches history, closes any open paper position (journaled, with its reason) and disarms every strategy. For a terminal that froze while its socket stayed open, where reconnecting fixes nothing. The same call the Reload button in the chart's offline corner makes. A reload that respawned journals `feed.timeline.rebuilt` naming who threw the timeline away, with the call's result under `feed_reload`.",
-            true,
-            generated_schema::<RecoveryInput>(),
-        ),
+        spec_descriptor::<RecoveryInput, RecoveryResult>(&RELOAD),
         reload,
     )?;
     Ok(())
@@ -125,8 +113,7 @@ fn recover<H: MarketTabHost + ?Sized>(
     input: &Value,
     recovery: Recovery,
 ) -> Result<RecoveryResult, ControlError> {
-    let input: RecoveryInput = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: RecoveryInput = parse(input)?;
     let index = tab_index(app, input.tab_id)?;
     let tab_id = app.tab_id_at(index);
     // Asked of the tab rather than inferred from one of its fields, and

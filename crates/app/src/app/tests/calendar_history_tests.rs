@@ -77,17 +77,13 @@ fn push_feed_app_restoring(
     let (cmd_tx, cmd_rx) = mpsc::channel(16);
     let (caps_tx, caps_rx) = tokio::sync::watch::channel(FeedCapabilities {
         transport: true,
-        book_capture: false,
         history_paging: true,
-        history_boundary: None,
         traded_volume: true,
-        deal_counter: false,
         ohlcv_history: true,
         ohlcv_generation: 1,
         ohlcv_daily_generation: 1,
         ohlcv_aggressor_split: true,
-        native_candle_intervals: false,
-        order_routing: false,
+        ..FeedCapabilities::none()
     });
     let mut app = QuantickApp::new(
         test_config(),

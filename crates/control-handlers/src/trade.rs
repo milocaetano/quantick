@@ -40,20 +40,14 @@
 pub use quantick_control_host::authority::CAPABILITY_VERSION;
 pub use quantick_control_host::authority::{TRADE_MODULE_ID, TRADE_PERMISSION_ID};
 
-use std::collections::BTreeSet;
-
 use quantick_control::{
     error::{ControlError, codes},
-    id::{CapabilityId, CostClassId, ModuleId, RiskFlagId},
-    registry::{
-        Availability, CapabilityDescriptor, EffectPersistence, ExpectedCost, IdempotencyPolicy,
-        RegistryError, RevisionPolicy,
-    },
+    registry::{EffectPersistence, IdempotencyPolicy, RegistryError},
     wire::ActorContext,
 };
-use quantick_control_host::actions::ReplayTrace;
+use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::admission::known_error;
-use quantick_control_host::authority::{NO_CONFIRMATION_ID, TRADE_EFFECT_ID, UI_BOUNDED_COST_ID};
+use quantick_control_host::authority::{Posture, Spec, TRADE_EFFECT_ID, TRANSIENT};
 use quantick_engine::civil::TzOffset;
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
 use quantick_paper::report::session_edit::{
@@ -72,7 +66,6 @@ use serde_json::{Value, json};
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::dock::ActionDock;
 use crate::wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal, snapshot};
 use crate::wire::session::PAPER_SCOPE_ID;
 use quantick_control::registry::IdempotencyPolicy::{Forbidden, Optional};
@@ -117,66 +110,55 @@ pub fn no_chart_open() -> ControlError {
     )
 }
 
-/// The shared shape of every descriptor here — one place for the risk
-/// posture, so a fourth action cannot quietly ship a gentler one.
-pub fn descriptor(
-    id: &str,
-    title: &str,
-    description: &str,
-    risk_reducing: bool,
-    stale_input_safety: &str,
-) -> CapabilityDescriptor {
-    CapabilityDescriptor {
-        id: CapabilityId::new(id).expect("static capability ID is valid"),
-        version: CAPABILITY_VERSION,
-        title: title.to_owned(),
-        description: description.to_owned(),
-        module: ModuleId::new(TRADE_MODULE_ID).expect("static module ID is valid"),
-        // `dock_call` sets both schemas from the call's own types.
-        input_schema: Value::Null,
-        output_schema: Value::Null,
-        examples: Vec::new(),
-        effect: quantick_control::id::EffectId::new(TRADE_EFFECT_ID)
-            .expect("static effect ID is valid"),
-        risk_flags: BTreeSet::<RiskFlagId>::new(),
-        read_only: false,
-        // Placing the same order twice places two orders. There is no key
-        // that could make that safe to retry, so the policy says so rather
-        // than offering one that does not hold.
-        idempotency: IdempotencyPolicy::Forbidden,
-        revision_policy: RevisionPolicy::OptionalForAdditive,
-        stale_input_safety: Some(stale_input_safety.to_owned()),
-        dry_run_supported: false,
-        // An order dies with the session, like every simulated position.
-        persistence: EffectPersistence::Transient,
-        reversible: true,
-        // Cancelling is not `destructive` in this registry's sense, and the
-        // first attempt at it here said so wrongly. Destructive means the
-        // trader's *work* is gone — a drawing, a layout, an annotation —
-        // and the registry answers that by demanding an expected revision,
-        // which this tier's envelopes forbid outright
-        // (`ObserverContract::prepare`), so the guard could never have run.
-        // A working order is an instruction, re-issuable in one call, and
-        // removing one only ever reduces exposure: that is exactly what
-        // `risk_reducing` is for, and it is the honest flag.
-        destructive: false,
-        risk_reducing,
-        required_permissions: [TRADE_PERMISSION_ID]
-            .into_iter()
-            .map(|id| quantick_control::id::PermissionId::new(id).expect("static permission"))
-            .collect(),
-        preconditions: Vec::new(),
-        confirmation_class: quantick_control::id::ConfirmationClassId::new(NO_CONFIRMATION_ID)
-            .expect("static confirmation class is valid"),
-        availability: Availability::available(),
-        expected_cost: ExpectedCost {
-            class: CostClassId::new(UI_BOUNDED_COST_ID).expect("static cost ID is valid"),
-            max_items: None,
-            max_response_bytes: Some(quantick_control::limits::CONTROL_MAX_RESPONSE_BYTES),
-        },
-        pagination: None,
-    }
-}
+/// The trade family's posture — one place for it, so a fourth action cannot
+/// quietly ship a gentler one.
+pub const TRADE: Posture = Posture {
+    effect: TRADE_EFFECT_ID,
+    // Placing the same order twice places two orders. There is no key
+    // that could make that safe to retry, so the policy says so rather
+    // than offering one that does not hold.
+    idempotency: IdempotencyPolicy::Forbidden,
+    // An order dies with the session, like every simulated position.
+    persistence: EffectPersistence::Transient,
+    // Cancelling is not `destructive` in this registry's sense, and the
+    // first attempt at it here said so wrongly. Destructive means the
+    // trader's *work* is gone — a drawing, a layout, an annotation —
+    // and the registry answers that by demanding an expected revision,
+    // which this tier's envelopes forbid outright
+    // (`ObserverContract::prepare`), so the guard could never have run.
+    // A working order is an instruction, re-issuable in one call, and
+    // removing one only ever reduces exposure: that is exactly what
+    // `risk_reducing` is for, and it is the honest flag.
+    destructive: false,
+    ..TRANSIENT
+};
+
+/// [`TRADE`], for a call that only ever reduces exposure.
+pub const RISK_REDUCING: Posture = Posture {
+    risk_reducing: true,
+    ..TRADE
+};
+
+/// [`TRADE`], retryable because the call states the whole outcome: asking
+/// for the route in force, or an action already set, changes nothing.
+pub(crate) const RETRYABLE: Posture = Posture {
+    idempotency: IdempotencyPolicy::Optional,
+    ..TRADE
+};
+
+/// A ticket call's posture: the family's, with the two fields that are
+/// simply not true of it corrected.
+///
+/// Placing an order is transient, forbidden to retry and answers with the
+/// order it made. Choosing a ladder or moving the ruler is none of those: it
+/// rewrites the paper-state sidecar and fans out to every tab, so it is
+/// durable; setting the same value twice leaves the same value, so it is
+/// idempotent; and it places nothing.
+const TICKET: Posture = Posture {
+    persistence: EffectPersistence::Durable,
+    idempotency: IdempotencyPolicy::Optional,
+    ..TRADE
+};
 
 /// Which named exit ladder the ticket arms next.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
@@ -423,37 +405,25 @@ where
     run(&mut *host.paper(), actor, command)
 }
 
-/// The order and position calls' posture: the family's, with the two fields
-/// each call states.
-fn posture(spec: &CallSpec, risk_reducing: bool, stale_input_safety: &str) -> CapabilityDescriptor {
-    descriptor(
-        spec.id,
-        spec.title,
-        spec.description,
-        risk_reducing,
-        stale_input_safety,
-    )
-}
-
 impl<H: PaperHost + ?Sized> Call<H> for PlaceInput {
     type Input = Self;
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: PLACE_CAPABILITY_ID,
-        module: TRADE_MODULE_ID,
-        title: "Place a simulated order",
-        description: "Places one market, limit or stop order on the charted symbol, optionally with the protective stop and target that arm when it fills. The kind is stated, never inferred from where the market happens to be - a kind that cannot rest at the given price is refused with the reason, in the venue's own words.",
-        permissions: &[TRADE_PERMISSION_ID],
+        spec: Spec {
+            id: PLACE_CAPABILITY_ID,
+            module: TRADE_MODULE_ID,
+            title: "Place a simulated order",
+            description: "Places one market, limit or stop order on the charted symbol, optionally with the protective stop and target that arm when it fills. The kind is stated, never inferred from where the market happens to be - a kind that cannot rest at the given price is refused with the reason, in the venue's own words.",
+            permissions: &[TRADE_PERMISSION_ID],
+            stale_input_safety: Some(
+                "Every price is judged against the market at the moment the order lands, not at the moment it was written: a limit that would fill at once, or a stop that would trigger at once, is refused with the reason. A caller working from a stale chart can therefore place an order at a level that has gone stale, but never one the venue would not have accepted from a caller reading the live tape.",
+            ),
+            posture: TRADE,
+            pagination: None,
+        },
         event: Some(PLACE_EVENT_KIND),
         replay: ReplayTrace::Recorded,
-        posture: |spec| {
-            posture(
-                spec,
-                false,
-                "Every price is judged against the market at the moment the order lands, not at the moment it was written: a limit that would fill at once, or a stop that would trigger at once, is refused with the reason. A caller working from a stale chart can therefore place an order at a level that has gone stale, but never one the venue would not have accepted from a caller reading the live tape.",
-            )
-        },
     };
 
     fn run<A: JournalAccess>(
@@ -474,20 +444,20 @@ impl<H: PaperHost + ?Sized> Call<H> for BracketInput {
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: BRACKET_CAPABILITY_ID,
-        module: TRADE_MODULE_ID,
-        title: "Set a working order's protective prices",
-        description: "Replaces the stop and target riding a working order, which arm the moment it fills. Both legs are replaced wholesale: an absent leg is a cleared leg, exactly as dragging one off the chart clears it. The levels are judged against the order's own resting price, not the market.",
-        permissions: &[TRADE_PERMISSION_ID],
+        spec: Spec {
+            id: BRACKET_CAPABILITY_ID,
+            module: TRADE_MODULE_ID,
+            title: "Set a working order's protective prices",
+            description: "Replaces the stop and target riding a working order, which arm the moment it fills. Both legs are replaced wholesale: an absent leg is a cleared leg, exactly as dragging one off the chart clears it. The levels are judged against the order's own resting price, not the market.",
+            permissions: &[TRADE_PERMISSION_ID],
+            stale_input_safety: Some(
+                "The order is named by id, and ids are never reused. A stale caller amends the order it meant or nothing at all - an id that has since filled or been cancelled is reported as unknown rather than resolved to whatever is working now.",
+            ),
+            posture: TRADE,
+            pagination: None,
+        },
         event: Some(BRACKET_EVENT_KIND),
         replay: ReplayTrace::Recorded,
-        posture: |spec| {
-            posture(
-                spec,
-                false,
-                "The order is named by id, and ids are never reused. A stale caller amends the order it meant or nothing at all - an id that has since filled or been cancelled is reported as unknown rather than resolved to whatever is working now.",
-            )
-        },
     };
 
     fn run<A: JournalAccess>(
@@ -508,20 +478,20 @@ impl<H: PaperHost + ?Sized> Call<H> for CancelInput {
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: CANCEL_CAPABILITY_ID,
-        module: TRADE_MODULE_ID,
-        title: "Cancel a working order",
-        description: "Removes one working order without trading. Risk-reducing: it can only ever take exposure off, never add any. Re-placing the same order afterwards is a new order at the back of the queue.",
-        permissions: &[TRADE_PERMISSION_ID],
+        spec: Spec {
+            id: CANCEL_CAPABILITY_ID,
+            module: TRADE_MODULE_ID,
+            title: "Cancel a working order",
+            description: "Removes one working order without trading. Risk-reducing: it can only ever take exposure off, never add any. Re-placing the same order afterwards is a new order at the back of the queue.",
+            permissions: &[TRADE_PERMISSION_ID],
+            stale_input_safety: Some(
+                "The order is named by id, and ids are never reused, so a stale cancel removes the order it meant or reports that there is no such order. It can never cancel a different one that happens to be working now.",
+            ),
+            posture: RISK_REDUCING,
+            pagination: None,
+        },
         event: Some(CANCEL_EVENT_KIND),
         replay: ReplayTrace::Recorded,
-        posture: |spec| {
-            posture(
-                spec,
-                true,
-                "The order is named by id, and ids are never reused, so a stale cancel removes the order it meant or reports that there is no such order. It can never cancel a different one that happens to be working now.",
-            )
-        },
     };
 
     fn run<A: JournalAccess>(
@@ -542,20 +512,20 @@ impl<H: PaperHost + ?Sized> Call<H> for FlattenInput {
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: FLATTEN_CAPABILITY_ID,
-        module: TRADE_MODULE_ID,
-        title: "Go flat: close the position and cancel every working order",
-        description: "Exits the open position at the next print and removes every working order, in one call, so the account is never half-flat between two calls. Risk-reducing: it only ever takes exposure off. Flat with nothing working, it changes nothing.",
-        permissions: &[TRADE_PERMISSION_ID],
+        spec: Spec {
+            id: FLATTEN_CAPABILITY_ID,
+            module: TRADE_MODULE_ID,
+            title: "Go flat: close the position and cancel every working order",
+            description: "Exits the open position at the next print and removes every working order, in one call, so the account is never half-flat between two calls. Risk-reducing: it only ever takes exposure off. Flat with nothing working, it changes nothing.",
+            permissions: &[TRADE_PERMISSION_ID],
+            stale_input_safety: Some(
+                "Names no order and no size: it flattens whatever the account holds when it lands, so a caller working from a stale read still ends flat.",
+            ),
+            posture: RISK_REDUCING,
+            pagination: None,
+        },
         event: Some(FLATTEN_EVENT_KIND),
         replay: ReplayTrace::Recorded,
-        posture: |spec| {
-            posture(
-                spec,
-                true,
-                "Names no order and no size: it flattens whatever the account holds when it lands, so a caller working from a stale read still ends flat.",
-            )
-        },
     };
 
     fn run<A: JournalAccess>(
@@ -576,20 +546,20 @@ impl<H: PaperHost + ?Sized> Call<H> for ReverseInput {
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: REVERSE_CAPABILITY_ID,
-        module: TRADE_MODULE_ID,
-        title: "Reverse the simulated position",
-        description: "Flips the open position in one market order for twice its size, protected by the ticket's offsets for the new side. The opening leg is measured by the risk per trade like any entry and refused with its sentence. Refused while flat: there is nothing to reverse.",
-        permissions: &[TRADE_PERMISSION_ID],
+        spec: Spec {
+            id: REVERSE_CAPABILITY_ID,
+            module: TRADE_MODULE_ID,
+            title: "Reverse the simulated position",
+            description: "Flips the open position in one market order for twice its size, protected by the ticket's offsets for the new side. The opening leg is measured by the risk per trade like any entry and refused with its sentence. Refused while flat: there is nothing to reverse.",
+            permissions: &[TRADE_PERMISSION_ID],
+            stale_input_safety: Some(
+                "The size is the account's at the moment the call lands, never a size the caller read earlier. Not safe to retry: a second reversal flips the position back.",
+            ),
+            posture: TRADE,
+            pagination: None,
+        },
         event: Some(REVERSE_EVENT_KIND),
         replay: ReplayTrace::Recorded,
-        posture: |spec| {
-            posture(
-                spec,
-                false,
-                "The size is the account's at the moment the call lands, never a size the caller read earlier. Not safe to retry: a second reversal flips the position back.",
-            )
-        },
     };
 
     fn run<A: JournalAccess>(
@@ -602,22 +572,6 @@ impl<H: PaperHost + ?Sized> Call<H> for ReverseInput {
 
     fn entry(asked: Value, answer: &Value) -> Value {
         entry(asked, answer)
-    }
-}
-
-/// A ticket call's posture: the family's, with the two fields that are
-/// simply not true of it corrected.
-///
-/// Placing an order is transient, forbidden to retry and answers with the
-/// order it made. Choosing a ladder or moving the ruler is none of those: it
-/// rewrites the paper-state sidecar and fans out to every tab, so it is
-/// durable; setting the same value twice leaves the same value, so it is
-/// idempotent; and it places nothing.
-fn ticket_posture(spec: &CallSpec, stale_input_safety: &str) -> CapabilityDescriptor {
-    CapabilityDescriptor {
-        persistence: EffectPersistence::Durable,
-        idempotency: IdempotencyPolicy::Optional,
-        ..posture(spec, false, stale_input_safety)
     }
 }
 
@@ -642,19 +596,20 @@ impl<H: PaperHost + ?Sized> Call<H> for SelectStrategyInput {
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: SELECT_STRATEGY_CAPABILITY_ID,
-        module: TRADE_MODULE_ID,
-        title: "Choose the ticket's exit ladder",
-        description: "Sets which named exit strategy the next order rests with, or none for a bare order. Changes no order that already exists and never touches an open position; the same call the ticket's own selector makes.",
-        permissions: &[TRADE_PERMISSION_ID],
+        spec: Spec {
+            id: SELECT_STRATEGY_CAPABILITY_ID,
+            module: TRADE_MODULE_ID,
+            title: "Choose the ticket's exit ladder",
+            description: "Sets which named exit strategy the next order rests with, or none for a bare order. Changes no order that already exists and never touches an open position; the same call the ticket's own selector makes.",
+            permissions: &[TRADE_PERMISSION_ID],
+            stale_input_safety: Some(
+                "The call names the strategy it selected and answers with the one that is now set, so a caller working from a stale read can see that it chose something else. It changes nothing that is already working.",
+            ),
+            posture: TICKET,
+            pagination: None,
+        },
         event: Some(TICKET_EVENT_KIND),
         replay: ReplayTrace::Recorded,
-        posture: |spec| {
-            ticket_posture(
-                spec,
-                "The call names the strategy it selected and answers with the one that is now set, so a caller working from a stale read can see that it chose something else. It changes nothing that is already working.",
-            )
-        },
     };
 
     fn run<A: JournalAccess>(
@@ -687,19 +642,20 @@ impl<H: PaperHost + ?Sized> Call<H> for SetRulerInput {
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: SET_RULER_CAPABILITY_ID,
-        module: TRADE_MODULE_ID,
-        title: "Set the aim's ruler distance",
-        description: "Walks the projected stop and target out from an aimed entry, the same distance on both sides, in ticks of the instrument. Zero puts the ruler away. Shapes what the next order would carry rather than changing one that exists - the read a trader takes before committing.",
-        permissions: &[TRADE_PERMISSION_ID],
+        spec: Spec {
+            id: SET_RULER_CAPABILITY_ID,
+            module: TRADE_MODULE_ID,
+            title: "Set the aim's ruler distance",
+            description: "Walks the projected stop and target out from an aimed entry, the same distance on both sides, in ticks of the instrument. Zero puts the ruler away. Shapes what the next order would carry rather than changing one that exists - the read a trader takes before committing.",
+            permissions: &[TRADE_PERMISSION_ID],
+            stale_input_safety: Some(
+                "The call answers with where the ruler actually landed, clamped to what the wheel itself can reach, so a caller that asked for more can see what it got. It changes nothing that is already working.",
+            ),
+            posture: TICKET,
+            pagination: None,
+        },
         event: Some(TICKET_EVENT_KIND),
         replay: ReplayTrace::Recorded,
-        posture: |spec| {
-            ticket_posture(
-                spec,
-                "The call answers with where the ruler actually landed, clamped to what the wheel itself can reach, so a caller that asked for more can see what it got. It changes nothing that is already working.",
-            )
-        },
     };
 
     fn run<A: JournalAccess>(
@@ -723,19 +679,20 @@ impl<H: PaperHost + ?Sized> Call<H> for SetRiskInput {
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: SET_RISK_CAPABILITY_ID,
-        module: TRADE_MODULE_ID,
-        title: "Set the risk per trade",
-        description: "Says what one trade may lose - a fixed amount, or a share of the capital declared for the instrument's currency - and whether an entry whose stop risks more than that is refused. Shapes the size the next order would carry; changes no order that exists and never touches an open position.",
-        permissions: &[TRADE_PERMISSION_ID],
+        spec: Spec {
+            id: SET_RISK_CAPABILITY_ID,
+            module: TRADE_MODULE_ID,
+            title: "Set the risk per trade",
+            description: "Says what one trade may lose - a fixed amount, or a share of the capital declared for the instrument's currency - and whether an entry whose stop risks more than that is refused. Shapes the size the next order would carry; changes no order that exists and never touches an open position.",
+            permissions: &[TRADE_PERMISSION_ID],
+            stale_input_safety: Some(
+                "The call answers with the risk that is now set and with what it makes of the entry the ticket is holding, including the reason when it can name no size, so a caller sees the same sentence the trader is reading. It changes nothing that is already working.",
+            ),
+            posture: TICKET,
+            pagination: None,
+        },
         event: Some(TICKET_EVENT_KIND),
         replay: ReplayTrace::Recorded,
-        posture: |spec| {
-            ticket_posture(
-                spec,
-                "The call answers with the risk that is now set and with what it makes of the entry the ticket is holding, including the reason when it can name no size, so a caller sees the same sentence the trader is reading. It changes nothing that is already working.",
-            )
-        },
     };
 
     fn run<A: JournalAccess>(
@@ -760,19 +717,20 @@ impl<H: PaperHost + ?Sized> Call<H> for SetInstrumentMoneyInput {
     type Answer = TradeResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: SET_INSTRUMENT_MONEY_CAPABILITY_ID,
-        module: TRADE_MODULE_ID,
-        title: "Declare what an instrument's point is worth",
-        description: "Records what one point of price is worth per unit held, the smallest tradable size, and the currency - the three facts no feed reports and nothing here derives, without which risk sizing has nothing to size against. Leaving any of them out clears the declaration rather than half-setting it.",
-        permissions: &[TRADE_PERMISSION_ID],
+        spec: Spec {
+            id: SET_INSTRUMENT_MONEY_CAPABILITY_ID,
+            module: TRADE_MODULE_ID,
+            title: "Declare what an instrument's point is worth",
+            description: "Records what one point of price is worth per unit held, the smallest tradable size, and the currency - the three facts no feed reports and nothing here derives, without which risk sizing has nothing to size against. Leaving any of them out clears the declaration rather than half-setting it.",
+            permissions: &[TRADE_PERMISSION_ID],
+            stale_input_safety: Some(
+                "The call answers with what the ticket now makes of the entry it is holding, so a caller can see the instrument turn from unknown into sized. It changes nothing that is already working, and it never converts between currencies.",
+            ),
+            posture: TICKET,
+            pagination: None,
+        },
         event: Some(TICKET_EVENT_KIND),
         replay: ReplayTrace::Recorded,
-        posture: |spec| {
-            ticket_posture(
-                spec,
-                "The call answers with what the ticket now makes of the entry it is holding, so a caller can see the instrument turn from unknown into sized. It changes nothing that is already working, and it never converts between currencies.",
-            )
-        },
     };
 
     fn run<A: JournalAccess>(
@@ -792,21 +750,20 @@ impl<H: PaperHost + ?Sized> Call<H> for SetInstrumentMoneyInput {
 
 /// Dock the family. One call from the window's action registry, nothing
 /// else opens.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: PaperHost + ?Sized,
     A: JournalAccess,
 {
-    dock_call::<SelectStrategyInput, _, _, _>(registry)?;
-    dock_call::<SetRulerInput, _, _, _>(registry)?;
-    dock_call::<SetRiskInput, _, _, _>(registry)?;
-    dock_call::<SetInstrumentMoneyInput, _, _, _>(registry)?;
-    dock_call::<PlaceInput, _, _, _>(registry)?;
-    dock_call::<BracketInput, _, _, _>(registry)?;
-    dock_call::<CancelInput, _, _, _>(registry)?;
-    dock_call::<FlattenInput, _, _, _>(registry)?;
-    dock_call::<ReverseInput, _, _, _>(registry)?;
+    dock_call::<SelectStrategyInput, _, _>(registry)?;
+    dock_call::<SetRulerInput, _, _>(registry)?;
+    dock_call::<SetRiskInput, _, _>(registry)?;
+    dock_call::<SetInstrumentMoneyInput, _, _>(registry)?;
+    dock_call::<PlaceInput, _, _>(registry)?;
+    dock_call::<BracketInput, _, _>(registry)?;
+    dock_call::<CancelInput, _, _>(registry)?;
+    dock_call::<FlattenInput, _, _>(registry)?;
+    dock_call::<ReverseInput, _, _>(registry)?;
     crate::trade_account::register(registry)
 }
 

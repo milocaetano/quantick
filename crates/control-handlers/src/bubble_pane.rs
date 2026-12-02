@@ -1,7 +1,6 @@
 //! The bubble families' one port: the window resolves the addressed pane,
 //! the pane answers the tick rule's facts, and its order-flow view serves
 //! the look and the asset save switch.
-use crate::invalid;
 use crate::orderflow::BubblesStateSnapshot;
 use crate::wire::bubble_preset::{ListInput, ListResult};
 use quantick_control::{error::ControlError, wire::WireU64};
@@ -166,7 +165,7 @@ impl From<SphereRefusal> for ControlError {
                 refusal.reason(),
                 "switch an asset mode on for this asset in the feed config (symbol_asset_modes)",
             ),
-            SphereRefusal::NoNamedPreset => invalid(refusal.reason()),
+            SphereRefusal::NoNamedPreset => crate::invalid(refusal.reason()),
         }
     }
 }

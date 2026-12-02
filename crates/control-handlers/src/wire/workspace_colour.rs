@@ -5,16 +5,15 @@
 //! answers the swap question without a mouse. `workspace.colour.set`, in
 //! `workspace_book`, sets a colour outright.
 
-use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
-use quantick_control_host::authority::{OBSERVE_PERMISSION_ID, ReadSpec, read_descriptor};
+use quantick_control::registry::IdempotencyPolicy;
+use quantick_control_host::authority::{DESK_PERMISSIONS, OBSERVE_PERMISSION_ID, READ, Spec};
 use quantick_stores::workspaces::palette::{ColourWarning, Palette, Swatch};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::wire::layout::transient_descriptor;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 use crate::wire::workspace::{
-    MODULE_ID, WORKSPACE_COLOUR_SET_EVENT_KIND, WorkspaceColourDto, writes_the_book,
+    BOOK_WRITE, MODULE_ID, WORKSPACE_COLOUR_SET_EVENT_KIND, WorkspaceColourDto,
 };
 
 pub const WORKSPACE_COLOUR_PALETTE_CAPABILITY_ID: &str = "workspace.colour.palette";
@@ -155,29 +154,29 @@ pub struct WorkspaceColourPopoverResult {
     pub note: Option<String>,
 }
 
-pub fn workspace_colour_palette_descriptor() -> CapabilityDescriptor {
-    read_descriptor::<WorkspaceColourPaletteInput, WorkspaceColourPaletteResult>(&ReadSpec {
-        id: WORKSPACE_COLOUR_PALETTE_CAPABILITY_ID,
-        module: MODULE_ID,
-        title: "Read a workspace's colour palette",
-        description: "Reads the palette the workspace menu's header swatch opens, for one workspace (left out, the active tab's): the sixteen presets with their index, name and Light and Dark values, which is current, which another workspace holds with its initials (a pick asks to swap), the last custom colour applied (the seventeenth swatch) and the colour a new workspace would take next. Set a colour with workspace.colour.set or drive the popover with workspace.colour.popover.",
-        permissions: &[OBSERVE_PERMISSION_ID, "observe.workspace"],
-        pagination: None,
-    })
-}
+pub const WORKSPACE_COLOUR_PALETTE: Spec = Spec {
+    id: WORKSPACE_COLOUR_PALETTE_CAPABILITY_ID,
+    module: MODULE_ID,
+    title: "Read a workspace's colour palette",
+    description: "Reads the palette the workspace menu's header swatch opens, for one workspace (left out, the active tab's): the sixteen presets with their index, name and Light and Dark values, which is current, which another workspace holds with its initials (a pick asks to swap), the last custom colour applied (the seventeenth swatch) and the colour a new workspace would take next. Set a colour with workspace.colour.set or drive the popover with workspace.colour.popover.",
+    permissions: &[OBSERVE_PERMISSION_ID, "observe.workspace"],
+    stale_input_safety: None,
+    posture: READ,
+    pagination: None,
+};
 
-pub fn workspace_colour_popover_descriptor() -> CapabilityDescriptor {
-    writes_the_book(transient_descriptor::<
-        WorkspaceColourPopoverInput,
-        WorkspaceColourPopoverResult,
-    >(
-        WORKSPACE_COLOUR_POPOVER_CAPABILITY_ID,
-        MODULE_ID,
-        "Drive the workspace colour popover",
-        "Acts on the palette popover under the workspace menu's header swatch, for the tab on screen, as a hand does: open (the menu too), close (the menu stays), pick a swatch (a free colour applies at once and closes the popover; one another workspace holds puts the swap question in the grid's place), custom (opens the Custom picker on a hex, #RRGGBB or RRGGBB, and answers its warnings: close to another workspace's colour, near the buy green or sell red, low contrast on a tab strip; none blocks), apply (Custom's colour, through the same path; a malformed hex answers hex_hint and changes nothing; an identical colour asks to swap) and answer (swap true takes the colour and gives the holder this workspace's old one, false cancels). Each answer is the popover's state. Any act but open while it is closed is refused with workspace.colour_popover_closed.",
+pub const WORKSPACE_COLOUR_POPOVER: Spec = Spec {
+    id: WORKSPACE_COLOUR_POPOVER_CAPABILITY_ID,
+    module: MODULE_ID,
+    title: "Drive the workspace colour popover",
+    description: "Acts on the palette popover under the workspace menu's header swatch, for the tab on screen, as a hand does: open (the menu too), close (the menu stays), pick a swatch (a free colour applies at once and closes the popover; one another workspace holds puts the swap question in the grid's place), custom (opens the Custom picker on a hex, #RRGGBB or RRGGBB, and answers its warnings: close to another workspace's colour, near the buy green or sell red, low contrast on a tab strip; none blocks), apply (Custom's colour, through the same path; a malformed hex answers hex_hint and changes nothing; an identical colour asks to swap) and answer (swap true takes the colour and gives the holder this workspace's old one, false cancels). Each answer is the popover's state. Any act but open while it is closed is refused with workspace.colour_popover_closed.",
+    permissions: DESK_PERMISSIONS,
+    stale_input_safety: Some(
         "Opening twice leaves it open; a pick names its colour, so a repeat answers no change; an answer with the question gone is refused as closed or changes nothing.",
-    ))
-}
+    ),
+    posture: BOOK_WRITE,
+    pagination: None,
+};
 
 /// How a client reconciles an interrupted act.
 pub const READBACKS: &[Readback] = &[journal(

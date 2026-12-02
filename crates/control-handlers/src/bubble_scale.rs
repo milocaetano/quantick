@@ -2,15 +2,16 @@
 //! which bubbles a pane may size; the pane's size sliders and
 //! `orderflow.bubbles.size.set` both ask it, so they cannot disagree.
 use crate::addressed_pane::AddressedPanePort;
-use crate::dock::ActionDock;
-use crate::invalid;
+use crate::call::parse;
 use crate::wire::bubble_scale::{
-    BubbleScaleInput, BubbleScaleTarget, DISPLAY_ACTIVE_PRECONDITION, TICK_CHART_PRECONDITION,
-    descriptor,
+    BUBBLE_SCALE, BubbleScaleInput, BubbleScaleResult, BubbleScaleTarget,
+    DISPLAY_ACTIVE_PRECONDITION, TICK_CHART_PRECONDITION,
 };
 use quantick_control::{
     error::ControlError, id::PreconditionId, registry::RegistryError, wire::ActorContext,
 };
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use serde_json::Value;
 
 /// What the bubble size rule reads about a pane.
@@ -132,10 +133,13 @@ pub trait BubbleScalePort {
     ) -> Result<(bool, f32), ControlError>;
 }
 
-pub fn register<D: ActionDock<H, A>, H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized, A>(
-    registry: &mut D,
+pub fn register<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized, A>(
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(descriptor(), set)
+    registry.register(
+        spec_descriptor::<BubbleScaleInput, BubbleScaleResult>(&BUBBLE_SCALE),
+        set,
+    )
 }
 
 fn set<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized, A>(
@@ -144,7 +148,7 @@ fn set<H: AddressedPanePort<Pane: BubbleScalePort> + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: BubbleScaleInput = serde_json::from_value(input.clone()).map_err(invalid)?;
+    let input: BubbleScaleInput = parse(input)?;
     let scale = input.validated_scale()?;
     answer(
         host.addressed_pane(input.tab_id, input.pane_id)?,
@@ -161,7 +165,7 @@ fn answer<P: BubbleScalePort + ?Sized>(
 ) -> Result<Value, ControlError> {
     pane.bubble_scale_pane()?.admit(input.target)?;
     let (changed, kept) = pane.set_bubble_scale(input.target, scale)?;
-    serde_json::to_value(input.result(kept, changed)?).map_err(invalid)
+    crate::call::answer(&input.result(kept, changed)?)
 }
 
 #[cfg(test)]

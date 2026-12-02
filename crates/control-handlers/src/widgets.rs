@@ -8,12 +8,14 @@
 //! last print, the book's time or the body's size. The tape is copied once
 //! per change and shared by every pane that reads it.
 
+use crate::call::{answer, parse};
+use quantick_control_host::authority::{WIDGET_MODULE_ID, spec_descriptor};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use crate::wire::widget::{
-    MAX_READ_TEXTS, WIDGET_CHANGED_EVENT_KIND, WidgetChip, WidgetInput, WidgetRead, WidgetState,
-    close_descriptor, open_descriptor, read_widget_descriptor,
+    MAX_READ_TEXTS, WIDGET_CHANGED_EVENT_KIND, WIDGET_CLOSE, WIDGET_OPEN, WIDGET_READ, WidgetChip,
+    WidgetInput, WidgetRead, WidgetState,
 };
 use quantick_chart::widgets::big_trades::{BigTradesLayout, NotionalUnit, big_trades_view};
 use quantick_chart::widgets::depth::{
@@ -21,7 +23,6 @@ use quantick_chart::widgets::depth::{
 };
 use quantick_chart::widgets::scene::WidgetScene;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
-use quantick_control_host::authority::WIDGET_MODULE_ID;
 use quantick_control_host::journal::NewEvent;
 use quantick_engine::civil::TzOffset;
 use quantick_engine::trade_tape::TradeTape;
@@ -33,8 +34,8 @@ use quantick_stores::config::{FeedCapabilities, NotionalKind, WidgetSetup};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
-use crate::dock::ActionDock;
 use crate::notify::NotifyAccess;
+use quantick_control_host::actions::ActionRegistry;
 
 /// The most recent prints a pane reads from the tape.
 pub const WIDGET_TAPE_PRINTS: usize = 20_000;
@@ -356,15 +357,23 @@ pub fn find<'a>(registry: &'a [WidgetSpec], id: &str) -> Result<&'a WidgetSpec, 
 }
 
 /// Dock the three capabilities; open and close stay out of a replay's trace.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: WidgetHost + ?Sized,
     A: NotifyAccess,
 {
-    registry.register_outside_replay(open_descriptor(), open)?;
-    registry.register_outside_replay(close_descriptor(), close)?;
-    registry.register(read_widget_descriptor(), read_action)
+    registry.register_outside_replay(
+        spec_descriptor::<WidgetInput, WidgetState>(&WIDGET_OPEN),
+        open,
+    )?;
+    registry.register_outside_replay(
+        spec_descriptor::<WidgetInput, WidgetState>(&WIDGET_CLOSE),
+        close,
+    )?;
+    registry.register(
+        spec_descriptor::<WidgetInput, WidgetRead>(&WIDGET_READ),
+        read_action,
+    )
 }
 
 fn open<H: WidgetHost + ?Sized, A: NotifyAccess>(
@@ -392,7 +401,7 @@ fn toggle<H: WidgetHost + ?Sized, A: NotifyAccess>(
     input: &Value,
     open: bool,
 ) -> Result<Value, ControlError> {
-    let input = parse(input)?;
+    let input: WidgetInput = parse(input)?;
     let state = widget(app, &input.id, Some(open))
         .map_err(ControlError::invalid_request)?
         .state;
@@ -403,7 +412,7 @@ fn toggle<H: WidgetHost + ?Sized, A: NotifyAccess>(
         actor,
         payload,
     ));
-    serde_json::to_value(state).map_err(|error| ControlError::invalid_request(error.to_string()))
+    answer(&state)
 }
 
 fn read_action<H: WidgetHost + ?Sized, A>(
@@ -412,14 +421,9 @@ fn read_action<H: WidgetHost + ?Sized, A>(
     _: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input = parse(input)?;
+    let input: WidgetInput = parse(input)?;
     let read = widget(app, &input.id, None).map_err(ControlError::invalid_request)?;
-    serde_json::to_value(read).map_err(|error| ControlError::invalid_request(error.to_string()))
-}
-
-fn parse(input: &Value) -> Result<WidgetInput, ControlError> {
-    serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))
+    answer(&read)
 }
 
 #[cfg(test)]

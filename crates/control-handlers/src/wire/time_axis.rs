@@ -2,10 +2,8 @@
 //! the candles back to live at the overview spacing; or back to live with the
 //! last price centred: the open-canvas double- and triple-click, by name.
 
-use quantick_control::{
-    registry::{CapabilityDescriptor, IdempotencyPolicy},
-    wire::WireU64,
-};
+use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control_host::authority::{LAYOUT_PERMISSIONS, Spec, TRANSIENT};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -92,15 +90,18 @@ pub struct TimeAxisResetResult {
     pub price_centre_pending: bool,
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    crate::wire::layout::transient_descriptor::<TimeAxisResetInput, TimeAxisResetResult>(
-        TIME_AXIS_RESET_CAPABILITY_ID,
-        MODULE_ID,
-        "Reset a pane's time axis",
-        "Returns the candles' bar spacing to the one the pane opened on, or the native tape's window to the asset's own setting — what a double-click on that time strip does; that never moves the right edge or the other axis. With `to: live_overview` on the candles it returns them to the live edge at the overview spacing instead. With `to: live_centre` on a pane that shows candles (not tape only) it returns them to the live edge at the spacing they have and, from the next frame, holds a price range centred on the last price that keeps every visible bar — what a double-click on open canvas does; `to: live_centre_zoom_in` also doubles the spacing, up to the widest candle — what a triple-click there does.",
+pub const TIME_AXIS_RESET: Spec = Spec {
+    id: TIME_AXIS_RESET_CAPABILITY_ID,
+    module: MODULE_ID,
+    title: "Reset a pane's time axis",
+    description: "Returns the candles' bar spacing to the one the pane opened on, or the native tape's window to the asset's own setting — what a double-click on that time strip does; that never moves the right edge or the other axis. With `to: live_overview` on the candles it returns them to the live edge at the overview spacing instead. With `to: live_centre` on a pane that shows candles (not tape only) it returns them to the live edge at the spacing they have and, from the next frame, holds a price range centred on the last price that keeps every visible bar — what a double-click on open canvas does; `to: live_centre_zoom_in` also doubles the spacing, up to the widest candle — what a triple-click there does.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Stable tab and pane IDs select one axis; every target but `live_centre_zoom_in` is idempotent, which zooms again on each call, so retry it under an idempotency key. The result reports the spacing, the live follow and the tape window after it; after a live centre `price_centre_pending` is true and the centred price range reads back from the next frame.",
-    )
-}
+    ),
+    posture: TRANSIENT,
+    pagination: None,
+};
 
 pub const READBACKS: &[Readback] = &[snapshot(
     TIME_AXIS_RESET_CAPABILITY_ID,

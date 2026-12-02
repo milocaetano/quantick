@@ -36,7 +36,7 @@ use quantick_engine::Bar;
 use quantick_sources::candle_series::{SeriesState, SeriesStatus};
 
 use crate::chart_layer::LayerRead;
-use crate::dock::ProjectionDock;
+use quantick_control_host::projection::ProjectionRegistry;
 
 /// One chart pane as the chart projections read it.
 pub trait ChartPaneSource {
@@ -132,9 +132,8 @@ pub trait ChartPort {
 }
 
 /// Dock the chart module and its summary scope.
-pub fn register<D, H>(registry: &mut D) -> Result<(), ProjectionRegistryError>
+pub fn register<H>(registry: &mut ProjectionRegistry<H>) -> Result<(), ProjectionRegistryError>
 where
-    D: ProjectionDock<H>,
     H: ChartPort + ?Sized + 'static,
 {
     let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");

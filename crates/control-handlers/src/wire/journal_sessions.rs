@@ -18,18 +18,15 @@
 //! rather than being erased, and the session a tab is still journaling to is
 //! refused with `live_session`.
 
-use std::collections::BTreeSet;
-
 use quantick_control::{
-    id::{EffectId, PermissionId, RiskFlagId},
-    registry::{CapabilityDescriptor, EffectPersistence, IdempotencyPolicy},
-    schema::generated_schema,
+    registry::IdempotencyPolicy,
     wire::{CanonicalDecimal, WireU64},
 };
 use quantick_control_host::authority::{
     COCKPIT_JOURNAL_DELETE_PERMISSION_ID, COCKPIT_PERMISSION_ID, JOURNAL_DELETE_EFFECT_ID,
     SESSION_REMOVED_RISK_FLAG,
 };
+use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Posture, Spec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -238,58 +235,45 @@ pub struct JournalSessionsResult {
     pub hidden_trades: WireU64,
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::recovery::descriptor(
-        JOURNAL_SESSIONS_CAPABILITY_ID,
-        "List, name or tag trade journal sessions, or set the Trades ledger's view",
-        "The Trades ledger's session acts that remove nothing. A session is one journal file under the trades folder, named `<symbol folder>/<file>.csv` for simulator history or `broker/<symbol folder>/<file>.csv` for the sibling real-trades folder; three replays of one tape are three sessions. `list` returns the sessions holding a trade the ledger's filter keeps (source pills, a civil date span, and a search where `#tag` tokens must all be on the trade and other words must appear in the session's name or default label), newest first and bounded, and changes nothing. `rename` and `tag` append a line to the session's own file (the last line wins, the trade columns never change), the live session included. `view` sets the active tab's ledger filter and folds sessions shut or open, and answers what the ledger then shows; with no field it only reads. Deleting a session is `session.journal.delete`. Open an exact session or origin-specific civil-day report with `session.report.open`. Source filters broker and simulator separate execution origins; real retains its legacy meaning of simulator-on-live-feed, replay selects simulator replays, and both includes all origins. Refusals carry `details.code`: invalid_session, session_not_found, trade_not_found, invalid_tag, session_unreadable, writes_refused, write_failed, no_ledger. Every edit and view change journals `session.journal.changed`, and every open ledger and report re-reads the folder after an edit.",
-        false,
-        generated_schema::<JournalSessionsInput>(),
-    );
-    descriptor.module = quantick_control::id::ModuleId::new(crate::wire::session::MODULE_ID)
-        .expect("static module ID is valid");
-    descriptor.output_schema = generated_schema::<JournalSessionsResult>();
-    descriptor.persistence = EffectPersistence::Durable;
-    descriptor.stale_input_safety = Some(
-        "Every action names its session by file. A repeated rename, tag or view writes the same name, tags or view again and leaves the same state; a stale listing can only name a session that has since moved, which the next edit refuses."
-            .to_owned(),
-    );
-    descriptor
-}
+pub const JOURNAL_SESSIONS: Spec = Spec {
+    id: JOURNAL_SESSIONS_CAPABILITY_ID,
+    module: crate::wire::session::MODULE_ID,
+    title: "List, name or tag trade journal sessions, or set the Trades ledger's view",
+    description: "The Trades ledger's session acts that remove nothing. A session is one journal file under the trades folder, named `<symbol folder>/<file>.csv` for simulator history or `broker/<symbol folder>/<file>.csv` for the sibling real-trades folder; three replays of one tape are three sessions. `list` returns the sessions holding a trade the ledger's filter keeps (source pills, a civil date span, and a search where `#tag` tokens must all be on the trade and other words must appear in the session's name or default label), newest first and bounded, and changes nothing. `rename` and `tag` append a line to the session's own file (the last line wins, the trade columns never change), the live session included. `view` sets the active tab's ledger filter and folds sessions shut or open, and answers what the ledger then shows; with no field it only reads. Deleting a session is `session.journal.delete`. Open an exact session or origin-specific civil-day report with `session.report.open`. Source filters broker and simulator separate execution origins; real retains its legacy meaning of simulator-on-live-feed, replay selects simulator replays, and both includes all origins. Refusals carry `details.code`: invalid_session, session_not_found, trade_not_found, invalid_tag, session_unreadable, writes_refused, write_failed, no_ledger. Every edit and view change journals `session.journal.changed`, and every open ledger and report re-reads the folder after an edit.",
+    permissions: COCKPIT_PERMISSIONS,
+    stale_input_safety: Some(
+        "Every action names its session by file. A repeated rename, tag or view writes the same name, tags or view again and leaves the same state; a stale listing can only name a session that has since moved, which the next edit refuses.",
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 
 /// `session.journal.delete`: the one journal act that removes the trader's
 /// work, declared that way in every field a client reads before calling.
-pub fn delete_descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::recovery::descriptor(
-        JOURNAL_DELETE_CAPABILITY_ID,
-        "Delete a trade journal session",
-        "Moves one session file out of the trades journal into `.deleted/` under the trades folder: the ledger, the report and every listing stop reading it, and only moving the file back by hand restores it — nothing in this contract does. A session a tab is still journaling to is refused with `live_session`, however the key is spelled. Needs `cockpit.journal.delete`, which is off until the trader ticks it. Refusals carry `details.code`: invalid_session, session_not_found, live_session, writes_refused, write_failed. A delete journals `session.journal.changed`, and every open ledger and report re-reads the folder.",
-        false,
-        generated_schema::<JournalDeleteInput>(),
-    );
-    descriptor.module = quantick_control::id::ModuleId::new(crate::wire::session::MODULE_ID)
-        .expect("static module ID is valid");
-    descriptor.output_schema = generated_schema::<JournalSessionsResult>();
-    descriptor.effect = EffectId::new(JOURNAL_DELETE_EFFECT_ID).expect("static effect ID is valid");
-    descriptor.required_permissions = [COCKPIT_PERMISSION_ID, COCKPIT_JOURNAL_DELETE_PERMISSION_ID]
-        .into_iter()
-        .map(|id| PermissionId::new(id).expect("static permission ID is valid"))
-        .collect();
-    descriptor.risk_flags = BTreeSet::from([
-        RiskFlagId::new(SESSION_REMOVED_RISK_FLAG).expect("static risk flag is valid")
-    ]);
-    descriptor.persistence = EffectPersistence::Durable;
-    // Nothing in the contract moves the file back. `destructive` stays false
-    // for the reason `feed.reload`'s does (see `crate::wire::recovery`): the
-    // registry couples it to an expected-revision check this host refuses,
-    // so the loss is declared by the permission, the risk flag and this.
-    descriptor.reversible = false;
-    descriptor.stale_input_safety = Some(
-        "The call names its session by file. A repeated delete finds nothing and is refused with session_not_found, removing nothing more; a stale listing can only name a session that has since moved, which the call refuses the same way."
-            .to_owned(),
-    );
-    descriptor
-}
+/// Deleting a session: nothing in the contract moves the file back.
+/// `destructive` stays false for the reason `feed.reload`'s does (see
+/// [`REBUILD`](crate::wire::recovery::REBUILD)): the registry couples it to an
+/// expected-revision check this host refuses, so the loss is declared by the
+/// permission, the risk flag and `reversible: false`.
+const JOURNAL_DELETE_POSTURE: Posture = Posture {
+    effect: JOURNAL_DELETE_EFFECT_ID,
+    risk_flags: &[SESSION_REMOVED_RISK_FLAG],
+    reversible: false,
+    ..DURABLE
+};
+
+pub const JOURNAL_DELETE: Spec = Spec {
+    id: JOURNAL_DELETE_CAPABILITY_ID,
+    module: crate::wire::session::MODULE_ID,
+    title: "Delete a trade journal session",
+    description: "Moves one session file out of the trades journal into `.deleted/` under the trades folder: the ledger, the report and every listing stop reading it, and only moving the file back by hand restores it — nothing in this contract does. A session a tab is still journaling to is refused with `live_session`, however the key is spelled. Needs `cockpit.journal.delete`, which is off until the trader ticks it. Refusals carry `details.code`: invalid_session, session_not_found, live_session, writes_refused, write_failed. A delete journals `session.journal.changed`, and every open ledger and report re-reads the folder.",
+    permissions: &[COCKPIT_PERMISSION_ID, COCKPIT_JOURNAL_DELETE_PERMISSION_ID],
+    stale_input_safety: Some(
+        "The call names its session by file. A repeated delete finds nothing and is refused with session_not_found, removing nothing more; a stale listing can only name a session that has since moved, which the call refuses the same way.",
+    ),
+    posture: JOURNAL_DELETE_POSTURE,
+    pagination: None,
+};
 
 /// How a client reconciles an interrupted edit or delete.
 pub const READBACKS: &[Readback] = &[

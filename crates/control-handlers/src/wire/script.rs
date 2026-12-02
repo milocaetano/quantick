@@ -11,24 +11,14 @@
 //! data failure the control plane exists to end.
 
 use quantick_control_host::authority::{
-    ANNOTATE_EFFECT_ID, ANNOTATE_PERMISSION_ID, CAPABILITY_VERSION, NO_CONFIRMATION_ID,
-    SCRIPT_MODULE_ID, SCRIPT_PERMISSION_ID, UI_BOUNDED_COST_ID,
+    ANNOTATE_EFFECT_ID, ANNOTATE_PERMISSION_ID, DURABLE, Posture, SCRIPT_MODULE_ID,
+    SCRIPT_PERMISSION_ID, Spec,
 };
 use quantick_control_host::wire::PaneSideDto;
 
-use std::collections::BTreeSet;
-
 use quantick_control::{
     error::{ControlError, codes},
-    id::{
-        CapabilityId, ConfirmationClassId, CostClassId, EffectId, ModuleId, PermissionId,
-        RiskFlagId,
-    },
-    registry::{
-        Availability, CapabilityDescriptor, EffectPersistence, ExpectedCost, IdempotencyPolicy,
-        RevisionPolicy,
-    },
-    schema::generated_schema,
+    registry::IdempotencyPolicy,
     wire::WireU64,
 };
 
@@ -36,7 +26,7 @@ use schemars::JsonSchema;
 
 use serde::{Deserialize, Serialize};
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Readback, journal};
 use quantick_control::registry::IdempotencyPolicy::Forbidden;
@@ -125,76 +115,40 @@ pub struct ScriptDiagnostic {
     pub notes: Vec<String>,
 }
 
-pub fn script_permissions() -> BTreeSet<PermissionId> {
-    SCRIPT_PERMISSIONS
-        .iter()
-        .map(|id| PermissionId::new(*id).expect("static permission ID is valid"))
-        .collect()
-}
+/// The indicator-script tier: an annotation that stays, and no retry key,
+/// since attaching twice attaches two slots.
+pub const SCRIPT: Posture = Posture {
+    effect: ANNOTATE_EFFECT_ID,
+    idempotency: IdempotencyPolicy::Forbidden,
+    ..DURABLE
+};
 
-pub fn script_descriptor(
-    id: &str,
-    title: &str,
-    description: &str,
-    input_schema: Value,
-    output_schema: Value,
-) -> CapabilityDescriptor {
-    CapabilityDescriptor {
-        id: CapabilityId::new(id).expect("static capability ID is valid"),
-        version: CAPABILITY_VERSION,
-        title: title.to_owned(),
-        description: description.to_owned(),
-        module: ModuleId::new(SCRIPT_MODULE_ID).expect("static module ID is valid"),
-        input_schema,
-        output_schema,
-        examples: Vec::new(),
-        effect: EffectId::new(ANNOTATE_EFFECT_ID).expect("static effect ID is valid"),
-        risk_flags: BTreeSet::<RiskFlagId>::new(),
-        read_only: false,
-        idempotency: IdempotencyPolicy::Forbidden,
-        revision_policy: RevisionPolicy::OptionalForAdditive,
-        stale_input_safety: Some(
-            "Attaching adds a slot and edits none; detaching names the slot it removes, and a slot that is gone reports that it was not there."
-                .to_owned(),
-        ),
-        dry_run_supported: false,
-        persistence: EffectPersistence::Durable,
-        reversible: true,
-        destructive: false,
-        risk_reducing: false,
-        required_permissions: script_permissions(),
-        preconditions: Vec::new(),
-        confirmation_class: ConfirmationClassId::new(NO_CONFIRMATION_ID)
-            .expect("static confirmation class is valid"),
-        availability: Availability::available(),
-        expected_cost: ExpectedCost {
-            class: CostClassId::new(UI_BOUNDED_COST_ID).expect("static cost ID is valid"),
-            max_items: None,
-            max_response_bytes: Some(quantick_control::limits::CONTROL_MAX_RESPONSE_BYTES),
-        },
-        pagination: None,
-    }
-}
+/// What attaching and detaching state about a stale caller.
+const SLOT_STALE: Option<&str> = Some(
+    "Attaching adds a slot and edits none; detaching names the slot it removes, and a slot that is gone reports that it was not there.",
+);
 
-pub fn attach_descriptor() -> CapabilityDescriptor {
-    script_descriptor(
-        ATTACH_CAPABILITY_ID,
-        "Attach a script indicator",
-        "Compiles Quantick Pine and attaches the indicator it produces to the focused pane. A script that does not compile is refused with its diagnostics as structured data — code, span, line, column, message and notes — never as a rendered string.",
-        generated_schema::<AttachInput>(),
-        generated_schema::<AttachResult>(),
-    )
-}
+pub const ATTACH: Spec = Spec {
+    id: ATTACH_CAPABILITY_ID,
+    module: SCRIPT_MODULE_ID,
+    title: "Attach a script indicator",
+    description: "Compiles Quantick Pine and attaches the indicator it produces to the focused pane. A script that does not compile is refused with its diagnostics as structured data — code, span, line, column, message and notes — never as a rendered string.",
+    permissions: SCRIPT_PERMISSIONS,
+    stale_input_safety: SLOT_STALE,
+    posture: SCRIPT,
+    pagination: None,
+};
 
-pub fn detach_descriptor() -> CapabilityDescriptor {
-    script_descriptor(
-        DETACH_CAPABILITY_ID,
-        "Detach a script indicator",
-        "Removes one attached slot, leaving the pane exactly as it was before the matching attach.",
-        generated_schema::<DetachInput>(),
-        generated_schema::<DetachResult>(),
-    )
-}
+pub const DETACH: Spec = Spec {
+    id: DETACH_CAPABILITY_ID,
+    module: SCRIPT_MODULE_ID,
+    title: "Detach a script indicator",
+    description: "Removes one attached slot, leaving the pane exactly as it was before the matching attach.",
+    permissions: SCRIPT_PERMISSIONS,
+    stale_input_safety: SLOT_STALE,
+    posture: SCRIPT,
+    pagination: None,
+};
 
 /// Compile `source` before anything touches a chart, answering the input
 /// names it declares; a script that cannot run is refused with every

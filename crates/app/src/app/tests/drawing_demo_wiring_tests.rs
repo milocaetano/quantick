@@ -1,6 +1,8 @@
-//! Characterization of the actual demo consumers, before ownership changes.
-//! Each case is a literal hook table fed through `fixed_env`, so every case
-//! runs in the ordinary workspace test and none reads the process environment.
+//! The drawing demo hooks through the app's own consumers: where each demo
+//! lands on a real chart, and which waits for the bars or panes it needs.
+//! The scenario decisions are `quantick_ui_model::drawing_chrome::scenario`'s.
+//! Each case is a hook table fed through `fixed_env`, never the process
+//! environment.
 use super::*;
 
 type Env = &'static [(&'static str, &'static str)];
@@ -55,14 +57,6 @@ const CASES: &[(&str, Env)] = &[
     ),
     ("compare-wait", &[("QUANTICK_FRVP_DEMO", "compare")]),
     ("avwap", &[("QUANTICK_AVWAP_DEMO", "1")]),
-    (
-        "wait",
-        &[
-            ("QUANTICK_DRAWINGS_DEMO", "1"),
-            ("QUANTICK_FRVP_DEMO", "1"),
-            ("QUANTICK_AVWAP_DEMO", "1"),
-        ],
-    ),
     (
         "invalid",
         &[
@@ -137,17 +131,16 @@ fn stress_without_a_flow_anchor_retries_then_uses_the_real_delivery_path() {
 }
 
 #[test]
-fn nine_hook_consumer_baseline() {
+fn each_demo_hook_lands_where_its_scenario_says() {
     for &(case, env) in CASES {
-        nine_hook_case(case, env);
+        demo_case(case, env);
     }
 }
 
-fn nine_hook_case(case: &str, env: Env) {
+fn demo_case(case: &str, env: Env) {
     eprintln!("drawing demo case {case}");
     let count = match case {
         "compare-wait" => 30,
-        "wait" => 5,
         "stress" => 20_000,
         _ => 200,
     };
@@ -396,30 +389,6 @@ fn nine_hook_case(case: &str, env: Env) {
                     .bands[1]
                     .on
             );
-        }
-        "wait" => {
-            {
-                let o = crate::app::owners_desk::OwnersDesk::owners(&mut app);
-                crate::app::demo_hooks::apply_drawing_demo(o.runtime, o.surfaces)
-            };
-            {
-                let o = crate::app::owners_desk::OwnersDesk::owners(&mut app);
-                crate::app::demo_hooks::apply_frvp_demo(o.runtime, o.surfaces)
-            };
-            {
-                let o = crate::app::owners_desk::OwnersDesk::owners(&mut app);
-                crate::app::demo_hooks::apply_avwap_demo(o.runtime, o.surfaces)
-            };
-            assert!(app.surfaces.drawing_chrome.demos().gallery_requested());
-            assert!(
-                app.surfaces
-                    .drawing_chrome
-                    .demos()
-                    .profile_requested()
-                    .is_some()
-            );
-            assert!(app.surfaces.drawing_chrome.demos().avwap_requested());
-            assert!(app.active_tab().flow_pane.drawings.items().is_empty());
         }
         "invalid" => {
             assert!(!app.surfaces.drawing_chrome.demos().gallery_requested());

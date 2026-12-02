@@ -2,10 +2,11 @@
 //! side it closes. No rule of its own: every word is allowed from every view, and
 //! repeating one changes nothing.
 use crate::addressed_pane::AddressedPanePort;
-use crate::dock::ActionDock;
-use crate::invalid;
-use crate::wire::tape_fold::{TapeFold, TapeFoldInput, descriptor};
+use crate::call::parse;
+use crate::wire::tape_fold::{TAPE_FOLD, TapeFold, TapeFoldInput, TapeFoldResult};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use serde_json::Value;
 
 /// The fold capability's narrow port on the pane.
@@ -17,10 +18,13 @@ pub trait TapeFoldPort {
     fn set_tape_market_fold(&mut self, enabled: bool) -> Result<bool, ControlError>;
 }
 
-pub fn register<D: ActionDock<H, A>, H: AddressedPanePort<Pane: TapeFoldPort> + ?Sized, A>(
-    registry: &mut D,
+pub fn register<H: AddressedPanePort<Pane: TapeFoldPort> + ?Sized, A>(
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(descriptor(), set)?;
+    registry.register(
+        spec_descriptor::<TapeFoldInput, TapeFoldResult>(&TAPE_FOLD),
+        set,
+    )?;
     crate::tape_market_fold::register(registry)
 }
 
@@ -30,7 +34,7 @@ fn set<H: AddressedPanePort<Pane: TapeFoldPort> + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: TapeFoldInput = serde_json::from_value(input.clone()).map_err(invalid)?;
+    let input: TapeFoldInput = parse(input)?;
     answer(host.addressed_pane(input.tab_id, input.pane_id)?, input)
 }
 
@@ -39,7 +43,7 @@ fn answer<P: TapeFoldPort + ?Sized>(
     input: TapeFoldInput,
 ) -> Result<Value, ControlError> {
     let changed = pane.set_tape_fold(input.fold)?;
-    serde_json::to_value(input.result(changed)).map_err(invalid)
+    crate::call::answer(&input.result(changed))
 }
 
 #[cfg(test)]

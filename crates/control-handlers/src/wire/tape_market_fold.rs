@@ -1,10 +1,8 @@
 //! The asset's setting that folds the tape while the market is closed: the
 //! checkbox in the Bubbles settings, by name.
 
-use quantick_control::{
-    registry::{CapabilityDescriptor, IdempotencyPolicy},
-    wire::WireU64,
-};
+use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -41,20 +39,18 @@ impl TapeMarketFoldInput {
     }
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<
-        TapeMarketFoldInput,
-        TapeMarketFoldResult,
-    >(
-        TAPE_MARKET_FOLD_CAPABILITY_ID,
-        quantick_control_host::authority::ORDERFLOW_MODULE_ID,
-        "Fold the tape while the market is closed",
-        "Sets whether a pane showing the tape beside its candles folds the tape to its rail by itself while the feed is quiet or offline. The first print brings it back. Turning it off brings it back at once and leaves a retained tape up to a seam at the last print. A replay never folds. Presentation only. One of the asset's bubble settings (orderflow.bubbles names it), saved for it while its save switch is on.",
+pub const TAPE_MARKET_FOLD: Spec = Spec {
+    id: TAPE_MARKET_FOLD_CAPABILITY_ID,
+    module: quantick_control_host::authority::ORDERFLOW_MODULE_ID,
+    title: "Fold the tape while the market is closed",
+    description: "Sets whether a pane showing the tape beside its candles folds the tape to its rail by itself while the feed is quiet or offline. The first print brings it back. Turning it off brings it back at once and leaves a retained tape up to a seam at the last print. A replay never folds. Presentation only. One of the asset's bubble settings (orderflow.bubbles names it), saved for it while its save switch is on.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Stable tab and pane IDs select the pane; repeating a value has no further effect, and the result and orderflow.bubbles report the setting kept.",
-    );
-    descriptor.persistence = quantick_control::registry::EffectPersistence::Durable;
-    descriptor
-}
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 
 pub const READBACKS: &[Readback] = &[snapshot(
     TAPE_MARKET_FOLD_CAPABILITY_ID,

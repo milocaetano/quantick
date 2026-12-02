@@ -16,14 +16,13 @@
 //! footprint warmup, and the journal. The tab lends itself through
 //! [`MarketTab::script_tab`](crate::market_tab::MarketTab::script_tab).
 
+use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_control::error::ControlError;
-use quantick_control::registry::{
-    CapabilityDescriptor, EffectPersistence, IdempotencyPolicy, RegistryError,
-};
+use quantick_control::registry::{EffectPersistence, IdempotencyPolicy, RegistryError};
 use quantick_control::wire::WireU64;
-use quantick_control_host::actions::ReplayTrace;
-use quantick_control_host::authority::STRATEGY_MODULE_ID;
+use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::authority::{Posture, READ, STRATEGY_MODULE_ID, Spec};
 use quantick_control_host::journal::NewEvent;
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::{Bar, Side};
@@ -36,17 +35,14 @@ use quantick_trading::ActionSide;
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::path::Path;
 
 use crate::JournalAccess;
-use crate::call::{Call, CallCx, CallSpec, dock_call, read_posture};
-use crate::dock::ActionDock;
 use crate::invalid;
 use crate::market_tab::{LentTab, MarketTabHost};
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
 use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Readback, journal};
-use crate::wire::script::{SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES, script_descriptor};
+use crate::wire::script::{SCRIPT, SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
 
 pub const ARM_CAPABILITY_ID: &str = "strategy.script.arm";
 pub const LIST_CAPABILITY_ID: &str = "strategy.script.list";
@@ -276,15 +272,14 @@ impl<T: MarketTabHost + ?Sized> ScriptStrategyHost for T {
 
 /// # Errors
 /// A capability is already docked.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: ScriptStrategyHost + ?Sized,
     A: JournalAccess,
 {
-    dock_call::<ArmInput, _, _, _>(registry)?;
-    dock_call::<ListInput, _, _, _>(registry)?;
-    dock_call::<DisarmInput, _, _, _>(registry)
+    dock_call::<ArmInput, _, _>(registry)?;
+    dock_call::<ListInput, _, _>(registry)?;
+    dock_call::<DisarmInput, _, _>(registry)
 }
 
 /// What every `strategy.*` read asks.
@@ -292,20 +287,10 @@ pub(crate) const READ_PERMISSIONS: &[&str] =
     &["observe", "observe.indicators", "observe.user_text"];
 
 /// An action in the indicator-script tier, gone with the session.
-pub(crate) fn script_action(spec: &CallSpec, stale_input_safety: &str) -> CapabilityDescriptor {
-    CapabilityDescriptor {
-        persistence: EffectPersistence::Transient,
-        stale_input_safety: Some(stale_input_safety.to_owned()),
-        // `dock_call` sets both schemas from the call's own types.
-        ..script_descriptor(
-            spec.id,
-            spec.title,
-            spec.description,
-            Value::Null,
-            Value::Null,
-        )
-    }
-}
+pub(crate) const SCRIPT_ACTION: Posture = Posture {
+    persistence: EffectPersistence::Transient,
+    ..SCRIPT
+};
 
 const ARMED_TWICE: &str = "Each arm adds one instance with a new id, so arming twice rings twice; no retry key can make that safe. Read strategy.script.list, or the strategy.script.armed events after a cursor taken before the call, before retrying one whose answer was lost.";
 
@@ -314,14 +299,18 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ArmInput {
     type Answer = ArmResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: ARM_CAPABILITY_ID,
-        module: STRATEGY_MODULE_ID,
-        title: "Arm a script strategy",
-        description: "Loads a .pine file from the strategy library and arms it as an alarm on one chart's closed bars: an alertcondition that holds rings the alarm when the bar's body meets the placement (a drawn rectangle, a fixed range, a line crossed one way, or anywhere). The title's first word is the side (bull, buy or long; bear, sell or short; any case); a script with a title naming no side, a computed title, no alertcondition, no title naming the side asked for, or a compile error is refused with the reason, compile errors as `line N: <CODE> <message>`. Places no order: an `action` of `order` is refused, and strategy.script.action.set, in the trade tier, switches an armed instance to orders. A runtime error later disarms that instance alone; strategy.script.list shows the reason. Journaled as strategy.script.armed. Lives for the session.",
-        permissions: SCRIPT_PERMISSIONS,
+        spec: Spec {
+            id: ARM_CAPABILITY_ID,
+            module: STRATEGY_MODULE_ID,
+            title: "Arm a script strategy",
+            description: "Loads a .pine file from the strategy library and arms it as an alarm on one chart's closed bars: an alertcondition that holds rings the alarm when the bar's body meets the placement (a drawn rectangle, a fixed range, a line crossed one way, or anywhere). The title's first word is the side (bull, buy or long; bear, sell or short; any case); a script with a title naming no side, a computed title, no alertcondition, no title naming the side asked for, or a compile error is refused with the reason, compile errors as `line N: <CODE> <message>`. Places no order: an `action` of `order` is refused, and strategy.script.action.set, in the trade tier, switches an armed instance to orders. A runtime error later disarms that instance alone; strategy.script.list shows the reason. Journaled as strategy.script.armed. Lives for the session.",
+            permissions: SCRIPT_PERMISSIONS,
+            stale_input_safety: Some(ARMED_TWICE),
+            posture: SCRIPT_ACTION,
+            pagination: None,
+        },
         event: Some(ARMED_EVENT_KIND),
         replay: ReplayTrace::Recorded,
-        posture: |spec| script_action(spec, ARMED_TWICE),
     };
 
     fn run<A: JournalAccess>(
@@ -387,14 +376,18 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ListInput {
     type Answer = ListResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: LIST_CAPABILITY_ID,
-        module: STRATEGY_MODULE_ID,
-        title: "List script strategies",
-        description: "Reads the strategy library (the bundled scripts, then the folder's .pine files, sorted: what strategy.script.arm accepts) and every script strategy armed on the tab: its id, chart, script, side, placement, whether it is watching or disarmed and why, its badge line, and what a firing does — an alarm, or an order with its quantity, stop and gain. Changes nothing.",
-        permissions: READ_PERMISSIONS,
+        spec: Spec {
+            id: LIST_CAPABILITY_ID,
+            module: STRATEGY_MODULE_ID,
+            title: "List script strategies",
+            description: "Reads the strategy library (the bundled scripts, then the folder's .pine files, sorted: what strategy.script.arm accepts) and every script strategy armed on the tab: its id, chart, script, side, placement, whether it is watching or disarmed and why, its badge line, and what a firing does — an alarm, or an order with its quantity, stop and gain. Changes nothing.",
+            permissions: READ_PERMISSIONS,
+            stale_input_safety: None,
+            posture: READ,
+            pagination: None,
+        },
         event: None,
         replay: ReplayTrace::Recorded,
-        posture: read_posture,
     };
 
     fn run<A: JournalAccess>(
@@ -425,15 +418,19 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for DisarmInput {
     type Answer = DisarmResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: DISARM_CAPABILITY_ID,
-        module: STRATEGY_MODULE_ID,
-        title: "Disarm a script strategy",
-        description: "Removes one armed script strategy by the id strategy.script.arm answered; it rings no more. An id no instance has answers disarmed: false. Journaled as strategy.script.disarmed.",
-        permissions: SCRIPT_PERMISSIONS,
+        spec: Spec {
+            id: DISARM_CAPABILITY_ID,
+            module: STRATEGY_MODULE_ID,
+            title: "Disarm a script strategy",
+            description: "Removes one armed script strategy by the id strategy.script.arm answered; it rings no more. An id no instance has answers disarmed: false. Journaled as strategy.script.disarmed.",
+            permissions: SCRIPT_PERMISSIONS,
+            stale_input_safety: Some(DISARMED_ONCE),
+            posture: SCRIPT_ACTION,
+            pagination: None,
+        },
         // Journaled by `run`, and only when one was removed.
         event: None,
         replay: ReplayTrace::Recorded,
-        posture: |spec| script_action(spec, DISARMED_ONCE),
     };
 
     fn run<A: JournalAccess>(
@@ -452,7 +449,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for DisarmInput {
             strategy: removed.as_ref().map(strategy),
         };
         if result.disarmed {
-            let answer = serde_json::to_value(&result).map_err(invalid)?;
+            let answer = answer(&result)?;
             cx.access.record_event(NewEvent::by(
                 STRATEGY_MODULE_ID,
                 DISARMED_EVENT_KIND,

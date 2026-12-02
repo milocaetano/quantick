@@ -6,17 +6,23 @@
 //! every replay: a replay's control trace never re-runs it.
 //!
 //! Rate class: a human or an agent changing a preference. Never per trade.
+use crate::call::{answer, parse};
 use crate::chart_settings::ChartStylePort;
-use crate::dock::ActionDock;
-use crate::invalid;
-use crate::wire::price_tag_progress::{PriceTagProgressInput, descriptor};
+use crate::wire::price_tag_progress::{
+    PRICE_TAG_PROGRESS, PriceTagProgressInput, PriceTagProgressResult,
+};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use serde_json::Value;
 
-pub fn register<D: ActionDock<H, A>, H: ChartStylePort + ?Sized, A>(
-    registry: &mut D,
+pub fn register<H: ChartStylePort + ?Sized, A>(
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register_outside_replay(descriptor(), set)
+    registry.register_outside_replay(
+        spec_descriptor::<PriceTagProgressInput, PriceTagProgressResult>(&PRICE_TAG_PROGRESS),
+        set,
+    )
 }
 
 fn set<H: ChartStylePort + ?Sized, A>(
@@ -25,9 +31,9 @@ fn set<H: ChartStylePort + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: PriceTagProgressInput = serde_json::from_value(input.clone()).map_err(invalid)?;
+    let input: PriceTagProgressInput = parse(input)?;
     let changed = host.set_price_tag_progress(input.tab_id.get(), input.pane_id.get(), input.on)?;
-    serde_json::to_value(input.result(changed)).map_err(invalid)
+    answer(&input.result(changed))
 }
 
 #[cfg(test)]
@@ -67,7 +73,7 @@ mod tests {
             let market = match (tab, pane) {
                 (1, 0 | 1) => "WIN",
                 (2, 0) => "BTC",
-                _ => return Err(invalid("the call names an unknown pane")),
+                _ => return Err(crate::invalid("the call names an unknown pane")),
             };
             let was_on = !self.off.contains(&market);
             self.off.retain(|kept| *kept != market);

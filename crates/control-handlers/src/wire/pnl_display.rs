@@ -5,8 +5,8 @@
 //! tier a trader can grant, not in the `trade` tier no grant reaches, and it
 //! stays out of a replay's control trace like the journal acts beside it.
 
-use quantick_control::registry::{CapabilityDescriptor, EffectPersistence, IdempotencyPolicy};
-use quantick_control::schema::generated_schema;
+use quantick_control::registry::IdempotencyPolicy;
+use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -52,24 +52,18 @@ pub struct PnlDisplayResult {
     pub changed: bool,
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::recovery::descriptor(
-        PNL_DISPLAY_CAPABILITY_ID,
-        "Read or set the P&L display",
-        "Says which figure every paper P&L readout leads with - money in the instrument's currency, points per contract with the quantity, or points times quantity - and answers with both figures' units, the point value and where it came from. Left without `primary` it only reads. The other figure always stays beside the primary, and nothing is ever converted between currencies. A `primary` outside the three modes is refused with control.invalid_request and changes nothing. A set that moves the choice journals `session.pnl_display.changed`; repeating it changes nothing and answers `changed: false`.",
-        false,
-        generated_schema::<SetPnlDisplayInput>(),
-    );
-    descriptor.module = quantick_control::id::ModuleId::new(crate::wire::session::MODULE_ID)
-        .expect("static module ID is valid");
-    descriptor.output_schema = generated_schema::<PnlDisplayResult>();
-    descriptor.persistence = EffectPersistence::Durable;
-    descriptor.stale_input_safety = Some(
-        "The call names the mode it wants rather than cycling it; repeating it leaves the same display and answers it. It changes no order, position or stored trade."
-            .to_owned(),
-    );
-    descriptor
-}
+pub const PNL_DISPLAY: Spec = Spec {
+    id: PNL_DISPLAY_CAPABILITY_ID,
+    module: crate::wire::session::MODULE_ID,
+    title: "Read or set the P&L display",
+    description: "Says which figure every paper P&L readout leads with - money in the instrument's currency, points per contract with the quantity, or points times quantity - and answers with both figures' units, the point value and where it came from. Left without `primary` it only reads. The other figure always stays beside the primary, and nothing is ever converted between currencies. A `primary` outside the three modes is refused with control.invalid_request and changes nothing. A set that moves the choice journals `session.pnl_display.changed`; repeating it changes nothing and answers `changed: false`.",
+    permissions: COCKPIT_PERMISSIONS,
+    stale_input_safety: Some(
+        "The call names the mode it wants rather than cycling it; repeating it leaves the same display and answers it. It changes no order, position or stored trade.",
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 
 /// How a client reconciles an interrupted set.
 pub const READBACKS: &[Readback] = &[journal(

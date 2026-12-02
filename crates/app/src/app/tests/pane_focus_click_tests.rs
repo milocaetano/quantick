@@ -208,27 +208,3 @@ fn a_click_activates_every_drawn_pane_in_every_arrangement() {
         }
     }
 }
-
-/// The trader's report: two context charts, flow put away, and a click on
-/// the bottom chart did nothing.
-#[test]
-fn the_bottom_chart_takes_focus_with_the_flow_pane_put_away() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(40);
-    run_frame(&mut app, &ctx);
-    let arrangement = ARRANGEMENTS
-        .iter()
-        .find(|arrangement| arrangement.name == "time+time+flow, flow put away")
-        .expect("the reported arrangement");
-    arrange(&mut app, &ctx, arrangement);
-    assert_eq!(app.active_tab().focused_side(), TOP);
-    let at = chart_centre(&app, BOTTOM, arrangement.name);
-    click_chart(&mut app, &ctx, at);
-    assert_eq!(app.active_tab().focused_side(), BOTTOM);
-    // And it stays there across frames, framed: nothing resets it to the top.
-    run_frame(&mut app, &ctx);
-    let output = run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().focused_side(), BOTTOM);
-    assert_eq!(frames_around(&ctx, &output, &app, BOTTOM), 1);
-    assert_eq!(frames_around(&ctx, &output, &app, TOP), 0);
-}

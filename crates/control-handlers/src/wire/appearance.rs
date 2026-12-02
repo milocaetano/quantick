@@ -1,10 +1,7 @@
 //! Bounded live appearance, with a host-selected persistence destination.
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
-use quantick_control::{
-    registry::{CapabilityDescriptor, EffectPersistence, IdempotencyPolicy},
-    schema::generated_schema,
-    wire::WireU64,
-};
+use quantick_control::{registry::IdempotencyPolicy, schema::generated_schema, wire::WireU64};
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -55,23 +52,18 @@ pub struct ApplyResult {
     pub changed: bool,
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    let mut value = crate::wire::recovery::descriptor(
-        APPEARANCE_CAPABILITY_ID,
-        "Apply appearance configuration",
-        "Apply exactly one of source (version 1 TOML) or builtin (dark/light). Session-only by default. persist=true saves before publication; builtin choices preserve the original file in a sibling choice store, which becomes the active persistence destination. Saves-off refuses persistent changes. Input never selects a path. Invalid candidates/write failures preserve state. Inspect appearance.state; keyed retries replay without another write. External files are not polled.",
-        false,
-        generated_schema::<ApplyInput>(),
-    );
-    value.module = quantick_control::id::ModuleId::new(MODULE_ID).expect("static module");
-    value.required_permissions.insert(
-        quantick_control::id::PermissionId::new("cockpit.layout").expect("static permission"),
-    );
-    value.output_schema = generated_schema::<ApplyResult>();
-    value.persistence = EffectPersistence::Durable;
-    value.stale_input_safety = Some("The whole candidate replaces the prior theme. No expected revision is checked; inspect appearance.state before applying. Existing authored chart, drawing and preset overrides are preserved.".into());
-    value
-}
+pub const APPEARANCE: Spec = Spec {
+    id: APPEARANCE_CAPABILITY_ID,
+    module: MODULE_ID,
+    title: "Apply appearance configuration",
+    description: "Apply exactly one of source (version 1 TOML) or builtin (dark/light). Session-only by default. persist=true saves before publication; builtin choices preserve the original file in a sibling choice store, which becomes the active persistence destination. Saves-off refuses persistent changes. Input never selects a path. Invalid candidates/write failures preserve state. Inspect appearance.state; keyed retries replay without another write. External files are not polled.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
+        "The whole candidate replaces the prior theme. No expected revision is checked; inspect appearance.state before applying. Existing authored chart, drawing and preset overrides are preserved.",
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 
 pub const READBACKS: &[Readback] = &[snapshot(
     APPEARANCE_CAPABILITY_ID,

@@ -3,6 +3,7 @@ use quantick_control::{
     registry::IdempotencyPolicy,
     wire::{CanonicalDecimal, WireU64},
 };
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Posture, Spec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -116,30 +117,30 @@ impl From<quantick_orderflow::ViewportBubbleScale> for ViewportBubbleScaleSnapsh
     }
 }
 
-pub fn descriptor() -> quantick_control::registry::CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<
-        TickBubblesInput,
-        TickBubblesResult,
-    >(
-        TICK_BUBBLES_CAPABILITY_ID,
-        quantick_control_host::authority::ORDERFLOW_MODULE_ID,
-        "Set tick chart sphere preset",
-        "Applies only a named tick-chart sphere calibration to a tick pane whose asset the feed config switches an asset mode on for (symbol_asset_modes). Read available names from orderflow.bubbles.tick_presets. A null preset restores regional FLOW on any pane, whatever put the spheres on. Optional peak_spheres and opacity tune the named preset as the settings panel does (omitted keeps what the pane wears of that preset, else the preset's own; refused with a null preset); peak spheres divide zoom regions, so the readback reports zoom_regions true with them. Tape sizing, colors, grouping and source settings are preserved. Changes follow the asset save switch and are read back in orderflow.bubbles.tick_bubbles. The Bubbles layer must be enabled to draw the selected style.",
+pub const TICK_BUBBLES: Spec = Spec {
+    id: TICK_BUBBLES_CAPABILITY_ID,
+    module: quantick_control_host::authority::ORDERFLOW_MODULE_ID,
+    title: "Set tick chart sphere preset",
+    description: "Applies only a named tick-chart sphere calibration to a tick pane whose asset the feed config switches an asset mode on for (symbol_asset_modes). Read available names from orderflow.bubbles.tick_presets. A null preset restores regional FLOW on any pane, whatever put the spheres on. Optional peak_spheres and opacity tune the named preset as the settings panel does (omitted keeps what the pane wears of that preset, else the preset's own; refused with a null preset); peak spheres divide zoom regions, so the readback reports zoom_regions true with them. Tape sizing, colors, grouping and source settings are preserved. Changes follow the asset save switch and are read back in orderflow.bubbles.tick_bubbles. The Bubbles layer must be enabled to draw the selected style.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Stable tab and pane IDs and preset names are validated, and one rule shared with the settings picker (a tick chart and the asset's config mode) is asked, before any edit. Repeating a selection is a no-op.",
-    );
-    descriptor.persistence = quantick_control::registry::EffectPersistence::Durable;
-    descriptor.preconditions = vec![
-        crate::wire::bubble_scale::precondition(
-            crate::wire::bubble_scale::TICK_CHART_PRECONDITION,
-            "A named preset needs a pane that draws tick bars; null needs nothing.",
-        ),
-        crate::wire::bubble_scale::precondition(
-            ASSET_MODE_PRECONDITION,
-            "A named preset needs the feed config to switch an asset mode on for the pane's asset (symbol_asset_modes); null needs nothing.",
-        ),
-    ];
-    descriptor
-}
+    ),
+    posture: Posture {
+        preconditions: &[
+            (
+                crate::wire::bubble_scale::TICK_CHART_PRECONDITION,
+                "A named preset needs a pane that draws tick bars; null needs nothing.",
+            ),
+            (
+                ASSET_MODE_PRECONDITION,
+                "A named preset needs the feed config to switch an asset mode on for the pane's asset (symbol_asset_modes); null needs nothing.",
+            ),
+        ],
+        ..DURABLE
+    },
+    pagination: None,
+};
 
 pub const READBACKS: &[crate::wire::readback::Readback] = &[crate::wire::readback::snapshot(
     TICK_BUBBLES_CAPABILITY_ID,

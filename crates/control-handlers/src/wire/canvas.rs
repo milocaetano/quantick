@@ -7,11 +7,14 @@
 //! The model behind them is `quantick_workspace::canvas`; these are its wire
 //! words. Slots are the canvas's stable pane ids.
 
+use crate::wire::layout::REARRANGE_STALE;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
 use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
-use quantick_control::schema::generated_schema;
 use quantick_control::wire::CanonicalDecimal;
-use quantick_control_host::authority::CANVAS_MODULE_ID;
+use quantick_control_host::authority::{
+    CANVAS_MODULE_ID, DURABLE, LAYOUT_PERMISSIONS, OBSERVE_PERMISSION_ID, Posture, READ, Spec,
+    TRANSIENT, spec_descriptor,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -398,18 +401,22 @@ pub struct CanvasResult {
     pub panes: Vec<CanvasPaneDto>,
 }
 
-fn canvas_descriptor<Input: JsonSchema, Output: JsonSchema>(
-    id: &str,
-    title: &str,
-    description: &str,
-) -> CapabilityDescriptor {
-    let mut descriptor =
-        crate::wire::layout::descriptor(id, title, description, generated_schema::<Input>());
-    descriptor.module =
-        quantick_control::id::ModuleId::new(CANVAS_MODULE_ID).expect("static module ID is valid");
-    descriptor.output_schema = generated_schema::<Output>();
-    descriptor.expected_cost.max_response_bytes = Some(RESULT_MAX_BYTES);
-    descriptor
+/// A canvas change: the layout tier's, its answer capped at
+/// [`RESULT_MAX_BYTES`].
+const fn canvas(id: &'static str, title: &'static str, description: &'static str) -> Spec {
+    Spec {
+        id,
+        module: CANVAS_MODULE_ID,
+        title,
+        description,
+        permissions: LAYOUT_PERMISSIONS,
+        stale_input_safety: REARRANGE_STALE,
+        posture: Posture {
+            cost: RESULT_MAX_BYTES,
+            ..DURABLE
+        },
+        pagination: None,
+    }
 }
 
 /// The descriptor of canvas capability `id`, or `None` for another name.
@@ -417,102 +424,100 @@ fn canvas_descriptor<Input: JsonSchema, Output: JsonSchema>(
 pub fn descriptor(id: &str) -> Option<CapabilityDescriptor> {
     let descriptor = match id {
         LAYOUT_PICKER_CAPABILITY_ID => {
-            let mut descriptor = quantick_control_host::authority::read_descriptor::<
-                LayoutPickerInput,
-                LayoutPickerResult,
-            >(&quantick_control_host::authority::ReadSpec {
+            spec_descriptor::<LayoutPickerInput, LayoutPickerResult>(&Spec {
                 id: LAYOUT_PICKER_CAPABILITY_ID,
                 module: CANVAS_MODULE_ID,
                 title: "Read the layout picker",
                 description: "Reads the active tab's layout picker as the toolbar's layout button draws it: the workspace, its save state (Saved: <layout> or Not saved · Ctrl+S), and every cell of the 4 x 4 grid with its preset id, display name, hint, group, row, column and whether the canvas draws it or the workspace saved it. While a pick confirms it also names Changed to <layout> and the preset Ctrl+Z restores. Pick a cell with canvas.layout.pick.",
-                permissions: &[
-                    quantick_control_host::authority::OBSERVE_PERMISSION_ID,
-                    "observe.workspace",
-                ],
+                permissions: &[OBSERVE_PERMISSION_ID, "observe.workspace"],
+                stale_input_safety: None,
+                posture: Posture {
+                    cost: PICKER_MAX_BYTES,
+                    ..READ
+                },
                 pagination: None,
-            });
-            descriptor.expected_cost.max_response_bytes = Some(PICKER_MAX_BYTES);
-            descriptor
+            })
         }
         OPEN_WINDOW_MENU_CAPABILITY_ID => {
-            let mut descriptor = crate::wire::layout::transient_descriptor::<
-                WindowMenuInput,
-                WindowMenuResult,
-            >(
-                id,
-                CANVAS_MODULE_ID,
-                "Open the window menu",
-                "Opens the window menu below the toolbar's list door, as a click on it does: the same rows as the title bar's menu, its submenus opening rightwards.",
-                "Opening an open menu leaves it open.",
-            );
-            descriptor.expected_cost.max_response_bytes = Some(RESULT_MAX_BYTES);
-            descriptor
+            spec_descriptor::<WindowMenuInput, WindowMenuResult>(&Spec {
+                id: OPEN_WINDOW_MENU_CAPABILITY_ID,
+                module: CANVAS_MODULE_ID,
+                title: "Open the window menu",
+                description: "Opens the window menu below the toolbar's list door, as a click on it does: the same rows as the title bar's menu, its submenus opening rightwards.",
+                permissions: LAYOUT_PERMISSIONS,
+                stale_input_safety: Some("Opening an open menu leaves it open."),
+                posture: Posture {
+                    cost: RESULT_MAX_BYTES,
+                    ..TRANSIENT
+                },
+                pagination: None,
+            })
         }
-        PICK_LAYOUT_CAPABILITY_ID => canvas_descriptor::<PickLayoutInput, CanvasResult>(
-            id,
+        PICK_LAYOUT_CAPABILITY_ID => spec_descriptor::<PickLayoutInput, CanvasResult>(&canvas(
+            PICK_LAYOUT_CAPABILITY_ID,
             "Pick a canvas layout",
             "Lays the docked charts out as a preset from the layout catalogue, as a cell of the layout popover does. Charts already docked keep their place where the preset has one of their kind; folds and maximize are cleared; floating charts stay.",
-        ),
-        MINIMIZE_CAPABILITY_ID => canvas_descriptor::<PaneInput, CanvasResult>(
-            id,
+        )),
+        MINIMIZE_CAPABILITY_ID => spec_descriptor::<PaneInput, CanvasResult>(&canvas(
+            MINIMIZE_CAPABILITY_ID,
             "Minimize a chart",
             "Folds a docked chart to a strip at its edge; the other charts take the space. Never asks. The last unfolded chart is refused.",
-        ),
-        MAXIMIZE_CAPABILITY_ID => canvas_descriptor::<PaneInput, CanvasResult>(
-            id,
+        )),
+        MAXIMIZE_CAPABILITY_ID => spec_descriptor::<PaneInput, CanvasResult>(&canvas(
+            MAXIMIZE_CAPABILITY_ID,
             "Maximize a chart",
             "Fills the canvas with one docked chart until canvas.pane.restore, Esc or another maximize.",
-        ),
-        RESTORE_CAPABILITY_ID => canvas_descriptor::<PaneInput, CanvasResult>(
-            id,
+        )),
+        RESTORE_CAPABILITY_ID => spec_descriptor::<PaneInput, CanvasResult>(&canvas(
+            RESTORE_CAPABILITY_ID,
             "Restore a chart",
             "Unfolds a minimized chart, or brings a maximized one back to its place.",
-        ),
-        REMOVE_CAPABILITY_ID => canvas_descriptor::<RemovePaneInput, CanvasResult>(
-            id,
+        )),
+        REMOVE_CAPABILITY_ID => spec_descriptor::<RemovePaneInput, CanvasResult>(&canvas(
+            REMOVE_CAPABILITY_ID,
             "Remove a chart",
             "Takes a chart off the canvas. When the saved workspace holds it the call is refused unless confirm is true, as the trader's dialog asks first. Removing the last flow chart lays the rest out as a TIMEFRAMES layout; the last docked chart stays.",
-        ),
-        ADD_WIDGET_CAPABILITY_ID => canvas_descriptor::<AddWidgetInput, CanvasResult>(
-            id,
+        )),
+        ADD_WIDGET_CAPABILITY_ID => spec_descriptor::<AddWidgetInput, CanvasResult>(&canvas(
+            ADD_WIDGET_CAPABILITY_ID,
             "Add a widget",
             "Opens a new chart from the add menu's registry, floating and centred over the canvas. The result's slot names it.",
-        ),
-        FLOAT_CAPABILITY_ID => canvas_descriptor::<FloatPaneInput, CanvasResult>(
-            id,
+        )),
+        FLOAT_CAPABILITY_ID => spec_descriptor::<FloatPaneInput, CanvasResult>(&canvas(
+            FLOAT_CAPABILITY_ID,
             "Float a chart",
             "Floats a chart over the canvas at rect: a docked chart leaves the layout, a floating one moves.",
-        ),
-        DOCK_CAPABILITY_ID => canvas_descriptor::<DockPaneInput, CanvasResult>(
-            id,
+        )),
+        DOCK_CAPABILITY_ID => spec_descriptor::<DockPaneInput, CanvasResult>(&canvas(
+            DOCK_CAPABILITY_ID,
             "Dock a chart",
             "Inserts a floating chart into the layout, as a drop does: at a canvas edge (edge), beside a docked chart (beside with side: it joins that chart's split along that side for a fair share, or that chart splits in half), or in a docked chart's place (swap_with: that chart floats where this one stood over the canvas; a chart in its own window cannot swap). A docked chart named in slot moves there instead, and swapping two docked charts trades their places. Name exactly one. The result names the preset the layout now matches, if any.",
-        ),
-        PARK_CAPABILITY_ID => canvas_descriptor::<ParkPaneInput, CanvasResult>(
-            id,
+        )),
+        PARK_CAPABILITY_ID => spec_descriptor::<ParkPaneInput, CanvasResult>(&canvas(
+            PARK_CAPABILITY_ID,
             "Park a chart in a corner",
             "Snaps a chart floating over the canvas into a corner with a 12 px margin, keeping its size.",
-        ),
-        POP_OUT_CAPABILITY_ID => canvas_descriptor::<PopOutInput, CanvasResult>(
-            id,
+        )),
+        POP_OUT_CAPABILITY_ID => spec_descriptor::<PopOutInput, CanvasResult>(&canvas(
+            POP_OUT_CAPABILITY_ID,
             "Open a chart in its own window",
             "Moves a chart into its own OS window, as Open in new window does. It keeps its feed and its bars.",
-        ),
-        RETURN_CAPABILITY_ID => canvas_descriptor::<PaneInput, CanvasResult>(
-            id,
+        )),
+        RETURN_CAPABILITY_ID => spec_descriptor::<PaneInput, CanvasResult>(&canvas(
+            RETURN_CAPABILITY_ID,
             "Return a chart to the canvas",
             "Brings a chart from its own window back over the canvas, floating and centred.",
-        ),
-        SEAM_DRAG_CAPABILITY_ID => canvas_descriptor::<SeamDragInput, CanvasResult>(
-            id,
+        )),
+        SEAM_DRAG_CAPABILITY_ID => spec_descriptor::<SeamDragInput, CanvasResult>(&canvas(
+            SEAM_DRAG_CAPABILITY_ID,
             "Drag a seam between docked charts",
             "Runs the hand's seam drag: the seam after child index of the split at path (workspace.summary lists each tab's canvas.seams with both) moves travel points; within the collapse threshold of the pair's edge that side folds to its rail (the result's panes read railed), and travel back past it from a rail reopens it. slot names the first chart that folded or reopened. Refused with canvas.no_seam while a chart is maximized or the seam does not exist.",
-        ),
-        RESIZE_CAPABILITY_ID => canvas_descriptor::<ResizePaneInput, CanvasResult>(
-            id,
+        )),
+        RESIZE_CAPABILITY_ID => spec_descriptor::<ResizePaneInput, CanvasResult>(&canvas(
+            RESIZE_CAPABILITY_ID,
             "Resize a docked chart",
             "Moves the seam between a docked chart and its neighbour, as dragging the divider between them does: the chart's branch takes share (0..1, six places) of the nearest split along dimension, held to the minimum a drag keeps. The result's panes carry each chart's width_share and height_share.",
-        ),
+        )),
         _ => return None,
     };
     Some(descriptor)

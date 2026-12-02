@@ -405,5 +405,5 @@ impl IndicatorState {
 }
 
 #[cfg(test)]
-#[path = "tests/indicator_owner_baselines.rs"]
-mod owner_baselines;
+#[path = "tests/indicator_manager_tests.rs"]
+mod tests;

@@ -1,7 +1,9 @@
 //! Admitted alert operations over one persistent owner; no delivery on mutation.
+use crate::call::parse;
 use crate::wire::alerts as schema;
 use quantick_alerts::{AlertCommand, AlertError, AlertSpec, AlertView, CommandResult};
 use quantick_control::{error::ControlError, wire::ActorContext};
+use quantick_control_host::actions::ActionRegistry;
 use serde_json::{Value, json};
 
 pub trait AlertDefinitionsPort {
@@ -20,7 +22,7 @@ pub trait AlertDefinitionsPort {
 }
 
 pub fn register<H: AlertDefinitionsPort + ?Sized, A: crate::JournalAccess>(
-    registry: &mut impl crate::dock::ActionDock<H, A>,
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), quantick_control::registry::RegistryError> {
     macro_rules! action {
         ($id:ident, $handler:ident) => {
@@ -53,10 +55,6 @@ fn open<H: AlertDefinitionsPort + ?Sized, A>(
     }
     host.alert_open().map_err(domain)?;
     Ok(json!({"open":true}))
-}
-fn parse<T: serde::de::DeserializeOwned>(input: &Value) -> Result<T, ControlError> {
-    serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))
 }
 fn domain(error: AlertError) -> ControlError {
     use quantick_control::error::codes;

@@ -31,7 +31,6 @@ pub(super) struct HealthCounters {
     /// CPU time per frame (update + tessellation + paint, no vsync wait), from
     /// eframe. Separates "we are slow" from "we are waiting for the display".
     pub(super) cpu_frames: FrameStats,
-    pub(super) last_frame: Option<Instant>,
 
     /// Live trades taken in since the last perf summary, across every tab —
     /// what the window is ingesting, not what one market prints.
@@ -51,7 +50,6 @@ impl HealthCounters {
             show_perf: true,
             frames: FrameStats::new(120),
             cpu_frames: FrameStats::new(120),
-            last_frame: None,
             trades_since_summary: 0,
             envelope: envelope::EnvelopeWatch::default(),
             last_summary: Instant::now(),

@@ -8,10 +8,11 @@
 //! it changes nothing the window holds. A view call sets the active tab's
 //! ledger through the same state its filter row and fold carets change.
 
+use crate::call::parse;
 use crate::wire::journal_sessions::{
-    JOURNAL_SESSIONS_EVENT_KIND, JournalDeleteInput, JournalLedgerView, JournalSessionSnapshot,
-    JournalSessionsInput, JournalSessionsResult, JournalSourceFilter, JournalTaggedTrade,
-    MAX_LISTED_SESSIONS, MAX_LISTED_TAGGED_TRADES, delete_descriptor, descriptor,
+    JOURNAL_DELETE, JOURNAL_SESSIONS, JOURNAL_SESSIONS_EVENT_KIND, JournalDeleteInput,
+    JournalLedgerView, JournalSessionSnapshot, JournalSessionsInput, JournalSessionsResult,
+    JournalSourceFilter, JournalTaggedTrade, MAX_LISTED_SESSIONS, MAX_LISTED_TAGGED_TRADES,
 };
 use crate::wire::session::MODULE_ID;
 use quantick_control::{
@@ -19,6 +20,7 @@ use quantick_control::{
     registry::RegistryError,
     wire::{ActorContext, WireU64},
 };
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{admission::known_error, journal::NewEvent, wire::canonical_decimal};
 use quantick_engine::civil::{DateRange, parse_iso_date};
 use quantick_paper::report::SourceFilter;
@@ -31,22 +33,27 @@ use quantick_paper::report::sessions::{
 
 use serde_json::{Value, json};
 
-use crate::dock::ActionDock;
 use crate::notify::NotifyAccess;
 use crate::trade::{PaperHost, PaperOwner};
+use quantick_control_host::actions::ActionRegistry;
 
 /// Dock both capabilities. An edit journals through the access the notify
 /// handlers journal through, on its clock. Both act on the trader's trades
 /// journal, which no tape owns: a replay's control trace never records them,
 /// and a replay never renames, tags or deletes a session by itself.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: PaperHost + ?Sized,
     A: NotifyAccess,
 {
-    registry.register_outside_replay(descriptor(), journal_sessions)?;
-    registry.register_outside_replay(delete_descriptor(), journal_delete)
+    registry.register_outside_replay(
+        spec_descriptor::<JournalSessionsInput, JournalSessionsResult>(&JOURNAL_SESSIONS),
+        journal_sessions,
+    )?;
+    registry.register_outside_replay(
+        spec_descriptor::<JournalDeleteInput, JournalSessionsResult>(&JOURNAL_DELETE),
+        journal_delete,
+    )
 }
 
 fn journal_sessions<H: PaperHost + ?Sized, A: NotifyAccess>(
@@ -57,8 +64,7 @@ fn journal_sessions<H: PaperHost + ?Sized, A: NotifyAccess>(
 ) -> Result<Value, ControlError> {
     let mut owner = host.paper();
     let paper = &mut *owner;
-    let input: JournalSessionsInput = serde_json::from_value(value.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: JournalSessionsInput = parse(value)?;
     let edit = match input {
         JournalSessionsInput::List {
             source,
@@ -72,7 +78,7 @@ fn journal_sessions<H: PaperHost + ?Sized, A: NotifyAccess>(
                 range: date_range(from.as_deref(), to.as_deref())?,
                 search: search.unwrap_or_default(),
             };
-            return to_value(&list(paper, &filter, symbol.as_deref()));
+            return crate::call::answer(&list(paper, &filter, symbol.as_deref()));
         }
         JournalSessionsInput::View {
             clear,
@@ -125,8 +131,7 @@ fn journal_delete<H: PaperHost + ?Sized, A: NotifyAccess>(
 ) -> Result<Value, ControlError> {
     let mut owner = host.paper();
     let paper = &mut *owner;
-    let input: JournalDeleteInput = serde_json::from_value(value.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: JournalDeleteInput = parse(value)?;
     let edit = JournalEdit::Delete {
         session: key(&input.session)?,
     };
@@ -176,7 +181,7 @@ fn run_edit<A: NotifyAccess>(
         }
     };
     journal_event(access, actor, &result)?;
-    to_value(&result)
+    crate::call::answer(&result)
 }
 
 /// Set or read the active ledger's view; a change that moved it journals.
@@ -204,7 +209,7 @@ fn view<A: NotifyAccess>(
     if changed {
         journal_event(access, actor, &result)?;
     }
-    to_value(&result)
+    crate::call::answer(&result)
 }
 
 fn journal_event<A: NotifyAccess>(
@@ -212,7 +217,7 @@ fn journal_event<A: NotifyAccess>(
     actor: &ActorContext,
     result: &JournalSessionsResult,
 ) -> Result<(), ControlError> {
-    let payload = json!({ "journal_session": to_value(result)? });
+    let payload = json!({ "journal_session": crate::call::answer(result)? });
     access.record_event(NewEvent::by(
         MODULE_ID,
         JOURNAL_SESSIONS_EVENT_KIND,
@@ -396,10 +401,6 @@ pub(crate) fn refusal(error: SessionEditError) -> ControlError {
     control.context.details = Some(json!({ "code": error.code() }));
     control.context.next_steps = vec![next_step.to_owned()];
     control
-}
-
-fn to_value(result: &JournalSessionsResult) -> Result<Value, ControlError> {
-    serde_json::to_value(result).map_err(|error| ControlError::invalid_request(error.to_string()))
 }
 
 #[cfg(test)]

@@ -1,19 +1,15 @@
 //! The drawing rail's OHLC magnet, shared by the rail button and automation,
 //! and each drawing's own, shared by its context bar and automation.
 
-use std::collections::BTreeSet;
-
+use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec, TRANSIENT};
 use schemars::JsonSchema;
 
 use crate::wire::analysis::DRAWINGS_SCOPE_ID;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal, snapshot};
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
 use quantick_control::error::ControlError;
-use quantick_control::id::PermissionId;
 use quantick_control::registry::IdempotencyPolicy::Optional;
-use quantick_control::registry::{CapabilityDescriptor, EffectPersistence};
 use quantick_control::wire::WireU64;
-use quantick_control_host::authority::COCKPIT_PERMISSION_ID;
 use serde::{Deserialize, Serialize};
 
 pub const DRAWING_MAGNET_CAPABILITY_ID: &str = "annotate.magnet.set";
@@ -121,50 +117,35 @@ pub fn no_magnet(tool_name: &str, tool_id: &str) -> ControlError {
 }
 
 /// `annotate.magnet.set`: the drawing rail's magnet.
-pub fn rail_descriptor() -> CapabilityDescriptor {
-    descriptor::<DrawingMagnetInput, DrawingMagnetResult>(
-        DRAWING_MAGNET_CAPABILITY_ID,
-        "Set the drawing magnet",
-        "Turns the drawing rail's magnet on or off: with it on, anchors placed, re-dragged or carried by a body drag land on the open, high, low or close of the candle under the pointer when the pointer is on or near that candle. The same switch the rail's magnet button and its More menu entry flip; scene.read lists it as `tool_rail.toggle.magnet`.",
+/// Neither magnet call rearranges a canvas, so neither asks for the layout
+/// permission.
+pub const RAIL_MAGNET: Spec = Spec {
+    id: DRAWING_MAGNET_CAPABILITY_ID,
+    module: ANNOTATE_MODULE_ID,
+    title: "Set the drawing magnet",
+    description: "Turns the drawing rail's magnet on or off: with it on, anchors placed, re-dragged or carried by a body drag land on the open, high, low or close of the candle under the pointer when the pointer is on or near that candle. The same switch the rail's magnet button and its More menu entry flip; scene.read lists it as `tool_rail.toggle.magnet`.",
+    permissions: COCKPIT_PERMISSIONS,
+    stale_input_safety: Some(
         "The call names the state it wants rather than flipping it; repeating it is harmless and the result reads the magnet back.",
-        EffectPersistence::Transient,
-    )
-}
+    ),
+    posture: TRANSIENT,
+    pagination: None,
+};
 
 /// `annotate.drawing_magnet.set`: one drawing's own magnet, the switch its
 /// context bar flips.
-pub fn object_descriptor() -> CapabilityDescriptor {
-    descriptor::<ObjectMagnetInput, ObjectMagnetResult>(
-        OBJECT_MAGNET_CAPABILITY_ID,
-        "Set one drawing's own magnet",
-        "Turns one drawing's own OHLC magnet on or off, named by the `tab_id`, `pane_id` and `drawing_id` analysis.drawings lists (a drawing id is unique only within its pane): with it on, that drawing's re-dragged or body-dragged anchors land on the open, high, low or close of the candle under the pointer even while the rail's magnet (`annotate.magnet.set`) is off. The same switch as the magnet slot on the drawing's context bar; it is saved with the workspace, and analysis.drawings reads it back as the drawing's `magnet`. Only a tool whose anchors follow the pointer has one: an arrow mark's magnet hangs it from the bar's low (up) or high (down); turning it on for a tool that snaps by its own rule, like an anchored VWAP, is refused with control.invalid_request, while turning it off is accepted on any tool so a stale flag can be cleared (`changed` reports the stored flag, and analysis.drawings reads such a tool's `magnet` as false). An id no pane on that tab holds is refused too.",
+pub const OBJECT_MAGNET: Spec = Spec {
+    id: OBJECT_MAGNET_CAPABILITY_ID,
+    module: ANNOTATE_MODULE_ID,
+    title: "Set one drawing's own magnet",
+    description: "Turns one drawing's own OHLC magnet on or off, named by the `tab_id`, `pane_id` and `drawing_id` analysis.drawings lists (a drawing id is unique only within its pane): with it on, that drawing's re-dragged or body-dragged anchors land on the open, high, low or close of the candle under the pointer even while the rail's magnet (`annotate.magnet.set`) is off. The same switch as the magnet slot on the drawing's context bar; it is saved with the workspace, and analysis.drawings reads it back as the drawing's `magnet`. Only a tool whose anchors follow the pointer has one: an arrow mark's magnet hangs it from the bar's low (up) or high (down); turning it on for a tool that snaps by its own rule, like an anchored VWAP, is refused with control.invalid_request, while turning it off is accepted on any tool so a stale flag can be cleared (`changed` reports the stored flag, and analysis.drawings reads such a tool's `magnet` as false). An id no pane on that tab holds is refused too.",
+    permissions: COCKPIT_PERMISSIONS,
+    stale_input_safety: Some(
         "The call names the state it wants rather than flipping it; repeating it is harmless and the result reads the drawing's magnet back.",
-        EffectPersistence::Durable,
-    )
-}
-
-/// The two magnet calls share the cockpit's transient descriptor and differ
-/// only in what they set and whether it is saved. Neither rearranges a
-/// canvas, so neither asks for the layout permission that descriptor names.
-fn descriptor<Input: JsonSchema, Output: JsonSchema>(
-    id: &str,
-    title: &str,
-    description: &str,
-    stale_input_safety: &str,
-    persistence: EffectPersistence,
-) -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<Input, Output>(
-        id,
-        ANNOTATE_MODULE_ID,
-        title,
-        description,
-        stale_input_safety,
-    );
-    descriptor.persistence = persistence;
-    descriptor.required_permissions =
-        BTreeSet::from([PermissionId::new(COCKPIT_PERMISSION_ID).expect("static permission ID")]);
-    descriptor
-}
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 
 /// How a client reconciles an interrupted call that sets a magnet.
 pub const READBACKS: &[Readback] = &[

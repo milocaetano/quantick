@@ -4,7 +4,9 @@
 
 use quantick_control::error::codes;
 use quantick_control::registry::IdempotencyPolicy;
+use quantick_control::schema::generated_schema;
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::authority::Spec;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -31,37 +33,23 @@ struct Ran {
     runs: u32,
 }
 
-fn posture(spec: &CallSpec) -> CapabilityDescriptor {
-    let descriptor = crate::trade::descriptor(
-        "test.posture.only",
-        "posture title",
-        "posture description",
-        true,
-        "stale",
-    );
-    assert!(
-        spec.id.starts_with("test.call."),
-        "the posture sees the spec"
-    );
-    CapabilityDescriptor {
-        idempotency: IdempotencyPolicy::Optional,
-        ..descriptor
-    }
-}
-
 impl Call<Host> for Probe {
     type Input = Self;
     type Answer = Ran;
 
     const SPEC: CallSpec = CallSpec {
-        id: "test.call.probe",
-        module: "test",
-        title: "Probe",
-        description: "Counts a run.",
-        permissions: &["test.read", "test.write"],
+        spec: Spec {
+            id: "test.call.probe",
+            module: "test",
+            title: "Probe",
+            description: "Counts a run.",
+            permissions: &["test.read", "test.write"],
+            stale_input_safety: Some("stale"),
+            posture: crate::trade::RISK_REDUCING,
+            pagination: None,
+        },
         event: Some(EVENT),
         replay: ReplayTrace::Excluded,
-        posture,
     };
 
     fn run<A: JournalAccess>(
@@ -86,10 +74,12 @@ impl Call<Host> for Quiet {
     type Answer = Ran;
 
     const SPEC: CallSpec = CallSpec {
-        id: "test.call.quiet",
+        spec: Spec {
+            id: "test.call.quiet",
+            ..Probe::SPEC.spec
+        },
         event: None,
         replay: ReplayTrace::Recorded,
-        ..Probe::SPEC
     };
 
     fn run<A: JournalAccess>(
@@ -103,8 +93,8 @@ impl Call<Host> for Quiet {
 
 fn registry() -> ActionRegistry<Host, FakeAccess> {
     let mut registry = ActionRegistry::new();
-    dock_call::<Probe, _, _, _>(&mut registry).unwrap();
-    dock_call::<Quiet, _, _, _>(&mut registry).unwrap();
+    dock_call::<Probe, _, _>(&mut registry).unwrap();
+    dock_call::<Quiet, _, _>(&mut registry).unwrap();
     registry
 }
 
@@ -132,7 +122,7 @@ fn the_descriptor_is_the_spec_and_both_schemas_over_the_posture() {
     assert_eq!(permissions, ["test.read", "test.write"]);
     assert_eq!(descriptor.input_schema, generated_schema::<Probe>());
     assert_eq!(descriptor.output_schema, generated_schema::<Ran>());
-    assert_eq!(descriptor.idempotency, IdempotencyPolicy::Optional);
+    assert_eq!(descriptor.idempotency, IdempotencyPolicy::Forbidden);
     assert!(descriptor.risk_reducing, "the rest is the posture's");
     assert_eq!(action.replay_trace, ReplayTrace::Excluded);
     let quiet = registry

@@ -3,10 +3,8 @@
 //! A side closed by name ([`crate::wire::tape_fold`]) is one of these views, and beside
 //! releases the market's hold as asking that fold open does.
 
-use quantick_control::{
-    registry::{CapabilityDescriptor, IdempotencyPolicy},
-    wire::WireU64,
-};
+use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
 use quantick_orderflow::LaneView;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -76,20 +74,18 @@ impl TapeViewSetInput {
     }
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<
-        TapeViewSetInput,
-        TapeViewSetResult,
-    >(
-        TAPE_VIEW_SET_CAPABILITY_ID,
-        quantick_control_host::authority::ORDERFLOW_MODULE_ID,
-        "Show the trail, the tape, or both",
-        "Sets what a flow pane shows, as its Trail and Tape switches, Ctrl+Shift+R and Ctrl+Shift+T do. Trail is the candles side: beside shows candles and tape, arriving at the default width share, candles shows the candles alone, tape shows the tape alone. Allowed from any view, and a side closed by dragging the divider to its edge already is one of these views. Beside on a pane the market holds away releases the hold, as orderflow.tape.fold.set open does. Presentation only: executions are untouched, and the tape's layer switches keep their state.",
+pub const TAPE_VIEW_SET: Spec = Spec {
+    id: TAPE_VIEW_SET_CAPABILITY_ID,
+    module: quantick_control_host::authority::ORDERFLOW_MODULE_ID,
+    title: "Show the trail, the tape, or both",
+    description: "Sets what a flow pane shows, as its Trail and Tape switches, Ctrl+Shift+R and Ctrl+Shift+T do. Trail is the candles side: beside shows candles and tape, arriving at the default width share, candles shows the candles alone, tape shows the tape alone. Allowed from any view, and a side closed by dragging the divider to its edge already is one of these views. Beside on a pane the market holds away releases the hold, as orderflow.tape.fold.set open does. Presentation only: executions are untouched, and the tape's layer switches keep their state.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Stable tab and pane IDs select the pane; repeating a view has no further effect, and the result and orderflow.bubbles report the view kept.",
-    );
-    descriptor.persistence = quantick_control::registry::EffectPersistence::Durable;
-    descriptor
-}
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 
 pub const READBACKS: &[Readback] = &[snapshot(
     TAPE_VIEW_SET_CAPABILITY_ID,

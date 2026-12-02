@@ -2,6 +2,7 @@
 //! asset's switch is permission-checked, retry-safe and read back. What it
 //! promises is proven in `asset_bubbles_audit_tests`.
 use super::*;
+use quantick_control_host::authority::spec_descriptor;
 
 const ACTION: &str = "orderflow.bubbles.save_changes.set";
 
@@ -39,7 +40,11 @@ fn asset_read(app: &mut QuantickApp, client: &mut LocalClient) -> Value {
 #[test]
 fn save_changes_is_the_assets_permission_checked_retry_safe_and_read_back() {
     assert_eq!(
-        quantick_control_handlers::wire::bubble_save::descriptor().persistence,
+        spec_descriptor::<
+            quantick_control_handlers::wire::bubble_save::SaveChangesInput,
+            quantick_control_handlers::wire::bubble_save::SaveChangesResult,
+        >(&quantick_control_handlers::wire::bubble_save::SAVE_CHANGES)
+        .persistence,
         quantick_control::registry::EffectPersistence::Durable,
         "the switch is stored for the asset"
     );

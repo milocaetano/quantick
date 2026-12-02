@@ -1,14 +1,11 @@
 //! Native indicator operations over the same layout entries as the settings UI.
 mod decimal;
-use quantick_control::{
-    id::{EffectId, PermissionId, RiskFlagId},
-    registry::{CapabilityDescriptor, EffectPersistence, IdempotencyPolicy},
-    wire::WireU64,
-};
+use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
 use quantick_control_host::authority::{
     COCKPIT_INDICATORS_PERMISSION_ID, COCKPIT_PERMISSION_ID, INDICATORS_CHANGED_RISK_FLAG,
-    INDICATORS_EFFECT_ID, ReadSpec, read_descriptor,
+    INDICATORS_EFFECT_ID,
 };
+use quantick_control_host::authority::{DURABLE, Posture, READ, Spec};
 use quantick_indicators::{InputSpec, InputValue, Rgba8, SourceId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -246,39 +243,41 @@ pub fn catalog() -> Vec<CatalogEntry> {
         })
         .collect()
 }
-pub fn edit_descriptor() -> CapabilityDescriptor {
-    let mut d = crate::wire::layout::transient_descriptor::<EditInput, EditResult>(
-        EDIT_CAPABILITY_ID,
-        "indicator",
-        "Edit a native indicator",
-        "Add, configure inputs or plot style, hide or remove native indicators on an exact tab and pane. Add creates a new instance. Slot IDs come from indicator.native.list. Input patches use declared names and typed values. Float values and plot widths use canonical decimal strings (for example \"2.5\"). Plot style replaces one plot override; null fields restore defaults, color is RGBA (alpha is opacity). Requires explicit cockpit.indicators consent, including changes to user-created indicators; removal and overwritten settings have no undo. Uses the same layout persistence and mirroring as UI edits. Close settings before control edits. Read committed settings with indicator.native.list.",
+/// Editing native indicators: no undo restores overwritten settings or
+/// removed user-owned entries, so the call is keyed and not reversible. As
+/// for recovery, `destructive: true` would demand a revision guard this host
+/// does not support.
+const INDICATORS: Posture = Posture {
+    effect: INDICATORS_EFFECT_ID,
+    risk_flags: &[INDICATORS_CHANGED_RISK_FLAG],
+    reversible: false,
+    idempotency: IdempotencyPolicy::Required,
+    cost: 4096,
+    ..DURABLE
+};
+
+pub const EDIT: Spec = Spec {
+    id: EDIT_CAPABILITY_ID,
+    module: "indicator",
+    title: "Edit a native indicator",
+    description: "Add, configure inputs or plot style, hide or remove native indicators on an exact tab and pane. Add creates a new instance. Slot IDs come from indicator.native.list. Input patches use declared names and typed values. Float values and plot widths use canonical decimal strings (for example \"2.5\"). Plot style replaces one plot override; null fields restore defaults, color is RGBA (alpha is opacity). Requires explicit cockpit.indicators consent, including changes to user-created indicators; removal and overwritten settings have no undo. Uses the same layout persistence and mirroring as UI edits. Close settings before control edits. Read committed settings with indicator.native.list.",
+    permissions: &[COCKPIT_PERMISSION_ID, COCKPIT_INDICATORS_PERMISSION_ID],
+    stale_input_safety: Some(
         "Exact pane and slot identities are validated. A required idempotency key replays the original answer within the connection; a different key permits another instance.",
-    );
-    d.effect = EffectId::new(INDICATORS_EFFECT_ID).expect("static effect ID is valid");
-    d.required_permissions = [COCKPIT_PERMISSION_ID, COCKPIT_INDICATORS_PERMISSION_ID]
-        .into_iter()
-        .map(|id| PermissionId::new(id).expect("static permission ID is valid"))
-        .collect();
-    d.risk_flags =
-        [RiskFlagId::new(INDICATORS_CHANGED_RISK_FLAG).expect("static risk flag is valid")].into();
-    // No undo restores overwritten settings or removed user-owned entries.
-    // As for recovery, destructive=true requires an unsupported revision guard.
-    d.reversible = false;
-    d.persistence = EffectPersistence::Durable;
-    d.idempotency = IdempotencyPolicy::Required;
-    d.expected_cost.max_response_bytes = Some(4096);
-    d
-}
-pub fn list_descriptor() -> CapabilityDescriptor {
-    read_descriptor::<ListInput, ListResult>(&ReadSpec {
-        id: LIST_CAPABILITY_ID,
-        module: "indicator",
-        title: "List native indicators and committed settings",
-        description: "Lists the native catalog and a bounded page (1..64) of attached native slots on an exact pane, including committed inputs, hidden state, plot overrides and worker readiness. Does not open settings or modify the chart.",
-        permissions: &["observe", "observe.indicators"],
-        pagination: None,
-    })
-}
+    ),
+    posture: INDICATORS,
+    pagination: None,
+};
+pub const LIST: Spec = Spec {
+    id: LIST_CAPABILITY_ID,
+    module: "indicator",
+    title: "List native indicators and committed settings",
+    description: "Lists the native catalog and a bounded page (1..64) of attached native slots on an exact pane, including committed inputs, hidden state, plot overrides and worker readiness. Does not open settings or modify the chart.",
+    permissions: &["observe", "observe.indicators"],
+    stale_input_safety: None,
+    posture: READ,
+    pagination: None,
+};
 pub const READBACKS: &[crate::wire::readback::Readback] = &[crate::wire::readback::journal(
     EDIT_CAPABILITY_ID,
     IdempotencyPolicy::Required,
@@ -477,8 +476,13 @@ mod tests {
     }
     #[test]
     fn new_native_contracts_are_valid_and_require_retry_keys() {
-        assert_eq!(edit_descriptor().idempotency, IdempotencyPolicy::Required);
-        assert!(list_descriptor().read_only);
+        let edit =
+            quantick_control_host::authority::spec_descriptor::<EditInput, EditResult>(&EDIT);
+        assert_eq!(edit.idempotency, IdempotencyPolicy::Required);
+        assert!(
+            quantick_control_host::authority::spec_descriptor::<ListInput, ListResult>(&LIST)
+                .read_only
+        );
         assert!(serde_json::from_value::<EditInput>(serde_json::json!({"target":{"tab_id":"0","pane_id":"0"},"operation":{"action":"remove","slot_id":"0","extra":true}})).is_err());
     }
 }

@@ -7,29 +7,38 @@
 //! parse "line 4, column 12: …" back out of prose cannot fix its own script
 //! reliably.
 use crate::annotate::AnnotateAccess;
+use crate::call::parse;
 use crate::indicator_host::IndicatorControlHost;
+use crate::tabs::JournalAccess;
 use crate::wire::script::{
-    AttachInput, AttachResult, DetachInput, DetachResult, SCRIPT_ATTACHED_EVENT_KIND,
-    SCRIPT_DETACHED_EVENT_KIND, attach_descriptor, declared_inputs, detach_descriptor,
+    ATTACH, AttachInput, AttachResult, DETACH, DetachInput, DetachResult,
+    SCRIPT_ATTACHED_EVENT_KIND, SCRIPT_DETACHED_EVENT_KIND, declared_inputs,
 };
-use crate::{dock::ActionDock, tabs::JournalAccess};
 use quantick_control::{
     error::ControlError,
     registry::RegistryError,
     wire::{ActorContext, ActorKind, WireU64},
 };
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{authority::SCRIPT_MODULE_ID, journal::NewEvent};
 use serde::Serialize;
 use serde_json::{Value, json};
 
 /// Dock the script attach and detach.
-pub fn register<H, A>(registry: &mut impl ActionDock<H, A>) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
     H: IndicatorControlHost + ?Sized,
     A: JournalAccess + AnnotateAccess,
 {
-    registry.register(attach_descriptor(), attach)?;
-    registry.register(detach_descriptor(), detach)
+    registry.register(
+        spec_descriptor::<AttachInput, AttachResult>(&ATTACH),
+        attach,
+    )?;
+    registry.register(
+        spec_descriptor::<DetachInput, DetachResult>(&DETACH),
+        detach,
+    )
 }
 
 fn attach<H, A>(
@@ -42,8 +51,7 @@ where
     H: IndicatorControlHost + ?Sized,
     A: JournalAccess + AnnotateAccess,
 {
-    let input: AttachInput = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: AttachInput = parse(input)?;
     // Compile before touching the chart: the diagnostics are the point of
     // this capability, and a script that cannot run never becomes a slot the
     // trader has to clean up.
@@ -82,8 +90,7 @@ where
     H: IndicatorControlHost + ?Sized,
     A: JournalAccess + AnnotateAccess,
 {
-    let input: DetachInput = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: DetachInput = parse(input)?;
     let detached = host
         .indicators()
         .detach_operator_script(input.slot_id.get())?;

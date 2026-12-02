@@ -1,5 +1,7 @@
 //! Rolling a market tab onto the contract its feed's config names next.
-use quantick_control::{registry::CapabilityDescriptor, schema::generated_schema, wire::WireU64};
+use crate::wire::recovery::{REBUILD, REBUILD_PERMISSIONS, RECOVERY_MODULE_ID};
+use quantick_control::wire::WireU64;
+use quantick_control_host::authority::{Posture, Spec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -55,44 +57,43 @@ pub struct ContractRollResult {
     pub drawings_carried: u64,
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::recovery::descriptor(
-        CONTRACT_ROLL_CAPABILITY_ID,
-        "Roll the tab to its next contract",
-        "Switches the tab to the contract feed.status.sources[].contract_rolls names after from_symbol, on the same feed. The workspace, pane layout and bar specs stay, and the tab's drawings are copied to the new contract in every layout; the old contract keeps its copy. Every pane timeline is rebuilt from the new contract and armed strategies are disarmed by name. Refuses while replay owns the tab, while a paper position or working order is open, while a drawing gesture is in flight on either contract, when no roll is configured, or when the feed does not offer the target. Requires the same cockpit.recover permission as feed.source.set. Repeating a roll whose target the tab already shows does not move the feed and adds no drawing twice. A roll through this capability journals `feed.contract.rolled` under the caller's name; so does the feed notice's Roll off a contract the venue no longer lists, and a restored tab's own roll off one, under the trader's hand with a `trigger`, and a call that rolls off one adds trigger `capability` and the same feed.status notice.rolled_from note; the toolbar's does not, like the toolbar's own source switch. Read active_symbol and feed_generation in feed.status.",
-        true,
-        generated_schema::<ContractRollInput>(),
-    );
-    descriptor.output_schema = generated_schema::<ContractRollResult>();
-    descriptor.stale_input_safety = Some(
-        "from_symbol is checked against the tab before anything changes: a stale caller is refused, or answered changed:false when the tab already shows the target. A roll rebuilds the pane timelines and disarms strategies; it never touches a paper position, which refuses it."
-            .to_owned(),
-    );
-    descriptor.preconditions = vec![
-        crate::wire::bubble_scale::precondition(
-            LIVE_SOURCE_PRECONDITION,
-            "The tab is on a live feed, not a recorded session.",
-        ),
-        crate::wire::bubble_scale::precondition(
-            FROM_SYMBOL_PRECONDITION,
-            "The tab shows from_symbol, or the contract configured to follow it.",
-        ),
-        crate::wire::bubble_scale::precondition(
-            ROLL_CONFIGURED_PRECONDITION,
-            "The feed config names a contract after from_symbol (contract_rolls).",
-        ),
-        crate::wire::bubble_scale::precondition(
-            TARGET_OFFERED_PRECONDITION,
-            "The feed offers the configured next contract (symbols).",
-        ),
-        crate::wire::bubble_scale::precondition(
-            PAPER_FLAT_PRECONDITION,
-            "The tab holds no paper position or working order.",
-        ),
-        crate::wire::bubble_scale::precondition(
-            NO_GESTURE_PRECONDITION,
-            "No drawing gesture is in flight on a pane of either contract.",
-        ),
-    ];
-    descriptor
-}
+pub const CONTRACT_ROLL: Spec = Spec {
+    id: CONTRACT_ROLL_CAPABILITY_ID,
+    module: RECOVERY_MODULE_ID,
+    title: "Roll the tab to its next contract",
+    description: "Switches the tab to the contract feed.status.sources[].contract_rolls names after from_symbol, on the same feed. The workspace, pane layout and bar specs stay, and the tab's drawings are copied to the new contract in every layout; the old contract keeps its copy. Every pane timeline is rebuilt from the new contract and armed strategies are disarmed by name. Refuses while replay owns the tab, while a paper position or working order is open, while a drawing gesture is in flight on either contract, when no roll is configured, or when the feed does not offer the target. Requires the same cockpit.recover permission as feed.source.set. Repeating a roll whose target the tab already shows does not move the feed and adds no drawing twice. A roll through this capability journals `feed.contract.rolled` under the caller's name; so does the feed notice's Roll off a contract the venue no longer lists, and a restored tab's own roll off one, under the trader's hand with a `trigger`, and a call that rolls off one adds trigger `capability` and the same feed.status notice.rolled_from note; the toolbar's does not, like the toolbar's own source switch. Read active_symbol and feed_generation in feed.status.",
+    permissions: REBUILD_PERMISSIONS,
+    stale_input_safety: Some(
+        "from_symbol is checked against the tab before anything changes: a stale caller is refused, or answered changed:false when the tab already shows the target. A roll rebuilds the pane timelines and disarms strategies; it never touches a paper position, which refuses it.",
+    ),
+    posture: Posture {
+        preconditions: &[
+            (
+                LIVE_SOURCE_PRECONDITION,
+                "The tab is on a live feed, not a recorded session.",
+            ),
+            (
+                FROM_SYMBOL_PRECONDITION,
+                "The tab shows from_symbol, or the contract configured to follow it.",
+            ),
+            (
+                ROLL_CONFIGURED_PRECONDITION,
+                "The feed config names a contract after from_symbol (contract_rolls).",
+            ),
+            (
+                TARGET_OFFERED_PRECONDITION,
+                "The feed offers the configured next contract (symbols).",
+            ),
+            (
+                PAPER_FLAT_PRECONDITION,
+                "The tab holds no paper position or working order.",
+            ),
+            (
+                NO_GESTURE_PRECONDITION,
+                "No drawing gesture is in flight on a pane of either contract.",
+            ),
+        ],
+        ..REBUILD
+    },
+    pagination: None,
+};

@@ -4,12 +4,15 @@
 //! health summary; the math reads no clock, so it lives below `app`.
 
 use std::collections::VecDeque;
+use std::time::Instant;
 
 /// A rolling window of recent frame durations (milliseconds).
 #[derive(Debug)]
 pub struct FrameStats {
     samples: VecDeque<f32>,
     capacity: usize,
+    /// When the last frame [`Self::record_frame`] saw began.
+    last_frame: Option<Instant>,
 }
 
 impl FrameStats {
@@ -20,6 +23,7 @@ impl FrameStats {
         Self {
             samples: VecDeque::with_capacity(capacity),
             capacity,
+            last_frame: None,
         }
     }
 
@@ -29,6 +33,20 @@ impl FrameStats {
             self.samples.pop_front();
         }
         self.samples.push_back(frame_ms);
+    }
+
+    /// A frame begins `now`: record the interval since the previous one
+    /// began. The first frame has no interval; a clock step back records zero.
+    pub fn record_frame(&mut self, now: Instant) {
+        if let Some(last) = self.last_frame.replace(now) {
+            self.record(now.saturating_duration_since(last).as_secs_f32() * 1000.0);
+        }
+    }
+
+    /// When the last frame [`Self::record_frame`] saw began.
+    #[must_use]
+    pub fn last_frame(&self) -> Option<Instant> {
+        self.last_frame
     }
 
     /// Mean frame time over the window, or `None` if no frames yet.
@@ -78,6 +96,24 @@ mod frame_stats_tests {
         assert!((s.avg_ms().unwrap() - 20.0).abs() < 0.001);
         assert!((s.fps().unwrap() - 50.0).abs() < 0.001); // 1000 / 20
         assert!((s.worst_ms().unwrap() - 30.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn a_frame_records_the_interval_since_the_previous_one() {
+        let mut s = FrameStats::new(8);
+        let start = Instant::now();
+        s.record_frame(start);
+        assert!(s.avg_ms().is_none(), "the first frame has no interval");
+        assert_eq!(s.last_frame(), Some(start));
+        let later = start + std::time::Duration::from_millis(20);
+        s.record_frame(later);
+        assert!((s.avg_ms().unwrap() - 20.0).abs() < 0.001);
+        assert_eq!(s.last_frame(), Some(later));
+        s.record_frame(start);
+        assert!(
+            (s.avg_ms().unwrap() - 10.0).abs() < 0.001,
+            "a clock step back records zero"
+        );
     }
 
     #[test]
