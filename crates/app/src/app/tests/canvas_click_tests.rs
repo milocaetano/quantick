@@ -36,7 +36,8 @@ fn hit(app: &QuantickApp, at: egui::Pos2) -> Option<CanvasHit> {
 fn into_history(app: &mut QuantickApp, ctx: &egui::Context, px_per_bar: f32, far_prices: bool) {
     let pane = &mut app.active_tab_mut().flow_pane;
     pane.core.model.viewport.set_px_per_bar(px_per_bar);
-    pane.core.model
+    pane.core
+        .model
         .viewport
         .pan_pixels(40.0 * px_per_bar, pane.slots());
     if far_prices {

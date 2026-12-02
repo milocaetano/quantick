@@ -291,7 +291,9 @@ fn a_closing_menu_commits_the_rename_in_flight_and_only_a_changed_one() {
 
     pane.core.model.menu.drawing = Some(id);
     pane.core.model.menu.rename = "vwap anchor".to_owned();
-    let commit = pane.context_menu.close(&mut pane.core.model, &pane.core.drawings);
+    let commit = pane
+        .context_menu
+        .close(&mut pane.core.model, &pane.core.drawings);
     apply(&mut pane, commit.into_iter().collect());
     assert_eq!(
         pane.core.drawings.items()[0].name.as_deref(),

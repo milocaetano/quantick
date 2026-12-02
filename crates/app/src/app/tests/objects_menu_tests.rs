@@ -45,9 +45,11 @@ fn rows_frame(app: &mut QuantickApp, ctx: &egui::Context, events: Vec<egui::Even
     with_flow_pane(app, |pane, chrome| {
         let _ = ctx.run(input(events), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                let ask = pane
-                    .context_menu
-                    .draw_object_rows(ui, &pane.core.drawings, &pane.core.indicators);
+                let ask = pane.context_menu.draw_object_rows(
+                    ui,
+                    &pane.core.drawings,
+                    &pane.core.indicators,
+                );
                 pane.apply_menu_intents(ask, chrome);
             });
         });
