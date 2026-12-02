@@ -26,7 +26,6 @@ mod layout;
 mod legend;
 mod preview;
 mod tape_path;
-mod tape_rebuild;
 
 pub(crate) use bbo_lines::draw_bbo_lines;
 pub(crate) use bubbles::draw_aggression_bubbles;
@@ -39,7 +38,10 @@ pub(crate) use layout::{EguiRect, ProjectedLayout, RenderContext, flow_rect, lan
 pub(crate) use legend::draw_compact_legend_avoiding;
 pub(crate) use preview::draw_preview;
 pub(crate) use tape_path::draw_past_tape_edge;
-pub(crate) use tape_rebuild::PaneTapeRebuilds;
+/// A pane's tape rebuilds, run on its own thread.
+pub(crate) type PaneTapeRebuilds = quantick_orderflow::projection::TapeRebuilds<
+    quantick_orderflow::projection::RebuildThread<crate::worker_progress::OsThreads>,
+>;
 
 pub(crate) use quantick_orderflow::config::theme::{
     LEGEND_HEADER_CLEARANCE_PX, OrderflowRenderStyle, ThemeBubbleRgb,

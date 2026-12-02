@@ -26,7 +26,7 @@ two `Instant::now()` reads that remain are stopwatches measuring how long the
 settled and live halves took; their numbers reach the diagnostic counters and
 never an output.
 
-The desktop chart is the first consumer: its `orderflow_worker` owns one
-`BookEngine` on a dedicated thread, and `orderflow_view` and `orderflow_render`
+The desktop chart is the first consumer: `book_worker` owns one `BookEngine`
+on a thread the app starts through `quantick_backpressure::worker`, and `orderflow_view` and `orderflow_render`
 draw the published projections. `backtest` may consume it next — that is why
 it is a crate rather than a module — and nothing here would change for it to.

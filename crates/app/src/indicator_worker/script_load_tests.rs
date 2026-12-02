@@ -5,7 +5,7 @@ use crate::indicators::IndicatorViews;
 /// error slot whose message carries the line number and the stable code.
 #[test]
 fn a_rejected_script_surfaces_its_error_with_line_and_code() {
-    let worker = IndicatorWorker::spawn();
+    let worker = spawn();
     let mut views = IndicatorViews::new();
     let slot = views.allocate_slot("test.indicator");
     worker.send(IndicatorCommand::Add {
@@ -40,7 +40,7 @@ fn a_rejected_script_surfaces_its_error_with_line_and_code() {
 #[test]
 fn an_embedded_script_plots_through_the_worker() {
     let (name, text) = crate::indicators::library::EMBEDDED_SCRIPTS[0];
-    let worker = IndicatorWorker::spawn();
+    let worker = spawn();
     let mut views = IndicatorViews::new();
     let slot = views.allocate_slot("test.indicator");
     worker.send(IndicatorCommand::Add {
@@ -50,7 +50,7 @@ fn an_embedded_script_plots_through_the_worker() {
             text: text.to_owned(),
         },
     });
-    let trades: Vec<quantick_engine::Trade> = (1..=24).map(tests::trade).collect();
+    let trades: Vec<quantick_engine::Trade> = (1..=24).map(trade).collect();
     let mut builder = quantick_engine::TickBarBuilder::new(2);
     let bars = quantick_engine::golden::replay(&mut builder, &trades);
     worker.send(IndicatorCommand::Backfilled(

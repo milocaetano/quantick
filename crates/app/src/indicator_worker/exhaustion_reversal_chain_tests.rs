@@ -79,7 +79,7 @@ fn the_embedded_exhaustion_reversal_marks_through_the_whole_chain() {
         .expect("exhaustion_reversal.pine is embedded")
         .1;
 
-    let worker = IndicatorWorker::spawn();
+    let worker = spawn();
     let mut views = IndicatorViews::new();
     let slot = views.allocate_slot("script.exhaustion_reversal");
     worker.send(IndicatorCommand::Add {

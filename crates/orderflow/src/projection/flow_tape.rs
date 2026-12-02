@@ -25,10 +25,12 @@ pub use reading::flow_notes;
 mod source;
 pub use source::{FlowCoverage, FlowOpeningSelection, FlowTapeSource};
 mod stream;
+mod thread;
 pub use stream::{
     FlowChunk, FlowKeep, FlowProgress, FlowRequest, FlowRunner, FlowSession, FlowWorkerCache,
     OwnedFlowExecution,
 };
+pub use thread::FlowThread;
 
 /// The quantity a FLOW sphere is sized against.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
