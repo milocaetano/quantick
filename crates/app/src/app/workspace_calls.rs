@@ -12,7 +12,6 @@ use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_workspace::book_upkeep;
 
-use super::GatewayPort as _;
 use super::layout_wiring::LayoutAdapter;
 use super::workspace_runtime::{WindowPresentation, WorkspaceRuntime};
 

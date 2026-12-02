@@ -2594,7 +2594,7 @@ fn a_trade_action_reaches_the_desk_after_a_rebind_to_another_viewport() {
     app.presentation
         .rebind(&app.runtime, second)
         .expect("the window rebinds");
-    let human = crate::control::ActionOrigin::Human;
+    use crate::control::ActionOrigin::Human;
     let limit = serde_json::json!({
         "side": "buy",
         "kind": "limit",
@@ -2602,12 +2602,12 @@ fn a_trade_action_reaches_the_desk_after_a_rebind_to_another_viewport() {
         "price": (mark - rust_decimal::Decimal::ONE).to_string(),
     });
     let placed = app
-        .control_action(PLACE_CAPABILITY_ID, CAPABILITY_VERSION, human, limit)
+        .control_action(PLACE_CAPABILITY_ID, CAPABILITY_VERSION, Human, limit)
         .expect("the place dispatches");
     assert_eq!(placed["accepted"], true, "{placed}");
     assert_eq!(app.active_tab().paper.working_orders().len(), 1);
     let input = serde_json::json!({});
-    app.control_action(FLATTEN_CAPABILITY_ID, CAPABILITY_VERSION, human, input)
+    app.control_action(FLATTEN_CAPABILITY_ID, CAPABILITY_VERSION, Human, input)
         .expect("the flatten dispatches");
     assert!(
         app.active_tab().paper.working_orders().is_empty(),
