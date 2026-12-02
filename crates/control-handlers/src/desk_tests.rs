@@ -2,7 +2,6 @@
 //! once, a write that failed journals nothing, a Settings row settles as its
 //! click does, and Agent access never opens from a connection.
 
-use crate::wire::desk::READBACKS;
 use quantick_engine::civil::TzOffset;
 use serde_json::json;
 
@@ -10,6 +9,16 @@ use super::*;
 use crate::deal_recorder::DealRecorder;
 use crate::settings::{SettingsReadings, SettleError};
 use crate::test_support::{FakeAccess, FakeWindow};
+
+/// One call, as its docked handler runs it.
+fn run<C: Call<H>, H: DeskHost + ?Sized>(
+    host: &mut H,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    crate::call::handler::<C, H, FakeAccess>()(host, access, actor, input)
+}
 
 #[derive(Default)]
 struct FakeHost {
@@ -112,7 +121,7 @@ fn parts() -> (FakeHost, FakeAccess, ActorContext) {
 #[test]
 fn settings_open_shows_the_asked_section_and_display_when_none_is_named() {
     let (mut host, mut access, actor) = parts();
-    let answer = open_settings(&mut host, &mut access, &actor, &json!({})).unwrap();
+    let answer = run::<SettingsOpenInput, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer["section"], "display");
     assert_eq!(host.section, Some(SettingsSection::Display));
     for (token, section) in [
@@ -120,7 +129,7 @@ fn settings_open_shows_the_asked_section_and_display_when_none_is_named() {
         ("recording", SettingsSection::Recording),
     ] {
         let value = json!({ "section": token });
-        let answer = open_settings(&mut host, &mut access, &actor, &value).unwrap();
+        let answer = run::<SettingsOpenInput, _>(&mut host, &mut access, &actor, &value).unwrap();
         assert_eq!(answer["section"], token);
         assert_eq!(host.section, Some(section));
     }
@@ -130,7 +139,7 @@ fn settings_open_shows_the_asked_section_and_display_when_none_is_named() {
 fn a_connection_cannot_open_the_switch_that_widens_its_own_authority() {
     let (mut host, mut access, actor) = parts();
     let value = json!({ "section": "agent_access" });
-    let refusal = open_settings(&mut host, &mut access, &actor, &value).unwrap_err();
+    let refusal = run::<SettingsOpenInput, _>(&mut host, &mut access, &actor, &value).unwrap_err();
     assert_eq!(refusal.code.as_str(), codes::PERMISSION_DENIED);
     assert_eq!(
         refusal.context.details.unwrap()["code"],
@@ -142,13 +151,13 @@ fn a_connection_cannot_open_the_switch_that_widens_its_own_authority() {
 #[test]
 fn a_save_that_reached_the_disk_is_journaled_and_one_that_did_not_is_not() {
     let (mut host, mut access, actor) = parts();
-    let answer = save(&mut host, &mut access, &actor, &json!({})).unwrap();
+    let answer = run::<Wrote<false>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer["written"], true);
     assert_eq!(access.events.len(), 1);
     assert_eq!(access.events[0].kind.as_str(), DESK_SAVED_EVENT_KIND);
 
     host.write_fails = true;
-    let answer = save(&mut host, &mut access, &actor, &json!({})).unwrap();
+    let answer = run::<Wrote<false>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer["written"], false);
     assert_eq!(access.events.len(), 1, "no event claims the failed write");
     assert_eq!(host.saves, 2);
@@ -157,7 +166,7 @@ fn a_save_that_reached_the_disk_is_journaled_and_one_that_did_not_is_not() {
 #[test]
 fn forget_reaches_the_host_and_journals_what_it_wrote() {
     let (mut host, mut access, actor) = parts();
-    let answer = forget(&mut host, &mut access, &actor, &json!({})).unwrap();
+    let answer = run::<Wrote<true>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer["written"], true);
     assert_eq!(host.forgets, 1);
     assert_eq!(access.events[0].kind.as_str(), DESK_FORGOTTEN_EVENT_KIND);
@@ -166,15 +175,15 @@ fn forget_reaches_the_host_and_journals_what_it_wrote() {
 #[test]
 fn export_and_import_raise_the_dialog_and_name_which_one() {
     let (mut host, mut access, actor) = parts();
-    let answer = export(&mut host, &mut access, &actor, &json!({})).unwrap();
+    let answer = run::<Picked<false>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer["opened"], true);
-    let answer = import(&mut host, &mut access, &actor, &json!({})).unwrap();
+    let answer = run::<Picked<true>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer["opened"], true);
     assert_eq!((host.exports, host.imports), (1, 1));
     assert_eq!(access.events[0].payload["capability"], "desk.export");
     assert_eq!(access.events[1].payload["capability"], "desk.import");
 
-    let answer = export(&mut host, &mut access, &actor, &json!({})).unwrap();
+    let answer = run::<Picked<false>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer["opened"], false, "a dialog is already up");
     assert_eq!(access.events.len(), 2);
 }
@@ -183,8 +192,8 @@ fn export_and_import_raise_the_dialog_and_name_which_one() {
 fn a_path_is_refused_before_any_dialog() {
     let (mut host, mut access, actor) = parts();
     let value = json!({ "path": "C:/elsewhere.toml" });
-    assert!(export(&mut host, &mut access, &actor, &value).is_err());
-    assert!(import(&mut host, &mut access, &actor, &value).is_err());
+    assert!(run::<Picked<false>, _>(&mut host, &mut access, &actor, &value).is_err());
+    assert!(run::<Picked<true>, _>(&mut host, &mut access, &actor, &value).is_err());
     assert_eq!((host.exports, host.imports), (0, 0));
 }
 
@@ -192,14 +201,14 @@ fn a_path_is_refused_before_any_dialog() {
 fn reopen_set_moves_the_choice_once_and_a_repeat_writes_nothing() {
     let (mut host, mut access, actor) = parts();
     let value = json!({ "reopen": true });
-    let answer = reopen(&mut host, &mut access, &actor, &value).unwrap();
+    let answer = run::<DeskReopenInput, _>(&mut host, &mut access, &actor, &value).unwrap();
     assert_eq!(answer["changed"], true);
     assert_eq!(answer["written"], true);
     assert!(host.reopen);
     assert_eq!(access.events.len(), 1);
     assert_eq!(access.events[0].payload["reopen"], true);
 
-    let answer = reopen(&mut host, &mut access, &actor, &value).unwrap();
+    let answer = run::<DeskReopenInput, _>(&mut host, &mut access, &actor, &value).unwrap();
     assert_eq!(answer["changed"], false);
     assert_eq!(answer["written"], false);
     assert_eq!(access.events.len(), 1, "a repeat journals nothing");
@@ -210,14 +219,14 @@ fn a_failed_reopen_write_journals_nothing_and_a_retry_writes_again() {
     let (mut host, mut access, actor) = parts();
     host.write_fails = true;
     let value = json!({ "reopen": true });
-    let answer = reopen(&mut host, &mut access, &actor, &value).unwrap();
+    let answer = run::<DeskReopenInput, _>(&mut host, &mut access, &actor, &value).unwrap();
     assert_eq!(answer["reopen"], false, "the old choice is still in force");
     assert_eq!(answer["changed"], false);
     assert_eq!(answer["written"], false);
     assert!(access.events.is_empty());
 
     host.write_fails = false;
-    let answer = reopen(&mut host, &mut access, &actor, &value).unwrap();
+    let answer = run::<DeskReopenInput, _>(&mut host, &mut access, &actor, &value).unwrap();
     assert_eq!(answer["written"], true);
     assert_eq!(access.events.len(), 1);
 }
@@ -227,7 +236,7 @@ fn settings_set_settles_each_named_row_and_answers_what_the_rows_show() {
     let (mut host, mut access, actor) = parts();
     let value = json!({ "timezone_offset_minutes": 60, "perf_readings": true,
         "progressive_history": false, "venue_lead_in": true });
-    let answer = set_settings(&mut host, &mut access, &actor, &value).unwrap();
+    let answer = run::<SettingsSetInput, _>(&mut host, &mut access, &actor, &value).unwrap();
     assert_eq!(
         host.settled,
         [
@@ -248,7 +257,7 @@ fn settings_set_settles_each_named_row_and_answers_what_the_rows_show() {
 fn settings_set_with_nothing_named_reads_and_settles_nothing() {
     let (mut host, mut access, actor) = parts();
     host.readings.record_deals = true;
-    let answer = set_settings(&mut host, &mut access, &actor, &json!({})).unwrap();
+    let answer = run::<SettingsSetInput, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert!(host.settled.is_empty());
     assert_eq!(answer["record_deals"], true);
     assert_eq!(answer["timezone_offset_minutes"], -180);
@@ -261,11 +270,13 @@ fn an_offset_the_row_does_not_list_is_refused_before_anything_settles() {
         json!({ "perf_readings": true, "timezone_offset_minutes": 61 }),
         json!({ "perf_readings": true, "record_deals": true }),
     ] {
-        let refusal = set_settings(&mut host, &mut access, &actor, &value).unwrap_err();
+        let refusal =
+            run::<SettingsSetInput, _>(&mut host, &mut access, &actor, &value).unwrap_err();
         assert_eq!(refusal.code.as_str(), codes::INVALID_REQUEST, "{value}");
     }
     assert!(host.settled.is_empty(), "a refused call changes nothing");
-    let refusal = set_settings(&mut NoDesk, &mut access, &actor, &json!({})).unwrap_err();
+    let refusal =
+        run::<SettingsSetInput, _>(&mut NoDesk, &mut access, &actor, &json!({})).unwrap_err();
     assert!(refusal.message.contains("the desk is unavailable"));
 }
 
@@ -274,7 +285,7 @@ fn a_row_that_does_not_land_answers_its_reason_as_a_control_error() {
     let (mut host, mut access, actor) = parts();
     host.refusal = Some(SettleError::Theme("disk full".to_owned()));
     let value = json!({ "perf_readings": true });
-    let refusal = set_settings(&mut host, &mut access, &actor, &value).unwrap_err();
+    let refusal = run::<SettingsSetInput, _>(&mut host, &mut access, &actor, &value).unwrap_err();
     assert_eq!(refusal.code.as_str(), codes::INVALID_REQUEST);
     assert_eq!(refusal.message, "disk full");
     assert!(access.events.is_empty());
@@ -295,4 +306,13 @@ fn every_call_has_a_readback() {
             "desk.reopen_on_launch.set",
         ]
     );
+}
+
+#[test]
+fn a_section_is_optional_and_a_stranger_is_refused() {
+    let input: SettingsOpenInput = serde_json::from_value(json!({})).unwrap();
+    assert_eq!(input.section, None);
+    let input: SettingsOpenInput = serde_json::from_value(json!({"section": "data"})).unwrap();
+    assert_eq!(input.section, Some(SettingsSection::Data));
+    assert!(serde_json::from_value::<SettingsOpenInput>(json!({"section": "x"})).is_err());
 }

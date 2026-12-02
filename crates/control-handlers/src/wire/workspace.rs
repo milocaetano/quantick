@@ -39,6 +39,21 @@ pub(crate) const BOOK_WRITE: Posture = Posture {
 
 pub const SCHEMA_VERSION: u32 = 1;
 
+/// The layout calls the scene and a launch name.
+pub const BAR_SPEC_CAPABILITY_ID: &str = "layout.pane.set_bar_spec";
+pub const TAB_SWITCH_CAPABILITY_ID: &str = "layout.tab.switch";
+pub const TAB_CREATE_CAPABILITY_ID: &str = "layout.tab.create";
+
+/// One layout tab, as the strip lists it.
+#[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LayoutTabSnapshot {
+    pub layout_id: WireU64,
+    pub name: String,
+    pub active: bool,
+    /// How many indicators the layout holds.
+    pub indicator_count: WireU64,
+}
+
 pub const SPLIT_FRACTION_DECIMAL_PLACES: u32 = 6;
 
 /// What `history_reach_span_minutes` reads as when a snapshot predates it.
@@ -54,7 +69,7 @@ pub fn no_span_reported() -> WireU64 {
 pub struct WorkspaceSnapshot {
     /// Native presentation order, independent of the retained runtime storage indices below.
     #[serde(default)]
-    pub windows: Vec<crate::wire::market_windows::MarketWindowSnapshot>,
+    pub windows: Vec<MarketWindowSnapshot>,
     #[serde(default)]
     pub focused_window_id: Option<WireU64>,
     pub active_tab_index: WireU64,
@@ -125,7 +140,7 @@ pub struct WorkspaceSnapshot {
     pub tabs: Vec<WorkspaceTab>,
     /// The layout strip: every layout, and which is active. Additive.
     #[serde(default)]
-    pub layouts: Vec<crate::wire::layout::LayoutTabSnapshot>,
+    pub layouts: Vec<LayoutTabSnapshot>,
     /// Every workspace and its colour, `Default` first, then by name.
     /// Additive; empty from a build that predates workspace colours.
     #[serde(default)]
@@ -222,7 +237,7 @@ pub struct WorkspaceTab {
     /// The canvas model: the preset the docked panes match and every pane's
     /// mode. Additive; absent from a build that predates it.
     #[serde(default)]
-    pub canvas: Option<crate::wire::canvas::CanvasView>,
+    pub canvas: Option<CanvasView>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -243,4 +258,158 @@ pub struct WorkspacePane {
 /// An answer from before `auto_save` reads as the opening default.
 const fn auto_save_default() -> bool {
     true
+}
+
+/// What a pane is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CanvasPaneKind {
+    Time,
+    Flow,
+}
+
+/// How a pane is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CanvasPaneMode {
+    Docked,
+    Minimized,
+    Maximized,
+    Floating,
+    OsWindow,
+}
+
+/// Which way a docked chart is resized.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CanvasDimension {
+    /// Along a split that lays charts left to right.
+    Width,
+    /// Along a split that lays charts top to bottom.
+    Height,
+}
+
+/// One pane of the canvas after the call.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CanvasPaneDto {
+    pub slot: u32,
+    pub kind: CanvasPaneKind,
+    pub mode: CanvasPaneMode,
+    /// A docked chart's share of the nearest split laying charts left to
+    /// right, to six places; absent when none holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_share: Option<CanonicalDecimal>,
+    /// The same along the nearest split laying them top to bottom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height_share: Option<CanonicalDecimal>,
+    /// A `minimized` chart a seam drag or a collapse call folded to a rail,
+    /// not to its menu strip; absent otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub railed: bool,
+}
+
+/// One tab's canvas as the workspace summary reads it: the readback every
+/// canvas edit reconciles against.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CanvasView {
+    /// The preset the docked panes match; absent for a custom arrangement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset_id: Option<String>,
+    /// Every pane, in slot order.
+    pub panes: Vec<CanvasPaneDto>,
+    /// Where each floating pane stands, in whole points: over the canvas, or
+    /// on `monitor` for one in its own window.
+    #[serde(default)]
+    pub floating: Vec<CanvasPlaceDto>,
+    /// Every seam between docked panes, as `canvas.seam.drag` addresses it:
+    /// the root split's first, then each child split's, depth first. One
+    /// fewer than the docked panes at most; none while a chart is maximized.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seams: Vec<CanvasSeamDto>,
+}
+
+/// One seam of the docked tree: what `canvas.seam.drag` takes as `path` and
+/// `index`, which way it moves, and the rail beside it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CanvasSeamDto {
+    /// The child indices from the root down to the split it divides; empty
+    /// for the root split.
+    #[schemars(length(max = 8))]
+    pub path: Vec<u32>,
+    /// It lies after child `index` of that split.
+    pub index: u32,
+    /// What a drag of it trades: the widths of charts side by side, or the
+    /// heights of charts stacked.
+    pub dimension: CanvasDimension,
+    /// Whether a drag moves it: false beside menu strips up to the split's
+    /// end.
+    pub resizable: bool,
+    /// The first chart of the rail folded right beside it, which dragging
+    /// the seam back reopens; absent with no rail there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rail_slot: Option<u32>,
+}
+
+/// A floating pane's place, rounded to whole points.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CanvasPlaceDto {
+    pub slot: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monitor: Option<String>,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+pub const MAX_DESKTOP_COORDINATE: i32 = 1_000_000;
+pub const MAX_WINDOW_SIZE: u32 = 32_768;
+
+/// Physical desktop pixels, including negative coordinates on secondary monitors.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PhysicalPlacement {
+    #[schemars(range(min = -1_000_000, max = 1_000_000))]
+    pub x_px: i32,
+    #[schemars(range(min = -1_000_000, max = 1_000_000))]
+    pub y_px: i32,
+    #[schemars(range(min = 1, max = 32768))]
+    pub width_px: u32,
+    #[schemars(range(min = 1, max = 32768))]
+    pub height_px: u32,
+}
+impl PhysicalPlacement {
+    pub fn validate(self) -> Result<Self, quantick_control::error::ControlError> {
+        if self.x_px.abs_diff(0) > MAX_DESKTOP_COORDINATE as u32
+            || self.y_px.abs_diff(0) > MAX_DESKTOP_COORDINATE as u32
+            || !(1..=MAX_WINDOW_SIZE).contains(&self.width_px)
+            || !(1..=MAX_WINDOW_SIZE).contains(&self.height_px)
+        {
+            return Err(quantick_control::error::ControlError::invalid_request(
+                "physical placement exceeds the desktop coordinate or size bounds",
+            ));
+        }
+        Ok(self)
+    }
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct NativeObservation {
+    /// Geometry is derived from the OS-fed native viewport, never from an accepted request.
+    pub source: String,
+    pub outer: Option<PhysicalPlacement>,
+    pub inner: Option<PhysicalPlacement>,
+    pub pixels_per_point: Option<CanonicalDecimal>,
+    pub focused: Option<bool>,
+    pub minimized: Option<bool>,
+    pub maximized: Option<bool>,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MarketWindowSnapshot {
+    pub window_id: WireU64,
+    #[schemars(length(max = 1024))]
+    pub ordered_tab_ids: Vec<WireU64>,
+    pub selected_tab_id: WireU64,
+    pub omitted_tabs: WireU64,
+    /// None until this native viewport has supplied an observation.
+    pub observed: Option<NativeObservation>,
 }

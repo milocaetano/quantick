@@ -2,11 +2,11 @@
 use super::{ArrangementHost, NativeWindows, QuantickApp, WindowId, present};
 use eframe::egui;
 use quantick_control::{error::ControlError, wire::WireU64};
-use quantick_control_handlers::native_window::NativeWindowHost;
+use quantick_control_handlers::market_windows::*;
 use quantick_control_handlers::wire::{
-    market_windows::*,
     native_window::{WindowInput, WindowState},
     scene::SceneSnapshot,
+    workspace::{MarketWindowSnapshot, NativeObservation, PhysicalPlacement},
 };
 use quantick_workspace::arrangement::{TabId, windows::WindowError};
 

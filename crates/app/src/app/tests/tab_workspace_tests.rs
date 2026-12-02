@@ -1110,7 +1110,7 @@ fn the_layout_snapshot_counts_what_the_focused_pane_shows() {
     );
 
     let answer = switch_by_script(&mut app, serde_json::json!({}));
-    let rows: Vec<quantick_control_handlers::wire::layout::LayoutTabSnapshot> =
+    let rows: Vec<quantick_control_handlers::wire::workspace::LayoutTabSnapshot> =
         serde_json::from_value(answer["layouts"].clone()).expect("the strip rows");
     let row = rows
         .iter()

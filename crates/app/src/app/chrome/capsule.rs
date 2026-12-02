@@ -3,7 +3,7 @@
 //! to the observer scene, and what their presses do.
 
 use eframe::egui;
-use quantick_control_handlers::wire::canvas::{
+use quantick_control_handlers::canvas::{
     LAYOUT_PICKER_CAPABILITY_ID, OPEN_WINDOW_MENU_CAPABILITY_ID, PICK_LAYOUT_CAPABILITY_ID,
 };
 use quantick_control_handlers::workspace_book::WORKSPACE_SAVE_TO_CAPABILITY_ID;
@@ -193,7 +193,7 @@ fn publish(
     }
     let add = &app.chrome.add_menu;
     if let Some(door) = add.door {
-        let capability = Some(quantick_control_handlers::wire::canvas::ADD_WIDGET_CAPABILITY_ID);
+        let capability = Some(quantick_control_handlers::canvas::ADD_WIDGET_CAPABILITY_ID);
         controls.push(control(
             "add_widget",
             "Add to canvas",
