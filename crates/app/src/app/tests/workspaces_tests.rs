@@ -522,25 +522,8 @@ fn switching_to_a_feed_with_a_declared_preset_applies_it_then() {
     // second must.
     let mut config = test_config();
     config.feeds.push(FeedConfig {
-        id: "mt".to_string(),
-        name: "MetaTrader 5".to_string(),
-        provider: ProviderKind::MetaTrader,
-        symbols: vec!["WINQ26".to_string()],
         bubble_preset: Some("live lane pie".to_string()),
-        symbol_bubble_presets: Default::default(),
-        asset_families: Vec::new(),
-        asset_aliases: Default::default(),
-        symbol_asset_modes: Default::default(),
-        symbol_widgets: Default::default(),
-        symbol_costs: Default::default(),
-        symbol_icons: Default::default(),
-        contract_rolls: Default::default(),
-        default_layout: None,
-        default_bars: None,
-        record_deals: false,
-        short_name: None,
-        sync: Default::default(),
-        idle_timeout_secs: 30,
+        ..FeedConfig::new("mt", "MetaTrader 5", ProviderKind::MetaTrader, &["WINQ26"])
     });
     let mut app = app_on(config, "binance", "TESTUSDT");
     let opened_with = app.active_tab().tape().active_preset_for_test().to_string();

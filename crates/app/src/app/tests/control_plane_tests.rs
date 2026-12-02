@@ -734,17 +734,9 @@ fn a_capability_that_rises_later_is_asked_again() {
     let (cmd_tx, mut cmd_rx) = mpsc::channel(16);
     let (caps_tx, caps_rx) = tokio::sync::watch::channel(FeedCapabilities {
         transport: true,
-        book_capture: false,
         history_paging: true,
-        history_boundary: None,
         traded_volume: true,
-        deal_counter: false,
-        ohlcv_history: false,
-        ohlcv_generation: 0,
-        ohlcv_daily_generation: 0,
-        ohlcv_aggressor_split: false,
-        native_candle_intervals: false,
-        order_routing: false,
+        ..FeedCapabilities::none()
     });
     let mut app = QuantickApp::new(
         test_config(),
@@ -823,17 +815,11 @@ fn a_new_candle_generation_is_asked_for_again_and_installed() {
     let (cmd_tx, mut cmd_rx) = mpsc::channel(16);
     let (caps_tx, caps_rx) = tokio::sync::watch::channel(FeedCapabilities {
         transport: true,
-        book_capture: false,
         history_paging: true,
-        history_boundary: None,
         traded_volume: true,
-        deal_counter: false,
         ohlcv_history: true,
         ohlcv_generation: 1,
-        ohlcv_daily_generation: 0,
-        ohlcv_aggressor_split: false,
-        native_candle_intervals: false,
-        order_routing: false,
+        ..FeedCapabilities::none()
     });
     let mut app = QuantickApp::new(
         test_config(),
