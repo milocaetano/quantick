@@ -9,9 +9,9 @@
 /// A frame slower than this (≈ 50 FPS) is flagged as a hitch.
 pub const SLOW_FRAME_MS: f32 = 20.0;
 
-// The tape's lag and staleness thresholds live with the tape cell they
-// colour, in `quantick_feed::timing`.
-pub use quantick_feed::timing::{HIGH_LAG_MS, STALE_TAPE_MS};
+// The tape's lag threshold lives with the tape cell it colours, in
+// `quantick_feed::timing`, beside the staleness one.
+pub use quantick_feed::timing::HIGH_LAG_MS;
 
 // The rolling frame window is pure math, so it lives headless beside the
 // input probe that paces a stress run; re-exported so callers keep its name.

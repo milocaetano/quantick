@@ -64,7 +64,7 @@ fn a_quiet_tape_reads_as_stale_while_arrival_stays_frozen() {
         .active_tab()
         .tape_age_at(trade.timestamp_ms + 500)
         .expect("a live tape has an age");
-    assert!(age < metrics::STALE_TAPE_MS);
+    assert!(age < quantick_feed::timing::STALE_TAPE_MS);
     assert_eq!(
         statusbar::tape_text(
             None,
@@ -80,7 +80,7 @@ fn a_quiet_tape_reads_as_stale_while_arrival_stays_frozen() {
         .active_tab()
         .tape_age_at(trade.timestamp_ms + 60_000)
         .expect("still a tape, just an old one");
-    assert!(age > metrics::STALE_TAPE_MS, "{age} ms");
+    assert!(age > quantick_feed::timing::STALE_TAPE_MS, "{age} ms");
     assert_eq!(
         app.active_tab().link.trade_arrival_ms(),
         Some(42),
