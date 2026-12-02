@@ -6,7 +6,6 @@
 //! family refuses to render them into a string first: an agent that has to
 //! parse "line 4, column 12: …" back out of prose cannot fix its own script
 //! reliably.
-use crate::annotate::AnnotateAccess;
 use crate::call::parse;
 use crate::indicator_host::IndicatorControlHost;
 use crate::tabs::JournalAccess;
@@ -29,7 +28,7 @@ use serde_json::{Value, json};
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
     H: IndicatorControlHost + ?Sized,
-    A: JournalAccess + AnnotateAccess,
+    A: JournalAccess,
 {
     registry.register(
         spec_descriptor::<AttachInput, AttachResult>(&ATTACH),
@@ -49,7 +48,7 @@ fn attach<H, A>(
 ) -> Result<Value, ControlError>
 where
     H: IndicatorControlHost + ?Sized,
-    A: JournalAccess + AnnotateAccess,
+    A: JournalAccess,
 {
     let input: AttachInput = parse(input)?;
     // Compile before touching the chart: the diagnostics are the point of
@@ -88,7 +87,7 @@ fn detach<H, A>(
 ) -> Result<Value, ControlError>
 where
     H: IndicatorControlHost + ?Sized,
-    A: JournalAccess + AnnotateAccess,
+    A: JournalAccess,
 {
     let input: DetachInput = parse(input)?;
     let detached = host

@@ -13,37 +13,44 @@
 //! pane it names, every anchor resolved before anything is placed, the
 //! intent folded into that pane's marks, the journal entry and the answer.
 //! The window lends its tabs and panes through [`AnnotatePort`] and
-//! [`AnnotatedPane`], and the replayed author through [`AnnotateAccess`].
+//! [`AnnotatedPane`], and the replayed author through [`JournalAccess`].
 //!
 //! Rate class: a human or an agent placing a mark. Never per trade, never
 //! per frame.
 
-use crate::call::{answer, parse};
+use crate::JournalAccess;
+use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
 use quantick_chart_interaction::{
     annotation::{self as resolver, InputAnchor, Refusal, Series, horizontal_level_anchors},
     quick_range::{Owner, PlaceRequest, RangeContext},
 };
 use quantick_control::{
     annotation::{
-        ANNOTATE_MODULE_ID, ANNOTATION_CREATED_EVENT_KIND, ANNOTATION_PRICE_DECIMALS,
-        ANNOTATION_REMOVED_EVENT_KIND, ARROW_CAPABILITY_ID, ARROW_TOOL_ID, AnnotationBand,
-        AnnotationInput, AnnotationResult, AnnotationTarget, ChartAnnotationAnchor,
-        ChartAnnotationInput, ChartAnnotationResult, ChartAnnotationSetResult, ChartReference,
-        FIB_PROJECTION_CAPABILITY_ID, FIB_RETRACEMENT_CAPABILITY_ID, HORIZONTAL_LINE_TOOL_ID,
-        LABEL_CAPABILITY_ID, LABEL_TOOL_ID, LONG_POSITION_TOOL_ID, PARALLEL_CHANNEL_TOOL_ID,
-        PROFILE_CAPABILITY_ID, PROFILE_CAPABILITY_VERSION, PositionLeg, PositionPlanResult,
-        RemoveInput, RemoveResult, ResolvedAnchor, SHORT_POSITION_TOOL_ID, TREND_LINE_TOOL_ID,
-        ZONE_CAPABILITY_ID, ZONE_TOOL_ID, annotation_descriptor, canonical_bar_position,
-        chart_descriptor, fib_descriptor, horizontal_levels_descriptor, parse_price,
-        position_descriptors, remove_descriptor, shape_descriptors,
+        ANNOTATE_CHART_PERMISSION_ID, ANNOTATE_MODULE_ID, ANNOTATION_CREATED_EVENT_KIND,
+        ANNOTATION_PRICE_DECIMALS, ANNOTATION_REMOVED_EVENT_KIND, ARROW_CAPABILITY_ID,
+        ARROW_TOOL_ID, AnnotationBand, AnnotationInput, AnnotationResult, AnnotationTarget,
+        ChartAnnotationAnchor, ChartAnnotationInput, ChartAnnotationResult,
+        ChartAnnotationSetResult, ChartReference, FIB_CAPABILITY_VERSION,
+        FIB_PROJECTION_CAPABILITY_ID, FIB_RETRACEMENT_CAPABILITY_ID,
+        HORIZONTAL_LEVELS_CAPABILITY_ID, HORIZONTAL_LEVELS_CAPABILITY_VERSION,
+        HORIZONTAL_LINE_TOOL_ID, LABEL_CAPABILITY_ID, LABEL_TOOL_ID, LONG_POSITION_CAPABILITY_ID,
+        LONG_POSITION_TOOL_ID, PARALLEL_CHANNEL_CAPABILITY_ID, PARALLEL_CHANNEL_CAPABILITY_VERSION,
+        PARALLEL_CHANNEL_TOOL_ID, POSITION_CAPABILITY_VERSION, PROFILE_CAPABILITY_ID,
+        PROFILE_CAPABILITY_VERSION, PositionLeg, PositionPlanResult, RECTANGLE_CAPABILITY_ID,
+        RECTANGLE_CAPABILITY_VERSION, REMOVE_CAPABILITY_ID, RemoveInput, RemoveResult,
+        ResolvedAnchor, SHORT_POSITION_CAPABILITY_ID, SHORT_POSITION_TOOL_ID,
+        TREND_LINE_CAPABILITY_ID, TREND_LINE_CAPABILITY_VERSION, TREND_LINE_TOOL_ID,
+        ZONE_CAPABILITY_ID, ZONE_TOOL_ID, canonical_bar_position, parse_price,
     },
     error::{ControlError, codes},
-    registry::RegistryError,
+    registry::{IdempotencyPolicy, RegistryError},
     wire::{ActorContext, ActorKind, WireU64},
 };
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::{
+    ANNOTATE_EFFECT_ID, ANNOTATE_PERMISSION_ID, DURABLE, Posture, Spec,
+};
 use quantick_control_host::{
-    actions::ActionHandler,
     admission::known_error,
     journal::NewEvent,
     wire::{
@@ -146,101 +153,257 @@ pub trait AnnotatePort: TabDirectory {
     fn pane_mut(&mut self, index: usize, side: PaneSide) -> &mut dyn AnnotatedPane;
 }
 
-/// What an annotation needs of the control access it runs in.
-pub trait AnnotateAccess {
-    /// The actor a replayed run recorded, when this call replays one: a
-    /// rerun reproduces its authorship instead of stamping everything as the
-    /// automation replaying it.
-    fn recorded_actor(&self) -> Option<(ActorKind, &str)>;
-    /// Journal one event, stamped by the access's own clock.
-    fn record_event(&mut self, event: NewEvent);
+/// An annotation adds one object and edits nothing, behind the annotate
+/// grant and its chart scope.
+const ANNOTATE: Posture = Posture {
+    effect: ANNOTATE_EFFECT_ID,
+    idempotency: IdempotencyPolicy::Forbidden,
+    ..DURABLE
+};
+
+/// A placement: what an annotation call publishes besides its shapes.
+const fn placing(id: &'static str, title: &'static str, description: &'static str) -> CallSpec {
+    CallSpec::traced(Spec {
+        id,
+        module: ANNOTATE_MODULE_ID,
+        title,
+        description,
+        permissions: &[ANNOTATE_PERMISSION_ID, ANNOTATE_CHART_PERMISSION_ID],
+        // An annotation adds an object and overwrites none, so a stale caller
+        // can only place the wrong thing — visible, attributed, and removed
+        // in one action.
+        stale_input_safety: Some(
+            "An annotation adds one object and edits nothing; a stale caller places an object that is visibly attributed and removed in one action.",
+        ),
+        posture: ANNOTATE,
+        pagination: None,
+    })
 }
+
+/// The v1 placements on market-time anchors, by index into [`PLACE`].
+pub struct Place<const N: usize>;
+
+/// Each v1 placement's spec and drawing tool.
+const PLACE: [(CallSpec, &str); 4] = [
+    (
+        placing(
+            LABEL_CAPABILITY_ID,
+            "Place a label",
+            "Places an anchored note at one chart coordinate, attributed to its author and removable in one action.",
+        ),
+        LABEL_TOOL_ID,
+    ),
+    (
+        placing(
+            ARROW_CAPABILITY_ID,
+            "Place an arrow",
+            "Draws an arrow between two chart coordinates, attributed to its author and removable in one action.",
+        ),
+        ARROW_TOOL_ID,
+    ),
+    (
+        placing(
+            ZONE_CAPABILITY_ID,
+            "Place a zone",
+            "Draws a rectangular region between two chart coordinates, attributed to its author and removable in one action.",
+        ),
+        ZONE_TOOL_ID,
+    ),
+    (
+        placing(
+            PROFILE_CAPABILITY_ID,
+            "Place a fixed-range volume profile",
+            "Folds traded volume over the market-time range between two chart coordinates and places the result as an attributed drawing.",
+        ),
+        PROFILE_TOOL_ID,
+    ),
+];
+
+/// The placements on chart anchors, future space included, by index into
+/// [`CHART`].
+pub struct Chart<const N: usize>;
+
+/// Each chart-anchor placement's spec, drawing tool and version.
+const CHART: [(CallSpec, &str, u32); 8] = [
+    (
+        placing(
+            PROFILE_CAPABILITY_ID,
+            "Place a fixed-range volume profile",
+            "Folds traded volume over a chart range, including projected space beyond the latest bar.",
+        ),
+        PROFILE_TOOL_ID,
+        PROFILE_CAPABILITY_VERSION,
+    ),
+    (
+        placing(
+            FIB_RETRACEMENT_CAPABILITY_ID,
+            "Place a Fibonacci retracement",
+            "Draws retracement levels over one move between two chart coordinates.",
+        ),
+        "fib-retracement",
+        FIB_CAPABILITY_VERSION,
+    ),
+    (
+        placing(
+            FIB_PROJECTION_CAPABILITY_ID,
+            "Place a Fibonacci projection",
+            "Projects one measured move forward from its second chart coordinate; a legacy third coordinate is the projection origin.",
+        ),
+        "fib-extension",
+        FIB_CAPABILITY_VERSION,
+    ),
+    (
+        placing(
+            RECTANGLE_CAPABILITY_ID,
+            "Place a rectangle",
+            "Draws a rectangle on two chart coordinates, including projected space beyond the latest bar.",
+        ),
+        ZONE_TOOL_ID,
+        RECTANGLE_CAPABILITY_VERSION,
+    ),
+    (
+        placing(
+            TREND_LINE_CAPABILITY_ID,
+            "Place a trend line",
+            "Draws a trend line between two chart coordinates.",
+        ),
+        TREND_LINE_TOOL_ID,
+        TREND_LINE_CAPABILITY_VERSION,
+    ),
+    (
+        placing(
+            PARALLEL_CHANNEL_CAPABILITY_ID,
+            "Place a parallel channel",
+            "Draws a channel whose base joins the first two chart coordinates and whose width reaches the third.",
+        ),
+        PARALLEL_CHANNEL_TOOL_ID,
+        PARALLEL_CHANNEL_CAPABILITY_VERSION,
+    ),
+    (
+        placing(
+            LONG_POSITION_CAPABILITY_ID,
+            "Place a long position plan",
+            "Draws a long plan: the first chart coordinate is the entry, the second the stop below it or the target above it; the other leg is projected by the default risk/reward (risk 1 : reward N, 1:1 out of the box). A drawing, never an order.",
+        ),
+        LONG_POSITION_TOOL_ID,
+        POSITION_CAPABILITY_VERSION,
+    ),
+    (
+        placing(
+            SHORT_POSITION_CAPABILITY_ID,
+            "Place a short position plan",
+            "Draws a short plan: the first chart coordinate is the entry, the second the stop above it or the target below it; the other leg is projected by the default risk/reward (risk 1 : reward N, 1:1 out of the box). A drawing, never an order.",
+        ),
+        SHORT_POSITION_TOOL_ID,
+        POSITION_CAPABILITY_VERSION,
+    ),
+];
+
+/// Two chart anchors in, one horizontal line per distinct price out.
+pub struct HorizontalLevels;
 
 /// Dock the annotate tier's actions.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
     H: AnnotatePort + ?Sized,
-    A: AnnotateAccess,
+    A: JournalAccess,
 {
-    registry.register(
-        annotation_descriptor(
-            LABEL_CAPABILITY_ID,
-            "Place a label",
-            "Places an anchored note at one chart coordinate, attributed to its author and removable in one action.",
-        ),
-        |app, access, actor, input| place(app, access, actor, input, LABEL_TOOL_ID),
-    )?;
-    registry.register(
-        annotation_descriptor(
-            ARROW_CAPABILITY_ID,
-            "Place an arrow",
-            "Draws an arrow between two chart coordinates, attributed to its author and removable in one action.",
-        ),
-        |app, access, actor, input| place(app, access, actor, input, ARROW_TOOL_ID),
-    )?;
-    registry.register(
-        annotation_descriptor(
-            ZONE_CAPABILITY_ID,
-            "Place a zone",
-            "Draws a rectangular region between two chart coordinates, attributed to its author and removable in one action.",
-        ),
-        |app, access, actor, input| place(app, access, actor, input, ZONE_TOOL_ID),
-    )?;
-    registry.register(
-        annotation_descriptor(
-            PROFILE_CAPABILITY_ID,
-            "Place a fixed-range volume profile",
-            "Folds traded volume over the market-time range between two chart coordinates and places the result as an attributed drawing.",
-        ),
-        |app, access, actor, input| place(app, access, actor, input, PROFILE_TOOL_ID),
-    )?;
-    registry.register(
-        chart_descriptor(
-            PROFILE_CAPABILITY_ID,
-            PROFILE_CAPABILITY_VERSION,
-            "Place a fixed-range volume profile",
-            "Folds traded volume over a chart range, including projected space beyond the latest bar.",
-        ),
-        |app, access, actor, input| place_chart(app, access, actor, input, PROFILE_TOOL_ID),
-    )?;
-    registry.register(
-        fib_descriptor(
-            FIB_RETRACEMENT_CAPABILITY_ID,
-            "Place a Fibonacci retracement",
-            "Draws retracement levels over one move between two chart coordinates.",
-        ),
-        |app, access, actor, input| place_chart(app, access, actor, input, "fib-retracement"),
-    )?;
-    registry.register(
-        fib_descriptor(
-            FIB_PROJECTION_CAPABILITY_ID,
-            "Place a Fibonacci projection",
-            "Projects one measured move forward from its second chart coordinate; a legacy third coordinate is the projection origin.",
-        ),
-        |app, access, actor, input| place_chart(app, access, actor, input, "fib-extension"),
-    )?;
-    // In `shape_descriptors` order: rectangle, trend line, parallel channel.
-    let shapes: [ActionHandler<H, A>; 3] = [
-        |app, access, actor, input| place_chart(app, access, actor, input, ZONE_TOOL_ID),
-        |app, access, actor, input| place_chart(app, access, actor, input, TREND_LINE_TOOL_ID),
-        |app, access, actor, input| {
-            place_chart(app, access, actor, input, PARALLEL_CHANNEL_TOOL_ID)
-        },
-    ];
-    for (descriptor, handler) in shape_descriptors().into_iter().zip(shapes) {
-        registry.register(descriptor, handler)?;
+    dock_call::<Place<0>, _, _>(registry)?;
+    dock_call::<Place<1>, _, _>(registry)?;
+    dock_call::<Place<2>, _, _>(registry)?;
+    dock_call::<Place<3>, _, _>(registry)?;
+    chart::<0, H, A>(registry)?;
+    chart::<1, H, A>(registry)?;
+    chart::<2, H, A>(registry)?;
+    chart::<3, H, A>(registry)?;
+    chart::<4, H, A>(registry)?;
+    chart::<5, H, A>(registry)?;
+    chart::<6, H, A>(registry)?;
+    chart::<7, H, A>(registry)?;
+    dock_call_with::<HorizontalLevels, _, _>(registry, |descriptor| {
+        descriptor.version = HORIZONTAL_LEVELS_CAPABILITY_VERSION;
+    })?;
+    dock_call::<RemoveInput, _, _>(registry)
+}
+
+/// Dock [`Chart<N>`] at the version its shape publishes.
+fn chart<const N: usize, H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
+where
+    H: AnnotatePort + ?Sized,
+    A: JournalAccess,
+{
+    dock_call_with::<Chart<N>, H, A>(registry, |descriptor| descriptor.version = CHART[N].2)
+}
+
+impl<H: AnnotatePort + ?Sized, const N: usize> Call<H> for Place<N> {
+    type Input = AnnotationInput;
+    type Answer = AnnotationResult;
+    const SPEC: CallSpec = PLACE[N].0;
+
+    fn run<A: JournalAccess>(
+        input: AnnotationInput,
+        app: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<AnnotationResult, ControlError> {
+        place(app, cx.access, cx.actor, input, PLACE[N].1)
     }
-    // In `position_descriptors` order: long, short.
-    let positions: [ActionHandler<H, A>; 2] = [
-        |app, access, actor, input| place_chart(app, access, actor, input, LONG_POSITION_TOOL_ID),
-        |app, access, actor, input| place_chart(app, access, actor, input, SHORT_POSITION_TOOL_ID),
-    ];
-    for (descriptor, handler) in position_descriptors().into_iter().zip(positions) {
-        registry.register(descriptor, handler)?;
+}
+
+impl<H: AnnotatePort + ?Sized, const N: usize> Call<H> for Chart<N> {
+    type Input = ChartAnnotationInput;
+    type Answer = ChartAnnotationResult;
+    const SPEC: CallSpec = CHART[N].0;
+
+    fn run<A: JournalAccess>(
+        input: ChartAnnotationInput,
+        app: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<ChartAnnotationResult, ControlError> {
+        place_chart(app, cx.access, cx.actor, input, CHART[N].1)
     }
-    registry.register(horizontal_levels_descriptor(), place_horizontal_levels)?;
-    registry.register(remove_descriptor(), remove)?;
-    Ok(())
+}
+
+impl<H: AnnotatePort + ?Sized> Call<H> for HorizontalLevels {
+    type Input = ChartAnnotationInput;
+    type Answer = ChartAnnotationSetResult;
+    const SPEC: CallSpec = placing(
+        HORIZONTAL_LEVELS_CAPABILITY_ID,
+        "Place horizontal levels",
+        "Draws a horizontal line at the top and at the bottom price of two chart coordinates; one line when both prices are equal.",
+    );
+
+    fn run<A: JournalAccess>(
+        input: ChartAnnotationInput,
+        app: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<ChartAnnotationSetResult, ControlError> {
+        place_horizontal_levels(app, cx.access, cx.actor, input)
+    }
+}
+
+impl<H: AnnotatePort + ?Sized> Call<H> for RemoveInput {
+    type Input = Self;
+    type Answer = RemoveResult;
+    const SPEC: CallSpec = CallSpec::traced(Spec {
+        id: REMOVE_CAPABILITY_ID,
+        module: ANNOTATE_MODULE_ID,
+        title: "Remove an annotation",
+        description: "Removes one object placed by an operator other than the trader. An object the trader drew by hand is never removable through this tier.",
+        permissions: &[ANNOTATE_PERMISSION_ID, ANNOTATE_CHART_PERMISSION_ID],
+        stale_input_safety: Some(
+            "Removing an already-removed annotation reports that it was not there; no other object can be reached.",
+        ),
+        posture: ANNOTATE,
+        pagination: None,
+    });
+
+    fn run<A: JournalAccess>(
+        input: RemoveInput,
+        app: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<RemoveResult, ControlError> {
+        remove(app, cx.access, cx.actor, input)
+    }
 }
 
 /// The fixed-range volume profile's tool id.
@@ -249,14 +412,13 @@ const PROFILE_TOOL_ID: &str = quantick_drawings::frvp::TOOL_ID;
 /// The v1 placement path: resolve the target pane, resolve every anchor's
 /// market time against that pane's series, then fold the placement through
 /// the drawings' update exactly as a click places.
-fn place<H: AnnotatePort + ?Sized, A: AnnotateAccess>(
+fn place<H: AnnotatePort + ?Sized, A: JournalAccess>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
-    input: &Value,
+    input: AnnotationInput,
     tool_id: &str,
-) -> Result<Value, ControlError> {
-    let input: AnnotationInput = parse(input)?;
+) -> Result<AnnotationResult, ControlError> {
     let tool = registered_tool(tool_id)?;
     let required = tool.required_points();
     if input.anchors.len() != required {
@@ -327,19 +489,18 @@ fn place<H: AnnotatePort + ?Sized, A: AnnotateAccess>(
         label,
     };
     journal(access, actor, ANNOTATION_CREATED_EVENT_KIND, &result)?;
-    answer(&result)
+    Ok(result)
 }
 
 /// The v2 placement path: anchors in chart coordinates, future space
 /// included, validated completely before the placement is folded in.
-fn place_chart<H: AnnotatePort + ?Sized, A: AnnotateAccess>(
+fn place_chart<H: AnnotatePort + ?Sized, A: JournalAccess>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
-    input: &Value,
+    input: ChartAnnotationInput,
     tool_id: &str,
-) -> Result<Value, ControlError> {
-    let input: ChartAnnotationInput = parse(input)?;
+) -> Result<ChartAnnotationResult, ControlError> {
     let tool = registered_tool(tool_id)?;
     // A count the tool still accepts (a legacy three-anchor projection) is
     // placed as given; anything else is refused against the current count.
@@ -385,20 +546,19 @@ fn place_chart<H: AnnotatePort + ?Sized, A: AnnotateAccess>(
         ..chart_result(placed, target, tool, &anchors, actor)
     };
     journal(access, actor, ANNOTATION_CREATED_EVENT_KIND, &result)?;
-    answer(&result)
+    Ok(result)
 }
 
 /// One horizontal line per distinct price of the two anchors, each anchored
 /// at the earlier bar. Every coordinate resolves before anything is placed,
 /// the lines go on all or none, and each line is journaled as its own
 /// created object, exactly as a single-shape create journals one.
-fn place_horizontal_levels<H: AnnotatePort + ?Sized, A: AnnotateAccess>(
+fn place_horizontal_levels<H: AnnotatePort + ?Sized, A: JournalAccess>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: ChartAnnotationInput = parse(input)?;
+    input: ChartAnnotationInput,
+) -> Result<ChartAnnotationSetResult, ControlError> {
     let tool = registered_tool(HORIZONTAL_LINE_TOOL_ID)?;
     let (tab_id, side) = resolve_target(app, input.target.as_ref())?;
     let author = annotation_author(access, actor);
@@ -438,19 +598,18 @@ fn place_horizontal_levels<H: AnnotatePort + ?Sized, A: AnnotateAccess>(
     for annotation in &annotations {
         journal(access, actor, ANNOTATION_CREATED_EVENT_KIND, annotation)?;
     }
-    answer(&ChartAnnotationSetResult { annotations })
+    Ok(ChartAnnotationSetResult { annotations })
 }
 
 /// Remove one annotation — and only an annotation. An object the trader drew
 /// stays where it is, whatever id was asked for (plan §2.6: this tier cannot
 /// discard work done by hand).
-fn remove<H: AnnotatePort + ?Sized, A: AnnotateAccess>(
+fn remove<H: AnnotatePort + ?Sized, A: JournalAccess>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: RemoveInput = parse(input)?;
+    input: RemoveInput,
+) -> Result<RemoveResult, ControlError> {
     let id = DrawingId(input.annotation_id.get());
     let mut found = None;
     'tabs: for index in 0..app.tab_count() {
@@ -472,7 +631,7 @@ fn remove<H: AnnotatePort + ?Sized, A: AnnotateAccess>(
         }
     }
     let Some((index, pane_id)) = found else {
-        return answer(&RemoveResult {
+        return Ok(RemoveResult {
             annotation_id: input.annotation_id,
             tab_id: WireU64::new(0),
             pane_id: WireU64::new(0),
@@ -486,7 +645,7 @@ fn remove<H: AnnotatePort + ?Sized, A: AnnotateAccess>(
         removed: true,
     };
     journal(access, actor, ANNOTATION_REMOVED_EVENT_KIND, &result)?;
-    answer(&result)
+    Ok(result)
 }
 
 /// Serialize a quick-range gesture's exact operation as the input of the
@@ -705,7 +864,7 @@ fn chart_result(
     }
 }
 
-fn journal<A: AnnotateAccess, T: Serialize>(
+fn journal<A: JournalAccess, T: Serialize>(
     access: &mut A,
     actor: &ActorContext,
     kind: &str,
@@ -784,7 +943,7 @@ fn target_pane<H: AnnotatePort + ?Sized>(
     Ok(pane)
 }
 
-fn annotation_author<A: AnnotateAccess>(access: &A, actor: &ActorContext) -> Option<DrawingAuthor> {
+fn annotation_author<A: JournalAccess>(access: &A, actor: &ActorContext) -> Option<DrawingAuthor> {
     // A replay attributes to whoever the recorded run named.
     let (kind, client) = access
         .recorded_actor()

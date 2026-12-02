@@ -36,6 +36,28 @@ pub struct CallSpec {
     pub replay: ReplayTrace,
 }
 
+impl CallSpec {
+    /// A call a replay's trace records, journaling nothing of its own.
+    #[must_use]
+    pub const fn traced(spec: Spec) -> Self {
+        Self {
+            spec,
+            event: None,
+            replay: ReplayTrace::Recorded,
+        }
+    }
+
+    /// A call outside every replay, journaling nothing of its own.
+    #[must_use]
+    pub const fn untraced(spec: Spec) -> Self {
+        Self {
+            spec,
+            event: None,
+            replay: ReplayTrace::Excluded,
+        }
+    }
+}
+
 /// What a running call may reach besides its host: who asked and the
 /// journal.
 pub struct CallCx<'a, A> {

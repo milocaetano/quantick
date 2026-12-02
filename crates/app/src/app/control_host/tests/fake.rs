@@ -171,7 +171,7 @@ impl quantick_control_handlers::strategy_describe::StrategyDescribeHost for Fake
     }
 }
 
-impl quantick_control_handlers::native_window::NativeWindowHost for FakeWindow {}
+impl quantick_control_handlers::market_windows::NativeWindowHost for FakeWindow {}
 impl quantick_control_handlers::home_tab::HomeTabHost for FakeWindow {}
 impl quantick_control_handlers::market_palette::MarketPaletteOwners for FakeWindow {}
 impl quantick_control_handlers::widgets::WidgetHost for FakeWindow {}

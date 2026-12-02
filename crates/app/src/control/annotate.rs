@@ -3,14 +3,11 @@
 //! look a fresh object opens with, and each pane's series and marks. What a
 //! call parses, resolves, places, refuses and answers is decided there.
 
-use quantick_control::wire::ActorKind;
 pub(crate) use quantick_control_handlers::annotate::annotated_side;
 use quantick_control_handlers::annotate::{
-    AnnotateAccess, AnnotatePort, AnnotatedPane, PaneSide as AnnotatedSide, pane_side,
+    AnnotatePort, AnnotatedPane, PaneSide as AnnotatedSide, pane_side,
 };
-use quantick_control_host::journal::NewEvent;
 
-use super::gateway::ControlAccess;
 use crate::{
     app::control_host::ControlPort,
     drawings::{self, DrawingTool, Drawings, NewDrawing},
@@ -82,16 +79,6 @@ impl AnnotatedPane for ChartPane {
     fn sweep_orphans(&mut self) {}
     fn band_refusal(&self, band: &drawings::DrawingBand) -> Option<&'static str> {
         ChartPane::band_refusal(self, band)
-    }
-}
-
-impl AnnotateAccess for ControlAccess {
-    fn recorded_actor(&self) -> Option<(ActorKind, &str)> {
-        self.recorded_author()
-            .map(|recorded| (recorded.actor_kind, recorded.client_name.as_str()))
-    }
-    fn record_event(&mut self, event: NewEvent) {
-        self.append_event(event);
     }
 }
 

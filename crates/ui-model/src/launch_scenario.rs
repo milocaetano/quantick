@@ -3,10 +3,10 @@
 //! the persisted layout and layer changes precede the saved-layer snapshot.
 use crate::remove_chart::Intent as ChartMenu;
 use quantick_control_handlers::wire::{
-    desk,
     launch_calls::{self, LaunchCall},
-    launch_values as values, layout,
+    launch_values as values,
 };
+use quantick_control_handlers::{desk, layout};
 use quantick_layers::ChartLayer;
 use quantick_orderflow::LaneWindow;
 use quantick_paper::report::{

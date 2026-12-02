@@ -1,5 +1,6 @@
 //! Validated note editing and style-only repetition through the drawing store.
-use crate::annotate::{AnnotateAccess, AnnotatePort, AnnotatedPane};
+use crate::JournalAccess;
+use crate::annotate::{AnnotatePort, AnnotatedPane};
 use crate::call::parse;
 pub use crate::wire::drawing_text::*;
 use quantick_control::{
@@ -20,7 +21,7 @@ use serde_json::Value;
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
     H: AnnotatePort + ?Sized,
-    A: AnnotateAccess,
+    A: JournalAccess,
 {
     registry.register(
         spec_descriptor::<SetInput, TextResult>(&TEXT_SET),
@@ -63,7 +64,7 @@ fn pane<'a, H: AnnotatePort + ?Sized>(
     Ok(host.pane_mut(index, side))
 }
 
-fn answer<A: AnnotateAccess>(
+fn answer<A: JournalAccess>(
     access: &mut A,
     actor: &ActorContext,
     event: &str,

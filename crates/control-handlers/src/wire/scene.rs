@@ -321,7 +321,7 @@ pub fn pane_header_controls(
         capability_id: Some(capability_id.to_owned()),
     };
     [
-        control("bars", "", crate::wire::layout::BAR_SPEC_CAPABILITY_ID),
+        control("bars", "", crate::wire::workspace::BAR_SPEC_CAPABILITY_ID),
         control(
             "indicators",
             " (focus this pane first)",

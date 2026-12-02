@@ -1,6 +1,6 @@
 //! The real gateway exercises authority, strict targets and keyed window operations.
 use super::*;
-use quantick_control_handlers::native_window::NativeWindowHost;
+use quantick_control_handlers::market_windows::NativeWindowHost;
 
 #[test]
 fn market_window_operations_validate_authority_preserve_identity_and_replay_safely() {

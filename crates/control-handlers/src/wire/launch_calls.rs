@@ -6,7 +6,7 @@ use quantick_control::wire::{CanonicalDecimal, WireU64};
 use quantick_layers::ChartLayer;
 use serde_json::{Value, json};
 
-use crate::wire::{layers, layout, price_axis};
+use crate::wire::{layers, price_axis, workspace};
 
 /// A registered capability and the input a launch runs it with.
 pub type LaunchCall = (&'static str, Value);
@@ -65,9 +65,9 @@ pub fn layer(layer: ChartLayer, visible: bool, tab_id: u64, pane_id: u64) -> Opt
 #[must_use]
 pub fn layout_tab(name: &str, known: bool) -> LaunchCall {
     let id = if known {
-        layout::TAB_SWITCH_CAPABILITY_ID
+        workspace::TAB_SWITCH_CAPABILITY_ID
     } else {
-        layout::TAB_CREATE_CAPABILITY_ID
+        workspace::TAB_CREATE_CAPABILITY_ID
     };
     (id, json!({ "name": name }))
 }

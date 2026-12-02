@@ -86,4 +86,8 @@ impl JournalAccess for ControlAccess {
     fn now_unix_ms(&self) -> i64 {
         crate::metrics::wall_clock_ms()
     }
+    fn recorded_actor(&self) -> Option<(quantick_control::wire::ActorKind, &str)> {
+        self.recorded_author()
+            .map(|recorded| (recorded.actor_kind, recorded.client_name.as_str()))
+    }
 }
