@@ -143,6 +143,11 @@ pub(crate) trait GatewayPort {
     fn workspace(&self) -> &WorkspaceRuntime;
     /// The desk, book, layout, paper and route owners, lent for one act.
     fn workspace_calls(&mut self) -> WorkspaceCalls<'_>;
+    /// Tabs and panes, changed: the tab or pane an action targets, built by
+    /// the owners [`Self::workspace_calls`] lends.
+    fn tabs_mut(&mut self) -> TabsMut<'_> {
+        self.workspace_calls().tabs_mut()
+    }
 
     /// Invoke one registered control action from inside the application,
     /// attributed to the human at this window (or to automation when a

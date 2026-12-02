@@ -29,7 +29,6 @@ impl OrderflowSettingsPort for dyn ControlPort {
         let index = tab_index(self, tab_id)?;
         let lights_offered = self.appearance().has_lit_flow();
         let (tab, folds) = self
-            .workspace_calls()
             .tabs_mut()
             .tab_with_panel_folds(index)
             .ok_or_else(|| ControlError::invalid_request("the tab closed while the call ran"))?;

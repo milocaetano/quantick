@@ -6,7 +6,7 @@ use crate::app::control_host::ControlPort;
 
 impl MarketTabHost for dyn ControlPort {
     fn market_tab_mut(&mut self, index: usize) -> Option<LentTab<'_>> {
-        self.workspace_calls().tabs_mut().lend_tab(index)
+        self.tabs_mut().lend_tab(index)
     }
     fn drawing_gesture_on(&self, feed_id: &str, from: &str, to: &str) -> bool {
         self.workspace()

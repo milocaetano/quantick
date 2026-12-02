@@ -1,3 +1,3 @@
 # Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-QuantickApp -9
-!budget -9
+QuantickApp -14
+!budget -14

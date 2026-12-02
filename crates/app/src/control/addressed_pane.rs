@@ -25,7 +25,7 @@ pub(super) fn pane<P: TabsPort + GatewayPort + ?Sized>(
     pane_id: WireU64,
 ) -> Result<&mut ChartPane, ControlError> {
     let index = tab_index(app.tab_reads().tabs(), Some(tab_id))?;
-    let tab = app.workspace_calls().tabs_mut().tab_at_mut(index);
+    let tab = app.tabs_mut().tab_at_mut(index);
     tab.ok_or_else(|| invalid("the tab closed while the call ran"))?
         .panes_mut()
         .find(|pane| pane.id == pane_id.get())
