@@ -46,6 +46,13 @@ impl RouteWindow {
     }
 }
 
+impl crate::lend::WorkspaceLender for RouteWindow {
+    type Calls<'a> = &'a mut Self;
+    fn calls(&mut self) -> &mut Self {
+        self
+    }
+}
+
 impl PaperOwner for RouteWindow {
     fn active_desk(&self) -> Option<&dyn TradeDesk> {
         None
@@ -232,6 +239,13 @@ impl quantick_paper::route::RouteHost for NoTabs {
 
 /// A window that answers only `route_call`: the three calls go through it.
 struct SessionWindow(quantick_paper::route::BrokerSession);
+
+impl crate::lend::WorkspaceLender for SessionWindow {
+    type Calls<'a> = &'a mut Self;
+    fn calls(&mut self) -> &mut Self {
+        self
+    }
+}
 
 impl PaperOwner for SessionWindow {
     fn active_desk(&self) -> Option<&dyn TradeDesk> {

@@ -20,6 +20,7 @@ use quantick_paper::report::session_edit::{
 use quantick_session::paper::SharedSettings;
 
 use super::arrangement_host::ArrangementHost;
+use super::workspace_calls::WorkspaceCalls;
 use crate::paper_trading::PaperTrading;
 use crate::workspace_store::WorkspaceStore;
 
@@ -110,7 +111,7 @@ impl PaperSettingsAdapter<'_> {
 /// should always hold a tab: a `trade.*` call answers "no chart open" rather
 /// than panic the trading application, and a call and its read-back resolve
 /// the same tab.
-impl PaperOwner for super::workspace_calls::WorkspaceCalls<'_> {
+impl PaperOwner for WorkspaceCalls<'_> {
     fn active_desk(&self) -> Option<&dyn quantick_control_handlers::trade::TradeDesk> {
         let tabs = &self.runtime.tabs;
         Some(&tabs.get(tabs.active_index())?.paper)
@@ -134,6 +135,13 @@ impl PaperOwner for super::workspace_calls::WorkspaceCalls<'_> {
     }
     fn edit_journal(&mut self, edit: &JournalEdit) -> Result<JournalEditOutcome, SessionEditError> {
         apply_journal_edit_across(&mut self.runtime.tabs, edit)
+    }
+}
+
+/// Paper's registration: the window's lent calls are its owner.
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn PaperOwner + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        Box::new(calls)
     }
 }
 

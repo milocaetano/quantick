@@ -2577,6 +2577,44 @@ fn a_trade_action_reaches_the_active_desk_and_the_journal() {
     );
 }
 
+/// Paper is lent over the workspace the window is bound to. With the window
+/// rebound to another native viewport, as presenting a second open window
+/// does, a trade call still reaches the same active desk instead of
+/// panicking on the binding.
+#[test]
+fn a_trade_action_reaches_the_desk_after_a_rebind_to_another_viewport() {
+    use quantick_control_handlers::trade::{
+        CAPABILITY_VERSION, FLATTEN_CAPABILITY_ID, PLACE_CAPABILITY_ID,
+    };
+    let ctx = egui::Context::default();
+    let (mut app, _commands) = app_with_history(40);
+    run_frame(&mut app, &ctx);
+    let mark = app.active_tab().paper.mark_price().expect("a seeded price");
+    let second = egui::ViewportId::from_hash_of("second-native-window");
+    app.presentation
+        .rebind(&app.runtime, second)
+        .expect("the window rebinds");
+    let human = crate::control::ActionOrigin::Human;
+    let limit = serde_json::json!({
+        "side": "buy",
+        "kind": "limit",
+        "quantity": "1",
+        "price": (mark - rust_decimal::Decimal::ONE).to_string(),
+    });
+    let placed = app
+        .control_action(PLACE_CAPABILITY_ID, CAPABILITY_VERSION, human, limit)
+        .expect("the place dispatches");
+    assert_eq!(placed["accepted"], true, "{placed}");
+    assert_eq!(app.active_tab().paper.working_orders().len(), 1);
+    let input = serde_json::json!({});
+    app.control_action(FLATTEN_CAPABILITY_ID, CAPABILITY_VERSION, human, input)
+        .expect("the flatten dispatches");
+    assert!(
+        app.active_tab().paper.working_orders().is_empty(),
+        "the flatten reached the same desk"
+    );
+}
+
 /// The report window paints every close the frame journaled, in that
 /// frame.
 ///

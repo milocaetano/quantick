@@ -95,7 +95,7 @@ fn a_new_impl_on_the_window_fails_naming_the_target_shape() {
         "{}",
         findings[0].line
     );
-    for exemplar in ["LayoutAdapter", "AlertDefinitionsPort::alert_runtime"] {
+    for exemplar in ["WorkspaceLender", "paper_wiring.rs", "alert_runtime"] {
         assert!(findings[0].remedy.contains(exemplar));
     }
     assert_eq!(check_file(&root, "crates/app/src/app.rs").len(), 1);

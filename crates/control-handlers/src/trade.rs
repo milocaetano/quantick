@@ -30,7 +30,9 @@
 //! the permission that guards them is already carved out.
 //!
 //! The family reaches the desk through the window's [`PaperOwner`], lent by
-//! [`PaperHost`]: the active tab's paper desk as [`TradeDesk`] — the account,
+//! [`PaperHost`] — a blanket over the window's one
+//! [`WorkspaceLender`](crate::lend::WorkspaceLender), so the window names no
+//! paper impl: the active tab's paper desk as [`TradeDesk`] — the account,
 //! the ruler and the one `execute` the tab's own buttons trade through — and
 //! the persistence a ticket edit makes. The trade rules (armed bracket, risk
 //! lock, ruler) and each call's input and answer are the tab's, in
@@ -66,6 +68,7 @@ use serde_json::{Value, json};
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::lend::WorkspaceLender;
 use crate::wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal, snapshot};
 use crate::wire::session::PAPER_SCOPE_ID;
 use quantick_control::registry::IdempotencyPolicy::{Forbidden, Optional};
@@ -321,6 +324,17 @@ pub trait PaperOwner {
 /// The window lends its [`PaperOwner`] for one call.
 pub trait PaperHost {
     fn paper(&mut self) -> Box<dyn PaperOwner + '_>;
+}
+
+/// Every window that lends its calls lends paper: the owner is whatever the
+/// lent calls convert into, so the window carries no paper impl of its own.
+impl<H: WorkspaceLender + ?Sized> PaperHost for H
+where
+    for<'a> H::Calls<'a>: Into<Box<dyn PaperOwner + 'a>>,
+{
+    fn paper(&mut self) -> Box<dyn PaperOwner + '_> {
+        self.calls().into()
+    }
 }
 
 /// The active desk's answer to `events`, whatever the call was.

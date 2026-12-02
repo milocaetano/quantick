@@ -52,17 +52,19 @@ const WINDOW: [&str; 3] = ["QuantickApp", "ControlWindow", "ControlPort"];
 
 /// What the guard asks for when the reach grows.
 pub const REMEDY: &str = "The window reaches further into crates/app than its signed ceiling. \
-    The target shape is Ports and Adapters with QuantickApp as the composition root: a control \
-    port is implemented by the owner of the state it serves, and the port asks for that owner — \
-    as AlertDefinitionsPort::alert_runtime hands over quantick_stores::alerts::AlertRuntime. Only \
-    when the state spans app-owned types does a split-borrow adapter implement the port, as \
-    LayoutAdapter does in crates/app/src/app/layout_wiring.rs. QuantickApp builds adapters and \
-    implements no domain methods: no new impl block for QuantickApp or ControlWindow, no new \
-    function taking either by reference, no new struct holding either. Give the behaviour its \
-    owner instead. A deliberate raise is a new file in crates/guards/window-reach-baseline.d/ \
-    named for the branch, `window-reach +N` and `!budget +N` with a comment saying why, never an \
-    edit to the baseline. A reach that fell needs no argument: \
-    `cargo run -p quantick-guards -- --tighten` writes the new ceiling.";
+    The target shape is Lent Owner: the window only lends and owners do the work. A family that \
+    writes through the window declares its owner port and a blanket host over the one \
+    WorkspaceLender (crates/control-handlers/src/lend.rs), as PaperHost does in \
+    crates/control-handlers/src/trade.rs, and the app adds one `From<WorkspaceCalls>` into that \
+    owner in the family's wiring file, as crates/app/src/app/paper_wiring.rs does. A port whose \
+    state has one owner asks for it, as AlertDefinitionsPort::alert_runtime hands over \
+    quantick_stores::alerts::AlertRuntime. QuantickApp builds owners and implements no domain \
+    methods: no new impl block for QuantickApp or ControlWindow, no new function taking either by \
+    reference, no new struct holding either. Give the behaviour its owner instead. A deliberate \
+    raise is a new file in crates/guards/window-reach-baseline.d/ named for the branch, \
+    `window-reach +N` and `!budget +N` with a comment saying why, never an edit to the baseline. \
+    A reach that fell needs no argument: `cargo run -p quantick-guards -- --tighten` writes the \
+    new ceiling.";
 
 /// What the guard asks for when the budget sits above the ceiling.
 pub const BUDGET_SLACK_REMEDY: &str = "The window-reach ceiling fell and the !budget has not \
