@@ -113,9 +113,8 @@ impl ChartStylePort for dyn ControlPort {
         let Some(layer) = pane.layers.registry().resolve(layer_id) else {
             return;
         };
-        self.workspace_calls()
-            .layers()
-            .set_visible(index, side, layer, visible);
+        let mut calls = self.workspace_calls();
+        calls.layers().set_visible(index, side, layer, visible);
     }
 
     fn set_price_tag_progress(

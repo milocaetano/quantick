@@ -5,7 +5,6 @@
 
 pub(crate) use quantick_control_handlers::wire::drawing_magnet::*;
 
-use crate::app::control_host::ControlPort;
 use crate::app::{GatewayPort, TabsPort};
 use quantick_control_handlers::drawing_magnet::{RailMagnetHost, RailMagnetPort};
 
@@ -18,7 +17,7 @@ use quantick_control::annotation::ANNOTATE_MODULE_ID;
 use super::journal::NewEvent;
 
 /// The window lends its tool rail, whose state owns the magnet switch.
-impl RailMagnetHost for dyn ControlPort {
+impl RailMagnetHost for dyn crate::app::control_host::ControlPort {
     fn tool_rail(&mut self) -> &mut dyn RailMagnetPort {
         &mut self.describe_owners().0.toolrail.model_state
     }
