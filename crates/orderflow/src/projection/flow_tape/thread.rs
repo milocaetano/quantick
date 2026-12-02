@@ -8,12 +8,9 @@ use std::sync::{
     mpsc::{self, Receiver, SyncSender},
 };
 use std::thread::JoinHandle;
-use std::time::Duration;
 
 /// Capacity of the FLOW worker's bounded input queue, in chunks; one wake drains at most this many.
 const QUEUE_CHUNKS: usize = 2;
-/// Flush a stalled partial without treating normal inter-frame packet gaps as idle.
-const PARTIAL_IDLE_WAIT: Duration = Duration::from_millis(250);
 
 enum Message {
     Chunk(FlowChunk),
@@ -85,7 +82,7 @@ fn start<T: WorkerThreads>(initial: FlowRequest) -> Channels {
     let worker_output = Arc::clone(&output);
     let thread = T::start(
         "quantick-flow-executions",
-        Box::new(move || run(&inbox, &worker_request, &worker_output)),
+        Box::new(move || run::<T>(&inbox, &worker_request, &worker_output)),
     );
     Channels {
         input,
@@ -94,7 +91,7 @@ fn start<T: WorkerThreads>(initial: FlowRequest) -> Channels {
         thread,
     }
 }
-fn run(
+fn run<T: WorkerThreads>(
     inbox: &Receiver<Message>,
     worker_request: &Mutex<FlowRequest>,
     worker_output: &Mutex<Option<Arc<FlowTapeFrame>>>,
@@ -102,11 +99,11 @@ fn run(
     let mut cache = FlowWorkerCache::default();
     let mut pending = false;
     loop {
+        // A stalled partial is flushed after the host's idle wait.
         let first = if pending {
-            match inbox.recv_timeout(PARTIAL_IDLE_WAIT) {
-                Ok(message) => Some(message),
-                Err(mpsc::RecvTimeoutError::Timeout) => None,
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            match T::recv_or_idle(inbox) {
+                Ok(message) => message,
+                Err(_) => break,
             }
         } else {
             match inbox.recv() {

@@ -1,6 +1,12 @@
 use super::*;
+use crate::indicator_session::{IndicatorSource, SlotId};
 use crate::indicator_views::IndicatorViews;
+use quantick_backpressure::envelope::INDICATOR_EVENT_QUEUE;
+use quantick_backpressure::worker::test_threads::{TestThreads, monotonic};
+use quantick_engine::{Bar, forming_run::FormingRun};
 use quantick_engine::{BarBuilder as _, Side, TickBarBuilder, Trade, golden as engine_golden};
+use quantick_indicators::{IndicatorHost, InputValue};
+use std::sync::mpsc::channel;
 
 /// The ladder of `run` as the worker samples it.
 fn lane_prefixes(run: &[Trade], rungs: usize) -> Vec<Bar> {
@@ -374,4 +380,33 @@ fn dropping_the_lane_clears_the_samples_already_published() {
         view.preview.is_some(),
         "and the forming bar still previews — the walk restored it"
     );
+}
+
+/// The host's catalog names a script: the worker rewrites both the title and
+/// the short title of every rebuilt descriptor through it.
+#[test]
+fn the_host_catalog_rewrites_a_scripts_title_and_short_title() {
+    fn bracketed(title: &str) -> String {
+        format!("<{title}>")
+    }
+    let worker =
+        IndicatorWorker::start::<TestThreads>(monotonic(), INDICATOR_EVENT_QUEUE, bracketed);
+    worker.send(IndicatorCommand::Add {
+        slot: SlotId(0),
+        source: IndicatorSource::Script {
+            name: "titled.pine".to_owned(),
+            text: "//@version=5\nindicator(\"Long Title\", \"LT\")\nplot(close)\n".to_owned(),
+        },
+    });
+    worker.flush();
+    let descriptor = worker
+        .drain_events()
+        .into_iter()
+        .find_map(|event| match event {
+            IndicatorEvent::Rebuilt { descriptor, .. } => Some(descriptor),
+            _ => None,
+        })
+        .expect("the script rebuilt");
+    assert_eq!(descriptor.title, "<Long Title>");
+    assert_eq!(descriptor.short_title.as_deref(), Some("<LT>"));
 }

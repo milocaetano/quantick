@@ -1,4 +1,5 @@
 use super::*;
+use crate::indicator_session::{IndicatorSource, SlotId};
 use crate::indicator_views::IndicatorViews;
 
 const GOOD_V1: &str = "//@version=5\nindicator(\"r\")\nplot(close)\n";

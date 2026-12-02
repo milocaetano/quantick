@@ -4,24 +4,12 @@
 use super::{
     IndicatorCommand, IndicatorEvent, IndicatorSession, InputsRebound, SessionEffects, fold_parked,
 };
-#[cfg(test)]
-use super::{IndicatorSource, LaneSample, SlotId};
 use quantick_backpressure::envelope::INDICATOR_COMMAND_QUEUE;
-#[cfg(any(test, feature = "test-support"))]
-use quantick_backpressure::envelope::INDICATOR_EVENT_QUEUE;
 use quantick_backpressure::progress::{
     Coalescing, ObservedOutput, ObservedSender, ProgressSnapshot, SharedProgress, WorkerProgress,
 };
 use quantick_backpressure::worker::WorkerThreads;
-#[cfg(test)]
-use quantick_backpressure::worker::test_threads::{TestThreads, monotonic};
-#[cfg(test)]
-use quantick_engine::{Bar, Trade, forming_run::FormingRun};
-#[cfg(test)]
-use quantick_indicators::{IndicatorHost, InputValue};
 use std::sync::Arc;
-#[cfg(test)]
-use std::sync::mpsc::channel;
 use std::sync::mpsc::{Receiver, Sender, SyncSender, sync_channel};
 
 /// A script's display title from its stable identity; the host's catalog
@@ -31,7 +19,6 @@ pub type ScriptTitle = fn(&str) -> String;
 /// Transport markers stay outside the domain command vocabulary.
 pub enum WorkerCommand {
     Domain(IndicatorCommand),
-    #[allow(dead_code)]
     Flush(Sender<()>),
     #[cfg(any(test, feature = "test-support"))]
     InspectLane(Sender<LaneProbe>),
@@ -71,20 +58,10 @@ impl SessionEffects for RuntimeEffects<'_> {
             "saved settings were rebound to a changed input list");
     }
 }
-/// What the worker thread reports about its forming run and its own work.
 #[cfg(any(test, feature = "test-support"))]
-pub struct LaneProbe {
-    /// Prints the forming run holds.
-    pub len: usize,
-    /// Prints its storage can hold without growing.
-    pub capacity: usize,
-    /// Prints the worker thread has folded into bars, appends and walks,
-    /// over every run it has held.
-    pub folds: u64,
-    /// The worker thread's heap work since it started; its largest copy is
-    /// the largest since the previous probe.
-    pub heap: crate::work_meter::Tally,
-}
+mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub use test_support::LaneProbe;
 
 /// UI-side handle: send commands, drain events each frame.
 pub struct IndicatorWorker {
@@ -169,61 +146,6 @@ impl IndicatorWorker {
             events.push(event);
         }
         events
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-impl IndicatorWorker {
-    /// The ordinary endpoint and its loop, unstarted, so a fixture can
-    /// finish its initial send/sample before starting admission. Titles
-    /// pass through verbatim.
-    pub fn prepared_for_test(progress: WorkerProgress) -> (Self, impl FnOnce() + Send + 'static) {
-        Self::prepared(progress, INDICATOR_EVENT_QUEUE, str::to_owned)
-    }
-
-    /// How many forming-bar updates have been sent down this channel.
-    ///
-    /// The cost the UI controls: the worker coalesces them anyway, so sending
-    /// one per print is work that buys nothing.
-    pub fn partial_updates_for_test(&self) -> usize {
-        self.partial_updates.get()
-    }
-
-    pub fn lane_traffic_for_test(&self) -> usize {
-        self.lane_traffic.get()
-    }
-
-    pub fn retained_lane_for_test(&self) -> (usize, usize) {
-        let probe = self.lane_probe_for_test();
-        (probe.len, probe.capacity)
-    }
-
-    /// The worker thread's own report on its forming run and heap work.
-    pub fn lane_probe_for_test(&self) -> LaneProbe {
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.send(WorkerCommand::InspectLane(tx));
-        self.await_reply(&rx)
-            .expect("the worker reports retained lane storage")
-    }
-
-    /// Wait for a reply to a command just sent, pumping parked commands
-    /// meanwhile. `None` when the worker is gone or hung (the barrier's
-    /// `WORKER_REPLY_WAIT`); a caller that must tell the two apart flushes
-    /// instead.
-    pub fn await_reply<T>(&self, rx: &Receiver<T>) -> Option<T> {
-        quantick_backpressure::worker::barrier::await_reply(&self.commands, rx).ok()
-    }
-
-    /// Block until every command sent before this call has been applied and
-    /// its events published. A flush the worker never acknowledged is this
-    /// call's failure, named here.
-    pub fn flush(&self) {
-        use quantick_backpressure::worker::barrier;
-        let (ack_tx, ack_rx) = std::sync::mpsc::channel();
-        self.send(WorkerCommand::Flush(ack_tx));
-        if let Err(why) = barrier::await_reply(&self.commands, &ack_rx) {
-            panic!("{}", barrier::unacknowledged("indicator worker", why));
-        }
     }
 }
 

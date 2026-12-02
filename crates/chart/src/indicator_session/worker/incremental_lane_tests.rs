@@ -1,6 +1,10 @@
 use super::*;
+use crate::indicator_session::{IndicatorSource, LaneSample, SlotId};
 use crate::indicator_views::IndicatorViews;
+use quantick_backpressure::envelope::INDICATOR_EVENT_QUEUE;
+use quantick_backpressure::worker::test_threads::monotonic;
 use quantick_engine::Side;
+use quantick_engine::{Bar, Trade};
 use rust_decimal::Decimal;
 
 fn print(id: u64, quantity: i64) -> Trade {

@@ -2,8 +2,9 @@
 //! this window installs, and the threads its workers run on.
 
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvError, RecvTimeoutError};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub(crate) use quantick_backpressure::progress::*;
 use quantick_backpressure::worker::WorkerThreads;
@@ -22,6 +23,10 @@ pub(crate) fn monotonic() -> WorkerProgress {
     WorkerProgress::with_clock(Arc::new(Monotonic(Instant::now())))
 }
 
+/// How long a worker holding unfinished output waits for more input before
+/// publishing it: longer than ordinary inter-frame packet gaps.
+const IDLE_WAIT: Duration = Duration::from_millis(250);
+
 /// The window's worker threads: named OS threads and the monotonic clock.
 pub(crate) struct OsThreads;
 impl WorkerThreads for OsThreads {
@@ -34,5 +39,13 @@ impl WorkerThreads for OsThreads {
 
     fn now() -> Instant {
         Instant::now()
+    }
+
+    fn recv_or_idle<M>(inbox: &Receiver<M>) -> Result<Option<M>, RecvError> {
+        match inbox.recv_timeout(IDLE_WAIT) {
+            Ok(message) => Ok(Some(message)),
+            Err(RecvTimeoutError::Timeout) => Ok(None),
+            Err(RecvTimeoutError::Disconnected) => Err(RecvError),
+        }
     }
 }

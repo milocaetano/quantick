@@ -3,6 +3,9 @@
 
 use super::tests::trade;
 use super::*;
+use crate::indicator_session::{IndicatorSource, SlotId};
+use quantick_backpressure::worker::test_threads::monotonic;
+use quantick_engine::Bar;
 use rust_decimal::prelude::ToPrimitive;
 use std::time::{Duration, Instant};
 

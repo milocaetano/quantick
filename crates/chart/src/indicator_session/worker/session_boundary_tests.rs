@@ -1,6 +1,11 @@
 //! Before-extraction characterizations through the actual bounded worker.
 use super::*;
+use crate::indicator_session::{IndicatorSource, SlotId};
 use quantick_backpressure::progress::{Phase, test_support::Gate};
+use quantick_backpressure::worker::test_threads::monotonic;
+use quantick_engine::Bar;
+use quantick_indicators::InputValue;
+use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 fn native(slot: u64, id: &str) -> IndicatorCommand {

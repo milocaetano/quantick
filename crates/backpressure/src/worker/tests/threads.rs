@@ -4,8 +4,13 @@
 use super::WorkerThreads;
 use crate::progress::{ProgressClock, WorkerProgress};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvError, RecvTimeoutError};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// The window's idle wait: long enough that ordinary inter-frame packet
+/// gaps are not idle.
+pub const IDLE_WAIT: Duration = Duration::from_millis(250);
 
 /// Plain named threads and the monotonic clock.
 pub struct TestThreads;
@@ -20,6 +25,14 @@ impl WorkerThreads for TestThreads {
 
     fn now() -> Instant {
         Instant::now()
+    }
+
+    fn recv_or_idle<M>(inbox: &Receiver<M>) -> Result<Option<M>, RecvError> {
+        match inbox.recv_timeout(IDLE_WAIT) {
+            Ok(message) => Ok(Some(message)),
+            Err(RecvTimeoutError::Timeout) => Ok(None),
+            Err(RecvTimeoutError::Disconnected) => Err(RecvError),
+        }
     }
 }
 

@@ -1,7 +1,10 @@
 use super::*;
+use crate::indicator_session::{IndicatorSource, LaneSample, SlotId};
 use quantick_backpressure::progress::{Age, Phase, test_support::Gate};
 use quantick_engine::Side;
+use quantick_engine::{Bar, Trade};
 use rust_decimal::Decimal;
+use std::sync::mpsc::channel;
 use std::time::Duration;
 
 fn print(id: u64, quantity: i64) -> Trade {

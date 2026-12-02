@@ -66,7 +66,6 @@ pub enum BookCommand {
     Project(ProjectionRequest),
     /// Test barrier: acknowledged only after every earlier command in the
     /// queue has been applied and its effects published.
-    #[allow(dead_code)]
     Flush(Sender<()>),
 }
 
@@ -178,32 +177,7 @@ impl BookWorker {
 }
 
 #[cfg(any(test, feature = "test-support"))]
-impl BookWorker {
-    pub fn published(&self) -> BookPublished {
-        self.publication().book
-    }
-
-    /// The production consumer, unstarted, on a test's threads, so a fixture
-    /// can finish its first ordinary send and sample before admission starts.
-    pub fn prepared_for_test(
-        symbol: &str,
-        progress: WorkerProgress,
-    ) -> (Self, impl FnOnce() + Send + 'static) {
-        Self::prepared::<quantick_backpressure::worker::test_threads::TestThreads>(symbol, progress)
-    }
-
-    /// Block until every command sent before this call has been applied and
-    /// published. A flush the worker never acknowledged is this call's
-    /// failure, named here.
-    pub fn flush(&self) {
-        use quantick_backpressure::worker::barrier;
-        let (ack_tx, ack_rx) = std::sync::mpsc::channel();
-        self.send(BookCommand::Flush(ack_tx));
-        if let Err(why) = barrier::await_reply(&self.commands, &ack_rx) {
-            panic!("{}", barrier::unacknowledged("book worker", why));
-        }
-    }
-}
+mod test_support;
 
 /// The superseding rule for commands parked behind a full queue: only a layout
 /// request folds, into one parked right before it (only the newest is built).

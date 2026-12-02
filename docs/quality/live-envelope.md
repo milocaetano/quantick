@@ -229,6 +229,6 @@ env -u QUANTICK_BUBBLES cargo test -p quantick-chart live_envelope -- --nocaptur
 cargo test -p quantick-backpressure envelope
 
 # The measurement harness (#[ignore]d; about 30 s once built):
-env -u QUANTICK_BUBBLES cargo test --release -p quantick-app \
+env -u QUANTICK_BUBBLES cargo test --release -p quantick-chart \
     live_envelope_tests::measure -- --ignored --nocapture --test-threads=1
 ```

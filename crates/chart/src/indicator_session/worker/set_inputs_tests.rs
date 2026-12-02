@@ -1,5 +1,7 @@
 use super::*;
+use crate::indicator_session::IndicatorSource;
 use crate::indicator_views::IndicatorViews;
+use quantick_indicators::InputValue;
 use quantick_indicators::{IndicatorHost, PlotId, SourceId, native::Ema};
 
 /// Applying settings = construct anew + replace + replay: the columns
