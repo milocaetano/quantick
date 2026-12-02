@@ -1056,7 +1056,7 @@ fn a_panned_view_survives_tape_only_and_the_way_back() {
         let ctx = egui::Context::default();
         let (mut app, _commands) = charted_fixture(&ctx);
         let pane = &mut app.active_tab_mut().flow_pane;
-        pane.model.viewport.pan_pixels(pan, pane.slots());
+        pane.core.model.viewport.pan_pixels(pan, pane.slots());
         run_frame(&mut app, &ctx);
         let placed = candle_viewport(&app);
         assert!(!app.active_tab().flow_pane.model.viewport.follows_live());
@@ -1327,7 +1327,7 @@ fn a_snapshot_in_tape_only_names_the_slots_on_screen() {
     let ctx = egui::Context::default();
     let (mut app, _ends) = charted_fixture(&ctx);
     let pane = &mut app.active_tab_mut().flow_pane;
-    pane.model.viewport.pan_pixels(400.0, pane.slots());
+    pane.core.model.viewport.pan_pixels(400.0, pane.slots());
     run_frame(&mut app, &ctx);
     let total = app.active_tab().flow_pane.slots();
     let panned = crate::control::chart::viewport_snapshot(&app.active_tab().flow_pane);

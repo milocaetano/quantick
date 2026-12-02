@@ -3,7 +3,6 @@
 
 use eframe::egui;
 
-use crate::indicator_worker::MAX_LANE_RUNGS;
 use crate::style::ChartStyle;
 use crate::theme;
 
@@ -80,25 +79,7 @@ pub const LANE_AXIS_FONT_PX: f32 = 10.0;
 /// and the strip's own right edge.
 pub const LANE_AXIS_GAP_PX: f32 = 8.0;
 
-/// Pixels of lane the ladder spends one rung on.
-///
-/// A rung is a full evaluation of every hosted indicator, so this is the knob
-/// that trades cost against smoothness. Six pixels draws a curve that reads as
-/// continuous at the sizes the lane is ever given, and keeps a wide lane well
-/// under [`MAX_LANE_RUNGS`].
-pub const LANE_RUNG_PX: f32 = 6.0;
-
-/// How many rungs a lane this wide is worth sampling at.
-///
-/// Zero for a chart with no lane — the signal that no ladder is walked at all.
-pub fn lane_rungs(lane_width_px: f32) -> usize {
-    if !lane_width_px.is_finite() || lane_width_px <= 0.0 {
-        return 0;
-    }
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let rungs = (lane_width_px / LANE_RUNG_PX) as usize;
-    rungs.clamp(1, MAX_LANE_RUNGS)
-}
+pub use quantick_session::pane_core::lane_rungs;
 
 /// Wheel travel that doubles or halves what a time axis shows.
 ///

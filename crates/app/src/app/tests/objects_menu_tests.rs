@@ -45,9 +45,11 @@ fn rows_frame(app: &mut QuantickApp, ctx: &egui::Context, events: Vec<egui::Even
     with_flow_pane(app, |pane, chrome| {
         let _ = ctx.run(input(events), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                let ask = pane
-                    .context_menu
-                    .draw_object_rows(ui, &pane.drawings, &pane.indicators);
+                let ask = pane.context_menu.draw_object_rows(
+                    ui,
+                    &pane.core.drawings,
+                    &pane.core.indicators,
+                );
                 pane.apply_menu_intents(ask, chrome);
             });
         });
@@ -84,13 +86,13 @@ fn confirm_frame(
 ) -> egui::FullOutput {
     with_flow_pane(app, |pane, chrome| {
         ctx.run(input(events), |ctx| {
-            let count = pane.drawings.items().len();
+            let count = pane.core.drawings.items().len();
             let ask = pane.context_menu.draw_clear_objects_confirm(
-                &mut pane.model,
+                &mut pane.core.model,
                 ctx,
                 SCREEN,
                 count,
-                pane.id,
+                pane.core.id,
             );
             pane.apply_menu_intents(ask, chrome);
         })

@@ -149,6 +149,8 @@ quantick-drawings = { path = "../drawings", features = ["test-support", "drawing
 quantick-chart = { path = "../chart", features = ["test-support"] }
 # The book worker's barrier and test constructor the view tests use.
 quantick-orderflow = { path = "../orderflow", features = ["test-support"] }
+# The pane core's held and failed history publication the history tests use.
+quantick-session = { path = "../session", features = ["test-support"] }
 # The per-thread store-write refusal the saves-off tests hold (DS7).
 quantick-workspace = { path = "../workspace", features = ["test-support"] }
 

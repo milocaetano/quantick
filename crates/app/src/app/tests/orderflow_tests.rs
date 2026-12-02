@@ -282,7 +282,7 @@ fn a_right_click_on_the_tape_configures_the_tape_without_losing_the_chart() {
 
     let menu_frame = |app: &mut QuantickApp, on_tape: bool| {
         with_flow_pane(app, |pane, chrome| {
-            pane.context_menu.aim_at_tape(&mut pane.model, on_tape);
+            pane.context_menu.aim_at_tape(&mut pane.core.model, on_tape);
             let _ = ctx.run(
                 egui::RawInput {
                     screen_rect: Some(screen),

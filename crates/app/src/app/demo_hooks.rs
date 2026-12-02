@@ -619,7 +619,7 @@ pub(super) fn apply_frvp_demo(
     };
     let index = usize::from(request.stress);
     // Optional access proves the target exists; pane_mut's fallback cannot.
-    let slots = runtime.active_tab().pane_at(index).map(ChartPane::slots);
+    let slots = runtime.active_tab().pane_at(index).map(|pane| pane.slots());
     let tool = crate::drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == crate::frvp::TOOL_ID);

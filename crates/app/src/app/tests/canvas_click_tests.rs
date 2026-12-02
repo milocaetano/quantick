@@ -35,8 +35,9 @@ fn hit(app: &QuantickApp, at: egui::Pos2) -> Option<CanvasHit> {
 /// canvas is open.
 fn into_history(app: &mut QuantickApp, ctx: &egui::Context, px_per_bar: f32, far_prices: bool) {
     let pane = &mut app.active_tab_mut().flow_pane;
-    pane.model.viewport.set_px_per_bar(px_per_bar);
-    pane.model
+    pane.core.model.viewport.set_px_per_bar(px_per_bar);
+    pane.core
+        .model
         .viewport
         .pan_pixels(40.0 * px_per_bar, pane.slots());
     if far_prices {
@@ -210,7 +211,7 @@ fn a_real_double_click_on_the_tape_returns_it_to_live_and_then_zooms_the_tape_on
     let manual = (90.455, 111.545);
     let pane = &mut app.active_tab_mut().flow_pane;
     assert!(pane.price_view.set_manual_range(manual.0, manual.1));
-    pane.model.viewport.pan_pixels(64.0, pane.slots());
+    pane.core.model.viewport.pan_pixels(64.0, pane.slots());
     app.active_tab_mut()
         .tape_mut()
         .set_tape_end(TapeEnd::Past { end_ms: 30_000 });

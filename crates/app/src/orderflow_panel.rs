@@ -46,10 +46,14 @@ pub(crate) fn draw(
 ) -> egui::Rect {
     let symbol = tab.symbol.as_str();
     let pane = &mut tab.flow_pane;
-    let id = pane.id;
-    let tick_chart = pane.series.state.tick_membership().is_some();
+    let id = pane.core.id;
+    let tick_chart = pane.core.series.state.tick_membership().is_some();
     let painted = &mut pane.frame.header_controls;
-    let view = pane.orderflow.as_mut().expect("the flow pane keeps a tape");
+    let view = pane
+        .core
+        .orderflow
+        .as_mut()
+        .expect("the flow pane keeps a tape");
     if !view.settings_panel.is_open() {
         return chart;
     }

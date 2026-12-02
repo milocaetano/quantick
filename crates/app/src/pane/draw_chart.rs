@@ -62,27 +62,28 @@ impl ChartPane {
         chrome: &mut PaneChrome<'_>,
     ) {
         let flow = |_| theme::scope(painter.ctx(), theme::surface(painter.ctx(), self.surface()));
-        let _surface = self.orderflow.as_ref().map(flow);
+        let _surface = self.core.orderflow.as_ref().map(flow);
         let renderers = self.layer_renderers;
         // A return to live asks this frame, laid out or not, and never a later one.
-        let centre_live = self.model.take_live_centre();
+        let centre_live = self.core.model.take_live_centre();
         let mut start = self.begin_frame(painter, area, chrome);
         let flow_execution = self
             .orderflow
             .as_ref()
             .is_some_and(OrderflowView::flow_execution_active)
-            && self.series.state.tick_membership().is_some();
+            && self.core.series.state.tick_membership().is_some();
         if flow_execution {
             start.candle_aggression = false;
         }
         let surface = theme::get(painter.ctx());
         self.frame.axis_metrics = surface.resolved.axis_metrics();
-        self.indicators.paint_on(&surface.resolved);
-        self.indicators
+        self.core.indicators.paint_on(&surface.resolved);
+        self.core
+            .indicators
             .label_volume(chrome.capabilities.traded_volume);
         let layout = self.lay_out(area, chrome);
         let axes = theme::axes(painter.ctx());
-        let light_flow = self.orderflow.is_some() && !axes.resolved.dark;
+        let light_flow = self.core.orderflow.is_some() && !axes.resolved.dark;
         let fill = |rect, color| painter.rect_filled(rect, egui::Rounding::ZERO, color);
         let background = if light_flow {
             *axes.get(quantick_appearance::Token::ChartCanvas)
@@ -95,7 +96,7 @@ impl ChartPane {
                 let plot = area.with_max_x(gutter.left()).with_max_y(strip.top());
                 fill(plot, start.canvas_background);
             }
-            if self.orderflow.is_some() && layout.is_some() && !light_flow {
+            if self.core.orderflow.is_some() && layout.is_some() && !light_flow {
                 fill(area.with_min_y(strip.top()), axes.flow_surface());
             }
         }
@@ -105,11 +106,11 @@ impl ChartPane {
             .as_ref()
             .and_then(OrderflowView::tape_price_range);
         // Field borrows, not `self` borrows: the tape below needs `&mut
-        // self.orderflow` while these are alive.
+        // self.core.orderflow` while these are alive.
         let series = Series {
-            prefix: self.series.history_prefix.as_slice(),
-            closed: self.series.state.bars(),
-            partial: self.series.state.partial(),
+            prefix: self.core.series.history_prefix.as_slice(),
+            closed: self.core.series.state.bars(),
+            partial: self.core.series.state.partial(),
         };
         let Some((mut frame, auto_range, flip_span, newest)) = layout.resolve(
             painter,
@@ -139,8 +140,13 @@ impl ChartPane {
             self.price_view.is_inverted(),
         );
         let demand = self.layer_read().projection_demand();
-        flow.project(self.orderflow.as_mut(), demand, &self.series.state, &frame);
-        flow.heatmap(self.orderflow.as_ref());
+        flow.project(
+            self.core.orderflow.as_mut(),
+            demand,
+            &self.core.series.state,
+            &frame,
+        );
+        flow.heatmap(self.core.orderflow.as_ref());
         let depth_visible = self
             .orderflow
             .as_ref()
@@ -150,9 +156,9 @@ impl ChartPane {
         // Read before the drawings are borrowed mutably below.
         let partial_bucket_slot = self.partial_bucket_slot();
         refresh_drawing_folds(
-            &mut self.drawings,
+            &mut self.core.drawings,
             &crate::frvp::RefreshInputs {
-                state: &self.series.state,
+                state: &self.core.series.state,
                 budget: crate::frvp::fold_budget(),
                 prefix: frame.prefix,
                 partial_ladder: live_ladder(&self.presentation.footprint),
@@ -160,7 +166,7 @@ impl ChartPane {
                 blocked: start.footprint_blocked,
                 side_inferred: chrome.side_inferred,
                 heat_first_slot,
-                draft_hover_bar: self.gestures.hover.map(|point| point.bar),
+                draft_hover_bar: self.core.gestures.hover.map(|point| point.bar),
                 partial_bucket_slot,
             },
             painter.ctx(),
@@ -195,7 +201,7 @@ impl ChartPane {
             },
             style: chrome.style,
             snap_horizontal: !axes.resolved.dark
-                && self.orderflow.is_none()
+                && self.core.orderflow.is_none()
                 && chrome.style.ownership.grid == quantick_appearance::Inheritance::Theme,
             time_grid_xs: &time_grid_xs,
         });
@@ -233,33 +239,34 @@ impl ChartPane {
             // The footprint dresses only the bars it has a ladder for.
             let ladders = self.presentation.footprint.ladder_slots(
                 frame.prefix.len(),
-                self.series.state.bar_footprints(),
+                self.core.series.state.bar_footprints(),
                 frame.partial_visible.map(|_| frame.closed_total),
             );
             let base = &chrome.style.candles;
-            let mut candle_pass = history.candle_pass(&self.indicators, clear_depth, base, ladders);
+            let mut candle_pass =
+                history.candle_pass(&self.core.indicators, clear_depth, base, ladders);
             candle_pass.pixel = quantick_chart::candle_pixels::pixel_bodies(
-                self.orderflow.is_some(),
+                self.core.orderflow.is_some(),
                 history.dress.faded.is_some() || history.dress.candle_lane > 0.0,
             );
             renderers.candle_clear(&mut candle_pass);
             // Only price-band background drawings may precede candle/indicator scales.
             self.carve_bands(&layout, &mut carved);
             let price_band = carved.get(..1).unwrap_or_default();
-            let anchors = chrome.strategies.anchors(self.id);
+            let anchors = chrome.strategies.anchors(self.core.id);
             self.paint_drawing_bands(&frame, price_band, DrawPass::UnderCandles, anchors);
             // Candle fills, outlines and wicks share one pass beneath bubbles.
             renderers.candles(&mut candle_pass);
             if flow_execution {
                 flow.regional_context(
-                    self.orderflow.as_ref(),
+                    self.core.orderflow.as_ref(),
                     start.footprint_paints.then_some(frame.canvas_background),
                 );
             }
             if start.footprint_paints || start.candle_aggression {
                 history.footprint(
                     &mut self.presentation.footprint,
-                    &self.series.state,
+                    &self.core.series.state,
                     chrome,
                     depth_visible,
                     &start,
@@ -269,17 +276,23 @@ impl ChartPane {
                 flow.regional_aggressions();
                 flow.regional_perimeters();
             }
-            history.overlay(&self.indicators);
+            history.overlay(&self.core.indicators);
         }
         let lane = self.pane_lane(&layout, &frame);
         let grid = grid_color(chrome.style);
-        history.indicator_panes(&mut self.indicators, lane, layout.indicator_guide_x, grid);
-        flow.aggressions(self.orderflow.as_ref());
-        self.frame.flow_legend = flow.legend(self.orderflow.as_ref(), self.legend_inset(chrome));
+        history.indicator_panes(
+            &mut self.core.indicators,
+            lane,
+            layout.indicator_guide_x,
+            grid,
+        );
+        flow.aggressions(self.core.orderflow.as_ref());
+        self.frame.flow_legend =
+            flow.legend(self.core.orderflow.as_ref(), self.legend_inset(chrome));
         flow.strip(
-            self.orderflow.as_mut(),
+            self.core.orderflow.as_mut(),
             &frame,
-            self.series.state.partial_footprint(),
+            self.core.series.state.partial_footprint(),
         );
 
         if layout.tape_only {
@@ -347,7 +360,7 @@ impl ChartPane {
         let footprint_on = ((self.presentation.footprint.visible || self.wants_range_profile())
             && !footprint_blocked)
             || candle_aggression;
-        let mut replay = self.series.set_footprint_enabled(footprint_on);
+        let mut replay = self.core.series.set_footprint_enabled(footprint_on);
         // Accumulating is not painting, and the candles answer to the second.
         // A range profile turns the ladders *on* without ever asking for the
         // layer, so the switch above cannot be what dresses a candle: doing
@@ -364,19 +377,20 @@ impl ChartPane {
                 .map(OrderflowView::capture_grouping_now)
                 .or_else(|| {
                     candle_aggression
-                        .then(|| self.series.state.tape_price_step())
+                        .then(|| self.core.series.state.tape_price_step())
                         .flatten()
                 })
         {
-            replay = replay.or(self.series.set_footprint_group(base));
+            replay = replay.or(self.core.series.set_footprint_group(base));
         }
         self.apply_series_effects(replay);
         if footprint_on {
             let now = painter.ctx().input(|i| i.time);
-            let closed_total = self.series.history_prefix.len() + self.series.state.bars().len();
+            let closed_total =
+                self.core.series.history_prefix.len() + self.core.series.state.bars().len();
             snapshot_live_ladder(
                 &mut self.presentation.footprint,
-                self.series.state.partial_footprint(),
+                self.core.series.state.partial_footprint(),
                 closed_total,
                 now,
             );
@@ -508,7 +522,7 @@ impl ChartPane {
         // Everything left of the divider is the candles' pane. They pan and zoom
         // inside it exactly as they did when it was the whole chart. A tape switched
         // off has no divider, only a rail no candle may stand under.
-        let clear_px = self.orderflow.as_ref().map_or(0.0, |view| {
+        let clear_px = self.core.orderflow.as_ref().map_or(0.0, |view| {
             let lane = &view.cached_config().live_lane;
             lane.candles_clear_px(chart_rect.width())
         });
@@ -517,12 +531,12 @@ impl ChartPane {
         self.frame.candles_right = crate::orderflow_render::lane_divider_x(flow_chart, clear_px);
         self.frame.chart_rect = Some(chart_rect);
         let rungs = lane_rungs(lane_px);
-        if self.lane.set_rungs(rungs) {
-            let command = self.lane.command(
+        if self.core.lane.set_rungs(rungs) {
+            let command = self.core.lane.command(
                 self.series_read().partial_footprint_bar(),
-                self.series.state.trades(),
+                self.core.series.state.trades(),
             );
-            self.indicator_worker.send(command);
+            self.core.indicator_worker.send(command);
         }
         live_lane
     }

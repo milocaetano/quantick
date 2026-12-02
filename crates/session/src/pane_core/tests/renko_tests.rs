@@ -5,8 +5,8 @@
 //! time they carry — while a tick pane's still shift by the bars it added.
 
 use super::*;
-use crate::drawings::{self, ChartPoint};
-use crate::viewport::Viewport;
+use quantick_chart::viewport::Viewport;
+use quantick_drawings::{self as drawings, ChartPoint};
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use rust_decimal::Decimal;
 
@@ -107,7 +107,7 @@ fn a_renko_pane_appends_every_brick_the_print_that_reads_the_step_cuts() {
 /// the print that read the step closed itself are closes.
 #[test]
 fn bricks_cut_from_held_prints_reach_no_strategy_and_no_live_close() {
-    use crate::indicator_worker::{IndicatorEvent, IndicatorSource};
+    use quantick_chart::indicator_session::{IndicatorEvent, IndicatorSource};
     let mut pane = renko_pane();
     pane.add_indicator(IndicatorSource::Native {
         id: "native.cvd".to_owned(),
@@ -224,7 +224,7 @@ fn older_history_that_reshapes_bricks_keeps_marks_and_view_on_their_market_time(
 /// bars sharing a millisecond and lose the fraction.
 #[test]
 fn older_history_shifts_a_tick_panes_view_and_marks_by_the_bars_it_added() {
-    use crate::state::BarSpec;
+    use quantick_chart::state::BarSpec;
     let at = |agg_id: u64, timestamp_ms: i64| quantick_engine::Trade {
         timestamp_ms,
         ..print(agg_id, 100 + (agg_id % 3) as i64)
