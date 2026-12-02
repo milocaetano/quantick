@@ -2,6 +2,8 @@
 //! says so, and what cannot be read keeps nothing.
 
 use super::*;
+use crate::wire::tape_fold::TapeFoldResult;
+use quantick_control_host::authority::spec_descriptor;
 use serde_json::json;
 
 struct Pane {
@@ -35,7 +37,7 @@ fn pane() -> Pane {
 
 fn call(pane: &mut Pane, fold: Value) -> Result<Value, ControlError> {
     let input = json!({"tab_id": "1", "pane_id": "0", "fold": fold});
-    answer(pane, serde_json::from_value(input).map_err(invalid)?)
+    answer(pane, serde_json::from_value(input).map_err(crate::invalid)?)
 }
 
 /// Every word goes through from every view, and repeating one changes nothing.
@@ -48,7 +50,12 @@ fn every_word_is_allowed_and_a_repeat_says_so() {
         assert_eq!(first["changed"], true, "{word}");
         assert_eq!(call(&mut pane, json!(word)).unwrap()["changed"], false);
     }
-    assert!(descriptor().preconditions.is_empty(), "the state is one");
+    assert!(
+        spec_descriptor::<TapeFoldInput, TapeFoldResult>(&TAPE_FOLD)
+            .preconditions
+            .is_empty(),
+        "the state is one"
+    );
 }
 
 /// Malformed input reaches no pane, and a missing pane's refusal is passed on.

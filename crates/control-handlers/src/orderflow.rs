@@ -53,10 +53,10 @@ use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::dock::ProjectionDock;
 use crate::orderflow_settings::{SETTINGS_SCOPE_ID, SettingsSnapshot, TabSettingsSnapshot};
 use crate::wire::bubble_preset::BubbleAssetSnapshot;
 use crate::wire::tape_view::{LaneWindowSnapshot, SETTING_DECIMAL_PLACES, lane_window};
+use quantick_control_host::projection::ProjectionRegistry;
 
 pub const TAPE_SCOPE_ID: &str = "orderflow.tape";
 
@@ -860,9 +860,8 @@ pub trait OrderflowPort {
 }
 
 /// Dock the order-flow module and its six scopes.
-pub fn register<D, H>(registry: &mut D) -> Result<(), ProjectionRegistryError>
+pub fn register<H>(registry: &mut ProjectionRegistry<H>) -> Result<(), ProjectionRegistryError>
 where
-    D: ProjectionDock<H>,
     H: OrderflowPort + ?Sized + 'static,
 {
     let module_id = ModuleId::new(ORDERFLOW_MODULE_ID).expect("static module ID is valid");

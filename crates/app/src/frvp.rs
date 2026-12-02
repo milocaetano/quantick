@@ -12,7 +12,7 @@ use crate::drawings::{Drawings, FrvpPayload};
 #[cfg(test)]
 use crate::state::ChartState;
 #[cfg(test)]
-use quantick_anchored_studies::RangeProfile as FrvpCache;
+use quantick_drawings::anchored::RangeProfile as FrvpCache;
 
 pub use quantick_drawings::frvp::{DEFAULT_FOLD_BUDGET, RefreshInputs, TOOL_ID, refresh};
 

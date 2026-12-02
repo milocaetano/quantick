@@ -51,13 +51,6 @@ pub(super) fn stand_in_for_toolbar(app: &mut super::QuantickApp) {
     app.workspace_bundle_adapter().poll_picker();
 }
 
-/// Home hides the market, so the stages that act on it stand down and Home's
-/// own stand-ins run in their place: the one place a frame asks, per stage,
-/// as the plan declares it.
-pub(super) fn hides(app: &super::QuantickApp, stage: super::frame::FrameStage) -> bool {
-    !stage.home().runs(app.chrome.title_bar.surface.is_home())
-}
-
 /// Moving between surfaces only stands down for text entry: it closes nothing, a
 /// focused button must not trap the trader, and egui's own Tab handling focuses
 /// one on every `Ctrl+Tab`. Opening and closing wait for no focus at all, so

@@ -76,7 +76,6 @@ pub const HEADLESS_CRATES: &[&str] = &[
     "ui-model",
     "alerts",
     "appearance",
-    "anchored-studies",
     "backpressure",
     "chart",
     "chart-interaction",
@@ -93,7 +92,6 @@ pub const HEADLESS_CRATES: &[&str] = &[
     "control-handlers",
     "operability",
     "indicators",
-    "indicator-session",
     "pine",
     "replay",
     "session",
@@ -101,7 +99,6 @@ pub const HEADLESS_CRATES: &[&str] = &[
     "sources",
     "stores",
     "paper",
-    "civil",
     "strategy",
 ];
 

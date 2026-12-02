@@ -1,5 +1,6 @@
 use super::bare_canvas::app_with_history;
 use super::*;
+use crate::workspace_store::WorkspacePick;
 #[test]
 fn bundle_baseline_refused_import_still_flushes_pending_layouts() {
     let (mut app, _evt, _cmd, _book) = test_app();
@@ -521,25 +522,8 @@ fn switching_to_a_feed_with_a_declared_preset_applies_it_then() {
     // second must.
     let mut config = test_config();
     config.feeds.push(FeedConfig {
-        id: "mt".to_string(),
-        name: "MetaTrader 5".to_string(),
-        provider: ProviderKind::MetaTrader,
-        symbols: vec!["WINQ26".to_string()],
         bubble_preset: Some("live lane pie".to_string()),
-        symbol_bubble_presets: Default::default(),
-        asset_families: Vec::new(),
-        asset_aliases: Default::default(),
-        symbol_asset_modes: Default::default(),
-        symbol_widgets: Default::default(),
-        symbol_costs: Default::default(),
-        symbol_icons: Default::default(),
-        contract_rolls: Default::default(),
-        default_layout: None,
-        default_bars: None,
-        record_deals: false,
-        short_name: None,
-        sync: Default::default(),
-        idle_timeout_secs: 30,
+        ..FeedConfig::new("mt", "MetaTrader 5", ProviderKind::MetaTrader, &["WINQ26"])
     });
     let mut app = app_on(config, "binance", "TESTUSDT");
     let opened_with = app.active_tab().tape().active_preset_for_test().to_string();
@@ -1069,4 +1053,127 @@ fn seeded_bookmark(app: &QuantickApp, name: &str) -> ui_state::NamedArrangement 
         tabs: saved.tabs,
         chrome: None,
     }
+}
+
+#[test]
+fn an_idle_save_adapter_allocates_nothing() {
+    let (mut app, _evt, _cmd, _book) = test_app();
+    let ctx = egui::Context::default();
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        let before = crate::work_meter::tally();
+        for _ in 0..1000 {
+            app.workspace_save_adapter().maintain_workspace(ctx);
+        }
+        let work = crate::work_meter::tally().since(before);
+        assert_eq!(work.allocs, 0);
+        assert_eq!(work.alloc_bytes, 0);
+        assert_eq!(work.reallocs, 0);
+        assert_eq!(work.realloc_copy_bytes, 0);
+    });
+    assert!(!app.runtime.workspace.ui_state_path().exists());
+}
+
+#[test]
+fn the_day_before_alone_does_not_keep_a_reset_file() {
+    let (mut app, _evt, _cmd, _book) = test_app();
+    app.surfaces.toolrail.set_favorites(&[]);
+    app.workspace_save_adapter().write_replay_day_before(true);
+    assert!(app.runtime.workspace.session().saved());
+    assert_eq!(
+        ui_state::load(app.runtime.workspace.ui_state_path()).replay_day_before,
+        Some(true)
+    );
+    app.workspace_save_adapter().forget_workspace();
+    assert!(!app.runtime.workspace.ui_state_path().exists());
+    assert!(!app.runtime.workspace.session().saved());
+}
+
+#[test]
+fn an_idle_or_pending_picker_allocates_nothing() {
+    let (mut app, _evt, _cmd, _book) = test_app();
+    for pending in [false, true] {
+        let _sender = pending.then(|| pending_picker(&mut app, WorkspacePick::Import));
+        let before = crate::work_meter::tally();
+        for _ in 0..1000 {
+            app.workspace_bundle_adapter().poll_picker();
+            if pending {
+                app.runtime.workspace.picker_mut().open_import();
+                let tab = &app.runtime.tabs[app.runtime.tabs.active_index()];
+                app.runtime
+                    .workspace
+                    .picker_mut()
+                    .open_export(&tab.symbol, tab.flow_pane.series.state.spec());
+            }
+        }
+        let work = crate::work_meter::tally().since(before);
+        assert_eq!(work.allocs, 0);
+        assert_eq!(work.alloc_bytes, 0);
+        assert_eq!(work.reallocs, 0);
+        assert_eq!(work.realloc_copy_bytes, 0);
+        assert_eq!(app.runtime.workspace.picker_open(), pending);
+        assert_eq!(app.surfaces.toast.model_state.message(), None);
+        assert!(app.runtime.workspace.session().recent().is_empty());
+        assert!(!app.runtime.workspace.ui_state_path().exists());
+    }
+}
+
+#[test]
+fn a_lost_picker_clears_and_reports_once() {
+    let (mut app, _evt, _cmd, _book) = test_app();
+    let sender = pending_picker(&mut app, WorkspacePick::Import);
+    drop(sender);
+    app.workspace_bundle_adapter().poll_picker();
+    assert!(!app.runtime.workspace.picker_open());
+    assert_eq!(
+        app.surfaces.toast.model_state.message(),
+        Some("The file chooser could not open — see the log. Try again.")
+    );
+    app.surfaces.toast.model_state = Default::default();
+    app.workspace_bundle_adapter().poll_picker();
+    assert_eq!(app.surfaces.toast.model_state.message(), None);
+}
+
+#[test]
+fn a_chosen_export_writes_and_visits() {
+    let (mut app, _evt, _cmd, _book) = test_app();
+    let output = crate::scratch::ScratchFile::new("bundle-picker-export", "chosen.qws.toml");
+    let sender = pending_picker(&mut app, WorkspacePick::Export);
+    sender.send(Some(output.to_path_buf())).unwrap();
+    app.workspace_bundle_adapter().poll_picker();
+    assert!(!app.runtime.workspace.picker_open());
+    assert!(output.is_file());
+    assert_eq!(
+        app.runtime.workspace.session().recent(),
+        [output.to_string_lossy().into_owned()]
+    );
+    assert_eq!(
+        app.runtime.workspace.recent_on_disk(),
+        [output.to_path_buf()]
+    );
+    assert!(
+        app.surfaces
+            .toast
+            .model_state
+            .message()
+            .unwrap()
+            .starts_with("Workspace exported to ")
+    );
+}
+
+#[test]
+fn a_failed_export_does_not_visit() {
+    let (mut app, _evt, _cmd, _book) = test_app();
+    let output = crate::scratch::ScratchDir::new("bundle-export-directory");
+    app.workspace_bundle_adapter().export_workspace_to(&output);
+    assert!(app.runtime.workspace.session().recent().is_empty());
+    assert!(app.runtime.workspace.recent_on_disk().is_empty());
+    assert!(output.is_dir());
+    assert!(
+        app.surfaces
+            .toast
+            .model_state
+            .message()
+            .unwrap()
+            .starts_with("Workspace not exported — ")
+    );
 }

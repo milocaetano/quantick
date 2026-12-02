@@ -1,14 +1,18 @@
 //! Report gestures docked outside replay; the paper owner resolves their scope.
+use crate::call::{answer, parse};
 use crate::wire::session_reports::{
-    EVENT_KIND, MergedWire, RateUsedWire, ReportInput, ReportOrigin as WireOrigin, ReportOutput,
-    ReportResult, UnconvertedWire, descriptor,
+    EVENT_KIND, MergedWire, REPORT_OPEN, RateUsedWire, ReportInput, ReportOrigin as WireOrigin,
+    ReportOutput, ReportResult, UnconvertedWire,
 };
 use quantick_control::{
     error::{ControlError, codes},
     registry::RegistryError,
     wire::{ActorContext, WireU64},
 };
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{admission::known_error, journal::NewEvent, wire::canonical_decimal};
+use quantick_engine::civil::{CivilDate, TzOffset, parse_iso_date};
 use quantick_paper::pnl::PnlPick;
 use quantick_paper::rates::Currency;
 use quantick_paper::report::{
@@ -25,15 +29,17 @@ use quantick_paper::report::{
 use quantick_session::paper::SharedChange;
 use serde_json::{Value, json};
 
-use crate::{dock::ActionDock, notify::NotifyAccess, trade::PaperHost};
+use crate::{notify::NotifyAccess, trade::PaperHost};
 
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: PaperHost + ?Sized,
     A: NotifyAccess,
 {
-    registry.register_outside_replay(descriptor(), open)
+    registry.register_outside_replay(
+        spec_descriptor::<ReportInput, ReportOutput>(&REPORT_OPEN),
+        open,
+    )
 }
 
 fn open<H: PaperHost + ?Sized, A: NotifyAccess>(
@@ -42,8 +48,7 @@ fn open<H: PaperHost + ?Sized, A: NotifyAccess>(
     actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: ReportInput = serde_json::from_value(value.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: ReportInput = parse(value)?;
     let mut owner = host.paper();
     let tz = owner.journal_timezone();
     let dir = owner.journal_scope().dir;
@@ -182,8 +187,7 @@ fn open<H: PaperHost + ?Sized, A: NotifyAccess>(
         // Merge all's next default, saved and fanned out like the ticket's switch.
         owner.persist(SharedChange::RiskSettings);
     }
-    let result = serde_json::to_value(output)
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let result = answer(&output)?;
     if !inspect_only {
         access.record_event(NewEvent::by(
             crate::wire::session::MODULE_ID,
@@ -205,12 +209,12 @@ fn report(
     desk: &mut dyn crate::trade::TradeDesk,
     action: &str,
     change: Option<ReportChange>,
-    tz: quantick_civil::TzOffset,
+    tz: TzOffset,
 ) -> Result<ReportOutput, ControlError> {
     Ok(readout(desk.report_change(change, tz), action, tz))
 }
 
-fn readout(view: ReportReadout, action: &str, tz: quantick_civil::TzOffset) -> ReportOutput {
+fn readout(view: ReportReadout, action: &str, tz: TzOffset) -> ReportOutput {
     use crate::wire::journal_sessions::JournalSourceFilter as WireSource;
     let sources = [WireSource::Broker, WireSource::Real, WireSource::Replay]
         .into_iter()
@@ -303,8 +307,8 @@ fn key(session: String) -> Result<SessionKey, ControlError> {
         .ok_or_else(|| crate::journal_sessions::refusal(SessionEditError::InvalidKey(session)))
 }
 
-fn civil_day(day: &str) -> Result<quantick_civil::CivilDate, ControlError> {
-    quantick_civil::parse_iso_date(day)
+fn civil_day(day: &str) -> Result<CivilDate, ControlError> {
+    parse_iso_date(day)
         .ok_or_else(|| ControlError::invalid_request("day must be a valid YYYY-MM-DD"))
 }
 
@@ -318,7 +322,7 @@ fn report_origin(origin: WireOrigin) -> ReportOrigin {
 fn scoped(
     desk: &mut dyn crate::trade::TradeDesk,
     dir: &std::path::Path,
-    tz: quantick_civil::TzOffset,
+    tz: TzOffset,
     request: ReportRequest,
 ) -> Result<ReportOutput, ControlError> {
     let prepared = scope::prepare(dir, request, tz).map_err(crate::journal_sessions::refusal)?;

@@ -5,7 +5,7 @@ fn sources_api_helper_loads_real_journals_retries_and_inspects_without_writes() 
     let scratch = crate::scratch::ScratchDir::new("report-source-io");
     let dir = scratch.path().join("paper");
     let tz = TzOffset::new(-180);
-    let day = quantick_civil::parse_iso_date("2026-11-19").unwrap();
+    let day = quantick_engine::civil::parse_iso_date("2026-11-19").unwrap();
     let files: Vec<_> = mixed_rows(day, tz)
         .into_iter()
         .map(|row| {
@@ -127,7 +127,7 @@ fn mixed_rows(day: CivilDate, tz: TzOffset) -> Vec<HistoryRow> {
 #[test]
 fn source_edits_leave_context_and_all_readouts_follow_the_union_across_reloads() {
     let tz = TzOffset::new(-180);
-    let day = quantick_civil::parse_iso_date("2026-11-19").unwrap();
+    let day = quantick_engine::civil::parse_iso_date("2026-11-19").unwrap();
     let rows = mixed_rows(day, tz);
     let mut state = State::default();
     for context_day in [None, Some(day)] {
@@ -237,7 +237,7 @@ fn source_edits_leave_context_and_all_readouts_follow_the_union_across_reloads()
 #[test]
 fn context_dates_cut_the_view_but_leave_other_days_available_for_selection() {
     let tz = TzOffset::new(0);
-    let day = quantick_civil::parse_iso_date("2026-11-19").unwrap();
+    let day = quantick_engine::civil::parse_iso_date("2026-11-19").unwrap();
     let mut rows = mixed_rows(day, tz);
     rows.extend(mixed_rows(day.offset_days(1), tz));
     let mut state = State::default();

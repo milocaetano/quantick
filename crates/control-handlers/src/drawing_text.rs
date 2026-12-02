@@ -1,15 +1,15 @@
 //! Validated note editing and style-only repetition through the drawing store.
+use crate::annotate::{AnnotateAccess, AnnotatePort, AnnotatedPane};
+use crate::call::parse;
 pub use crate::wire::drawing_text::*;
-use crate::{
-    annotate::{AnnotateAccess, AnnotatePort, AnnotatedPane},
-    dock::ActionDock,
-};
 use quantick_control::{
     annotation::{ANNOTATE_MODULE_ID, parse_price},
     error::ControlError,
     registry::RegistryError,
     wire::ActorContext,
 };
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{journal::NewEvent, wire::actor_kind_name};
 use quantick_drawings::{
     ChartPoint, DrawingAuthor, DrawingEffect, DrawingId, DrawingIntent, DrawingTool, FontFamily,
@@ -17,33 +17,35 @@ use quantick_drawings::{
 };
 use serde_json::Value;
 
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: AnnotatePort + ?Sized,
     A: AnnotateAccess,
 {
-    registry.register(set_descriptor(), |host, access, actor, value| {
-        let input: SetInput = serde_json::from_value(value.clone()).map_err(invalid)?;
-        let result = set(pane(host, &input.target)?, &input)?;
-        answer(access, actor, CHANGED, result)
-    })?;
-    registry.register(repeat_descriptor(), |host, access, actor, value| {
-        let input: RepeatInput = serde_json::from_value(value.clone()).map_err(invalid)?;
-        let (kind, client) = access
-            .recorded_actor()
-            .unwrap_or((actor.actor_kind, actor.client_name.as_str()));
-        let author = (kind != quantick_control::wire::ActorKind::HumanUi).then(|| DrawingAuthor {
-            actor_kind: actor_kind_name(kind).into(),
-            client_name: client.into(),
-        });
-        let result = repeat(pane(host, &input.source)?, &input, author)?;
-        answer(access, actor, REPEATED, result)
-    })
-}
-
-fn invalid(message: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(message.to_string())
+    registry.register(
+        spec_descriptor::<SetInput, TextResult>(&TEXT_SET),
+        |host, access, actor, value| {
+            let input: SetInput = parse(value)?;
+            let result = set(pane(host, &input.target)?, &input)?;
+            answer(access, actor, CHANGED, result)
+        },
+    )?;
+    registry.register(
+        spec_descriptor::<RepeatInput, TextResult>(&TEXT_REPEAT),
+        |host, access, actor, value| {
+            let input: RepeatInput = parse(value)?;
+            let (kind, client) = access
+                .recorded_actor()
+                .unwrap_or((actor.actor_kind, actor.client_name.as_str()));
+            let author =
+                (kind != quantick_control::wire::ActorKind::HumanUi).then(|| DrawingAuthor {
+                    actor_kind: actor_kind_name(kind).into(),
+                    client_name: client.into(),
+                });
+            let result = repeat(pane(host, &input.source)?, &input, author)?;
+            answer(access, actor, REPEATED, result)
+        },
+    )
 }
 
 fn pane<'a, H: AnnotatePort + ?Sized>(
@@ -52,12 +54,12 @@ fn pane<'a, H: AnnotatePort + ?Sized>(
 ) -> Result<&'a mut dyn AnnotatedPane, ControlError> {
     let index = (0..host.tab_count())
         .find(|index| host.tab_id_at(*index) == target.tab_id.get())
-        .ok_or_else(|| invalid("unknown tab"))?;
+        .ok_or_else(|| crate::invalid("unknown tab"))?;
     let side = host
         .sides(index)
         .into_iter()
         .find(|side| host.pane_mut(index, *side).pane_id() == target.pane_id.get())
-        .ok_or_else(|| invalid("unknown pane on tab"))?;
+        .ok_or_else(|| crate::invalid("unknown pane on tab"))?;
     Ok(host.pane_mut(index, side))
 }
 
@@ -67,7 +69,7 @@ fn answer<A: AnnotateAccess>(
     event: &str,
     result: TextResult,
 ) -> Result<Value, ControlError> {
-    let value = serde_json::to_value(result).map_err(invalid)?;
+    let value = crate::call::answer(&result)?;
     access.record_event(NewEvent::by(
         ANNOTATE_MODULE_ID,
         event,
@@ -81,9 +83,9 @@ fn index(pane: &dyn AnnotatedPane, target: &TextTarget) -> Result<usize, Control
     let index = pane
         .drawings()
         .shown_index_of(DrawingId(target.drawing_id.get()))
-        .ok_or_else(|| invalid("unknown drawing in pane"))?;
+        .ok_or_else(|| crate::invalid("unknown drawing in pane"))?;
     if !pane.drawings().items()[index].tool.holds_text() {
-        return Err(invalid("drawing is not a text note"));
+        return Err(crate::invalid("drawing is not a text note"));
     }
     Ok(index)
 }
@@ -91,7 +93,7 @@ fn index(pane: &dyn AnnotatedPane, target: &TextTarget) -> Result<usize, Control
 fn anchor(pane: &dyn AnnotatedPane, input: &TextAnchor) -> Result<ChartPoint, ControlError> {
     let slot = pane
         .slot_at_time(input.time_unix_ms)
-        .ok_or_else(|| invalid("anchor time is outside loaded chart data"))?;
+        .ok_or_else(|| crate::invalid("anchor time is outside loaded chart data"))?;
     Ok(ChartPoint::at_time(
         slot as f32 + 0.5,
         parse_price(&input.price)?,
@@ -101,7 +103,7 @@ fn anchor(pane: &dyn AnnotatedPane, input: &TextAnchor) -> Result<ChartPoint, Co
 
 fn validate_text(text: Option<&str>) -> Result<(), ControlError> {
     if text.is_some_and(|text| text.len() > MAX_TEXT_BYTES) {
-        return Err(invalid("text exceeds 16384 UTF-8 bytes"));
+        return Err(crate::invalid("text exceeds 16384 UTF-8 bytes"));
     }
     Ok(())
 }
@@ -111,9 +113,9 @@ fn pixels(
     min: f32,
     max: f32,
 ) -> Result<f32, ControlError> {
-    let value = value.as_str().parse::<f64>().map_err(invalid)?;
+    let value = value.as_str().parse::<f64>().map_err(crate::invalid)?;
     if !value.is_finite() || !(f64::from(min)..=f64::from(max)).contains(&value) {
-        return Err(invalid(format!(
+        return Err(crate::invalid(format!(
             "pixel value must be between {min} and {max}"
         )));
     }
@@ -126,10 +128,10 @@ pub fn set(pane: &mut dyn AnnotatedPane, input: &SetInput) -> Result<TextResult,
     let before = pane.drawings().items()[index].clone();
     let editing = input.properties.is_some() || input.text.is_some() || input.anchor.is_some();
     if editing && before.locked {
-        return Err(invalid("locked text cannot be edited"));
+        return Err(crate::invalid("locked text cannot be edited"));
     }
     if editing && pane.drawings().draft().is_some() {
-        return Err(invalid("finish the active drawing gesture first"));
+        return Err(crate::invalid("finish the active drawing gesture first"));
     }
     let mut after = before.clone();
     if let Some(at) = &input.anchor {
@@ -139,7 +141,7 @@ pub fn set(pane: &mut dyn AnnotatedPane, input: &SetInput) -> Result<TextResult,
         .payload
         .as_any_mut()
         .downcast_mut::<TextPayload>()
-        .ok_or_else(|| invalid("invalid text payload"))?;
+        .ok_or_else(|| crate::invalid("invalid text payload"))?;
     if let Some(properties) = &input.properties {
         let size_px = pixels(
             &properties.size_px,
@@ -194,7 +196,7 @@ pub fn repeat(
     let drawing = &pane.drawings().items()[source];
     let band = drawing.band.clone();
     if let Some(reason) = pane.band_refusal(&band) {
-        return Err(invalid(reason));
+        return Err(crate::invalid(reason));
     }
     let placement = Placement {
         tool: DrawingTool::by_id("text").expect("registered text"),
@@ -212,7 +214,7 @@ pub fn repeat(
             DrawingEffect::Placed { id, .. } => Some(*id),
             _ => None,
         })
-        .ok_or_else(|| invalid("finish the active drawing gesture before repeating text"))?;
+        .ok_or_else(|| crate::invalid("finish the active drawing gesture before repeating text"))?;
     let mut target = input.source.clone();
     target.drawing_id = quantick_control::wire::WireU64::new(id.0);
     result(pane, &target, true)
@@ -228,14 +230,14 @@ fn result(
         .payload
         .as_any()
         .downcast_ref::<TextPayload>()
-        .ok_or_else(|| invalid("invalid text payload"))?;
+        .ok_or_else(|| crate::invalid("invalid text payload"))?;
     let [r, g, b, _] = quantick_drawings::opaque(drawing.style.color).to_array();
     let alpha = drawing.style.color.to_array()[3];
     Ok(TextResult {
         target: target.clone(),
         properties: TextProperties {
             size_px: quantick_control::wire::CanonicalDecimal::new(payload.size_px.to_string())
-                .map_err(invalid)?,
+                .map_err(crate::invalid)?,
             family: match payload.family {
                 FontFamily::Proportional => Family::Proportional,
                 FontFamily::Monospace => Family::Monospace,
@@ -250,7 +252,7 @@ fn result(
                 .wrap_width_px
                 .map(|width| {
                     quantick_control::wire::CanonicalDecimal::new(width.to_string())
-                        .map_err(invalid)
+                        .map_err(crate::invalid)
                 })
                 .transpose()?,
         },

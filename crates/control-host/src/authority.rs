@@ -13,7 +13,7 @@ use quantick_control::{
     handshake::ProtocolLimits,
     id::{
         CapabilityId, ConfirmationClassId, CostClassId, EffectId, InstanceId, ModuleId,
-        PermissionId, ProfileId, RiskFlagId, SnapshotScopeId,
+        PermissionId, PreconditionId, ProfileId, RiskFlagId, SnapshotScopeId,
     },
     limits::{
         CONTROL_CHART_WINDOW_MAX_PAGE_ITEMS, CONTROL_EVIDENCE_MAX_CHUNKS_PER_PAGE,
@@ -22,7 +22,8 @@ use quantick_control::{
     registry::{
         Availability, CapabilityDescriptor, DefaultGrant, EffectConstraints, EffectPersistence,
         EffectPolicy, ExpectedCost, IdempotencyPolicy, McpHintFloor, ModuleDescriptor,
-        PermissionDescriptor, ProfileDescriptor, RegistryError, RevisionPolicy,
+        PermissionDescriptor, PreconditionDescriptor, ProfileDescriptor, RegistryError,
+        RevisionPolicy,
     },
     schema::generated_schema,
 };
@@ -1078,15 +1079,97 @@ pub fn default_grant() -> BTreeSet<PermissionId> {
         .collect()
 }
 
-/// One read capability's identity and reach: everything about it except the
-/// input and output shapes, which the host names when it binds a handler.
+/// What a capability does to the trader's world and what a retry may do:
+/// every descriptor field its [`Spec`] does not name. The distinct
+/// combinations are the named consts below and each family's own.
 #[derive(Clone, Copy, Debug)]
-pub struct ReadSpec {
+pub struct Posture {
+    pub effect: &'static str,
+    pub risk_flags: &'static [&'static str],
+    pub read_only: bool,
+    pub idempotency: IdempotencyPolicy,
+    pub revision: RevisionPolicy,
+    pub dry_run: bool,
+    pub persistence: EffectPersistence,
+    pub reversible: bool,
+    pub destructive: bool,
+    pub risk_reducing: bool,
+    pub confirmation: &'static str,
+    /// Each precondition's ID and the words that state it.
+    pub preconditions: &'static [(&'static str, &'static str)],
+    /// The most bytes one answer carries; every capability here is
+    /// UI-bounded.
+    pub cost: usize,
+}
+
+/// A read that changes nothing.
+pub const READ: Posture = Posture {
+    effect: OBSERVE_EFFECT_ID,
+    risk_flags: &[],
+    read_only: true,
+    idempotency: IdempotencyPolicy::Forbidden,
+    revision: RevisionPolicy::Forbidden,
+    dry_run: false,
+    persistence: EffectPersistence::None,
+    reversible: false,
+    destructive: false,
+    risk_reducing: false,
+    confirmation: NO_CONFIRMATION_ID,
+    preconditions: &[],
+    cost: quantick_control::limits::CONTROL_MAX_RESPONSE_BYTES,
+};
+
+/// A cockpit change that is saved and can be put back.
+///
+/// Applying the same state twice leaves the same state, so a client may
+/// retry a dropped call without wondering what the first one did. The
+/// gateway makes that exact: a repeat under the same key replays the first
+/// answer rather than acting again, for as long as the connection that made
+/// it lasts. A client that reconnects arrives as a new principal and its keys
+/// start over -- `gateway/idempotency.rs` says why.
+pub const DURABLE: Posture = Posture {
+    effect: COCKPIT_EFFECT_ID,
+    risk_flags: &[],
+    read_only: false,
+    idempotency: IdempotencyPolicy::Optional,
+    revision: RevisionPolicy::OptionalForAdditive,
+    dry_run: false,
+    persistence: EffectPersistence::Durable,
+    reversible: true,
+    destructive: false,
+    risk_reducing: false,
+    confirmation: NO_CONFIRMATION_ID,
+    preconditions: &[],
+    cost: quantick_control::limits::CONTROL_MAX_RESPONSE_BYTES,
+};
+
+/// [`DURABLE`], with nothing it changes saved.
+pub const TRANSIENT: Posture = Posture {
+    persistence: EffectPersistence::Transient,
+    ..DURABLE
+};
+
+/// The cockpit grant alone.
+pub const COCKPIT_PERMISSIONS: &[&str] = &[COCKPIT_PERMISSION_ID];
+
+/// The cockpit and its layout grant: what rearranging the canvas asks.
+pub const LAYOUT_PERMISSIONS: &[&str] = &[COCKPIT_PERMISSION_ID, COCKPIT_LAYOUT_PERMISSION_ID];
+
+/// The cockpit and the desk's own consent: what changes what the trader
+/// comes back to.
+pub const DESK_PERMISSIONS: &[&str] = &[COCKPIT_PERMISSION_ID, COCKPIT_DESK_PERMISSION_ID];
+
+/// One capability's identity, reach and posture: everything about it except
+/// the input and output shapes, which [`spec_descriptor`] takes as types.
+#[derive(Clone, Copy, Debug)]
+pub struct Spec {
     pub id: &'static str,
     pub module: &'static str,
     pub title: &'static str,
     pub description: &'static str,
     pub permissions: &'static [&'static str],
+    pub stale_input_safety: Option<&'static str>,
+    pub posture: Posture,
     /// The pagination mode and that mode's own page ceiling. The ceiling
     /// travels with the mode because it is per capability, not per protocol:
     /// a chart page is bounded by the bars an owned DTO may copy, an evidence
@@ -1095,32 +1178,38 @@ pub struct ReadSpec {
 }
 
 /// `describe`.
-pub const DESCRIBE: ReadSpec = ReadSpec {
+pub const DESCRIBE: Spec = Spec {
     id: DESCRIBE_CAPABILITY_ID,
     module: "control",
     title: "Describe observer access",
     description: "Reports this instance, protocol, modules, scopes, profiles, permissions, and registered read capabilities.",
     permissions: &[OBSERVE_PERMISSION_ID],
+    stale_input_safety: None,
+    posture: READ,
     pagination: None,
 };
 
 /// `snapshot`.
-pub const SNAPSHOT: ReadSpec = ReadSpec {
+pub const SNAPSHOT: Spec = Spec {
     id: SNAPSHOT_CAPABILITY_ID,
     module: "snapshot",
     title: "Read semantic snapshot",
     description: "Captures the requested registered scopes coherently on the application thread. Optional window_id pins a live market window; omission pins the focused window at UI admission, before any frame wait.",
     permissions: &[OBSERVE_PERMISSION_ID],
+    stale_input_safety: None,
+    posture: READ,
     pagination: None,
 };
 
 /// `chart.window`.
-pub const CHART_WINDOW: ReadSpec = ReadSpec {
+pub const CHART_WINDOW: Spec = Spec {
     id: CHART_WINDOW_CAPABILITY_ID,
     module: "chart",
     title: "Read chart window",
     description: "Reads a bounded append-only page of chart bars with an optional continuation cursor.",
     permissions: &[OBSERVE_PERMISSION_ID, "observe.market", "observe.chart"],
+    stale_input_safety: None,
+    posture: READ,
     pagination: Some((
         quantick_control::cursor::PaginationConsistency::AppendOnly,
         CONTROL_CHART_WINDOW_MAX_PAGE_ITEMS,
@@ -1128,7 +1217,7 @@ pub const CHART_WINDOW: ReadSpec = ReadSpec {
 };
 
 /// `diagnostics`.
-pub const DIAGNOSTICS: ReadSpec = ReadSpec {
+pub const DIAGNOSTICS: Spec = Spec {
     id: DIAGNOSTICS_CAPABILITY_ID,
     module: "health",
     title: "Read diagnostics",
@@ -1139,11 +1228,13 @@ pub const DIAGNOSTICS: ReadSpec = ReadSpec {
         "observe.indicators",
         "observe.orderflow",
     ],
+    stale_input_safety: None,
+    posture: READ,
     pagination: None,
 };
 
 /// `scene`.
-pub const SCENE: ReadSpec = ReadSpec {
+pub const SCENE: Spec = Spec {
     id: SCENE_CAPABILITY_ID,
     module: "scene",
     title: "Read semantic scene",
@@ -1154,59 +1245,70 @@ pub const SCENE: ReadSpec = ReadSpec {
         "observe.workspace",
         "observe.market",
     ],
+    stale_input_safety: None,
+    posture: READ,
     pagination: None,
 };
 
 /// `events.read`.
-pub const EVENTS_READ: ReadSpec = ReadSpec {
+pub const EVENTS_READ: Spec = Spec {
     id: crate::events::READ_CAPABILITY_ID,
     module: EVENTS_MODULE_ID,
     title: "Read events",
     description: "Reads a bounded page of the semantic event journal after a cursor or from an explicit start, and says when older events were dropped.",
     permissions: &[OBSERVE_PERMISSION_ID, EVENTS_PERMISSION_ID],
+    stale_input_safety: None,
+    posture: READ,
     pagination: None,
 };
 
 /// `events.wait`.
-pub const EVENTS_WAIT: ReadSpec = ReadSpec {
+pub const EVENTS_WAIT: Spec = Spec {
     id: crate::events::WAIT_CAPABILITY_ID,
     module: EVENTS_MODULE_ID,
     title: "Wait for change",
     description: "Parks off the application thread until the journal moves past the cursor or the timeout elapses, then reads the bounded page that completes the call.",
     permissions: &[OBSERVE_PERMISSION_ID, EVENTS_PERMISSION_ID],
+    stale_input_safety: None,
+    posture: READ,
     pagination: None,
 };
 
 /// `evidence.capture`.
-pub const EVIDENCE_CAPTURE: ReadSpec = ReadSpec {
+pub const EVIDENCE_CAPTURE: Spec = Spec {
     id: EVIDENCE_CAPTURE_CAPABILITY_ID,
     module: EVIDENCE_MODULE_ID,
     title: "Capture evidence",
     description: "Freezes named scopes, recent events and redacted configuration into one hashed in-memory bundle. Optional window_id pins a live target at UI admission; screenshot pixels and painted scene retain that target identity even if focus changes.",
     permissions: &[OBSERVE_PERMISSION_ID, EVIDENCE_PERMISSION_ID],
+    stale_input_safety: None,
+    posture: READ,
     pagination: None,
 };
 
 /// `evidence.read`.
-pub const EVIDENCE_READ: ReadSpec = ReadSpec {
+pub const EVIDENCE_READ: Spec = Spec {
     id: EVIDENCE_READ_CAPABILITY_ID,
     module: EVIDENCE_MODULE_ID,
     title: "Read evidence bundle",
     description: "Reads a retained bundle in chunks of its canonical text, rechecking the grant the bundle aggregated on every page.",
     permissions: &[OBSERVE_PERMISSION_ID, EVIDENCE_PERMISSION_ID],
+    stale_input_safety: None,
+    posture: READ,
     pagination: Some((
         quantick_control::cursor::PaginationConsistency::RetainedResource,
         CONTROL_EVIDENCE_MAX_CHUNKS_PER_PAGE,
     )),
 };
 
-/// The read capability descriptor for `spec`, with `I` and `O` as its schemas.
+/// The descriptor `spec` publishes, with `I` and `O` as its schemas.
 #[must_use]
-pub fn read_descriptor<I, O>(spec: &ReadSpec) -> CapabilityDescriptor
+pub fn spec_descriptor<I, O>(spec: &Spec) -> CapabilityDescriptor
 where
     I: JsonSchema,
     O: JsonSchema,
 {
+    let posture = &spec.posture;
     CapabilityDescriptor {
         id: CapabilityId::new(spec.id).expect("static capability ID is valid"),
         version: CAPABILITY_VERSION,
@@ -1216,25 +1318,36 @@ where
         input_schema: generated_schema::<I>(),
         output_schema: generated_schema::<O>(),
         examples: Vec::new(),
-        effect: effect(OBSERVE_EFFECT_ID),
-        risk_flags: BTreeSet::new(),
-        read_only: true,
-        idempotency: IdempotencyPolicy::Forbidden,
-        revision_policy: RevisionPolicy::Forbidden,
-        stale_input_safety: None,
-        dry_run_supported: false,
-        persistence: EffectPersistence::None,
-        reversible: false,
-        destructive: false,
-        risk_reducing: false,
+        effect: effect(posture.effect),
+        risk_flags: posture
+            .risk_flags
+            .iter()
+            .map(|id| RiskFlagId::new(*id).expect("static risk flag is valid"))
+            .collect(),
+        read_only: posture.read_only,
+        idempotency: posture.idempotency,
+        revision_policy: posture.revision,
+        stale_input_safety: spec.stale_input_safety.map(str::to_owned),
+        dry_run_supported: posture.dry_run,
+        persistence: posture.persistence,
+        reversible: posture.reversible,
+        destructive: posture.destructive,
+        risk_reducing: posture.risk_reducing,
         required_permissions: spec.permissions.iter().map(|id| permission(id)).collect(),
-        preconditions: Vec::new(),
-        confirmation_class: confirmation(NO_CONFIRMATION_ID),
+        preconditions: posture
+            .preconditions
+            .iter()
+            .map(|(id, description)| PreconditionDescriptor {
+                id: PreconditionId::new(*id).expect("static precondition ID is valid"),
+                description: (*description).to_owned(),
+            })
+            .collect(),
+        confirmation_class: confirmation(posture.confirmation),
         availability: Availability::available(),
         expected_cost: ExpectedCost {
             class: CostClassId::new(UI_BOUNDED_COST_ID).expect("static cost ID is valid"),
             max_items: spec.pagination.map(|(_, max_items)| max_items),
-            max_response_bytes: Some(quantick_control::limits::CONTROL_MAX_RESPONSE_BYTES),
+            max_response_bytes: Some(posture.cost),
         },
         pagination: spec.pagination.map(|(mode, _)| mode),
     }

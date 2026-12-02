@@ -23,8 +23,8 @@ use crate::{
 /// Those schemas are four fifths of that frame's bytes, and a client that
 /// forwards the tool list to a model pays for them again on every request it
 /// makes for the rest of the session. Nothing is hidden by leaving them out:
-/// each result still carries its `structured_content`, `quantick_describe`
-/// reports the registry entry that answered, and the contract fixes the
+/// each result still carries its `structured_content`, a `capability_id`
+/// lookup reports the registry entry that answered, and the contract fixes the
 /// envelope. So the frame omits them, and a client that validates against
 /// them sets this variable to `1`.
 pub const PUBLISH_OUTPUT_SCHEMAS_ENV: &str = "QUANTICK_MCP_OUTPUT_SCHEMAS";
@@ -766,7 +766,7 @@ mod tests {
         assert_eq!(found["snapshot_scopes"][0]["id"], "chart.summary");
         assert!(
             found["snapshot_scopes"][0].get("schema").is_none(),
-            "the search names a scope; describe carries its schema"
+            "the search names a scope; control.describe carries its schema"
         );
         // A scope is found by its own ID — the field the contract's describe
         // document actually carries.

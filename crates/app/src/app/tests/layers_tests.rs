@@ -1229,17 +1229,7 @@ fn a_layer_the_source_cannot_draw_says_why_in_a_code_not_a_sentence() {
             // A broker-quoted instrument: prices, no traded size, no book.
             capabilities: feed::fixed_capabilities(FeedCapabilities {
                 transport: true,
-                book_capture: false,
-                history_paging: false,
-                history_boundary: None,
-                traded_volume: false,
-                deal_counter: false,
-                ohlcv_history: false,
-                ohlcv_generation: 0,
-                ohlcv_daily_generation: 0,
-                ohlcv_aggressor_split: false,
-                native_candle_intervals: false,
-                order_routing: false,
+                ..FeedCapabilities::none()
             }),
             commands: cmd_tx,
             replay: None,

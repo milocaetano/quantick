@@ -2,7 +2,7 @@
 //! docked available or not as the host says. Provider credentials are never part of this contract.
 use quantick_control::{
     error::{ControlError, codes},
-    id::{AvailabilityReasonId, EffectId, ErrorCode, RiskFlagId},
+    id::{AvailabilityReasonId, ErrorCode},
     registry::{
         AvailabilityStatus, CapabilityDescriptor, EffectPersistence, IdempotencyPolicy,
         RegistryError,
@@ -10,16 +10,17 @@ use quantick_control::{
     schema::schema_document,
     wire::WireU64,
 };
+use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::{actions::ReplayTrace, authority as auth};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::marker::PhantomData;
 
-use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with, read_posture};
+use crate::JournalAccess;
+use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
 use crate::wire::readback::{Readback, journal};
-use crate::wire::script::{STRATEGY_NAME_MAX_BYTES, script_descriptor};
-use crate::{JournalAccess, dock::ActionDock};
+use crate::wire::script::{SCRIPT, STRATEGY_NAME_MAX_BYTES};
 
 pub const OPEN_CAPABILITY_ID: &str = "strategy.describe.open";
 pub const READ_CAPABILITY_ID: &str = "strategy.describe.read";
@@ -118,18 +119,20 @@ pub trait StrategyDescribeHost {
 }
 
 /// Dock every call; the mutations publish whether a provider is `available`.
-pub fn register<D, H, A>(registry: &mut D, available: bool) -> Result<(), RegistryError>
+pub fn register<H, A>(
+    registry: &mut ActionRegistry<H, A>,
+    available: bool,
+) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: StrategyDescribeHost + ?Sized,
     A: JournalAccess,
 {
     let edit: fn(&mut CapabilityDescriptor) = if available { |_| {} } else { unavailable };
-    dock_call::<Describe<Read>, _, _, _>(registry)?;
-    dock_call_with::<Describe<Empty>, _, _, _>(registry, edit)?;
-    dock_call_with::<Describe<Submit>, _, _, _>(registry, edit)?;
-    dock_call_with::<Describe<Revision>, _, _, _>(registry, edit)?;
-    dock_call_with::<Describe<Save>, _, _, _>(registry, edit)
+    dock_call::<Describe<Read>, _, _>(registry)?;
+    dock_call_with::<Describe<Empty>, _, _>(registry, edit)?;
+    dock_call_with::<Describe<Submit>, _, _>(registry, edit)?;
+    dock_call_with::<Describe<Revision>, _, _>(registry, edit)?;
+    dock_call_with::<Describe<Save>, _, _>(registry, edit)
 }
 
 trait DescribeCommand {
@@ -152,7 +155,7 @@ impl<H: StrategyDescribeHost + ?Sized, C: DescribeCommand> Call<H> for Describe<
         host.describe(checked(C::command(input))?)
     }
     fn entry(_asked: Value, answer: &Value) -> Value {
-        json!({"operation": C::SPEC.id, "revision": answer["revision"]})
+        json!({"operation": C::SPEC.spec.id, "revision": answer["revision"]})
     }
 }
 
@@ -171,41 +174,43 @@ fn checked(command: Command) -> Result<Command, ControlError> {
 }
 
 /// A mutation's spec, journaled as [`EVENT`] and never replayed: it acts on the live conversation.
-const fn spec(id: &'static str, title: &'static str, description: &'static str) -> CallSpec {
+const fn spec(
+    id: &'static str,
+    title: &'static str,
+    description: &'static str,
+    posture: auth::Posture,
+) -> CallSpec {
     CallSpec {
-        id,
-        module: auth::STRATEGY_MODULE_ID,
-        title,
-        description,
-        permissions: &[
-            auth::ANNOTATE_PERMISSION_ID,
-            auth::SCRIPT_PERMISSION_ID,
-            "observe.user_text",
-            auth::STRATEGY_DESCRIBE_PERMISSION_ID,
-        ],
+        spec: auth::Spec {
+            id,
+            module: auth::STRATEGY_MODULE_ID,
+            title,
+            description,
+            permissions: &[
+                auth::ANNOTATE_PERMISSION_ID,
+                auth::SCRIPT_PERMISSION_ID,
+                "observe.user_text",
+                auth::STRATEGY_DESCRIBE_PERMISSION_ID,
+            ],
+            stale_input_safety: Some(
+                "A request key prevents duplicate work. Submit, cancel and save also name the pinned revision.",
+            ),
+            posture,
+            pagination: None,
+        },
         event: Some(EVENT),
         replay: ReplayTrace::Excluded,
-        posture,
     }
 }
 
-fn posture(spec: &CallSpec) -> CapabilityDescriptor {
-    let mut desc = script_descriptor(spec.id, "", "", Value::Null, Value::Null);
-    if spec.id != SAVE_CAPABILITY_ID {
-        desc.persistence = EffectPersistence::Transient;
-    }
-    if spec.id == SUBMIT_CAPABILITY_ID {
-        desc.effect = EffectId::new(auth::STRATEGY_PROVIDER_EFFECT_ID).expect("static effect id");
-        desc.risk_flags
-            .insert(RiskFlagId::new(auth::STRATEGY_PROVIDER_RISK).expect("static risk flag"));
-        desc.reversible = false;
-    }
-    desc.idempotency = IdempotencyPolicy::Required;
-    desc.expected_cost.max_response_bytes =
-        Some(quantick_control::limits::CONTROL_IDEMPOTENCY_RECORD_MAX_BYTES);
-    desc.stale_input_safety = Some("A request key prevents duplicate work. Submit, cancel and save also name the pinned revision.".into());
-    desc
-}
+/// A conversation step: the script tier's, keyed so a retry does no
+/// duplicate work, and gone with the session.
+const STEP: auth::Posture = auth::Posture {
+    persistence: EffectPersistence::Transient,
+    idempotency: IdempotencyPolicy::Required,
+    cost: quantick_control::limits::CONTROL_IDEMPOTENCY_RECORD_MAX_BYTES,
+    ..SCRIPT
+};
 
 fn unavailable(desc: &mut CapabilityDescriptor) {
     desc.availability.status = AvailabilityStatus::Unavailable;
@@ -219,14 +224,18 @@ struct Read;
 impl DescribeCommand for Read {
     type Input = Empty;
     const SPEC: CallSpec = CallSpec {
-        permissions: &["observe", "observe.user_text"],
+        spec: auth::Spec {
+            id: READ_CAPABILITY_ID,
+            module: auth::STRATEGY_MODULE_ID,
+            title: "Read strategy description",
+            description: "Read conversation progress, preview markers and saved identity.",
+            permissions: &["observe", "observe.user_text"],
+            stale_input_safety: None,
+            posture: auth::READ,
+            pagination: None,
+        },
         event: None,
-        posture: read_posture,
-        ..spec(
-            READ_CAPABILITY_ID,
-            "Read strategy description",
-            "Read conversation progress, preview markers and saved identity.",
-        )
+        replay: ReplayTrace::Excluded,
     };
     fn command(_: Empty) -> Command {
         Command::Read
@@ -239,6 +248,7 @@ impl DescribeCommand for Empty {
         OPEN_CAPABILITY_ID,
         "Open strategy description",
         "Start a conversation pinned to the focused chart.",
+        STEP,
     );
     fn command(_: Empty) -> Command {
         Command::Open
@@ -251,6 +261,13 @@ impl DescribeCommand for Submit {
         SUBMIT_CAPABILITY_ID,
         "Submit a strategy description",
         "Send a sentence or clarification and pinned chart context to the configured provider.",
+        // Sending the chart to the provider cannot be taken back.
+        auth::Posture {
+            effect: auth::STRATEGY_PROVIDER_EFFECT_ID,
+            risk_flags: &[auth::STRATEGY_PROVIDER_RISK],
+            reversible: false,
+            ..STEP
+        },
     );
     fn command(Self { revision, text }: Self) -> Command {
         let revision = revision.get();
@@ -264,6 +281,7 @@ impl DescribeCommand for Revision {
         CANCEL_CAPABILITY_ID,
         "Cancel strategy description",
         "Invalidate pending work for the named conversation revision.",
+        STEP,
     );
     fn command(Self { revision }: Self) -> Command {
         let revision = revision.get();
@@ -277,6 +295,10 @@ impl DescribeCommand for Save {
         SAVE_CAPABILITY_ID,
         "Save described strategy",
         "Create a new strategy source and publish its prepared alarm-only instances.",
+        auth::Posture {
+            persistence: EffectPersistence::Durable,
+            ..STEP
+        },
     );
     fn command(Self { revision, id }: Self) -> Command {
         let revision = revision.get();

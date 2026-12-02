@@ -30,7 +30,7 @@ use quantick_orderflow::engine::OrderflowHealth;
 use quantick_sources::sync::Desync;
 use quantick_sources::timing::FeedLatency;
 
-use crate::dock::ProjectionDock;
+use quantick_control_host::projection::ProjectionRegistry;
 
 /// The frame cost the window last measured; `None` before it measured any.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -91,9 +91,8 @@ pub type TabVisit<'a> = dyn FnMut(&mut dyn Iterator<Item = (u64, &dyn HealthTab)
 ///
 /// # Errors
 /// A module or scope already docked.
-pub fn register<D, H>(registry: &mut D) -> Result<(), ProjectionRegistryError>
+pub fn register<H>(registry: &mut ProjectionRegistry<H>) -> Result<(), ProjectionRegistryError>
 where
-    D: ProjectionDock<H>,
     H: HealthScopePort + ?Sized + 'static,
 {
     let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");

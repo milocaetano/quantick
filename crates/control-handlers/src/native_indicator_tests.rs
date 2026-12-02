@@ -1,6 +1,8 @@
 //! `indicator.native.*` through the fake window.
 use super::*;
 use crate::test_support::FakeWindow;
+use crate::wire::native_indicator::{EditInput, EditResult};
+use quantick_control_host::authority::spec_descriptor;
 use serde_json::json;
 
 fn list_target(window: &mut FakeWindow) -> Result<Value, ControlError> {
@@ -48,7 +50,7 @@ fn edit_target(
 /// An edit asks the indicators grant and a retry key, unlike a layout edit.
 #[test]
 fn an_edit_needs_the_indicators_grant_and_a_key() {
-    let descriptor = wire::edit_descriptor();
+    let descriptor = spec_descriptor::<EditInput, EditResult>(&wire::EDIT);
     let permissions: Vec<_> = descriptor
         .required_permissions
         .iter()

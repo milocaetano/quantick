@@ -12,8 +12,8 @@ use crate::{Align2, FontSpec, MarkScene, pos2, Px, PxRect, vec2};
 use quantick_chart::style::PremultipliedRgba;
 use crate::icons;
 #[cfg(test)]
-use quantick_anchored_studies::FrvpCacheKey;
-use quantick_anchored_studies::{LevelPrices, ProfileOutput, RangeProfile as FrvpCache};
+use crate::anchored::FrvpCacheKey;
+use crate::anchored::{LevelPrices, ProfileOutput, RangeProfile as FrvpCache};
 use quantick_engine::{ValueArea, VolumeProfile};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -617,7 +617,7 @@ mod tests {
 
     /// A real owner for payload/geometry tests, refreshed through the public domain path.
     fn refreshed_cache(rows: &[(i64, i64)], last_slot: usize) -> FrvpCache {
-        use quantick_anchored_studies::{ProfileInputs, ProfileRequest};
+        use crate::anchored::{ProfileInputs, ProfileRequest};
         use quantick_engine::{BarSpec, Side, Trade, bar_registry::BarConfiguration};
         let mut builder = BarConfiguration::from(BarSpec::Tick(1)).build();
         let mut footprint = quantick_engine::FootprintBuilder::new(Decimal::ONE, 4096);

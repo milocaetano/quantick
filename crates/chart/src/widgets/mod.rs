@@ -4,7 +4,7 @@
 //! same values, so the screen and the read cannot disagree.
 
 use quantick_appearance::Token;
-use quantick_civil::{TzOffset, civil_utc};
+use quantick_engine::civil::{TzOffset, civil_utc};
 use rust_decimal::Decimal;
 
 use crate::footprint_projection::fmt_qty;

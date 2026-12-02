@@ -26,8 +26,8 @@ use quantick_replay::Session;
 use quantick_trading::Order;
 
 use crate::OpenTabs;
-use crate::dock::ProjectionDock;
 use crate::trade::TradeDesk;
+use quantick_control_host::projection::ProjectionRegistry;
 
 /// One linked recording as the replay scope reads it: the session file, and
 /// the live playback state.
@@ -61,9 +61,8 @@ pub trait SessionTab {
 }
 
 /// Dock the session module and its two scopes.
-pub fn register<D, H>(registry: &mut D) -> Result<(), ProjectionRegistryError>
+pub fn register<H>(registry: &mut ProjectionRegistry<H>) -> Result<(), ProjectionRegistryError>
 where
-    D: ProjectionDock<H>,
     H: OpenTabs<Tab: SessionTab> + ?Sized + 'static,
 {
     let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");

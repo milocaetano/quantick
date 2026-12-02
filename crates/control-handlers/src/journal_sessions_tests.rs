@@ -2,6 +2,7 @@
 //! what is journaled, and the refusal codes a caller branches on. The file
 //! work itself is `quantick-paper`'s, tested there over real files.
 
+use quantick_control_host::authority::spec_descriptor;
 use std::path::PathBuf;
 
 use serde_json::json;
@@ -9,7 +10,7 @@ use serde_json::json;
 use super::*;
 use crate::test_support::{FakeAccess, FakeWindow, PaperDesk};
 use crate::trade::{PaperOwner, TradeDesk};
-use quantick_civil::TzOffset;
+use quantick_engine::civil::TzOffset;
 use quantick_paper::report::session_edit::JournalScope;
 use quantick_session::paper::SharedChange;
 
@@ -179,7 +180,7 @@ fn a_delete_is_its_own_capability_and_set_refuses_one() {
     );
     assert_eq!(events.events.len(), 1);
 
-    let descriptor = delete_descriptor();
+    let descriptor = spec_descriptor::<JournalDeleteInput, JournalSessionsResult>(&JOURNAL_DELETE);
     assert!(!descriptor.reversible, "nothing in the contract undoes it");
     assert!(
         descriptor

@@ -1,6 +1,6 @@
 //! Market-grid inheritance and exact profile comparisons across bar rules.
 use super::*;
-use quantick_anchored_studies::{LevelPrices, ProfileOutput};
+use quantick_drawings::anchored::{LevelPrices, ProfileOutput};
 use quantick_engine::VolumeProfile;
 use quantick_engine::bar_registry::BUILTIN_BARS;
 
@@ -141,7 +141,7 @@ fn collapsed_flow_adopts_published_grid_before_context_profiles_draw() {
     // Fix the summary clock so diagnostics cannot adopt the worker's grid.
     let now = Instant::now();
     app.health.last_summary = now;
-    app.health.last_frame = None;
+    app.health.frames = crate::metrics::FrameStats::new(120);
     let _ = ctx.run(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, TEST_WINDOW)),

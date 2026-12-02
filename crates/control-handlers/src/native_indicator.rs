@@ -1,17 +1,26 @@
 //! Native mutation validation and dispatch over the existing indicator owner.
+use crate::call::{answer, parse};
 use crate::indicator_host::{IndicatorControlHost, IndicatorRefusal, NativePort};
+use crate::tabs::JournalAccess;
 use crate::wire::native_indicator as wire;
-use crate::{dock::ActionDock, tabs::JournalAccess};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
 use serde_json::Value;
 
 /// Dock the native indicator edit and list.
 pub fn register<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
-    registry: &mut impl ActionDock<H, A>,
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(wire::edit_descriptor(), edit_request)?;
-    registry.register(wire::list_descriptor(), list_request)
+    registry.register(
+        spec_descriptor::<wire::EditInput, wire::EditResult>(&wire::EDIT),
+        edit_request,
+    )?;
+    registry.register(
+        spec_descriptor::<wire::ListInput, wire::ListResult>(&wire::LIST),
+        list_request,
+    )
 }
 
 /// The page of `input.target`'s native indicators.
@@ -68,8 +77,7 @@ fn edit_request<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input = serde_json::from_value(input.clone())
-        .map_err(|e| ControlError::invalid_request(e.to_string()))?;
+    let input = parse(input)?;
     let result = edit(&mut *host.indicators(), input)?;
     access.record_event(NewEvent::by(
         "indicator",
@@ -77,7 +85,7 @@ fn edit_request<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
         actor,
         serde_json::json!({"native_indicator":result}),
     ));
-    serde_json::to_value(result).map_err(|e| ControlError::invalid_request(e.to_string()))
+    answer(&result)
 }
 
 fn list_request<H: IndicatorControlHost + ?Sized, A>(
@@ -86,10 +94,9 @@ fn list_request<H: IndicatorControlHost + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input = serde_json::from_value(input.clone())
-        .map_err(|e| ControlError::invalid_request(e.to_string()))?;
+    let input = parse(input)?;
     let result = list(&mut *host.indicators(), input)?;
-    serde_json::to_value(result).map_err(|e| ControlError::invalid_request(e.to_string()))
+    answer(&result)
 }
 
 #[cfg(test)]

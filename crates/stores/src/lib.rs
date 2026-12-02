@@ -29,8 +29,9 @@ pub mod layouts;
 pub mod market_settings;
 pub mod pane_style;
 pub mod paths;
-#[cfg(test)]
-mod scratch;
+/// Test-side scratch paths; `test-support` exports them to `app`.
+#[cfg(any(test, feature = "test-support"))]
+pub mod scratch;
 #[cfg(test)]
 mod scratch_tests;
 pub mod script_alarms;

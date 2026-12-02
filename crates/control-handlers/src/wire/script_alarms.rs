@@ -2,9 +2,8 @@
 //! (`alertcondition` on a bar that closed on the tab's source, live feed or
 //! replay), and `alerts.script.fired`, the journal event each one writes as
 //! it is delivered.
-use quantick_control::registry::CapabilityDescriptor;
 use quantick_control::wire::WireU64;
-use quantick_control_host::authority::{ReadSpec, read_descriptor};
+use quantick_control_host::authority::{READ, Spec};
 use quantick_stores::alerts::SourceContext;
 use quantick_stores::script_alarms::ScriptAlarmEntry;
 use schemars::JsonSchema;
@@ -96,21 +95,21 @@ pub struct History {
     pub oldest_sequence: WireU64,
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    read_descriptor::<Input, History>(&ReadSpec {
-        id: HISTORY_CAPABILITY_ID,
-        module: crate::wire::alerts::MODULE_ID,
-        title: "Read script alarms",
-        description: "Reads the alarms indicator scripts raised this session, oldest first: each Pine alertcondition that held on a bar that closed on the tab's source, once per bar; never on a forming bar, nor for history recomputed on load, backfill, input change or reload. A replay is a source too: its alarms carry source Replay with the recording. Each carries sequence, delivery time, source, symbol, chart (the bars that raised it, e.g. Renko 6), indicator title, alert title and message, and the bar's close time. Every alarm is kept and journaled; the window's sound and toast ring at most once every 3 seconds, naming the newest with (+N) for the others. The newest 256 are kept, not persisted; oldest_sequence shows what was dropped. Pass after = a previous last_sequence for only newer ones; each is also journaled as alerts.script.fired. Changes nothing.",
-        permissions: &[
-            "observe",
-            "observe.market",
-            "observe.indicators",
-            "observe.user_text",
-        ],
-        pagination: None,
-    })
-}
+pub const HISTORY: Spec = Spec {
+    id: HISTORY_CAPABILITY_ID,
+    module: crate::wire::alerts::MODULE_ID,
+    title: "Read script alarms",
+    description: "Reads the alarms indicator scripts raised this session, oldest first: each Pine alertcondition that held on a bar that closed on the tab's source, once per bar; never on a forming bar, nor for history recomputed on load, backfill, input change or reload. A replay is a source too: its alarms carry source Replay with the recording. Each carries sequence, delivery time, source, symbol, chart (the bars that raised it, e.g. Renko 6), indicator title, alert title and message, and the bar's close time. Every alarm is kept and journaled; the window's sound and toast ring at most once every 3 seconds, naming the newest with (+N) for the others. The newest 256 are kept, not persisted; oldest_sequence shows what was dropped. Pass after = a previous last_sequence for only newer ones; each is also journaled as alerts.script.fired. Changes nothing.",
+    permissions: &[
+        "observe",
+        "observe.market",
+        "observe.indicators",
+        "observe.user_text",
+    ],
+    stale_input_safety: None,
+    posture: READ,
+    pagination: None,
+};
 
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
     use quantick_control::schema::generated_schema as s;

@@ -1,5 +1,6 @@
 //! Wire-to-canvas adapter for the addressed vertical splitter operation.
 
+use crate::call::answer;
 use crate::wire::layout::{ResizePairInput, ResizePairResult};
 use crate::wire::workspace::SPLIT_FRACTION_DECIMAL_PLACES;
 use quantick_control::{error::ControlError, wire::ActorContext, wire::WireU64};
@@ -51,5 +52,5 @@ pub(super) fn resize<H: LayoutHost + ?Sized, A>(
             .expect("a clamped canvas fraction is a finite canonical decimal"),
         changed,
     };
-    serde_json::to_value(result).map_err(|error| ControlError::invalid_request(error.to_string()))
+    answer(&result)
 }

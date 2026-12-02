@@ -102,7 +102,7 @@ fn account_receipts_survive_reattachment_reload_and_parked_closes() {
 #[test]
 fn context_reports_replace_scope_for_named_and_unnamed_sessions_across_origins() {
     let tz = TzOffset::new(-180);
-    let day = quantick_civil::parse_iso_date("2026-11-18").unwrap();
+    let day = quantick_engine::civil::parse_iso_date("2026-11-18").unwrap();
     let midnight = day.start_ms(tz);
     for broker in [false, true] {
         for name in [None, Some("My morning")] {
@@ -237,7 +237,7 @@ fn broker_session_edits_and_live_protection_address_only_the_broker_file() {
 #[test]
 fn a_whole_day_report_reads_every_session_of_one_origin_and_never_the_other() {
     let tz = TzOffset::new(-180);
-    let day = quantick_civil::parse_iso_date("2026-11-18").unwrap();
+    let day = quantick_engine::civil::parse_iso_date("2026-11-18").unwrap();
     let midnight = day.start_ms(tz);
     let scratch = ScratchDir::new("whole-day-report");
     let dir = scratch.join("paper");
@@ -304,7 +304,7 @@ fn a_whole_day_report_reads_every_session_of_one_origin_and_never_the_other() {
 #[test]
 fn a_tag_report_sums_one_origin_across_days_and_sessions() {
     let tz = TzOffset::new(-180);
-    let midnight = quantick_civil::parse_iso_date("2026-11-18")
+    let midnight = quantick_engine::civil::parse_iso_date("2026-11-18")
         .unwrap()
         .start_ms(tz);
     let scratch = ScratchDir::new("tag-report");
@@ -390,7 +390,7 @@ fn a_tag_report_sums_one_origin_across_days_and_sessions() {
 
 #[test]
 fn report_menus_offer_one_scope_per_button_with_its_label() {
-    let day = quantick_civil::parse_iso_date("2026-11-18").unwrap();
+    let day = quantick_engine::civil::parse_iso_date("2026-11-18").unwrap();
     let broker = SessionKey::parse("broker/WINZ26/a.csv").unwrap();
     let labels = |requests: Vec<ReportRequest>| {
         requests

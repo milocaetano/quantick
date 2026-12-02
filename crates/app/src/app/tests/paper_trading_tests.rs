@@ -1118,13 +1118,13 @@ fn a_resting_retest_limit_stands_down_over_a_manual_position() {
     assert_eq!(app.active_tab().paper.working_orders().len(), 1);
 
     // The trader buys at market while the bot's limit rests.
-    app.active_tab_mut()
-        .paper
-        .apply_sim_command_for_tests(quantick_sim::Command::PlaceMarket {
+    app.active_tab_mut().paper.apply_sim_command_for_tests(
+        quantick_trading::Command::PlaceMarket {
             side: quantick_engine::Side::Buy,
             quantity: Decimal::ONE,
             bracket: quantick_trading::Bracket::none(),
-        });
+        },
+    );
     print(&mut app, &mut id, "104");
     assert!(
         app.active_tab().paper.position_summary().is_some(),
@@ -1321,7 +1321,7 @@ fn clicking_the_chart_tag_close_cancels_the_order() {
     let price = Decimal::new(1005, 1);
     app.active_tab_mut()
         .paper
-        .apply_sim_command_for_tests(quantick_sim::Command::PlaceLimit {
+        .apply_sim_command_for_tests(quantick_trading::Command::PlaceLimit {
             side: quantick_engine::Side::Buy,
             quantity: Decimal::ONE,
             price,
@@ -1382,7 +1382,7 @@ fn an_armed_tool_does_not_also_cancel_the_order_under_the_pointer() {
     let price = Decimal::new(1005, 1);
     app.active_tab_mut()
         .paper
-        .apply_sim_command_for_tests(quantick_sim::Command::PlaceLimit {
+        .apply_sim_command_for_tests(quantick_trading::Command::PlaceLimit {
             side: quantick_engine::Side::Buy,
             quantity: Decimal::ONE,
             price,
@@ -1443,7 +1443,7 @@ fn a_right_button_with_no_quick_range_leaves_the_close_live() {
     let price = Decimal::new(1005, 1);
     app.active_tab_mut()
         .paper
-        .apply_sim_command_for_tests(quantick_sim::Command::PlaceLimit {
+        .apply_sim_command_for_tests(quantick_trading::Command::PlaceLimit {
             side: quantick_engine::Side::Buy,
             quantity: Decimal::ONE,
             price,
@@ -2482,21 +2482,6 @@ fn a_chart_cut_by_trades_takes_the_venue_lead_in_only_when_asked() {
     );
 }
 
-/// (e) A sidecar naming a feed the config no longer has says so and is
-/// ignored — a renamed feed costs its additions, not the launch.
-#[test]
-fn a_sidecar_entry_for_a_dead_feed_is_ignored() {
-    let mut added = crate::symbols_file::AddedSymbols::default();
-    added.add("a-feed-that-was-renamed", "WINQ26");
-    let mut config = test_config();
-    let before = config.feeds.clone();
-
-    config.merge_added_symbols(&added);
-
-    assert_eq!(config.feeds, before, "nothing was invented for a dead id");
-    assert!(config.validate().is_ok());
-}
-
 /// Closing a tab ends that market's paper-trading session, and the
 /// simulator's honesty contract says a session ends in a labeled,
 /// journaled flatten — never by vanishing with its window. Everything
@@ -2638,7 +2623,7 @@ fn an_open_report_shows_a_close_in_the_frame_that_journaled_it() {
 
     {
         let account = app.active_tab_mut().paper.account_mut();
-        let events = account.dispatch(quantick_sim::Command::ClosePosition);
+        let events = account.dispatch(quantick_trading::Command::ClosePosition);
         assert!(events.is_empty(), "the close waits for the next print");
         quantick_paper::PaperAccount::on_trade(account, &print(2, 105));
     }

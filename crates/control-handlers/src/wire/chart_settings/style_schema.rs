@@ -113,9 +113,10 @@ fn range(min: f32, max: f32) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{ChartSettingsInput, ChartSettingsResult, descriptor};
+    use super::super::{CHART_SETTINGS, ChartSettingsInput, ChartSettingsResult};
     use quantick_control::limits::CONTROL_CAPABILITY_DESCRIPTOR_MAX_BYTES;
     use quantick_control::schema::{CompiledSchema, generated_schema};
+    use quantick_control_host::authority::spec_descriptor;
     use serde_json::{Value, json};
 
     /// The style document as each published schema carries it.
@@ -153,7 +154,11 @@ mod tests {
             }
             CompiledSchema::new(&schema).expect("the schema compiles with its reference");
         }
-        let bytes = serde_json::to_vec(&descriptor()).unwrap().len();
+        let bytes = serde_json::to_vec(
+            &spec_descriptor::<ChartSettingsInput, ChartSettingsResult>(&CHART_SETTINGS),
+        )
+        .unwrap()
+        .len();
         assert!(
             bytes <= CONTROL_CAPABILITY_DESCRIPTOR_MAX_BYTES,
             "chart settings descriptor is {bytes} bytes"

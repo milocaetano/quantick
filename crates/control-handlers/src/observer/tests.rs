@@ -135,12 +135,14 @@ fn a_second_registered_handler_docks_without_changing_gateway_dispatch() {
     contract
         .contract
         .register_read(
-            authority::read_descriptor::<EmptyInput, DescribeResult>(&authority::ReadSpec {
+            authority::spec_descriptor::<EmptyInput, DescribeResult>(&authority::Spec {
                 id: "control.second",
                 module: "control",
                 title: "Second observer handler",
                 description: "Exercises the registered capability handler port.",
                 permissions: &[OBSERVE_PERMISSION_ID],
+                stale_input_safety: None,
+                posture: authority::READ,
                 pagination: None,
             }),
             reads::prepare_describe,

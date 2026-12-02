@@ -15,6 +15,8 @@ tracing.workspace = true
 quantick-layers = { path = "../layers" }
 quantick-alerts = { path = "../alerts" }
 quantick-control = { path = "../control" }
+# The launch scenario declares its hooks with the registry's one type.
+quantick-operability = { path = "../operability" }
 quantick-strategy = { path = "../strategy" }
 quantick-indicators = { path = "../indicators" }
 quantick-drawings = { path = "../drawings" }
@@ -31,7 +33,6 @@ quantick-chart = { path = "../chart" }
 quantick-engine = { path = "../engine" }
 quantick-orderflow = { path = "../orderflow" }
 
-quantick-civil = { path = "../civil" }
 quantick-paper = { path = "../paper" }
 quantick-replay = { path = "../replay" }
 quantick-sources = { path = "../sources" }
