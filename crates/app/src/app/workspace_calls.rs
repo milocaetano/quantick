@@ -32,6 +32,17 @@ impl<'a> WorkspaceCalls<'a> {
     pub(crate) fn drawing_presets(self) -> &'a mut crate::drawings::presets::PresetStore {
         &mut self.drawings.presets
     }
+    /// The tabs-and-panes write view over the bound workspace: the tab or
+    /// pane an action targets.
+    pub(crate) fn tabs_mut(self) -> super::control_host::TabsMut<'a> {
+        let runtime = self.runtime.bound_mut(&self.presentation.binding);
+        let reach = &mut runtime.history.history_reach;
+        super::control_host::TabsMut::new(&mut runtime.tabs, self.config, reach)
+    }
+    /// The tool rail's state, which owns the rail magnet.
+    pub(crate) fn tool_rail(self) -> &'a mut quantick_ui_model::tool_rail::State {
+        &mut self.surfaces.toolrail.model_state
+    }
     pub(crate) fn layout(&mut self) -> LayoutAdapter<'_> {
         let runtime = self.runtime.bound_mut(&self.presentation.binding);
         layout_adapter!(runtime, self.surfaces)
