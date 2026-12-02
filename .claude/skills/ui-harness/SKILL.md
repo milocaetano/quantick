@@ -32,7 +32,7 @@ Read ownership:
 
 - a hook the window owns (menu opened, pointer parked, demo staged, history page asked, a frame budget) → `crates/app/src/harness.rs`: one `Harness` field, one `Harness::capture` line, one accessor named for its purpose;
 - a floating surface's hook → that surface's module under `crates/app/src/surfaces/`, as an `apply_env_hook` the registry calls (`size.rs` fails one added to the trunk);
-- other setters: `app/launch_hooks.rs` over `HarnessDesk`, values read by `launch_values`; stateful hooks needing only their own parsed value belong in their owner.
+- other setters: `ui-model` `launch_scenario`, a named call (`Op::Call`) where one exists, values read by `launch_values`; stateful hooks needing only their own parsed value belong in their owner.
 
 `main` captures declared names once; owners use `crate::hooks::captured::var`, never `std::env::var`.
 

@@ -35,16 +35,16 @@
 use std::collections::BTreeSet;
 
 // The declaration half — the `HookSpec` type and the `declare_hooks!` macro
-// that writes a module's slice — is defined in `quantick-feed` and re-exported
-// here, so every module in the workspace declares its hooks the same way and
-// [`owners`] below can join them all into one table.
+// that writes a module's slice — is defined in `quantick-operability` and
+// re-exported through `quantick-feed` here, so every module in the workspace
+// declares its hooks the same way and [`owners`] below can join them all.
 //
-// It sits there rather than here because four of that crate's adapters read a
-// hook and it cannot depend on this one; the graph runs the other way. This
-// module is still where the registry is: the owner tables, `NOT_HOOKS` and the
-// startup warning are all below, and this is the file to open to find out
-// which hooks exist. The registry's markdown rendering, pure string work, sits
-// beside the type in `quantick_feed::hooks::registry`.
+// It sits there because the feed adapters and the headless launch scenario
+// (`quantick_ui_model::launch_scenario`) both declare hooks and neither may
+// depend on the other or on this crate. This module is still where the
+// registry is: the owner tables, `NOT_HOOKS` and the startup warning are all
+// below. The registry's markdown rendering sits in
+// `quantick_feed::hooks::registry`.
 pub(crate) use quantick_feed::hooks::{HookSpec, declare_hooks};
 
 /// Scenario hook values the composition root captured; owners ask it by name

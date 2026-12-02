@@ -86,23 +86,11 @@ fn journaled(app: &QuantickApp, kind: &str) -> Vec<String> {
 }
 
 #[test]
-fn layer_hooks_switch_the_flow_pane_through_the_layer_call() {
-    type Read = fn(&crate::orderflow_view::OrderflowView) -> bool;
-    let rows: [(&str, &str, Read, bool); 2] = [
-        ("QUANTICK_TAPE", "off", |tape| tape.lane_enabled(), false),
-        (
-            "QUANTICK_BOOK_AUTOSTART",
-            "1",
-            |tape| tape.depth_switched_on(),
-            true,
-        ),
-    ];
-    for (hook, value, read, expected) in rows {
-        let app = launched_with(&[(hook, value)]);
-        assert_eq!(read(app.active_tab().tape()), expected, "{hook}");
-        let kind = quantick_control_handlers::wire::layers::EVENT_KIND;
-        assert_eq!(journaled(&app, kind), ["launch hook (agent)"], "{hook}");
-    }
+fn the_tape_hook_switches_the_lane_through_the_layer_call() {
+    let app = launched_with(&[("QUANTICK_TAPE", "off")]);
+    assert!(!app.active_tab().tape().lane_enabled());
+    let kind = quantick_control_handlers::wire::layers::EVENT_KIND;
+    assert_eq!(journaled(&app, kind), ["launch hook (agent)"]);
 }
 
 #[test]

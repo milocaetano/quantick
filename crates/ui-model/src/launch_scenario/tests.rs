@@ -143,34 +143,27 @@ fn price_range_and_absent_scenarios_target_only_the_requested_pane() {
 
 #[test]
 fn layer_hooks_switch_the_flow_pane_through_the_layer_call() {
-    for (hook, value, footprint, expected) in [
+    let footprint_flag = (&[][..], true, vec![("footprint", true)]);
+    for (pairs, footprint, expected) in [
         (
-            "QUANTICK_BOOK_AUTOSTART",
-            "1",
+            &[("QUANTICK_BOOK_AUTOSTART", "1")][..],
             false,
             vec![("heatmap", true)],
         ),
         (
-            "QUANTICK_LIVE_STRIP_AUTOSTART",
-            "1",
+            &[("QUANTICK_LIVE_STRIP_AUTOSTART", "1")][..],
             false,
             vec![("live_strip", true)],
         ),
         (
-            "QUANTICK_TAPE_LAYERS",
-            "no-heatmap,bubbles",
+            &[("QUANTICK_TAPE_LAYERS", "no-heatmap,bubbles")][..],
             false,
             vec![("tape_heatmap", false), ("tape_bubbles", true)],
         ),
-        (
-            "QUANTICK_BOOK_AUTOSTART",
-            "0",
-            true,
-            vec![("footprint", true)],
-        ),
+        footprint_flag,
     ] {
         let mut window = Window::default();
-        Scenario(&captured(&[(hook, value)])).before_seed(&mut window, footprint, None);
+        Scenario(&captured(pairs)).before_seed(&mut window, footprint, None);
         let calls: Vec<_> = window
             .ops
             .iter()
@@ -178,21 +171,21 @@ fn layer_hooks_switch_the_flow_pane_through_the_layer_call() {
                 Op::Call((id, input)) => {
                     let layers =
                         quantick_control_handlers::wire::layers::SET_VISIBILITY_CAPABILITY_ID;
-                    assert_eq!(*id, layers, "{hook}");
+                    assert_eq!(*id, layers, "{pairs:?}");
                     assert_eq!(
                         (&input["tab_id"], &input["pane_id"]),
                         (&"13".into(), &"72".into()),
-                        "{hook}"
+                        "{pairs:?}"
                     );
                     (
                         input["layer_id"].as_str().unwrap(),
                         input["visible"].as_bool().unwrap(),
                     )
                 }
-                _ => panic!("{hook}: expected only layer calls"),
+                _ => panic!("{pairs:?}: expected only layer calls"),
             })
             .collect();
-        assert_eq!(calls, expected, "{hook}={value}");
+        assert_eq!(calls, expected, "{pairs:?} footprint={footprint}");
     }
 }
 

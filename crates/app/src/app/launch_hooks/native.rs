@@ -10,13 +10,8 @@ pub(super) struct Desk<'a, D>(pub &'a mut D);
 
 impl<D: OwnersDesk + GatewayPort + TabsPort> launch_scenario::Desk for Desk<'_, D> {
     fn flow_address(&mut self) -> (u64, u64) {
-        let tabs = self.0.tab_reads().tabs();
-        (
-            tabs.active_id(),
-            tabs.get(tabs.active_index())
-                .map(|t| t.flow_pane.id)
-                .unwrap_or_default(),
-        )
+        let runtime = self.0.owners().runtime;
+        (runtime.tabs.active_id(), runtime.active_tab().flow_pane.id)
     }
     fn has_layout(&mut self, name: &str) -> bool {
         self.0
