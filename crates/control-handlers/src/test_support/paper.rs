@@ -51,16 +51,6 @@ impl PaperOwner for NoDesk {
     }
 }
 
-/// A test owner lent as itself: what a test window's
-/// [`WorkspaceLender`] calls convert into, as the app's calls convert in its
-/// paper wiring, so handler tests reach the owner through the real
-/// [`PaperHost`] blanket.
-impl<'a, T: PaperOwner + 'a> From<&'a mut T> for Box<dyn PaperOwner + 'a> {
-    fn from(owner: &'a mut T) -> Self {
-        Box::new(owner)
-    }
-}
-
 impl<T: PaperOwner + ?Sized> PaperOwner for &mut T {
     fn active_desk(&self) -> Option<&dyn TradeDesk> {
         (**self).active_desk()

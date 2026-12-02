@@ -337,6 +337,14 @@ where
     }
 }
 
+/// Lent calls that are themselves the owner convert as they are; calls that
+/// build an adapter owner convert through their own `From` instead.
+impl<'a, T: PaperOwner + 'a> From<T> for Box<dyn PaperOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
+}
+
 /// The active desk's answer to `events`, whatever the call was.
 fn answer(paper: &dyn PaperOwner, events: &[VenueEvent]) -> Result<TradeResult, ControlError> {
     let desk = paper.active_desk().ok_or_else(no_chart_open)?;

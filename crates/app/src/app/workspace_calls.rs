@@ -6,7 +6,6 @@ use std::time::Instant;
 
 use eframe::egui;
 use quantick_control_handlers::desk::{DeskAct, DeskOwner};
-use quantick_control_handlers::lend::WorkspaceLender;
 use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::WorkspaceBookStore;
@@ -30,7 +29,7 @@ pub(crate) struct WorkspaceCalls<'a> {
 
 /// The window's one write lend, over the workspace it shows: each family
 /// that writes is a blanket host over it, as `trade::PaperHost` is.
-impl WorkspaceLender for super::ControlWindow {
+impl quantick_control_handlers::lend::WorkspaceLender for super::ControlWindow {
     type Calls<'a> = WorkspaceCalls<'a>;
     fn calls(&mut self) -> WorkspaceCalls<'_> {
         let mut calls = self.workspace_calls();
