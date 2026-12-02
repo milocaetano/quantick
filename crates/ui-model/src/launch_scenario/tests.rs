@@ -143,7 +143,6 @@ fn price_range_and_absent_scenarios_target_only_the_requested_pane() {
 
 #[test]
 fn layer_hooks_switch_the_flow_pane_through_the_layer_call() {
-    let footprint_flag = (&[][..], true, vec![("footprint", true)]);
     for (pairs, footprint, expected) in [
         (
             &[("QUANTICK_BOOK_AUTOSTART", "1")][..],
@@ -160,7 +159,7 @@ fn layer_hooks_switch_the_flow_pane_through_the_layer_call() {
             false,
             vec![("tape_heatmap", false), ("tape_bubbles", true)],
         ),
-        footprint_flag,
+        (&[][..], true, vec![("footprint", true)]),
     ] {
         let mut window = Window::default();
         Scenario(&captured(pairs)).before_seed(&mut window, footprint, None);

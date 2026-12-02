@@ -1,12 +1,12 @@
 //! Binds the headless launch scenario to the window between restoration and its first frame.
+use super::GatewayPort;
 use super::owners_desk::OwnersDesk;
-use super::{GatewayPort, TabsPort};
 #[cfg(any(feature = "drawing-harness", test))]
 use crate::toolrail::ToolRailExt as _;
 #[cfg(any(feature = "scenario-harness", test))]
 mod native;
 
-pub(super) fn apply_launch_phase<D: OwnersDesk + GatewayPort + TabsPort>(
+pub(super) fn apply_launch_phase<D: OwnersDesk + GatewayPort>(
     desk: &mut D,
     #[cfg(any(feature = "scenario-harness", test))] env: &crate::hooks::ScenarioInputs,
     #[cfg(any(feature = "control-harness", test))]

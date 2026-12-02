@@ -1,5 +1,5 @@
 //! Native targets for transient scenario commands.
-use super::{GatewayPort, OwnersDesk, TabsPort};
+use super::{GatewayPort, OwnersDesk};
 use crate::{
     indicator_worker::IndicatorSource, indicators::state_file::SavedKind, tab::CanvasLayout,
 };
@@ -8,7 +8,7 @@ use std::path::Path;
 
 pub(super) struct Desk<'a, D>(pub &'a mut D);
 
-impl<D: OwnersDesk + GatewayPort + TabsPort> launch_scenario::Desk for Desk<'_, D> {
+impl<D: OwnersDesk + GatewayPort> launch_scenario::Desk for Desk<'_, D> {
     fn flow_address(&mut self) -> (u64, u64) {
         let runtime = self.0.owners().runtime;
         (runtime.tabs.active_id(), runtime.active_tab().flow_pane.id)
