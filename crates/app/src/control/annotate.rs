@@ -37,7 +37,9 @@ impl AnnotatePort for dyn ControlPort {
         self.tab_reads().new_drawing(index, pane_side(side), tool)
     }
     fn pane_mut(&mut self, index: usize, side: AnnotatedSide) -> &mut dyn AnnotatedPane {
-        self.tabs_mut().pane_mut(index, pane_side(side))
+        self.workspace_calls()
+            .tabs_mut()
+            .pane_mut(index, pane_side(side))
     }
 }
 

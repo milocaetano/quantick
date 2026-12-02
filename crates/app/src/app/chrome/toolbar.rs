@@ -17,7 +17,7 @@ use crate::indicator_worker::SlotId;
 use crate::tab::layout;
 use crate::toolbar::{self, ToolbarAction};
 
-use crate::app::{QuantickApp, TabsMutPort};
+use crate::app::{GatewayPort, QuantickApp};
 
 // A failed recut still owns older prints after venue paging is exhausted.
 // The history button retries those retained pages through its ordinary action.
@@ -152,7 +152,10 @@ impl QuantickApp {
     /// One toolbar side effect.
     pub(in crate::app) fn apply_toolbar_action(&mut self, action: ToolbarAction) {
         match action {
-            ToolbarAction::LoadHistory(reach) => self.tabs_mut().press_active_history(reach),
+            ToolbarAction::LoadHistory(reach) => self
+                .workspace_calls()
+                .tabs_mut()
+                .press_active_history(reach),
             ToolbarAction::CancelHistory => _ = self.active_tab_mut().cancel_history(),
             ToolbarAction::SwitchMarket => {
                 _ = market_palette::show(self as &mut super::super::ControlWindow, "", true);
@@ -160,7 +163,9 @@ impl QuantickApp {
             ToolbarAction::DealRecording(action) => {
                 self.active_tab_mut().apply_deal_recording(action);
             }
-            ToolbarAction::LoadOlderCandles => self.tabs_mut().load_older_candles(),
+            ToolbarAction::LoadOlderCandles => {
+                self.workspace_calls().tabs_mut().load_older_candles()
+            }
             ToolbarAction::SetLayout(preset) => _ = layout::pick(self.active_tab_mut(), preset),
             // Carried out by `chrome::capsule::settle`, which knows the window.
             ToolbarAction::ToggleWindowMenu

@@ -15,7 +15,7 @@ use quantick_ui_model::strategy_describe::{
 
 impl StrategyDescribeHost for super::ControlWindow {
     fn describe(&mut self, command: Command) -> Result<Wire, ControlError> {
-        let (surfaces, tabs) = self.describe_owners();
+        let (surfaces, tabs) = self.workspace_calls().describe_owners();
         dispatch(surfaces, tabs, Intent::Command(command)).map(Wire::from)
     }
 }

@@ -55,7 +55,7 @@ impl LayoutHost for dyn ControlPort {
             .move_context_pane_at(tab_id, from, to)
     }
     fn layout_tab(&mut self, index: usize) -> Option<&mut dyn LayoutTab> {
-        Some(self.tabs_mut().tab_at_mut(index)?)
+        Some(self.workspace_calls().tabs_mut().tab_at_mut(index)?)
     }
 }
 

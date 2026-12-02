@@ -2205,7 +2205,7 @@ fn all_windows_shows_a_mark_on_a_pane_of_another_layout() {
             },
             ..Default::default()
         };
-        app.resolve_drawing_response(ask, std::time::Instant::now());
+        resolve_drawing_response(app, ask, std::time::Instant::now());
     };
     toggle(&mut app);
     run_frame(&mut app, &ctx);

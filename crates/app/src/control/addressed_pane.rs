@@ -1,7 +1,7 @@
 //! The addressed pane, resolved for the calls that act on it: the pane
 //! `quantick_control_handlers::addressed_pane::AddressedPanePort` lends, the
 //! state the axis gestures and the context bar change.
-use crate::app::{TabsMutPort, TabsPort};
+use crate::app::{GatewayPort, TabsPort};
 use crate::orderflow_view::OrderflowView;
 use crate::pane::ChartPane;
 use quantick_control::{error::ControlError, wire::WireU64};
@@ -19,13 +19,13 @@ pub(super) fn invalid(error: impl ToString) -> ControlError {
 }
 
 /// The pane a call names, on the tab it names.
-pub(super) fn pane<P: TabsPort + TabsMutPort + ?Sized>(
+pub(super) fn pane<P: TabsPort + GatewayPort + ?Sized>(
     app: &mut P,
     tab_id: WireU64,
     pane_id: WireU64,
 ) -> Result<&mut ChartPane, ControlError> {
     let index = tab_index(app.tab_reads().tabs(), Some(tab_id))?;
-    let tab = app.tabs_mut().tab_at_mut(index);
+    let tab = app.workspace_calls().tabs_mut().tab_at_mut(index);
     tab.ok_or_else(|| invalid("the tab closed while the call ran"))?
         .panes_mut()
         .find(|pane| pane.id == pane_id.get())
