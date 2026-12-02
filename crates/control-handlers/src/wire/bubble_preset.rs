@@ -233,10 +233,6 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
             schema::<crate::wire::bubble_preset::ApplyResult>(),
         ),
         (
-            "orderflow-bubbles-reset-input-v1.schema.json",
-            schema::<crate::wire::bubble_preset::ResetInput>(),
-        ),
-        (
             "orderflow-bubble-presets-list-input-v1.schema.json",
             schema::<crate::wire::bubble_preset::ListInput>(),
         ),

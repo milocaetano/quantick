@@ -161,36 +161,6 @@ pub const READBACKS: &[Readback] = &[
     ),
 ];
 
-pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
-    use quantick_control::schema::generated_schema as schema;
-    vec![
-        (
-            "market-open-input-v1.schema.json",
-            schema::<MarketOpenInput>(),
-        ),
-        (
-            "market-open-result-v1.schema.json",
-            schema::<MarketOpenResult>(),
-        ),
-        (
-            "market-palette-open-input-v1.schema.json",
-            schema::<MarketPaletteOpenInput>(),
-        ),
-        (
-            "market-palette-open-result-v1.schema.json",
-            schema::<MarketPaletteOpenResult>(),
-        ),
-        (
-            "catalog-remove-input-v1.schema.json",
-            schema::<CatalogRemoveInput>(),
-        ),
-        (
-            "catalog-remove-result-v1.schema.json",
-            schema::<CatalogRemoveResult>(),
-        ),
-    ]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

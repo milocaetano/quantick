@@ -973,13 +973,8 @@ const fn changed(capability: &'static str) -> Readback {
 
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
     vec![
-        schema_document::<ListInput>("strategy-desk-list-input-v1.schema.json"),
-        schema_document::<ListResult>("strategy-desk-list-result-v1.schema.json"),
         schema_document::<InstanceInput>("strategy-desk-instance-input-v1.schema.json"),
-        schema_document::<DetailResult>("strategy-desk-detail-result-v1.schema.json"),
         schema_document::<AssetInput>("strategy-desk-asset-input-v1.schema.json"),
-        schema_document::<SaveAsInput>("strategy-desk-save-as-input-v1.schema.json"),
-        schema_document::<ActionSetInput>("strategy-script-action-set-input-v1.schema.json"),
         schema_document::<CommandResult>("strategy-desk-command-result-v1.schema.json"),
     ]
 }
