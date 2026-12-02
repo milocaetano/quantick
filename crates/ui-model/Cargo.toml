@@ -33,7 +33,6 @@ quantick-chart = { path = "../chart" }
 quantick-engine = { path = "../engine" }
 quantick-orderflow = { path = "../orderflow" }
 
-quantick-civil = { path = "../civil" }
 quantick-paper = { path = "../paper" }
 quantick-replay = { path = "../replay" }
 quantick-sources = { path = "../sources" }

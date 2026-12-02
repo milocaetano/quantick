@@ -1,9 +1,9 @@
 //! The refresh pass's tests, moved here with `refresh` from the app.
 
 use super::*;
+use crate::anchored::FrvpEmpty;
+use crate::anchored::RangeProfile as FrvpCache;
 use crate::{ChartPoint, DRAWING_TOOLS};
-use quantick_anchored_studies::FrvpEmpty;
-use quantick_anchored_studies::RangeProfile as FrvpCache;
 use quantick_chart::state::BarSpec;
 use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;

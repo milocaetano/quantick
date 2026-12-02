@@ -481,7 +481,11 @@ impl TimeLabelFormat {
 /// An instant written in a chosen [`TimeLabelFormat`] in the display
 /// timezone `tz`: what the time axis and the day separator both call.
 #[must_use]
-pub fn time_label(ms: i64, tz: quantick_civil::TzOffset, format: TimeLabelFormat) -> String {
+pub fn time_label(
+    ms: i64,
+    tz: quantick_engine::civil::TzOffset,
+    format: TimeLabelFormat,
+) -> String {
     let local = ms.saturating_add(tz.offset_ms());
     let secs = local.div_euclid(1000).rem_euclid(86_400);
     format.write(secs / 3600, (secs % 3600) / 60, secs % 60)

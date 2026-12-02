@@ -5,17 +5,17 @@ use crate::worker_progress::{
     Coalescing, ObservedOutput, ObservedSender, ProgressSnapshot, SharedProgress, WorkerProgress,
 };
 #[cfg(test)]
+pub(crate) use quantick_chart::indicator_session::LaneSample;
+#[cfg(test)]
+use quantick_chart::indicator_session::fold_parked;
+pub(crate) use quantick_chart::indicator_session::{
+    IndicatorCommand, IndicatorEvent, IndicatorSource, LaneTransport, MAX_LANE_RUNGS, SlotId,
+};
+use quantick_chart::indicator_session::{IndicatorSession, InputsRebound, SessionEffects};
+#[cfg(test)]
 use quantick_engine::Bar;
 #[cfg(test)]
 use quantick_engine::{Trade, forming_run::FormingRun};
-#[cfg(test)]
-pub(crate) use quantick_indicator_session::LaneSample;
-#[cfg(test)]
-use quantick_indicator_session::fold_parked;
-pub(crate) use quantick_indicator_session::{
-    IndicatorCommand, IndicatorEvent, IndicatorSource, LaneTransport, MAX_LANE_RUNGS, SlotId,
-};
-use quantick_indicator_session::{IndicatorSession, InputsRebound, SessionEffects};
 #[cfg(test)]
 use quantick_indicators::{IndicatorHost, InputValue, Rgba8};
 use std::sync::Arc;
@@ -44,7 +44,7 @@ impl From<IndicatorCommand> for WorkerCommand {
 fn fold_commands(older: &mut WorkerCommand, newer: WorkerCommand) -> Option<WorkerCommand> {
     match (older, newer) {
         (WorkerCommand::Domain(older), WorkerCommand::Domain(newer)) => {
-            quantick_indicator_session::fold_parked(older, newer).map(WorkerCommand::Domain)
+            quantick_chart::indicator_session::fold_parked(older, newer).map(WorkerCommand::Domain)
         }
         (_, newer) => Some(newer),
     }

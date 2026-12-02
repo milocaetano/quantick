@@ -5,7 +5,7 @@
 //! clock), and touching labels give way to the weightier one. Pure: bar
 //! positions and open times in, labels out.
 
-use quantick_civil::{CivilDate, DAY_MS, TzOffset, month_abbr};
+use quantick_engine::civil::{CivilDate, DAY_MS, TzOffset, month_abbr};
 
 /// Least distance between two neighbouring time labels' centres, in pixels.
 /// TradingView's light chart, sampled at 15-minute bars, steps three hours at
@@ -243,7 +243,7 @@ pub fn fmt_calendar_label(
 ) -> Option<String> {
     calendar_label_sample(interval_ms)?;
     let date = |ms: i64| {
-        quantick_civil::CivilDate::from_ms(
+        quantick_engine::civil::CivilDate::from_ms(
             quantick_engine::time_bucket::time_bucket_start(ms, interval_ms),
             TzOffset::new(0),
         )
@@ -252,7 +252,7 @@ pub fn fmt_calendar_label(
     let (year, month, _) = day.ymd();
     Some(
         match quantick_engine::time_bucket::calendar_months(interval_ms) {
-            Some(1) => format!("{} {year:04}", quantick_civil::month_abbr(month)),
+            Some(1) => format!("{} {year:04}", quantick_engine::civil::month_abbr(month)),
             Some(_) => format!("{year:04}"),
             None if previous_ms.is_some_and(|previous| date(previous).ymd().0 != year) => {
                 format!("{year:04}")

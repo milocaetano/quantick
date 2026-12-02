@@ -179,7 +179,7 @@ struct SimVenue<'a> {
 }
 
 impl StrategyPort for SimVenue<'_> {
-    fn apply(&mut self, command: quantick_sim::Command) -> Vec<VenueEvent> {
+    fn apply(&mut self, command: quantick_trading::Command) -> Vec<VenueEvent> {
         let events = self.sim.apply(command);
         for event in &events {
             self.anomalies.observe(event);

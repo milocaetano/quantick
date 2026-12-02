@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use quantick_indicators::{FiredAlert, ObjectSnapshot, Rgba8, ScriptAlarm, resolve_bar_paint};
 
-use quantick_indicator_session::{IndicatorEvent, IndicatorSource, SlotId, unloaded_script_events};
+use crate::indicator_session::{IndicatorEvent, IndicatorSource, SlotId, unloaded_script_events};
 
 use crate::price_view::PriceView;
 

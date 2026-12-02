@@ -1,7 +1,7 @@
 //! [`LaneTransport`] — the producer side of the forming run the session
 //! retains: which of the tape's prints the session has not been sent yet.
 
-use crate::IndicatorCommand;
+use crate::indicator_session::IndicatorCommand;
 use quantick_engine::trade_tape::TradeTape;
 use quantick_indicators::FootprintBar;
 

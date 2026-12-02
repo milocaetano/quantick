@@ -14,8 +14,6 @@ quantick-chart = { path = "../chart" }
 # The anchor resolver an annotation's coordinates pass before anything is
 # placed, and the quick-range request a gesture hands the same capability.
 quantick-chart-interaction = { path = "../chart-interaction" }
-# The civil dates a journal listing is filtered by.
-quantick-civil = { path = "../civil" }
 quantick-control = { path = "../control" }
 quantick-control-host = { path = "../control-host" }
 # The marks an annotation folds into, through the same update a click makes.

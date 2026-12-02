@@ -25,10 +25,11 @@
 //! Like `engine`: no UI, no network, no async, no wall clock, no randomness.
 //! Every timestamp in here is the venue time of a trade someone was shown.
 //! It depends on `engine` for [`Side`](quantick_engine::Side) and
-//! [`Trade`](quantick_engine::Trade), on `civil` for the day a stored rate
-//! belongs to, and on nothing else in the workspace.
+//! [`Trade`](quantick_engine::Trade) and the civil day a stored rate belongs
+//! to, and on nothing else in the workspace.
 
 pub mod broker;
+mod command;
 mod costs;
 mod events;
 mod intent;
@@ -43,6 +44,7 @@ mod wire;
 pub mod fake;
 
 pub use broker::{AccountFacts, BrokerConnector, BrokerVenue, LinkState, MarginMode, TradeMode};
+pub use command::Command;
 pub use costs::{Commission, CostsError, FillCosts};
 pub use events::{
     CancelReason, ExitReason, Fill, FillRole, RejectReason, VENUE_TEXT_BYTES, VenueEvent,

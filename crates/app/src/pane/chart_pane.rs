@@ -1141,7 +1141,7 @@ impl ChartPane {
 pub(crate) struct SideChrome<'a> {
     pub style: &'a ChartStyle,
     pub capabilities: FeedCapabilities,
-    pub tz: quantick_civil::TzOffset,
+    pub tz: quantick_engine::civil::TzOffset,
     /// The word the feed speaks this frame, if any yet.
     pub link: Option<quantick_chart::connection_state::Link>,
     /// What the empty part of a tape with nothing coming says.
@@ -1152,7 +1152,7 @@ pub(crate) struct SideChrome<'a> {
 pub(crate) struct SideRowChrome<'a> {
     pub style: &'a ChartStyle,
     pub capabilities: FeedCapabilities,
-    pub tz: quantick_civil::TzOffset,
+    pub tz: quantick_engine::civil::TzOffset,
     pub inputs: BarInputAvailability,
     /// The bars are being rebuilt.
     pub rebuilding: bool,

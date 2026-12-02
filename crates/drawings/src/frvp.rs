@@ -5,7 +5,7 @@
 //! per frame per pane before the drawings paint; it re-folds only when an
 //! input changed, within [`RefreshInputs::budget`].
 
-use quantick_anchored_studies::{ProfileInputs, ProfileRequest, RangeProfile};
+use crate::anchored::{ProfileInputs, ProfileRequest, RangeProfile};
 use quantick_chart::state::ChartState;
 use quantick_engine::{Bar, BarFootprint};
 

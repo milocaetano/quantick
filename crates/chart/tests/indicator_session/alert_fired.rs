@@ -1,10 +1,10 @@
 //! A script's `alertcondition` reaches the session's consumer once per bar
 //! that closes live, and never for a forming bar or replayed history.
-use quantick_engine::{Bar, BarBuilder as _, Side, TickBarBuilder, Trade, golden};
-use quantick_indicator_session::{
+use quantick_chart::indicator_session::{
     IndicatorCommand as Command, IndicatorEvent as Event, IndicatorSession,
     IndicatorSource as Source, InputsRebound, SessionEffects, SlotId,
 };
+use quantick_engine::{Bar, BarBuilder as _, Side, TickBarBuilder, Trade, golden};
 use rust_decimal::Decimal;
 
 const SCRIPT: &str = "//@version=5\n\

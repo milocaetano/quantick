@@ -19,7 +19,7 @@ pub const DELETED_DIR: &str = ".deleted";
 /// Why an edit was refused, with a stable [`Self::code`] a caller branches on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SessionEditError {
-    DayNotInSession(quantick_civil::CivilDate),
+    DayNotInSession(quantick_engine::civil::CivilDate),
     /// A day or tag report, titled, that admits no trade.
     EmptyScope(String),
     /// The key is not an optionally broker-prefixed `<symbol>/<file>.csv`.
