@@ -141,7 +141,7 @@ fn collapsed_flow_adopts_published_grid_before_context_profiles_draw() {
     // Fix the summary clock so diagnostics cannot adopt the worker's grid.
     let now = Instant::now();
     app.health.last_summary = now;
-    app.health.last_frame = None;
+    app.health.frames = crate::metrics::FrameStats::new(120);
     let _ = ctx.run(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, TEST_WINDOW)),

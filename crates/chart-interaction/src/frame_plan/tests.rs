@@ -226,6 +226,34 @@ fn a_stage_moved_out_of_its_scope_is_refused() {
     assert!(!FrameStage::is_grouped_by_scope(&late_tick));
 }
 
+/// The executor's gate: an unpresented pass skips placement-bound stages,
+/// and Home skips the market's while running its own stand-ins.
+#[test]
+fn a_stage_runs_only_where_presentation_and_home_allow() {
+    use harness::FrameStage::{Canvas, DrainSources, HomeCanvas, HomeToolbar, TabKeys};
+    // (stage, presented, home, runs)
+    let rows = [
+        (DrainSources, false, false, true),
+        (DrainSources, false, true, true),
+        (TabKeys, false, false, false),
+        (TabKeys, true, true, true),
+        (Canvas, true, false, true),
+        (Canvas, true, true, false),
+        (Canvas, false, false, false),
+        (HomeCanvas, true, true, true),
+        (HomeCanvas, true, false, false),
+        (HomeToolbar, false, true, false),
+    ];
+    for (stage, presented, home, runs) in rows {
+        let row = format!("{stage:?} presented={presented} home={home}");
+        assert_eq!(stage.runs(presented, home), runs, "{row}");
+    }
+    assert!(
+        !release::FrameStage::Canvas.runs(true, true),
+        "release: Home hides the chart"
+    );
+}
+
 #[test]
 fn home_visibility_is_decided_once() {
     assert!(Always.runs(true) && Always.runs(false));
