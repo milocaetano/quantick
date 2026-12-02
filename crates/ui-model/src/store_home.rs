@@ -312,3 +312,9 @@ impl StoreHome {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod bundle_tests;
+
+#[cfg(test)]
+mod bundle_recovery_tests;
