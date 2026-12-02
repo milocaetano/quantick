@@ -90,22 +90,17 @@ pub struct ResizeInputV2 {
     pub fraction: CanonicalDecimal,
 }
 
-pub fn descriptor(v1: CapabilityDescriptor) -> CapabilityDescriptor {
-    let input_schema = if v1.id.as_str() == RESIZE_CAPABILITY_ID {
-        generated_schema::<ResizeInputV2>()
-    } else {
-        v1.input_schema.clone()
-    };
-    CapabilityDescriptor {
-        version: VERSION,
-        description: format!(
-            "{} Version 2 carries the context column's share as an exact decimal; version 1's number cannot cross the wire.",
-            v1.description
-        ),
-        input_schema,
-        output_schema: generated_schema::<LayoutResultV2>(),
-        ..v1
+pub fn descriptor(mut v1: CapabilityDescriptor) -> CapabilityDescriptor {
+    if v1.id.as_str() == RESIZE_CAPABILITY_ID {
+        v1.input_schema = generated_schema::<ResizeInputV2>();
     }
+    v1.version = VERSION;
+    v1.description = format!(
+        "{} Version 2 carries the context column's share as an exact decimal; version 1's number cannot cross the wire.",
+        v1.description
+    );
+    v1.output_schema = generated_schema::<LayoutResultV2>();
+    v1
 }
 
 /// v1's answer, re-encoded: `fraction` from the number v1 computed to the

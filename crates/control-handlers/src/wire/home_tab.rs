@@ -1,12 +1,21 @@
 //! Bring the Home tab forward, and put the market back. Presentation only: no
 //! market, feed or worker changes, and nothing is saved.
-use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
+use quantick_control::registry::IdempotencyPolicy;
+use quantick_control_host::authority::{
+    HOME_MODULE_ID, LAYOUT_PERMISSIONS, Posture, Spec, TRANSIENT,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::wire::scene::ActiveSurfaceDto;
 
 const RESULT_MAX_BYTES: usize = 512;
+
+/// Showing or leaving Home: transient, its answer capped at [`RESULT_MAX_BYTES`].
+const BOUNDED: Posture = Posture {
+    cost: RESULT_MAX_BYTES,
+    ..TRANSIENT
+};
 
 pub const HOME_SHOW_CAPABILITY_ID: &str = "home.show";
 pub const HOME_LEAVE_CAPABILITY_ID: &str = "home.leave";
@@ -29,29 +38,31 @@ pub struct HomeLeaveResult {
     pub active_surface: ActiveSurfaceDto,
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<HomeShowInput, HomeShowResult>(
-        HOME_SHOW_CAPABILITY_ID,
-        quantick_control_host::authority::HOME_MODULE_ID,
-        "Show the Home tab",
-        "Shows Home over the central canvas, as the first tab, Ctrl+1 and Ctrl+Shift+H do. Every market stays open and streaming behind it, and it works during a replay. Opening or activating a market leaves Home, as home.leave does. Control-plane writes keep targeting the active market while Home shows.",
+pub const HOME_SHOW: Spec = Spec {
+    id: HOME_SHOW_CAPABILITY_ID,
+    module: HOME_MODULE_ID,
+    title: "Show the Home tab",
+    description: "Shows Home over the central canvas, as the first tab, Ctrl+1 and Ctrl+Shift+H do. Every market stays open and streaming behind it, and it works during a replay. Opening or activating a market leaves Home, as home.leave does. Control-plane writes keep targeting the active market while Home shows.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Showing Home twice is the same state, so a stale or repeated call can only show Home.",
-    );
-    descriptor.expected_cost.max_response_bytes = Some(RESULT_MAX_BYTES);
-    descriptor
-}
+    ),
+    posture: BOUNDED,
+    pagination: None,
+};
 
-pub fn leave_descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<HomeLeaveInput, HomeLeaveResult>(
-        HOME_LEAVE_CAPABILITY_ID,
-        quantick_control_host::authority::HOME_MODULE_ID,
-        "Leave the Home tab",
-        "Puts the active market back on screen over Home, as its chip and Ctrl+Tab do. No market changes, and on a market already it does nothing.",
+pub const HOME_LEAVE: Spec = Spec {
+    id: HOME_LEAVE_CAPABILITY_ID,
+    module: HOME_MODULE_ID,
+    title: "Leave the Home tab",
+    description: "Puts the active market back on screen over Home, as its chip and Ctrl+Tab do. No market changes, and on a market already it does nothing.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Leaving Home twice is the same state, so a stale or repeated call can only show the active market.",
-    );
-    descriptor.expected_cost.max_response_bytes = Some(RESULT_MAX_BYTES);
-    descriptor
-}
+    ),
+    posture: BOUNDED,
+    pagination: None,
+};
 
 /// The scene names the surface on screen; `tab_strip.home` carries the bounds.
 pub const READBACKS: &[crate::wire::readback::Readback] = &[

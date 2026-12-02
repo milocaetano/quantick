@@ -6,13 +6,13 @@
 //!
 //! Rate class: a human or an agent acting on the window. Never per trade.
 
+use crate::call::{answer, parse};
 use crate::wire::desk::{
-    AGENT_ACCESS_REFUSED_CODE, DESK_EXPORT_CAPABILITY_ID, DESK_FORGOTTEN_EVENT_KIND,
-    DESK_IMPORT_CAPABILITY_ID, DESK_PICKER_EVENT_KIND, DESK_REOPEN_EVENT_KIND,
-    DESK_SAVED_EVENT_KIND, DeskInput, DeskPickResult, DeskReopenInput, DeskReopenResult,
-    DeskWriteResult, SettingsOpenInput, SettingsOpenResult, SettingsResult, SettingsSetInput,
-    desk_export_descriptor, desk_forget_descriptor, desk_import_descriptor, desk_reopen_descriptor,
-    desk_save_descriptor, settings_open_descriptor, settings_set_descriptor,
+    AGENT_ACCESS_REFUSED_CODE, DESK_EXPORT, DESK_EXPORT_CAPABILITY_ID, DESK_FORGET,
+    DESK_FORGOTTEN_EVENT_KIND, DESK_IMPORT, DESK_IMPORT_CAPABILITY_ID, DESK_PICKER_EVENT_KIND,
+    DESK_REOPEN, DESK_REOPEN_EVENT_KIND, DESK_SAVE, DESK_SAVED_EVENT_KIND, DeskInput,
+    DeskPickResult, DeskReopenInput, DeskReopenResult, DeskWriteResult, SETTINGS_OPEN,
+    SETTINGS_SET, SettingsOpenInput, SettingsOpenResult, SettingsResult, SettingsSetInput,
 };
 use crate::wire::settings_sections::SettingsSection;
 use quantick_control::{
@@ -21,15 +21,14 @@ use quantick_control::{
     registry::RegistryError,
     wire::ActorContext,
 };
-use quantick_control_host::authority::DESK_MODULE_ID;
+use quantick_control_host::authority::{DESK_MODULE_ID, spec_descriptor};
 use quantick_control_host::journal::NewEvent;
-use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::deal_recorder::DealRecordingPort;
-use crate::dock::ActionDock;
 use crate::notify::NotifyAccess;
 use crate::settings::{SettingsAct, SettingsOwner, offered_zone};
+use quantick_control_host::actions::ActionRegistry;
 
 /// The refusal of a host without a desk.
 pub fn unavailable() -> ControlError {
@@ -80,31 +79,39 @@ fn desk_act<H: DeskHost + ?Sized>(app: &mut H, act: DeskAct) -> Result<bool, Con
 /// rows are the trader's view choices, which a row click also changes outside
 /// the trace: a re-run session keeps the trader's current desk and view rather
 /// than the recorded ones.
-pub fn register<H, A, D>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
     H: DeskHost + ?Sized,
     A: NotifyAccess,
-    D: ActionDock<H, A>,
 {
-    registry.register_outside_replay(settings_open_descriptor(), open_settings)?;
-    registry.register_outside_replay(settings_set_descriptor(), set_settings)?;
-    registry.register_outside_replay(desk_save_descriptor(), save)?;
-    registry.register_outside_replay(desk_export_descriptor(), export)?;
-    registry.register_outside_replay(desk_import_descriptor(), import)?;
-    registry.register_outside_replay(desk_forget_descriptor(), forget)?;
-    registry.register_outside_replay(desk_reopen_descriptor(), reopen)
-}
-
-fn invalid(error: &serde_json::Error) -> ControlError {
-    ControlError::invalid_request(error.to_string())
-}
-
-fn input<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, ControlError> {
-    serde_json::from_value(value.clone()).map_err(|error| invalid(&error))
-}
-
-fn answer<T: Serialize>(result: &T) -> Result<Value, ControlError> {
-    serde_json::to_value(result).map_err(|error| invalid(&error))
+    registry.register_outside_replay(
+        spec_descriptor::<SettingsOpenInput, SettingsOpenResult>(&SETTINGS_OPEN),
+        open_settings,
+    )?;
+    registry.register_outside_replay(
+        spec_descriptor::<SettingsSetInput, SettingsResult>(&SETTINGS_SET),
+        set_settings,
+    )?;
+    registry.register_outside_replay(
+        spec_descriptor::<DeskInput, DeskWriteResult>(&DESK_SAVE),
+        save,
+    )?;
+    registry.register_outside_replay(
+        spec_descriptor::<DeskInput, DeskPickResult>(&DESK_EXPORT),
+        export,
+    )?;
+    registry.register_outside_replay(
+        spec_descriptor::<DeskInput, DeskPickResult>(&DESK_IMPORT),
+        import,
+    )?;
+    registry.register_outside_replay(
+        spec_descriptor::<DeskInput, DeskWriteResult>(&DESK_FORGET),
+        forget,
+    )?;
+    registry.register_outside_replay(
+        spec_descriptor::<DeskReopenInput, DeskReopenResult>(&DESK_REOPEN),
+        reopen,
+    )
 }
 
 fn event(kind: &'static str, actor: &ActorContext, payload: Value) -> NewEvent {
@@ -129,7 +136,7 @@ fn open_settings<H: DeskHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let SettingsOpenInput { section } = input(value)?;
+    let SettingsOpenInput { section } = parse(value)?;
     let section = section.unwrap_or_default();
     if section == SettingsSection::AgentAccess {
         return Err(agent_access_refused());
@@ -146,7 +153,7 @@ fn set_settings<H: DeskHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let asked: SettingsSetInput = input(value)?;
+    let asked: SettingsSetInput = parse(value)?;
     let zone = asked
         .timezone_offset_minutes
         .map(offered_zone)
@@ -184,7 +191,7 @@ fn save<H: DeskHost + ?Sized, A: NotifyAccess>(
     actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let DeskInput {} = input(value)?;
+    let DeskInput {} = parse(value)?;
     wrote(
         DESK_SAVED_EVENT_KIND,
         desk_act(app, DeskAct::Save("control"))?,
@@ -199,7 +206,7 @@ fn forget<H: DeskHost + ?Sized, A: NotifyAccess>(
     actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let DeskInput {} = input(value)?;
+    let DeskInput {} = parse(value)?;
     wrote(
         DESK_FORGOTTEN_EVENT_KIND,
         desk_act(app, DeskAct::Forget)?,
@@ -227,7 +234,7 @@ fn export<H: DeskHost + ?Sized, A: NotifyAccess>(
     actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let DeskInput {} = input(value)?;
+    let DeskInput {} = parse(value)?;
     let opened = desk_act(app, DeskAct::PickExport)?;
     picked(DESK_EXPORT_CAPABILITY_ID, opened, access, actor)
 }
@@ -238,7 +245,7 @@ fn import<H: DeskHost + ?Sized, A: NotifyAccess>(
     actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let DeskInput {} = input(value)?;
+    let DeskInput {} = parse(value)?;
     let opened = desk_act(app, DeskAct::PickImport)?;
     picked(DESK_IMPORT_CAPABILITY_ID, opened, access, actor)
 }
@@ -249,7 +256,7 @@ fn reopen<H: DeskHost + ?Sized, A: NotifyAccess>(
     actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let DeskReopenInput { reopen } = input(value)?;
+    let DeskReopenInput { reopen } = parse(value)?;
     if desk_act(app, DeskAct::ReadReopen)? == reopen {
         return answer(&DeskReopenResult {
             reopen,

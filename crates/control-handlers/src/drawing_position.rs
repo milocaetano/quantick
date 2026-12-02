@@ -4,12 +4,14 @@
 //! lends the addressed pane's marks and the preset bank
 //! ([`DrawingDefaultsPort`]).
 
+use crate::call::{answer, parse};
 use crate::wire::chart::PRICE_DECIMAL_PLACES;
 pub use crate::wire::drawing_position::*;
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
 use quantick_control::wire::{ActorContext, CanonicalDecimal, WireU64};
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
 use quantick_control_host::wire::canonical_f64;
 use quantick_drawings::position_edit::{
@@ -25,9 +27,9 @@ use serde_json::Value;
 
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
-use crate::dock::ActionDock;
 use crate::invalid;
 use crate::pane_marks::PaneMarks;
+use quantick_control_host::actions::ActionRegistry;
 
 /// The window's bank of saved drawing defaults and named presets.
 pub trait DrawingDefaultsPort {
@@ -38,43 +40,48 @@ pub trait DrawingDefaultsPort {
 ///
 /// # Errors
 /// A capability already docked.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: DrawingDefaultsPort + AddressedPanePort<Pane: PaneMarks> + ?Sized,
     A: JournalAccess,
 {
-    registry.register(set_descriptor(), |host, access, actor, input| {
-        let input: PositionSetInput = serde_json::from_value(input.clone()).map_err(invalid)?;
-        let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-        let result = set(pane.marks(), &input)?;
-        // A width moves an edge at an estimated pace; the pane names its time.
-        let id = DrawingId(input.drawing_id.get());
-        if let Some(index) = pane.marks().shown_index_of(id).filter(|_| result.changed) {
-            pane.restamp_mark(index);
-        }
-        journal(access, actor, SET_EVENT_KIND, "position", &result)
-    })?;
-    registry.register(default_descriptor(), |host, access, actor, input| {
-        let input: PositionDefaultInput = serde_json::from_value(input.clone()).map_err(invalid)?;
-        let marks = host.addressed_pane(input.tab_id, input.pane_id)?.marks();
-        let (drawing, pane) = (
-            drawing(marks, &input.drawing_id)?.clone(),
-            marks.preset_context(()),
-        );
-        let result = default(
-            &mut pane.on(host.drawing_defaults()),
-            &drawing,
-            input.action,
-        )?;
-        journal(
-            access,
-            actor,
-            DEFAULT_EVENT_KIND,
-            "position_default",
-            &result,
-        )
-    })
+    registry.register(
+        spec_descriptor::<PositionSetInput, PositionSetResult>(&POSITION_SET),
+        |host, access, actor, input| {
+            let input: PositionSetInput = parse(input)?;
+            let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
+            let result = set(pane.marks(), &input)?;
+            // A width moves an edge at an estimated pace; the pane names its time.
+            let id = DrawingId(input.drawing_id.get());
+            if let Some(index) = pane.marks().shown_index_of(id).filter(|_| result.changed) {
+                pane.restamp_mark(index);
+            }
+            journal(access, actor, SET_EVENT_KIND, "position", &result)
+        },
+    )?;
+    registry.register(
+        spec_descriptor::<PositionDefaultInput, PositionDefaultResult>(&POSITION_DEFAULT),
+        |host, access, actor, input| {
+            let input: PositionDefaultInput = parse(input)?;
+            let marks = host.addressed_pane(input.tab_id, input.pane_id)?.marks();
+            let (drawing, pane) = (
+                drawing(marks, &input.drawing_id)?.clone(),
+                marks.preset_context(()),
+            );
+            let result = default(
+                &mut pane.on(host.drawing_defaults()),
+                &drawing,
+                input.action,
+            )?;
+            journal(
+                access,
+                actor,
+                DEFAULT_EVENT_KIND,
+                "position_default",
+                &result,
+            )
+        },
+    )
 }
 
 fn journal<A: JournalAccess, T: serde::Serialize>(
@@ -84,7 +91,7 @@ fn journal<A: JournalAccess, T: serde::Serialize>(
     key: &str,
     result: &T,
 ) -> Result<Value, ControlError> {
-    let value = serde_json::to_value(result).map_err(invalid)?;
+    let value = answer(&result)?;
     let payload = serde_json::json!({ key: value.clone() });
     access.record_event(NewEvent::by(ANNOTATE_MODULE_ID, kind, actor, payload));
     Ok(value)

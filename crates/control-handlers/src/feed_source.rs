@@ -6,30 +6,24 @@
 //! and disarms its strategies, so the switch is journaled with who made it and
 //! the pair it left: an assistant's switch never reads as the trader's own.
 
+use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
+use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::authority::{Spec, TAB_MODULE_ID};
 use std::collections::BTreeMap;
 
 use quantick_control::registry::IdempotencyPolicy::Optional;
-use quantick_control::{
-    error::ControlError,
-    registry::{CapabilityDescriptor, RegistryError},
-    wire::WireU64,
-};
-use quantick_control_host::actions::ReplayTrace;
-use quantick_control_host::authority::{
-    COCKPIT_PERMISSION_ID, COCKPIT_RECOVER_PERMISSION_ID, TAB_MODULE_ID,
-};
+use quantick_control::{error::ControlError, registry::RegistryError, wire::WireU64};
 use quantick_control_host::journal::NewEvent;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 
-use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
-use crate::wire::recovery::{FEED_SCOPE_ID, RECOVERY_MODULE_ID};
+use crate::wire::recovery::{
+    FEED_SCOPE_ID, REBUILD, REBUILD_PERMISSIONS, REBUILD_STALE, RECOVERY_MODULE_ID,
+};
 use crate::{
     JournalAccess,
-    dock::ActionDock,
-    invalid,
     market_tab::{FeedSelection, MarketTabHost, feed_offers, market, switch_market},
     tabs::{tab_closed, tab_index},
 };
@@ -674,7 +668,7 @@ fn switch<H: MarketTabHost + ?Sized, A: JournalAccess>(
 ) -> Result<FeedSourceResult, ControlError> {
     let result = set_source(host, tab_id, feed_id, symbol)?;
     if result.changed {
-        let payload = json!({ "feed_source": serde_json::to_value(&result).map_err(invalid)? });
+        let payload = json!({ "feed_source": answer(&result)? });
         cx.access.record_event(NewEvent::by(
             RECOVERY_MODULE_ID,
             FEED_SOURCE_EVENT_KIND,
@@ -685,25 +679,23 @@ fn switch<H: MarketTabHost + ?Sized, A: JournalAccess>(
     Ok(result)
 }
 
-/// Both switches' posture: the recovery family's, as an act that rebuilds
-/// the timeline.
-fn rebuild_posture(spec: &CallSpec) -> CapabilityDescriptor {
-    crate::wire::recovery::descriptor(spec.id, spec.title, spec.description, true, Value::Null)
-}
-
 impl<H: MarketTabHost + ?Sized> Call<H> for FeedSourceInput {
     type Input = Self;
     type Answer = FeedSourceResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: FEED_SOURCE_CAPABILITY_ID,
-        module: RECOVERY_MODULE_ID,
-        title: "Select a configured feed and symbol",
-        description: "Selects a pair listed in feed.status.sources through the chart's source selectors. A changed source rebuilds all pane timelines, closes and journals any paper position, disarms strategies and applies the destination asset's saved settings. Refuses while replay owns the tab. Requires the same cockpit.recover permission as feed.reload. The tab id and the configured pair are checked before anything changes; repeating the active pair is a no-op. A changed source journals `feed.source.changed` naming who switched it, the pair it left and the pair it chose. Read active_feed_id, active_symbol and feed_generation in feed.status.",
-        permissions: &[COCKPIT_PERMISSION_ID, COCKPIT_RECOVER_PERMISSION_ID],
+        spec: Spec {
+            id: FEED_SOURCE_CAPABILITY_ID,
+            module: RECOVERY_MODULE_ID,
+            title: "Select a configured feed and symbol",
+            description: "Selects a pair listed in feed.status.sources through the chart's source selectors. A changed source rebuilds all pane timelines, closes and journals any paper position, disarms strategies and applies the destination asset's saved settings. Refuses while replay owns the tab. Requires the same cockpit.recover permission as feed.reload. The tab id and the configured pair are checked before anything changes; repeating the active pair is a no-op. A changed source journals `feed.source.changed` naming who switched it, the pair it left and the pair it chose. Read active_feed_id, active_symbol and feed_generation in feed.status.",
+            permissions: REBUILD_PERMISSIONS,
+            stale_input_safety: REBUILD_STALE,
+            posture: REBUILD,
+            pagination: None,
+        },
         event: None,
         replay: ReplayTrace::Recorded,
-        posture: rebuild_posture,
     };
 
     fn run<A: JournalAccess>(
@@ -720,14 +712,18 @@ impl<H: MarketTabHost + ?Sized> Call<H> for TabMarketSetInput {
     type Answer = TabMarketSetResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: TAB_MARKET_SET_CAPABILITY_ID,
-        module: TAB_MODULE_ID,
-        title: "Switch a tab to another market",
-        description: "Puts the tab on a configured feed and symbol, as the toolbar's market button and the Open a market palette's switch mode do. It is feed.source.set under the tab's market names: the same checks, the same switch and the same `feed.source.changed` journal row naming the caller. The tab keeps its workspace and pane layout; each market keeps its own drawings, so switching back shows the first market's again. Refuses while replay owns the tab and for a pair feed.status.sources does not list. Repeating the market the tab shows is a no-op. Requires cockpit.recover like feed.source.set.",
-        permissions: &[COCKPIT_PERMISSION_ID, COCKPIT_RECOVER_PERMISSION_ID],
+        spec: Spec {
+            id: TAB_MARKET_SET_CAPABILITY_ID,
+            module: TAB_MODULE_ID,
+            title: "Switch a tab to another market",
+            description: "Puts the tab on a configured feed and symbol, as the toolbar's market button and the Open a market palette's switch mode do. It is feed.source.set under the tab's market names: the same checks, the same switch and the same `feed.source.changed` journal row naming the caller. The tab keeps its workspace and pane layout; each market keeps its own drawings, so switching back shows the first market's again. Refuses while replay owns the tab and for a pair feed.status.sources does not list. Repeating the market the tab shows is a no-op. Requires cockpit.recover like feed.source.set.",
+            permissions: REBUILD_PERMISSIONS,
+            stale_input_safety: REBUILD_STALE,
+            posture: REBUILD,
+            pagination: None,
+        },
         event: None,
         replay: ReplayTrace::Recorded,
-        posture: rebuild_posture,
     };
 
     fn run<A: JournalAccess>(
@@ -740,14 +736,13 @@ impl<H: MarketTabHost + ?Sized> Call<H> for TabMarketSetInput {
 }
 
 /// Dock `feed.source.set` and `tab.market.set`, one switch under two names.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: MarketTabHost + ?Sized,
     A: JournalAccess,
 {
-    dock_call::<FeedSourceInput, _, _, _>(registry)?;
-    dock_call::<TabMarketSetInput, _, _, _>(registry)
+    dock_call::<FeedSourceInput, _, _>(registry)?;
+    dock_call::<TabMarketSetInput, _, _>(registry)
 }
 
 #[cfg(test)]

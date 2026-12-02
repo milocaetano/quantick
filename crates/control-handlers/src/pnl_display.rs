@@ -14,29 +14,32 @@
 
 use crate::trade::no_chart_open;
 use crate::wire::pnl_display::{
-    PNL_DISPLAY_EVENT_KIND, PnlDisplayResult, SetPnlDisplayInput, descriptor,
+    PNL_DISPLAY, PNL_DISPLAY_EVENT_KIND, PnlDisplayResult, SetPnlDisplayInput,
 };
 use crate::wire::session::MODULE_ID;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
 use quantick_paper::account::PaperAccount;
 use quantick_paper::pnl::PnlPrimary;
 use serde_json::{Value, json};
 
-use crate::dock::ActionDock;
 use crate::notify::NotifyAccess;
 use crate::trade::PaperHost;
+use quantick_control_host::actions::ActionRegistry;
 use quantick_session::paper::SharedChange;
 
 /// Dock the capability. A display preference belongs to no tape, so a
 /// replay's control trace never re-runs it.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: PaperHost + ?Sized,
     A: NotifyAccess,
 {
-    registry.register_outside_replay(descriptor(), pnl_display)
+    registry.register_outside_replay(
+        spec_descriptor::<SetPnlDisplayInput, PnlDisplayResult>(&PNL_DISPLAY),
+        pnl_display,
+    )
 }
 
 fn pnl_display<H: PaperHost + ?Sized, A: NotifyAccess>(
@@ -54,11 +57,11 @@ fn pnl_display<H: PaperHost + ?Sized, A: NotifyAccess>(
         .ok_or_else(no_chart_open)?
         .account_mut();
     let Some(primary) = input.primary else {
-        return to_value(&describe(account, false));
+        return crate::call::answer(&describe(account, false));
     };
     if account.pnl_settings().chosen == Some(primary) {
         // The same mode again: nothing moves, nothing is saved or journaled.
-        return to_value(&describe(account, false));
+        return crate::call::answer(&describe(account, false));
     }
     account.set_pnl_primary(primary);
     paper.persist(SharedChange::RiskSettings);
@@ -66,14 +69,14 @@ fn pnl_display<H: PaperHost + ?Sized, A: NotifyAccess>(
         paper.active_desk().ok_or_else(no_chart_open)?.account(),
         true,
     );
-    let payload = json!({ "asked": value, "pnl_display": to_value(&result)? });
+    let payload = json!({ "asked": value, "pnl_display": crate::call::answer(&result)? });
     access.record_event(NewEvent::by(
         MODULE_ID,
         PNL_DISPLAY_EVENT_KIND,
         actor,
         payload,
     ));
-    to_value(&result)
+    crate::call::answer(&result)
 }
 
 /// A refusal a caller can branch on, listing the modes `primary` takes.
@@ -115,10 +118,6 @@ pub fn describe(account: &PaperAccount, changed: bool) -> PnlDisplayResult {
         money_source: money.map(|money| money.source.token().to_owned()),
         changed,
     }
-}
-
-fn to_value(result: &PnlDisplayResult) -> Result<Value, ControlError> {
-    serde_json::to_value(result).map_err(|error| ControlError::invalid_request(error.to_string()))
 }
 
 #[cfg(test)]

@@ -10,7 +10,7 @@ use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::history_reach::HistoryReach;
 use quantick_sources::recovery::Recovery;
 use quantick_stores::config::AppConfig;
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// The one tab: its pair, and how many switches it took.
 struct Market {

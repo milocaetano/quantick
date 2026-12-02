@@ -49,7 +49,7 @@ use quantick_control_host::{
 use quantick_drawings::{Drawing, DrawingBand, DrawingTool, Drawings};
 
 use crate::OpenTabs;
-use crate::dock::ProjectionDock;
+use quantick_control_host::projection::ProjectionRegistry;
 
 #[cfg(test)]
 #[path = "analysis_tests.rs"]
@@ -102,9 +102,8 @@ pub fn drawing_band_name(band: &DrawingBand) -> &'static str {
 }
 
 /// Dock the analysis module and its two scopes.
-pub fn register<D, H>(registry: &mut D) -> Result<(), ProjectionRegistryError>
+pub fn register<H>(registry: &mut ProjectionRegistry<H>) -> Result<(), ProjectionRegistryError>
 where
-    D: ProjectionDock<H>,
     H: OpenTabs<Tab: AnalysisTab> + ?Sized + 'static,
 {
     let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");

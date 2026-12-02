@@ -5,15 +5,14 @@
 //! no path: the trader's own file dialog is what names it, so the observer
 //! threat model's refusal of an arbitrary path still holds.
 
-use quantick_control::id::PermissionId;
-use quantick_control::registry::{CapabilityDescriptor, EffectPersistence, IdempotencyPolicy};
+use quantick_control::registry::{EffectPersistence, IdempotencyPolicy};
 use quantick_control_host::authority::{
-    COCKPIT_DESK_PERMISSION_ID, COCKPIT_PERMISSION_ID, DESK_MODULE_ID, SETTINGS_MODULE_ID,
+    DESK_MODULE_ID, DESK_PERMISSIONS, LAYOUT_PERMISSIONS, Posture, SETTINGS_MODULE_ID, Spec,
+    TRANSIENT,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::wire::layout::transient_descriptor;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal, snapshot};
 use crate::wire::settings_sections::SettingsSection;
 
@@ -116,97 +115,108 @@ pub struct DeskReopenResult {
     pub written: bool,
 }
 
-fn bounded(mut descriptor: CapabilityDescriptor) -> CapabilityDescriptor {
-    descriptor.expected_cost.max_response_bytes = Some(RESULT_MAX_BYTES);
-    descriptor
-}
+/// A transient call whose answer is capped at [`RESULT_MAX_BYTES`].
+const BOUNDED: Posture = Posture {
+    cost: RESULT_MAX_BYTES,
+    ..TRANSIENT
+};
 
-fn durable(mut descriptor: CapabilityDescriptor) -> CapabilityDescriptor {
-    descriptor.persistence = EffectPersistence::Durable;
-    bounded(descriptor)
-}
+/// [`BOUNDED`], with what it changes kept on disk.
+const DURABLE_BOUNDED: Posture = Posture {
+    persistence: EffectPersistence::Durable,
+    ..BOUNDED
+};
 
-/// Behind the desk's own consent: this call replaces or removes what the trader
-/// comes back to, or raises the dialog that does.
-fn desk_grant(mut descriptor: CapabilityDescriptor) -> CapabilityDescriptor {
-    descriptor.required_permissions = [COCKPIT_PERMISSION_ID, COCKPIT_DESK_PERMISSION_ID]
-        .into_iter()
-        .map(|id| PermissionId::new(id).expect("static permission ID is valid"))
-        .collect();
-    descriptor
-}
+pub const SETTINGS_OPEN: Spec = Spec {
+    id: SETTINGS_OPEN_CAPABILITY_ID,
+    module: SETTINGS_MODULE_ID,
+    title: "Open the Settings window",
+    description: "Opens Settings on a section, as Ctrl+Comma and the status-bar clock do. Changes no setting. The Agent access section is refused: a connection cannot bring up the switch that widens its own authority.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
+        "Opening a section twice is the same state, so a stale or repeated call can only show that section.",
+    ),
+    posture: BOUNDED,
+    pagination: None,
+};
 
-pub fn settings_open_descriptor() -> CapabilityDescriptor {
-    bounded(
-        transient_descriptor::<SettingsOpenInput, SettingsOpenResult>(
-            SETTINGS_OPEN_CAPABILITY_ID,
-            SETTINGS_MODULE_ID,
-            "Open the Settings window",
-            "Opens Settings on a section, as Ctrl+Comma and the status-bar clock do. Changes no setting. The Agent access section is refused: a connection cannot bring up the switch that widens its own authority.",
-            "Opening a section twice is the same state, so a stale or repeated call can only show that section.",
-        ),
-    )
-}
-
-pub fn settings_set_descriptor() -> CapabilityDescriptor {
-    bounded(transient_descriptor::<SettingsSetInput, SettingsResult>(
-        SETTINGS_SET_CAPABILITY_ID,
-        SETTINGS_MODULE_ID,
-        "Change Settings rows",
-        "Sets the timezone, perf readings, progressive venue history and venue candles on charts cut by trades, as their Settings rows do, and answers what every row shows. An offset the Timezone row does not list is refused before anything changes.",
+pub const SETTINGS_SET: Spec = Spec {
+    id: SETTINGS_SET_CAPABILITY_ID,
+    module: SETTINGS_MODULE_ID,
+    title: "Change Settings rows",
+    description: "Sets the timezone, perf readings, progressive venue history and venue candles on charts cut by trades, as their Settings rows do, and answers what every row shows. An offset the Timezone row does not list is refused before anything changes.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "The call names the values it wants, so a repeat leaves the same settings.",
-    ))
-}
+    ),
+    posture: BOUNDED,
+    pagination: None,
+};
 
-pub fn desk_save_descriptor() -> CapabilityDescriptor {
-    desk_grant(durable(transient_descriptor::<DeskInput, DeskWriteResult>(
-        DESK_SAVE_CAPABILITY_ID,
-        DESK_MODULE_ID,
-        "Save the desk",
-        "Remembers the tabs, the charts on each, the panels, the timezone and the window as what quantick opens on, as Ctrl+Shift+S does.",
+pub const DESK_SAVE: Spec = Spec {
+    id: DESK_SAVE_CAPABILITY_ID,
+    module: DESK_MODULE_ID,
+    title: "Save the desk",
+    description: "Remembers the tabs, the charts on each, the panels, the timezone and the window as what quantick opens on, as Ctrl+Shift+S does.",
+    permissions: DESK_PERMISSIONS,
+    stale_input_safety: Some(
         "A repeat writes what is on screen then, which is what the caller asked to keep.",
-    )))
-}
+    ),
+    posture: DURABLE_BOUNDED,
+    pagination: None,
+};
 
-pub fn desk_export_descriptor() -> CapabilityDescriptor {
-    desk_grant(bounded(transient_descriptor::<DeskInput, DeskPickResult>(
-        DESK_EXPORT_CAPABILITY_ID,
-        DESK_MODULE_ID,
-        "Export the desk to a file",
-        "Brings up the trader's save dialog. It takes no path: nothing is written until the trader picks one there.",
+pub const DESK_EXPORT: Spec = Spec {
+    id: DESK_EXPORT_CAPABILITY_ID,
+    module: DESK_MODULE_ID,
+    title: "Export the desk to a file",
+    description: "Brings up the trader's save dialog. It takes no path: nothing is written until the trader picks one there.",
+    permissions: DESK_PERMISSIONS,
+    stale_input_safety: Some(
         "While one dialog is up a repeat raises no second one and answers opened false.",
-    )))
-}
+    ),
+    posture: BOUNDED,
+    pagination: None,
+};
 
-pub fn desk_import_descriptor() -> CapabilityDescriptor {
-    desk_grant(bounded(transient_descriptor::<DeskInput, DeskPickResult>(
-        DESK_IMPORT_CAPABILITY_ID,
-        DESK_MODULE_ID,
-        "Import a desk from a file",
-        "Brings up the trader's open dialog. It takes no path: the cockpit on screen stays until the trader picks a file there.",
+pub const DESK_IMPORT: Spec = Spec {
+    id: DESK_IMPORT_CAPABILITY_ID,
+    module: DESK_MODULE_ID,
+    title: "Import a desk from a file",
+    description: "Brings up the trader's open dialog. It takes no path: the cockpit on screen stays until the trader picks a file there.",
+    permissions: DESK_PERMISSIONS,
+    stale_input_safety: Some(
         "While one dialog is up a repeat raises no second one and answers opened false.",
-    )))
-}
+    ),
+    posture: BOUNDED,
+    pagination: None,
+};
 
-pub fn desk_forget_descriptor() -> CapabilityDescriptor {
-    desk_grant(durable(transient_descriptor::<DeskInput, DeskWriteResult>(
-        DESK_FORGET_CAPABILITY_ID,
-        DESK_MODULE_ID,
-        "Forget the saved desk",
-        "Forgets the saved startup desk; it does not come back. The charts on screen are left alone. The next launch opens on the configured default only while reopen on launch is off: with it on, closing the window saves the screen again.",
+pub const DESK_FORGET: Spec = Spec {
+    id: DESK_FORGET_CAPABILITY_ID,
+    module: DESK_MODULE_ID,
+    title: "Forget the saved desk",
+    description: "Forgets the saved startup desk; it does not come back. The charts on screen are left alone. The next launch opens on the configured default only while reopen on launch is off: with it on, closing the window saves the screen again.",
+    permissions: DESK_PERMISSIONS,
+    stale_input_safety: Some(
         "Forgetting twice leaves nothing saved either way, and the second answers written false.",
-    )))
-}
+    ),
+    posture: DURABLE_BOUNDED,
+    pagination: None,
+};
 
-pub fn desk_reopen_descriptor() -> CapabilityDescriptor {
-    durable(transient_descriptor::<DeskReopenInput, DeskReopenResult>(
-        DESK_REOPEN_CAPABILITY_ID,
-        DESK_MODULE_ID,
-        "Reopen the last tabs on launch",
-        "Says whether the arrangement is kept automatically when the window closes. Off, only desk.save changes what quantick opens on.",
+pub const DESK_REOPEN: Spec = Spec {
+    id: DESK_REOPEN_CAPABILITY_ID,
+    module: DESK_MODULE_ID,
+    title: "Reopen the last tabs on launch",
+    description: "Says whether the arrangement is kept automatically when the window closes. Off, only desk.save changes what quantick opens on.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "The call names the choice it wants, so a repeat leaves the same choice and writes nothing.",
-    ))
-}
+    ),
+    posture: DURABLE_BOUNDED,
+    pagination: None,
+};
 
 /// How a client reconciles an interrupted call.
 pub const READBACKS: &[Readback] = &[

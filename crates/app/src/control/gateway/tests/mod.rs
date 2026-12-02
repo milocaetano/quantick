@@ -333,6 +333,41 @@ mod analyst_tier_tests {
         assert_eq!(access.configured_profile().as_str(), OBSERVER_PROFILE_ID);
     }
 
+    /// One unknown token refuses the whole grant and keeps the one in force;
+    /// a grant of nothing but separators is the `observe` floor; the annotate
+    /// tier reaches the annotator ceiling on its own floor.
+    #[test]
+    fn a_grant_is_refused_whole_or_raised_to_its_floor() {
+        let mut access = ControlAccess::new();
+        let before = access.configured_scopes.clone();
+        assert!(
+            access
+                .configure_scopes("observe.chart,not.a.scope")
+                .is_err()
+        );
+        assert_eq!(access.configured_scopes, before, "no partial grant");
+        access
+            .configure_scopes(" , ")
+            .expect("an empty grant is valid");
+        let ids: Vec<_> = access
+            .configured_scopes
+            .iter()
+            .map(PermissionId::as_str)
+            .collect();
+        assert_eq!(ids, ["observe"]);
+        access
+            .configure_scopes("annotate-tier")
+            .expect("the annotate tier is registered");
+        assert!(access.grants_annotate());
+        assert!(
+            access
+                .configured_scopes
+                .iter()
+                .any(|id| id.as_str() == "annotate")
+        );
+        assert_eq!(access.configured_profile().as_str(), ANNOTATOR_PROFILE_ID);
+    }
+
     /// The tier reads and does not write: a trader who ticks every private
     /// read gets no annotate or cockpit grant out of it.
     #[test]

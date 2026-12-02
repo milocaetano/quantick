@@ -33,14 +33,8 @@
 //! the fraction it reads back: an `f32` in 0..1 is accurate to far better
 //! than half a unit in the sixth place.
 
-use crate::wire::layout::*;
-use crate::wire::layout_v2::{ResizeInputV2, descriptor, exact};
-use quantick_control::{
-    error::ControlError,
-    registry::{CapabilityDescriptor, RegistryError},
-    wire::ActorContext,
-};
-use quantick_control_host::actions::ActionHandler;
+use crate::wire::layout_v2::{ResizeInputV2, exact};
+use quantick_control::{error::ControlError, wire::ActorContext};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde_json::Value;
 
@@ -49,34 +43,8 @@ use serde_json::Value;
 use crate::wire::workspace::SPLIT_FRACTION_DECIMAL_PLACES as FRACTION_DECIMAL_PLACES;
 
 use super::{LayoutHost, parse};
-use crate::dock::ActionDock;
 
-/// Dock v2 of every layout call that answers its exact fraction. Each v2
-/// descriptor is the v1 descriptor with the version, the result schema and
-/// — for resize — the input schema replaced, so the two cannot drift apart in
-/// anything but what v2 changes.
-pub(super) fn register<H: LayoutHost + ?Sized, A>(
-    registry: &mut impl ActionDock<H, A>,
-) -> Result<(), RegistryError> {
-    let calls: [(CapabilityDescriptor, ActionHandler<H, A>); 10] = [
-        (apply_preset_descriptor(), apply_preset),
-        (move_pane_descriptor(), move_pane),
-        (resize_descriptor(), resize),
-        (collapse_descriptor(), collapse),
-        (expand_descriptor(), expand),
-        (flow_collapse_descriptor(), collapse_flow),
-        (flow_expand_descriptor(), expand_flow),
-        (focus_descriptor(), focus),
-        (interval_descriptor(), set_interval),
-        (bar_spec_descriptor(), set_bar_spec),
-    ];
-    for (v1, handler) in calls {
-        registry.register(descriptor(v1), handler)?;
-    }
-    Ok(())
-}
-
-fn apply_preset<H: LayoutHost + ?Sized, A>(
+pub(super) fn apply_preset<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -85,7 +53,7 @@ fn apply_preset<H: LayoutHost + ?Sized, A>(
     exact(super::apply_preset(app, access, actor, input)?)
 }
 
-fn move_pane<H: LayoutHost + ?Sized, A>(
+pub(super) fn move_pane<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -94,7 +62,7 @@ fn move_pane<H: LayoutHost + ?Sized, A>(
     exact(super::move_pane(app, access, actor, input)?)
 }
 
-fn collapse<H: LayoutHost + ?Sized, A>(
+pub(super) fn collapse<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -103,7 +71,7 @@ fn collapse<H: LayoutHost + ?Sized, A>(
     exact(super::collapse(app, access, actor, input)?)
 }
 
-fn expand<H: LayoutHost + ?Sized, A>(
+pub(super) fn expand<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -112,7 +80,7 @@ fn expand<H: LayoutHost + ?Sized, A>(
     exact(super::expand(app, access, actor, input)?)
 }
 
-fn collapse_flow<H: LayoutHost + ?Sized, A>(
+pub(super) fn collapse_flow<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -121,7 +89,7 @@ fn collapse_flow<H: LayoutHost + ?Sized, A>(
     exact(super::collapse_flow(app, access, actor, input)?)
 }
 
-fn expand_flow<H: LayoutHost + ?Sized, A>(
+pub(super) fn expand_flow<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -130,7 +98,7 @@ fn expand_flow<H: LayoutHost + ?Sized, A>(
     exact(super::expand_flow(app, access, actor, input)?)
 }
 
-fn focus<H: LayoutHost + ?Sized, A>(
+pub(super) fn focus<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -139,7 +107,7 @@ fn focus<H: LayoutHost + ?Sized, A>(
     exact(super::focus(app, access, actor, input)?)
 }
 
-fn set_interval<H: LayoutHost + ?Sized, A>(
+pub(super) fn set_interval<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -148,7 +116,7 @@ fn set_interval<H: LayoutHost + ?Sized, A>(
     exact(super::set_interval(app, access, actor, input)?)
 }
 
-fn set_bar_spec<H: LayoutHost + ?Sized, A>(
+pub(super) fn set_bar_spec<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -159,7 +127,7 @@ fn set_bar_spec<H: LayoutHost + ?Sized, A>(
 
 /// Resize, with the share read as an exact decimal and handed to the v1 body
 /// as the number it has always taken — in process, where no wire is crossed.
-fn resize<H: LayoutHost + ?Sized, A>(
+pub(super) fn resize<H: LayoutHost + ?Sized, A>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -204,8 +172,7 @@ fn resize<H: LayoutHost + ?Sized, A>(
     let share = fraction
         .to_f64()
         .ok_or_else(|| ControlError::invalid_request("fraction is out of range"))?;
-    let mut v1_input = serde_json::to_value(input.target)
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let mut v1_input = serde_json::to_value(input.target).map_err(crate::invalid)?;
     v1_input["fraction"] = Value::from(share);
     exact(super::resize(app, access, actor, &v1_input)?)
 }

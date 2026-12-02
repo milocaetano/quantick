@@ -50,12 +50,9 @@ cargo test --workspace
 
 Between edits, `cargo check -p <crate>`, `cargo test -p <crate> <filter>` and `cargo test -p quantick-guards` are the fast loop; `check` never stands in for `clippy`. CI also runs `sh .claude/hooks/guardrails_test.sh`, `ruff check --select F` over `tools/mt5/` and `bridge/mt5/`, `python3 tools/mt5/test_export_session.py`, `python3 bridge/mt5/tests/test_*.py`, and `cargo deny check bans licenses` when `Cargo.lock` moves; run what your change touches and watch `gh pr checks <n> --watch`. The edit-time guard hook is silent until guards are built in that worktree, so silence is not a pass.
 
-There is no `-D warnings` on that clippy line, and its absence is deliberate.
-The lint levels live in `[workspace.lints]` in the root `Cargo.toml`, which
-every crate inherits, so a warning is an error for every cargo command —
-`cargo check -p <crate>` included — and `cargo clippy -p <crate>` on your
-machine fails on exactly what CI fails on. While the flag lived on the command
-line, a clean local run and a red CI could come out of the same code.
+There is no `-D warnings` on that clippy line: the lint levels live in
+`[workspace.lints]` in the root `Cargo.toml`, so a warning is an error for every
+cargo command.
 
 A lint that starts firing gets fixed, never allow-ed. If one genuinely cannot
 be fixed where it surfaced, it is recorded in that lints table with a reason
@@ -85,9 +82,4 @@ Conventional style, imperative mood, English: `feat: ...`, `fix: ...`, `docs: ..
 
 ## Design rules
 
-These are non-negotiable; PRs that break them won't be merged (see `CLAUDE.md` for the full list):
-
-- **Determinism.** Same trades in → same bars out, always. No wall-clock time, randomness or iteration-order-dependent output inside the engine.
-- **One engine, three consumers.** Chart, backtest and bot consume the same aggregator code path — never fork bar-building logic per consumer.
-- **Data honesty.** Inferred or incomplete data is labeled as such, never silently patched.
-- **Desktop and local.** An open-source trading platform that runs on your machine: no web app, mobile app or cloud. A real-broker venue stays off until enabled in configuration.
+The non-negotiable design rules live in [`CLAUDE.md`](CLAUDE.md#non-negotiable-design-rules); PRs that break them won't be merged.

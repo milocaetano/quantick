@@ -57,8 +57,8 @@ With no PR target, print the report and post nothing.
 Never apply a fix either way.
 
 **Round one reviews the whole diff.**
-Missing prior report, changed base or scope, or uncertain impact requires a full current review under the delivery contract.
+Missing prior report, changed base or scope, or uncertain impact requires a full current review.
 Otherwise a later run takes its subject from `... list <pr>` and verifies those open threads plus a narrow check that fixes introduced no new FAIL; it may not open a new WEAK against code it already passed.
 
 **A thread closes by the fix - `... resolve <thread-id>` - or by an acceptance the trader records on it**; a WEAK whose breaking variant you cannot name is a PASS.
-When to stop follows [the delivery contract](../../../docs/workflow/delivery.md); an open thread id is a finding's durable identity.
+When to stop follows the two-round review budget in [`execute.md`](../implement/references/execute.md) step 5; an open thread id is a finding's durable identity.

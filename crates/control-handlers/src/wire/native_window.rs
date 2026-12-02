@@ -1,5 +1,8 @@
 //! Explicit native window requests; no market or worker state is changed.
-use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
+use quantick_control::registry::IdempotencyPolicy;
+use quantick_control_host::authority::{
+    LAYOUT_MODULE_ID, LAYOUT_PERMISSIONS, Posture, Spec, TRANSIENT,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -31,18 +34,22 @@ pub struct WindowResult {
     pub window_id: Option<quantick_control::wire::WireU64>,
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<WindowInput, WindowResult>(
-        WINDOW_STATE_CAPABILITY_ID,
-        crate::wire::layout::LAYOUT_MODULE_ID,
-        "Set native window state",
-        "Requests normal, maximized or minimized presentation state for window_id, or the focused live market window when omitted. The result is acceptance, not an OS acknowledgement; workspace.windows reports observed state. Application exit is excluded from agent authority.",
+pub const WINDOW_STATE: Spec = Spec {
+    id: WINDOW_STATE_CAPABILITY_ID,
+    module: LAYOUT_MODULE_ID,
+    title: "Set native window state",
+    description: "Requests normal, maximized or minimized presentation state for window_id, or the focused live market window when omitted. The result is acceptance, not an OS acknowledgement; workspace.windows reports observed state. Application exit is excluded from agent authority.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Explicit states never toggle. A required idempotency key replays the accepted request without minimizing twice.",
-    );
-    descriptor.idempotency = IdempotencyPolicy::Required;
-    descriptor.expected_cost.max_response_bytes = Some(RESULT_MAX_BYTES);
-    descriptor
-}
+    ),
+    posture: Posture {
+        idempotency: IdempotencyPolicy::Required,
+        cost: RESULT_MAX_BYTES,
+        ..TRANSIENT
+    },
+    pagination: None,
+};
 
 /// One bounded native request waits for the UI thread to deliver it.
 #[derive(Default)]

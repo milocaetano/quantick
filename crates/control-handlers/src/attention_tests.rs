@@ -1,4 +1,6 @@
+use quantick_control::id::CapabilityId;
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use serde_json::json;
 
 use super::*;
@@ -58,7 +60,10 @@ fn the_mark_registers_and_validates_its_schemas() {
 fn a_second_registration_of_the_same_action_is_refused() {
     let mut registry = docked();
     assert!(matches!(
-        registry.register(mark_descriptor(), create_mark::<FakeWindow, FakeAccess>),
+        registry.register(
+            spec_descriptor::<MarkInput, MarkResult>(&MARK),
+            create_mark::<FakeWindow, FakeAccess>
+        ),
         Err(RegistryError::Duplicate { .. })
     ));
 }

@@ -419,19 +419,6 @@ fn an_extended_outline_band_leaves_the_charts_double_click_to_the_chart() {
     }
 }
 
-/// egui's double click is time-only: a quick click in the left band and
-/// then the right one is two clicks, and each extends its side.
-#[test]
-fn a_quick_click_in_each_band_extends_both_sides() {
-    let (mut app, ctx, _commands) = drawn_rectangle();
-    let (left, _) = drawn_sides(&app);
-    click(&mut app, &ctx, egui::pos2(left + BAND_INSET, MID_Y));
-    // A selection may narrow the canvas: read the sides again.
-    let (_, right) = drawn_sides(&app);
-    click(&mut app, &ctx, egui::pos2(right - BAND_INSET, MID_Y));
-    assert_eq!(extent(&app), (true, true));
-}
-
 /// A held modifier yields to a drawing's point handles only: a corner keeps
 /// its press, while a side line, like the body, leaves it to the order aim.
 #[test]

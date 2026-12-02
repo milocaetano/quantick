@@ -5,10 +5,8 @@
 //! settings document: every pane of that market follows it, and it is never
 //! a workspace or layout edit.
 
-use quantick_control::{
-    registry::{CapabilityDescriptor, EffectPersistence, IdempotencyPolicy},
-    wire::WireU64,
-};
+use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -52,21 +50,18 @@ impl PriceTagProgressInput {
     }
 }
 
-#[must_use]
-pub fn descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<
-        PriceTagProgressInput,
-        PriceTagProgressResult,
-    >(
-        PRICE_TAG_PROGRESS_CAPABILITY_ID,
-        MODULE_ID,
-        "Show bar progress on the price tag",
-        "Switches the second line of the last-price tag: how far the forming bar is from closing (done/target for a count rule, the time left on the market clock for a time rule, the running total for an imbalance rule). Kept for the market the pane shows (venue and asset) and saved with the market settings; every pane of that market follows. The price axis menu's first row makes the same change. On by default.",
+pub const PRICE_TAG_PROGRESS: Spec = Spec {
+    id: PRICE_TAG_PROGRESS_CAPABILITY_ID,
+    module: MODULE_ID,
+    title: "Show bar progress on the price tag",
+    description: "Switches the second line of the last-price tag: how far the forming bar is from closing (done/target for a count rule, the time left on the market clock for a time rule, the running total for an imbalance rule). Kept for the market the pane shows (venue and asset) and saved with the market settings; every pane of that market follows. The price axis menu's first row makes the same change. On by default.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Stable tab and pane IDs name the market before anything changes; setting the value it already has changes nothing, and chart.summary reports it as price_tag_progress.",
-    );
-    descriptor.persistence = EffectPersistence::Durable;
-    descriptor
-}
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 
 pub const READBACKS: &[Readback] = &[snapshot(
     PRICE_TAG_PROGRESS_CAPABILITY_ID,

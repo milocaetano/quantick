@@ -2,17 +2,17 @@
 //! palette's Enter and Delete and the three calls go through [`open`],
 //! [`remove`] and [`settle`] here, over the headless market list, so the two
 //! doors cannot decide differently. The host lends primitives only.
-use crate::dock::ActionDock;
+use crate::call::{answer, parse};
 use crate::notify::NotifyAccess;
 use crate::wire::market_palette::PALETTE_OPENED_EVENT_KIND;
 use crate::wire::market_palette::{
-    CatalogRemoveInput, CatalogRemoveResult, MarketOpenInput, MarketOpenResult,
-    MarketPaletteOpenInput, MarketPaletteOpenResult, catalog_remove_descriptor,
-    market_open_descriptor, market_palette_open_descriptor,
+    CATALOG_REMOVE, CatalogRemoveInput, CatalogRemoveResult, MARKET_OPEN, MARKET_PALETTE_OPEN,
+    MarketOpenInput, MarketOpenResult, MarketPaletteOpenInput, MarketPaletteOpenResult,
 };
 use quantick_control::wire::WireU64;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
-use quantick_control_host::authority::MARKET_MODULE_ID;
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::{MARKET_MODULE_ID, spec_descriptor};
 use quantick_control_host::journal::NewEvent;
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
 use quantick_stores::market_list::{
@@ -20,7 +20,6 @@ use quantick_stores::market_list::{
     removal_refusal,
 };
 use quantick_stores::symbol_catalog::SymbolCatalog;
-use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 pub(super) const UNAVAILABLE: &str = "markets cannot be opened here";
@@ -233,20 +232,20 @@ pub fn default_bar_size(kind: &str) -> String {
 /// Outside the replay trace: a recorded call must not open tabs or edit the
 /// venue lists when a session re-runs.
 pub fn register<H: crate::market_switch::SwitchHost + ?Sized, A: NotifyAccess>(
-    registry: &mut impl ActionDock<H, A>,
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register_outside_replay(market_open_descriptor(), open_call)?;
-    registry.register_outside_replay(market_palette_open_descriptor(), palette_call)?;
-    registry.register_outside_replay(catalog_remove_descriptor(), remove_call)
-}
-
-fn input<T: DeserializeOwned>(value: &Value) -> Result<T, ControlError> {
-    serde_json::from_value(value.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))
-}
-
-fn answer<T: Serialize>(result: &T) -> Result<Value, ControlError> {
-    serde_json::to_value(result).map_err(|error| ControlError::invalid_request(error.to_string()))
+    registry.register_outside_replay(
+        spec_descriptor::<MarketOpenInput, MarketOpenResult>(&MARKET_OPEN),
+        open_call,
+    )?;
+    registry.register_outside_replay(
+        spec_descriptor::<MarketPaletteOpenInput, MarketPaletteOpenResult>(&MARKET_PALETTE_OPEN),
+        palette_call,
+    )?;
+    registry.register_outside_replay(
+        spec_descriptor::<CatalogRemoveInput, CatalogRemoveResult>(&CATALOG_REMOVE),
+        remove_call,
+    )
 }
 
 fn open_call<H: MarketPaletteOwners + ?Sized, A>(
@@ -255,7 +254,7 @@ fn open_call<H: MarketPaletteOwners + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let request: MarketOpenInput = input(value)?;
+    let request: MarketOpenInput = parse(value)?;
     let market = (request.feed.as_str(), request.symbol.as_str());
     let (bar, workspace) = (request.bar.clone(), request.workspace.clone());
     let asked = (app.listed_markets())
@@ -283,7 +282,7 @@ fn palette_call<H: crate::market_switch::SwitchHost + ?Sized, A: NotifyAccess>(
     actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let MarketPaletteOpenInput { query, switch } = input(value)?;
+    let MarketPaletteOpenInput { query, switch } = parse(value)?;
     show(app, &query, switch)?;
     let payload = serde_json::json!({ "query": query, "switch": switch });
     access.record_event(NewEvent::by(
@@ -301,7 +300,7 @@ fn remove_call<H: MarketPaletteOwners + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let CatalogRemoveInput { feed, symbol } = input(value)?;
+    let CatalogRemoveInput { feed, symbol } = parse(value)?;
     remove(app, &feed, &symbol).map_err(ControlError::invalid_request)?;
     answer(&CatalogRemoveResult { feed, symbol })
 }

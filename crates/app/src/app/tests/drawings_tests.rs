@@ -713,17 +713,7 @@ fn a_quote_driven_feed_says_so_where_the_side_note_goes() {
             // says hello.
             capabilities: feed::fixed_capabilities(FeedCapabilities {
                 transport: true,
-                book_capture: false,
-                history_paging: false,
-                history_boundary: None,
-                traded_volume: false,
-                deal_counter: false,
-                ohlcv_history: false,
-                ohlcv_generation: 0,
-                ohlcv_daily_generation: 0,
-                ohlcv_aggressor_split: false,
-                native_candle_intervals: false,
-                order_routing: false,
+                ..FeedCapabilities::none()
             }),
             latency: feed::unsplit_latency(),
             commands: cmd_tx,

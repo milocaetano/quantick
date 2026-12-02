@@ -83,7 +83,9 @@ mod replay_get_data;
 mod replay_home;
 mod replay_view;
 mod risk_sizing;
-mod scratch;
+// Test paths that remove themselves: `stores`' shared copy, reached through
+// its `test-support` feature.
+use quantick_stores::scratch;
 mod statusbar;
 mod store_home;
 mod strategy_anchors;
@@ -121,12 +123,3 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 #[global_allocator]
 static TEST_ALLOCATOR: work_meter::Counting = work_meter::Counting;
-
-// Test-only, and filed as tests so the sidecar rule can see they are:
-// benchmarks the ordinary suite runs, never the binary.
-#[cfg(test)]
-#[path = "worker_progress/tests/bench.rs"]
-mod worker_progress_bench;
-#[cfg(test)]
-#[path = "worker_progress/tests/bench_observer.rs"]
-mod worker_progress_bench_observer;

@@ -3,23 +3,25 @@
 //! [`HistoryAct`] and judges its outcome; the act runs on the tab through
 //! [`run_history`], the toolbar press's own path, and the tab's own cancel.
 
+use crate::call::{answer, parse};
 use crate::wire::history::{
-    HistoryCancelInput, HistoryCancelResult, HistoryLoadInput, HistoryLoadResult,
-    HistoryLoadSnapshot, cancel_descriptor, load_descriptor,
+    CANCEL, HistoryCancelInput, HistoryCancelResult, HistoryLoadInput, HistoryLoadResult,
+    HistoryLoadSnapshot, LOAD,
 };
 use quantick_control::{
     error::ControlError,
     registry::RegistryError,
     wire::{ActorContext, WireU64},
 };
+use quantick_control_host::authority::spec_descriptor;
 use quantick_session::{HistoryAct, HistoryOutcome, HistoryReply};
 use quantick_sources::history_reach::{HistoryReach, MAX_REACH_HOURS, MAX_REACH_SESSIONS};
 use quantick_sources::history_run::{Cancelled, Press, RunStatus};
 use serde_json::{Value, json};
 
-use crate::dock::ActionDock;
 use crate::market_tab::{MarketTab as _, MarketTabHost, run_history};
 use crate::tabs::{tab_closed, tab_index};
+use quantick_control_host::actions::ActionRegistry;
 
 /// The History act on the tab at `index`, and its session as it then stands;
 /// `None` when the tab is gone.
@@ -33,13 +35,18 @@ fn dispatch<H: MarketTabHost + ?Sized>(
 }
 
 /// Dock the press and its cancel.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: MarketTabHost + ?Sized,
 {
-    registry.register(load_descriptor(), load)?;
-    registry.register(cancel_descriptor(), cancel)
+    registry.register(
+        spec_descriptor::<HistoryLoadInput, HistoryLoadResult>(&LOAD),
+        load,
+    )?;
+    registry.register(
+        spec_descriptor::<HistoryCancelInput, HistoryCancelResult>(&CANCEL),
+        cancel,
+    )
 }
 
 /// A refusal that names the field, what was sent and what is accepted.
@@ -60,8 +67,7 @@ fn load<H: MarketTabHost + ?Sized, A>(
     _actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: HistoryLoadInput = serde_json::from_value(value.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: HistoryLoadInput = parse(value)?;
     let reach = HistoryReach::parse(&input.reach).map_err(|error| {
         refused(
             error.to_string(),
@@ -98,7 +104,7 @@ fn load<H: MarketTabHost + ?Sized, A>(
         press: press.to_owned(),
         status: snapshot(session.run, session.main_reach),
     };
-    serde_json::to_value(result).map_err(|error| ControlError::invalid_request(error.to_string()))
+    answer(&result)
 }
 
 fn cancel<H: MarketTabHost + ?Sized, A>(
@@ -107,8 +113,7 @@ fn cancel<H: MarketTabHost + ?Sized, A>(
     _actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: HistoryCancelInput = serde_json::from_value(value.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: HistoryCancelInput = parse(value)?;
     let index = tab_index(app, input.tab_id)?;
     let tab_id = app.tab_id_at(index);
     let (outcome, session) = dispatch(app, index, HistoryAct::Cancel).ok_or_else(tab_closed)?;
@@ -123,7 +128,7 @@ fn cancel<H: MarketTabHost + ?Sized, A>(
         cancelled: cancelled.to_owned(),
         status: snapshot(session.run, session.main_reach),
     };
-    serde_json::to_value(result).map_err(|error| ControlError::invalid_request(error.to_string()))
+    answer(&result)
 }
 
 /// One tab's run as the control plane reads it, in `feed.status` too.

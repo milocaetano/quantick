@@ -27,6 +27,7 @@ use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, ViewContext};
 use crate::toolrail::ToolRailExt as _;
+use quantick_chart_interaction::frame_plan::REPAINT_INTERVAL;
 use quantick_chart_interaction::frame_plan::StageScope;
 use quantick_chart_interaction::frame_tail_plan::{FrameTailPlan, FrameTailStage};
 use quantick_control_handlers::market_palette::MarketPaletteOwners;
@@ -36,7 +37,7 @@ use quantick_control_handlers::wire::settings_sections::SettingsSection;
 use quantick_feed::stall::Stall;
 use quantick_ui_model::market_palette::Intent as PaletteUiIntent;
 use quantick_ui_model::strategy_popup::Intent::SettleArm;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use eframe::egui;
 
@@ -222,25 +223,12 @@ impl QuantickApp {
         tail: &mut Option<T>,
     ) {
         let presented = self.presentation.resolve(&self.runtime, ctx).is_ok();
-        if (stage.needs_presentation() && !presented) || super::home_wiring::hides(self, stage) {
+        if !stage.runs(presented, self.chrome.title_bar.surface.is_home()) {
             return;
         }
         match stage {
-            FrameStage::RecordFrameTime => {
-                if let Some(last) = self.health.last_frame {
-                    self.health
-                        .frames
-                        .record((now - last).as_secs_f32() * 1000.0);
-                }
-                self.health.last_frame = Some(now);
-            }
+            FrameStage::RecordFrameTime => self.health.frames.record_frame(now),
             FrameStage::DrainSources => self.drain_tabs(),
-            // A "load older" outcome is a passing remark: it leaves after
-            // `tab::HISTORY_NOTE_LINGER` whether or not anyone read it. Every
-            // tab, not only the one on screen — a background tab keeps
-            // draining, so it can settle a run while hidden, and bringing it
-            // forward minutes later must not surface a sentence about a press
-            // that is long over.
             FrameStage::ExpireHistoryNotes => {
                 for tab in self.runtime.tabs.iter_mut() {
                     tab.expire_history_note(now);
@@ -254,13 +242,8 @@ impl QuantickApp {
             }
             #[cfg(any(feature = "control-harness", test))]
             FrameStage::EnableControlAccess => self.enable_scenario_control(ctx),
-            // Replay determinism: a session with a control trace beside it
-            // re-injects its actions at their logical time, connected or not.
             FrameStage::ReplayTrace => {
-                if let Some(mut access) = self.control.control_access.take() {
-                    access.service_replay_trace(self);
-                    self.control.control_access = Some(access);
-                }
+                self.lend_control_access(|access, app| access.service_replay_trace(app));
             }
             #[cfg(any(feature = "control-harness", test))]
             FrameStage::TakeMark => self.take_scenario_mark(),
@@ -268,18 +251,11 @@ impl QuantickApp {
             FrameStage::AnnotateHooks => super::demo_hooks::apply_control_annotate_hooks(self),
             #[cfg(any(feature = "control-harness", test))]
             FrameStage::EvidenceHook => super::demo_hooks::apply_control_evidence_hook(self, ctx),
-            FrameStage::GatewayService => {
-                if self
-                    .control
-                    .control_access
-                    .as_ref()
-                    .is_some_and(crate::control::ControlAccess::needs_frame_service)
-                    && let Some(mut access) = self.control.control_access.take()
-                {
-                    access.begin_frame(self, ctx);
-                    self.control.control_access = Some(access);
+            FrameStage::GatewayService => self.lend_control_access(|access, app| {
+                if access.needs_frame_service() {
+                    access.begin_frame(app, ctx);
                 }
-            }
+            }),
             #[cfg(any(feature = "scenario-harness", feature = "drawing-harness", test))]
             FrameStage::ScenarioHooks => super::demo_hooks::apply_scenario_hooks(self.owners()),
             #[cfg(any(feature = "scenario-harness", test))]
@@ -288,24 +264,9 @@ impl QuantickApp {
                 self.maybe_emit_summary(now, ctx);
                 self.workspace_save_adapter().maintain_workspace(ctx);
             }
-            FrameStage::TabKeys => {
-                scratch.background = Some(pane::background_color(&self.runtime.style));
-                self.surfaces.capture_keyboard(ctx);
-                let surface = &mut self.chrome.title_bar.surface;
-                super::home_wiring::observe_market(&self.runtime.tabs, surface);
-                self.handle_tab_keys(ctx);
-            }
+            FrameStage::TabKeys => self.tab_keys_stage(ctx, scratch),
             FrameStage::MarketKeys => handle_market_keys(self, ctx, now),
-            FrameStage::MenuBar => {
-                self.draw_menu_bar(ctx);
-                self.surfaces.draw_slot_unscoped_with_env(
-                    quantick_ui_model::Slot::MenuDialogs,
-                    &mut ViewContext { ctx, ui: None },
-                    Some(&mut BorrowedSurfaceEnv::Access(AccessPanelEnv {
-                        access: self.control.control_access.as_mut(),
-                    })),
-                );
-            }
+            FrameStage::MenuBar => self.draw_menu_bar_stage(ctx),
             FrameStage::HomeToolbar => super::home_wiring::stand_in_for_toolbar(self),
             FrameStage::Toolbar => super::chrome::toolbar::draw(self, ctx),
             FrameStage::IndicatorSurfaces => self.service_indicator_requests(),
@@ -315,45 +276,15 @@ impl QuantickApp {
                 &mut self.surfaces.strategy_popup,
             ),
             FrameStage::Surfaces => self.draw_surface_stage(ctx, now),
-            FrameStage::IndicatorMaintenance => {
-                super::script_reload::reload_changed_scripts(
-                    &mut self.runtime.indicators,
-                    &mut self.runtime.tabs,
-                    self.runtime.workspace.layouts(),
-                );
-                self.layout_adapter().apply_pending_indicator_state();
-                self.layer_wiring().maintain(ctx);
-            }
+            FrameStage::IndicatorMaintenance => self.maintain_indicators_stage(ctx),
             FrameStage::StatusLine => self.draw_status_line(ctx, scratch),
             FrameStage::LayoutDialogs => self.layout_adapter().draw_layout_delete_confirm(ctx),
             FrameStage::ReplayBrowser => self.draw_replay_browser_stage(ctx),
-            FrameStage::DrawingRail => {
-                panels::draw_drawing_rail(ctx, &mut self.surfaces, &mut self.runtime.tabs);
-                // A star clicked this frame is on disk this frame: the pinned
-                // rail is what the trader reaches for without looking, and
-                // rebuilding it after a crash is not a thing anyone should
-                // have to do twice.
-                if self.surfaces.toolrail.take_favorites_change() {
-                    self.workspace_save_adapter().write_favorites();
-                }
-                if let Some(on) = self.surfaces.toolrail.take_magnet_request() {
-                    crate::control::flip_rail_magnet(self, on);
-                }
-            }
+            FrameStage::DrawingRail => self.draw_drawing_rail_stage(ctx),
             FrameStage::Dock => {
                 let _unsupported = self.draw_dock_stage(ctx);
             }
-            // Chrome like the dock: declared before the central canvas so
-            // the chart pays its width.
-            FrameStage::PinnedInspector => {
-                let ask = panels::draw_pinned_inspector(
-                    ctx,
-                    &self.drawings,
-                    &mut self.surfaces,
-                    &self.runtime.tabs,
-                );
-                resolve_drawing_response(self, ask, now);
-            }
+            FrameStage::PinnedInspector => self.draw_pinned_inspector_stage(ctx, now),
             FrameStage::LayoutSwitches => self.apply_layout_switches(),
             FrameStage::FeedSwitch => self.apply_feed_switch(),
             FrameStage::MirrorLoadingWaits => {
@@ -362,37 +293,106 @@ impl QuantickApp {
             FrameStage::HomeCanvas => draw_home_canvas_stage(self, ctx, scratch),
             FrameStage::Canvas => self.draw_canvas_stage(ctx, scratch),
             FrameStage::DrawingChrome => self.draw_drawing_chrome_stage(ctx, now, scratch),
-            // The menus above may have disarmed a bot over a resting retest
-            // limit; its cancel goes to the simulator on this same frame, not
-            // on the next print.
             FrameStage::StrategyCleanup => self.active_tab_mut().apply_strategy_cleanup(),
             FrameStage::Tail => {
                 if let Some(tail) = tail.take() {
                     let _unsupported = self.run_frame_tail(ctx, now, &scratch.canvas, spawn, tail);
                 }
             }
-            // Live feed: keep polling the channel ~60×/s without busy-spinning.
-            FrameStage::RequestRepaint => ctx.request_repaint_after(Duration::from_millis(16)),
+            FrameStage::RequestRepaint => ctx.request_repaint_after(REPAINT_INTERVAL),
             FrameStage::BackgroundStrategyCleanup => {
                 super::frame_tail::clean_up_background_strategies(&mut self.runtime.tabs);
             }
-            FrameStage::PlayAlerts => {
-                let scripts = super::alerts_runtime::deliver(
-                    &mut self.runtime,
-                    &mut self.audio,
-                    &mut self.surfaces.toast,
-                    &mut self.surfaces.agent_popup,
-                );
-                if !scripts.is_empty() {
-                    self.workspace_calls()
-                        .as_hand(|_, to| journal_scripts(to, &scripts));
-                }
-            }
+            FrameStage::PlayAlerts => self.play_alerts_stage(),
             FrameStage::BackgroundPaperPanels => super::frame_tail::settle_background_paper_panels(
                 &mut self.runtime.tabs,
                 &mut self.surfaces.toast,
                 now,
             ),
+        }
+    }
+
+    /// Lend the control gateway out of its slot for one act over the window,
+    /// then put it back; with no gateway installed nothing runs.
+    pub(super) fn lend_control_access(
+        &mut self,
+        act: impl FnOnce(&mut crate::control::ControlAccess, &mut Self),
+    ) {
+        if let Some(mut access) = self.control.control_access.take() {
+            act(&mut access, self);
+            self.control.control_access = Some(access);
+        }
+    }
+
+    /// The chart background for the frame, then the keyboard claims: the
+    /// surfaces', then the tab keys, which may enter or leave Home.
+    fn tab_keys_stage(&mut self, ctx: &egui::Context, scratch: &mut FrameScratch) {
+        scratch.background = Some(pane::background_color(&self.runtime.style));
+        self.surfaces.capture_keyboard(ctx);
+        let surface = &mut self.chrome.title_bar.surface;
+        super::home_wiring::observe_market(&self.runtime.tabs, surface);
+        self.handle_tab_keys(ctx);
+    }
+
+    fn draw_menu_bar_stage(&mut self, ctx: &egui::Context) {
+        self.draw_menu_bar(ctx);
+        self.surfaces.draw_slot_unscoped_with_env(
+            quantick_ui_model::Slot::MenuDialogs,
+            &mut ViewContext { ctx, ui: None },
+            Some(&mut BorrowedSurfaceEnv::Access(AccessPanelEnv {
+                access: self.control.control_access.as_mut(),
+            })),
+        );
+    }
+
+    /// Changed scripts reload, then the pending indicator state, then the
+    /// chart layers that read both.
+    fn maintain_indicators_stage(&mut self, ctx: &egui::Context) {
+        super::script_reload::reload_changed_scripts(
+            &mut self.runtime.indicators,
+            &mut self.runtime.tabs,
+            self.runtime.workspace.layouts(),
+        );
+        self.layout_adapter().apply_pending_indicator_state();
+        self.layer_wiring().maintain(ctx);
+    }
+
+    /// The drawing rail, then what it asked for. A star clicked this frame is
+    /// on disk this frame: the pinned rail is what the trader reaches for
+    /// without looking, and rebuilding it after a crash is not a thing anyone
+    /// should have to do twice.
+    fn draw_drawing_rail_stage(&mut self, ctx: &egui::Context) {
+        panels::draw_drawing_rail(ctx, &mut self.surfaces, &mut self.runtime.tabs);
+        if self.surfaces.toolrail.take_favorites_change() {
+            self.workspace_save_adapter().write_favorites();
+        }
+        if let Some(on) = self.surfaces.toolrail.take_magnet_request() {
+            crate::control::flip_rail_magnet(self, on);
+        }
+    }
+
+    fn draw_pinned_inspector_stage(&mut self, ctx: &egui::Context, now: Instant) {
+        let ask = panels::draw_pinned_inspector(
+            ctx,
+            &self.drawings,
+            &mut self.surfaces,
+            &self.runtime.tabs,
+        );
+        resolve_drawing_response(self, ask, now);
+    }
+
+    /// Every alarm raised this tick sounds, and the script alarms among them
+    /// are journaled as the trader's hand.
+    fn play_alerts_stage(&mut self) {
+        let scripts = super::alerts_runtime::deliver(
+            &mut self.runtime,
+            &mut self.audio,
+            &mut self.surfaces.toast,
+            &mut self.surfaces.agent_popup,
+        );
+        if !scripts.is_empty() {
+            self.workspace_calls()
+                .as_hand(|_, to| journal_scripts(to, &scripts));
         }
     }
 

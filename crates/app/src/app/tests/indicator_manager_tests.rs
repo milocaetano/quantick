@@ -28,7 +28,7 @@ fn dialog_app() -> QuantickApp {
 }
 
 #[test]
-fn i1_preview_and_discard_keep_the_original_target_and_committed_values() {
+fn preview_and_discard_keep_the_original_target_and_committed_values() {
     let mut app = dialog_app();
     let target = app
         .surfaces
@@ -100,7 +100,7 @@ fn i1_preview_and_discard_keep_the_original_target_and_committed_values() {
 }
 
 #[test]
-fn i1_failed_file_reread_advances_seen_mtime_without_changing_live_slots() {
+fn failed_file_reread_advances_seen_mtime_without_changing_live_slots() {
     let (mut app, _commands) = split_app(&egui::Context::default(), 200);
     let directory = crate::scratch::ScratchDir::new("i1-reload");
     let file = directory.path().join("reload.pine");
@@ -162,7 +162,7 @@ fn i1_failed_file_reread_advances_seen_mtime_without_changing_live_slots() {
 }
 
 #[test]
-fn i1_origin_watch_observes_file_time_only_after_layout_mirroring() {
+fn origin_watch_observes_file_time_only_after_layout_mirroring() {
     let (mut app, _commands) = split_app(&egui::Context::default(), 200);
     let directory = crate::scratch::ScratchDir::new("i1-watch-phase");
     let file = directory.path().join("phase.pine");

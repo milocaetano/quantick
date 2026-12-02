@@ -1,10 +1,8 @@
 //! "Save changes for this asset": whether the bubble settings a pane changes
 //! are stored for the asset it shows.
 
-use quantick_control::{
-    registry::{CapabilityDescriptor, EffectPersistence, IdempotencyPolicy},
-    wire::WireU64,
-};
+use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
 use quantick_stores::bubble_asset_store::SaveSwitch;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -77,20 +75,18 @@ impl SaveChangesInput {
     }
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<
-        SaveChangesInput,
-        SaveChangesResult,
-    >(
-        SAVE_CHANGES_CAPABILITY_ID,
-        quantick_control_host::authority::ORDERFLOW_MODULE_ID,
-        "Save bubble changes for this asset",
-        "Switches the asset's \"Save changes for this asset\", which every tab on that asset shares; it starts on. On, a bubble setting changed on a pane is stored for the asset the pane shows and every tab on it wears it. Off, a change stays on the pane it was made on for this session: not stored, not shown in other tabs on the asset, which keep the stored settings; showing another market in that tab and back, or restarting, brings the stored settings back. Switching it on again stores what the addressed pane shows now and other tabs on the asset wear it — unless the asset's stored settings changed since that pane last showed them (another tab's change, an import): then the pane drops what it shows and wears the stored settings, and nothing of its screen is stored. The result's screen says which happened: stored, replaced_by_stored, or kept when the switch went off or did not move. The switch itself is stored. No other asset and no shared presets file is touched.",
+pub const SAVE_CHANGES: Spec = Spec {
+    id: SAVE_CHANGES_CAPABILITY_ID,
+    module: quantick_control_host::authority::ORDERFLOW_MODULE_ID,
+    title: "Save bubble changes for this asset",
+    description: "Switches the asset's \"Save changes for this asset\", which every tab on that asset shares; it starts on. On, a bubble setting changed on a pane is stored for the asset the pane shows and every tab on it wears it. Off, a change stays on the pane it was made on for this session: not stored, not shown in other tabs on the asset, which keep the stored settings; showing another market in that tab and back, or restarting, brings the stored settings back. Switching it on again stores what the addressed pane shows now and other tabs on the asset wear it — unless the asset's stored settings changed since that pane last showed them (another tab's change, an import): then the pane drops what it shows and wears the stored settings, and nothing of its screen is stored. The result's screen says which happened: stored, replaced_by_stored, or kept when the switch went off or did not move. The switch itself is stored. No other asset and no shared presets file is touched.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Stable tab and pane IDs are resolved before switching; a pane whose bubbles belong to no asset is refused. The result and orderflow.bubbles report the asset and its switch; the result also reports what became of the pane's screen.",
-    );
-    descriptor.persistence = EffectPersistence::Durable;
-    descriptor
-}
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 
 pub const READBACKS: &[crate::wire::readback::Readback] = &[crate::wire::readback::snapshot(
     SAVE_CHANGES_CAPABILITY_ID,

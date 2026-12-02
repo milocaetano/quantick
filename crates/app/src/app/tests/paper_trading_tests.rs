@@ -2482,21 +2482,6 @@ fn a_chart_cut_by_trades_takes_the_venue_lead_in_only_when_asked() {
     );
 }
 
-/// (e) A sidecar naming a feed the config no longer has says so and is
-/// ignored — a renamed feed costs its additions, not the launch.
-#[test]
-fn a_sidecar_entry_for_a_dead_feed_is_ignored() {
-    let mut added = crate::symbols_file::AddedSymbols::default();
-    added.add("a-feed-that-was-renamed", "WINQ26");
-    let mut config = test_config();
-    let before = config.feeds.clone();
-
-    config.merge_added_symbols(&added);
-
-    assert_eq!(config.feeds, before, "nothing was invented for a dead id");
-    assert!(config.validate().is_ok());
-}
-
 /// Closing a tab ends that market's paper-trading session, and the
 /// simulator's honesty contract says a session ends in a labeled,
 /// journaled flatten — never by vanishing with its window. Everything

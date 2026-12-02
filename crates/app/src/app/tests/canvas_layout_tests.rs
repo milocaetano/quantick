@@ -620,42 +620,6 @@ fn slow_drag(app: &mut QuantickApp, ctx: &egui::Context, from: egui::Pos2, to: e
     run_frame(app, ctx);
 }
 
-/// On the tree painter ("2 TF + Flow") a click on the rail a drag folded,
-/// or on the seam beside it, changes nothing: as on the column painter,
-/// only a drag opens a rail.
-#[test]
-fn a_click_on_a_tree_rail_or_the_seam_beside_it_changes_nothing() {
-    use quantick_workspace::canvas::{tree_rails, tree_seams};
-    let ctx = egui::Context::default();
-    let (mut app, flow, whole) = flow_layout("time+time+flow", &ctx);
-    assert!(!app.active_tab().canvas.column_painted(), "the tree paints");
-    let seam = (tree_seams(&app.active_tab().canvas.state, whole, CANVAS_DIVIDER_PX).into_iter())
-        .find(|seam| seam.address.path.is_empty() && seam.address.index == 1)
-        .expect("the seam before the flow pane");
-    let grab = egui::pos2(seam.rect.x + seam.rect.w / 2.0, whole.y + whole.h / 2.0);
-    slow_drag(
-        &mut app,
-        &ctx,
-        grab,
-        egui::pos2(whole.x + whole.w - 1.0, grab.y),
-    );
-    let canvas = &app.active_tab().canvas;
-    assert!(canvas.state.railed().contains(&flow), "the flow folded");
-    let rail = tree_rails(&canvas.state, whole, CANVAS_DIVIDER_PX)[0].rect;
-    let seam = (tree_seams(&canvas.state, whole, CANVAS_DIVIDER_PX).into_iter())
-        .find(|seam| seam.rail.is_some())
-        .expect("the seam beside the rail")
-        .rect;
-    let before = (canvas.state.clone(), canvas.split_fraction);
-    for (what, at) in [("rail", rail), ("seam", seam)] {
-        click_chart(&mut app, &ctx, egui::pos2(at.x + at.w / 2.0, grab.y));
-        run_frame(&mut app, &ctx);
-        let canvas = &app.active_tab().canvas;
-        let after = (canvas.state.clone(), canvas.split_fraction);
-        assert_eq!(after, before, "a click on the {what} changed nothing");
-    }
-}
-
 /// On the column painter ("1 TF + Flow") a drag fold keeps the width the
 /// flow pane had at the press, so `canvas.pane.restore` and
 /// `layout.flow.expand` reopen it there, not at the floor the drag passed

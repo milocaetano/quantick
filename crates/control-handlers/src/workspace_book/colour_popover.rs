@@ -22,8 +22,9 @@ use quantick_stores::workspaces::{
 use serde_json::{Value, json};
 
 use super::cell_menu::state_of;
-use super::{Journal, WorkspaceOwner, answer, colour_journaled, input};
+use super::{Journal, WorkspaceOwner, colour_journaled};
 use crate::JournalAccess;
+use crate::call::{answer, parse};
 
 /// Where the picker stands: the field's colour while it holds a valid one
 /// the picker does not already stand on, else the last valid colour.
@@ -220,7 +221,7 @@ pub(super) fn palette_read<H: WorkspaceOwner + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let WorkspaceColourPaletteInput { name } = input(value)?;
+    let WorkspaceColourPaletteInput { name } = parse(value)?;
     let tab = app.tab_id_at(app.active_tab_index());
     let book = app.workspace_book_ref().ok_or_else(super::unavailable)?;
     let name = name.unwrap_or_else(|| state_of(book, tab).0.to_owned());
@@ -237,7 +238,7 @@ pub(super) fn popover_call<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let asked: WorkspaceColourPopoverInput = input(value)?;
+    let asked: WorkspaceColourPopoverInput = parse(value)?;
     let tab = app.tab_id_at(app.active_tab_index());
     let (held, dark) = app.workspace_menu().ok_or_else(super::unavailable)?;
     let mut menu = std::mem::take(held);

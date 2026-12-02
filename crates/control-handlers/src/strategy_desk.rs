@@ -18,11 +18,11 @@
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::state::dec_from_f64;
 use quantick_control::error::ControlError;
-use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy, RegistryError};
+use quantick_control::registry::{IdempotencyPolicy, RegistryError};
 use quantick_control::schema::schema_document;
 use quantick_control::wire::WireU64;
-use quantick_control_host::actions::ReplayTrace;
-use quantick_control_host::authority::{STRATEGY_MODULE_ID, TRADE_PERMISSION_ID};
+use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::authority::{READ, STRATEGY_MODULE_ID, Spec, TRADE_PERMISSION_ID};
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::{Bar, Side};
 use quantick_session::script_strategies::SignalAction;
@@ -40,13 +40,12 @@ use std::marker::PhantomData;
 use std::path::Path;
 
 use crate::JournalAccess;
-use crate::call::{Call, CallCx, CallSpec, dock_call, read_posture};
-use crate::dock::ActionDock;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::invalid;
 use crate::market_tab::MarketTabHost;
 use crate::script_strategy::{
-    DEFAULT_LIBRARY, FireAction, Placement, READ_PERMISSIONS, ScriptPane, ScriptStrategyHost,
-    ScriptTab, action_words, footprint_warmup, placement, script_action, signal_action,
+    DEFAULT_LIBRARY, FireAction, Placement, READ_PERMISSIONS, SCRIPT_ACTION, ScriptPane,
+    ScriptStrategyHost, ScriptTab, action_words, footprint_warmup, placement, signal_action,
 };
 use crate::session::SessionTab;
 use crate::tabs::{tab_closed, tab_index};
@@ -289,23 +288,22 @@ where
 
 /// # Errors
 /// A capability is already docked.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: StrategyDeskHost + ?Sized,
     A: JournalAccess,
 {
-    dock_call::<ListInput, _, _, _>(registry)?;
-    dock_call::<Detail, _, _, _>(registry)?;
-    dock_call::<Desk<Pause>, _, _, _>(registry)?;
-    dock_call::<Desk<Resume>, _, _, _>(registry)?;
-    dock_call::<Desk<Remove>, _, _, _>(registry)?;
-    dock_call::<Desk<AssetPause>, _, _, _>(registry)?;
-    dock_call::<Desk<AssetResume>, _, _, _>(registry)?;
-    dock_call::<Desk<Arm>, _, _, _>(registry)?;
-    dock_call::<Desk<SaveAsInput>, _, _, _>(registry)?;
-    dock_call::<Desk<Duplicate>, _, _, _>(registry)?;
-    dock_call::<ActionSetInput, _, _, _>(registry)
+    dock_call::<ListInput, _, _>(registry)?;
+    dock_call::<Detail, _, _>(registry)?;
+    dock_call::<Desk<Pause>, _, _>(registry)?;
+    dock_call::<Desk<Resume>, _, _>(registry)?;
+    dock_call::<Desk<Remove>, _, _>(registry)?;
+    dock_call::<Desk<AssetPause>, _, _>(registry)?;
+    dock_call::<Desk<AssetResume>, _, _>(registry)?;
+    dock_call::<Desk<Arm>, _, _>(registry)?;
+    dock_call::<Desk<SaveAsInput>, _, _>(registry)?;
+    dock_call::<Desk<Duplicate>, _, _>(registry)?;
+    dock_call::<ActionSetInput, _, _>(registry)
 }
 
 /// Each chart of a lent tab with its bar type.
@@ -349,14 +347,18 @@ impl<H: StrategyDeskHost + ?Sized> Call<H> for ListInput {
     type Answer = ListResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: LIST_CAPABILITY_ID,
-        module: STRATEGY_MODULE_ID,
-        title: "List the strategy desk",
-        description: "Reads every strategy the open tabs have armed, drawn and scripted, grouped by symbol and bar type: per group whether it is paused and how many it holds, per strategy its tab, chart, id, name, state (watching, paused or ended and why), what it rides (a drawing or the chart), whether it rings an alarm or places an order, and its badge line. Changes nothing.",
-        permissions: READ_PERMISSIONS,
+        spec: Spec {
+            id: LIST_CAPABILITY_ID,
+            module: STRATEGY_MODULE_ID,
+            title: "List the strategy desk",
+            description: "Reads every strategy the open tabs have armed, drawn and scripted, grouped by symbol and bar type: per group whether it is paused and how many it holds, per strategy its tab, chart, id, name, state (watching, paused or ended and why), what it rides (a drawing or the chart), whether it rings an alarm or places an order, and its badge line. Changes nothing.",
+            permissions: READ_PERMISSIONS,
+            stale_input_safety: None,
+            posture: READ,
+            pagination: None,
+        },
         event: None,
         replay: ReplayTrace::Recorded,
-        posture: read_posture,
     };
 
     fn run<A: JournalAccess>(
@@ -422,14 +424,18 @@ impl<H: StrategyDeskHost + ?Sized> Call<H> for Detail {
     type Answer = DetailResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: DETAIL_CAPABILITY_ID,
-        module: STRATEGY_MODULE_ID,
-        title: "Read one strategy in full",
-        description: "Reads one strategy: its desk row, description, side, placement, declared inputs with their values, closes it fired on today (UTC day of the tab's latest print), its script source, and the chart's loaded slots a fresh copy fires on through the live kernel. Changes nothing.",
-        permissions: READ_PERMISSIONS,
+        spec: Spec {
+            id: DETAIL_CAPABILITY_ID,
+            module: STRATEGY_MODULE_ID,
+            title: "Read one strategy in full",
+            description: "Reads one strategy: its desk row, description, side, placement, declared inputs with their values, closes it fired on today (UTC day of the tab's latest print), its script source, and the chart's loaded slots a fresh copy fires on through the live kernel. Changes nothing.",
+            permissions: READ_PERMISSIONS,
+            stale_input_safety: None,
+            posture: READ,
+            pagination: None,
+        },
         event: None,
         replay: ReplayTrace::Recorded,
-        posture: read_posture,
     };
 
     fn run<A: JournalAccess>(
@@ -509,23 +515,27 @@ const NO_SUCH: &str = "no armed strategy on this tab has that id; read strategy.
 const BY_INSTANCE: &str = "The instance is named by an id never reused in the tab's session, so a repeat reaches the same instance or none; read strategy.desk.list, or the strategy.desk.changed events after a cursor taken before the call, before retrying.";
 
 /// A desk command's spec: the indicator-script tier, owned by the `strategy`
-/// module and journaled as [`CHANGED_EVENT_KIND`]; `posture` states what a
-/// repeat reaches.
+/// module and journaled as [`CHANGED_EVENT_KIND`]; `stale_input_safety`
+/// states what a repeat reaches.
 const fn command(
     id: &'static str,
     title: &'static str,
     description: &'static str,
-    posture: fn(&CallSpec) -> CapabilityDescriptor,
+    stale_input_safety: &'static str,
 ) -> CallSpec {
     CallSpec {
-        id,
-        module: STRATEGY_MODULE_ID,
-        title,
-        description,
-        permissions: SCRIPT_PERMISSIONS,
+        spec: Spec {
+            id,
+            module: STRATEGY_MODULE_ID,
+            title,
+            description,
+            permissions: SCRIPT_PERMISSIONS,
+            stale_input_safety: Some(stale_input_safety),
+            posture: SCRIPT_ACTION,
+            pagination: None,
+        },
         event: Some(CHANGED_EVENT_KIND),
         replay: ReplayTrace::Recorded,
-        posture,
     }
 }
 
@@ -574,7 +584,7 @@ impl DeskCommand for Pause {
         PAUSE_CAPABILITY_ID,
         "Pause a strategy",
         "Pauses one watching strategy: it rings and places nothing, while its script or ruler keeps reading closes, so a resume judges the next close as a never-paused one would. A resting order or an open position keeps its course. Pausing a paused one changes nothing; an ended one is refused. Journaled as strategy.desk.changed.",
-        |spec| script_action(spec, BY_INSTANCE),
+        BY_INSTANCE,
     );
     const SEND: fn(InstanceInput) -> Sent = |input| of_instance(input, StrategyDeskCommand::Pause);
 }
@@ -587,7 +597,7 @@ impl DeskCommand for Resume {
         RESUME_CAPABILITY_ID,
         "Resume a strategy",
         "Resumes one paused strategy from the next close. Resuming a watching one changes nothing; an ended one is refused, and so is a drawn strategy that places paper orders: only the trader restarts those. Journaled as strategy.desk.changed.",
-        |spec| script_action(spec, BY_INSTANCE),
+        BY_INSTANCE,
     );
     const SEND: fn(InstanceInput) -> Sent = |input| of_instance(input, StrategyDeskCommand::Resume);
 }
@@ -602,7 +612,7 @@ impl DeskCommand for Remove {
         REMOVE_CAPABILITY_ID,
         "Remove a strategy",
         "Removes one strategy; a drawn one's resting entry is cancelled, an open position stays the trader's, and its drawing keeps its other strategies. Journaled as strategy.desk.changed.",
-        |spec| script_action(spec, REMOVED_ONCE),
+        REMOVED_ONCE,
     );
     const SEND: fn(InstanceInput) -> Sent = |input| of_instance(input, StrategyDeskCommand::Remove);
 }
@@ -617,7 +627,7 @@ impl DeskCommand for AssetPause {
         ASSET_PAUSE_CAPABILITY_ID,
         "Pause an asset's strategies",
         "Pauses every watching strategy on charts of the symbol and bar type, on every open tab; the other assets' are untouched. Answers how many changed. Journaled as strategy.desk.changed.",
-        |spec| script_action(spec, PAUSED_AGAIN),
+        PAUSED_AGAIN,
     );
     const SEND: fn(AssetInput) -> Sent = |input| of_asset(input, StrategyDeskCommand::PauseAsset);
 }
@@ -632,7 +642,7 @@ impl DeskCommand for AssetResume {
         ASSET_RESUME_CAPABILITY_ID,
         "Resume an asset's strategies",
         "Resumes every paused strategy on charts of the symbol and bar type, on every open tab, except drawn strategies that place paper orders, which stay paused for the trader to restart; the answer counts what changed. Journaled as strategy.desk.changed.",
-        |spec| script_action(spec, RESUMED_AGAIN),
+        RESUMED_AGAIN,
     );
     const SEND: fn(AssetInput) -> Sent = |input| of_asset(input, StrategyDeskCommand::ResumeAsset);
 }
@@ -645,7 +655,7 @@ impl DeskCommand for Arm {
         ARM_CAPABILITY_ID,
         "Arm an ended strategy",
         "Arms one ended strategy again, warmed on the chart's latest closes and unpaused; a script is recompiled from the source it was armed with. A watching one, one whose drawing no longer passes the arm check, and a drawn one that places paper orders are refused. Journaled as strategy.desk.changed.",
-        |spec| script_action(spec, BY_INSTANCE),
+        BY_INSTANCE,
     );
     const SEND: fn(InstanceInput) -> Sent = |input| of_instance(input, StrategyDeskCommand::Arm);
 }
@@ -658,7 +668,7 @@ impl DeskCommand for SaveAsInput {
         SAVE_AS_CAPABILITY_ID,
         "Save a script strategy as",
         "Writes the source a script strategy was armed with to the strategy library as a new .pine file; the name must be free. The instance is unchanged. A drawn strategy has no script and is refused. Journaled as strategy.desk.changed.",
-        |spec| script_action(spec, SAVED_ONCE),
+        SAVED_ONCE,
     );
     const SEND: fn(Self) -> Sent = |input| {
         let instance = instance_ref(input.instance);
@@ -680,7 +690,7 @@ impl DeskCommand for Duplicate {
         DUPLICATE_CAPABILITY_ID,
         "Duplicate a strategy",
         "Arms a copy beside one strategy — the same script or preset, side and placement on the same chart — paused, and answers its id. A drawing that no longer passes the arm check, and a drawn strategy that places paper orders, are refused. Journaled as strategy.desk.changed.",
-        |spec| script_action(spec, EACH_DUPLICATE_ARMS),
+        EACH_DUPLICATE_ARMS,
     );
     const SEND: fn(InstanceInput) -> Sent =
         |input| of_instance(input, StrategyDeskCommand::Duplicate);
@@ -694,23 +704,20 @@ impl<H: StrategyDeskHost + ?Sized> Call<H> for ActionSetInput {
     type Answer = CommandResult;
 
     const SPEC: CallSpec = CallSpec {
-        id: ACTION_SET_CAPABILITY_ID,
-        module: STRATEGY_MODULE_ID,
-        title: "Set what a script strategy does when it fires",
-        description: "Sets what one armed script strategy does from its next close: `alarm` rings and places nothing; `order` places a paper market order of `quantity` (a size above zero in the instrument's units, or `ticket` for the ticket's quantity when the bar closes) with a stop `stop` and a target `gain` away from the entry, in price (absent or 0: no leg). A resting order or an open position keeps its course. A drawn strategy takes its action from its preset and is refused, as are an order with no quantity, a quantity of zero or less, a distance below zero, and quantity, stop or gain sent with `alarm`. strategy.script.list and strategy.desk.detail read it back. Journaled as strategy.desk.changed.",
-        permissions: &[TRADE_PERMISSION_ID],
+        spec: Spec {
+            id: ACTION_SET_CAPABILITY_ID,
+            module: STRATEGY_MODULE_ID,
+            title: "Set what a script strategy does when it fires",
+            description: "Sets what one armed script strategy does from its next close: `alarm` rings and places nothing; `order` places a paper market order of `quantity` (a size above zero in the instrument's units, or `ticket` for the ticket's quantity when the bar closes) with a stop `stop` and a target `gain` away from the entry, in price (absent or 0: no leg). A resting order or an open position keeps its course. A drawn strategy takes its action from its preset and is refused, as are an order with no quantity, a quantity of zero or less, a distance below zero, and quantity, stop or gain sent with `alarm`. strategy.script.list and strategy.desk.detail read it back. Journaled as strategy.desk.changed.",
+            permissions: &[TRADE_PERMISSION_ID],
+            stale_input_safety: Some(
+                "The instance is named by an id never reused in the tab's session, and the call states the whole action, so a repeat leaves the instance as the first call did; an id that has since been removed is refused.",
+            ),
+            posture: crate::trade::RETRYABLE,
+            pagination: None,
+        },
         event: Some(CHANGED_EVENT_KIND),
         replay: ReplayTrace::Recorded,
-        posture: |spec| CapabilityDescriptor {
-            idempotency: IdempotencyPolicy::Optional,
-            ..crate::trade::descriptor(
-                spec.id,
-                spec.title,
-                spec.description,
-                false,
-                "The instance is named by an id never reused in the tab's session, and the call states the whole action, so a repeat leaves the instance as the first call did; an id that has since been removed is refused.",
-            )
-        },
     };
 
     fn run<A: JournalAccess>(

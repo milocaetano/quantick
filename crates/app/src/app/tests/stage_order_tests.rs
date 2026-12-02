@@ -613,7 +613,7 @@ fn the_mark_before_the_trace_loads_is_injected_back_as_a_second_mark() {
 
 #[test]
 fn the_evidence_hook_before_the_annotation_captures_a_window_without_it() {
-    use super::control_launch_baselines::{RecordedEvents, hook_bundle};
+    use super::control_hook_wiring_tests::{RecordedEvents, hook_bundle};
     use tracing_subscriber::prelude::*;
     let bundle_holds_the_label = |order: &[FrameStage]| {
         let recorded = RecordedEvents::default();
