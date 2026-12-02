@@ -42,6 +42,3 @@ pub(crate) fn market_settings_path() -> PathBuf {
     }
     crate::store_home::resolve(MARKET_SETTINGS_FILE)
 }
-
-#[cfg(test)]
-mod tests;

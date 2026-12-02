@@ -1,22 +1,24 @@
-use quantick_engine::Bar;
+//! A bar's direction and the candle colour it wears, moved here with
+//! `is_bullish` from the app.
 
 use super::*;
-use crate::style::CandleStyle;
-use rust_decimal::Decimal;
-use std::str::FromStr as _;
 
-fn bar(open: &str, close: &str) -> Bar {
-    let open = Decimal::from_str(open).unwrap();
-    let close = Decimal::from_str(close).unwrap();
-    Bar {
+fn dec(text: &str) -> rust_decimal::Decimal {
+    <rust_decimal::Decimal as std::str::FromStr>::from_str(text).unwrap()
+}
+
+fn bar(open: &str, close: &str) -> quantick_engine::Bar {
+    let open = dec(open);
+    let close = dec(close);
+    quantick_engine::Bar {
         open_time: 0,
         close_time: 0,
         open,
         high: open.max(close),
         low: open.min(close),
         close,
-        buy_volume: Decimal::ZERO,
-        sell_volume: Decimal::ZERO,
+        buy_volume: rust_decimal::Decimal::ZERO,
+        sell_volume: rust_decimal::Decimal::ZERO,
         trade_count: 1,
     }
 }

@@ -1,8 +1,9 @@
+//! A drawing through the layouts file's form and back, moved here with
+//! `SavedDrawingExt` from the app.
 use super::*;
-use crate::drawings::{DrawingId, StyleColor32};
-use quantick_drawings::{DrawingScope, SavedDrawingExt};
-use quantick_stores::layouts::save;
-use quantick_workspace::layout_document::{SavedDrawing, parse};
+use quantick_appearance::color::rgba_unmultiplied;
+use quantick_workspace::layout_document::{SavedOrigin, parse};
+
 fn level(price: f64) -> SavedDrawing {
     SavedDrawing {
         name: Some("max".to_owned()),
@@ -100,15 +101,12 @@ fn a_drawings_origin_survives_the_file_form_and_back() {
 /// Further saves must not repeat their old double-premultiplication bug.
 #[test]
 fn legacy_drawings_keep_their_loaded_colour_across_further_saves() {
-    const SAVED: &str = include_str!("../../fixtures/layouts/drawings.toml");
-    const RESAVED: &str = include_str!("../../fixtures/layouts/drawings-resaved.toml");
-    let dir = crate::scratch::ScratchDir::new("layouts-colour");
-    let path = dir.join(LAYOUTS_FILE);
+    const SAVED: &str = include_str!("../fixtures/layouts/drawings.toml");
+    const RESAVED: &str = include_str!("../fixtures/layouts/drawings-resaved.toml");
 
     for fixture in [SAVED, RESAVED] {
         let mut book = parse(fixture).unwrap();
-        save(&path, &book);
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), fixture);
+        assert_eq!(toml::to_string_pretty(&book).unwrap(), fixture);
 
         let saved = book.take_legacy_drawings().remove(0).items;
         assert_eq!(saved.len(), 3, "an opaque and two translucent colours");
@@ -116,9 +114,9 @@ fn legacy_drawings_keep_their_loaded_colour_across_further_saves() {
             let drawing = entry.to_drawing(DrawingId(entry.id.unwrap())).unwrap();
             let [r, g, b, a] = entry.color;
             assert_eq!(
-                drawing.style.color32(),
-                eframe::egui::Color32::from_rgba_unmultiplied(r, g, b, a),
-                "the painted colour is the one egui made from the historical file"
+                drawing.style.color,
+                rgba_unmultiplied(r, g, b, a),
+                "the painted colour is the file's straight-alpha colour premultiplied; the app pins that premultiplication to egui's"
             );
             let resaved = SavedDrawing::from_drawing(&drawing);
             let reloaded = resaved.to_drawing(drawing.id).unwrap();
@@ -126,5 +124,4 @@ fn legacy_drawings_keep_their_loaded_colour_across_further_saves() {
             assert_eq!(SavedDrawing::from_drawing(&reloaded), resaved);
         }
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }

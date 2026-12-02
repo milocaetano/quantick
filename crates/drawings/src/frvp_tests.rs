@@ -810,3 +810,55 @@ fn value_area_fraction_rides_the_cache_key() {
     refresh(&mut drawings, &inputs(&state, false));
     assert_ne!(cache_of(&drawings).output().key, before.output().key);
 }
+
+/// **The freeze, reproduced.** A profile dropped on a time chart spans the
+/// venue's backfilled history — twenty-five thousand candles is an
+/// ordinary afternoon's worth. Folding that range inside the frame that
+/// placed it is what locked the whole app up for seconds: every candle
+/// spelled out as its own ladder, every ladder merged, all before the next
+/// paint.
+///
+/// The contract now: **one pass never folds the whole range.** It spends
+/// its budget, leaves the fold in flight, and hands the paint a real
+/// profile of what it got through. Set [`DEFAULT_FOLD_BUDGET`] to the range's
+/// length and this test fails — which is exactly the old behaviour.
+#[test]
+fn a_range_over_a_whole_venue_history_never_folds_in_one_pass() {
+    let state = state_with_tape();
+    let prefix: Vec<quantick_engine::Bar> = (0..25_000).map(venue_candle).collect();
+    let mut drawings = Drawings::default();
+    // Slot 0 to the forming bar: prefix, the three closed bars, the
+    // partial — the whole chart, which is how a trader drops one.
+    place_frvp(&mut drawings, 0.0, 25_003.0);
+    let with_prefix = RefreshInputs {
+        prefix: &prefix,
+        partial_ladder: None,
+        ..inputs(&state, false)
+    };
+
+    let folding = refresh(&mut drawings, &with_prefix);
+    assert!(
+        folding,
+        "a 25k-bar range must leave the fold in flight, not swallow it in one frame"
+    );
+    let cache = cache_of(&drawings);
+    assert_eq!(cache.output().bars_total, 25_003);
+    assert!(
+        cache.output().folding,
+        "the fold is still running after one pass"
+    );
+    assert!(
+        cache.output().bars_approximated <= DEFAULT_FOLD_BUDGET,
+        "one pass folded {} candles, past the {} budget",
+        cache.output().bars_approximated,
+        DEFAULT_FOLD_BUDGET
+    );
+    assert!(
+        cache.output().profile.is_some(),
+        "what has been folded is already on screen — a partial profile, not a blank"
+    );
+    assert!(
+        cache.output().empty.is_none(),
+        "a fold still running is not an empty range"
+    );
+}

@@ -23,7 +23,13 @@
 use crate::drawings::StyleColor32;
 use eframe::egui;
 use egui_phosphor::regular as icons;
-pub use quantick_drawings::context_bar::{Capabilities, Slot, UNSHAREABLE_REASON, slots};
+pub use quantick_drawings::context_bar::{
+    BAR_HEIGHT_PX, Capabilities, Slot, UNSHAREABLE_REASON, slots,
+};
+use quantick_drawings::context_bar::{
+    BAR_PAD_X_PX, BAR_PAD_Y_PX, GRIP_WIDTH_PX, ITEM_GAP_PX, RISK_REWARD_WIDTH_PX,
+    SEPARATOR_WIDTH_PX,
+};
 use quantick_drawings::position_edit::{
     PositionAsk, PositionDefault, PositionEdit, PositionFace, PositionLeg,
 };
@@ -37,21 +43,11 @@ use crate::theme;
 use crate::widgets::{IconButton, TOOLRAIL_ICON};
 use quantick_drawings::bar_placement as placement;
 
-/// Height of the bar: the rail's 32 px touch target with 4 px of air.
-pub const BAR_HEIGHT_PX: f32 = 2.0 * BAR_PAD_Y_PX + TOOLRAIL_ICON.hit;
-const BAR_PAD_X_PX: f32 = 6.0;
-const BAR_PAD_Y_PX: f32 = 4.0;
 const DUPLICATE_HOVER_TEXT: &str = "Duplicate (Ctrl+D) · Copy and paste (Ctrl+C, Ctrl+V)";
 /// The sharing slot's hover, while kept to this chart and while shared.
 const SHARING_HOVER: [&str; 2] = ["Show on all timeframes", "Show only on this chart"];
-/// Gap between two neighbouring slots.
-const ITEM_GAP_PX: f32 = 4.0;
-/// Width of the hairline that isolates a group.
-const SEPARATOR_WIDTH_PX: f32 = 1.0;
 /// How far the hairline stops short of the bar's edges.
 const SEPARATOR_INSET_Y_PX: f32 = 8.0;
-/// Width of the drag grip.
-const GRIP_WIDTH_PX: f32 = 18.0;
 const GRIP_GLYPH_PX: f32 = 14.0;
 /// Corner radius — one step rounder than the rail's flyout, because this
 /// surface floats free instead of hanging off an edge.
@@ -75,8 +71,6 @@ const WIDTH_PREVIEW_LEN_PX: f32 = 18.0;
 const POPOVER_ROW_WIDTH_PX: f32 = 132.0;
 /// Height of one row inside the width and size popovers.
 const POPOVER_ROW_HEIGHT_PX: f32 = 26.0;
-/// Room for the widest risk/reward button, `R/R 1:12.5`.
-const RISK_REWARD_WIDTH_PX: f32 = 72.0;
 
 /// Opacity while the pointer is elsewhere. It never reaches zero: the object
 /// is selected, and this bar is the proof of that on screen.
@@ -91,23 +85,11 @@ const FADE_SECONDS: f32 = 0.12;
 /// session, and a slider on a 32 px slot is a slider nobody can aim at.
 pub const WIDTH_STEPS_PX: [f32; 4] = [1.0, 2.0, 3.0, 4.0];
 
-/// Horizontal room a cell takes.
-#[must_use]
-pub fn slot_width(slot: Slot) -> f32 {
-    match slot {
-        Slot::Grip => GRIP_WIDTH_PX,
-        Slot::Separator => SEPARATOR_WIDTH_PX,
-        Slot::RiskReward => RISK_REWARD_WIDTH_PX,
-        _ => TOOLRAIL_ICON.hit,
-    }
-}
-
-/// Size of a bar made of these cells.
+/// [`quantick_drawings::context_bar::bar_size`], in egui's type.
 #[must_use]
 pub fn bar_size(slots: &[Slot]) -> egui::Vec2 {
-    let content: f32 = slots.iter().map(|slot| slot_width(*slot)).sum();
-    let gaps = ITEM_GAP_PX * (slots.len().saturating_sub(1)) as f32;
-    egui::vec2(2.0f32.mul_add(BAR_PAD_X_PX, content + gaps), BAR_HEIGHT_PX)
+    let size = quantick_drawings::context_bar::bar_size(slots);
+    egui::vec2(size.x, size.y)
 }
 
 /// Size of a contextual bar containing one ordinary icon action.

@@ -1,6 +1,8 @@
 //! Which cells the selected drawing's context bar shows, decided from what
 //! the object can be asked for. Painting, sizes and input stay with the host.
 
+use crate::Px;
+use quantick_chart_interaction::tool_rail::BUTTON_HIT_PX;
 use smallvec::SmallVec;
 
 /// One cell of the bar, in paint order.
@@ -104,6 +106,40 @@ pub fn slots(caps: Capabilities) -> SmallVec<[Slot; 14]> {
     slots
 }
 
+/// Height of the bar: the rail's 32 px touch target with 4 px of air.
+pub const BAR_HEIGHT_PX: f32 = 2.0 * BAR_PAD_Y_PX + BUTTON_HIT_PX;
+/// The bar's horizontal padding.
+pub const BAR_PAD_X_PX: f32 = 6.0;
+/// The bar's vertical padding.
+pub const BAR_PAD_Y_PX: f32 = 4.0;
+/// Gap between two neighbouring slots.
+pub const ITEM_GAP_PX: f32 = 4.0;
+/// Width of the hairline that isolates a group.
+pub const SEPARATOR_WIDTH_PX: f32 = 1.0;
+/// Width of the drag grip.
+pub const GRIP_WIDTH_PX: f32 = 18.0;
+/// Room for the widest risk/reward button, `R/R 1:12.5`.
+pub const RISK_REWARD_WIDTH_PX: f32 = 72.0;
+
+/// Horizontal room a cell takes.
+#[must_use]
+pub fn slot_width(slot: Slot) -> f32 {
+    match slot {
+        Slot::Grip => GRIP_WIDTH_PX,
+        Slot::Separator => SEPARATOR_WIDTH_PX,
+        Slot::RiskReward => RISK_REWARD_WIDTH_PX,
+        _ => BUTTON_HIT_PX,
+    }
+}
+
+/// Size of a bar made of these cells.
+#[must_use]
+pub fn bar_size(slots: &[Slot]) -> Px {
+    let content: f32 = slots.iter().map(|slot| slot_width(*slot)).sum();
+    let gaps = ITEM_GAP_PX * (slots.len().saturating_sub(1)) as f32;
+    Px::new(2.0f32.mul_add(BAR_PAD_X_PX, content + gaps), BAR_HEIGHT_PX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,3 +180,7 @@ mod tests {
         assert!(!other.contains(&Slot::RiskReward));
     }
 }
+
+#[cfg(test)]
+#[path = "context_bar_tests.rs"]
+mod context_bar_tests;

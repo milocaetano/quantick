@@ -345,3 +345,7 @@ mod tests {
         assert_eq!(ClipId::from_token("missing"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "sound_tests.rs"]
+mod sound_tests;

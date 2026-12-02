@@ -151,3 +151,7 @@ pub fn popover_position(anchor: PxRect, size: Px, bounds: PxRect) -> Px {
     let max_x = (bounds.right() - size.x).max(bounds.left());
     Px::new(x.clamp(bounds.left(), max_x), y)
 }
+
+#[cfg(test)]
+#[path = "bar_placement_tests.rs"]
+mod tests;

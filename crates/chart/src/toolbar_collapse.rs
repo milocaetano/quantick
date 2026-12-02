@@ -202,3 +202,7 @@ mod tests {
         assert!(!plan.overflow_needed());
     }
 }
+
+#[cfg(test)]
+#[path = "toolbar_collapse_tests.rs"]
+mod toolbar_collapse_tests;

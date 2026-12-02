@@ -25,15 +25,6 @@ const CELL_SPACING_PX: f32 = 8.0;
 /// Gap between the state dot and its word, in pixels.
 const DOT_WORD_GAP_PX: f32 = 4.0;
 
-/// Replay figures for the provenance section, read from the transport link.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ReplayFigures {
-    /// Playback speed multiplier.
-    pub speed: f32,
-    /// Played fraction in `[0, 1]`.
-    pub progress: f32,
-}
-
 /// The status cell a session that writes no store wears for its whole run.
 pub const SAVES_OFF_LABEL: &str = "SAVES OFF";
 
@@ -118,45 +109,7 @@ impl DealCell {
     }
 }
 
-/// The tape cell: `clock 123 ms` for an unsplit wall-clock difference,
-/// `arrival 123 ms` for provider breakdowns, `stale 12 s` / `stale 14 h` when the
-/// tape has gone
-/// quiet, `10× 45%` while replaying, `arrival —` before the first trade.
-///
-/// A signed clock difference retains source/local disagreement and is not
-/// measured transport delay. Provider breakdowns retain their own provenance.
-/// *Staleness* is wall clock minus the newest event's own timestamp, computed
-/// every frame. A socket that stays open and delivers nothing keeps a healthy
-/// arrival figure forever, so the honest readout is the age of the tape.
-///
-/// Above [`metrics::HIGH_LAG_MS`], the slowest hop replaces `arrival`, for
-/// example `MT5 4210 ms`. `LatencyHop::MAX_LABEL_CHARS` keeps it no wider than
-/// `arrival`; the hover retains the complete breakdown without widening the row.
-#[must_use]
-pub fn tape_text(
-    replay: Option<ReplayFigures>,
-    arrival_ms: Option<i64>,
-    tape_age_ms: Option<i64>,
-    latency: Option<FeedLatency>,
-) -> String {
-    if let Some(figures) = replay {
-        return format!(
-            "{:.0}× {:>3.0}%",
-            figures.speed,
-            figures.progress.clamp(0.0, 1.0) * 100.0
-        );
-    }
-    quantick_feed::timing::live_tape_text(
-        arrival_ms,
-        tape_age_ms,
-        latency,
-        metrics::STALE_TAPE_MS,
-        metrics::HIGH_LAG_MS,
-    )
-}
-
-#[cfg(test)]
-use quantick_feed::timing::{TAPE_TOOLTIP_BASE, tape_arrival_ms};
+pub use quantick_feed::timing::{ReplayFigures, tape_text};
 
 pub fn tape_tooltip(arrival_ms: Option<i64>, latency: Option<FeedLatency>) -> String {
     quantick_feed::timing::tape_tooltip(arrival_ms, latency, orderflow::format_window_ms)

@@ -470,6 +470,3 @@ fn eligible_strips(native: &NativeWindows, point: Point) -> Option<Vec<Strip>> {
         exposure,
     )
 }
-
-#[cfg(test)]
-mod exposed_tests;

@@ -83,3 +83,25 @@ fn every_tool_shortcut_names_a_key_the_window_has() {
         }
     }
 }
+
+/// `quantick_drawings`' `legacy_drawings_keep_their_loaded_colour_across_further_saves`
+/// premultiplies the layouts fixtures' straight-alpha colours with
+/// `quantick_appearance::color::rgba_unmultiplied`; the historical files
+/// were written by egui's own conversion, so the two must agree on every
+/// colour those fixtures hold.
+#[test]
+fn the_legacy_fixture_colours_premultiply_as_egui_does() {
+    for [r, g, b, a] in [
+        [255, 200, 0, 255],
+        [40, 160, 220, 128],
+        [200, 40, 90, 51],
+        [27, 117, 162, 128],
+        [95, 14, 39, 51],
+    ] {
+        assert_eq!(
+            to_color32(quantick_appearance::color::rgba_unmultiplied(r, g, b, a)),
+            egui::Color32::from_rgba_unmultiplied(r, g, b, a),
+            "[{r}, {g}, {b}, {a}]"
+        );
+    }
+}

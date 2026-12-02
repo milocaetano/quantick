@@ -2579,33 +2579,6 @@ fn press_in_palette(app: &mut QuantickApp, ctx: &egui::Context, key: egui::Key) 
     run_frame(app, ctx);
 }
 
-/// (b) The point of writing it: the next launch has it. Proven without
-/// restarting, by loading a config through the same path `load` uses.
-#[test]
-fn a_recorded_symbol_is_in_the_catalog_on_the_next_load() {
-    let path = symbols_scratch("reload");
-    let _ = std::fs::remove_file(&path);
-    let mut added = crate::symbols_file::AddedSymbols::default();
-    added.add("binance", "WINQ26");
-    crate::symbols_file::save(&path, &added).expect("the scratch file is writable");
-
-    let reloaded = crate::symbols_file::load(&path);
-    let mut config = test_config();
-    config.merge_added_symbols(&reloaded);
-
-    assert!(
-        config
-            .feed("binance")
-            .expect("the feed")
-            .symbols
-            .iter()
-            .any(|symbol| symbol == "WINQ26"),
-        "a restart finds the contract the user added"
-    );
-    assert!(config.validate().is_ok(), "and the merged catalog is valid");
-    let _ = std::fs::remove_file(&path);
-}
-
 /// Two tabs on one market are allowed — two views of one book is a
 /// legitimate thing to want — and each still gets its own everything.
 #[test]

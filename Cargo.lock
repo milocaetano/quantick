@@ -3177,6 +3177,7 @@ dependencies = [
  "quantick-feed-mt5",
  "quantick-operability",
  "quantick-orderbook",
+ "quantick-orderflow",
  "quantick-replay",
  "quantick-sources",
  "quantick-trading",

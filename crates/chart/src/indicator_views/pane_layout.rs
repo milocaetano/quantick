@@ -1,6 +1,57 @@
 //! Font-aware pane height allocation, independent of window geometry.
-use super::{MAX_PANES, MIN_PANE_HEIGHT_PX, PaneSizing};
+use super::{COLLAPSED_PANE_HEIGHT_PX, MAX_PANES, MIN_PANE_HEIGHT_PX, PaneSizing};
 pub const MIN_CHART_HEIGHT_PX: f32 = 120.0;
+/// The header height the collapsed strip's [`COLLAPSED_PANE_HEIGHT_PX`] is
+/// sized for; a larger header scales the strip with it.
+pub const BASE_PANE_HEADER_PX: f32 = 18.0;
+
+/// One indicator pane as stacked under the candles: where it starts, how
+/// tall it is, and whether only its name shows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StackedPane {
+    pub top: f32,
+    pub height: f32,
+    /// Too little room to draw the curve legibly: a labelled strip instead.
+    pub collapsed: bool,
+}
+
+impl StackedPane {
+    #[must_use]
+    pub fn bottom(&self) -> f32 {
+        self.top + self.height
+    }
+}
+
+/// The band from `top`, `band_height` tall, carved: the candles' height,
+/// then each pane top to bottom under them. The strip scales with
+/// `header_height`, and a pane at the strip height is collapsed.
+#[must_use]
+pub fn stack_panes(
+    top: f32,
+    band_height: f32,
+    sizing: &[PaneSizing],
+    header_height: f32,
+) -> (f32, Vec<StackedPane>) {
+    let strip_height = COLLAPSED_PANE_HEIGHT_PX * (header_height / BASE_PANE_HEADER_PX);
+    let heights = pane_heights(band_height, sizing, strip_height);
+    let total: f32 = heights.iter().sum();
+    let chart_height = (band_height - total).max(0.0);
+    let mut at = top + chart_height;
+    let panes = heights
+        .into_iter()
+        .map(|height| {
+            let pane = StackedPane {
+                top: at,
+                height,
+                collapsed: height <= strip_height,
+            };
+            at += height;
+            pane
+        })
+        .collect();
+    (chart_height, panes)
+}
+
 pub fn pane_heights(band_height: f32, sizing: &[PaneSizing], strip_height: f32) -> Vec<f32> {
     let count = sizing.len().min(MAX_PANES);
     if count == 0 {
@@ -122,3 +173,7 @@ mod tests {
         assert!(!tall.contains(&strip), "room for every pane: {tall:?}");
     }
 }
+
+#[cfg(test)]
+#[path = "pane_split_tests.rs"]
+mod pane_split_tests;

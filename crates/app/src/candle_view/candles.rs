@@ -1,26 +1,12 @@
 //! One bar as egui shapes: the body, the wick and the slot they occupy.
 
 use eframe::egui;
-use quantick_engine::Bar;
 
 use crate::chart::VerticalSegment;
 use crate::style::ResolvedCandlePaint;
 use quantick_chart::candle_casing::LaidCandle;
 
-/// Whether a bar reads as bullish, and so which of the two candle colours it
-/// wears.
-///
-/// A bar that closed exactly where it opened counts as bullish, which also
-/// makes a freshly opened forming bar — where close still equals open — start
-/// on the up colour rather than flickering.
-///
-/// Shared so that everything colouring by direction agrees by construction:
-/// the candle and the last-price chip sit on the same canvas at the same
-/// price, and a reader would take any disagreement between them as data.
-#[must_use]
-pub fn is_bullish(bar: &Bar) -> bool {
-    bar.close >= bar.open
-}
+pub use quantick_chart::style::is_bullish;
 
 /// Where one candle's column sits on screen: the centre of its slot and half
 /// the body width, both in pixels. The pair travels together because neither

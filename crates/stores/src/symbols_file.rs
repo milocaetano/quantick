@@ -260,3 +260,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 }
+
+#[cfg(test)]
+#[path = "symbols_file_tests.rs"]
+mod symbols_file_tests;

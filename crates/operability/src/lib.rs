@@ -535,3 +535,7 @@ pub fn registered_capability_ids() -> Result<BTreeSet<String>, String> {
     }
     Ok(ids)
 }
+
+#[cfg(test)]
+#[path = "drift_tests.rs"]
+mod drift_tests;

@@ -8,6 +8,9 @@ use quantick_workspace::layout_document::{SavedAuthor, SavedBand, SavedDrawing, 
 use quantick_workspace::market_settings::{DrawingKey, MarketSettings, PaneWrite};
 
 #[cfg(test)]
+#[path = "saved_file_form_tests.rs"]
+mod saved_file_form_tests;
+#[cfg(test)]
 #[path = "saved_tests.rs"]
 mod saved_tests;
 

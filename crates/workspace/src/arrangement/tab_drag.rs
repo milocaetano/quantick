@@ -348,3 +348,7 @@ mod tests {
         assert_eq!(source, point(-1740.0, 180.0));
     }
 }
+
+#[cfg(test)]
+#[path = "tab_drag_tests.rs"]
+mod tab_drag_tests;

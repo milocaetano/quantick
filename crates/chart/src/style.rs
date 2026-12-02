@@ -541,6 +541,21 @@ fn rgba(rgb: [u8; 3], opacity: f32) -> [u8; 4] {
     [rgb[0], rgb[1], rgb[2], alpha]
 }
 
+/// Whether a bar reads as bullish, and so which of the two candle colours it
+/// wears.
+///
+/// A bar that closed exactly where it opened counts as bullish, which also
+/// makes a freshly opened forming bar — where close still equals open — start
+/// on the up colour rather than flickering.
+///
+/// Shared so that everything colouring by direction agrees by construction:
+/// the candle and the last-price chip sit on the same canvas at the same
+/// price, and a reader would take any disagreement between them as data.
+#[must_use]
+pub fn is_bullish(bar: &quantick_engine::Bar) -> bool {
+    bar.close >= bar.open
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1072,3 +1087,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "style_tests.rs"]
+mod style_tests;

@@ -7,6 +7,60 @@ pub fn tape_arrival_ms(arrival_ms: Option<i64>, latency: Option<FeedLatency>) ->
 }
 pub use quantick_sources::timing::{STAMP_OFFSET_TOOLTIP, stamp_offset_label};
 
+/// Feed lag beyond this many milliseconds is flagged (exchange → screen).
+pub const HIGH_LAG_MS: i64 = 5_000;
+
+/// A tape whose newest event is older than this reads as stale.
+///
+/// Not the same measurement as [`HIGH_LAG_MS`]: that one is how late a print
+/// was when it arrived, an observation that stops ageing once prints stop.
+/// This one is wall clock minus the newest event's timestamp, so it is what
+/// catches a socket that stays open and delivers nothing — no error, no
+/// disconnect, and a healthy-looking arrival figure frozen on screen. Ten
+/// seconds is long enough that a quiet minute on a thin instrument does not
+/// cry wolf, short enough that a wedged connection is visible.
+pub const STALE_TAPE_MS: i64 = 10_000;
+
+/// Replay figures for the provenance section, read from the transport link.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ReplayFigures {
+    /// Playback speed multiplier.
+    pub speed: f32,
+    /// Played fraction in `[0, 1]`.
+    pub progress: f32,
+}
+
+/// The tape cell: `clock 123 ms` for an unsplit wall-clock difference,
+/// `arrival 123 ms` for provider breakdowns, `stale 12 s` / `stale 14 h` when the
+/// tape has gone
+/// quiet, `10× 45%` while replaying, `arrival —` before the first trade.
+///
+/// A signed clock difference retains source/local disagreement and is not
+/// measured transport delay. Provider breakdowns retain their own provenance.
+/// *Staleness* is wall clock minus the newest event's own timestamp, computed
+/// every frame. A socket that stays open and delivers nothing keeps a healthy
+/// arrival figure forever, so the honest readout is the age of the tape.
+///
+/// Above [`HIGH_LAG_MS`], the slowest hop replaces `arrival`, for
+/// example `MT5 4210 ms`. `LatencyHop::MAX_LABEL_CHARS` keeps it no wider than
+/// `arrival`; the hover retains the complete breakdown without widening the row.
+#[must_use]
+pub fn tape_text(
+    replay: Option<ReplayFigures>,
+    arrival_ms: Option<i64>,
+    tape_age_ms: Option<i64>,
+    latency: Option<FeedLatency>,
+) -> String {
+    if let Some(figures) = replay {
+        return format!(
+            "{:.0}× {:>3.0}%",
+            figures.speed,
+            figures.progress.clamp(0.0, 1.0) * 100.0
+        );
+    }
+    live_tape_text(arrival_ms, tape_age_ms, latency, STALE_TAPE_MS, HIGH_LAG_MS)
+}
+
 /// A quiet tape reports age; unsplit stamp subtraction reports a signed clock
 /// difference. Provider breakdowns may name their own delayed handover hop.
 pub fn live_tape_text(
@@ -136,3 +190,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "timing_tests.rs"]
+mod timing_tests;

@@ -478,3 +478,27 @@ fn the_ledger_reveals_saved_history_one_page_at_a_time() {
         }
     );
 }
+
+/// The ledger lists the chart's instrument, one the trader names, or
+/// all of them — and the picker's label always says which.
+#[test]
+fn the_ledger_lists_the_chart_a_named_market_or_all_of_them() {
+    assert_eq!(LedgerScope::Chart.folder("BTCUSDT"), Some("BTCUSDT"));
+    assert_eq!(
+        LedgerScope::Symbol("WINV26".to_owned()).folder("BTCUSDT"),
+        Some("WINV26"),
+        "a named market does not follow the chart"
+    );
+    assert_eq!(LedgerScope::All.folder("BTCUSDT"), None, "the whole folder");
+    assert_eq!(LedgerScope::Chart.label("BTCUSDT"), "This chart · BTCUSDT");
+    assert_eq!(
+        LedgerScope::Chart.label(""),
+        "This chart",
+        "before a feed settles there is no market to name"
+    );
+    assert_eq!(
+        LedgerScope::Symbol("WINV26".to_owned()).label("BTCUSDT"),
+        "WINV26"
+    );
+    assert_eq!(LedgerScope::All.label("BTCUSDT"), "All symbols");
+}
