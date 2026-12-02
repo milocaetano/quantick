@@ -6,8 +6,6 @@
 //! and checks the finding names it — because a drift check that has never
 //! been seen to fail is a drift check nobody knows works.
 
-use serde_json::json;
-
 use super::*;
 
 /// Where the transport tests that prove the rows live, relative to

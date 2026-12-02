@@ -11,9 +11,10 @@ use quantick_control::{
     wire::WireU64,
 };
 use quantick_control_handlers::observer::UiReadPort;
+#[cfg(test)]
+pub(crate) use quantick_control_handlers::observer::{ANALYST_PROFILE_ID, OBSERVER_PROFILE_ID};
 pub(crate) use quantick_control_handlers::observer::{
-    ANALYST_PROFILE_ID, COCKPIT_PERMISSION_ID, COCKPIT_PROFILE_ID, DeferredActionResult,
-    OBSERVER_PROFILE_ID, ParkedWait, PreparedDispatch, PreparedRequest, UiReadExecution,
+    DeferredActionResult, ParkedWait, PreparedDispatch, PreparedRequest, UiReadExecution,
 };
 use quantick_control_handlers::wire::{
     chart::{ChartWindowInput, ChartWindowPage},

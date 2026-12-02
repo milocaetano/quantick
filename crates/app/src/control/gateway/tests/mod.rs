@@ -190,8 +190,6 @@ mod gateway_tests {
 }
 
 mod cockpit_tier_tests {
-    use super::*;
-
     /// D17: the seam that starts a gateway under a named ceiling — how the
     /// trade-shaping dedup test reaches the `trader` ceiling no grant hands
     /// out — exists in the test build only. Its module is declared under

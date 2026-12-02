@@ -182,7 +182,7 @@ impl ProcessIdentity {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct GatewayOptions {
     limits: GatewayLimits,
     #[cfg(test)]
@@ -192,20 +192,6 @@ struct GatewayOptions {
     answer_written: Option<server::AnswerWritten>,
     #[cfg(test)]
     answer_before_write: Option<server::AnswerBeforeWrite>,
-}
-
-impl Default for GatewayOptions {
-    fn default() -> Self {
-        Self {
-            limits: GatewayLimits::default(),
-            #[cfg(test)]
-            descriptor_directory: None,
-            #[cfg(test)]
-            answer_written: None,
-            #[cfg(test)]
-            answer_before_write: None,
-        }
-    }
 }
 
 #[derive(Clone)]

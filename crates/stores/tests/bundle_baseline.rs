@@ -9,9 +9,9 @@ mod scratch;
 
 use quantick_stores::bundle::*;
 use quantick_stores::home::CockpitStore;
-use std::path::PathBuf;
 use std::cell::RefCell;
 use std::io::Write;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 fn path() -> PathBuf {
