@@ -59,48 +59,6 @@ pub(crate) fn rescue_notice() -> Option<String> {
     HOME.rescue_notice()
 }
 
-thread_local! {
-    /// Which scratch home this thread's stores resolve to. See [`test_path`].
-    static TEST_HOME_EPOCH: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-/// Give the app a test is about to build a scratch home of its own.
-///
-/// Called by the test harness's app constructor. Without it, two apps built
-/// on one thread would share a cockpit and the second would open on the
-/// first's arrangement — an order-dependent failure that passes in parallel
-/// CI and appears the moment someone serializes the run to debug something
-/// else.
-#[cfg(test)]
-pub(crate) fn next_test_home() {
-    TEST_HOME_EPOCH.with(|epoch| epoch.set(epoch.get() + 1));
-}
-
-/// A scratch home for stores built by a test, per thread and per epoch.
-///
-/// Stable within a process and distinct per file, so a `default_path()` a
-/// test calls twice answers twice the same — and no test can reach the real
-/// documents folder.
-pub(crate) fn test_path(file: &str) -> PathBuf {
-    // Two requirements pull against each other. A path resolved twice inside
-    // one test must answer twice the same, or the bundle would write to a
-    // different file than the app is reading. And two tests must never share
-    // a cockpit, or one restores the other's — which the per-call counters
-    // this replaced did give, and `--test-threads=1` would otherwise take
-    // away, since libtest then runs every test on the same thread.
-    //
-    // So: stable per (run, thread, epoch), where the epoch is bumped by
-    // `next_test_home` when a test builds an app.
-    // `thread_dir` supplies the rest: a token no other run can reproduce, the
-    // thread, creation, and removal when the test's thread ends. The epoch is
-    // this module's own contribution to the label.
-    let home = crate::scratch::thread_dir(&format!(
-        "home-{}",
-        TEST_HOME_EPOCH.with(std::cell::Cell::get)
-    ));
-    home.join(file)
-}
-
 #[cfg(any(feature = "scenario-harness", test))]
 crate::hooks::declare_hooks![
     "QUANTICK_BUBBLE_ASSETS",

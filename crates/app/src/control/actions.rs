@@ -23,9 +23,6 @@ use super::gateway::ControlAccess;
 pub(crate) type ActionRegistry =
     quantick_control_host::actions::ActionRegistry<ControlWindow, ControlAccess>;
 
-/// The annotate tier's identifiers the mark docks into (contract §7).
-pub(crate) use quantick_control_host::authority::{ANNOTATE_PERMISSION_ID, ANNOTATOR_PROFILE_ID};
-
 /// The actions every instance registers through the shared family manifest.
 pub(crate) fn standard_actions() -> Result<ActionRegistry, RegistryError> {
     actions_for_strategy_describe(false)

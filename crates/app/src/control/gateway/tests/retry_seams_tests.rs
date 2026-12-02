@@ -41,7 +41,9 @@ use quantick_control::{error::ControlError, id::ProfileId};
 
 use crate::app::ControlWindow;
 
-use super::{AccessState, ControlAccess, GatewayOptions, UiReadExecution, UiRequest};
+use super::{
+    AccessState, ControlAccess, GatewayLimits, GatewayOptions, UiReadExecution, UiRequest,
+};
 
 /// One request the application thread took off the queue through a seam.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -95,7 +97,10 @@ impl ControlAccess {
         ceiling: &str,
     ) {
         let options = GatewayOptions {
-            request_timeout,
+            limits: GatewayLimits {
+                request_timeout,
+                ..GatewayLimits::default()
+            },
             descriptor_directory: Some(descriptor_directory),
             ..GatewayOptions::default()
         };
@@ -177,7 +182,10 @@ impl ControlAccess {
         before_write: super::server::AnswerBeforeWrite,
     ) {
         let options = GatewayOptions {
-            request_queue_capacity: 4,
+            limits: GatewayLimits {
+                request_queue_capacity: 4,
+                ..GatewayLimits::default()
+            },
             descriptor_directory: Some(descriptor_directory),
             answer_before_write: Some(before_write),
             ..GatewayOptions::default()

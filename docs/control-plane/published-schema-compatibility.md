@@ -38,8 +38,8 @@ is still required to prevent a deliberate edit to both fixtures and pins.
 
 The [core suite](../../crates/control/tests/published_schema_compatibility.rs)
 calls `public_schema_documents()`. The
-[application suite](../../crates/app/src/app/tests/published_schema_compatibility_tests.rs)
-calls the application's `control::schema_catalog::documents()`. Neither uses
+[application suite](../../crates/control-handlers/src/published_schema_compatibility_tests.rs)
+calls the handlers' `schema_documents::documents()`. Neither uses
 current snapshot JSON as the candidate schema.
 
 Both compile the same
@@ -95,7 +95,7 @@ Run these standalone tests from the repository root without update flags:
 
 ```sh
 cargo test -p quantick-control --test published_schema_compatibility
-cargo test -p quantick-app published_schema_compatibility_tests
+cargo test -p quantick-control-handlers published_schema_compatibility_tests
 cargo test -p quantick-control --test schema_snapshots --test schema_compatibility --test registry_contract
 cargo test -p quantick-app observer_schemas_are_versioned_valid_and_ui_framework_free
 cargo test -p quantick-app observer_capability_catalog_is_registry_derived_and_versioned

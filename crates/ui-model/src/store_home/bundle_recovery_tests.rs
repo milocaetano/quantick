@@ -4,9 +4,10 @@ use std::cell::RefCell;
 use std::fs;
 use std::ops::Range;
 
+use super::test_registry::COCKPIT_STORES;
 use super::*;
 use crate::scratch::ScratchDir;
-use crate::store_home::COCKPIT_STORES;
+use quantick_stores::bundle::*;
 
 const LOCAL_UI: &str = r#"version = 1
 active_tab = 0

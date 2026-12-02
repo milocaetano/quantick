@@ -21,6 +21,8 @@ pub mod contract;
 pub mod dispatch;
 pub mod events;
 pub mod evidence;
+pub mod gateway_limits;
+pub mod grant;
 pub mod idempotency;
 pub mod inventory;
 pub mod journal;
