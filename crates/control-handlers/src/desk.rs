@@ -97,11 +97,11 @@ where
 }
 
 fn input<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, ControlError> {
-    serde_json::from_value(value.clone()).map_err(|error| invalid(&error))
+    serde_json::from_value(value.clone()).map_err(invalid)
 }
 
 fn answer<T: Serialize>(result: &T) -> Result<Value, ControlError> {
-    serde_json::to_value(result).map_err(|error| invalid(&error))
+    serde_json::to_value(result).map_err(invalid)
 }
 
 fn event(kind: &'static str, actor: &ActorContext, payload: Value) -> NewEvent {
