@@ -140,7 +140,7 @@ fn gateway_run(
     lifecycle: &Sender<LifecycleEvent>,
     wake: Arc<dyn Fn() + Send + Sync>,
 ) -> Result<(), String> {
-    start.options.validate().map_err(str::to_owned)?;
+    start.options.limits.validate().map_err(str::to_owned)?;
     let token = BearerToken::from_bytes(random_bytes::<CONTROL_TOKEN_BYTES>()?);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .map_err(|error| format!("Could not bind the private loopback gateway: {error}"))?;
@@ -184,7 +184,7 @@ fn gateway_run(
         format!("Could not publish private gateway discovery; access remains off: {error}")
     })?;
 
-    let (request_tx, request_rx) = bounded(start.options.request_queue_capacity);
+    let (request_tx, request_rx) = bounded(start.options.limits.request_queue_capacity);
     let (status_tx, status_rx) = bounded(GATEWAY_STATUS_CAPACITY);
     let (command_tx, command_rx) = bounded(GATEWAY_COMMAND_CAPACITY);
     let runtime = GatewayRuntime {
@@ -490,14 +490,14 @@ fn accept_loop(
                         let _ = stream.shutdown(Shutdown::Both);
                         continue;
                     }
-                    if sockets.len() >= authority.options.max_connections {
+                    if sockets.len() >= authority.options.limits.max_connections {
                         // Off the accept thread: the rejection reads the
                         // client's handshake first (see the function), which
                         // may wait up to the handshake timeout. Bounded, for
                         // the same reason the connections are: a peer that
                         // reconnects in a loop would otherwise spawn a thread
                         // per attempt, each living to the handshake timeout.
-                        if !try_reserve_in_flight(&rejecting, authority.options.max_connections) {
+                        if !try_reserve_in_flight(&rejecting, authority.options.limits.max_connections) {
                             let _ = stream.shutdown(Shutdown::Both);
                             continue;
                         }
@@ -593,8 +593,8 @@ fn accept_loop(
 }
 
 fn reject_connection_capacity(mut stream: TcpStream, options: &GatewayOptions) {
-    let _ = stream.set_read_timeout(Some(options.handshake_timeout));
-    let _ = stream.set_write_timeout(Some(options.handshake_timeout));
+    let _ = stream.set_read_timeout(Some(options.limits.handshake_timeout));
+    let _ = stream.set_write_timeout(Some(options.limits.handshake_timeout));
     let codec = BoundedCodec::handshake();
     // Read the client's handshake before answering: closing a socket with
     // unread data resets it, and a reset can discard the rejection before
@@ -640,10 +640,10 @@ fn connection_session(
     // has started; a timeout with nothing received is an idle client and is
     // not an error (see the read loop in `serve_requests`).
     stream
-        .set_read_timeout(Some(authority.options.request_timeout))
+        .set_read_timeout(Some(authority.options.limits.request_timeout))
         .map_err(|_| codes::INSTANCE_GONE)?;
     stream
-        .set_write_timeout(Some(authority.options.request_timeout))
+        .set_write_timeout(Some(authority.options.limits.request_timeout))
         .map_err(|_| codes::INSTANCE_GONE)?;
 
     let writer_stream = stream.try_clone().map_err(|_| codes::INSTANCE_GONE)?;
@@ -747,10 +747,10 @@ fn accept_client(
     authority: &Arc<ConnectionAuthority>,
 ) -> Result<(HandshakeResponse, RemoteActor), &'static str> {
     stream
-        .set_read_timeout(Some(authority.options.handshake_timeout))
+        .set_read_timeout(Some(authority.options.limits.handshake_timeout))
         .map_err(|_| codes::AUTH_FAILED)?;
     stream
-        .set_write_timeout(Some(authority.options.handshake_timeout))
+        .set_write_timeout(Some(authority.options.limits.handshake_timeout))
         .map_err(|_| codes::AUTH_FAILED)?;
     let handshake_codec = BoundedCodec::handshake();
     let handshake = match handshake_codec.read_handshake_request(stream) {
@@ -826,7 +826,7 @@ fn accept_client(
         send_handshake_rejection(stream, &handshake_codec, saturated());
         return Err(codes::BACKPRESSURE);
     }
-    if authority.statuses.len() >= activity_status_high_watermark(authority.options.max_connections)
+    if authority.statuses.len() >= activity_status_high_watermark(authority.options.limits.max_connections)
         || authority
             .statuses
             .try_send(ConnectionStatus::Connected(client))
@@ -876,7 +876,7 @@ fn handshake_grant(
         // Advertise the timeout this gateway actually applies, so a client's
         // own patience is derived from the truth rather than the default.
         limits: ProtocolLimits {
-            request_timeout_ms: u64::try_from(authority.options.request_timeout.as_millis())
+            request_timeout_ms: u64::try_from(authority.options.limits.request_timeout.as_millis())
                 .unwrap_or(CONTROL_REQUEST_TIMEOUT_MS),
             ..ProtocolLimits::default()
         },
@@ -921,7 +921,7 @@ fn serve_requests(stream: &mut TcpStream, conn: &Arc<Connection>) {
             continue;
         }
         if authority.statuses.len()
-            < activity_status_high_watermark(authority.options.max_connections)
+            < activity_status_high_watermark(authority.options.limits.max_connections)
             && authority
                 .statuses
                 .try_send(ConnectionStatus::Requested {
@@ -1018,7 +1018,7 @@ fn dispatch_prepared(
     }
     if !try_reserve_in_flight(
         &conn.slots.in_flight,
-        authority.options.max_in_flight_per_connection,
+        authority.options.limits.max_in_flight_per_connection,
     ) {
         authority.global_in_flight.fetch_sub(1, Ordering::AcqRel);
         let message = "connection in-flight request capacity is full";
@@ -1034,7 +1034,7 @@ fn dispatch_prepared(
     let handoff = Arc::new(Mutex::new(Some(in_flight)));
     let worker_in_flight = Arc::clone(&handoff);
     let (response_tx, response_rx) = bounded(1);
-    let deadline = Instant::now() + authority.options.request_timeout;
+    let deadline = Instant::now() + authority.options.limits.request_timeout;
     let response_writer = Arc::clone(&conn.writer);
     let response_codec = conn.codec.clone();
     let response_slots = Arc::clone(&conn.slots);
@@ -1042,7 +1042,7 @@ fn dispatch_prepared(
     let contract = Arc::clone(&authority.contract);
     let response_ticket = ticket.clone();
     let response_idempotency = Arc::clone(&authority.idempotency);
-    let settle_window = authority.options.request_timeout;
+    let settle_window = authority.options.limits.request_timeout;
     let started = Arc::new(super::DispatchState::default());
     let request_started = Arc::clone(&started);
     let wait_envelope = envelope.clone();

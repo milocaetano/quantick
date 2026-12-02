@@ -177,7 +177,10 @@ impl ControlAccess {
         before_write: super::server::AnswerBeforeWrite,
     ) {
         let options = GatewayOptions {
-            request_queue_capacity: 4,
+            limits: GatewayLimits {
+                request_queue_capacity: 4,
+                ..GatewayLimits::default()
+            },
             descriptor_directory: Some(descriptor_directory),
             answer_before_write: Some(before_write),
             ..GatewayOptions::default()
