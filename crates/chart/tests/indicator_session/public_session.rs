@@ -1,9 +1,9 @@
 //! An actual headless consumer of the public command/effect contract.
-use quantick_engine::{Bar, Side, Trade};
-use quantick_indicator_session::{
+use quantick_chart::indicator_session::{
     IndicatorCommand as Command, IndicatorEvent as Event, IndicatorSession,
     IndicatorSource as Source, InputsRebound, SessionEffects, SlotId,
 };
+use quantick_engine::{Bar, Side, Trade};
 use rust_decimal::Decimal;
 
 #[derive(Default)]

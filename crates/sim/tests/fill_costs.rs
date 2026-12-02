@@ -4,9 +4,9 @@
 //! Free costs are the fill model every other test in this crate pins.
 
 use quantick_engine::{Side, Trade};
-use quantick_sim::{Command, Simulator};
+use quantick_sim::Simulator;
 use quantick_trading::{
-    Bracket, ClosedTrade, Commission, ExitPart, ExitReason, Fill, FillCosts, FillRole,
+    Bracket, ClosedTrade, Command, Commission, ExitPart, ExitReason, Fill, FillCosts, FillRole,
     TradingVenue, VenueEvent,
 };
 use rust_decimal::Decimal;

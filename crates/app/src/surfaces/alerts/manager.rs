@@ -139,9 +139,9 @@ fn draw_history(ui: &mut egui::Ui, state: &State, book: &AlertBook) {
                 ));
                 ui.label(format!(
                     "Received {} UTC · {:?}",
-                    quantick_civil::fmt_offset_minute(
+                    quantick_engine::civil::fmt_offset_minute(
                         event.utc_ms,
-                        quantick_civil::TzOffset::new(0)
+                        quantick_engine::civil::TzOffset::new(0)
                     ),
                     event.delivery
                 ));

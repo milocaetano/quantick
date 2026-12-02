@@ -139,9 +139,9 @@ impl super::View<Model> for View {
                                     "{:?} · slot {} · {} UTC",
                                     marker.side,
                                     marker.slot,
-                                    quantick_civil::fmt_offset_minute(
+                                    quantick_engine::civil::fmt_offset_minute(
                                         marker.close_time,
-                                        quantick_civil::TzOffset::new(0)
+                                        quantick_engine::civil::TzOffset::new(0)
                                     )
                                 ));
                             }

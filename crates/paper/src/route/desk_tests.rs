@@ -353,7 +353,7 @@ fn automated_strategies_never_reach_a_broker() {
     let (_desk, mut tabs, _script) = armed(TradeMode::Demo);
     let events = tabs
         .active()
-        .apply_strategy_command(quantick_sim::Command::PlaceMarket {
+        .apply_strategy_command(quantick_trading::Command::PlaceMarket {
             side: Side::Buy,
             quantity: Decimal::ONE,
             bracket: Bracket::none(),
@@ -578,8 +578,8 @@ fn automated_strategies_never_reach_a_parked_broker() {
     let (_desk, mut tabs) = parked();
     let account = tabs.active();
     let refused = [
-        quantick_sim::Command::ClosePosition,
-        quantick_sim::Command::SetBracket {
+        quantick_trading::Command::ClosePosition,
+        quantick_trading::Command::SetBracket {
             stop_loss: Some(Decimal::from(90)),
             take_profit: None,
         },

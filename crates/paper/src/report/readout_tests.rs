@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use quantick_civil::TzOffset;
 use quantick_engine::Side;
+use quantick_engine::civil::TzOffset;
 use quantick_sim::history;
 use quantick_trading::ExitReason;
 

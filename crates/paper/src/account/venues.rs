@@ -17,8 +17,8 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
-use crate::format::sanitize_symbol;
 use crate::route::Route;
+use quantick_engine::civil::sanitize_symbol;
 
 /// The folder broker round trips are journaled under, beside the paper one:
 /// a practice fill and a broker fill never share a file.

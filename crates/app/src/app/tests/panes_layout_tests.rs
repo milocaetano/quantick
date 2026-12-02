@@ -997,7 +997,7 @@ fn the_focused_pane_hands_the_pointer_to_the_simulator() {
     // a bracket-creating drag — the no-pan consequence stays provable.
     app.active_tab_mut()
         .paper
-        .apply_sim_command_for_tests(quantick_sim::Command::SetBracket {
+        .apply_sim_command_for_tests(quantick_trading::Command::SetBracket {
             stop_loss: Some(fill.price - rust_decimal::Decimal::from(10)),
             take_profit: Some(fill.price + rust_decimal::Decimal::from(10)),
         });

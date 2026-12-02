@@ -19,7 +19,7 @@
 use std::fmt::Write as _;
 
 use eframe::egui;
-use quantick_anchored_studies::{
+use quantick_drawings::anchored::{
     AnchoredAverage, AverageInputs, AverageRequest, ProfileInputs, ProfileRequest, RangeProfile,
 };
 use quantick_engine::{BarSpec, Side, Trade, bar_registry::BarConfiguration};
