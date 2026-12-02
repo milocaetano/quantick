@@ -907,7 +907,7 @@ impl Tab {
             return;
         };
         if let quantick_engine::bar_selection::SelectionEffect::Rebuild(desired) =
-            pane.spec.settle(*pane.series.state.spec())
+            pane.core.spec.settle(*pane.core.series.state.spec())
         {
             self.recut_pane_with(
                 index,

@@ -11,6 +11,11 @@ publish.workspace = true
 # of it, and the history state and view effects a prefix install decides.
 quantick-chart = { path = "../chart" }
 quantick-chart-interaction = { path = "../chart-interaction" }
+# The pane's core (`pane_core`): the history recut's thread port, the marks
+# anchored to its bars, and the footprint bar its closes are heard with.
+quantick-backpressure = { path = "../backpressure" }
+quantick-drawings = { path = "../drawings" }
+quantick-indicators = { path = "../indicators" }
 quantick-engine = { path = "../engine" }
 # The desk and account a tab trades on (`paper`).
 quantick-paper = { path = "../paper" }
@@ -28,7 +33,16 @@ schemars = { workspace = true }
 serde = { workspace = true }
 tracing = { workspace = true }
 
+[features]
+# The pane core's held and failed history publication, for the tests of a
+# crate that drives a pane. A dev-dependency asks for it; nothing shipping does.
+test-support = []
+
 [dev-dependencies]
+# The pane core tests' worker threads, probes and placement shorthands.
+quantick-backpressure = { path = "../backpressure", features = ["test-support"] }
+quantick-chart = { path = "../chart", features = ["test-support"] }
+quantick-drawings = { path = "../drawings", features = ["test-support"] }
 serde_json = { workspace = true }
 # The broker double the entry-pause tests route a real account through.
 quantick-paper = { path = "../paper", features = ["test-support"] }

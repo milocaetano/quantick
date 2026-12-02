@@ -668,8 +668,8 @@ fn double_click_then_vertical_pan_works_on_both_sides_and_orientations() {
                     let pane = &mut app.active_tab_mut().flow_pane;
                     assert!(pane.price_view.set_manual_range(manual.0, manual.1));
                     pane.price_view.set_inverted(inverted);
-                    pane.model.viewport.zoom(1.375);
-                    pane.model.viewport.pan_pixels(64.0, pane.slots());
+                    pane.core.model.viewport.zoom(1.375);
+                    pane.core.model.viewport.pan_pixels(64.0, pane.slots());
                     app.active_tab_mut()
                         .tape_mut()
                         .set_live_lane_window(quantick_orderflow::LaneWindow::Fixed { ms: 3_000 });
@@ -794,11 +794,11 @@ fn an_empty_canvas_double_click_returns_to_live_at_its_spacing_with_the_last_pri
         let manual = (98.25, 104.75);
         assert!(pane.price_view.set_manual_range(manual.0, manual.1));
         pane.price_view.set_inverted(inverted);
-        pane.model.viewport.set_px_per_bar(23.0);
-        pane.model.viewport.pan_pixels(120.0, pane.slots());
+        pane.core.model.viewport.set_px_per_bar(23.0);
+        pane.core.model.viewport.pan_pixels(120.0, pane.slots());
         run_frame(&mut app, &ctx);
         let pane = &app.active_tab().flow_pane;
-        assert!(!pane.model.viewport.follows_live());
+        assert!(!pane.core.model.viewport.follows_live());
         let at = pane.frame.chart_rect.unwrap().center();
         click_sized(&mut app, &ctx, TEST_WINDOW, at);
         click_sized(&mut app, &ctx, TEST_WINDOW, at);

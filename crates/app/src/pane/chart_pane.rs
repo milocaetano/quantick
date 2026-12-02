@@ -18,15 +18,16 @@ use crate::bands;
 use crate::chart::PriceScale;
 use crate::config::FeedCapabilities;
 use crate::drawings::{self, Drawings};
-use crate::indicator_worker::{IndicatorWorker, LaneTransport, SlotId};
-use crate::indicators::{IndicatorViews, PaneSizing};
+use crate::indicator_worker::SlotId;
+use crate::indicators::PaneSizing;
 use crate::orderflow_view::OrderflowView;
 use crate::pane_header::draw_docked_capsule;
 use crate::plot_area::{PlotAreas, plot_split_with_metrics};
 use crate::price_view::PriceView;
-use crate::state::{BarConfiguration, BarSpec, ChartState, SpecSelector};
+use crate::state::{BarConfiguration, BarSpec};
 use crate::style::ChartStyle;
 use crate::toolrail::Tool;
+use crate::worker_progress::OsThreads;
 
 use super::context_menu::ContextPress;
 use super::menus::{PaneMenuHosts, PaneMenuIntent, PaneMenuView, TapeMenuView};
@@ -59,24 +60,9 @@ pub enum DrawPass {
 
 /// One chart pane. See the module docs for what does and does not live here.
 pub struct ChartPane {
-    /// Namespaces this pane's egui interaction ids. Ids are the one piece of
-    /// gesture state egui keeps on our behalf, so two panes sharing an id
-    /// would share a drag.
-    pub id: u64,
-    /// The engine's bars and the venue prefix in front of them, composed where they are read
-    /// ([`Self::slots`], [`Self::closed_bar`], the rebuild payload, the draw).
-    pub series: quantick_session::series::PaneSeries,
-    pub(super) history_worker: history_worker::HistoryWorker,
-    /// The tape, and everything read off it: the live lane, the heatmap, the bubbles, the live
-    /// strip. `None` is what makes a time pane a time pane: §11 keeps the flow layers on the flow
-    /// pane, and a pane that never draws them has no business running a book worker thread.
-    pub orderflow: Option<OrderflowView>,
-    /// Background thread owning the `IndicatorHost`; the UI only sends
-    /// commands and applies the delta events back.
-    pub indicator_worker: IndicatorWorker,
-    /// The UI's copy of every indicator's plot columns (see
-    /// [`crate::indicators`]).
-    pub indicators: IndicatorViews,
+    /// The series, the workers, the view model, the bar rule and the marks:
+    /// everything a pane holds that no draw reads to measure.
+    pub core: PaneCore,
     /// Headless pane binding; the workspace session owns authoritative membership.
     pub(crate) layout: quantick_workspace::pane_layout::PaneLayout<BarConfiguration>,
     /// Whether this pane's on-chart indicator legend is folded to its count puck. Per pane, not per
@@ -91,15 +77,6 @@ pub struct ChartPane {
     /// The candle footprint layer as this pane has it — see
     /// [`PaneFootprint`].
     pub presentation: quantick_stores::pane_style::PanePresentation,
-
-    /// The bar rule this pane is on, and the parameter every other kind is
-    /// holding for the trader — see [`SpecSelector`].
-    pub spec: SpecSelector,
-
-    // Pan/zoom navigation over the bar series. It owns the history pane only:
-    // the live lane is a band of screen to its right that answers to nothing
-    // it does.
-    pub model: quantick_chart_interaction::pane::Model,
     /// What the last draw measured, for the passes that are not the draw — see
     /// [`PaneFrame`].
     pub frame: PaneFrame,
@@ -107,10 +84,6 @@ pub struct ChartPane {
     // gathered before the axis labels itself because the axis stands aside where one of these
     // lands.
     pub(super) price_axis_levels: Vec<PriceAxisLevel>,
-    // How many rungs the lane was wide enough for at the last draw, so how finely the next publish
-    // samples the forming bar across it. `0` with no lane: the worker walks no ladder and the panes
-    // draw nothing on the tape.
-    pub(super) lane: LaneTransport,
     // Manual price-axis pan/zoom (auto-fit until the user drags vertically).
     pub price_view: PriceView,
     /// The price band's label, shared into every carve instead of cloned.
@@ -125,12 +98,21 @@ pub struct ChartPane {
     /// What the right-click that opened the layer menu resolved — see
     /// [`PaneContextMenu`].
     pub context_menu: PaneContextMenu,
+}
 
-    /// User drawings live entirely in the app overlay layer, never in market
-    /// state, so chart/backtest/bot determinism stays untouched.
-    pub drawings: Drawings,
-    /// A drawing gesture in flight — see [`PaneGestures`].
-    pub gestures: PaneGestures,
+/// The headless pane on this window's threads, hearing its order-flow view.
+pub type PaneCore = quantick_session::pane_core::PaneCore<OsThreads, OrderflowView>;
+
+impl std::ops::Deref for ChartPane {
+    type Target = PaneCore;
+    fn deref(&self) -> &PaneCore {
+        &self.core
+    }
+}
+impl std::ops::DerefMut for ChartPane {
+    fn deref_mut(&mut self) -> &mut PaneCore {
+        &mut self.core
+    }
 }
 
 impl ChartPane {
@@ -197,9 +179,6 @@ impl ChartPane {
         }
     }
 
-    pub(crate) fn series_read(&self) -> gesture::PaneSeriesRead<'_> {
-        self.series.read(&self.spec)
-    }
     /// The layer answers — see [`layers::PaneLayerRead`].
     pub(crate) fn layer_read(&self) -> layers::PaneLayerRead<'_> {
         layers::PaneLayerRead {
@@ -214,12 +193,12 @@ impl ChartPane {
     /// The layer switches — see [`layers::PaneLayerWrite`].
     pub(crate) fn layer_write(&mut self) -> layers::PaneLayerWrite<'_> {
         layers::PaneLayerWrite {
-            pane: self.id,
+            pane: self.core.id,
             layers: &mut self.layers,
-            orderflow: self.orderflow.as_mut(),
-            state: &self.series.state,
+            orderflow: self.core.orderflow.as_mut(),
+            state: &self.core.series.state,
             presentation: &mut self.presentation,
-            drawings: &mut self.drawings,
+            drawings: &mut self.core.drawings,
         }
     }
     // The hot layer calls, each one line onto the view that owns its rule.
@@ -238,14 +217,6 @@ impl ChartPane {
     pub fn set_layer_visible(&mut self, layer: ChartLayer, on: bool, out: &mut LayerActions) {
         self.layer_write().set_visible(layer, on, out);
     }
-    pub(crate) fn drawing_projection(&self) -> gesture::DrawingProjection<'_> {
-        gesture::DrawingProjection {
-            series: self.series_read(),
-            viewport: &self.model.viewport,
-            indicators: &self.indicators,
-        }
-    }
-
     /// The last frame's geometry, lent out for a hit test — see
     /// [`PaneHitTest`].
     pub(crate) fn hit_test(&self) -> PaneHitTest<'_> {
@@ -256,37 +227,6 @@ impl ChartPane {
             orderflow: self.orderflow.as_ref(),
             hover_pos: self.hover_pos,
             projection: self.drawing_projection(),
-        }
-    }
-
-    /// This pane's store beside the projection an edit from another pane
-    /// resolves through — see [`SharedMarksMut`].
-    pub(crate) fn shared_marks_mut(&mut self) -> SharedMarksMut<'_> {
-        SharedMarksMut {
-            projection: gesture::DrawingProjection {
-                series: gesture::PaneSeriesRead {
-                    history_prefix: &self.series.history_prefix,
-                    state: &self.series.state,
-                    spec: &self.spec,
-                },
-                viewport: &self.model.viewport,
-                indicators: &self.indicators,
-            },
-            drawings: &mut self.drawings,
-        }
-    }
-
-    /// This pane's store and its gesture's copy of the anchors, beside the
-    /// series they anchor to — see [`gesture::PaneMarksMut`].
-    pub(super) fn marks_mut(&mut self) -> gesture::PaneMarksMut<'_> {
-        gesture::PaneMarksMut {
-            drawings: &mut self.drawings,
-            gestures: &mut self.gestures,
-            series: gesture::PaneSeriesRead {
-                history_prefix: &self.series.history_prefix,
-                state: &self.series.state,
-                spec: &self.spec,
-            },
         }
     }
 
@@ -346,43 +286,23 @@ impl ChartPane {
     /// `id` namespaces the pane's egui interaction ids and must be unique
     /// among the panes on screen.
     fn new(id: u64, spec: impl Into<BarConfiguration>, orderflow: Option<OrderflowView>) -> Self {
-        // Defaults for every kind, with the initial spec's parameter applied.
-        let spec = spec.into();
-        let selector = SpecSelector::new(spec);
-
         let lit = orderflow.as_ref().map(|of| of.settings_panel.lights_on());
         let drawings = Drawings::on_canvas(quantick_appearance::ChartSurface::pane(lit).into());
-        let model = quantick_chart_interaction::pane::Model {
-            selection: drawings.selection_handle(),
-            ..Default::default()
-        };
+        let worker = crate::indicator_worker::spawn();
         Self {
-            id,
-            spec: selector,
-            series: quantick_session::series::PaneSeries::new(ChartState::new(spec)),
-            history_worker: Default::default(),
-            orderflow,
-            indicator_worker: crate::indicator_worker::spawn(),
-            indicators: IndicatorViews::new(),
+            core: PaneCore::new(id, spec.into(), orderflow, worker, drawings),
             layout: quantick_workspace::pane_layout::PaneLayout::default(),
             legend_collapsed: false,
             layers: quantick_layers::LayerState::new(render_registry::standard().layers()),
             layer_renderers: render_registry::standard(),
             presentation: Default::default(),
-            // The backfill divider opens off: a full-height rule across the candles for a boundary
-            // that matters once, when reading how far the live tape goes back. Nothing is hidden
-            // about the data; the mark is one click away in the layer menu.
-            model,
             frame: PaneFrame::default(),
             price_axis_levels: Vec::new(),
-            lane: LaneTransport::default(),
             price_view: PriceView::new(),
             price_band_label: std::sync::Arc::from(bands::PRICE_BAND_LABEL),
             hover_pos: None,
             paper_hud_anchor: None,
             context_menu: PaneContextMenu::default(),
-            drawings,
-            gestures: PaneGestures::default(),
         }
     }
 
@@ -405,41 +325,6 @@ impl ChartPane {
         window: &'a crate::footprint_config::FootprintConfig,
     ) -> &'a crate::footprint_config::FootprintConfig {
         self.presentation.footprint.config.resolve(window)
-    }
-
-    /// Put this pane on `spec` outright, selectors included. Startup-scoped: the caller is a
-    /// workspace restoring the bar rule this pane was last read on, into a pane that has not drawn
-    /// a frame yet; a live change goes through [`SpecSelector::pending`] so the frame carrying it
-    /// paints the loading overlay before the rebuild replays the tape.
-    ///
-    /// The selectors move with the spec because the header's bars menu reads them: setting the state alone
-    /// would restore a chart whose own controls disagreed with it, and the first touch of the
-    /// parameter would snap it back to a rule the trader never chose.
-    pub fn set_spec(&mut self, spec: impl Into<BarConfiguration>) {
-        let spec = spec.into();
-        let changed = self.series.state.spec() != &spec;
-        self.spec.set(spec);
-        self.series.state.set_spec(spec);
-        if changed {
-            self.bump_pagination_revision();
-        }
-    }
-
-    /// Re-cut every retained print from the retained deal-counter readings.
-    pub fn rebuild_bars(&mut self) {
-        self.series.state.rebuild_bars();
-        self.bump_pagination_revision();
-    }
-
-    /// Revision protecting the closed-bar prefix exposed through paginated
-    /// chart-window reads. Live appends do not advance it; rewrites do.
-    #[must_use]
-    pub fn pagination_revision(&self) -> u64 {
-        self.model.history.revision()
-    }
-
-    pub(super) fn bump_pagination_revision(&mut self) {
-        self.model.history.changed();
     }
 
     #[cfg(test)]
@@ -592,14 +477,14 @@ impl ChartPane {
         let areas = self.plot_areas(area, chrome.capabilities);
         self.frame.chart_area = Some(areas.chart);
         let candles_right = self.frame.candles_right.unwrap_or(areas.chart.right());
-        self.model.candles_px = candles_right - areas.chart.left();
+        self.core.model.candles_px = candles_right - areas.chart.left();
         // One carve, consumed by placement, hit-testing, dragging and — after
         // the panes have drawn — painting.
         let bands = crate::bands::BandGeometry {
             auto_range: self.frame.auto_range,
             price_view: &self.price_view,
             candles_right: self.frame.candles_right,
-            indicators: &self.indicators,
+            indicators: &self.core.indicators,
             price_label: &self.price_band_label,
         }
         .bands(&areas);
@@ -660,26 +545,22 @@ impl ChartPane {
         let paper_layer_visible = self.layer_visible(ChartLayer::PaperTrading, chrome.style);
         let paper_gesture = primary_button::PaperArbitration {
             projection: &self.drawing_projection(),
-            drawings: &self.drawings,
+            drawings: &self.core.drawings,
             layer_visible: paper_layer_visible,
             lane_handle: super::lane_rail::lane_handle(self, areas.chart),
         }
         .handle(ui, chrome, &areas, &bands, &pointer, tool_armed);
         let projection = gesture::DrawingProjection {
-            series: gesture::PaneSeriesRead {
-                history_prefix: &self.series.history_prefix,
-                state: &self.series.state,
-                spec: &self.spec,
-            },
-            viewport: &self.model.viewport,
-            indicators: &self.indicators,
+            series: self.core.series.read(&self.core.spec),
+            viewport: &self.core.model.viewport,
+            indicators: &self.core.indicators,
         };
         // Any strategy instance bound to a drawing holds it, armed or not:
         // its extent is that strategy's window.
-        let anchors = chrome.strategies.anchors(self.id);
+        let anchors = chrome.strategies.anchors(self.core.id);
         let held = |id| anchors.is_some_and(|anchors| anchors.for_drawing(id).is_some());
-        let outcome = self.gestures.handle_pointer_tool(
-            &mut self.drawings,
+        let outcome = self.core.gestures.handle_pointer_tool(
+            &mut self.core.drawings,
             &projection,
             gesture::PointerFrame {
                 bands: &bands,
@@ -764,16 +645,12 @@ impl ChartPane {
             parked_position: hand.map(|hand| hand.1),
         };
         let placement = gesture_input::update_placement(
-            &mut self.gestures,
-            &mut self.drawings,
+            &mut self.core.gestures,
+            &mut self.core.drawings,
             &gesture::DrawingProjection {
-                series: gesture::PaneSeriesRead {
-                    history_prefix: &self.series.history_prefix,
-                    state: &self.series.state,
-                    spec: &self.spec,
-                },
-                viewport: &self.model.viewport,
-                indicators: &self.indicators,
+                series: self.core.series.read(&self.core.spec),
+                viewport: &self.core.model.viewport,
+                indicators: &self.core.indicators,
             },
             gesture_input::PlacementInput {
                 ui,
@@ -841,7 +718,7 @@ impl ChartPane {
         let tape = self
             .orderflow
             .as_ref()
-            .filter(|_| self.model.menu.on_tape)
+            .filter(|_| self.core.model.menu.on_tape)
             .map(|orderflow| TapeMenuView {
                 window: orderflow.live_lane_window(),
                 reference_ms: self.frame.lane_reference_ms,
@@ -851,7 +728,7 @@ impl ChartPane {
             .orderflow
             .as_ref()
             .filter(|owner| {
-                self.series.state.tick_membership().is_some() && owner.flow_execution_active()
+                self.core.series.state.tick_membership().is_some() && owner.flow_execution_active()
             })
             .map(|owner| owner.ignore_flow_opening());
         let view = PaneMenuView {
@@ -860,29 +737,25 @@ impl ChartPane {
                 .drawings_key
                 .as_ref()
                 .is_none_or(|key| market.drawing_autosave(key)),
-            drawings: &self.drawings,
-            indicators: &self.indicators,
+            drawings: &self.core.drawings,
+            indicators: &self.core.indicators,
             strategies,
-            series: gesture::PaneSeriesRead {
-                history_prefix: &self.series.history_prefix,
-                state: &self.series.state,
-                spec: &self.spec,
-            },
+            series: self.core.series.read(&self.core.spec),
             layers: layers::PaneLayerRead {
                 layers: &self.layers,
-                orderflow: self.orderflow.as_ref(),
-                state: &self.series.state,
+                orderflow: self.core.orderflow.as_ref(),
+                state: &self.core.series.state,
                 footprint: &self.presentation.footprint,
                 style: &self.presentation.candles,
-                drawings: &self.drawings,
+                drawings: &self.core.drawings,
             },
             capabilities,
             style,
             flow_opening,
-            flow_settings: self.orderflow.is_some(),
+            flow_settings: self.core.orderflow.is_some(),
             tape,
         };
-        (&mut self.context_menu, &mut self.model, view)
+        (&mut self.context_menu, &mut self.core.model, view)
     }
 
     /// Where the chart-layer submenu button was painted — see
@@ -942,27 +815,27 @@ impl ChartPane {
                 areas,
                 bands,
                 &self.drawing_projection(),
-                &self.drawings,
+                &self.core.drawings,
                 &self.frame,
                 self.slots(),
             )
         {
-            let select = self
-                .context_menu
-                .open_at(&mut self.model, press, &self.drawings);
+            let select =
+                self.context_menu
+                    .open_at(&mut self.core.model, press, &self.core.drawings);
             self.apply_menu_intents(select, chrome);
         }
         // Right-click: what is on this canvas, and what is not. Secondary
         // button only, so it shares no gesture with the pan, the zoom or the
         // drawing tools — a pan that ends anywhere never opens it.
         chart.context_menu(|ui| self.draw_layer_menu(ui, chrome));
-        let count = self.drawings.owned_count();
+        let count = self.core.drawings.owned_count();
         let clear = self.context_menu.draw_clear_objects_confirm(
-            &mut self.model,
+            &mut self.core.model,
             &chart.ctx,
             areas.chart,
             count,
-            self.id,
+            self.core.id,
         );
         self.apply_menu_intents(clear, chrome);
         // While the menu is open the pointer is reading it, not the chart, so
@@ -970,7 +843,9 @@ impl ChartPane {
         if chart.context_menu_opened() {
             self.hover_pos = None;
         } else {
-            let commit = self.context_menu.close(&mut self.model, &self.drawings);
+            let commit = self
+                .context_menu
+                .close(&mut self.core.model, &self.core.drawings);
             self.apply_menu_intents(commit, chrome);
         }
     }
@@ -1027,14 +902,14 @@ impl ChartPane {
                 }
             }
             PaneMenuIntent::SetIgnoreFlowOpening(ignore) => {
-                if let Some(owner) = self.orderflow.as_mut() {
+                if let Some(owner) = self.core.orderflow.as_mut() {
                     owner.set_ignore_flow_opening(ignore);
                 }
             }
             PaneMenuIntent::OpenFootprintSettings => chrome.layers.open_footprint_settings = true,
             PaneMenuIntent::OpenLayerSettings(layer) => chrome.layers.open_layer_tab = Some(layer),
             PaneMenuIntent::SetLaneWindow(window) => {
-                if let Some(orderflow) = self.orderflow.as_mut() {
+                if let Some(orderflow) = self.core.orderflow.as_mut() {
                     orderflow.set_live_lane_window(window);
                 }
             }
@@ -1045,8 +920,8 @@ impl ChartPane {
                 else {
                     return;
                 };
-                let completion = self.gestures.place_point(
-                    &mut self.drawings,
+                let completion = self.core.gestures.place_point(
+                    &mut self.core.drawings,
                     tool,
                     &drawings::DrawingBand::Price,
                     point,
@@ -1062,42 +937,47 @@ impl ChartPane {
                     *chrome.begin_text_edit = true;
                 }
             }
-            PaneMenuIntent::ToggleIndicatorHidden(slot) => self.model.pending_hide = Some(slot),
+            PaneMenuIntent::ToggleIndicatorHidden(slot) => {
+                self.core.model.pending_hide = Some(slot)
+            }
             PaneMenuIntent::SelectDrawing(id) => {
-                if let Some(index) = self.drawings.index_of(id) {
-                    self.drawings.select(Some(index));
+                if let Some(index) = self.core.drawings.index_of(id) {
+                    self.core.drawings.select(Some(index));
                 }
             }
             PaneMenuIntent::RenameDrawing { id, name } => {
-                if let Some(index) = self.drawings.index_of(id) {
-                    self.drawings.rename_at(index, &name);
+                if let Some(index) = self.core.drawings.index_of(id) {
+                    self.core.drawings.rename_at(index, &name);
                 }
             }
             PaneMenuIntent::SetDrawingLocked { id, locked } => {
-                if let Some(index) = self.drawings.index_of(id) {
-                    self.drawings.set_locked_at(index, locked);
+                if let Some(index) = self.core.drawings.index_of(id) {
+                    self.core.drawings.set_locked_at(index, locked);
                 }
             }
             PaneMenuIntent::SetDrawingHidden { id, hidden } => {
-                if let Some(index) = self.drawings.index_of(id) {
-                    self.drawings.set_hidden_at(index, hidden);
+                if let Some(index) = self.core.drawings.index_of(id) {
+                    self.core.drawings.set_hidden_at(index, hidden);
                 }
             }
             PaneMenuIntent::DeleteDrawing(id) => {
-                let Some(index) = self.drawings.index_of(id) else {
+                let Some(index) = self.core.drawings.index_of(id) else {
                     return;
                 };
-                self.drawings.select(Some(index));
-                if self.drawings.delete_selected(false) == drawings::DeleteOutcome::Deleted {
+                self.core.drawings.select(Some(index));
+                if self.core.drawings.delete_selected(false) == drawings::DeleteOutcome::Deleted {
                     // The instance dies with its drawing, immediately — not
                     // on the next closed bar, which a quiet tape may never
                     // bring.
-                    chrome.strategies.pane_mut(self.id).remove_for_drawing(id);
+                    chrome
+                        .strategies
+                        .pane_mut(self.core.id)
+                        .remove_for_drawing(id);
                 }
             }
             PaneMenuIntent::StrategyAdd(id) => {
-                if self.drawings.index_of(id).is_some() {
-                    chrome.strategies.pane_mut(self.id).request_popup(id);
+                if self.core.drawings.index_of(id).is_some() {
+                    chrome.strategies.pane_mut(self.core.id).request_popup(id);
                 }
             }
             // The drawing went without its strategy being swept yet: the
@@ -1105,33 +985,43 @@ impl ChartPane {
             PaneMenuIntent::StrategyDisarm(id)
             | PaneMenuIntent::StrategyRearm(id)
             | PaneMenuIntent::StrategyRemove(id)
-                if self.drawings.index_of(id).is_none() => {}
-            PaneMenuIntent::StrategyDisarm(id) => chrome.strategies.pane_mut(self.id).disarm(id),
+                if self.core.drawings.index_of(id).is_none() => {}
+            PaneMenuIntent::StrategyDisarm(id) => {
+                chrome.strategies.pane_mut(self.core.id).disarm(id)
+            }
             PaneMenuIntent::StrategyRearm(id) => {
                 let series = self.series_read();
-                (chrome.strategies.pane_mut(self.id)).rearm(id, |depth| series.warmup_bars(depth));
+                (chrome.strategies.pane_mut(self.core.id))
+                    .rearm(id, |depth| series.warmup_bars(depth));
             }
             PaneMenuIntent::StrategyRemove(id) => {
-                chrome.strategies.pane_mut(self.id).remove_for_drawing(id);
+                chrome
+                    .strategies
+                    .pane_mut(self.core.id)
+                    .remove_for_drawing(id);
             }
             PaneMenuIntent::ObjectsAsk(action) => {
                 use quantick_chart_interaction::pane::ObjectAction;
                 let mut ask = crate::surfaces::drawing_chrome::DrawingChromeAsk::default();
                 match action {
-                    ObjectAction::Select(id) => ask.manager_select = self.drawings.index_of(id),
+                    ObjectAction::Select(id) => {
+                        ask.manager_select = self.core.drawings.index_of(id)
+                    }
                     ObjectAction::ToggleHidden(id) => {
-                        ask.manager_toggle_hidden = self.drawings.index_of(id)
+                        ask.manager_toggle_hidden = self.core.drawings.index_of(id)
                     }
                     ObjectAction::ToggleLocked(id) => {
-                        ask.manager_toggle_locked = self.drawings.index_of(id)
+                        ask.manager_toggle_locked = self.core.drawings.index_of(id)
                     }
                     ObjectAction::BringToFront(id) => {
-                        ask.manager_bring_to_front = self.drawings.index_of(id)
+                        ask.manager_bring_to_front = self.core.drawings.index_of(id)
                     }
-                    ObjectAction::Delete(id) => ask.manager_delete = self.drawings.index_of(id),
+                    ObjectAction::Delete(id) => {
+                        ask.manager_delete = self.core.drawings.index_of(id)
+                    }
                     ObjectAction::DeleteAll => ask.delete_all = true,
                 }
-                chrome.drawing_chrome.ask_from_menu(self.id, ask);
+                chrome.drawing_chrome.ask_from_menu(self.core.id, ask);
             }
         }
     }
@@ -1206,7 +1096,7 @@ impl ChartPane {
         let header =
             egui::Rect::from_x_y_ranges(area.left()..=right, area.top() - height..=area.top());
         let (mut intent, painted) = (None, &mut self.frame.header_controls);
-        let at = (CapsuleSide::Time, self.id);
+        let at = (CapsuleSide::Time, self.core.id);
         self.frame.capsules[0] =
             draw_docked_capsule(ui, &capsule, header, at, painted, &mut intent, model);
         intent
@@ -1272,19 +1162,19 @@ impl ChartPane {
             let glyph = |toggle| self.header_glyph(toggle, chrome.style, chrome.capabilities);
             let capsule = Some(Capsule::of(side, glyph, scale))
                 .filter(|capsule| parts.capsule && self.slots() > 0 && !capsule.is_empty());
-            let (chart, tz, link) = (&self.series.state, chrome.tz, chrome.link);
+            let (chart, tz, link) = (&self.core.series.state, chrome.tz, chrome.link);
             // How far the side's data reaches, and on the tape whether more is coming.
             let clock =
                 move || SideLabel::of(side, chart, tz, link).map_or_else(String::new, |l| l.text());
             let header = SideHeader {
                 which: side,
-                salt: self.id,
+                salt: self.core.id,
                 pad_left: parts.pad_left,
                 plate: parts.plate,
                 clock: &clock,
                 bars: parts.bars.then_some(BarsPart {
                     header: bars,
-                    selection: &mut self.spec,
+                    selection: &mut self.core.spec,
                     inputs: chrome.inputs,
                     rebuilding: chrome.rebuilding,
                 }),

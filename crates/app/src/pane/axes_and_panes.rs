@@ -226,6 +226,7 @@ pub(super) fn apply_scale(pane: &mut ChartPane, target: ScaleTarget, action: Sca
         ScaleTarget::Price => scale_action(&mut pane.price_view, action),
         ScaleTarget::Indicator(slot) => {
             if let Some(view) = pane
+                .core
                 .indicators
                 .view_mut(crate::indicator_worker::SlotId(slot))
             {
@@ -352,9 +353,9 @@ pub(super) fn handle_axis_gestures(
     // A lane strip exists only where a lane does, so this is flow-pane
     // only by construction — the tape is what draws the segment.
     if let Some(lane_strip) = lane_strip
-        && pane.orderflow.is_some()
+        && pane.core.orderflow.is_some()
     {
-        let id = egui::Id::new(("lane_time_nav", pane.id));
+        let id = egui::Id::new(("lane_time_nav", pane.core.id));
         time_strip(pane, ui, lane_strip, id, true);
     }
 
@@ -364,7 +365,7 @@ pub(super) fn handle_axis_gestures(
         ui,
         pane.interaction_id("price_nav"),
         areas.price_gutter,
-        &mut pane.model,
+        &mut pane.core.model,
         ScaleTarget::Price,
         ScaleView {
             view: &mut pane.price_view,
@@ -387,7 +388,7 @@ pub(super) fn handle_axis_gestures(
         let intents = super::menu_renderer::render(
             ui,
             &mut pane.context_menu,
-            &mut pane.model,
+            &mut pane.core.model,
             &entries,
             None,
         );
@@ -411,9 +412,10 @@ pub(super) fn handle_indicator_pane_gestures(
     // The same gesture, once per pane, over the gutter band beside it. Keyed by slot *and* pane
     // id: slots are allocated per pane, so a split's two charts can hold the same slot number
     // and a slot-only id would make one pane's axis answer for the other's.
-    let pane_id = pane.id;
+    let pane_id = pane.core.id;
     let mut pane_time_gesture = PaneGesture::default();
     for ((view, gutter), body) in pane
+        .core
         .indicators
         .visible_panes_mut()
         .zip(&areas.pane_gutters)
@@ -423,7 +425,7 @@ pub(super) fn handle_indicator_pane_gestures(
             ui,
             egui::Id::new(("pane_price_nav", pane_id, view.slot)),
             *gutter,
-            &mut pane.model,
+            &mut pane.core.model,
             ScaleTarget::Indicator(view.slot.0),
             ScaleView {
                 view: &mut view.scale,
@@ -438,7 +440,7 @@ pub(super) fn handle_indicator_pane_gestures(
                 ui,
                 egui::Id::new(("pane_pan", pane_id, view.slot)),
                 body.rect,
-                &mut pane.model,
+                &mut pane.core.model,
                 view.slot.0,
                 ScaleView {
                     view: &mut view.scale,
@@ -451,7 +453,7 @@ pub(super) fn handle_indicator_pane_gestures(
             if let Some(enabled) = crate::indicator_guide::menu(&response, view.mouse_vertical_line)
             {
                 let _ = update(
-                    &mut pane.model,
+                    &mut pane.core.model,
                     Intent::Indicator(IndicatorGesture::Guide {
                         slot: view.slot.0,
                         enabled,
@@ -483,13 +485,13 @@ pub(super) fn handle_indicator_pane_gestures(
             }
             if header.double_clicked() {
                 let _ = update(
-                    &mut pane.model,
+                    &mut pane.core.model,
                     Intent::Indicator(IndicatorGesture::Settings(view.slot.0)),
                 );
             }
         }
         for effect in update(
-            &mut pane.model,
+            &mut pane.core.model,
             Intent::Indicator(IndicatorGesture::Disclosure {
                 slot: view.slot.0,
                 clicked: disclosure.clicked(),
@@ -531,6 +533,7 @@ pub(super) fn handle_indicator_pane_gestures(
     // registered after both its panes.
     let plot = areas.chart;
     for (view, slot) in pane
+        .core
         .indicators
         .visible_panes_mut()
         .zip(&areas.indicator_panes)
@@ -542,7 +545,7 @@ pub(super) fn handle_indicator_pane_gestures(
             plot,
         ) {
             for effect in update(
-                &mut pane.model,
+                &mut pane.core.model,
                 Intent::Indicator(IndicatorGesture::Divider {
                     slot: view.slot.0,
                     reset,

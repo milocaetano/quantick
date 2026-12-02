@@ -5,11 +5,11 @@ use crate::worker_progress::{OsThreads, WorkerProgress};
 #[cfg(test)]
 use event_fixture::trade;
 pub(crate) use quantick_chart::indicator_session::{
-    IndicatorCommand, IndicatorSource, IndicatorWorker, LaneTransport, MAX_LANE_RUNGS, SlotId,
+    IndicatorCommand, IndicatorSource, IndicatorWorker, SlotId,
 };
 #[cfg(test)]
 pub(crate) use quantick_chart::indicator_session::{
-    IndicatorEvent, LaneProbe, LaneSample, WorkerCommand,
+    IndicatorEvent, LaneProbe, LaneSample, LaneTransport, MAX_LANE_RUNGS, WorkerCommand,
 };
 #[cfg(test)]
 use quantick_engine::Bar;

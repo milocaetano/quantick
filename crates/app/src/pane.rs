@@ -32,7 +32,6 @@ mod frame;
 mod frame_layout;
 mod frame_stages;
 mod gesture_input;
-mod history_worker;
 pub(crate) mod lane_rail;
 mod layers;
 mod render_registry;
@@ -53,7 +52,6 @@ pub(crate) mod strategies;
 pub use context_menu::PaneContextMenu;
 pub use footprint::PaneFootprint;
 pub use frame::PaneFrame;
-pub use quantick_drawings::gesture::PaneGestures;
 
 pub(crate) use canvas_split::split_pane_layout_strip;
 /// The canvas split and the shared-mark contract keep their public paths
@@ -65,9 +63,9 @@ pub use canvas_split::{
 pub(crate) use orderflow_read::visit_orderflow_panes;
 pub(crate) use pointer_hit::PaneHitTest;
 pub(crate) use pointer_hit::{ControlDrawingHit, ControlPointerHit};
+pub(crate) use quantick_drawings::gesture::SharedSource;
 use quantick_drawings::gesture::{self, SharedPointer};
 pub use quantick_drawings::gesture::{PaneIndex, SharedEdit, SharedInteraction, SharedPick};
-pub(crate) use quantick_drawings::gesture::{SharedMarksMut, SharedSource};
 
 // The pane's own vocabulary, one leaf per question: the pane itself in
 // `chart_pane`, what surrounds its plot area in `chrome`, the pointer's grip
@@ -106,10 +104,3 @@ use crate::pointer_compass::PointerCompass;
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-#[path = "pane/tests/lane_transport_tests.rs"]
-mod lane_transport_tests;
-#[cfg(test)]
-#[path = "pane/tests/renko_tests.rs"]
-mod renko_tests;

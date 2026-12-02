@@ -3,8 +3,8 @@
 use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
 
-use crate::indicator_worker::LaneTransport;
-use crate::state::BarSpec;
+use quantick_chart::indicator_session::LaneTransport;
+use quantick_chart::state::BarSpec;
 
 use super::*;
 
@@ -194,7 +194,7 @@ impl SliceLane {
 fn the_chunked_tape_sends_the_worker_what_the_slice_sent() {
     use quantick_engine::trade_tape::CHUNK_TRADES;
     for spec in [BarSpec::Tick(50), BarSpec::Time(86_400_000)] {
-        let mut state = crate::state::ChartState::new(spec);
+        let mut state = quantick_chart::state::ChartState::new(spec);
         let mut contiguous: Vec<Trade> = Vec::new();
         let mut lane = LaneTransport::default();
         let mut oracle = SliceLane::default();
@@ -235,7 +235,9 @@ fn the_chunked_tape_sends_the_worker_what_the_slice_sent() {
             }
             let want = oracle.command(state.partial().cloned(), &contiguous);
             match lane.command(state.partial().cloned().map(Into::into), state.trades()) {
-                crate::indicator_worker::IndicatorCommand::PartialUpdated { run, .. } => {
+                quantick_chart::indicator_session::IndicatorCommand::PartialUpdated {
+                    run, ..
+                } => {
                     assert!(
                         run.len() == want.len()
                             && run.iter().zip(&want).all(|(actual, expected)| {

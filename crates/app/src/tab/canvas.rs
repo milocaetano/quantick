@@ -395,8 +395,8 @@ impl Tab {
         self.tape_mut().observe_market(feed);
         let spoken = self.connection.spoken_link(now_ms);
         let (view, state) = (
-            self.flow_pane.orderflow.as_mut(),
-            &self.flow_pane.series.state,
+            self.flow_pane.core.orderflow.as_mut(),
+            &self.flow_pane.core.series.state,
         );
         view.expect("the flow pane keeps a tape")
             .hold_tape_window(spoken, state);
@@ -593,17 +593,17 @@ impl Tab {
                 crate::loading::slot_width(ui, slot) + quantick_chart::pane_header::GROUP_GAP_PX
             });
         let pane = &mut self.time_panes[slot];
-        let snapshot = quantick_ui_model::pane_header::Snapshot::time(pane.spec.spec());
+        let snapshot = quantick_ui_model::pane_header::Snapshot::time(pane.core.spec.spec());
         surfaces.pane_header.update_scoped(
-            pane.id,
+            pane.core.id,
             quantick_ui_model::pane_header::Intent::Refresh(snapshot),
         );
-        let (model, _) = surfaces.pane_header.scoped(pane.id);
+        let (model, _) = surfaces.pane_header.scoped(pane.core.id);
         let header = model.header.as_ref().expect("refreshed header");
-        let spec = &mut pane.spec;
+        let spec = &mut pane.core.spec;
         pane.frame.header_controls.clear();
-        let indicators = crate::time_header::draw(ui, strip, pane.id, reserve_px, |ui| {
-            crate::pane_header::bars_control(ui, header, pane.id, spec, bar_inputs, rebuilding)
+        let indicators = crate::time_header::draw(ui, strip, pane.core.id, reserve_px, |ui| {
+            crate::pane_header::bars_control(ui, header, pane.core.id, spec, bar_inputs, rebuilding)
         });
         if let Some(job_slot) = &job_slot {
             let right = strip.shrink2(crate::pane_header::CONTENT_PADDING).right()

@@ -49,16 +49,16 @@ impl AnnotatedPane for ChartPane {
         ChartPane::layout_id(self).map(|id| id.0)
     }
     fn pagination_revision(&self) -> u64 {
-        ChartPane::pagination_revision(self)
+        self.core.pagination_revision()
     }
     fn slots(&self) -> usize {
-        ChartPane::slots(self)
+        self.core.slots()
     }
     fn slot_at_time(&self, time_ms: i64) -> Option<usize> {
-        ChartPane::slot_at_time(self, time_ms)
+        self.core.slot_at_time(time_ms)
     }
     fn slot_open_time(&self, slot: usize) -> Option<i64> {
-        ChartPane::slot_open_time(self, slot)
+        self.core.slot_open_time(slot)
     }
     fn anchor_time(&self, bar: f32) -> Option<i64> {
         self.series_read().anchor_time(bar)
@@ -70,9 +70,10 @@ impl AnnotatedPane for ChartPane {
         &self.drawings
     }
     fn drawings_mut(&mut self) -> &mut Drawings {
-        self.drawings
-            .set_text_spacing(self.model.viewport.px_per_bar());
-        &mut self.drawings
+        let core = &mut self.core;
+        core.drawings
+            .set_text_spacing(core.model.viewport.px_per_bar());
+        &mut core.drawings
     }
     /// The tab sweeps what rode a removed drawing on this same frame
     /// ([`crate::tab::Tab::apply_strategy_cleanup`]); a pane holds none.

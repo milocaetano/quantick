@@ -268,9 +268,10 @@ impl DrawingAccess<'_> {
     }
     pub(super) fn drawings_mut(&mut self) -> &mut drawings::Drawings {
         let pane = self.pane_mut();
-        pane.drawings
-            .set_text_spacing(pane.model.viewport.px_per_bar());
-        &mut pane.drawings
+        pane.core
+            .drawings
+            .set_text_spacing(pane.core.model.viewport.px_per_bar());
+        &mut pane.core.drawings
     }
     pub(super) fn remove_strategy(&mut self, id: drawings::DrawingId) {
         let tab = self.tab_mut();

@@ -31,6 +31,7 @@ pub mod manage_workspaces;
 pub mod market;
 mod native;
 mod paging;
+pub mod pane_core;
 pub mod paper;
 pub mod prompt;
 pub mod script_draft;

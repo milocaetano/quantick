@@ -82,8 +82,8 @@ fn settle_marks(pane: &mut ChartPane) {
 
 /// A pane's side of the market store (see `quantick_drawings::PaneMarks`).
 fn marks_of(pane: &mut ChartPane) -> PaneMarks<'_, BarConfiguration> {
-    let now = *pane.series.state.spec();
-    let (drawings, layout) = (&mut pane.drawings, &mut pane.layout);
+    let now = *pane.core.series.state.spec();
+    let (drawings, layout) = (&mut pane.core.drawings, &mut pane.layout);
     let rule = BarConfiguration::to_config_string;
     PaneMarks {
         drawings,

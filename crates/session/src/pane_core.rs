@@ -1,0 +1,593 @@
+//! The headless half of a chart pane: its series, the history recut behind
+//! it, the indicator worker and the columns it answers with, the forming
+//! bar's lane, the pan/zoom model, the bar rule and the drawings anchored to
+//! the bars. The window's pane wraps this with what it draws and measures.
+//!
+//! Two series compose one slot space — the venue prefix first, then the bars
+//! the engine cut from prints — and every lookup is written once against that
+//! composition, in `quantick_chart::pane_series`, so the drawings, the
+//! indicators and the control plane read the same slot for the same instant.
+
+mod history_worker;
+
+use quantick_backpressure::worker::WorkerThreads;
+use quantick_chart::indicator_session::{
+    IndicatorCommand, IndicatorSource, IndicatorWorker, LaneTransport, MAX_LANE_RUNGS, SlotId,
+};
+use quantick_chart::indicator_views::IndicatorViews;
+use quantick_chart::pane_series::PaneSeriesRead;
+use quantick_chart::state::{BarConfiguration, ChartState, SpecSelector};
+use quantick_chart_interaction::pane::Model;
+use quantick_chart_interaction::pane_history::PrefixInstallEffect;
+use quantick_drawings::DrawingTool;
+use quantick_drawings::gesture::{DrawingProjection, PaneGestures, PaneMarksMut, SharedMarksMut};
+use quantick_engine::{Bar, Trade};
+use quantick_indicators::FootprintBar;
+use rust_decimal::Decimal;
+
+use crate::series::{PaneSeries, SeriesEffect};
+pub use history_worker::HistoryWorker;
+
+/// The marks of one pane and their undo history.
+pub type Drawings = quantick_drawings::Drawings<DrawingTool>;
+
+/// What the series tells the order-flow view beside it. A time pane has
+/// none; a flow pane's view hears every print and every grid change.
+pub trait PaneFlow {
+    fn record_trade(&mut self, trade: &Trade);
+    fn observe_tape_price_grid(&mut self, step: Decimal, reference_price: Option<Decimal>);
+    fn reset_flow_executions(&mut self);
+}
+
+/// A view that hears nothing: what a test pane carries.
+impl PaneFlow for () {
+    fn record_trade(&mut self, _: &Trade) {}
+    fn observe_tape_price_grid(&mut self, _: Decimal, _: Option<Decimal>) {}
+    fn reset_flow_executions(&mut self) {}
+}
+
+/// Pixels of lane the ladder spends one rung on.
+///
+/// A rung is a full evaluation of every hosted indicator, so this is the knob
+/// that trades cost against smoothness. Six pixels draws a curve that reads as
+/// continuous at the sizes the lane is ever given, and keeps a wide lane well
+/// under [`MAX_LANE_RUNGS`].
+pub const LANE_RUNG_PX: f32 = 6.0;
+
+/// How many rungs a lane this wide is worth sampling at.
+///
+/// Zero for a chart with no lane — the signal that no ladder is walked at all.
+pub fn lane_rungs(lane_width_px: f32) -> usize {
+    if !lane_width_px.is_finite() || lane_width_px <= 0.0 {
+        return 0;
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let rungs = (lane_width_px / LANE_RUNG_PX) as usize;
+    rungs.clamp(1, MAX_LANE_RUNGS)
+}
+
+/// One pane's headless state. `T` runs the history recut; `F` is the
+/// order-flow view a flow pane carries.
+pub struct PaneCore<T: WorkerThreads, F> {
+    /// Namespaces this pane's interaction ids. Ids are the one piece of
+    /// gesture state the UI keeps on our behalf, so two panes sharing an id
+    /// would share a drag.
+    pub id: u64,
+    /// The engine's bars and the venue prefix in front of them, composed where they are read
+    /// ([`Self::slots`], [`Self::closed_bar`], the rebuild payload, the draw).
+    pub series: PaneSeries,
+    pub history_worker: HistoryWorker<T>,
+    /// The tape, and everything read off it: the live lane, the heatmap, the bubbles, the live
+    /// strip. `None` is what makes a time pane a time pane: §11 keeps the flow layers on the flow
+    /// pane, and a pane that never draws them has no business running a book worker thread.
+    pub orderflow: Option<F>,
+    /// Background thread owning the `IndicatorHost`; the UI only sends
+    /// commands and applies the delta events back.
+    pub indicator_worker: IndicatorWorker,
+    /// The UI's copy of every indicator's plot columns.
+    pub indicators: IndicatorViews,
+    /// The bar rule this pane is on, and the parameter every other kind is
+    /// holding for the trader — see [`SpecSelector`].
+    pub spec: SpecSelector,
+    // Pan/zoom navigation over the bar series. It owns the history pane only:
+    // the live lane is a band of screen to its right that answers to nothing
+    // it does.
+    pub model: Model,
+    // How many rungs the lane was wide enough for at the last draw, so how finely the next publish
+    // samples the forming bar across it. `0` with no lane: the worker walks no ladder and the panes
+    // draw nothing on the tape.
+    pub lane: LaneTransport,
+    /// User drawings live entirely in the overlay layer, never in market
+    /// state, so chart/backtest/bot determinism stays untouched.
+    pub drawings: Drawings,
+    /// A drawing gesture in flight — see [`PaneGestures`].
+    pub gestures: PaneGestures,
+}
+
+impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
+    /// A pane on `spec`, its indicators on `indicator_worker`, its marks in
+    /// `drawings`; `orderflow` makes it a flow pane.
+    pub fn new(
+        id: u64,
+        spec: BarConfiguration,
+        orderflow: Option<F>,
+        indicator_worker: IndicatorWorker,
+        drawings: Drawings,
+    ) -> Self {
+        let model = Model {
+            selection: drawings.selection_handle(),
+            ..Default::default()
+        };
+        Self {
+            id,
+            series: PaneSeries::new(ChartState::new(spec)),
+            history_worker: HistoryWorker::default(),
+            orderflow,
+            indicator_worker,
+            indicators: IndicatorViews::new(),
+            // Defaults for every kind, with the initial spec's parameter applied.
+            spec: SpecSelector::new(spec),
+            model,
+            lane: LaneTransport::default(),
+            drawings,
+            gestures: PaneGestures::default(),
+        }
+    }
+
+    pub fn series_read(&self) -> PaneSeriesRead<'_> {
+        self.series.read(&self.spec)
+    }
+
+    pub fn drawing_projection(&self) -> DrawingProjection<'_> {
+        DrawingProjection {
+            series: self.series_read(),
+            viewport: &self.model.viewport,
+            indicators: &self.indicators,
+        }
+    }
+
+    /// This pane's store beside the projection an edit from another pane
+    /// resolves through — see [`SharedMarksMut`].
+    pub fn shared_marks_mut(&mut self) -> SharedMarksMut<'_> {
+        SharedMarksMut {
+            projection: DrawingProjection {
+                series: self.series.read(&self.spec),
+                viewport: &self.model.viewport,
+                indicators: &self.indicators,
+            },
+            drawings: &mut self.drawings,
+        }
+    }
+
+    /// This pane's store and its gesture's copy of the anchors, beside the
+    /// series they anchor to — see [`PaneMarksMut`].
+    pub fn marks_mut(&mut self) -> PaneMarksMut<'_> {
+        PaneMarksMut {
+            drawings: &mut self.drawings,
+            gestures: &mut self.gestures,
+            series: self.series.read(&self.spec),
+        }
+    }
+
+    /// Put this pane on `spec` outright, selectors included. Startup-scoped: the caller is a
+    /// workspace restoring the bar rule this pane was last read on, into a pane that has not drawn
+    /// a frame yet; a live change goes through [`SpecSelector::pending`] so the frame carrying it
+    /// paints the loading overlay before the rebuild replays the tape.
+    ///
+    /// The selectors move with the spec because the header's bars menu reads them: setting the state alone
+    /// would restore a chart whose own controls disagreed with it, and the first touch of the
+    /// parameter would snap it back to a rule the trader never chose.
+    pub fn set_spec(&mut self, spec: impl Into<BarConfiguration>) {
+        let spec = spec.into();
+        let changed = self.series.state.spec() != &spec;
+        self.spec.set(spec);
+        self.series.state.set_spec(spec);
+        if changed {
+            self.bump_pagination_revision();
+        }
+    }
+
+    /// Re-cut every retained print from the retained deal-counter readings.
+    pub fn rebuild_bars(&mut self) {
+        self.series.state.rebuild_bars();
+        self.bump_pagination_revision();
+    }
+
+    /// Revision protecting the closed-bar prefix exposed through paginated
+    /// chart-window reads. Live appends do not advance it; rewrites do.
+    #[must_use]
+    pub fn pagination_revision(&self) -> u64 {
+        self.model.history.revision()
+    }
+
+    pub fn bump_pagination_revision(&mut self) {
+        self.model.history.changed();
+    }
+
+    // The slot reads, each one line onto the composed series that owns its
+    // rule and its documentation: `quantick_chart::pane_series::PaneSeriesRead`.
+    pub fn slots(&self) -> usize {
+        self.series_read().slots()
+    }
+    pub fn closed_slots(&self) -> usize {
+        self.series_read().closed_slots()
+    }
+    pub fn seam_slot(&self) -> usize {
+        self.series_read().seam_slot()
+    }
+    pub fn partial_bucket_slot(&self) -> Option<usize> {
+        self.series_read().partial_bucket_slot()
+    }
+    pub fn closed_bar(&self, slot: usize) -> Option<&Bar> {
+        self.series_read().closed_bar(slot)
+    }
+    pub fn slot_open_time(&self, slot: usize) -> Option<i64> {
+        self.series_read().slot_open_time(slot)
+    }
+    pub fn slot_at_time(&self, ms: i64) -> Option<usize> {
+        self.series_read().slot_at_time(ms)
+    }
+    pub fn covering_slot_at_time(&self, ms: i64) -> Option<usize> {
+        self.series_read().covering_slot_at_time(ms)
+    }
+    pub fn covered_window(&self) -> Option<(i64, i64)> {
+        self.series_read().covered_window()
+    }
+    pub fn right_edge_time(&self) -> Option<i64> {
+        self.series_read().right_edge_time(&self.model.viewport)
+    }
+
+    /// Reserve a slot and ask the worker to instantiate `source` behind it.
+    pub fn add_indicator(&mut self, source: IndicatorSource) -> SlotId {
+        let slot = self.indicators.allocate_slot(source.kind_id());
+        self.indicator_worker
+            .send(IndicatorCommand::Add { slot, source });
+        slot
+    }
+
+    /// Ask the worker to replay the chart's bars from scratch — the one
+    /// command behind spec switches, prepended history and source resets, so
+    /// indicators inherit correct behavior for every rebuild path.
+    pub fn send_indicator_rebuild(&mut self) {
+        if let Some(owner) = self.orderflow.as_mut() {
+            owner.reset_flow_executions();
+        }
+        self.replay_indicators();
+    }
+
+    /// Replay the bars into the indicators alone: a ladder refold's need.
+    fn replay_indicators(&mut self) {
+        self.lane.reset();
+        self.indicator_worker.send(IndicatorCommand::Rebuild(
+            self.series_read().closed_footprint_bars(),
+            self.series_read().partial_footprint_bar(),
+        ));
+        self.publish_partial();
+    }
+
+    /// Apply what [`PaneSeries::install_venue_prefix`] decided to
+    /// the view; whether the prefix or the seam lead changed.
+    pub fn install_venue_history(
+        &mut self,
+        bars: Vec<Bar>,
+        lead: Option<Bar>,
+        covers_seam: bool,
+        seam: Option<crate::SeamTrace>,
+    ) -> bool {
+        let (history, id) = (&mut self.model.history, self.id);
+        let install = self
+            .series
+            .install_venue_prefix(history, id, bars, lead, covers_seam, seam);
+        self.apply_series_effects(install.effects);
+        install.changed
+    }
+
+    /// Carry out what the pane's series decided, in order.
+    pub fn apply_series_effects(&mut self, effects: impl IntoIterator<Item = SeriesEffect>) {
+        use PrefixInstallEffect::{
+            RebuildIndicators, ShiftDrawings, ShiftIndicatorRows, ShiftViewport,
+        };
+        for effect in effects {
+            match effect {
+                SeriesEffect::Prefix(ShiftViewport(delta)) => {
+                    self.model.viewport.shift_right_edge(delta)
+                }
+                SeriesEffect::Prefix(ShiftDrawings(delta)) => self.marks_mut().shift_bars(delta),
+                SeriesEffect::Prefix(ShiftIndicatorRows(added)) => {
+                    self.indicators.shift_rows(added)
+                }
+                SeriesEffect::Prefix(RebuildIndicators) => self.send_indicator_rebuild(),
+                SeriesEffect::ReanchorViewport { slot, offset } => {
+                    self.model.viewport.reanchor_history(slot, offset)
+                }
+                SeriesEffect::ReanchorDrawings(old_slots) => self.reanchor_drawings(old_slots),
+                SeriesEffect::BackfillIndicators(slots) => {
+                    self.lane.reset();
+                    let mut history = self.series_read().closed_footprint_bars();
+                    history.truncate(slots);
+                    self.indicator_worker
+                        .send(IndicatorCommand::Backfilled(history));
+                }
+                SeriesEffect::PublishPartial => self.publish_partial(),
+                SeriesEffect::PublishTapePriceStep => self.publish_tape_price_step(),
+                SeriesEffect::ReplayIndicators => self.replay_indicators(),
+            }
+        }
+    }
+
+    /// Apply the indicator worker's deltas, before the draw reads columns.
+    pub fn apply_indicator_events(&mut self) {
+        self.drain_indicator_events();
+        let worker = &mut self.indicator_worker;
+        let rebuild = self
+            .series
+            .indicator_row_drift(self.id, &mut self.indicators, |views| {
+                let counts = worker.progress().counts;
+                let idle = counts.queued + counts.inflight + counts.parked + counts.deferred == 0;
+                if idle {
+                    worker
+                        .drain_events()
+                        .into_iter()
+                        .for_each(|event| views.apply(event));
+                }
+                idle
+            });
+        self.apply_series_effects(rebuild);
+    }
+
+    fn drain_indicator_events(&mut self) {
+        for event in self.indicator_worker.drain_events() {
+            self.indicators.apply(event);
+        }
+    }
+
+    /// Hand the tape's own price grid — and the magnitude it prints at — to
+    /// the order-flow engine, which sizes the capture bucket, and through it
+    /// the footprint ladder's rows and the volume profile folded from them.
+    ///
+    /// Called after every ingest because the answer can only arrive after
+    /// prints have. The view sends a command only when the answer changes, and
+    /// a running GCD changes it a handful of times per session at most.
+    fn publish_tape_price_step(&mut self) {
+        // The engine first: a time pane has none, `panes_mut` fans every print
+        // to it too, and a tuple scrutinee would read the grid before finding
+        // that out — paying a read per print on a pane that can never use it.
+        let Some(orderflow) = self.orderflow.as_mut() else {
+            return;
+        };
+        if let Some(step) = self.series.state.tape_price_step() {
+            orderflow.observe_tape_price_grid(step, self.series.state.tape_reference_price());
+        }
+    }
+
+    /// Take a backfill batch into the series and hand the indicators the bars
+    /// it produced.
+    pub fn ingest_backfill(&mut self, trades: &[Trade]) {
+        let effects = self.series.ingest_backfill(&mut self.model.history, trades);
+        self.apply_series_effects(effects);
+    }
+
+    /// Prepend older trades, keeping the view and the marks on the bars they
+    /// were on, and return how many net bars the trades added.
+    pub fn prepend_history(&mut self, trades: &[Trade]) -> usize {
+        let (history, viewport) = (&mut self.model.history, &self.model.viewport);
+        let (added, effects) = self
+            .series
+            .prepend_history(history, viewport, &self.spec, trades);
+        self.apply_series_effects(effects);
+        added
+    }
+
+    /// Queue a large recut without replacing the readable chart.
+    pub fn receive_history(&mut self, trades: std::sync::Arc<Vec<Trade>>, defer: bool) -> bool {
+        if defer {
+            self.history_worker.enqueue(trades);
+            true
+        } else {
+            self.prepend_history(&trades);
+            false
+        }
+    }
+
+    pub fn history_pending(&self) -> bool {
+        self.history_worker.pending()
+    }
+
+    pub fn history_failed(&self) -> bool {
+        self.history_worker.failed()
+    }
+    pub fn retry_history(&mut self) -> bool {
+        self.history_worker.retry()
+    }
+
+    /// Hold this pane's rebuild while a history run pages; release to
+    /// rebuild once with everything it brought.
+    pub fn hold_history(&mut self, held: bool) {
+        self.history_worker.hold(held);
+    }
+
+    /// Pages this pane accepted and has not published yet.
+    pub fn unpublished_history(&self) -> Vec<std::sync::Arc<Vec<Trade>>> {
+        self.history_worker.unpublished_pages()
+    }
+
+    /// Install a complete recut and catch up the live tail before moving anchors.
+    pub fn prepare_history(&mut self) -> bool {
+        self.history_worker.poll(&self.series.state)
+    }
+
+    pub fn install_history(&mut self) -> bool {
+        let Some(candidate) = self.history_worker.take_ready(&self.series.state) else {
+            return false;
+        };
+        let (history, viewport) = (&mut self.model.history, &self.model.viewport);
+        let (old, effects) = self
+            .series
+            .install_recut(history, viewport, &self.spec, candidate);
+        self.apply_series_effects(effects);
+        self.history_worker.retire(old);
+        true
+    }
+
+    /// See [`PaneMarksMut::reanchor`].
+    pub fn reanchor_drawings(&mut self, old_slots: usize) {
+        self.marks_mut().reanchor(old_slots);
+    }
+
+    /// Ask for a re-anchor once there are bars, for drawings adopted onto an
+    /// empty series — the layout seeding a pane before its first print.
+    /// Asking now would mark every anchor off a series that does not exist.
+    pub fn defer_reanchor(&mut self) {
+        self.model.history.defer_reanchor(0);
+    }
+
+    pub fn settle_pending_reanchor(&mut self) {
+        let settled = self
+            .series
+            .settle_reanchor(&mut self.model.history, &self.spec);
+        self.apply_series_effects(settled);
+    }
+
+    /// Rewrite the market instants behind the selected object's anchors after
+    /// a move that changed their bar positions (drag or keyboard nudge).
+    ///
+    /// Without this the mark moves on this chart and its shared twin stays
+    /// where it was: market time is what the other panes read, so a move that
+    /// does not update it has moved only half the object.
+    pub fn retime_selected(&mut self) {
+        let projection = DrawingProjection {
+            series: self.series.read(&self.spec),
+            viewport: &self.model.viewport,
+            indicators: &self.indicators,
+        };
+        projection.retime_selected(&mut self.drawings);
+    }
+
+    /// Throw away this pane's bars, keeping the spec its own selectors ask
+    /// for and the marks the trader drew.
+    ///
+    /// Called when the market underneath changes — a feed switch, a source
+    /// reset — because a bar index means nothing across two streams. The
+    /// drawings survive it: their anchors carry market time, so they are
+    /// re-expressed against the refilled series rather than discarded
+    /// ([`Self::settle_pending_reanchor`]). The re-anchor waits for bars to
+    /// exist, because an empty series can answer nothing. The window's pane
+    /// wraps this to drop its framing too.
+    pub fn reset_series(&mut self) {
+        self.reset_series_with(false);
+    }
+
+    /// Reset the tape while optionally retaining deal-counter readings for a
+    /// rebuild of the same market.
+    pub fn reset_series_with(&mut self, keep_readings: bool) {
+        self.history_worker.cancel();
+        if let Some(owner) = self.orderflow.as_mut() {
+            owner.reset_flow_executions();
+        }
+        self.series
+            .reset(&mut self.model.history, &self.spec, keep_readings);
+        self.lane.reset();
+        self.publish_partial();
+        self.model.reset_series_view();
+    }
+
+    /// Fill a pane opened mid-session from the trades another pane of the same
+    /// market already holds, keeping the backfill/live boundary where it was:
+    /// a trade that was streamed live must not become "history" just because
+    /// this view was opened late.
+    pub fn seed_from(
+        &mut self,
+        trades: &quantick_engine::trade_tape::TradeTape,
+        backfill_count: usize,
+        deal_samples: &[quantick_engine::DealSample],
+    ) {
+        let history = &mut self.model.history;
+        let effects = self
+            .series
+            .seed_from(history, trades, backfill_count, deal_samples);
+        self.apply_series_effects(effects);
+    }
+
+    /// Take one live trade into the series, the tape and the indicators.
+    ///
+    /// The forming bar is *not* published here: it changes with every print
+    /// and only its latest value is ever used, so the caller sends one
+    /// [`Self::publish_partial`] at the end of the drain instead. A 500-print
+    /// batch was 500 bar clones down the channel for the worker to collapse
+    /// back into one. Closed bars stay per trade — each is a distinct event
+    /// the indicators have to see.
+    ///
+    /// `alarm_tag` rides each close to the indicators and back on the
+    /// alarms it raises, naming the market and the bars it closed on.
+    ///
+    /// `closed_observer` hears each bar the print closed, with its footprint,
+    /// at its *composed* slot (venue history prefix + live bars) — the space
+    /// the drawings' anchors live in, which is why the tab queues strategy closes from it.
+    pub fn ingest_live_trade_observed(
+        &mut self,
+        trade: &Trade,
+        alarm_tag: u64,
+        closed_observer: &mut dyn FnMut(&Self, &FootprintBar, usize),
+    ) {
+        if let Some(orderflow) = self.orderflow.as_mut() {
+            orderflow.record_trade(trade);
+        }
+        let ingest = self.series.ingest_live(trade);
+        self.publish_tape_price_step();
+        self.apply_series_effects(ingest.backfilled.map(SeriesEffect::BackfillIndicators));
+        for index in ingest.closed {
+            let closed = self.series_read().footprint_bar(index);
+            closed_observer(self, &closed, self.series.history_prefix.len() + index);
+            self.lane.reset();
+            self.indicator_worker
+                .send(IndicatorCommand::BarClosed(closed, alarm_tag));
+        }
+    }
+
+    /// Hand the indicators the forming bar as it stands now.
+    ///
+    /// Sent once per drain that took in live trades — see
+    /// [`Self::ingest_live_trade_observed`] for why it is not sent per trade.
+    pub fn publish_partial(&mut self) {
+        let command = self.partial_command();
+        self.indicator_worker.send(command);
+    }
+
+    /// Publish only the forming run's unsent suffix; the worker retains it.
+    /// Rebuilds and lane enable cold-seed the current run once.
+    fn partial_command(&mut self) -> IndicatorCommand {
+        let partial = self.series_read().partial_footprint_bar();
+        self.lane.command(partial, self.series.state.trades())
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
+    /// [`Self::ingest_live_trade_observed`], with nobody listening.
+    pub fn ingest_live_trade(&mut self, trade: &Trade) {
+        self.ingest_live_trade_observed(trade, 0, &mut |_, _, _| {});
+    }
+
+    /// Put `bars` in front of the trade-derived series, or take the prefix
+    /// away when they are empty.
+    ///
+    /// Everything anchored to a bar index moves with the change, exactly as a
+    /// trade-history prepend moves it: the viewport keeps its right edge, the
+    /// drawings keep their bars, the indicator columns keep their candles
+    /// until the rebuild lands. Returns whether anything changed.
+    pub fn install_history_prefix(&mut self, bars: Vec<Bar>) -> bool {
+        self.install_venue_history(bars, None, false, None)
+    }
+
+    pub fn hold_history_publication(&mut self, held: bool) {
+        self.history_worker.held = held;
+    }
+
+    /// Make this pane's rebuild read as failed until a retry.
+    pub fn fail_history_publication(&mut self) {
+        self.history_worker.fail = true;
+    }
+}
+
+#[cfg(test)]
+mod tests;

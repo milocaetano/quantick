@@ -3344,9 +3344,12 @@ dependencies = [
 name = "quantick-session"
 version = "0.1.0"
 dependencies = [
+ "quantick-backpressure",
  "quantick-chart",
  "quantick-chart-interaction",
+ "quantick-drawings",
  "quantick-engine",
+ "quantick-indicators",
  "quantick-paper",
  "quantick-sources",
  "quantick-strategy",

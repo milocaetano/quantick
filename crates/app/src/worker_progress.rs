@@ -13,7 +13,7 @@ const IDLE_WAIT: Duration = Duration::from_millis(250);
 
 /// The window's worker threads: named OS threads and the monotonic clock
 /// their timings and progress read.
-pub(crate) struct OsThreads;
+pub struct OsThreads;
 impl WorkerThreads for OsThreads {
     fn try_start(
         name: &'static str,

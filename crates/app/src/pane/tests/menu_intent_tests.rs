@@ -276,25 +276,25 @@ fn intents_for_a_drawing_that_is_gone_do_nothing() {
 fn a_closing_menu_commits_the_rename_in_flight_and_only_a_changed_one() {
     let (mut pane, id) = pane_with_rectangle();
 
-    pane.model.menu.drawing = Some(id);
-    pane.model.menu.rename = "zone-1".to_owned();
+    pane.core.model.menu.drawing = Some(id);
+    pane.core.model.menu.rename = "zone-1".to_owned();
     assert!(
         pane.context_menu
-            .close(&mut pane.model, &pane.drawings)
+            .close(&mut pane.core.model, &pane.core.drawings)
             .is_empty(),
         "an untouched name asks for nothing"
     );
     assert!(
-        pane.model.menu.drawing.is_none(),
+        pane.core.model.menu.drawing.is_none(),
         "closing lets go of the drawing"
     );
 
-    pane.model.menu.drawing = Some(id);
-    pane.model.menu.rename = "vwap anchor".to_owned();
-    let commit = pane.context_menu.close(&mut pane.model, &pane.drawings);
+    pane.core.model.menu.drawing = Some(id);
+    pane.core.model.menu.rename = "vwap anchor".to_owned();
+    let commit = pane.context_menu.close(&mut pane.core.model, &pane.core.drawings);
     apply(&mut pane, commit.into_iter().collect());
     assert_eq!(
-        pane.drawings.items()[0].name.as_deref(),
+        pane.core.drawings.items()[0].name.as_deref(),
         Some("vwap anchor")
     );
 }
@@ -313,11 +313,11 @@ fn the_menus_delete_lets_go_of_the_drawing_and_its_half_typed_name() {
     ));
     apply(&mut pane, intents);
     assert!(pane.drawings.items().is_empty());
-    assert_eq!(pane.model.menu.drawing, None);
-    assert!(pane.model.menu.rename.is_empty());
+    assert_eq!(pane.core.model.menu.drawing, None);
+    assert!(pane.core.model.menu.rename.is_empty());
     assert!(
         pane.context_menu
-            .close(&mut pane.model, &pane.drawings)
+            .close(&mut pane.core.model, &pane.core.drawings)
             .is_empty()
     );
 }
