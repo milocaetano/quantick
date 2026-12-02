@@ -1,11 +1,9 @@
-//! The host a test runs workers on: plain threads, the monotonic clock, and
-//! a progress port reading it.
+//! The host a test runs workers on: plain threads and the monotonic clock,
+//! which its progress reads too.
 
-use super::WorkerThreads;
-use crate::progress::{ProgressClock, WorkerProgress};
-use std::sync::Arc;
+use super::{WorkerLife, WorkerThreads};
+use crate::progress::WorkerProgress;
 use std::sync::mpsc::{Receiver, RecvError, RecvTimeoutError};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// The window's idle wait: long enough that ordinary inter-frame packet
@@ -16,11 +14,14 @@ pub const IDLE_WAIT: Duration = Duration::from_millis(250);
 pub struct TestThreads;
 
 impl WorkerThreads for TestThreads {
-    fn start(name: &'static str, body: Box<dyn FnOnce() + Send>) -> JoinHandle<()> {
-        std::thread::Builder::new()
+    fn try_start(
+        name: &'static str,
+        body: Box<dyn FnOnce() + Send>,
+    ) -> std::io::Result<Box<dyn WorkerLife>> {
+        let thread = std::thread::Builder::new()
             .name(name.to_owned())
-            .spawn(body)
-            .expect("spawn a test worker thread")
+            .spawn(body)?;
+        Ok(Box::new(thread))
     }
 
     fn now() -> Instant {
@@ -36,15 +37,7 @@ impl WorkerThreads for TestThreads {
     }
 }
 
-/// Elapsed time since the worker started, as the window's clock reads it.
-struct Monotonic(Instant);
-impl ProgressClock for Monotonic {
-    fn now_ns(&self) -> Option<u64> {
-        self.0.elapsed().as_nanos().try_into().ok()
-    }
-}
-
-/// A worker's progress on the monotonic clock.
+/// A worker's progress on the test host's clock.
 pub fn monotonic() -> WorkerProgress {
-    WorkerProgress::with_clock(Arc::new(Monotonic(Instant::now())))
+    WorkerProgress::on::<TestThreads>()
 }

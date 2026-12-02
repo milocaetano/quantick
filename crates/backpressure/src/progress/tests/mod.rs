@@ -1,22 +1,13 @@
 use super::*;
 use crate::progress::test_support::*;
-use std::time::Instant;
 
 mod admission;
 mod ownership;
 mod protocol;
 
-/// The clock the window installs: elapsed time since the worker started.
-struct Monotonic(Instant);
-impl ProgressClock for Monotonic {
-    fn now_ns(&self) -> Option<u64> {
-        self.0.elapsed().as_nanos().try_into().ok()
-    }
-}
-
 /// A progress on the monotonic clock, as the window builds one.
 pub(crate) fn fresh() -> WorkerProgress {
-    WorkerProgress::with_clock(Arc::new(Monotonic(Instant::now())))
+    crate::worker::test_threads::monotonic()
 }
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;

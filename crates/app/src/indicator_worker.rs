@@ -22,7 +22,7 @@ pub(crate) mod event_fixture;
 /// Spawn the indicator thread.
 #[must_use]
 pub(crate) fn spawn() -> IndicatorWorker {
-    spawn_with_progress(crate::worker_progress::monotonic())
+    spawn_with_progress(WorkerProgress::on::<OsThreads>())
 }
 
 pub(crate) fn spawn_with_progress(progress: WorkerProgress) -> IndicatorWorker {

@@ -33,8 +33,8 @@ pub fn split_row(area: egui::Rect, widths: &[PaneWidth]) -> RowAreas {
 #[must_use]
 pub fn split_column(area: egui::Rect, heights: &[PaneWidth]) -> RowAreas {
     let band = |(from, to): Span| egui::Rect::from_x_y_ranges(area.x_range(), from..=to);
-    let split = quantick_workspace::canvas_layout::split::split_column;
-    carve(split(area.top(), area.height(), heights), band)
+    let spans = split::split_column(area.top(), area.height(), heights);
+    carve(spans, band)
 }
 
 fn carve(split: Split, band: impl Fn(Span) -> egui::Rect) -> RowAreas {

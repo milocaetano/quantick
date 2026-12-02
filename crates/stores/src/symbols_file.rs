@@ -173,7 +173,8 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    fn scratch(name: &str) -> PathBuf {
+    /// A per-thread scratch file for `name`, shared with `symbols_file_tests`.
+    pub(super) fn scratch(name: &str) -> PathBuf {
         crate::scratch::thread_dir("symbols").join(format!("{name}.toml"))
     }
 
