@@ -2,6 +2,7 @@
 use super::{Intent, RailControl, Tool, ToolRail, ToolboxDock};
 use crate::drawings::DrawingTool;
 use eframe::egui;
+#[cfg(any(feature = "drawing-harness", test))]
 use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
 pub(crate) trait ToolRailExt {
     #[cfg(test)]
