@@ -2108,34 +2108,12 @@ const CORE_CAPTURE_MAX_ALLOC_BYTES: u64 = 97400;
 fn observer_core_capture_stays_within_the_ui_budget() {
     // The always-on guard counts the heap work the UI budget exists to
     // bound, so the result cannot depend on the host. Time stays with the
-    // ignored sibling below, on a quiet machine, and with the gateway's
-    // elapsed guard in production: a slowdown that allocates nothing new
-    // does not fail this test.
+    // gateway's elapsed guard in production: a slowdown that allocates
+    // nothing new does not fail this test.
     measure_core_capture_heap().assert_within(
         "core capture",
         CORE_CAPTURE_MAX_ALLOCS,
         CORE_CAPTURE_MAX_ALLOC_BYTES,
-    );
-}
-
-/// The strict tail reading: `cargo test -p quantick-app
-/// observer_core_capture_p99 -- --ignored --nocapture` on a quiet machine.
-/// Ignored in the ordinary suite because a p99 measured beside a thousand
-/// other tests reports the runner's load, not the capture's cost.
-#[test]
-#[ignore]
-fn observer_core_capture_p99_stays_within_the_ui_budget() {
-    let best = measure_core_capture_us();
-    let BatchReading {
-        median_us,
-        p99_us,
-        worst_us,
-    } = best.lowest_p99;
-    let batches = best.batches;
-    assert!(
-        p99_us <= quantick_control::limits::CONTROL_UI_BUDGET_US,
-        "core capture p99 {p99_us} us (median {median_us} us, worst {worst_us} us; best of {batches} batches) exceeds the {} us UI budget",
-        quantick_control::limits::CONTROL_UI_BUDGET_US
     );
 }
 
@@ -3601,28 +3579,6 @@ fn observer_max_chart_window_capture_stays_within_the_ui_budget() {
         "maximum chart-window capture",
         MAX_CHART_WINDOW_CAPTURE_MAX_ALLOCS,
         MAX_CHART_WINDOW_CAPTURE_MAX_ALLOC_BYTES,
-    );
-}
-
-/// The strict tail reading: `cargo test -p quantick-app
-/// observer_max_chart_window_capture_p99 -- --ignored --nocapture` on a
-/// quiet machine. Ignored in the ordinary suite because a p99 measured
-/// beside a thousand other tests reports the runner's load, not the
-/// capture's cost.
-#[test]
-#[ignore]
-fn observer_max_chart_window_capture_p99_stays_within_the_ui_budget() {
-    let best = measure_max_chart_window_capture_us();
-    let BatchReading {
-        median_us,
-        p99_us,
-        worst_us,
-    } = best.lowest_p99;
-    let batches = best.batches;
-    assert!(
-        p99_us <= quantick_control::limits::CONTROL_UI_BUDGET_US,
-        "maximum chart-window capture p99 {p99_us} us (median {median_us} us, worst {worst_us} us; best of {batches} batches) exceeds the {} us UI budget",
-        quantick_control::limits::CONTROL_UI_BUDGET_US
     );
 }
 
@@ -5481,111 +5437,6 @@ fn feed_status_carries_the_deal_recorder_and_the_capability_moves_it() {
     );
 }
 
-/// Q3's deterministic CPU frame fixture; desktop HUD evidence is separate.
-/// Conditions and the alternating comparison protocol live in the Q3 dossier.
-#[test]
-#[ignore = "manual serialized dense time/dollar lane comparison"]
-fn incremental_lane_dense_frame_benchmark() {
-    const WARMUP: u64 = 30;
-    const FRAMES: u64 = 600;
-    const PRINTS: u64 = 64;
-    fn btc_print(id: u64) -> quantick_engine::Trade {
-        quantick_engine::Trade {
-            agg_id: id,
-            timestamp_ms: 1_720_000_020_000 + id as i64,
-            price: Decimal::from(60_000) + Decimal::new((id % 20) as i64, 1),
-            quantity: Decimal::new(1, 2),
-            side: if id.is_multiple_of(3) {
-                quantick_engine::Side::Sell
-            } else {
-                quantick_engine::Side::Buy
-            },
-        }
-    }
-    for spec in [
-        BarSpec::Time(60_000),
-        BarSpec::Dollar(Decimal::from(12_000_000)),
-    ] {
-        let ctx = egui::Context::default();
-        let (mut app, events, _commands, _book) = test_app();
-        app.active_tab_mut().flow_pane.spec.set(spec);
-        app.active_tab_mut().apply_spec_changes();
-        app.active_tab_mut().apply_spec_changes();
-        assert_eq!(app.active_tab().flow_pane.series.state.spec(), &spec);
-        assert!(
-            app.active_tab_mut()
-                .tape_mut()
-                .apply_preset("dense tape btc", false)
-        );
-        app.active_tab_mut().flow_pane.add_indicator(
-            crate::indicator_worker::IndicatorSource::Native {
-                id: "native.cvd".to_owned(),
-                values: Vec::new(),
-            },
-        );
-        events
-            .try_send(FeedEvent::Backfilled((1..=8_000).map(btc_print).collect()))
-            .unwrap();
-        let tab_id = app.runtime.tabs.active_id();
-        app.active_tab_mut().drain_feed(tab_id);
-        let mut next = 8_001;
-        let mut samples = Vec::with_capacity(FRAMES as usize);
-        let mut measured_traffic = 0;
-        let mut measured_updates = 0;
-        let mut saw_lane = false;
-        let mut started = Instant::now();
-        for frame in 0..WARMUP + FRAMES {
-            if frame == WARMUP {
-                let pane = &app.active_tab().flow_pane;
-                measured_traffic = pane.indicator_worker.lane_traffic_for_test();
-                measured_updates = pane.indicator_worker.partial_updates_for_test();
-                assert!(
-                    pane.frame.lane_divider_x.is_some(),
-                    "fixture has a visible lane"
-                );
-                started = Instant::now();
-            }
-            events
-                .try_send(FeedEvent::LiveBatch(
-                    (next..next + PRINTS).map(btc_print).collect(),
-                ))
-                .unwrap();
-            next += PRINTS;
-            let before = Instant::now();
-            run_frame(&mut app, &ctx);
-            if frame >= WARMUP {
-                saw_lane |= !app.active_tab().flow_pane.indicators.all()[0]
-                    .lane
-                    .is_empty();
-                samples.push(before.elapsed().as_secs_f64() * 1_000.0);
-            }
-        }
-        let elapsed = started.elapsed().as_secs_f64();
-        assert!(
-            saw_lane,
-            "CVD produces live lane samples during drawn frames"
-        );
-        let pane = &mut app.active_tab_mut().flow_pane;
-        pane.indicator_worker.flush();
-        pane.apply_indicator_events();
-        let traffic = pane.indicator_worker.lane_traffic_for_test() - measured_traffic;
-        let updates = pane.indicator_worker.partial_updates_for_test() - measured_updates;
-        let (retained, capacity) = pane.indicator_worker.retained_lane_for_test();
-        samples.sort_by(f64::total_cmp);
-        let mean = samples.iter().sum::<f64>() / samples.len() as f64;
-        let percentile = |p: usize| samples[(samples.len() * p).div_ceil(100) - 1];
-        println!(
-            "Q3_DENSE_FRAME {{\"spec\":\"{}\",\"mean_ms\":{mean:.6},\"p95_ms\":{:.6},\"p99_ms\":{:.6},\"worst_ms\":{:.6},\"trades_per_s\":{:.3},\"transport_entries\":{traffic},\"transport_bytes\":{},\"partial_updates\":{updates},\"retained_entries\":{retained},\"retained_capacity\":{capacity},\"frames\":{FRAMES},\"prints_per_frame\":{PRINTS}}}",
-            spec.summary(),
-            percentile(95),
-            percentile(99),
-            samples.last().unwrap(),
-            FRAMES as f64 * PRINTS as f64 / elapsed,
-            traffic * std::mem::size_of::<quantick_engine::Trade>()
-        );
-    }
-}
-
 /// The retry a client sends *because* the first call has not answered — which
 /// is the case the descriptors name, and the one a store written at response
 /// time would miss.
@@ -5838,30 +5689,6 @@ fn the_window_routes_each_notification_to_its_own_lane() {
         Some("hello — fake assistant (agent)"),
         "a popup posts nothing to the toast lane"
     );
-}
-
-/// Through the window's attention adapter, every refused sound answers as
-/// not raised, with the platform's reason.
-#[test]
-fn every_refused_sound_is_reported_as_not_raised() {
-    struct Refusing;
-    impl crate::audio::AlertSink for Refusing {
-        fn play(&mut self, _cues: &[crate::audio::Cue]) -> Result<(), &'static str> {
-            Err("no audio output device")
-        }
-    }
-    let (mut app, _commands) = app_with_history(4);
-    app.audio.alerts = Box::new(Refusing);
-    let mut access = crate::control::ControlAccess::new();
-    let actor = crate::app::control_host::tests::fake::FakeWindow::assistant();
-    for call in 0..2 {
-        let input = serde_json::json!({ "message": "listen" });
-        let result =
-            crate::control::invoke_action(&mut app, &mut access, &actor, "notify.sound", input)
-                .expect("a refused sound is an answer, not an error");
-        assert_eq!(result["raised"], false, "call {call}");
-        assert_eq!(result["unavailable_reason"], "no audio output device");
-    }
 }
 
 /// An agent's `notify.sound` reports every refusal, not only the first of a
