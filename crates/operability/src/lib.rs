@@ -63,6 +63,7 @@
 //! bounded per-print window the feed link records into on every live print
 //! and the health diagnostics read, told the time.
 
+pub mod hooks;
 pub mod intake_lag;
 pub mod matrix;
 pub mod registry;

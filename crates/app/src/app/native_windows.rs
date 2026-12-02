@@ -283,14 +283,13 @@ fn capture_frame(app: &mut QuantickApp, ctx: &egui::Context, before: bool) {
     {
         return;
     }
-    if let Some(mut access) = app.control.control_access.take() {
+    app.lend_control_access(|access, app| {
         if before {
             access.harvest_screenshot(app, ctx);
         } else {
             access.finish_window_frame(app, ctx);
         }
-        app.control.control_access = Some(access);
-    }
+    });
 }
 
 /// egui-winit divides both desktop origin and client coordinates by the

@@ -43,10 +43,16 @@ pub fn tape(value: &str, tab_id: u64, pane_id: u64) -> Option<LaunchCall> {
         "off" => false,
         _ => return None,
     };
+    layer(ChartLayer::TapeChart, visible, tab_id, pane_id)
+}
+
+/// One layer switch on one pane, as its menu row moves it.
+#[must_use]
+pub fn layer(layer: ChartLayer, visible: bool, tab_id: u64, pane_id: u64) -> Option<LaunchCall> {
     let input = layers::SetVisibilityInput {
         tab_id: WireU64::new(tab_id),
         pane_id: WireU64::new(pane_id),
-        layer_id: ChartLayer::TapeChart.id().to_owned(),
+        layer_id: layer.id().to_owned(),
         visible,
     };
     Some((

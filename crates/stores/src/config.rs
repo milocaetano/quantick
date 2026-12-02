@@ -187,6 +187,33 @@ fn declared<'a, V>(table: &'a BTreeMap<String, V>, symbol: &str) -> Option<(&'a 
 }
 
 impl FeedConfig {
+    /// The feed a declaration naming only these four keys reads as: every
+    /// other key at its default.
+    #[must_use]
+    pub fn new(id: &str, name: &str, provider: ProviderKind, symbols: &[&str]) -> Self {
+        Self {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            provider,
+            symbols: symbols.iter().map(|symbol| (*symbol).to_owned()).collect(),
+            bubble_preset: None,
+            symbol_bubble_presets: BTreeMap::new(),
+            asset_families: Vec::new(),
+            asset_aliases: BTreeMap::new(),
+            symbol_asset_modes: BTreeMap::new(),
+            symbol_widgets: BTreeMap::new(),
+            symbol_costs: BTreeMap::new(),
+            symbol_icons: BTreeMap::new(),
+            contract_rolls: BTreeMap::new(),
+            default_layout: None,
+            default_bars: None,
+            record_deals: false,
+            short_name: None,
+            sync: quantick_sources::sync::SyncLimits::default(),
+            idle_timeout_secs: default_idle_timeout_secs(),
+        }
+    }
+
     #[must_use]
     pub fn idle_timeout(&self) -> std::time::Duration {
         std::time::Duration::from_secs(self.idle_timeout_secs)
@@ -1036,6 +1063,17 @@ mod tests {
     }
 
     #[test]
+    fn a_new_feed_reads_as_the_minimal_four_key_declaration() {
+        let declared: FeedConfig = toml::from_str(
+            "id = \"b3\"\nname = \"B3\"\nprovider = \"metatrader\"\n\
+             symbols = [\"WINZ26\", \"WDOZ26\"]\n",
+        )
+        .expect("minimal feed parses");
+        let built = FeedConfig::new("b3", "B3", ProviderKind::MetaTrader, &["WINZ26", "WDOZ26"]);
+        assert_eq!(built, declared);
+    }
+
+    #[test]
     fn venue_initials_are_short_uppercase_and_deterministic() {
         assert_eq!(venue_initials("MetaTrader 5 \u{2014} Tickmill"), "M5T");
         assert_eq!(venue_initials("binance futures"), "BF");
@@ -1364,16 +1402,10 @@ mod tests {
             FeedCapabilities {
                 transport: true,
                 book_capture: true,
-                history_paging: false,
-                history_boundary: None,
                 traded_volume: true,
-                deal_counter: false,
                 ohlcv_history: true,
-                ohlcv_generation: 0,
-                ohlcv_daily_generation: 0,
-                ohlcv_aggressor_split: false,
                 native_candle_intervals: true,
-                order_routing: false,
+                ..FeedCapabilities::none()
             }
         );
         assert_eq!(config.side_note("hyperliquid"), None);

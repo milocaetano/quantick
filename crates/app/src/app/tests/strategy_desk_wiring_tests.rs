@@ -3,6 +3,7 @@
 //! tested there.
 
 use serde_json::json;
+use std::sync::{Arc, Mutex};
 
 use super::*;
 use crate::app::control_host::ControlWindow;
@@ -63,5 +64,114 @@ fn rail_pause_sends_the_desk_command() {
         states(&mut app),
         [DeskState::Paused, DeskState::Watching],
         "the first row's pause paused that instance alone, once"
+    );
+}
+
+/// The painted popup follows the real frame's speaker and TabRuntime routes.
+#[test]
+fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
+    use quantick_ui_model::strategy_popup::{Field, Intent, TextField};
+    struct RefusingSpeaker(Arc<Mutex<Vec<crate::audio::Cue>>>);
+    impl crate::audio::AlertSink for RefusingSpeaker {
+        fn play(&mut self, cues: &[crate::audio::Cue]) -> Result<(), &'static str> {
+            self.0.lock().unwrap().extend_from_slice(cues);
+            Err("fixture speaker refused")
+        }
+    }
+    let (mut app, _commands) = app_with_history(30);
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    app.audio.alerts = Box::new(RefusingSpeaker(calls.clone()));
+    let rectangle = drawings::DRAWING_TOOLS
+        .into_iter()
+        .find(|tool| tool.id() == "rectangle")
+        .unwrap();
+    let pane = &mut app.active_tab_mut().flow_pane;
+    pane.drawings
+        .place(rectangle, drawings::ChartPoint::at(0.0, 100.0));
+    pane.drawings
+        .place(rectangle, drawings::ChartPoint::at(60.0, 110.0));
+    let drawing = pane.drawings.items()[0].id;
+    pane.drawings.select(None);
+    let mut form =
+        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
+    form.quantity = "invalid quantity".into();
+    form.alarm = true;
+    let expected_cue =
+        crate::audio::Cue::new(crate::audio::AlertSound::default(), form.alarm_play_secs);
+    app.surfaces.strategy_popup.update(Intent::Open {
+        tab: app.runtime.tabs.active_id(),
+        side: pane::PaneSide::Flow,
+        drawing,
+        form: Box::new(form),
+    });
+    run_frame(&mut app, &ctx);
+    let painted = run_frame(&mut app, &ctx);
+    click_chart(
+        &mut app,
+        &ctx,
+        painted_text_center(&painted, "Test").expect("audition button painted"),
+    );
+    assert_eq!(*calls.lock().unwrap(), vec![expected_cue]);
+    assert_eq!(
+        app.audio.alert_failure.as_deref(),
+        Some("fixture speaker refused")
+    );
+    // Let the anchored window settle after the new error row changes its height.
+    run_frame(&mut app, &ctx);
+    let painted = run_frame(&mut app, &ctx);
+    assert_eq!(
+        app.surfaces
+            .strategy_popup
+            .model_state
+            .alert_failure
+            .as_deref(),
+        Some("fixture speaker refused")
+    );
+    click_chart(
+        &mut app,
+        &ctx,
+        painted_text_center(&painted, "Arm").expect("arm footer painted"),
+    );
+    let popup = app
+        .surfaces
+        .strategy_popup
+        .model_state
+        .popup()
+        .expect("real arm refusal retains popup");
+    assert_eq!(popup.form.quantity, "invalid quantity");
+    assert!(popup.error.is_some());
+    assert!(
+        app.active_tab()
+            .anchors_on(crate::pane::PaneSide::Flow)
+            .for_drawing(drawing)
+            .is_none()
+    );
+    app.surfaces
+        .strategy_popup
+        .update(Intent::Edit(Field::Text(TextField::Quantity, "2".into())));
+    // The host refusal also adds a row; measure the retry after it settles.
+    run_frame(&mut app, &ctx);
+    let painted = run_frame(&mut app, &ctx);
+    click_chart(
+        &mut app,
+        &ctx,
+        painted_text_center(&painted, "Arm").unwrap(),
+    );
+    assert!(
+        !app.surfaces.strategy_popup.model_state.is_open(),
+        "real TabRuntime success settles the dialog: {:?}",
+        app.surfaces
+            .strategy_popup
+            .model_state
+            .popup()
+            .map(|popup| &popup.error)
+    );
+    assert!(
+        app.active_tab()
+            .anchors_on(crate::pane::PaneSide::Flow)
+            .for_drawing(drawing)
+            .is_some()
     );
 }

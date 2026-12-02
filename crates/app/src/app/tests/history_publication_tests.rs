@@ -57,62 +57,6 @@ fn the_load_older_hook_keeps_its_action_while_opening_history_is_publishing() {
 }
 
 #[test]
-#[ignore = "manual comparable history recut and frame-work benchmark"]
-fn benchmark_history_frame_work() {
-    for (held, page) in [(500_000, 200_000), (1_000_000, 2_000), (1_000_000, 200_000)] {
-        let mut serial_times = Vec::new();
-        let mut queued_times = Vec::new();
-        let mut completed_times = Vec::new();
-        let mut frame_peaks = Vec::new();
-        for _ in 0..5 {
-            let recent: Vec<_> = (page..page + held).map(trade).collect();
-            let older: Vec<_> = (0..page).map(trade).collect();
-            let mut serial = crate::pane::ChartPane::time(1, 60_000);
-            serial.ingest_backfill(&recent);
-            let start = std::time::Instant::now();
-            serial.prepend_history(&older);
-            serial_times.push(start.elapsed().as_secs_f64() * 1000.0);
-            let mut asynchronous = crate::pane::ChartPane::time(2, 60_000);
-            asynchronous.ingest_backfill(&recent);
-            let start = std::time::Instant::now();
-            asynchronous.receive_history(std::sync::Arc::new(older), true);
-            let frame = std::time::Instant::now();
-            let mut ready = asynchronous.prepare_history();
-            let mut peak = frame.elapsed().as_secs_f64() * 1000.0;
-            queued_times.push(start.elapsed().as_secs_f64() * 1000.0);
-            while !ready {
-                std::thread::sleep(std::time::Duration::from_millis(1));
-                let frame = std::time::Instant::now();
-                ready = asynchronous.prepare_history();
-                peak = peak.max(frame.elapsed().as_secs_f64() * 1000.0);
-            }
-            let frame = std::time::Instant::now();
-            assert!(asynchronous.install_history());
-            peak = peak.max(frame.elapsed().as_secs_f64() * 1000.0);
-            completed_times.push(start.elapsed().as_secs_f64() * 1000.0);
-            frame_peaks.push(peak);
-            assert_eq!(asynchronous.series.state.bars(), serial.series.state.bars());
-            assert_eq!(
-                asynchronous.series.state.backfill_boundary(),
-                serial.series.state.backfill_boundary()
-            );
-        }
-        for samples in [
-            &mut serial_times,
-            &mut queued_times,
-            &mut completed_times,
-            &mut frame_peaks,
-        ] {
-            samples.sort_by(f64::total_cmp);
-        }
-        println!(
-            "history held={held} page={page} runs=5 serial_blocked_median_ms={:.3} queue_median_ms={:.3} complete_median_ms={:.3} frame_peak_median_ms={:.3}",
-            serial_times[2], queued_times[2], completed_times[2], frame_peaks[2]
-        );
-    }
-}
-
-#[test]
 fn repeated_history_requests_are_coalesced_while_one_reply_is_outstanding() {
     let (mut app, events, mut commands, _book) = test_app();
     let config = app.tab_reads().config().clone();

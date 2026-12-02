@@ -7,6 +7,7 @@ use quantick_control_handlers::wire::{
     launch_values as values,
 };
 use quantick_control_handlers::{desk, layout};
+use quantick_layers::ChartLayer;
 use quantick_orderflow::LaneWindow;
 use quantick_paper::report::{
     calendar::{self, DaySet},
@@ -26,14 +27,9 @@ pub struct Scenario<'a>(pub &'a dyn Fn(&str) -> Option<String>);
 
 /// Operations on native owners that a scenario can stage for this run.
 pub enum Op {
-    Book,
-    LiveStrip,
     Bubbles,
     Invert,
-    LaneDepth(bool),
-    LaneBubbles(bool),
     Window(LaneWindow),
-    Footprint,
     Style(FootprintStyle),
     CandleWidth(f32),
     Budget(usize),
@@ -45,7 +41,6 @@ pub enum Op {
     RenameLayout,
     DeleteLayout,
     Script(String),
-    Panel(PanelSection),
     Dock(DockTab),
     Report,
     ReportScroll(String),
@@ -104,14 +99,6 @@ impl Scenario<'_> {
         values::one(self.var(name).as_deref())
     }
 
-    pub fn book_and_strip(&self, desk: &mut impl Desk) {
-        if self.one("QUANTICK_BOOK_AUTOSTART") {
-            desk.apply(Op::Book);
-        }
-        if self.one("QUANTICK_LIVE_STRIP_AUTOSTART") {
-            desk.apply(Op::LiveStrip);
-        }
-    }
     /// Set the legacy span before resolving a reach token that refers to it.
     pub fn history(&self, history: &mut quantick_session::HistorySettings) {
         if let Some(raw) = self.var("QUANTICK_HISTORY_REACH_SPAN_MINUTES") {
@@ -169,6 +156,12 @@ impl Scenario<'_> {
         }
     }
     pub fn before_seed(&self, desk: &mut impl Desk, footprint: bool, candle_width: Option<f32>) {
+        if self.one("QUANTICK_BOOK_AUTOSTART") {
+            flow_layer(desk, ChartLayer::Heatmap, true);
+        }
+        if self.one("QUANTICK_LIVE_STRIP_AUTOSTART") {
+            flow_layer(desk, ChartLayer::LiveStrip, true);
+        }
         if self.one("QUANTICK_BUBBLES_AUTOSTART") {
             desk.apply(Op::Bubbles);
         }
@@ -179,10 +172,10 @@ impl Scenario<'_> {
         if let Some(value) = self.var("QUANTICK_TAPE_LAYERS") {
             let layers = values::lane_layers(&value);
             if let Some(on) = layers.depth {
-                desk.apply(Op::LaneDepth(on));
+                flow_layer(desk, ChartLayer::TapeHeatmap, on);
             }
             if let Some(on) = layers.bubbles {
-                desk.apply(Op::LaneBubbles(on));
+                flow_layer(desk, ChartLayer::TapeBubbles, on);
             }
         }
         if let Some(window) = self
@@ -192,7 +185,7 @@ impl Scenario<'_> {
             desk.apply(Op::Window(window));
         }
         if footprint {
-            desk.apply(Op::Footprint);
+            flow_layer(desk, ChartLayer::Footprint, true);
         }
         if let Some(value) = self.var("QUANTICK_FOOTPRINT_STYLE") {
             match FootprintStyle::from_id(value.trim()) {
@@ -340,7 +333,12 @@ impl Scenario<'_> {
         if let Some(name) = self.var("QUANTICK_DOCK_TAB") {
             let id = name.trim();
             if let Some(section) = PanelSection::ALL.into_iter().find(|at| at.id() == id) {
-                desk.apply(Op::Panel(section));
+                let (tab, _) = desk.flow_address();
+                if let Some(call) =
+                    quantick_control_handlers::orderflow_settings::launch_open(tab, section)
+                {
+                    desk.apply(Op::Call(call));
+                }
             } else if let Some(tab) = DockTab::ALL.into_iter().find(|at| at.id() == id) {
                 desk.apply(Op::Dock(tab));
             } else {
@@ -496,6 +494,62 @@ impl Scenario<'_> {
         }
     }
 }
+
+/// One switch on the active tab's flow pane, through the layer call.
+fn flow_layer(desk: &mut impl Desk, layer: ChartLayer, visible: bool) {
+    let (tab, pane) = desk.flow_address();
+    if let Some(call) = launch_calls::layer(layer, visible, tab, pane) {
+        desk.apply(Op::Call(call));
+    }
+}
+
+quantick_operability::declare_hooks![
+    "QUANTICK_BOOK_AUTOSTART",
+    "QUANTICK_BUBBLES_AUTOSTART",
+    "QUANTICK_BUBBLE_BUDGET",
+    "QUANTICK_DOCK_TAB",
+    "QUANTICK_CONTEXT_LOWER_COLLAPSED",
+    "QUANTICK_CONTEXT_UPPER_COLLAPSED",
+    "QUANTICK_FOOTPRINT_STYLE",
+    "QUANTICK_HISTORY_REACH",
+    "QUANTICK_HISTORY_REACH_SPAN_MINUTES",
+    "QUANTICK_INDICATORS_AUTOSTART",
+    "QUANTICK_INDICATOR_SCRIPTS_AUTOSTART",
+    "QUANTICK_INVERTED",
+    "QUANTICK_LAYOUT",
+    "QUANTICK_PANE_MENU",
+    "QUANTICK_LAYOUT_DELETE",
+    "QUANTICK_LAYOUT_RENAME",
+    "QUANTICK_LAYOUT_TAB",
+    "QUANTICK_LEDGER_FOLD",
+    "QUANTICK_LEDGER_PAGES",
+    "QUANTICK_LEDGER_SCOPE",
+    "QUANTICK_LEGEND_COLLAPSED",
+    "QUANTICK_LIVE_STRIP_AUTOSTART",
+    "QUANTICK_PANE_LAYOUTS",
+    "QUANTICK_PANE_COLLAPSED",
+    "QUANTICK_FLOW_PANE_COLLAPSED",
+    "QUANTICK_PAPER_CALENDAR",
+    "QUANTICK_PAPER_REPORT_AUTOSTART",
+    "QUANTICK_PAPER_REPORT_LIST",
+    "QUANTICK_PAPER_REPORT_SCROLL",
+    "QUANTICK_PRICE_RANGE",
+    "QUANTICK_PROGRESSIVE_HISTORY",
+    "QUANTICK_REPLAY_AUTOSTART",
+    "QUANTICK_REPLAY_BROWSER",
+    "QUANTICK_REPLAY_DAY_BEFORE",
+    "QUANTICK_REPLAY_SESSION",
+    "QUANTICK_REPLAY_SPEED",
+    "QUANTICK_TAPE",
+    "QUANTICK_TAPE_LAYERS",
+    "QUANTICK_TAPE_STARVE_AFTER_MS",
+    "QUANTICK_TAPE_WINDOW",
+    "QUANTICK_VENUE_LEAD_IN",
+    "QUANTICK_WORKSPACE_EXPORT",
+    "QUANTICK_WORKSPACE_IMPORT",
+    "QUANTICK_WORKSPACE_MENU",
+    "QUANTICK_WORKSPACE_SAVE"
+];
 
 #[cfg(test)]
 mod tests;

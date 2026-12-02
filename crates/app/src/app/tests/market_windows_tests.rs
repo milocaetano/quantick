@@ -238,11 +238,12 @@ fn market_windows_native_paint_never_drains_or_reconstructs_runtime_owners() {
     for source in [&first, &second.events] {
         source.try_send(FeedEvent::Live(trade(2))).unwrap();
     }
-    let intake_frame = app.health.last_frame;
+    let intake_frame = app.health.frames.last_frame();
     paint_window(&mut app, &ctx, WindowId::ROOT, 1.5, egui::pos2(0.0, 0.0));
     paint_window(&mut app, &ctx, child, 1.0, egui::pos2(-1920.0, 104.0));
     assert_eq!(
-        app.health.last_frame, intake_frame,
+        app.health.frames.last_frame(),
+        intake_frame,
         "view painting cannot become a process tick"
     );
     assert!(

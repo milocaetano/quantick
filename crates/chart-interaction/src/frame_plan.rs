@@ -79,6 +79,10 @@ impl HomeVisibility {
     }
 }
 
+/// How long the `RequestRepaint` stage lets the next frame wait: the live
+/// feed is polled about sixty times a second without busy-spinning.
+pub const REPAINT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(16);
+
 /// Declare `FrameStage` and `FramePlan` in the calling module, each harness
 /// stage and edge compiled where its family's predicate holds there.
 #[macro_export]
@@ -91,7 +95,11 @@ macro_rules! frame_stages {
                 RecordFrameTime after [],
                 /// Every tab takes in what its feed sent, on screen or not.
                 DrainSources after [],
-                /// History notes past their linger leave.
+                /// History notes past `quantick_session::HISTORY_NOTE_LINGER`
+                /// leave, on every tab: a hidden
+                /// tab keeps draining and can settle a run, and bringing it
+                /// forward minutes later must not surface a note about a press
+                /// that is long over.
                 ExpireHistoryNotes after [],
                 /// The harness re-raises a note it finds absent. After the expiry:
                 /// running first would let a note expire after the hook looked,
@@ -104,7 +112,8 @@ macro_rules! frame_stages {
                 LayoutSwitches after [IndicatorMaintenance],
                 /// The harness asks for local agent access.
                 EnableControlAccess when ($control) after [],
-                /// A control trace beside a replayed session re-injects its actions.
+                /// A control trace beside a replayed session re-injects its actions
+                /// at their logical time, connected or not.
                 ReplayTrace after [LayoutSwitches],
                 /// The harness mark. After the trace: a mark taken before its
                 /// recording's trace loads is read back from the sidecar as a
@@ -209,7 +218,8 @@ macro_rules! frame_stages {
                 /// Floating drawing controls, in front of the opaque canvas.
                 DrawingChrome after [Canvas],
                 /// Cancels for the shown tab's disarmed bots. After every menu
-                /// that can disarm one this frame.
+                /// that can disarm one this frame: a cancel for a resting retest
+                /// limit reaches the simulator on this frame, not on the next print.
                 StrategyCleanup after [Surfaces, Canvas, DrawingChrome],
                 /// The frame tail: the feed notice's action, the shown account's
                 /// settlement and report, the popup state. After the canvas that
@@ -346,6 +356,13 @@ macro_rules! frame_stages {
                     #[cfg($scripted)]
                     Self::ScenarioHooks => Always,
                 }
+            }
+
+            /// Whether this stage runs on a pass whose window is or is not
+            /// `presented`, with Home up or not: the one question the executor
+            /// asks before each stage's adapter.
+            pub const fn runs(self, presented: bool, home: bool) -> bool {
+                (presented || !self.needs_presentation()) && self.home().runs(home)
             }
 
             /// Rendering/input adapters depend on native placement; process work does not.

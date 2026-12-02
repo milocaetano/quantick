@@ -40,6 +40,17 @@ fn close_preserves_position_instead_of_selected_identity() {
     assert_eq!((model.active_index(), model.active_id()), (1, TabId(2)));
 }
 #[test]
+fn closing_the_active_last_tab_selects_the_new_last() {
+    let (mut model, mut facts) = boot();
+    open(&mut model, &mut facts);
+    open(&mut model, &mut facts);
+    assert_eq!(model.active_index(), 2);
+    let close = model.plan(Command::Close(2), &facts).unwrap();
+    facts.0.remove(2);
+    model.commit(close, &facts).unwrap();
+    assert_eq!((model.active_index(), model.active_id()), (1, TabId(1)));
+}
+#[test]
 fn last_and_invalid_close_refuse_without_changing_selection() {
     let (model, facts) = boot();
     assert!(matches!(
@@ -163,6 +174,34 @@ fn startup_restore_literal_sequence_adopts_only_boot_market() {
             RestoreEffect::Finish,
         ]
     );
+}
+/// Adoption needs the boot tab itself: a lone tab on the same market under
+/// a later identity is replaced, not adopted.
+#[test]
+fn startup_restore_replaces_a_same_market_tab_that_is_not_the_boot_tab() {
+    let (mut model, mut facts) = boot();
+    open(&mut model, &mut facts);
+    let close = model.plan(Command::Close(0), &facts).unwrap();
+    facts.0.remove(0);
+    model.commit(close, &facts).unwrap();
+    assert_eq!(facts.0[0].0, TabId(1));
+    model
+        .begin_restore(
+            RestoreMode::StartupOrImport,
+            1,
+            Some(("feed", "A")),
+            0,
+            &facts,
+        )
+        .unwrap();
+    let trace = restore_trace(&mut model, &mut facts, false);
+    assert!(trace.contains(&RestoreEffect::OpenSaved {
+        index: 0,
+        adopt: None
+    }));
+    assert!(trace.contains(&RestoreEffect::CloseStale { index: Some(0) }));
+    assert_eq!(facts.0.len(), 1);
+    assert_ne!(facts.0[0].0, TabId(1), "the same market is replaced");
 }
 #[test]
 fn named_restore_opens_before_closes_and_restores_chrome_afterwards() {

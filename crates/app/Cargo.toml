@@ -65,7 +65,9 @@ quantick-replay = { path = "../replay" }
 quantick-sim = { path = "../sim" }
 quantick-trading = { path = "../trading" }
 # The cockpit stores: every document the chart remembers between launches.
-quantick-stores = { path = "../stores" }
+# `test-support` on the normal edge, not dev: production modules resolve their
+# `cfg!(test)` paths through `scratch::thread_dir`, so it compiles in every build.
+quantick-stores = { path = "../stores", features = ["test-support"] }
 quantick-strategy = { path = "../strategy" }
 rust_decimal = { workspace = true }
 schemars = { workspace = true }

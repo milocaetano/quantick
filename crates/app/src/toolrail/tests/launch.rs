@@ -112,3 +112,41 @@ fn a_pending_flyout_can_be_rearmed_after_unknown_family_retry() {
     assert_eq!(rail.launch_pending_for_test().1, None);
     assert_eq!(rail.launch_rendered_for_test().2, Some("lines"));
 }
+
+/// The grammar row by row, on a rail holding one star: a switch takes exactly
+/// `1`, a dock exactly its lowercase name, a scroll a finite number (clamped
+/// at zero) or `end`, and a favorites list that names nothing known still
+/// replaces the stars.
+#[test]
+fn each_launch_input_parses_exactly() {
+    type Read = (bool, ToolboxDock, Option<f32>, Option<&'static str>, usize, bool);
+    let rows: &[(&str, &str, &str, Read)] = &[
+        ("magnet padded", "QUANTICK_DRAWING_MAGNET", " 1 ", (false, ToolboxDock::Left, None, None, 1, false)),
+        ("magnet zero", "QUANTICK_DRAWING_MAGNET", "0", (false, ToolboxDock::Left, None, None, 1, false)),
+        ("dock uppercase", "QUANTICK_TOOLBOX_DOCK", "TOP", (false, ToolboxDock::Left, None, None, 1, false)),
+        ("dock bottom", "QUANTICK_TOOLBOX_DOCK", "bottom", (false, ToolboxDock::Bottom, None, None, 1, false)),
+        ("scroll negative", "QUANTICK_TOOLBAR_SCROLL", "-40", (false, ToolboxDock::Left, Some(0.0), None, 1, false)),
+        ("scroll inf", "QUANTICK_TOOLBAR_SCROLL", "inf", (false, ToolboxDock::Left, None, None, 1, false)),
+        ("scroll word", "QUANTICK_TOOLBAR_SCROLL", "far", (false, ToolboxDock::Left, None, None, 1, false)),
+        ("flyout blank", "QUANTICK_TOOLBOX_FLYOUT", " ", (false, ToolboxDock::Left, None, Some(""), 1, false)),
+        ("favorites blank", "QUANTICK_TOOL_FAVORITES", " , ", (false, ToolboxDock::Left, None, None, 0, true)),
+        ("favorites unknown", "QUANTICK_TOOL_FAVORITES", "no-such-tool", (false, ToolboxDock::Left, None, None, 0, true)),
+    ];
+    for (row, hook, raw, expected) in rows {
+        let mut rail = ToolRail::new_rail();
+        rail.set_favorites(&["measure".into()]);
+        let outcome = rail.apply_launch(ToolRailLaunch::capture(|name| {
+            (name == *hook).then(|| (*raw).into())
+        }));
+        let (target, flyout) = rail.launch_pending_for_test();
+        let read = (
+            rail.magnet(),
+            rail.dock(),
+            target,
+            flyout,
+            rail.favorites().len(),
+            outcome.favorites_staged,
+        );
+        assert_eq!(read, *expected, "{row}");
+    }
+}

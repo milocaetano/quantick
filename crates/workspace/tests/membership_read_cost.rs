@@ -96,6 +96,39 @@ fn idle_arrangement_selection_and_borrowed_order_allocate_nothing() {
     assert_eq!(ALLOCATIONS.with(Cell::get), 0);
 }
 
+/// The host's own idle getters, the ones every frame calls on `app`'s tabs.
+#[test]
+fn idle_arrangement_host_reads_allocate_nothing() {
+    use quantick_workspace::arrangement::{Arrangement, TabId, TabRuntime};
+    struct Runtime;
+    impl TabRuntime for Runtime {
+        fn feed(&self) -> &str {
+            "feed"
+        }
+        fn symbol(&self) -> &str {
+            "TEST"
+        }
+        fn close(&mut self) {}
+    }
+    let mut tabs = Arrangement::new(
+        quantick_workspace::lifetime::WorkspaceId(0),
+        TabId(0),
+        Runtime,
+    );
+    let plan = tabs.plan_open();
+    tabs.append(plan, Runtime);
+    ALLOCATIONS.with(|n| n.set(0));
+    TRACK.with(|track| track.set(true));
+    for _ in 0..1000 {
+        std::hint::black_box(tabs.active_id());
+        std::hint::black_box(tabs.get(tabs.active_index()).is_some());
+        std::hint::black_box(tabs.iter_with_ids().count());
+        std::hint::black_box(tabs.iter_with_ids_mut().count());
+    }
+    TRACK.with(|track| track.set(false));
+    assert_eq!(ALLOCATIONS.with(Cell::get), 0);
+}
+
 #[test]
 fn idle_commit_policy_and_session_reads_allocate_nothing() {
     use quantick_workspace::workspace_commit::{FrameFacts, FrameSave, WorkspaceCommitSession};

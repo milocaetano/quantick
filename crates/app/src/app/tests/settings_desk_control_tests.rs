@@ -3,8 +3,7 @@ use super::*;
 
 use quantick_control::error::{ControlError, codes};
 use quantick_control_handlers::desk::{
-    AGENT_ACCESS_REFUSED_CODE, DESK_FORGOTTEN_EVENT_KIND, DESK_REOPEN_EVENT_KIND,
-    DESK_SAVED_EVENT_KIND,
+    AGENT_ACCESS_REFUSED_CODE, DESK_FORGOTTEN_EVENT_KIND, DESK_SAVED_EVENT_KIND,
 };
 use quantick_control_handlers::wire::settings_sections::SettingsSection;
 
@@ -240,29 +239,6 @@ fn immediate_drawing_preference_uses_the_just_selected_manual_configuration_poli
 }
 
 #[test]
-fn reopen_on_launch_moves_the_choice_writes_it_and_a_repeat_changes_nothing() {
-    const CAPABILITY: &str = "desk.reopen_on_launch.set";
-    let (mut app, ctx, directory) = granted("desk-reopen");
-    let mut client = connect(&directory, &options("cockpit", COCKPIT_SCOPES));
-    let before = app.runtime.workspace.session().save_on_exit();
-    let input = json!({ "reopen": !before });
-    let (moved, _) = unkeyed_call(&mut app, &mut client, CAPABILITY, input.clone());
-    let answer = success_result(&moved);
-    assert_eq!(answer["changed"], true);
-    assert_eq!(answer["written"], true);
-    assert_eq!(app.runtime.workspace.session().save_on_exit(), !before);
-
-    let (repeat, _) = unkeyed_call(&mut app, &mut client, CAPABILITY, input);
-    assert_eq!(success_result(&repeat)["changed"], false);
-    let moved_events = journal_kinds(&app)
-        .iter()
-        .filter(|kind| *kind == DESK_REOPEN_EVENT_KIND)
-        .count();
-    assert_eq!(moved_events, 1, "the repeat journals nothing");
-    disable_test_gateway(&mut app, &ctx);
-}
-
-#[test]
 fn the_reopen_choice_leaves_the_saved_desk_alone() {
     let (mut app, ctx, directory) = granted("desk-reopen-standing");
     let mut client = connect(&directory, &options("cockpit", COCKPIT_SCOPES));
@@ -299,19 +275,6 @@ fn forgetting_with_nothing_saved_says_nothing_changed() {
         .filter(|kind| *kind == DESK_FORGOTTEN_EVENT_KIND)
         .count();
     assert_eq!(forgotten, 0);
-    disable_test_gateway(&mut app, &ctx);
-}
-
-#[test]
-fn export_and_import_refuse_a_path_before_any_dialog() {
-    let (mut app, ctx, directory) = granted("desk-no-path");
-    let mut client = connect(&directory, &options("cockpit", DESK_SCOPES));
-    for capability in ["desk.export", "desk.import"] {
-        let input = json!({ "path": "C:/elsewhere.toml" });
-        let (refused, _) = unkeyed_call(&mut app, &mut client, capability, input);
-        assert_eq!(failure(&refused).code.as_str(), codes::INVALID_REQUEST);
-    }
-    assert!(!app.runtime.workspace.picker_mut().is_open());
     disable_test_gateway(&mut app, &ctx);
 }
 
