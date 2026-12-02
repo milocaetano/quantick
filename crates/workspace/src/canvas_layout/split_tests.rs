@@ -18,9 +18,8 @@ fn split_row(area: Span, widths: &[PaneWidth]) -> Split {
     split(area.0, extent(area), widths)
 }
 
-/// The column as the app carves it: open panes meet a folded one's rail.
-fn split_column(area: Span, heights: &[PaneWidth]) -> Split {
-    split(area.0, extent(area), heights).meeting_rails(heights)
+fn column(area: Span, heights: &[PaneWidth]) -> Split {
+    split_column(area.0, extent(area), heights)
 }
 
 /// The row spends the canvas exactly once, whatever it holds. A sliver of
@@ -245,7 +244,7 @@ fn the_collapse_threshold_is_inside_the_range_a_drag_can_reach() {
 #[test]
 fn a_column_stacks_top_to_bottom_and_spends_its_height_once() {
     let area = (0.0, 900.0);
-    let areas = split_column(area, &[PaneWidth::Auto, PaneWidth::Auto]);
+    let areas = column(area, &[PaneWidth::Auto, PaneWidth::Auto]);
     let panes = areas.panes();
     assert_eq!(panes.len(), 2);
     assert_eq!(areas.dividers().len(), 1);
@@ -268,7 +267,7 @@ fn a_column_stacks_top_to_bottom_and_spends_its_height_once() {
 fn a_column_splits_where_a_row_of_the_same_shares_would() {
     let widths = [PaneWidth::Manual(0.35), PaneWidth::Auto];
     let row = split_row((0.0, 1000.0), &widths);
-    let column = split_column((0.0, 1000.0), &widths);
+    let column = column((0.0, 1000.0), &widths);
     assert!(
         (extent(row.panes()[0]) - extent(column.panes()[0])).abs() < 1e-3,
         "the same shares must carve the same extent on either axis: \
@@ -281,7 +280,7 @@ fn a_column_splits_where_a_row_of_the_same_shares_would() {
 
 #[test]
 fn a_collapsed_pane_in_a_column_is_the_same_rail_a_row_gives() {
-    let areas = split_column(
+    let areas = column(
         (0.0, 900.0),
         &[PaneWidth::Collapsed { restore: 0.5 }, PaneWidth::Auto],
     );

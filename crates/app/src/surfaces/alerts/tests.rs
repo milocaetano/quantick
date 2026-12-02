@@ -1,8 +1,10 @@
 use super::super::Surface as _;
 use super::*;
 use quantick_alerts::{
-    AlertBook, AlertCommand, AlertError, AlertId, AlertStatus, MarketRef, SourceContext, TargetRef,
+    AlertBook, AlertCommand, AlertError, AlertId, AlertStatus, DurableDrawingRef, MarketRef,
+    Operator, SourceContext, TargetKind, TargetRef,
 };
+use quantick_control_handlers::wire::alerts::DrawingSelector;
 
 /// An open surface; with `context`, its new draft too.
 fn surface(context: Option<&Context>) -> AlertSurface {
@@ -153,6 +155,83 @@ fn context() -> Context {
         utc_ms: 1_800_000_000_000,
         display_offset_minutes: 0,
         drawings: vec![],
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn alert_target_controls_keep_operators_compatible() {
+    for (kind, initial, expected) in [
+        (TargetKind::Channel, Operator::Crossing, Operator::Entering),
+        (
+            TargetKind::Rectangle,
+            Operator::Crossing,
+            Operator::GreaterThan,
+        ),
+        (
+            TargetKind::Rectangle,
+            Operator::LessThan,
+            Operator::LessThan,
+        ),
+    ] {
+        let ctx = egui::Context::default();
+        let selector = DrawingSelector {
+            tab_id: 1,
+            pane_id: 2,
+            drawing_id: 3,
+        };
+        let target = DurableDrawingRef {
+            workspace: "w".into(),
+            origin: "o".into(),
+            pane: "p".into(),
+            drawing: 3,
+            incarnation: "i".into(),
+        };
+        let mut context = context();
+        context.drawings.push(DrawingChoice {
+            selector,
+            target: None,
+            kind,
+            name: "Region fixture".into(),
+        });
+        let mut surface = surface(Some(&context));
+        edit(&mut surface, |draft| {
+            draft.spec.conditions[0].operator = initial
+        });
+        assert!(
+            confirmation::click(&mut surface, &ctx, "Value")
+                .late().alerts
+                .is_none()
+        );
+        let request = confirmation::click(&mut surface, &ctx, "Region fixture")
+            .late().alerts
+            .unwrap();
+        assert_eq!(request.resolve, Some(selector));
+        surface.settle_target(Ok(target.clone()));
+        let condition = &draft(&surface).spec.conditions[0];
+        assert_eq!(condition.target, TargetRef::Drawing(target));
+        assert_eq!(condition.operator, expected);
+        assert!(
+            confirmation::click(&mut surface, &ctx, "Region fixture")
+                .late().alerts
+                .is_none()
+        );
+        assert!(
+            confirmation::click(&mut surface, &ctx, "Value")
+                .late().alerts
+                .is_none()
+        );
+        let condition = &draft(&surface).spec.conditions[0];
+        assert!(matches!(condition.target, TargetRef::Value(_)));
+        assert_eq!(
+            condition.operator,
+            if expected == Operator::Entering {
+                Operator::Crossing
+            } else {
+                expected
+            }
+        );
+        assert!(AlertBook::default().validate(&draft(&surface).spec).is_ok());
     }
 }
 

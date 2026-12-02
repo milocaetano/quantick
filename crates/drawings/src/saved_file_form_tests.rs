@@ -116,7 +116,7 @@ fn legacy_drawings_keep_their_loaded_colour_across_further_saves() {
             assert_eq!(
                 drawing.style.color,
                 rgba_unmultiplied(r, g, b, a),
-                "the painted colour is the one egui made from the historical file"
+                "the painted colour is the file's straight-alpha colour premultiplied; the app pins that premultiplication to egui's"
             );
             let resaved = SavedDrawing::from_drawing(&drawing);
             let reloaded = resaved.to_drawing(drawing.id).unwrap();

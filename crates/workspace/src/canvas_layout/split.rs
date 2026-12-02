@@ -59,6 +59,13 @@ pub fn centre((from, to): Span) -> f32 {
     (from + to) / 2.0
 }
 
+/// Carve a column top to bottom: the same split as a row, with every open
+/// pane grown to meet a folded neighbour's rail.
+#[must_use]
+pub fn split_column(start: f32, extent: f32, heights: &[PaneWidth]) -> Split {
+    split(start, extent, heights).meeting_rails(heights)
+}
+
 /// Carve the `extent` from `start` into one pane per entry of `widths`, at
 /// most [`MAX_CANVAS_PANES`]; a pane is never negative.
 #[must_use]

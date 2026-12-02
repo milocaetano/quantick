@@ -4,10 +4,21 @@
 use super::*;
 use crate::{pos2, vec2};
 
-/// The window's bar for an ordinary stroke tool: grip, colour, width,
-/// duplicate, lock, magnet, hide, sharing, gear and trash on 32 px
-/// targets, two hairlines, 4 px gaps and 6 px of padding — 40 px tall.
-const PLAIN_BAR: Px = vec2(364.0, 40.0);
+/// The bar for an ordinary stroke tool: colour, width, the magnet and the
+/// gear.
+fn plain_bar() -> Px {
+    crate::context_bar::bar_size(&crate::context_bar::slots(
+        crate::context_bar::Capabilities {
+            stroke_width: true,
+            authored: false,
+            glyph_size: false,
+            settings: true,
+            magnet: true,
+            position: false,
+            draw_again: false,
+        },
+    ))
+}
 
 fn chart() -> PxRect {
     PxRect::from_min_max(pos2(0.0, 0.0), pos2(1000.0, 600.0))
@@ -81,7 +92,7 @@ fn an_object_with_room_above_still_gets_the_bar_above_it() {
 
 #[test]
 fn the_bar_opens_above_the_object_aligned_to_its_left_edge() {
-    let size = PLAIN_BAR;
+    let size = plain_bar();
     let bbox = PxRect::from_min_max(pos2(300.0, 200.0), pos2(400.0, 260.0));
     let position = place(chart(), chart().right(), bbox, size);
     assert_eq!(position.x, bbox.left(), "left-aligned, never centred");
@@ -90,7 +101,7 @@ fn the_bar_opens_above_the_object_aligned_to_its_left_edge() {
 
 #[test]
 fn an_object_against_the_top_flips_the_bar_below_it() {
-    let size = PLAIN_BAR;
+    let size = plain_bar();
     let bbox = PxRect::from_min_max(pos2(300.0, 2.0), pos2(400.0, 60.0));
     let position = place(chart(), chart().right(), bbox, size);
     assert_eq!(position.y, bbox.bottom() + OBJECT_GAP_PX);
@@ -101,7 +112,7 @@ fn an_object_against_the_top_flips_the_bar_below_it() {
 /// the top edge is reserved for the one object that leaves no side either.
 #[test]
 fn an_object_taller_than_the_pane_gets_the_bar_beside_it() {
-    let size = PLAIN_BAR;
+    let size = plain_bar();
     let bbox = PxRect::from_min_max(pos2(300.0, 0.0), pos2(320.0, 600.0));
     let rect = PxRect::from_min_size(place(chart(), chart().right(), bbox, size), size);
     assert!(
@@ -121,7 +132,7 @@ fn an_object_taller_than_the_pane_gets_the_bar_beside_it() {
 fn the_bar_never_covers_the_live_lane() {
     // The trader's first veto: if clicking a drawing costs sight of the
     // price forming, they stop clicking drawings.
-    let size = PLAIN_BAR;
+    let size = plain_bar();
     let lane_divider = 800.0;
     let bbox = PxRect::from_min_max(pos2(780.0, 200.0), pos2(860.0, 260.0));
     let position = place(chart(), lane_divider, bbox, size);
@@ -135,7 +146,7 @@ fn the_bar_never_covers_the_live_lane() {
 
 #[test]
 fn the_bar_stays_inside_the_pane_on_every_edge() {
-    let size = PLAIN_BAR;
+    let size = plain_bar();
     for bbox in [
         PxRect::from_min_max(pos2(-50.0, 300.0), pos2(10.0, 340.0)),
         PxRect::from_min_max(pos2(980.0, 300.0), pos2(1200.0, 340.0)),

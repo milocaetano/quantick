@@ -665,3 +665,19 @@ fn click_trade(paper: &PaperTradeModel, at: egui::Pos2) -> Vec<ToolbarAction> {
     }
     actions
 }
+
+/// The widths `quantick_chart::toolbar_collapse`'s tests hard-code for this
+/// row, pinned to the real constants: `nothing_folds_at_the_common_window_widths`
+/// and `a_narrow_window_folds_panels_and_history_but_keeps_trade` read the
+/// row's margins, REC's width and TRADE's reserved width as 13, 206 and 450
+/// px, because chart cannot link the app or the paper desk.
+#[test]
+fn the_collapse_tests_widths_are_the_toolbar_s() {
+    assert_eq!(ROW_MARGIN.left + ROW_MARGIN.right, 13.0, "ROW_MARGINS");
+    assert_eq!(
+        crate::deal_recording_ui::REC_BUTTON_MIN_WIDTH_PX + MARKET_REC_GAP_PX,
+        206.0,
+        "REC_WIDTH"
+    );
+    assert_eq!(W_TRADE, 450.0, "W_TRADE");
+}

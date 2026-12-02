@@ -1,45 +1,12 @@
 //! The pane split stacked under the candles, moved here from the app's egui
-//! carve, which only lays these heights out top to bottom.
+//! carve, which only maps this stack onto a window rect.
 
 use super::*;
 use crate::indicator_views::COLLAPSED_PANE_HEIGHT_PX;
 
-/// One pane as the window stacks it: where it starts, how tall it is, and
-/// whether it shows only its name.
-#[derive(Debug)]
-struct Slot {
-    top: f32,
-    height: f32,
-    collapsed: bool,
-}
-
-impl Slot {
-    fn bottom(&self) -> f32 {
-        self.top + self.height
-    }
-}
-
-/// The app's carve over a band from `0` to `height`: the candles keep the
-/// top, the panes stack under them, a pane at the strip height is collapsed.
-fn split_panes(height: f32, sizing: &[PaneSizing]) -> (f32, Vec<Slot>) {
-    let strip = COLLAPSED_PANE_HEIGHT_PX;
-    let heights = pane_heights(height, sizing, strip);
-    let total: f32 = heights.iter().sum();
-    let chart = (height - total).max(0.0);
-    let mut top = chart;
-    let panes = heights
-        .into_iter()
-        .map(|height| {
-            let slot = Slot {
-                top,
-                height,
-                collapsed: height <= strip,
-            };
-            top += height;
-            slot
-        })
-        .collect();
-    (chart, panes)
+/// The app's carve over a band from `0` to `height` at the base header.
+fn split_panes(height: f32, sizing: &[PaneSizing]) -> (f32, Vec<StackedPane>) {
+    stack_panes(0.0, height, sizing, BASE_PANE_HEADER_PX)
 }
 
 fn auto(n: usize) -> Vec<PaneSizing> {

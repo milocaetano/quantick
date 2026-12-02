@@ -5,7 +5,7 @@
 
 use eframe::egui;
 
-use quantick_chart::indicator_views::{COLLAPSED_PANE_HEIGHT_PX, PaneSizing};
+use quantick_chart::indicator_views::PaneSizing;
 
 /// One pane's band, and whether it is showing its curve or only its name.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -39,33 +39,26 @@ pub struct PaneSlot {
 /// always gets at least a strip: an indicator that is on must never be
 /// silently absent.
 ///
-/// The heights are [`quantick_chart::indicator_views::pane_heights`], tested
-/// there; this lays them out over a window rect.
+/// The stack is [`quantick_chart::indicator_views::stack_panes`], tested
+/// there; this lays it out over a window rect.
 pub fn split_panes_with_header(
     chart: egui::Rect,
     sizing: &[PaneSizing],
     header_height: f32,
 ) -> (egui::Rect, Vec<PaneSlot>) {
-    let strip_height = COLLAPSED_PANE_HEIGHT_PX * (header_height / 18.0);
-    let heights =
-        quantick_chart::indicator_views::pane_heights(chart.height(), sizing, strip_height);
-    let total: f32 = heights.iter().sum();
-    let chart_bottom = (chart.bottom() - total).max(chart.top());
-    let shrunk = egui::Rect::from_min_max(chart.min, egui::pos2(chart.right(), chart_bottom));
-    let mut top = chart_bottom;
-    let panes = heights
+    let (chart_height, stacked) = quantick_chart::indicator_views::stack_panes(
+        chart.top(),
+        chart.height(),
+        sizing,
+        header_height,
+    );
+    let shrunk = egui::Rect::from_min_size(chart.min, egui::vec2(chart.width(), chart_height));
+    let panes = stacked
         .into_iter()
-        .map(|height| {
-            let rect = egui::Rect::from_min_max(
-                egui::pos2(chart.left(), top),
-                egui::pos2(chart.right(), top + height),
-            );
-            top += height;
-            PaneSlot {
-                rect,
-                header_height,
-                collapsed: height <= strip_height,
-            }
+        .map(|pane| PaneSlot {
+            rect: egui::Rect::from_x_y_ranges(chart.x_range(), pane.top..=pane.bottom()),
+            header_height,
+            collapsed: pane.collapsed,
         })
         .collect();
     (shrunk, panes)

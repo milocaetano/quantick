@@ -1,6 +1,8 @@
 //! Which cells the selected drawing's context bar shows, decided from what
 //! the object can be asked for. Painting, sizes and input stay with the host.
 
+use crate::Px;
+use quantick_chart_interaction::tool_rail::BUTTON_HIT_PX;
 use smallvec::SmallVec;
 
 /// One cell of the bar, in paint order.
@@ -104,6 +106,40 @@ pub fn slots(caps: Capabilities) -> SmallVec<[Slot; 14]> {
     slots
 }
 
+/// Height of the bar: the rail's 32 px touch target with 4 px of air.
+pub const BAR_HEIGHT_PX: f32 = 2.0 * BAR_PAD_Y_PX + BUTTON_HIT_PX;
+/// The bar's horizontal padding.
+pub const BAR_PAD_X_PX: f32 = 6.0;
+/// The bar's vertical padding.
+pub const BAR_PAD_Y_PX: f32 = 4.0;
+/// Gap between two neighbouring slots.
+pub const ITEM_GAP_PX: f32 = 4.0;
+/// Width of the hairline that isolates a group.
+pub const SEPARATOR_WIDTH_PX: f32 = 1.0;
+/// Width of the drag grip.
+pub const GRIP_WIDTH_PX: f32 = 18.0;
+/// Room for the widest risk/reward button, `R/R 1:12.5`.
+pub const RISK_REWARD_WIDTH_PX: f32 = 72.0;
+
+/// Horizontal room a cell takes.
+#[must_use]
+pub fn slot_width(slot: Slot) -> f32 {
+    match slot {
+        Slot::Grip => GRIP_WIDTH_PX,
+        Slot::Separator => SEPARATOR_WIDTH_PX,
+        Slot::RiskReward => RISK_REWARD_WIDTH_PX,
+        _ => BUTTON_HIT_PX,
+    }
+}
+
+/// Size of a bar made of these cells.
+#[must_use]
+pub fn bar_size(slots: &[Slot]) -> Px {
+    let content: f32 = slots.iter().map(|slot| slot_width(*slot)).sum();
+    let gaps = ITEM_GAP_PX * (slots.len().saturating_sub(1)) as f32;
+    Px::new(2.0f32.mul_add(BAR_PAD_X_PX, content + gaps), BAR_HEIGHT_PX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,69 +179,8 @@ mod tests {
         assert!(other.contains(&Slot::Lock) && other.contains(&Slot::Magnet));
         assert!(!other.contains(&Slot::RiskReward));
     }
-
-    const PLAIN: Capabilities = Capabilities {
-        stroke_width: true,
-        authored: false,
-        glyph_size: false,
-        settings: true,
-        magnet: true,
-        position: false,
-        draw_again: false,
-    };
-
-    #[test]
-    fn only_a_stroke_the_trader_keeps_drawing_offers_the_pencil_first() {
-        assert!(!slots(PLAIN).contains(&Slot::DrawAgain));
-        let cells = slots(Capabilities {
-            draw_again: true,
-            ..PLAIN
-        });
-        assert_eq!(&cells[..3], &[Slot::Grip, Slot::DrawAgain, Slot::Separator]);
-    }
-
-    #[test]
-    fn an_unsupported_property_is_absent_not_disabled() {
-        let glyph_tool = slots(Capabilities {
-            stroke_width: false,
-            authored: false,
-            glyph_size: true,
-            settings: true,
-            magnet: true,
-            position: false,
-            draw_again: false,
-        });
-        assert!(!glyph_tool.contains(&Slot::Width));
-        assert!(glyph_tool.contains(&Slot::GlyphSize));
-
-        let stroke_tool = slots(PLAIN);
-        assert!(stroke_tool.contains(&Slot::Width));
-        assert!(!stroke_tool.contains(&Slot::GlyphSize));
-    }
-
-    #[test]
-    fn a_pinned_inspector_takes_the_gear_off_the_bar() {
-        // The destination is already on screen; a button that leads where
-        // the eye already is would be the dead slot the contract forbids.
-        let pinned = slots(Capabilities {
-            settings: false,
-            ..PLAIN
-        });
-        assert!(!pinned.contains(&Slot::Settings));
-        assert!(
-            pinned.contains(&Slot::Delete),
-            "everything else survives the gear leaving"
-        );
-    }
-
-    #[test]
-    fn the_trash_is_isolated_by_a_hairline() {
-        let cells = slots(PLAIN);
-        let trash = cells.iter().position(|slot| *slot == Slot::Delete).unwrap();
-        assert_eq!(
-            cells[trash - 1],
-            Slot::Separator,
-            "a hand that misses the neighbouring button must land on nothing"
-        );
-    }
 }
+
+#[cfg(test)]
+#[path = "context_bar_tests.rs"]
+mod context_bar_tests;

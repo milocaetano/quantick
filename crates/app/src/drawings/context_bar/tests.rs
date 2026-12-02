@@ -95,7 +95,7 @@ fn the_bar_is_one_row_of_touch_targets() {
         for cell in cells {
             if !matches!(cell, Slot::Grip | Slot::Separator) {
                 assert_eq!(
-                    slot_width(cell),
+                    quantick_drawings::context_bar::slot_width(cell),
                     TOOLRAIL_ICON.hit,
                     "{cell:?} lost its target"
                 );
