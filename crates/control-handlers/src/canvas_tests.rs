@@ -316,6 +316,14 @@ fn malformed_canvas_calls_never_reach_the_canvas() {
             json!({"slot": 0, "dimension": "width", "share": "-0.5"}),
         ),
         (RESIZE_CAPABILITY_ID, json!({"slot": 0, "share": "0.5"})),
+        (
+            RESIZE_CAPABILITY_ID,
+            json!({"slot": 0, "dimension": "width", "share": 0.6}),
+        ),
+        (
+            RESIZE_CAPABILITY_ID,
+            json!({"slot": 0, "dimension": "width", "share": "0.60"}),
+        ),
     ] {
         let action = registry.lookup(id, CAPABILITY_VERSION).unwrap();
         assert!(

@@ -209,8 +209,6 @@ impl<H: CanvasHost + ?Sized> Call<H> for LayoutPickerInput {
     }
 }
 
-/// Every canvas edit: the act its input names, applied by the host, which
-/// answers the canvas after.
 impl<H: CanvasHost + ?Sized> Call<H> for PickLayoutInput {
     type Input = Self;
     type Answer = CanvasResult;
@@ -225,7 +223,7 @@ impl<H: CanvasHost + ?Sized> Call<H> for PickLayoutInput {
         app: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<CanvasResult, ControlError> {
-        let PickLayoutInput { preset_id } = input;
+        let preset_id = input.preset_id;
         app.act_on_canvas(CanvasAct::PickLayout { preset_id })
     }
 }
@@ -233,8 +231,11 @@ impl<H: CanvasHost + ?Sized> Call<H> for PickLayoutInput {
 /// The calls that take [`PaneInput`] alone, by index into [`ON_SLOT`].
 pub struct OnSlot<const N: usize>;
 
+/// The act a call on one slot takes.
+type SlotAct = fn(u32) -> CanvasAct;
+
 /// Minimize, maximize, restore and return: each one's spec and act.
-const ON_SLOT: [(CallSpec, fn(u32) -> CanvasAct); 4] = [
+const ON_SLOT: [(CallSpec, SlotAct); 4] = [
     (
         canvas(
             MINIMIZE_CAPABILITY_ID,

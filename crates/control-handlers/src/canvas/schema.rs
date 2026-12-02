@@ -13,7 +13,9 @@ use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
 use crate::wire::workspace::{CanvasDimension, CanvasPaneDto};
 use quantick_control::registry::IdempotencyPolicy;
 use quantick_control::wire::CanonicalDecimal;
-use quantick_control_host::authority::{CANVAS_MODULE_ID, DURABLE, LAYOUT_PERMISSIONS, Posture, Spec};
+use quantick_control_host::authority::{
+    CANVAS_MODULE_ID, DURABLE, LAYOUT_PERMISSIONS, Posture, Spec,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -429,42 +431,4 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
         ),
         ("canvas-result-v1.schema.json", schema::<CanvasResult>()),
     ]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn extra_fields_are_rejected() {
-        let extra = serde_json::json!({"slot": 1, "tab_id": "1"});
-        assert!(serde_json::from_value::<PaneInput>(extra).is_err());
-        assert!(
-            serde_json::from_value::<DockPaneInput>(
-                serde_json::json!({"slot": 1, "edge": "middle"})
-            )
-            .is_err()
-        );
-        let beside = serde_json::json!({"slot": 3, "beside": 1, "side": "bottom"});
-        let beside = serde_json::from_value::<DockPaneInput>(beside).unwrap();
-        assert_eq!(
-            (beside.beside, beside.side),
-            (Some(1), Some(CanvasEdge::Bottom))
-        );
-        let edge =
-            serde_json::from_value::<DockPaneInput>(serde_json::json!({"slot": 3, "edge": "left"}));
-        assert_eq!(
-            edge.unwrap().edge,
-            Some(CanvasEdge::Left),
-            "edge alone still docks"
-        );
-        let resize = |share: serde_json::Value| {
-            serde_json::from_value::<ResizePaneInput>(
-                serde_json::json!({"slot": 0, "dimension": "width", "share": share}),
-            )
-        };
-        assert!(resize("0.6".into()).is_ok());
-        assert!(resize(serde_json::json!(0.6)).is_err(), "no JSON floats");
-        assert!(resize("0.60".into()).is_err(), "canonical decimals only");
-    }
 }

@@ -270,11 +270,13 @@ fn an_offset_the_row_does_not_list_is_refused_before_anything_settles() {
         json!({ "perf_readings": true, "timezone_offset_minutes": 61 }),
         json!({ "perf_readings": true, "record_deals": true }),
     ] {
-        let refusal = run::<SettingsSetInput, _>(&mut host, &mut access, &actor, &value).unwrap_err();
+        let refusal =
+            run::<SettingsSetInput, _>(&mut host, &mut access, &actor, &value).unwrap_err();
         assert_eq!(refusal.code.as_str(), codes::INVALID_REQUEST, "{value}");
     }
     assert!(host.settled.is_empty(), "a refused call changes nothing");
-    let refusal = run::<SettingsSetInput, _>(&mut NoDesk, &mut access, &actor, &json!({})).unwrap_err();
+    let refusal =
+        run::<SettingsSetInput, _>(&mut NoDesk, &mut access, &actor, &json!({})).unwrap_err();
     assert!(refusal.message.contains("the desk is unavailable"));
 }
 
@@ -304,4 +306,13 @@ fn every_call_has_a_readback() {
             "desk.reopen_on_launch.set",
         ]
     );
+}
+
+#[test]
+fn a_section_is_optional_and_a_stranger_is_refused() {
+    let input: SettingsOpenInput = serde_json::from_value(json!({})).unwrap();
+    assert_eq!(input.section, None);
+    let input: SettingsOpenInput = serde_json::from_value(json!({"section": "data"})).unwrap();
+    assert_eq!(input.section, Some(SettingsSection::Data));
+    assert!(serde_json::from_value::<SettingsOpenInput>(json!({"section": "x"})).is_err());
 }

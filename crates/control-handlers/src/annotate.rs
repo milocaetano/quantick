@@ -30,15 +30,17 @@ use quantick_control::{
         ANNOTATION_PRICE_DECIMALS, ANNOTATION_REMOVED_EVENT_KIND, ARROW_CAPABILITY_ID,
         ARROW_TOOL_ID, AnnotationBand, AnnotationInput, AnnotationResult, AnnotationTarget,
         ChartAnnotationAnchor, ChartAnnotationInput, ChartAnnotationResult,
-        ChartAnnotationSetResult, ChartReference, FIB_PROJECTION_CAPABILITY_ID,
-        FIB_RETRACEMENT_CAPABILITY_ID, HORIZONTAL_LEVELS_CAPABILITY_ID, HORIZONTAL_LINE_TOOL_ID,
-        LABEL_CAPABILITY_ID, LABEL_TOOL_ID, LONG_POSITION_CAPABILITY_ID, LONG_POSITION_TOOL_ID,
-        PARALLEL_CHANNEL_CAPABILITY_ID, PARALLEL_CHANNEL_TOOL_ID, PROFILE_CAPABILITY_ID,
+        ChartAnnotationSetResult, ChartReference, FIB_CAPABILITY_VERSION,
+        FIB_PROJECTION_CAPABILITY_ID, FIB_RETRACEMENT_CAPABILITY_ID,
+        HORIZONTAL_LEVELS_CAPABILITY_ID, HORIZONTAL_LEVELS_CAPABILITY_VERSION,
+        HORIZONTAL_LINE_TOOL_ID, LABEL_CAPABILITY_ID, LABEL_TOOL_ID, LONG_POSITION_CAPABILITY_ID,
+        LONG_POSITION_TOOL_ID, PARALLEL_CHANNEL_CAPABILITY_ID, PARALLEL_CHANNEL_CAPABILITY_VERSION,
+        PARALLEL_CHANNEL_TOOL_ID, POSITION_CAPABILITY_VERSION, PROFILE_CAPABILITY_ID,
         PROFILE_CAPABILITY_VERSION, PositionLeg, PositionPlanResult, RECTANGLE_CAPABILITY_ID,
-        REMOVE_CAPABILITY_ID, RemoveInput, RemoveResult, ResolvedAnchor,
-        SHORT_POSITION_CAPABILITY_ID, SHORT_POSITION_TOOL_ID, TREND_LINE_CAPABILITY_ID,
-        TREND_LINE_TOOL_ID, ZONE_CAPABILITY_ID, ZONE_TOOL_ID, canonical_bar_position,
-        parse_price,
+        RECTANGLE_CAPABILITY_VERSION, REMOVE_CAPABILITY_ID, RemoveInput, RemoveResult,
+        ResolvedAnchor, SHORT_POSITION_CAPABILITY_ID, SHORT_POSITION_TOOL_ID,
+        TREND_LINE_CAPABILITY_ID, TREND_LINE_CAPABILITY_VERSION, TREND_LINE_TOOL_ID,
+        ZONE_CAPABILITY_ID, ZONE_TOOL_ID, canonical_bar_position, parse_price,
     },
     error::{ControlError, codes},
     registry::{IdempotencyPolicy, RegistryError},
@@ -221,11 +223,8 @@ const PLACE: [(CallSpec, &str); 4] = [
 /// [`CHART`].
 pub struct Chart<const N: usize>;
 
-/// [`CHART`]'s fixed-range profile, docked at its own version.
-const CHART_PROFILE: usize = 0;
-
-/// Each chart-anchor placement's spec and drawing tool.
-const CHART: [(CallSpec, &str); 8] = [
+/// Each chart-anchor placement's spec, drawing tool and version.
+const CHART: [(CallSpec, &str, u32); 8] = [
     (
         placing(
             PROFILE_CAPABILITY_ID,
@@ -233,6 +232,7 @@ const CHART: [(CallSpec, &str); 8] = [
             "Folds traded volume over a chart range, including projected space beyond the latest bar.",
         ),
         PROFILE_TOOL_ID,
+        PROFILE_CAPABILITY_VERSION,
     ),
     (
         placing(
@@ -241,6 +241,7 @@ const CHART: [(CallSpec, &str); 8] = [
             "Draws retracement levels over one move between two chart coordinates.",
         ),
         "fib-retracement",
+        FIB_CAPABILITY_VERSION,
     ),
     (
         placing(
@@ -249,6 +250,7 @@ const CHART: [(CallSpec, &str); 8] = [
             "Projects one measured move forward from its second chart coordinate; a legacy third coordinate is the projection origin.",
         ),
         "fib-extension",
+        FIB_CAPABILITY_VERSION,
     ),
     (
         placing(
@@ -257,6 +259,7 @@ const CHART: [(CallSpec, &str); 8] = [
             "Draws a rectangle on two chart coordinates, including projected space beyond the latest bar.",
         ),
         ZONE_TOOL_ID,
+        RECTANGLE_CAPABILITY_VERSION,
     ),
     (
         placing(
@@ -265,6 +268,7 @@ const CHART: [(CallSpec, &str); 8] = [
             "Draws a trend line between two chart coordinates.",
         ),
         TREND_LINE_TOOL_ID,
+        TREND_LINE_CAPABILITY_VERSION,
     ),
     (
         placing(
@@ -273,6 +277,7 @@ const CHART: [(CallSpec, &str); 8] = [
             "Draws a channel whose base joins the first two chart coordinates and whose width reaches the third.",
         ),
         PARALLEL_CHANNEL_TOOL_ID,
+        PARALLEL_CHANNEL_CAPABILITY_VERSION,
     ),
     (
         placing(
@@ -281,6 +286,7 @@ const CHART: [(CallSpec, &str); 8] = [
             "Draws a long plan: the first chart coordinate is the entry, the second the stop below it or the target above it; the other leg is projected by the default risk/reward (risk 1 : reward N, 1:1 out of the box). A drawing, never an order.",
         ),
         LONG_POSITION_TOOL_ID,
+        POSITION_CAPABILITY_VERSION,
     ),
     (
         placing(
@@ -289,6 +295,7 @@ const CHART: [(CallSpec, &str); 8] = [
             "Draws a short plan: the first chart coordinate is the entry, the second the stop above it or the target below it; the other leg is projected by the default risk/reward (risk 1 : reward N, 1:1 out of the box). A drawing, never an order.",
         ),
         SHORT_POSITION_TOOL_ID,
+        POSITION_CAPABILITY_VERSION,
     ),
 ];
 
@@ -305,18 +312,27 @@ where
     dock_call::<Place<1>, _, _>(registry)?;
     dock_call::<Place<2>, _, _>(registry)?;
     dock_call::<Place<3>, _, _>(registry)?;
-    dock_call_with::<Chart<CHART_PROFILE>, _, _>(registry, |descriptor| {
-        descriptor.version = PROFILE_CAPABILITY_VERSION;
+    chart::<0, H, A>(registry)?;
+    chart::<1, H, A>(registry)?;
+    chart::<2, H, A>(registry)?;
+    chart::<3, H, A>(registry)?;
+    chart::<4, H, A>(registry)?;
+    chart::<5, H, A>(registry)?;
+    chart::<6, H, A>(registry)?;
+    chart::<7, H, A>(registry)?;
+    dock_call_with::<HorizontalLevels, _, _>(registry, |descriptor| {
+        descriptor.version = HORIZONTAL_LEVELS_CAPABILITY_VERSION;
     })?;
-    dock_call::<Chart<1>, _, _>(registry)?;
-    dock_call::<Chart<2>, _, _>(registry)?;
-    dock_call::<Chart<3>, _, _>(registry)?;
-    dock_call::<Chart<4>, _, _>(registry)?;
-    dock_call::<Chart<5>, _, _>(registry)?;
-    dock_call::<Chart<6>, _, _>(registry)?;
-    dock_call::<Chart<7>, _, _>(registry)?;
-    dock_call::<HorizontalLevels, _, _>(registry)?;
     dock_call::<RemoveInput, _, _>(registry)
+}
+
+/// Dock [`Chart<N>`] at the version its shape publishes.
+fn chart<const N: usize, H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
+where
+    H: AnnotatePort + ?Sized,
+    A: JournalAccess,
+{
+    dock_call_with::<Chart<N>, H, A>(registry, |descriptor| descriptor.version = CHART[N].2)
 }
 
 impl<H: AnnotatePort + ?Sized, const N: usize> Call<H> for Place<N> {

@@ -35,14 +35,13 @@ use quantick_workspace::layout_document::{LayoutBook, LayoutError, LayoutId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// The module every layout capability belongs to.
-pub use quantick_control_host::authority::LAYOUT_MODULE_ID;
 pub use crate::wire::workspace::{
     BAR_SPEC_CAPABILITY_ID, LayoutTabSnapshot, TAB_CREATE_CAPABILITY_ID, TAB_SWITCH_CAPABILITY_ID,
 };
+use quantick_control_host::authority::LAYOUT_MODULE_ID;
 
 mod stack;
-pub mod v2;
+pub(crate) mod v2;
 
 pub const APPLY_PRESET_CAPABILITY_ID: &str = "layout.preset.apply";
 pub const MOVE_PANE_CAPABILITY_ID: &str = "layout.pane.move";

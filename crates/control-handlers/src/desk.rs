@@ -36,7 +36,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-
 /// The refusal of a host without a desk.
 pub fn unavailable() -> ControlError {
     ControlError::invalid_request("the desk is unavailable")
@@ -166,6 +165,26 @@ where
     dock_call::<DeskReopenInput, _, _>(registry)
 }
 
+/// A desk call: its grant and posture, and what a stale caller can do.
+const fn desk(
+    id: &'static str,
+    title: &'static str,
+    description: &'static str,
+    (permissions, posture): (&'static [&'static str], Posture),
+    stale: &'static str,
+) -> Spec {
+    Spec {
+        id,
+        module: DESK_MODULE_ID,
+        title,
+        description,
+        permissions,
+        stale_input_safety: Some(stale),
+        posture,
+        pagination: None,
+    }
+}
+
 fn event(kind: &'static str, actor: &ActorContext, payload: Value) -> NewEvent {
     NewEvent::by(DESK_MODULE_ID, kind, actor, payload)
 }
@@ -262,31 +281,21 @@ impl<H: DeskHost + ?Sized, const FORGET: bool> Call<H> for Wrote<FORGET> {
     type Input = DeskInput;
     type Answer = DeskWriteResult;
     const SPEC: CallSpec = CallSpec::untraced(if FORGET {
-        Spec {
-            id: DESK_FORGET_CAPABILITY_ID,
-            module: DESK_MODULE_ID,
-            title: "Forget the saved desk",
-            description: "Forgets the saved startup desk; it does not come back. The charts on screen are left alone. The next launch opens on the configured default only while reopen on launch is off: with it on, closing the window saves the screen again.",
-            permissions: DESK_PERMISSIONS,
-            stale_input_safety: Some(
-                "Forgetting twice leaves nothing saved either way, and the second answers written false.",
-            ),
-            posture: DURABLE_BOUNDED,
-            pagination: None,
-        }
+        desk(
+            DESK_FORGET_CAPABILITY_ID,
+            "Forget the saved desk",
+            "Forgets the saved startup desk; it does not come back. The charts on screen are left alone. The next launch opens on the configured default only while reopen on launch is off: with it on, closing the window saves the screen again.",
+            (DESK_PERMISSIONS, DURABLE_BOUNDED),
+            "Forgetting twice leaves nothing saved either way, and the second answers written false.",
+        )
     } else {
-        Spec {
-            id: DESK_SAVE_CAPABILITY_ID,
-            module: DESK_MODULE_ID,
-            title: "Save the desk",
-            description: "Remembers the tabs, the charts on each, the panels, the timezone and the window as what quantick opens on, as Ctrl+Shift+S does.",
-            permissions: DESK_PERMISSIONS,
-            stale_input_safety: Some(
-                "A repeat writes what is on screen then, which is what the caller asked to keep.",
-            ),
-            posture: DURABLE_BOUNDED,
-            pagination: None,
-        }
+        desk(
+            DESK_SAVE_CAPABILITY_ID,
+            "Save the desk",
+            "Remembers the tabs, the charts on each, the panels, the timezone and the window as what quantick opens on, as Ctrl+Shift+S does.",
+            (DESK_PERMISSIONS, DURABLE_BOUNDED),
+            "A repeat writes what is on screen then, which is what the caller asked to keep.",
+        )
     });
 
     fn run<A: JournalAccess>(
@@ -315,31 +324,21 @@ impl<H: DeskHost + ?Sized, const IMPORT: bool> Call<H> for Picked<IMPORT> {
     type Input = DeskInput;
     type Answer = DeskPickResult;
     const SPEC: CallSpec = CallSpec::untraced(if IMPORT {
-        Spec {
-            id: DESK_IMPORT_CAPABILITY_ID,
-            module: DESK_MODULE_ID,
-            title: "Import a desk from a file",
-            description: "Brings up the trader's open dialog. It takes no path: the cockpit on screen stays until the trader picks a file there.",
-            permissions: DESK_PERMISSIONS,
-            stale_input_safety: Some(
-                "While one dialog is up a repeat raises no second one and answers opened false.",
-            ),
-            posture: BOUNDED,
-            pagination: None,
-        }
+        desk(
+            DESK_IMPORT_CAPABILITY_ID,
+            "Import a desk from a file",
+            "Brings up the trader's open dialog. It takes no path: the cockpit on screen stays until the trader picks a file there.",
+            (DESK_PERMISSIONS, BOUNDED),
+            "While one dialog is up a repeat raises no second one and answers opened false.",
+        )
     } else {
-        Spec {
-            id: DESK_EXPORT_CAPABILITY_ID,
-            module: DESK_MODULE_ID,
-            title: "Export the desk to a file",
-            description: "Brings up the trader's save dialog. It takes no path: nothing is written until the trader picks one there.",
-            permissions: DESK_PERMISSIONS,
-            stale_input_safety: Some(
-                "While one dialog is up a repeat raises no second one and answers opened false.",
-            ),
-            posture: BOUNDED,
-            pagination: None,
-        }
+        desk(
+            DESK_EXPORT_CAPABILITY_ID,
+            "Export the desk to a file",
+            "Brings up the trader's save dialog. It takes no path: nothing is written until the trader picks one there.",
+            (DESK_PERMISSIONS, BOUNDED),
+            "While one dialog is up a repeat raises no second one and answers opened false.",
+        )
     });
 
     fn run<A: JournalAccess>(
@@ -365,18 +364,13 @@ impl<H: DeskHost + ?Sized, const IMPORT: bool> Call<H> for Picked<IMPORT> {
 impl<H: DeskHost + ?Sized> Call<H> for DeskReopenInput {
     type Input = Self;
     type Answer = DeskReopenResult;
-    const SPEC: CallSpec = CallSpec::untraced(Spec {
-        id: DESK_REOPEN_CAPABILITY_ID,
-        module: DESK_MODULE_ID,
-        title: "Reopen the last tabs on launch",
-        description: "Says whether the arrangement is kept automatically when the window closes. Off, only desk.save changes what quantick opens on.",
-        permissions: LAYOUT_PERMISSIONS,
-        stale_input_safety: Some(
-            "The call names the choice it wants, so a repeat leaves the same choice and writes nothing.",
-        ),
-        posture: DURABLE_BOUNDED,
-        pagination: None,
-    });
+    const SPEC: CallSpec = CallSpec::untraced(desk(
+        DESK_REOPEN_CAPABILITY_ID,
+        "Reopen the last tabs on launch",
+        "Says whether the arrangement is kept automatically when the window closes. Off, only desk.save changes what quantick opens on.",
+        (LAYOUT_PERMISSIONS, DURABLE_BOUNDED),
+        "The call names the choice it wants, so a repeat leaves the same choice and writes nothing.",
+    ));
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -504,28 +498,6 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
             schema::<DeskReopenResult>(),
         ),
     ]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn export_and_import_take_no_path() {
-        let path = json!({"path": "C:/elsewhere.toml"});
-        assert!(serde_json::from_value::<DeskInput>(path).is_err());
-        assert!(serde_json::from_value::<DeskInput>(json!({})).is_ok());
-    }
-
-    #[test]
-    fn a_section_is_optional_and_a_stranger_is_refused() {
-        let input: SettingsOpenInput = serde_json::from_value(json!({})).unwrap();
-        assert_eq!(input.section, None);
-        let input: SettingsOpenInput = serde_json::from_value(json!({"section": "data"})).unwrap();
-        assert_eq!(input.section, Some(SettingsSection::Data));
-        assert!(serde_json::from_value::<SettingsOpenInput>(json!({"section": "x"})).is_err());
-    }
 }
 
 #[cfg(test)]

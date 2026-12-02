@@ -60,18 +60,12 @@ pub trait NativeWindowHost {
     fn market_windows(&self) -> WindowsSnapshot {
         WindowsSnapshot::default()
     }
-    fn operate_market_tabs(
-        &mut self,
-        _: TabOperation,
-    ) -> Result<TabOperationResult, ControlError> {
+    fn operate_market_tabs(&mut self, _: TabOperation) -> Result<TabOperationResult, ControlError> {
         Err(ControlError::invalid_request(
             "market windows are unavailable",
         ))
     }
-    fn place_native_window(
-        &mut self,
-        _: PlacementInput,
-    ) -> Result<PlacementResult, ControlError> {
+    fn place_native_window(&mut self, _: PlacementInput) -> Result<PlacementResult, ControlError> {
         Err(ControlError::invalid_request(
             "native window placement is unavailable",
         ))
@@ -100,7 +94,6 @@ fn project<H: NativeWindowHost + ?Sized>(
 ) -> WindowsSnapshot {
     host.market_windows()
 }
-
 
 pub const WINDOWS_SCOPE_ID: &str = "workspace.windows";
 pub const REORDER_CAPABILITY_ID: &str = "layout.market_tab.reorder";
@@ -273,15 +266,6 @@ pub fn register<H: NativeWindowHost + ?Sized, A: JournalAccess>(
     dock_call::<PlacementInput, _, _>(registry)
 }
 
-/// Every tab and window operation: the one the workspace carries out for a
-/// native gesture, outside every replay.
-fn operate<H: NativeWindowHost + ?Sized>(
-    app: &mut H,
-    operation: TabOperation,
-) -> Result<TabOperationResult, ControlError> {
-    app.operate_market_tabs(operation)
-}
-
 impl<H: NativeWindowHost + ?Sized> Call<H> for ReorderInput {
     type Input = Self;
     type Answer = TabOperationResult;
@@ -296,7 +280,7 @@ impl<H: NativeWindowHost + ?Sized> Call<H> for ReorderInput {
         app: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<TabOperationResult, ControlError> {
-        operate(app, TabOperation::Reorder(input))
+        app.operate_market_tabs(TabOperation::Reorder(input))
     }
 }
 
@@ -330,7 +314,7 @@ impl<H: NativeWindowHost + ?Sized, const BEGIN: bool> Call<H> for OnTab<BEGIN> {
         } else {
             TabOperation::Detach(input)
         };
-        operate(app, operation)
+        app.operate_market_tabs(operation)
     }
 }
 
@@ -348,7 +332,7 @@ impl<H: NativeWindowHost + ?Sized> Call<H> for AttachInput {
         app: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<TabOperationResult, ControlError> {
-        operate(app, TabOperation::Attach(input))
+        app.operate_market_tabs(TabOperation::Attach(input))
     }
 }
 
@@ -366,7 +350,7 @@ impl<H: NativeWindowHost + ?Sized> Call<H> for SelectInput {
         app: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<TabOperationResult, ControlError> {
-        operate(app, TabOperation::Select(input))
+        app.operate_market_tabs(TabOperation::Select(input))
     }
 }
 
@@ -384,7 +368,7 @@ impl<H: NativeWindowHost + ?Sized> Call<H> for CancelInput {
         app: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<TabOperationResult, ControlError> {
-        operate(app, TabOperation::CancelDrag)
+        app.operate_market_tabs(TabOperation::CancelDrag)
     }
 }
 
@@ -402,7 +386,7 @@ impl<H: NativeWindowHost + ?Sized> Call<H> for WindowTarget {
         app: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<TabOperationResult, ControlError> {
-        operate(app, TabOperation::Close(input))
+        app.operate_market_tabs(TabOperation::Close(input))
     }
 }
 
