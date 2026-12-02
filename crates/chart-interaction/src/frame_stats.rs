@@ -4,6 +4,7 @@
 //! health summary; the math reads no clock, so it lives below `app`.
 
 use std::collections::VecDeque;
+use std::time::Instant;
 
 /// A rolling window of recent frame durations (milliseconds).
 #[derive(Debug)]
@@ -29,6 +30,14 @@ impl FrameStats {
             self.samples.pop_front();
         }
         self.samples.push_back(frame_ms);
+    }
+
+    /// Record the interval since the frame that began at `previous`, then
+    /// make `now` the previous frame. The first frame has no interval.
+    pub fn record_frame(&mut self, previous: &mut Option<Instant>, now: Instant) {
+        if let Some(last) = previous.replace(now) {
+            self.record(now.saturating_duration_since(last).as_secs_f32() * 1000.0);
+        }
     }
 
     /// Mean frame time over the window, or `None` if no frames yet.
@@ -78,6 +87,25 @@ mod frame_stats_tests {
         assert!((s.avg_ms().unwrap() - 20.0).abs() < 0.001);
         assert!((s.fps().unwrap() - 50.0).abs() < 0.001); // 1000 / 20
         assert!((s.worst_ms().unwrap() - 30.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn a_frame_records_the_interval_since_the_previous_one() {
+        let mut s = FrameStats::new(8);
+        let mut previous = None;
+        let start = Instant::now();
+        s.record_frame(&mut previous, start);
+        assert!(s.avg_ms().is_none(), "the first frame has no interval");
+        assert_eq!(previous, Some(start));
+        let later = start + std::time::Duration::from_millis(20);
+        s.record_frame(&mut previous, later);
+        assert!((s.avg_ms().unwrap() - 20.0).abs() < 0.001);
+        assert_eq!(previous, Some(later));
+        s.record_frame(&mut previous, start);
+        assert!(
+            (s.worst_ms().unwrap() - 20.0).abs() < 0.001,
+            "a clock step back records zero"
+        );
     }
 
     #[test]
