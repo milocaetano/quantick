@@ -362,7 +362,7 @@ impl ChartPane {
             series: quantick_session::series::PaneSeries::new(ChartState::new(spec)),
             history_worker: Default::default(),
             orderflow,
-            indicator_worker: IndicatorWorker::spawn(),
+            indicator_worker: crate::indicator_worker::spawn(),
             indicators: IndicatorViews::new(),
             layout: quantick_workspace::pane_layout::PaneLayout::default(),
             legend_collapsed: false,

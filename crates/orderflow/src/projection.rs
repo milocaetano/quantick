@@ -39,6 +39,7 @@ mod tape_geometry;
 mod tape_group;
 mod tape_memory;
 mod tape_rebuild;
+mod tape_rebuild_thread;
 mod tape_reuse;
 mod tape_seal;
 mod tiers;
@@ -88,6 +89,7 @@ pub use tape_memory::{
     PastTapeMemory, TapeDotFrame, TapeDotMemory, TapeDotView, TapeSource, TapeWork,
 };
 pub use tape_rebuild::{RunnerStopped, TapeRebuildRunner, TapeRebuilds};
+pub use tape_rebuild_thread::RebuildThread;
 pub use tape_reuse::TapeReuse;
 #[cfg(test)]
 pub(crate) use tape_reuse::reusable_through;

@@ -1,32 +1,22 @@
 use super::*;
-use crate::worker_progress::{
+use quantick_backpressure::progress::{
     Age, Phase,
     test_support::{Gate, TEST_QUEUE},
 };
+use quantick_backpressure::worker::test_threads::{TestThreads, monotonic};
 use quantick_engine::{Bar, Side};
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
+/// The worker on a test's own threads, as the window starts it.
 impl BookWorker {
-    /// Instantiate the production consumer without starting it until the
-    /// fixture's first ordinary send has also published its initial sample.
-    pub(crate) fn prepared_for_test(
-        symbol: &str,
-        progress: WorkerProgress,
-    ) -> (Self, impl FnOnce() + Send) {
-        let (commands, rx) = sync_channel(BOOK_COMMAND_QUEUE);
-        let published = Arc::new(Mutex::new(BookPublication::initial()));
-        let shared = Arc::clone(&published);
-        let symbol = symbol.to_owned();
-        let observed = progress.consumer();
-        let worker = Self {
-            commands: progress.bind_merging(commands, fold_parked),
-            published,
-        };
-        (worker, move || {
-            run(BookEngine::new(symbol), &rx, &shared, observed);
-        })
+    fn spawn(symbol: &str) -> Self {
+        Self::spawn_with_progress(symbol, monotonic())
+    }
+
+    fn spawn_with_progress(symbol: &str, progress: WorkerProgress) -> Self {
+        Self::start::<TestThreads>(symbol, progress)
     }
 }
 
@@ -47,9 +37,14 @@ fn delayed_producer_bookkeeping_does_not_block_real_flush_or_sample_recovery() {
             &rx,
             &shared,
             observed,
+            TestThreads::now,
         );
     });
-    crate::worker_progress::test_support::delayed_bookkeeping(&clock, &tx, BookCommand::Flush);
+    quantick_backpressure::progress::test_support::delayed_bookkeeping(
+        &clock,
+        &tx,
+        BookCommand::Flush,
+    );
     drop(tx);
     worker
         .join()

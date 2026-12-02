@@ -3040,6 +3040,7 @@ name = "quantick-chart"
 version = "0.1.0"
 dependencies = [
  "quantick-appearance",
+ "quantick-backpressure",
  "quantick-chart-interaction",
  "quantick-engine",
  "quantick-indicators",
@@ -3047,8 +3048,11 @@ dependencies = [
  "quantick-orderbook",
  "quantick-orderflow",
  "quantick-pine",
+ "quantick-replay",
  "quantick-workspace",
  "rust_decimal",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]
@@ -3283,10 +3287,12 @@ name = "quantick-orderflow"
 version = "0.1.0"
 dependencies = [
  "quantick-appearance",
+ "quantick-backpressure",
  "quantick-engine",
  "quantick-orderbook",
  "rust_decimal",
  "serde",
+ "serde_json",
  "toml 0.8.20",
  "tracing",
 ]

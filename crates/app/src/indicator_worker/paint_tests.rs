@@ -49,7 +49,7 @@ fn the_embedded_force_bar_paints_candles_through_the_whole_chain() {
         .expect("force_bar.pine is embedded")
         .1;
 
-    let worker = IndicatorWorker::spawn();
+    let worker = spawn();
     let mut views = IndicatorViews::new();
     let slot = views.allocate_slot("script.force_bar");
     worker.send(IndicatorCommand::Add {

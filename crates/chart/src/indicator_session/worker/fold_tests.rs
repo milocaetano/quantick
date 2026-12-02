@@ -1,7 +1,10 @@
 //! [`fold_parked`]: which parked indicator commands a newer one may absorb.
 
 use super::*;
+use crate::indicator_session::SlotId;
 use quantick_engine::Side;
+use quantick_engine::{Bar, Trade};
+use quantick_indicators::InputValue;
 use rust_decimal::Decimal;
 
 fn print(id: u64) -> Trade {

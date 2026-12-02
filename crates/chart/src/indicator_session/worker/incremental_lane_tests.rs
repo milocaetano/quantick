@@ -1,6 +1,10 @@
 use super::*;
-use crate::indicators::IndicatorViews;
+use crate::indicator_session::{IndicatorSource, LaneSample, SlotId};
+use crate::indicator_views::IndicatorViews;
+use quantick_backpressure::envelope::INDICATOR_EVENT_QUEUE;
+use quantick_backpressure::worker::test_threads::monotonic;
 use quantick_engine::Side;
+use quantick_engine::{Bar, Trade};
 use rust_decimal::Decimal;
 
 fn print(id: u64, quantity: i64) -> Trade {
@@ -43,14 +47,14 @@ fn add() -> IndicatorCommand {
 fn one_batch(commands: Vec<IndicatorCommand>) -> (IndicatorViews, Vec<LaneSample>) {
     let (tx, rx) = sync_channel(INDICATOR_COMMAND_QUEUE);
     let (events, output) = sync_channel(INDICATOR_EVENT_QUEUE);
-    let progress = crate::worker_progress::monotonic();
+    let progress = monotonic();
     let observed = progress.consumer();
     let tx = progress.bind_merging(tx, fold_commands);
     for command in commands {
         tx.send(command.into()).unwrap();
     }
     drop(tx);
-    run_observed(&rx, &events, observed);
+    run_observed(&rx, &events, observed, str::to_owned);
     drop(events);
     collect(output.try_iter().collect())
 }

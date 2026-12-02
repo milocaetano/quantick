@@ -1,18 +1,20 @@
 use super::*;
-use quantick_orderflow::config::theme::OrderflowRenderStyle;
-use quantick_orderflow::projection::TapeDotGeometry;
+use crate::config::theme::OrderflowRenderStyle;
+use crate::projection::TapeDotGeometry;
+use quantick_backpressure::worker::test_threads::TestThreads;
+use std::time::Instant;
 
 #[test]
 fn a_rebuild_lands_from_the_thread() {
-    let mut thread = RebuildThread::default();
+    let mut thread = RebuildThread::<TestThreads>::default();
     let style = OrderflowRenderStyle::from_config(&Default::default(), [0, 0, 0, 255]);
     let rebuild = TapeRebuild {
         memory: Default::default(),
         abandoned: Default::default(),
-        projection: std::sync::Arc::new(quantick_orderflow::HeatmapProjection::empty(
+        projection: std::sync::Arc::new(crate::HeatmapProjection::empty(
             true,
-            quantick_orderflow::EffectiveGrouping::resolve(
-                quantick_orderflow::DisplayGrouping::Native,
+            crate::EffectiveGrouping::resolve(
+                crate::DisplayGrouping::Native,
                 rust_decimal::Decimal::ONE,
                 rust_decimal::Decimal::from(100),
             ),

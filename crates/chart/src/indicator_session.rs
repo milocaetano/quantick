@@ -8,6 +8,7 @@ mod protocol;
 mod publication;
 mod session;
 mod source;
+mod worker;
 pub use batch::{Applying, Publishing};
 pub use lane::{LaneDiagnostics, MAX_LANE_RUNGS};
 pub use lane_transport::LaneTransport;
@@ -16,6 +17,9 @@ pub use protocol::{
 };
 pub use session::IndicatorSession;
 pub use source::IndicatorSource;
+#[cfg(any(test, feature = "test-support"))]
+pub use worker::LaneProbe;
+pub use worker::{IndicatorWorker, ScriptTitle, WorkerCommand};
 
 /// Positional rebinding facts, reported before constructing the new script.
 #[derive(Debug)]
