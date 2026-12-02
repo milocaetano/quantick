@@ -1,5 +1,5 @@
 use super::*;
-use crate::indicators::IndicatorViews;
+use crate::indicator_views::IndicatorViews;
 use quantick_engine::{BarBuilder as _, Side, TickBarBuilder, Trade, golden as engine_golden};
 
 /// The ladder of `run` as the worker samples it.
@@ -10,6 +10,22 @@ fn lane_prefixes(run: &[Trade], rungs: usize) -> Vec<Bar> {
 }
 use quantick_indicators::{PlotId, SourceId, native::Ema};
 use rust_decimal::Decimal;
+
+/// The worker on a test's own threads, titles verbatim, at the sizes the
+/// window starts it with.
+impl IndicatorWorker {
+    pub(super) fn spawn() -> Self {
+        Self::spawn_with_progress(monotonic())
+    }
+
+    pub(super) fn spawn_with_progress(progress: WorkerProgress) -> Self {
+        Self::spawn_bounded(progress, INDICATOR_EVENT_QUEUE)
+    }
+
+    pub(super) fn spawn_bounded(progress: WorkerProgress, event_capacity: usize) -> Self {
+        Self::start::<TestThreads>(progress, event_capacity, str::to_owned)
+    }
+}
 
 pub(super) fn trade(i: u64) -> Trade {
     Trade {
@@ -237,8 +253,7 @@ fn the_lane_samples_end_where_the_preview_does() {
         .filter(|t| t.timestamp_ms >= partial.open_time)
         .collect();
 
-    let (worker, run_worker) =
-        IndicatorWorker::prepared_for_test(crate::worker_progress::monotonic());
+    let (worker, run_worker) = IndicatorWorker::prepared_for_test(monotonic());
     let mut views = IndicatorViews::new();
     let slot = views.allocate_slot("test.indicator");
     worker.send(IndicatorCommand::Add {
@@ -309,8 +324,7 @@ fn dropping_the_lane_clears_the_samples_already_published() {
         .filter(|t| t.timestamp_ms >= partial.open_time)
         .collect();
 
-    let (worker, run_worker) =
-        IndicatorWorker::prepared_for_test(crate::worker_progress::monotonic());
+    let (worker, run_worker) = IndicatorWorker::prepared_for_test(monotonic());
     let mut views = IndicatorViews::new();
     let slot = views.allocate_slot("test.indicator");
     worker.send(IndicatorCommand::Add {

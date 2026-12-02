@@ -25,7 +25,6 @@
 # split is for.
 
 feed consumed by `app` only; it is the one crate below `app` allowed runtimes, threads and the wall clock, and isolating that exception is its reason to exist. Open: `backtest` reads recorded sessions through `replay`, not through the feed host.
-backpressure consumed by `app` only; the owner-to-worker admission discipline (park, fold, never drop) moved out of `app` in #542, told the time. Open: `feed` workers still use their own channels.
 platform consumed by `app` only; the OS-window exception: the native window calls egui does not supply (DPI adapter, hidden-root paint pump, exposed-window lookup) behind safe functions, so `app` holds no `unsafe` for them. One consumer is the design: only the window draws native windows.
 
 # `drawings` left the list when the annotate handlers in `control-handlers`

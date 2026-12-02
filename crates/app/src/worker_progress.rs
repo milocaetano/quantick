@@ -1,14 +1,12 @@
 //! The worker progress port, `quantick_backpressure::progress`, on the clock
-//! this window installs.
+//! this window installs, and the threads its workers run on.
 
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::Instant;
 
 pub(crate) use quantick_backpressure::progress::*;
-
-#[cfg(test)]
-#[path = "worker_progress/tests/barrier.rs"]
-pub(crate) mod barrier;
+use quantick_backpressure::worker::WorkerThreads;
 
 /// Elapsed time since the worker started: bounded, nonblocking, and never a
 /// wall-clock reading.
@@ -22,4 +20,19 @@ impl ProgressClock for Monotonic {
 /// A worker's progress on the monotonic clock.
 pub(crate) fn monotonic() -> WorkerProgress {
     WorkerProgress::with_clock(Arc::new(Monotonic(Instant::now())))
+}
+
+/// The window's worker threads: named OS threads and the monotonic clock.
+pub(crate) struct OsThreads;
+impl WorkerThreads for OsThreads {
+    fn start(name: &'static str, body: Box<dyn FnOnce() + Send>) -> JoinHandle<()> {
+        std::thread::Builder::new()
+            .name(name.to_owned())
+            .spawn(body)
+            .unwrap_or_else(|error| panic!("spawn {name}: {error}"))
+    }
+
+    fn now() -> Instant {
+        Instant::now()
+    }
 }

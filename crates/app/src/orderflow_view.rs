@@ -146,7 +146,7 @@ impl OrderflowView {
         Self {
             flow_execution: Default::default(),
             flow_paint: Default::default(),
-            worker: BookWorker::spawn(&symbol),
+            worker: crate::orderflow_worker::spawn(&symbol),
             symbol,
             config,
             settings_panel: Default::default(),

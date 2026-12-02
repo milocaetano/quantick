@@ -49,10 +49,10 @@ line describes. A replay played fast is `above` by design.
 
 | Queue | Cap (code) | When full | Observed by |
 | --- | --- | --- | --- |
-| Indicator worker commands (`indicator_worker.rs`) | `INDICATOR_COMMAND_QUEUE` = 1,024, `sync_channel` | the sender parks the command on the UI side, in order, and retries on every later send and every frame's `drain_events`; a forming-bar update folds into a parked forming-bar update (its prints appended, its partial and lane budget winning), an input set into a parked set for the same slot, a replay-from-scratch into a parked replay (`fold_parked`); a closed bar never folds. Nothing blocks, nothing is dropped | `ProgressSnapshot.counts.{queued, parked, deferred, coalesced_parked}`; `APP_HEALTH_SUMMARY.worker_{backlog, parked, deferred, coalesced}`; `LIVE_QUEUE_DEFERRED` warning |
-| Book worker commands (`orderflow_worker.rs`) | `BOOK_COMMAND_QUEUE` = 4,096, `sync_channel` | parked in order the same way, retried on every send and every frame's `published` / `published_base_grouping`; only a layout request folds into a parked layout request. Prints and depth events keep their order — the parked prints *are* the kept batch the next frame retries — and configuration changes keep theirs, because applying one can prune history the next would not have | same fields |
+| Indicator worker commands (`chart` `indicator_session/worker.rs`) | `INDICATOR_COMMAND_QUEUE` = 1,024, `sync_channel` | the sender parks the command on the UI side, in order, and retries on every later send and every frame's `drain_events`; a forming-bar update folds into a parked forming-bar update (its prints appended, its partial and lane budget winning), an input set into a parked set for the same slot, a replay-from-scratch into a parked replay (`fold_parked`); a closed bar never folds. Nothing blocks, nothing is dropped | `ProgressSnapshot.counts.{queued, parked, deferred, coalesced_parked}`; `APP_HEALTH_SUMMARY.worker_{backlog, parked, deferred, coalesced}`; `LIVE_QUEUE_DEFERRED` warning |
+| Book worker commands (`orderflow` `book_worker.rs`) | `BOOK_COMMAND_QUEUE` = 4,096, `sync_channel` | parked in order the same way, retried on every send and every frame's `published` / `published_base_grouping`; only a layout request folds into a parked layout request. Prints and depth events keep their order — the parked prints *are* the kept batch the next frame retries — and configuration changes keep theirs, because applying one can prune history the next would not have | same fields |
 | Parked commands (UI side) | bounded by the envelope, not by a number: a hard cap would drop prints | above | `worker_parked`, zero inside the envelope |
-| Indicator worker events back to the UI (`indicator_worker.rs`) | `INDICATOR_EVENT_QUEUE` = 4,096, `sync_channel`, drained whole every frame | the *worker* waits for the UI to drain (the UI never waits on it); nothing is dropped, and the command queue above parks behind the paused worker | `counts.output_blocked`; `APP_HEALTH_SUMMARY.worker_output_blocked`; `LIVE_QUEUE_DEFERRED` (`output_blocked_since_summary`) |
+| Indicator worker events back to the UI (`chart` `indicator_session/worker.rs`) | `INDICATOR_EVENT_QUEUE` = 4,096, `sync_channel`, drained whole every frame | the *worker* waits for the UI to drain (the UI never waits on it); nothing is dropped, and the command queue above parks behind the paused worker | `counts.output_blocked`; `APP_HEALTH_SUMMARY.worker_output_blocked`; `LIVE_QUEUE_DEFERRED` (`output_blocked_since_summary`) |
 | Book mailbox | one slot, replaced | — | `mailbox_replacements` |
 | Feed trade channel (`crates/feed/src/binance.rs`, `metatrader.rs`, `hyperliquid.rs`) | 4,096, tokio | the venue task awaits (backpressure to the socket) | `feed_arrival_ms` |
 | Feed depth channel | 8,192, tokio | as above | `book_queue_len` |
@@ -85,7 +85,7 @@ caps predate this page and are listed so the inventory is whole:
 
 | State | Cap | Where |
 | --- | --- | --- |
-| The indicator lane's forming run | the forming bar's own prints plus one checkpoint bar per `CHECKPOINT_SPACING` = 64 prints; freed when the bar closes; the ladder walks at most `MAX_LANE_RUNGS` = 64 rungs, and a walk folds at most 63 prints per rung whatever the run's length ([session-length.md](session-length.md)) | `crates/engine/src/forming_run.rs`, held by `crates/app/src/indicator_worker.rs` |
+| The indicator lane's forming run | the forming bar's own prints plus one checkpoint bar per `CHECKPOINT_SPACING` = 64 prints; freed when the bar closes; the ladder walks at most `MAX_LANE_RUNGS` = 64 rungs, and a walk folds at most 63 prints per rung whatever the run's length ([session-length.md](session-length.md)) | `crates/engine/src/forming_run.rs`, held by `crates/chart/src/indicator_session/worker.rs` |
 | Indicator draw objects | `MAX_OBJECTS_PER_KIND` = 500 per kind; the oldest goes, as in Pine | `crates/indicators/src/objects.rs` |
 | Trade paint marks | `TRADE_PAINT_LIMIT` = 200 | `crates/app/src/trade_paint.rs` |
 | Drawing undo history | `UNDO_HISTORY_LIMIT` = 64 | `crates/app/src/drawings/store.rs` |
@@ -225,7 +225,8 @@ its job on the real app, above the envelope.
 python tools/live_envelope/tape_rates.py ~/Documents/Quantick/replay
 
 # The burst test, and the doc-and-code pin:
-env -u QUANTICK_BUBBLES cargo test -p quantick-app live_envelope -- --nocapture
+env -u QUANTICK_BUBBLES cargo test -p quantick-chart live_envelope -- --nocapture
+cargo test -p quantick-backpressure envelope
 
 # The measurement harness (#[ignore]d; about 30 s once built):
 env -u QUANTICK_BUBBLES cargo test --release -p quantick-app \

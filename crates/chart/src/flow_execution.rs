@@ -241,3 +241,7 @@ pub fn flow_price_y(
 #[cfg(test)]
 #[path = "flow_execution_tests.rs"]
 mod tests;
+
+/// Real worker and canonical capture timings over a recorded tape.
+#[cfg(test)]
+mod recorded_performance_tests;

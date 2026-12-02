@@ -1,6 +1,6 @@
 //! Before-extraction characterizations through the actual bounded worker.
 use super::*;
-use crate::worker_progress::{Phase, test_support::Gate};
+use quantick_backpressure::progress::{Phase, test_support::Gate};
 use std::time::{Duration, Instant};
 
 fn native(slot: u64, id: &str) -> IndicatorCommand {
@@ -15,7 +15,7 @@ fn native(slot: u64, id: &str) -> IndicatorCommand {
 
 #[test]
 fn an_applying_error_blocks_later_markers_and_keeps_raw_event_order() {
-    let progress = crate::worker_progress::monotonic();
+    let progress = monotonic();
     let observed = progress.consumer();
     let (tx, rx) = sync_channel(INDICATOR_COMMAND_QUEUE);
     let commands = progress.bind_merging(tx, fold_commands);
@@ -24,13 +24,13 @@ fn an_applying_error_blocks_later_markers_and_keeps_raw_event_order() {
     let (ack_tx, ack) = channel();
     for command in [
         native(0, "fixture.missing").into(),
-        crate::indicator_worker::WorkerCommand::InspectLane(probe_tx),
+        WorkerCommand::InspectLane(probe_tx),
         native(1, "native.cvd").into(),
-        crate::indicator_worker::WorkerCommand::Flush(ack_tx),
+        WorkerCommand::Flush(ack_tx),
     ] {
         assert!(commands.send(command).is_ok());
     }
-    let thread = std::thread::spawn(move || run_observed(&rx, &output, observed));
+    let thread = std::thread::spawn(move || run_observed(&rx, &output, observed, str::to_owned));
     let deadline = Instant::now() + Duration::from_secs(10);
     while commands.snapshot().counts.output_blocked == 0 {
         assert!(Instant::now() < deadline, "Applying send did not block");
@@ -121,11 +121,11 @@ fn a_middle_flush_waits_for_later_inputs_while_a_probe_sees_its_position() {
             },
         }.into(),
         IndicatorCommand::SetInputs { slot: SlotId(0), values: vec![InputValue::Int(2)] }.into(),
-        crate::indicator_worker::WorkerCommand::Flush(ack_tx),
+        WorkerCommand::Flush(ack_tx),
         IndicatorCommand::Remove(SlotId(99)).into(),
         IndicatorCommand::SetInputs { slot: SlotId(0), values: vec![InputValue::Int(3)] }.into(),
         IndicatorCommand::PartialUpdated { partial: Some(one.into()), run: vec![first], rungs: 2 }.into(),
-        crate::indicator_worker::WorkerCommand::InspectLane(probe_tx),
+        WorkerCommand::InspectLane(probe_tx),
         IndicatorCommand::PartialUpdated { partial: Some(partial.into()), run: vec![second], rungs: 2 }.into(),
     ] { worker.send(command); }
     let thread = std::thread::spawn(run);
@@ -167,7 +167,7 @@ fn applying_effect_unwind_keeps_the_reached_subsets_in_the_actual_runtime_guard(
             unreachable!();
         }
     }
-    let progress = crate::worker_progress::monotonic();
+    let progress = monotonic();
     let observed = progress.consumer();
     let (tx, _rx) = sync_channel(INDICATOR_COMMAND_QUEUE);
     let sender = progress.bind_merging(tx, fold_commands);

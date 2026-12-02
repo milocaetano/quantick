@@ -9,17 +9,17 @@
 //! answer. The old ten-second wait returned quietly when it passed, and a
 //! test under CPU contention then failed some unrelated assertion a few
 //! lines on.
-use super::ObservedSender;
+use crate::progress::ObservedSender;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 /// How long a test waits for a worker to answer a barrier before calling
 /// the worker hung.
-pub(crate) const WORKER_REPLY_WAIT: Duration = Duration::from_secs(120);
+pub const WORKER_REPLY_WAIT: Duration = Duration::from_secs(120);
 
 /// Why a barrier was not answered: the two are different bugs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Unanswered {
+pub enum Unanswered {
     /// The worker's end of the channel is gone: its thread ended.
     WorkerGone,
     /// [`WORKER_REPLY_WAIT`] passed with the worker still alive.
@@ -28,10 +28,7 @@ pub(crate) enum Unanswered {
 
 /// Wait for the reply to a command just sent on `commands`, pumping parked
 /// commands meanwhile.
-pub(crate) fn await_reply<C, T>(
-    commands: &ObservedSender<C>,
-    rx: &Receiver<T>,
-) -> Result<T, Unanswered> {
+pub fn await_reply<C, T>(commands: &ObservedSender<C>, rx: &Receiver<T>) -> Result<T, Unanswered> {
     let deadline = Instant::now() + WORKER_REPLY_WAIT;
     while Instant::now() < deadline {
         commands.pump();
@@ -45,7 +42,7 @@ pub(crate) fn await_reply<C, T>(
 }
 
 /// The failure a flush reports, naming the worker and which way it failed.
-pub(crate) fn unacknowledged(worker: &str, why: Unanswered) -> String {
+pub fn unacknowledged(worker: &str, why: Unanswered) -> String {
     match why {
         Unanswered::WorkerGone => format!("the {worker} went away before acknowledging its flush"),
         Unanswered::Hung => {

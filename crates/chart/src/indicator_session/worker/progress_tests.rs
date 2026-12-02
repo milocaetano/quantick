@@ -1,25 +1,8 @@
 use super::*;
-use crate::worker_progress::{Age, Phase, test_support::Gate};
+use quantick_backpressure::progress::{Age, Phase, test_support::Gate};
 use quantick_engine::Side;
 use rust_decimal::Decimal;
 use std::time::Duration;
-
-impl IndicatorWorker {
-    /// Prepare the ordinary endpoint and production consumer separately so a
-    /// fixture can finish its initial send/sample before starting admission.
-    pub(crate) fn prepared_for_test(progress: WorkerProgress) -> (Self, impl FnOnce() + Send) {
-        let (commands, rx) = sync_channel(INDICATOR_COMMAND_QUEUE);
-        let (events, output) = sync_channel(INDICATOR_EVENT_QUEUE);
-        let observed = progress.consumer();
-        let worker = Self {
-            commands: progress.bind_merging(commands, fold_commands),
-            events: output,
-            partial_updates: std::cell::Cell::new(0),
-            lane_traffic: std::cell::Cell::new(0),
-        };
-        (worker, move || run_observed(&rx, &events, observed))
-    }
-}
 
 fn print(id: u64, quantity: i64) -> Trade {
     Trade {
@@ -41,11 +24,11 @@ fn add() -> IndicatorCommand {
 }
 fn acknowledge(worker: &IndicatorWorker) -> Receiver<()> {
     let (tx, rx) = channel();
-    worker.send(crate::indicator_worker::WorkerCommand::Flush(tx));
+    worker.send(WorkerCommand::Flush(tx));
     rx
 }
 fn assert_output(events: Vec<IndicatorEvent>, preview: bool) {
-    let mut views = crate::indicators::IndicatorViews::new();
+    let mut views = crate::indicator_views::IndicatorViews::new();
     views.allocate_slot("native.cvd");
     let mut lane = vec![];
     for event in events {
