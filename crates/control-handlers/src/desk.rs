@@ -464,22 +464,6 @@ pub const READBACKS: &[Readback] = &[
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
     use quantick_control::schema::generated_schema as schema;
     vec![
-        (
-            "settings-open-input-v1.schema.json",
-            schema::<SettingsOpenInput>(),
-        ),
-        (
-            "settings-open-result-v1.schema.json",
-            schema::<SettingsOpenResult>(),
-        ),
-        (
-            "settings-set-input-v1.schema.json",
-            schema::<SettingsSetInput>(),
-        ),
-        (
-            "settings-set-result-v1.schema.json",
-            schema::<SettingsResult>(),
-        ),
         ("desk-input-v1.schema.json", schema::<DeskInput>()),
         (
             "desk-write-result-v1.schema.json",

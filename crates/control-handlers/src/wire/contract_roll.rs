@@ -1,6 +1,6 @@
 //! Rolling a market tab onto the contract its feed's config names next.
 use crate::wire::recovery::{REBUILD, REBUILD_PERMISSIONS, RECOVERY_MODULE_ID};
-use quantick_control::{schema::generated_schema, wire::WireU64};
+use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{Posture, Spec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -97,17 +97,3 @@ pub const CONTRACT_ROLL: Spec = Spec {
     },
     pagination: None,
 };
-
-/// Published schemas of the roll.
-pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
-    vec![
-        (
-            "feed-contract-roll-input-v1.schema.json",
-            generated_schema::<ContractRollInput>(),
-        ),
-        (
-            "feed-contract-roll-result-v1.schema.json",
-            generated_schema::<ContractRollResult>(),
-        ),
-    ]
-}

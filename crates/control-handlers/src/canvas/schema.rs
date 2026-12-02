@@ -388,14 +388,6 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
             "canvas-pick-layout-input-v1.schema.json",
             schema::<PickLayoutInput>(),
         ),
-        (
-            "canvas-layout-picker-input-v1.schema.json",
-            schema::<LayoutPickerInput>(),
-        ),
-        (
-            "canvas-layout-picker-result-v1.schema.json",
-            schema::<LayoutPickerResult>(),
-        ),
         ("canvas-pane-input-v1.schema.json", schema::<PaneInput>()),
         (
             "canvas-remove-input-v1.schema.json",
@@ -424,10 +416,6 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
         (
             "canvas-resize-input-v1.schema.json",
             schema::<ResizePaneInput>(),
-        ),
-        (
-            "canvas-seam-drag-input-v1.schema.json",
-            schema::<SeamDragInput>(),
         ),
         ("canvas-result-v1.schema.json", schema::<CanvasResult>()),
     ]
