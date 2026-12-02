@@ -1,13 +1,16 @@
 //! Report gestures docked outside replay; the paper owner resolves their scope.
+use crate::call::{answer, parse};
 use crate::wire::session_reports::{
-    EVENT_KIND, MergedWire, RateUsedWire, ReportInput, ReportOrigin as WireOrigin, ReportOutput,
-    ReportResult, UnconvertedWire, descriptor,
+    EVENT_KIND, MergedWire, REPORT_OPEN, RateUsedWire, ReportInput, ReportOrigin as WireOrigin,
+    ReportOutput, ReportResult, UnconvertedWire,
 };
 use quantick_control::{
     error::{ControlError, codes},
     registry::RegistryError,
     wire::{ActorContext, WireU64},
 };
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{admission::known_error, journal::NewEvent, wire::canonical_decimal};
 use quantick_engine::civil::{CivilDate, TzOffset, parse_iso_date};
 use quantick_paper::pnl::PnlPick;
@@ -26,15 +29,17 @@ use quantick_paper::report::{
 use quantick_session::paper::SharedChange;
 use serde_json::{Value, json};
 
-use crate::{dock::ActionDock, notify::NotifyAccess, trade::PaperHost};
+use crate::{notify::NotifyAccess, trade::PaperHost};
 
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: PaperHost + ?Sized,
     A: NotifyAccess,
 {
-    registry.register_outside_replay(descriptor(), open)
+    registry.register_outside_replay(
+        spec_descriptor::<ReportInput, ReportOutput>(&REPORT_OPEN),
+        open,
+    )
 }
 
 fn open<H: PaperHost + ?Sized, A: NotifyAccess>(
@@ -43,8 +48,7 @@ fn open<H: PaperHost + ?Sized, A: NotifyAccess>(
     actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: ReportInput = serde_json::from_value(value.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: ReportInput = parse(value)?;
     let mut owner = host.paper();
     let tz = owner.journal_timezone();
     let dir = owner.journal_scope().dir;
@@ -183,8 +187,7 @@ fn open<H: PaperHost + ?Sized, A: NotifyAccess>(
         // Merge all's next default, saved and fanned out like the ticket's switch.
         owner.persist(SharedChange::RiskSettings);
     }
-    let result = serde_json::to_value(output)
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let result = answer(&output)?;
     if !inspect_only {
         access.record_event(NewEvent::by(
             crate::wire::session::MODULE_ID,

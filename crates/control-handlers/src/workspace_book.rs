@@ -25,7 +25,6 @@ use quantick_stores::workspaces::{
     SetOutcome, UnsavedEdits, Unsynced, WorkspaceBook, WorkspaceBookStore, WorkspaceColour,
     WorkspaceRecipe, WorkspaceRefusal,
 };
-use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
@@ -299,15 +298,6 @@ fn submit_name_dialog<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
             None
         }
     }
-}
-
-fn input<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, ControlError> {
-    serde_json::from_value(value.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))
-}
-
-fn answer<T: Serialize>(result: &T) -> Result<Value, ControlError> {
-    serde_json::to_value(result).map_err(|error| ControlError::invalid_request(error.to_string()))
 }
 
 /// The reason, and the code a caller branches on. A tab still opening is

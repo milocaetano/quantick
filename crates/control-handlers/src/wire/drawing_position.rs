@@ -2,18 +2,14 @@
 //! and automation: the zone colours, the zone opacity, the risk/reward, the
 //! width, and the per-tool default its menus end with.
 
-use std::collections::BTreeSet;
-
+use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
-use quantick_control::id::PermissionId;
 use quantick_control::registry::IdempotencyPolicy::Optional;
-use quantick_control::registry::{CapabilityDescriptor, EffectPersistence};
 use quantick_control::wire::{CanonicalDecimal, WireU64};
-use quantick_control_host::authority::COCKPIT_PERMISSION_ID;
 
 pub const SET_CAPABILITY_ID: &str = "annotate.position.set";
 pub const SET_EVENT_KIND: &str = "annotate.position.changed";
@@ -119,43 +115,32 @@ pub struct PositionDefaultResult {
 }
 
 /// `annotate.position.set`.
-pub fn set_descriptor() -> CapabilityDescriptor {
-    descriptor::<PositionSetInput, PositionSetResult>(
-        SET_CAPABILITY_ID,
-        "Edit or inspect a long or short position",
-        "Reads and optionally edits one long or short position drawing, named by the `tab_id`, `pane_id` and `drawing_id` analysis.drawings lists: target and stop zone colours (`#RRGGBB`), zone opacity (0-100 %), risk/reward as reward per unit of risk (0.1-20; only the target moves, entry and stop never do) and width in bars (14 through 100000: the right-hand anchor moves in market time; no price moves). The same edits as the position's floating bar. Omit every optional field to inspect. A locked position refuses ratio and width but takes colours. Invalid input changes nothing. One undo step; saved with the drawings. The result reads the look, legs and width back.",
+pub const POSITION_SET: Spec = Spec {
+    id: SET_CAPABILITY_ID,
+    module: ANNOTATE_MODULE_ID,
+    title: "Edit or inspect a long or short position",
+    description: "Reads and optionally edits one long or short position drawing, named by the `tab_id`, `pane_id` and `drawing_id` analysis.drawings lists: target and stop zone colours (`#RRGGBB`), zone opacity (0-100 %), risk/reward as reward per unit of risk (0.1-20; only the target moves, entry and stop never do) and width in bars (14 through 100000: the right-hand anchor moves in market time; no price moves). The same edits as the position's floating bar. Omit every optional field to inspect. A locked position refuses ratio and width but takes colours. Invalid input changes nothing. One undo step; saved with the drawings. The result reads the look, legs and width back.",
+    permissions: COCKPIT_PERMISSIONS,
+    stale_input_safety: Some(
         "Explicit values make retries harmless; the result reads the drawing back.",
-    )
-}
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 
 /// `annotate.position.default`.
-pub fn default_descriptor() -> CapabilityDescriptor {
-    descriptor::<PositionDefaultInput, PositionDefaultResult>(
-        DEFAULT_CAPABILITY_ID,
-        "Save, reset or read a position tool's default",
-        "The `Save as default` and `Reset` rows that end a position's floating-bar menus. `save` makes new positions of the named drawing's side (long and short keep separate defaults) open with its colours, opacity and ratio, a custom ratio as its prices make it; `reset` returns them to the factory look (target #388E3C, stop #000000 on a light ground and #B2B5BE on a dark one, 25 %, risk 1 : reward 1); `inspect` changes nothing. Per chart ground, like every drawing default. Drawings already placed never change. The result reads back what a new position opens with.",
+pub const POSITION_DEFAULT: Spec = Spec {
+    id: DEFAULT_CAPABILITY_ID,
+    module: ANNOTATE_MODULE_ID,
+    title: "Save, reset or read a position tool's default",
+    description: "The `Save as default` and `Reset` rows that end a position's floating-bar menus. `save` makes new positions of the named drawing's side (long and short keep separate defaults) open with its colours, opacity and ratio, a custom ratio as its prices make it; `reset` returns them to the factory look (target #388E3C, stop #000000 on a light ground and #B2B5BE on a dark one, 25 %, risk 1 : reward 1); `inspect` changes nothing. Per chart ground, like every drawing default. Drawings already placed never change. The result reads back what a new position opens with.",
+    permissions: COCKPIT_PERMISSIONS,
+    stale_input_safety: Some(
         "Save and reset name the state they want; repeating either is harmless.",
-    )
-}
-
-fn descriptor<Input: JsonSchema, Output: JsonSchema>(
-    id: &str,
-    title: &str,
-    description: &str,
-    stale_input_safety: &str,
-) -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<Input, Output>(
-        id,
-        ANNOTATE_MODULE_ID,
-        title,
-        description,
-        stale_input_safety,
-    );
-    descriptor.persistence = EffectPersistence::Durable;
-    descriptor.required_permissions =
-        BTreeSet::from([PermissionId::new(COCKPIT_PERMISSION_ID).expect("static permission ID")]);
-    descriptor
-}
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 
 /// How a client reconciles an interrupted position call.
 pub const READBACKS: &[Readback] = &[

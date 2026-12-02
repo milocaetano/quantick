@@ -165,13 +165,9 @@ impl From<SphereRefusal> for ControlError {
                 refusal.reason(),
                 "switch an asset mode on for this asset in the feed config (symbol_asset_modes)",
             ),
-            SphereRefusal::NoNamedPreset => invalid(refusal.reason()),
+            SphereRefusal::NoNamedPreset => crate::invalid(refusal.reason()),
         }
     }
-}
-
-fn invalid(error: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(error.to_string())
 }
 
 #[cfg(test)]

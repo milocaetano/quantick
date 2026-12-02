@@ -7,9 +7,10 @@
 //! which are switched on. What the scope bounds, which address a call names
 //! and the refusal when it names nothing, what is refused, what changed and
 //! what the journal keeps are decided here.
+use crate::call::{answer, parse};
 use crate::wire::layers::{
     EVENT_KIND, LayersSnapshot, MAX_SNAPSHOT_PANES, MODULE_ID, PaneLayersSnapshot, SCOPE_ID,
-    SetVisibilityInput, VisibilityResult, set_visibility_descriptor,
+    SET_VISIBILITY, SetVisibilityInput, VisibilityResult,
 };
 use quantick_control::{
     error::{ControlError, codes},
@@ -17,6 +18,7 @@ use quantick_control::{
     registry::{ModuleDescriptor, RegistryError},
     wire::{ActorContext, WireU64},
 };
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::{
     journal::NewEvent,
     projection::{CaptureContext, ProjectionRegistryError},
@@ -27,26 +29,29 @@ use crate::JournalAccess;
 use crate::chart::{ChartPort, MissingPane};
 use crate::chart_layer::LayerRead;
 use crate::chart_settings::ChartStylePort;
-use crate::dock::{ActionDock, ProjectionDock};
-use crate::invalid;
+use quantick_control_host::{actions::ActionRegistry, projection::ProjectionRegistry};
 
 /// Dock `layers.visibility.set`.
 ///
 /// # Errors
 /// A capability already docked.
-pub fn register<D: ActionDock<H, A>, H: ChartPort + ChartStylePort + ?Sized, A: JournalAccess>(
-    registry: &mut D,
+pub fn register<H: ChartPort + ChartStylePort + ?Sized, A: JournalAccess>(
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(set_visibility_descriptor(), set_visibility)
+    registry.register(
+        spec_descriptor::<SetVisibilityInput, VisibilityResult>(&SET_VISIBILITY),
+        set_visibility,
+    )
 }
 
 /// Dock the layers module and its `layers.visibility` scope.
 ///
 /// # Errors
 /// A module or scope already docked.
-pub fn register_scope<D, H>(registry: &mut D) -> Result<(), ProjectionRegistryError>
+pub fn register_scope<H>(
+    registry: &mut ProjectionRegistry<H>,
+) -> Result<(), ProjectionRegistryError>
 where
-    D: ProjectionDock<H>,
     H: ChartPort + ChartStylePort + ?Sized + 'static,
 {
     let module = ModuleId::new(MODULE_ID).expect("static module ID");
@@ -124,7 +129,7 @@ fn set_visibility<H: ChartPort + ChartStylePort + ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: SetVisibilityInput = serde_json::from_value(value.clone()).map_err(invalid)?;
+    let input: SetVisibilityInput = parse(value)?;
     let (tab_id, pane_id) = (input.tab_id, input.pane_id);
     let before = chart_layer(host, tab_id, pane_id, &input.layer_id)?;
     if let Some(blocked) = before.blocked {
@@ -135,13 +140,12 @@ fn set_visibility<H: ChartPort + ChartStylePort + ?Sized, A: JournalAccess>(
     }
     host.switch_chart_layer(tab_id.get(), pane_id.get(), &input.layer_id, input.visible);
     let after = chart_layer(host, tab_id, pane_id, &input.layer_id)?;
-    let result = serde_json::to_value(VisibilityResult {
+    let result = answer(&VisibilityResult {
         tab_id,
         pane_id,
         changed: before.layer.requested != after.layer.requested,
         layer: after.layer,
-    })
-    .map_err(invalid)?;
+    })?;
     // Every admitted application, including a no-op, has a bounded readback.
     // The idempotency host replays keyed answers without reaching this point.
     let payload = json!({

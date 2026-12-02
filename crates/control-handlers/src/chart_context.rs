@@ -4,14 +4,16 @@
 //! owner's saved slots, the addressed pane's marks — and the strategies
 //! through [`ArmedTab`], the tab's own reading of them.
 
+use crate::call::{answer, parse};
 use crate::wire::chart_context::{
-    self as wire, Document, Drawing, MAX_DRAWINGS, MAX_STRATEGIES, Strategy,
+    self as wire, Document, Drawing, Input, MAX_DRAWINGS, MAX_STRATEGIES, Strategy,
 };
 use crate::wire::native_indicator::Target;
 use quantick_control::annotation::ANNOTATION_PRICE_DECIMALS;
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
 use quantick_control::wire::{ActorContext, WireU64};
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::wire::{canonical_decimal, canonical_f64, wire_usize};
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::Side;
@@ -21,10 +23,10 @@ use serde_json::Value;
 use crate::addressed_pane::AddressedPanePort;
 use crate::annotate::annotation_band;
 use crate::chart::{ChartPort, MissingPane};
-use crate::dock::ActionDock;
 use crate::indicator_host::IndicatorControlHost;
 use crate::pane_marks::PaneMarks;
 use crate::tabs::{OpenTabs, tab_index};
+use quantick_control_host::actions::ActionRegistry;
 
 /// One open tab, as the strategies it armed on its panes' drawings.
 pub trait ArmedTab {
@@ -49,12 +51,11 @@ impl<T> ChartContextHost for T where
 
 /// # Errors
 /// The capability is already docked.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: ChartContextHost + ?Sized,
 {
-    registry.register(wire::descriptor(), request)
+    registry.register(spec_descriptor::<Input, Document>(&wire::CONTEXT), request)
 }
 
 fn request<H: ChartContextHost + ?Sized, A>(
@@ -63,10 +64,9 @@ fn request<H: ChartContextHost + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: wire::Input = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: wire::Input = parse(input)?;
     let document = read(host, &input)?;
-    serde_json::to_value(document).map_err(|error| ControlError::invalid_request(error.to_string()))
+    answer(&document)
 }
 
 /// # Errors

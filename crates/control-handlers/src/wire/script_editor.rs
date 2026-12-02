@@ -1,6 +1,9 @@
 //! Bounded editor/library control contract; stable ids are separate from titles.
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
-use quantick_control::registry::{CapabilityDescriptor, EffectPersistence, IdempotencyPolicy};
+use quantick_control::registry::IdempotencyPolicy;
+use quantick_control_host::authority::{
+    COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID, DURABLE, Spec,
+};
 pub use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -221,20 +224,22 @@ pub fn capture_numeric_inputs(
         .collect()
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<EditorInput, EditorResult>(
-        SCRIPT_EDITOR_CAPABILITY_ID,
-        "indicator",
-        "Read, copy and edit Pine indicator source",
-        "List the script library (1..64 entries per page), open/read source by stable filename id, create a distinct persisted editable copy, replace the open copy's source, save, add a library identity to the focused chart, set a named numeric input on the open identity attached to the focused pane, inspect editor state or close. Numeric values use explicit int/float types (float values are canonical decimal strings) and must satisfy the current declaration bounds/options. Open/copy validates asynchronously without rewriting source. Close any settings dialog and wait for current source validation and chart declaration publication before a numeric edit; numeric_inputs is empty until ready. Built-in source is read-only. Source is limited to 256 KiB. Edits save and validate after 350 ms idle; valid edits reload existing attached instances, errors retain last-valid chart output. Inspect reports source, revision, dirty/compiling status, diagnostics and up to 64 committed numeric inputs for the open focused attachment. Saved explicit input overrides survive source edits; untouched defaults follow source live and after restart. Copy names use letters, digits, underscores or hyphens followed by .pine. Existing names are refused, never overwritten.",
+pub const SCRIPT_EDITOR: Spec = Spec {
+    id: SCRIPT_EDITOR_CAPABILITY_ID,
+    module: "indicator",
+    title: "Read, copy and edit Pine indicator source",
+    description: "List the script library (1..64 entries per page), open/read source by stable filename id, create a distinct persisted editable copy, replace the open copy's source, save, add a library identity to the focused chart, set a named numeric input on the open identity attached to the focused pane, inspect editor state or close. Numeric values use explicit int/float types (float values are canonical decimal strings) and must satisfy the current declaration bounds/options. Open/copy validates asynchronously without rewriting source. Close any settings dialog and wait for current source validation and chart declaration publication before a numeric edit; numeric_inputs is empty until ready. Built-in source is read-only. Source is limited to 256 KiB. Edits save and validate after 350 ms idle; valid edits reload existing attached instances, errors retain last-valid chart output. Inspect reports source, revision, dirty/compiling status, diagnostics and up to 64 committed numeric inputs for the open focused attachment. Saved explicit input overrides survive source edits; untouched defaults follow source live and after restart. Copy names use letters, digits, underscores or hyphens followed by .pine. Existing names are refused, never overwritten.",
+    permissions: &[
+        COCKPIT_PERMISSION_ID,
+        COCKPIT_LAYOUT_PERMISSION_ID,
+        "observe.user_text",
+    ],
+    stale_input_safety: Some(
         "Open and replace set explicit state. Copy is exclusive: retry with the same idempotency key to recover the original result. Add-to-chart uses the existing library attachment path and is a no-op if that identity is already on the focused pane. Set-numeric-input commits through the existing settings Apply path; repeated explicit values preserve the same durable settings and inspect reconciles them. Inspect/list reconcile current state. Editing never attaches a duplicate chart indicator.",
-    );
-    descriptor.persistence = EffectPersistence::Durable;
-    descriptor.required_permissions.insert(
-        quantick_control::id::PermissionId::new("observe.user_text").expect("static permission"),
-    );
-    descriptor
-}
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 pub const READBACKS: &[Readback] = &[journal(
     SCRIPT_EDITOR_CAPABILITY_ID,
     IdempotencyPolicy::Optional,

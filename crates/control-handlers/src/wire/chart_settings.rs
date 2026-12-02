@@ -2,7 +2,8 @@
 //! of one window — and its candle presets, shared by the double click, the
 //! toolbar, the menus and automation.
 
-use quantick_control::registry::{CapabilityDescriptor, EffectPersistence, IdempotencyPolicy};
+use quantick_control::registry::IdempotencyPolicy;
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -124,23 +125,21 @@ pub struct ChartSettingsResult {
     pub changed: bool,
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<
-        ChartSettingsInput,
-        ChartSettingsResult,
-    >(
-        CHART_SETTINGS_CAPABILITY_ID,
-        crate::wire::chart::MODULE_ID,
-        "Drive the chart settings window",
-        "Drive Candles/Footprint settings for one chart. Optional target uses tab_id/pane_id from chart.summary; omission uses the pinned editor or focused pane. Focus never retargets an editor; retired panes/sources require explicit reopen. Inspect returns effective_style and theme/explicit ownership; update_candles validates that complete document atomically. Apply/reset/update affect only the target and persist with its workspace. Built-in presets keep its canvas; saved presets restore its full look. Reset requires an editor on the same pane and restores its opening look. Preset names are shared; application is local. Failed preset writes are undone and retryable. Open/close only change the session window.",
+/// One persistence per capability: the strongest effect any action has.
+/// Save and delete write the presets file; every other action is
+/// session-only, as the description says per action.
+pub const CHART_SETTINGS: Spec = Spec {
+    id: CHART_SETTINGS_CAPABILITY_ID,
+    module: crate::wire::chart::MODULE_ID,
+    title: "Drive the chart settings window",
+    description: "Drive Candles/Footprint settings for one chart. Optional target uses tab_id/pane_id from chart.summary; omission uses the pinned editor or focused pane. Focus never retargets an editor; retired panes/sources require explicit reopen. Inspect returns effective_style and theme/explicit ownership; update_candles validates that complete document atomically. Apply/reset/update affect only the target and persist with its workspace. Built-in presets keep its canvas; saved presets restore its full look. Reset requires an editor on the same pane and restores its opening look. Preset names are shared; application is local. Failed preset writes are undone and retryable. Open/close only change the session window.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Every action names the state it wants: opening an open window, applying the preset already shown, saving the same look under the same name or resetting an unchanged sitting are harmless, and the result reports the window and the presets as they stand.",
-    );
-    // One persistence per capability: the strongest effect any action has.
-    // Save and delete write the presets file; every other action is
-    // session-only, as the description says per action.
-    descriptor.persistence = EffectPersistence::Durable;
-    descriptor
-}
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 
 /// How a client reconciles an interrupted call.
 pub const READBACKS: &[Readback] = &[journal(

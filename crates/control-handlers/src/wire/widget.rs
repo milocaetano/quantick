@@ -2,8 +2,10 @@
 //! control plane: open one in its floating window, close it, and read what it
 //! paints. Presentation only: nothing a chart holds changes, and nothing is
 //! saved.
-use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
-use quantick_control_host::authority::{ReadSpec, WIDGET_MODULE_ID, read_descriptor};
+use quantick_control::registry::IdempotencyPolicy;
+use quantick_control_host::authority::{
+    LAYOUT_PERMISSIONS, READ, Spec, TRANSIENT, WIDGET_MODULE_ID,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -62,36 +64,42 @@ pub struct WidgetRead {
     pub texts: Vec<String>,
 }
 
-pub fn open_descriptor() -> CapabilityDescriptor {
-    crate::wire::layout::transient_descriptor::<WidgetInput, WidgetState>(
-        WIDGET_OPEN_CAPABILITY_ID,
-        WIDGET_MODULE_ID,
-        "Open a widget pane",
-        "Opens one widget pane in its floating window over the chart, reading the active tab: depth (the DOM ladder) or big_trades. A pane whose data the feed does not provide opens and says so; provided reports which. Read what it paints with widget.read.",
+pub const WIDGET_OPEN: Spec = Spec {
+    id: WIDGET_OPEN_CAPABILITY_ID,
+    module: WIDGET_MODULE_ID,
+    title: "Open a widget pane",
+    description: "Opens one widget pane in its floating window over the chart, reading the active tab: depth (the DOM ladder) or big_trades. A pane whose data the feed does not provide opens and says so; provided reports which. Read what it paints with widget.read.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Opening an open pane is the same state, so a stale or repeated call can only show it.",
-    )
-}
+    ),
+    posture: TRANSIENT,
+    pagination: None,
+};
 
-pub fn close_descriptor() -> CapabilityDescriptor {
-    crate::wire::layout::transient_descriptor::<WidgetInput, WidgetState>(
-        WIDGET_CLOSE_CAPABILITY_ID,
-        WIDGET_MODULE_ID,
-        "Close a widget pane",
-        "Closes one widget pane's floating window, as its close button does.",
+pub const WIDGET_CLOSE: Spec = Spec {
+    id: WIDGET_CLOSE_CAPABILITY_ID,
+    module: WIDGET_MODULE_ID,
+    title: "Close a widget pane",
+    description: "Closes one widget pane's floating window, as its close button does.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Closing a closed pane is the same state, so a stale or repeated call can only hide it.",
-    )
-}
+    ),
+    posture: TRANSIENT,
+    pagination: None,
+};
 
-pub fn read_widget_descriptor() -> CapabilityDescriptor {
-    read_descriptor::<WidgetInput, WidgetRead>(&ReadSpec {
-        id: WIDGET_READ_CAPABILITY_ID,
-        module: WIDGET_MODULE_ID,
-        title: "Read a widget pane",
-        description: "Returns what one widget pane paints for the active tab, open or not: its chips, the rows it lays out, the empty-state sentence when it has no data, and every text item in paint order (at most 512). Built from the same scene the window draws, so the read and the screen agree.",
-        permissions: &["observe", "observe.orderflow"],
-        pagination: None,
-    })
-}
+pub const WIDGET_READ: Spec = Spec {
+    id: WIDGET_READ_CAPABILITY_ID,
+    module: WIDGET_MODULE_ID,
+    title: "Read a widget pane",
+    description: "Returns what one widget pane paints for the active tab, open or not: its chips, the rows it lays out, the empty-state sentence when it has no data, and every text item in paint order (at most 512). Built from the same scene the window draws, so the read and the screen agree.",
+    permissions: &["observe", "observe.orderflow"],
+    stale_input_safety: None,
+    posture: READ,
+    pagination: None,
+};
 
 pub const READBACKS: &[Readback] = &[
     journal(

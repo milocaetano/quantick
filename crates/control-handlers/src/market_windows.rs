@@ -1,12 +1,15 @@
 //! Validated market presentation actions and bounded window inspection through one host port.
+use crate::call::{answer, parse};
+use crate::native_window::NativeWindowHost;
 use crate::wire::market_windows::*;
-use crate::{dock::ActionDock, native_window::NativeWindowHost};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
-use serde::de::DeserializeOwned;
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
+use quantick_control_host::projection::ProjectionRegistry;
 use serde_json::Value;
 
-pub fn register_scope<H: NativeWindowHost + ?Sized>(
-    registry: &mut impl crate::dock::ProjectionDock<H>,
+pub fn register_scope<H: NativeWindowHost + ?Sized + 'static>(
+    registry: &mut ProjectionRegistry<H>,
 ) -> Result<(), quantick_control_host::projection::ProjectionRegistryError> {
     registry.register_scope(
         quantick_control::id::SnapshotScopeId::new(WINDOWS_SCOPE_ID).expect("static window scope"),
@@ -24,27 +27,25 @@ fn project<H: NativeWindowHost + ?Sized>(
 }
 
 pub fn register<H: NativeWindowHost + ?Sized, A>(
-    registry: &mut impl ActionDock<H, A>,
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register_outside_replay(descriptor::<ReorderInput>(REORDER_CAPABILITY_ID, "Reorder a market tab", "Moves the same tab within its window. Position is the insertion index after excluding that tab; ownership, feeds and workers are preserved."), reorder)?;
-    registry.register_outside_replay(descriptor::<TabInput>(DETACH_CAPABILITY_ID, "Detach a market tab", "Transfers the same tab into a new native window. The last tab can detach, retiring its empty source window while sibling windows survive."), detach)?;
-    registry.register_outside_replay(descriptor::<AttachInput>(ATTACH_CAPABILITY_ID, "Attach a market tab", "Transfers the same tab to the named live window at an insertion index after excluding that tab. Empty source windows retire without closing their runtime."), attach)?;
-    registry.register_outside_replay(descriptor::<SelectInput>(SELECT_CAPABILITY_ID, "Select a market tab in one window", "Selects a tab owned by the named window without changing another window's selection or native keyboard focus."), select)?;
-    registry.register_outside_replay(descriptor::<TabInput>(BEGIN_DRAG_CAPABILITY_ID, "Stage a market-tab drag", "Stages the same ownership token a native drag uses, without changing ownership or order. Refused while another gesture is pending. Complete through a transfer operation or cancel explicitly."), begin)?;
-    registry.register_outside_replay(descriptor::<CancelInput>(CANCEL_DRAG_CAPABILITY_ID, "Cancel the staged market-tab drag", "Cancels the pending native or agent tab gesture, preserving every window's ownership and tab order. Inspection reports pending and cancelled state."), cancel)?;
-    registry.register_outside_replay(descriptor::<WindowTarget>(CLOSE_WINDOW_CAPABILITY_ID, "Close a market window and preserve its tabs", "Retires a live native market window and appends its tabs to a surviving window without recreating sessions. The final market window is refused: process exit is outside agent authority."), close)?;
-    registry.register_outside_replay(placement_descriptor(), place)
-}
-fn decode<T: DeserializeOwned>(value: &Value) -> Result<T, ControlError> {
-    serde_json::from_value(value.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))
+    registry.register_outside_replay(spec_descriptor::<ReorderInput, TabOperationResult>(&operation(REORDER_CAPABILITY_ID, "Reorder a market tab", "Moves the same tab within its window. Position is the insertion index after excluding that tab; ownership, feeds and workers are preserved.")), reorder)?;
+    registry.register_outside_replay(spec_descriptor::<TabInput, TabOperationResult>(&operation(DETACH_CAPABILITY_ID, "Detach a market tab", "Transfers the same tab into a new native window. The last tab can detach, retiring its empty source window while sibling windows survive.")), detach)?;
+    registry.register_outside_replay(spec_descriptor::<AttachInput, TabOperationResult>(&operation(ATTACH_CAPABILITY_ID, "Attach a market tab", "Transfers the same tab to the named live window at an insertion index after excluding that tab. Empty source windows retire without closing their runtime.")), attach)?;
+    registry.register_outside_replay(spec_descriptor::<SelectInput, TabOperationResult>(&operation(SELECT_CAPABILITY_ID, "Select a market tab in one window", "Selects a tab owned by the named window without changing another window's selection or native keyboard focus.")), select)?;
+    registry.register_outside_replay(spec_descriptor::<TabInput, TabOperationResult>(&operation(BEGIN_DRAG_CAPABILITY_ID, "Stage a market-tab drag", "Stages the same ownership token a native drag uses, without changing ownership or order. Refused while another gesture is pending. Complete through a transfer operation or cancel explicitly.")), begin)?;
+    registry.register_outside_replay(spec_descriptor::<CancelInput, TabOperationResult>(&operation(CANCEL_DRAG_CAPABILITY_ID, "Cancel the staged market-tab drag", "Cancels the pending native or agent tab gesture, preserving every window's ownership and tab order. Inspection reports pending and cancelled state.")), cancel)?;
+    registry.register_outside_replay(spec_descriptor::<WindowTarget, TabOperationResult>(&operation(CLOSE_WINDOW_CAPABILITY_ID, "Close a market window and preserve its tabs", "Retires a live native market window and appends its tabs to a surviving window without recreating sessions. The final market window is refused: process exit is outside agent authority.")), close)?;
+    registry.register_outside_replay(
+        spec_descriptor::<PlacementInput, PlacementResult>(&PLACEMENT),
+        place,
+    )
 }
 fn operate<H: NativeWindowHost + ?Sized>(
     app: &mut H,
     operation: TabOperation,
 ) -> Result<Value, ControlError> {
-    serde_json::to_value(app.operate_market_tabs(operation)?)
-        .map_err(|error| ControlError::invalid_request(error.to_string()))
+    answer(&app.operate_market_tabs(operation)?)
 }
 fn reorder<H: NativeWindowHost + ?Sized, A>(
     app: &mut H,
@@ -52,7 +53,7 @@ fn reorder<H: NativeWindowHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    operate(app, TabOperation::Reorder(decode(value)?))
+    operate(app, TabOperation::Reorder(parse(value)?))
 }
 fn detach<H: NativeWindowHost + ?Sized, A>(
     app: &mut H,
@@ -60,7 +61,7 @@ fn detach<H: NativeWindowHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    operate(app, TabOperation::Detach(decode(value)?))
+    operate(app, TabOperation::Detach(parse(value)?))
 }
 fn attach<H: NativeWindowHost + ?Sized, A>(
     app: &mut H,
@@ -68,7 +69,7 @@ fn attach<H: NativeWindowHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    operate(app, TabOperation::Attach(decode(value)?))
+    operate(app, TabOperation::Attach(parse(value)?))
 }
 fn select<H: NativeWindowHost + ?Sized, A>(
     app: &mut H,
@@ -76,7 +77,7 @@ fn select<H: NativeWindowHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    operate(app, TabOperation::Select(decode(value)?))
+    operate(app, TabOperation::Select(parse(value)?))
 }
 fn begin<H: NativeWindowHost + ?Sized, A>(
     app: &mut H,
@@ -84,7 +85,7 @@ fn begin<H: NativeWindowHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    operate(app, TabOperation::BeginDrag(decode(value)?))
+    operate(app, TabOperation::BeginDrag(parse(value)?))
 }
 fn cancel<H: NativeWindowHost + ?Sized, A>(
     app: &mut H,
@@ -92,7 +93,7 @@ fn cancel<H: NativeWindowHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let _: CancelInput = decode(value)?;
+    let _: CancelInput = parse(value)?;
     operate(app, TabOperation::CancelDrag)
 }
 fn close<H: NativeWindowHost + ?Sized, A>(
@@ -101,7 +102,7 @@ fn close<H: NativeWindowHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    operate(app, TabOperation::Close(decode(value)?))
+    operate(app, TabOperation::Close(parse(value)?))
 }
 fn place<H: NativeWindowHost + ?Sized, A>(
     app: &mut H,
@@ -109,8 +110,7 @@ fn place<H: NativeWindowHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let input: PlacementInput = decode(value)?;
+    let input: PlacementInput = parse(value)?;
     input.placement.validate()?;
-    serde_json::to_value(app.place_native_window(input)?)
-        .map_err(|error| ControlError::invalid_request(error.to_string()))
+    answer(&app.place_native_window(input)?)
 }

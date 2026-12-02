@@ -6,14 +6,16 @@
 //! `workspace.delete`; the create dialogs' Save is `workspace.save_as` or
 //! `workspace.new` with their `colour`.
 
-use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
+use quantick_control::registry::IdempotencyPolicy;
 use quantick_control::wire::WireU64;
+use quantick_control_host::authority::{
+    DESK_PERMISSIONS, LAYOUT_PERMISSIONS, Posture, Spec, TRANSIENT,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::wire::layout::transient_descriptor;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
-use crate::wire::workspace::{MODULE_ID, WorkspaceColourDto, writes_the_book};
+use crate::wire::workspace::{BOOK_WRITE, MODULE_ID, WorkspaceColourDto};
 
 pub const WORKSPACE_DIALOG_OPEN_CAPABILITY_ID: &str = "workspace.dialog.open";
 pub const WORKSPACE_DELETE_UNDO_CAPABILITY_ID: &str = "workspace.delete.undo";
@@ -104,30 +106,34 @@ pub struct WorkspaceDeleteUndoResult {
     pub tabs: Vec<WireU64>,
 }
 
-pub fn workspace_dialog_open_descriptor() -> CapabilityDescriptor {
-    let mut descriptor = transient_descriptor::<WorkspaceDialogOpenInput, WorkspaceDialogOpenResult>(
-        WORKSPACE_DIALOG_OPEN_CAPABILITY_ID,
-        MODULE_ID,
-        "Open a workspace dialog",
-        "Opens save_as, new or manage for a tab, defaulting to the active tab. New previews timeframe_ms, charts (1-8) and custom_hex in one form. A blank name uses Workspace N. Invalid or occupied colours stay visible and block Create. Manage shows the locked Default first. Opening or cancelling writes nothing. An unknown tab is refused with workspace.unknown_tab.",
+pub const WORKSPACE_DIALOG_OPEN: Spec = Spec {
+    id: WORKSPACE_DIALOG_OPEN_CAPABILITY_ID,
+    module: MODULE_ID,
+    title: "Open a workspace dialog",
+    description: "Opens save_as, new or manage for a tab, defaulting to the active tab. New previews timeframe_ms, charts (1-8) and custom_hex in one form. A blank name uses Workspace N. Invalid or occupied colours stay visible and block Create. Manage shows the locked Default first. Opening or cancelling writes nothing. An unknown tab is refused with workspace.unknown_tab.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Opening a dialog twice leaves one open, the create dialogs reset to their suggested name and colour.",
-    );
-    descriptor.expected_cost.max_response_bytes = Some(2048);
-    descriptor
-}
+    ),
+    posture: Posture {
+        cost: 2048,
+        ..TRANSIENT
+    },
+    pagination: None,
+};
 
-pub fn workspace_delete_undo_descriptor() -> CapabilityDescriptor {
-    writes_the_book(transient_descriptor::<
-        WorkspaceDeleteUndoInput,
-        WorkspaceDeleteUndoResult,
-    >(
-        WORKSPACE_DELETE_UNDO_CAPABILITY_ID,
-        MODULE_ID,
-        "Undo a workspace delete",
-        "Takes back a workspace.delete within 10 seconds of it (its answer's undo_until_unix_ms), as Manage workspaces' Undo and Ctrl+Z do: the workspace comes back with its recipe and colour, and the tabs the delete moved that are still open and still on Default move back. When its colour was taken meanwhile it takes the next free one, named in colour with recoloured true. Refused with workspace.undo_expired after the 10 seconds, workspace.unknown with no recent delete of that name, and workspace.name_taken when a workspace took the name meanwhile.",
+pub const WORKSPACE_DELETE_UNDO: Spec = Spec {
+    id: WORKSPACE_DELETE_UNDO_CAPABILITY_ID,
+    module: MODULE_ID,
+    title: "Undo a workspace delete",
+    description: "Takes back a workspace.delete within 10 seconds of it (its answer's undo_until_unix_ms), as Manage workspaces' Undo and Ctrl+Z do: the workspace comes back with its recipe and colour, and the tabs the delete moved that are still open and still on Default move back. When its colour was taken meanwhile it takes the next free one, named in colour with recoloured true. Refused with workspace.undo_expired after the 10 seconds, workspace.unknown with no recent delete of that name, and workspace.name_taken when a workspace took the name meanwhile.",
+    permissions: DESK_PERMISSIONS,
+    stale_input_safety: Some(
         "A repeat after the Undo landed answers changed false and writes nothing.",
-    ))
-}
+    ),
+    posture: BOOK_WRITE,
+    pagination: None,
+};
 
 /// How a client reconciles an interrupted call.
 pub const READBACKS: &[Readback] = &[

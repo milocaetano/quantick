@@ -1,28 +1,29 @@
 //! `alerts.script.history` and the `alerts.script.fired` journal event: the
 //! alarms indicator scripts raised, read from the alert runtime that keeps
 //! them and journaled as the window delivers them.
+use crate::call::{answer, parse};
 use crate::wire::alerts::MODULE_ID;
-use crate::wire::script_alarms::{self as wire, FIRED_EVENT_KIND, History, ScriptAlarm};
+use crate::wire::script_alarms::{self as wire, FIRED_EVENT_KIND, History, Input, ScriptAlarm};
 use quantick_control::error::ControlError;
 use quantick_control::registry::RegistryError;
 use quantick_control::wire::{ActorContext, WireU64};
+use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
 use quantick_stores::script_alarms::{ScriptAlarmEntry, ScriptAlarmLog};
 use serde_json::Value;
 
 use crate::JournalAccess;
 use crate::alerts::AlertDefinitionsPort;
-use crate::dock::ActionDock;
 use crate::workspace_book::Journal;
+use quantick_control_host::actions::ActionRegistry;
 
 /// # Errors
 /// The capability is already docked.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: AlertDefinitionsPort + ?Sized,
 {
-    registry.register(wire::descriptor(), request)
+    registry.register(spec_descriptor::<Input, History>(&wire::HISTORY), request)
 }
 
 fn request<H: AlertDefinitionsPort + ?Sized, A>(
@@ -31,10 +32,8 @@ fn request<H: AlertDefinitionsPort + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: wire::Input = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
-    serde_json::to_value(history(&host.alert_runtime().script_alarms, &input))
-        .map_err(|error| ControlError::invalid_request(error.to_string()))
+    let input: wire::Input = parse(input)?;
+    answer(&history(&host.alert_runtime().script_alarms, &input))
 }
 
 fn history(log: &ScriptAlarmLog, input: &wire::Input) -> History {

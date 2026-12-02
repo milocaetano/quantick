@@ -1,8 +1,8 @@
 //! Bounded, retry-safe control of the indicator library dialog.
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
-use quantick_control::{
-    registry::{CapabilityDescriptor, IdempotencyPolicy},
-    wire::WireU64,
+use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
+use quantick_control_host::authority::{
+    COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID, Spec, TRANSIENT,
 };
 use quantick_stores::indicator_picker::{Category, Choice, Entry, Picker, Request};
 use schemars::JsonSchema;
@@ -106,19 +106,22 @@ pub fn result(picker: &Picker, entries: Vec<Entry>, input: &PickerInput) -> Pick
         next_offset: (next < total).then_some(next),
     }
 }
-pub fn descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<PickerInput, PickerResult>(
-        PICKER_CAPABILITY_ID,
-        "indicator",
-        "Inspect and search the indicator picker",
-        "Opens or closes the centered indicator picker on the focused pane, searches its built-in and script library by case-insensitive name, or inspects its current state. Search does not attach an indicator. Categories: all, native, scripts, active. Active slots and their errors are read through analysis.indicators. Results are paginated (1..64); script IDs are library indices for this process. Changing focus dismisses the sitting. All operations return the state and matching library entries.",
+pub const PICKER: Spec = Spec {
+    id: PICKER_CAPABILITY_ID,
+    module: "indicator",
+    title: "Inspect and search the indicator picker",
+    description: "Opens or closes the centered indicator picker on the focused pane, searches its built-in and script library by case-insensitive name, or inspects its current state. Search does not attach an indicator. Categories: all, native, scripts, active. Active slots and their errors are read through analysis.indicators. Results are paginated (1..64); script IDs are library indices for this process. Changing focus dismisses the sitting. All operations return the state and matching library entries.",
+    permissions: &[
+        COCKPIT_PERMISSION_ID,
+        COCKPIT_LAYOUT_PERMISSION_ID,
+        "observe.user_text",
+    ],
+    stale_input_safety: Some(
         "Open, close and search set explicit state and are safe to repeat. Inspect returns state without opening the dialog. No indicator is attached or removed.",
-    );
-    descriptor.required_permissions.insert(
-        quantick_control::id::PermissionId::new("observe.user_text").expect("static permission"),
-    );
-    descriptor
-}
+    ),
+    posture: TRANSIENT,
+    pagination: None,
+};
 pub const READBACKS: &[Readback] = &[journal(
     PICKER_CAPABILITY_ID,
     IdempotencyPolicy::Optional,

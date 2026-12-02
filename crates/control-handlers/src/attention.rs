@@ -15,28 +15,24 @@
 
 pub use crate::wire::attention::*;
 
-use std::collections::BTreeSet;
-
+use crate::call::parse;
 use crate::wire::interaction::CursorSnapshot;
 use quantick_control::{
     error::ControlError,
-    id::{CapabilityId, CostClassId, ModuleId, RiskFlagId},
     limits::CONTROL_REASON_MAX_BYTES,
-    registry::{
-        Availability, CapabilityDescriptor, EffectPersistence, ExpectedCost, IdempotencyPolicy,
-        RegistryError, RevisionPolicy,
-    },
+    registry::{EffectPersistence, IdempotencyPolicy, RegistryError},
     schema::generated_schema,
     wire::{ActorContext, ActorKind, WireU64},
 };
+use quantick_control_host::authority::{DURABLE, Posture, Spec, spec_descriptor};
 use quantick_control_host::journal::{EventActor, NewEvent};
 use quantick_stores::config::AppConfig;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::dock::ActionDock;
 use crate::{JournalAccess, OpenTabs};
+use quantick_control_host::actions::ActionRegistry;
 
 /// The annotate tier's identifiers this action docks into (contract §7).
 pub use quantick_control_host::authority::{
@@ -134,52 +130,27 @@ pub struct MarkResult {
     pub actor: EventActor,
 }
 
-/// The mark's descriptor, as the registry publishes it.
-#[must_use]
-pub fn mark_descriptor() -> CapabilityDescriptor {
-    CapabilityDescriptor {
-        id: CapabilityId::new(MARK_CAPABILITY_ID).expect("static capability ID is valid"),
-        version: CAPABILITY_VERSION,
-        title: "Mark what is under the pointer".to_owned(),
-        description: "Appends a journal event carrying the fully resolved cursor target — pane, bar, price, flow cell, drawing — plus an optional note, attributed to its actor. The primitive that turns \"look at this\" into a referent a client can quote back.".to_owned(),
-        module: ModuleId::new(ATTENTION_MODULE_ID).expect("static module ID is valid"),
-        input_schema: generated_schema::<MarkInput>(),
-        output_schema: generated_schema::<MarkResult>(),
-        examples: Vec::new(),
-        effect: quantick_control::id::EffectId::new(ANNOTATE_EFFECT_ID)
-            .expect("static effect ID is valid"),
-        risk_flags: BTreeSet::<RiskFlagId>::new(),
-        read_only: false,
+/// The mark's spec, as the registry publishes it. A mark adds to an
+/// append-only journal; stale input cannot damage existing state, which is
+/// why no expected revision is demanded.
+pub const MARK: Spec = Spec {
+    id: MARK_CAPABILITY_ID,
+    module: ATTENTION_MODULE_ID,
+    title: "Mark what is under the pointer",
+    description: "Appends a journal event carrying the fully resolved cursor target — pane, bar, price, flow cell, drawing — plus an optional note, attributed to its actor. The primitive that turns \"look at this\" into a referent a client can quote back.",
+    permissions: &[ANNOTATE_PERMISSION_ID, ANNOTATE_ATTENTION_PERMISSION_ID],
+    stale_input_safety: Some(
+        "A mark appends one journal event and overwrites nothing; a stale caller can only mark the wrong thing, which the event's resolved target makes visible.",
+    ),
+    posture: Posture {
+        effect: ANNOTATE_EFFECT_ID,
         idempotency: IdempotencyPolicy::Forbidden,
-        // A mark adds to an append-only journal; stale input cannot damage
-        // existing state, which is why no expected revision is demanded.
-        revision_policy: RevisionPolicy::OptionalForAdditive,
-        stale_input_safety: Some(
-            "A mark appends one journal event and overwrites nothing; a stale caller can only mark the wrong thing, which the event's resolved target makes visible."
-                .to_owned(),
-        ),
-        dry_run_supported: false,
         persistence: EffectPersistence::Transient,
         reversible: false,
-        destructive: false,
-        risk_reducing: false,
-        required_permissions: [ANNOTATE_PERMISSION_ID, ANNOTATE_ATTENTION_PERMISSION_ID]
-            .into_iter()
-            .map(|id| quantick_control::id::PermissionId::new(id).expect("static permission"))
-            .collect(),
-        preconditions: Vec::new(),
-        confirmation_class: quantick_control::id::ConfirmationClassId::new(NO_CONFIRMATION_ID)
-            .expect("static confirmation class is valid"),
-        availability: Availability::available(),
-        expected_cost: ExpectedCost {
-            class: CostClassId::new(UI_BOUNDED_COST_ID).expect("static cost ID is valid"),
-            max_items: None,
-            max_response_bytes: Some(quantick_control::limits::CONTROL_MAX_RESPONSE_BYTES),
-        },
-        pagination: None,
-    }
-}
-
+        ..DURABLE
+    },
+    pagination: None,
+};
 /// A mark's resolver: what is under the pointer *now* becomes part of the
 /// input, so the trace line and a replay of it name the same bar.
 fn resolve_mark<P: OpenTabs<Tab: MarkTab> + ?Sized>(
@@ -187,8 +158,7 @@ fn resolve_mark<P: OpenTabs<Tab: MarkTab> + ?Sized>(
     _actor: &ActorContext,
     input: Value,
 ) -> Result<Value, ControlError> {
-    let input: MarkInput = serde_json::from_value(input)
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: MarkInput = parse(&input)?;
     let (target, target_source) = match input.target {
         Some(target) => (target, MarkTargetSource::Supplied),
         None => (active_cursor(app)?, MarkTargetSource::Pointer),
@@ -210,8 +180,7 @@ pub fn create_mark<P: ?Sized, A: JournalAccess>(
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: MarkCanonicalInput = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: MarkCanonicalInput = parse(input)?;
     if input
         .note
         .as_ref()
@@ -257,14 +226,13 @@ pub fn create_mark<P: ?Sized, A: JournalAccess>(
 
 /// Dock the mark: resolved against the pointer at call time, recorded in
 /// the control trace with its target settled.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: OpenTabs<Tab: MarkTab> + ?Sized,
     A: JournalAccess,
 {
     registry.register_resolved(
-        mark_descriptor(),
+        spec_descriptor::<MarkInput, MarkResult>(&MARK),
         create_mark::<H, A>,
         resolve_mark::<H>,
         generated_schema::<MarkCanonicalInput>(),

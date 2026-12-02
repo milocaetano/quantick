@@ -4,7 +4,7 @@
 //! applies it to the active tab's canvas (the model in
 //! `quantick_workspace::canvas`) and answers the canvas as it stands after.
 pub mod owner;
-use crate::dock::ActionDock;
+use crate::call::parse;
 use crate::wire::canvas::CanvasDimension;
 use crate::wire::canvas::{
     ADD_WIDGET_CAPABILITY_ID, AddWidgetInput, CanvasCorner, CanvasEdge, CanvasRectDto,
@@ -21,6 +21,7 @@ use crate::wire::canvas::{
     CanvasPaneDto, CanvasPaneKind, CanvasPaneMode, CanvasPlaceDto, CanvasSeamDto, CanvasView,
 };
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::wire::canonical_f32;
 use quantick_workspace::canvas::{
     self, CanvasRect, CanvasRefusal, CanvasState, Corner, DockTarget, DropOutcome, DropTarget,
@@ -139,7 +140,7 @@ pub trait CanvasHost {
 /// Dock every canvas capability. The window menu is presentation and never
 /// enters a replay's trace; the canvas edits are traced like layout edits.
 pub fn register<H: CanvasHost + ?Sized, A>(
-    registry: &mut impl ActionDock<H, A>,
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     let described = |id: &str| descriptor(id).expect("every canvas id is described");
     registry
@@ -160,14 +161,9 @@ pub fn register<H: CanvasHost + ?Sized, A>(
     registry.register(described(SEAM_DRAG_CAPABILITY_ID), seam_drag)
 }
 
-fn parse<T: DeserializeOwned>(value: &Value) -> Result<T, ControlError> {
-    serde_json::from_value(value.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))
-}
-
 fn answer<H: CanvasHost + ?Sized>(app: &mut H, act: CanvasAct) -> Result<Value, ControlError> {
     let result = app.act_on_canvas(act)?;
-    serde_json::to_value(result).map_err(|error| ControlError::invalid_request(error.to_string()))
+    crate::call::answer(&result)
 }
 
 fn open_window_menu<H: CanvasHost + ?Sized, A>(
@@ -178,8 +174,7 @@ fn open_window_menu<H: CanvasHost + ?Sized, A>(
 ) -> Result<Value, ControlError> {
     let _: WindowMenuInput = parse(value)?;
     let open = app.open_window_menu()?;
-    serde_json::to_value(WindowMenuResult { open })
-        .map_err(|error| ControlError::invalid_request(error.to_string()))
+    crate::call::answer(&WindowMenuResult { open })
 }
 
 fn layout_picker<H: CanvasHost + ?Sized, A>(
@@ -189,8 +184,7 @@ fn layout_picker<H: CanvasHost + ?Sized, A>(
     value: &Value,
 ) -> Result<Value, ControlError> {
     let _: LayoutPickerInput = parse(value)?;
-    serde_json::to_value(app.layout_picker()?)
-        .map_err(|error| ControlError::invalid_request(error.to_string()))
+    crate::call::answer(&app.layout_picker()?)
 }
 
 fn pick_layout<H: CanvasHost + ?Sized, A>(

@@ -2,6 +2,7 @@
 use super::*;
 use crate::scratch::ScratchDir;
 use quantick_chart::pane_style::ChartSurface;
+use quantick_control_host::authority::spec_descriptor;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -31,7 +32,10 @@ fn document(style: ChartStyle) -> Value {
 
 #[test]
 fn effective_style_readback_resolves_stale_theme_values_for_time_and_bookmap_updates() {
-    let descriptor = crate::wire::chart_settings::descriptor();
+    let descriptor = spec_descriptor::<
+        crate::wire::chart_settings::ChartSettingsInput,
+        crate::wire::chart_settings::ChartSettingsResult,
+    >(&crate::wire::chart_settings::CHART_SETTINGS);
     let bytes = serde_json::to_vec(&descriptor).unwrap().len();
     assert!(
         bytes <= quantick_control::limits::CONTROL_CAPABILITY_DESCRIPTOR_MAX_BYTES,

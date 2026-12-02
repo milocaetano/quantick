@@ -1,10 +1,12 @@
 //! The Home tab through its owner, which the window lends ([`HomeTabHost`]).
-use crate::dock::ActionDock;
+use crate::call::{answer, parse};
 use crate::wire::home_tab::{
-    HomeLeaveInput, HomeLeaveResult, HomeShowInput, HomeShowResult, descriptor, leave_descriptor,
+    HOME_LEAVE, HOME_SHOW, HomeLeaveInput, HomeLeaveResult, HomeShowInput, HomeShowResult,
 };
 use crate::wire::scene::ActiveSurfaceDto;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use quantick_workspace::arrangement::strip::{MarketShown, StripSurface};
 use serde_json::Value;
 
@@ -63,10 +65,16 @@ fn lent<H: HomeTabHost + ?Sized>(app: &mut H) -> Result<HomeTab<'_>, ControlErro
 /// Outside the replay trace: Home works during a replay because it changes no
 /// market, and a recorded call must not bring Home up when a session re-runs.
 pub fn register<H: HomeTabHost + ?Sized, A>(
-    registry: &mut impl ActionDock<H, A>,
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register_outside_replay(descriptor(), show)?;
-    registry.register_outside_replay(leave_descriptor(), leave)
+    registry.register_outside_replay(
+        spec_descriptor::<HomeShowInput, HomeShowResult>(&HOME_SHOW),
+        show,
+    )?;
+    registry.register_outside_replay(
+        spec_descriptor::<HomeLeaveInput, HomeLeaveResult>(&HOME_LEAVE),
+        leave,
+    )
 }
 
 fn show<H: HomeTabHost + ?Sized, A>(
@@ -75,13 +83,11 @@ fn show<H: HomeTabHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let invalid = |error: serde_json::Error| ControlError::invalid_request(error.to_string());
-    let _: HomeShowInput = serde_json::from_value(value.clone()).map_err(invalid)?;
+    let _: HomeShowInput = parse(value)?;
     show_home(app)?;
-    serde_json::to_value(HomeShowResult {
+    answer(&HomeShowResult {
         active_surface: ActiveSurfaceDto::Home,
     })
-    .map_err(invalid)
 }
 
 fn leave<H: HomeTabHost + ?Sized, A>(
@@ -90,13 +96,11 @@ fn leave<H: HomeTabHost + ?Sized, A>(
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
-    let invalid = |error: serde_json::Error| ControlError::invalid_request(error.to_string());
-    let _: HomeLeaveInput = serde_json::from_value(value.clone()).map_err(invalid)?;
+    let _: HomeLeaveInput = parse(value)?;
     leave_home(app)?;
-    serde_json::to_value(HomeLeaveResult {
+    answer(&HomeLeaveResult {
         active_surface: ActiveSurfaceDto::Market,
     })
-    .map_err(invalid)
 }
 
 #[cfg(test)]

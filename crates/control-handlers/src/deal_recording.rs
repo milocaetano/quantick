@@ -11,8 +11,9 @@
 //! Rate class: a human or an agent asking about, or flipping, the recorder.
 //! Never per trade.
 
+use crate::call::parse;
 use crate::wire::deal_recording::{
-    DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, descriptor,
+    DealRecordingInput, DealRecordingResult, DealRecordingSnapshot, RecordedDaySnapshot, SET,
 };
 use quantick_control::{
     error::{ControlError, codes},
@@ -20,23 +21,27 @@ use quantick_control::{
     registry::RegistryError,
     wire::{ActorContext, WireU64},
 };
+use quantick_control_host::authority::spec_descriptor;
 use quantick_replay::recorder::{DealRecordingError, RecState, RecordingView};
 
 use serde_json::Value;
 
 use crate::desk::{DeskHost, unavailable};
-use crate::dock::ActionDock;
 use crate::settings::SettingsAct;
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
+use quantick_control_host::actions::ActionRegistry;
 
 /// Dock `feed.deal_recording.set`.
 ///
 /// # Errors
 /// A capability already docked.
-pub fn register<D: ActionDock<H, A>, H: DeskHost + TabDirectory + ?Sized, A>(
-    registry: &mut D,
+pub fn register<H: DeskHost + TabDirectory + ?Sized, A>(
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(descriptor(), set)
+    registry.register(
+        spec_descriptor::<DealRecordingInput, DealRecordingResult>(&SET),
+        set,
+    )
 }
 
 fn set<H: DeskHost + TabDirectory + ?Sized, A>(
@@ -45,8 +50,7 @@ fn set<H: DeskHost + TabDirectory + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: DealRecordingInput = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: DealRecordingInput = parse(input)?;
     let index = tab_index(host, input.tab_id)?;
     let tab_id = host.tab_id_at(index);
     let mut desk = host.desk().ok_or_else(unavailable)?;

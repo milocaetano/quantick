@@ -1,16 +1,15 @@
 //! Open a market: the palette, the open itself and taking a market the
 //! trader added back out of its venue's list. The palette and these calls
 //! decide through one headless list (`quantick_workspace::market_list`).
-use quantick_control::id::PermissionId;
-use quantick_control::registry::{CapabilityDescriptor, EffectPersistence, IdempotencyPolicy};
+use quantick_control::registry::{EffectPersistence, IdempotencyPolicy};
 use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{
-    CATALOG_MODULE_ID, COCKPIT_DESK_PERMISSION_ID, COCKPIT_PERMISSION_ID, MARKET_MODULE_ID,
+    CATALOG_MODULE_ID, DESK_PERMISSIONS, LAYOUT_PERMISSIONS, MARKET_MODULE_ID, Posture, Spec,
+    TRANSIENT,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::wire::layout::transient_descriptor;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal, snapshot};
 
 const RESULT_MAX_BYTES: usize = 1024;
@@ -89,52 +88,51 @@ pub struct CatalogRemoveResult {
     pub symbol: String,
 }
 
-fn bounded(mut descriptor: CapabilityDescriptor) -> CapabilityDescriptor {
-    descriptor.expected_cost.max_response_bytes = Some(RESULT_MAX_BYTES);
-    descriptor
-}
+/// A transient call whose answer is capped at [`RESULT_MAX_BYTES`].
+const BOUNDED: Posture = Posture {
+    cost: RESULT_MAX_BYTES,
+    ..TRANSIENT
+};
 
-pub fn market_open_descriptor() -> CapabilityDescriptor {
-    bounded(transient_descriptor::<MarketOpenInput, MarketOpenResult>(
-        MARKET_OPEN_CAPABILITY_ID,
-        MARKET_MODULE_ID,
-        "Open a market in a tab",
-        "Opens a configured feed and symbol in a new tab on a bar and a workspace, as the Open a market palette's Enter does. A tab already showing that market on the same bar and workspace is focused instead and the answer says focused true; the other tab is never changed. With background true the tab on screen stays. An unknown feed or symbol, a bar that does not parse or that the feed cannot build, and an unknown workspace are refused before anything opens.",
+pub const MARKET_OPEN: Spec = Spec {
+    id: MARKET_OPEN_CAPABILITY_ID,
+    module: MARKET_MODULE_ID,
+    title: "Open a market in a tab",
+    description: "Opens a configured feed and symbol in a new tab on a bar and a workspace, as the Open a market palette's Enter does. A tab already showing that market on the same bar and workspace is focused instead and the answer says focused true; the other tab is never changed. With background true the tab on screen stays. An unknown feed or symbol, a bar that does not parse or that the feed cannot build, and an unknown workspace are refused before anything opens.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "A keyed repeat replays the first answer. An unkeyed repeat finds the tab the first call opened and focuses it.",
-    ))
-}
+    ),
+    posture: BOUNDED,
+    pagination: None,
+};
 
-pub fn market_palette_open_descriptor() -> CapabilityDescriptor {
-    bounded(transient_descriptor::<
-        MarketPaletteOpenInput,
-        MarketPaletteOpenResult,
-    >(
-        MARKET_PALETTE_OPEN_CAPABILITY_ID,
-        MARKET_MODULE_ID,
-        "Show the Open a market palette",
-        "Puts the Open a market palette over the chart, as + and Ctrl+T do, with the field holding query, and journals market.palette.opened. Nothing opens until Enter or market.open. With switch true it opens in switch mode, as the toolbar's market button does: Enter switches the active tab (tab.market.set) or rolls it to its next contract (feed.contract.roll); refused when the active tab is a recording.",
+pub const MARKET_PALETTE_OPEN: Spec = Spec {
+    id: MARKET_PALETTE_OPEN_CAPABILITY_ID,
+    module: MARKET_MODULE_ID,
+    title: "Show the Open a market palette",
+    description: "Puts the Open a market palette over the chart, as + and Ctrl+T do, with the field holding query, and journals market.palette.opened. Nothing opens until Enter or market.open. With switch true it opens in switch mode, as the toolbar's market button does: Enter switches the active tab (tab.market.set) or rolls it to its next contract (feed.contract.roll); refused when the active tab is a recording.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Showing the palette twice is the same state, with the field reset to query.",
-    ))
-}
+    ),
+    posture: BOUNDED,
+    pagination: None,
+};
 
-pub fn catalog_remove_descriptor() -> CapabilityDescriptor {
-    let mut descriptor = bounded(transient_descriptor::<
-        CatalogRemoveInput,
-        CatalogRemoveResult,
-    >(
-        CATALOG_REMOVE_CAPABILITY_ID,
-        CATALOG_MODULE_ID,
-        "Remove a market you added",
-        "Takes a symbol the trader added back out of its feed's list and out of the added-symbols file, as Delete on its palette row does. Refused with the reason for a symbol the config file declares and for one a tab is showing; close the tab first.",
-        "A repeat finds the symbol gone and is refused; nothing changes.",
-    ));
-    descriptor.persistence = EffectPersistence::Durable;
-    descriptor.required_permissions = [COCKPIT_PERMISSION_ID, COCKPIT_DESK_PERMISSION_ID]
-        .into_iter()
-        .map(|id| PermissionId::new(id).expect("static permission ID is valid"))
-        .collect();
-    descriptor
-}
+pub const CATALOG_REMOVE: Spec = Spec {
+    id: CATALOG_REMOVE_CAPABILITY_ID,
+    module: CATALOG_MODULE_ID,
+    title: "Remove a market you added",
+    description: "Takes a symbol the trader added back out of its feed's list and out of the added-symbols file, as Delete on its palette row does. Refused with the reason for a symbol the config file declares and for one a tab is showing; close the tab first.",
+    permissions: DESK_PERMISSIONS,
+    stale_input_safety: Some("A repeat finds the symbol gone and is refused; nothing changes."),
+    posture: Posture {
+        persistence: EffectPersistence::Durable,
+        ..BOUNDED
+    },
+    pagination: None,
+};
 
 pub const READBACKS: &[Readback] = &[
     snapshot(
@@ -220,19 +218,10 @@ mod tests {
 
     #[test]
     fn removing_writes_the_desk_and_opening_does_not() {
-        let desk = PermissionId::new(COCKPIT_DESK_PERMISSION_ID).unwrap();
-        assert!(
-            catalog_remove_descriptor()
-                .required_permissions
-                .contains(&desk)
-        );
-        assert!(
-            !market_open_descriptor()
-                .required_permissions
-                .contains(&desk)
-        );
+        assert_eq!(CATALOG_REMOVE.permissions, DESK_PERMISSIONS);
+        assert_eq!(MARKET_OPEN.permissions, LAYOUT_PERMISSIONS);
         assert_eq!(
-            catalog_remove_descriptor().persistence,
+            CATALOG_REMOVE.posture.persistence,
             EffectPersistence::Durable
         );
     }

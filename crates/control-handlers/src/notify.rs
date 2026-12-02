@@ -15,11 +15,13 @@
 //! Rate class: a human or an agent asking for attention. Never per trade,
 //! never per frame.
 
+use crate::call::parse;
+use quantick_control_host::authority::{ANNOTATE_PERMISSION_ID, spec_descriptor};
 use std::time::Duration;
 
 use crate::wire::notify::{
-    AgentPopup, NOTIFICATION_EVENT_KIND, NotifyChannel, NotifyInput, NotifyResult,
-    POPUP_CAPABILITY_ID, SOUND_CAPABILITY_ID, TOAST_CAPABILITY_ID, notify_descriptor,
+    AUDIBLE, AgentPopup, NOTIFICATION_EVENT_KIND, NOTIFY, NotifyChannel, NotifyInput, NotifyResult,
+    POPUP_CAPABILITY_ID, SOUND_CAPABILITY_ID, TOAST_CAPABILITY_ID, notification,
 };
 use quantick_control::{
     error::{ControlError, codes},
@@ -35,7 +37,7 @@ use quantick_control_host::{
 };
 use serde_json::{Value, json};
 
-use crate::dock::ActionDock;
+use quantick_control_host::actions::ActionRegistry;
 
 /// The three lanes the assistant answers on: its popup, the window's
 /// acknowledgement toast, and the attention sound.
@@ -64,40 +66,39 @@ pub trait NotifyAccess {
 }
 
 /// Dock the three notification capabilities.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: AttentionHost + ?Sized,
     A: NotifyAccess,
 {
     registry.register(
-        notify_descriptor(
+        spec_descriptor::<NotifyInput, NotifyResult>(&notification(
             POPUP_CAPABILITY_ID,
             "Raise a popup",
             "Opens a small window over the chart carrying one message, attributed to whoever asked for it, dismissed by the trader.",
-            NOTIFY_PERMISSION_ID,
-            false,
-        ),
+            &[ANNOTATE_PERMISSION_ID, NOTIFY_PERMISSION_ID],
+            NOTIFY,
+        )),
         raise_popup,
     )?;
     registry.register(
-        notify_descriptor(
+        spec_descriptor::<NotifyInput, NotifyResult>(&notification(
             TOAST_CAPABILITY_ID,
             "Raise a toast",
             "Posts one line to the window's acknowledgement lane, attributed to whoever asked for it.",
-            NOTIFY_PERMISSION_ID,
-            false,
-        ),
+            &[ANNOTATE_PERMISSION_ID, NOTIFY_PERMISSION_ID],
+            NOTIFY,
+        )),
         raise_toast,
     )?;
     registry.register(
-        notify_descriptor(
+        spec_descriptor::<NotifyInput, NotifyResult>(&notification(
             SOUND_CAPABILITY_ID,
             "Sound an alert",
             "Asks the platform to make an audible alert. Needs its own scope, which is off by default, and reports honestly when this build has no audio backend.",
-            NOTIFY_SOUND_PERMISSION_ID,
-            true,
-        ),
+            &[ANNOTATE_PERMISSION_ID, NOTIFY_SOUND_PERMISSION_ID],
+            AUDIBLE,
+        )),
         sound_alert,
     )?;
     Ok(())
@@ -138,8 +139,7 @@ fn raise<H: AttentionHost + ?Sized, A: NotifyAccess>(
     input: &Value,
     channel: NotifyChannel,
 ) -> Result<Value, ControlError> {
-    let input: NotifyInput = serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+    let input: NotifyInput = parse(input)?;
     // The budget is per actor, checked before anything is shown: a client
     // that floods is refused at the door rather than after the tenth popup.
     if let Err(retry_after) = access.allow_notification(actor) {

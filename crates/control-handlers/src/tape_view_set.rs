@@ -2,9 +2,11 @@
 //! Beside stands the market's hold down at the default width, as
 //! `orderflow.tape.fold.set` open does.
 use crate::addressed_pane::AddressedPanePort;
-use crate::dock::ActionDock;
-use crate::wire::tape_view_set::{TapeView, TapeViewSetInput, descriptor};
+use crate::call::parse;
+use crate::wire::tape_view_set::{TAPE_VIEW_SET, TapeView, TapeViewSetInput, TapeViewSetResult};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::spec_descriptor;
 use serde_json::Value;
 
 /// The view capability's narrow port on the pane.
@@ -14,10 +16,13 @@ pub trait TapeViewPort {
     fn set_tape_view(&mut self, view: TapeView) -> Result<bool, ControlError>;
 }
 
-pub fn register<D: ActionDock<H, A>, H: AddressedPanePort<Pane: TapeViewPort> + ?Sized, A>(
-    registry: &mut D,
+pub fn register<H: AddressedPanePort<Pane: TapeViewPort> + ?Sized, A>(
+    registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register(descriptor(), set)
+    registry.register(
+        spec_descriptor::<TapeViewSetInput, TapeViewSetResult>(&TAPE_VIEW_SET),
+        set,
+    )
 }
 
 fn set<H: AddressedPanePort<Pane: TapeViewPort> + ?Sized, A>(
@@ -26,7 +31,7 @@ fn set<H: AddressedPanePort<Pane: TapeViewPort> + ?Sized, A>(
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let input: TapeViewSetInput = serde_json::from_value(input.clone()).map_err(invalid)?;
+    let input: TapeViewSetInput = parse(input)?;
     answer(host.addressed_pane(input.tab_id, input.pane_id)?, input)
 }
 
@@ -35,11 +40,7 @@ fn answer<P: TapeViewPort + ?Sized>(
     input: TapeViewSetInput,
 ) -> Result<Value, ControlError> {
     let changed = pane.set_tape_view(input.view)?;
-    serde_json::to_value(input.result(changed)).map_err(invalid)
-}
-
-fn invalid(error: impl std::fmt::Display) -> ControlError {
-    ControlError::invalid_request(error.to_string())
+    crate::call::answer(&input.result(changed))
 }
 
 #[cfg(test)]

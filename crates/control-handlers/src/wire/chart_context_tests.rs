@@ -1,4 +1,5 @@
 use super::*;
+use quantick_control_host::authority::spec_descriptor;
 use quantick_stores::indicator_state::SavedInput;
 
 fn saved(kind: SavedKind, inputs: Vec<SavedInput>) -> SavedIndicator {
@@ -54,7 +55,7 @@ fn the_list_stops_at_its_cap() {
 
 #[test]
 fn the_read_is_read_only_and_asks_for_user_text_and_paper() {
-    let descriptor = descriptor();
+    let descriptor = spec_descriptor::<Input, Document>(&CONTEXT);
     assert!(descriptor.read_only);
     let permissions: Vec<&str> = (descriptor.required_permissions.iter())
         .map(|id| id.as_str())

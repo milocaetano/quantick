@@ -2,10 +2,9 @@
 
 use quantick_control_host::wire::{CanvasLayoutDto, PaneSideDto};
 
-use quantick_control::id::PermissionId;
-use quantick_control::registry::{CapabilityDescriptor, EffectPersistence};
+use quantick_control::registry::EffectPersistence;
 use quantick_control::wire::{CanonicalDecimal, WireU64};
-use quantick_control_host::authority::{COCKPIT_DESK_PERMISSION_ID, COCKPIT_PERMISSION_ID};
+use quantick_control_host::authority::{Posture, TRANSIENT};
 
 use schemars::JsonSchema;
 
@@ -23,21 +22,20 @@ pub const WORKSPACE_COLOUR_SET_EVENT_KIND: &str = "workspace.colour_set";
 /// The most a workspace-book call answers.
 const RESULT_MAX_BYTES: usize = 4096;
 
-/// `descriptor` capped at [`RESULT_MAX_BYTES`].
-pub(crate) fn bounded(mut descriptor: CapabilityDescriptor) -> CapabilityDescriptor {
-    descriptor.expected_cost.max_response_bytes = Some(RESULT_MAX_BYTES);
-    descriptor
-}
+/// A transient change to a tab's charts, its answer capped at
+/// [`RESULT_MAX_BYTES`].
+pub(crate) const TAB_CHANGE: Posture = Posture {
+    cost: RESULT_MAX_BYTES,
+    ..TRANSIENT
+};
 
-/// Behind the desk's consent: this call changes what the trader comes back to.
-pub(crate) fn writes_the_book(mut descriptor: CapabilityDescriptor) -> CapabilityDescriptor {
-    descriptor.persistence = EffectPersistence::Durable;
-    descriptor.required_permissions = [COCKPIT_PERMISSION_ID, COCKPIT_DESK_PERMISSION_ID]
-        .into_iter()
-        .map(|id| PermissionId::new(id).expect("static permission ID is valid"))
-        .collect();
-    bounded(descriptor)
-}
+/// A write to the book, behind the desk's consent
+/// ([`DESK_PERMISSIONS`](quantick_control_host::authority::DESK_PERMISSIONS)):
+/// it changes what the trader comes back to.
+pub(crate) const BOOK_WRITE: Posture = Posture {
+    persistence: EffectPersistence::Durable,
+    ..TAB_CHANGE
+};
 
 pub const SCHEMA_VERSION: u32 = 1;
 

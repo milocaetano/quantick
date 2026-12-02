@@ -2,9 +2,10 @@
 
 use quantick_control::{
     error::ControlError,
-    registry::{CapabilityDescriptor, IdempotencyPolicy},
+    registry::IdempotencyPolicy,
     wire::{CanonicalDecimal, WireU64},
 };
+use quantick_control_host::authority::{LAYOUT_PERMISSIONS, Spec, TRANSIENT};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -70,15 +71,18 @@ pub struct PriceAxisResult {
     pub viewport: ViewportSnapshot,
 }
 
-pub fn descriptor() -> CapabilityDescriptor {
-    crate::wire::layout::transient_descriptor::<PriceAxisInput, PriceAxisResult>(
-        PRICE_AXIS_CAPABILITY_ID,
-        MODULE_ID,
-        "Set a pane's price axis",
-        "Sets an explicit manual price range or resumes the pane's own automatic fit. Applies to the chart or independent tape without changing its time window or other panes.",
+pub const PRICE_AXIS: Spec = Spec {
+    id: PRICE_AXIS_CAPABILITY_ID,
+    module: MODULE_ID,
+    title: "Set a pane's price axis",
+    description: "Sets an explicit manual price range or resumes the pane's own automatic fit. Applies to the chart or independent tape without changing its time window or other panes.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Stable tab and pane IDs select one price axis; setting the same range or automatic mode is harmless, and the result reports the actual framing.",
-    )
-}
+    ),
+    posture: TRANSIENT,
+    pagination: None,
+};
 
 pub const READBACKS: &[Readback] = &[snapshot(
     PRICE_AXIS_CAPABILITY_ID,

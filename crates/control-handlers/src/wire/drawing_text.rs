@@ -2,9 +2,10 @@
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 use quantick_control::{
     annotation::ANNOTATE_MODULE_ID,
-    registry::{CapabilityDescriptor, EffectPersistence, IdempotencyPolicy},
+    registry::IdempotencyPolicy,
     wire::{CanonicalDecimal, WireU64},
 };
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Posture, Spec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -82,31 +83,35 @@ pub struct TextResult {
     pub changed: bool,
 }
 
-pub fn set_descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<SetInput, TextResult>(
-        SET_CAPABILITY_ID,
-        ANNOTATE_MODULE_ID,
-        "Edit or inspect an anchored note",
-        "Reads and optionally edits a text drawing's family, size, bold, italic, RGBA text/background/border colors, wrap width, words and market-time/price anchor. Omit properties, text and anchor to inspect. Properties replace the whole appearance. Words are redacted in results and events. Locked notes refuse edits. Invalid inputs change nothing. One undo step; saves with drawings. For a new note use annotate.label.create, then this call; for repeated placement use annotate.text.repeat.",
+pub const TEXT_SET: Spec = Spec {
+    id: SET_CAPABILITY_ID,
+    module: ANNOTATE_MODULE_ID,
+    title: "Edit or inspect an anchored note",
+    description: "Reads and optionally edits a text drawing's family, size, bold, italic, RGBA text/background/border colors, wrap width, words and market-time/price anchor. Omit properties, text and anchor to inspect. Properties replace the whole appearance. Words are redacted in results and events. Locked notes refuse edits. Invalid inputs change nothing. One undo step; saves with drawings. For a new note use annotate.label.create, then this call; for repeated placement use annotate.text.repeat.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "Explicit values make retries harmless; identifiers are pane-scoped and locked notes refuse edits.",
-    );
-    descriptor.persistence = EffectPersistence::Durable;
-    descriptor
-}
+    ),
+    posture: DURABLE,
+    pagination: None,
+};
 
-pub fn repeat_descriptor() -> CapabilityDescriptor {
-    let mut descriptor = crate::wire::layout::transient_descriptor::<RepeatInput, TextResult>(
-        REPEAT_CAPABILITY_ID,
-        ANNOTATE_MODULE_ID,
-        "Place another note with the same style",
-        "The text properties bar's T workflow: place an independent note at the supplied market time and price, copying only the source note's appearance. Words are empty unless explicitly supplied; source content, lock and identity are never copied. The source remains unchanged. One undo step. A required idempotency key prevents a transport retry from placing two notes.",
+pub const TEXT_REPEAT: Spec = Spec {
+    id: REPEAT_CAPABILITY_ID,
+    module: ANNOTATE_MODULE_ID,
+    title: "Place another note with the same style",
+    description: "The text properties bar's T workflow: place an independent note at the supplied market time and price, copying only the source note's appearance. Words are empty unless explicitly supplied; source content, lock and identity are never copied. The source remains unchanged. One undo step. A required idempotency key prevents a transport retry from placing two notes.",
+    permissions: LAYOUT_PERMISSIONS,
+    stale_input_safety: Some(
         "This adds an independent note and does not overwrite the source; unknown source or time is refused.",
-    );
-    descriptor.persistence = EffectPersistence::Durable;
-    descriptor.idempotency = IdempotencyPolicy::Required;
-    descriptor.expected_cost.max_response_bytes = Some(16_384);
-    descriptor
-}
+    ),
+    posture: Posture {
+        idempotency: IdempotencyPolicy::Required,
+        cost: 16_384,
+        ..DURABLE
+    },
+    pagination: None,
+};
 
 pub const READBACKS: &[Readback] = &[
     journal(

@@ -4,7 +4,7 @@ use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, NewDrawing};
 use quantick_engine::BarSpec;
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// The bundled scripts, `renko_poc_flip.pine` among them.
 const BUNDLED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../app/scripts");

@@ -18,6 +18,7 @@
 //! Rate class: a human or an agent placing a mark. Never per trade, never
 //! per frame.
 
+use crate::call::{answer, parse};
 use quantick_chart_interaction::{
     annotation::{self as resolver, InputAnchor, Refusal, Series, horizontal_level_anchors},
     quick_range::{Owner, PlaceRequest, RangeContext},
@@ -40,6 +41,7 @@ use quantick_control::{
     registry::RegistryError,
     wire::{ActorContext, ActorKind, WireU64},
 };
+use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::{
     actions::ActionHandler,
     admission::known_error,
@@ -54,13 +56,10 @@ use quantick_drawings::{
     Drawings, NewDrawing, PaneKey, Placement, PlacementFailure, PositionMeasured, position_plan,
     update,
 };
-use serde::{Serialize, de::DeserializeOwned};
+use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::{
-    dock::ActionDock,
-    tabs::{TabDirectory, tab_index},
-};
+use crate::tabs::{TabDirectory, tab_index};
 
 /// Which pane of a tab an annotation lands on: the flow pane, or a context
 /// chart by its slot in the stack, top to bottom from `0`.
@@ -158,9 +157,8 @@ pub trait AnnotateAccess {
 }
 
 /// Dock the annotate tier's actions.
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: AnnotatePort + ?Sized,
     A: AnnotateAccess,
 {
@@ -329,7 +327,7 @@ fn place<H: AnnotatePort + ?Sized, A: AnnotateAccess>(
         label,
     };
     journal(access, actor, ANNOTATION_CREATED_EVENT_KIND, &result)?;
-    answer(&result, "annotation result")
+    answer(&result)
 }
 
 /// The v2 placement path: anchors in chart coordinates, future space
@@ -387,7 +385,7 @@ fn place_chart<H: AnnotatePort + ?Sized, A: AnnotateAccess>(
         ..chart_result(placed, target, tool, &anchors, actor)
     };
     journal(access, actor, ANNOTATION_CREATED_EVENT_KIND, &result)?;
-    answer(&result, "annotation result")
+    answer(&result)
 }
 
 /// One horizontal line per distinct price of the two anchors, each anchored
@@ -440,10 +438,7 @@ fn place_horizontal_levels<H: AnnotatePort + ?Sized, A: AnnotateAccess>(
     for annotation in &annotations {
         journal(access, actor, ANNOTATION_CREATED_EVENT_KIND, annotation)?;
     }
-    answer(
-        &ChartAnnotationSetResult { annotations },
-        "annotation result",
-    )
+    answer(&ChartAnnotationSetResult { annotations })
 }
 
 /// Remove one annotation — and only an annotation. An object the trader drew
@@ -477,15 +472,12 @@ fn remove<H: AnnotatePort + ?Sized, A: AnnotateAccess>(
         }
     }
     let Some((index, pane_id)) = found else {
-        return answer(
-            &RemoveResult {
-                annotation_id: input.annotation_id,
-                tab_id: WireU64::new(0),
-                pane_id: WireU64::new(0),
-                removed: false,
-            },
-            "removal result",
-        );
+        return answer(&RemoveResult {
+            annotation_id: input.annotation_id,
+            tab_id: WireU64::new(0),
+            pane_id: WireU64::new(0),
+            removed: false,
+        });
     };
     let result = RemoveResult {
         annotation_id: input.annotation_id,
@@ -494,7 +486,7 @@ fn remove<H: AnnotatePort + ?Sized, A: AnnotateAccess>(
         removed: true,
     };
     journal(access, actor, ANNOTATION_REMOVED_EVENT_KIND, &result)?;
-    answer(&result, "removal result")
+    answer(&result)
 }
 
 /// Serialize a quick-range gesture's exact operation as the input of the
@@ -599,16 +591,6 @@ pub fn annotation_band(band: &DrawingBand) -> Option<AnnotationBand> {
         }),
         DrawingBand::AllBands => None,
     }
-}
-
-fn parse<T: DeserializeOwned>(input: &Value) -> Result<T, ControlError> {
-    serde_json::from_value(input.clone())
-        .map_err(|error| ControlError::invalid_request(error.to_string()))
-}
-
-fn answer<T: Serialize>(result: &T, what: &str) -> Result<Value, ControlError> {
-    serde_json::to_value(result)
-        .map_err(|error| ControlError::invalid_request(format!("{what}: {error}")))
 }
 
 fn registered_tool(tool_id: &str) -> Result<DrawingTool, ControlError> {

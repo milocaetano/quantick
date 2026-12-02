@@ -4,23 +4,19 @@
 
 use quantick_control::{
     error::ControlError,
-    registry::{CapabilityDescriptor, IdempotencyPolicy, RegistryError},
+    registry::{IdempotencyPolicy, RegistryError},
     wire::WireU64,
 };
-use quantick_control_host::actions::ReplayTrace;
-use quantick_control_host::authority::{
-    COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID, ORDERFLOW_MODULE_ID,
-};
+use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, ORDERFLOW_MODULE_ID, Spec};
 use quantick_stores::ui_state::{
     AssetFolds, LIGHTS_DESCRIPTION, LIGHTS_NAME, OrderFlowPanel, PanelControl, PanelSection,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::dock::ActionDock;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
 use crate::wire::scene::SceneRoleDto;
 
@@ -257,31 +253,27 @@ pub trait OrderflowSettingsPort {
     fn panel_seat(&mut self, tab: u64) -> Result<PanelSeat<'_>, ControlError>;
 }
 
-/// A call on the panel: a tab saves its panel and the window its asset's folds.
-fn durable(spec: &CallSpec, stale_input_safety: &str) -> CapabilityDescriptor {
-    CapabilityDescriptor {
-        stale_input_safety: Some(stale_input_safety.to_owned()),
-        // `dock_call` sets both schemas from the call's own types.
-        ..crate::wire::layout::descriptor(spec.id, spec.title, spec.description, Value::Null)
-    }
-}
-
-/// Every panel call: the cockpit's layout tier, nothing journaled.
+/// Every panel call: the cockpit's layout tier, nothing journaled. A tab
+/// saves its panel and the window its asset's folds.
 const fn spec(
     id: &'static str,
     title: &'static str,
     description: &'static str,
-    posture: fn(&CallSpec) -> CapabilityDescriptor,
+    stale_input_safety: &'static str,
 ) -> CallSpec {
     CallSpec {
-        id,
-        module: ORDERFLOW_MODULE_ID,
-        title,
-        description,
-        permissions: &[COCKPIT_PERMISSION_ID, COCKPIT_LAYOUT_PERMISSION_ID],
+        spec: Spec {
+            id,
+            module: ORDERFLOW_MODULE_ID,
+            title,
+            description,
+            permissions: LAYOUT_PERMISSIONS,
+            stale_input_safety: Some(stale_input_safety),
+            posture: DURABLE,
+            pagination: None,
+        },
         event: None,
         replay: ReplayTrace::Recorded,
-        posture,
     }
 }
 
@@ -295,7 +287,7 @@ impl<H: OrderflowSettingsPort + ?Sized> Call<H> for SettingsOpenInput {
         OPEN_CAPABILITY_ID,
         "Open the order-flow settings panel",
         "Opens the panel attached to the tab's flow pane, holding the L2 and Bubbles settings. With a section (l2 or bubbles) it also expands that section and scrolls to it. Refused on a tab not showing its flow pane. Presentation only: looking is not enabling, so no layer switches.",
-        |spec| durable(spec, BY_TAB),
+        BY_TAB,
     );
 
     fn run<A: JournalAccess>(
@@ -317,7 +309,7 @@ impl<H: OrderflowSettingsPort + ?Sized> Call<H> for SettingsCloseInput {
         CLOSE_CAPABILITY_ID,
         "Close the order-flow settings panel",
         "Closes the panel attached to the tab's flow pane, and the chart takes back its width. Presentation only.",
-        |spec| durable(spec, BY_TAB),
+        BY_TAB,
     );
 
     fn run<A: JournalAccess>(
@@ -339,12 +331,7 @@ impl<H: OrderflowSettingsPort + ?Sized> Call<H> for SettingsSectionInput {
         SECTION_CAPABILITY_ID,
         "Fold or open a section of the order-flow settings panel",
         "Folds or opens the L2 or the Bubbles section for the asset the tab shows; every tab on that asset reads the same. Whether or not the panel is open. Presentation only.",
-        |spec| {
-            durable(
-                spec,
-                "A stable tab ID selects the asset; repeating a value has no further effect, and the result and the orderflow.settings scope report it, the panel open or not.",
-            )
-        },
+        "A stable tab ID selects the asset; repeating a value has no further effect, and the result and the orderflow.settings scope report it, the panel open or not.",
     );
 
     fn run<A: JournalAccess>(
@@ -369,12 +356,7 @@ impl<H: OrderflowSettingsPort + ?Sized> Call<H> for SettingsLightsInput {
         LIGHTS_CAPABILITY_ID,
         "Switch the order-flow pane's lights",
         "Sets the bulb beside the order-flow band's gear. On, the flow pane (Trail and Tape) paints on the theme's lit surface: a white plot, liquidity in grey with only the wall in plum, flat rimmed bubbles, and drawings, VWAP and plot inks in the theme's own paper colours. Off, it keeps its dark island. Switching on is refused while the theme authors no lit surface (Dark); off is always taken and clears a choice saved under another theme. lights_on reports what paints now, lights_saved what is kept with the tab and restored on restart. Presentation only: executions, the book and the layers are untouched.",
-        |spec| {
-            durable(
-                spec,
-                "A stable tab ID selects the tab; repeating a value has no further effect, and the result and the orderflow.settings scope report it.",
-            )
-        },
+        "A stable tab ID selects the tab; repeating a value has no further effect, and the result and the orderflow.settings scope report it.",
     );
 
     fn run<A: JournalAccess>(
@@ -399,16 +381,15 @@ fn answer(tab: WireU64, seat: &PanelSeat<'_>, changed: bool) -> SettingsResult {
     SettingsResult::read(tab, seat.asset, panel, seat.folds, changed)
 }
 
-pub fn register<D, H, A>(registry: &mut D) -> Result<(), RegistryError>
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    D: ActionDock<H, A>,
     H: OrderflowSettingsPort + ?Sized,
     A: JournalAccess,
 {
-    dock_call::<SettingsOpenInput, _, _, _>(registry)?;
-    dock_call::<SettingsCloseInput, _, _, _>(registry)?;
-    dock_call::<SettingsSectionInput, _, _, _>(registry)?;
-    dock_call::<SettingsLightsInput, _, _, _>(registry)
+    dock_call::<SettingsOpenInput, _, _>(registry)?;
+    dock_call::<SettingsCloseInput, _, _>(registry)?;
+    dock_call::<SettingsSectionInput, _, _>(registry)?;
+    dock_call::<SettingsLightsInput, _, _>(registry)
 }
 
 const fn readback(
@@ -453,7 +434,7 @@ pub const READBACKS: &[Readback] = &[
 mod tests {
     use super::*;
     use crate::test_support::FakeAccess;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     const BTC: &str = "BTCUSDT";
 
