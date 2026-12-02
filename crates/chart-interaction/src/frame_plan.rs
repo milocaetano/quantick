@@ -95,7 +95,8 @@ macro_rules! frame_stages {
                 RecordFrameTime after [],
                 /// Every tab takes in what its feed sent, on screen or not.
                 DrainSources after [],
-                /// History notes past their linger leave, on every tab: a hidden
+                /// History notes past `quantick_session::HISTORY_NOTE_LINGER`
+                /// leave, on every tab: a hidden
                 /// tab keeps draining and can settle a run, and bringing it
                 /// forward minutes later must not surface a note about a press
                 /// that is long over.

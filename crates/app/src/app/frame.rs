@@ -227,9 +227,7 @@ impl QuantickApp {
             return;
         }
         match stage {
-            FrameStage::RecordFrameTime => {
-                (self.health.frames).record_frame(&mut self.health.last_frame, now);
-            }
+            FrameStage::RecordFrameTime => self.health.frames.record_frame(now),
             FrameStage::DrainSources => self.drain_tabs(),
             FrameStage::ExpireHistoryNotes => {
                 for tab in self.runtime.tabs.iter_mut() {
@@ -238,7 +236,9 @@ impl QuantickApp {
             }
             #[cfg(any(feature = "scenario-harness", test))]
             FrameStage::HistoryNoteHook => {
-                (self.chrome.harness).apply_history_note_hook(&mut self.runtime.tabs);
+                self.chrome
+                    .harness
+                    .apply_history_note_hook(&mut self.runtime.tabs);
             }
             #[cfg(any(feature = "control-harness", test))]
             FrameStage::EnableControlAccess => self.enable_scenario_control(ctx),
@@ -334,7 +334,6 @@ impl QuantickApp {
         self.handle_tab_keys(ctx);
     }
 
-    /// The menu bar, then the dialogs its menus open.
     fn draw_menu_bar_stage(&mut self, ctx: &egui::Context) {
         self.draw_menu_bar(ctx);
         self.surfaces.draw_slot_unscoped_with_env(
@@ -372,7 +371,6 @@ impl QuantickApp {
         }
     }
 
-    /// The pinned drawing inspector, then what it asked of the drawing.
     fn draw_pinned_inspector_stage(&mut self, ctx: &egui::Context, now: Instant) {
         let ask = panels::draw_pinned_inspector(
             ctx,
