@@ -2,7 +2,7 @@
 //! that gates anything. Run it with
 //!
 //! ```sh
-//! env -u QUANTICK_BUBBLES cargo test --release -p quantick-app \
+//! env -u QUANTICK_BUBBLES cargo test --release -p quantick-chart \
 //!     live_envelope_tests::measure -- --ignored --nocapture --test-threads=1
 //! ```
 //!
@@ -23,12 +23,13 @@
 //!    measured half of the envelope's per-frame keep-up claim.
 
 use super::burst::{FRAMES_PER_S, Rig, Tape, play};
-use crate::indicator_worker::{IndicatorCommand, IndicatorEvent};
-use crate::live_envelope::*;
-use crate::orderflow_worker::BookCommand;
+use crate::indicator_session::{IndicatorCommand, IndicatorEvent};
 use crate::state::{BarSpec, ChartState};
+use quantick_backpressure::envelope::*;
+use quantick_backpressure::worker::test_threads::monotonic;
 use quantick_engine::{Bar, Side, Trade};
 use quantick_orderflow::HeatmapConfig;
+use quantick_orderflow::book_worker::BookCommand;
 use quantick_orderflow::engine::BookEngine;
 use rust_decimal::Decimal;
 use std::time::{Duration, Instant};
@@ -211,11 +212,7 @@ fn queue_depths() {
     println!(
         "## 4. worker queue depth, deepest per second (tick:1: one indicator command per print)"
     );
-    let mut rig = Rig::new(
-        BarSpec::Tick(1),
-        crate::worker_progress::monotonic(),
-        crate::worker_progress::monotonic(),
-    );
+    let mut rig = Rig::new(BarSpec::Tick(1), monotonic(), monotonic());
     let mut tape = Tape::default();
     let phases = [
         ("sustained", SUSTAINED_TRADES_PER_S, 20),

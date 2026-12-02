@@ -5,10 +5,12 @@
 //! [`backlog`] is the queue discipline — park, fold, count, never drop — and
 //! [`progress`] publishes the counts. Neither reads a clock or spawns
 //! anything: the owner installs a [`progress::ProgressClock`] and says, at
-//! the end of a worker's life, whether its thread unwound. The chart's
+//! the end of a worker's life, whether its thread unwound; [`worker`] is the
+//! port its host starts threads and reads the clock through. The chart's
 //! indicator and book workers run on this; a backtest driving the same
 //! workers without a window would too.
 
 pub mod backlog;
 pub mod envelope;
 pub mod progress;
+pub mod worker;

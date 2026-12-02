@@ -24,3 +24,18 @@ pub(crate) fn rebuilt(
         stale: None,
     }
 }
+
+/// A print on a deterministic ±2 wiggle, one every 100 ms from 1 s.
+pub(crate) fn trade(i: u64) -> quantick_engine::Trade {
+    quantick_engine::Trade {
+        agg_id: i,
+        timestamp_ms: 1_000 + i as i64 * 100,
+        price: rust_decimal::Decimal::from(100 + (i % 5) as i64 - 2),
+        quantity: rust_decimal::Decimal::ONE,
+        side: if i.is_multiple_of(2) {
+            quantick_engine::Side::Buy
+        } else {
+            quantick_engine::Side::Sell
+        },
+    }
+}
