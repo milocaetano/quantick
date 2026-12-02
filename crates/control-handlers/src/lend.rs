@@ -1,11 +1,14 @@
-//! The window's one write lend: every family's owner is built from what it
-//! lends for one call.
+//! The window's write lend, which every writing family migrates onto: the
+//! family's owner is built from what the window lends for one call.
 //!
 //! Contract: [`WorkspaceLender`] is implemented once, by the window
-//! (`ControlWindow` in the app, over its bound workspace) and by a test
-//! window; never per family. A family that writes through the window adds
-//! no impl on it. It declares, in its own file here, its owner port, a
-//! blanket host over this trait and a `From` boxing any owner
+//! (`ControlWindow` in the app, over its bound workspace) and by test
+//! windows; never per family. The family blanket's `for<'a>` bound holds
+//! only for a `'static` lender, as the window and every fake are. A fake
+//! that lends no owner (`FakeWindow`) may implement a family host directly,
+//! only while it implements no lender. A family that writes through the
+//! window adds no impl on it. It declares, in its own file here, its owner
+//! port, a blanket host over this trait and a `From` boxing any owner
 //! (`trade::PaperHost` is the exemplar); the app implements the owner on the
 //! lent calls in the family's wiring file (`app/src/app/paper_wiring.rs`),
 //! or converts them into an adapter owner there. Handlers keep naming the

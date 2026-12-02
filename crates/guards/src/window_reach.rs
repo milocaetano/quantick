@@ -1,12 +1,10 @@
 //! How far the window reaches into the UI crate's production code, rationed.
 //!
-//! The target shape for a control port is Ports and Adapters with
-//! `QuantickApp` as the composition root: a port is implemented by the owner
-//! of the state it serves, a split-borrow adapter implements it only when
-//! that state spans app-owned types, and `QuantickApp` builds adapters but
-//! implements no domain methods. Three shapes coexisted on that path and an
-//! agent copies the nearest one, so every new impl on the window was a
-//! precedent for the next.
+//! The target shape is Lent Owner, named in [`REMEDY`]: the window only
+//! lends, through the one `WorkspaceLender`, and owners do the work; a
+//! family adds a blanket host, never an impl on the window. Several shapes
+//! coexisted on that path and an agent copies the nearest one, so every new
+//! impl on the window was a precedent for the next.
 //!
 //! So the reach is a ratchet. In `crates/app/src` production code it counts:
 //!

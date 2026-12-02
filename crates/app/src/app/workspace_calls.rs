@@ -27,8 +27,8 @@ pub(crate) struct WorkspaceCalls<'a> {
     pub(super) drawings: &'a mut super::drawing_controller::DrawingController,
 }
 
-/// The window's one write lend, over the workspace it shows: each family
-/// that writes is a blanket host over it, as `trade::PaperHost` is.
+/// The window's write lend, over the workspace it shows: each family that
+/// writes is a blanket host over it, as `trade::PaperHost` is.
 impl quantick_control_handlers::lend::WorkspaceLender for super::ControlWindow {
     type Calls<'a> = WorkspaceCalls<'a>;
     fn calls(&mut self) -> WorkspaceCalls<'_> {
