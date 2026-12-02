@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::fs;
 use std::ops::Range;
 
-use super::bundle_tests::COCKPIT_STORES;
+use super::test_registry::COCKPIT_STORES;
 use super::*;
 use crate::scratch::ScratchDir;
 use quantick_stores::bundle::*;

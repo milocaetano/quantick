@@ -11,8 +11,6 @@ use quantick_control::{
     wire::WireU64,
 };
 use quantick_control_handlers::observer::UiReadPort;
-#[cfg(test)]
-pub(crate) use quantick_control_handlers::observer::{ANALYST_PROFILE_ID, OBSERVER_PROFILE_ID};
 pub(crate) use quantick_control_handlers::observer::{
     DeferredActionResult, ParkedWait, PreparedDispatch, PreparedRequest, UiReadExecution,
 };

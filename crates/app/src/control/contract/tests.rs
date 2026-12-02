@@ -1,6 +1,7 @@
 use super::*;
 use quantick_control::handshake::ProfileAuthority as _;
 use quantick_control::{id::RequestId, wire::RequestEnvelope};
+use quantick_control_handlers::observer::{ANALYST_PROFILE_ID, OBSERVER_PROFILE_ID};
 
 fn contract() -> ObserverContract {
     ObserverContract::new(

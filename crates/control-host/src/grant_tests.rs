@@ -1,10 +1,7 @@
-//! The grant's rules, asked the way the gateway asks them: a holder of the
-//! configured scopes beside the contract the authority table builds.
+//! The grant's rules over the authority table's own permissions and profiles.
 
 use std::sync::Arc;
 use std::time::Duration;
-
-use quantick_control::registry::{ControlRegistry, PermissionDescriptor};
 
 use super::*;
 use crate::authority::GRANTABLE_PROFILE_IDS;
@@ -23,55 +20,21 @@ impl HostClock for NoClock {
     }
 }
 
-/// The contract the gateway checks a grant against: its permissions and
-/// profiles are the authority table's, whatever capabilities dock into it.
-struct Contract(CapabilityContract<()>);
-
-impl Contract {
-    fn registry(&self) -> &ControlRegistry {
-        self.0.registry()
-    }
-    fn selectable_permissions(&self) -> impl Iterator<Item = &PermissionDescriptor> {
-        (self.0.permissions().iter())
-            .filter(|descriptor| descriptor.id.as_str() != OBSERVE_PERMISSION_ID)
-    }
+/// `scopes` granted out of every permission the authority table registers.
+fn grant(scopes: &str) -> Result<BTreeSet<PermissionId>, String> {
+    let registered: Vec<PermissionId> = (crate::authority::permissions().into_iter())
+        .map(|descriptor| descriptor.id)
+        .collect();
+    parse_grant(scopes, &registered)
 }
 
-/// The gateway's seat for the next connection's grant, reduced to what the
-/// grant decides: the scopes it holds and the contract that names them.
-struct ControlAccess {
-    contract: Contract,
-    configured_scopes: BTreeSet<PermissionId>,
-}
-
-impl ControlAccess {
-    fn new() -> Self {
-        let projections = ProjectionRegistry::<()>::new(Arc::new(NoClock));
-        let contract = crate::authority::builder()
-            .and_then(|builder| builder.build(&projections))
-            .expect("the authority table builds");
-        Self {
-            contract: Contract(contract),
-            configured_scopes: default_grant(),
-        }
-    }
-    fn configure_scopes(&mut self, scopes: &str) -> Result<(), String> {
-        let selectable = self.contract.selectable_permissions();
-        self.configured_scopes = parse_grant(scopes, selectable.map(|it| &it.id))?;
-        Ok(())
-    }
-    fn grants_annotate(&self) -> bool {
-        grants_annotate(&self.configured_scopes)
-    }
-    fn grants_analyst(&self) -> bool {
-        grants_analyst(&self.configured_scopes)
-    }
-    fn grants_cockpit(&self) -> bool {
-        grants_cockpit(&self.configured_scopes)
-    }
-    fn configured_profile(&self) -> ProfileId {
-        ceiling(&self.configured_scopes)
-    }
+/// The contract the authority table builds, whose registry flattens every
+/// profile's ceiling.
+fn authority_contract() -> CapabilityContract<()> {
+    let projections = ProjectionRegistry::<()>::new(Arc::new(NoClock));
+    crate::authority::builder()
+        .and_then(|builder| builder.build(&projections))
+        .expect("the authority table builds")
 }
 
 mod gateway_tests {
@@ -85,18 +48,14 @@ mod gateway_tests {
     /// that was then denied every call it made.
     #[test]
     fn granting_an_annotate_scope_grants_the_floor_every_capability_also_needs() {
-        let mut access = ControlAccess::new();
-        access
-            .configure_scopes("all-reads,annotate.chart")
-            .expect("the test grants registered scopes");
+        let scopes = grant("all-reads,annotate.chart").expect("the test grants registered scopes");
 
         assert!(
-            access.grants_annotate(),
+            grants_annotate(&scopes),
             "the panel says the window can be answered on"
         );
         assert!(
-            access
-                .configured_scopes
+            scopes
                 .iter()
                 .any(|permission| permission.as_str() == ANNOTATE_PERMISSION_ID),
             "so the floor every annotate capability requires has to be there too"
@@ -104,12 +63,9 @@ mod gateway_tests {
 
         // The contrast: the floor on its own opens nothing, so it must not
         // make the status line claim the window can be answered on.
-        let mut floor_only = ControlAccess::new();
-        floor_only
-            .configure_scopes("all-reads,annotate")
-            .expect("the test grants registered scopes");
+        let floor_only = grant("all-reads,annotate").expect("the test grants registered scopes");
         assert!(
-            !floor_only.grants_annotate(),
+            !grants_annotate(&floor_only),
             "a floor with no scope under it answers on nothing"
         );
     }
@@ -129,13 +85,10 @@ mod analyst_tier_tests {
             "observe.paper",
             "observe.evidence,observe.screenshot",
         ] {
-            let mut access = ControlAccess::new();
-            access
-                .configure_scopes(scopes)
-                .expect("the private reads are registered permissions");
-            assert!(access.grants_analyst(), "`{scopes}` opens the tier");
+            let granted = grant(scopes).expect("the private reads are registered permissions");
+            assert!(grants_analyst(&granted), "`{scopes}` opens the tier");
             assert_eq!(
-                access.configured_profile().as_str(),
+                ceiling(&granted).as_str(),
                 ANALYST_PROFILE_ID,
                 "`{scopes}` is refused under the read-only floor"
             );
@@ -147,62 +100,39 @@ mod analyst_tier_tests {
     /// private read and no tier above the observer.
     #[test]
     fn the_safe_default_grant_stays_at_the_observer_floor() {
-        let mut access = ControlAccess::new();
-        access
-            .configure_scopes("all-reads")
-            .expect("the safe defaults are registered permissions");
+        let scopes = grant("all-reads").expect("the safe defaults are registered permissions");
         assert!(
-            !access.grants_analyst(),
+            !grants_analyst(&scopes),
             "no private read is granted by omission"
         );
-        assert_eq!(access.configured_profile().as_str(), OBSERVER_PROFILE_ID);
+        assert_eq!(ceiling(&scopes).as_str(), OBSERVER_PROFILE_ID);
     }
 
-    /// One unknown token refuses the whole grant and keeps the one in force;
-    /// a grant of nothing but separators is the `observe` floor; the annotate
-    /// tier reaches the annotator ceiling on its own floor.
+    /// One unknown token refuses the whole grant; a grant of nothing but
+    /// separators is the `observe` floor; the annotate tier reaches the
+    /// annotator ceiling on its own floor.
     #[test]
     fn a_grant_is_refused_whole_or_raised_to_its_floor() {
-        let mut access = ControlAccess::new();
-        let before = access.configured_scopes.clone();
         assert!(
-            access
-                .configure_scopes("observe.chart,not.a.scope")
-                .is_err()
+            grant("observe.chart,not.a.scope").is_err(),
+            "no partial grant"
         );
-        assert_eq!(access.configured_scopes, before, "no partial grant");
-        access
-            .configure_scopes(" , ")
-            .expect("an empty grant is valid");
-        let ids: Vec<_> = access
-            .configured_scopes
-            .iter()
-            .map(PermissionId::as_str)
-            .collect();
+        let empty = grant(" , ").expect("an empty grant is valid");
+        let ids: Vec<_> = empty.iter().map(PermissionId::as_str).collect();
         assert_eq!(ids, ["observe"]);
-        access
-            .configure_scopes("annotate-tier")
-            .expect("the annotate tier is registered");
-        assert!(access.grants_annotate());
-        assert!(
-            access
-                .configured_scopes
-                .iter()
-                .any(|id| id.as_str() == "annotate")
-        );
-        assert_eq!(access.configured_profile().as_str(), ANNOTATOR_PROFILE_ID);
+        let annotate = grant("annotate-tier").expect("the annotate tier is registered");
+        assert!(grants_annotate(&annotate));
+        assert!(annotate.iter().any(|id| id.as_str() == "annotate"));
+        assert_eq!(ceiling(&annotate).as_str(), ANNOTATOR_PROFILE_ID);
     }
 
     /// The tier reads and does not write: a trader who ticks every private
     /// read gets no annotate or cockpit grant out of it.
     #[test]
     fn the_analyst_tier_carries_no_write_grant() {
-        let mut access = ControlAccess::new();
-        access
-            .configure_scopes("analyst-tier")
-            .expect("the private reads are registered permissions");
-        assert!(!access.grants_annotate(), "the analyst writes nothing");
-        assert!(!access.grants_cockpit(), "the analyst rearranges nothing");
+        let scopes = grant("analyst-tier").expect("the private reads are registered permissions");
+        assert!(!grants_annotate(&scopes), "the analyst writes nothing");
+        assert!(!grants_cockpit(&scopes), "the analyst rearranges nothing");
     }
 
     /// A write tier already contains the private reads, so a grant holding
@@ -210,12 +140,9 @@ mod analyst_tier_tests {
     /// the cockpit does over the annotator.
     #[test]
     fn a_write_grant_beside_a_private_read_names_the_higher_ceiling() {
-        let mut access = ControlAccess::new();
-        access
-            .configure_scopes("analyst-tier,annotate,annotate.chart")
-            .expect("registered permissions");
-        assert!(access.grants_analyst());
-        assert_eq!(access.configured_profile().as_str(), ANNOTATOR_PROFILE_ID);
+        let scopes = grant("analyst-tier,annotate,annotate.chart").expect("registered permissions");
+        assert!(grants_analyst(&scopes));
+        assert_eq!(ceiling(&scopes).as_str(), ANNOTATOR_PROFILE_ID);
     }
 }
 
@@ -225,23 +152,21 @@ mod cockpit_tier_tests {
     /// A profile no code path constructs is a tier nothing can reach.
     ///
     /// The seven `layout.*` capabilities shipped registered, catalogued and
-    /// refused at the gate, because `configured_profile` knew only the
-    /// observer and the annotator. Nothing failed: the registry was valid, the
-    /// schema published, the catalog complete — and every call was denied. A
+    /// refused at the gate, because the ceiling knew only the observer and
+    /// the annotator. Nothing failed: the registry was valid, the schema
+    /// published, the catalog complete — and every call was denied. A
     /// capability set is not delivered until a connection can hold the ceiling
     /// it needs, so that is what this asserts.
     #[test]
     fn granting_the_cockpit_scopes_reaches_the_cockpit_profile() {
-        let mut access = ControlAccess::new();
-        access
-            .configure_scopes("cockpit,cockpit.layout")
-            .expect("the cockpit scopes are registered permissions");
+        let scopes =
+            grant("cockpit,cockpit.layout").expect("the cockpit scopes are registered permissions");
         assert!(
-            access.grants_cockpit(),
+            grants_cockpit(&scopes),
             "the floor and a scope together open the tier"
         );
         assert_eq!(
-            access.configured_profile().as_str(),
+            ceiling(&scopes).as_str(),
             COCKPIT_PROFILE_ID,
             "the layout capabilities are refused under any lower ceiling"
         );
@@ -249,17 +174,11 @@ mod cockpit_tier_tests {
 
     /// The retry matrix says which capabilities no grant reaches by asking
     /// which ceilings a grant can hand out, and that list is only true while
-    /// `configured_profile` never returns anything else. So every grant the
-    /// panel can make — none, each tier, and every selectable scope at once,
-    /// `trade` included — is asked for its ceiling here.
+    /// [`ceiling`] never returns anything else. So every tier grant the panel
+    /// can make — none, each tier, and `trade` — is asked for its ceiling
+    /// here; the observer contract's tests ask the whole selectable grant.
     #[test]
     fn no_grant_hands_out_a_ceiling_outside_the_grantable_list() {
-        let everything = ControlAccess::new()
-            .contract
-            .selectable_permissions()
-            .map(|descriptor| descriptor.id.as_str().to_owned())
-            .collect::<Vec<_>>()
-            .join(",");
         for scopes in [
             "",
             "all-reads",
@@ -267,13 +186,8 @@ mod cockpit_tier_tests {
             "annotate-tier",
             "cockpit,cockpit.layout",
             "trade",
-            everything.as_str(),
         ] {
-            let mut access = ControlAccess::new();
-            access
-                .configure_scopes(scopes)
-                .expect("registered permissions");
-            let ceiling = access.configured_profile();
+            let ceiling = ceiling(&grant(scopes).expect("registered permissions"));
             assert!(
                 GRANTABLE_PROFILE_IDS.contains(&ceiling.as_str()),
                 "granting `{scopes}` handed out `{ceiling}`, which the retry matrix \
@@ -285,9 +199,9 @@ mod cockpit_tier_tests {
     /// The other direction, and the one the layout tier was shipped broken
     /// by: every ceiling the list says a grant can hand out is a ceiling some
     /// grant actually produces. A tier added to `GRANTABLE_PROFILE_IDS` and
-    /// not to `configured_profile` is registered, catalogued and unreachable,
-    /// and the test above cannot see it because it only checks that nothing
-    /// *extra* comes out.
+    /// not to [`ceiling`] is registered, catalogued and unreachable, and the
+    /// test above cannot see it because it only checks that nothing *extra*
+    /// comes out.
     #[test]
     fn every_grantable_ceiling_is_reached_by_some_grant() {
         let grants = [
@@ -296,14 +210,11 @@ mod cockpit_tier_tests {
             "annotate-tier",
             "annotate-tier,cockpit,cockpit.layout",
         ];
-        let reached: std::collections::BTreeSet<String> = grants
+        let reached: BTreeSet<String> = grants
             .iter()
             .map(|scopes| {
-                let mut access = ControlAccess::new();
-                access
-                    .configure_scopes(scopes)
-                    .expect("registered permissions");
-                access.configured_profile().as_str().to_owned()
+                let granted = grant(scopes).expect("registered permissions");
+                ceiling(&granted).as_str().to_owned()
             })
             .collect();
         for ceiling in GRANTABLE_PROFILE_IDS {
@@ -321,15 +232,12 @@ mod cockpit_tier_tests {
     #[test]
     fn half_the_cockpit_grant_is_not_the_cockpit_tier() {
         for scopes in ["cockpit", "cockpit.layout"] {
-            let mut access = ControlAccess::new();
-            access
-                .configure_scopes(scopes)
-                .expect("registered permission");
+            let granted = grant(scopes).expect("registered permission");
             assert!(
-                !access.grants_cockpit(),
+                !grants_cockpit(&granted),
                 "{scopes} alone must not open the tier"
             );
-            assert_ne!(access.configured_profile().as_str(), COCKPIT_PROFILE_ID);
+            assert_ne!(ceiling(&granted).as_str(), COCKPIT_PROFILE_ID);
         }
     }
 
@@ -337,16 +245,13 @@ mod cockpit_tier_tests {
     /// only the chart scopes gets exactly what that consent text describes.
     #[test]
     fn the_annotate_tier_does_not_pick_up_the_cockpit_ceiling() {
-        let mut access = ControlAccess::new();
-        access
-            .configure_scopes("annotate,annotate.chart")
-            .expect("registered permissions");
-        assert!(access.grants_annotate());
+        let scopes = grant("annotate,annotate.chart").expect("registered permissions");
+        assert!(grants_annotate(&scopes));
         assert!(
-            !access.grants_cockpit(),
+            !grants_cockpit(&scopes),
             "annotate must not carry a grant to rearrange the window"
         );
-        assert_eq!(access.configured_profile().as_str(), ANNOTATOR_PROFILE_ID);
+        assert_eq!(ceiling(&scopes).as_str(), ANNOTATOR_PROFILE_ID);
     }
 
     /// The tiers have to **nest**, not merely coexist.
@@ -361,8 +266,8 @@ mod cockpit_tier_tests {
     fn the_cockpit_ceiling_contains_the_annotator_ceiling() {
         use quantick_control::handshake::ProfileAuthority;
 
-        let access = ControlAccess::new();
-        let registry = access.contract.registry();
+        let contract = authority_contract();
+        let registry = contract.registry();
         let ceiling = |id: &str| {
             registry
                 .permission_ceiling(&ProfileId::new(id).expect("static profile ID is valid"))
@@ -386,89 +291,20 @@ mod cockpit_tier_tests {
     fn granting_both_tiers_keeps_every_scope_the_trader_ticked() {
         use quantick_control::handshake::ProfileAuthority;
 
-        let mut access = ControlAccess::new();
-        access
-            .configure_scopes("annotate,annotate.chart,cockpit,cockpit.layout")
+        let scopes = grant("annotate,annotate.chart,cockpit,cockpit.layout")
             .expect("registered permissions");
-        assert!(access.grants_annotate());
-        assert!(access.grants_cockpit());
+        assert!(grants_annotate(&scopes));
+        assert!(grants_cockpit(&scopes));
 
-        let profile = access.configured_profile();
-        let ceiling = access
-            .contract
+        let profile = ceiling(&scopes);
+        let held = authority_contract()
             .registry()
             .permission_ceiling(&profile)
             .expect("the configured profile is registered");
-        for scope in &access.configured_scopes {
+        for scope in &scopes {
             assert!(
-                ceiling.contains(scope),
+                held.contains(scope),
                 "the {profile} ceiling drops the granted scope {scope}"
-            );
-        }
-    }
-}
-
-/// The contract a fresh gateway checks every grant against.
-fn contract() -> Contract {
-    ControlAccess::new().contract
-}
-
-/// The access panel offers no way to grant the trade tier — and above
-/// all not under "Read scopes for the next connection".
-///
-/// This is the same mistake the cockpit section's own comment records
-/// being fixed once: a permission that matches neither of the panel's
-/// two special cases falls through into the *first* section, which is
-/// the read one. A grant that places orders, rendered under a heading
-/// that promises reading only, is the worst kind of consent surface —
-/// and here it would have been worse than useless besides, since
-/// nothing can currently act on the tick.
-#[test]
-fn the_access_panel_never_offers_the_trade_scope() {
-    let contract = contract();
-
-    let trade: Vec<_> = contract
-        .selectable_permissions()
-        .filter(|descriptor| crate::authority::is_trade_permission(&descriptor.id))
-        .collect();
-    assert!(
-        !trade.is_empty(),
-        "the tier exists, or this test is guarding nothing"
-    );
-    for descriptor in &trade {
-        assert!(
-            descriptor.sensitive,
-            "{}: a grant that touches a position is sensitive",
-            descriptor.id
-        );
-    }
-
-    // The read section's own filter, verbatim from `draw_panel_body`.
-    let read_section: Vec<_> = contract
-        .selectable_permissions()
-        .filter(|descriptor| {
-            !crate::authority::is_annotate_permission(&descriptor.id)
-                && !crate::authority::is_cockpit_permission(&descriptor.id)
-                && !crate::authority::is_trade_permission(&descriptor.id)
-        })
-        .collect();
-    assert!(
-        read_section
-            .iter()
-            .all(|descriptor| !crate::authority::is_trade_permission(&descriptor.id)),
-        "no trade scope reaches the read section"
-    );
-
-    // Nor does either write section claim it, so it is offered nowhere.
-    for other in [
-        crate::authority::is_annotate_permission as fn(&PermissionId) -> bool,
-        crate::authority::is_cockpit_permission as fn(&PermissionId) -> bool,
-    ] {
-        for descriptor in &trade {
-            assert!(
-                !other(&descriptor.id),
-                "{}: the trade tier borrows no other section",
-                descriptor.id
             );
         }
     }

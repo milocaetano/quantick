@@ -1,6 +1,9 @@
 use super::*;
-use crate::bar_extension_fixture as seventh_bar;
 use quantick_engine::bar_registry::BUILTIN_BARS;
+
+/// The seventh bar the engine's extension tests register.
+#[path = "../../engine/tests/support/seventh_bar.rs"]
+mod seventh_bar;
 
 #[test]
 fn a_registered_extension_projects_without_a_legacy_variant() {

@@ -314,6 +314,9 @@ impl StoreHome {
 mod tests;
 
 #[cfg(test)]
+mod test_registry;
+
+#[cfg(test)]
 mod bundle_tests;
 
 #[cfg(test)]

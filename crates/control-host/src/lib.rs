@@ -37,9 +37,4 @@ pub mod system;
 pub mod trace;
 pub mod wire;
 
-/// The seventh bar the engine's extension tests register.
-#[cfg(test)]
-#[path = "../../engine/tests/support/seventh_bar.rs"]
-mod bar_extension_fixture;
-
 pub mod window_capture;
