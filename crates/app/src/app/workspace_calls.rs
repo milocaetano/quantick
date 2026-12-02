@@ -11,7 +11,6 @@ use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_workspace::book_upkeep;
 
-use super::arrangement_host::ArrangementHost;
 use super::layout_wiring::LayoutAdapter;
 use super::workspace_runtime::{WindowPresentation, WorkspaceRuntime};
 
@@ -39,12 +38,6 @@ impl<'a> WorkspaceCalls<'a> {
         let runtime = self.runtime.bound_mut(&self.presentation.binding);
         let reach = &mut runtime.history.history_reach;
         super::control_host::TabsMut::new(&mut runtime.tabs, self.config, reach)
-    }
-    /// The strategy conversation's surface and the tabs it reads.
-    pub(crate) fn describe_owners(
-        self,
-    ) -> (&'a mut crate::surfaces::Surfaces, &'a mut ArrangementHost) {
-        (self.surfaces, &mut self.runtime.tabs)
     }
     /// The tool rail's state, which owns the rail magnet.
     pub(crate) fn tool_rail(self) -> &'a mut quantick_ui_model::tool_rail::State {
