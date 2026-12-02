@@ -10,6 +10,7 @@
 // the line the module already had inline.
 
 use super::*;
+use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
 use crate::drawings::DRAWING_TOOLS;
 use crate::drawings::Drawings;
 
@@ -352,7 +353,7 @@ fn the_magnet_is_a_rail_toggle_that_starts_off() {
     assert!(!rail.magnet(), "the rail asks rather than flipping itself");
     assert_eq!(rail.take_magnet_request(), Some(true));
     assert_eq!(rail.take_magnet_request(), None, "one click, one request");
-    rail.set_magnet(true);
+    rail.model_state.switch_rail_magnet(true);
     click_at(&mut rail, &mut drawings, &ctx, screen, button);
     assert_eq!(
         rail.take_magnet_request(),

@@ -155,29 +155,6 @@ pub const READBACKS: &[Readback] = &[
     ),
 ];
 
-/// Published schemas of the dialog and Undo calls.
-pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
-    use quantick_control::schema::generated_schema as schema;
-    vec![
-        (
-            "workspace-dialog-open-input-v1.schema.json",
-            schema::<WorkspaceDialogOpenInput>(),
-        ),
-        (
-            "workspace-dialog-open-result-v1.schema.json",
-            schema::<WorkspaceDialogOpenResult>(),
-        ),
-        (
-            "workspace-delete-undo-input-v1.schema.json",
-            schema::<WorkspaceDeleteUndoInput>(),
-        ),
-        (
-            "workspace-delete-undo-result-v1.schema.json",
-            schema::<WorkspaceDeleteUndoResult>(),
-        ),
-    ]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

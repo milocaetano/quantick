@@ -20,7 +20,6 @@ use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_control::error::ControlError;
 use quantick_control::registry::{EffectPersistence, IdempotencyPolicy, RegistryError};
-use quantick_control::schema::schema_document;
 use quantick_control::wire::WireU64;
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::authority::{Posture, READ, STRATEGY_MODULE_ID, Spec};
@@ -664,17 +663,6 @@ pub const READBACKS: &[Readback] = &[
         &[ARM_LIST_DISARM_TEST, EVERY_FORBIDDEN_TEST],
     ),
 ];
-
-pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
-    vec![
-        schema_document::<ArmInput>("strategy-script-arm-input-v1.schema.json"),
-        schema_document::<ArmResult>("strategy-script-arm-result-v1.schema.json"),
-        schema_document::<ListInput>("strategy-script-list-input-v1.schema.json"),
-        schema_document::<ListResult>("strategy-script-list-result-v1.schema.json"),
-        schema_document::<DisarmInput>("strategy-script-disarm-input-v1.schema.json"),
-        schema_document::<DisarmResult>("strategy-script-disarm-result-v1.schema.json"),
-    ]
-}
 
 #[cfg(test)]
 #[path = "script_strategy_tests.rs"]

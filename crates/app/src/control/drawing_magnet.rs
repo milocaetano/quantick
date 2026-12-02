@@ -6,7 +6,7 @@
 pub(crate) use quantick_control_handlers::wire::drawing_magnet::*;
 
 use crate::app::{GatewayPort, TabsPort};
-use quantick_control_handlers::drawing_magnet::RailMagnetPort;
+use quantick_control_handlers::drawing_magnet::{RailMagnetHost, RailMagnetPort};
 
 use crate::drawings::DrawingId;
 
@@ -16,16 +16,23 @@ use quantick_control::annotation::ANNOTATE_MODULE_ID;
 
 use super::journal::NewEvent;
 
+/// The window lends its tool rail, whose state owns the magnet switch.
+impl RailMagnetHost for dyn crate::app::control_host::ControlPort {
+    fn tool_rail(&mut self) -> &mut dyn RailMagnetPort {
+        &mut self.describe_owners().0.toolrail.model_state
+    }
+}
+
 /// A hand's flip of the rail's magnet is `annotate.magnet.set`, so it
 /// journals alike. Without control access it lands directly.
-pub(crate) fn flip_rail_magnet<P: GatewayPort + RailMagnetPort + ?Sized>(app: &mut P, on: bool) {
+pub(crate) fn flip_rail_magnet<P: GatewayPort + ?Sized>(app: &mut P, on: bool) {
     let input = serde_json::json!({ "enabled": on });
     let human = super::ActionOrigin::Human;
     if app
         .control_action(DRAWING_MAGNET_CAPABILITY_ID, 1, human, input)
         .is_err()
     {
-        app.switch_rail_magnet(on);
+        app.as_window().tool_rail().switch_rail_magnet(on);
     }
 }
 

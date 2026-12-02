@@ -2,6 +2,7 @@ mod pane_model_tests;
 mod tape_aim_tests;
 
 use super::*;
+use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
 
 /// A drawing tool takes the *primary button*, never the chart.
 ///
@@ -1972,7 +1973,7 @@ fn a_buy_mark_lands_free_and_its_magnet_grabs_the_bars_low() {
     );
 
     // Clear of the two free marks, so these clicks place rather than select.
-    app.surfaces.toolrail.set_magnet(true);
+    app.surfaces.toolrail.model_state.switch_rail_magnet(true);
     let anchor = place(&mut app, 380.0);
     let candle = app
         .active_tab()
@@ -1999,7 +2000,7 @@ fn a_magnetic_sell_mark_grabs_the_bars_high() {
     let (mut app, _commands) = app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
-    app.surfaces.toolrail.set_magnet(true);
+    app.surfaces.toolrail.model_state.switch_rail_magnet(true);
     arm_drawing_from_toolbox(&mut app, &ctx, "arrow-mark-down");
     click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
     let anchor = app.active_tab().flow_pane.drawings.items()[0].points[0];

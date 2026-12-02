@@ -288,24 +288,11 @@ pub struct WorkspaceListResult {
 /// Published schemas of the workspace book.
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
     vec![
-        schema_document::<TabWorkspaceSetInput>("tab-workspace-set-input-v1.schema.json"),
-        schema_document::<TabWorkspaceSetResult>("tab-workspace-set-result-v1.schema.json"),
         schema_document::<WorkspaceTabInput>("workspace-tab-input-v1.schema.json"),
-        schema_document::<WorkspaceSaveAsInput>("workspace-save-as-input-v1.schema.json"),
         schema_document::<WorkspaceSaveResult>("workspace-save-result-v1.schema.json"),
         schema_document::<WorkspaceRevertResult>("workspace-revert-result-v1.schema.json"),
         schema_document::<WorkspaceAutosaveInput>("workspace-autosave-input-v1.schema.json"),
         schema_document::<WorkspaceAutosaveResult>("workspace-autosave-result-v1.schema.json"),
-        schema_document::<TabCloseInput>("tab-close-input-v1.schema.json"),
-        schema_document::<TabCloseResult>("tab-close-result-v1.schema.json"),
-        schema_document::<WorkspaceRenameInput>("workspace-rename-input-v1.schema.json"),
-        schema_document::<WorkspaceRenameResult>("workspace-rename-result-v1.schema.json"),
-        schema_document::<WorkspaceDeleteInput>("workspace-delete-input-v1.schema.json"),
-        schema_document::<WorkspaceDeleteResult>("workspace-delete-result-v1.schema.json"),
-        schema_document::<WorkspaceColourSetInput>("workspace-colour-set-input-v1.schema.json"),
-        schema_document::<WorkspaceColourSetResult>("workspace-colour-set-result-v1.schema.json"),
-        schema_document::<WorkspaceListInput>("workspace-list-input-v1.schema.json"),
-        schema_document::<WorkspaceListResult>("workspace-list-result-v1.schema.json"),
     ]
 }
 
