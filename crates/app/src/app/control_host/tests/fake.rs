@@ -20,8 +20,7 @@ use crate::toolrail::{ToolRail, ToolRailExt as _};
 
 use super::super::super::arrangement_host::ArrangementHost;
 use super::super::{
-    Alerts, ChromeDrawn, ChromePort, ChromeReads, HealthPort, HealthReads, TabReads, TabsMut,
-    TabsMutPort, TabsPort,
+    Alerts, ChromeDrawn, ChromePort, ChromeReads, HealthPort, HealthReads, TabReads, TabsPort,
 };
 
 /// The feed and symbol the fake's one tab shows.
@@ -137,20 +136,6 @@ impl TabsPort for FakeWindow {
             &self.config,
             &self.footprint_config,
             &self.presets,
-        )
-    }
-}
-
-impl TabsMutPort for FakeWindow {
-    fn describe_owners(&mut self) -> (&mut crate::surfaces::Surfaces, &mut ArrangementHost) {
-        (&mut self.surfaces, &mut self.tabs)
-    }
-
-    fn tabs_mut(&mut self) -> TabsMut<'_> {
-        TabsMut::new(
-            &mut self.tabs,
-            &self.config,
-            &mut self.history.history_reach,
         )
     }
 }

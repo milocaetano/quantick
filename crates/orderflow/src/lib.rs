@@ -7,6 +7,7 @@
 //! alternative-bar chart. The projection cache is *told* the time
 //! ([`engine::BookEngine::project_at`]).
 
+pub mod book_worker;
 pub mod config;
 mod constants;
 pub mod engine;

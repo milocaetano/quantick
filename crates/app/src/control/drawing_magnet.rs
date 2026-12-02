@@ -19,7 +19,7 @@ use super::journal::NewEvent;
 /// The window lends its tool rail, whose state owns the magnet switch.
 impl RailMagnetHost for dyn crate::app::control_host::ControlPort {
     fn tool_rail(&mut self) -> &mut dyn RailMagnetPort {
-        &mut self.describe_owners().0.toolrail.model_state
+        self.workspace_calls().tool_rail()
     }
 }
 

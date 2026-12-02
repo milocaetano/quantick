@@ -2,9 +2,10 @@
 use super::OrderflowView;
 use eframe::egui;
 use quantick_chart::state::ChartState;
-use quantick_orderflow::projection::flow_tape::{FlowProgress, FlowSession, FlowTapeFrame};
-mod runner;
-pub(super) type FlowExecutionView = FlowSession<runner::FlowThread>;
+use quantick_orderflow::projection::flow_tape::{
+    FlowProgress, FlowSession, FlowTapeFrame, FlowThread,
+};
+pub(super) type FlowExecutionView = FlowSession<FlowThread<crate::worker_progress::OsThreads>>;
 impl OrderflowView {
     pub(crate) fn reset_flow_executions(&mut self) {
         self.flow_execution.clear();

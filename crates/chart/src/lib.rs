@@ -46,6 +46,10 @@ pub mod widgets;
 pub use quantick_engine::work_meter;
 
 #[cfg(test)]
+#[path = "tests/live_envelope/mod.rs"]
+mod live_envelope_tests;
+
+#[cfg(test)]
 #[global_allocator]
 static TEST_ALLOCATOR: work_meter::Counting = work_meter::Counting;
 

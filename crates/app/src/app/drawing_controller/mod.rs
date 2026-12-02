@@ -11,7 +11,7 @@ mod view;
 pub(crate) use access::{DrawingAccess, DrawingReadAccess};
 #[cfg(test)]
 pub(super) use input::DUPLICATE_OFFSET_BARS;
-pub(crate) use response::DrawingResponsePort;
+pub(crate) use response::resolve_drawing_response;
 
 use crate::toolrail::ToolRailExt as _;
 pub(crate) struct DrawingController {

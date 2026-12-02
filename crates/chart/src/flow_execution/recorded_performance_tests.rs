@@ -1,11 +1,14 @@
 //! Real worker/canonical capture timings; UI painting and GPU work are excluded.
-use super::*;
-use quantick_chart::state::ChartState;
+use crate::state::ChartState;
+use quantick_backpressure::worker::test_threads::TestThreads;
 use quantick_engine::{BarSpec, Trade};
-use quantick_orderflow::projection::flow_tape::{FlowSession, FlowTapeFrame};
+use quantick_orderflow::projection::flow_tape::{
+    FlowChunk, FlowRequest, FlowSession, FlowTapeFrame, FlowThread,
+};
 use quantick_replay::format::{ParseOptions, parse_file};
 use std::{
     io::{BufRead as _, BufReader},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -45,7 +48,7 @@ fn measure(
     prices: (f64, f64),
     legacy_packet_limit: bool,
 ) -> Arc<FlowTapeFrame> {
-    let mut session = FlowSession::<FlowThread>::default();
+    let mut session = FlowSession::<FlowThread<TestThreads>>::default();
     let slots = 0..PRINTS / TICKS;
     // Use the application's exact membership capture and worker; the legacy
     // control limits the captured packet to its former 2048 executions.

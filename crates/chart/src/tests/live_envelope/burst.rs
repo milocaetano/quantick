@@ -12,16 +12,17 @@
 //! delta of the whole tape; and the book retained one aggression per print
 //! and applied every depth update sent.
 
-use crate::indicator_worker::{
+use crate::indicator_session::{
     IndicatorCommand, IndicatorEvent, IndicatorSource, IndicatorWorker, LaneTransport, SlotId,
 };
-use crate::live_envelope::*;
-use crate::orderflow_worker::{BookCommand, BookWorker};
 use crate::state::{BarSpec, ChartState};
-use crate::worker_progress::{Counts, Phase, WorkerProgress, test_support::Gate};
+use quantick_backpressure::envelope::*;
+use quantick_backpressure::progress::{Counts, Phase, WorkerProgress, test_support::Gate};
+use quantick_backpressure::worker::test_threads::{TestThreads, monotonic};
 use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot, DepthEvent};
 use quantick_orderflow::HeatmapConfig;
+use quantick_orderflow::book_worker::{BookCommand, BookWorker};
 use quantick_orderflow::engine::ProjectionRequest;
 use rust_decimal::Decimal;
 use std::time::{Duration, Instant};
@@ -108,8 +109,12 @@ impl Rig {
         let rig = Self {
             state: ChartState::new(spec),
             lane: LaneTransport::default(),
-            indicators: IndicatorWorker::spawn_with_progress(indicators),
-            book: BookWorker::spawn_with_progress(SYMBOL, book),
+            indicators: IndicatorWorker::start::<TestThreads>(
+                indicators,
+                INDICATOR_EVENT_QUEUE,
+                str::to_owned,
+            ),
+            book: BookWorker::start::<TestThreads>(SYMBOL, book),
             next_update_id: GENERATION + 1,
             rows: 0,
             last_row: None,
@@ -377,11 +382,7 @@ pub(super) fn play(
 fn inside_the_envelope_every_print_arrives_and_no_queue_fills() {
     // tick:1 is the command-heaviest chart there is: every print closes a bar,
     // so every print is one indicator command as well as one book command.
-    let mut rig = Rig::new(
-        BarSpec::Tick(1),
-        crate::worker_progress::monotonic(),
-        crate::worker_progress::monotonic(),
-    );
+    let mut rig = Rig::new(BarSpec::Tick(1), monotonic(), monotonic());
     let mut tape = Tape::default();
     let mut depth = play(
         &mut rig,

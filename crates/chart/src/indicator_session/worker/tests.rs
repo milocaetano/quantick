@@ -1,6 +1,12 @@
 use super::*;
-use crate::indicators::IndicatorViews;
+use crate::indicator_session::{IndicatorSource, SlotId};
+use crate::indicator_views::IndicatorViews;
+use quantick_backpressure::envelope::INDICATOR_EVENT_QUEUE;
+use quantick_backpressure::worker::test_threads::{TestThreads, monotonic};
+use quantick_engine::{Bar, forming_run::FormingRun};
 use quantick_engine::{BarBuilder as _, Side, TickBarBuilder, Trade, golden as engine_golden};
+use quantick_indicators::{IndicatorHost, InputValue};
+use std::sync::mpsc::channel;
 
 /// The ladder of `run` as the worker samples it.
 fn lane_prefixes(run: &[Trade], rungs: usize) -> Vec<Bar> {
@@ -10,6 +16,22 @@ fn lane_prefixes(run: &[Trade], rungs: usize) -> Vec<Bar> {
 }
 use quantick_indicators::{PlotId, SourceId, native::Ema};
 use rust_decimal::Decimal;
+
+/// The worker on a test's own threads, titles verbatim, at the sizes the
+/// window starts it with.
+impl IndicatorWorker {
+    pub(super) fn spawn() -> Self {
+        Self::spawn_with_progress(monotonic())
+    }
+
+    pub(super) fn spawn_with_progress(progress: WorkerProgress) -> Self {
+        Self::spawn_bounded(progress, INDICATOR_EVENT_QUEUE)
+    }
+
+    pub(super) fn spawn_bounded(progress: WorkerProgress, event_capacity: usize) -> Self {
+        Self::start::<TestThreads>(progress, event_capacity, str::to_owned)
+    }
+}
 
 pub(super) fn trade(i: u64) -> Trade {
     Trade {
@@ -237,8 +259,7 @@ fn the_lane_samples_end_where_the_preview_does() {
         .filter(|t| t.timestamp_ms >= partial.open_time)
         .collect();
 
-    let (worker, run_worker) =
-        IndicatorWorker::prepared_for_test(crate::worker_progress::monotonic());
+    let (worker, run_worker) = IndicatorWorker::prepared_for_test(monotonic());
     let mut views = IndicatorViews::new();
     let slot = views.allocate_slot("test.indicator");
     worker.send(IndicatorCommand::Add {
@@ -309,8 +330,7 @@ fn dropping_the_lane_clears_the_samples_already_published() {
         .filter(|t| t.timestamp_ms >= partial.open_time)
         .collect();
 
-    let (worker, run_worker) =
-        IndicatorWorker::prepared_for_test(crate::worker_progress::monotonic());
+    let (worker, run_worker) = IndicatorWorker::prepared_for_test(monotonic());
     let mut views = IndicatorViews::new();
     let slot = views.allocate_slot("test.indicator");
     worker.send(IndicatorCommand::Add {
@@ -360,4 +380,33 @@ fn dropping_the_lane_clears_the_samples_already_published() {
         view.preview.is_some(),
         "and the forming bar still previews — the walk restored it"
     );
+}
+
+/// The host's catalog names a script: the worker rewrites both the title and
+/// the short title of every rebuilt descriptor through it.
+#[test]
+fn the_host_catalog_rewrites_a_scripts_title_and_short_title() {
+    fn bracketed(title: &str) -> String {
+        format!("<{title}>")
+    }
+    let worker =
+        IndicatorWorker::start::<TestThreads>(monotonic(), INDICATOR_EVENT_QUEUE, bracketed);
+    worker.send(IndicatorCommand::Add {
+        slot: SlotId(0),
+        source: IndicatorSource::Script {
+            name: "titled.pine".to_owned(),
+            text: "//@version=5\nindicator(\"Long Title\", \"LT\")\nplot(close)\n".to_owned(),
+        },
+    });
+    worker.flush();
+    let descriptor = worker
+        .drain_events()
+        .into_iter()
+        .find_map(|event| match event {
+            IndicatorEvent::Rebuilt { descriptor, .. } => Some(descriptor),
+            _ => None,
+        })
+        .expect("the script rebuilt");
+    assert_eq!(descriptor.title, "<Long Title>");
+    assert_eq!(descriptor.short_title.as_deref(), Some("<LT>"));
 }

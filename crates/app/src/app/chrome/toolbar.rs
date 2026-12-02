@@ -17,7 +17,7 @@ use crate::indicator_worker::SlotId;
 use crate::tab::layout;
 use crate::toolbar::{self, ToolbarAction};
 
-use crate::app::{QuantickApp, TabsMutPort};
+use crate::app::{GatewayPort, QuantickApp};
 
 // A failed recut still owns older prints after venue paging is exhausted.
 // The history button retries those retained pages through its ordinary action.

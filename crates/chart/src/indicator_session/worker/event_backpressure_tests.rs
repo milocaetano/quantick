@@ -3,13 +3,16 @@
 
 use super::tests::trade;
 use super::*;
+use crate::indicator_session::{IndicatorSource, SlotId};
+use quantick_backpressure::worker::test_threads::monotonic;
+use quantick_engine::Bar;
 use rust_decimal::prelude::ToPrimitive;
 use std::time::{Duration, Instant};
 
 #[test]
 fn a_ui_that_stops_reading_pauses_the_worker_and_loses_no_row() {
     // Two slots of output, so the first batch's events already fill it.
-    let worker = IndicatorWorker::spawn_bounded(crate::worker_progress::monotonic(), 2);
+    let worker = IndicatorWorker::spawn_bounded(monotonic(), 2);
     worker.send(IndicatorCommand::Add {
         slot: SlotId(1),
         source: IndicatorSource::Native {

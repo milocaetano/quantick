@@ -1,11 +1,10 @@
 use super::*;
-#[path = "recorded_performance.rs"]
-mod recorded_performance;
-use quantick_engine::{Side, Trade};
-use quantick_orderflow::projection::{
+use crate::projection::{
     PriceWindow,
     flow_tape::{FlowKeep, FlowReference, FlowTapeView, OwnedFlowExecution},
 };
+use quantick_backpressure::worker::test_threads::TestThreads;
+use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
 use std::time::{Duration, Instant};
 fn request(end: usize) -> FlowRequest {
@@ -62,13 +61,14 @@ fn bounded_queue_returns_the_exact_unsent_source_packet() {
         wait.recv().unwrap();
         drop(inbox);
     });
-    let runner = FlowThread {
+    let runner = FlowThread::<TestThreads> {
         channels: Some(Channels {
             input,
             request: Arc::new(Mutex::new(request(3))),
             output: Arc::new(Mutex::new(None)),
             thread,
         }),
+        host: PhantomData,
     };
     assert!(runner.submit(chunk(0)).is_ok());
     assert!(runner.submit(chunk(1)).is_ok());
@@ -79,7 +79,7 @@ fn bounded_queue_returns_the_exact_unsent_source_packet() {
 }
 #[test]
 fn ongoing_appends_publish_advancing_results_and_layout_only_needs_no_source_copy() {
-    let mut runner = FlowThread::default();
+    let mut runner = FlowThread::<TestThreads>::default();
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut next = 0;
     let mut observed = 0;
@@ -127,20 +127,21 @@ fn a_disconnected_worker_reports_reseed_instead_of_reusing_old_coverage() {
     while !thread.is_finished() {
         std::thread::yield_now();
     }
-    let mut runner = FlowThread {
+    let mut runner = FlowThread::<TestThreads> {
         channels: Some(Channels {
             input,
             request: Arc::new(Mutex::new(request(0))),
             output: Arc::new(Mutex::new(None)),
             thread,
         }),
+        host: PhantomData,
     };
     assert!(runner.request(&request(1), true));
     assert!(runner.submit(chunk(0)).is_ok());
 }
 
 fn await_frame(
-    runner: &FlowThread,
+    runner: &FlowThread<TestThreads>,
     accepts: impl Fn(&FlowTapeFrame) -> bool,
 ) -> Arc<FlowTapeFrame> {
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -159,7 +160,7 @@ fn await_frame(
 }
 #[test]
 fn an_unfinished_quiet_fill_and_partial_layout_change_are_eventually_published() {
-    let mut runner = FlowThread::default();
+    let mut runner = FlowThread::<TestThreads>::default();
     let mut view = request(5000);
     runner.request(&view, false);
     assert!(runner.submit(chunk(0)).is_ok());
@@ -178,7 +179,7 @@ fn an_unfinished_quiet_fill_and_partial_layout_change_are_eventually_published()
 }
 #[test]
 fn queued_old_epoch_packets_cannot_starve_or_contaminate_the_new_request() {
-    let mut runner = FlowThread::default();
+    let mut runner = FlowThread::<TestThreads>::default();
     runner.request(&request(3), false);
     let mut next = request(1);
     next.epoch = 2;

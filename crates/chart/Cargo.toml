@@ -6,8 +6,15 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The indicator worker's probes, counters and barrier, for the tests of a
+# crate that drives it. A dev-dependency asks for it; nothing shipping does.
+test-support = ["quantick-backpressure/test-support"]
+
 [dependencies]
 quantick-appearance = { path = "../appearance" }
+# The indicator worker's bounded admission, its progress and its thread port.
+quantick-backpressure = { path = "../backpressure" }
 quantick-chart-interaction = { path = "../chart-interaction" }
 quantick-engine = { path = "../engine" }
 quantick-indicators = { path = "../indicators" }
@@ -16,8 +23,19 @@ quantick-orderflow = { path = "../orderflow" }
 quantick-pine = { path = "../pine" }
 quantick-workspace = { path = "../workspace" }
 rust_decimal = { workspace = true }
+# The indicator worker's log lines; a facade with no clock or I/O of its own.
+tracing = { workspace = true }
 
 [dev-dependencies]
+# The gate clock, the barrier and the test threads the worker tests run on.
+quantick-backpressure = { path = "../backpressure", features = ["test-support"] }
+# The book worker's barrier, driven beside the indicator worker by the
+# live-envelope tests.
+quantick-orderflow = { path = "../orderflow", features = ["test-support"] }
+# The recorded FLOW timing reads its tape through the replay parser.
+quantick-replay = { path = "../replay" }
+# The worker progress tests print their observations as JSON.
+serde_json = { workspace = true }
 # The live strip's tests speak book sides; production reaches the book only
 # through `orderflow`'s projections.
 quantick-orderbook = { path = "../orderbook" }
