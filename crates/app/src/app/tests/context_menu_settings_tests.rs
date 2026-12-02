@@ -50,7 +50,7 @@ fn click(app: &mut QuantickApp, menu: &egui::Context, label: &str) {
             pointer_button(pos, false),
         ],
     );
-    app.workspace_calls().layers().apply_actions();
+    app.layer_wiring().apply_actions();
 }
 
 #[test]

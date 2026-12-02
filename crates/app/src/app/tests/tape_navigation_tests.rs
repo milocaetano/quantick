@@ -823,7 +823,7 @@ fn an_empty_canvas_double_click_returns_to_live_at_its_spacing_with_the_last_pri
 fn the_tape_view_window_moves_the_view_and_is_not_filed() {
     let ctx = egui::Context::default();
     let (mut app, _, _) = split_app(&ctx);
-    app.workspace_calls().layers().maintain(&ctx);
+    app.layer_wiring().maintain(&ctx);
     let asset_window = |app: &QuantickApp| {
         let asset = app.active_tab().tape().asset().expect("bound");
         asset.filed().look.live_lane.window
@@ -844,7 +844,7 @@ fn the_tape_view_window_moves_the_view_and_is_not_filed() {
         success_result(&response)["tape"]["window"]["fixed_ms"],
         3_000
     );
-    app.workspace_calls().layers().maintain(&ctx);
+    app.layer_wiring().maintain(&ctx);
     assert_eq!(app.active_tab().tape().live_lane_window(), window);
     assert_eq!(asset_window(&app), filed, "the asset keeps its window");
     disable_test_gateway(&mut app, &ctx);
@@ -1680,7 +1680,7 @@ fn the_tape_window_selector_and_the_filing_call_are_one_setting() {
     use quantick_orderflow::LaneWindow;
     let ctx = egui::Context::default();
     let (mut app, _, _) = split_app(&ctx);
-    app.workspace_calls().layers().maintain(&ctx);
+    app.layer_wiring().maintain(&ctx);
     let directory = gateway_test_directory("tape-window-selector");
     grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
     enable_test_gateway(&mut app, &ctx, &directory, 4);

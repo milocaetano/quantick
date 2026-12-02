@@ -94,7 +94,7 @@ impl ChartStylePort for dyn ControlPort {
         &mut self,
         input: ChartSettingsInput,
     ) -> Result<ChartSettingsResult, PresetError> {
-        self.workspace_calls().layers().chart_settings(input)
+        self.layer_wiring().chart_settings(input)
     }
 
     fn chart_style(&self) -> &ChartStyle {
@@ -113,8 +113,7 @@ impl ChartStylePort for dyn ControlPort {
         let Some(layer) = pane.layers.registry().resolve(layer_id) else {
             return;
         };
-        let mut calls = self.workspace_calls();
-        calls.layers().set_visible(index, side, layer, visible);
+        self.layer_wiring().set_visible(index, side, layer, visible);
     }
 
     fn set_price_tag_progress(
@@ -124,7 +123,7 @@ impl ChartStylePort for dyn ControlPort {
         on: bool,
     ) -> Result<bool, ControlError> {
         super::addressed_pane::pane(self, WireU64::new(tab), WireU64::new(id))?;
-        let changed = self.workspace_calls().layers().set_bar_progress(tab, on);
+        let changed = self.layer_wiring().set_bar_progress(tab, on);
         changed.ok_or_else(|| super::addressed_pane::invalid("the tab closed while the call ran"))
     }
 }

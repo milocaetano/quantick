@@ -565,7 +565,7 @@ fn every_drain_of_the_layer_actions_writes_the_progress_switch() {
     let (mut app, _commands) = split_app(&ctx, 40);
     let (venue, symbol) = app.active_tab().active.clone();
     app.runtime.workspace.layers_mut().actions.bar_progress = Some(false);
-    app.workspace_calls().layers().apply_actions();
+    app.layer_wiring().apply_actions();
     let market = app.runtime.workspace.layouts().market();
     assert!(!market.bar_progress_on(&venue, &symbol));
     assert_eq!(

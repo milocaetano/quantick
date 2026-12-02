@@ -6,6 +6,7 @@ use quantick_control_handlers::wire::settings_sections::SettingsSection;
 use quantick_ui_model::settings_window::{Action, AgentNote, Effects, Facts, Intent, Model};
 use quantick_ui_model::{HostEffect, Slot};
 
+use crate::app::chart_layers_wiring::LayerWiring;
 use crate::app::{deal_recording_wiring as deals, workspace_calls::WorkspaceCalls};
 use crate::control::ControlAccess;
 use crate::surfaces::{Adapter, ViewContext, settings_window::View};
@@ -73,7 +74,8 @@ impl SettingsOwner for WorkspaceCalls<'_> {
     fn settle(&mut self, act: SettingsAct) -> Result<(), SettleError> {
         match act {
             SettingsAct::OpenAppearance => {
-                self.layers()
+                let chart_settings = &mut self.surfaces.chart_settings.model_state;
+                (LayerWiring::of(self.runtime, chart_settings))
                     .open_settings(crate::surfaces::ChartSettingsTab::Candles);
             }
             SettingsAct::Timezone(tz) => self.runtime.tz = tz,
