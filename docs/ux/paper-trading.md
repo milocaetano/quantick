@@ -585,7 +585,7 @@ positions, fills and round trips are facts about trading, not about
 simulation, so they live in that crate and the deterministic paper
 simulator is *one implementation* of the port. The chart's gestures build
 `OrderIntent`s; `Command::dispatch` is the one door for callers that
-already speak `sim::Command` (the strategy kernel, the backtest harness).
+already speak `trading::Command` (the strategy kernel, the backtest harness).
 
 Nothing about the honesty contract moves: every venue constructed here is
 still the simulator, every surface still says `SIM`, and P&L is still in

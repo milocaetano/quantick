@@ -33,7 +33,7 @@
 //! # Where each finding's rule is written
 //!
 //! Every violation names the sentence it enforces, so the agent that trips one
-//! reads that sentence rather than the whole of `CLAUDE.md`. Six of the nine
+//! reads that sentence rather than the whole of `CLAUDE.md`. Five of the eight
 //! checks cite `CLAUDE.md`'s *Architecture* section. The rest cite where their
 //! rule is honestly written: the cap on `app` is [`APP_DEPENDENCY_CEILING`],
 //! and the two manifest-hygiene checks cite the root `Cargo.toml`, whose
@@ -71,12 +71,10 @@ pub const RANK: &[(&str, u8)] = &[
     ("feed", 3),
     ("paper", 3),
     ("strategy", 3),
-    ("anchored-studies", 2),
     ("broker-mt5", 2),
     ("chart-interaction", 2),
     ("feed-binance", 2),
     ("feed-hyperliquid", 2),
-    ("indicator-session", 2),
     ("mcp", 2),
     ("pine", 2),
     ("sim", 2),
@@ -91,7 +89,6 @@ pub const RANK: &[(&str, u8)] = &[
     ("trading", 1),
     ("appearance", 0),
     ("backpressure", 0),
-    ("civil", 0),
     ("control", 0),
     ("engine", 0),
     ("guards", 0),
@@ -102,13 +99,6 @@ pub const RANK: &[(&str, u8)] = &[
     ("workspace", 0),
 ];
 
-/// The same-rank edges the graph still carries, as `(from, to)`.
-///
-/// Shrink-only: an entry whose edge is gone, or whose edge the ranks already
-/// allow, is a finding, and the seed test refuses a new one. Removing an edge
-/// here is how the graph gets flatter; adding one is how it would get a cycle.
-pub const RANK_EXCEPTIONS: &[(&str, &str)] = &[("indicator-session", "pine")];
-
 /// The crate whose shipped sibling dependencies are capped.
 const TOP_OF_THE_GRAPH: &str = "app";
 
@@ -118,9 +108,7 @@ const TOP_OF_THE_GRAPH: &str = "app";
 /// Shrink-only, like the size ratchet: going over is a finding, and so is
 /// sitting under it, which asks for the lower number. A crate only a test
 /// needs goes to `[dev-dependencies]`; one only a harness needs is optional.
-/// 30 since `quantick-sim` stopped re-exporting the order vocabulary: `app`
-/// already linked `quantick-trading` through it, now it names the owner.
-pub const APP_DEPENDENCY_CEILING: usize = 30;
+pub const APP_DEPENDENCY_CEILING: usize = 27;
 
 /// What a `feed-*` venue crate may reach, and nothing else. A feed produces
 /// trades; it links the vocabulary of a trade and of a book, and the source
@@ -142,25 +130,6 @@ const CONSUMED_ONLY_BY: &[(&str, &[&str])] = &[
     ("broker-mt5", &["app", "feed"]),
     ("feed-*", &["app", "feed"]),
 ];
-
-/// The two tables a fixture workspace may replace; the ranks are always
-/// [`RANK`].
-struct Rules<'a> {
-    exceptions: &'a [(&'a str, &'a str)],
-    app_ceiling: usize,
-}
-
-/// The tables this repository is held to.
-const WORKSPACE_RULES: Rules<'static> = Rules {
-    exceptions: RANK_EXCEPTIONS,
-    app_ceiling: APP_DEPENDENCY_CEILING,
-};
-
-impl Rules<'_> {
-    fn excepts(&self, from: &str, to: &str) -> bool {
-        self.exceptions.contains(&(from, to))
-    }
-}
 
 /// A crate's rank, if [`RANK`] names it.
 fn rank_of(krate: &str) -> Option<u8> {
@@ -206,7 +175,7 @@ pub const REMEDY_DIRECTION: &str = "A crate manifest declares an edge to a crate
      reach the capability the other way — through a port the lower crate defines and the higher \
      one implements. If the edge is genuinely correct, the graph changed: re-rank the crates in \
      `RANK` in `crates/guards/src/graph.rs` so every edge points down, which is where that \
-     argument is signed. `RANK_EXCEPTIONS` only shrinks.";
+     argument is signed.";
 
 /// What the guard asks for when a feed reaches past what a feed may link.
 pub const REMEDY_FEEDS: &str = "A `feed-*` venue may link only `engine`, `orderbook` and `sources`, and never another \
@@ -219,10 +188,6 @@ pub const REMEDY_CONSUMERS: &str = "The crate this manifest links is one only na
      `app` with runtimes, threads and network. Remove the edge and reach the capability through \
      a port the lower crate defines. `CONSUMED_ONLY_BY` in `crates/guards/src/graph.rs` is the \
      list.";
-
-/// What the guard asks for when a signed exception outlived its edge.
-pub const REMEDY_EXCEPTIONS: &str = "An entry in `RANK_EXCEPTIONS` in `crates/guards/src/graph.rs` no longer excuses anything: \
-     its edge is gone, or the ranks already allow it. Delete the entry; the list only shrinks.";
 
 /// What the guard asks for when a crate has no rank at all.
 pub const REMEDY_COVERAGE: &str = "A crate is not covered by the dependency table, so the one-way direction is unenforced for \
@@ -255,18 +220,17 @@ pub const REMEDY_LINTS: &str = "A crate does not inherit `[workspace.lints]`. Ad
 
 /// Every violation of the crate graph and of manifest hygiene.
 pub fn check(root: &Path) -> Vec<Finding> {
-    check_against(root, &WORKSPACE_RULES)
+    check_against(root, APP_DEPENDENCY_CEILING)
 }
 
-fn check_against(root: &Path, rules: &Rules<'_>) -> Vec<Finding> {
+fn check_against(root: &Path, app_ceiling: usize) -> Vec<Finding> {
     let manifests = crate_manifests(root);
     let mut findings = Vec::new();
     findings.extend(feeds_reach_the_domain_only(&manifests));
     findings.extend(restricted_crates_keep_their_consumers(&manifests));
-    findings.extend(nothing_depends_upwards(&manifests, rules));
-    findings.extend(every_exception_still_excuses_an_edge(&manifests, rules));
+    findings.extend(nothing_depends_upwards(&manifests));
     findings.extend(every_crate_is_ranked(&manifests));
-    findings.extend(the_top_stays_under_its_ceiling(&manifests, rules));
+    findings.extend(the_top_stays_under_its_ceiling(&manifests, app_ceiling));
     findings.extend(the_architecture_list_names_every_crate(root, &manifests));
     findings.extend(versions_live_in_the_root_manifest(&manifests));
     findings.extend(every_crate_inherits_the_lints(&manifests));
@@ -454,8 +418,8 @@ fn restricted_crates_keep_their_consumers(manifests: &[Manifest]) -> Vec<Finding
 }
 
 /// Every edge a ranked crate declares, in any dependency table, points at a
-/// crate of a strictly lower rank, unless [`RANK_EXCEPTIONS`] signs it.
-fn nothing_depends_upwards(manifests: &[Manifest], rules: &Rules<'_>) -> Vec<Finding> {
+/// crate of a strictly lower rank.
+fn nothing_depends_upwards(manifests: &[Manifest]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for manifest in manifests {
         // An unranked crate is `every_crate_is_ranked`'s finding, on either end.
@@ -478,7 +442,7 @@ fn nothing_depends_upwards(manifests: &[Manifest], rules: &Rules<'_>) -> Vec<Fin
                 }
                 continue;
             };
-            if theirs < own || rules.excepts(&manifest.name, &dependency) {
+            if theirs < own {
                 continue;
             }
             findings.push(Finding::new(
@@ -491,44 +455,6 @@ fn nothing_depends_upwards(manifests: &[Manifest], rules: &Rules<'_>) -> Vec<Fin
                 REMEDY_DIRECTION,
             ));
         }
-    }
-    findings
-}
-
-/// Every signed exception still excuses an edge: the edge is declared, and
-/// the ranks alone would refuse it. Anything else is an entry to delete.
-fn every_exception_still_excuses_an_edge(
-    manifests: &[Manifest],
-    rules: &Rules<'_>,
-) -> Vec<Finding> {
-    let mut findings = Vec::new();
-    for (from, to) in rules.exceptions {
-        let declared = manifests
-            .iter()
-            .find(|manifest| manifest.name == *from)
-            .is_some_and(|manifest| {
-                path_dependencies(&manifest.text)
-                    .iter()
-                    .any(|sibling| sibling == to)
-            });
-        let ranks_allow = matches!(
-            (rank_of(from), rank_of(to)),
-            (Some(own), Some(theirs)) if theirs < own
-        );
-        let why = if !declared {
-            "no manifest declares that edge"
-        } else if ranks_allow {
-            "the ranks already allow that edge"
-        } else {
-            continue;
-        };
-        findings.push(Finding::new(
-            format!(
-                "crates/guards/src/graph.rs: `RANK_EXCEPTIONS` signs `{from} -> {to}`, but {why} — \
-                 {RULE_DIRECTION}"
-            ),
-            REMEDY_EXCEPTIONS,
-        ));
     }
     findings
 }
@@ -554,12 +480,11 @@ fn every_crate_is_ranked(manifests: &[Manifest]) -> Vec<Finding> {
 
 /// [`TOP_OF_THE_GRAPH`] ships with exactly as many sibling crates as its
 /// ceiling allows: more fails, and fewer asks for the lower number.
-fn the_top_stays_under_its_ceiling(manifests: &[Manifest], rules: &Rules<'_>) -> Vec<Finding> {
+fn the_top_stays_under_its_ceiling(manifests: &[Manifest], ceiling: usize) -> Vec<Finding> {
     let Some(top) = manifests.iter().find(|m| m.name == TOP_OF_THE_GRAPH) else {
         return Vec::new();
     };
     let shipped = shipped_path_dependencies(&top.text).len();
-    let ceiling = rules.app_ceiling;
     let (remedy, line) = match shipped.cmp(&ceiling) {
         Ordering::Equal => return Vec::new(),
         Ordering::Greater => (
@@ -795,8 +720,8 @@ pub fn edges(root: &Path) -> usize {
         .sum()
 }
 
-/// The longest chain of path edges the manifests declare, signed exceptions
-/// aside: the depth [`RANK`] has to fit. [`crate::report`] prints it.
+/// The longest chain of path edges the manifests declare: the depth [`RANK`]
+/// has to fit. [`crate::report`] prints it.
 ///
 /// A cycle, which `nothing_depends_upwards` already reports, is cut where the
 /// walk meets it again rather than followed forever.
@@ -804,10 +729,7 @@ pub fn max_depth(root: &Path) -> usize {
     let graph: BTreeMap<String, Vec<String>> = crate_manifests(root)
         .into_iter()
         .map(|manifest| {
-            let below = path_dependencies(&manifest.text)
-                .into_iter()
-                .filter(|to| !WORKSPACE_RULES.excepts(&manifest.name, to))
-                .collect();
+            let below = path_dependencies(&manifest.text);
             (manifest.name, below)
         })
         .collect();
@@ -874,16 +796,10 @@ mod tests {
         root
     }
 
-    /// Check a fixture workspace against the repository's ranks, no signed
-    /// exceptions, and the `app` ceiling the test states.
+    /// Check a fixture workspace against the repository's ranks and the
+    /// `app` ceiling the test states.
     fn check_fixture(root: &Path, app_ceiling: usize) -> Vec<Finding> {
-        check_against(
-            root,
-            &Rules {
-                exceptions: &[],
-                app_ceiling,
-            },
-        )
+        check_against(root, app_ceiling)
     }
 
     /// A dependency line of the shape every `quantick-*` crate uses.
@@ -1200,43 +1116,6 @@ mod tests {
         );
     }
 
-    /// A signed exception excuses its edge; one whose edge is gone, or that
-    /// the ranks no longer need, is an entry to delete.
-    #[test]
-    fn a_signed_exception_passes_and_a_stale_one_is_a_finding() {
-        let root = workspace(
-            "graph-exceptions",
-            &[
-                ("engine", ""),
-                ("orderbook", ""),
-                ("indicators", &edge("engine")),
-                ("pine", &edge("indicators")),
-                ("sim", &edge("pine")),
-                ("app", ""),
-            ],
-        );
-        let rules = Rules {
-            exceptions: &[
-                ("sim", "pine"),
-                ("engine", "orderbook"),
-                ("indicators", "engine"),
-            ],
-            app_ceiling: 0,
-        };
-        let findings = check_against(root.path(), &rules);
-        let lines: Vec<&str> = findings.iter().map(|f| f.line.as_str()).collect();
-        assert_eq!(lines.len(), 2, "the two stale entries: {lines:#?}");
-        assert!(
-            lines[0].contains("`engine -> orderbook`, but no manifest declares that edge")
-                && lines[1].contains("`indicators -> engine`, but the ranks already allow"),
-            "each stale entry says why: {lines:#?}"
-        );
-        assert!(
-            findings.iter().all(|f| f.remedy == REMEDY_EXCEPTIONS),
-            "both ask for the entry to go: {findings:#?}"
-        );
-    }
-
     /// `app`'s cap counts shipped, non-optional sibling entries once each:
     /// a dev entry, an optional one and a crate named twice add nothing.
     #[test]
@@ -1279,16 +1158,11 @@ mod tests {
         );
     }
 
-    /// Shrink-only, pinned: a new exception or a higher ceiling has to edit
-    /// this test, which a review sees.
+    /// Shrink-only, pinned: a higher ceiling has to edit this test, which a
+    /// review sees.
     #[test]
-    fn the_exceptions_and_the_ceiling_only_shrink() {
-        const SEEDED: &[(&str, &str)] = &[("indicator-session", "pine")];
-        assert!(
-            RANK_EXCEPTIONS.iter().all(|entry| SEEDED.contains(entry)),
-            "RANK_EXCEPTIONS only loses entries: {RANK_EXCEPTIONS:?}"
-        );
-        const { assert!(APP_DEPENDENCY_CEILING <= 30, "the app ceiling only falls") };
+    fn the_ceiling_only_shrinks() {
+        const { assert!(APP_DEPENDENCY_CEILING <= 27, "the app ceiling only falls") };
     }
 
     #[test]

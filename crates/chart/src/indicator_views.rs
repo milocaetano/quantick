@@ -5,7 +5,7 @@
 //! [`IndicatorEvent`] deltas each frame. No locks near the render path.
 //!
 //! [`IndicatorHost`]: quantick_indicators::IndicatorHost
-//! [`IndicatorEvent`]: quantick_indicator_session::IndicatorEvent
+//! [`IndicatorEvent`]: crate::indicator_session::IndicatorEvent
 
 // The leaves are private: the re-exports below are this module's address.
 mod bottom_scale;

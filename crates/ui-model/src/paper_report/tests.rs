@@ -18,7 +18,7 @@ mod source_selection;
 #[test]
 fn scoped_open_replaces_stale_filters_and_reloads_keep_the_exact_session() {
     let tz = TzOffset::new(-180);
-    let day = quantick_civil::parse_iso_date("2026-11-18").unwrap();
+    let day = quantick_engine::civil::parse_iso_date("2026-11-18").unwrap();
     let key = SessionKey::parse("broker/WINZ26/20261118-124104.csv").unwrap();
     let mut rows = vec![
         row(
@@ -105,7 +105,7 @@ fn scoped_open_replaces_stale_filters_and_reloads_keep_the_exact_session() {
 fn both_ledger_gesture_paths_request_the_same_scoped_load_and_closes_refresh_the_ledger() {
     let request = ReportRequest::Session {
         session: SessionKey::parse("WINZ26/a.csv").unwrap(),
-        day: Some(quantick_civil::parse_iso_date("2026-11-18").unwrap()),
+        day: Some(quantick_engine::civil::parse_iso_date("2026-11-18").unwrap()),
     };
     let tz = TzOffset::new(-180);
     let mut state = State::default();

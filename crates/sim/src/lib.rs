@@ -1,7 +1,7 @@
 //! Deterministic paper-trading simulator: trades in, simulated fills out.
 //!
 //! [`Simulator`] consumes the same trade stream the bar engine consumes, plus
-//! order [`Command`]s issued between prints, and produces simulated fills,
+//! order [`Command`](quantick_trading::Command)s issued between prints, and produces simulated fills,
 //! one net [`Position`](quantick_trading::Position), and [`ClosedTrade`](quantick_trading::ClosedTrade) records. It is a pure domain
 //! crate like `engine`: no UI, no network, no async, no wall clock — every
 //! timestamp it emits is the venue time of a print it was shown.
@@ -28,14 +28,14 @@
 //! is rejected with advice rather than silently filled — a didactic
 //! simulator teaches the difference instead of papering over it.
 //!
-//! A **limit with a cancel-at price** ([`Command::PlaceLimit`]'s
+//! A **limit with a cancel-at price** ([`Command::PlaceLimit`](quantick_trading::Command::PlaceLimit)'s
 //! `cancel_at`) removes itself, unfilled, on a print trading at or through
 //! that level ([`CancelReason::PriceTouched`](quantick_trading::CancelReason::PriceTouched)) — "the move completed
 //! without the retest, so stop waiting for one". Validation keeps the
 //! cancel level on the far side of the market from the limit price, so no
 //! single print can ever satisfy both fill and cancel.
 //!
-//! A **flat-only limit** ([`Command::PlaceLimit`]'s `flat_only`) fills only
+//! A **flat-only limit** ([`Command::PlaceLimit`](quantick_trading::Command::PlaceLimit)'s `flat_only`) fills only
 //! into an account with no open position: if its fill print arrives while
 //! one is open, the order stands down instead
 //! ([`CancelReason::AccountOccupied`](quantick_trading::CancelReason::AccountOccupied)). The strategy kernel rests its
@@ -96,4 +96,4 @@ pub mod history;
 pub mod report;
 
 pub use report::{PerformanceReport, ReasonReport, SideReport};
-pub use simulator::{Command, QueuedAction, Simulator};
+pub use simulator::{QueuedAction, Simulator};

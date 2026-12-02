@@ -1,5 +1,5 @@
 use super::*;
-use quantick_indicator_session::SlotId;
+use crate::indicator_session::SlotId;
 use quantick_indicators::{IndicatorDescriptor, PlotId, PlotSpec, PlotStyle, PreviewFrame, Rgba8};
 
 fn marker_view(columns: Vec<Vec<f64>>, marker_at: usize) -> IndicatorView {

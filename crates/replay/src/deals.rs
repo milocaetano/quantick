@@ -303,27 +303,6 @@ mod tests {
     }
 }
 
-/// Keep the characters real venue symbols use (`WDO$`, `WIN@N`…); anything else
-/// becomes `_`, so a symbol can never traverse paths.
-#[must_use]
-pub fn sanitize_symbol(symbol: &str) -> String {
-    let cleaned: String = symbol
-        .chars()
-        .map(|character| {
-            if character.is_ascii_alphanumeric() || "-_.$#".contains(character) {
-                character
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    if cleaned.is_empty() {
-        "_".to_owned()
-    } else {
-        cleaned
-    }
-}
-
 /// `2301455` as `2 301 455`.
 #[must_use]
 pub fn thousands(value: usize) -> String {
@@ -347,14 +326,6 @@ pub fn grouped(value: u64, separator: char) -> String {
 #[cfg(test)]
 mod naming_tests {
     use super::*;
-
-    #[test]
-    fn a_symbol_names_a_folder_it_cannot_escape() {
-        assert_eq!(sanitize_symbol("WDO$"), "WDO$");
-        assert_eq!(sanitize_symbol("BTCUSDT"), "BTCUSDT");
-        assert_eq!(sanitize_symbol("../evil"), ".._evil");
-        assert_eq!(sanitize_symbol(""), "_");
-    }
 
     #[test]
     fn counts_group_their_thousands() {

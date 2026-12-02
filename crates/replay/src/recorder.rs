@@ -35,8 +35,8 @@ use std::path::{Path, PathBuf};
 
 use std::rc::Rc;
 
-use quantick_civil::{CivilDate, TzOffset, civil_utc};
 use quantick_engine::DealSample;
+use quantick_engine::civil::{CivilDate, TzOffset, civil_utc};
 
 /// How long the counter may stand still while prints keep coming before REC
 /// calls it stale: three terminal readings (~31 s apart on B3). Distinct from
@@ -190,7 +190,7 @@ pub type DayCache = crate::deals::DayCache;
 /// Every recorded day under \`dir/symbol\`, oldest first.
 #[must_use]
 pub fn scan_days(dir: &Path, symbol: &str, cache: &mut DayCache) -> Rc<[RecordedDay]> {
-    let folder = dir.join(crate::deals::sanitize_symbol(symbol));
+    let folder = dir.join(quantick_engine::civil::sanitize_symbol(symbol));
     Rc::from(
         crate::deals::scan_days(&folder, cache)
             .into_iter()
@@ -413,7 +413,9 @@ impl DealRecorder {
 
     fn open_day(&mut self, day: &str) -> Vec<DealSample> {
         self.close_recording();
-        let folder = self.dir.join(crate::deals::sanitize_symbol(&self.symbol));
+        let folder = self
+            .dir
+            .join(quantick_engine::civil::sanitize_symbol(&self.symbol));
         match Recording::open(&folder, &self.symbol, day, self.tz_minutes) {
             Ok((recording, existing)) => {
                 // A resumed day is the recording, not a loaded one: a later
