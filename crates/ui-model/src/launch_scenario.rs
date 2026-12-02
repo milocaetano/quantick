@@ -334,7 +334,9 @@ impl Scenario<'_> {
             let id = name.trim();
             if let Some(section) = PanelSection::ALL.into_iter().find(|at| at.id() == id) {
                 let (tab, _) = desk.flow_address();
-                if let Some(call) = launch_calls::orderflow_panel(tab, section) {
+                if let Some(call) =
+                    quantick_control_handlers::orderflow_settings::launch_open(tab, section)
+                {
                     desk.apply(Op::Call(call));
                 }
             } else if let Some(tab) = DockTab::ALL.into_iter().find(|at| at.id() == id) {

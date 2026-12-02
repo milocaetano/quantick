@@ -39,6 +39,19 @@ pub enum SettingsSection {
     Bubbles,
 }
 
+/// A launch's open of the panel on `section`, as the window menu opens it.
+#[must_use]
+pub fn launch_open(
+    tab_id: u64,
+    section: PanelSection,
+) -> Option<crate::wire::launch_calls::LaunchCall> {
+    let input = SettingsOpenInput {
+        tab_id: WireU64::new(tab_id),
+        section: Some(section.into()),
+    };
+    Some((OPEN_CAPABILITY_ID, serde_json::to_value(input).ok()?))
+}
+
 impl From<PanelSection> for SettingsSection {
     fn from(section: PanelSection) -> Self {
         match section {
