@@ -1,10 +1,7 @@
 //! The sidecar's additions reaching the catalogue on the next load.
 
+use super::tests::scratch;
 use super::*;
-
-fn scratch(name: &str) -> std::path::PathBuf {
-    crate::scratch::thread_dir("symbols-reload").join(format!("{name}.toml"))
-}
 
 /// (b) The point of writing it: the next launch has it. Proven without
 /// restarting, by loading a config through the same path `load` uses.

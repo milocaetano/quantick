@@ -13,6 +13,9 @@ pub const HISTORY_WORKER_TRADES: usize = 50_000;
 const LIVE_CATCHUP_TRADES: usize = 4096;
 const MAX_WORKER_FAILURES: u8 = 2;
 
+mod recut_thread;
+pub use recut_thread::RecutThread;
+
 /// The scheduling boundary. The runner owns threads and result delivery.
 pub trait HistoryRunner: Default {
     fn start(&mut self, rebuild: HistoryRebuild, cancelled: Arc<AtomicBool>) -> bool;

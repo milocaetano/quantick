@@ -66,7 +66,7 @@ fn bounded_queue_returns_the_exact_unsent_source_packet() {
             input,
             request: Arc::new(Mutex::new(request(3))),
             output: Arc::new(Mutex::new(None)),
-            thread,
+            thread: Box::new(thread),
         }),
         host: PhantomData,
     };
@@ -132,7 +132,7 @@ fn a_disconnected_worker_reports_reseed_instead_of_reusing_old_coverage() {
             input,
             request: Arc::new(Mutex::new(request(0))),
             output: Arc::new(Mutex::new(None)),
-            thread,
+            thread: Box::new(thread),
         }),
         host: PhantomData,
     };
