@@ -52,7 +52,7 @@ fn launch_capture_reads_each_input_once_in_legacy_order_without_mutation() {
 fn absent_or_invalid_launch_inputs_preserve_the_existing_recipient_state() {
     let mut rail = ToolRail::new_rail();
     rail.arm(Tool::Drawing(DrawingTool::by_id("measure").unwrap()));
-    rail.set_magnet(true);
+    rail.model_state.switch_rail_magnet(true);
     rail.set_favorites(&["measure".into()]);
     rail.set_dock(ToolboxDock::Bottom);
     rail.set_band_offset(27.0);

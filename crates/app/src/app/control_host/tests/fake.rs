@@ -213,9 +213,3 @@ impl crate::audio::AlertSink for FakeSpeaker {
         Ok(())
     }
 }
-
-impl quantick_control_handlers::drawing_magnet::RailMagnetPort for FakeWindow {
-    fn switch_rail_magnet(&mut self, _on: bool) -> bool {
-        false
-    }
-}

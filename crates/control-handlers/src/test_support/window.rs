@@ -2,7 +2,7 @@
 
 use super::{FAKE_DEFAULT_REACH, FakeIndicators, FakePane, FakeTab, fake_config};
 use crate::bubble_pane::{BubblePane, PaneBubblesPort};
-use crate::drawing_magnet::RailMagnetPort;
+use crate::drawing_magnet::{RailMagnetHost, RailMagnetPort};
 use crate::indicator_host::{IndicatorControlHost, IndicatorOwner};
 use crate::market_tab::{LentTab, MarketTabHost};
 use crate::notify::{Attention, AttentionHost};
@@ -172,6 +172,12 @@ impl OpenTabs for FakeWindow {
 impl RailMagnetPort for FakeWindow {
     fn switch_rail_magnet(&mut self, on: bool) -> bool {
         std::mem::replace(&mut self.rail_magnet, on) != on
+    }
+}
+
+impl RailMagnetHost for FakeWindow {
+    fn tool_rail(&mut self) -> &mut dyn RailMagnetPort {
+        self
     }
 }
 
