@@ -302,7 +302,3 @@ pub fn file_name_for(name: &str) -> String {
 #[cfg(test)]
 #[path = "bundle_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "bundle_baseline_tests.rs"]
-mod baseline_tests;

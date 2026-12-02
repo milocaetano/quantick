@@ -497,7 +497,10 @@ fn accept_loop(
                         // the same reason the connections are: a peer that
                         // reconnects in a loop would otherwise spawn a thread
                         // per attempt, each living to the handshake timeout.
-                        if !try_reserve_in_flight(&rejecting, authority.options.limits.max_connections) {
+                        if !try_reserve_in_flight(
+                            &rejecting,
+                            authority.options.limits.max_connections,
+                        ) {
                             let _ = stream.shutdown(Shutdown::Both);
                             continue;
                         }
@@ -826,7 +829,8 @@ fn accept_client(
         send_handshake_rejection(stream, &handshake_codec, saturated());
         return Err(codes::BACKPRESSURE);
     }
-    if authority.statuses.len() >= activity_status_high_watermark(authority.options.limits.max_connections)
+    if authority.statuses.len()
+        >= activity_status_high_watermark(authority.options.limits.max_connections)
         || authority
             .statuses
             .try_send(ConnectionStatus::Connected(client))
