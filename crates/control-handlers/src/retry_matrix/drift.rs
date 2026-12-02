@@ -366,3 +366,7 @@ fn snapshot_scope<'a, P>(
         .iter()
         .find(|descriptor| descriptor.id.as_str() == id)
 }
+
+#[cfg(test)]
+#[path = "drift_tests.rs"]
+mod tests;

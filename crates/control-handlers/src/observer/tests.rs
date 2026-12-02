@@ -249,3 +249,95 @@ fn event_cursor_and_wait_timeout_boundaries_are_validated_before_dispatch() {
         );
     }
 }
+
+/// The access panel offers no way to grant the trade tier — and above
+/// all not under "Read scopes for the next connection".
+///
+/// This is the same mistake the cockpit section's own comment records
+/// being fixed once: a permission that matches neither of the panel's
+/// two special cases falls through into the *first* section, which is
+/// the read one. A grant that places orders, rendered under a heading
+/// that promises reading only, is the worst kind of consent surface —
+/// and here it would have been worse than useless besides, since
+/// nothing can currently act on the tick.
+#[test]
+fn the_access_panel_never_offers_the_trade_scope() {
+    use quantick_control_host::authority::{
+        is_annotate_permission, is_cockpit_permission, is_trade_permission,
+    };
+    let contract = contract();
+
+    let trade: Vec<_> = contract
+        .selectable_permissions()
+        .filter(|descriptor| is_trade_permission(&descriptor.id))
+        .collect();
+    assert!(
+        !trade.is_empty(),
+        "the tier exists, or this test is guarding nothing"
+    );
+    for descriptor in &trade {
+        assert!(
+            descriptor.sensitive,
+            "{}: a grant that touches a position is sensitive",
+            descriptor.id
+        );
+    }
+
+    // The read section holds every selectable scope that belongs to no
+    // write tier and is not a trade scope.
+    let read_section: Vec<_> = contract
+        .selectable_permissions()
+        .filter(|descriptor| {
+            !is_annotate_permission(&descriptor.id)
+                && !is_cockpit_permission(&descriptor.id)
+                && !is_trade_permission(&descriptor.id)
+        })
+        .collect();
+    assert!(
+        read_section
+            .iter()
+            .all(|descriptor| !is_trade_permission(&descriptor.id)),
+        "no trade scope reaches the read section"
+    );
+
+    // Nor does either write section claim it, so it is offered nowhere.
+    for other in [
+        is_annotate_permission as fn(&PermissionId) -> bool,
+        is_cockpit_permission as fn(&PermissionId) -> bool,
+    ] {
+        for descriptor in &trade {
+            assert!(
+                !other(&descriptor.id),
+                "{}: the trade tier borrows no other section",
+                descriptor.id
+            );
+        }
+    }
+}
+
+/// The retry matrix says which capabilities no grant reaches by asking
+/// which ceilings a grant can hand out. Every scope the panel can select,
+/// `trade` included, granted at once, still hands out one of them.
+#[test]
+fn no_grant_hands_out_a_ceiling_outside_the_grantable_list() {
+    use quantick_control_host::authority::GRANTABLE_PROFILE_IDS;
+    use quantick_control_host::grant::{ceiling, parse_grant};
+
+    let contract = contract();
+    let selectable: Vec<&PermissionId> = contract
+        .selectable_permissions()
+        .map(|descriptor| &descriptor.id)
+        .collect();
+    let everything = (selectable.iter())
+        .map(|id| id.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
+    let granted =
+        parse_grant(&everything, selectable.iter().copied()).expect("registered permissions");
+    let ceiling = ceiling(&granted);
+    assert!(
+        GRANTABLE_PROFILE_IDS.contains(&ceiling.as_str()),
+        "granting `{everything}` handed out `{ceiling}`, which the retry matrix \
+         believes no grant reaches"
+    );
+}

@@ -6,7 +6,7 @@ use crate::orderflow::{
     BubblesSnapshot, FootprintSnapshot, HeatmapSnapshot, L2Snapshot, TapeSnapshot,
 };
 use crate::wire::analysis::{DrawingsSnapshot, IndicatorsSnapshot};
-use crate::wire::chart::{ChartSnapshot, ChartWindowPage, ChartWindowQuery};
+use crate::wire::chart::{ChartSnapshot, ChartWindowInput, ChartWindowPage, ChartWindowQuery};
 use crate::wire::drawing_magnet::{
     DrawingMagnetInput, DrawingMagnetResult, ObjectMagnetInput, ObjectMagnetResult,
 };
@@ -87,6 +87,7 @@ pub fn documents() -> Vec<SchemaDocument> {
         ),
         document::<SceneSnapshot>("observer-scene-controls-v1.schema.json"),
         document::<ChartWindowQuery>("observer-chart-window-query-v1.schema.json"),
+        document::<ChartWindowInput>("observer-chart-window-input-v1.schema.json"),
         document::<ChartWindowPage>("observer-chart-window-page-v1.schema.json"),
         document::<EventsReadInput>("observer-events-read-input-v1.schema.json"),
         document::<EventsWaitInput>("observer-events-wait-input-v1.schema.json"),
@@ -234,3 +235,7 @@ fn document<T: schemars::JsonSchema>(file_name: &'static str) -> SchemaDocument 
 #[cfg(test)]
 #[path = "schema_documents_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "published_schema_compatibility_tests.rs"]
+mod published_schema_compatibility_tests;

@@ -16,25 +16,17 @@ use crossbeam_channel::{Receiver, Sender, bounded};
 use quantick_control::{
     error::{ControlError, codes},
     id::{ConnectionId, InstanceId, PermissionId, PrincipalId, ProcessNonce, ProfileId},
-    limits::{
-        CONTROL_HANDSHAKE_TIMEOUT_MS, CONTROL_MAX_CONNECTIONS,
-        CONTROL_MAX_IN_FLIGHT_PER_CONNECTION, CONTROL_REQUEST_QUEUE_CAPACITY,
-        CONTROL_REQUEST_TIMEOUT_MS, CONTROL_RUNTIME_ID_BYTES, CONTROL_UI_BUDGET_US,
-        CONTROL_UI_MAX_REQUESTS_PER_FRAME,
-    },
+    limits::{CONTROL_RUNTIME_ID_BYTES, CONTROL_UI_BUDGET_US, CONTROL_UI_MAX_REQUESTS_PER_FRAME},
     wire::{ActorContext, ActorKind, RequestEnvelope, WireU64},
 };
 
 use crate::{app::ControlWindow, metrics};
 
 use super::{
-    actions::{
-        ANNOTATE_PERMISSION_ID, ANNOTATOR_PROFILE_ID, ActionRegistry, actions_for_strategy_describe,
-    },
-    contract::{ANALYST_PROFILE_ID, COCKPIT_PERMISSION_ID, COCKPIT_PROFILE_ID},
+    actions::{ActionRegistry, actions_for_strategy_describe},
     contract::{
-        DeferredActionResult, OBSERVER_PROFILE_ID, ObserverContract, PreparedDispatch,
-        PreparedRequest, UiReadContext, UiReadExecution,
+        DeferredActionResult, ObserverContract, PreparedDispatch, PreparedRequest, UiReadContext,
+        UiReadExecution,
     },
     evidence,
     evidence::{EvidenceStore, RawScreenshot, SessionIdentity},
@@ -42,8 +34,7 @@ use super::{
     registry::ProjectionRegistry,
     types::known_error,
 };
-#[cfg(any(feature = "control-harness", test))]
-use quantick_control_host::authority::OBSERVE_PERMISSION_ID;
+use quantick_control_host::{gateway_limits::GatewayLimits, grant};
 
 mod encode_refusal;
 // Moved to `quantick-control-host`; named here so `super::idempotency` resolves.
@@ -191,13 +182,9 @@ impl ProcessIdentity {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct GatewayOptions {
-    request_queue_capacity: usize,
-    max_connections: usize,
-    max_in_flight_per_connection: usize,
-    handshake_timeout: Duration,
-    request_timeout: Duration,
+    limits: GatewayLimits,
     #[cfg(test)]
     descriptor_directory: Option<PathBuf>,
     /// Test build only: see [`server::AnswerWritten`].
@@ -205,47 +192,6 @@ struct GatewayOptions {
     answer_written: Option<server::AnswerWritten>,
     #[cfg(test)]
     answer_before_write: Option<server::AnswerBeforeWrite>,
-}
-
-impl Default for GatewayOptions {
-    fn default() -> Self {
-        Self {
-            request_queue_capacity: CONTROL_REQUEST_QUEUE_CAPACITY,
-            max_connections: CONTROL_MAX_CONNECTIONS,
-            max_in_flight_per_connection: CONTROL_MAX_IN_FLIGHT_PER_CONNECTION,
-            handshake_timeout: Duration::from_millis(CONTROL_HANDSHAKE_TIMEOUT_MS),
-            request_timeout: Duration::from_millis(CONTROL_REQUEST_TIMEOUT_MS),
-            #[cfg(test)]
-            descriptor_directory: None,
-            #[cfg(test)]
-            answer_written: None,
-            #[cfg(test)]
-            answer_before_write: None,
-        }
-    }
-}
-
-impl GatewayOptions {
-    fn validate(&self) -> Result<(), &'static str> {
-        let handshake_timeout_limit = Duration::from_millis(CONTROL_HANDSHAKE_TIMEOUT_MS);
-        let request_timeout_limit = Duration::from_millis(CONTROL_REQUEST_TIMEOUT_MS);
-        if self.request_queue_capacity == 0
-            || self.request_queue_capacity > CONTROL_REQUEST_QUEUE_CAPACITY
-            || self.max_connections == 0
-            || self.max_connections > CONTROL_MAX_CONNECTIONS
-            || self.max_in_flight_per_connection == 0
-            || self.max_in_flight_per_connection > CONTROL_MAX_IN_FLIGHT_PER_CONNECTION
-            || self.handshake_timeout.is_zero()
-            || self.handshake_timeout > handshake_timeout_limit
-            // Sub-millisecond is zero once advertised in milliseconds, and the
-            // handshake would refuse the grant's limits.
-            || self.request_timeout.as_millis() == 0
-            || self.request_timeout > request_timeout_limit
-        {
-            return Err("Local gateway limits are invalid; access remains off.");
-        }
-        Ok(())
-    }
 }
 
 #[derive(Clone)]
@@ -350,21 +296,9 @@ struct TrackedSocket {
     connection_id: Option<ConnectionId>,
 }
 
-/// Every ceiling [`ControlAccess::configured_profile`] can hand a connection,
-/// whatever the trader ticks.
-///
-/// The `trader` profile is deliberately absent: it is the ceiling of the
-/// `trade.*` tier, and no grant reaches it (see `control::trade`). The retry
-/// matrix reads this list to say which capabilities an agent can reach at all,
-/// and a gateway test pins `configured_profile` to it, so a branch that starts
-/// handing out another ceiling fails there before the matrix can go stale.
-#[cfg(test)]
-pub(crate) use quantick_control_host::authority::GRANTABLE_PROFILE_IDS;
-
 /// The tier a permission belongs to, answered beside the authority table.
 pub(super) use quantick_control_host::authority::{
-    is_annotate_permission, is_annotate_scope, is_cockpit_permission, is_cockpit_scope,
-    is_trade_permission,
+    is_annotate_permission, is_cockpit_permission, is_trade_permission,
 };
 
 /// Whether a permission belongs to the analyst tier: a private read. The
@@ -801,73 +735,18 @@ impl ControlAccess {
         !matches!(self.state, AccessState::Disabled)
     }
 
-    /// Grant exactly these scopes to the next connection.
+    /// Grant exactly these scopes to the next connection: see
+    /// [`quantick_control_host::grant::parse_grant`].
     ///
     /// Launch configuration uses normalization and permission floors; the
     /// panel checkboxes instead request one membership edit while disabled.
-    ///
-    /// Three shorthands, and nothing else is special: `all-reads` is the safe
-    /// default grant, `annotate-tier` is every scope of the annotate tier,
-    /// and `analyst-tier` every private read — because a trader who says "let
-    /// it answer on the chart", or "let it read my account", means the tier
-    /// rather than a list of IDs. Every other token is a registered
-    /// permission ID granting exactly itself — `annotate` included, which is
-    /// the tier's floor and opens nothing on its own. An unknown ID is refused
-    /// loudly rather than silently dropped: a typo that quietly grants less is
-    /// a debugging afternoon.
     #[cfg(any(feature = "control-harness", test))]
     pub(crate) fn configure_scopes(&mut self, scopes: &str) -> Result<(), String> {
         if !matches!(self.state, AccessState::Disabled) {
             return Err("scopes change only while access is off".to_owned());
         }
-        let known: BTreeMap<&str, PermissionId> = self
-            .contract
-            .selectable_permissions()
-            .map(|descriptor| (descriptor.id.as_str(), descriptor.id.clone()))
-            .collect();
-        let mut granted = BTreeSet::new();
-        for token in scopes.split(',').map(str::trim).filter(|id| !id.is_empty()) {
-            match token {
-                "all-reads" => granted.extend(self.contract.default_grant()),
-                "annotate-tier" => granted.extend(
-                    known
-                        .values()
-                        .filter(|permission| is_annotate_permission(permission))
-                        .cloned(),
-                ),
-                // The private reads as one token, for the same reason the
-                // annotate tier has one: a harness or a trader granting "the
-                // analyst tier" means the tier, not five scope IDs they have
-                // to keep in step with the table.
-                "analyst-tier" => granted.extend(
-                    known
-                        .values()
-                        .filter(|permission| is_analyst_permission(permission))
-                        .cloned(),
-                ),
-                id => match known.get(id) {
-                    Some(permission) => {
-                        granted.insert(permission.clone());
-                    }
-                    None => return Err(format!("`{id}` is not a registered scope")),
-                },
-            }
-        }
-        // The floor every profile stands on, named rather than taken from the
-        // front of a sorted set: a grant of scopes with no `observe` reaches
-        // nothing at all, which is never what was meant.
-        granted.insert(
-            PermissionId::new(OBSERVE_PERMISSION_ID).expect("static permission ID is valid"),
-        );
-        // The annotate tier's own floor, for the same reason: every annotate
-        // capability requires it, so `annotate.chart` on its own would raise
-        // the ceiling to `annotator` and then refuse every call made with it.
-        if granted.iter().any(is_annotate_scope) {
-            granted.insert(
-                PermissionId::new(ANNOTATE_PERMISSION_ID).expect("static permission ID is valid"),
-            );
-        }
-        self.configured_scopes = granted;
+        let selectable = self.contract.selectable_permissions();
+        self.configured_scopes = grant::parse_grant(scopes, selectable.map(|it| &it.id))?;
         Ok(())
     }
 
@@ -875,68 +754,25 @@ impl ControlAccess {
         matches!(self.state, AccessState::Enabled(_))
     }
 
-    /// Whether any annotate scope is granted for the next connection — the
-    /// one question that decides whether a client may answer on the chart.
+    /// Whether the next connection may answer on the chart.
     pub(crate) fn grants_annotate(&self) -> bool {
-        // The floor on its own opens nothing, so it never makes the status
-        // line claim the window can be answered on — and a scope without the
-        // floor opens nothing either, because every annotate capability
-        // requires both. Claiming otherwise would put "answering on the
-        // chart" on the panel over a connection that is refused every time.
-        self.configured_scopes.iter().any(is_annotate_scope)
-            && self
-                .configured_scopes
-                .iter()
-                .any(|permission| permission.as_str() == ANNOTATE_PERMISSION_ID)
+        grant::grants_annotate(&self.configured_scopes)
     }
 
     /// Whether any private read is granted for the next connection.
-    ///
-    /// No floor of its own to check: every analyst scope stands on `observe`,
-    /// which every grant carries. One ticked private read is the whole tier's
-    /// condition, because one is already more than the observer floor may see.
     pub(crate) fn grants_analyst(&self) -> bool {
-        self.configured_scopes.iter().any(is_analyst_permission)
+        grant::grants_analyst(&self.configured_scopes)
     }
 
-    /// The ceiling every connection of the next run is capped at. It follows
-    /// the scopes the human ticked: no annotate scope, no annotator profile,
-    /// however loudly a client asks for one.
     /// Whether the next connection may rearrange the window.
-    ///
-    /// Same shape as [`Self::grants_annotate`], and for the same reason: the
-    /// floor on its own opens nothing and a scope without the floor opens
-    /// nothing either, because every cockpit capability requires both.
     pub(crate) fn grants_cockpit(&self) -> bool {
-        self.configured_scopes.iter().any(is_cockpit_scope)
-            && self
-                .configured_scopes
-                .iter()
-                .any(|permission| permission.as_str() == COCKPIT_PERMISSION_ID)
+        grant::grants_cockpit(&self.configured_scopes)
     }
 
     /// The ceiling the next connection is given — always one of
-    /// [`GRANTABLE_PROFILE_IDS`].
-    ///
-    /// A profile no code path constructs is a tier nothing can reach: the
-    /// seven `layout.*` capabilities shipped registered, catalogued and
-    /// refused at the gate because this function knew only two profiles. The
-    /// cockpit tier is checked first because it is the higher ceiling — it
-    /// inherits the observer's reads, and a connection granted both tiers
-    /// needs the one that covers both. The analyst tier is checked last of
-    /// the three for the same reason: it is the lowest of them, and each of
-    /// the two above it already contains the private reads.
+    /// [`quantick_control_host::authority::GRANTABLE_PROFILE_IDS`].
     fn configured_profile(&self) -> ProfileId {
-        let id = if self.grants_cockpit() {
-            COCKPIT_PROFILE_ID
-        } else if self.grants_annotate() {
-            ANNOTATOR_PROFILE_ID
-        } else if self.grants_analyst() {
-            ANALYST_PROFILE_ID
-        } else {
-            OBSERVER_PROFILE_ID
-        };
-        ProfileId::new(id).expect("static profile ID is valid")
+        grant::ceiling(&self.configured_scopes)
     }
 
     /// Enable observer access with the reviewed defaults. The panel button, the
@@ -1223,7 +1059,10 @@ impl ControlAccess {
         request_queue_capacity: usize,
     ) {
         let options = GatewayOptions {
-            request_queue_capacity,
+            limits: GatewayLimits {
+                request_queue_capacity,
+                ..GatewayLimits::default()
+            },
             descriptor_directory: Some(descriptor_directory),
             ..GatewayOptions::default()
         };
@@ -1239,9 +1078,12 @@ impl ControlAccess {
         max_connections: usize,
     ) {
         let options = GatewayOptions {
-            request_queue_capacity,
-            request_timeout,
-            max_connections,
+            limits: GatewayLimits {
+                request_queue_capacity,
+                request_timeout,
+                max_connections,
+                ..GatewayLimits::default()
+            },
             descriptor_directory: Some(descriptor_directory),
             ..GatewayOptions::default()
         };
@@ -1259,7 +1101,10 @@ impl ControlAccess {
         written: server::AnswerWritten,
     ) {
         let options = GatewayOptions {
-            request_queue_capacity,
+            limits: GatewayLimits {
+                request_queue_capacity,
+                ..GatewayLimits::default()
+            },
             descriptor_directory: Some(descriptor_directory),
             answer_written: Some(written),
             ..GatewayOptions::default()

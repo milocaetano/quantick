@@ -42,6 +42,3 @@ pub(crate) fn visible_panes(tab: &Tab) -> Vec<(&ChartPane, PaneSide)> {
         .filter(|(_, side)| drawn.shows(*side))
         .collect()
 }
-
-#[cfg(test)]
-mod bar_wire_tests;

@@ -1,12 +1,12 @@
 use serde_json::Value;
 
 // Shared test-only inventory checks; the comparator remains in quantick-control.
-#[path = "../../../../control/tests/support/published_schema.rs"]
+#[path = "../../control/tests/support/published_schema.rs"]
 mod published_schema;
 use published_schema::{ReleasedSchemas, assert_each_removal_fails};
 
 fn generated() -> Vec<(String, Value)> {
-    crate::control::schema_catalog::documents()
+    super::documents()
         .into_iter()
         .map(|document| (document.file_name.to_owned(), document.schema))
         .collect()

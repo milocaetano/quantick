@@ -41,15 +41,9 @@
 //! The paper sidecar shares the durable home but is deliberately not a
 //! section here: see [`crate::store_home::COCKPIT_STORES`].
 
-#[cfg(test)]
-use std::path::Path;
 use std::path::PathBuf;
 
-#[cfg(test)]
-use crate::store_home::CockpitStore;
 pub(crate) use quantick_stores::bundle::*;
-#[cfg(test)]
-use quantick_workspace::bundle::FORMAT_VERSION;
 
 /// The folder exports land in by default: `Documents/Quantick/workspaces`,
 /// beside the journal. `None` when the platform reports no documents folder,
@@ -57,13 +51,3 @@ use quantick_workspace::bundle::FORMAT_VERSION;
 pub(crate) fn default_dir() -> Option<PathBuf> {
     crate::store_home::home().map(|home| home.join(BUNDLE_DIR))
 }
-
-#[cfg(test)]
-#[path = "workspace_bundle/tests/baseline.rs"]
-mod baseline_tests;
-
-#[cfg(test)]
-mod recovery_tests;
-
-#[cfg(test)]
-mod tests;

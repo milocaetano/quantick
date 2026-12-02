@@ -1,7 +1,17 @@
 //! Literal pre-extraction oracles for observable read/notice order.
-use super::*;
+//!
+//! A binary of its own: the first oracle reads a log, and tracing caches a
+//! callsite's interest process-wide, so a parallel test in a shared binary
+//! can leave it reading nothing.
+
+#[path = "../src/scratch.rs"]
+mod scratch;
+
+use quantick_stores::bundle::*;
+use quantick_stores::home::CockpitStore;
 use std::cell::RefCell;
 use std::io::Write;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 fn path() -> PathBuf {

@@ -165,3 +165,7 @@ pub fn chart_resolved_anchor(
         },
     })
 }
+
+#[cfg(test)]
+#[path = "wire_bar_tests.rs"]
+mod bar_wire_tests;

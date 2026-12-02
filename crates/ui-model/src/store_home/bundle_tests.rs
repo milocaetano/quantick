@@ -1,5 +1,7 @@
+use super::test_registry::COCKPIT_STORES;
 use super::*;
-use crate::store_home::COCKPIT_STORES;
+use quantick_stores::bundle::*;
+use quantick_workspace::bundle::FORMAT_VERSION;
 
 fn scratch(name: &str) -> crate::scratch::ScratchDir {
     crate::scratch::ScratchDir::new(name)
@@ -250,7 +252,7 @@ fn the_facts_about_this_machine_never_travel_and_are_never_replaced() {
     .unwrap();
     let bundle = capture("theirs", COCKPIT_STORES, &paths_in(&source)).expect("capture");
     let rendered = toml::to_string_pretty(&bundle).expect("render");
-    for key in crate::ui_state::LOCAL_KEYS {
+    for key in quantick_stores::ui_state::LOCAL_KEYS {
         assert!(
             !rendered.contains(key),
             "\"{key}\" describes their machine and must not be in the file:\n{rendered}"
@@ -330,7 +332,7 @@ fn validate_fake(text: &str) -> Result<(), String> {
 /// points `capture`/`apply` at a scratch folder — but a registry entry
 /// has to be able to answer it, which is the point.
 fn fake_path() -> PathBuf {
-    crate::store_home::test_path("fake-store.toml")
+    crate::scratch::thread_dir("cockpit-stores").join("fake-store.toml")
 }
 
 const FAKE_REGISTRY: &[CockpitStore] = &[CockpitStore {
