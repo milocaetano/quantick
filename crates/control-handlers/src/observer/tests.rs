@@ -332,8 +332,8 @@ fn no_grant_hands_out_a_ceiling_outside_the_grantable_list() {
         .map(|id| id.as_str())
         .collect::<Vec<_>>()
         .join(",");
-    let granted = parse_grant(&everything, selectable.iter().copied())
-        .expect("registered permissions");
+    let granted =
+        parse_grant(&everything, selectable.iter().copied()).expect("registered permissions");
     let ceiling = ceiling(&granted);
     assert!(
         GRANTABLE_PROFILE_IDS.contains(&ceiling.as_str()),
