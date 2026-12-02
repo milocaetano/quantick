@@ -121,7 +121,7 @@ pub(crate) trait TabsMutPort {
 
 /// Chrome and layout: what the window drew around the tab on screen.
 pub(crate) trait ChromePort:
-    quantick_control_handlers::native_window::NativeWindowHost
+    quantick_control_handlers::market_windows::NativeWindowHost
     + quantick_control_handlers::home_tab::HomeTabHost
     + quantick_control_handlers::market_palette::MarketPaletteOwners
     + quantick_control_handlers::widgets::WidgetHost

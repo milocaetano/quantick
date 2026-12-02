@@ -1,12 +1,87 @@
-//! Validated market presentation actions and bounded window inspection through one host port.
-use crate::call::{answer, parse};
-use crate::native_window::NativeWindowHost;
-use crate::wire::market_windows::*;
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+//! Market-tab presentation and native-window inspection, validated here and
+//! carried out through one host port. Runtime ownership stays in workspace.
+use crate::JournalAccess;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::wire::native_window::{WindowInput, WindowState};
+use crate::wire::readback::{Readback, snapshot};
+use crate::wire::workspace::{MarketWindowSnapshot, PhysicalPlacement};
+use quantick_control::{
+    error::ControlError,
+    registry::{IdempotencyPolicy, RegistryError},
+    wire::WireU64,
+};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::spec_descriptor;
+use quantick_control_host::authority::{
+    LAYOUT_MODULE_ID, LAYOUT_PERMISSIONS, Posture, Spec, TRANSIENT,
+};
 use quantick_control_host::projection::ProjectionRegistry;
-use serde_json::Value;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// What the window lends the market-window and native-window calls.
+pub trait NativeWindowHost {
+    /// Resolve once before a read can park; later focus changes cannot retarget it.
+    fn pin_capture_window(
+        &self,
+        requested: Option<quantick_control::wire::WireU64>,
+    ) -> Result<quantick_control::wire::WireU64, ControlError> {
+        let id = requested.unwrap_or(quantick_control::wire::WireU64::new(0));
+        if id.get() != 0 {
+            return Err(ControlError::invalid_request(
+                "market_window.missing_window",
+            ));
+        }
+        Ok(id)
+    }
+    /// Switch only the read presentation, returning the previous presentation.
+    fn present_capture_window(
+        &mut self,
+        window: quantick_control::wire::WireU64,
+    ) -> Result<quantick_control::wire::WireU64, ControlError> {
+        self.pin_capture_window(Some(window))
+    }
+    fn capture_scene(&self) -> Option<&crate::wire::scene::SceneSnapshot> {
+        None
+    }
+    fn set_capture_scene(&mut self, _: Option<crate::wire::scene::SceneSnapshot>) {}
+
+    fn request_targeted_native_window(
+        &mut self,
+        input: WindowInput,
+    ) -> Result<quantick_control::wire::WireU64, ControlError> {
+        if input.window_id.is_some_and(|id| id.get() != 0) {
+            return Err(ControlError::invalid_request(
+                "market_window.missing_window",
+            ));
+        }
+        self.request_native_window(input.state)?;
+        Ok(quantick_control::wire::WireU64::new(0))
+    }
+    fn market_windows(&self) -> WindowsSnapshot {
+        WindowsSnapshot::default()
+    }
+    fn operate_market_tabs(
+        &mut self,
+        _: TabOperation,
+    ) -> Result<TabOperationResult, ControlError> {
+        Err(ControlError::invalid_request(
+            "market windows are unavailable",
+        ))
+    }
+    fn place_native_window(
+        &mut self,
+        _: PlacementInput,
+    ) -> Result<PlacementResult, ControlError> {
+        Err(ControlError::invalid_request(
+            "native window placement is unavailable",
+        ))
+    }
+    fn request_native_window(&mut self, _: WindowState) -> Result<(), ControlError> {
+        Err(ControlError::invalid_request(
+            "native window is unavailable",
+        ))
+    }
+}
 
 pub fn register_scope<H: NativeWindowHost + ?Sized + 'static>(
     registry: &mut ProjectionRegistry<H>,
@@ -26,91 +101,475 @@ fn project<H: NativeWindowHost + ?Sized>(
     host.market_windows()
 }
 
-pub fn register<H: NativeWindowHost + ?Sized, A>(
+
+pub const WINDOWS_SCOPE_ID: &str = "workspace.windows";
+pub const REORDER_CAPABILITY_ID: &str = "layout.market_tab.reorder";
+pub const DETACH_CAPABILITY_ID: &str = "layout.market_tab.detach";
+pub const ATTACH_CAPABILITY_ID: &str = "layout.market_tab.attach";
+pub const SELECT_CAPABILITY_ID: &str = "layout.market_tab.select";
+pub const BEGIN_DRAG_CAPABILITY_ID: &str = "layout.market_tab.drag.begin";
+pub const CANCEL_DRAG_CAPABILITY_ID: &str = "layout.market_tab.drag.cancel";
+pub const CLOSE_WINDOW_CAPABILITY_ID: &str = "layout.window.close";
+pub const PLACE_WINDOW_CAPABILITY_ID: &str = "layout.window.placement.set";
+pub const MAX_WINDOWS: usize = 256;
+pub const MAX_TABS_PER_WINDOW: usize = 1024;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TabInput {
+    pub tab_id: WireU64,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReorderInput {
+    pub tab_id: WireU64,
+    pub position: WireU64,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AttachInput {
+    pub tab_id: WireU64,
+    pub window_id: WireU64,
+    pub position: WireU64,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SelectInput {
+    pub tab_id: WireU64,
+    pub window_id: WireU64,
+}
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WindowTarget {
+    /// Omitted means the focused live market window, never a hidden root shell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_id: Option<WireU64>,
+}
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CancelInput {}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlacementInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_id: Option<WireU64>,
+    pub placement: PhysicalPlacement,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct PlacementResult {
+    pub window_id: WireU64,
+    /// Accepted for a native frame. The OS may clamp size or placement; inspect workspace.windows.
+    pub requested: PhysicalPlacement,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DragSnapshot {
+    pub pending: bool,
+    /// True after cancellation until another drag begins or completes.
+    pub cancelled: bool,
+    pub tab_id: Option<WireU64>,
+    pub source_window_id: Option<WireU64>,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WindowsSnapshot {
+    /// Windows uses an exposed same-process native target. Other platforms preserve
+    /// same-window reorder/detach and cancel ambiguous cross-window pointer drops.
+    pub native_drop_targeting: String,
+    pub focused_window_id: Option<WireU64>,
+    pub presented_window_id: Option<WireU64>,
+    #[schemars(length(max = 256))]
+    pub windows: Vec<MarketWindowSnapshot>,
+    pub omitted_windows: WireU64,
+    pub drag: DragSnapshot,
+}
+impl Default for WindowsSnapshot {
+    fn default() -> Self {
+        Self {
+            native_drop_targeting: "unavailable".to_owned(),
+            focused_window_id: None,
+            presented_window_id: None,
+            windows: Vec::new(),
+            omitted_windows: WireU64::new(0),
+            drag: DragSnapshot::default(),
+        }
+    }
+}
+impl WindowsSnapshot {
+    pub fn tab_location(&self, tab: WireU64) -> (Option<WireU64>, Option<WireU64>, bool) {
+        self.windows
+            .iter()
+            .find_map(|window| {
+                window
+                    .ordered_tab_ids
+                    .iter()
+                    .position(|id| *id == tab)
+                    .map(|index| {
+                        (
+                            Some(window.window_id),
+                            Some(WireU64::new(index as u64)),
+                            window.selected_tab_id == tab,
+                        )
+                    })
+            })
+            .unwrap_or((None, None, false))
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct TabOperationResult {
+    pub changed: bool,
+    pub tab_id: Option<WireU64>,
+    pub source_window_id: Option<WireU64>,
+    pub window_id: Option<WireU64>,
+    pub position: Option<WireU64>,
+    pub drag: DragSnapshot,
+}
+
+/// Validated handler request; workspace alone decides ownership and insertion policy.
+pub enum TabOperation {
+    Reorder(ReorderInput),
+    Detach(TabInput),
+    Attach(AttachInput),
+    Select(SelectInput),
+    BeginDrag(TabInput),
+    CancelDrag,
+    Close(WindowTarget),
+}
+
+/// A native window act: keyed, since repeating one would act twice.
+const KEYED: Posture = Posture {
+    idempotency: IdempotencyPolicy::Required,
+    cost: 2048,
+    ..TRANSIENT
+};
+
+/// A tab or window operation, answered with [`TabOperationResult`].
+#[must_use]
+const fn operation(id: &'static str, title: &'static str, description: &'static str) -> CallSpec {
+    CallSpec::untraced(Spec {
+        id,
+        module: LAYOUT_MODULE_ID,
+        title,
+        description,
+        permissions: LAYOUT_PERMISSIONS,
+        stale_input_safety: Some(
+            "A required idempotency key replays the original structured result without repeating the operation. Invalid or stale targets change nothing. Inspect workspace.windows for the current presentation; native effects are asynchronous.",
+        ),
+        posture: KEYED,
+        pagination: None,
+    })
+}
+
+pub fn register<H: NativeWindowHost + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    registry.register_outside_replay(spec_descriptor::<ReorderInput, TabOperationResult>(&operation(REORDER_CAPABILITY_ID, "Reorder a market tab", "Moves the same tab within its window. Position is the insertion index after excluding that tab; ownership, feeds and workers are preserved.")), reorder)?;
-    registry.register_outside_replay(spec_descriptor::<TabInput, TabOperationResult>(&operation(DETACH_CAPABILITY_ID, "Detach a market tab", "Transfers the same tab into a new native window. The last tab can detach, retiring its empty source window while sibling windows survive.")), detach)?;
-    registry.register_outside_replay(spec_descriptor::<AttachInput, TabOperationResult>(&operation(ATTACH_CAPABILITY_ID, "Attach a market tab", "Transfers the same tab to the named live window at an insertion index after excluding that tab. Empty source windows retire without closing their runtime.")), attach)?;
-    registry.register_outside_replay(spec_descriptor::<SelectInput, TabOperationResult>(&operation(SELECT_CAPABILITY_ID, "Select a market tab in one window", "Selects a tab owned by the named window without changing another window's selection or native keyboard focus.")), select)?;
-    registry.register_outside_replay(spec_descriptor::<TabInput, TabOperationResult>(&operation(BEGIN_DRAG_CAPABILITY_ID, "Stage a market-tab drag", "Stages the same ownership token a native drag uses, without changing ownership or order. Refused while another gesture is pending. Complete through a transfer operation or cancel explicitly.")), begin)?;
-    registry.register_outside_replay(spec_descriptor::<CancelInput, TabOperationResult>(&operation(CANCEL_DRAG_CAPABILITY_ID, "Cancel the staged market-tab drag", "Cancels the pending native or agent tab gesture, preserving every window's ownership and tab order. Inspection reports pending and cancelled state.")), cancel)?;
-    registry.register_outside_replay(spec_descriptor::<WindowTarget, TabOperationResult>(&operation(CLOSE_WINDOW_CAPABILITY_ID, "Close a market window and preserve its tabs", "Retires a live native market window and appends its tabs to a surviving window without recreating sessions. The final market window is refused: process exit is outside agent authority.")), close)?;
-    registry.register_outside_replay(
-        spec_descriptor::<PlacementInput, PlacementResult>(&PLACEMENT),
-        place,
-    )
+    dock_call::<ReorderInput, _, _>(registry)?;
+    dock_call::<OnTab<false>, _, _>(registry)?;
+    dock_call::<AttachInput, _, _>(registry)?;
+    dock_call::<SelectInput, _, _>(registry)?;
+    dock_call::<OnTab<true>, _, _>(registry)?;
+    dock_call::<CancelInput, _, _>(registry)?;
+    dock_call::<WindowTarget, _, _>(registry)?;
+    dock_call::<PlacementInput, _, _>(registry)
 }
+
+/// Every tab and window operation: the one the workspace carries out for a
+/// native gesture, outside every replay.
 fn operate<H: NativeWindowHost + ?Sized>(
     app: &mut H,
     operation: TabOperation,
-) -> Result<Value, ControlError> {
-    answer(&app.operate_market_tabs(operation)?)
+) -> Result<TabOperationResult, ControlError> {
+    app.operate_market_tabs(operation)
 }
-fn reorder<H: NativeWindowHost + ?Sized, A>(
-    app: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    operate(app, TabOperation::Reorder(parse(value)?))
+
+impl<H: NativeWindowHost + ?Sized> Call<H> for ReorderInput {
+    type Input = Self;
+    type Answer = TabOperationResult;
+    const SPEC: CallSpec = operation(
+        REORDER_CAPABILITY_ID,
+        "Reorder a market tab",
+        "Moves the same tab within its window. Position is the insertion index after excluding that tab; ownership, feeds and workers are preserved.",
+    );
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<TabOperationResult, ControlError> {
+        operate(app, TabOperation::Reorder(input))
+    }
 }
-fn detach<H: NativeWindowHost + ?Sized, A>(
-    app: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    operate(app, TabOperation::Detach(parse(value)?))
+
+/// The two calls on [`TabInput`] alone: detach, or (`BEGIN`) stage a drag.
+pub struct OnTab<const BEGIN: bool>;
+
+impl<H: NativeWindowHost + ?Sized, const BEGIN: bool> Call<H> for OnTab<BEGIN> {
+    type Input = TabInput;
+    type Answer = TabOperationResult;
+    const SPEC: CallSpec = if BEGIN {
+        operation(
+            BEGIN_DRAG_CAPABILITY_ID,
+            "Stage a market-tab drag",
+            "Stages the same ownership token a native drag uses, without changing ownership or order. Refused while another gesture is pending. Complete through a transfer operation or cancel explicitly.",
+        )
+    } else {
+        operation(
+            DETACH_CAPABILITY_ID,
+            "Detach a market tab",
+            "Transfers the same tab into a new native window. The last tab can detach, retiring its empty source window while sibling windows survive.",
+        )
+    };
+
+    fn run<A: JournalAccess>(
+        input: TabInput,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<TabOperationResult, ControlError> {
+        let operation = if BEGIN {
+            TabOperation::BeginDrag(input)
+        } else {
+            TabOperation::Detach(input)
+        };
+        operate(app, operation)
+    }
 }
-fn attach<H: NativeWindowHost + ?Sized, A>(
-    app: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    operate(app, TabOperation::Attach(parse(value)?))
+
+impl<H: NativeWindowHost + ?Sized> Call<H> for AttachInput {
+    type Input = Self;
+    type Answer = TabOperationResult;
+    const SPEC: CallSpec = operation(
+        ATTACH_CAPABILITY_ID,
+        "Attach a market tab",
+        "Transfers the same tab to the named live window at an insertion index after excluding that tab. Empty source windows retire without closing their runtime.",
+    );
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<TabOperationResult, ControlError> {
+        operate(app, TabOperation::Attach(input))
+    }
 }
-fn select<H: NativeWindowHost + ?Sized, A>(
-    app: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    operate(app, TabOperation::Select(parse(value)?))
+
+impl<H: NativeWindowHost + ?Sized> Call<H> for SelectInput {
+    type Input = Self;
+    type Answer = TabOperationResult;
+    const SPEC: CallSpec = operation(
+        SELECT_CAPABILITY_ID,
+        "Select a market tab in one window",
+        "Selects a tab owned by the named window without changing another window's selection or native keyboard focus.",
+    );
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<TabOperationResult, ControlError> {
+        operate(app, TabOperation::Select(input))
+    }
 }
-fn begin<H: NativeWindowHost + ?Sized, A>(
-    app: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    operate(app, TabOperation::BeginDrag(parse(value)?))
+
+impl<H: NativeWindowHost + ?Sized> Call<H> for CancelInput {
+    type Input = Self;
+    type Answer = TabOperationResult;
+    const SPEC: CallSpec = operation(
+        CANCEL_DRAG_CAPABILITY_ID,
+        "Cancel the staged market-tab drag",
+        "Cancels the pending native or agent tab gesture, preserving every window's ownership and tab order. Inspection reports pending and cancelled state.",
+    );
+
+    fn run<A: JournalAccess>(
+        _: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<TabOperationResult, ControlError> {
+        operate(app, TabOperation::CancelDrag)
+    }
 }
-fn cancel<H: NativeWindowHost + ?Sized, A>(
-    app: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let _: CancelInput = parse(value)?;
-    operate(app, TabOperation::CancelDrag)
+
+impl<H: NativeWindowHost + ?Sized> Call<H> for WindowTarget {
+    type Input = Self;
+    type Answer = TabOperationResult;
+    const SPEC: CallSpec = operation(
+        CLOSE_WINDOW_CAPABILITY_ID,
+        "Close a market window and preserve its tabs",
+        "Retires a live native market window and appends its tabs to a surviving window without recreating sessions. The final market window is refused: process exit is outside agent authority.",
+    );
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<TabOperationResult, ControlError> {
+        operate(app, TabOperation::Close(input))
+    }
 }
-fn close<H: NativeWindowHost + ?Sized, A>(
-    app: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    operate(app, TabOperation::Close(parse(value)?))
+
+impl<H: NativeWindowHost + ?Sized> Call<H> for PlacementInput {
+    type Input = Self;
+    type Answer = PlacementResult;
+    const SPEC: CallSpec = CallSpec::untraced(Spec {
+        id: PLACE_WINDOW_CAPABILITY_ID,
+        module: LAYOUT_MODULE_ID,
+        title: "Place a native market window",
+        description: "Requests outer origin and inner size in physical desktop pixels for the named window, or the focused window when omitted. Coordinates may be negative. The OS can clamp the requested rectangle; workspace.windows reports the actual native viewport separately. No market, feed or worker is recreated.",
+        permissions: LAYOUT_PERMISSIONS,
+        stale_input_safety: Some(
+            "A required key replays the accepted placement without issuing it again.",
+        ),
+        posture: Posture {
+            cost: 1024,
+            ..KEYED
+        },
+        pagination: None,
+    });
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<PlacementResult, ControlError> {
+        input.placement.validate()?;
+        app.place_native_window(input)
+    }
 }
-fn place<H: NativeWindowHost + ?Sized, A>(
-    app: &mut H,
-    _: &mut A,
-    _: &ActorContext,
-    value: &Value,
-) -> Result<Value, ControlError> {
-    let input: PlacementInput = parse(value)?;
-    input.placement.validate()?;
-    answer(&app.place_native_window(input)?)
+
+/// How a client reconciles an interrupted call: every one reads back in
+/// `workspace.windows`.
+pub const READBACKS: &[Readback] = &[
+    windows(
+        REORDER_CAPABILITY_ID,
+        "windows[].ordered_tab_ids",
+        "the source window lists the tab at the requested insertion index",
+    ),
+    windows(
+        DETACH_CAPABILITY_ID,
+        "windows[].ordered_tab_ids",
+        "the result's new window owns the same tab identity",
+    ),
+    windows(
+        ATTACH_CAPABILITY_ID,
+        "windows[].ordered_tab_ids",
+        "the destination lists the same tab at the requested index",
+    ),
+    windows(
+        SELECT_CAPABILITY_ID,
+        "windows[].selected_tab_id",
+        "only the named window selects the requested tab",
+    ),
+    windows(
+        BEGIN_DRAG_CAPABILITY_ID,
+        "drag",
+        "pending is true with the source and tab, and ownership and order are unchanged",
+    ),
+    windows(
+        CANCEL_DRAG_CAPABILITY_ID,
+        "drag",
+        "pending is false and cancelled is true after an active gesture was cancelled, without changing ownership or order",
+    ),
+    windows(
+        CLOSE_WINDOW_CAPABILITY_ID,
+        "windows",
+        "the closed window is absent and all of its tabs survive in the result's survivor; final-window exit is refused",
+    ),
+    windows(
+        PLACE_WINDOW_CAPABILITY_ID,
+        "windows[].observed",
+        "native viewport observations report actual placement after OS handling, independently of request acceptance",
+    ),
+];
+
+const fn windows(capability: &'static str, field: &'static str, applied: &'static str) -> Readback {
+    snapshot(
+        capability,
+        IdempotencyPolicy::Required,
+        WINDOWS_SCOPE_ID,
+        field,
+        applied,
+        PROOF,
+    )
+}
+
+const PROOF: &[&str] =
+    &["market_window_operations_validate_authority_preserve_identity_and_replay_safely"];
+
+pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
+    use quantick_control::schema::generated_schema as schema;
+    vec![
+        (
+            "workspace-windows-v1.schema.json",
+            schema::<WindowsSnapshot>(),
+        ),
+        ("market-tab-input-v1.schema.json", schema::<TabInput>()),
+        (
+            "market-tab-reorder-input-v1.schema.json",
+            schema::<ReorderInput>(),
+        ),
+        (
+            "market-tab-attach-input-v1.schema.json",
+            schema::<AttachInput>(),
+        ),
+        (
+            "market-tab-select-input-v1.schema.json",
+            schema::<SelectInput>(),
+        ),
+        (
+            "market-tab-operation-result-v1.schema.json",
+            schema::<TabOperationResult>(),
+        ),
+        (
+            "native-window-target-v1.schema.json",
+            schema::<WindowTarget>(),
+        ),
+        (
+            "native-window-placement-input-v1.schema.json",
+            schema::<PlacementInput>(),
+        ),
+        (
+            "native-window-placement-result-v1.schema.json",
+            schema::<PlacementResult>(),
+        ),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn physical_placement_and_tab_inputs_are_strict_and_bounded() {
+        let placement = PhysicalPlacement {
+            x_px: -1920,
+            y_px: 104,
+            width_px: 900,
+            height_px: 600,
+        };
+        assert!(placement.validate().is_ok());
+        assert!(
+            PhysicalPlacement {
+                x_px: i32::MIN,
+                ..placement
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            PhysicalPlacement {
+                width_px: 0,
+                ..placement
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<TabInput>(serde_json::json!({"tab_id":"1","extra":true}))
+                .is_err()
+        );
+        assert!(
+            serde_json::from_value::<AttachInput>(
+                serde_json::json!({"tab_id":"1","window_id":"0","position":"18446744073709551616"})
+            )
+            .is_err()
+        );
+    }
 }

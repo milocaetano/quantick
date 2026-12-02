@@ -81,6 +81,9 @@ impl JournalAccess for Unjournaled {
     fn now_unix_ms(&self) -> i64 {
         match *self {}
     }
+    fn recorded_actor(&self) -> Option<(quantick_control::wire::ActorKind, &str)> {
+        match *self {}
+    }
 }
 
 /// A row's switch: asked when it would drop edits, else carried out. Answers

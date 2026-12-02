@@ -2,7 +2,6 @@
 
 use super::FAKE_NOW_UNIX_MS;
 use crate::JournalAccess;
-use crate::annotate::AnnotateAccess;
 use crate::notify::NotifyAccess;
 use quantick_control::wire::{ActorContext, ActorKind, WireU64};
 use quantick_control_host::journal::NewEvent;
@@ -43,16 +42,10 @@ impl JournalAccess for FakeAccess {
     fn now_unix_ms(&self) -> i64 {
         FAKE_NOW_UNIX_MS
     }
-}
-
-impl AnnotateAccess for FakeAccess {
     fn recorded_actor(&self) -> Option<(ActorKind, &str)> {
         self.replayed
             .as_ref()
             .map(|(kind, client)| (*kind, client.as_str()))
-    }
-    fn record_event(&mut self, event: NewEvent) {
-        self.events.push(event);
     }
 }
 

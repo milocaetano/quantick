@@ -5,10 +5,58 @@
 //! [`SettingsOwner::settle`], so a named call and a click cannot disagree.
 //! Rate class: a human or an agent changing a setting. Never per trade.
 
-use crate::wire::desk::SettingsResult;
+use crate::wire::settings_sections::SettingsSection;
 use quantick_control::error::ControlError;
 use quantick_engine::civil::TzOffset;
 use quantick_stores::appearance::Builtin;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+pub const SETTINGS_OPEN_CAPABILITY_ID: &str = "settings.open";
+pub const SETTINGS_SET_CAPABILITY_ID: &str = "settings.set";
+
+/// Open the Settings window.
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsOpenInput {
+    /// The section to show. Left out, Display. `agent_access` is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<SettingsSection>,
+}
+
+/// The section now on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct SettingsOpenResult {
+    pub section: SettingsSection,
+}
+
+/// Change Settings rows; each field left out stays as it is, and `{}` reads.
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsSetInput {
+    /// Minutes east of UTC, one of the offsets the Timezone row lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timezone_offset_minutes: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub perf_readings: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progressive_history: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub venue_lead_in: Option<bool>,
+}
+
+/// What the Settings rows show after the call.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct SettingsResult {
+    pub timezone_offset_minutes: i32,
+    pub timezone_label: String,
+    /// The bundled theme's key, or `custom`.
+    pub theme: String,
+    pub perf_readings: bool,
+    pub progressive_history: bool,
+    pub venue_lead_in: bool,
+    pub record_deals: bool,
+}
 
 /// What a Settings row asks the window to do, for the rows a connection may
 /// settle too. The Agent access rows widen a connection's own authority, so

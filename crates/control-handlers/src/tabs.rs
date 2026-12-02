@@ -1,6 +1,9 @@
 //! Which tab a call names: the one port every tab-scoped family shares.
 
-use quantick_control::{error::ControlError, wire::WireU64};
+use quantick_control::{
+    error::ControlError,
+    wire::{ActorKind, WireU64},
+};
 use quantick_control_host::journal::NewEvent;
 
 /// The window's tabs as a call addresses them: by stable id, by position,
@@ -82,4 +85,8 @@ pub trait JournalAccess {
     /// The access's clock, for a command that must be stamped as it runs;
     /// a handler is told the time, it never reads one.
     fn now_unix_ms(&self) -> i64;
+    /// The actor a replayed run recorded, when this call replays one: a
+    /// rerun reproduces its authorship instead of stamping everything as the
+    /// automation replaying it.
+    fn recorded_actor(&self) -> Option<(ActorKind, &str)>;
 }

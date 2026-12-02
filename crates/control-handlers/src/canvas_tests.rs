@@ -2,11 +2,10 @@
 //! reaches the host as one validated act, and answers a result its own output
 //! schema accepts.
 
+use crate::canvas::{CANVAS_CAPABILITY_IDS, CanvasRectDto, CanvasResult};
 use crate::canvas::{CanvasAct, CanvasHost, register};
-use crate::wire::canvas::{
-    CANVAS_CAPABILITY_IDS, CanvasPaneDto, CanvasPaneKind, CanvasPaneMode, CanvasRectDto,
-    CanvasResult,
-};
+use crate::test_support::FakeAccess;
+use crate::wire::workspace::{CanvasPaneDto, CanvasPaneKind, CanvasPaneMode};
 use quantick_control::error::ControlError;
 use quantick_control::wire::CanonicalDecimal;
 use quantick_control_host::actions::ActionRegistry;
@@ -25,8 +24,8 @@ impl CanvasHost for FakeCanvas {
         Ok(true)
     }
 
-    fn layout_picker(&mut self) -> Result<crate::wire::canvas::LayoutPickerResult, ControlError> {
-        Ok(crate::wire::canvas::LayoutPickerResult {
+    fn layout_picker(&mut self) -> Result<crate::canvas::LayoutPickerResult, ControlError> {
+        Ok(crate::canvas::LayoutPickerResult {
             open: true,
             workspace: "Flow".to_owned(),
             status: "Saved: Flow".to_owned(),
@@ -73,7 +72,8 @@ fn rect() -> CanvasRectDto {
 
 /// One valid call per capability, with the act it must reach the host as.
 fn calls() -> Vec<(&'static str, Value, Option<CanvasAct>)> {
-    use crate::wire::canvas::*;
+    use crate::canvas::*;
+    use crate::wire::workspace::CanvasDimension;
     vec![
         (OPEN_WINDOW_MENU_CAPABILITY_ID, json!({}), None),
         (
@@ -163,7 +163,7 @@ fn calls() -> Vec<(&'static str, Value, Option<CanvasAct>)> {
             }),
         ),
         (
-            crate::wire::canvas::SEAM_DRAG_CAPABILITY_ID,
+            crate::canvas::SEAM_DRAG_CAPABILITY_ID,
             json!({"path": [0], "index": 0, "travel": "-1600"}),
             Some(CanvasAct::SeamDrag {
                 path: vec![0],
@@ -176,7 +176,7 @@ fn calls() -> Vec<(&'static str, Value, Option<CanvasAct>)> {
 
 #[test]
 fn every_canvas_action_is_registered_and_readable() {
-    let mut registry = ActionRegistry::<FakeCanvas, ()>::new();
+    let mut registry = ActionRegistry::<FakeCanvas, FakeAccess>::new();
     register(&mut registry).unwrap();
     let calls = calls();
     assert_eq!(
@@ -197,7 +197,8 @@ fn every_canvas_action_is_registered_and_readable() {
             .unwrap_or_else(|error| panic!("{id}: {error:?}"));
 
         let mut host = FakeCanvas::default();
-        let result = (action.handler)(&mut host, &mut (), &actor, &input).unwrap();
+        let result =
+            (action.handler)(&mut host, &mut FakeAccess::default(), &actor, &input).unwrap();
         action
             .output
             .validate(&result)
@@ -217,11 +218,11 @@ fn every_canvas_action_is_registered_and_readable() {
         }
 
         // A host without a canvas refuses rather than pretending.
-        let mut nothing = ActionRegistry::<NoCanvas, ()>::new();
+        let mut nothing = ActionRegistry::<NoCanvas, FakeAccess>::new();
         register(&mut nothing).unwrap();
         let refused = nothing.lookup(id, CAPABILITY_VERSION).unwrap();
         assert!(
-            (refused.handler)(&mut NoCanvas, &mut (), &actor, &input).is_err(),
+            (refused.handler)(&mut NoCanvas, &mut FakeAccess::default(), &actor, &input).is_err(),
             "{id}"
         );
     }
@@ -236,8 +237,8 @@ fn every_canvas_action_is_registered_and_readable() {
 /// read only, and a host without a canvas refuses it.
 #[test]
 fn the_layout_picker_read_answers_the_hosts_picker() {
-    use crate::wire::canvas::{LAYOUT_PICKER_CAPABILITY_ID, LayoutPickerResult};
-    let mut registry = ActionRegistry::<FakeCanvas, ()>::new();
+    use crate::canvas::{LAYOUT_PICKER_CAPABILITY_ID, LayoutPickerResult};
+    let mut registry = ActionRegistry::<FakeCanvas, FakeAccess>::new();
     register(&mut registry).unwrap();
     let actor = crate::test_support::FakeWindow::assistant();
     let action = registry
@@ -246,20 +247,29 @@ fn the_layout_picker_read_answers_the_hosts_picker() {
     assert!(action.descriptor.read_only);
     assert!(action.input.validate(&json!({"at": 1})).is_err());
     let mut host = FakeCanvas::default();
-    let result = (action.handler)(&mut host, &mut (), &actor, &json!({})).unwrap();
+    let result =
+        (action.handler)(&mut host, &mut FakeAccess::default(), &actor, &json!({})).unwrap();
     action.output.validate(&result).unwrap();
     let read: LayoutPickerResult = serde_json::from_value(result).unwrap();
     assert_eq!(read.workspace, "Flow");
-    let mut nothing = ActionRegistry::<NoCanvas, ()>::new();
+    let mut nothing = ActionRegistry::<NoCanvas, FakeAccess>::new();
     register(&mut nothing).unwrap();
     let refused = nothing.lookup(LAYOUT_PICKER_CAPABILITY_ID, CAPABILITY_VERSION);
-    assert!((refused.unwrap().handler)(&mut NoCanvas, &mut (), &actor, &json!({})).is_err());
+    assert!(
+        (refused.unwrap().handler)(
+            &mut NoCanvas,
+            &mut FakeAccess::default(),
+            &actor,
+            &json!({})
+        )
+        .is_err()
+    );
 }
 
 #[test]
 fn malformed_canvas_calls_never_reach_the_canvas() {
-    use crate::wire::canvas::*;
-    let mut registry = ActionRegistry::<FakeCanvas, ()>::new();
+    use crate::canvas::*;
+    let mut registry = ActionRegistry::<FakeCanvas, FakeAccess>::new();
     register(&mut registry).unwrap();
     let actor = crate::test_support::FakeWindow::assistant();
     let mut host = FakeCanvas::default();
@@ -309,7 +319,7 @@ fn malformed_canvas_calls_never_reach_the_canvas() {
     ] {
         let action = registry.lookup(id, CAPABILITY_VERSION).unwrap();
         assert!(
-            (action.handler)(&mut host, &mut (), &actor, &input).is_err(),
+            (action.handler)(&mut host, &mut FakeAccess::default(), &actor, &input).is_err(),
             "{id} took {input}"
         );
     }
@@ -388,11 +398,11 @@ fn menu_rows_and_dialog_answers_take_the_capabilities_acts() {
 /// acts the capabilities take.
 #[test]
 fn drops_windows_and_hooks_become_canvas_acts() {
+    use crate::canvas::CanvasCorner;
     use crate::canvas::{
         PRIMARY_MONITOR, drop_act, drop_targets, held_by_hook, hook_acts, moved, placed_pop_out,
         settled, surface_widget, window_act,
     };
-    use crate::wire::canvas::CanvasCorner;
     use quantick_workspace::canvas::{
         CanvasRect, CanvasState, Corner, DockTarget, DropOutcome, Edge, PaneKind, preset,
     };
@@ -504,7 +514,7 @@ fn drops_windows_and_hooks_become_canvas_acts() {
                 && id == "canvas.dock.swap.0"
                 && label == "Swap with chart 0"
                 && *rect == swap
-                && *cap == crate::wire::canvas::DOCK_CAPABILITY_ID)
+                && *cap == crate::canvas::DOCK_CAPABILITY_ID)
     );
     assert!(!visible.iter().any(|(id, ..)| id == "canvas.dock.swap.1"));
     let (held, share) = held_by_hook(&state, &format!("{added}:0.02,0.5")).unwrap();
@@ -543,7 +553,7 @@ fn drops_windows_and_hooks_become_canvas_acts() {
 #[test]
 fn a_resize_moves_the_tree_share_and_reads_it_back() {
     use crate::canvas::{Drawn, act, hook_acts, result};
-    use crate::wire::canvas::CanvasDimension;
+    use crate::wire::workspace::CanvasDimension;
     use quantick_workspace::canvas::{CanvasRect, CanvasState, preset};
     let area = Drawn {
         area: CanvasRect::new(0.0, 0.0, 1600.0, 900.0),
@@ -607,7 +617,7 @@ fn a_resize_moves_the_tree_share_and_reads_it_back() {
 #[test]
 fn resize_works_on_a_column_layout() {
     use crate::canvas::{Drawn, act, view};
-    use crate::wire::canvas::CanvasDimension;
+    use crate::wire::workspace::CanvasDimension;
     use quantick_workspace::canvas::{CanvasRect, CanvasState, preset};
     let drawn = Drawn {
         area: CanvasRect::new(0.0, 0.0, 1600.0, 900.0),
@@ -754,7 +764,7 @@ impl CanvasHost for LiveCanvas {
 /// partner, and a target that is not docked is refused by its stable code.
 #[test]
 fn dock_beside_a_named_pane_round_trips() {
-    use crate::wire::canvas::{DOCK_CAPABILITY_ID, FLOAT_CAPABILITY_ID};
+    use crate::canvas::{DOCK_CAPABILITY_ID, FLOAT_CAPABILITY_ID};
     use quantick_workspace::canvas::{CanvasRect, CanvasState, preset};
     let area = CanvasRect::new(0.0, 0.0, 1600.0, 900.0);
     let mut host = LiveCanvas {
@@ -764,13 +774,13 @@ fn dock_beside_a_named_pane_round_trips() {
             columns: false,
         },
     };
-    let mut registry = ActionRegistry::<LiveCanvas, ()>::new();
+    let mut registry = ActionRegistry::<LiveCanvas, FakeAccess>::new();
     register(&mut registry).unwrap();
     let actor = crate::test_support::FakeWindow::assistant();
     let call = |host: &mut LiveCanvas, id: &str, input: Value| {
         let action = registry.lookup(id, CAPABILITY_VERSION).unwrap();
         action.input.validate(&input).unwrap();
-        (action.handler)(host, &mut (), &actor, &input)
+        (action.handler)(host, &mut FakeAccess::default(), &actor, &input)
     };
     let mode = |read: &Value, slot: u32| {
         let panes = read["panes"].as_array().unwrap().iter();
@@ -937,7 +947,7 @@ fn a_seam_drag_call_folds_past_the_threshold_and_reopens_back() {
 #[test]
 fn the_readback_lists_each_seam_with_its_address_and_rail() {
     use crate::canvas::{Drawn, act};
-    use crate::wire::canvas::{CanvasDimension, CanvasSeamDto};
+    use crate::wire::workspace::{CanvasDimension, CanvasSeamDto};
     use quantick_workspace::canvas::{self, CanvasRect, CanvasState};
     let drawn = Drawn {
         area: CanvasRect::new(0.0, 0.0, 1600.0, 900.0),

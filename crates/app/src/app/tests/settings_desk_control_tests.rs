@@ -2,7 +2,7 @@
 use super::*;
 
 use quantick_control::error::{ControlError, codes};
-use quantick_control_handlers::wire::desk::{
+use quantick_control_handlers::desk::{
     AGENT_ACCESS_REFUSED_CODE, DESK_FORGOTTEN_EVENT_KIND, DESK_REOPEN_EVENT_KIND,
     DESK_SAVED_EVENT_KIND,
 };

@@ -12,31 +12,229 @@
 //! under a grant whose own words deny it would be a trust bug with no surface
 //! to find it on.
 //!
-//! The handlers parse, validate, refuse and answer here; the window lends
-//! them its layout book through [`LayoutHost`] and each tab through
-//! [`LayoutTab`], whose every act is the one the window's own gesture makes.
+//! The calls validate, refuse and answer here; the window lends them its
+//! layout book through [`LayoutHost`] and each tab through [`LayoutTab`],
+//! whose every act is the one the window's own gesture makes.
 
-use crate::call::parse;
-use crate::wire::layout::*;
-use crate::wire::layout_v2;
+use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, UNKNOWN_OUTCOME_TEST, snapshot};
+use crate::wire::{chart, workspace};
+use crate::{JournalAccess, TabDirectory, tabs::tab_closed};
 use quantick_chart::state::{BarConfiguration, BarKind, SpecSelector};
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_control::registry::CapabilityDescriptor;
+use quantick_control::registry::IdempotencyPolicy::{self, Optional};
 use quantick_control::{
     error::ControlError,
     registry::RegistryError,
-    wire::{ActorContext, ActorKind, WireU64},
+    wire::{ActorKind, WireU64},
 };
-use quantick_control_host::actions::{ActionHandler, ActionRegistry};
-use quantick_control_host::authority::spec_descriptor;
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, SNAPSHOT_CAPABILITY_ID, Spec};
 use quantick_workspace::canvas_layout::{self, LayoutPreset};
 use quantick_workspace::layout_document::{LayoutBook, LayoutError, LayoutId};
-use serde_json::Value;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
-use crate::{TabDirectory, tabs::tab_closed};
+/// The module every layout capability belongs to.
+pub use quantick_control_host::authority::LAYOUT_MODULE_ID;
+pub use crate::wire::workspace::{
+    BAR_SPEC_CAPABILITY_ID, LayoutTabSnapshot, TAB_CREATE_CAPABILITY_ID, TAB_SWITCH_CAPABILITY_ID,
+};
 
 mod stack;
-mod v2;
+pub mod v2;
+
+pub const APPLY_PRESET_CAPABILITY_ID: &str = "layout.preset.apply";
+pub const MOVE_PANE_CAPABILITY_ID: &str = "layout.pane.move";
+pub const RESIZE_CAPABILITY_ID: &str = "layout.pane.resize";
+pub const COLLAPSE_CAPABILITY_ID: &str = "layout.pane.collapse";
+pub const EXPAND_CAPABILITY_ID: &str = "layout.pane.expand";
+pub const FLOW_COLLAPSE_CAPABILITY_ID: &str = "layout.flow.collapse";
+pub const FLOW_EXPAND_CAPABILITY_ID: &str = "layout.flow.expand";
+pub const FOCUS_CAPABILITY_ID: &str = "layout.focus.set";
+pub const INTERVAL_CAPABILITY_ID: &str = "layout.pane.set_interval";
+pub const TAB_RENAME_CAPABILITY_ID: &str = "layout.tab.rename";
+pub const RESIZE_PAIR_CAPABILITY_ID: &str = "layout.pane.resize_pair";
+
+/// Which tab a call is about. Omitted means the one the trader is looking at —
+/// the same default the chrome's own commands take.
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
+pub struct TabTarget {
+    /// The tab's id, as `observe.workspace` reports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_id: Option<WireU64>,
+}
+
+/// Apply a named arrangement from the layout registry.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct ApplyPresetInput {
+    #[serde(flatten)]
+    pub target: TabTarget,
+    /// A preset id from the registry — `describe` lists them.
+    pub preset_id: String,
+}
+
+/// Move one context chart within the stack.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct MovePaneInput {
+    #[serde(flatten)]
+    pub target: TabTarget,
+    /// The pane's address now. `0` is the flow pane and cannot be moved.
+    pub from: WireU64,
+    /// Where it should sit.
+    pub to: WireU64,
+}
+
+/// Set the context column's share of the canvas.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct ResizeInput {
+    #[serde(flatten)]
+    pub target: TabTarget,
+    /// The share, 0..1. Held inside the same floor a drag is held to, so a
+    /// call cannot reach a width a hand could not.
+    pub fraction: f64,
+}
+
+/// Focus one pane: the chart the chrome speaks for and commands land on.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct FocusInput {
+    #[serde(flatten)]
+    pub target: TabTarget,
+    /// The pane's address. `0` is the flow pane.
+    pub pane: WireU64,
+}
+
+/// Set one context chart's timeframe.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct IntervalInput {
+    #[serde(flatten)]
+    pub target: TabTarget,
+    /// The pane's address. `0` is the flow pane, which the toolbar governs.
+    pub pane: WireU64,
+    /// The interval in milliseconds.
+    pub interval_ms: i64,
+}
+
+/// Set any pane's complete alternative-bar rule.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct BarSpecInput {
+    #[serde(flatten)]
+    pub target: TabTarget,
+    /// The pane's address (`0` is the flow pane).
+    pub pane: WireU64,
+    /// The same stable spelling configuration and workspace files use, such
+    /// as `tick:50`, `time:60000`, or `trades:2000`.
+    pub spec: String,
+}
+
+/// Which layout tab a call is about: by id, by name, or — omitted — the
+/// active one. An id and a name that disagree are refused rather than
+/// resolved, because a caller that gave both meant both.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+pub struct LayoutTabTarget {
+    /// The layout's id, as `observe.workspace` reports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout_id: Option<WireU64>,
+    /// The layout's name, as the strip shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// Put a layout on one pane.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+pub struct SwitchLayoutTabInput {
+    #[serde(flatten)]
+    pub layout: LayoutTabTarget,
+    /// Which tab's pane changes layout. Omitted: the active tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_id: Option<WireU64>,
+    /// The pane's address (`0` the flow pane, `1..` the context stack).
+    /// Omitted: the focused pane — the pane the strip's own click switches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane: Option<WireU64>,
+}
+
+/// Add a layout tab and switch to it.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+pub struct CreateLayoutTabInput {
+    /// What to call it. Omitted: the first free `Layout N`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// Rename a layout tab.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct RenameLayoutTabInput {
+    #[serde(flatten)]
+    pub target: LayoutTabTarget,
+    /// The new name.
+    pub new_name: String,
+}
+
+/// What every layout-tab call answers with: the strip as it now stands.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct LayoutTabResult {
+    pub active_layout_id: WireU64,
+    pub active_layout_name: String,
+    pub layouts: Vec<LayoutTabSnapshot>,
+    /// Whether the call changed anything. `false` is a real answer:
+    /// switching to the layout already showing is a no-op, not a failure.
+    pub changed: bool,
+}
+
+/// What every layout call answers with: the arrangement as it now stands.
+///
+/// Echoed back rather than assumed, so a client never has to guess whether a
+/// call it made is the reason the canvas looks the way it does.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct LayoutResult {
+    /// The tab that changed.
+    pub tab_id: WireU64,
+    /// The preset the canvas now matches.
+    pub preset_id: String,
+    /// How many panes it draws.
+    pub pane_count: WireU64,
+    /// The focused pane's address.
+    pub focused_pane: WireU64,
+    /// The context column's share of the canvas.
+    pub fraction: f64,
+    /// Whether the context column is collapsed to its rail.
+    pub collapsed: bool,
+    /// Whether the flow pane is folded against the right rail.
+    pub flow_collapsed: bool,
+    /// Whether the call changed anything. `false` is a real answer: applying
+    /// the layout that is already showing is a no-op, not a failure.
+    pub changed: bool,
+}
+
+/// What a stale caller can do to the canvas.
+pub const REARRANGE_STALE: Option<&str> = Some(
+    "Rearranging a canvas removes no work: a chart taken off the screen keeps its drawings, its indicators and its bars, and comes back with them. A stale caller can only show the wrong charts, which the result it gets back names.",
+);
+
+/// What a stale caller can do to the layout strip.
+const TAB_STALE: Option<&str> = Some(
+    "Switching, creating or renaming a layout removes no work: every layout keeps its indicators and drawings while another is showing. A stale caller can only show the wrong layout, which the result it gets back names.",
+);
+
+/// A layout call: a saved cockpit change under the layout grant, traced.
+const fn layout(
+    id: &'static str,
+    title: &'static str,
+    description: &'static str,
+    stale_input_safety: Option<&'static str>,
+) -> CallSpec {
+    CallSpec::traced(Spec {
+        id,
+        module: LAYOUT_MODULE_ID,
+        title,
+        description,
+        permissions: LAYOUT_PERMISSIONS,
+        stale_input_safety,
+        posture: DURABLE,
+        pagination: None,
+    })
+}
 
 /// One tab's canvas as a layout call answers it.
 #[derive(Clone, Debug, PartialEq)]
@@ -145,101 +343,40 @@ pub fn layout_tabs(
         .collect()
 }
 
-/// A call docked at versions 1 and 2: its v1 descriptor and both handlers.
-type BothVersions<H, A> = (
-    CapabilityDescriptor,
-    ActionHandler<H, A>,
-    ActionHandler<H, A>,
-);
-
-pub fn register<H: LayoutHost + ?Sized, A>(
+pub fn register<H: LayoutHost + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
-    // Each call that answers its exact fraction also docks as version 2
-    // (`v2`): the v1 descriptor with the version, the result schema and —
-    // for resize — the input schema replaced, so the two cannot drift apart
-    // in anything but what v2 changes.
-    let answering: [BothVersions<H, A>; 10] = [
-        (
-            spec_descriptor::<ApplyPresetInput, LayoutResult>(&APPLY_PRESET),
-            apply_preset,
-            v2::apply_preset,
-        ),
-        (
-            spec_descriptor::<MovePaneInput, LayoutResult>(&MOVE_PANE),
-            move_pane,
-            v2::move_pane,
-        ),
-        (
-            spec_descriptor::<ResizeInput, LayoutResult>(&RESIZE),
-            resize,
-            v2::resize,
-        ),
-        (
-            spec_descriptor::<TabTarget, LayoutResult>(&COLLAPSE),
-            collapse,
-            v2::collapse,
-        ),
-        (
-            spec_descriptor::<TabTarget, LayoutResult>(&EXPAND),
-            expand,
-            v2::expand,
-        ),
-        (
-            spec_descriptor::<TabTarget, LayoutResult>(&FLOW_COLLAPSE),
-            collapse_flow,
-            v2::collapse_flow,
-        ),
-        (
-            spec_descriptor::<TabTarget, LayoutResult>(&FLOW_EXPAND),
-            expand_flow,
-            v2::expand_flow,
-        ),
-        (
-            spec_descriptor::<FocusInput, LayoutResult>(&FOCUS),
-            focus,
-            v2::focus,
-        ),
-        (
-            spec_descriptor::<IntervalInput, LayoutResult>(&INTERVAL),
-            set_interval,
-            v2::set_interval,
-        ),
-        (
-            spec_descriptor::<BarSpecInput, LayoutResult>(&BAR_SPEC),
-            set_bar_spec,
-            v2::set_bar_spec,
-        ),
-    ];
-    for (v1, handler, v2_handler) in answering {
-        registry.register(layout_v2::descriptor(v1.clone()), v2_handler)?;
-        registry.register(v1, handler)?;
-    }
-    let tabs: [(CapabilityDescriptor, ActionHandler<H, A>); 4] = [
-        (
-            spec_descriptor::<ResizePairInput, ResizePairResult>(&RESIZE_PAIR),
-            stack::resize,
-        ),
-        (
-            spec_descriptor::<SwitchLayoutTabInput, LayoutTabResult>(&TAB_SWITCH),
-            tab_switch,
-        ),
-        (
-            spec_descriptor::<CreateLayoutTabInput, LayoutTabResult>(&TAB_CREATE),
-            tab_create,
-        ),
-        (
-            spec_descriptor::<RenameLayoutTabInput, LayoutTabResult>(&TAB_RENAME),
-            tab_rename,
-        ),
-    ];
-    for (descriptor, handler) in tabs {
-        registry.register(descriptor, handler)?;
-    }
+    both::<ApplyPresetInput, H, A>(registry)?;
+    both::<MovePaneInput, H, A>(registry)?;
+    dock_call::<ResizeInput, _, _>(registry)?;
+    dock_call_with::<v2::ResizeInputV2, _, _>(registry, v2::versioned)?;
+    both::<Fold<false, true>, H, A>(registry)?;
+    both::<Fold<false, false>, H, A>(registry)?;
+    both::<Fold<true, true>, H, A>(registry)?;
+    both::<Fold<true, false>, H, A>(registry)?;
+    both::<FocusInput, H, A>(registry)?;
+    both::<IntervalInput, H, A>(registry)?;
+    both::<BarSpecInput, H, A>(registry)?;
+    dock_call::<ResizePairInput, _, _>(registry)?;
+    dock_call::<SwitchLayoutTabInput, _, _>(registry)?;
+    dock_call::<CreateLayoutTabInput, _, _>(registry)?;
+    dock_call::<RenameLayoutTabInput, _, _>(registry)?;
     // `layout.tab.delete` is deliberately not registered: it destroys an
     // indicator set, and no effect policy allows a destructive capability yet
     // (`contract.rs`, `allows_destructive: false`); the strip and menu delete.
     Ok(())
+}
+
+/// Dock `C` at version 1 and, with the share it answers exact, at version 2
+/// ([`v2`]).
+fn both<C, H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
+where
+    C: Call<H, Answer = LayoutResult>,
+    H: LayoutHost + ?Sized,
+    A: JournalAccess,
+{
+    dock_call::<C, H, A>(registry)?;
+    dock_call_with::<v2::V2<C>, H, A>(registry, v2::versioned)
 }
 
 /// The tab a call resolved, or the refusal every tab-scoped action gives
@@ -258,21 +395,16 @@ fn tab_result<H: LayoutHost + ?Sized>(
     app: &H,
     changed: bool,
     subject: Option<LayoutId>,
-) -> Result<Value, ControlError> {
+) -> LayoutTabResult {
     let subject = subject.unwrap_or_else(|| app.focused_pane_layout());
     let book = app.layout_book();
     let active = book.get(subject).unwrap_or_else(|| book.active());
-    let payload = LayoutTabResult {
+    LayoutTabResult {
         active_layout_id: WireU64::new(active.id.0),
         active_layout_name: active.name.clone(),
         layouts: layout_tabs(book, active.id, |id| app.shown_count(id)),
         changed,
-    };
-    serde_json::to_value(payload).map_err(|error| {
-        ControlError::invalid_request(format!(
-            "the layout tab result could not be encoded: {error}"
-        ))
-    })
+    }
 }
 
 fn resolve_layout_tab<H: LayoutHost + ?Sized>(
@@ -317,58 +449,85 @@ fn no_pane(pane: usize) -> ControlError {
     ControlError::invalid_request(format!("this tab has no pane at address {pane}"))
 }
 
-fn tab_switch<H: LayoutHost + ?Sized, A>(
-    app: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: SwitchLayoutTabInput = parse(input)?;
-    let id = resolve_layout_tab(app, &input.layout)?;
-    let index = crate::tab_index(app, input.tab_id)?;
-    let tab = tab_at(app, index)?;
-    let side = match input.pane {
-        Some(pane) => {
-            let pane = pane.get() as usize;
-            if !tab.has_pane(pane) {
-                return Err(no_pane(pane));
+impl<H: LayoutHost + ?Sized> Call<H> for SwitchLayoutTabInput {
+    type Input = Self;
+    type Answer = LayoutTabResult;
+    const SPEC: CallSpec = layout(
+        TAB_SWITCH_CAPABILITY_ID,
+        "Switch layout tab",
+        "Puts one of the workspace's layouts on one pane — the focused pane of the active tab unless `tab_id`/`pane` name another: its indicators replace what that chart shows, and its drawings stay, being the market's. Panes on other layouts are untouched. The same call the strip's click and Alt+1..9 make.",
+        TAB_STALE,
+    );
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<LayoutTabResult, ControlError> {
+        let id = resolve_layout_tab(app, &input.layout)?;
+        let index = crate::tab_index(app, input.tab_id)?;
+        let tab = tab_at(app, index)?;
+        let side = match input.pane {
+            Some(pane) => {
+                let pane = pane.get() as usize;
+                if !tab.has_pane(pane) {
+                    return Err(no_pane(pane));
+                }
+                PaneSide::from_index(pane)
             }
-            PaneSide::from_index(pane)
-        }
-        None => tab.focused_side(),
-    };
-    let tab_id = app.tab_id_at(index);
-    let changed = app
-        .switch_pane_layout(tab_id, side, id)
-        .map_err(layout_error)?;
-    tab_result(app, changed, Some(id))
+            None => tab.focused_side(),
+        };
+        let tab_id = app.tab_id_at(index);
+        let changed = app
+            .switch_pane_layout(tab_id, side, id)
+            .map_err(layout_error)?;
+        Ok(tab_result(app, changed, Some(id)))
+    }
 }
 
-fn tab_create<H: LayoutHost + ?Sized, A>(
-    app: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: CreateLayoutTabInput = parse(input)?;
-    let id = app
-        .create_layout(input.name.as_deref())
-        .map_err(layout_error)?;
-    tab_result(app, true, Some(id))
+impl<H: LayoutHost + ?Sized> Call<H> for CreateLayoutTabInput {
+    type Input = Self;
+    type Answer = LayoutTabResult;
+    const SPEC: CallSpec = layout(
+        TAB_CREATE_CAPABILITY_ID,
+        "Create layout tab",
+        "Adds an empty layout after the others and puts it on one pane — the focused pane of the active tab, the way the strip's + does. The panes on other layouts are untouched.",
+        TAB_STALE,
+    );
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<LayoutTabResult, ControlError> {
+        let id = app
+            .create_layout(input.name.as_deref())
+            .map_err(layout_error)?;
+        Ok(tab_result(app, true, Some(id)))
+    }
 }
 
-fn tab_rename<H: LayoutHost + ?Sized, A>(
-    app: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: RenameLayoutTabInput = parse(input)?;
-    let id = resolve_layout_tab(app, &input.target)?;
-    let changed = app
-        .rename_layout(id, &input.new_name)
-        .map_err(layout_error)?;
-    tab_result(app, changed, None)
+impl<H: LayoutHost + ?Sized> Call<H> for RenameLayoutTabInput {
+    type Input = Self;
+    type Answer = LayoutTabResult;
+    const SPEC: CallSpec = layout(
+        TAB_RENAME_CAPABILITY_ID,
+        "Rename layout tab",
+        "Renames one layout. Names are unique within the workspace and bounded to what a tab can show.",
+        TAB_STALE,
+    );
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<LayoutTabResult, ControlError> {
+        let id = resolve_layout_tab(app, &input.target)?;
+        let changed = app
+            .rename_layout(id, &input.new_name)
+            .map_err(layout_error)?;
+        Ok(tab_result(app, changed, None))
+    }
 }
 
 /// Which tab a call names, as an index into the open strip.
@@ -384,10 +543,10 @@ fn result<H: LayoutHost + ?Sized>(
     app: &mut H,
     index: usize,
     changed: bool,
-) -> Result<Value, ControlError> {
+) -> Result<LayoutResult, ControlError> {
     let tab_id = app.tab_id_at(index);
     let reading = tab_at(app, index)?.reading();
-    let payload = LayoutResult {
+    Ok(LayoutResult {
         tab_id: WireU64::new(tab_id),
         preset_id: reading.preset_id.to_owned(),
         pane_count: WireU64::new(reading.pane_count as u64),
@@ -396,229 +555,479 @@ fn result<H: LayoutHost + ?Sized>(
         collapsed: reading.collapsed,
         flow_collapsed: reading.flow_collapsed,
         changed,
-    };
-    serde_json::to_value(payload).map_err(|error| {
-        ControlError::invalid_request(format!("the layout result could not be encoded: {error}"))
     })
 }
 
-fn apply_preset<H: LayoutHost + ?Sized, A>(
-    app: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: ApplyPresetInput = parse(input)?;
-    let index = tab_index(app, input.target)?;
-    let preset = canvas_layout::preset(&input.preset_id).ok_or_else(|| {
-        ControlError::invalid_request(format!(
-            "no layout preset is named {}; `describe` lists them",
-            input.preset_id
-        ))
-    })?;
-    let changed = tab_at(app, index)?.pick_preset(preset);
-    result(app, index, changed)
-}
+impl<H: LayoutHost + ?Sized> Call<H> for ApplyPresetInput {
+    type Input = Self;
+    type Answer = LayoutResult;
+    const SPEC: CallSpec = layout(
+        APPLY_PRESET_CAPABILITY_ID,
+        "Apply a layout preset",
+        "Switches the canvas to a named arrangement from the layout registry — the same registry the toolbar picker and the window menu read.",
+        REARRANGE_STALE,
+    );
 
-fn move_pane<H: LayoutHost + ?Sized, A>(
-    app: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: MovePaneInput = parse(input)?;
-    let index = tab_index(app, input.target)?;
-    let (from, to) = (input.from.get() as usize, input.to.get() as usize);
-    tab_at(app, index)?;
-    let tab_id = app.tab_id_at(index);
-    // The one reposition path — the same call the window menu takes, which
-    // moves the slot bookkeeping and the drawing keys with the pane.
-    let changed = app.move_context_pane(tab_id, from, to);
-    result(app, index, changed)
-}
-
-fn resize<H: LayoutHost + ?Sized, A>(
-    app: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: ResizeInput = parse(input)?;
-    let index = tab_index(app, input.target)?;
-    let tab = tab_at(app, index)?;
-    // The descriptor promises a call cannot reach a width a hand could not,
-    // and that promise moved when the floor did: `clamp_pane_fraction` is a
-    // 0..1 sanity clamp now, and the width floor lives in the splitter, which
-    // a stored fraction never passes through. Left as it was, `fraction: 0.0`
-    // stored a zero the canvas did not draw — and the trader's next divider
-    // nudge, computing from that zero, collapsed the column instead of
-    // widening it.
-    //
-    // A width the trader could not drag to is refused rather than clamped: a
-    // caller that asked for a fifth of a pane meant something, and silently
-    // giving them a different width is how a client and a canvas come to
-    // disagree about what is on screen.
-    let asked = canvas_layout::clamp_pane_fraction(input.fraction as f32);
-    let floor = canvas_layout::MIN_PANE_WIDTH_PX;
-    let canvas = tab.last_canvas_width();
-    if canvas > 0.0 {
-        let wanted_px = asked * canvas;
-        if wanted_px < floor || canvas - wanted_px < floor {
-            return Err(ControlError::invalid_request(format!(
-                "a share of {asked} leaves a pane under the {floor}px floor on this                  {canvas}px canvas; collapse the column instead of squeezing it away"
-            )));
-        }
-    }
-    let changed = tab.set_split_fraction(asked);
-    result(app, index, changed)
-}
-
-fn collapse<H: LayoutHost + ?Sized, A>(
-    app: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    set_collapsed(app, input, true)
-}
-
-fn expand<H: LayoutHost + ?Sized, A>(
-    app: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    set_collapsed(app, input, false)
-}
-
-fn set_collapsed<H: LayoutHost + ?Sized>(
-    app: &mut H,
-    input: &Value,
-    collapsed: bool,
-) -> Result<Value, ControlError> {
-    let index = tab_index(app, parse(input)?)?;
-    // The canvas model's context fold: the menu's and the divider's beside a
-    // flow pane; with none, an expand opens every rail as a restore does.
-    let changed = tab_at(app, index)?.set_context_collapsed(collapsed);
-    result(app, index, changed)
-}
-
-fn collapse_flow<H: LayoutHost + ?Sized, A>(
-    app: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    set_flow_collapsed(app, input, true)
-}
-
-fn expand_flow<H: LayoutHost + ?Sized, A>(
-    app: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    set_flow_collapsed(app, input, false)
-}
-
-fn set_flow_collapsed<H: LayoutHost + ?Sized>(
-    app: &mut H,
-    input: &Value,
-    collapsed: bool,
-) -> Result<Value, ControlError> {
-    let index = tab_index(app, parse(input)?)?;
-    let tab = tab_at(app, index)?;
-    if !tab.flow_has_rail() {
-        return Err(ControlError::invalid_request(
-            "the flow pane has no right rail in this layout",
-        ));
-    }
-    let changed = tab.set_flow_collapsed(collapsed);
-    result(app, index, changed)
-}
-
-fn focus<H: LayoutHost + ?Sized, A>(
-    app: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: FocusInput = parse(input)?;
-    let index = tab_index(app, input.target)?;
-    let pane = input.pane.get() as usize;
-    let tab = tab_at(app, index)?;
-    if !tab.has_pane(pane) {
-        return Err(no_pane(pane));
-    }
-    let wanted = PaneSide::from_index(pane);
-    // A hidden pane cannot hold focus (`focused_side` would answer another),
-    // so saying yes to it would report a change that never happened.
-    if !tab.shows(wanted) {
-        return Err(ControlError::invalid_request(format!(
-            "the pane at address {pane} is not on screen: expand it before focusing it"
-        )));
-    }
-    let changed = tab.focus(wanted);
-    result(app, index, changed)
-}
-
-fn set_interval<H: LayoutHost + ?Sized, A>(
-    app: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: IntervalInput = parse(input)?;
-    let asked = quantick_engine::bar_registry::BUILTIN_BARS
-        .find("time")
-        .expect("registered time definition")
-        .configure(input.interval_ms.into(), None)
-        .map_err(|_| {
+    fn run<A: JournalAccess>(
+        input: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<LayoutResult, ControlError> {
+        let index = tab_index(app, input.target)?;
+        let preset = canvas_layout::preset(&input.preset_id).ok_or_else(|| {
             ControlError::invalid_request(format!(
-                "an interval of {} ms is outside the range a chart accepts",
-                input.interval_ms
+                "no layout preset is named {}; `describe` lists them",
+                input.preset_id
             ))
         })?;
-    let index = tab_index(app, input.target)?;
-    let pane = input.pane.get() as usize;
-    if pane == 0 {
-        return Err(ControlError::invalid_request(
-            "the flow pane's bars are set by its header's bars control or layout.pane.set_bar_spec, not by an interval"
-                .to_owned(),
-        ));
+        let changed = tab_at(app, index)?.pick_preset(preset);
+        result(app, index, changed)
     }
-    let Some(bars) = tab_at(app, index)?.bars_mut(pane) else {
-        return Err(ControlError::invalid_request(format!(
-            "this tab has no context chart at address {pane}"
-        )));
-    };
-    let changed = bars.retained(BarKind::Time) != &asked;
-    bars.update(
-        quantick_engine::bar_selection::SelectionCommand::Replace(asked),
-        quantick_engine::bar_selection::BarInputAvailability::PRINTS,
-    )
-    .map_err(|error| ControlError::invalid_request(error.to_string()))?;
-    result(app, index, changed)
 }
 
-fn set_bar_spec<H: LayoutHost + ?Sized, A>(
-    app: &mut H,
-    _access: &mut A,
-    _actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: BarSpecInput = parse(input)?;
-    let spec = quantick_engine::bar_registry::BUILTIN_BARS
-        .parse(&input.spec)
-        .map_err(|error| ControlError::invalid_request(format!("invalid bar spec: {error}")))?;
-    let index = tab_index(app, input.target)?;
-    let pane = input.pane.get() as usize;
-    let tab = tab_at(app, index)?;
-    if !tab.has_pane(pane) {
-        return Err(no_pane(pane));
+impl<H: LayoutHost + ?Sized> Call<H> for MovePaneInput {
+    type Input = Self;
+    type Answer = LayoutResult;
+    const SPEC: CallSpec = layout(
+        MOVE_PANE_CAPABILITY_ID,
+        "Move a chart within the stack",
+        "Moves one context chart up or down the column beside the heatmap. The flow pane does not move: its column is the one thing every preset agrees on.",
+        REARRANGE_STALE,
+    );
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<LayoutResult, ControlError> {
+        let index = tab_index(app, input.target)?;
+        let (from, to) = (input.from.get() as usize, input.to.get() as usize);
+        tab_at(app, index)?;
+        let tab_id = app.tab_id_at(index);
+        // The one reposition path — the same call the window menu takes, which
+        // moves the slot bookkeeping and the drawing keys with the pane.
+        let changed = app.move_context_pane(tab_id, from, to);
+        result(app, index, changed)
     }
-    let changed = tab
-        .set_pane_bar_spec(pane, spec)
-        .map_err(ControlError::invalid_request)?;
-    result(app, index, changed)
+}
+
+impl<H: LayoutHost + ?Sized> Call<H> for ResizeInput {
+    type Input = Self;
+    type Answer = LayoutResult;
+    const SPEC: CallSpec = layout(
+        RESIZE_CAPABILITY_ID,
+        "Resize the context column",
+        "Sets the context column's share of the canvas, held inside the same floor a divider drag is held to.",
+        REARRANGE_STALE,
+    );
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<LayoutResult, ControlError> {
+        let index = tab_index(app, input.target)?;
+        let tab = tab_at(app, index)?;
+        // The descriptor promises a call cannot reach a width a hand could not,
+        // and that promise moved when the floor did: `clamp_pane_fraction` is a
+        // 0..1 sanity clamp now, and the width floor lives in the splitter, which
+        // a stored fraction never passes through. Left as it was, `fraction: 0.0`
+        // stored a zero the canvas did not draw — and the trader's next divider
+        // nudge, computing from that zero, collapsed the column instead of
+        // widening it.
+        //
+        // A width the trader could not drag to is refused rather than clamped: a
+        // caller that asked for a fifth of a pane meant something, and silently
+        // giving them a different width is how a client and a canvas come to
+        // disagree about what is on screen.
+        let asked = canvas_layout::clamp_pane_fraction(input.fraction as f32);
+        let floor = canvas_layout::MIN_PANE_WIDTH_PX;
+        let canvas = tab.last_canvas_width();
+        if canvas > 0.0 {
+            let wanted_px = asked * canvas;
+            if wanted_px < floor || canvas - wanted_px < floor {
+                return Err(ControlError::invalid_request(format!(
+                    "a share of {asked} leaves a pane under the {floor}px floor on this                  {canvas}px canvas; collapse the column instead of squeezing it away"
+                )));
+            }
+        }
+        let changed = tab.set_split_fraction(asked);
+        result(app, index, changed)
+    }
+}
+
+/// The four folds, which share [`TabTarget`]: the context column
+/// (`FLOW = false`) or the flow pane, collapsed or expanded.
+pub struct Fold<const FLOW: bool, const COLLAPSED: bool>;
+
+/// [`Fold`]'s specs, by `FLOW` then `COLLAPSED`.
+const FOLDS: [[CallSpec; 2]; 2] = [
+    [
+        layout(
+            EXPAND_CAPABILITY_ID,
+            "Expand the context column",
+            "Brings the context charts back at the width they had before they were collapsed.",
+            REARRANGE_STALE,
+        ),
+        layout(
+            COLLAPSE_CAPABILITY_ID,
+            "Collapse the context column",
+            "Puts the context charts away, leaving the rail that brings them back. The width they had is kept, so expanding returns the layout the trader chose.",
+            REARRANGE_STALE,
+        ),
+    ],
+    [
+        layout(
+            FLOW_EXPAND_CAPABILITY_ID,
+            "Expand the flow chart",
+            "Restores the right flow chart at its previous width.",
+            REARRANGE_STALE,
+        ),
+        layout(
+            FLOW_COLLAPSE_CAPABILITY_ID,
+            "Collapse the flow chart",
+            "Folds the right flow chart to a draggable rail and preserves its width for reopening.",
+            REARRANGE_STALE,
+        ),
+    ],
+];
+
+impl<H: LayoutHost + ?Sized, const FLOW: bool, const COLLAPSED: bool> Call<H>
+    for Fold<FLOW, COLLAPSED>
+{
+    type Input = TabTarget;
+    type Answer = LayoutResult;
+    const SPEC: CallSpec = FOLDS[FLOW as usize][COLLAPSED as usize];
+
+    fn run<A: JournalAccess>(
+        input: TabTarget,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<LayoutResult, ControlError> {
+        let index = tab_index(app, input)?;
+        let tab = tab_at(app, index)?;
+        let changed = if FLOW {
+            if !tab.flow_has_rail() {
+                return Err(ControlError::invalid_request(
+                    "the flow pane has no right rail in this layout",
+                ));
+            }
+            tab.set_flow_collapsed(COLLAPSED)
+        } else {
+            // The canvas model's context fold: the menu's and the divider's
+            // beside a flow pane; with none, an expand opens every rail as a
+            // restore does.
+            tab.set_context_collapsed(COLLAPSED)
+        };
+        result(app, index, changed)
+    }
+}
+
+impl<H: LayoutHost + ?Sized> Call<H> for FocusInput {
+    type Input = Self;
+    type Answer = LayoutResult;
+    const SPEC: CallSpec = layout(
+        FOCUS_CAPABILITY_ID,
+        "Focus a chart",
+        "Moves focus to one pane: the chart the status bar speaks for, and the one an indicator or drawing command lands on.",
+        REARRANGE_STALE,
+    );
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<LayoutResult, ControlError> {
+        let index = tab_index(app, input.target)?;
+        let pane = input.pane.get() as usize;
+        let tab = tab_at(app, index)?;
+        if !tab.has_pane(pane) {
+            return Err(no_pane(pane));
+        }
+        let wanted = PaneSide::from_index(pane);
+        // A hidden pane cannot hold focus (`focused_side` would answer another),
+        // so saying yes to it would report a change that never happened.
+        if !tab.shows(wanted) {
+            return Err(ControlError::invalid_request(format!(
+                "the pane at address {pane} is not on screen: expand it before focusing it"
+            )));
+        }
+        let changed = tab.focus(wanted);
+        result(app, index, changed)
+    }
+}
+
+impl<H: LayoutHost + ?Sized> Call<H> for IntervalInput {
+    type Input = Self;
+    type Answer = LayoutResult;
+    const SPEC: CallSpec = layout(
+        INTERVAL_CAPABILITY_ID,
+        "Set a chart's timeframe",
+        "Sets one context chart's interval, the same value its own header selector writes.",
+        REARRANGE_STALE,
+    );
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<LayoutResult, ControlError> {
+        let asked = quantick_engine::bar_registry::BUILTIN_BARS
+            .find("time")
+            .expect("registered time definition")
+            .configure(input.interval_ms.into(), None)
+            .map_err(|_| {
+                ControlError::invalid_request(format!(
+                    "an interval of {} ms is outside the range a chart accepts",
+                    input.interval_ms
+                ))
+            })?;
+        let index = tab_index(app, input.target)?;
+        let pane = input.pane.get() as usize;
+        if pane == 0 {
+            return Err(ControlError::invalid_request(
+                "the flow pane's bars are set by its header's bars control or layout.pane.set_bar_spec, not by an interval"
+                    .to_owned(),
+            ));
+        }
+        let Some(bars) = tab_at(app, index)?.bars_mut(pane) else {
+            return Err(ControlError::invalid_request(format!(
+                "this tab has no context chart at address {pane}"
+            )));
+        };
+        let changed = bars.retained(BarKind::Time) != &asked;
+        bars.update(
+            quantick_engine::bar_selection::SelectionCommand::Replace(asked),
+            quantick_engine::bar_selection::BarInputAvailability::PRINTS,
+        )
+        .map_err(|error| ControlError::invalid_request(error.to_string()))?;
+        result(app, index, changed)
+    }
+}
+
+impl<H: LayoutHost + ?Sized> Call<H> for BarSpecInput {
+    type Input = Self;
+    type Answer = LayoutResult;
+    const SPEC: CallSpec = layout(
+        BAR_SPEC_CAPABILITY_ID,
+        "Set a chart's bar rule",
+        "Sets one pane's complete alternative-bar rule through the same recut path the toolbar and recording popover use.",
+        REARRANGE_STALE,
+    );
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<LayoutResult, ControlError> {
+        let spec = quantick_engine::bar_registry::BUILTIN_BARS
+            .parse(&input.spec)
+            .map_err(|error| ControlError::invalid_request(format!("invalid bar spec: {error}")))?;
+        let index = tab_index(app, input.target)?;
+        let pane = input.pane.get() as usize;
+        let tab = tab_at(app, index)?;
+        if !tab.has_pane(pane) {
+            return Err(no_pane(pane));
+        }
+        let changed = tab
+            .set_pane_bar_spec(pane, spec)
+            .map_err(ControlError::invalid_request)?;
+        result(app, index, changed)
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct ResizePairInput {
+    #[serde(flatten)]
+    pub target: TabTarget,
+    /// Stable pane IDs from workspace.summary, in upper/lower order.
+    pub upper_pane_id: WireU64,
+    pub lower_pane_id: WireU64,
+    /// Divider position in the whole context column, top=0 and bottom=1.
+    /// At most six decimal places. The applied position obeys both neighbor floors.
+    pub fraction: quantick_control::wire::CanonicalDecimal,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ResizePairResult {
+    pub tab_id: WireU64,
+    pub upper_pane_id: WireU64,
+    pub lower_pane_id: WireU64,
+    /// Applied divider position, including any floor clamp.
+    pub fraction: quantick_control::wire::CanonicalDecimal,
+    pub changed: bool,
+}
+
+/// The adjacent-charts call as the registry lists it.
+pub const RESIZE_PAIR: CallSpec = layout(
+    RESIZE_PAIR_CAPABILITY_ID,
+    "Resize adjacent context charts",
+    "Moves the divider between the named upper and lower context panes. Uses the same neighbor floors as a pointer drag, keeps other boundaries and column width unchanged, and returns the applied position. The current stack must have been drawn.",
+    Some(
+        "Stable pane IDs must still name adjacent visible charts; otherwise the request is refused before any height changes.",
+    ),
+);
+
+/// The scene reports the same splitter's current bounds after an uncertain call.
+pub const READBACK: Readback = Readback {
+    capability: RESIZE_PAIR_CAPABILITY_ID,
+    policy: IdempotencyPolicy::Optional,
+    read: SNAPSHOT_CAPABILITY_ID,
+    scope: Some(crate::wire::scene::CONTROLS_SCOPE_ID),
+    event: None,
+    field: "controls[].bounds",
+    applied_when: "the addressed context divider's bounds reflect the applied vertical position",
+    proven_by: &["every_reachable_optional_row_replays_a_dropped_answer_and_begins_once"],
+};
+
+pub const LAYOUT_TEST: &str = "a_dropped_layout_answer_is_replayed_and_the_layout_is_made_once";
+
+/// Version 2 of the layout calls answers through the gateway, exactly.
+pub const LAYOUT_V2_TEST: &str = "layout_v2_answers_with_the_exact_share_and_v1_is_still_there";
+
+/// A version-1 answer the wire refuses says the call may have acted.
+pub const LAYOUT_V1_REFUSAL_TEST: &str =
+    "a_v1_layout_answer_the_wire_refuses_says_the_call_may_have_acted";
+
+pub const LAYOUT_PROOF: &[&str] = &[EVERY_OPTIONAL_TEST, LAYOUT_V2_TEST];
+
+/// Collapse is also the call the v1 refusal test drives.
+pub const LAYOUT_COLLAPSE_PROOF: &[&str] =
+    &[EVERY_OPTIONAL_TEST, LAYOUT_V2_TEST, LAYOUT_V1_REFUSAL_TEST];
+
+/// The layout-tab calls have one version and are not called by the v2 test.
+pub const LAYOUT_TAB_PROOF: &[&str] = &[EVERY_OPTIONAL_TEST];
+pub const FLOW_COLLAPSE_PROOF: &[&str] = &[EVERY_OPTIONAL_TEST];
+
+/// `layout.pane.set_bar_spec` has a v2, which the every-optional-row test
+/// drives; the v2 test predates it and does not call it.
+pub const BAR_SPEC_PROOF: &[&str] = &[EVERY_OPTIONAL_TEST];
+/// How a client reconciles an interrupted call that rearranges the cockpit.
+///
+/// `retry_matrix` joins every family's rows into one table; a row belongs
+/// here, beside the capability it reconciles.
+pub const READBACKS: &[Readback] = &[
+    READBACK,
+    snapshot(
+        "layout.focus.set",
+        Optional,
+        workspace::SCOPE_ID,
+        "tabs[].panes[].focused",
+        "the pane at the address asked for is the focused one, per pane since two context charts share a side; the flag is reported for the active tab only, and a collapsed column reports the flow pane, so reconcile a background or collapsed tab once it is shown",
+        LAYOUT_PROOF,
+    ),
+    snapshot(
+        "layout.pane.collapse",
+        Optional,
+        workspace::SCOPE_ID,
+        "tabs[].context_collapsed",
+        "the tab's context column reads collapsed",
+        LAYOUT_COLLAPSE_PROOF,
+    ),
+    snapshot(
+        "layout.pane.expand",
+        Optional,
+        workspace::SCOPE_ID,
+        "tabs[].context_collapsed",
+        "the tab's context column no longer reads collapsed",
+        LAYOUT_PROOF,
+    ),
+    snapshot(
+        FLOW_COLLAPSE_CAPABILITY_ID,
+        Optional,
+        workspace::SCOPE_ID,
+        "tabs[].flow_collapsed",
+        "the tab's flow pane reads collapsed",
+        FLOW_COLLAPSE_PROOF,
+    ),
+    snapshot(
+        FLOW_EXPAND_CAPABILITY_ID,
+        Optional,
+        workspace::SCOPE_ID,
+        "tabs[].flow_collapsed",
+        "the tab's flow pane no longer reads collapsed",
+        FLOW_COLLAPSE_PROOF,
+    ),
+    snapshot(
+        "layout.pane.move",
+        Optional,
+        workspace::SCOPE_ID,
+        "tabs[].panes[].pane_id",
+        "the moved pane's `pane_id` is listed at the address asked for",
+        LAYOUT_PROOF,
+    ),
+    snapshot(
+        "layout.pane.resize",
+        Optional,
+        workspace::SCOPE_ID,
+        "tabs[].split_fraction",
+        "the tab's split is the share asked for",
+        LAYOUT_PROOF,
+    ),
+    snapshot(
+        "layout.pane.set_interval",
+        Optional,
+        chart::SCOPE_ID,
+        "panes[].bar_spec",
+        "the pane's bar spec is the interval asked for; it is the spec the bars were built with, which follows a new interval within two frames on the active tab and when a background tab is next shown, so read until it settles",
+        LAYOUT_PROOF,
+    ),
+    snapshot(
+        "layout.pane.set_bar_spec",
+        Optional,
+        chart::SCOPE_ID,
+        "panes[].bar_spec",
+        "the pane's bar spec is the rule asked for; it is the spec the bars were built with, which follows the call once the pane is re-cut, so read until it settles",
+        BAR_SPEC_PROOF,
+    ),
+    snapshot(
+        "layout.preset.apply",
+        Optional,
+        workspace::SCOPE_ID,
+        "tabs[].layout",
+        "the tab's layout is the preset asked for",
+        LAYOUT_PROOF,
+    ),
+    snapshot(
+        "layout.tab.create",
+        Optional,
+        workspace::SCOPE_ID,
+        "layouts[].name",
+        "one more layout than the pre-call reading listed",
+        &[LAYOUT_TEST, EVERY_OPTIONAL_TEST, UNKNOWN_OUTCOME_TEST],
+    ),
+    snapshot(
+        "layout.tab.rename",
+        Optional,
+        workspace::SCOPE_ID,
+        "layouts[].name",
+        "the layout carries the name asked for",
+        LAYOUT_TAB_PROOF,
+    ),
+    snapshot(
+        "layout.tab.switch",
+        Optional,
+        workspace::SCOPE_ID,
+        "tabs[].panes[].layout_id",
+        "the pane the call named (the active tab's focused pane unless `tab_id`/`pane` say otherwise) carries the layout asked for",
+        LAYOUT_TAB_PROOF,
+    ),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quantick_control_host::authority::COCKPIT_LAYOUT_PERMISSION_ID;
+
+    /// Resizing a context pair is a layout call: the cockpit scope alone
+    /// does not reach it.
+    #[test]
+    fn resizing_a_pair_needs_the_layout_scope() {
+        assert!(
+            RESIZE_PAIR
+                .spec
+                .permissions
+                .contains(&COCKPIT_LAYOUT_PERMISSION_ID)
+        );
+    }
 }

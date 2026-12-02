@@ -27,7 +27,7 @@ macro_rules! control_families {
             bubble_preset { wire: [catalog, readbacks], handlers: [pub bubble_preset], actions: [register_tick, register] }
             bubble_save { wire: [readbacks], handlers: [pub bubble_save], actions: [register] }
             bubble_scale { wire: [catalog, readbacks], handlers: [pub bubble_scale], actions: [register] }
-            canvas { wire: [catalog, readbacks], handlers: [pub canvas], actions: [register] }
+            canvas { wire: [handler_catalog_readbacks: canvas], handlers: [pub canvas], actions: [register] }
             chart { wire: [], handlers: [pub chart], actions: [] }
             chart_context { wire: [catalog], handlers: [pub chart_context], actions: [register] }
             chart_layer { wire: none, handlers: [pub chart_layer], actions: [] }
@@ -36,7 +36,7 @@ macro_rules! control_families {
             contract_roll { wire: [catalog], handlers: [pub contract_roll], actions: [register] }
             deal_recorder { wire: none, handlers: [pub deal_recorder], actions: [] }
             deal_recording { wire: [], handlers: [pub deal_recording], actions: [register] }
-            desk { wire: [catalog, readbacks], handlers: [pub desk], actions: [register] }
+            desk { wire: [handler_catalog_readbacks: desk], handlers: [pub desk], actions: [register] }
             drawing_autosave { wire: [catalog, readbacks], handlers: [pub drawing_autosave], actions: [register] }
             drawing_magnet { wire: [readbacks], handlers: [pub drawing_magnet], actions: [register] }
             drawing_position { wire: [readbacks], handlers: [pub drawing_position], actions: [register] }
@@ -57,12 +57,11 @@ macro_rules! control_families {
             launch_calls { wire: [], handlers: [], actions: [] }
             launch_values { wire: [], handlers: [], actions: [] }
             layers { wire: [readbacks], handlers: [pub layers], actions: [register] }
-            layout { wire: [readbacks], handlers: [pub layout], actions: [register] }
-            layout_v2 { wire: [], handlers: [], actions: [] }
+            layout { wire: [handler_readbacks: layout], handlers: [pub layout], actions: [register] }
             market_palette { wire: [catalog, readbacks], handlers: [pub market_palette], actions: [register] }
             market_switch { wire: none, handlers: [pub market_switch], actions: [] }
             market_tab { wire: none, handlers: [pub market_tab], actions: [] }
-            market_windows { wire: [catalog, readbacks], handlers: [pub market_windows], actions: [register] }
+            market_windows { wire: [handler_catalog_readbacks: market_windows], handlers: [pub market_windows], actions: [register] }
             native_indicator { wire: [catalog, readbacks], handlers: [pub native_indicator], actions: [register] }
             native_window { wire: [catalog, readbacks], handlers: [pub native_window], actions: [register] }
             notify { wire: [readbacks], handlers: [pub notify], actions: [register] }
