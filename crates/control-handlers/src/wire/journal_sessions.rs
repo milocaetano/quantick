@@ -307,9 +307,5 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
             "session-journal-result-v1.schema.json",
             schema::<JournalSessionsResult>(),
         ),
-        (
-            "session-journal-delete-input-v1.schema.json",
-            schema::<JournalDeleteInput>(),
-        ),
     ]
 }

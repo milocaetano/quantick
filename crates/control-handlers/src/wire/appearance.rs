@@ -76,18 +76,8 @@ pub const READBACKS: &[Readback] = &[snapshot(
 
 /// Published wire documents, owned beside their shapes.
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
-    vec![
-        (
-            "appearance-apply-input-v1.schema.json",
-            generated_schema::<ApplyInput>(),
-        ),
-        (
-            "appearance-apply-result-v1.schema.json",
-            generated_schema::<ApplyResult>(),
-        ),
-        (
-            "observer-appearance-state-v1.schema.json",
-            generated_schema::<AppearanceSnapshot>(),
-        ),
-    ]
+    vec![(
+        "observer-appearance-state-v1.schema.json",
+        generated_schema::<AppearanceSnapshot>(),
+    )]
 }
