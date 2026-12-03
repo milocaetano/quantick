@@ -1150,6 +1150,7 @@ fn unshown<'a>(
     (lacked, other_settings)
 }
 
+mod pane_layouts_hook;
 #[cfg(test)]
 mod shared_tests;
 #[cfg(test)]

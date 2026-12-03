@@ -1,7 +1,7 @@
 use super::*;
+use crate::chart_settings::{ChartStyleHost, ChartStyleOwner};
 use crate::test_support::{FakeAccess, FakeWindow};
 use crate::wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
-use quantick_chart::style::ChartStyle;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_stores::{
     candle_presets::PresetError,
@@ -10,7 +10,6 @@ use quantick_stores::{
 
 struct Host {
     market: MarketSettingsStore,
-    style: ChartStyle,
 }
 impl Default for Host {
     fn default() -> Self {
@@ -20,14 +19,15 @@ impl Default for Host {
                 "unused.toml".into(),
                 false,
             ),
-            style: ChartStyle::default(),
         }
     }
 }
-impl ChartStylePort for Host {
-    fn chart_style(&self) -> &ChartStyle {
-        &self.style
+impl ChartStyleHost for Host {
+    fn style_owner(&mut self) -> Box<dyn ChartStyleOwner + '_> {
+        Box::new(self)
     }
+}
+impl ChartStyleOwner for &mut Host {
     fn apply_chart_settings(
         &mut self,
         _: ChartSettingsInput,

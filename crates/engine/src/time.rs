@@ -5,11 +5,12 @@
 use rust_decimal::Decimal;
 
 use crate::time_bucket::TimeBucketLaw;
-use crate::{Bar, BarBuilder, BarProgress, Trade};
+use crate::{Bar, BarBuilder, BarBuilderDiagnostics, BarProgress, Trade};
 
 /// Builds time bars: one bar per `interval_ms` interval that contains trades.
 /// Feed trades in non-decreasing timestamp order; a bar closes when a later interval's trade
-/// arrives. Empty intervals are skipped (see the module docs).
+/// arrives. Empty intervals are skipped (see the module docs). A trade stamped before the forming
+/// bucket is a late print: it joins the forming bar and is counted, never opens a bar back in time.
 #[derive(Debug, Clone)]
 pub struct TimeBarBuilder {
     interval_ms: i64,
@@ -19,6 +20,7 @@ pub struct TimeBarBuilder {
     /// Where the forming bucket ends, exclusive: a trade before it joins on one comparison.
     bucket_end: i64,
     current: Option<Bar>,
+    late_prints: u64,
 }
 
 impl TimeBarBuilder {
@@ -39,6 +41,7 @@ impl TimeBarBuilder {
             bucket_start: 0,
             bucket_end: 0,
             current: None,
+            late_prints: 0,
         }
     }
 
@@ -57,6 +60,17 @@ impl BarBuilder for TimeBarBuilder {
             && (self.bucket_start..self.bucket_end).contains(&time)
         {
             bar.extend(trade);
+            return None;
+        }
+        // A late print keeps its volume and extremes in the forming bar, but the bar's close and
+        // stamps stay those of the latest trade inside its bucket.
+        if let Some(bar) = &mut self.current
+            && time < self.bucket_start
+        {
+            let (close, close_time) = (bar.close, bar.close_time);
+            bar.extend(trade);
+            (bar.close, bar.close_time) = (close, close_time);
+            self.late_prints = self.late_prints.saturating_add(1);
             return None;
         }
         // The first trade, or one in another interval: open a fresh bar and close the forming one.
@@ -91,6 +105,13 @@ impl BarBuilder for TimeBarBuilder {
 
     fn closes_at_ms(&self) -> Option<i64> {
         self.current.as_ref().map(|_| self.bucket_end)
+    }
+
+    fn diagnostics(&self) -> BarBuilderDiagnostics {
+        BarBuilderDiagnostics {
+            late_prints: self.late_prints,
+            ..BarBuilderDiagnostics::default()
+        }
     }
 }
 

@@ -6,7 +6,6 @@
 use eframe::egui;
 use quantick_appearance::panel_chrome::BLOCK_GAP_PX;
 use quantick_chart::pane_header::HeaderControl;
-use quantick_control_handlers::orderflow_settings::PanelSeat;
 use quantick_workspace::orderflow_panel::{PANEL_MAX_WIDTH_PX, PANEL_MIN_WIDTH_PX, PanelControl};
 
 use crate::pane_header::{PaintedControls, record};
@@ -164,22 +163,4 @@ fn section_block(
         seen.unwrap_or(egui::Rect::NOTHING),
     ));
     (header.clicked(), body.unwrap_or(false))
-}
-
-/// What the panel's named calls work on: the tab's panel beside the window's
-/// folds, and whether the theme offers the lights.
-pub(crate) fn panel_seat<'a>(
-    tab: &'a mut Tab,
-    folds: &'a mut AssetFolds,
-    lights_offered: bool,
-) -> PanelSeat<'a> {
-    let flow_shown = flow_pane_shown(tab);
-    let view = tab.flow_pane.orderflow.as_mut();
-    PanelSeat {
-        panel: &mut view.expect("the flow pane keeps a tape").settings_panel,
-        folds,
-        asset: &tab.symbol,
-        flow_shown,
-        lights_offered,
-    }
 }

@@ -56,6 +56,7 @@
 
 pub mod bars;
 pub mod diagnostics;
+pub mod fills;
 pub mod report;
 pub mod run;
 pub mod script_orders;
@@ -63,6 +64,7 @@ pub mod strategies;
 pub mod strategy;
 
 pub use bars::BarSpec;
+pub use fills::{CostFlags, LimitFills};
 pub use report::{render_aggregate, render_run, render_session};
 pub use run::{
     Anomalies, Distribution, RunOutcome, SessionRun, run_session, run_session_with_costs,

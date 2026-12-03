@@ -5,10 +5,13 @@
 use std::time::Instant;
 
 use eframe::egui;
+use quantick_control::{error::ControlError, wire::WireU64};
 use quantick_control_handlers::annotate::{
     AnnotateOwner, AnnotatedPane, PaneSide as AnnotatedSide, annotated_side, pane_side,
 };
 use quantick_control_handlers::desk::{DeskAct, DeskOwner};
+use quantick_control_handlers::orderflow_settings::{OrderflowSettingsOwner, PanelSeat};
+use quantick_control_handlers::tab_index;
 use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::WorkspaceBookStore;
@@ -88,6 +91,21 @@ impl<'a> WorkspaceCalls<'a> {
     pub(crate) fn layout(&mut self) -> LayoutAdapter<'_> {
         let runtime = self.runtime.bound_mut(&self.presentation.binding);
         layout_adapter!(runtime, self.surfaces)
+    }
+
+    fn layer_wiring(&mut self) -> super::chart_layers_wiring::LayerWiring<'_> {
+        let settings = &mut self.surfaces.chart_settings.model_state;
+        super::chart_layers_wiring::LayerWiring::of(self.runtime, settings)
+    }
+
+    /// The refusal a call gets when the pane it names is not on the tab it names.
+    fn require_pane(&self, tab: u64, pane: u64) -> Result<(), ControlError> {
+        let index = tab_index(self, Some(WireU64::new(tab)))?;
+        let tab = self.runtime.tabs.get(index);
+        let named = tab.is_some_and(|tab| tab.panes().any(|(held, _)| held.id == pane));
+        named.then_some(()).ok_or_else(|| {
+            ControlError::invalid_request("the call names an unknown pane on the requested tab")
+        })
     }
 
     fn save_adapter(&mut self) -> super::workspace_save_adapter::WorkspaceSaveAdapter<'_> {
@@ -330,6 +348,72 @@ impl<'a> From<WorkspaceCalls<'a>> for &'a mut dyn quantick_drawings::PresetHost 
 impl quantick_control_handlers::drawing_magnet::RailMagnetPort for WorkspaceCalls<'_> {
     fn switch_rail_magnet(&mut self, on: bool) -> bool {
         self.surfaces.toolrail.model_state.switch_rail_magnet(on)
+    }
+}
+
+/// The order-flow panel's calls resolve the tab among the workspace's own and
+/// read the lights from its theme.
+impl OrderflowSettingsOwner for WorkspaceCalls<'_> {
+    fn panel_seat(&mut self, tab: u64) -> Result<PanelSeat<'_>, ControlError> {
+        let index = tab_index(&*self, Some(WireU64::new(tab)))?;
+        let lights_offered = self.runtime.theme().has_lit_flow();
+        let (tab, folds) = (self.runtime.tabs.with_panel_folds(index))
+            .ok_or_else(|| ControlError::invalid_request("the tab closed while the call ran"))?;
+        let flow_shown = crate::orderflow_panel::flow_pane_shown(tab);
+        let view = tab.flow_pane.orderflow.as_mut();
+        Ok(PanelSeat {
+            panel: &mut view.expect("the flow pane keeps a tape").settings_panel,
+            folds,
+            asset: &tab.symbol,
+            flow_shown,
+            lights_offered,
+        })
+    }
+}
+
+/// The chart look's calls: the settings window, the layer switches and the
+/// markets' price tags, on the tabs the workspace holds.
+impl quantick_control_handlers::chart_settings::ChartStyleOwner for WorkspaceCalls<'_> {
+    fn drawing_autosave(
+        &mut self,
+        tab: u64,
+        pane: u64,
+        on: Option<bool>,
+    ) -> Result<(bool, bool), ControlError> {
+        self.require_pane(tab, pane)?;
+        (self.layout().drawing_autosave(tab, pane, on))
+            .map_err(quantick_control_handlers::drawing_autosave::unavailable)
+    }
+    fn apply_chart_settings(
+        &mut self,
+        input: quantick_control_handlers::wire::chart_settings::ChartSettingsInput,
+    ) -> Result<
+        quantick_control_handlers::wire::chart_settings::ChartSettingsResult,
+        quantick_stores::candle_presets::PresetError,
+    > {
+        self.layer_wiring().chart_settings(input)
+    }
+    fn switch_chart_layer(&mut self, tab_id: u64, pane_id: u64, layer_id: &str, visible: bool) {
+        let Some(index) = self.runtime.tabs.position(tab_id) else {
+            return;
+        };
+        let tab = self.runtime.tabs.get(index);
+        let found = tab.and_then(|tab| tab.panes().find(|(pane, _)| pane.id == pane_id));
+        let layer =
+            found.and_then(|(pane, side)| Some((side, pane.layers.registry().resolve(layer_id)?)));
+        if let Some((side, layer)) = layer {
+            self.layer_wiring().set_visible(index, side, layer, visible);
+        }
+    }
+    fn set_price_tag_progress(
+        &mut self,
+        tab: u64,
+        pane: u64,
+        on: bool,
+    ) -> Result<bool, ControlError> {
+        self.require_pane(tab, pane)?;
+        let changed = self.layer_wiring().set_bar_progress(tab, on);
+        changed.ok_or_else(|| ControlError::invalid_request("the tab closed while the call ran"))
     }
 }
 

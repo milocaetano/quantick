@@ -5,7 +5,7 @@ use super::{FakePane, FakeTab, FakeWindow};
 use crate::addressed_pane::AddressedPanePort;
 use crate::chart::{ChartPaneEntry, ChartPaneSource, ChartPort, MissingPane, PaneFraming};
 use crate::chart_layer::LayerRead;
-use crate::chart_settings::ChartStylePort;
+use crate::chart_settings::{ChartStyleHost, ChartStyleOwner};
 use crate::wire::chart::{BarProvenanceContext, ViewportSnapshot};
 use crate::wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
 use crate::wire::layers::LayerSnapshot;
@@ -110,16 +110,19 @@ impl AddressedPanePort for FakeWindow {
     }
 }
 
-impl ChartStylePort for FakeWindow {
+impl ChartStyleHost for FakeWindow {
+    fn style_owner(&mut self) -> Box<dyn ChartStyleOwner + '_> {
+        Box::new(self)
+    }
+}
+
+impl ChartStyleOwner for &mut FakeWindow {
     fn apply_chart_settings(
         &mut self,
         input: ChartSettingsInput,
     ) -> Result<ChartSettingsResult, PresetError> {
         self.settings_asked.push(input);
         self.chart_settings.clone()
-    }
-    fn chart_style(&self) -> &ChartStyle {
-        &self.style
     }
     fn switch_chart_layer(&mut self, tab_id: u64, pane_id: u64, layer_id: &str, visible: bool) {
         let Ok(pane) = self.pane_mut(WireU64::new(tab_id), WireU64::new(pane_id)) else {
@@ -153,6 +156,9 @@ impl ChartStylePort for FakeWindow {
 }
 
 impl ChartPort for FakeWindow {
+    fn chart_style(&self) -> &ChartStyle {
+        &self.style
+    }
     fn price_tag_progress(&self, tab_id: u64) -> bool {
         !self.progress_off.contains(&tab_id)
     }
