@@ -59,6 +59,20 @@ impl<'a> WorkspaceCalls<'a> {
             harness: &mut self.chrome.harness,
         }
     }
+    /// The indicator owners reborrowed, for a call that keeps the lent calls.
+    pub(super) fn wiring(&mut self) -> super::indicator_wiring::IndicatorWiring<'_> {
+        super::indicator_wiring::IndicatorWiring {
+            runtime: &mut *self.runtime,
+            surfaces: &mut *self.surfaces,
+            #[cfg(any(feature = "scenario-harness", test))]
+            harness: &mut self.chrome.harness,
+        }
+    }
+    /// The chart-layer owner.
+    pub(crate) fn layers(self) -> super::chart_layers_wiring::LayerWiring<'a> {
+        let chart_settings = &mut self.surfaces.chart_settings.model_state;
+        super::chart_layers_wiring::LayerWiring::of(self.runtime, chart_settings)
+    }
     /// The bank of saved drawing defaults and named presets.
     pub(crate) fn drawing_presets(self) -> &'a mut crate::drawings::presets::PresetStore {
         &mut self.drawings.presets
@@ -125,6 +139,29 @@ impl<'a> WorkspaceCalls<'a> {
         let closed = asked.1.is_some();
         super::menu_bar::settle_strip(&mut self.surfaces.market_palette, self.runtime.tz, asked);
         closed
+    }
+}
+
+impl quantick_control_handlers::appearance::AppearanceRead for WorkspaceRuntime {
+    fn appearance_store(&self) -> &quantick_stores::appearance::AppearanceStore {
+        &self.appearance
+    }
+}
+
+/// `appearance.apply` stores the theme and publishes it to every painter.
+impl quantick_control_handlers::appearance::AppearancePort for WorkspaceCalls<'_> {
+    fn appearance_store(&self) -> &quantick_stores::appearance::AppearanceStore {
+        &self.runtime.appearance
+    }
+    fn appearance_store_mut(&mut self) -> &mut quantick_stores::appearance::AppearanceStore {
+        &mut self.runtime.appearance
+    }
+    fn publish_appearance(&mut self) {
+        super::frame::sync_appearance(
+            self.presentation.context.as_ref(),
+            self.runtime,
+            &mut self.drawings.presets,
+        );
     }
 }
 

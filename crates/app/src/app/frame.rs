@@ -13,7 +13,6 @@
 //! the window's own methods call them; stages over plain owners live in the
 //! child modules, which never see the window.
 
-use super::LayersPort;
 use super::control_host::ControlWindow;
 use super::drawing_controller::{DrawingAccess, DrawingReadAccess};
 #[cfg(test)]
@@ -354,7 +353,7 @@ impl QuantickApp {
             self.runtime.workspace.layouts(),
         );
         self.layout_adapter().apply_pending_indicator_state();
-        self.layer_wiring().maintain(ctx);
+        self.layers().maintain(ctx);
     }
 
     /// The drawing rail, then what it asked for. A star clicked this frame is
@@ -439,12 +438,12 @@ impl QuantickApp {
             self.apply_toolbar_action(action);
         }
         if let Some(style) = late.style {
-            let _ = self.layer_wiring().apply_editor_style(style);
+            let _ = self.layers().apply_editor_style(style);
         }
         // After the assignment, never before: the log line reports the
         // appearance that is now in force, and the revision it landed on.
         if let Some(request) = late.log_style_change {
-            self.layer_wiring().log_editor_style(request.applied_preset);
+            self.layers().log_editor_style(request.applied_preset);
         }
         // The audition goes through the one speaker every armed instance
         // shares, and reports a sound that could not be heard exactly as a
@@ -472,7 +471,7 @@ impl QuantickApp {
             self.apply_palette_intent(request);
         }
         if let Some(change) = late.footprint {
-            self.layer_wiring().apply_footprint_change(change);
+            self.layers().apply_footprint_change(change);
         }
         late.undo_drawing
             .then(|| self.active_tab_mut().undo_drawing());
@@ -608,7 +607,7 @@ impl QuantickApp {
                 // The grid, the indicator state and the price tag's progress
                 // belong to the window or the market, not to the pane whose
                 // menu switched them.
-                self.layer_wiring().apply_actions();
+                self.layers().apply_actions();
                 let tab = &self.runtime.tabs[self.runtime.tabs.active_index()];
                 canvas::overlays(
                     &mut self.surfaces.feed_notice,
@@ -701,7 +700,9 @@ fn begin_dock_effects(
     }
     let bell = begun.as_ref().is_ok_and(|effects| effects.open_alerts);
     if bell {
-        _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(app);
+        _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(
+            &mut app.workspace_calls().bound(),
+        );
     }
     super::alerts_runtime::after_dock(&mut app.runtime, &mut app.surfaces, ctx);
     begun
