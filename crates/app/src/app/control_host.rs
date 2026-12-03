@@ -37,7 +37,7 @@ use quantick_workspace::market_list::{self as list, SwitchTarget};
 
 use crate::config::AppConfig;
 use crate::drawings::{self, DrawingTool, NewDrawing};
-use crate::pane::{ChartPane, PaneSide};
+use crate::pane::PaneSide;
 use crate::style::ChartStyle;
 use crate::tab::Tab;
 use crate::timezone::TzOffset;
@@ -394,16 +394,6 @@ impl<'a> TabsMut<'a> {
     /// The mutable twin of [`TabReads::tab_at`].
     pub(crate) fn tab_at_mut(self, index: usize) -> Option<&'a mut Tab> {
         self.tabs.get_mut(index)
-    }
-
-    /// One pane, by tab position and side — the mutable half of
-    /// [`TabReads::tabs`], for the actions that place objects.
-    pub(crate) fn pane_mut(
-        self,
-        tab_index: usize,
-        side: crate::pane::PaneSide,
-    ) -> &'a mut ChartPane {
-        self.tabs.runtime_mut(tab_index).pane_mut(side)
     }
 
     /// File what an action changed for each tab's asset now, so the next

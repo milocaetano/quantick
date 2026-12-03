@@ -1,42 +1,15 @@
-//! The window's adapter onto the annotate tier in
-//! `quantick_control_handlers::annotate`: which tabs and panes there are, the
-//! look a fresh object opens with, and each pane's series and marks. What a
+//! The pane's adapter onto the annotate tier in
+//! `quantick_control_handlers::annotate`: each pane's series and marks (the tabs are lent in
+//! `app/workspace_calls.rs`). What a
 //! call parses, resolves, places, refuses and answers is decided there.
 
+use quantick_control_handlers::annotate::AnnotatedPane;
 pub(crate) use quantick_control_handlers::annotate::annotated_side;
-use quantick_control_handlers::annotate::{
-    AnnotatePort, AnnotatedPane, PaneSide as AnnotatedSide, pane_side,
-};
 
 use crate::{
-    app::control_host::ControlPort,
-    drawings::{self, DrawingTool, Drawings, NewDrawing},
+    drawings::{self, Drawings},
     pane::ChartPane,
 };
-
-impl AnnotatePort for dyn ControlPort {
-    fn tab_count(&self) -> usize {
-        self.tab_reads().tabs().len()
-    }
-    fn drawing_side(&self, index: usize) -> AnnotatedSide {
-        annotated_side(self.tab_reads().tabs()[index].drawing_side())
-    }
-    fn time_pane_count(&self, index: usize) -> usize {
-        self.tab_reads().tabs()[index].time_panes.len()
-    }
-    fn sides(&self, index: usize) -> Vec<AnnotatedSide> {
-        self.tab_reads().tabs()[index]
-            .sides()
-            .map(annotated_side)
-            .collect()
-    }
-    fn new_drawing(&self, index: usize, side: AnnotatedSide, tool: DrawingTool) -> NewDrawing {
-        self.tab_reads().new_drawing(index, pane_side(side), tool)
-    }
-    fn pane_mut(&mut self, index: usize, side: AnnotatedSide) -> &mut dyn AnnotatedPane {
-        self.tabs_mut().pane_mut(index, pane_side(side))
-    }
-}
 
 impl AnnotatedPane for ChartPane {
     fn drawing_scope_ready(&self) -> bool {
@@ -80,13 +53,5 @@ impl AnnotatedPane for ChartPane {
     fn sweep_orphans(&mut self) {}
     fn band_refusal(&self, band: &drawings::DrawingBand) -> Option<&'static str> {
         ChartPane::band_refusal(self, band)
-    }
-}
-
-impl quantick_control_handlers::drawing_position::DrawingDefaultsPort
-    for dyn crate::app::control_host::ControlPort
-{
-    fn drawing_defaults(&mut self) -> &mut dyn quantick_drawings::PresetHost {
-        self.workspace_calls().drawing_presets()
     }
 }

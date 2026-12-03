@@ -133,7 +133,7 @@ impl TabDirectory for FakeWindow {
     }
 }
 
-impl AnnotatePort for FakeWindow {
+impl AnnotateOwner for FakeWindow {
     fn tab_count(&self) -> usize {
         1
     }
@@ -151,6 +151,12 @@ impl AnnotatePort for FakeWindow {
     }
     fn pane_mut(&mut self, _index: usize, _side: PaneSide) -> &mut dyn AnnotatedPane {
         &mut self.flow
+    }
+}
+
+impl AnnotateHost for FakeWindow {
+    fn annotate(&mut self) -> Box<dyn AnnotateOwner + '_> {
+        Box::new(self)
     }
 }
 
