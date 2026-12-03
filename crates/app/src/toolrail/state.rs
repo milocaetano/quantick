@@ -153,7 +153,7 @@ impl ToolRailExt for ToolRail {
             })
         });
         if let Some(tool) = armed {
-            self.arm(tool);
+            self.update(Intent::Pick(tool));
         }
     }
     #[cfg(test)]

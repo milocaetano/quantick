@@ -170,6 +170,7 @@ The three exclusion classes are closed:
 | `toolrail.dock.set` | Park the drawing rail on the left, top or bottom edge | window menu, Panels, and dragging the rail grip | — | `pending_capability` — no capability opens or closes this surface; an operator can read what is on screen and not change it. Tracked in issue 401 |
 | `toolrail.visible.toggle` | Show or hide the drawing rail | window menu | — | `pending_capability` — no capability opens or closes this surface; an operator can read what is on screen and not change it. Tracked in issue 401 |
 | `toolrail.magnet.toggle` | Snap drawing anchors to the candle's open, high, low or close | tool rail magnet button; the rail's More menu on its narrowest stage | `annotate.magnet.set` | — |
+| `toolrail.favorites.popup` | Pick a starred drawing tool from the popup Ctrl opens beside the pointer | hold Ctrl alone over the chart | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
 | `tool.crosshair` | Arm the crosshair | tool rail | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
 | `tool.pointer` | Arm the pointer — pan, zoom, select and move | tool rail, Escape | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
 | `tool.anchored-vwap` | Arm the anchored VWAP | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
@@ -354,6 +355,7 @@ declares nothing here is a guard failure.
 | `trade.ticket.strategy.select` | the Trading panel strategy selector |
 | `feed.connection_state` | a readout painted from one state, with no control of its own |
 | `toolrail.magnet.toggle` | the rail's magnet button and its More menu entry are widgets, not registry entries |
+| `toolrail.favorites.popup` | the Ctrl popup is a widget over the rail's favorites, not a registry entry |
 | `drawing.text.properties` | the text properties widgets |
 | `drawing.text.repeat` | the text properties bar repeat button |
 | `drawing.remove` | the object context bar, the canvas right-click menu and the object manager rows, resolved per click |

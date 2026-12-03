@@ -44,6 +44,8 @@ fn the_tool_glyphs_are_the_icon_font_s() {
         (icons::ARROW_UP_RIGHT, phosphor::ARROW_UP_RIGHT),
         (icons::CHART_BAR_HORIZONTAL, phosphor::CHART_BAR_HORIZONTAL),
         (icons::CIRCLE, phosphor::CIRCLE),
+        (icons::CROSSHAIR, phosphor::CROSSHAIR),
+        (icons::CURSOR, phosphor::CURSOR),
         (icons::FLOW_ARROW, phosphor::FLOW_ARROW),
         (icons::LINE_SEGMENT, phosphor::LINE_SEGMENT),
         (icons::LINE_VERTICAL, phosphor::LINE_VERTICAL),

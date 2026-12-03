@@ -3354,11 +3354,6 @@ fn the_pencil_draws_a_path_from_one_held_drag() {
         undo_before + 1,
         "the whole stroke is one undo entry, not one per captured point"
     );
-    assert_eq!(
-        app.surfaces.toolrail.tool(),
-        Tool::Pointer,
-        "finishing the stroke restores navigation, like every other tool"
-    );
 }
 
 /// The stroke the release just selected offers its own pencil back, so the

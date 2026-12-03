@@ -8,7 +8,7 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 
-use crate::drawings::{DrawingTool, IconDots, IconLetter, IconStrokes};
+use crate::drawings::DrawingTool;
 use crate::theme;
 use crate::widgets::{IconButton, MarkerEdge, TOOLRAIL_ICON};
 use quantick_chart_interaction::scripted_hand::Area;
@@ -21,6 +21,7 @@ use quantick_chart_interaction::tool_rail::{
 };
 
 mod band;
+mod favorites_popup;
 mod flyout;
 mod state;
 pub(crate) use state::ToolRailExt;
@@ -85,43 +86,6 @@ const TOOLBOX_BUTTON_COUNT: usize = crate::drawings::DRAWING_TOOLS.len() + 4;
 
 pub use quantick_ui_model::tool_rail::Tool;
 use quantick_ui_model::tool_rail::{RailSlot, tool_slots};
-
-trait ToolIcon {
-    fn icon(self) -> &'static str;
-    fn icon_strokes(self) -> IconStrokes;
-    fn icon_dots(self) -> IconDots;
-    fn icon_letter(self) -> Option<IconLetter>;
-}
-impl ToolIcon for Tool {
-    fn icon(self) -> &'static str {
-        match self {
-            Self::Pointer => icons::CURSOR,
-            Self::Crosshair => icons::CROSSHAIR,
-            Self::Drawing(tool) => tool.icon(),
-        }
-    }
-
-    fn icon_strokes(self) -> IconStrokes {
-        match self {
-            Self::Pointer | Self::Crosshair => &[],
-            Self::Drawing(tool) => tool.icon_strokes(),
-        }
-    }
-
-    fn icon_dots(self) -> IconDots {
-        match self {
-            Self::Pointer | Self::Crosshair => &[],
-            Self::Drawing(tool) => tool.icon_dots(),
-        }
-    }
-
-    fn icon_letter(self) -> Option<IconLetter> {
-        match self {
-            Self::Pointer | Self::Crosshair => None,
-            Self::Drawing(tool) => tool.icon_letter(),
-        }
-    }
-}
 
 /// The button edge the active marker hugs: the one facing the window
 /// border this dock sits against.
@@ -195,6 +159,9 @@ pub(crate) struct View {
     #[cfg(test)]
     band_rect: Option<egui::Rect>,
     flyout_anchor: Option<egui::Rect>,
+    /// The open Ctrl popup's fixed anchor, and its rect (a press inside picks).
+    popup_anchor: Option<egui::Pos2>,
+    popup_rect: Option<egui::Rect>,
 }
 impl Default for View {
     fn default() -> Self {
@@ -202,6 +169,8 @@ impl Default for View {
             last_stage: None,
             last_band: None,
             flyout_anchor: None,
+            popup_anchor: None,
+            popup_rect: None,
             band_offset: 0.0,
             band_target: None,
             #[cfg(test)]
@@ -269,6 +238,7 @@ impl RailPaint<'_, '_> {
         if let Some(target) = self.drag_preview {
             paint_drop_preview(ctx, target);
         }
+        self.draw_favorites_popup(ctx);
     }
 
     fn draw_contents(&mut self, ui: &mut egui::Ui) {
@@ -537,7 +507,7 @@ impl RailPaint<'_, '_> {
                     button = button.shortcut_text(shortcut);
                 }
                 if ui.add(button).clicked() {
-                    self.arm(tool);
+                    self.update(Intent::Pick(tool));
                     ui.close_menu();
                 }
             }
@@ -676,7 +646,7 @@ impl RailPaint<'_, '_> {
             *slot = Some((tool, response.rect));
         }
         if response.clicked() {
-            self.arm(tool);
+            self.update(Intent::Pick(tool));
         }
     }
 
@@ -809,9 +779,6 @@ impl std::ops::Deref for RailPaint<'_, '_> {
 impl RailPaint<'_, '_> {
     fn update(&mut self, intent: Intent) {
         self.session.update(intent);
-    }
-    fn arm(&mut self, tool: Tool) {
-        self.update(Intent::Arm(tool));
     }
     fn toggle_favorite(&mut self, tool: DrawingTool) {
         self.update(Intent::ToggleFavorite(tool));

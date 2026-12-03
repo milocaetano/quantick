@@ -477,6 +477,92 @@ fn the_pinned_button_arms_and_never_unstars() {
     );
 }
 
+/// The pinned pencil, clicked again while armed, is put down: the hand path
+/// reaches `Intent::Pick`, not the idempotent `Arm`.
+#[test]
+fn clicking_the_armed_pencil_again_puts_it_down() {
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 900.0));
+    let ctx = egui::Context::default();
+    let mut rail = ToolRail::new_rail();
+    let mut drawings = Drawings::default();
+    let pencil = DrawingTool::by_id("brush").expect("registered");
+    rail.toggle_favorite(pencil);
+    rail_frame_with(&mut rail, &mut drawings, &ctx, screen, Vec::new());
+    let pinned = rail
+        .view
+        .favorite_rects
+        .iter()
+        .find_map(|(tool, rect)| (*tool == pencil).then_some(*rect))
+        .expect("the favorites section rendered the pencil");
+    click_at(&mut rail, &mut drawings, &ctx, screen, pinned.center());
+    assert_eq!(rail.tool(), Tool::Drawing(pencil));
+    click_at(&mut rail, &mut drawings, &ctx, screen, pinned.center());
+    assert_eq!(rail.tool(), Tool::Pointer);
+}
+
+/// Ctrl held alone over the chart opens the favorites beside the pointer;
+/// a click on one arms it and the popup is gone on the next frame.
+#[test]
+fn holding_ctrl_offers_the_favorites_at_the_pointer() {
+    const CTRL: egui::Modifiers = egui::Modifiers {
+        ctrl: true,
+        command: true,
+        ..egui::Modifiers::NONE
+    };
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 900.0));
+    let ctx = egui::Context::default();
+    let mut rail = ToolRail::new_rail();
+    let mut drawings = Drawings::default();
+    let members = first_family();
+    rail.toggle_favorite(members[1]);
+    let pointer = egui::pos2(500.0, 400.0);
+    let mut frame = |rail: &mut ToolRail, time: f64, events: Vec<egui::Event>| {
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(time),
+            modifiers: CTRL,
+            events,
+            ..Default::default()
+        };
+        let mut manager_open = false;
+        let _ = ctx.run(input, |ctx| {
+            rail.draw(ctx, &mut drawings, &mut manager_open)
+        });
+    };
+    frame(&mut rail, 0.0, vec![egui::Event::PointerMoved(pointer)]);
+    assert!(rail.view.popup_rect.is_none(), "a brief Ctrl shows nothing");
+    frame(&mut rail, 0.3, Vec::new());
+    // egui sizes a new area invisibly on its first frame; the next one places it.
+    frame(&mut rail, 0.35, Vec::new());
+    // The popup paints after the rail, so its button is the last pin recorded.
+    let button = rail
+        .view
+        .favorite_rects
+        .iter()
+        .rev()
+        .find_map(|(tool, rect)| (*tool == members[1]).then_some(*rect))
+        .expect("the held Ctrl painted the favorite");
+    assert!(
+        button.min.x > pointer.x && button.min.y > pointer.y,
+        "beside the pointer"
+    );
+    let press = |pressed| egui::Event::PointerButton {
+        pos: button.center(),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: CTRL,
+    };
+    frame(
+        &mut rail,
+        0.4,
+        vec![egui::Event::PointerMoved(button.center()), press(true)],
+    );
+    frame(&mut rail, 0.5, vec![press(false)]);
+    assert_eq!(rail.tool(), Tool::Drawing(members[1]), "the click armed it");
+    frame(&mut rail, 0.6, Vec::new());
+    assert!(rail.view.popup_rect.is_none(), "the pick closed the popup");
+}
+
 /// The painted buttons are the scene's controls at every stage, so the
 /// stage table `painted_controls` owns in the model is what reaches pixels;
 /// only Minimal folds the global eye and lock into More, only a stage that

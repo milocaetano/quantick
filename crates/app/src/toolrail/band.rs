@@ -10,6 +10,7 @@ use crate::theme;
 use crate::widgets::{IconButton, TOOLRAIL_ICON};
 use eframe::egui;
 use egui_phosphor::regular as icons;
+use quantick_chart_interaction::tool_rail::{band_chevron_hint, band_reveal_offset};
 
 impl RailPaint<'_, '_> {
     /// The pinned section at the tool end of the rail: a separator, then one
@@ -27,12 +28,12 @@ impl RailPaint<'_, '_> {
             return;
         }
         self.draw_separator(ui, vertical);
-        self.draw_favorite_buttons(ui, range);
+        self.draw_pinned(ui, range);
     }
 
     /// The pinned buttons themselves, without the section separator — the
     /// band reuses this for favorites that spilled past the anchored head.
-    fn draw_favorite_buttons(&mut self, ui: &mut egui::Ui, range: std::ops::Range<usize>) {
+    pub(super) fn draw_pinned(&mut self, ui: &mut egui::Ui, range: std::ops::Range<usize>) {
         let palette = theme::get(ui.ctx());
         // Indexed so the loop never clones the list on the per-frame path;
         // `DrawingTool` is `Copy` and arming cannot reorder favorites.
@@ -63,7 +64,7 @@ impl RailPaint<'_, '_> {
             #[cfg(test)]
             self.view.favorite_rects.push((tool, response.rect));
             if response.clicked() {
-                self.arm(Tool::Drawing(tool));
+                self.update(Intent::Pick(Tool::Drawing(tool)));
             }
         }
     }
@@ -90,15 +91,11 @@ impl RailPaint<'_, '_> {
         // band stays wherever the trader put it.
         if self.reveal_armed {
             self.update(Intent::AcknowledgeReveal);
-            if let Some(index) = self.armed_band_index(slots, spilled) {
-                let span = TOOLRAIL_ICON.hit + TOOLBOX_ITEM_GAP_PX;
-                let visible = band_visible_items(viewport);
-                let first = (self.view.band_offset / span).round() as usize;
-                if index < first {
-                    self.view.band_target = Some(index as f32 * span);
-                } else if index >= first + visible {
-                    self.view.band_target = Some((index + 1 - visible) as f32 * span);
-                }
+            if let Some(target) = self
+                .armed_band_index(slots, spilled)
+                .and_then(|index| band_reveal_offset(index, self.view.band_offset, viewport))
+            {
+                self.view.band_target = Some(target);
             }
         }
         // A pending chevron click is resolved before anything is drawn, so
@@ -162,7 +159,7 @@ impl RailPaint<'_, '_> {
                         ui.spacing_mut().item_spacing =
                             egui::vec2(TOOLBOX_ITEM_GAP_PX, TOOLBOX_ITEM_GAP_PX);
                         let favorites = self.favorites.len();
-                        self.draw_favorite_buttons(ui, anchored..favorites);
+                        self.draw_pinned(ui, anchored..favorites);
                         for slot in slots {
                             match slot {
                                 RailSlot::Single(tool) => {
@@ -209,26 +206,6 @@ impl RailPaint<'_, '_> {
         if self.view.band_target.is_some() {
             ui.ctx().request_repaint();
         }
-    }
-
-    /// Where the armed tool sits among the band's items: the spilled
-    /// favorites first, then the tool slots in registry order. `None` when
-    /// nothing is armed, or when the armed tool is anchored outside the band
-    /// and therefore already on screen.
-    fn armed_band_index(&self, slots: &[RailSlot], spilled: usize) -> Option<usize> {
-        let armed = self.tool.drawing_tool()?;
-        let anchored = self.favorites.len() - spilled;
-        if let Some(offset) = self.favorites[anchored..]
-            .iter()
-            .position(|pinned| *pinned == armed)
-        {
-            return Some(offset);
-        }
-        let slot = slots.iter().position(|slot| match slot {
-            RailSlot::Single(tool) => *tool == armed,
-            RailSlot::Family { members, .. } => members.contains(&armed),
-        })?;
-        Some(spilled + slot)
     }
 
     /// One end of the band's navigation pair. Both ends keep their slot for
@@ -282,16 +259,8 @@ impl RailPaint<'_, '_> {
                 color,
             );
         }
-        // A dimmed control with no reason reads as a bug, so the dead end
-        // says which end it is rather than saying nothing.
-        let hint = match (vertical, leading, live) {
-            (true, true, true) => "Scroll tools up",
-            (true, false, true) => "Scroll tools down",
-            (false, true, true) => "Scroll tools left",
-            (false, false, true) => "Scroll tools right",
-            (_, true, false) => "Start of the tool list",
-            (_, false, false) => "End of the tool list",
-        };
-        live && response.on_hover_text(hint).clicked()
+        live && response
+            .on_hover_text(band_chevron_hint(vertical, leading, live))
+            .clicked()
     }
 }
