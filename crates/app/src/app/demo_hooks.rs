@@ -31,7 +31,6 @@ use crate::harness::{StrategyDemoMode, VenueHistoryDemo};
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::pane;
 
-#[cfg(any(feature = "control-harness", test))]
 #[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
 use super::workspace_calls::WorkspaceCalls;
 #[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
