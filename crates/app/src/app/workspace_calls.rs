@@ -1,6 +1,6 @@
 //! The desk, Settings, REC, workspace book and the layout, paper and route
 //! owners over the window fields they span, built by `workspace_calls!` and
-//! lent to the control plane through the `DeskHost` and `WorkspaceBookHost` doors.
+//! lent to the control plane through `WorkspaceLender` and each family's blanket host.
 
 use std::time::Instant;
 
@@ -25,6 +25,7 @@ pub(crate) struct WorkspaceCalls<'a> {
     pub(super) surfaces: &'a mut crate::surfaces::Surfaces,
     pub(super) health: &'a mut super::health::HealthCounters,
     pub(super) drawings: &'a mut super::drawing_controller::DrawingController,
+    pub(super) audio: &'a mut super::replay_and_history::AlertState,
 }
 
 /// The window's write lend, over the workspace it shows: each family that
@@ -39,6 +40,20 @@ impl quantick_control_handlers::lend::WorkspaceLender for super::ControlWindow {
 }
 
 impl<'a> WorkspaceCalls<'a> {
+    /// The same owners with the runtime bound to this window's view, as the
+    /// launch phase and the harness hooks take them.
+    pub(super) fn bound(mut self) -> Self {
+        self.runtime = self.runtime.bound_mut(&self.presentation.binding);
+        self
+    }
+    pub(super) fn into_wiring(self) -> super::indicator_wiring::IndicatorWiring<'a> {
+        super::indicator_wiring::IndicatorWiring {
+            runtime: self.runtime,
+            surfaces: self.surfaces,
+            #[cfg(any(feature = "scenario-harness", test))]
+            harness: &mut self.chrome.harness,
+        }
+    }
     /// The bank of saved drawing defaults and named presets.
     pub(crate) fn drawing_presets(self) -> &'a mut crate::drawings::presets::PresetStore {
         &mut self.drawings.presets
@@ -49,10 +64,6 @@ impl<'a> WorkspaceCalls<'a> {
         let runtime = self.runtime.bound_mut(&self.presentation.binding);
         let reach = &mut runtime.history.history_reach;
         super::control_host::TabsMut::new(&mut runtime.tabs, self.config, reach)
-    }
-    /// The tool rail's state, which owns the rail magnet.
-    pub(crate) fn tool_rail(self) -> &'a mut quantick_ui_model::tool_rail::State {
-        &mut self.surfaces.toolrail.model_state
     }
     pub(crate) fn layout(&mut self) -> LayoutAdapter<'_> {
         let runtime = self.runtime.bound_mut(&self.presentation.binding);
@@ -234,5 +245,11 @@ impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
     }
     fn maintain_workspaces(&mut self) {
         self.maintain();
+    }
+}
+
+impl quantick_control_handlers::drawing_magnet::RailMagnetPort for WorkspaceCalls<'_> {
+    fn switch_rail_magnet(&mut self, on: bool) -> bool {
+        self.surfaces.toolrail.model_state.switch_rail_magnet(on)
     }
 }

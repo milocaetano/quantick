@@ -5,6 +5,7 @@
 use quantick_control::error::{ControlError, codes};
 use quantick_control_host::{admission::known_error, wire::PaneSideDto};
 
+use crate::lend::WorkspaceLender;
 use crate::wire::native_indicator as wire;
 use crate::wire::script_editor::{EditorResult, NumericValue, ScriptDocument, ScriptEditorAction};
 use quantick_stores::indicator_picker::{Entry, Picker, Request};
@@ -15,6 +16,16 @@ use quantick_stores::indicator_state::SavedIndicator;
 pub trait IndicatorControlHost {
     /// The owner every indicator and script call lands on.
     fn indicators(&mut self) -> Box<dyn IndicatorOwner + '_>;
+}
+
+/// Every window that lends its calls lends its indicator owner.
+impl<H: WorkspaceLender + ?Sized> IndicatorControlHost for H
+where
+    for<'a> H::Calls<'a>: Into<Box<dyn IndicatorOwner + 'a>>,
+{
+    fn indicators(&mut self) -> Box<dyn IndicatorOwner + '_> {
+        self.calls().into()
+    }
 }
 
 /// Every port the indicator owner serves, as one object the window lends.

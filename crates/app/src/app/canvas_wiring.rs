@@ -1,5 +1,5 @@
 //! Paint and input for the canvas; decisions are made by its lent owners.
-use super::QuantickApp;
+use super::{GatewayPort as _, QuantickApp};
 use eframe::egui;
 use quantick_control_handlers::canvas::{self, CanvasAct, CanvasHost};
 use quantick_workspace::canvas::{WidgetSpec, add_menu, slot_seat};
@@ -65,7 +65,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
         .collect();
     acts.extend(dropped.map(|(slot, outcome)| canvas::drop_act(slot, outcome, origin, monitor)));
     for act in acts.into_iter().chain(hooked) {
-        if let Err(error) = app.act_on_canvas(act) {
+        if let Err(error) = app.as_window().act_on_canvas(act) {
             tracing::warn!(error = %error.message, "the floating chart's act was refused");
         }
     }
@@ -125,7 +125,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
             },
         );
     }
-    if let Some(error) = act.and_then(|act| app.act_on_canvas(act).err()) {
+    if let Some(error) = act.and_then(|act| app.as_window().act_on_canvas(act).err()) {
         tracing::warn!(error = %error.message, "the chart menu's act was refused");
     }
 }
@@ -148,7 +148,7 @@ pub(super) fn add_from_menu(app: &mut QuantickApp, ctx: &egui::Context) {
         },
         |_, session| crate::add_widget::hang(ctx, &rows, &mut app.chrome.add_menu, session),
     );
-    if let Some(Err(error)) = picked.map(|act| app.act_on_canvas(act)) {
+    if let Some(Err(error)) = picked.map(|act| app.as_window().act_on_canvas(act)) {
         tracing::warn!(error = %error.message, "the add menu's widget was refused");
     }
 }

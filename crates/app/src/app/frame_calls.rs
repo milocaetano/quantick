@@ -1,5 +1,5 @@
 //! Frame calls borrow their feature owners; the window only lends them.
-use super::{GatewayPort, QuantickApp, owners_desk::OwnersDesk};
+use super::{GatewayPort, QuantickApp};
 use quantick_workspace::market_list::PaletteIntent;
 
 type StatusOwners<'a> = (
@@ -8,7 +8,7 @@ type StatusOwners<'a> = (
     &'a crate::config::AppConfig,
 );
 
-pub(super) trait FrameCalls: GatewayPort + OwnersDesk {
+pub(super) trait FrameCalls: GatewayPort {
     fn status_owners(&self) -> StatusOwners<'_>;
 
     fn status_model(&self) -> crate::statusbar::StatusModel {
@@ -19,7 +19,11 @@ pub(super) trait FrameCalls: GatewayPort + OwnersDesk {
         self.workspace_calls().drain_sources();
     }
     fn service_indicator_requests(&mut self) {
-        let guides = self.owners().into_wiring().service_indicator_requests();
+        let guides = self
+            .workspace_calls()
+            .bound()
+            .into_wiring()
+            .service_indicator_requests();
         let id = crate::control::INDICATOR_GUIDE_CAPABILITY_ID;
         for input in guides {
             let _ = self.control_action(id, 1, crate::control::ActionOrigin::Human, input);

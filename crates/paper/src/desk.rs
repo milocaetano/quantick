@@ -449,6 +449,12 @@ impl Desk {
         frame: &ChartFrame,
         axis: Option<&dyn PriceAxis>,
     ) -> InputOutcome {
+        // A new press with a line still in the hand means that line's
+        // release never reached the desk: it is let go unsubmitted, so this
+        // press, on the chart or its chrome, never carries the old line.
+        if frame.primary_pressed {
+            self.gesture.drop_drag();
+        }
         // A press on the pane's chrome (the tape chip, the lane divider, a
         // floating control) is the chrome's: no ✕, aim, armed click or line
         // grab below starts there. A drag already in the hand keeps going.
@@ -457,11 +463,6 @@ impl Desk {
             ..*frame
         };
         let idle = self.gesture.drag == PaperDrag::None;
-        // A click is only a click from the line grab below; any other press
-        // starts with no press to measure travel from.
-        if frame.primary_pressed {
-            self.gesture.press_y = None;
-        }
         // An overlay control (a tag's ✕, a bracket handle) takes the press before
         // everything: the armed click must never eat the ✕, nor the line grab steal it.
         // The hit is geometric from this frame's axis; a rect cached from the last
@@ -475,6 +476,13 @@ impl Desk {
                 .control_at(account, pointer, frame.tag_band(), axis)
         {
             let command = self.press_control(control, axis.price_at(pointer.y));
+            // A handle puts its leg in the hand; a click on it whose release
+            // came in this same frame lets go here, setting the leg where a
+            // two-frame click on the handle would.
+            let command = match command {
+                None if frame.primary_released && self.gesture.active() => self.release(account),
+                command => command,
+            };
             return InputOutcome::claimed(command);
         }
 
@@ -521,18 +529,32 @@ impl Desk {
             self.gesture.drag = target;
             self.gesture.drag_price = Some(axis.price_at(pointer.y));
             self.gesture.press_y = Some(pointer.y);
-            return InputOutcome::claimed(None);
+            // A quick click brings its release in the press's own frame: it
+            // lets go here, or the line would stay in the hand with the
+            // button up and the next drag would carry it instead of grabbing.
+            let command = frame.primary_released.then(|| self.release(account));
+            return InputOutcome::claimed(command.flatten());
+        }
+        if idle {
+            return InputOutcome {
+                owned: false,
+                command: None,
+            };
         }
 
-        // Follow the pointer while dragging. A press that started on the
-        // entry line commits to one bracket leg on its first real pull:
-        // towards the profit side it creates the take profit, towards the
-        // losing side the stop — and a side whose leg already exists stays
-        // blocked (that leg's own line is its handle).
-        if frame.primary_down && !idle {
-            if let (Some(pointer), Some(axis)) = (frame.pointer, axis) {
-                self.follow(account, pointer, frame.chart, axis);
-            }
+        // Follow the pointer while dragging, and on the release frame too:
+        // egui reports the movement since the last frame only with the
+        // release, so a quick flick's whole pull arrives there. A press that
+        // started on the entry line commits to one bracket leg on its first
+        // real pull: towards the profit side it creates the take profit,
+        // towards the losing side the stop — and a side whose leg already
+        // exists stays blocked (that leg's own line is its handle).
+        if (frame.primary_down || frame.primary_released)
+            && let (Some(pointer), Some(axis)) = (frame.pointer, axis)
+        {
+            self.follow(account, pointer, frame.chart, axis);
+        }
+        if frame.primary_down {
             return InputOutcome::claimed(None);
         }
 
@@ -540,12 +562,16 @@ impl Desk {
         // snaps the line back and the toast explains why). Creating a leg
         // and repricing it are the same command — the bracket is replaced
         // wholesale either way.
-        if frame.primary_released && !idle {
+        if frame.primary_released {
             return InputOutcome::claimed(self.release(account));
         }
-
+        // A line is never held with the button up. Its release never reached
+        // the desk (the pane skipped those frames, the window lost the
+        // pointer), so nothing confirmed a price: it is let go unsubmitted
+        // rather than sent later at a price the market may have left.
+        self.gesture.drop_drag();
         InputOutcome {
-            owned: self.gesture.drag != PaperDrag::None,
+            owned: false,
             command: None,
         }
     }

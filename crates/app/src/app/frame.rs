@@ -16,8 +16,6 @@
 use super::LayersPort;
 use super::control_host::ControlWindow;
 use super::drawing_controller::{DrawingAccess, DrawingReadAccess};
-#[cfg(any(feature = "scenario-harness", feature = "drawing-harness", test))]
-use super::owners_desk::OwnersDesk as _;
 #[cfg(test)]
 use super::paper_wiring::panel_effects::paper_panel_steps;
 use super::paper_wiring::panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
@@ -257,7 +255,9 @@ impl QuantickApp {
                 }
             }),
             #[cfg(any(feature = "scenario-harness", feature = "drawing-harness", test))]
-            FrameStage::ScenarioHooks => super::demo_hooks::apply_scenario_hooks(self.owners()),
+            FrameStage::ScenarioHooks => {
+                super::demo_hooks::apply_scenario_hooks(self.workspace_calls().bound())
+            }
             #[cfg(any(feature = "scenario-harness", test))]
             FrameStage::WindowStartupHook => self.chrome.window_startup.apply(ctx),
             FrameStage::WindowHousekeeping => {
@@ -452,7 +452,7 @@ impl QuantickApp {
         if let Some(cue) = late.test_alert
             && let Some(note) = self.audio.play(&[cue])
         {
-            self.attention().show_toast(note);
+            self.as_window().attention().show_toast(note);
         }
         if let Some(request) = late.arm_strategy {
             let outcome = self

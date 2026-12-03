@@ -343,11 +343,12 @@ fn refused_remove_still_consumes_the_pending_answer() {
     let (time, flow) = (slot_of(&app, PaneKind::Time), slot_of(&app, PaneKind::Flow));
     press(&mut app, &ctx, &format!("pane_menu.{time}"));
     press(&mut app, &ctx, &format!("pane_menu.{time}.remove"));
-    app.act_on_canvas(CanvasAct::Remove {
-        slot: flow,
-        confirm: true,
-    })
-    .unwrap();
+    app.as_window()
+        .act_on_canvas(CanvasAct::Remove {
+            slot: flow,
+            confirm: true,
+        })
+        .unwrap();
     frames(&mut app, &ctx, 2);
     assert_eq!(pending(&mut app), Some(time));
     press(&mut app, &ctx, "remove_chart.remove");

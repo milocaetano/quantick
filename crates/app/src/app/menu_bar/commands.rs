@@ -116,6 +116,7 @@ impl MenuCall {
             + GatewayPort
             + AlertDefinitionsPort
             + PaperHost
+            + quantick_control_handlers::desk::DeskHost
             + OrderflowSettingsPort
             + ?Sized,
     {

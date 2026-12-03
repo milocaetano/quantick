@@ -1,12 +1,11 @@
 //! Binds the headless launch scenario to the window between restoration and its first frame.
 use super::GatewayPort;
-use super::owners_desk::OwnersDesk;
 #[cfg(any(feature = "drawing-harness", test))]
 use crate::toolrail::ToolRailExt as _;
 #[cfg(any(feature = "scenario-harness", test))]
 mod native;
 
-pub(super) fn apply_launch_phase<D: OwnersDesk + GatewayPort>(
+pub(super) fn apply_launch_phase<D: GatewayPort>(
     desk: &mut D,
     #[cfg(any(feature = "scenario-harness", test))] env: &crate::hooks::ScenarioInputs,
     #[cfg(any(feature = "control-harness", test))]
@@ -19,12 +18,12 @@ pub(super) fn apply_launch_phase<D: OwnersDesk + GatewayPort>(
     let scenario = quantick_ui_model::launch_scenario::Scenario(&lookup);
     #[cfg(any(feature = "control-harness", test))]
     {
-        let owners = desk.owners();
+        let owners = desk.workspace_calls().bound();
         (owners.control).apply_launch(control_launch, &mut owners.surfaces.access_panel);
     }
     #[cfg(any(feature = "drawing-harness", test))]
     {
-        let owners = desk.owners();
+        let owners = desk.workspace_calls().bound();
         if owners
             .surfaces
             .toolrail
@@ -35,27 +34,29 @@ pub(super) fn apply_launch_phase<D: OwnersDesk + GatewayPort>(
         }
     }
     #[cfg(any(feature = "scenario-harness", test))]
-    scenario.history(&mut desk.owners().runtime.history);
+    scenario.history(&mut desk.workspace_calls().bound().runtime.history);
     // Captured drawing scenarios apply here rather than on the first
     // drawn frame: the demo appliers run earlier in that frame and ask
     // whether the inspector is open, so a hook another hook depends on has
     // to be in place before any of them. They live with the fields they
     // set — see `surfaces::drawing_chrome::apply_launch_hooks`.
     #[cfg(any(feature = "quick-range-harness", feature = "drawing-harness", test))]
-    crate::surfaces::drawing_chrome::apply_launch_hooks(&mut desk.owners().surfaces.drawing_chrome);
+    crate::surfaces::drawing_chrome::apply_launch_hooks(
+        &mut desk.workspace_calls().bound().surfaces.drawing_chrome,
+    );
     #[cfg(any(feature = "scenario-harness", test))]
     {
-        let harness = &desk.owners().chrome.harness;
+        let harness = &desk.workspace_calls().bound().chrome.harness;
         let (footprint, width) = (harness.footprint(), harness.candle_width());
         scenario.before_seed(&mut native::Desk(desk), footprint, width);
     }
     // Put the active layout on the first tab's panes before any autostart
     // hook: the file is what the user actually had open.
-    desk.layouts().seed_new_panes();
+    desk.workspace_calls().bound().layout().seed_new_panes();
     #[cfg(any(feature = "scenario-harness", test))]
     {
         scenario.layout(&mut native::Desk(desk));
-        let owners = desk.owners();
+        let owners = desk.workspace_calls().bound();
         scenario.replay(
             &mut crate::surfaces::replay_browser::LaunchReplay(&mut owners.surfaces.replay_browser),
             &owners.runtime.active_tab().symbol,
@@ -65,7 +66,7 @@ pub(super) fn apply_launch_phase<D: OwnersDesk + GatewayPort>(
     // An env var is not a user edit: what the autostart hooks switched on
     // must not be written back as though the user had asked for it every
     // launch from now on. Same rule the indicator state follows.
-    let runtime = desk.owners().runtime;
+    let runtime = desk.workspace_calls().bound().runtime;
     let staged_layers = runtime
         .active_tab()
         .flow_pane
