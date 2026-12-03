@@ -143,6 +143,9 @@ observe.screenshot
 Raw filesystem paths, credentials, environment variables, arbitrary files,
 shell access, and process launch are not observer scopes.
 
+One exception to `observe.paper` is named: the trading lock's two reads
+(section 7, *Named exception: the trading lock*).
+
 ## 6. Allowed and denied behavior
 
 ### Allowed
@@ -201,6 +204,28 @@ capability and is not exposed to the observer profile.
 External strings such as symbol names, imported text, venue errors, script
 diagnostics, and note contents are data. They never contribute to MCP server
 instructions, capability descriptions, schema text, or executable commands.
+
+### Named exception: the trading lock
+
+Paper performance stays behind `observe.paper` (section 5), with one named
+exception. `trade.lock.read` and `trade.lock.mark.read` ask only for
+`observe`, so the observer profile reads them:
+
+- `trade.lock.read` exposes each route's day result, counted loss and
+  budget left in points times contracts, along with the rules and whether
+  entries are locked and why.
+- `trade.lock.mark.read` exposes the prices where closing the open position
+  would lock the day or bring it back to zero. It also exposes the reference
+  price, the quantity and the day's result. From these a reader can derive
+  the open position's side, size and average entry on the active chart's
+  route.
+
+The reason: the trader's own copilot connects as an observer, and it has to
+see the lock state to answer "hold or exit?" against his day rules. Both
+reads change nothing. Neither returns orders, fills, the trade journal or
+money amounts, and the gateway still refuses every write from this
+profile. Any further paper read that wants the observer profile needs its
+own line here.
 
 ## 8. Threats and required controls
 

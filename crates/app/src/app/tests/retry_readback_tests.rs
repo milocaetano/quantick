@@ -708,6 +708,12 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
             Moves,
             |_, _| json!({ "primary": "points_times_qty" }),
         ),
+        (
+            "session.lock_mark.set",
+            1,
+            Moves,
+            |_, _| json!({ "break_even": true }),
+        ),
         ("chart.tape_view.set", 1, Moves, |app, _| {
             // The call moves a native tape: give the flow pane one.
             let tape = app.active_tab_mut().tape_mut();

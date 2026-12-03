@@ -14,7 +14,8 @@ pub(in crate::pane) struct PaperPass<'a> {
     pub painter: &'a egui::Painter,
     pub rect: egui::Rect,
     pub tag_right: f32,
-    pub axis_x: f32,
+    /// The price axis; its left edge is where the gutter chips start.
+    pub gutter: egui::Rect,
     pub scale: PriceScale,
     pub reserved_chip_y: Option<f32>,
     pub pointer: Option<egui::Pos2>,
@@ -40,12 +41,23 @@ fn paper(p: &mut PaperPass<'_>) {
         p.painter,
         p.rect,
         p.tag_right,
-        p.axis_x,
+        p.gutter.left(),
         &p.scale,
         p.reserved_chip_y,
         pointer,
         p.takes_input,
     );
+    let frame = quantick_session::paper::MarkFrame {
+        chart: crate::drawings::px_rect(p.rect),
+        gutter: crate::drawings::px_rect(p.gutter),
+        scale: &p.scale,
+        pointer: p.painter.ctx().pointer_hover_pos().map(crate::drawings::px),
+        dark: crate::theme::get(p.painter.ctx()).resolved.dark,
+    };
+    let scene = p
+        .paper
+        .lock_mark_scene(&frame, &super::TextFonts(p.painter.ctx()));
+    super::paint_scene(p.painter, &scene);
     if p.hud_here {
         *p.hud_anchor = Some((p.rect, p.scale));
     }

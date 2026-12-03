@@ -1,0 +1,128 @@
+{
+  "$defs": {
+    "LockMarks": {
+      "description": "The marks one route's day puts on the price axis.",
+      "properties": {
+        "limit_points": {
+          "description": "The daily limit, in points times contracts.",
+          "type": "string"
+        },
+        "locked": {
+          "description": "The day is locked already: no lock price stands.",
+          "type": "boolean"
+        },
+        "position": {
+          "description": "`true` with a position open; `false` while flat, when the marks are\nwhat an entry of `quantity` at `reference` would face.",
+          "type": "boolean"
+        },
+        "quantity": {
+          "description": "The position's size, or the ticket's while flat.",
+          "type": "string"
+        },
+        "reference": {
+          "description": "The position's average entry, or the last price while flat.",
+          "type": "string"
+        },
+        "result_points": {
+          "description": "The day's result so far, in points times contracts.",
+          "type": "string"
+        },
+        "route": {
+          "description": "`sim`, `demo` or `real`.",
+          "type": "string"
+        },
+        "sides": {
+          "description": "The position's side, or a long then a short while flat.",
+          "items": {
+            "$ref": "#/$defs/SideMarks"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "route",
+        "position",
+        "reference",
+        "quantity",
+        "limit_points",
+        "result_points",
+        "locked",
+        "sides"
+      ],
+      "type": "object"
+    },
+    "MarkDisplay": {
+      "additionalProperties": false,
+      "description": "How the trader wants the marks drawn. Every choice ships off: the lock\nmark as a tick at the axis edge, no break-even mark.",
+      "properties": {
+        "break_even": {
+          "default": false,
+          "description": "Whether the break-even mark is shown at all.",
+          "type": "boolean"
+        },
+        "break_even_dashed": {
+          "default": false,
+          "description": "The break-even mark as a dashed line across the pane, not a tick.",
+          "type": "boolean"
+        },
+        "lock_dashed": {
+          "default": false,
+          "description": "The lock mark as a dashed line across the pane, not a tick.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "SideMarks": {
+      "description": "One side's two prices.",
+      "properties": {
+        "break_even": {
+          "description": "Where a close brings the day back to zero; `None` while flat on a\nday still at zero, where it would be the entry itself.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lock": {
+          "description": "Where a close locks the day; `None` once it is locked.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "long": {
+          "description": "A long (buy) position or entry; a short one otherwise.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "long"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The marks on the active chart and how they draw.",
+  "properties": {
+    "display": {
+      "$ref": "#/$defs/MarkDisplay",
+      "description": "How the trader wants the marks drawn, the same on every chart."
+    },
+    "marks": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LockMarks"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Where they stand on the active chart's route; absent while none\ndoes: no lock, the daily-loss rule off, or flat with no price or\nticket quantity yet, or flat on a locked day."
+    }
+  },
+  "required": [
+    "display"
+  ],
+  "title": "LockMarkView",
+  "type": "object"
+}

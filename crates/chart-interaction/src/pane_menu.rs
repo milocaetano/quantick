@@ -628,6 +628,9 @@ pub fn describe(model: &Model, facts: &Facts) -> Vec<Entry> {
     out
 }
 
+mod lock_mark;
+pub use lock_mark::{LockMarkFact, lock_mark_entries};
+
 #[cfg(test)]
 #[path = "pane_menu_tests.rs"]
 mod tests;

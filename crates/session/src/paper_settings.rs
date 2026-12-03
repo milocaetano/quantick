@@ -18,6 +18,7 @@ use quantick_paper::risk_sizing::{
     records_from_capital, settings_from_sidecar,
 };
 use quantick_paper::state::PaperState;
+use quantick_paper::trading_lock::MarkDisplay;
 use rust_decimal::Decimal;
 
 use super::TabPaper;
@@ -34,6 +35,8 @@ pub enum SharedChange {
     /// The named exit strategies, the ticket's selection and the wheel's
     /// per-instrument step.
     OrderStrategies,
+    /// How the trading lock's price-axis marks draw.
+    LockMark,
 }
 
 /// One shared setting as one tab holds it: what every tab is told, and what
@@ -56,6 +59,8 @@ pub enum SharedSettings {
         selected: Option<String>,
         steps: BTreeMap<String, Decimal>,
     },
+    /// How the trading lock's marks draw.
+    LockMark(MarkDisplay),
 }
 
 impl SharedSettings {
@@ -78,6 +83,7 @@ impl SharedSettings {
                     .map(|(symbol, step)| (symbol.clone(), step.normalize()))
                     .collect(),
             },
+            SharedChange::LockMark => Self::LockMark(account.lock_mark()),
         }
     }
 
@@ -105,6 +111,10 @@ impl SharedSettings {
                 let account: &mut PaperAccount = paper.account.borrow_mut();
                 account.set_order_strategies(strategies.clone(), selected.as_deref());
                 paper.set_ruler_steps(steps.clone());
+            }
+            Self::LockMark(display) => {
+                let account: &mut PaperAccount = paper.account.borrow_mut();
+                account.set_lock_mark(*display);
             }
         }
     }
@@ -147,6 +157,7 @@ impl SharedSettings {
                     .map(|(symbol, step)| (symbol.clone(), step.to_string()))
                     .collect();
             }
+            Self::LockMark(display) => state.lock_mark = Some(*display),
         }
     }
 }
@@ -154,7 +165,7 @@ impl SharedSettings {
 impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     /// Open with the ticket settings the sidecar remembers: cmd trading, the
     /// named ladders and the one the ticket was set to, the wheel's steps,
-    /// and the risk per trade with its capital unless a launch hook set the
+    /// how the trading lock's marks draw, and the risk per trade with its capital unless a launch hook set the
     /// risk for this run (an explicit one-run request outranks the store).
     ///
     /// A selection naming a strategy the file no longer carries selects
@@ -173,6 +184,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                 .collect(),
         );
         let account: &mut PaperAccount = self.account.borrow_mut();
+        account.set_lock_mark(state.lock_mark.unwrap_or_default());
         if !account.risk_from_hook() {
             account.set_risk_settings(settings_from_sidecar(
                 state.risk_per_trade_basis.as_deref(),

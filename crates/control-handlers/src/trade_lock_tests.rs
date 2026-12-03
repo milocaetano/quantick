@@ -1,7 +1,8 @@
-//! The read's wiring only: it docks read-only for an observer, answers the
-//! active desk's lock as the published result, and an entry the lock refuses
-//! comes back coded with its rule. What the lock decides is
-//! `quantick_paper::trading_lock`'s tests.
+//! The calls' wiring only: the reads dock read-only for an observer and
+//! answer the active desk's lock as the published result, an entry the lock
+//! refuses comes back coded with its rule, and the marks' display set docks
+//! in the cockpit tier and persists once per change. What the lock decides
+//! is `quantick_paper::trading_lock`'s tests.
 
 use quantick_control_host::actions::ActionRegistry;
 use quantick_engine::civil::CivilDate;
@@ -16,6 +17,13 @@ use crate::trade::{CAPABILITY_VERSION, PLACE_CAPABILITY_ID};
 /// A desk marked at 100 whose account answers to a lock that allows no
 /// position over 2 contracts; nothing can land on disk.
 fn locked_desk() -> DeskWindow {
+    let mut rules = LockRules::default();
+    rules.max_size.enabled = true;
+    desk_under(rules)
+}
+
+/// A desk marked at 100, its ticket set to 1, under a lock with `rules`.
+fn desk_under(rules: LockRules) -> DeskWindow {
     let dir =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/trade_lock_tests.rs/trades");
     let mut account = PaperAccount::with_trades_dir(dir);
@@ -27,12 +35,12 @@ fn locked_desk() -> DeskWindow {
         quantity: rust_decimal::Decimal::ONE,
         side: quantick_engine::Side::Buy,
     });
-    let mut rules = LockRules::default();
-    rules.max_size.enabled = true;
     let lock = LockHandle::new(TradingLock::new(rules, None));
     lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
     account.set_trading_lock(lock);
-    DeskWindow::new(account)
+    let mut window = DeskWindow::new(account);
+    window.desk.paper.desk.ticket.qty_text = "1".to_owned();
+    window
 }
 
 #[test]
@@ -95,5 +103,66 @@ fn a_window_without_a_lock_says_so() {
     assert_eq!(
         error.code.as_str(),
         quantick_control::error::codes::CAPABILITY_UNAVAILABLE
+    );
+}
+
+#[test]
+fn the_marks_read_for_an_observer_and_their_display_sets_in_the_cockpit_tier_once() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let read = registry
+        .lookup(MARK_READ_CAPABILITY_ID, CAPABILITY_VERSION)
+        .expect("docked with the trade calls");
+    let set = registry
+        .lookup(MARK_SET_CAPABILITY_ID, CAPABILITY_VERSION)
+        .expect("docked with the trade calls");
+    let permissions = |descriptor: &quantick_control::registry::CapabilityDescriptor| {
+        (descriptor.required_permissions.iter())
+            .map(|permission| permission.as_str().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert!(read.descriptor.read_only);
+    assert_eq!(
+        permissions(&read.descriptor),
+        ["observe"],
+        "an observer reads it"
+    );
+    assert!(!set.descriptor.read_only);
+    assert_eq!(
+        permissions(&set.descriptor),
+        ["cockpit"],
+        "a preference, not a trade"
+    );
+
+    let mut rules = LockRules::default();
+    rules.daily_loss.enabled = true;
+    rules.daily_loss.limit_points = rust_decimal::Decimal::from(40);
+    let mut window = desk_under(rules);
+    let agent = FakeWindow::assistant();
+    let mut access = FakeAccess::with_budget(0);
+    let answer = (read.handler)(&mut window, &mut access, &agent, &json!({})).expect("read");
+    read.output.validate(&answer).expect("the published result");
+    assert_eq!(answer["display"]["lock_dashed"], false);
+    assert_eq!(
+        answer["marks"]["position"], false,
+        "flat: the ticket's entry"
+    );
+    assert_eq!(answer["marks"]["sides"][0]["lock"], "60");
+    assert_eq!(answer["marks"]["sides"][1]["lock"], "140");
+
+    let ask = json!({ "lock_dashed": true, "break_even": true });
+    let answer = (set.handler)(&mut window, &mut access, &agent, &ask).expect("set");
+    set.output.validate(&answer).expect("the published result");
+    assert_eq!(answer["display"]["lock_dashed"], true);
+    assert_eq!(
+        answer["display"]["break_even_dashed"], false,
+        "left out, unchanged"
+    );
+    let again = (set.handler)(&mut window, &mut access, &agent, &ask).expect("a repeat");
+    assert_eq!(again, answer);
+    assert_eq!(
+        window.persisted,
+        [SharedChange::LockMark],
+        "persisted for every tab once; a repeat moves nothing"
     );
 }

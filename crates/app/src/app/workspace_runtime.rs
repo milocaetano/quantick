@@ -102,6 +102,10 @@ impl WorkspaceRuntime {
             trades += tab.link.live_trades - before;
         }
         self.alerts.end_frame();
+        let shared = self.tabs.iter_mut().find_map(|tab| tab.paper.take_shared());
+        if let Some(shared) = shared {
+            self.paper_settings().share(&shared);
+        }
         self.route(config).frame();
         if let Some(day) = self.lock.0.take_changed() {
             quantick_paper::trading_lock::store::save_day(&self.lock.1, &day);
