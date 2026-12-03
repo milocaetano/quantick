@@ -1,7 +1,7 @@
 //! The pane's adapter onto the annotate tier in
-//! `quantick_control_handlers::annotate`: each pane's series and marks (the tabs are lent in
-//! `app/workspace_calls.rs`). What a
-//! call parses, resolves, places, refuses and answers is decided there.
+//! `quantick_control_handlers::annotate`: each pane's series and marks (the
+//! tabs are lent in `app/workspace_calls.rs`). What a call parses, resolves,
+//! places, refuses and answers is decided there.
 
 use quantick_control_handlers::annotate::AnnotatedPane;
 pub(crate) use quantick_control_handlers::annotate::annotated_side;

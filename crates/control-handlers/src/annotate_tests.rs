@@ -121,7 +121,12 @@ impl FakeWindow {
     }
 }
 
-impl TabDirectory for FakeWindow {
+/// What the fake window lends for one call: its flow pane.
+struct Lent<'a> {
+    flow: &'a mut FakePane,
+}
+
+impl TabDirectory for Lent<'_> {
     fn active_tab_index(&self) -> usize {
         0
     }
@@ -133,7 +138,7 @@ impl TabDirectory for FakeWindow {
     }
 }
 
-impl AnnotateOwner for FakeWindow {
+impl AnnotateOwner for Lent<'_> {
     fn tab_count(&self) -> usize {
         1
     }
@@ -150,13 +155,15 @@ impl AnnotateOwner for FakeWindow {
         NewDrawing::explicit(tool.default_style(), tool.default_payload())
     }
     fn pane_mut(&mut self, _index: usize, _side: PaneSide) -> &mut dyn AnnotatedPane {
-        &mut self.flow
+        &mut *self.flow
     }
 }
 
 impl AnnotateHost for FakeWindow {
     fn annotate(&mut self) -> Box<dyn AnnotateOwner + '_> {
-        Box::new(self)
+        Box::new(Lent {
+            flow: &mut self.flow,
+        })
     }
 }
 
@@ -228,7 +235,7 @@ fn a_label_call_and_its_drawing_intent_give_the_same_mark_and_effect() {
             tool,
             points: vec![ChartPoint::at_time(1.5, 101.5, Some(2_000))],
             band: DrawingBand::Price,
-            opening: window.new_drawing(0, PaneSide::Flow, tool),
+            opening: window.annotate().new_drawing(0, PaneSide::Flow, tool),
             author: assistant_author(),
             name: Some("bid wall".to_owned()),
             text: Some("absorption".to_owned()),
@@ -279,11 +286,11 @@ fn horizontal_levels_and_their_intent_place_the_same_lines() {
     .expect("placed");
 
     let tool = DrawingTool::by_id(HORIZONTAL_LINE_TOOL_ID).expect("registered");
-    let line = |price| Placement {
+    let mut line = |price| Placement {
         tool,
         points: vec![ChartPoint::at_time(0.5, price, Some(1_000))],
         band: DrawingBand::Price,
-        opening: window.new_drawing(0, PaneSide::Flow, tool),
+        opening: window.annotate().new_drawing(0, PaneSide::Flow, tool),
         author: assistant_author(),
         name: None,
         text: None,
@@ -327,7 +334,7 @@ fn a_mark_drawn_by_hand_is_refused_and_stays() {
 fn a_draft_in_progress_refuses_before_anything_is_placed() {
     let mut window = FakeWindow::new();
     let tool = DrawingTool::by_id(TREND_LINE_TOOL_ID).expect("registered");
-    let opening = window.new_drawing(0, PaneSide::Flow, tool);
+    let opening = window.annotate().new_drawing(0, PaneSide::Flow, tool);
     let point = ChartPoint::at_time(0.5, 100.0, None);
     let band = quantick_drawings::DrawingBand::Price;
     assert!(
@@ -358,7 +365,7 @@ fn a_draft_in_progress_refuses_before_anything_is_placed() {
 fn a_levels_call_that_cannot_place_leaves_no_drawing_and_no_journal_entry() {
     let mut window = FakeWindow::new();
     let tool = DrawingTool::by_id(TREND_LINE_TOOL_ID).expect("registered");
-    let opening = window.new_drawing(0, PaneSide::Flow, tool);
+    let opening = window.annotate().new_drawing(0, PaneSide::Flow, tool);
     let point = ChartPoint::at_time(0.5, 100.0, None);
     let band = quantick_drawings::DrawingBand::Price;
     assert!(
