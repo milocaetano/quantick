@@ -1,0 +1,159 @@
+//! One route's day: the result, the losing run and what they lock.
+
+use quantick_engine::Side;
+use quantick_trading::ClosedTrade;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+
+use super::{LockRefusal, LockRule, LockRules, LossBasis, fmt};
+
+const MINUTE_MS: i64 = 60_000;
+
+/// One route's ledger for the day, fed only by closes the account journals.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RouteDay {
+    /// The day's result: every close's `pnl_points`, summed.
+    pub net_points: Decimal,
+    /// Every losing close's `pnl_points`, as a positive sum.
+    pub gross_loss_points: Decimal,
+    /// The best the result has been; zero before any gain.
+    pub best_points: Decimal,
+    /// Losing positions in a row since the last win or pause.
+    pub losing_streak: u32,
+    /// Entries pause until then, while a losing run's pause stands.
+    pub pause_until_ms: Option<i64>,
+    /// The daily loss sentence, once the limit was reached: entries stay
+    /// locked for the rest of the session date.
+    pub locked: Option<String>,
+    /// The position the last close belonged to, so a partial exit counts
+    /// with the rest of its position, not as a losing close of its own.
+    last: Option<PositionMark>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PositionMark {
+    opened_ms: i64,
+    long: bool,
+    pnl_points: Decimal,
+    /// Whether it stands in `losing_streak` now.
+    counted: bool,
+    /// A pause already answered its loss; its later partials start nothing.
+    spent: bool,
+}
+
+impl RouteDay {
+    /// Count one close under the day's `rules`, at `now_ms`.
+    pub(super) fn record(&mut self, rules: &LockRules, trade: &ClosedTrade, now_ms: i64) {
+        let pnl = trade.pnl_points;
+        self.net_points += pnl;
+        if pnl < Decimal::ZERO {
+            self.gross_loss_points -= pnl;
+        }
+        self.best_points = self.best_points.max(self.net_points);
+        self.count_streak(trade);
+        let pause = &rules.pause;
+        if pause.enabled && pause.after_losses > 0 && self.losing_streak >= pause.after_losses {
+            self.pause_until_ms = Some(now_ms + i64::from(pause.minutes) * MINUTE_MS);
+            self.losing_streak = 0;
+            if let Some(last) = &mut self.last {
+                last.counted = false;
+                last.spent = true;
+            }
+        }
+        let loss = &rules.daily_loss;
+        if loss.enabled && self.locked.is_none() {
+            let counted = self.loss_points(loss.basis);
+            if counted >= loss.limit_points {
+                self.locked = Some(loss_sentence(loss.basis, counted, loss.limit_points));
+            }
+        }
+    }
+
+    /// Fold the close into its position, and the position into the run.
+    fn count_streak(&mut self, trade: &ClosedTrade) {
+        let long = trade.side == Side::Buy;
+        let same = (self.last.as_ref())
+            .is_some_and(|last| last.opened_ms == trade.opened_ms && last.long == long);
+        if !same {
+            self.last = Some(PositionMark {
+                opened_ms: trade.opened_ms,
+                long,
+                pnl_points: Decimal::ZERO,
+                counted: false,
+                spent: false,
+            });
+        }
+        let Some(last) = &mut self.last else {
+            return;
+        };
+        if last.counted {
+            self.losing_streak = self.losing_streak.saturating_sub(1);
+        }
+        last.pnl_points += trade.pnl_points;
+        last.counted = last.pnl_points < Decimal::ZERO && !last.spent;
+        if last.counted {
+            self.losing_streak += 1;
+        } else if last.pnl_points >= Decimal::ZERO {
+            self.losing_streak = 0;
+        }
+    }
+
+    /// The day's loss as `basis` counts it, never negative.
+    #[must_use]
+    pub fn loss_points(&self, basis: LossBasis) -> Decimal {
+        match basis {
+            LossBasis::Net => (-self.net_points).max(Decimal::ZERO),
+            LossBasis::Gross => self.gross_loss_points,
+            LossBasis::Peak => self.best_points - self.net_points,
+        }
+    }
+
+    /// What stands against any entry now: the day's limit, then a pause.
+    pub(super) fn day_breach(&self, rules: &LockRules, now_ms: i64) -> Option<LockRefusal> {
+        if let Some(sentence) = &self.locked {
+            return Some(LockRefusal {
+                rule: LockRule::DailyLoss,
+                sentence: sentence.clone(),
+            });
+        }
+        let left_ms = self.pause_left_ms(now_ms)?;
+        let pause = &rules.pause;
+        let seconds = (left_ms + 999) / 1000;
+        Some(LockRefusal {
+            rule: LockRule::Pause,
+            sentence: format!(
+                "{} losing closes in a row: entries pause {} min, {}m {:02}s left",
+                pause.after_losses,
+                pause.minutes,
+                seconds / 60,
+                seconds % 60,
+            ),
+        })
+    }
+
+    /// How long the pause still stands, while it does.
+    #[must_use]
+    pub fn pause_left_ms(&self, now_ms: i64) -> Option<i64> {
+        self.pause_until_ms
+            .map(|until| until - now_ms)
+            .filter(|left| *left > 0)
+    }
+}
+
+/// The daily limit's sentence, e.g. `day loss -1240 passed your limit of
+/// -1200 pts`.
+fn loss_sentence(basis: LossBasis, loss: Decimal, limit: Decimal) -> String {
+    let what = match basis {
+        LossBasis::Net => "day loss",
+        LossBasis::Gross => "day gross loss",
+        LossBasis::Peak => "fall from the day's best",
+    };
+    let verb = if loss > limit { "passed" } else { "reached" };
+    format!(
+        "{what} -{} {verb} your limit of -{} pts - no entries until the next session",
+        fmt(loss),
+        fmt(limit),
+    )
+}

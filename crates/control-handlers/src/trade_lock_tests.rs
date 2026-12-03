@@ -1,0 +1,99 @@
+//! The read's wiring only: it docks read-only for an observer, answers the
+//! active desk's lock as the published result, and an entry the lock refuses
+//! comes back coded with its rule. What the lock decides is
+//! `quantick_paper::trading_lock`'s tests.
+
+use quantick_control_host::actions::ActionRegistry;
+use quantick_engine::civil::CivilDate;
+use quantick_paper::PaperAccount;
+use quantick_paper::trading_lock::{LockHandle, LockRules, TradingLock};
+use serde_json::json;
+
+use super::*;
+use crate::test_support::{DeskWindow, FakeAccess, FakeWindow};
+use crate::trade::{CAPABILITY_VERSION, PLACE_CAPABILITY_ID};
+
+/// A desk marked at 100 whose account answers to a lock that allows no
+/// position over 2 contracts; nothing can land on disk.
+fn locked_desk() -> DeskWindow {
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/trade_lock_tests.rs/trades");
+    let mut account = PaperAccount::with_trades_dir(dir);
+    account.set_symbol("LOCKX");
+    account.seed(&quantick_engine::Trade {
+        agg_id: 0,
+        timestamp_ms: 0,
+        price: rust_decimal::Decimal::from(100),
+        quantity: rust_decimal::Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    });
+    let mut rules = LockRules::default();
+    rules.max_size.enabled = true;
+    let lock = LockHandle::new(TradingLock::new(rules, None));
+    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    account.set_trading_lock(lock);
+    DeskWindow::new(account)
+}
+
+#[test]
+fn the_read_docks_for_an_observer_and_a_refusal_names_its_rule() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let read = registry
+        .lookup(READ_CAPABILITY_ID, CAPABILITY_VERSION)
+        .expect("docked with the trade calls");
+    assert!(read.descriptor.read_only);
+    let permissions: Vec<_> = (read.descriptor.required_permissions.iter())
+        .map(|permission| permission.as_str())
+        .collect();
+    assert_eq!(permissions, ["observe", "observe.paper"]);
+
+    let agent = FakeWindow::assistant();
+    let trader = FakeWindow::trader();
+    let mut access = FakeAccess::with_budget(0);
+    let mut window = locked_desk();
+    let answer = (read.handler)(&mut window, &mut access, &agent, &json!({})).expect("read");
+    read.output.validate(&answer).expect("the published result");
+    assert_eq!(answer["session_date"], "2026-12-03");
+    assert_eq!(answer["rules"]["max_size"]["enabled"], true);
+    assert_eq!(answer["routes"][0]["size_allowed_now"], "2");
+
+    let place = registry
+        .lookup(PLACE_CAPABILITY_ID, CAPABILITY_VERSION)
+        .unwrap();
+    let three = json!({ "side": "buy", "kind": "market", "quantity": "3" });
+    let refused = (place.handler)(&mut window, &mut access, &trader, &three).unwrap_err();
+    assert_eq!(
+        refused.code.as_str(),
+        quantick_control::error::codes::PERMISSION_DENIED
+    );
+    assert!(!refused.retryable, "the rule stands for the day");
+    assert_eq!(
+        refused.message,
+        "this order leaves 3 contracts open - over your limit of 2"
+    );
+    let details = refused.context.details.expect("the rule is named");
+    assert_eq!(details["trading_lock"], "max_size");
+}
+
+#[test]
+fn a_window_without_a_lock_says_so() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let read = registry
+        .lookup(READ_CAPABILITY_ID, CAPABILITY_VERSION)
+        .unwrap();
+    let mut window = DeskWindow::new(PaperAccount::with_trades_dir(std::path::PathBuf::new()));
+    let mut access = FakeAccess::with_budget(0);
+    let error = (read.handler)(
+        &mut window,
+        &mut access,
+        &FakeWindow::assistant(),
+        &json!({}),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.code.as_str(),
+        quantick_control::error::codes::CAPABILITY_UNAVAILABLE
+    );
+}

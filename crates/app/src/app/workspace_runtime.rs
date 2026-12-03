@@ -23,6 +23,8 @@ pub(crate) struct WorkspaceRuntime {
     pub(super) workspace: crate::workspace_store::WorkspaceStore,
     /// Where orders go: the simulator or the one broker account.
     pub(super) broker: quantick_paper::route::BrokerSession,
+    /// The trading lock every tab's account answers to, and its day's file.
+    lock: (quantick_paper::trading_lock::LockHandle, std::path::PathBuf),
 }
 
 impl WorkspaceRuntime {
@@ -77,6 +79,7 @@ impl WorkspaceRuntime {
                 trades_dir,
             ),
             broker: crate::paper_trading::account_route::session(config),
+            lock: crate::paper_state::open_trading_lock(),
         }
     }
 
@@ -85,7 +88,14 @@ impl WorkspaceRuntime {
         self.alerts.begin_frame();
         let active = self.tabs.active_id();
         let mut trades = 0_u64;
+        let now = crate::metrics::wall_clock_ms();
+        let (lock, date) = (
+            &self.lock.0,
+            quantick_engine::civil::CivilDate::from_ms(now, self.tz),
+        );
+        lock.tell(now, date);
         for (tab_id, tab) in self.tabs.iter_with_ids_mut() {
+            tab.paper.account_mut().set_trading_lock(lock.clone());
             let before = tab.link.live_trades;
             let policy = self.history.policy(self.tz, tab_id == active);
             tab.drain_frame_observed(tab_id, config, policy, &mut self.alerts);
@@ -93,6 +103,9 @@ impl WorkspaceRuntime {
         }
         self.alerts.end_frame();
         self.route(config).frame();
+        if let Some(day) = self.lock.0.take_changed() {
+            quantick_paper::trading_lock::store::save_day(&self.lock.1, &day);
+        }
         trades
     }
 

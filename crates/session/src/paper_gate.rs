@@ -111,26 +111,10 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         }
     }
 
-    /// Whether an order of `quantity` on `side` would open or grow exposure:
-    /// anything but the other side of the open position, at no more than
-    /// what is left of it once every order on that side already working or
-    /// in flight — `except` the one being judged — has filled. An unknown
-    /// size is treated as growing.
+    /// Whether an order of `quantity` on `side` would open or grow exposure;
+    /// the account's judgement (`PaperAccount::grows_exposure`).
     fn grows(&self, side: Side, quantity: Option<Decimal>, except: Option<OrderId>) -> bool {
-        let venue = self.core().venue();
-        let (Some(open), Some(quantity)) = (venue.position(), quantity) else {
-            return true;
-        };
-        let mut in_flight = Vec::new();
-        venue.in_flight_entries(&mut in_flight);
-        let in_flight = in_flight
-            .into_iter()
-            .filter_map(|id| venue.in_flight_entry(id));
-        let reducing: Decimal = (venue.working_orders().iter().chain(in_flight))
-            .filter(|order| order.side == side && Some(order.id) != except)
-            .map(|order| order.quantity)
-            .sum();
-        open.side == side || quantity + reducing > open.quantity
+        self.core().grows_exposure(side, quantity, except)
     }
 
     /// Whether the working order `id` would grow exposure if it filled.

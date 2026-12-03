@@ -17,6 +17,7 @@ pub mod report;
 pub mod risk_sizing;
 pub mod route;
 pub mod state;
+pub mod trading_lock;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_broker;

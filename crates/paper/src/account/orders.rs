@@ -26,6 +26,13 @@ impl PaperAccount {
         let Some((quantity, bracket)) = self.entry_size(side, price, ticket, env) else {
             return false;
         };
+        let warning = match self.lock_entry(side, quantity, price, &bracket) {
+            Ok(warning) => warning,
+            Err(refusal) => {
+                self.say_lock_refusal(&refusal);
+                return false;
+            }
+        };
         let command = match kind {
             EntryKind::Limit => Command::PlaceLimit {
                 side,
@@ -49,6 +56,7 @@ impl PaperAccount {
             .iter()
             .any(|event| matches!(event, VenueEvent::Placed(_)));
         self.handle_events(events);
+        self.say_lock_warning(warning);
         placed
     }
 
@@ -73,12 +81,12 @@ impl PaperAccount {
     }
 
     /// [`Self::reverse_position`] for a caller that branches on a refusal:
-    /// what the venue did (nothing while flat), or the risk lock's typed
-    /// answer with no acknowledgement posted.
+    /// what the venue did (nothing while flat), or the risk lock's or the
+    /// trading lock's typed answer with no acknowledgement posted.
     pub fn try_reverse_position(
         &mut self,
         bracket: Bracket,
-    ) -> Result<Vec<VenueEvent>, super::RiskRefusal> {
+    ) -> Result<Vec<VenueEvent>, super::EntryRefusal> {
         let (Some(position), Some((side, _))) =
             (self.venue.position().cloned(), self.reverse_aim())
         else {
@@ -86,13 +94,17 @@ impl PaperAccount {
         };
         let opening = OrderIntent::market(side, position.quantity).with_bracket(bracket);
         if let Some(refusal) = self.risk_refusal(&opening) {
-            return Err(refusal);
+            return Err(super::EntryRefusal::Risk(refusal));
         }
-        let events = self.venue.submit(
-            OrderIntent::market(side, position.quantity.saturating_add(position.quantity))
-                .with_bracket(bracket),
-        );
+        let whole = position.quantity.saturating_add(position.quantity);
+        let mark = self.venue.mark_price().unwrap_or_default();
+        let warning =
+            (self.lock_entry(side, whole, mark, &bracket)).map_err(super::EntryRefusal::Lock)?;
+        let events = self
+            .venue
+            .submit(OrderIntent::market(side, whole).with_bracket(bracket));
         self.handle_events(events.clone());
+        self.say_lock_warning(warning);
         Ok(events)
     }
 
@@ -112,19 +124,26 @@ impl PaperAccount {
     }
 
     /// [`Self::place_intent`] for a caller that branches on a refusal: the risk
-    /// lock's answer as a typed [`RiskRefusal`], no acknowledgement posted. A
-    /// refused order never reaches the venue, so retrying the same intent is safe.
+    /// lock's or the trading lock's answer as a typed [`super::EntryRefusal`],
+    /// no acknowledgement posted. A refused order never reaches the venue, so
+    /// retrying the same intent is safe.
     pub fn try_place_intent(
         &mut self,
         intent: OrderIntent,
-    ) -> Result<Vec<VenueEvent>, super::RiskRefusal> {
+    ) -> Result<Vec<VenueEvent>, super::EntryRefusal> {
         // The risk per trade is a ceiling on the account, not on the mouse: a named
         // call must hit the same lock the ticket enforces.
         if let Some(refusal) = self.risk_refusal(&intent) {
-            return Err(refusal);
+            return Err(super::EntryRefusal::Risk(refusal));
         }
+        let reference = (intent.price)
+            .or_else(|| self.venue.mark_price())
+            .unwrap_or_default();
+        let warning = (self.lock_entry(intent.side, intent.quantity, reference, &intent.bracket))
+            .map_err(super::EntryRefusal::Lock)?;
         let events = self.venue.submit(intent);
         self.handle_events(events.clone());
+        self.say_lock_warning(warning);
         Ok(events)
     }
 
@@ -142,10 +161,19 @@ impl PaperAccount {
         events
     }
 
-    /// Move one working order to `price`.
+    /// Move one working order to `price`; a working entry waits while the
+    /// trading lock stands, with nothing sent.
     pub fn amend_order_price(&mut self, id: OrderId, price: Decimal) -> Vec<VenueEvent> {
+        let warning = match self.lock_reprice(id) {
+            Ok(warning) => warning,
+            Err(refusal) => {
+                self.say_lock_refusal(&refusal);
+                return Vec::new();
+            }
+        };
         let events = self.venue.amend_price(id, price);
         self.handle_events(events.clone());
+        self.say_lock_warning(warning);
         events
     }
 
@@ -330,9 +358,48 @@ impl PaperAccount {
                 quantick_trading::RejectReason::Blocked(STRATEGIES_SIM_ONLY),
             )];
         }
+        let warning = match self.lock_strategy(&command) {
+            Ok(warning) => warning,
+            Err(_) => {
+                return vec![VenueEvent::Rejected(
+                    quantick_trading::RejectReason::Blocked(super::STRATEGY_ENTRY_LOCKED),
+                )];
+            }
+        };
         let events = self.dispatch(command);
         self.handle_events(events.clone());
+        self.say_lock_warning(warning);
         events
+    }
+
+    /// The lock's word on a strategy's command: its entries as any entry,
+    /// a reprice by the day's rules, anything else never waits. No toast
+    /// on a refusal — a strategy acts on every print, and the venue's
+    /// answer is its refusal.
+    fn lock_strategy(&self, command: &Command) -> super::lock::LockGate {
+        let mark = self.venue.mark_price().unwrap_or_default();
+        match command {
+            Command::PlaceMarket {
+                side,
+                quantity,
+                bracket,
+            } => self.lock_entry(*side, *quantity, mark, bracket),
+            Command::PlaceLimit {
+                side,
+                quantity,
+                price,
+                bracket,
+                ..
+            } => self.lock_entry(*side, *quantity, *price, bracket),
+            Command::PlaceStop {
+                side,
+                quantity,
+                trigger,
+                bracket,
+            } => self.lock_entry(*side, *quantity, *trigger, bracket),
+            Command::ModifyOrder { id, .. } => self.lock_reprice(*id),
+            _ => Ok(None),
+        }
     }
 }
 

@@ -23,6 +23,7 @@ use quantick_engine::civil::civil_utc;
 mod broker_log;
 mod capture_orders;
 mod journal;
+mod lock;
 mod orders;
 mod readout;
 mod risk;
@@ -31,6 +32,7 @@ mod venues;
 
 pub use capture_orders::{CaptureOrders, MAX_CAPTURE_RUNGS};
 pub use journal::{elide_path, export_csv};
+pub use lock::{EntryRefusal, STRATEGY_ENTRY_LOCKED};
 pub use orders::STRATEGIES_SIM_ONLY;
 pub use risk::{RiskEditor, RiskRefusal};
 pub use ticket_edit::{RiskEdit, RiskEditText};
@@ -251,6 +253,9 @@ pub struct PaperAccount {
     /// What this module asked its host to do. Drained by the ticket
     /// after every call; see [`AccountResponse`].
     outbox: AccountResponse,
+    /// The host's trading lock, judging entries and counting closes; `None`
+    /// until a host hands one (`lock.rs`).
+    lock: Option<crate::trading_lock::LockHandle>,
 }
 impl PaperAccount {
     /// Take an entry at the market, protected by `ticket`.
@@ -278,10 +283,18 @@ impl PaperAccount {
         // The same sources the aim reads, in the same order, so an armed ladder and the
         // risk per trade govern a toolbar press as much as the aim.
         let (quantity, bracket) = self.entry_size(side, reference, ticket, env)?;
+        let warning = match self.lock_entry(side, quantity, reference, &bracket) {
+            Ok(warning) => warning,
+            Err(refusal) => {
+                self.say_lock_refusal(&refusal);
+                return None;
+            }
+        };
         let events = self
             .venue
             .submit(OrderIntent::market(side, quantity).with_bracket(bracket));
         self.handle_events(events.clone());
+        self.say_lock_warning(warning);
         Some(events)
     }
 
@@ -365,6 +378,7 @@ impl PaperAccount {
             bot_listening: false,
             bot_events: Vec::new(),
             outbox: AccountResponse::default(),
+            lock: None,
         }
     }
 
@@ -709,6 +723,7 @@ impl PaperAccount {
         trade: &ClosedTrade,
         broker_account: Option<quantick_trading::TradeMode>,
     ) -> bool {
+        self.count_close(trade, broker_account);
         match broker_account {
             Some(mode) => self.journal_broker(trade, mode),
             None => self.journal(trade),
@@ -853,5 +868,7 @@ pub fn utc_compact(timestamp_ms: i64) -> String {
     format!("{year:04}{month:02}{day:02}-{hour:02}{minute:02}{second:02}")
 }
 
+#[cfg(test)]
+mod lock_tests;
 #[cfg(test)]
 mod tests;
