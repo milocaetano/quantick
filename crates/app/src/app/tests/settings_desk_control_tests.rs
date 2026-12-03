@@ -1,5 +1,6 @@
 //! `settings.open` and `desk.*` over the control plane, and the retired name.
 use super::*;
+use quantick_control_handlers::layout::LayoutOwner as _;
 
 use quantick_control::error::{ControlError, codes};
 use quantick_control_handlers::desk::{

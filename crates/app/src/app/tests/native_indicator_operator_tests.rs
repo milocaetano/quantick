@@ -2,6 +2,7 @@
 //! gateway: resolve the target from public reads, act once under a key, throw
 //! the receipt away, and reconcile from reads and the event journal alone.
 use super::*;
+use quantick_control_handlers::layout::LayoutOwner as _;
 
 const EDIT: &str = quantick_control_handlers::wire::native_indicator::EDIT_CAPABILITY_ID;
 const LIST: &str = quantick_control_handlers::wire::native_indicator::LIST_CAPABILITY_ID;

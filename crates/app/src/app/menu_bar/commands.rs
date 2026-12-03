@@ -148,7 +148,7 @@ impl MenuCall {
                 window
                     .workspace_calls()
                     .layout()
-                    .move_context_pane_at(tab, from, to);
+                    .move_context_pane(tab, from, to);
             }
             Self::TakeMark => window.take_mark(None),
             Self::Desk(act) => _ = window.desk().map(|mut desk| desk.act(act)),

@@ -1,6 +1,7 @@
 mod pane_model_tests;
 
 use super::*;
+use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_feed::replay::test_support as replay_test_support;
 
 #[test]

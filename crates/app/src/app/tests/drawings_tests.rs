@@ -1,4 +1,5 @@
 use crate::theme;
+use quantick_control_handlers::layout::LayoutOwner as _;
 mod pane_model_tests;
 #[path = "text_note_tests.rs"]
 mod text_note_tests;
@@ -4889,7 +4890,7 @@ fn moving_a_context_chart_moves_its_drawings_and_slots_with_it() {
 
     let tab_id = app.runtime.tabs.active_id();
     assert!(
-        app.layout_adapter().move_context_pane_at(tab_id, 1, 2),
+        app.layout_adapter().move_context_pane(tab_id, 1, 2),
         "the top chart moved down"
     );
     assert_eq!(app.active_tab().pane(PaneSide::Time(1)).id, top_id);

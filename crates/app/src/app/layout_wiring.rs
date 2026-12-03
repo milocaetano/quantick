@@ -47,15 +47,15 @@ use std::time::Instant;
 
 use crate::indicator_worker::{IndicatorCommand, SlotId};
 use crate::layouts::{self, DrawingKey, LayoutBook, LayoutError, LayoutId};
-use crate::pane::{ChartPane, DrawingDrag, PaneIndex, PaneSide};
+use crate::pane::{ChartPane, DrawingDrag, PaneSide};
 
-use super::TabSlot;
+use super::{TabSlot, workspace_calls::WorkspaceCalls};
+use crate::control::layout::{LayoutOwner, LayoutTab};
 use crate::workspace_store::LayoutStore;
 use quantick_stores::market_settings;
 
 mod bar_progress;
 mod indicators;
-mod owner;
 pub(super) use indicators::saved_inputs;
 pub(crate) use indicators::set_indicator_mouse_vertical_line;
 mod strip;
@@ -432,46 +432,6 @@ impl LayoutAdapter<'_> {
             .map_or(PaneFacts::default(), facts_of)
     }
 
-    /// Make `id` the layout one pane shows.
-    ///
-    /// Its layout slots and scoped drawings are replaced by the new layout's.
-    /// Panes on other layouts are
-    /// untouched; the book's default moves to `id`, so the next pane to open
-    /// takes what the trader last picked.
-    pub(crate) fn switch_pane_layout(
-        &mut self,
-        tab: u64,
-        side: PaneSide,
-        id: LayoutId,
-    ) -> Result<bool, LayoutError> {
-        let pane = self.register_layout_pane(tab, side)?;
-        let selection = self
-            .store
-            .session()
-            .select(pane, id, self.pane_facts(tab, side))?;
-        self.apply_layout_selection(tab, side, selection)?;
-        if !selection.changed() {
-            return Ok(false);
-        }
-        // Onto the tab's copy now, so an edit before the next frame is the tab's.
-        self.own_indicator_copies();
-        self.follow_market_changes();
-        let from = selection.from();
-        tracing::info!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "LAYOUT_SWITCHED",
-            tab,
-            pane = side.index(),
-            from = from.0,
-            to = id.0,
-            name = %self.layouts().get(id).map_or("", |layout| layout.name.as_str()),
-            action = "pane_rematerialized",
-            "a pane changed layout"
-        );
-        Ok(true)
-    }
-
     /// Imperative adapter for the domain's explicit ordering, with no layout policy.
     fn apply_layout_selection(
         &mut self,
@@ -516,25 +476,6 @@ impl LayoutAdapter<'_> {
     pub(crate) fn switch_layout_index(&mut self, index: usize) -> Result<bool, LayoutError> {
         let id = self.layouts().at(index).ok_or(LayoutError::Unknown)?.id;
         self.switch_layout(id)
-    }
-
-    /// Add a layout and put it on the focused pane — a new tab opens where
-    /// it was made, which is what a `+` on a strip means everywhere else.
-    ///
-    /// The switch is checked before the layout is made, so a refusal leaves
-    /// the strip as it was rather than with a tab nobody asked to keep.
-    pub(crate) fn create_layout(&mut self, name: Option<&str>) -> Result<LayoutId, LayoutError> {
-        let (tab, side) = self.focused_target();
-        self.create_layout_at(tab, side, name)
-    }
-
-    pub(crate) fn rename_layout(&mut self, id: LayoutId, name: &str) -> Result<bool, LayoutError> {
-        let changed = self.store.session_mut().rename(id, name)?;
-        if changed {
-            self.refresh_all_layout_labels();
-            self.mark_layouts_dirty();
-        }
-        Ok(changed)
     }
 
     /// Delete a layout. Every pane showing it moves to its left neighbour
@@ -662,38 +603,6 @@ impl LayoutAdapter<'_> {
     /// a caller about to switch a pane must not mistake for the flow pane.
     fn pane_is_real(&self, tab: u64, side: PaneSide) -> bool {
         self.pane_at(tab, side).is_some()
-    }
-
-    /// Move a context chart within a tab's stack, and move everything keyed
-    /// by its position with it.
-    ///
-    /// The slot bookkeeping (`slot_kinds`, the operator's slots, the pending
-    /// hides and styles) names a context chart by its slot. A move that left it
-    /// behind would have the layout address the wrong pane's slots. The drawings
-    /// travel with the pane: their key names its role, not its place. The one
-    /// door for the View menu and the control
-    /// plane, so neither can forget the second half.
-    pub(crate) fn move_context_pane_at(
-        &mut self,
-        tab_id: u64,
-        from: PaneIndex,
-        to: PaneIndex,
-    ) -> bool {
-        let Some(tab) = self.tabs.by_id_mut(tab_id) else {
-            return false;
-        };
-        if !tab.move_context_pane(tab_id, from, to) {
-            return false;
-        }
-        self.indicators.registry.move_context_pane(tab_id, from, to);
-        self.indicator_settings.update(
-            quantick_ui_model::indicator_settings::Intent::ContextPaneMoved {
-                tab: tab_id,
-                from,
-                to,
-            },
-        );
-        true
     }
 
     // ------------------------------------------------------------------
@@ -992,5 +901,126 @@ impl LayoutAdapter<'_> {
                 self.adopt_marks(tab, side, &key, sync);
             }
         }
+    }
+}
+
+/// The owner the control plane's layout calls write through, lent by
+/// `WorkspaceCalls` to the blanket `LayoutHost`.
+impl LayoutOwner for LayoutAdapter<'_> {
+    fn layout_book(&self) -> &LayoutBook {
+        self.store.book()
+    }
+    fn focused_pane_layout(&self) -> LayoutId {
+        self.reads().focused_pane_layout()
+    }
+    fn shown_count(&self, layout: LayoutId) -> usize {
+        self.reads().shown_count(layout)
+    }
+    /// Make `id` the layout one pane shows.
+    ///
+    /// Its layout slots and scoped drawings are replaced by the new layout's.
+    /// Panes on other layouts are
+    /// untouched; the book's default moves to `id`, so the next pane to open
+    /// takes what the trader last picked.
+    fn switch_pane_layout(
+        &mut self,
+        tab: u64,
+        side: PaneSide,
+        id: LayoutId,
+    ) -> Result<bool, LayoutError> {
+        let pane = self.register_layout_pane(tab, side)?;
+        let selection = self
+            .store
+            .session()
+            .select(pane, id, self.pane_facts(tab, side))?;
+        self.apply_layout_selection(tab, side, selection)?;
+        if !selection.changed() {
+            return Ok(false);
+        }
+        // Onto the tab's copy now, so an edit before the next frame is the tab's.
+        self.own_indicator_copies();
+        self.follow_market_changes();
+        let from = selection.from();
+        tracing::info!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code = "LAYOUT_SWITCHED",
+            tab,
+            pane = side.index(),
+            from = from.0,
+            to = id.0,
+            name = %self.layouts().get(id).map_or("", |layout| layout.name.as_str()),
+            action = "pane_rematerialized",
+            "a pane changed layout"
+        );
+        Ok(true)
+    }
+
+    /// Add a layout and put it on the focused pane — a new tab opens where
+    /// it was made, which is what a `+` on a strip means everywhere else.
+    ///
+    /// The switch is checked before the layout is made, so a refusal leaves
+    /// the strip as it was rather than with a tab nobody asked to keep.
+    fn create_layout(&mut self, name: Option<&str>) -> Result<LayoutId, LayoutError> {
+        let (tab, side) = self.focused_target();
+        self.create_layout_at(tab, side, name)
+    }
+
+    fn rename_layout(&mut self, id: LayoutId, name: &str) -> Result<bool, LayoutError> {
+        let changed = self.store.session_mut().rename(id, name)?;
+        if changed {
+            self.refresh_all_layout_labels();
+            self.mark_layouts_dirty();
+        }
+        Ok(changed)
+    }
+
+    /// Move a context chart within a tab's stack, and move everything keyed
+    /// by its position with it.
+    ///
+    /// The slot bookkeeping (`slot_kinds`, the operator's slots, the pending
+    /// hides and styles) names a context chart by its slot. A move that left it
+    /// behind would have the layout address the wrong pane's slots. The drawings
+    /// travel with the pane: their key names its role, not its place. The one
+    /// door for the View menu and the control
+    /// plane, so neither can forget the second half.
+    fn move_context_pane(&mut self, tab_id: u64, from: usize, to: usize) -> bool {
+        let Some(tab) = self.tabs.by_id_mut(tab_id) else {
+            return false;
+        };
+        if !tab.move_context_pane(tab_id, from, to) {
+            return false;
+        }
+        self.indicators.registry.move_context_pane(tab_id, from, to);
+        self.indicator_settings.update(
+            quantick_ui_model::indicator_settings::Intent::ContextPaneMoved {
+                tab: tab_id,
+                from,
+                to,
+            },
+        );
+        true
+    }
+    fn layout_tab(&mut self, index: usize) -> Option<&mut dyn LayoutTab> {
+        Some(self.tabs.get_mut(index)?)
+    }
+}
+
+impl quantick_control_handlers::TabDirectory for LayoutAdapter<'_> {
+    fn active_tab_index(&self) -> usize {
+        self.tabs.active_index()
+    }
+    fn tab_position(&self, tab_id: u64) -> Option<usize> {
+        self.tabs.position(tab_id)
+    }
+    fn tab_id_at(&self, index: usize) -> u64 {
+        self.tabs.id_at(index)
+    }
+}
+
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn LayoutOwner + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        let runtime = calls.runtime.bound_mut(&calls.presentation.binding);
+        Box::new(layout_adapter!(runtime, calls.surfaces))
     }
 }
