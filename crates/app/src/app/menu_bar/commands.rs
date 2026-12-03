@@ -10,7 +10,7 @@ use eframe::egui;
 use quantick_control_handlers::wire::{settings_sections::SettingsSection, window_menu::HelpPage};
 use quantick_control_handlers::{
     alerts::AlertsHost, desk::DeskAct, layout::LayoutHost,
-    orderflow_settings::OrderflowSettingsPort, trade::PaperHost,
+    orderflow_settings::OrderflowSettingsHost, trade::PaperHost,
 };
 use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
 
@@ -116,7 +116,7 @@ impl MenuCall {
             + AlertsHost
             + PaperHost
             + quantick_control_handlers::desk::DeskHost
-            + OrderflowSettingsPort
+            + OrderflowSettingsHost
             + ?Sized,
     {
         match self {
@@ -156,6 +156,7 @@ impl MenuCall {
             Self::OpenOrderFlowPanel(section) => {
                 let tab = window.tab_reads().tabs().active_id();
                 _ = window
+                    .panel_owner()
                     .panel_seat(tab)
                     .and_then(|mut seat| seat.open(Some(section)));
             }
