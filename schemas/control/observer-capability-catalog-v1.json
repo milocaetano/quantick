@@ -6733,8 +6733,7 @@
       "preconditions": [],
       "read_only": true,
       "required_permissions": [
-        "observe",
-        "observe.paper"
+        "observe"
       ],
       "reversible": false,
       "revision_policy": "forbidden",

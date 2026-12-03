@@ -46,7 +46,7 @@ fn the_read_docks_for_an_observer_and_a_refusal_names_its_rule() {
     let permissions: Vec<_> = (read.descriptor.required_permissions.iter())
         .map(|permission| permission.as_str())
         .collect();
-    assert_eq!(permissions, ["observe", "observe.paper"]);
+    assert_eq!(permissions, ["observe"], "an observer reads it");
 
     let agent = FakeWindow::assistant();
     let trader = FakeWindow::trader();

@@ -51,7 +51,7 @@ impl<H: PaperHost + ?Sized> Call<H> for LockReadInput {
             module: TRADE_MODULE_ID,
             title: "Read the trading lock",
             description: "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules the next session date starts with when they were changed, and for SIM, DEMO and REAL the day's result in points, the loss the daily limit counts, the budget left, the size an entry may leave now, the pause left, and whether entries are locked and why. Changes nothing.",
-            permissions: &["observe", "observe.paper"],
+            permissions: &["observe"],
             stale_input_safety: None,
             posture: READ,
             pagination: None,
