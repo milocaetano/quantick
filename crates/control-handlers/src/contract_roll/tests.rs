@@ -117,6 +117,10 @@ impl MarketTab for Contract {
 }
 impl crate::OpenTabs for Window {
     type Tab = Contract;
+    type Workspace = Self;
+    fn workspace_reads(&self) -> &Self {
+        self
+    }
     fn tab_count(&self) -> usize {
         1
     }

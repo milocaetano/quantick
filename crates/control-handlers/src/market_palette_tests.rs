@@ -239,6 +239,10 @@ impl MarketTab for PaletteTab {
 
 impl crate::OpenTabs for Host {
     type Tab = PaletteTab;
+    type Workspace = Self;
+    fn workspace_reads(&self) -> &Self {
+        self
+    }
     fn tab_count(&self) -> usize {
         1
     }

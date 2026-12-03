@@ -30,12 +30,19 @@ impl<R> TabDirectory for quantick_workspace::arrangement::Arrangement<R> {
     }
 }
 
-/// The window's open tabs, each lent as the window's own tab type, beside the
-/// config they read and the drawing rail's magnet: what the session,
-/// analysis and mark scopes walk. Each scope names the trait it reads a tab
-/// through, and the tab implements it.
+/// The window's read lend: its open tabs, each lent as the window's own tab
+/// type, beside the config they read, the drawing rail's magnet and the
+/// workspace they belong to. The session, analysis, mark and health scopes
+/// walk the tabs; the chart, order-flow and bubble families read the
+/// workspace. Each names the trait it reads a tab or the workspace through
+/// (`OpenTabs<Tab: HealthTab>`, `OpenTabs<Workspace: ChartPort>`), and that
+/// owner implements it. Reads take `&self`, so unlike the write lend
+/// ([`crate::lend::WorkspaceLender`]) nothing is borrowed apart.
 pub trait OpenTabs: TabDirectory {
     type Tab;
+    /// The workspace the window shows. A test window with no workspace
+    /// behind it lends itself.
+    type Workspace: ?Sized;
     fn tab_count(&self) -> usize;
     /// The tab at `index`, a position the directory gave.
     fn open_tab(&self, index: usize) -> Option<&Self::Tab>;
@@ -43,6 +50,8 @@ pub trait OpenTabs: TabDirectory {
     /// Whether the tool rail's magnet is on, as the drawings scope publishes
     /// it beside the tabs' marks.
     fn rail_magnet(&self) -> bool;
+    /// The workspace, bound to the window that shows it.
+    fn workspace_reads(&self) -> &Self::Workspace;
 }
 
 /// One row per open tab in screen order, from the tab and its stable id.

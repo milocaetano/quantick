@@ -1,13 +1,12 @@
-//! The window's reads for `quantick_control_handlers::health`: its frame cost,
-//! and each tab's feed readings, loading work and panes, lent by the tab.
+//! The window's reads for `quantick_control_handlers::health`: its frame
+//! cost; each tab, lent through the window's open tabs, answers its feed
+//! readings, loading work and panes itself.
 
 use crate::app::control_host::ControlPort;
 use crate::{control::pane_side_dto, orderflow_view::OrderflowView, tab::Tab};
 use quantick_chart::loading::LoadingTracker;
 use quantick_control::wire::WireU64;
-use quantick_control_handlers::health::{
-    FrameReading, HealthScopePort, HealthTab, PaneHealthRead, TabVisit,
-};
+use quantick_control_handlers::health::{FrameReading, HealthScopePort, HealthTab, PaneHealthRead};
 use quantick_control_handlers::wire::health::{FeedIntegritySnapshot, IntakeLagSnapshot};
 use quantick_feed::FeedLatency;
 
@@ -15,10 +14,6 @@ impl HealthScopePort for dyn ControlPort {
     const HIGH_LAG_MS: i64 = crate::metrics::HIGH_LAG_MS;
     fn frame(&self) -> FrameReading {
         self.health_reads().frame_metrics()
-    }
-    fn visit_health_tabs(&self, visit: &mut TabVisit<'_>) {
-        let tabs = self.tab_reads().tabs().iter_with_ids();
-        visit(&mut tabs.map(|(tab_id, tab)| (tab_id, tab as &dyn HealthTab)));
     }
 }
 
