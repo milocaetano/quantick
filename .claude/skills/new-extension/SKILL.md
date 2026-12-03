@@ -65,4 +65,4 @@ Feed arithmetic saturates, never panics.
 
 ## 6. Done
 
-Port named · registration the only edit to existing behaviour · defaults preserve today · capabilities not identities · rate class declared and budget proven · fake second implementation tested · golden test if determinism is touchable · hook if visible · drivable without a mouse · four checks green · code-review clean.
+Port named · registration the only edit to existing behaviour · defaults preserve today · capabilities not identities · rate class declared and budget proven · fake second implementation tested · golden test if determinism is touchable · hook if visible · drivable without a mouse · `CONTRIBUTING.md` checks green · code-review clean.
