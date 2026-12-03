@@ -4,7 +4,7 @@
 //! the read capability returns the same list's text, so the screen and the
 //! read cannot disagree.
 
-use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextRun};
+use quantick_appearance::scene::{self, Align, Ink, ScenePrim, Stroke, TextRun};
 use quantick_appearance::{FontRole, Token};
 
 use super::WidgetCell;
@@ -18,7 +18,6 @@ pub const INSET_PX: f32 = 6.0;
 /// Opacity of a highlight band behind a row.
 pub const BAND_OPACITY: f32 = 0.18;
 
-/// Width of a sparkline.
 const LINE_PX: f32 = 1.25;
 
 /// How large a text item is drawn.
@@ -101,11 +100,13 @@ impl WidgetScene {
         self.text(at, &cell.text, cell.token, align);
     }
 
-    /// A filled rectangle; nothing when it has no area.
-    pub fn rect(&mut self, rect: [f32; 4], token: Token, opacity: f32) {
-        if rect[2] > 0.0 && rect[3] > 0.0 {
+    /// A filled `[x, y, width, height]` rectangle; nothing when it has no
+    /// area.
+    pub fn rect(&mut self, [x, y, w, h]: [f32; 4], token: Token, opacity: f32) {
+        if w > 0.0 && h > 0.0 {
             let fill = Ink::Token(token, opacity);
-            self.prims.push(ScenePrim::Rect(rect, 0.0, fill));
+            self.prims
+                .push(ScenePrim::Rect([x, y, x + w, y + h], 0.0, fill));
         }
     }
 
@@ -136,10 +137,7 @@ impl WidgetScene {
 
     /// Every text item, in paint order.
     pub fn texts(&self) -> impl Iterator<Item = &str> {
-        self.prims.iter().filter_map(|prim| match prim {
-            ScenePrim::Text(run) => Some(run.text.as_str()),
-            _ => None,
-        })
+        scene::texts(&self.prims)
     }
 }
 

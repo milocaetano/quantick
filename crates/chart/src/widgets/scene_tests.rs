@@ -17,8 +17,8 @@ fn texts(scene: &WidgetScene) -> Vec<&str> {
 fn assert_inside(scene: &WidgetScene) {
     for prim in &scene.prims {
         let points: Vec<[f32; 2]> = match prim {
-            ScenePrim::Rect(rect, ..) => {
-                vec![[rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]]]
+            ScenePrim::Rect([left, top, right, bottom], ..) => {
+                vec![[*left, *top], [*right, *bottom]]
             }
             ScenePrim::Text(run) => vec![run.at],
             ScenePrim::Line(points, _) => points.clone(),
@@ -48,7 +48,7 @@ fn depth_paints_every_row_with_the_last_price_banded() {
         "{texts:?}"
     );
     let accent = scene.prims.iter().filter(
-        |prim| matches!(prim, ScenePrim::Rect(rect, _, Ink::Token(Token::Accent, _)) if rect[2] == SIZE.0),
+        |prim| matches!(prim, ScenePrim::Rect(rect, _, Ink::Token(Token::Accent, _)) if rect[2] - rect[0] == SIZE.0),
     );
     assert_eq!(accent.count(), 1, "one banded last-price row");
     assert_inside(&scene);

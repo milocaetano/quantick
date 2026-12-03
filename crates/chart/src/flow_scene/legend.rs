@@ -112,16 +112,15 @@ pub fn compact_legend(
         chart_rect.top + (corner + style.legend_top_inset),
     ];
     let mut panel = [min, [min[0] + size[0], min[1] + size[1]]];
-    let mut rect = [min[0], min[1], size[0], size[1]];
     if let Some(regions) = tick_regions {
         let area = [
             [chart_rect.left, chart_rect.top],
             [chart_rect.right, chart_rect.bottom],
         ];
         panel = place_flow_chrome(area, panel, regions)?;
-        let [[left, top], [right, bottom]] = panel;
-        rect = [left, top, right - left, bottom - top];
     }
+    let [[left, top], [right, bottom]] = panel;
+    let rect = [left, top, right, bottom];
     let mut prims = vec![
         ScenePrim::Rect(
             rect,
@@ -136,7 +135,6 @@ pub fn compact_legend(
     ];
 
     let half_border = LEGEND_BORDER_WIDTH_PX / 2.0;
-    let [[left, top], [right, bottom]] = panel;
     let mut footprint = FlowRect {
         left: left - half_border,
         top: top - half_border,
@@ -240,8 +238,8 @@ fn glyph_prims(
             prims.push(ScenePrim::Segment(edge, stroke(1.3, palette.depth_only)));
         }
         LegendGlyph::Gap => {
-            let [left, top, right, bottom] = around(center, [LEGEND_BAND_WIDTH_PX, 8.0]);
-            let rect = [left, top, right - left, bottom - top];
+            let rect = around(center, [LEGEND_BAND_WIDTH_PX, 8.0]);
+            let [left, top, right, bottom] = rect;
             prims.push(ScenePrim::Rect(rect, 0.0, palette.gap_fill.into()));
             for x in [left, right] {
                 dashed_vertical(prims, x, [top, bottom], palette.gap_boundary);

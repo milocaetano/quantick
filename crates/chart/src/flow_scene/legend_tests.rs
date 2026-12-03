@@ -1,5 +1,5 @@
 use quantick_appearance::FontRole;
-use quantick_appearance::scene::{ScenePrim, TextMeasure};
+use quantick_appearance::scene::{ScenePrim, TextMeasure, texts};
 use quantick_orderflow::HeatmapConfig;
 use quantick_orderflow::config::painting::{
     LEGEND_BORDER_WIDTH_PX, LEGEND_OUTER_MARGIN_PX, MAX_LEGEND_TOP_INSET_FRAC,
@@ -31,12 +31,16 @@ fn key(
     compact_legend(style, area, 1, regions, &FixedFont)
 }
 
-fn texts(key: &LegendScene) -> Vec<String> {
-    let text = |prim: &ScenePrim| match prim {
-        ScenePrim::Text(run) => Some(run.text.clone()),
+/// The top of the ink: the panel's outline, half its stroke outside the box.
+fn painted_top(key: &LegendScene) -> f32 {
+    let top = |prim: &ScenePrim| match prim {
+        ScenePrim::RectStroke(rect, _, stroke) => Some(rect[1] - stroke.width / 2.0),
         _ => None,
     };
-    key.prims.iter().filter_map(text).collect()
+    key.prims
+        .iter()
+        .filter_map(top)
+        .fold(f32::INFINITY, f32::min)
 }
 
 fn peak(center: [f32; 2]) -> [FlowRegionVisual; 1] {
@@ -64,7 +68,7 @@ fn the_legend_starts_below_the_corner_it_was_told_about() {
             legend_top_inset: inset,
             ..OrderflowRenderStyle::default()
         };
-        key(&style, rect, None).map_or(f32::INFINITY, |key| key.footprint.top)
+        key(&style, rect, None).map_or(f32::INFINITY, |key| painted_top(&key))
     };
 
     let header_only = top_of_key(LEGEND_HEADER_CLEARANCE_PX);
@@ -119,7 +123,8 @@ fn tick_chrome_keeps_live_l2_wrapping_and_header_stacks_at_the_preferred_top() {
             );
             let corners = [[bounds.left, bounds.top], [bounds.right, bounds.bottom]];
             assert!(!regions[0].disc.visible(corners));
-            let texts = texts(&key);
+            assert_eq!(painted_top(&key), bounds.top, "the footprint is the ink's");
+            let texts: Vec<_> = texts(&key.prims).collect();
             assert!(
                 texts.iter().any(|text| text.contains("liquidity")),
                 "{texts:?}"

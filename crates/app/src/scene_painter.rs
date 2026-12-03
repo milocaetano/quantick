@@ -12,7 +12,9 @@ use crate::theme::Palette;
 
 pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palette: &Palette) {
     let at = |[x, y]: [f32; 2]| origin + vec2(x, y);
-    let rect = |[x, y, w, h]: [f32; 4]| Rect::from_min_size(at([x, y]), vec2(w, h));
+    let rect = |[left, top, right, bottom]: [f32; 4]| {
+        Rect::from_min_max(at([left, top]), at([right, bottom]))
+    };
     let stroke = |stroke: &Stroke| egui::Stroke::new(stroke.width, color(palette, stroke.ink));
     for prim in prims {
         match prim {

@@ -30,17 +30,17 @@ impl From<PremultipliedRgba> for Ink {
     }
 }
 
-/// A line's width, in points, and its colour.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Stroke {
+    /// In points.
     pub width: f32,
     pub ink: Ink,
 }
 
-/// Where a text item's anchor sits on the text.
+/// Where a text item's anchor sits on the text. Every variant but
+/// [`Align::TopLeft`] centres the text vertically on the anchor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
-    /// The left edge, centred vertically.
     Left,
     Centre,
     Right,
@@ -92,21 +92,28 @@ impl Mesh {
 /// One thing to paint.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ScenePrim {
-    /// A filled `[x, y, width, height]` rectangle, its corners rounded by
-    /// the radius.
+    /// A filled `[left, top, right, bottom]` rectangle, its corners rounded
+    /// by the radius.
     Rect([f32; 4], f32, Ink),
     /// The outline of a rectangle given as for [`ScenePrim::Rect`].
     RectStroke([f32; 4], f32, Stroke),
     Text(TextRun),
     /// A polyline through its points.
     Line(Vec<[f32; 2]>, Stroke),
-    /// One straight segment.
     Segment([[f32; 2]; 2], Stroke),
-    /// A filled circle: centre and radius.
+    /// Centre and radius, filled.
     Circle([f32; 2], f32, Ink),
-    /// A circle's outline: centre and radius.
+    /// Centre and radius, outlined.
     Ring([f32; 2], f32, Stroke),
     Mesh(Mesh),
+}
+
+/// Every text item, in paint order: what a read of the scene says.
+pub fn texts(prims: &[ScenePrim]) -> impl Iterator<Item = &str> {
+    prims.iter().filter_map(|prim| match prim {
+        ScenePrim::Text(run) => Some(run.text.as_str()),
+        _ => None,
+    })
 }
 
 /// Text as the window's fonts lay it out: the port a builder measures through,
