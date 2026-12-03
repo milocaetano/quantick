@@ -998,7 +998,8 @@ fn home_draws_no_dock_so_its_ticket_cannot_trade_the_hidden_market() {
 #[test]
 fn close_replay_is_refused_while_home_hides_the_chart() {
     use crate::app::menu_bar::MenuCommand;
-    assert!(MenuCommand::CloseReplay.needs_chart());
+    use quantick_control_handlers::window_act::WindowAct;
+    assert!(MenuCommand::window(WindowAct::CloseReplay).needs_chart());
 }
 
 /// The toolbar used to refresh the chip label; without it a source change must
@@ -1022,6 +1023,7 @@ fn a_source_change_behind_home_still_relabels_the_chip_and_leaves_home() {
 #[test]
 fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
     use super::super::menu_bar::{MenuCall, MenuCommand, apply_menu_command_on};
+    use quantick_control_handlers::window_act::WindowAct;
     use crate::ui_state::PanelSection;
     let (mut app, _, _, _) = test_app();
     let ctx = egui::Context::default();
@@ -1038,8 +1040,8 @@ fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
         &ctx,
         MenuCommand::Call(MenuCall::ApplyLayoutPreset(preset)),
     );
-    apply_menu_command_on(&mut app, &ctx, MenuCommand::ToggleLegend);
-    apply_menu_command_on(&mut app, &ctx, MenuCommand::ToggleContextCharts);
+    apply_menu_command_on(&mut app, &ctx, MenuCommand::window(WindowAct::ToggleLegend));
+    apply_menu_command_on(&mut app, &ctx, MenuCommand::window(WindowAct::ToggleContextCharts));
     let buy = quantick_session::paper::TradeCommand::Market {
         side: quantick_engine::Side::Buy,
     };
@@ -1061,9 +1063,9 @@ fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
 
     // What is not the chart's still works, and the window stays on Home.
     let dock = app.surfaces.dock.visible();
-    apply_menu_command_on(&mut app, &ctx, MenuCommand::ToggleDock);
+    apply_menu_command_on(&mut app, &ctx, MenuCommand::window(WindowAct::ToggleDock));
     assert_ne!(app.surfaces.dock.visible(), dock, "window commands");
-    apply_menu_command_on(&mut app, &ctx, MenuCommand::OpenReplayBrowser);
+    apply_menu_command_on(&mut app, &ctx, MenuCommand::window(WindowAct::OpenReplayBrowser));
     assert!(on_home(&app));
     app.apply_tab_action(TabAction::Activate(0));
     assert!(!on_home(&app), "tab commands");
