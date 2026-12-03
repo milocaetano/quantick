@@ -73,6 +73,7 @@ The three exclusion classes are closed:
 | `chart.pan` | Drag the chart horizontally through history | horizontal primary drag on the canvas | — | `pending_capability` — `chart.window.read` reports the visible time window; no capability pans that window. Price framing has its own capability below. Tracked in issue 401 |
 | `chart.price_axis.set` | Set a pane's price range or resume automatic fitting | drag or wheel on the price axis; double-click it to reset | `chart.price_axis.set` | — |
 | `chart.price_tag.progress.set` | Show or hide the forming bar's progress on the last-price tag | the price axis menu's first row, per market | `chart.price_tag.progress.set` | — |
+| `chart.lock_mark.set` | Draw the trading lock's price-axis marks as ticks or dashed lines, with or without break-even | the price axis menu's day-lock section, while a mark stands | `session.lock_mark.set` | — |
 | `chart.time_axis.reset` | Reset a time axis to where it opened, or the candles to live with the last price centred | double-click the candles' time strip, or the tape's; double-click open canvas to centre the live price, triple-click it to zoom in too | `chart.time_axis.reset` | — |
 | `chart.tape.pan` | Drag the tape beside the candles through time and price | primary or middle drag over the native tape; double-click it to return to live | `chart.tape_view.set`, `chart.price_axis.set` | — |
 | `chart.tape.zoom` | Zoom the tape's time window in or out | wheel over the native tape; drag or wheel on its time strip; its window menu | `chart.tape_view.set` | — |
@@ -298,6 +299,7 @@ declares nothing here is a guard failure.
 | `chart.pan` | a pointer drag the canvas handles directly; no registry names it |
 | `chart.price_axis.set` | price-axis gestures update the pane's PriceView directly |
 | `chart.price_tag.progress.set` | a checkbox in the price axis context menu, not an entry in an action enum |
+| `chart.lock_mark.set` | rows in the price axis context menu, not an entry in an action enum |
 | `chart.time_axis.reset` | a time-strip or canvas double- or triple-click the canvas handles directly |
 | `chart.tape.pan` | a pointer drag over the tape the canvas handles directly; no registry names it |
 | `chart.tape.zoom` | a wheel over the tape and its time strip the canvas handles directly |

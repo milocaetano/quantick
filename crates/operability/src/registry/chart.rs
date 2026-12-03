@@ -71,6 +71,16 @@ pub const CANVAS: &[UiBehaviour] = &[
         mapping: capability!("chart.price_tag.progress.set"),
     },
     UiBehaviour {
+        id: "chart.lock_mark.set",
+        title: "Draw the trading lock's price-axis marks as ticks or dashed lines, with or without break-even",
+        reach: "the price axis menu's day-lock section, while a mark stands",
+        keys: &[(
+            Source::Authored,
+            "rows in the price axis context menu, not an entry in an action enum",
+        )],
+        mapping: capability!("session.lock_mark.set"),
+    },
+    UiBehaviour {
         id: "chart.time_axis.reset",
         title: "Reset a time axis to where it opened, or the candles to live with the last price centred",
         reach: "double-click the candles' time strip, or the tape's; double-click open canvas to centre the live price, triple-click it to zoom in too",

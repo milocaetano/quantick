@@ -34,12 +34,15 @@ use rust_decimal::Decimal;
 mod command;
 #[path = "paper_gate.rs"]
 mod gate;
+#[path = "paper_lock_mark.rs"]
+mod lock_mark;
 #[path = "paper_settings.rs"]
 mod settings;
 #[path = "paper_wire.rs"]
 mod wire;
 
 pub use command::{NOTHING_TO_REVERSE, TradeCommand, TradeOutcome, TradeRefusal};
+pub use lock_mark::MarkFrame;
 pub use settings::{SharedChange, SharedSettings};
 pub use wire::{
     BRACKET_EVENT_KIND, BracketInput, CANCEL_EVENT_KIND, CancelInput, FLATTEN_EVENT_KIND,
@@ -80,6 +83,9 @@ pub struct TabPaper<A = PaperAccount> {
     /// Why new entries pause, while the chart is out of sync with its feed;
     /// told by the host every observation (`Self::set_trade_gate`).
     gate: Option<quantick_sources::sync::Desync>,
+    /// A shared setting this tab's own surfaces changed, until the host
+    /// fans it out (`Self::take_shared`).
+    shared: Option<SharedSettings>,
 }
 
 impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
@@ -90,6 +96,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             desk: Desk::default(),
             account,
             gate: None,
+            shared: None,
         }
     }
 

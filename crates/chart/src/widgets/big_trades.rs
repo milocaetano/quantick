@@ -11,9 +11,10 @@ use quantick_orderflow::widgets::big_trades::{
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
-use super::scene::{Align, BAND_OPACITY, ROW_PX, ScenePrim, WidgetScene, row_y, rows_between};
+use super::scene::{BAND_OPACITY, ROW_PX, WidgetScene, row_y, rows_between};
 use super::{WidgetCell, amount, clock_text, price_text};
 use crate::footprint_projection::fmt_qty;
+use quantick_appearance::scene::{Align, ScenePrim};
 
 /// What the pane says before any tape arrives.
 pub const BIG_TRADES_EMPTY: &str = "waiting for trades";
@@ -277,7 +278,8 @@ impl BigTradesView {
                 scene.cell([x[3] + 2.0, y], fills, Align::Left);
             }
             scene.cell([x[4], y], &row.notional, Align::Right);
-            let bubble = ScenePrim::Circle([x[5], y], row.bubble_radius_px, row.bubble_token);
+            let bubble =
+                ScenePrim::Circle([x[5], y], row.bubble_radius_px, row.bubble_token.into());
             scene.prims.push(bubble);
             scene.rows += 1;
         }

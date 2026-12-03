@@ -6,7 +6,7 @@
 //! picks the change up on its next pass.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio::sync::Notify;
 
@@ -120,6 +120,20 @@ impl HistoryPager {
         Self::default()
     }
 
+    /// The request lock, recovered if a holder panicked.
+    ///
+    /// Poison carries no meaning here: every critical section only reads or
+    /// assigns `queued` and `in_flight`, and any pair of their values is a
+    /// state the pager already handles, so a panic elsewhere on a holding
+    /// thread cannot leave it torn. Recovering keeps one panic from cascading
+    /// into the feed thread and every later click.
+    fn held(&self) -> MutexGuard<'_, PagerRequest> {
+        self.0
+            .request
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Ask for up to `count` ticks from before `before_utc_ms`.
     ///
     /// The cursor is **UTC** — the timestamp of the oldest [`Trade`] the
@@ -131,7 +145,7 @@ impl HistoryPager {
     /// than start a second one.
     pub fn request(&self, count: u64, before_utc_ms: i64) -> bool {
         {
-            let mut held = self.0.request.lock().expect("history pager mutex");
+            let mut held = self.held();
             // Queued counts as busy, not just in flight. The session task runs
             // on another thread and may not have woken yet, so a click that
             // only checked the gate would quietly overwrite the previous
@@ -149,11 +163,7 @@ impl HistoryPager {
     /// Whether a request is outstanding.
     #[must_use]
     pub fn is_in_flight(&self) -> bool {
-        self.0
-            .request
-            .lock()
-            .expect("history pager mutex")
-            .in_flight
+        self.held().in_flight
     }
 
     /// Park until a request arrives, then take it.
@@ -166,7 +176,7 @@ impl HistoryPager {
     pub(super) async fn take_request(&self) -> (u64, i64) {
         loop {
             {
-                let mut held = self.0.request.lock().expect("history pager mutex");
+                let mut held = self.held();
                 // Take and raise together. A click landing between the two
                 // would otherwise see a lowered gate and queue behind a page
                 // already on the wire.
@@ -186,7 +196,7 @@ impl HistoryPager {
     /// The report is what tells a caller whether it still owes a reply. Callers
     /// that already know they do can ignore it.
     pub(super) fn settle_owed(&self) -> bool {
-        let mut held = self.0.request.lock().expect("history pager mutex");
+        let mut held = self.held();
         let owed = held.in_flight;
         held.in_flight = false;
         owed
@@ -203,9 +213,48 @@ impl HistoryPager {
     /// again by the next session and arrive as a second reply to a click the
     /// consumer already saw resolved.
     pub(super) fn abandon(&self) -> bool {
-        let mut held = self.0.request.lock().expect("history pager mutex");
+        let mut held = self.held();
         let owed = held.queued.take().is_some() || held.in_flight;
         held.in_flight = false;
         owed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Poisons the pager's lock the way a real panic would: a thread holding
+    /// it unwinds.
+    fn poisoned_pager() -> HistoryPager {
+        let pager = HistoryPager::new();
+        let holder = pager.clone();
+        let joined = std::thread::spawn(move || {
+            let _held = holder.0.request.lock();
+            panic!("panic while holding the history pager lock");
+        })
+        .join();
+        assert!(joined.is_err(), "the holding thread must have panicked");
+        assert!(pager.0.request.is_poisoned(), "the lock must be poisoned");
+        pager
+    }
+
+    #[tokio::test]
+    async fn a_poisoned_lock_still_serves_the_whole_request_cycle() {
+        let pager = poisoned_pager();
+
+        assert!(pager.request(500, 1_000), "first click is accepted");
+        assert!(
+            !pager.request(500, 900),
+            "second click is dropped while queued"
+        );
+        assert_eq!(pager.take_request().await, (500, 1_000));
+        assert!(pager.is_in_flight(), "taking the request raises the gate");
+        assert!(pager.settle_owed(), "the taken request was owed a reply");
+        assert!(!pager.is_in_flight(), "settling lowers the gate");
+
+        assert!(pager.request(250, 800), "the next click is heard");
+        assert!(pager.abandon(), "a queued request is owed on abandon");
+        assert!(!pager.abandon(), "abandon clears what it reported");
     }
 }

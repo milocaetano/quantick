@@ -29,6 +29,7 @@ quantick_control::control_families!(handler_modules);
 
 pub mod call;
 pub mod lend;
+pub mod window_act;
 pub mod wire;
 
 pub(crate) use tabs::per_open_tab;

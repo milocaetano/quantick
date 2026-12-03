@@ -7,6 +7,7 @@
 //! takes, so a click and an agent reach the same owner method.
 
 use eframe::egui;
+use quantick_control_handlers::window_act::{WindowAct, WindowHost};
 use quantick_control_handlers::wire::{settings_sections::SettingsSection, window_menu::HelpPage};
 use quantick_control_handlers::{
     alerts::AlertsHost, desk::DeskAct, layout::LayoutOwner,
@@ -16,8 +17,8 @@ use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
 
 use crate::app::{ChromePort, GatewayPort, TabsPort};
 use crate::layouts::LayoutError;
-use crate::{canvas_layout::LayoutPreset, chart_layers::ChartLayer, dock::DockTab};
-use crate::{layout_strip::StripAction, toolrail::ToolboxDock, ui_state::PanelSection};
+use crate::{canvas_layout::LayoutPreset, chart_layers::ChartLayer};
+use crate::{layout_strip::StripAction, ui_state::PanelSection};
 
 use super::{
     COLLAPSE_CONTEXT_SHORTCUT, DOCK_SHORTCUT, LAYOUT_PRESET_KEYS, LEGEND_SHORTCUT,
@@ -26,8 +27,8 @@ use super::{
     SETTINGS_SHORTCUT, WINDOW_MENU_SHORTCUT, layout_preset_shortcut, layout_tab_shortcut,
 };
 
-/// One thing a menu entry or shortcut asked for. Variants after [`Self::OpenSettings`]
-/// are legacy window arms: a new command is a named call and a [`MenuCall`].
+/// One thing a menu entry or shortcut asked for. A new command is a named call
+/// and a [`MenuCall`]; the variants here are the window's own state.
 #[derive(Debug)]
 pub(in crate::app) enum MenuCommand {
     /// What a named call also does, through the door its handler takes.
@@ -36,21 +37,6 @@ pub(in crate::app) enum MenuCommand {
     Workspace(WorkspaceCommand),
     /// `settings.open`'s desk act, on the window that asked.
     OpenSettings(SettingsSection),
-    OpenReplayBrowser,
-    CloseReplay,
-    ToggleDock,
-    /// Put the context charts away, or bring them back.
-    ToggleContextCharts,
-    /// Fold the focused pane's indicator legend, or open it back up.
-    ToggleLegend,
-    /// `desk.forget`'s owner, without the call's skip of a file with no tabs.
-    ForgetWorkspace,
-    OpenRecentDesk(std::path::PathBuf),
-    RevealDesk,
-    SetToolboxDock(ToolboxDock),
-    ToggleToolbox,
-    OpenDockTab(DockTab),
-    OpenReplayFormatHelp,
     /// `F10`: open or close the `⋮` window menu.
     ToggleWindowMenu,
     OpenHelp(HelpPage),
@@ -79,27 +65,35 @@ pub(in crate::app) enum MenuCall {
     Trade(TradeCommand),
     /// `orderflow.settings.open` on the active tab, while its flow pane shows.
     OpenOrderFlowPanel(PanelSection),
+    /// A window surface's act, owned by `window_act`.
+    Window(WindowAct),
 }
 
 impl MenuCommand {
+    pub(in crate::app) const fn window(act: WindowAct) -> Self {
+        Self::Call(MenuCall::Window(act))
+    }
+
     /// Whether this changes or trades the chart on screen, so means nothing
     /// while Home hides it. Tabs, replay browsing and the window's own chrome
     /// are not the chart's.
     pub(in crate::app) const fn needs_chart(&self) -> bool {
         matches!(
             self,
-            Self::CloseReplay
-                | Self::ToggleContextCharts
-                | Self::ToggleLegend
-                | Self::Call(
-                    MenuCall::ToggleLayer(_)
-                        | MenuCall::ApplyLayoutPreset(_)
-                        | MenuCall::SwitchLayoutIndex(_)
-                        | MenuCall::Strip(_)
-                        | MenuCall::MoveContextChart { .. }
-                        | MenuCall::OpenOrderFlowPanel(_)
-                        | MenuCall::Trade(_)
-                )
+            Self::Call(
+                MenuCall::ToggleLayer(_)
+                    | MenuCall::ApplyLayoutPreset(_)
+                    | MenuCall::SwitchLayoutIndex(_)
+                    | MenuCall::Strip(_)
+                    | MenuCall::MoveContextChart { .. }
+                    | MenuCall::OpenOrderFlowPanel(_)
+                    | MenuCall::Trade(_)
+                    | MenuCall::Window(
+                        WindowAct::CloseReplay
+                            | WindowAct::ToggleContextCharts
+                            | WindowAct::ToggleLegend
+                    )
+            )
         )
     }
 }
@@ -116,6 +110,7 @@ impl MenuCall {
             + PaperHost
             + quantick_control_handlers::desk::DeskHost
             + OrderflowSettingsHost
+            + WindowHost
             + ?Sized,
     {
         match self {
@@ -156,6 +151,7 @@ impl MenuCall {
                     .active_desk_mut()
                     .map(|desk| desk.execute(command));
             }
+            Self::Window(act) => _ = window.surfaces().act(act),
             Self::OpenOrderFlowPanel(section) => {
                 let tab = window.tab_reads().tabs().active_id();
                 _ = window
@@ -195,10 +191,10 @@ pub(super) fn read_shortcuts(
         commands.push(MenuCommand::OpenSettings(SettingsSection::Display));
     }
     if pressed(&REPLAY_SHORTCUT) {
-        commands.push(MenuCommand::OpenReplayBrowser);
+        commands.push(MenuCommand::window(WindowAct::OpenReplayBrowser));
     }
     if pressed(&DOCK_SHORTCUT) {
-        commands.push(MenuCommand::ToggleDock);
+        commands.push(MenuCommand::window(WindowAct::ToggleDock));
     }
     if chart_on_screen && !ctx.wants_keyboard_input() {
         for layer in [
@@ -213,7 +209,7 @@ pub(super) fn read_shortcuts(
         }
     }
     if chart_on_screen && context_column && pressed(&COLLAPSE_CONTEXT_SHORTCUT) {
-        commands.push(MenuCommand::ToggleContextCharts);
+        commands.push(MenuCommand::window(WindowAct::ToggleContextCharts));
     }
     // Layout by number, straight off the registry. The same
     // `tab::layout::pick` the picker and the menu call — three doors,
@@ -240,7 +236,7 @@ pub(super) fn read_shortcuts(
         }
     }
     if chart_on_screen && pressed(&LEGEND_SHORTCUT) {
-        commands.push(MenuCommand::ToggleLegend);
+        commands.push(MenuCommand::window(WindowAct::ToggleLegend));
     }
     if pressed(&crate::control::MARK_SHORTCUT) {
         commands.push(MenuCommand::Call(MenuCall::TakeMark));

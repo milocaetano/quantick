@@ -83,6 +83,7 @@ mod risk_sizing;
 // Test paths that remove themselves: `stores`' shared copy, reached through
 // its `test-support` feature.
 use quantick_stores::scratch;
+mod scene_painter;
 mod statusbar;
 mod store_home;
 mod strategy_anchors;

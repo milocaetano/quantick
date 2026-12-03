@@ -13,7 +13,9 @@ use rust_decimal::Decimal;
 
 use super::{PaperAccount, RiskRefusal};
 use crate::route::Route;
-use crate::trading_lock::{Entry, LockHandle, LockRefusal, Verdict};
+use crate::trading_lock::{
+    Entry, LockHandle, LockMarks, LockRefusal, MarkBasis, MarkDisplay, Verdict,
+};
 
 /// Why an armed strategy's entry is refused while the trading lock stands.
 pub const STRATEGY_ENTRY_LOCKED: &str = "the trading lock refuses new entries";
@@ -52,6 +54,43 @@ impl PaperAccount {
     #[must_use]
     pub fn trading_lock(&self) -> Option<&LockHandle> {
         self.lock.as_ref()
+    }
+
+    /// Where the lock's price-axis marks stand on this account's route
+    /// (`crate::trading_lock::mark`): from the open position, else from an
+    /// entry of `ticket_quantity` at the last price. `None` without a lock,
+    /// with the daily-loss rule off, or flat with no price or quantity yet.
+    #[must_use]
+    pub fn lock_marks(&self, ticket_quantity: Option<Decimal>) -> Option<LockMarks> {
+        let lock = self.lock.as_ref()?;
+        let basis = match self.venue().position() {
+            Some(open) => MarkBasis::Position {
+                long: open.side == Side::Buy,
+                entry: open.avg_price,
+                quantity: open.quantity,
+            },
+            None => MarkBasis::Flat {
+                price: self.mark_price()?,
+                quantity: ticket_quantity?,
+            },
+        };
+        // The grid a broker prints on, as `snap` reads it; the tape's
+        // precision on the simulator.
+        let tick = (self.price_tick)
+            .filter(|_| self.route_kind() != Route::Sim)
+            .unwrap_or_else(|| self.tick());
+        lock.marks(self.route_kind(), &basis, tick)
+    }
+
+    /// How the trader wants the marks drawn.
+    #[must_use]
+    pub fn lock_mark(&self) -> MarkDisplay {
+        self.lock_mark
+    }
+
+    /// Draw the marks as `display` asks.
+    pub fn set_lock_mark(&mut self, display: MarkDisplay) {
+        self.lock_mark = display;
     }
 
     /// Whether an order of `quantity` on `side` would open or grow exposure:
