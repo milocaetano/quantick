@@ -1,0 +1,4 @@
+# The drawing paste chord: the controller holds the headless PasteChord and
+# observes the paste keys under the prompt too. Signed growth against the merge base.
+crates/app +8
+!budget +8

@@ -578,7 +578,7 @@ fn ctrl_d_duplicates_the_selection_offset_and_selected() {
 fn the_paste_chord_pastes_a_drawing_when_the_platform_sends_no_paste_event() {
     // What the trader hit: with an image (or nothing) on the Windows
     // clipboard, `egui-winit` sends neither `Event::Paste` nor the pressed
-    // `Key::V` — only the release survives, so the release is the signal.
+    // `Key::V` — only the release survives, here after Ctrl was let go.
     let (mut app, _commands) = app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
@@ -597,6 +597,7 @@ fn the_paste_chord_pastes_a_drawing_when_the_platform_sends_no_paste_event() {
     // The press frame of Ctrl+V, exactly as the platform delivers it with a
     // non-text clipboard: the key is swallowed and no paste event arrives.
     run_frame_with_modifiers(&mut app, &ctx, Vec::new(), egui::Modifiers::COMMAND);
+    run_frame(&mut app, &ctx);
     assert_eq!(
         app.active_tab().flow_pane.drawings.items().len(),
         1,
@@ -606,8 +607,8 @@ fn the_paste_chord_pastes_a_drawing_when_the_platform_sends_no_paste_event() {
     run_frame_with_modifiers(
         &mut app,
         &ctx,
-        vec![key_release_with(egui::Key::V, egui::Modifiers::COMMAND)],
-        egui::Modifiers::COMMAND,
+        vec![key_release_with(egui::Key::V, egui::Modifiers::NONE)],
+        egui::Modifiers::NONE,
     );
     let drawings = &app.active_tab().flow_pane.drawings;
     assert_eq!(drawings.items().len(), 2, "the release pasted the copy");
@@ -636,12 +637,17 @@ fn the_paste_chord_pastes_once_when_the_platform_also_sends_a_paste_event() {
         egui::Modifiers::COMMAND,
     );
     // A text clipboard: the press frame carries `Event::Paste` instead of
-    // the key, and the release frame follows. One gesture, one drawing.
+    // the key and pastes; the release frame follows. One gesture, one drawing.
     run_frame_with_modifiers(
         &mut app,
         &ctx,
         vec![egui::Event::Paste("clipboard text".to_owned())],
         egui::Modifiers::COMMAND,
+    );
+    assert_eq!(
+        app.active_tab().flow_pane.drawings.items().len(),
+        2,
+        "the press frame pasted"
     );
     run_frame_with_modifiers(
         &mut app,
