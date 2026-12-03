@@ -52,6 +52,20 @@ pub const TOOL_RAIL: &[UiBehaviour] = &[
         mapping: capability!("annotate.magnet.set"),
     },
     UiBehaviour {
+        id: "toolrail.favorites.popup",
+        title: "Pick a starred drawing tool from the popup Ctrl opens beside the pointer",
+        reach: "hold Ctrl alone over the chart",
+        keys: &[(
+            Source::Authored,
+            "the Ctrl popup is a widget over the rail's favorites, not a registry entry",
+        )],
+        mapping: excluded!(
+            PendingCapability,
+            "arming a tool changes what the next click does, and no capability arms one. \
+             Tracked in issue 401"
+        ),
+    },
+    UiBehaviour {
         id: "tool.crosshair",
         title: "Arm the crosshair",
         reach: "tool rail",

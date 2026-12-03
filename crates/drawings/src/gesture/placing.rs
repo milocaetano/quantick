@@ -144,9 +144,7 @@ impl PaneGestures {
                 .completion
                 .include(self.advance_freehand(drawings, &read, &frame, tool, defaults));
             if released_position.is_some() {
-                outcome
-                    .completion
-                    .include(self.finish_freehand(drawings, defaults.repeat));
+                self.finish_freehand(drawings);
             }
             return outcome;
         }
@@ -254,16 +252,16 @@ impl PaneGestures {
         PlacementCompletion::default()
     }
 
-    fn finish_freehand(&mut self, drawings: &mut Marks, repeat: bool) -> PlacementCompletion {
+    /// A finished stroke never asks for Pointer, whatever `repeat` says: the
+    /// trader sketches several strokes in a row and puts the pencil down by
+    /// picking it again on the rail.
+    fn finish_freehand(&mut self, drawings: &mut Marks) {
         self.freehand_last_position = None;
-        let mut completion = PlacementCompletion::default();
         if drawings.finish_draft() {
-            completion.arm_pointer = !repeat;
             self.hover = None;
         }
         self.press_position = None;
         self.press_started_empty = false;
-        completion
     }
 
     fn finish_anchor_release(

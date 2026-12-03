@@ -1,9 +1,15 @@
 //! Catalog-owned drawing rail decisions; drawing policy stays in Drawings.
 pub use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_chart_interaction::tool_rail::{BandWindow, RailControl, RailControlKind, RailStage};
-use quantick_drawings::{DRAWING_TOOLS, DrawingTool, ToolFamily, ToolShortcut};
+use quantick_drawings::{
+    DRAWING_TOOLS, DrawingTool, IconDots, IconLetter, IconStrokes, ToolFamily, ToolShortcut,
+};
 use quantick_stores::ui_state::SavedRailDock;
 use std::collections::BTreeMap;
+
+#[path = "tool_rail/favorites_popup.rs"]
+mod favorites_popup;
+pub use favorites_popup::{FavoritesPopup, POPUP_HOLD_S, PopupInput};
 /// A chart-acting tool. Only one is armed at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tool {
@@ -53,6 +59,31 @@ impl Tool {
         }
     }
 
+    /// The rail glyph; a drawing tool lends its own.
+    #[must_use]
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::Pointer => quantick_drawings::icons::CURSOR,
+            Self::Crosshair => quantick_drawings::icons::CROSSHAIR,
+            Self::Drawing(tool) => tool.icon(),
+        }
+    }
+
+    #[must_use]
+    pub fn icon_strokes(self) -> IconStrokes {
+        self.drawing_tool().map_or(&[], DrawingTool::icon_strokes)
+    }
+
+    #[must_use]
+    pub fn icon_dots(self) -> IconDots {
+        self.drawing_tool().map_or(&[], DrawingTool::icon_dots)
+    }
+
+    #[must_use]
+    pub fn icon_letter(self) -> Option<IconLetter> {
+        self.drawing_tool().and_then(DrawingTool::icon_letter)
+    }
+
     /// The shortcut label shown in menus, `None` when the tool has no key.
     #[must_use]
     pub fn shortcut_label(self) -> Option<String> {
@@ -98,6 +129,7 @@ pub struct State {
     pub flyout: Option<&'static str>,
     pub requested_flyout: Option<String>,
     pub requested_scroll: Option<f32>,
+    pub favorites_popup: FavoritesPopup,
     pub facts: Facts,
 }
 impl Default for State {
@@ -119,11 +151,27 @@ impl Default for State {
             flyout: None,
             requested_flyout: None,
             requested_scroll: None,
+            favorites_popup: FavoritesPopup::Closed,
             facts: Facts::default(),
         }
     }
 }
 impl State {
+    fn arm(&mut self, tool: Tool) {
+        if let Tool::Drawing(drawing) = tool
+            && let Some(family) = drawing.family()
+        {
+            self.last_family_member.insert(family.id, drawing);
+        }
+        self.reveal_armed |= self.tool != tool;
+        self.tool = tool;
+    }
+
+    fn pick(&mut self, tool: Tool) {
+        let puts_down = self.tool == tool && tool.drawing_tool().is_some_and(DrawingTool::freehand);
+        self.arm(if puts_down { Tool::Pointer } else { tool });
+    }
+
     pub fn family_member(
         &self,
         family: ToolFamily,
@@ -151,6 +199,37 @@ impl State {
                 .filter(|shortcut| shortcut.shift == chord.shift && pressed(*shortcut))
                 .map(|_| Tool::Drawing(tool))
         })
+    }
+
+    /// Draft progress on the armed tool while a multi-point object is being
+    /// placed ("2/3") — answers "how many more clicks?" on its button.
+    #[must_use]
+    pub fn draft_badge(&self, tool: Tool) -> Option<String> {
+        let drawing = tool.drawing_tool()?;
+        let points = drawing.required_points();
+        (self.tool == tool && self.facts.draft && points >= 2)
+            .then(|| format!("{}/{}", self.facts.draft_len, points))
+    }
+
+    /// Where the armed tool sits among the band's items: the spilled
+    /// favorites first, then the tool slots in registry order. `None` when
+    /// nothing is armed, or when the armed tool is anchored outside the band
+    /// and therefore already on screen.
+    #[must_use]
+    pub fn armed_band_index(&self, slots: &[RailSlot], spilled: usize) -> Option<usize> {
+        let armed = self.tool.drawing_tool()?;
+        let anchored = self.favorites.len() - spilled;
+        if let Some(offset) = self.favorites[anchored..]
+            .iter()
+            .position(|pinned| *pinned == armed)
+        {
+            return Some(offset);
+        }
+        let slot = slots.iter().position(|slot| match slot {
+            RailSlot::Single(tool) => *tool == armed,
+            RailSlot::Family { members, .. } => members.contains(&armed),
+        })?;
+        Some(spilled + slot)
     }
 
     /// The tools a stage swallowed into the More flyout: exactly the ones
@@ -341,7 +420,13 @@ pub fn tool_slots() -> &'static [RailSlot] {
 #[derive(Debug)]
 pub enum Intent {
     Observe(Facts),
+    /// Arm a tool: idempotent, for the code paths that set the tool.
     Arm(Tool),
+    /// The trader picked a tool by hand (rail, key, popup), which closes the
+    /// Ctrl popup. Picking the armed pencil again puts it down: it is the one
+    /// tool a stroke never disarms.
+    Pick(Tool),
+    ObservePopup(PopupInput),
     SetVisible(bool),
     SetDock(ToolboxDock),
     SetRepeat(bool),
@@ -380,14 +465,16 @@ impl crate::Model for Model {
     fn update(state: &mut State, intent: Intent) -> Vec<Effect> {
         match intent {
             Intent::Observe(facts) => state.facts = facts,
-            Intent::Arm(tool) => {
-                if let Tool::Drawing(drawing) = tool
-                    && let Some(family) = drawing.family()
-                {
-                    state.last_family_member.insert(family.id, drawing);
+            Intent::Arm(tool) => state.arm(tool),
+            Intent::Pick(tool) => {
+                state.pick(tool);
+                if state.favorites_popup == FavoritesPopup::Open {
+                    state.favorites_popup = FavoritesPopup::Spent;
                 }
-                state.reveal_armed |= state.tool != tool;
-                state.tool = tool;
+            }
+            Intent::ObservePopup(input) => {
+                let can_open = state.visible && !state.favorites.is_empty();
+                state.favorites_popup = state.favorites_popup.step(input, can_open);
             }
             Intent::SetVisible(visible) => {
                 state.visible = visible;

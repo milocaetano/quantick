@@ -299,6 +299,40 @@ fn a_freehand_stroke_stops_at_its_point_cap() {
     });
 }
 
+/// The pencil stays in the hand after a stroke even with repeat off: only
+/// picking it again on the rail puts it down.
+#[test]
+fn a_finished_stroke_keeps_the_pencil_armed() {
+    with_projection(|projection, bands| {
+        let (mut gestures, mut store) = (PaneGestures::default(), Marks::default());
+        let start = pos2(100.0, 100.0);
+        let end = pos2(start.x + 4.0 * FREEHAND_MIN_STEP_PX, start.y);
+        update(
+            &mut gestures,
+            &mut store,
+            projection,
+            frame(bands, start, true, false),
+            "brush",
+        );
+        update(
+            &mut gestures,
+            &mut store,
+            projection,
+            frame(bands, end, false, false),
+            "brush",
+        );
+        let release = update(
+            &mut gestures,
+            &mut store,
+            projection,
+            frame(bands, end, false, true),
+            "brush",
+        );
+        assert_eq!(store.items().len(), 1, "the stroke was kept");
+        assert!(!release.completion.arm_pointer);
+    });
+}
+
 /// A pencil press released where it began is a click that missed: it leaves
 /// neither an object nor a draft behind.
 #[test]

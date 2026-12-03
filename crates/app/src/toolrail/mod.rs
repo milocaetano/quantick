@@ -8,7 +8,7 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 
-use crate::drawings::{DrawingTool, IconDots, IconLetter, IconStrokes};
+use crate::drawings::DrawingTool;
 use crate::theme;
 use crate::widgets::{IconButton, MarkerEdge, TOOLRAIL_ICON};
 use quantick_chart_interaction::scripted_hand::Area;
@@ -21,6 +21,7 @@ use quantick_chart_interaction::tool_rail::{
 };
 
 mod band;
+mod favorites_popup;
 mod flyout;
 mod state;
 pub(crate) use state::ToolRailExt;
@@ -37,8 +38,6 @@ const TOOLBOX_CARET_ZONE_PX: f32 = 10.0;
 const TOOLBOX_FLYOUT_WIDTH_PX: f32 = 208.0;
 /// One family flyout row.
 const TOOLBOX_FLYOUT_ROW_HEIGHT_PX: f32 = 26.0;
-/// Chart-facing accent line of the drop preview band.
-const TOOLBOX_DROP_BAND_EDGE_PX: f32 = 3.0;
 /// Flyout paint metrics: popup corner radius, row backdrop radius, the
 /// glyph centre / name / shortcut columns and their font sizes.
 const FLYOUT_CORNER_RADIUS_PX: f32 = 6.0;
@@ -85,43 +84,6 @@ const TOOLBOX_BUTTON_COUNT: usize = crate::drawings::DRAWING_TOOLS.len() + 4;
 
 pub use quantick_ui_model::tool_rail::Tool;
 use quantick_ui_model::tool_rail::{RailSlot, tool_slots};
-
-trait ToolIcon {
-    fn icon(self) -> &'static str;
-    fn icon_strokes(self) -> IconStrokes;
-    fn icon_dots(self) -> IconDots;
-    fn icon_letter(self) -> Option<IconLetter>;
-}
-impl ToolIcon for Tool {
-    fn icon(self) -> &'static str {
-        match self {
-            Self::Pointer => icons::CURSOR,
-            Self::Crosshair => icons::CROSSHAIR,
-            Self::Drawing(tool) => tool.icon(),
-        }
-    }
-
-    fn icon_strokes(self) -> IconStrokes {
-        match self {
-            Self::Pointer | Self::Crosshair => &[],
-            Self::Drawing(tool) => tool.icon_strokes(),
-        }
-    }
-
-    fn icon_dots(self) -> IconDots {
-        match self {
-            Self::Pointer | Self::Crosshair => &[],
-            Self::Drawing(tool) => tool.icon_dots(),
-        }
-    }
-
-    fn icon_letter(self) -> Option<IconLetter> {
-        match self {
-            Self::Pointer | Self::Crosshair => None,
-            Self::Drawing(tool) => tool.icon_letter(),
-        }
-    }
-}
 
 /// The button edge the active marker hugs: the one facing the window
 /// border this dock sits against.
@@ -195,6 +157,9 @@ pub(crate) struct View {
     #[cfg(test)]
     band_rect: Option<egui::Rect>,
     flyout_anchor: Option<egui::Rect>,
+    /// The open Ctrl popup's fixed anchor, and its rect (a press inside picks).
+    popup_anchor: Option<egui::Pos2>,
+    popup_rect: Option<egui::Rect>,
 }
 impl Default for View {
     fn default() -> Self {
@@ -202,6 +167,8 @@ impl Default for View {
             last_stage: None,
             last_band: None,
             flyout_anchor: None,
+            popup_anchor: None,
+            popup_rect: None,
             band_offset: 0.0,
             band_target: None,
             #[cfg(test)]
@@ -269,6 +236,7 @@ impl RailPaint<'_, '_> {
         if let Some(target) = self.drag_preview {
             paint_drop_preview(ctx, target);
         }
+        self.draw_favorites_popup(ctx);
     }
 
     fn draw_contents(&mut self, ui: &mut egui::Ui) {
@@ -537,7 +505,7 @@ impl RailPaint<'_, '_> {
                     button = button.shortcut_text(shortcut);
                 }
                 if ui.add(button).clicked() {
-                    self.arm(tool);
+                    self.update(Intent::Pick(tool));
                     ui.close_menu();
                 }
             }
@@ -676,27 +644,17 @@ impl RailPaint<'_, '_> {
             *slot = Some((tool, response.rect));
         }
         if response.clicked() {
-            self.arm(tool);
+            self.update(Intent::Pick(tool));
         }
     }
 
-    /// Draft progress on the armed tool while a multi-point object is being
-    /// placed — answers "how many more clicks?" in place. Returns whether a
-    /// badge occupies the button's corner this frame.
+    /// Paints [`State::draft_badge`] in the button's corner; returns whether
+    /// a badge occupies it this frame.
     fn paint_draft_badge(&self, ui: &egui::Ui, response: &egui::Response, tool: Tool) -> bool {
-        let palette = theme::get(ui.ctx());
-        let Some(drawing_tool) = tool.drawing_tool() else {
+        let Some(text) = self.draft_badge(tool) else {
             return false;
         };
-        if self.tool != tool || !self.facts.draft || drawing_tool.required_points() < 2 {
-            return false;
-        }
-        let text = format!(
-            "{}/{}",
-            self.facts.draft_len,
-            drawing_tool.required_points()
-        );
-        paint_badge(ui, response.rect, &text, palette.accent());
+        paint_badge(ui, response.rect, &text, theme::get(ui.ctx()).accent());
         true
     }
 }
@@ -714,41 +672,20 @@ fn rail_frame(palette: &crate::theme::Palette) -> egui::Frame {
 fn paint_drop_preview(ctx: &egui::Context, target: ToolboxDock) {
     let palette = theme::get(ctx);
     let screen = ctx.screen_rect();
-    let thickness = TOOLBOX_THICKNESS_PX;
-    let band = match target {
-        ToolboxDock::Left => egui::Rect::from_min_max(
-            screen.min,
-            egui::pos2(screen.left() + thickness, screen.bottom()),
-        ),
-        ToolboxDock::Top => egui::Rect::from_min_max(
-            screen.min,
-            egui::pos2(screen.right(), screen.top() + thickness),
-        ),
-        ToolboxDock::Bottom => egui::Rect::from_min_max(
-            egui::pos2(screen.left(), screen.bottom() - thickness),
-            screen.max,
-        ),
+    let screen = Area::new(screen.left(), screen.top(), screen.right(), screen.bottom());
+    let rect = |area: Area| {
+        egui::Rect::from_min_max(
+            egui::pos2(area.left, area.top),
+            egui::pos2(area.right, area.bottom),
+        )
     };
-    let edge = TOOLBOX_DROP_BAND_EDGE_PX;
-    let line = match target {
-        ToolboxDock::Left => egui::Rect::from_min_max(
-            egui::pos2(band.right() - edge, band.top()),
-            band.right_bottom(),
-        ),
-        ToolboxDock::Top => egui::Rect::from_min_max(
-            egui::pos2(band.left(), band.bottom() - edge),
-            band.right_bottom(),
-        ),
-        ToolboxDock::Bottom => {
-            egui::Rect::from_min_max(band.left_top(), egui::pos2(band.right(), band.top() + edge))
-        }
-    };
+    let (band, line) = target.drop_preview(screen);
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
         egui::Id::new("toolbox_drop_preview"),
     ));
-    painter.rect_filled(band, 0.0, theme::active_tint(palette.accent()));
-    painter.rect_filled(line, 0.0, palette.accent());
+    painter.rect_filled(rect(band), 0.0, theme::active_tint(palette.accent()));
+    painter.rect_filled(rect(line), 0.0, palette.accent());
 }
 
 /// A pill badge in a button's trailing-bottom corner (§2.5).
@@ -809,9 +746,6 @@ impl std::ops::Deref for RailPaint<'_, '_> {
 impl RailPaint<'_, '_> {
     fn update(&mut self, intent: Intent) {
         self.session.update(intent);
-    }
-    fn arm(&mut self, tool: Tool) {
-        self.update(Intent::Arm(tool));
     }
     fn toggle_favorite(&mut self, tool: DrawingTool) {
         self.update(Intent::ToggleFavorite(tool));
