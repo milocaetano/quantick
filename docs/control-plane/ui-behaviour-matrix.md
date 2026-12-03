@@ -153,6 +153,8 @@ The three exclusion classes are closed:
 | `trade.journal.session.fold` | Fold a trading session shut inside its day, or open it | a session row's caret in the Trades tab | `session.journal.set` | — |
 | `trade.journal.session.rename` | Name a trading session | a session row's menu in the Trades tab, F2 over the ledger | `session.journal.set` | — |
 | `trade.journal.trade.tag` | Tag a closed trade | the Trades tab's tag strip for the selected trade, # over the ledger | `session.journal.set` | — |
+| `trade.lock.day.read` | See the day against the trading lock: loss used, size allowed, pause, why locked | the toolbar's day signal and the day card it opens, the entry buttons' padlock | `trade.lock.read` | — |
+| `trade.lock.rules.edit` | Choose the trading lock's rules, from the next session | the day card's Discipline rules button, the Discipline window's Save | `trade.lock.set` | — |
 | `trade.market.buy` | Buy at market, simulated | toolbar trade group, Trading panel, Shift+B | `trade.order.place` | — |
 | `trade.market.sell` | Sell at market, simulated | toolbar trade group, Trading panel, Shift+S | `trade.order.place` | — |
 | `trade.order.place_at_price` | Rest an order at the price under the pointer | the canvas right-click menu's trade section | `trade.order.place` | — |
@@ -349,6 +351,7 @@ declares nothing here is a guard failure.
 | `trade.journal.session.fold` | the Trades tab session row caret |
 | `trade.journal.session.rename` | the Trades tab session menu and F2 over the ledger |
 | `trade.journal.trade.tag` | the Trades tab tag strip and # over the ledger |
+| `trade.lock.day.read` | the toolbar day signal and its card, painted from the read |
 | `trade.order.place_at_price` | the canvas right-click menu trade section, resolved per click |
 | `trade.ticket.risk.set` | the Trading panel risk field |
 | `trade.ticket.ruler.set` | the ruler wheel on the chart aim |

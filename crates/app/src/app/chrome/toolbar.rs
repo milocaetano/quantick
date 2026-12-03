@@ -11,6 +11,7 @@ use quantick_control_handlers::market_palette;
 use quantick_engine::Side;
 use quantick_paper::route::RoutePress;
 use quantick_session::paper::TradeCommand;
+use quantick_ui_model::discipline::RulesForm;
 
 use crate::app::indicator_manager::IndicatorEdit;
 use crate::indicator_worker::SlotId;
@@ -72,6 +73,14 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ctx: &egui::Context) {
         let popup = crate::pane_header::menu_id(app.focused_pane().id);
         ctx.memory_mut(|memory| memory.open_popup(popup));
     }
+    #[cfg(any(feature = "scenario-harness", test))]
+    match app.chrome.harness.take_discipline().as_deref() {
+        Some("card") => {
+            ctx.memory_mut(|memory| memory.open_popup(crate::toolbar::discipline_signal::card_id()))
+        }
+        Some("window") => app.chrome.discipline = Some(RulesForm::open(&app.runtime.lock.handle)),
+        _ => {}
+    }
     let scope = app.runtime.tabs.windows().presented().0;
     app.surfaces
         .retain_slot_scopes(quantick_ui_model::Slot::Toolbar, |scope| {
@@ -98,6 +107,7 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ctx: &egui::Context) {
             .paper
             .trade_bar(&ctx.format_shortcut(&crate::app::menu_bar::PAPER_REVERSE_SHORTCUT))
             .with_notice(notice),
+        discipline: quantick_ui_model::discipline::DayView::of_account(tab.paper.account()),
     };
     app.surfaces.update_scoped(
         scope,
@@ -141,6 +151,8 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ctx: &egui::Context) {
     for action in settle(app, ctx, &capsule, capsule_rects, toolbar_door, actions) {
         app.apply_toolbar_action(action);
     }
+    let lock = &app.runtime.lock.handle;
+    super::discipline_window::draw(&mut app.chrome.discipline, lock, ctx);
 }
 
 impl QuantickApp {
@@ -233,6 +245,9 @@ impl QuantickApp {
             ToolbarAction::PaperSell => self.trade(TradeCommand::Market { side: Side::Sell }),
             ToolbarAction::PaperClose => self.trade(TradeCommand::Close),
             ToolbarAction::PaperReverse => self.trade(TradeCommand::Reverse),
+            ToolbarAction::OpenDiscipline => {
+                self.chrome.discipline = Some(RulesForm::open(&self.runtime.lock.handle));
+            }
         }
     }
 }

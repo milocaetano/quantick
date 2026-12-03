@@ -1,0 +1,209 @@
+{
+  "$defs": {
+    "LockMode": {
+      "description": "What a breach does to the order.",
+      "oneOf": [
+        {
+          "const": "refuse",
+          "description": "The order is refused whole, with the rule and the number.",
+          "type": "string"
+        },
+        {
+          "const": "warn",
+          "description": "The order goes; the breach is said beside its acknowledgement.",
+          "type": "string"
+        }
+      ]
+    },
+    "LockRules": {
+      "additionalProperties": false,
+      "description": "The trader's rules. Every rule ships off; the values are where a rule\nstarts when the trader switches it on.",
+      "properties": {
+        "daily_loss": {
+          "$ref": "#/$defs/LossRule",
+          "default": {
+            "basis": "net",
+            "enabled": false,
+            "limit_points": "1200"
+          }
+        },
+        "max_size": {
+          "$ref": "#/$defs/SizeRule",
+          "default": {
+            "contracts": "2",
+            "enabled": false
+          }
+        },
+        "mode": {
+          "$ref": "#/$defs/LockMode",
+          "default": "refuse"
+        },
+        "pause": {
+          "$ref": "#/$defs/PauseRule",
+          "default": {
+            "after_losses": 2,
+            "enabled": false,
+            "minutes": 10
+          }
+        },
+        "stop": {
+          "$ref": "#/$defs/StopRule",
+          "default": {
+            "enabled": false,
+            "max_points_per_contract": "500"
+          }
+        }
+      },
+      "type": "object"
+    },
+    "LossBasis": {
+      "description": "How the daily loss is counted against its limit.",
+      "oneOf": [
+        {
+          "const": "net",
+          "description": "The day's result: losses net of gains.",
+          "type": "string"
+        },
+        {
+          "const": "gross",
+          "description": "The sum of the day's losing closes; a gain buys nothing back.",
+          "type": "string"
+        },
+        {
+          "const": "peak",
+          "description": "The fall from the day's best result (zero before any gain).",
+          "type": "string"
+        }
+      ]
+    },
+    "LossRule": {
+      "additionalProperties": false,
+      "description": "How much the day may lose before entries stop until the next session date.",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/LossBasis",
+          "default": "net"
+        },
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "limit_points": {
+          "default": "1200",
+          "description": "Points times contracts, the unit of the journal's `pnl_points`.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "PauseRule": {
+      "additionalProperties": false,
+      "description": "No entries for a while after a run of losing closes.",
+      "properties": {
+        "after_losses": {
+          "default": 2,
+          "description": "Losing positions in a row that start the pause.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "minutes": {
+          "default": 10,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "Preset": {
+      "description": "A named set of the four rules. The mode is the trader's own choice and\nno preset changes it.",
+      "oneOf": [
+        {
+          "const": "off",
+          "description": "Every rule off: the lock as shipped.",
+          "type": "string"
+        },
+        {
+          "const": "light",
+          "description": "The day's loss limit alone.",
+          "type": "string"
+        },
+        {
+          "const": "standard",
+          "description": "The trader's approved profile: 2 contracts, 1200 pts net a day, a\n10 min pause after 2 losing positions, a stop within 500 pts.",
+          "type": "string"
+        },
+        {
+          "const": "strict",
+          "description": "Standard, tighter: 600 pts a day and a 30 min pause.",
+          "type": "string"
+        }
+      ]
+    },
+    "SizeRule": {
+      "additionalProperties": false,
+      "description": "The largest position an entry may leave open.",
+      "properties": {
+        "contracts": {
+          "default": "2",
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "StopRule": {
+      "additionalProperties": false,
+      "description": "Every entry carries a stop no further than this from its price.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "max_points_per_contract": {
+          "default": "500",
+          "description": "Price points between the entry and its stop: the loss per contract.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The trader's edit: a preset, or the whole set of rules. Exactly one.",
+  "properties": {
+    "preset": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Preset"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "A named set of the four rules; the mode wanted stays as it is."
+    },
+    "rules": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LockRules"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Every rule, its switch and its number, and the mode."
+    }
+  },
+  "title": "LockSetInput",
+  "type": "object"
+}

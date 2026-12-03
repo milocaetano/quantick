@@ -54,6 +54,13 @@ impl PaperAccount {
         self.lock.as_ref()
     }
 
+    /// What the lock's day rules hold against any entry on this account's
+    /// route now, before an order is in view: what the entry buttons show.
+    #[must_use]
+    pub fn lock_standing(&self) -> Verdict {
+        (self.lock.as_ref()).map_or(Verdict::Pass, |lock| lock.judge(self.route_kind(), None))
+    }
+
     /// Whether an order of `quantity` on `side` would open or grow exposure:
     /// anything but the other side of the open position, at no more than
     /// what is left of it once every order on that side already working or

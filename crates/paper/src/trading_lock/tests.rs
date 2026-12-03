@@ -542,3 +542,6 @@ fn unreadable_files_leave_every_rule_off_and_no_day() {
         LockRules::default()
     );
 }
+
+#[path = "edit_tests.rs"]
+mod edit_tests;

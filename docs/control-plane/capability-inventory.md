@@ -200,6 +200,7 @@ capability that cannot change application state.
 | `trade.account.select` | 1 | `trade` | no | `trade` |
 | `trade.instrument.set_money` | 1 | `trade` | no | `trade` |
 | `trade.lock.read` | 1 | `trade` | yes | `observe` |
+| `trade.lock.set` | 1 | `trade` | no | `trade` |
 | `trade.order.bracket` | 1 | `trade` | no | `trade` |
 | `trade.order.cancel` | 1 | `trade` | no | `trade` |
 | `trade.order.place` | 1 | `trade` | no | `trade` |

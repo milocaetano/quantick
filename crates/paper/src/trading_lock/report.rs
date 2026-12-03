@@ -49,6 +49,15 @@ pub struct RouteLockView {
     pub why: Option<String>,
 }
 
+impl LockReport {
+    /// The rules the next session date starts with: the edited ones, or
+    /// today's.
+    #[must_use]
+    pub fn wanted(&self) -> &LockRules {
+        self.next_rules.as_ref().unwrap_or(&self.rules)
+    }
+}
+
 pub(super) fn of(wanted: &LockRules, day: Option<&LockDay>, now_ms: i64) -> LockReport {
     let rules = day.map_or(wanted, |day| &day.rules);
     let empty = RouteDay::default();

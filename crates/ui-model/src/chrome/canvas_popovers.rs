@@ -166,8 +166,10 @@ mod tests {
             older_candles: quantick_sources::candles::OlderCandles::NotArrivedYet,
             capabilities: quantick_sources::config::ProviderKind::Binance.capabilities(),
             dock_visible: false,
+            discipline: None,
             paper: quantick_paper::desk::TradeBar {
                 blocked: None,
+                rule_locked: false,
                 buy: words.clone(),
                 sell: words,
                 close: None,

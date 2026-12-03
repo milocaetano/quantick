@@ -1,0 +1,6 @@
+# The trading lock's UI: egui painting only, in three new files (the toolbar's
+# day signal, its day card, the Discipline window), plus the wiring and one
+# harness hook. Every decision and the form's draft live in quantick-paper and
+# quantick-ui-model. Signed growth against the merge base.
+crates/app +298
+!budget +298
