@@ -11,6 +11,7 @@ use quantick_orderflow::engine::PENDING_LANE_REFERENCE_MS;
 use std::sync::Arc;
 
 use eframe::egui;
+use quantick_chart::flow_scene::legend::compact_legend;
 use quantick_control_handlers::wire::tape_view::TapeViewSnapshot;
 use quantick_engine::BarFootprint;
 use quantick_orderbook::BookLevel;
@@ -24,9 +25,9 @@ use rust_decimal::prelude::ToPrimitive as _;
 use crate::chart::PriceScale;
 use crate::live_strip;
 use crate::orderflow_render::{
-    OrderflowRenderStyle, ProjectedLayout, RenderContext, draw_aggression_bubbles, draw_bbo_lines,
-    draw_compact_legend_avoiding, draw_heatmap_background, draw_liquidity_events,
-    draw_live_lane_marks, flow_rect,
+    EguiRect as _, OrderflowRenderStyle, ProjectedLayout, RenderContext, draw_aggression_bubbles,
+    draw_bbo_lines, draw_heatmap_background, draw_liquidity_events, draw_live_lane_marks,
+    flow_rect,
 };
 use crate::orderflow_worker::BookCommand;
 use crate::viewport::Viewport;
@@ -339,10 +340,11 @@ impl OrderflowView {
         tick_regions: Option<&[quantick_chart::flow_execution::FlowRegionVisual]>,
     ) -> Option<egui::Rect> {
         let mut layout = self.projected((chart_rect, viewport, total_bars), frame, lane_width_px);
+        let theme = crate::theme::get(painter.ctx());
         let mut style = OrderflowRenderStyle::with_appearance(
             &self.config,
             canvas_background.to_array(),
-            &crate::theme::get(painter.ctx()).resolved.orderflow,
+            &theme.resolved.orderflow,
         );
         style.legend_top_inset = top_inset_px;
         if self.flow_execution_replaces_history() && !style.live_lane.tape_only {
@@ -355,8 +357,13 @@ impl OrderflowView {
             layout.chart_rect =
                 flow_rect(chart_rect.with_max_x(chart_rect.right() - lane_width_px));
         }
-        let context = RenderContext::new(&frame.projection, layout, &style);
-        draw_compact_legend_avoiding(painter, &context, tick_regions)
+        let multiple = frame.projection.effective_grouping.multiple;
+        let measure = crate::scene_painter::FontMeasure(painter.ctx(), &theme);
+        let area = layout.chart_rect;
+        let key = compact_legend(&style, area, multiple, tick_regions, &measure)?;
+        let clip = painter.with_clip_rect(area.egui());
+        crate::scene_painter::paint(&clip, egui::Pos2::ZERO, &key.prims, &theme);
+        Some(key.footprint.egui().intersect(clip.clip_rect()))
     }
 
     /// The live strip's rows: see [`live_strip::forming_rows`].

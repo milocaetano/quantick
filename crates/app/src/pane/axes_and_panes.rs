@@ -381,10 +381,11 @@ pub(super) fn handle_axis_gestures(
         #[cfg(test)]
         pane.context_menu.layer_menu_rects.clear();
         use quantick_chart_interaction::pane_menu::{bar_progress_entry, inverted_entry};
-        let entries = [
+        let mut entries = vec![
             bar_progress_entry(chrome.price_tag.on),
             inverted_entry(pane.price_view.is_inverted()),
         ];
+        entries.extend(chrome.paper.lock_mark_menu());
         let intents = super::menu_renderer::render(
             ui,
             &mut pane.context_menu,

@@ -8,6 +8,9 @@ use quantick_trading::{ClosedTrade, ExitReason};
 use super::*;
 use crate::scratch::ScratchDir;
 
+#[path = "mark_tests.rs"]
+mod mark_tests;
+
 const MINUTE: i64 = 60_000;
 /// 09:00 at -03:00 on 2026-12-03.
 const OPEN_MS: i64 = 1_764_763_200_000;
