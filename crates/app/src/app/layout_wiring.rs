@@ -55,6 +55,7 @@ use quantick_stores::market_settings;
 
 mod bar_progress;
 mod indicators;
+mod owner;
 pub(super) use indicators::saved_inputs;
 pub(crate) use indicators::set_indicator_mouse_vertical_line;
 mod strip;
@@ -159,6 +160,15 @@ pub(super) fn open_layout_store(config: &crate::config::AppConfig) -> LayoutStor
 }
 
 impl LayoutAdapter<'_> {
+    pub(super) fn reads(&self) -> LayoutRead<'_> {
+        LayoutRead {
+            tabs: self.tabs,
+            active: self.tabs.active_index(),
+            session: self.store.session(),
+            market: self.store.market(),
+        }
+    }
+
     pub(crate) fn drawing_autosave(
         &mut self,
         tab: u64,

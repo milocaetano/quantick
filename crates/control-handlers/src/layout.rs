@@ -13,10 +13,11 @@
 //! to find it on.
 //!
 //! The calls validate, refuse and answer here; the window lends them its
-//! layout book through [`LayoutHost`] and each tab through [`LayoutTab`],
+//! layout book through [`LayoutHost`]'s [`LayoutOwner`] and each tab through [`LayoutTab`],
 //! whose every act is the one the window's own gesture makes.
 
 use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
+use crate::lend::WorkspaceLender;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, UNKNOWN_OUTCOME_TEST, snapshot};
 use crate::wire::{chart, workspace};
 use crate::{JournalAccess, TabDirectory, tabs::tab_closed};
@@ -296,8 +297,9 @@ pub trait LayoutTab {
     ) -> Option<Result<(f32, bool), String>>;
 }
 
-/// What the window lends the layout calls.
-pub trait LayoutHost: TabDirectory {
+/// What the window lends the layout calls: the book and the tabs, reached
+/// through the lent owner and never the window itself.
+pub trait LayoutOwner: TabDirectory {
     /// The saved layouts the strip shows.
     fn layout_book(&self) -> &LayoutBook;
     /// The layout the focused pane shows: the one the strip lights.
@@ -320,6 +322,21 @@ pub trait LayoutHost: TabDirectory {
     fn move_context_pane(&mut self, tab_id: u64, from: usize, to: usize) -> bool;
     /// The tab at `index`; `None` once it closed.
     fn layout_tab(&mut self, index: usize) -> Option<&mut dyn LayoutTab>;
+}
+
+/// What the window lends the layout calls, as the owner the family reads and
+/// writes through for the length of one call.
+pub trait LayoutHost {
+    fn layout(&mut self) -> Box<dyn LayoutOwner + '_>;
+}
+
+impl<H: WorkspaceLender + ?Sized> LayoutHost for H
+where
+    for<'a> H::Calls<'a>: Into<Box<dyn LayoutOwner + 'a>>,
+{
+    fn layout(&mut self) -> Box<dyn LayoutOwner + '_> {
+        self.calls().into()
+    }
 }
 
 /// The strip as the control plane reports it — one reading for the layout
@@ -380,7 +397,7 @@ where
 
 /// The tab a call resolved, or the refusal every tab-scoped action gives
 /// once it is gone.
-fn tab_at<H: LayoutHost + ?Sized>(
+fn tab_at<H: LayoutOwner + ?Sized>(
     app: &mut H,
     index: usize,
 ) -> Result<&mut dyn LayoutTab, ControlError> {
@@ -390,7 +407,7 @@ fn tab_at<H: LayoutHost + ?Sized>(
 /// `subject` is the layout the call acted on, when it named a pane; `None`
 /// answers about the focused pane, which is what a rename or a delete moved
 /// nothing away from.
-fn tab_result<H: LayoutHost + ?Sized>(
+fn tab_result<H: LayoutOwner + ?Sized>(
     app: &H,
     changed: bool,
     subject: Option<LayoutId>,
@@ -406,7 +423,7 @@ fn tab_result<H: LayoutHost + ?Sized>(
     }
 }
 
-fn resolve_layout_tab<H: LayoutHost + ?Sized>(
+fn resolve_layout_tab<H: LayoutOwner + ?Sized>(
     app: &H,
     target: &LayoutTabTarget,
 ) -> Result<LayoutId, ControlError> {
@@ -460,9 +477,11 @@ impl<H: LayoutHost + ?Sized> Call<H> for SwitchLayoutTabInput {
 
     fn run<A: JournalAccess>(
         input: Self,
-        app: &mut H,
+        host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutTabResult, ControlError> {
+        let mut lent = host.layout();
+        let app = &mut *lent;
         let id = resolve_layout_tab(app, &input.layout)?;
         let index = crate::tab_index(app, input.tab_id)?;
         let tab = tab_at(app, index)?;
@@ -496,9 +515,11 @@ impl<H: LayoutHost + ?Sized> Call<H> for CreateLayoutTabInput {
 
     fn run<A: JournalAccess>(
         input: Self,
-        app: &mut H,
+        host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutTabResult, ControlError> {
+        let mut lent = host.layout();
+        let app = &mut *lent;
         let id = app
             .create_layout(input.name.as_deref())
             .map_err(layout_error)?;
@@ -518,9 +539,11 @@ impl<H: LayoutHost + ?Sized> Call<H> for RenameLayoutTabInput {
 
     fn run<A: JournalAccess>(
         input: Self,
-        app: &mut H,
+        host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutTabResult, ControlError> {
+        let mut lent = host.layout();
+        let app = &mut *lent;
         let id = resolve_layout_tab(app, &input.target)?;
         let changed = app
             .rename_layout(id, &input.new_name)
@@ -534,11 +557,11 @@ impl<H: LayoutHost + ?Sized> Call<H> for RenameLayoutTabInput {
 /// A tab id that no longer exists is refused rather than resolved to the
 /// active one: a caller that named a tab meant that tab, and quietly acting on
 /// a different market is the worst answer available.
-fn tab_index<H: LayoutHost + ?Sized>(app: &H, target: TabTarget) -> Result<usize, ControlError> {
+fn tab_index<H: LayoutOwner + ?Sized>(app: &H, target: TabTarget) -> Result<usize, ControlError> {
     crate::tab_index(app, target.tab_id)
 }
 
-fn result<H: LayoutHost + ?Sized>(
+fn result<H: LayoutOwner + ?Sized>(
     app: &mut H,
     index: usize,
     changed: bool,
@@ -569,9 +592,11 @@ impl<H: LayoutHost + ?Sized> Call<H> for ApplyPresetInput {
 
     fn run<A: JournalAccess>(
         input: Self,
-        app: &mut H,
+        host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
+        let mut lent = host.layout();
+        let app = &mut *lent;
         let index = tab_index(app, input.target)?;
         let preset = canvas_layout::preset(&input.preset_id).ok_or_else(|| {
             ControlError::invalid_request(format!(
@@ -596,9 +621,11 @@ impl<H: LayoutHost + ?Sized> Call<H> for MovePaneInput {
 
     fn run<A: JournalAccess>(
         input: Self,
-        app: &mut H,
+        host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
+        let mut lent = host.layout();
+        let app = &mut *lent;
         let index = tab_index(app, input.target)?;
         let (from, to) = (input.from.get() as usize, input.to.get() as usize);
         tab_at(app, index)?;
@@ -622,9 +649,11 @@ impl<H: LayoutHost + ?Sized> Call<H> for ResizeInput {
 
     fn run<A: JournalAccess>(
         input: Self,
-        app: &mut H,
+        host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
+        let mut lent = host.layout();
+        let app = &mut *lent;
         let index = tab_index(app, input.target)?;
         let tab = tab_at(app, index)?;
         // The descriptor promises a call cannot reach a width a hand could not,
@@ -700,9 +729,11 @@ impl<H: LayoutHost + ?Sized, const FLOW: bool, const COLLAPSED: bool> Call<H>
 
     fn run<A: JournalAccess>(
         input: TabTarget,
-        app: &mut H,
+        host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
+        let mut lent = host.layout();
+        let app = &mut *lent;
         let index = tab_index(app, input)?;
         let tab = tab_at(app, index)?;
         let changed = if FLOW {
@@ -734,9 +765,11 @@ impl<H: LayoutHost + ?Sized> Call<H> for FocusInput {
 
     fn run<A: JournalAccess>(
         input: Self,
-        app: &mut H,
+        host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
+        let mut lent = host.layout();
+        let app = &mut *lent;
         let index = tab_index(app, input.target)?;
         let pane = input.pane.get() as usize;
         let tab = tab_at(app, index)?;
@@ -768,9 +801,11 @@ impl<H: LayoutHost + ?Sized> Call<H> for IntervalInput {
 
     fn run<A: JournalAccess>(
         input: Self,
-        app: &mut H,
+        host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
+        let mut lent = host.layout();
+        let app = &mut *lent;
         let asked = quantick_engine::bar_registry::BUILTIN_BARS
             .find("time")
             .expect("registered time definition")
@@ -816,9 +851,11 @@ impl<H: LayoutHost + ?Sized> Call<H> for BarSpecInput {
 
     fn run<A: JournalAccess>(
         input: Self,
-        app: &mut H,
+        host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
+        let mut lent = host.layout();
+        let app = &mut *lent;
         let spec = quantick_engine::bar_registry::BUILTIN_BARS
             .parse(&input.spec)
             .map_err(|error| ControlError::invalid_request(format!("invalid bar spec: {error}")))?;
