@@ -9,7 +9,7 @@
 use eframe::egui;
 use quantick_control_handlers::wire::{settings_sections::SettingsSection, window_menu::HelpPage};
 use quantick_control_handlers::{
-    alerts::AlertsHost, desk::DeskAct, layout::LayoutHost,
+    alerts::AlertsHost, desk::DeskAct, layout::LayoutOwner,
     orderflow_settings::OrderflowSettingsHost, trade::PaperHost,
 };
 use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
@@ -111,7 +111,6 @@ impl MenuCall {
     where
         W: TabsPort
             + ChromePort
-            + LayoutHost
             + GatewayPort
             + AlertsHost
             + PaperHost
@@ -133,8 +132,9 @@ impl MenuCall {
                 }
             }
             Self::ApplyLayoutPreset(preset) => {
-                let index = window.active_tab_index();
-                _ = window.layout_tab(index).map(|tab| tab.pick_preset(preset));
+                let index = window.tab_reads().active_tab_index();
+                let mut owner: Box<dyn LayoutOwner + '_> = window.workspace_calls().into();
+                _ = owner.layout_tab(index).map(|tab| tab.pick_preset(preset));
             }
             Self::SwitchLayoutIndex(index) => {
                 let switched = window.workspace_calls().layout().switch_layout_index(index);
@@ -143,7 +143,10 @@ impl MenuCall {
             Self::Strip(action) => window.workspace_calls().layout().apply_strip_action(action),
             Self::MoveContextChart { from, to } => {
                 let tab = window.tab_reads().tabs().active_id();
-                window.move_context_pane(tab, from, to);
+                window
+                    .workspace_calls()
+                    .layout()
+                    .move_context_pane(tab, from, to);
             }
             Self::TakeMark => window.take_mark(None),
             Self::Desk(act) => _ = window.desk().map(|mut desk| desk.act(act)),

@@ -2,6 +2,7 @@
 //! edit that stays on its tab until Save to, and a first run no one can see.
 use super::*;
 use crate::app::tab_workspaces::live_recipe;
+use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_control_handlers::workspace_book::{save_tab_to, set_tab_workspace};
 
 /// A desk of two tabs opening together, seeded on the scratch book beside
@@ -1402,7 +1403,7 @@ fn drawing_autosave_survives_layout_and_workspace_switches_without_save() {
     app.runtime.workspace.session_mut().set_save_on_exit(false);
     let tab = app.runtime.tabs.active_id();
     let workspace = app.runtime.workspace.book.tab_row(tab).0;
-    let layout = app.layout_adapter().pane_layout(tab, PaneSide::Flow);
+    let layout = app.runtime.layout_state().pane_layout(tab, PaneSide::Flow);
     let scope = app
         .runtime
         .workspace

@@ -7,7 +7,7 @@ impl LayoutRead<'_> {
     /// last-price tag; on for a tab that is gone, the setting's default.
     pub(crate) fn bar_progress_on(&self, tab: u64) -> bool {
         let tab = self.tabs.by_id(tab).map(LayoutAdapter::market_of);
-        tab.is_none_or(|(venue, symbol)| self.market.bar_progress_on(venue, symbol))
+        tab.is_none_or(|(venue, symbol)| self.store.market().bar_progress_on(venue, symbol))
     }
 }
 

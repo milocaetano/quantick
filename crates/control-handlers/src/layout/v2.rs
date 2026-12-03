@@ -148,10 +148,12 @@ impl<H: LayoutHost + ?Sized> Call<H> for ResizeInputV2 {
         // one under the floor would be stored as a width no drag can reach, which
         // the trader's next nudge then collapses. So v2 refuses until the tab has
         // been shown.
-        let index = tab_index(app, input.target)?;
-        let drawn = app
+        let mut lent = app.layout();
+        let index = tab_index(&*lent, input.target)?;
+        let drawn = lent
             .layout_tab(index)
             .is_some_and(|tab| tab.last_canvas_width() > 0.0);
+        drop(lent);
         if !drawn {
             return Err(ControlError::invalid_request(
                 "this tab has not been drawn yet, so no share can be held to the floor a drag is held to; resize it once the tab is shown",

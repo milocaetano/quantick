@@ -16,9 +16,10 @@ impl<H: LayoutHost + ?Sized> Call<H> for ResizePairInput {
 
     fn run<A: JournalAccess>(
         input: Self,
-        app: &mut H,
+        host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<ResizePairResult, ControlError> {
+        let app = &mut *host.layout();
         let fraction: Decimal = input
             .fraction
             .as_str()
