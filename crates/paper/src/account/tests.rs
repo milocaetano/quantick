@@ -719,9 +719,9 @@ fn a_refusal_is_typed_for_a_caller_and_worded_for_the_trader() {
             .with_bracket(Bracket::whole(Some(Decimal::from(1)), None))
     };
 
-    let refusal = account
-        .try_place_intent(intent())
-        .expect_err("99 points x 0.20 x 1000 is past a 1 BRL budget");
+    let Err(EntryRefusal::Risk(refusal)) = account.try_place_intent(intent()) else {
+        panic!("99 points x 0.20 x 1000 is past a 1 BRL budget");
+    };
     assert_eq!(refusal.budget.amount, Decimal::from(1));
     assert_eq!(refusal.risk.amount, Decimal::from(19_800));
     assert_eq!(refusal.risk.currency.code(), "BRL");

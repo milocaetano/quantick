@@ -248,3 +248,48 @@ fn a_print_ends_a_pause_for_the_tapes_age() {
     paper.on_trade(&print(2, 100));
     assert_eq!(paper.trade_gate(), Some(&late()), "latency is not age");
 }
+
+/// The trading lock stands behind the same doors, inside the account, on
+/// a REAL route as on SIM: a named entry and a reversal come back typed
+/// as the lock's, an exit goes.
+#[test]
+fn a_locked_real_route_refuses_entries_by_rule_and_takes_the_exit() {
+    use quantick_engine::civil::CivilDate;
+    use quantick_paper::trading_lock::{LockDay, LockHandle, LockRule, TradingLock};
+
+    let day: LockDay = serde_json::from_value(serde_json::json!({
+        "session_date": "2026-12-03",
+        "rules": { "daily_loss": { "enabled": true } },
+        "routes": { "real": {
+            "net_points": "-1455",
+            "locked": "day loss -1455 passed your limit of -1200 pts - no entries until the next session",
+        } },
+    }))
+    .expect("a locked REAL day");
+    let lock = LockHandle::new(TradingLock::new(day.rules.clone(), Some(day)));
+    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    let mut paper = real();
+    exposed(&mut paper);
+    paper.account.set_trading_lock(lock);
+
+    let buy = OrderIntent::market(Side::Buy, Decimal::ONE);
+    for command in [
+        TradeCommand::Place {
+            intent: Box::new(buy),
+        },
+        TradeCommand::Reverse,
+    ] {
+        let outcome = paper.execute(command.clone());
+        assert!(outcome.events.is_empty(), "{command:?} reached the venue");
+        let Some(TradeRefusal::Locked(refusal)) = outcome.refusal else {
+            panic!("{command:?} is the lock's to refuse");
+        };
+        assert_eq!(refusal.rule, LockRule::DailyLoss, "{command:?}");
+        assert!(
+            refusal.sentence.starts_with("day loss -1455"),
+            "{command:?}"
+        );
+    }
+    let exit = paper.execute(TradeCommand::Close);
+    assert_eq!(exit.refusal, None, "an exit is never the lock's");
+}
