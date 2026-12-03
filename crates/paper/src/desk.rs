@@ -463,11 +463,6 @@ impl Desk {
             ..*frame
         };
         let idle = self.gesture.drag == PaperDrag::None;
-        // A click is only a click from the line grab below; any other press
-        // starts with no press to measure travel from.
-        if frame.primary_pressed {
-            self.gesture.press_y = None;
-        }
         // An overlay control (a tag's ✕, a bracket handle) takes the press before
         // everything: the armed click must never eat the ✕, nor the line grab steal it.
         // The hit is geometric from this frame's axis; a rect cached from the last
@@ -482,7 +477,8 @@ impl Desk {
         {
             let command = self.press_control(control, axis.price_at(pointer.y));
             // A handle puts its leg in the hand; a click on it whose release
-            // came in this same frame lets go here, as the line grab does.
+            // came in this same frame lets go here, setting the leg where a
+            // two-frame click on the handle would.
             let command = match command {
                 None if frame.primary_released && self.gesture.active() => self.release(account),
                 command => command,

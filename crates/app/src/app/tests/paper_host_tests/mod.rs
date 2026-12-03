@@ -605,15 +605,10 @@ fn a_dragged_order_keeps_its_full_statement() {
     let id = paper.working_orders()[0].id;
     paper.desk.gesture.drag = PaperDrag::Order(id);
     paper.desk.gesture.drag_price = Some(88.0);
-    // The frame decides; the paint reads. A button-free frame leaves
-    // the drag exactly where it was.
-    paper.handle_chart_input(&cmd_frame(
-        chart,
-        &scale,
-        egui::pos2(400.0, 60.0),
-        egui::Modifiers::default(),
-        false,
-    ));
+    // The frame decides; the paint reads. The button is still held at the
+    // price the order is moving to (y 320 is 88); a frame with it up would
+    // let the line go.
+    paper.handle_chart_input(&frame(chart, &scale, 320.0, false, true, false));
     let shapes = layer_shapes(&paper, chart, &scale, None);
     assert!(
         shapes.contains(&format!("#{} BUY LMT 1 @ 88", id.0)),
