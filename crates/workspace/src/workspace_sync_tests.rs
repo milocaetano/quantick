@@ -559,7 +559,7 @@ fn a_layer_moved_on_a_context_pane_is_an_edit_of_that_pane_only() {
     };
     let settled = WorkspaceRecipe {
         context_panes: vec![pane(true), pane(true)],
-        ..WorkspaceRecipe::default()
+        ..with_layer(true)
     };
     let copy = WorkspaceRecipe {
         context_panes: vec![
@@ -570,7 +570,7 @@ fn a_layer_moved_on_a_context_pane_is_an_edit_of_that_pane_only() {
             };
             2
         ],
-        ..WorkspaceRecipe::default()
+        ..with_layer(true)
     };
     let mut sync = TabRecipeSync::default();
     sync.settle(1, settled);
@@ -579,13 +579,14 @@ fn a_layer_moved_on_a_context_pane_is_an_edit_of_that_pane_only() {
             1,
             WorkspaceRecipe {
                 context_panes: vec![pane(true), pane(false)],
-                ..WorkspaceRecipe::default()
+                ..with_layer(true)
             },
             &copy,
         )
         .expect("the second pane moved");
     assert!(edit.context_panes[0].layers.is_empty());
     assert_eq!(edit.context_panes[1].layers.get("bubbles"), Some(&false));
+    assert_eq!(edit.layers, copy.layers, "the flow pane did not move");
 }
 
 /// A tab opened onto a workspace restores onto it when adopted; one left to
