@@ -1,0 +1,13 @@
+# Trades for the late-print time-bar golden test, interval = 1000 ms.
+# Trade 4 (1900) arrives after trade 3 opened bucket [2000,3000); trade 7 (2900)
+# arrives after trade 6 opened bucket [3000,4000). Both are late prints: they
+# fold into the forming bar and are counted, never reopen a bucket back in time.
+agg_id,timestamp_ms,price,quantity,side
+1,1000,100.0,1.0,buy
+2,1500,101.0,2.0,sell
+3,2100,102.0,1.0,buy
+4,1900,99.0,4.0,sell
+5,2600,103.0,1.0,buy
+6,3200,104.0,1.0,buy
+7,2900,98.0,1.0,buy
+8,4100,105.0,1.0,sell

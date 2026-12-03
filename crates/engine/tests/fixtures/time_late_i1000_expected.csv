@@ -1,0 +1,10 @@
+# Expected time bars for time_late_trades.csv with interval = 1000 ms. Hand-computed.
+#   Bar 0 = bucket [1000,2000), trades 1,2.
+#   Bar 1 = bucket [2000,3000), trades 3,5 plus late trade 4: its low 99.0 and
+#     sell 4.0 count; open, close and stamps stay those of trades 3 and 5.
+#   Bar 2 = bucket [3000,4000), trade 6 plus late trade 7: low 98.0, buy 2.0.
+# Trade 8 leaves a partial at [4000,5000) and is not a closed bar.
+open_time,close_time,open,high,low,close,buy_volume,sell_volume,trade_count
+1000,1500,100.0,101.0,100.0,101.0,1.0,2.0,2
+2100,2600,102.0,103.0,99.0,103.0,2.0,4.0,3
+3200,3200,104.0,104.0,98.0,104.0,2.0,0,2
