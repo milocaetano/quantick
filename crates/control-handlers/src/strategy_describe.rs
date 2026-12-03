@@ -115,7 +115,7 @@ pub enum Command {
 }
 
 /// The owner of the strategy conversation, built from the window's lent calls.
-pub trait StrategyDescribeOwner {
+pub trait DescribeOwner {
     fn describe(&mut self, command: Command) -> Result<Status, ControlError>;
 }
 
@@ -128,7 +128,7 @@ pub trait StrategyDescribeHost {
 /// are the owner, so the window carries no impl of its own.
 impl<H: WorkspaceLender + ?Sized> StrategyDescribeHost for H
 where
-    for<'a> H::Calls<'a>: StrategyDescribeOwner,
+    for<'a> H::Calls<'a>: DescribeOwner,
 {
     fn describe(&mut self, command: Command) -> Result<Status, ControlError> {
         self.calls().describe(command)

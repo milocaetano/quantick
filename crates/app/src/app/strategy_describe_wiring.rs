@@ -4,9 +4,7 @@ use super::arrangement_host::ArrangementHost;
 use crate::drawings::DrawingId;
 use crate::surfaces::Surfaces;
 use quantick_control::error::ControlError;
-use quantick_control_handlers::strategy_describe::{
-    Command, Status as Wire, StrategyDescribeOwner,
-};
+use quantick_control_handlers::strategy_describe::{Command, DescribeOwner, Status as Wire};
 use quantick_session::{
     script_draft, script_strategies::ScriptPlacement, strategies::TabStrategies,
 };
@@ -15,7 +13,7 @@ use quantick_ui_model::strategy_describe::{
     conversation::{self, Chart, Provider as _},
 };
 
-impl StrategyDescribeOwner for super::workspace_calls::WorkspaceCalls<'_> {
+impl DescribeOwner for super::workspace_calls::WorkspaceCalls<'_> {
     fn describe(&mut self, command: Command) -> Result<Wire, ControlError> {
         let intent = Intent::Command(command);
         dispatch(self.surfaces, &mut self.runtime.tabs, intent).map(Wire::from)
