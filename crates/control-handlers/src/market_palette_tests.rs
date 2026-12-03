@@ -133,7 +133,8 @@ impl crate::TabDirectory for LentBook<'_> {
 
 impl MarketPaletteHost for Host {
     fn market_palette(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
-        self.lends_palette.then(|| Box::new(self) as Box<dyn MarketPaletteOwner>)
+        self.lends_palette
+            .then(|| Box::new(self) as Box<dyn MarketPaletteOwner>)
     }
 }
 

@@ -94,7 +94,8 @@ pub fn show<H: crate::market_switch::SwitchHost + ?Sized>(
 ) -> Result<(), ControlError> {
     let target = switch.then(|| crate::market_switch::target(app));
     let target = target.transpose().map_err(ControlError::invalid_request)?;
-    let mut palette = (app.market_palette()).ok_or_else(|| ControlError::invalid_request(UNAVAILABLE))?;
+    let mut palette =
+        (app.market_palette()).ok_or_else(|| ControlError::invalid_request(UNAVAILABLE))?;
     palette.show_market_palette(query, target);
     Ok(())
 }
