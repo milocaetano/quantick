@@ -42,6 +42,13 @@ impl AlertDefinitionsPort for Host {
         })
     }
 }
+impl crate::lend::WorkspaceLender for Host {
+    type Calls<'a> = &'a mut Self;
+    fn calls(&mut self) -> &mut Self {
+        self
+    }
+}
+
 struct Client {
     contract: CapabilityContract<()>,
     actions: ActionRegistry<Host, crate::test_support::FakeAccess>,

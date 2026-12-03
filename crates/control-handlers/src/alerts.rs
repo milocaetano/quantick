@@ -1,11 +1,14 @@
 //! Admitted alert operations over one persistent owner; no delivery on mutation.
 use crate::call::parse;
+use crate::lend::WorkspaceLender;
 use crate::wire::alerts as schema;
 use quantick_alerts::{AlertCommand, AlertError, AlertSpec, AlertView, CommandResult};
 use quantick_control::{error::ControlError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use serde_json::{Value, json};
 
+/// The alert book's owner, lent for one call: opening the manager, resolving
+/// a drawing target and the runtime every read and command goes through.
 pub trait AlertDefinitionsPort {
     fn alert_open(&mut self) -> Result<(), AlertError> {
         Err(AlertError::Unavailable)
@@ -21,7 +24,45 @@ pub trait AlertDefinitionsPort {
     fn alert_runtime(&mut self) -> &mut quantick_stores::alerts::AlertRuntime;
 }
 
-pub fn register<H: AlertDefinitionsPort + ?Sized, A: crate::JournalAccess>(
+/// The door to the window's [`AlertDefinitionsPort`].
+pub trait AlertsHost {
+    fn alerts(&mut self) -> Box<dyn AlertDefinitionsPort + '_>;
+}
+
+/// Every window that lends its calls lends the alert owner.
+impl<H: WorkspaceLender + ?Sized> AlertsHost for H
+where
+    for<'a> H::Calls<'a>: Into<Box<dyn AlertDefinitionsPort + 'a>>,
+{
+    fn alerts(&mut self) -> Box<dyn AlertDefinitionsPort + '_> {
+        self.calls().into()
+    }
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: AlertDefinitionsPort + 'a> From<T> for Box<dyn AlertDefinitionsPort + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
+}
+
+/// A test window lends itself by reference.
+impl<T: AlertDefinitionsPort + ?Sized> AlertDefinitionsPort for &mut T {
+    fn alert_open(&mut self) -> Result<(), AlertError> {
+        (**self).alert_open()
+    }
+    fn alert_resolve_target(
+        &mut self,
+        selector: schema::DrawingSelector,
+    ) -> Result<quantick_alerts::DurableDrawingRef, schema::TargetResolveError> {
+        (**self).alert_resolve_target(selector)
+    }
+    fn alert_runtime(&mut self) -> &mut quantick_stores::alerts::AlertRuntime {
+        (**self).alert_runtime()
+    }
+}
+
+pub fn register<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), quantick_control::registry::RegistryError> {
     macro_rules! action {
@@ -44,7 +85,7 @@ pub fn register<H: AlertDefinitionsPort + ?Sized, A: crate::JournalAccess>(
     action!(TARGET_RESOLVE, resolve);
     Ok(())
 }
-fn open<H: AlertDefinitionsPort + ?Sized, A>(
+fn open<H: AlertsHost + ?Sized, A>(
     host: &mut H,
     _: &mut A,
     _: &ActorContext,
@@ -53,7 +94,7 @@ fn open<H: AlertDefinitionsPort + ?Sized, A>(
     if input != &json!({}) {
         return Err(ControlError::invalid_request("expected an empty object"));
     }
-    host.alert_open().map_err(domain)?;
+    host.alerts().alert_open().map_err(domain)?;
     Ok(json!({"open":true}))
 }
 fn domain(error: AlertError) -> ControlError {
@@ -79,12 +120,14 @@ fn domain(error: AlertError) -> ControlError {
     result
 }
 /// One command through the runtime's flush path, stamped by the access's clock.
-fn command<H: AlertDefinitionsPort + ?Sized, A: crate::JournalAccess>(
+fn command<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
     host: &mut H,
     access: &A,
     command: AlertCommand,
 ) -> Result<CommandResult, AlertError> {
-    host.alert_runtime().command(command, access.now_unix_ms())
+    host.alerts()
+        .alert_runtime()
+        .command(command, access.now_unix_ms())
 }
 fn result(value: CommandResult) -> Value {
     json!({"id":value.id.map(|id|id.0),"revision":value.revision})
@@ -110,7 +153,7 @@ fn page(input: &Value) -> Result<schema::PageInput, ControlError> {
     }
     Ok(page)
 }
-fn list<H: AlertDefinitionsPort + ?Sized, A>(
+fn list<H: AlertsHost + ?Sized, A>(
     host: &mut H,
     _: &mut A,
     _: &ActorContext,
@@ -118,7 +161,8 @@ fn list<H: AlertDefinitionsPort + ?Sized, A>(
 ) -> Result<Value, ControlError> {
     let page = page(input)?;
     let views = bounded_page(
-        host.alert_runtime()
+        host.alerts()
+            .alert_runtime()
             .views()
             .map_err(domain)?
             .into_iter()
@@ -129,14 +173,15 @@ fn list<H: AlertDefinitionsPort + ?Sized, A>(
     let next_after = views.last().and_then(|view| view["spec"]["id"].as_u64());
     Ok(json!({"alerts":views,"next_after":next_after}))
 }
-fn read<H: AlertDefinitionsPort + ?Sized, A>(
+fn read<H: AlertsHost + ?Sized, A>(
     host: &mut H,
     _: &mut A,
     _: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
     let input: schema::ReadInput = parse(input)?;
-    host.alert_runtime()
+    host.alerts()
+        .alert_runtime()
         .views()
         .map_err(domain)?
         .into_iter()
@@ -144,19 +189,20 @@ fn read<H: AlertDefinitionsPort + ?Sized, A>(
         .map(view)
         .ok_or_else(|| domain(AlertError::UnknownId))
 }
-fn validate<H: AlertDefinitionsPort + ?Sized, A>(
+fn validate<H: AlertsHost + ?Sized, A>(
     host: &mut H,
     _: &mut A,
     _: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
     let input: schema::SpecInput = parse(input)?;
-    host.alert_runtime()
+    host.alerts()
+        .alert_runtime()
         .validate(&read_spec(input.spec)?)
         .map_err(domain)?;
     Ok(json!({"valid":true}))
 }
-fn create<H: AlertDefinitionsPort + ?Sized, A: crate::JournalAccess>(
+fn create<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
     host: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -167,7 +213,7 @@ fn create<H: AlertDefinitionsPort + ?Sized, A: crate::JournalAccess>(
         .map(|value| record(access, actor, schema::CREATE, result(value)))
         .map_err(domain)
 }
-fn edit<H: AlertDefinitionsPort + ?Sized, A: crate::JournalAccess>(
+fn edit<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
     host: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -187,7 +233,7 @@ fn edit<H: AlertDefinitionsPort + ?Sized, A: crate::JournalAccess>(
 }
 macro_rules! revision_action {
     ($function:ident,$variant:ident,$operation:ident) => {
-        fn $function<H: AlertDefinitionsPort + ?Sized, A: crate::JournalAccess>(
+        fn $function<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
             host: &mut H,
             access: &mut A,
             actor: &ActorContext,
@@ -211,7 +257,7 @@ revision_action!(pause, Pause, PAUSE);
 revision_action!(resume, Resume, RESUME);
 revision_action!(rearm, Rearm, REARM);
 revision_action!(delete, Delete, DELETE);
-fn history<H: AlertDefinitionsPort + ?Sized, A>(
+fn history<H: AlertsHost + ?Sized, A>(
     host: &mut H,
     _: &mut A,
     _: &ActorContext,
@@ -219,7 +265,8 @@ fn history<H: AlertDefinitionsPort + ?Sized, A>(
 ) -> Result<Value, ControlError> {
     let page = page(input)?;
     let events = bounded_page(
-        host.alert_runtime()
+        host.alerts()
+            .alert_runtime()
             .history(page.after, page.limit)
             .map_err(domain)?
             .into_iter()
@@ -233,7 +280,7 @@ fn history<H: AlertDefinitionsPort + ?Sized, A>(
     let next_after = events.last().and_then(|event| event["sequence"].as_u64());
     Ok(json!({"events":events,"next_after":next_after}))
 }
-fn clear_history<H: AlertDefinitionsPort + ?Sized, A: crate::JournalAccess>(
+fn clear_history<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
     host: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -244,17 +291,20 @@ fn clear_history<H: AlertDefinitionsPort + ?Sized, A: crate::JournalAccess>(
         .map(|value| record(access, actor, schema::CLEAR_HISTORY, result(value)))
         .map_err(domain)
 }
-fn resolve<H: AlertDefinitionsPort + ?Sized, A: crate::JournalAccess>(
+fn resolve<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
     host: &mut H,
     access: &mut A,
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
-    let target = host.alert_resolve_target(parse(input)?).map_err(|error| {
-        let mut result = ControlError::invalid_request("drawing target could not be committed");
-        result.context.details = Some(json!({"reason":error}));
-        result
-    })?;
+    let target = host
+        .alerts()
+        .alert_resolve_target(parse(input)?)
+        .map_err(|error| {
+            let mut result = ControlError::invalid_request("drawing target could not be committed");
+            result.context.details = Some(json!({"reason":error}));
+            result
+        })?;
     Ok(record(
         access,
         actor,

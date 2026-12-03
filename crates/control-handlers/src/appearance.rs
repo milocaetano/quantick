@@ -1,5 +1,7 @@
 //! Appearance decisions and errors over a headless store port.
 use crate::call::{answer, parse};
+use crate::lend::WorkspaceLender;
+use crate::tabs::OpenTabs;
 use crate::wire::appearance::{
     APPEARANCE, AppearanceSnapshot, ApplyInput, ApplyResult, MODULE_ID, SCOPE_ID,
 };
@@ -15,6 +17,7 @@ use quantick_control_host::{actions::ActionRegistry, projection::ProjectionRegis
 use quantick_stores::appearance::{AppearanceError, AppearanceStore};
 use serde_json::{Value, json};
 
+/// The appearance owner, lent for one call.
 pub trait AppearancePort {
     fn appearance_store(&self) -> &AppearanceStore;
     fn appearance_store_mut(&mut self) -> &mut AppearanceStore;
@@ -22,7 +25,34 @@ pub trait AppearancePort {
     fn publish_appearance(&mut self);
 }
 
-pub fn register_actions<H: AppearancePort + ?Sized, A>(
+/// What the appearance projection reads of the workspace.
+pub trait AppearanceRead {
+    fn appearance_store(&self) -> &AppearanceStore;
+}
+
+/// The door to the window's [`AppearancePort`].
+pub trait AppearanceHost {
+    fn appearance(&mut self) -> Box<dyn AppearancePort + '_>;
+}
+
+/// Every window that lends its calls lends the appearance owner.
+impl<H: WorkspaceLender + ?Sized> AppearanceHost for H
+where
+    for<'a> H::Calls<'a>: Into<Box<dyn AppearancePort + 'a>>,
+{
+    fn appearance(&mut self) -> Box<dyn AppearancePort + '_> {
+        self.calls().into()
+    }
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: AppearancePort + 'a> From<T> for Box<dyn AppearancePort + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
+}
+
+pub fn register_actions<H: AppearanceHost + ?Sized, A>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     registry.register_outside_replay(
@@ -30,7 +60,7 @@ pub fn register_actions<H: AppearancePort + ?Sized, A>(
         apply,
     )
 }
-pub fn register<H: AppearancePort + ?Sized + 'static>(
+pub fn register<H: OpenTabs<Workspace: AppearanceRead> + ?Sized + 'static>(
     registry: &mut ProjectionRegistry<H>,
 ) -> Result<(), ProjectionRegistryError> {
     let module = ModuleId::new(MODULE_ID).expect("static module");
@@ -46,15 +76,20 @@ pub fn register<H: AppearancePort + ?Sized + 'static>(
         "Appearance state", "Bounded active TOML, paint revision, source and last-known persistence status; no filesystem paths.",
         &["observe", "observe.workspace"], project::<H>)
 }
-fn revision<H: AppearancePort + ?Sized>(host: &H) -> (u64, bool) {
-    let store = host.appearance_store();
+fn revision<H: OpenTabs<Workspace: AppearanceRead> + ?Sized>(host: &H) -> (u64, bool) {
+    let store = host.workspace_reads().appearance_store();
     (store.inspection_revision(), store.writes_enabled())
 }
-fn project<H: AppearancePort + ?Sized>(host: &H, _: CaptureContext) -> AppearanceSnapshot {
+fn project<H: OpenTabs<Workspace: AppearanceRead> + ?Sized>(
+    host: &H,
+    _: CaptureContext,
+) -> AppearanceSnapshot {
     snapshot(host)
 }
-pub fn snapshot<H: AppearancePort + ?Sized>(host: &H) -> AppearanceSnapshot {
-    let store = host.appearance_store();
+pub fn snapshot<H: OpenTabs<Workspace: AppearanceRead> + ?Sized>(host: &H) -> AppearanceSnapshot {
+    state(host.workspace_reads().appearance_store())
+}
+fn state(store: &AppearanceStore) -> AppearanceSnapshot {
     AppearanceSnapshot {
         choice: store.builtin().map_or("custom", |value| value.key()).into(),
         revision: WireU64::new(store.revision()),
@@ -68,23 +103,24 @@ pub fn snapshot<H: AppearancePort + ?Sized>(host: &H) -> AppearanceSnapshot {
         load_failed: store.load_failed(),
     }
 }
-fn apply<H: AppearancePort + ?Sized, A>(
+fn apply<H: AppearanceHost + ?Sized, A>(
     host: &mut H,
     _: &mut A,
     _: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
     let input: ApplyInput = parse(value)?;
-    let before = host.appearance_store().revision();
-    apply_input(host, input)?;
-    host.publish_appearance();
+    let mut owner = host.appearance();
+    let before = owner.appearance_store().revision();
+    apply_input(&mut *owner, input)?;
+    owner.publish_appearance();
     answer(&ApplyResult {
-        changed: host.appearance_store().revision() != before,
-        state: snapshot(host),
+        changed: owner.appearance_store().revision() != before,
+        state: state(owner.appearance_store()),
     })
 }
-pub fn apply_input<H: AppearancePort + ?Sized>(
-    host: &mut H,
+pub fn apply_input<P: AppearancePort + ?Sized>(
+    host: &mut P,
     input: ApplyInput,
 ) -> Result<(), ControlError> {
     match (input.source, input.builtin) {

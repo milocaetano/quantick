@@ -48,7 +48,6 @@ use quantick_feed::history_reach;
 
 use super::QuantickApp;
 use super::arrangement_host::ArrangementHost;
-use super::chart_layers_wiring::LayerWiring;
 use super::workspace_calls::WorkspaceCalls;
 pub(crate) use super::workspace_runtime::WorkspaceRuntime;
 use quantick_control_handlers::health::FrameReading;
@@ -59,28 +58,9 @@ pub(crate) type ControlWindow = dyn ControlPort;
 
 /// Every family together — what the gateway itself needs to dispatch any
 /// capability. Handlers never take this; they name their families.
-pub(crate) trait ControlPort:
-    quantick_control_handlers::appearance::AppearancePort
-    + TabsPort
-    + ChromePort
-    + HealthPort
-    + quantick_control_handlers::alerts::AlertDefinitionsPort
-    + LayersPort
-    + GatewayPort
-{
-}
+pub(crate) trait ControlPort: TabsPort + ChromePort + HealthPort + GatewayPort {}
 
-impl<T> ControlPort for T where
-    T: quantick_control_handlers::appearance::AppearancePort
-        + TabsPort
-        + ChromePort
-        + HealthPort
-        + quantick_control_handlers::alerts::AlertDefinitionsPort
-        + LayersPort
-        + GatewayPort
-        + ?Sized
-{
-}
+impl<T> ControlPort for T where T: TabsPort + ChromePort + HealthPort + GatewayPort + ?Sized {}
 
 /// Tabs and panes, read: the markets, their config and drawing defaults.
 pub(crate) trait TabsPort {
@@ -117,11 +97,6 @@ pub(crate) trait HealthPort {
     fn health_reads(&self) -> HealthReads<'_>;
 }
 
-/// The chart-layer owner.
-pub(crate) trait LayersPort {
-    fn layer_wiring(&mut self) -> super::chart_layers_wiring::LayerWiring<'_>;
-}
-
 /// The gateway's own seat on the window, and the doors every in-window
 /// caller (the hotkey, the launch hooks, the tests) invokes an action by.
 pub(crate) trait GatewayPort {
@@ -142,6 +117,10 @@ pub(crate) trait GatewayPort {
     /// the owners [`Self::workspace_calls`] lends.
     fn tabs_mut(&mut self) -> TabsMut<'_> {
         self.workspace_calls().tabs_mut()
+    }
+    /// The chart-layer owner the calls lend.
+    fn layers(&mut self) -> super::chart_layers_wiring::LayerWiring<'_> {
+        self.workspace_calls().layers()
     }
 
     /// Invoke one registered control action from inside the application,
@@ -756,13 +735,6 @@ impl<'a> From<WorkspaceCalls<'a>> for Box<dyn quantick_control_handlers::notify:
     }
 }
 
-impl LayersPort for QuantickApp {
-    fn layer_wiring(&mut self) -> LayerWiring<'_> {
-        let chart_settings = &mut self.surfaces.chart_settings.model_state;
-        LayerWiring::of(&mut self.runtime, chart_settings)
-    }
-}
-
 impl<'a> From<WorkspaceCalls<'a>> for Box<dyn IndicatorOwner + 'a> {
     fn from(calls: WorkspaceCalls<'a>) -> Self {
         Box::new(calls.into_wiring())
@@ -870,19 +842,3 @@ crate::hooks::declare_hooks![
 
 #[cfg(test)]
 pub(crate) mod tests;
-
-impl quantick_control_handlers::appearance::AppearancePort for QuantickApp {
-    fn appearance_store(&self) -> &quantick_stores::appearance::AppearanceStore {
-        &self.runtime.appearance
-    }
-    fn appearance_store_mut(&mut self) -> &mut quantick_stores::appearance::AppearanceStore {
-        &mut self.runtime.appearance
-    }
-    fn publish_appearance(&mut self) {
-        super::frame::sync_appearance(
-            self.presentation.context.as_ref(),
-            &mut self.runtime,
-            &mut self.drawings.presets,
-        );
-    }
-}
