@@ -1,5 +1,6 @@
 //! The Home tab through its owner, which the window lends ([`HomeTabHost`]).
 use crate::call::{answer, parse};
+use crate::lend::WorkspaceLender;
 use crate::wire::home_tab::{
     HOME_LEAVE, HOME_SHOW, HomeLeaveInput, HomeLeaveResult, HomeShowInput, HomeShowResult,
 };
@@ -17,6 +18,17 @@ pub trait HomeTabHost {
     /// The owner, borrowed for one call; `None` for a host without a strip.
     fn home_tab(&mut self) -> Option<HomeTab<'_>> {
         None
+    }
+}
+
+/// Every window that lends its calls lends Home: the calls convert into
+/// the strip's owner through the app's wiring.
+impl<H: WorkspaceLender + ?Sized> HomeTabHost for H
+where
+    for<'a> H::Calls<'a>: Into<HomeTab<'a>>,
+{
+    fn home_tab(&mut self) -> Option<HomeTab<'_>> {
+        Some(self.calls().into())
     }
 }
 

@@ -28,6 +28,7 @@ use quantick_stores::workspaces::{
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
+use crate::lend::WorkspaceLender;
 use crate::tabs::TabDirectory;
 
 mod calls;
@@ -112,6 +113,23 @@ pub trait WorkspaceBookHost {
     /// The owner, borrowed for one call; `None` for a host without workspaces.
     fn workspaces(&mut self) -> Option<Box<dyn WorkspaceOwner + '_>> {
         None
+    }
+}
+
+/// Every window that lends its calls lends its workspace book.
+impl<H: WorkspaceLender + ?Sized> WorkspaceBookHost for H
+where
+    for<'a> H::Calls<'a>: Into<Box<dyn WorkspaceOwner + 'a>>,
+{
+    fn workspaces(&mut self) -> Option<Box<dyn WorkspaceOwner + '_>> {
+        Some(self.calls().into())
+    }
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: WorkspaceOwner + 'a> From<T> for Box<dyn WorkspaceOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
     }
 }
 
