@@ -1,0 +1,241 @@
+// The armed pencil keeps the selected stroke's context bar: the trader
+// restyles strokes between strokes. Every other armed tool still takes the bar
+// off the canvas. These scenarios drive the real pointer path end to end.
+
+use super::bare_canvas::app_with_history;
+use super::*;
+use crate::drawings::StyleColor32;
+use crate::theme;
+
+const STROKE_FROM: egui::Pos2 = egui::pos2(620.0, 300.0);
+const STROKE_TO: egui::Pos2 = egui::pos2(760.0, 380.0);
+
+fn brush() -> Tool {
+    Tool::Drawing(drawing_tool("brush"))
+}
+
+/// An app with the pencil armed from the toolbox and one finished stroke.
+fn pencil_with_one_stroke() -> (QuantickApp, egui::Context) {
+    let (mut app, _commands) = app_with_history(200);
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    arm_drawing_from_toolbox(&mut app, &ctx, "brush");
+    drag_chart(&mut app, &ctx, STROKE_FROM, STROKE_TO);
+    run_frame(&mut app, &ctx);
+    (app, ctx)
+}
+
+fn stroke_box() -> egui::Rect {
+    egui::Rect::from_two_pos(STROKE_FROM, STROKE_TO)
+}
+
+fn item_count(app: &QuantickApp) -> usize {
+    app.active_tab().flow_pane.drawings.items().len()
+}
+
+/// A hand reaches the bar before it presses it.
+fn hover(app: &mut QuantickApp, ctx: &egui::Context, at: egui::Pos2) {
+    run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(at)]);
+}
+
+/// Finishing a stroke selects it and shows its bar, clear of the stroke, with
+/// the pencil still in the hand.
+#[test]
+fn a_finished_stroke_shows_its_bar_while_the_pencil_stays_armed() {
+    let (app, _ctx) = pencil_with_one_stroke();
+    assert_eq!(item_count(&app), 1, "one stroke was drawn");
+    assert_eq!(
+        app.active_tab().flow_pane.drawings.selected(),
+        Some(0),
+        "the finished stroke is selected"
+    );
+    assert_eq!(
+        app.surfaces.toolrail.tool(),
+        brush(),
+        "the pencil stays armed"
+    );
+    let bar = app
+        .surfaces
+        .drawing_chrome
+        .context_bar_rect()
+        .expect("the armed pencil keeps the stroke's bar");
+    assert!(
+        !bar.intersects(stroke_box()),
+        "the bar opens above or below the stroke, not over it"
+    );
+}
+
+/// Recolouring from the bar keeps the pencil armed and the next stroke takes
+/// the new colour.
+#[test]
+fn recolouring_from_the_bar_keeps_the_pencil_and_colours_the_next_stroke() {
+    let (mut app, ctx) = pencil_with_one_stroke();
+    let slot = app
+        .surfaces
+        .drawing_chrome
+        .context_bar()
+        .color_rect()
+        .expect("the stroke's bar renders its colour slot");
+    hover(&mut app, &ctx, slot.center());
+    click_chart(&mut app, &ctx, slot.center());
+    run_frame(&mut app, &ctx);
+    let buy = app
+        .surfaces
+        .drawing_chrome
+        .context_bar()
+        .swatch_rect(3)
+        .expect("the palette opened under the slot");
+    click_chart(&mut app, &ctx, buy.center());
+    run_frame(&mut app, &ctx);
+    let recoloured = app.active_tab().flow_pane.drawings.items()[0].style;
+    assert_eq!(
+        recoloured.color32(),
+        theme::BUY,
+        "the stroke took the swatch"
+    );
+    assert_eq!(
+        app.surfaces.toolrail.tool(),
+        brush(),
+        "restyling from the bar keeps the pencil armed"
+    );
+
+    drag_chart(
+        &mut app,
+        &ctx,
+        egui::pos2(640.0, 420.0),
+        egui::pos2(780.0, 460.0),
+    );
+    let items = app.active_tab().flow_pane.drawings.items();
+    assert_eq!(items.len(), 2, "the next stroke was drawn");
+    assert_eq!(
+        items[1].style, recoloured,
+        "the next stroke opens with the last look"
+    );
+}
+
+/// A press on the bar is the bar's: it does not start a stroke.
+#[test]
+fn a_press_on_the_bar_does_not_start_a_stroke() {
+    let (mut app, ctx) = pencil_with_one_stroke();
+    let slot = app
+        .surfaces
+        .drawing_chrome
+        .context_bar()
+        .color_rect()
+        .expect("the stroke's bar renders its colour slot");
+    hover(&mut app, &ctx, slot.center());
+    click_chart(&mut app, &ctx, slot.center());
+    run_frame(&mut app, &ctx);
+    assert_eq!(item_count(&app), 1, "pressing the bar added no item");
+    assert_eq!(
+        app.surfaces.toolrail.tool(),
+        brush(),
+        "pressing the bar leaves the pencil armed"
+    );
+}
+
+/// A press-drag off the bar starts a new stroke, which gets its own bar.
+#[test]
+fn a_second_stroke_gets_its_own_selection_and_bar() {
+    let (mut app, ctx) = pencil_with_one_stroke();
+    let second_from = egui::pos2(640.0, 420.0);
+    let second_to = egui::pos2(780.0, 460.0);
+    drag_chart(&mut app, &ctx, second_from, second_to);
+    run_frame(&mut app, &ctx);
+    assert_eq!(item_count(&app), 2, "the drag off the bar drew a stroke");
+    assert_eq!(
+        app.active_tab().flow_pane.drawings.selected(),
+        Some(1),
+        "the new stroke is the selection"
+    );
+    assert_eq!(app.surfaces.toolrail.tool(), brush(), "still armed");
+    let bar = app
+        .surfaces
+        .drawing_chrome
+        .context_bar_rect()
+        .expect("the new stroke has its own bar");
+    assert!(
+        !bar.intersects(egui::Rect::from_two_pos(second_from, second_to)),
+        "the new bar opens clear of the new stroke"
+    );
+}
+
+/// Any armed tool other than the pencil still takes the bar off the canvas.
+#[test]
+fn an_armed_line_tool_still_hides_the_bar() {
+    let (mut app, ctx) = pencil_with_one_stroke();
+    assert!(
+        app.surfaces.drawing_chrome.context_bar_rect().is_some(),
+        "the armed pencil has the bar"
+    );
+    app.surfaces.drawing_chrome.forget_context_bar_rect();
+    app.surfaces
+        .toolrail
+        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
+    run_frame(&mut app, &ctx);
+    assert!(
+        app.surfaces.drawing_chrome.context_bar_rect().is_none(),
+        "an armed horizontal line hides the stroke's bar"
+    );
+}
+
+/// While the pencil is armed the bar does not offer the pencil again; once the
+/// pencil is put down and the stroke is clicked, it does.
+#[test]
+fn draw_again_is_absent_while_armed_and_present_after_the_pencil_is_put_down() {
+    let (mut app, ctx) = pencil_with_one_stroke();
+    assert!(
+        app.surfaces
+            .drawing_chrome
+            .context_bar()
+            .draw_again_rect()
+            .is_none(),
+        "the armed pencil is already in the hand"
+    );
+
+    let slot = app
+        .surfaces
+        .toolrail
+        .button_rect(brush())
+        .expect("the armed pencil has its rail slot");
+    click_chart(&mut app, &ctx, slot.center());
+    click_chart(&mut app, &ctx, egui::pos2(690.0, 340.0));
+    run_frame(&mut app, &ctx);
+    assert_eq!(app.surfaces.toolrail.tool(), Tool::Pointer, "put down");
+    assert_eq!(app.active_tab().flow_pane.drawings.selected(), Some(0));
+    assert!(
+        app.surfaces
+            .drawing_chrome
+            .context_bar()
+            .draw_again_rect()
+            .is_some(),
+        "with the pencil down, the stroke's bar offers it"
+    );
+}
+
+/// A selected rectangle's bar stays hidden once the pencil is armed.
+#[test]
+fn a_selected_rectangle_loses_its_bar_when_the_pencil_is_armed() {
+    let (mut app, _commands) = app_with_history(200);
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    app.surfaces
+        .toolrail
+        .arm(Tool::Drawing(drawing_tool("rectangle")));
+    click_chart(&mut app, &ctx, egui::pos2(500.0, 250.0));
+    click_chart(&mut app, &ctx, egui::pos2(700.0, 350.0));
+    run_frame(&mut app, &ctx);
+    assert_eq!(app.active_tab().flow_pane.drawings.selected(), Some(0));
+    assert!(
+        app.surfaces.drawing_chrome.context_bar_rect().is_some(),
+        "the finished rectangle has its bar"
+    );
+
+    app.surfaces.drawing_chrome.forget_context_bar_rect();
+    app.surfaces.toolrail.arm(brush());
+    run_frame(&mut app, &ctx);
+    assert!(
+        app.surfaces.drawing_chrome.context_bar_rect().is_none(),
+        "the armed pencil does not keep a rectangle's bar"
+    );
+}
