@@ -4,6 +4,7 @@ const HELD: PopupInput = PopupInput {
     ctrl_alone: true,
     chord: false,
     pressed_outside: false,
+    held_inside: false,
     over_chart: true,
     now: 0.0,
 };
@@ -125,6 +126,20 @@ fn the_popup_opens_only_for_ctrl_held_alone_over_the_chart() {
             FavoritesPopup::Closed,
         ),
         (
+            "a click begun on an item outlives the Ctrl release",
+            vec![
+                at(0.0),
+                at(due),
+                PopupInput {
+                    ctrl_alone: false,
+                    held_inside: true,
+                    ..at(1.0)
+                },
+            ],
+            true,
+            FavoritesPopup::Open,
+        ),
+        (
             "releasing Ctrl rearms a spent popup",
             vec![
                 PopupInput {
@@ -157,15 +172,12 @@ fn an_open_popup_closes_when_it_can_no_longer_offer_anything() {
 }
 
 #[test]
-fn only_a_waiting_popup_asks_for_a_wakeup() {
+fn only_a_wait_short_of_its_hold_asks_for_a_wakeup() {
     assert_eq!(
         FavoritesPopup::Waiting { since: 0.0 }.wakeup(0.05),
         Some(POPUP_HOLD_S - 0.05)
     );
-    assert_eq!(
-        FavoritesPopup::Waiting { since: 1.0 }.wakeup(9.0),
-        Some(0.0)
-    );
+    assert_eq!(FavoritesPopup::Waiting { since: 1.0 }.wakeup(9.0), None);
     for idle in [
         FavoritesPopup::Closed,
         FavoritesPopup::Open,

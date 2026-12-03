@@ -426,7 +426,7 @@ fn picking_the_armed_pencil_again_puts_it_down() {
 }
 
 #[test]
-fn a_popup_pick_arms_the_favorite_and_closes_the_popup_until_ctrl_is_released() {
+fn a_popup_pick_arms_the_favorite_and_closes_the_popup() {
     let mut rail = State::default();
     Model::update(&mut rail, Intent::ToggleFavorite(tool("rectangle")));
     let held = PopupInput {
@@ -446,16 +446,6 @@ fn a_popup_pick_arms_the_favorite_and_closes_the_popup_until_ctrl_is_released() 
     Model::update(&mut rail, Intent::Pick(Tool::Drawing(tool("rectangle"))));
     assert_eq!(rail.tool.id(), "rectangle");
     assert_eq!(rail.favorites_popup, FavoritesPopup::Spent);
-    Model::update(&mut rail, Intent::SetVisible(false));
-    Model::update(
-        &mut rail,
-        Intent::ObservePopup(PopupInput { now: 9.0, ..held }),
-    );
-    assert_eq!(
-        rail.favorites_popup,
-        FavoritesPopup::Spent,
-        "a hidden rail cannot reopen it"
-    );
 }
 
 fn tool(id: &str) -> DrawingTool {

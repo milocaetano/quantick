@@ -11,6 +11,11 @@ const POPUP_POINTER_GAP_PX: f32 = 12.0;
 
 impl RailPaint<'_, '_> {
     pub(super) fn draw_favorites_popup(&mut self, ctx: &egui::Context) {
+        // Every native window paints the rail; only the one with the
+        // keyboard reads Ctrl, so an unfocused window cannot reset the hold.
+        if !ctx.input(|input| input.focused) {
+            return;
+        }
         let typing = ctx.memory(|memory| memory.focused().is_some());
         let hover = ctx.input(|input| input.pointer.hover_pos());
         let popup = self.view.popup_rect;
@@ -21,17 +26,31 @@ impl RailPaint<'_, '_> {
         });
         let input = ctx.input(|input| PopupInput {
             ctrl_alone: input.modifiers.command_only() && !typing,
-            chord: input
-                .events
-                .iter()
-                .any(|event| matches!(event, egui::Event::Key { pressed: true, .. }))
-                || input.raw_scroll_delta != egui::Vec2::ZERO
+            chord: input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    egui::Event::Key { pressed: true, .. }
+                        | egui::Event::Copy
+                        | egui::Event::Cut
+                        | egui::Event::Paste(_)
+                )
+            }) || input.raw_scroll_delta != egui::Vec2::ZERO
                 || input.zoom_delta() != 1.0,
             pressed_outside: input.pointer.any_pressed()
                 && input
                     .pointer
                     .interact_pos()
                     .is_none_or(|position| popup.is_none_or(|rect| !rect.contains(position))),
+            // egui forgets the press origin on the release frame, so that
+            // frame reads where the button came up.
+            held_inside: popup.is_some_and(|rect| {
+                let pointer = &input.pointer;
+                let down = pointer.press_origin().filter(|_| pointer.primary_down());
+                let up = pointer
+                    .interact_pos()
+                    .filter(|_| pointer.primary_released());
+                down.or(up).is_some_and(|position| rect.contains(position))
+            }),
             over_chart,
             now: input.time,
         });

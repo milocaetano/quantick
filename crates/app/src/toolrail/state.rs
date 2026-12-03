@@ -149,7 +149,11 @@ impl ToolRailExt for ToolRail {
                 alt: held.alt,
             };
             self.model_state.keyed_tool(chord, |shortcut| {
-                crate::drawings::shortcut_key(shortcut).is_some_and(|key| input.key_pressed(key))
+                crate::drawings::shortcut_key(shortcut).is_some_and(|key| {
+                    input.events.iter().any(|event| {
+                        matches!(event, egui::Event::Key { key: pressed, pressed: true, repeat: false, .. } if *pressed == key)
+                    })
+                })
             })
         });
         if let Some(tool) = armed {
