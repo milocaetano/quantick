@@ -123,7 +123,9 @@ pub(super) fn settle(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
 fn handle_market_keys(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
     // The close or switch prompt, painted later this frame, answers Esc and Enter alone.
     if app.chrome.window_menu.tab_workspace.asking() {
-        app.drawings.with(&mut app.surfaces.drawing_chrome).observe_paste_keys(ctx);
+        app.drawings
+            .with(&mut app.surfaces.drawing_chrome)
+            .observe_paste_keys(ctx);
         return;
     }
     app.surfaces.toolrail.handle_keys(ctx);
