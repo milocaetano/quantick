@@ -311,12 +311,19 @@ fn the_entry_buttons_wear_the_rule_that_stands_or_say_its_warning() {
         ),
     );
     let actions = desk.position_actions(&account);
-    assert_eq!(actions.reverse_block, bar.blocked, "reverse opens a position");
+    assert_eq!(
+        actions.reverse_block, bar.blocked,
+        "reverse opens a position"
+    );
 
     let dir = ScratchDir::new("account-lock-bar-warn");
     let (account, _lock) = locked_account(&dir, LockMode::Warn);
     let bar = desk.trade_bar(&account, "Shift+R");
-    assert_eq!((bar.blocked, bar.rule_locked), (None, false), "warn lets it go");
+    assert_eq!(
+        (bar.blocked, bar.rule_locked),
+        (None, false),
+        "warn lets it go"
+    );
     assert!(
         bar.buy.hover.starts_with(
             "lock warning - your day loss limit rule - day loss -10 passed your limit of -5 pts"
