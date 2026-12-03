@@ -122,10 +122,10 @@ pub(super) fn settle(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
 /// whatever remains.
 fn handle_market_keys(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
     // The close or switch prompt, painted later this frame, answers Esc and Enter alone.
-    if app.chrome.window_menu.tab_workspace.asking() {
-        return;
+    let prompt_open = app.chrome.window_menu.tab_workspace.asking();
+    if !prompt_open {
+        app.surfaces.toolrail.handle_keys(ctx);
     }
-    app.surfaces.toolrail.handle_keys(ctx);
     let alerts_open = app.surfaces.alerts.is_open();
     let effects = app
         .drawings
@@ -137,6 +137,7 @@ fn handle_market_keys(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) 
             ctx,
             now,
             crate::dock::holds_pointer(&app.surfaces.dock.model_state, ctx, alerts_open),
+            prompt_open,
         );
     effects.apply(&mut app.surfaces.toast, &mut app.surfaces.toolrail);
 }

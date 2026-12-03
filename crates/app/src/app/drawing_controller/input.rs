@@ -22,26 +22,19 @@ struct DrawingKeys {
 }
 
 use crate::toolrail::ToolRailExt as _;
-use quantick_ui_model::drawing_chrome::{PasteChord, PasteSignals};
+use quantick_ui_model::drawing_chrome::{PasteChord, PasteKeys};
 /// Ctrl/Cmd+V or Shift+Insert; [`PasteChord`] owns which frame pastes.
-fn paste_signals(input: &egui::InputState, command: bool, shift: bool) -> PasteSignals {
-    let event = input
-        .events
-        .iter()
-        .any(|event| matches!(event, egui::Event::Paste(_)));
-    let seen = |key| input.key_pressed(key) || input.key_released(key);
-    let chord = if seen(egui::Key::V) {
-        command
-    } else if seen(egui::Key::Insert) {
-        shift
-    } else {
-        command || shift
-    };
-    PasteSignals {
-        event,
-        chord,
-        pressed: input.key_pressed(egui::Key::V) || input.key_pressed(egui::Key::Insert),
-        released: input.key_released(egui::Key::V) || input.key_released(egui::Key::Insert),
+fn paste_keys(input: &egui::InputState) -> PasteKeys {
+    let any = |wanted: fn(&egui::Event) -> bool| input.events.iter().any(wanted);
+    PasteKeys {
+        event: any(|event| matches!(event, egui::Event::Paste(_))),
+        command: input.modifiers.command,
+        shift: input.modifiers.shift,
+        v_pressed: input.key_pressed(egui::Key::V),
+        v_released: input.key_released(egui::Key::V),
+        insert_pressed: input.key_pressed(egui::Key::Insert),
+        insert_released: input.key_released(egui::Key::Insert),
+        focus_changed: any(|event| matches!(event, egui::Event::WindowFocused(_))),
     }
 }
 impl DrawingKeys {
@@ -71,7 +64,7 @@ impl DrawingKeys {
                     .iter()
                     .any(|event| matches!(event, egui::Event::Copy))
                     || (command && input.key_pressed(egui::Key::C)),
-                paste: paste_chord.observe(paste_signals(input, command, shift)),
+                paste: paste_chord.observe(paste_keys(input)),
                 nudge_bars: horizontal * step,
                 nudge_px: vertical * step,
             }
@@ -92,13 +85,14 @@ impl DrawingControllerAccess<'_> {
         ctx: &egui::Context,
         now: Instant,
         pointer_on_dock: bool,
+        prompt_open: bool,
     ) -> DrawingEffects {
         let mut output = DrawingEffects::default();
         let effects = &mut output;
-        // Read before the focus gate: a gesture begun in a text field must
-        // not paste on the chart when its key comes up.
+        // Read before the gates: a paste gesture begun under a text field or
+        // the prompt must not paste on the chart when its key comes up.
         let mut keys = DrawingKeys::read(ctx, self.paste_chord);
-        if ctx.memory(|memory| memory.focused().is_some()) {
+        if prompt_open || ctx.memory(|memory| memory.focused().is_some()) {
             return output;
         }
         keys.delete &= !pointer_on_dock;

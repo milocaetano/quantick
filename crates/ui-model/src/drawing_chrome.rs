@@ -26,7 +26,7 @@ mod types;
 pub use actions::{ActionInput, apply as apply_actions};
 pub use effects::{DrawingChromeAsk, SelectionToggles};
 pub use inline::InlineEditor;
-pub use paste_chord::{PasteChord, PasteSignals};
+pub use paste_chord::{PasteChord, PasteKeys};
 pub use position::ask_position_default;
 pub use presets::{PresetWrite, RecordingPresetHost};
 pub use types::{DrawingEdit, InspectorActions, InspectorTab, SavedDefault};
