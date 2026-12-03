@@ -225,8 +225,8 @@ see the lock state to answer "hold or exit?" against his day rules. Both
 reads change nothing. Neither returns orders, fills, the trade journal or
 money amounts, and the gateway still refuses every write from this
 profile. `session.lock_mark.set` journals only the display it set, never
-the marks, so `events.read` carries no position. Any further paper read that wants the observer profile needs its
-own line here.
+the marks, so `events.read` carries no position. Any further paper read
+that wants the observer profile needs its own line here.
 
 ## 8. Threats and required controls
 

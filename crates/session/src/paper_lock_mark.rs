@@ -72,6 +72,8 @@ const ARROW_H_PX: f32 = 5.0;
 const PIN_INSET_PX: f32 = 6.0;
 /// The dashed line's stroke and rhythm (the order lines' 4/4, longer).
 const DASH_STROKE_PX: f32 = 1.5;
+/// The rim around break-even's line and plates.
+const HALO_PX: f32 = 1.0;
 const DASH_PX: f32 = 6.0;
 const GAP_PX: f32 = 4.0;
 /// How near the pointer must come to a mark's height on the axis to hover it.
@@ -240,6 +242,10 @@ fn paint(
                 ),
                 plate_ink: PLATE_INK[theme],
                 ring_fill: RING_FILL[theme],
+                // The theme says what the axis is, not the plot: Light's
+                // order-flow plot is dark. A rim of the ring's colour keeps
+                // break-even's near-black ink readable on either.
+                halo: (kind == Kind::BreakEven).then(|| fade(RING_FILL[theme], marks.position)),
             };
             mark.paint(scene, frame, fonts, forced);
         }
@@ -280,6 +286,8 @@ struct Mark {
     ink: PremultipliedRgba,
     plate_ink: PremultipliedRgba,
     ring_fill: PremultipliedRgba,
+    /// A rim around what break-even draws over the plot.
+    halo: Option<PremultipliedRgba>,
 }
 
 impl Mark {
@@ -326,12 +334,13 @@ impl Mark {
                     && (pointer.y - y).abs() <= HOVER_BAND_PX
             });
         if self.dashed {
-            scene.add(MarkShape::dashed_line(
-                &[Px::new(chart.min.x, y), Px::new(chart.max.x, y)],
-                Stroke::new(DASH_STROKE_PX, self.ink),
-                DASH_PX,
-                GAP_PX,
-            ));
+            let line = [Px::new(chart.min.x, y), Px::new(chart.max.x, y)];
+            if let Some(halo) = self.halo {
+                let rim = Stroke::new(DASH_STROKE_PX + 2.0 * HALO_PX, halo);
+                scene.add(MarkShape::dashed_line(&line, rim, DASH_PX, GAP_PX));
+            }
+            let stroke = Stroke::new(DASH_STROKE_PX, self.ink);
+            scene.add(MarkShape::dashed_line(&line, stroke, DASH_PX, GAP_PX));
             let font = FontSpec::proportional(LABEL_PX);
             let size = fonts.size(&self.tag, font);
             let left = chart.min.x + TAG_MARGIN_PX;
@@ -405,7 +414,9 @@ impl Mark {
             },
             rounding_px: 2.0,
             fill: self.ink,
-            stroke: Stroke::NONE,
+            stroke: self
+                .halo
+                .map_or(Stroke::NONE, |halo| Stroke::new(HALO_PX, halo)),
         });
         scene.add(MarkShape::Text {
             at: Px::new(left + PLATE_PAD_X_PX, y),

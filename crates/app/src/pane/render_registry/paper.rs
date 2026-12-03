@@ -14,7 +14,6 @@ pub(in crate::pane) struct PaperPass<'a> {
     pub painter: &'a egui::Painter,
     pub rect: egui::Rect,
     pub tag_right: f32,
-    /// The price axis; its left edge is where the gutter chips start.
     pub gutter: egui::Rect,
     pub scale: PriceScale,
     pub reserved_chip_y: Option<f32>,
@@ -54,10 +53,8 @@ fn paper(p: &mut PaperPass<'_>) {
         pointer: p.painter.ctx().pointer_hover_pos().map(crate::drawings::px),
         dark: crate::theme::get(p.painter.ctx()).resolved.dark,
     };
-    let scene = p
-        .paper
-        .lock_mark_scene(&frame, &super::TextFonts(p.painter.ctx()));
-    super::paint_scene(p.painter, &scene);
+    let fonts = super::TextFonts(p.painter.ctx());
+    super::paint_scene(p.painter, &p.paper.lock_mark_scene(&frame, &fonts));
     if p.hud_here {
         *p.hud_anchor = Some((p.rect, p.scale));
     }

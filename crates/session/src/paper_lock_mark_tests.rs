@@ -190,6 +190,19 @@ fn dashed_and_break_even_draw_as_the_trader_chose() {
         Some(Px::new(GUTTER.max.x - 16.0, scale.y(172_570.0))),
         "break-even's tick carries its ring at the inner end"
     );
+
+    // Dashed too, break-even rides on a rim wider than its ink, so its
+    // near-black line reads on a dark plot under a light axis.
+    paper.pick_lock_mark(LockMarkPick::BreakEvenDashed(true));
+    let widths: Vec<f32> = (scene(&paper, &scale, None).shapes.iter())
+        .filter_map(|shape| match shape {
+            MarkShape::DashedLine { points, stroke, .. } if points[0].y == scale.y(172_570.0) => {
+                Some(stroke.width)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(widths, [3.5, 1.5], "the rim, then the ink over it");
 }
 
 #[test]
