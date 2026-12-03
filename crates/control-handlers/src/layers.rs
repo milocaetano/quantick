@@ -36,10 +36,7 @@ use quantick_control_host::{actions::ActionRegistry, projection::ProjectionRegis
 ///
 /// # Errors
 /// A capability already docked.
-pub fn register<
-    H: OpenTabs<Workspace: ChartPort> + ChartStyleHost + ?Sized,
-    A: JournalAccess,
->(
+pub fn register<H: OpenTabs<Workspace: ChartPort> + ChartStyleHost + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     registry.register(
@@ -76,25 +73,22 @@ where
 /// Every pane's registered layers, tab by tab, hidden panes included. Past
 /// [`MAX_SNAPSHOT_PANES`] a pane is counted rather than listed: it can still
 /// be addressed by id.
-pub fn snapshot<H: OpenTabs<Workspace: ChartPort> + ?Sized>(
-    host: &H,
-) -> LayersSnapshot {
+pub fn snapshot<H: OpenTabs<Workspace: ChartPort> + ?Sized>(host: &H) -> LayersSnapshot {
     let mut panes = Vec::new();
     let mut omitted = 0;
     let workspace = host.workspace_reads();
     let style = workspace.chart_style();
-    workspace
-        .visit_chart_panes(host.config(), &mut |entry, _| {
-            if panes.len() == MAX_SNAPSHOT_PANES {
-                omitted += 1;
-                return;
-            }
-            panes.push(PaneLayersSnapshot {
-                tab_id: WireU64::new(entry.tab_id),
-                pane_id: WireU64::new(entry.pane.pane_id()),
-                layers: entry.pane.layers(style),
-            });
+    workspace.visit_chart_panes(host.config(), &mut |entry, _| {
+        if panes.len() == MAX_SNAPSHOT_PANES {
+            omitted += 1;
+            return;
+        }
+        panes.push(PaneLayersSnapshot {
+            tab_id: WireU64::new(entry.tab_id),
+            pane_id: WireU64::new(entry.pane.pane_id()),
+            layers: entry.pane.layers(style),
         });
+    });
     LayersSnapshot {
         panes,
         omitted_panes: WireU64::new(omitted),
@@ -136,10 +130,7 @@ pub fn chart_layer<H: OpenTabs<Workspace: ChartPort> + ?Sized>(
     })
 }
 
-fn set_visibility<
-    H: OpenTabs<Workspace: ChartPort> + ChartStyleHost + ?Sized,
-    A: JournalAccess,
->(
+fn set_visibility<H: OpenTabs<Workspace: ChartPort> + ChartStyleHost + ?Sized, A: JournalAccess>(
     host: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -154,7 +145,12 @@ fn set_visibility<
         error.context.details = Some(json!({ "reason": blocked.code }));
         return Err(error);
     }
-    host.style_owner().switch_chart_layer(tab_id.get(), pane_id.get(), &input.layer_id, input.visible);
+    host.style_owner().switch_chart_layer(
+        tab_id.get(),
+        pane_id.get(),
+        &input.layer_id,
+        input.visible,
+    );
     let after = chart_layer(host, tab_id, pane_id, &input.layer_id)?;
     let result = answer(&VisibilityResult {
         tab_id,

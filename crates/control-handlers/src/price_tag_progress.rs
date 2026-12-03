@@ -32,9 +32,11 @@ fn set<H: ChartStyleHost + ?Sized, A>(
     input: &Value,
 ) -> Result<Value, ControlError> {
     let input: PriceTagProgressInput = parse(input)?;
-    let changed = host
-        .style_owner()
-        .set_price_tag_progress(input.tab_id.get(), input.pane_id.get(), input.on)?;
+    let changed = host.style_owner().set_price_tag_progress(
+        input.tab_id.get(),
+        input.pane_id.get(),
+        input.on,
+    )?;
     answer(&input.result(changed))
 }
 

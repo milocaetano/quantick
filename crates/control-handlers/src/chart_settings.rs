@@ -272,7 +272,8 @@ fn set<H: ChartStyleHost + ?Sized, A: JournalAccess>(
     let input: ChartSettingsInput = parse(input)?;
     let result = host
         .style_owner()
-        .apply_chart_settings(input).map_err(preset_error)?;
+        .apply_chart_settings(input)
+        .map_err(preset_error)?;
     let payload = json!({ "chart_settings": result });
     access.record_event(NewEvent::by(
         MODULE_ID,

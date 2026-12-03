@@ -38,9 +38,9 @@ fn set<H: ChartStyleHost + ?Sized, A: JournalAccess>(
     input: &Value,
 ) -> Result<Value, ControlError> {
     let input: Input = parse(input)?;
-    let (on, changed) = host
-        .style_owner()
-        .drawing_autosave(input.tab_id.get(), input.pane_id.get(), input.on)?;
+    let (on, changed) =
+        host.style_owner()
+            .drawing_autosave(input.tab_id.get(), input.pane_id.get(), input.on)?;
     let result = Output {
         tab_id: input.tab_id,
         pane_id: input.pane_id,

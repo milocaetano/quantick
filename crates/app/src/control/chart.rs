@@ -239,6 +239,9 @@ pub(crate) fn bar_snapshot(
     quantick_control_handlers::chart::bar_snapshot(&read, slot, bar, state, &provenance)
 }
 
+#[cfg(test)]
+use quantick_control::error::ControlError;
+
 /// Read one append-only page of closed chart bars, stamped now.
 #[cfg(test)]
 pub(crate) fn chart_window(
