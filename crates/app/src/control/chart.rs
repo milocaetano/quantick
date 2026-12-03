@@ -12,7 +12,6 @@ pub(crate) use quantick_control_handlers::wire::chart::*;
 use quantick_control_handlers::wire::layers::LayerSnapshot;
 use quantick_layers::ChartLayer;
 
-use quantick_control::error::ControlError;
 use quantick_engine::Bar;
 
 use crate::{
