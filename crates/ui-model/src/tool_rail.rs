@@ -41,13 +41,14 @@ impl Tool {
         }
     }
 
-    /// Whether arming this tool takes the selection's context bar off the
-    /// canvas, so the bar cannot eat the click that places the next object.
-    /// The pencil keeps it: the trader restyles strokes between strokes, and
-    /// the bar opens clear of the stroke it belongs to.
+    /// Whether this armed tool takes the context bar of a selected `selected`
+    /// object off the canvas, so the bar cannot eat the click that places the
+    /// next object. The armed pencil keeps a stroke's bar: the trader
+    /// restyles strokes between strokes, and the bar opens clear of the stroke.
     #[must_use]
-    pub fn clears_context_bar(self) -> bool {
-        self.drawing_tool().is_some_and(|tool| !tool.freehand())
+    pub fn clears_context_bar(self, selected: DrawingTool) -> bool {
+        self.drawing_tool()
+            .is_some_and(|armed| !(armed.freehand() && selected.freehand()))
     }
 
     #[must_use]

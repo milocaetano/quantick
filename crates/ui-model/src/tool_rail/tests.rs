@@ -589,21 +589,19 @@ fn painted_controls_name_one_button_per_slot_at_each_stage() {
 }
 
 /// An armed tool clears the context bar so it cannot eat the click that
-/// places the next object, except the pencil: its strokes are restyled
-/// between strokes from the bar, which sits clear of the stroke.
+/// places the next object, except the pencil over a stroke: strokes are
+/// restyled between strokes from the bar, which sits clear of the stroke.
 #[test]
-fn only_the_pencil_keeps_the_context_bar_while_armed() {
-    for (armed, clears, why) in [
-        (Tool::Pointer, false, "nothing armed"),
-        (Tool::Crosshair, false, "nothing armed"),
-        (Tool::Drawing(tool("brush")), false, "the pencil keeps it"),
-        (Tool::Drawing(tool("rectangle")), true, "a shape clears it"),
-        (
-            Tool::Drawing(tool("horizontal-line")),
-            true,
-            "a line clears it",
-        ),
+fn only_the_pencil_keeps_a_strokes_context_bar_while_armed() {
+    let (brush, rectangle) = (tool("brush"), tool("rectangle"));
+    for (armed, selected, clears, why) in [
+        (Tool::Pointer, rectangle, false, "nothing armed"),
+        (Tool::Crosshair, brush, false, "nothing armed"),
+        (Tool::Drawing(brush), brush, false, "the pencil keeps it"),
+        (Tool::Drawing(brush), rectangle, true, "not a shape's"),
+        (Tool::Drawing(rectangle), brush, true, "a shape clears it"),
+        (Tool::Drawing(rectangle), rectangle, true, "a shape too"),
     ] {
-        assert_eq!(armed.clears_context_bar(), clears, "{why}");
+        assert_eq!(armed.clears_context_bar(selected), clears, "{why}");
     }
 }

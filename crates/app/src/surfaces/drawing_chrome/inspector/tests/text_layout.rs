@@ -67,7 +67,7 @@ fn inspect_long_text(pinned: bool) {
                     selected_band: None,
                     tab: 1,
                     side: PaneSide::Flow,
-                    armed_tool_clears_bar: false,
+                    armed_tool: crate::toolrail::Tool::Pointer,
                     toolbox_dock: ToolboxDock::default(),
                     authored_objects: 0,
                     manager_rows: &[],

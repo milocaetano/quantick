@@ -185,7 +185,7 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
         selected_band: None,
         tab: 0,
         side: crate::pane::PaneSide::Flow,
-        armed_tool_clears_bar: false,
+        armed_tool: crate::toolrail::Tool::Pointer,
         toolbox_dock: Default::default(),
         authored_objects: 0,
         manager_rows: &[],

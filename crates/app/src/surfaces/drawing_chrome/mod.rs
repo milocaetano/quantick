@@ -36,7 +36,7 @@ use quantick_ui_model::drawing_chrome::Intent;
 use crate::bands::BandLabel;
 use crate::drawings::{Drawing, PresetContext, PresetHost};
 use crate::pane::PaneSide;
-use crate::toolrail::ToolboxDock;
+use crate::toolrail::{Tool, ToolboxDock};
 
 /// Initial position of the selected-drawing inspector, before
 /// [`inspector::placement`] has a size and a bbox to place it from.
@@ -174,9 +174,9 @@ pub(crate) struct DrawingEnv<'a> {
     /// whatever now sits at its index.
     pub tab: u64,
     pub side: PaneSide,
-    /// Whether the armed tool takes the context bar off the canvas
-    /// ([`Tool::clears_context_bar`](quantick_ui_model::tool_rail::Tool::clears_context_bar)).
-    pub armed_tool_clears_bar: bool,
+    /// The rail's armed tool, which may take the context bar off the canvas
+    /// ([`Tool::clears_context_bar`]).
+    pub armed_tool: Tool,
     /// Where the toolbox sits, which is the corner the manager opens beside.
     pub toolbox_dock: ToolboxDock,
     /// How many objects on this chart an assistant placed, for the one

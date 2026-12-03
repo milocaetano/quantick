@@ -89,7 +89,7 @@ fn drawing_env<'a>(
         selected_band: read.selected_band,
         tab: facts.tab,
         side: facts.side,
-        armed_tool_clears_bar: toolrail.tool().clears_context_bar(),
+        armed_tool: toolrail.tool(),
         toolbox_dock: toolrail.dock(),
         authored_objects: read.authored_objects,
         manager_rows: read.manager_rows,
