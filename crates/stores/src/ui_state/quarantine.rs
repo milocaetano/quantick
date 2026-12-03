@@ -96,9 +96,11 @@ pub(super) fn set_aside(
             record(
                 path,
                 SetAside {
+                    // The file name, not the path: a toast is one line, and the
+                    // `-N` suffix is what the trader needs; the log names the path.
                     notice: format!(
-                        "Workspace not restored: {why}; it is kept as {}",
-                        kept.display()
+                        "Workspace not restored: {why}; kept beside it as {}",
+                        kept.file_name().unwrap_or_default().to_string_lossy()
                     ),
                     refused: false,
                 },
@@ -201,7 +203,7 @@ mod tests {
             );
             assert!(notice.contains(cause), "{row}: {notice}");
             assert!(
-                notice.contains(&kept.display().to_string()),
+                notice.contains(&*kept.file_name().unwrap().to_string_lossy()),
                 "{row}: {notice}"
             );
             assert!(!notice.contains('\n'), "{row}: one line");
