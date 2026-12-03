@@ -5523,6 +5523,43 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Sets how the day-lock and break-even marks draw on the price axis of every chart: each as a small tick at the axis edge or as a dashed line across the pane with its tag, and whether the break-even mark is shown. A choice left out stays as it is; an empty call only reads. The choice is remembered across restarts, the same as the price axis menu's day-lock section. A display preference: it changes no rule, order, position or stored trade. Answers what `trade.lock.mark.read` does.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "cockpit",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "session.lock_mark.set",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "session-lock-mark-set-input-v1.schema.json"
+      },
+      "module": "session",
+      "output_schema": {
+        "$ref": "session-lock-mark-set-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "cockpit"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "The call names the state it wants rather than toggling it; repeating it leaves the same display and answers it.",
+      "title": "Set how the trading lock's marks draw",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Says which figure every paper P&L readout leads with - money in the instrument's currency, points per contract with the quantity, or points times quantity - and answers with both figures' units, the point value and where it came from. Left without `primary` it only reads. The other figure always stays beside the primary, and nothing is ever converted between currencies. A `primary` outside the three modes is refused with control.invalid_request and changes nothing. A set that moves the choice journals `session.pnl_display.changed`; repeating it changes nothing and answers `changed: false`.",
       "destructive": false,
       "dry_run_supported": false,
@@ -6704,6 +6741,42 @@
       "risk_reducing": false,
       "stale_input_safety": "The call answers with what the ticket now makes of the entry it is holding, so a caller can see the instrument turn from unknown into sized. It changes nothing that is already working, and it never converts between currencies.",
       "title": "Declare what an instrument's point is worth",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Reads where the day-lock and break-even marks stand on the active chart and how they are drawn. The lock price is where closing the open position would bring the day's counted loss to the daily limit; the break-even price is where closing it would bring the day's result back to zero. With a position open there is one side, from its average entry and size; flat there are two, a long and a short, for an entry of the ticket's quantity at the last price. Answers the route, the reference price, the quantity, the limit and the day's result in points times contracts, whether the day is locked already (then no lock price stands), and the display: each mark as a tick or a dashed line, and whether break-even is shown. Absent marks mean the daily-loss rule is off or nothing to measure from yet. Changes nothing.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "observe",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "trade.lock.mark.read",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "trade-lock-mark-read-input-v1.schema.json"
+      },
+      "module": "trade",
+      "output_schema": {
+        "$ref": "trade-lock-mark-read-result-v1.schema.json"
+      },
+      "persistence": "none",
+      "preconditions": [],
+      "read_only": true,
+      "required_permissions": [
+        "observe"
+      ],
+      "reversible": false,
+      "revision_policy": "forbidden",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "title": "Read the trading lock's price-axis marks",
       "version": 1
     },
     {

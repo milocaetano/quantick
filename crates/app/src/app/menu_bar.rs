@@ -10,9 +10,7 @@ use super::GatewayPort;
 use super::arrangement_adapter::StripAsk;
 use crate::orderflow_panel as panel;
 use crate::surfaces::MarketPaletteSurface;
-use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::toast;
-use crate::toolrail::ToolRailExt as _;
 use crate::{chart_layers::shortcuts, tabstrip::TabAction, timezone::TzOffset};
 use eframe::egui;
 use quantick_control_handlers::wire::settings_sections::SettingsSection;
@@ -20,7 +18,6 @@ use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use std::time::Instant;
 
-use super::indicator_manager::IndicatorState;
 use super::{ControlWindow, QuantickApp};
 pub(super) use commands::{MenuCall, MenuCommand};
 pub(in crate::app) use menus::{MenuDoor, WindowMenuState};
@@ -372,7 +369,7 @@ pub(super) fn workspace_cell(
 }
 
 /// Carry out one command a menu entry or shortcut recorded: a [`MenuCall`] through
-/// its named call's door. The window arms below are legacy; never add one.
+/// its named call's door. Only the window menu's own state is an arm here.
 pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, ask: MenuCommand) {
     if ask.needs_chart() && app.chrome.title_bar.surface.is_home() {
         return;
@@ -392,33 +389,6 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
         MenuCommand::OpenSettings(section) => {
             _ = MenuCall::Desk(DeskAct::OpenSettings(section)).run(app as &mut ControlWindow);
         }
-        MenuCommand::OpenReplayBrowser => app.surfaces.replay_browser.open_browser(),
-        MenuCommand::CloseReplay => {
-            let (tab, config) = app.active_with_config();
-            tab.close_replay(config);
-        }
-        MenuCommand::ToggleDock => app.surfaces.dock.toggle_visible(),
-        MenuCommand::ToggleContextCharts => {
-            let canvas = &mut app.active_tab_mut().canvas;
-            canvas.fold(false, !canvas.folds().0 && canvas.column_painted());
-        }
-        MenuCommand::ToggleLegend => {
-            let collapsed = !app.focused_pane().legend_collapsed;
-            IndicatorState::set_legend_collapsed(app.focused_pane_mut(), collapsed);
-        }
-        MenuCommand::ForgetWorkspace => _ = app.workspace_save_adapter().forget_workspace(),
-        MenuCommand::OpenRecentDesk(path) => {
-            app.workspace_bundle_adapter().import_workspace_from(&path)
-        }
-        MenuCommand::RevealDesk => app.workspace_bundle_adapter().reveal_cockpit_home(),
-        MenuCommand::SetToolboxDock(dock) => app.surfaces.toolrail.set_dock(dock),
-        MenuCommand::ToggleToolbox => app.surfaces.toolrail.toggle_visible(),
-        MenuCommand::OpenDockTab(tab) => app.surfaces.dock.open_tab(tab),
-        MenuCommand::OpenReplayFormatHelp => app.surfaces.replay_browser.open_format_help(),
-        MenuCommand::OpenDiscipline => super::chrome::discipline_window::open(
-            &mut app.chrome.discipline,
-            &app.runtime.lock.handle,
-        ),
         MenuCommand::ToggleWindowMenu => app.chrome.window_menu.toggle(viewport, true),
         MenuCommand::OpenHelp(page) => app.chrome.window_menu.help = Some(page),
     }

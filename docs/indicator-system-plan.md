@@ -6,7 +6,7 @@ Scope: scriptable indicators (Pine-dialect) plotted on quantick's alternative-ba
 Audience: the implementing agent. This document locks the architecture and the
 decisions; do not relitigate a "Locked decision" without flagging it to the user first.
 
-Everything in `CLAUDE.md` applies unchanged — the four-check verification loop
+Everything in `CLAUDE.md` applies unchanged — the `CONTRIBUTING.md` checks
 per PR, test-first engine-style development, conventional commits, one-way
 dependency edges. This plan only adds to it.
 

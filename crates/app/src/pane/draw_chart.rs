@@ -304,7 +304,7 @@ impl ChartPane {
         }
         self.frame.bands = carved;
         super::lane_rail::paint_lane_rail(self, painter, chart_rect);
-        self.paper_hud_anchor = self.paint_paper(&frame, axis_x, chrome);
+        self.paper_hud_anchor = self.paint_paper(&frame, layout.areas.price_gutter, chrome);
         self.paint_axis_marks(&frame, axis_x, &levels, time_chip, chrome, &time_marks);
         let clock = layout
             .native_tape
@@ -697,7 +697,7 @@ impl ChartPane {
     fn paint_paper(
         &self,
         frame: &DrawFrame<'_>,
-        axis_x: f32,
+        gutter: egui::Rect,
         chrome: &mut PaneChrome<'_>,
     ) -> Option<(egui::Rect, PriceScale)> {
         let mut hud_anchor = None;
@@ -732,7 +732,7 @@ impl ChartPane {
             painter: frame.painter,
             rect: chart_rect,
             tag_right,
-            axis_x,
+            gutter,
             scale: frame.scale,
             reserved_chip_y,
             pointer: self.hover_pos,

@@ -95,6 +95,10 @@ pub struct PaperState {
     /// token falls back to the default at read time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cmd_entry_kind: Option<String>,
+    /// How the trading lock's price-axis marks are drawn; `None` has never
+    /// been changed and draws the shipped look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_mark: Option<crate::trading_lock::MarkDisplay>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -266,6 +270,11 @@ mod tests {
             )]
             .into_iter()
             .collect(),
+            lock_mark: Some(crate::trading_lock::MarkDisplay {
+                lock_dashed: true,
+                break_even: true,
+                break_even_dashed: false,
+            }),
         };
         save(&path, &state);
         assert_eq!(load(&path), state);

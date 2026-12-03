@@ -12,12 +12,15 @@ use quantick_control_handlers::annotate::{
 use quantick_control_handlers::desk::{DeskAct, DeskOwner};
 use quantick_control_handlers::orderflow_settings::{OrderflowSettingsOwner, PanelSeat};
 use quantick_control_handlers::tab_index;
+use quantick_control_handlers::window_act::{WindowAct, WindowOwner};
 use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_workspace::book_upkeep;
 
 use crate::drawings::{DrawingTool, NewDrawing};
+use crate::surfaces::replay_browser::ReplayBrowserExt as _;
+use crate::toolrail::ToolRailExt as _;
 
 use super::layout_wiring::LayoutAdapter;
 use super::workspace_runtime::{WindowPresentation, WorkspaceRuntime};
@@ -216,6 +219,39 @@ impl DeskOwner for WorkspaceCalls<'_> {
             DeskAct::ReadReopen => self.runtime.workspace.session().save_on_exit(),
             DeskAct::SetReopen(reopen) => self.save_adapter().write_reopen(reopen),
         }
+    }
+}
+
+/// The menu's surface acts: each lands on the owner the row's click reached.
+impl WindowOwner for WorkspaceCalls<'_> {
+    fn act(&mut self, act: WindowAct) -> bool {
+        match act {
+            WindowAct::ToggleDock => self.surfaces.dock.toggle_visible(),
+            WindowAct::OpenDockTab(tab) => self.surfaces.dock.open_tab(tab),
+            WindowAct::SetToolboxDock(dock) => self.surfaces.toolrail.set_dock(dock),
+            WindowAct::ToggleToolbox => self.surfaces.toolrail.toggle_visible(),
+            WindowAct::OpenReplayBrowser => self.surfaces.replay_browser.open_browser(),
+            WindowAct::OpenReplayFormatHelp => self.surfaces.replay_browser.open_format_help(),
+            WindowAct::CloseReplay => self.runtime.active_tab_mut().close_replay(self.config),
+            WindowAct::ToggleContextCharts => {
+                let canvas = &mut self.runtime.active_tab_mut().canvas;
+                canvas.fold(false, !canvas.folds().0 && canvas.column_painted());
+            }
+            WindowAct::ToggleLegend => {
+                self.runtime
+                    .active_tab_mut()
+                    .focused_pane_mut()
+                    .legend_collapsed ^= true;
+            }
+            WindowAct::ResetStartupDesk => _ = self.save_adapter().forget_workspace(),
+            WindowAct::OpenRecentDesk(path) => bundle_adapter!(self).import_workspace_from(&path),
+            WindowAct::RevealDesk => bundle_adapter!(self).reveal_cockpit_home(),
+            WindowAct::OpenDiscipline => {
+                let lock = &self.runtime.lock.handle;
+                super::chrome::discipline_window::open(&mut self.chrome.discipline, lock)
+            }
+        }
+        true
     }
 }
 

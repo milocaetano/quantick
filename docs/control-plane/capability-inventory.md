@@ -168,6 +168,7 @@ capability that cannot change application state.
 | `scene.read` | 1 | `scene` | yes | `observe`, `observe.attention`, `observe.market`, `observe.workspace` |
 | `session.journal.delete` | 1 | `session` | no | `cockpit`, `cockpit.journal.delete` |
 | `session.journal.set` | 1 | `session` | no | `cockpit` |
+| `session.lock_mark.set` | 1 | `session` | no | `cockpit` |
 | `session.pnl_display.set` | 1 | `session` | no | `cockpit` |
 | `session.report.open` | 1 | `session` | no | `cockpit` |
 | `settings.open` | 1 | `settings` | no | `cockpit`, `cockpit.layout` |
@@ -199,6 +200,7 @@ capability that cannot change application state.
 | `trade.account.read` | 1 | `trade` | yes | `observe`, `observe.paper` |
 | `trade.account.select` | 1 | `trade` | no | `trade` |
 | `trade.instrument.set_money` | 1 | `trade` | no | `trade` |
+| `trade.lock.mark.read` | 1 | `trade` | yes | `observe` |
 | `trade.lock.read` | 1 | `trade` | yes | `observe` |
 | `trade.lock.set` | 1 | `trade` | no | `trade` |
 | `trade.order.bracket` | 1 | `trade` | no | `trade` |

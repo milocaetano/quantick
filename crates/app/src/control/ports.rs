@@ -62,6 +62,9 @@ impl TradeDesk for PaperTrading {
     fn ledger_view(&mut self, change: &LedgerViewChange) -> (LedgerView, bool) {
         (**self).account_mut().report_parts().0.ledger_view(change)
     }
+    fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks> {
+        (**self).lock_marks()
+    }
 }
 
 impl AnalysisPane for ChartPane {

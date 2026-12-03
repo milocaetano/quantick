@@ -41,6 +41,7 @@ use crate::route::Route;
 
 mod day;
 mod edit;
+mod mark;
 mod report;
 pub mod store;
 
@@ -49,6 +50,7 @@ mod tests;
 
 pub use day::RouteDay;
 pub use edit::Preset;
+pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
 pub use report::{LockReport, RouteLockView};
 
 /// Every route a day is kept for, in the order the read lists them.
@@ -317,6 +319,18 @@ impl TradingLock {
         report::of(&self.wanted, self.day.as_ref(), self.now_ms)
     }
 
+    /// Where `basis` would lock `route`'s day and bring it back to zero, on
+    /// a `tick` grid ([`mark`]); `None` while the daily-loss rule is off.
+    #[must_use]
+    pub fn marks(&self, route: Route, basis: &MarkBasis, tick: Decimal) -> Option<LockMarks> {
+        let rules = self.day.as_ref().map_or(&self.wanted, |day| &day.rules);
+        let empty = RouteDay::default();
+        let ledger = (self.day.as_ref())
+            .and_then(|day| day.routes.get(route.id()))
+            .unwrap_or(&empty);
+        mark::of(route.id(), rules, ledger, basis, tick)
+    }
+
     /// The day to save, once after each change.
     pub fn take_changed(&mut self) -> Option<LockDay> {
         std::mem::take(&mut self.changed)
@@ -415,6 +429,12 @@ impl LockHandle {
     #[must_use]
     pub fn report(&self) -> LockReport {
         self.0.borrow().report()
+    }
+
+    /// [`TradingLock::marks`].
+    #[must_use]
+    pub fn marks(&self, route: Route, basis: &MarkBasis, tick: Decimal) -> Option<LockMarks> {
+        self.0.borrow().marks(route, basis, tick)
     }
 
     /// [`TradingLock::take_changed`].

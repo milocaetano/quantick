@@ -52,6 +52,23 @@ macro_rules! arrangement_adapter {
     }};
 }
 
+/// The workspace file owner over `$app`'s own fields.
+macro_rules! bundle_adapter {
+    ($app:expr) => {
+        $crate::app::workspace_bundle_adapter::WorkspaceBundleAdapter {
+            arrangement: arrangement_adapter!($app),
+            alerts: &mut $app.runtime.alerts.core,
+            replay_view: &$app.surfaces.replay_browser,
+            dialogs: &mut $app.surfaces.layout_dialogs,
+            added_symbols: &mut $app.added_symbols,
+            drawing_presets: &mut $app.drawings.presets,
+            footprint_config: &mut $app.runtime.footprint_config,
+            chart_settings: &mut $app.surfaces.chart_settings.model_state,
+            indicator_settings: &mut $app.surfaces.indicator_settings,
+        }
+    };
+}
+
 /// The desk, Settings, REC and workspace owner over `$app`'s own fields: the
 /// `DeskHost` and `WorkspaceBookHost` doors' answer, and what the window's own
 /// Settings draw and workspace rows act through. `bound` first checks the
@@ -222,17 +239,7 @@ impl QuantickApp {
     pub(crate) fn workspace_bundle_adapter(
         &mut self,
     ) -> workspace_bundle_adapter::WorkspaceBundleAdapter<'_> {
-        workspace_bundle_adapter::WorkspaceBundleAdapter {
-            arrangement: arrangement_adapter!(self),
-            alerts: &mut self.runtime.alerts.core,
-            replay_view: &self.surfaces.replay_browser,
-            dialogs: &mut self.surfaces.layout_dialogs,
-            added_symbols: &mut self.added_symbols,
-            drawing_presets: &mut self.drawings.presets,
-            footprint_config: &mut self.runtime.footprint_config,
-            chart_settings: &mut self.surfaces.chart_settings.model_state,
-            indicator_settings: &mut self.surfaces.indicator_settings,
-        }
+        bundle_adapter!(self)
     }
     pub(crate) fn arrangement_adapter(&mut self) -> arrangement_adapter::ArrangementAdapter<'_> {
         arrangement_adapter!(self)
@@ -271,11 +278,11 @@ impl QuantickApp {
     }
 
     /// The pane the chrome speaks for: the active tab's focused pane (§11).
+    #[cfg(any(feature = "scenario-harness", test))]
     pub(super) fn focused_pane(&self) -> &ChartPane {
         self.active_tab().focused_pane()
     }
 
-    /// See [`Self::focused_pane`].
     pub(super) fn focused_pane_mut(&mut self) -> &mut ChartPane {
         self.active_tab_mut().focused_pane_mut()
     }

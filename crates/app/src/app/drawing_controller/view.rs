@@ -14,7 +14,7 @@ use eframe::egui;
 
 use crate::drawings;
 use crate::pane::DRAWING_ANCHOR_RADIUS_PX;
-use crate::toolrail::{Tool, ToolRail};
+use crate::toolrail::ToolRail;
 
 #[cfg(any(feature = "drawing-harness", test))]
 use super::DrawingAccess;
@@ -89,7 +89,7 @@ fn drawing_env<'a>(
         selected_band: read.selected_band,
         tab: facts.tab,
         side: facts.side,
-        drawing_tool_armed: matches!(toolrail.tool(), Tool::Drawing(_)),
+        armed_tool: toolrail.tool(),
         toolbox_dock: toolrail.dock(),
         authored_objects: read.authored_objects,
         manager_rows: read.manager_rows,

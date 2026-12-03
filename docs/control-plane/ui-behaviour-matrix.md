@@ -73,6 +73,7 @@ The three exclusion classes are closed:
 | `chart.pan` | Drag the chart horizontally through history | horizontal primary drag on the canvas | — | `pending_capability` — `chart.window.read` reports the visible time window; no capability pans that window. Price framing has its own capability below. Tracked in issue 401 |
 | `chart.price_axis.set` | Set a pane's price range or resume automatic fitting | drag or wheel on the price axis; double-click it to reset | `chart.price_axis.set` | — |
 | `chart.price_tag.progress.set` | Show or hide the forming bar's progress on the last-price tag | the price axis menu's first row, per market | `chart.price_tag.progress.set` | — |
+| `chart.lock_mark.set` | Draw the trading lock's price-axis marks as ticks or dashed lines, with or without break-even | the price axis menu's day-lock section, while a mark stands | `session.lock_mark.set` | — |
 | `chart.time_axis.reset` | Reset a time axis to where it opened, or the candles to live with the last price centred | double-click the candles' time strip, or the tape's; double-click open canvas to centre the live price, triple-click it to zoom in too | `chart.time_axis.reset` | — |
 | `chart.tape.pan` | Drag the tape beside the candles through time and price | primary or middle drag over the native tape; double-click it to return to live | `chart.tape_view.set`, `chart.price_axis.set` | — |
 | `chart.tape.zoom` | Zoom the tape's time window in or out | wheel over the native tape; drag or wheel on its time strip; its window menu | `chart.tape_view.set` | — |
@@ -154,7 +155,7 @@ The three exclusion classes are closed:
 | `trade.journal.session.rename` | Name a trading session | a session row's menu in the Trades tab, F2 over the ledger | `session.journal.set` | — |
 | `trade.journal.trade.tag` | Tag a closed trade | the Trades tab's tag strip for the selected trade, # over the ledger | `session.journal.set` | — |
 | `trade.lock.day.read` | See the day against the trading lock: loss used, size allowed, pause, why locked | the toolbar's day signal and the day card it opens, the entry buttons' padlock | `trade.lock.read` | — |
-| `trade.lock.rules.edit` | Choose the trading lock's rules, from the next session | the day card's Discipline rules button, the Discipline window's Save | `trade.lock.set` | — |
+| `trade.lock.rules.edit` | Choose the trading lock's rules, from the next session | window menu, Panels; the day card's button; the price axis menu's day-lock section; the Discipline window's Save | `trade.lock.set` | — |
 | `trade.market.buy` | Buy at market, simulated | toolbar trade group, Trading panel, Shift+B | `trade.order.place` | — |
 | `trade.market.sell` | Sell at market, simulated | toolbar trade group, Trading panel, Shift+S | `trade.order.place` | — |
 | `trade.order.place_at_price` | Rest an order at the price under the pointer | the canvas right-click menu's trade section | `trade.order.place` | — |
@@ -300,6 +301,7 @@ declares nothing here is a guard failure.
 | `chart.pan` | a pointer drag the canvas handles directly; no registry names it |
 | `chart.price_axis.set` | price-axis gestures update the pane's PriceView directly |
 | `chart.price_tag.progress.set` | a checkbox in the price axis context menu, not an entry in an action enum |
+| `chart.lock_mark.set` | rows in the price axis context menu, not an entry in an action enum |
 | `chart.time_axis.reset` | a time-strip or canvas double- or triple-click the canvas handles directly |
 | `chart.tape.pan` | a pointer drag over the tape the canvas handles directly; no registry names it |
 | `chart.tape.zoom` | a wheel over the tape and its time strip the canvas handles directly |
