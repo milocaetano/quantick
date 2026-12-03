@@ -1,32 +1,27 @@
-//! The bubble families' one port: the window resolves the addressed pane,
-//! the pane answers the tick rule's facts, and its order-flow view serves
-//! the look and the asset save switch.
+//! The bubble families' reads: the window resolves the addressed pane
+//! (`AddressedPanePort<Pane: BubblePane>`), the pane answers the tick rule's
+//! facts, and its order-flow view serves the look and the asset save switch;
+//! the workspace lends the theme a whole look is dressed in.
 use crate::orderflow::BubblesStateSnapshot;
 use crate::wire::bubble_preset::{ListInput, ListResult};
-use quantick_control::{error::ControlError, wire::WireU64};
+use quantick_control::error::ControlError;
 use quantick_orderflow::{HeatmapConfig, TickTuning};
 use quantick_stores::bubble_asset_store::SaveSwitch;
 
-/// The window's bubble job: resolve the addressed pane, and lend the theme a
-/// whole look is dressed in. Everything else is the pane's.
-pub trait PaneBubblesPort {
-    /// The window's order-flow appearance.
-    type Theme;
-    fn bubble_theme(&self) -> Self::Theme;
-    /// The pane `tab_id` and `pane_id` name.
-    fn pane_bubbles(
-        &mut self,
-        tab_id: WireU64,
-        pane_id: WireU64,
-    ) -> Result<&mut dyn BubblePane<Self::Theme>, ControlError>;
+/// The workspace's order-flow theme, which a whole look is dressed in,
+/// reached through the read lend (`OpenTabs<Workspace: BubbleTheme<_>>`).
+pub trait BubbleTheme<T> {
+    fn bubble_theme(&self) -> T;
 }
 
 /// A chart pane, as its bubble calls read it.
-pub trait BubblePane<T> {
+pub trait BubblePane {
+    /// The theme the pane's look is dressed in.
+    type Theme;
     /// The pane's facts for [`TickSpherePane::admit`].
     fn tick_sphere_pane(&self) -> TickSpherePane;
     /// The pane's order-flow view, when it has one.
-    fn bubble_look(&mut self) -> Option<&mut dyn BubbleLook<T>>;
+    fn bubble_look(&mut self) -> Option<&mut dyn BubbleLook<Self::Theme>>;
     /// The same view's asset save switch, when it has one.
     fn asset_save(&mut self) -> Option<&mut dyn AssetSave>;
 }

@@ -198,9 +198,10 @@ fn the_time_countdown_reads_the_market_clock_live_and_replayed() {
 /// The market clock `chart.summary` reads a pane's time rule on, per tab.
 fn summary_clocks(app: &QuantickApp) -> Vec<(u64, Option<i64>)> {
     use quantick_control_handlers::chart::ChartPort as _;
-    let port: &dyn crate::app::control_host::ControlPort = app;
     let mut clocks = Vec::new();
-    port.visit_chart_panes(&mut |entry, _| clocks.push((entry.tab_id, entry.market_clock_ms)));
+    app.runtime.visit_chart_panes(&app.config, &mut |entry, _| {
+        clocks.push((entry.tab_id, entry.market_clock_ms));
+    });
     clocks
 }
 
@@ -241,10 +242,12 @@ fn a_background_tab_summary_reads_its_trades_time_not_a_stopped_clock() {
     );
 
     use quantick_control_handlers::chart::ChartPort as _;
-    let port: &dyn crate::app::control_host::ControlPort = &app;
     let pane = app.runtime.tabs.by_id(first).unwrap().flow_pane.id;
     let mut clock = Some(0);
-    port.visit_chart_pane(first, pane, &mut |entry| clock = entry.market_clock_ms)
+    (app.runtime)
+        .visit_chart_pane(&app.config, first, pane, &mut |entry| {
+            clock = entry.market_clock_ms;
+        })
         .unwrap();
     assert_eq!(clock, None, "the one-pane read agrees");
 }

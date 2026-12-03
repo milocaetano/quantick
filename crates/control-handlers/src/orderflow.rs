@@ -19,7 +19,7 @@
 //! rule where it does not; the feed scope owns that declaration for the market
 //! as a whole and it is named here rather than restated per level.
 //!
-//! The window hands each pane over through [`OrderflowPane`]: its footprint
+//! The workspace hands each pane over through [`OrderflowPane`]: its footprint
 //! setup, its opening-scale rule, and — where it has one — its engine's
 //! published frame as [`OrderflowEngine`]. Everything the scopes decide from
 //! those is here. The sixth, the settings panel's state, reads the tab and not
@@ -54,6 +54,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::orderflow_settings::{SETTINGS_SCOPE_ID, SettingsSnapshot, TabSettingsSnapshot};
+use crate::tabs::OpenTabs;
 use crate::wire::bubble_preset::BubbleAssetSnapshot;
 use crate::wire::tape_view::{LaneWindowSnapshot, SETTING_DECIMAL_PLACES, lane_window};
 use quantick_control_host::projection::ProjectionRegistry;
@@ -850,7 +851,8 @@ pub struct OrderflowPaneEntry<'a> {
     pub pane: &'a dyn OrderflowPane,
 }
 
-/// The window's tabs and panes as the order-flow scopes walk them.
+/// The workspace's tabs and panes as the order-flow scopes walk them,
+/// reached through the read lend (`OpenTabs<Workspace: OrderflowPort>`).
 pub trait OrderflowPort {
     /// Visit every tab in screen order with its panes in the tab's order.
     fn visit_orderflow_tabs(&self, visit: &mut dyn FnMut(u64, &[OrderflowPaneEntry<'_>]));
@@ -859,10 +861,11 @@ pub trait OrderflowPort {
     fn visit_orderflow_panels(&self, visit: &mut PanelVisit<'_>);
 }
 
-/// Dock the order-flow module and its six scopes.
+/// Dock the order-flow module and its six scopes, each reading the
+/// workspace the window lends.
 pub fn register<H>(registry: &mut ProjectionRegistry<H>) -> Result<(), ProjectionRegistryError>
 where
-    H: OrderflowPort + ?Sized + 'static,
+    H: OpenTabs<Workspace: OrderflowPort> + ?Sized + 'static,
 {
     let module_id = ModuleId::new(ORDERFLOW_MODULE_ID).expect("static module ID is valid");
     registry.register_module(
@@ -871,7 +874,7 @@ where
             title: "Order flow".to_owned(),
             description: "The book, the tape, and the layers drawn over them.".to_owned(),
         },
-        revision::<H>,
+        |app: &H| revision(app.workspace_reads()),
     )?;
     registry.register_scope(
         SnapshotScopeId::new(TAPE_SCOPE_ID).expect("static scope ID is valid"),
@@ -880,7 +883,7 @@ where
         "Tape",
         "Reports how current each pane's tape is, where its live lane ends, and where its aggressor side comes from.",
         &["observe", "observe.orderflow"],
-        project_tape::<H>,
+        |app: &H, context| project_tape(app.workspace_reads(), context),
     )?;
     registry.register_scope(
         SnapshotScopeId::new(FOOTPRINT_SCOPE_ID).expect("static scope ID is valid"),
@@ -889,7 +892,7 @@ where
         "Footprint",
         "Reports whether the candle footprint layer is drawn and the setup it is drawn with.",
         &["observe", "observe.orderflow", "observe.chart"],
-        project_footprint::<H>,
+        |app: &H, context| project_footprint(app.workspace_reads(), context),
     )?;
     registry.register_scope(
         SnapshotScopeId::new(ORDERFLOW_BUBBLES_SCOPE_ID).expect("static scope ID is valid"),
@@ -898,7 +901,7 @@ where
         "Aggression bubbles",
         "Reports whether aggression bubbles are drawn over the chart and the lane, whether they are drawn as Bookmap-style volume dots, and what the display floor keeps off the canvas.",
         &["observe", "observe.orderflow"],
-        project_bubbles::<H>,
+        |app: &H, context| project_bubbles(app.workspace_reads(), context),
     )?;
     registry.register_scope(
         SnapshotScopeId::new(HEATMAP_SCOPE_ID).expect("static scope ID is valid"),
@@ -907,7 +910,7 @@ where
         "Depth heatmap",
         "Reports whether depth heat is drawn, at which capture and display grouping, and with which retention.",
         &["observe", "observe.orderflow"],
-        project_heatmap::<H>,
+        |app: &H, context| project_heatmap(app.workspace_reads(), context),
     )?;
     registry.register_scope(
         SnapshotScopeId::new(L2_SCOPE_ID).expect("static scope ID is valid"),
@@ -916,7 +919,7 @@ where
         "Order book",
         "Reports the published book around the spread: best bid and ask, the clipped ladders, and the capture state.",
         &["observe", "observe.orderflow", "observe.market"],
-        project_l2::<H>,
+        |app: &H, context| project_l2(app.workspace_reads(), context),
     )?;
     registry.register_scope(
         SnapshotScopeId::new(SETTINGS_SCOPE_ID).expect("static scope ID is valid"),
@@ -925,7 +928,7 @@ where
         "Order-flow settings panel",
         "Reports whether each tab's order-flow settings panel is open and which of its sections the tab's asset keeps open, whether or not the panel was painted.",
         &["observe", "observe.orderflow"],
-        project_settings::<H>,
+        |app: &H, context| project_settings(app.workspace_reads(), context),
     )
 }
 

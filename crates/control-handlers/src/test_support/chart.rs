@@ -16,6 +16,7 @@ use quantick_control::wire::WireU64;
 use quantick_control_host::wire::PaneSideDto;
 use quantick_engine::Bar;
 use quantick_stores::candle_presets::PresetError;
+use quantick_stores::config::AppConfig;
 
 /// One fake pane read with the tab it sits on, as the window's adapter reads
 /// a pane with its tab.
@@ -155,7 +156,12 @@ impl ChartPort for FakeWindow {
     fn price_tag_progress(&self, tab_id: u64) -> bool {
         !self.progress_off.contains(&tab_id)
     }
-    fn visit_chart_panes(&self, visit: &mut dyn FnMut(ChartPaneEntry<'_>, PaneFraming)) {
+    /// The fake's panes read no config: they carry their own facts.
+    fn visit_chart_panes(
+        &self,
+        _: &AppConfig,
+        visit: &mut dyn FnMut(ChartPaneEntry<'_>, PaneFraming),
+    ) {
         for (index, tab) in self.tabs.iter().enumerate() {
             for (slot, pane) in tab.panes.iter().enumerate() {
                 let shown = index == self.active;
@@ -170,6 +176,7 @@ impl ChartPort for FakeWindow {
     }
     fn visit_chart_pane(
         &self,
+        _: &AppConfig,
         tab_id: u64,
         pane_id: u64,
         visit: &mut dyn FnMut(ChartPaneEntry<'_>),

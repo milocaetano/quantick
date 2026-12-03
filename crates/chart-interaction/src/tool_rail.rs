@@ -254,6 +254,87 @@ pub fn band_visible_items(viewport: f32) -> usize {
     (((viewport + TOOLBOX_ITEM_GAP_PX) / slot).floor() as usize).max(1)
 }
 
+/// Chart-facing accent line of the drop preview band.
+pub const TOOLBOX_DROP_BAND_EDGE_PX: f32 = 3.0;
+
+impl ToolboxDock {
+    /// The drop preview on this edge of `screen`: the band the rail would
+    /// occupy, and the accent line along its chart-facing side.
+    #[must_use]
+    pub fn drop_preview(self, screen: Area) -> (Area, Area) {
+        let (thick, edge) = (TOOLBOX_THICKNESS_PX, TOOLBOX_DROP_BAND_EDGE_PX);
+        match self {
+            Self::Left => {
+                let band = Area {
+                    right: screen.left + thick,
+                    ..screen
+                };
+                (
+                    band,
+                    Area {
+                        left: band.right - edge,
+                        ..band
+                    },
+                )
+            }
+            Self::Top => {
+                let band = Area {
+                    bottom: screen.top + thick,
+                    ..screen
+                };
+                (
+                    band,
+                    Area {
+                        top: band.bottom - edge,
+                        ..band
+                    },
+                )
+            }
+            Self::Bottom => {
+                let band = Area {
+                    top: screen.bottom - thick,
+                    ..screen
+                };
+                (
+                    band,
+                    Area {
+                        bottom: band.top + edge,
+                        ..band
+                    },
+                )
+            }
+        }
+    }
+}
+
+/// The offset that scrolls band item `index` into view from `offset`;
+/// `None` when it is already on screen.
+pub fn band_reveal_offset(index: usize, offset: f32, viewport: f32) -> Option<f32> {
+    let span = BUTTON_HIT_PX + TOOLBOX_ITEM_GAP_PX;
+    let visible = band_visible_items(viewport);
+    let first = (offset / span).round() as usize;
+    if index < first {
+        Some(index as f32 * span)
+    } else if index >= first + visible {
+        Some((index + 1 - visible) as f32 * span)
+    } else {
+        None
+    }
+}
+
+/// A band chevron's hover text. A dimmed control with no reason reads as a
+/// bug, so a dead end says which end it is rather than saying nothing.
+pub fn band_chevron_hint(vertical: bool, leading: bool, live: bool) -> &'static str {
+    match (vertical, leading, live) {
+        (true, true, true) => "Scroll tools up",
+        (true, false, true) => "Scroll tools down",
+        (false, true, true) => "Scroll tools left",
+        (false, false, true) => "Scroll tools right",
+        (_, true, false) => "Start of the tool list",
+        (_, false, false) => "End of the tool list",
+    }
+}
+
 /// One chevron click: a page less one button, so the tool the trader was
 /// looking at stays on screen to anchor where they landed.
 pub fn band_scroll_step(viewport: f32) -> f32 {

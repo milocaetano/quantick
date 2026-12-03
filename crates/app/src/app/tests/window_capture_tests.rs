@@ -265,7 +265,7 @@ fn targeted_scene_and_snapshot_readback_observe_native_state_and_leave_home_on_s
         .destination;
     app.present_capture_window(quantick_control::wire::WireU64::new(child.0))
         .unwrap();
-    quantick_control_handlers::home_tab::show_home(&mut app).unwrap();
+    quantick_control_handlers::home_tab::show_home(app.as_window()).unwrap();
     app.operate_market_tabs(
         quantick_control_handlers::market_windows::TabOperation::Select(
             quantick_control_handlers::market_windows::SelectInput {

@@ -152,7 +152,8 @@ impl ControlAccess {
         raw: RawScreenshot,
     ) {
         if self.captures.frames.accept(target, source, raw) {
-            app.attention().show_toast(SCREENSHOT_NOTICE.to_owned());
+            quantick_control_handlers::notify::AttentionHost::attention(app)
+                .show_toast(SCREENSHOT_NOTICE.to_owned());
         }
     }
     fn request_authorized(&self, request: &UiRequest, generation: u64) -> bool {
@@ -454,7 +455,8 @@ impl CaptureService {
                 .frames
                 .accept_generation(target, target, frame.generation, raw)
             {
-                app.attention().show_toast(SCREENSHOT_NOTICE.to_owned());
+                quantick_control_handlers::notify::AttentionHost::attention(app)
+                    .show_toast(SCREENSHOT_NOTICE.to_owned());
             }
         }
     }

@@ -303,8 +303,7 @@ fn opening_drawing_ownership_defers_native_paste_without_advancing_its_offset() 
         ChartPoint::at_time(1.5, 100.5, Some(1200)),
     );
     app.surfaces.drawing_chrome.copy_drawing(&source.items()[0]);
-    // Windows delivers a drawing paste on the V release; a Paste event
-    // while Ctrl is held is deliberately ignored to avoid a duplicate.
+    // With a non-text clipboard Windows delivers only the V release.
     run_frame_with_modifiers(
         &mut app,
         &ctx,
@@ -420,7 +419,7 @@ fn footprint_style_and_layers_stay_on_their_tab_until_save_to() {
         .find(|style| *style != window.style)
         .expect("more than one style");
     let change = crate::footprint_config::FootprintConfig { style, ..window };
-    app.layer_wiring()
+    app.layers()
         .apply_footprint_change(crate::surfaces::FootprintChange::Applied(Box::new(change)));
     app.layout_adapter()
         .show_pane_indicators(edited, PaneSide::Flow, &[ema()]);

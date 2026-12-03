@@ -25,19 +25,17 @@
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use eframe::egui;
-use quantick_control_handlers::home_tab::{HomeTab, HomeTabHost};
-use quantick_control_handlers::indicator_host::{IndicatorControlHost, IndicatorOwner};
+use quantick_control_handlers::home_tab::HomeTab;
+use quantick_control_handlers::indicator_host::IndicatorOwner;
 use quantick_control_handlers::market_palette::{MarketPaletteOwners, MarketTabs, PaletteShowing};
 use quantick_control_handlers::market_tab;
-use quantick_control_handlers::widgets::{WidgetHost, WidgetOwner};
-use quantick_control_handlers::workspace_book::{WorkspaceOwner, cell_menu::CellRow};
+use quantick_control_handlers::widgets::WidgetOwner;
+use quantick_control_handlers::workspace_book::cell_menu::CellRow;
 use quantick_stores::symbol_catalog::SymbolCatalog;
 use quantick_ui_model::market_palette::Intent;
 use quantick_workspace::market_list::{self as list, SwitchTarget};
 
 use crate::config::AppConfig;
-use crate::drawings::{self, DrawingTool, NewDrawing};
-use crate::pane::{ChartPane, PaneSide};
 use crate::style::ChartStyle;
 use crate::tab::Tab;
 use crate::timezone::TzOffset;
@@ -48,9 +46,8 @@ use quantick_feed::history_reach;
 
 use super::QuantickApp;
 use super::arrangement_host::ArrangementHost;
-use super::chart_layers_wiring::LayerWiring;
 use super::workspace_calls::WorkspaceCalls;
-use super::workspace_runtime::WorkspaceRuntime;
+pub(crate) use super::workspace_runtime::WorkspaceRuntime;
 use quantick_control_handlers::health::FrameReading;
 
 /// The window as the gateway holds it: every family at once, `'static`
@@ -59,32 +56,9 @@ pub(crate) type ControlWindow = dyn ControlPort;
 
 /// Every family together — what the gateway itself needs to dispatch any
 /// capability. Handlers never take this; they name their families.
-pub(crate) trait ControlPort:
-    quantick_control_handlers::appearance::AppearancePort
-    + TabsPort
-    + ChromePort
-    + HealthPort
-    + quantick_control_handlers::notify::AttentionHost
-    + quantick_control_handlers::alerts::AlertDefinitionsPort
-    + LayersPort
-    + IndicatorControlHost
-    + GatewayPort
-{
-}
+pub(crate) trait ControlPort: TabsPort + ChromePort + HealthPort + GatewayPort {}
 
-impl<T> ControlPort for T where
-    T: quantick_control_handlers::appearance::AppearancePort
-        + TabsPort
-        + ChromePort
-        + HealthPort
-        + quantick_control_handlers::notify::AttentionHost
-        + quantick_control_handlers::alerts::AlertDefinitionsPort
-        + LayersPort
-        + IndicatorControlHost
-        + GatewayPort
-        + ?Sized
-{
-}
+impl<T> ControlPort for T where T: TabsPort + ChromePort + HealthPort + GatewayPort + ?Sized {}
 
 /// Tabs and panes, read: the markets, their config and drawing defaults.
 pub(crate) trait TabsPort {
@@ -110,12 +84,7 @@ impl quantick_control_handlers::TabDirectory for dyn ControlPort {
 /// Chrome and layout: what the window drew around the tab on screen.
 pub(crate) trait ChromePort:
     quantick_control_handlers::market_windows::NativeWindowHost
-    + quantick_control_handlers::home_tab::HomeTabHost
     + quantick_control_handlers::market_palette::MarketPaletteOwners
-    + quantick_control_handlers::widgets::WidgetHost
-    + quantick_control_handlers::desk::DeskHost
-    + quantick_control_handlers::workspace_book::WorkspaceBookHost
-    + quantick_control_handlers::canvas::CanvasHost
 {
     fn chrome_reads(&self) -> ChromeReads<'_>;
 }
@@ -124,11 +93,6 @@ pub(crate) trait ChromePort:
 /// and the session flags an operator reads back after setting them.
 pub(crate) trait HealthPort {
     fn health_reads(&self) -> HealthReads<'_>;
-}
-
-/// The chart-layer owner.
-pub(crate) trait LayersPort {
-    fn layer_wiring(&mut self) -> super::chart_layers_wiring::LayerWiring<'_>;
 }
 
 /// The gateway's own seat on the window, and the doors every in-window
@@ -151,6 +115,10 @@ pub(crate) trait GatewayPort {
     /// the owners [`Self::workspace_calls`] lends.
     fn tabs_mut(&mut self) -> TabsMut<'_> {
         self.workspace_calls().tabs_mut()
+    }
+    /// The chart-layer owner the calls lend.
+    fn layers(&mut self) -> super::chart_layers_wiring::LayerWiring<'_> {
+        self.workspace_calls().layers()
     }
 
     /// Invoke one registered control action from inside the application,
@@ -269,8 +237,6 @@ pub(crate) trait GatewayPort {
 pub(crate) struct TabReads<'a> {
     tabs: &'a ArrangementHost,
     config: &'a AppConfig,
-    footprint_config: &'a crate::footprint_config::FootprintConfig,
-    presets: &'a drawings::presets::PresetStore,
     appearance: &'a quantick_appearance::ResolvedTheme,
 }
 
@@ -281,17 +247,10 @@ impl<'a> TabReads<'a> {
     }
     /// The view over the window's own roots. The window's adapter builds it,
     /// and so does a test's fake window over roots it owns.
-    pub(crate) fn new(
-        tabs: &'a ArrangementHost,
-        config: &'a AppConfig,
-        footprint_config: &'a crate::footprint_config::FootprintConfig,
-        presets: &'a drawings::presets::PresetStore,
-    ) -> Self {
+    pub(crate) fn new(tabs: &'a ArrangementHost, config: &'a AppConfig) -> Self {
         Self {
             tabs,
             config,
-            footprint_config,
-            presets,
             appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
         }
     }
@@ -309,21 +268,8 @@ impl<'a> TabReads<'a> {
         self.tabs.active_index()
     }
 
-    /// What a freshly placed object of `tool` opens with on the pane at `side`
-    /// of the tab at `index`, through the same door the click path uses.
-    pub(crate) fn new_drawing(self, index: usize, side: PaneSide, tool: DrawingTool) -> NewDrawing {
-        let pane = &self.tabs[index].pane(side).drawings;
-        pane.preset_context(self.presets).new_drawing(tool)
-    }
-
     pub(crate) fn config(self) -> &'a AppConfig {
         self.config
-    }
-
-    /// The window's footprint setup — the one a pane falls back to when it
-    /// carries no override of its own.
-    pub(crate) fn footprint_config(self) -> &'a crate::footprint_config::FootprintConfig {
-        self.footprint_config
     }
 }
 
@@ -394,16 +340,6 @@ impl<'a> TabsMut<'a> {
     /// The mutable twin of [`TabReads::tab_at`].
     pub(crate) fn tab_at_mut(self, index: usize) -> Option<&'a mut Tab> {
         self.tabs.get_mut(index)
-    }
-
-    /// One pane, by tab position and side — the mutable half of
-    /// [`TabReads::tabs`], for the actions that place objects.
-    pub(crate) fn pane_mut(
-        self,
-        tab_index: usize,
-        side: crate::pane::PaneSide,
-    ) -> &'a mut ChartPane {
-        self.tabs.runtime_mut(tab_index).pane_mut(side)
     }
 
     /// File what an action changed for each tab's asset now, so the next
@@ -676,13 +612,8 @@ impl TabsPort for QuantickApp {
         self.runtime
             .resolve(&self.presentation.binding)
             .expect("bound workspace");
-        TabReads::new(
-            &self.runtime.tabs,
-            &self.config,
-            &self.runtime.footprint_config,
-            &self.drawings.presets,
-        )
-        .with_appearance(self.runtime.appearance.resolved())
+        TabReads::new(&self.runtime.tabs, &self.config)
+            .with_appearance(self.runtime.appearance.resolved())
     }
 }
 
@@ -695,29 +626,24 @@ pub(super) fn close_widget(app: &mut QuantickApp, id: &str) {
         .control_action(close, 1, crate::control::ActionOrigin::Human, input)
         .is_err()
     {
-        let _ = quantick_control_handlers::widgets::widget(app, id, Some(false));
+        let _ = quantick_control_handlers::widgets::widget(app.as_window(), id, Some(false));
     }
 }
 
-impl quantick_control_handlers::desk::DeskHost for QuantickApp {
-    fn desk(&mut self) -> Option<Box<dyn quantick_control_handlers::desk::DeskOwner + '_>> {
-        Some(Box::new(workspace_calls!(bound self)))
+impl<'a> From<WorkspaceCalls<'a>> for HomeTab<'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        let shown = super::home_wiring::market_shown(&calls.runtime.tabs);
+        HomeTab::new(&mut calls.chrome.title_bar.surface, shown)
     }
 }
 
-impl HomeTabHost for QuantickApp {
-    fn home_tab(&mut self) -> Option<HomeTab<'_>> {
-        let shown = super::home_wiring::market_shown(&self.runtime.tabs);
-        Some(HomeTab::new(&mut self.chrome.title_bar.surface, shown))
-    }
-}
-
-impl WidgetHost for QuantickApp {
-    fn widgets(&mut self) -> Option<Box<dyn WidgetOwner + '_>> {
-        Some(Box::new(
-            self.runtime
-                .widget_desk(&mut self.surfaces.widgets, &self.config),
-        ))
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn WidgetOwner + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        Box::new(
+            calls
+                .runtime
+                .widget_desk(&mut calls.surfaces.widgets, calls.config),
+        )
     }
 }
 
@@ -742,12 +668,6 @@ impl MarketPaletteOwners for QuantickApp {
         let palette = &mut self.surfaces.market_palette;
         palette.update(Intent::open(query, target));
         Ok(())
-    }
-}
-
-impl quantick_control_handlers::workspace_book::WorkspaceBookHost for QuantickApp {
-    fn workspaces(&mut self) -> Option<Box<dyn WorkspaceOwner + '_>> {
-        Some(Box::new(workspace_calls!(self)))
     }
 }
 
@@ -784,22 +704,15 @@ impl HealthPort for QuantickApp {
     }
 }
 
-impl quantick_control_handlers::notify::AttentionHost for QuantickApp {
-    fn attention(&mut self) -> Box<dyn quantick_control_handlers::notify::Attention + '_> {
-        Box::new(Alerts::new(&mut self.surfaces, &mut self.audio))
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn quantick_control_handlers::notify::Attention + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        Box::new(Alerts::new(calls.surfaces, calls.audio))
     }
 }
 
-impl LayersPort for QuantickApp {
-    fn layer_wiring(&mut self) -> LayerWiring<'_> {
-        let chart_settings = &mut self.surfaces.chart_settings.model_state;
-        LayerWiring::of(&mut self.runtime, chart_settings)
-    }
-}
-
-impl IndicatorControlHost for QuantickApp {
-    fn indicators(&mut self) -> Box<dyn IndicatorOwner + '_> {
-        Box::new(self.indicator_wiring())
+impl<'a> From<WorkspaceCalls<'a>> for Box<dyn IndicatorOwner + 'a> {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        Box::new(calls.into_wiring())
     }
 }
 
@@ -811,7 +724,7 @@ impl GatewayPort for QuantickApp {
         self
     }
     fn workspace(&self) -> &WorkspaceRuntime {
-        &self.runtime
+        self.runtime.bound(&self.presentation.binding)
     }
     fn workspace_calls(&mut self) -> WorkspaceCalls<'_> {
         workspace_calls!(self)
@@ -904,19 +817,3 @@ crate::hooks::declare_hooks![
 
 #[cfg(test)]
 pub(crate) mod tests;
-
-impl quantick_control_handlers::appearance::AppearancePort for QuantickApp {
-    fn appearance_store(&self) -> &quantick_stores::appearance::AppearanceStore {
-        &self.runtime.appearance
-    }
-    fn appearance_store_mut(&mut self) -> &mut quantick_stores::appearance::AppearanceStore {
-        &mut self.runtime.appearance
-    }
-    fn publish_appearance(&mut self) {
-        super::frame::sync_appearance(
-            self.presentation.context.as_ref(),
-            &mut self.runtime,
-            &mut self.drawings.presets,
-        );
-    }
-}

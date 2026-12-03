@@ -120,9 +120,7 @@ mod chart_layers_wiring;
 mod chart_settings_wiring;
 mod chrome;
 pub(crate) mod control_host;
-pub(crate) use control_host::{
-    ChromePort, ControlWindow, GatewayPort, HealthPort, LayersPort, TabsPort,
-};
+pub(crate) use control_host::{ChromePort, ControlWindow, GatewayPort, HealthPort, TabsPort};
 pub(crate) mod deal_recording_wiring;
 mod demo_hooks;
 pub(crate) mod drawing_controller;
@@ -403,7 +401,7 @@ impl QuantickApp {
         // What the user last had on the canvas, applied over those defaults and
         // under the autostart hooks below: an env var is an explicit request
         // for this run and must still win (see `LayerWiring::restore`).
-        app.layer_wiring().restore();
+        app.layers().restore();
         // And the workspace itself — the tab strip, each tab's canvas, and the
         // chrome around them. After the config defaults (a saved cockpit is
         // the user's own answer to what a feed declares) and before the

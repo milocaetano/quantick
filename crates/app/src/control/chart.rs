@@ -1,6 +1,6 @@
-//! The window's adapter onto `quantick_control_handlers::chart`: only what the
-//! window can say — where its last frame laid a pane out, which tab and side
-//! it sits on, and what its feed provides.
+//! The workspace's adapter onto `quantick_control_handlers::chart`: where the
+//! window's last frame laid a pane out, which tab and side it sits on, and
+//! what its feed provides under the config the window lends.
 
 use quantick_chart::style::ChartStyle;
 use quantick_control::{error::ControlError, wire::WireU64};
@@ -19,7 +19,7 @@ use quantick_stores::candle_presets::PresetError;
 use quantick_engine::Bar;
 
 use crate::{
-    app::control_host::ControlPort,
+    app::control_host::{ControlPort, WorkspaceRuntime},
     config::AppConfig,
     pane::{ChartPane, PaneSide},
     state::ChartState,
@@ -28,13 +28,16 @@ use crate::{
 
 use super::types::{DecimalRange, canonical_f32, canonical_f64, wire_usize};
 
-impl ChartPort for dyn ControlPort {
-    fn visit_chart_panes(&self, visit: &mut dyn FnMut(ChartPaneEntry<'_>, PaneFraming)) {
-        let reads = self.tab_reads();
-        let active = reads.active_tab_index();
-        let config = reads.config();
-        for (tab_index, tab) in reads.tabs().iter().enumerate() {
-            let tab_id = reads.tabs().id_at(tab_index);
+impl ChartPort for WorkspaceRuntime {
+    fn visit_chart_panes(
+        &self,
+        config: &AppConfig,
+        visit: &mut dyn FnMut(ChartPaneEntry<'_>, PaneFraming),
+    ) {
+        let tabs = self.tabs();
+        let active = tabs.active_index();
+        for (tab_index, tab) in tabs.iter().enumerate() {
+            let tab_id = tabs.id_at(tab_index);
             let focused = tab.focused_side();
             let drawn = tab.drawn_panes();
             for (pane, side) in tab.panes() {
@@ -51,27 +54,24 @@ impl ChartPort for dyn ControlPort {
     }
 
     fn price_tag_progress(&self, tab_id: u64) -> bool {
-        self.workspace().layout_state().bar_progress_on(tab_id)
+        self.layout_state().bar_progress_on(tab_id)
     }
 
     fn visit_chart_pane(
         &self,
+        config: &AppConfig,
         tab_id: u64,
         pane_id: u64,
         visit: &mut dyn FnMut(ChartPaneEntry<'_>),
     ) -> Result<(), MissingPane> {
-        let reads = self.tab_reads();
-        let tab = reads.tabs().by_id(tab_id).ok_or(MissingPane::Tab)?;
-        let on_screen = reads.tabs().id_at(reads.active_tab_index()) == tab_id;
+        let tabs = self.tabs();
+        let tab = tabs.by_id(tab_id).ok_or(MissingPane::Tab)?;
+        let on_screen = tabs.id_at(tabs.active_index()) == tab_id;
         let (pane, side) = tab
             .panes()
             .find(|(pane, _)| pane.id == pane_id)
             .ok_or(MissingPane::Pane)?;
-        let read = PaneRead {
-            tab,
-            pane,
-            config: reads.config(),
-        };
+        let read = PaneRead { tab, pane, config };
         visit(entry(tab_id, tab, side, &read, on_screen));
         Ok(())
     }
@@ -94,7 +94,7 @@ impl ChartStylePort for dyn ControlPort {
         &mut self,
         input: ChartSettingsInput,
     ) -> Result<ChartSettingsResult, PresetError> {
-        self.layer_wiring().chart_settings(input)
+        self.layers().chart_settings(input)
     }
 
     fn chart_style(&self) -> &ChartStyle {
@@ -113,7 +113,7 @@ impl ChartStylePort for dyn ControlPort {
         let Some(layer) = pane.layers.registry().resolve(layer_id) else {
             return;
         };
-        self.layer_wiring().set_visible(index, side, layer, visible);
+        self.layers().set_visible(index, side, layer, visible);
     }
 
     fn set_price_tag_progress(
@@ -123,7 +123,7 @@ impl ChartStylePort for dyn ControlPort {
         on: bool,
     ) -> Result<bool, ControlError> {
         super::addressed_pane::pane(self, WireU64::new(tab), WireU64::new(id))?;
-        let changed = self.layer_wiring().set_bar_progress(tab, on);
+        let changed = self.layers().set_bar_progress(tab, on);
         changed.ok_or_else(|| super::addressed_pane::invalid("the tab closed while the call ran"))
     }
 }

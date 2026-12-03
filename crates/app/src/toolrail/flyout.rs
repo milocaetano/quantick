@@ -102,7 +102,7 @@ impl RailPaint<'_, '_> {
             self.view.flyout_anchor = Some(response.rect);
             self.update(Intent::OpenFlyout(family.id));
         } else if response.clicked() {
-            self.arm(Tool::Drawing(shown.unwrap_or(members[0])));
+            self.update(Intent::Pick(Tool::Drawing(shown.unwrap_or(members[0]))));
         }
     }
 
@@ -165,7 +165,7 @@ impl RailPaint<'_, '_> {
                         for member in members {
                             match self.draw_flyout_row(ui, *member) {
                                 Some(FlyoutClick::Arm) => {
-                                    self.arm(Tool::Drawing(*member));
+                                    self.update(Intent::Pick(Tool::Drawing(*member)));
                                     self.update(Intent::CloseFlyout);
                                 }
                                 // Starring neither arms nor closes: the

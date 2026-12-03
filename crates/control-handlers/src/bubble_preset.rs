@@ -1,8 +1,11 @@
 //! Named whole looks and tick spheres over the addressed pane's own bubbles:
-//! the window resolves the pane, the pane and its order-flow view serve it.
-use crate::bubble_pane::{BubbleLook, PaneBubblesPort, SphereRefusal};
+//! the window resolves the pane, the pane and its order-flow view serve it,
+//! and a whole look is dressed in the theme the workspace lends.
+use crate::addressed_pane::AddressedPanePort;
+use crate::bubble_pane::{BubbleLook, BubblePane, BubbleTheme, SphereRefusal};
 use crate::call::parse;
 use crate::orderflow::BubblesStateSnapshot;
+use crate::tabs::OpenTabs;
 use crate::wire::bubble_preset::{
     ApplyInput, ApplyResult, BubbleAssetSnapshot, ListInput, ListResult, ResetInput,
 };
@@ -15,9 +18,15 @@ use serde_json::Value;
 
 const NO_VIEW: &str = "The pane has no order-flow view";
 
-pub fn register<H: PaneBubblesPort + ?Sized, A>(
-    registry: &mut ActionRegistry<H, A>,
-) -> Result<(), RegistryError> {
+/// The theme the addressed pane's look is dressed in.
+type PaneTheme<H> = <<H as AddressedPanePort>::Pane as BubblePane>::Theme;
+
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
+where
+    H: AddressedPanePort<Pane: BubblePane>
+        + OpenTabs<Workspace: BubbleTheme<PaneTheme<H>>>
+        + ?Sized,
+{
     registry.register(
         spec_descriptor::<ApplyInput, ApplyResult>(
             &crate::wire::bubble_preset::BUBBLE_PRESET_APPLY,
@@ -34,15 +43,20 @@ pub fn register<H: PaneBubblesPort + ?Sized, A>(
     )
 }
 
-fn apply<H: PaneBubblesPort + ?Sized, A>(
+fn apply<H, A>(
     host: &mut H,
     _access: &mut A,
     _actor: &ActorContext,
     input: &Value,
-) -> Result<Value, ControlError> {
+) -> Result<Value, ControlError>
+where
+    H: AddressedPanePort<Pane: BubblePane>
+        + OpenTabs<Workspace: BubbleTheme<PaneTheme<H>>>
+        + ?Sized,
+{
     let input: ApplyInput = parse(input)?;
-    let theme = host.bubble_theme();
-    let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;
+    let theme = host.workspace_reads().bubble_theme();
+    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
     // A whole look brings its spheres by the rule tick.set asks.
     let spheres = pane.tick_sphere_pane().may_choose();
     let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
@@ -52,27 +66,27 @@ fn apply<H: PaneBubblesPort + ?Sized, A>(
     answer(input.tab_id, input.pane_id, changed, owner)
 }
 
-fn reset<H: PaneBubblesPort + ?Sized, A>(
+fn reset<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
     host: &mut H,
     _access: &mut A,
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
     let input: ResetInput = parse(input)?;
-    let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;
+    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
     let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
     let changed = owner.restore_factory_look();
     answer(input.tab_id, input.pane_id, changed, owner)
 }
 
-fn list<H: PaneBubblesPort + ?Sized, A>(
+fn list<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
     host: &mut H,
     _access: &mut A,
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
     let input: ListInput = parse(input)?;
-    let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;
+    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
     let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
     crate::call::answer(&owner.presets_page(&input).map_err(crate::invalid)?)
 }
@@ -138,7 +152,7 @@ fn answer<T>(
 
 /// The chart-only selector: the rule reads the pane's facts, and the pane's
 /// view wears what it admitted. The policy stays here.
-pub fn register_tick<H: PaneBubblesPort + ?Sized, A>(
+pub fn register_tick<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     registry.register(
@@ -149,7 +163,7 @@ pub fn register_tick<H: PaneBubblesPort + ?Sized, A>(
         tick,
     )
 }
-fn tick<H: PaneBubblesPort + ?Sized, A>(
+fn tick<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
     host: &mut H,
     _access: &mut A,
     _actor: &ActorContext,
@@ -158,7 +172,7 @@ fn tick<H: PaneBubblesPort + ?Sized, A>(
     let input: crate::wire::tick_bubbles::TickBubblesInput = parse(input)?;
     let preset = input.preset.as_deref();
     let tuning = tick_tuning(&input)?;
-    let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;
+    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
     pane.tick_sphere_pane().admit(preset)?;
     let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
     let changed = owner.wear_tick(preset, tuning).map_err(crate::invalid)?;

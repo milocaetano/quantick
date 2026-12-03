@@ -1,6 +1,8 @@
 //! The health projection over a fake window: what a tab's readings become on
 //! the wire, and what the revision key ignores.
 use super::*;
+use crate::tabs::TabDirectory;
+use quantick_stores::config::AppConfig;
 
 /// One tab's readings as plain fields a test sets.
 #[derive(Default)]
@@ -47,10 +49,11 @@ impl HealthTab for FakeTab {
     }
 }
 
-#[derive(Default)]
+/// The window's frame timing, and its tabs lent with ids from 1.
 struct FakeWindow {
     frame: FrameReading,
     tabs: Vec<FakeTab>,
+    config: AppConfig,
 }
 
 impl HealthScopePort for FakeWindow {
@@ -58,16 +61,46 @@ impl HealthScopePort for FakeWindow {
     fn frame(&self) -> FrameReading {
         self.frame
     }
-    fn visit_health_tabs(&self, visit: &mut TabVisit<'_>) {
-        let tabs = self.tabs.iter().enumerate();
-        visit(&mut tabs.map(|(index, tab)| (index as u64 + 1, tab as &dyn HealthTab)));
+}
+
+impl TabDirectory for FakeWindow {
+    fn active_tab_index(&self) -> usize {
+        0
+    }
+    fn tab_position(&self, tab_id: u64) -> Option<usize> {
+        let index = usize::try_from(tab_id.checked_sub(1)?).ok()?;
+        (index < self.tabs.len()).then_some(index)
+    }
+    fn tab_id_at(&self, index: usize) -> u64 {
+        index as u64 + 1
+    }
+}
+
+impl OpenTabs for FakeWindow {
+    type Tab = FakeTab;
+    type Workspace = Self;
+    fn workspace_reads(&self) -> &Self {
+        self
+    }
+    fn tab_count(&self) -> usize {
+        self.tabs.len()
+    }
+    fn open_tab(&self, index: usize) -> Option<&FakeTab> {
+        self.tabs.get(index)
+    }
+    fn config(&self) -> &AppConfig {
+        &self.config
+    }
+    fn rail_magnet(&self) -> bool {
+        false
     }
 }
 
 fn one_tab(tab: FakeTab) -> FakeWindow {
     FakeWindow {
+        frame: FrameReading::default(),
         tabs: vec![tab],
-        ..FakeWindow::default()
+        config: crate::test_support::fake_config(&[]),
     }
 }
 

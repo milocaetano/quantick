@@ -3357,13 +3357,14 @@ fn the_pencil_draws_a_path_from_one_held_drag() {
     );
     assert_eq!(
         app.surfaces.toolrail.tool(),
-        Tool::Pointer,
-        "finishing the stroke restores navigation, like every other tool"
+        Tool::Drawing(drawing_tool("brush")),
+        "the pencil stays in the hand for the next stroke"
     );
 }
 
-/// The stroke the release just selected offers its own pencil back, so the
-/// next stroke starts from the bar under the eye instead of from the rail.
+/// Once the pencil is put down, the stroke the release selected offers it
+/// back, so the next stroke starts from the bar under the eye instead of
+/// from the rail.
 #[test]
 fn the_bar_pencil_rearms_the_pencil_for_the_next_stroke() {
     let (mut app, _commands) = app_with_history(200);
@@ -3376,7 +3377,17 @@ fn the_bar_pencil_rearms_the_pencil_for_the_next_stroke() {
         egui::pos2(620.0, 300.0),
         egui::pos2(760.0, 380.0),
     );
+    // Picking the armed pencil again puts it down.
+    let pencil_slot = app
+        .surfaces
+        .toolrail
+        .button_rect(Tool::Drawing(drawing_tool("brush")))
+        .expect("the armed pencil has its rail slot");
+    click_chart(&mut app, &ctx, pencil_slot.center());
+    // That press dismissed the bar; a click on the stroke brings it back.
+    click_chart(&mut app, &ctx, egui::pos2(690.0, 340.0));
     run_frame(&mut app, &ctx);
+    assert_eq!(app.surfaces.toolrail.tool(), Tool::Pointer);
     assert_eq!(app.active_tab().flow_pane.drawings.selected(), Some(0));
 
     let pencil = app
@@ -3532,6 +3543,15 @@ fn a_recoloured_stroke_sets_the_next_pencil_stroke() {
         egui::pos2(620.0, 300.0),
         egui::pos2(760.0, 380.0),
     );
+    // The bar shows once the pencil is put down by picking it again.
+    let pencil_slot = app
+        .surfaces
+        .toolrail
+        .button_rect(Tool::Drawing(drawing_tool("brush")))
+        .expect("the armed pencil has its rail slot");
+    click_chart(&mut app, &ctx, pencil_slot.center());
+    // That press dismissed the bar; a click on the stroke brings it back.
+    click_chart(&mut app, &ctx, egui::pos2(690.0, 340.0));
     run_frame(&mut app, &ctx);
 
     let slot = app
