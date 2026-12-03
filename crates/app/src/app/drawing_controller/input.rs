@@ -73,6 +73,11 @@ impl DrawingKeys {
 }
 
 impl DrawingControllerAccess<'_> {
+    /// Under the close/switch prompt the keys are the prompt's; the paste
+    /// gesture still sees them, so a plain V press is never missed.
+    pub(crate) fn observe_paste_keys(&mut self, ctx: &egui::Context) {
+        ctx.input(|input| self.paste_chord.observe(paste_keys(input)));
+    }
     /// The drawing keys, read before any panel draws. A widget holding the
     /// keyboard keeps them all; Del and Backspace with the pointer on the
     /// dock (`pointer_on_dock`) are the dock's — the Trades ledger deletes a
@@ -85,14 +90,13 @@ impl DrawingControllerAccess<'_> {
         ctx: &egui::Context,
         now: Instant,
         pointer_on_dock: bool,
-        prompt_open: bool,
     ) -> DrawingEffects {
         let mut output = DrawingEffects::default();
         let effects = &mut output;
-        // Read before the gates: a paste gesture begun under a text field or
-        // the prompt must not paste on the chart when its key comes up.
+        // Read before the gate: a paste gesture begun in a text field must
+        // not paste on the chart when its key comes up.
         let mut keys = DrawingKeys::read(ctx, self.paste_chord);
-        if prompt_open || ctx.memory(|memory| memory.focused().is_some()) {
+        if ctx.memory(|memory| memory.focused().is_some()) {
             return output;
         }
         keys.delete &= !pointer_on_dock;

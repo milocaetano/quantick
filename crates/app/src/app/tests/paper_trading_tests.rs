@@ -2786,7 +2786,6 @@ fn drawing_owner_cleanup_case(operation: &str, focused_owner: bool) {
                         ctx,
                         Instant::now(),
                         false,
-                        false,
                     );
             },
         );
