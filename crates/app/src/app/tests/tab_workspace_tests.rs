@@ -3200,7 +3200,7 @@ fn the_popover_call_opens_the_window_s_menu_and_reads_its_theme() {
         (json!(true), json!("grid"))
     );
     let custom = call(json!({ "act": "custom" }));
-    let dark = crate::app::TabsPort::appearance(&app).dark;
+    let dark = app.runtime.theme().dark;
     let scalp = app.runtime.workspace.book.book().colour("Scalp").unwrap();
     let rgb = quantick_stores::workspaces::hex(scalp.rgb(dark));
     assert_eq!(custom["hex"], json!(rgb));

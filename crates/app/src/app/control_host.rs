@@ -84,9 +84,6 @@ impl<T> ControlPort for T where
 
 /// Tabs and panes, read: the markets, their config and drawing defaults.
 pub(crate) trait TabsPort {
-    fn appearance(&self) -> &quantick_appearance::ResolvedTheme {
-        self.tab_reads().appearance
-    }
     fn tab_reads(&self) -> TabReads<'_>;
 }
 
@@ -363,14 +360,6 @@ impl<'a> TabsMut<'a> {
         if let Some(tab) = self.tabs.get_mut(active) {
             tab.run_session(Some(self.config), act);
         }
-    }
-
-    /// One tab beside the folds its order-flow panel reads, by position.
-    pub(crate) fn tab_with_panel_folds(
-        self,
-        index: usize,
-    ) -> Option<(&'a mut Tab, &'a mut crate::ui_state::AssetFolds)> {
-        self.tabs.with_panel_folds(index)
     }
 
     /// The mutable twin of [`TabReads::tab_at`].

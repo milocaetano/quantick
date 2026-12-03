@@ -16,7 +16,7 @@ pub(crate) struct WorkspaceRuntime {
     pub(super) tabs: super::ArrangementHost,
     pub(super) indicators: super::indicator_manager::IndicatorState,
     pub(super) footprint_config: crate::footprint_config::FootprintConfig,
-    pub(super) style: crate::style::ChartStyle,
+    pub(crate) style: crate::style::ChartStyle,
     pub(super) style_revision: u64,
     pub(super) history: quantick_session::HistorySettings,
     pub(super) tz: crate::timezone::TzOffset,

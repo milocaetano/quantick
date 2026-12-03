@@ -139,6 +139,9 @@ pub trait ChartPort {
     /// Whether tab `tab_id`'s market prints the forming bar's progress on
     /// its last-price tag.
     fn price_tag_progress(&self, tab_id: u64) -> bool;
+    /// The window's shared chart style, which holds the switches of the
+    /// layers no pane owns alone, the grid among them.
+    fn chart_style(&self) -> &quantick_chart::style::ChartStyle;
 }
 
 /// Dock the chart module and its summary scope.

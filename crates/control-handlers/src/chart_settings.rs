@@ -17,6 +17,7 @@ use quantick_control_host::journal::NewEvent;
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
+use crate::lend::WorkspaceLender;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_stores::candle_presets::PresetError;
 use quantick_stores::candle_settings::CandleSettings;
@@ -182,11 +183,11 @@ pub fn apply(
     })
 }
 
-/// The window's chart look owner: the shared style, the settings window and
-/// its candle presets the double click, the toolbar and the menus reach, the
-/// layer switches the pane's menu flips, and each market's price-tag
-/// progress.
-pub trait ChartStylePort {
+/// The chart look's owner: the settings window and its candle presets the
+/// double click, the toolbar and the menus reach, the layer switches the
+/// pane's menu flips, and each market's price-tag progress. The shared style
+/// the grid lives in is read through [`crate::chart::ChartPort::chart_style`].
+pub trait ChartStyleOwner {
     /// Inspect (`None`) or persist the addressed chart's drawing autosave
     /// preference. Returns the effective value and whether it changed.
     /// The owner validates the pane and shares the setting across its scope.
@@ -200,9 +201,6 @@ pub trait ChartStylePort {
             "drawing autosave is unavailable",
         ))
     }
-    /// The window's shared chart style, which holds the switches of the
-    /// layers no pane owns alone, the grid among them.
-    fn chart_style(&self) -> &ChartStyle;
     /// Apply `input` the way the window's own controls do.
     ///
     /// # Errors
@@ -230,11 +228,33 @@ pub trait ChartStylePort {
     ) -> Result<bool, ControlError>;
 }
 
+/// The window lends its [`ChartStyleOwner`] for one call.
+pub trait ChartStyleHost {
+    fn style_owner(&mut self) -> Box<dyn ChartStyleOwner + '_>;
+}
+
+/// Every window that lends its calls lends the chart look's owner.
+impl<H: WorkspaceLender + ?Sized> ChartStyleHost for H
+where
+    for<'a> H::Calls<'a>: Into<Box<dyn ChartStyleOwner + 'a>>,
+{
+    fn style_owner(&mut self) -> Box<dyn ChartStyleOwner + '_> {
+        self.calls().into()
+    }
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: ChartStyleOwner + 'a> From<T> for Box<dyn ChartStyleOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
+}
+
 /// Dock `chart.settings.set`.
 ///
 /// # Errors
 /// A capability already docked.
-pub fn register<H: ChartStylePort + ?Sized, A: JournalAccess>(
+pub fn register<H: ChartStyleHost + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     registry.register(
@@ -243,14 +263,16 @@ pub fn register<H: ChartStylePort + ?Sized, A: JournalAccess>(
     )
 }
 
-fn set<H: ChartStylePort + ?Sized, A: JournalAccess>(
+fn set<H: ChartStyleHost + ?Sized, A: JournalAccess>(
     host: &mut H,
     access: &mut A,
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
     let input: ChartSettingsInput = parse(input)?;
-    let result = host.apply_chart_settings(input).map_err(preset_error)?;
+    let result = host
+        .style_owner()
+        .apply_chart_settings(input).map_err(preset_error)?;
     let payload = json!({ "chart_settings": result });
     access.record_event(NewEvent::by(
         MODULE_ID,

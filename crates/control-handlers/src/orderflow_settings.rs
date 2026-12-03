@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::lend::WorkspaceLender;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
 use crate::wire::scene::SceneRoleDto;
 
@@ -270,9 +271,36 @@ impl PanelSeat<'_> {
     }
 }
 
-/// The tab a call names.
-pub trait OrderflowSettingsPort {
+/// The panel's owner: the tabs it resolves a call's tab id against and the
+/// theme that offers the lights.
+pub trait OrderflowSettingsOwner {
+    /// The seat of the tab `tab` names.
+    ///
+    /// # Errors
+    /// A tab that is not open.
     fn panel_seat(&mut self, tab: u64) -> Result<PanelSeat<'_>, ControlError>;
+}
+
+/// The window lends its [`OrderflowSettingsOwner`] for one call.
+pub trait OrderflowSettingsHost {
+    fn panel_owner(&mut self) -> Box<dyn OrderflowSettingsOwner + '_>;
+}
+
+/// Every window that lends its calls lends the panel's owner.
+impl<H: WorkspaceLender + ?Sized> OrderflowSettingsHost for H
+where
+    for<'a> H::Calls<'a>: Into<Box<dyn OrderflowSettingsOwner + 'a>>,
+{
+    fn panel_owner(&mut self) -> Box<dyn OrderflowSettingsOwner + '_> {
+        self.calls().into()
+    }
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: OrderflowSettingsOwner + 'a> From<T> for Box<dyn OrderflowSettingsOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
 }
 
 /// Every panel call: the cockpit's layout tier, nothing journaled. A tab
@@ -301,7 +329,7 @@ const fn spec(
 
 const BY_TAB: &str = "A stable tab ID selects the panel; repeating a call has no further effect, and the result and the orderflow.settings scope report the state.";
 
-impl<H: OrderflowSettingsPort + ?Sized> Call<H> for SettingsOpenInput {
+impl<H: OrderflowSettingsHost + ?Sized> Call<H> for SettingsOpenInput {
     type Input = Self;
     type Answer = SettingsResult;
 
@@ -317,13 +345,14 @@ impl<H: OrderflowSettingsPort + ?Sized> Call<H> for SettingsOpenInput {
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<SettingsResult, ControlError> {
-        let mut seat = host.panel_seat(input.tab_id.get())?;
+        let mut owner = host.panel_owner();
+        let mut seat = owner.panel_seat(input.tab_id.get())?;
         let changed = seat.open(input.section.map(PanelSection::from))?;
         Ok(answer(input.tab_id, &seat, changed))
     }
 }
 
-impl<H: OrderflowSettingsPort + ?Sized> Call<H> for SettingsCloseInput {
+impl<H: OrderflowSettingsHost + ?Sized> Call<H> for SettingsCloseInput {
     type Input = Self;
     type Answer = SettingsResult;
 
@@ -339,13 +368,14 @@ impl<H: OrderflowSettingsPort + ?Sized> Call<H> for SettingsCloseInput {
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<SettingsResult, ControlError> {
-        let seat = host.panel_seat(input.tab_id.get())?;
+        let mut owner = host.panel_owner();
+        let seat = owner.panel_seat(input.tab_id.get())?;
         let closed = seat.panel.close();
         Ok(answer(input.tab_id, &seat, closed))
     }
 }
 
-impl<H: OrderflowSettingsPort + ?Sized> Call<H> for SettingsSectionInput {
+impl<H: OrderflowSettingsHost + ?Sized> Call<H> for SettingsSectionInput {
     type Input = Self;
     type Answer = SettingsResult;
 
@@ -361,7 +391,8 @@ impl<H: OrderflowSettingsPort + ?Sized> Call<H> for SettingsSectionInput {
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<SettingsResult, ControlError> {
-        let seat = host.panel_seat(input.tab_id.get())?;
+        let mut owner = host.panel_owner();
+        let seat = owner.panel_seat(input.tab_id.get())?;
         if !input.open {
             seat.panel.drop_request(input.section.into());
         }
@@ -370,7 +401,7 @@ impl<H: OrderflowSettingsPort + ?Sized> Call<H> for SettingsSectionInput {
     }
 }
 
-impl<H: OrderflowSettingsPort + ?Sized> Call<H> for SettingsLightsInput {
+impl<H: OrderflowSettingsHost + ?Sized> Call<H> for SettingsLightsInput {
     type Input = Self;
     type Answer = SettingsResult;
 
@@ -386,7 +417,8 @@ impl<H: OrderflowSettingsPort + ?Sized> Call<H> for SettingsLightsInput {
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<SettingsResult, ControlError> {
-        let seat = host.panel_seat(input.tab_id.get())?;
+        let mut owner = host.panel_owner();
+        let seat = owner.panel_seat(input.tab_id.get())?;
         // Off is always taken: it clears a choice saved under another theme.
         if input.on && !seat.lights_offered {
             return Err(ControlError::invalid_request(
@@ -405,7 +437,7 @@ fn answer(tab: WireU64, seat: &PanelSeat<'_>, changed: bool) -> SettingsResult {
 
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: OrderflowSettingsPort + ?Sized,
+    H: OrderflowSettingsHost + ?Sized,
     A: JournalAccess,
 {
     dock_call::<SettingsOpenInput, _, _>(registry)?;
@@ -478,7 +510,13 @@ mod tests {
         }
     }
 
-    impl OrderflowSettingsPort for Tab {
+    impl OrderflowSettingsHost for Tab {
+        fn panel_owner(&mut self) -> Box<dyn OrderflowSettingsOwner + '_> {
+            Box::new(self)
+        }
+    }
+
+    impl OrderflowSettingsOwner for &mut Tab {
         fn panel_seat(&mut self, _: u64) -> Result<PanelSeat<'_>, ControlError> {
             Ok(PanelSeat {
                 panel: &mut self.panel,

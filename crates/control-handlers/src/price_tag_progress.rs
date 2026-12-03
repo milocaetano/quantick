@@ -1,5 +1,5 @@
 //! The forming bar's progress on the last-price tag, over the chart look
-//! owner's port ([`ChartStylePort`]). The setting belongs to the market the
+//! owner's port ([`ChartStyleOwner`]). The setting belongs to the market the
 //! addressed pane shows; the port resolves that market and keeps it.
 //!
 //! A display preference with no market-data side effect, docked outside
@@ -7,7 +7,7 @@
 //!
 //! Rate class: a human or an agent changing a preference. Never per trade.
 use crate::call::{answer, parse};
-use crate::chart_settings::ChartStylePort;
+use crate::chart_settings::ChartStyleHost;
 use crate::wire::price_tag_progress::{
     PRICE_TAG_PROGRESS, PriceTagProgressInput, PriceTagProgressResult,
 };
@@ -16,7 +16,7 @@ use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 use serde_json::Value;
 
-pub fn register<H: ChartStylePort + ?Sized, A>(
+pub fn register<H: ChartStyleHost + ?Sized, A>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     registry.register_outside_replay(
@@ -25,14 +25,16 @@ pub fn register<H: ChartStylePort + ?Sized, A>(
     )
 }
 
-fn set<H: ChartStylePort + ?Sized, A>(
+fn set<H: ChartStyleHost + ?Sized, A>(
     host: &mut H,
     _access: &mut A,
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
     let input: PriceTagProgressInput = parse(input)?;
-    let changed = host.set_price_tag_progress(input.tab_id.get(), input.pane_id.get(), input.on)?;
+    let changed = host
+        .style_owner()
+        .set_price_tag_progress(input.tab_id.get(), input.pane_id.get(), input.on)?;
     answer(&input.result(changed))
 }
 
@@ -45,13 +47,15 @@ mod tests {
     #[derive(Default)]
     struct Markets {
         off: Vec<&'static str>,
-        style: quantick_chart::style::ChartStyle,
     }
 
-    impl ChartStylePort for Markets {
-        fn chart_style(&self) -> &quantick_chart::style::ChartStyle {
-            &self.style
+    impl crate::chart_settings::ChartStyleHost for Markets {
+        fn style_owner(&mut self) -> Box<dyn crate::chart_settings::ChartStyleOwner + '_> {
+            Box::new(self)
         }
+    }
+
+    impl crate::chart_settings::ChartStyleOwner for &mut Markets {
         fn apply_chart_settings(
             &mut self,
             _: crate::wire::chart_settings::ChartSettingsInput,
