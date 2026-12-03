@@ -76,6 +76,7 @@ fn only_win_and_the_crypto_markets_open_on_native_tape() {
             );
             let lane = &settings.look.live_lane;
             let native = symbol.starts_with("WIN") || crypto;
+            assert!(lane.enabled, "{at} lane on");
             assert_eq!(lane.native_tape, native, "{at} native tape");
             assert_eq!(settings.look.overlap_merge, native, "{at} volume dots");
             if crypto {
@@ -83,14 +84,14 @@ fn only_win_and_the_crypto_markets_open_on_native_tape() {
                 assert!(lane.forward_book_preview, "{at} forward book");
                 assert!(lane.stable_size, "{at} stable tape scale");
             }
-            assert!(!settings.look.live_lane.tape_only, "{symbol}");
+            assert!(!lane.tape_only, "{at}");
             assert!(
                 !settings.look.volume_dot_ignore_opening_burst_in_scale,
-                "{symbol}"
+                "{at}"
             );
-            assert!(!settings.candle_aggression, "{symbol}");
-            assert!(!settings.flow_ignore_opening, "{symbol}");
-            assert_ne!(binding.source(), AssetSource::Stored, "{symbol}");
+            assert!(!settings.candle_aggression, "{at}");
+            assert!(!settings.flow_ignore_opening, "{at}");
+            assert_ne!(binding.source(), AssetSource::Stored, "{at}");
         }
     }
 }

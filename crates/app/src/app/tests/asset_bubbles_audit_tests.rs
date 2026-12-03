@@ -132,6 +132,11 @@ fn ctrl_b_on_win_is_wins_alone_and_the_old_global_switch_is_ignored() {
         !layer_on(&app, ChartLayer::Bubbles),
         "the first tab shows what is saved"
     );
+    app.runtime.tabs.select(1);
+    assert!(
+        layer_on(&app, ChartLayer::Bubbles),
+        "selecting a tab keeps its held edit"
+    );
 }
 
 /// Review of d326c7b7, finding 7: an export while saving is off says the

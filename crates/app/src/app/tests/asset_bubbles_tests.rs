@@ -44,6 +44,14 @@ fn candle_aggression_switched_on_win_stays_with_win() {
     );
     select_market(&mut app, "metatrader-b3", "WINV26");
     assert!(candle_aggression(&app), "WIN gets its own switch back");
+    select_market(&mut app, "metatrader-b3", "WDOX26");
+    let asset = app.active_tab().tape().asset().expect("bound");
+    assert_eq!(asset.key(), "WDOX26");
+    assert_eq!(
+        look(&app).name,
+        "live lane pie",
+        "an unlisted roll wears its tab feed's look"
+    );
 }
 
 /// Two tabs, WIN and BTC: candle aggression switched on in the WIN tab is
@@ -155,9 +163,11 @@ fn wheeling_the_tape_window_is_navigation_not_a_setting() {
         "navigation writes nothing"
     );
 
-    // A window chosen on purpose is a setting, written once.
+    // A window chosen on purpose is a setting, written once, even the one
+    // the wheel already shows.
     let tape = app.active_tab_mut().tape_mut();
-    tape.set_live_lane_window(LaneWindow::Fixed { ms: 9_000 });
+    let wheeled = tape.live_lane_window();
+    tape.set_live_lane_window(wheeled);
     maintain(&mut app);
     assert_eq!(source(&app), AssetSource::Stored);
     assert!(crate::bubble_presets::assets_path().is_file());
@@ -268,6 +278,7 @@ fn an_export_files_pending_edits_and_says_when_the_disk_refused_them() {
             .ignore_opening_burst_in_scale,
         "the unfiled edit was in the export"
     );
+    assert_eq!(source(&app), AssetSource::Stored);
 
     let path = crate::bubble_presets::assets_path();
     let blocked = path.with_extension("toml.tmp");
