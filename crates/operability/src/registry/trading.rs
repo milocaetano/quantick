@@ -94,8 +94,8 @@ pub const ROWS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "trade.lock.rules.edit",
         title: "Choose the trading lock's rules, from the next session",
-        reach: "window menu, Panels; the day card's Discipline rules button; the Discipline \
-                window's Save",
+        reach: "window menu, Panels; the day card's button; the price axis menu's day-lock \
+                section; the Discipline window's Save",
         keys: &[
             (Source::ToolbarAction, "OpenDiscipline"),
             (Source::MenuEntry, "Discipline rules…"),
