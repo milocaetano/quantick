@@ -251,3 +251,10 @@ impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
         self.maintain();
     }
 }
+
+/// The tool rail's state owns the rail magnet; the lent calls reach it.
+impl quantick_control_handlers::drawing_magnet::RailMagnetPort for WorkspaceCalls<'_> {
+    fn switch_rail_magnet(&mut self, on: bool) -> bool {
+        self.surfaces.toolrail.model_state.switch_rail_magnet(on)
+    }
+}

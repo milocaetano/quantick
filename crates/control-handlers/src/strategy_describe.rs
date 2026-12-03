@@ -19,6 +19,7 @@ use std::marker::PhantomData;
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
+use crate::lend::WorkspaceLender;
 use crate::wire::readback::{Readback, journal};
 use crate::wire::script::{SCRIPT, STRATEGY_NAME_MAX_BYTES};
 
@@ -113,9 +114,25 @@ pub enum Command {
     Save { revision: u64, id: String },
 }
 
+/// The owner of the strategy conversation, built from the window's lent calls.
+pub trait StrategyDescribeOwner {
+    fn describe(&mut self, command: Command) -> Result<Status, ControlError>;
+}
+
 /// The window's conversation, lent for one call; a refusal is its own.
 pub trait StrategyDescribeHost {
     fn describe(&mut self, command: Command) -> Result<Status, ControlError>;
+}
+
+/// Every window that lends its calls lends the conversation: the lent calls
+/// are the owner, so the window carries no impl of its own.
+impl<H: WorkspaceLender + ?Sized> StrategyDescribeHost for H
+where
+    for<'a> H::Calls<'a>: StrategyDescribeOwner,
+{
+    fn describe(&mut self, command: Command) -> Result<Status, ControlError> {
+        self.calls().describe(command)
+    }
 }
 
 /// Dock every call; the mutations publish whether a provider is `available`.
