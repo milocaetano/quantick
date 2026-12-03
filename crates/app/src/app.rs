@@ -278,7 +278,7 @@ impl QuantickApp {
     }
 
     /// The pane the chrome speaks for: the active tab's focused pane (§11).
-    #[cfg(test)]
+    #[cfg(any(feature = "scenario-harness", test))]
     pub(super) fn focused_pane(&self) -> &ChartPane {
         self.active_tab().focused_pane()
     }
