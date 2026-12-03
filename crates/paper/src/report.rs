@@ -216,12 +216,22 @@ pub fn load_history(dir: &Path, symbol: Option<&str>, exclude: &[PathBuf]) -> Lo
         Some(folder) => vec![dir.join(folder)],
         None => symbol_folders(dir, &mut unreadable_files),
     };
+    load_folders(dir, folders, symbol.is_some(), unreadable_files, exclude)
+}
+
+fn load_folders(
+    dir: &Path,
+    folders: Vec<PathBuf>,
+    missing_ok: bool,
+    mut unreadable_files: usize,
+    exclude: &[PathBuf],
+) -> LoadedHistory {
     let mut rows = Vec::new();
     let mut files = 0;
     let mut problem_rows = 0usize;
     let mut sessions = BTreeMap::new();
     for folder in folders {
-        let entries = entries(&folder, symbol.is_some(), &mut unreadable_files);
+        let entries = entries(&folder, missing_ok, &mut unreadable_files);
         let folder_symbol = folder
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())

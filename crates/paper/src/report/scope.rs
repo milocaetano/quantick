@@ -169,7 +169,7 @@ pub struct PreparedReport {
     pub rates: crate::rates::RateStore,
     pub receipt: ReportReceipt,
     pub history: LoadedHistory,
-    pub symbols: Vec<String>,
+    pub symbols: journals::SymbolChoices,
 }
 
 /// Resolves the request against the journal under `dir` and counts what it
@@ -188,7 +188,7 @@ pub fn prepare(
         }
         ReportRequest::Day { .. } => {}
     }
-    let history = journals::load(dir, None, &[]);
+    let (history, symbols) = journals::load_symbols(dir, &Default::default(), "");
     if let ReportRequest::Session { session, day } = &request {
         if !history.sessions.contains_key(session) {
             return Err(SessionEditError::Unreadable(
@@ -224,6 +224,6 @@ pub fn prepare(
             net_points,
         },
         history,
-        symbols: journals::symbols(dir),
+        symbols,
     })
 }

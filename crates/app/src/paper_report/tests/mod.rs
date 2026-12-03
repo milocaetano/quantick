@@ -152,7 +152,7 @@ fn paper_report_filter_input_recuts_before_dependent_paint() {
             problem_rows: 0,
             sessions: Default::default(),
         },
-        symbols: vec!["X".to_owned()],
+        symbols: vec!["X".to_owned()].into(),
         rates: Default::default(),
     }));
     let env = ReportEnv {

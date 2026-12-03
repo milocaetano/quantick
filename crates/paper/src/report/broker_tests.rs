@@ -443,7 +443,7 @@ fn the_symbol_filter_reads_each_chosen_folder_from_both_journals() {
     write_session(&dir, &btc, None, &[2000]);
     write_session(&dir, &eth, None, &[4000]);
     let chosen = ["BTCUSDT", "WINZ26"].map(str::to_owned).into();
-    let history = journals::load_symbols(&dir, &chosen);
+    let history = journals::load_symbols(&dir, &chosen, "").0;
     let closes: Vec<_> = history
         .rows
         .iter()
@@ -455,7 +455,7 @@ fn the_symbol_filter_reads_each_chosen_folder_from_both_journals() {
         "broker and simulator WIN, BTC, in closing order; ETH left out"
     );
     assert_eq!((history.files, history.sessions.len()), (3, 3));
-    let all = journals::load_symbols(&dir, &Default::default());
+    let all = journals::load_symbols(&dir, &Default::default(), "").0;
     assert_eq!(all.rows.len(), 4, "an empty choice reads every symbol");
 }
 
@@ -475,7 +475,7 @@ fn tied_closes_keep_the_same_rows_metrics_and_walks_for_all_symbol_spellings() {
         scratch.write(key.path(&dir), &journal);
     }
     let cut = |symbols| {
-        let loaded = journals::load_symbols(&dir, &symbols);
+        let loaded = journals::load_symbols(&dir, &symbols, "").0;
         assert_eq!((loaded.files, loaded.rows.len()), (4, 4));
         ReportView::cut(
             &loaded,
@@ -519,7 +519,7 @@ fn hidden_journal_folders_are_excluded_from_discovery_and_explicit_selection() {
     }
     assert!(journals::symbols(&dir).is_empty());
     for symbols in [Default::default(), [".deleted".to_owned()].into()] {
-        assert_eq!(journals::load_symbols(&dir, &symbols).files, 0);
+        assert_eq!(journals::load_symbols(&dir, &symbols, "").0.files, 0);
     }
 }
 
@@ -530,4 +530,40 @@ fn a_missing_journal_is_empty_and_an_unreadable_root_is_reported() {
     assert_eq!(journals::load(&dir, None, &[]).unreadable_files, 0);
     scratch.write("paper", "a file where the journal directory should be");
     assert_eq!(journals::load(&dir, None, &[]).unreadable_files, 1);
+}
+
+#[test]
+fn report_case_variants_read_each_actual_folder_once_in_its_own_journal() {
+    let scratch = ScratchDir::new("symbol-folder-case");
+    let dir = scratch.join("paper");
+    for key in ["BTCUSDT/one.csv", "broker/btcusdt/two.csv"] {
+        write_session(&dir, &SessionKey::parse(key).unwrap(), None, &[1000]);
+    }
+    let folded = dir.join("btcusdt").is_dir();
+    if !folded {
+        write_session(
+            &dir,
+            &SessionKey::parse("btcusdt/three.csv").unwrap(),
+            None,
+            &[2000],
+        );
+    }
+    let all_count = if folded { 2 } else { 3 };
+    for (choice, expected) in [
+        (vec![], all_count),
+        (vec!["BTCUSDT"], if folded { 2 } else { 1 }),
+        (vec!["btcusdt"], 2),
+        (vec!["btcusdt", "BTCUSDT"], all_count),
+        (vec!["MISSING"], 0),
+    ] {
+        let selected = choice.iter().map(|s| (*s).to_owned()).collect();
+        let (history, _) = journals::load_symbols(&dir, &selected, "");
+        assert_eq!(
+            (history.files, history.rows.len(), history.sessions.len()),
+            (expected, expected, expected),
+            "{choice:?}"
+        );
+        let net: Decimal = history.rows.iter().map(|row| row.trade.net_points()).sum();
+        assert_eq!(net, Decimal::from(5 * expected), "{choice:?}");
+    }
 }

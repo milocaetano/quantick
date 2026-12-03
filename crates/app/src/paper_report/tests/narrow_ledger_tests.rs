@@ -551,7 +551,7 @@ fn paper_values_and_actions_fit_narrow_panels_report_tiles() {
                         problem_rows: 0,
                         sessions: Default::default(),
                     },
-                    symbols: Vec::new(),
+                    symbols: Default::default(),
                     rates: Default::default(),
                 },
             ));
@@ -595,7 +595,7 @@ fn measured_report_warm_frames_only_format_visible_rows() {
                     problem_rows: 0,
                     sessions: Default::default(),
                 },
-                symbols: Vec::new(),
+                symbols: Default::default(),
                 rates: Default::default(),
             },
         ));

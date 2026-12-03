@@ -57,7 +57,7 @@ fn scoped_open_replaces_stale_filters_and_reloads_keep_the_exact_session() {
                 net_points: Decimal::from(5),
             },
             history: history_rows(rows),
-            symbols: vec!["WINZ26".to_owned(), "X".to_owned()],
+            symbols: vec!["WINZ26".to_owned(), "X".to_owned()].into(),
         }))
     };
     Model::update(&mut state, scoped(rows.clone()));
@@ -784,7 +784,7 @@ fn history_rows(rows: Vec<HistoryRow>) -> LoadedHistory {
 fn loaded_report(rows: Vec<HistoryRow>) -> Intent {
     Intent::LoadedReport(LoadedReport {
         history: history_rows(rows),
-        symbols: vec!["X".to_owned()],
+        symbols: vec!["X".to_owned()].into(),
         rates: Default::default(),
     })
 }

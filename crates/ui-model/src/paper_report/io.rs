@@ -72,11 +72,14 @@ pub fn local_effects(mut effects: Effects, env: &ReportEnv<'_>) -> (Effects, Opt
             Ok(prepared) => Intent::Scoped(Box::new(prepared)),
             Err(error) => Intent::Toast(format!("Report: {error}")),
         },
-        Load::Report(symbols) => Intent::LoadedReport(LoadedReport {
-            history: journals::load_symbols(env.dir, &symbols),
-            symbols: journals::symbols(env.dir),
-            rates: rates::read_store(&rates::store_path(env.dir)),
-        }),
+        Load::Report(chosen) => {
+            let (history, symbols) = journals::load_symbols(env.dir, &chosen, env.symbol);
+            Intent::LoadedReport(LoadedReport {
+                history,
+                symbols,
+                rates: rates::read_store(&rates::store_path(env.dir)),
+            })
+        }
         Load::Ledger(scope) => Intent::LoadedLedger(LoadedLedger::new(
             journals::load(env.dir, scope.folder(env.symbol), env.session_journal_paths),
             journals::symbols(env.dir),

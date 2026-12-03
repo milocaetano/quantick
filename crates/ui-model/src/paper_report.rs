@@ -8,6 +8,7 @@ use quantick_paper::rates::{Currency, RateStore, StoredRates, USD};
 use quantick_paper::report::calendar::{
     CalendarState, DayIndex, DayPick, DaySelection, DaySet, MonthPicker,
 };
+use quantick_paper::report::journals::SymbolChoices;
 use quantick_paper::report::ledger_rows::LedgerScope;
 use quantick_paper::report::ledger_state::{
     LedgerCut, LedgerEdit, LedgerState, LedgerViewChange, LiveCloses, SessionPress,
@@ -67,7 +68,7 @@ pub struct State {
     toast: Option<String>,
     report_open: bool,
     report_symbol: ReportSymbol,
-    report_symbols: Vec<String>,
+    report_symbols: SymbolChoices,
     report: Option<LoadedHistory>,
     /// The rates store read with the history, for a merge.
     report_rates: RateStore,
@@ -109,7 +110,7 @@ impl Default for State {
             toast: None,
             report_open: false,
             report_symbol: ReportSymbol::FirstOpen,
-            report_symbols: Vec::new(),
+            report_symbols: SymbolChoices::default(),
             report: None,
             report_rates: RateStore::default(),
             merge: None,
@@ -180,7 +181,7 @@ impl Effects {
 /// The host moves a completed load back before dependent painting resumes.
 pub struct LoadedReport {
     pub history: LoadedHistory,
-    pub symbols: Vec<String>,
+    pub symbols: SymbolChoices,
     pub rates: RateStore,
 }
 pub struct LoadedLedger {
@@ -348,7 +349,7 @@ impl State {
     fn clear_filters(&mut self, symbol: String) {
         self.filter.scope = None;
         self.report_days_key = None;
-        self.report_symbol = ReportSymbol::Selected(chart_only(symbol));
+        self.report_symbol = ReportSymbol::Selected(self.chart_only(&symbol));
         self.set_period(ReportPeriod::All);
         self.filter.source = SourceFilter::Real.into();
     }
@@ -429,7 +430,7 @@ impl State {
     pub fn symbols_summary(&self) -> String {
         let (chosen, all) = (
             self.report_symbols_chosen().len(),
-            self.report_symbols.len(),
+            self.report_symbols.names.len(),
         );
         if chosen == 0 {
             format!("All {all} symbols")
@@ -442,6 +443,7 @@ impl State {
     pub fn symbol_choices(&self, pnl: PnlReader<'_>) -> Vec<(String, bool, String)> {
         let chosen = self.report_symbols_chosen();
         self.report_symbols
+            .names
             .iter()
             .map(|symbol| {
                 let currency = pnl
@@ -498,7 +500,7 @@ impl State {
         &self.filter.custom_text
     }
     pub fn report_symbols(&self) -> &[String] {
-        &self.report_symbols
+        &self.report_symbols.names
     }
     pub fn report(&self) -> &Option<LoadedHistory> {
         &self.report
@@ -542,7 +544,7 @@ impl State {
     pub fn filters_narrowed(&self, symbol: &str) -> bool {
         self.filter.source != SourceFilter::Real.into()
             || self.filter.period != ReportPeriod::All
-            || *self.report_symbols_chosen() != chart_only(symbol.to_owned())
+            || *self.report_symbols_chosen() != self.chart_only(symbol)
             || !self.picked_days().is_empty()
     }
     pub fn report_layout_revision(&self) -> u64 {
@@ -744,10 +746,17 @@ impl State {
             },
         }
     }
+    fn chart_only(&self, symbol: &str) -> BTreeSet<String> {
+        (!symbol.is_empty())
+            .then(|| self.report_symbols.resolve(symbol))
+            .into_iter()
+            .collect()
+    }
+
     fn reveal(&mut self, symbol: String) -> Effects {
         self.report_open = true;
         if matches!(self.report_symbol, ReportSymbol::FirstOpen) {
-            self.report_symbol = ReportSymbol::Selected(chart_only(symbol));
+            self.report_symbol = ReportSymbol::Selected(self.chart_only(&symbol));
         }
         self.report_load()
     }
@@ -763,14 +772,6 @@ impl State {
             ..Default::default()
         }
     }
-}
-
-/// The chart's symbol alone, or every symbol before a market is chosen.
-fn chart_only(symbol: String) -> BTreeSet<String> {
-    (!symbol.is_empty())
-        .then(|| quantick_engine::civil::sanitize_symbol(&symbol))
-        .into_iter()
-        .collect()
 }
 
 /// The report's merge controls for one frame; see [`State::merge_controls`].
@@ -838,6 +839,12 @@ impl crate::Model for Model {
             }
             Intent::LoadedReport(loaded) => {
                 state.report = Some(loaded.history);
+                if let ReportSymbol::Selected(chosen) = &mut state.report_symbol {
+                    *chosen = chosen
+                        .iter()
+                        .map(|name| loaded.symbols.resolve(name))
+                        .collect();
+                }
                 state.report_symbols = loaded.symbols;
                 state.report_rates = loaded.rates;
                 state.report_generation = state.report_generation.wrapping_add(1);

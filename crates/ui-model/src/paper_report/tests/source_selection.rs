@@ -145,7 +145,7 @@ fn source_edits_leave_context_and_all_readouts_follow_the_union_across_reloads()
                     net_points: Decimal::from(2),
                 },
                 history: history_rows(rows.clone()),
-                symbols: vec!["X".to_owned()],
+                symbols: vec!["X".to_owned()].into(),
             })),
         );
         state.ensure_report_view(tz, PnlReader::plain());
@@ -256,7 +256,7 @@ fn context_dates_cut_the_view_but_leave_other_days_available_for_selection() {
                 net_points: Decimal::from(107),
             },
             history: history_rows(rows),
-            symbols: vec!["X".to_owned()],
+            symbols: vec!["X".to_owned()].into(),
         })),
     );
     state.ensure_report_view(tz, PnlReader::plain());
@@ -333,7 +333,7 @@ fn picked_days_replace_session_context_and_keep_tags_through_period_changes() {
                     net_points: Decimal::ONE,
                 },
                 history: history_rows(rows.to_vec()),
-                symbols: vec!["X".to_owned()],
+                symbols: vec!["X".to_owned()].into(),
             })),
         );
         state.ensure_report_view(tz, PnlReader::plain());

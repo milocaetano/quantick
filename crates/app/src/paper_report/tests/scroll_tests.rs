@@ -39,7 +39,7 @@ fn enlarged_populated_report_footer_is_reached_by_wheel_input() {
             problem_rows: 0,
             sessions: Default::default(),
         },
-        symbols: Vec::new(),
+        symbols: Default::default(),
         rates: Default::default(),
     }));
     let env = ReportEnv {
