@@ -1,9 +1,14 @@
 //! Properties of the Pine front end over untrusted source: no text makes the
 //! lexer, the parser or the compile behind them panic or overflow the stack,
 //! every token and error points inside the source, and nesting past the
-//! parser's bound is refused with an error instead of recursion.
+//! parser's bound is refused with an error instead of recursion. Inputs are
+//! random text, fragment soup, and edits of the real scripts in the corpus.
+
+use std::fs;
+use std::path::Path;
 
 use proptest::prelude::*;
+use proptest::sample::Index;
 use quantick_pine::lexer::{Tok, lex};
 use quantick_pine::parser::parse;
 use quantick_pine::{compile, render_errors, validate};
@@ -91,6 +96,85 @@ fn pine_like_source() -> impl Strategy<Value = String> {
     prop::collection::vec(prop::sample::select(FRAGMENTS), 0..64).prop_map(|parts| parts.concat())
 }
 
+/// The scripts in `tests/corpus/ok`: valid Pine for the edits to break.
+fn corpus_scripts() -> Vec<String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/ok");
+    let mut paths: Vec<_> = fs::read_dir(&dir)
+        .expect("ok corpus exists")
+        .map(|entry| entry.expect("corpus entry").path())
+        .collect();
+    paths.sort();
+    let scripts: Vec<String> = paths
+        .iter()
+        .map(|path| fs::read_to_string(path).expect("corpus script"))
+        .collect();
+    assert!(!scripts.is_empty(), "the ok corpus is empty");
+    scripts
+}
+
+/// One edit a hand, a paste or a truncated download makes to a script.
+#[derive(Clone, Debug)]
+enum Edit {
+    Delete(Index, usize),
+    Insert(Index, &'static str),
+    Duplicate(Index, usize),
+    ReplaceByte(Index, u8),
+    Truncate(Index),
+}
+
+fn edit() -> impl Strategy<Value = Edit> {
+    prop_oneof![
+        (any::<Index>(), 1_usize..32).prop_map(|(at, len)| Edit::Delete(at, len)),
+        (any::<Index>(), prop::sample::select(FRAGMENTS))
+            .prop_map(|(at, text)| Edit::Insert(at, text)),
+        (any::<Index>(), 1_usize..64).prop_map(|(at, len)| Edit::Duplicate(at, len)),
+        (any::<Index>(), any::<u8>()).prop_map(|(at, byte)| Edit::ReplaceByte(at, byte)),
+        any::<Index>().prop_map(Edit::Truncate),
+    ]
+}
+
+/// `script` after `edits`, as bytes so an edit may split a character; the
+/// lossy decode is what reading such a file as text yields.
+fn mutated(script: &str, edits: &[Edit]) -> String {
+    let mut bytes = script.as_bytes().to_vec();
+    for edit in edits {
+        let at = |index: &Index| index.index(bytes.len() + 1);
+        match edit {
+            Edit::Delete(index, len) => {
+                let start = at(index);
+                bytes.drain(start..(start + len).min(bytes.len()));
+            }
+            Edit::Insert(index, text) => {
+                let start = at(index);
+                bytes.splice(start..start, text.bytes());
+            }
+            Edit::Duplicate(index, len) => {
+                let start = at(index);
+                let copy = bytes[start..(start + len).min(bytes.len())].to_vec();
+                bytes.splice(start..start, copy);
+            }
+            Edit::ReplaceByte(index, byte) => {
+                if !bytes.is_empty() {
+                    let position = index.index(bytes.len());
+                    bytes[position] = *byte;
+                }
+            }
+            Edit::Truncate(index) => bytes.truncate(at(index)),
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// Every error is coded and its span lies inside the source it describes.
+fn assert_structured(errors: &[quantick_pine::error::PineError], source: &str) {
+    assert!(!errors.is_empty());
+    for error in errors {
+        assert!(error.span.start <= error.span.end, "{error:?}");
+        assert!(error.span.end <= source.len(), "{error:?}");
+    }
+    let _ = render_errors(errors, "p.pine", source);
+}
+
 /// Lex, parse and compile `source`, checking what each stage promises.
 fn exercise(source: &str) {
     match lex(source) {
@@ -102,17 +186,13 @@ fn exercise(source: &str) {
                 assert!(token.span.end <= source.len(), "{token:?}");
             }
             if let Err(errors) = parse(&lexed.tokens) {
-                let _ = render_errors(&errors, "p.pine", source);
+                assert_structured(&errors, source);
             }
         }
-        Err(errors) => {
-            assert!(!errors.is_empty());
-            let _ = render_errors(&errors, "p.pine", source);
-        }
+        Err(errors) => assert_structured(&errors, source),
     }
     if let Err(errors) = compile(source, "t") {
-        assert!(!errors.is_empty());
-        let _ = render_errors(&errors, "p.pine", source);
+        assert_structured(&errors, source);
     }
     let _ = validate(source, "t");
 }
@@ -133,6 +213,20 @@ proptest! {
     #[test]
     fn pine_like_text_never_panics_the_front_end(source in pine_like_source()) {
         exercise(&source);
+    }
+}
+
+proptest! {
+    // Each case compiles a whole corpus script, so fewer cases buy the
+    // same coverage time as the short inputs above.
+    #![proptest_config(ProptestConfig::with_cases(128))]
+
+    #[test]
+    fn edited_corpus_scripts_never_panic_the_front_end(
+        script in prop::sample::select(corpus_scripts()),
+        edits in prop::collection::vec(edit(), 1..6),
+    ) {
+        exercise(&mutated(&script, &edits));
     }
 }
 
