@@ -48,8 +48,9 @@ pub(crate) fn draw(ui: &mut egui::Ui, card: &DayCard) -> bool {
     }
     ui.separator();
     ui.label(faint(&card.note));
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        ui.button("Discipline rules…").clicked()
-    })
-    .inner
+    // One row high: a bare right-to-left layout would take the popup's
+    // whole height.
+    let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+    let layout = egui::Layout::right_to_left(egui::Align::Center);
+    (ui.allocate_ui_with_layout(row, layout, |ui| ui.button("Discipline rules…").clicked())).inner
 }
