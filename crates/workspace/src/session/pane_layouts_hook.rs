@@ -57,7 +57,10 @@ mod tests {
     #[test]
     fn a_hook_entry_names_creates_once_or_leaves_the_pane() {
         let mut session = LayoutSession::new(LayoutBook::default());
-        let first = session.book().active().name.clone();
+        let (first, first_id) = (
+            session.book().active().name.clone(),
+            session.book().active_id(),
+        );
         let (made, created) = session.hook_layout(1, "  Flow   read ").unwrap();
         assert!(created, "a name the book lacks is created");
         assert_eq!(session.book().get(made).unwrap().name, "Flow read");
@@ -66,7 +69,7 @@ mod tests {
                 "an existing name is found, not created",
                 0,
                 first.as_str(),
-                Some((LayoutId(1), false)),
+                Some((first_id, false)),
             ),
             (
                 "a created name is found the second time",

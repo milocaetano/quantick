@@ -514,7 +514,7 @@ impl LayoutAdapter<'_> {
                     target: "quantick::app",
                     schema_version = 1_u8,
                     event_code = "PANE_LAYOUTS_HOOK_REFUSED",
-                    layout = id.0,
+                    layout = %name.trim(),
                     pane = index,
                     %error,
                     action = "entry_ignored",
