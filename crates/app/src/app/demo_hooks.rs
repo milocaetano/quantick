@@ -3,7 +3,7 @@
 //!
 //! Not methods on the app: the frame calls each at its phase with only the
 //! owners it stages; the two control hooks, which also run calls, borrow
-//! theirs through [`OwnersDesk`] beside the `GatewayPort` they name. Each
+//! theirs through [`WorkspaceCalls`] beside the `GatewayPort` they name. Each
 //! compiles only with its harness family (or under test) — the whole file
 //! with any of them — so a default build has no demo stage at all. The
 //! gated drawing owner captures its requests at executable startup and chooses geometry and consumption; its adapters
@@ -32,9 +32,8 @@ use crate::harness::{StrategyDemoMode, VenueHistoryDemo};
 use crate::pane;
 
 #[cfg(any(feature = "control-harness", test))]
-use super::owners_desk::OwnersDesk;
 #[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
-use super::owners_desk::WindowOwners;
+use super::workspace_calls::WorkspaceCalls;
 #[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
 use super::workspace_runtime::WorkspaceRuntime;
 #[cfg(any(feature = "drawing-harness", test))]
@@ -69,9 +68,15 @@ use quantick_ui_model::drawing_chrome::scenario::{
 #[cfg(any(feature = "control-harness", test))]
 pub(super) fn apply_control_evidence_hook<D>(desk: &mut D, ctx: &egui::Context)
 where
-    D: OwnersDesk + super::GatewayPort,
+    D: super::GatewayPort,
 {
-    if !desk.owners().control.scenarios.has_evidence() {
+    if !desk
+        .workspace_calls()
+        .bound()
+        .control
+        .scenarios
+        .has_evidence()
+    {
         return;
     }
     // Access is taken *before* the request is, so a frame that finds it
@@ -79,7 +84,7 @@ where
     let Some(mut access) = desk.gateway_slot().take() else {
         return;
     };
-    let control = desk.owners().control;
+    let control = desk.workspace_calls().bound().control;
     let capture = control
         .prepare_evidence(&access)
         .expect("the hook was pending one line above");
@@ -92,7 +97,7 @@ where
     if capture.wants_screenshot {
         access.service_screenshot(desk.as_window(), ctx);
     }
-    let control = desk.owners().control;
+    let control = desk.workspace_calls().bound().control;
     let (scopes, wants_screenshot) = match control
         .scenarios
         .finish_evidence(capture, access.has_screenshot())
@@ -151,9 +156,9 @@ where
 /// Launch scenarios run the label and notification handlers as a trusted
 /// local agent: traced on a replay, never through remote-grant admission.
 #[cfg(any(feature = "control-harness", test))]
-pub(super) fn apply_control_annotate_hooks<D: OwnersDesk + super::GatewayPort>(desk: &mut D) {
+pub(super) fn apply_control_annotate_hooks<D: super::GatewayPort>(desk: &mut D) {
     let remote = crate::control::ActionOrigin::Remote;
-    let owners = desk.owners();
+    let owners = desk.workspace_calls().bound();
     if owners.control.scenarios.has_annotation() {
         let pane = owners.runtime.active_tab().drawing_pane();
         let slot = pane.slots().saturating_sub(1);
@@ -168,7 +173,13 @@ pub(super) fn apply_control_annotate_hooks<D: OwnersDesk + super::GatewayPort>(d
             desk.run_hook_action("annotate.label.create", input, remote);
         }
     }
-    match desk.owners().control.scenarios.notification() {
+    match desk
+        .workspace_calls()
+        .bound()
+        .control
+        .scenarios
+        .notification()
+    {
         Some(super::control_host::NotificationStep::Ready { capability, input }) => {
             desk.run_hook_action(capability, input, remote);
         }
@@ -186,7 +197,7 @@ pub(super) fn apply_control_annotate_hooks<D: OwnersDesk + super::GatewayPort>(d
 /// the order a launch composes them: the frame lends the owners once, and
 /// each stage takes only the ones it acts on.
 #[cfg(any(feature = "scenario-harness", feature = "drawing-harness", test))]
-pub(super) fn apply_scenario_hooks(owners: WindowOwners<'_>) {
+pub(super) fn apply_scenario_hooks(owners: WorkspaceCalls<'_>) {
     #[cfg(any(feature = "scenario-harness", test))]
     owners
         .chrome

@@ -5,18 +5,15 @@ use quantick_control_handlers::canvas::{self, CanvasAct, CanvasHost, Drawn, owne
 use quantick_workspace::canvas::{CanvasRect, CanvasState, LayoutPreset};
 use quantick_workspace::canvas_layout::recipe_canvas;
 
-use super::{
-    QuantickApp,
-    owners_desk::{OwnersDesk, WindowOwners},
-};
+use super::{GatewayPort, QuantickApp, workspace_calls::WorkspaceCalls};
 
 impl CanvasHost for QuantickApp {
     fn canvas_owner(&mut self) -> Option<Box<dyn CanvasOwner + '_>> {
-        Some(Box::new(self.owners()))
+        Some(Box::new(self.workspace_calls().bound()))
     }
 }
 
-impl CanvasOwner for WindowOwners<'_> {
+impl CanvasOwner for WorkspaceCalls<'_> {
     fn state(&self) -> &CanvasState {
         &self.runtime.active_tab().canvas.state
     }

@@ -1,5 +1,5 @@
 //! Native targets for transient scenario commands.
-use super::{GatewayPort, OwnersDesk};
+use super::GatewayPort;
 use crate::{
     indicator_worker::IndicatorSource, indicators::state_file::SavedKind, tab::CanvasLayout,
 };
@@ -8,9 +8,9 @@ use std::path::Path;
 
 pub(super) struct Desk<'a, D>(pub &'a mut D);
 
-impl<D: OwnersDesk + GatewayPort> launch_scenario::Desk for Desk<'_, D> {
+impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
     fn flow_address(&mut self) -> (u64, u64) {
-        let runtime = self.0.owners().runtime;
+        let runtime = self.0.workspace_calls().bound().runtime;
         (runtime.tabs.active_id(), runtime.active_tab().flow_pane.id)
     }
     fn has_layout(&mut self, name: &str) -> bool {
@@ -23,7 +23,8 @@ impl<D: OwnersDesk + GatewayPort> launch_scenario::Desk for Desk<'_, D> {
     }
     fn has_script(&mut self, name: &str) -> bool {
         self.0
-            .owners()
+            .workspace_calls()
+            .bound()
             .runtime
             .indicators
             .script_library
@@ -31,10 +32,16 @@ impl<D: OwnersDesk + GatewayPort> launch_scenario::Desk for Desk<'_, D> {
             .is_some()
     }
     fn canvas_layout(&mut self) -> CanvasLayout {
-        self.0.owners().runtime.active_tab().canvas.layout
+        self.0
+            .workspace_calls()
+            .bound()
+            .runtime
+            .active_tab()
+            .canvas
+            .layout
     }
     fn workspace_menu(&mut self, value: &str) -> bool {
-        let owners = self.0.owners();
+        let owners = self.0.workspace_calls().bound();
         owners
             .chrome
             .window_menu
@@ -43,7 +50,7 @@ impl<D: OwnersDesk + GatewayPort> launch_scenario::Desk for Desk<'_, D> {
     }
     fn apply(&mut self, op: Op) {
         let desk = &mut *self.0;
-        let owners = desk.owners();
+        let owners = desk.workspace_calls().bound();
         let runtime = owners.runtime;
         let tz = runtime.tz;
         let tab = runtime.active_tab_mut();
@@ -86,14 +93,23 @@ impl<D: OwnersDesk + GatewayPort> launch_scenario::Desk for Desk<'_, D> {
             Op::Call((id, input)) => {
                 desk.run_hook_action(id, input, crate::control::ActionOrigin::LaunchHook);
             }
-            Op::PaneLayouts(names) => desk.layouts().apply_pane_layouts_hook(&names),
+            Op::PaneLayouts(names) => desk
+                .workspace_calls()
+                .bound()
+                .layout()
+                .apply_pane_layouts_hook(&names),
             Op::RenameLayout => {
                 let active = runtime.layout_state().focused_pane_layout();
-                desk.layouts().begin_layout_rename(active);
+                desk.workspace_calls()
+                    .bound()
+                    .layout()
+                    .begin_layout_rename(active);
             }
             Op::DeleteLayout => {
                 let active = runtime.layout_state().focused_pane_layout();
-                desk.layouts()
+                desk.workspace_calls()
+                    .bound()
+                    .layout()
                     .apply_strip_action(crate::layout_strip::StripAction::Delete(active));
             }
             Op::Script(name) => add_script(desk, name),
@@ -125,15 +141,16 @@ impl<D: OwnersDesk + GatewayPort> launch_scenario::Desk for Desk<'_, D> {
         }
     }
 }
-fn add_script(desk: &mut impl OwnersDesk, name: String) {
-    let runtime = desk.owners().runtime;
+fn add_script(desk: &mut impl GatewayPort, name: String) {
+    let runtime = desk.workspace_calls().bound().runtime;
     let tab = runtime.tabs.active_id();
     let side = runtime.active_tab().focused_side();
-    if let Some(slot) = desk
-        .layouts()
-        .add_indicator_at(tab, side, &SavedKind::Script { name })
-    {
-        let runtime = desk.owners().runtime;
+    if let Some(slot) = desk.workspace_calls().bound().layout().add_indicator_at(
+        tab,
+        side,
+        &SavedKind::Script { name },
+    ) {
+        let runtime = desk.workspace_calls().bound().runtime;
         let pane = runtime.tabs.by_id(tab).expect("launch tab").pane(side).id;
         let slot = crate::app::TabSlot {
             workspace: runtime.id(),

@@ -74,6 +74,7 @@ macro_rules! workspace_calls {
             surfaces: &mut $app.surfaces,
             health: &mut $app.health,
             drawings: &mut $app.drawings,
+            audio: &mut $app.audio,
         }
     };
 }
@@ -125,8 +126,6 @@ pub(crate) use control_host::{
 pub(crate) mod deal_recording_wiring;
 mod demo_hooks;
 pub(crate) mod drawing_controller;
-mod owners_desk;
-use owners_desk::OwnersDesk as _;
 
 mod frame;
 mod frame_calls;
@@ -240,10 +239,11 @@ impl QuantickApp {
         arrangement_adapter!(self)
     }
     fn layout_adapter(&mut self) -> layout_wiring::LayoutAdapter<'_> {
-        self.layouts()
+        let runtime = self.runtime.bound_mut(&self.presentation.binding);
+        layout_adapter!(runtime, self.surfaces)
     }
     fn indicator_wiring(&mut self) -> indicator_wiring::IndicatorWiring<'_> {
-        self.owners().into_wiring()
+        self.workspace_calls().bound().into_wiring()
     }
     pub(crate) fn workspace_save_adapter(
         &mut self,

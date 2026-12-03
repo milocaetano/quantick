@@ -471,7 +471,7 @@ fn draft_uses_the_tool_selected_during_construction() {
     ));
     app.active_tab_mut().flow_pane.frame.auto_range = Some((90.0, 110.0));
     {
-        let o = crate::app::owners_desk::OwnersDesk::owners(&mut app);
+        let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
         crate::app::demo_hooks::apply_drawing_draft(o.runtime, o.surfaces)
     };
     let pane = &app.active_tab().flow_pane;

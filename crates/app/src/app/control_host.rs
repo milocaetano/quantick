@@ -143,6 +143,10 @@ pub(crate) trait GatewayPort {
     fn workspace(&self) -> &WorkspaceRuntime;
     /// The desk, book, layout, paper and route owners, lent for one act.
     fn workspace_calls(&mut self) -> WorkspaceCalls<'_>;
+    /// Export and import by path, past the dialog no scripted run can drive:
+    /// no registered call takes a path, by design.
+    #[cfg(any(feature = "scenario-harness", test))]
+    fn workspace_file(&mut self) -> super::workspace_bundle_adapter::WorkspaceBundleAdapter<'_>;
     /// Tabs and panes, changed: the tab or pane an action targets, built by
     /// the owners [`Self::workspace_calls`] lends.
     fn tabs_mut(&mut self) -> TabsMut<'_> {
@@ -811,6 +815,10 @@ impl GatewayPort for QuantickApp {
     }
     fn workspace_calls(&mut self) -> WorkspaceCalls<'_> {
         workspace_calls!(self)
+    }
+    #[cfg(any(feature = "scenario-harness", test))]
+    fn workspace_file(&mut self) -> super::workspace_bundle_adapter::WorkspaceBundleAdapter<'_> {
+        self.workspace_bundle_adapter()
     }
 }
 
