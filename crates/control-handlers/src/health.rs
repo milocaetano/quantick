@@ -1,7 +1,7 @@
 //! Frame, loading, indicator, and order-flow health projection.
 //!
-//! The window lends its frame cost and each of its tabs through
-//! [`HealthScopePort`]; a tab answers through [`HealthTab`] with the readings only
+//! The window lends its frame cost through [`HealthScopePort`] and each of
+//! its tabs through its read lend, [`OpenTabs`]; a tab answers through [`HealthTab`] with the readings only
 //! it holds — the feed's integrity counters and latency split, its loading
 //! tracker, and each pane's indicators and published order-flow health. What
 //! is worth reporting is decided here: integrity only once something was
@@ -30,6 +30,7 @@ use quantick_orderflow::engine::OrderflowHealth;
 use quantick_sources::sync::Desync;
 use quantick_sources::timing::FeedLatency;
 
+use crate::tabs::{OpenTabs, per_open_tab};
 use quantick_control_host::projection::ProjectionRegistry;
 
 /// The frame cost the window last measured; `None` before it measured any.
@@ -73,19 +74,14 @@ pub trait HealthTab {
     fn visit_panes(&self, visit: &mut dyn FnMut(&mut dyn Iterator<Item = PaneHealthRead<'_>>));
 }
 
-/// The window as the health scope reads it.
+/// What only the window holds for the health scope: its frame timing. Its
+/// tabs come through [`OpenTabs`], each read as a [`HealthTab`].
 pub trait HealthScopePort {
     /// The arrival latency past which the chart calls its tape late.
     const HIGH_LAG_MS: i64;
     /// The frame cost last measured.
     fn frame(&self) -> FrameReading;
-    /// Hand `visit` every tab in screen order with its stable id, as one
-    /// sized iterator so the summary's list is allocated to fit.
-    fn visit_health_tabs(&self, visit: &mut TabVisit<'_>);
 }
-
-/// What sees the window's tabs: each with its stable id, as one sized iterator.
-pub type TabVisit<'a> = dyn FnMut(&mut dyn Iterator<Item = (u64, &dyn HealthTab)>) + 'a;
 
 /// Dock the health module and its summary scope.
 ///
@@ -93,7 +89,7 @@ pub type TabVisit<'a> = dyn FnMut(&mut dyn Iterator<Item = (u64, &dyn HealthTab)
 /// A module or scope already docked.
 pub fn register<H>(registry: &mut ProjectionRegistry<H>) -> Result<(), ProjectionRegistryError>
 where
-    H: HealthScopePort + ?Sized + 'static,
+    H: HealthScopePort + OpenTabs<Tab: HealthTab> + ?Sized + 'static,
 {
     let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");
     registry.register_module(
@@ -120,21 +116,25 @@ where
     )
 }
 
-fn revision<H: HealthScopePort + ?Sized>(host: &H) -> Vec<TabHealthRevisionKey> {
+fn revision<H: HealthScopePort + OpenTabs<Tab: HealthTab> + ?Sized>(
+    host: &H,
+) -> Vec<TabHealthRevisionKey> {
     snapshot(host).revision_keys(H::HIGH_LAG_MS)
 }
 
-fn project<H: HealthScopePort + ?Sized>(host: &H, _context: CaptureContext) -> HealthSnapshot {
+fn project<H: HealthScopePort + OpenTabs<Tab: HealthTab> + ?Sized>(
+    host: &H,
+    _context: CaptureContext,
+) -> HealthSnapshot {
     snapshot(host)
 }
 
 /// The health summary as the window reads now.
-pub fn snapshot<H: HealthScopePort + ?Sized>(host: &H) -> HealthSnapshot {
+pub fn snapshot<H: HealthScopePort + OpenTabs<Tab: HealthTab> + ?Sized>(
+    host: &H,
+) -> HealthSnapshot {
     let frame = host.frame();
-    let mut tabs = Vec::new();
-    host.visit_health_tabs(&mut |all| {
-        tabs = exact(all.map(|(tab_id, tab)| tab_health(tab_id, tab)));
-    });
+    let tabs = per_open_tab(host, |tab_id, tab| tab_health(tab_id, tab));
     HealthSnapshot {
         frame: FrameHealthSnapshot::from_measurements(
             frame.wall_average_ms,

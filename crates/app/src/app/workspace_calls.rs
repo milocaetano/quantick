@@ -1,6 +1,6 @@
 //! The desk, Settings, REC, workspace book and the layout, paper and route
 //! owners over the window fields they span, built by `workspace_calls!` and
-//! lent to the control plane through the `DeskHost` and `WorkspaceBookHost` doors.
+//! lent to the control plane through `WorkspaceLender` and each family's blanket host.
 
 use std::time::Instant;
 
@@ -69,10 +69,6 @@ impl<'a> WorkspaceCalls<'a> {
         let runtime = self.runtime.bound_mut(&self.presentation.binding);
         let reach = &mut runtime.history.history_reach;
         super::control_host::TabsMut::new(&mut runtime.tabs, self.config, reach)
-    }
-    /// The tool rail's state, which owns the rail magnet.
-    pub(crate) fn tool_rail(self) -> &'a mut quantick_ui_model::tool_rail::State {
-        &mut self.surfaces.toolrail.model_state
     }
     pub(crate) fn layout(&mut self) -> LayoutAdapter<'_> {
         let runtime = self.runtime.bound_mut(&self.presentation.binding);
@@ -290,5 +286,11 @@ impl AnnotateOwner for WorkspaceCalls<'_> {
 impl<'a> From<WorkspaceCalls<'a>> for &'a mut dyn quantick_drawings::PresetHost {
     fn from(calls: WorkspaceCalls<'a>) -> Self {
         calls.drawing_presets()
+    }
+}
+
+impl quantick_control_handlers::drawing_magnet::RailMagnetPort for WorkspaceCalls<'_> {
+    fn switch_rail_magnet(&mut self, on: bool) -> bool {
+        self.surfaces.toolrail.model_state.switch_rail_magnet(on)
     }
 }

@@ -158,7 +158,8 @@ impl NativeTape for FakeTape {
     }
 }
 
-impl BubblePane<()> for FakePane {
+impl BubblePane for FakePane {
+    type Theme = ();
     fn tick_sphere_pane(&self) -> TickSpherePane {
         self.sphere_facts
     }

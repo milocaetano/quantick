@@ -1,17 +1,11 @@
 //! Lend the canvas family its tab, saved workspace and presentation owners.
 use quantick_control::error::ControlError;
 use quantick_control_handlers::canvas::LayoutPickerResult;
-use quantick_control_handlers::canvas::{self, CanvasAct, CanvasHost, Drawn, owner::CanvasOwner};
+use quantick_control_handlers::canvas::{self, CanvasAct, Drawn, owner::CanvasOwner};
 use quantick_workspace::canvas::{CanvasRect, CanvasState, LayoutPreset};
 use quantick_workspace::canvas_layout::recipe_canvas;
 
-use super::{GatewayPort, QuantickApp, workspace_calls::WorkspaceCalls};
-
-impl CanvasHost for QuantickApp {
-    fn canvas_owner(&mut self) -> Option<Box<dyn CanvasOwner + '_>> {
-        Some(Box::new(self.workspace_calls().bound()))
-    }
-}
+use super::workspace_calls::WorkspaceCalls;
 
 impl CanvasOwner for WorkspaceCalls<'_> {
     fn state(&self) -> &CanvasState {

@@ -452,7 +452,7 @@ impl QuantickApp {
         if let Some(cue) = late.test_alert
             && let Some(note) = self.audio.play(&[cue])
         {
-            self.attention().show_toast(note);
+            self.as_window().attention().show_toast(note);
         }
         if let Some(request) = late.arm_strategy {
             let outcome = self

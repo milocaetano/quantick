@@ -180,6 +180,10 @@ impl TabDirectory for SessionTab {
 
 impl crate::OpenTabs for SessionTab {
     type Tab = Live;
+    type Workspace = Self;
+    fn workspace_reads(&self) -> &Self {
+        self
+    }
     fn tab_count(&self) -> usize {
         1
     }

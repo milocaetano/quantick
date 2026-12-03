@@ -1,7 +1,7 @@
 #![cfg(test)]
 
 use super::{FAKE_DEFAULT_REACH, FakeIndicators, FakePane, FakeTab, fake_config};
-use crate::bubble_pane::{BubblePane, PaneBubblesPort};
+use crate::bubble_pane::BubbleTheme;
 use crate::drawing_magnet::{RailMagnetHost, RailMagnetPort};
 use crate::indicator_host::{IndicatorControlHost, IndicatorOwner};
 use crate::market_tab::{LentTab, MarketTabHost};
@@ -117,16 +117,9 @@ impl TabDirectory for FakeWindow {
     }
 }
 
-impl PaneBubblesPort for FakeWindow {
-    type Theme = ();
+/// The fake window is its own workspace, whose look wears no theme.
+impl BubbleTheme<()> for FakeWindow {
     fn bubble_theme(&self) {}
-    fn pane_bubbles(
-        &mut self,
-        tab_id: WireU64,
-        pane_id: WireU64,
-    ) -> Result<&mut dyn BubblePane<()>, ControlError> {
-        Ok(self.pane_mut(tab_id, pane_id)?)
-    }
 }
 
 impl IndicatorControlHost for FakeWindow {
@@ -155,6 +148,10 @@ impl MarketTabHost for FakeWindow {
 /// call and its rail's magnet.
 impl OpenTabs for FakeWindow {
     type Tab = FakeTab;
+    type Workspace = Self;
+    fn workspace_reads(&self) -> &Self {
+        self
+    }
     fn tab_count(&self) -> usize {
         self.tabs.len()
     }
@@ -175,9 +172,15 @@ impl RailMagnetPort for FakeWindow {
     }
 }
 
+impl RailMagnetPort for &mut FakeWindow {
+    fn switch_rail_magnet(&mut self, on: bool) -> bool {
+        (**self).switch_rail_magnet(on)
+    }
+}
+
 impl RailMagnetHost for FakeWindow {
-    fn tool_rail(&mut self) -> &mut dyn RailMagnetPort {
-        self
+    fn tool_rail(&mut self) -> Box<dyn RailMagnetPort + '_> {
+        Box::new(self)
     }
 }
 
@@ -232,6 +235,10 @@ impl<T> TabDirectory for TabsWindow<T> {
 
 impl<T> OpenTabs for TabsWindow<T> {
     type Tab = T;
+    type Workspace = Self;
+    fn workspace_reads(&self) -> &Self {
+        self
+    }
     fn tab_count(&self) -> usize {
         self.tabs.len()
     }

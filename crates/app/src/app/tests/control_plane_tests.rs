@@ -5692,7 +5692,7 @@ fn every_refused_agent_sound_is_reported_and_the_alarm_state_is_untouched() {
     app.audio.alerts = Box::new(Refusing);
     for call in 0..2 {
         assert_eq!(
-            quantick_control_handlers::notify::AttentionHost::attention(&mut app)
+            quantick_control_handlers::notify::AttentionHost::attention(app.as_window())
                 .sound_alert()
                 .as_deref(),
             Some("no audio output device could be opened"),
