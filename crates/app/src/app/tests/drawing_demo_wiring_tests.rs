@@ -95,7 +95,7 @@ fn stress_without_a_flow_anchor_retries_then_uses_the_real_delivery_path() {
         crate::state::ChartState::new(crate::state::BarSpec::Tick(1)),
     );
     {
-        let o = crate::app::owners_desk::OwnersDesk::owners(&mut app);
+        let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
         crate::app::demo_hooks::apply_frvp_demo(o.runtime, o.surfaces)
     };
     assert!(
@@ -115,7 +115,7 @@ fn stress_without_a_flow_anchor_retries_then_uses_the_real_delivery_path() {
     );
     app.active_tab_mut().flow_pane.series.state = flow;
     {
-        let o = crate::app::owners_desk::OwnersDesk::owners(&mut app);
+        let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
         crate::app::demo_hooks::apply_frvp_demo(o.runtime, o.surfaces)
     };
     assert!(
@@ -173,7 +173,7 @@ fn demo_case(case: &str, env: Env) {
                 app.active_tab_mut().canvas.fold(false, true);
             }
             {
-                let o = crate::app::owners_desk::OwnersDesk::owners(&mut app);
+                let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
                 crate::app::demo_hooks::apply_drawing_demo(o.runtime, o.surfaces)
             };
             assert!(!app.surfaces.drawing_chrome.demos().gallery_requested());
@@ -221,7 +221,7 @@ fn demo_case(case: &str, env: Env) {
                     "horizontal-line"
                 );
                 {
-                    let o = crate::app::owners_desk::OwnersDesk::owners(&mut app);
+                    let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
                     crate::app::demo_hooks::apply_frvp_demo(o.runtime, o.surfaces)
                 };
                 assert!(
@@ -264,14 +264,14 @@ fn demo_case(case: &str, env: Env) {
             }
             let before = app.active_tab().flow_pane.drawings.items().len();
             {
-                let o = crate::app::owners_desk::OwnersDesk::owners(&mut app);
+                let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
                 crate::app::demo_hooks::apply_drawing_demo(o.runtime, o.surfaces)
             };
             assert_eq!(app.active_tab().flow_pane.drawings.items().len(), before);
         }
         "draft" | "draft-zero" => {
             {
-                let o = crate::app::owners_desk::OwnersDesk::owners(&mut app);
+                let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
                 crate::app::demo_hooks::apply_drawing_draft(o.runtime, o.surfaces)
             };
             assert!(
@@ -294,7 +294,7 @@ fn demo_case(case: &str, env: Env) {
                     .unwrap(),
             ));
             {
-                let o = crate::app::owners_desk::OwnersDesk::owners(&mut app);
+                let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
                 crate::app::demo_hooks::apply_drawing_draft(o.runtime, o.surfaces)
             };
             assert!(
@@ -327,7 +327,7 @@ fn demo_case(case: &str, env: Env) {
         }
         "profile" | "compare" | "compare-wait" => {
             {
-                let o = crate::app::owners_desk::OwnersDesk::owners(&mut app);
+                let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
                 crate::app::demo_hooks::apply_frvp_demo(o.runtime, o.surfaces)
             };
             if case == "compare-wait" {
@@ -369,7 +369,7 @@ fn demo_case(case: &str, env: Env) {
         }
         "avwap" => {
             {
-                let o = crate::app::owners_desk::OwnersDesk::owners(&mut app);
+                let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
                 crate::app::demo_hooks::apply_avwap_demo(o.runtime, o.surfaces)
             };
             assert!(!app.surfaces.drawing_chrome.demos().avwap_requested());
@@ -412,7 +412,7 @@ fn demo_case(case: &str, env: Env) {
                 "recut is read independently"
             );
             {
-                let o = crate::app::owners_desk::OwnersDesk::owners(&mut app);
+                let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
                 crate::app::demo_hooks::apply_drawing_demo(o.runtime, o.surfaces)
             };
             assert_eq!(
@@ -437,7 +437,7 @@ fn demo_case(case: &str, env: Env) {
             }
             assert!(app.active_tab().time_pane().unwrap().slots() >= 12);
             {
-                let o = crate::app::owners_desk::OwnersDesk::owners(&mut app);
+                let o = crate::app::GatewayPort::workspace_calls(&mut app).bound();
                 crate::app::demo_hooks::apply_frvp_demo(o.runtime, o.surfaces)
             };
             assert!(

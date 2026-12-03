@@ -25,6 +25,7 @@ pub(crate) struct WorkspaceCalls<'a> {
     pub(super) surfaces: &'a mut crate::surfaces::Surfaces,
     pub(super) health: &'a mut super::health::HealthCounters,
     pub(super) drawings: &'a mut super::drawing_controller::DrawingController,
+    pub(super) audio: &'a mut super::replay_and_history::AlertState,
 }
 
 /// The window's write lend, over the workspace it shows: each family that
@@ -39,6 +40,20 @@ impl quantick_control_handlers::lend::WorkspaceLender for super::ControlWindow {
 }
 
 impl<'a> WorkspaceCalls<'a> {
+    /// The same owners with the runtime bound to this window's view, as the
+    /// launch phase and the harness hooks take them.
+    pub(super) fn bound(mut self) -> Self {
+        self.runtime = self.runtime.bound_mut(&self.presentation.binding);
+        self
+    }
+    pub(super) fn into_wiring(self) -> super::indicator_wiring::IndicatorWiring<'a> {
+        super::indicator_wiring::IndicatorWiring {
+            runtime: self.runtime,
+            surfaces: self.surfaces,
+            #[cfg(any(feature = "scenario-harness", test))]
+            harness: &mut self.chrome.harness,
+        }
+    }
     /// The bank of saved drawing defaults and named presets.
     pub(crate) fn drawing_presets(self) -> &'a mut crate::drawings::presets::PresetStore {
         &mut self.drawings.presets
