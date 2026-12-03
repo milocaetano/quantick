@@ -65,10 +65,6 @@ impl<'a> WorkspaceCalls<'a> {
         let reach = &mut runtime.history.history_reach;
         super::control_host::TabsMut::new(&mut runtime.tabs, self.config, reach)
     }
-    /// The tool rail's state, which owns the rail magnet.
-    pub(crate) fn tool_rail(self) -> &'a mut quantick_ui_model::tool_rail::State {
-        &mut self.surfaces.toolrail.model_state
-    }
     pub(crate) fn layout(&mut self) -> LayoutAdapter<'_> {
         let runtime = self.runtime.bound_mut(&self.presentation.binding);
         layout_adapter!(runtime, self.surfaces)
@@ -249,5 +245,11 @@ impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
     }
     fn maintain_workspaces(&mut self) {
         self.maintain();
+    }
+}
+
+impl quantick_control_handlers::drawing_magnet::RailMagnetPort for WorkspaceCalls<'_> {
+    fn switch_rail_magnet(&mut self, on: bool) -> bool {
+        self.surfaces.toolrail.model_state.switch_rail_magnet(on)
     }
 }
