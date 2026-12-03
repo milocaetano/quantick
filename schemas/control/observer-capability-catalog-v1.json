@@ -6711,6 +6711,43 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules the next session date starts with when they were changed, and for SIM, DEMO and REAL the day's result in points, the loss the daily limit counts, the budget left, the size an entry may leave now, the pause left, and whether entries are locked and why. Changes nothing.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "observe",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "trade.lock.read",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "trade-lock-read-input-v1.schema.json"
+      },
+      "module": "trade",
+      "output_schema": {
+        "$ref": "trade-lock-read-result-v1.schema.json"
+      },
+      "persistence": "none",
+      "preconditions": [],
+      "read_only": true,
+      "required_permissions": [
+        "observe",
+        "observe.paper"
+      ],
+      "reversible": false,
+      "revision_policy": "forbidden",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "title": "Read the trading lock",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Replaces the stop and target riding a working order, which arm the moment it fills. Both legs are replaced wholesale: an absent leg is a cleared leg, exactly as dragging one off the chart clears it. The levels are judged against the order's own resting price, not the market.",
       "destructive": false,
       "dry_run_supported": false,
