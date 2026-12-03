@@ -34,7 +34,7 @@ impl AlertStore {
     pub fn save(&self, document: &AlertDocument) -> Result<(), AlertError> {
         AlertBook::default().restore(document.clone(), 0)?;
         let text = toml::to_string(document).map_err(|error| failure("document", error))?;
-        crate::bundle::write_atomically(&self.path, &text)
+        crate::atomic_write::atomic_write(&self.path, text)
             .map_err(|error| failure("storage", error))
     }
 }

@@ -207,20 +207,8 @@ pub fn write(path: &Path, bundle: &Bundle) -> Result<(), String> {
     }
     let text = toml::to_string_pretty(bundle)
         .map_err(|error| format!("could not write the workspace: {error}"))?;
-    write_atomically(path, &text).map_err(|error| format!("could not save the workspace: {error}"))
-}
-
-/// Temp sibling + rename, so a crash mid-write never leaves a half file.
-pub(crate) fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
-    quantick_workspace::write_refusal::guard_write(path).map_err(std::io::Error::other)?;
-    let temp = path.with_extension("tmp");
-    match std::fs::write(&temp, text).and_then(|()| std::fs::rename(&temp, path)) {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            let _ = std::fs::remove_file(&temp);
-            Err(error)
-        }
-    }
+    crate::atomic_write::atomic_write(path, text)
+        .map_err(|error| format!("could not save the workspace: {error}"))
 }
 
 /// The recent entries whose file is still there, newest first. The stored

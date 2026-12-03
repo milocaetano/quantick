@@ -157,15 +157,8 @@ pub fn save(path: &std::path::Path, added: &AddedSymbols) -> Result<(), String> 
         feeds: added.feeds.clone(),
     };
     let body = toml::to_string_pretty(&file).map_err(|error| error.to_string())?;
-    // Temp sibling + rename, so a crash never leaves a half file.
-    let temp = path.with_extension("toml.tmp");
-    let text = format!("{HEADER}\n{body}");
-    std::fs::write(&temp, text)
-        .and_then(|()| std::fs::rename(&temp, path))
-        .map_err(|error| {
-            let _ = std::fs::remove_file(&temp);
-            error.to_string()
-        })
+    crate::atomic_write::atomic_write(path, format!("{HEADER}\n{body}"))
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
