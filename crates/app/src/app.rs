@@ -278,11 +278,11 @@ impl QuantickApp {
     }
 
     /// The pane the chrome speaks for: the active tab's focused pane (§11).
+    #[cfg(test)]
     pub(super) fn focused_pane(&self) -> &ChartPane {
         self.active_tab().focused_pane()
     }
 
-    /// See [`Self::focused_pane`].
     pub(super) fn focused_pane_mut(&mut self) -> &mut ChartPane {
         self.active_tab_mut().focused_pane_mut()
     }
