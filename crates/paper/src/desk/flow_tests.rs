@@ -669,6 +669,70 @@ fn the_entry_line_births_legs_and_a_legs_line_reprices_it() {
     assert_eq!(position(&account).stop_loss, Some(Decimal::from(95)));
 }
 
+/// egui reports the last stretch of a pull only with its release, so a quick
+/// flick has no held frame at all: the leg still lands where it was let go.
+#[test]
+fn a_pull_reported_only_with_its_release_still_moves_the_leg() {
+    let dir = ScratchDir::new("flow-flick");
+    let mut account = marked_account(&dir);
+    let mut desk = Desk::default();
+    long_at_100(&desk, &mut account);
+    drag(&mut desk, &mut account, 200.0, 150.0);
+
+    assert!(drive(
+        &mut desk,
+        &mut account,
+        &frame(at(150.0), false, true)
+    ));
+    assert!(drive(
+        &mut desk,
+        &mut account,
+        &held(at(100.0), false, true)
+    ));
+    assert_eq!(
+        account.venue().position().expect("long").take_profit,
+        Some(Decimal::from(110)),
+        "the take profit moves to where the flick let go"
+    );
+    assert_eq!(
+        desk.gesture.drag,
+        PaperDrag::None,
+        "nothing stays in the hand"
+    );
+}
+
+/// A press and its release in one frame are a click on the line, and the
+/// line is never left in the hand with the button up: the next press grabs
+/// afresh instead of carrying the stale line.
+#[test]
+fn a_press_and_release_in_one_frame_leave_no_line_in_the_hand() {
+    let dir = ScratchDir::new("flow-one-frame-click");
+    let mut account = marked_account(&dir);
+    let mut desk = Desk::default();
+    long_at_100(&desk, &mut account);
+    drag(&mut desk, &mut account, 200.0, 150.0);
+
+    let click = ChartFrame {
+        primary_released: true,
+        ..frame(at(150.0), false, true)
+    };
+    assert!(drive(&mut desk, &mut account, &click));
+    assert_eq!(
+        desk.gesture.drag,
+        PaperDrag::None,
+        "the click let go of the line"
+    );
+    assert!(
+        !drive(&mut desk, &mut account, &held(at(150.0), false, false)),
+        "an idle frame after the click leaves the chart free"
+    );
+    assert_eq!(
+        account.venue().position().expect("long").take_profit,
+        Some(Decimal::from(105)),
+        "a click never moves the leg"
+    );
+}
+
 /// A fully bracketed entry line holds the gesture but moves nothing, and a
 /// press away from every line is the chart's.
 #[test]

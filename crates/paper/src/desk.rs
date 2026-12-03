@@ -521,33 +521,42 @@ impl Desk {
             self.gesture.drag = target;
             self.gesture.drag_price = Some(axis.price_at(pointer.y));
             self.gesture.press_y = Some(pointer.y);
-            return InputOutcome::claimed(None);
+            // A quick click brings its release in the press's own frame: it
+            // lets go here, or the line would stay in the hand with the
+            // button up and the next drag would carry it instead of grabbing.
+            let command = frame.primary_released.then(|| self.release(account));
+            return InputOutcome::claimed(command.flatten());
+        }
+        if idle {
+            return InputOutcome {
+                owned: false,
+                command: None,
+            };
         }
 
-        // Follow the pointer while dragging. A press that started on the
-        // entry line commits to one bracket leg on its first real pull:
-        // towards the profit side it creates the take profit, towards the
-        // losing side the stop — and a side whose leg already exists stays
-        // blocked (that leg's own line is its handle).
-        if frame.primary_down && !idle {
-            if let (Some(pointer), Some(axis)) = (frame.pointer, axis) {
-                self.follow(account, pointer, frame.chart, axis);
-            }
+        // Follow the pointer while dragging, and on the release frame too:
+        // egui reports the movement since the last frame only with the
+        // release, so a quick flick's whole pull arrives there. A press that
+        // started on the entry line commits to one bracket leg on its first
+        // real pull: towards the profit side it creates the take profit,
+        // towards the losing side the stop — and a side whose leg already
+        // exists stays blocked (that leg's own line is its handle).
+        if (frame.primary_down || frame.primary_released)
+            && let (Some(pointer), Some(axis)) = (frame.pointer, axis)
+        {
+            self.follow(account, pointer, frame.chart, axis);
+        }
+        if frame.primary_down {
             return InputOutcome::claimed(None);
         }
 
         // Drop: submit the new price; the simulator answers (a rejection
         // snaps the line back and the toast explains why). Creating a leg
         // and repricing it are the same command — the bracket is replaced
-        // wholesale either way.
-        if frame.primary_released && !idle {
-            return InputOutcome::claimed(self.release(account));
-        }
-
-        InputOutcome {
-            owned: self.gesture.drag != PaperDrag::None,
-            command: None,
-        }
+        // wholesale either way. A line is never held with the button up:
+        // a release this frame never saw (the window lost the pointer, the
+        // pane skipped a frame) drops it at the last price it was carried to.
+        InputOutcome::claimed(self.release(account))
     }
 
     /// Carry the line in the hand to the pointer, held inside the chart,
