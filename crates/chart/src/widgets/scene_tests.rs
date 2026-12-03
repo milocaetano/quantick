@@ -1,9 +1,10 @@
 use quantick_appearance::Token;
+use quantick_appearance::scene::{Ink, ScenePrim};
 use rust_decimal::Decimal;
 
 use super::big_trades::{BIG_TRADES_EMPTY, NotionalUnit, big_trades_view};
 use super::depth::{DEPTH_EMPTY, depth_rows_per_side, depth_view};
-use super::scene::{ROW_PX, ScenePrim, WidgetScene};
+use super::scene::{ROW_PX, WidgetScene};
 use super::{big_trades_tests, depth_tests};
 
 const SIZE: (f32, f32) = (400.0, 300.0);
@@ -22,6 +23,7 @@ fn assert_inside(scene: &WidgetScene) {
             ScenePrim::Text(run) => vec![run.at],
             ScenePrim::Line(points, _) => points.clone(),
             ScenePrim::Circle(centre, ..) => vec![*centre],
+            other => panic!("a widget paints no {other:?}"),
         };
         for [x, y] in points {
             assert!((0.0..=SIZE.0).contains(&x), "{prim:?} leaves the body");
@@ -46,7 +48,7 @@ fn depth_paints_every_row_with_the_last_price_banded() {
         "{texts:?}"
     );
     let accent = scene.prims.iter().filter(
-        |prim| matches!(prim, ScenePrim::Rect(rect, Token::Accent, _) if rect[2] == SIZE.0),
+        |prim| matches!(prim, ScenePrim::Rect(rect, _, Ink::Token(Token::Accent, _)) if rect[2] == SIZE.0),
     );
     assert_eq!(accent.count(), 1, "one banded last-price row");
     assert_inside(&scene);

@@ -1,9 +1,11 @@
 //! A widget pane's paint list: what a view-model lays itself out as, in
-//! pixels from the pane body's top-left corner. The app maps each item to
-//! one shape and decides nothing; the read capability returns the same
-//! list's text, so the screen and the read cannot disagree.
+//! pixels from the pane body's top-left corner, as the shared scene's prims.
+//! The app's scene painter maps each item to one shape and decides nothing;
+//! the read capability returns the same list's text, so the screen and the
+//! read cannot disagree.
 
-use quantick_appearance::Token;
+use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextRun};
+use quantick_appearance::{FontRole, Token};
 
 use super::WidgetCell;
 
@@ -16,13 +18,8 @@ pub const INSET_PX: f32 = 6.0;
 /// Opacity of a highlight band behind a row.
 pub const BAND_OPACITY: f32 = 0.18;
 
-/// Where a text item's anchor sits on the text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Align {
-    Left,
-    Centre,
-    Right,
-}
+/// Width of a sparkline.
+const LINE_PX: f32 = 1.25;
 
 /// How large a text item is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,28 +42,6 @@ impl TextSize {
             Self::Large => 18.0,
         }
     }
-}
-
-/// One run of text, vertically centred on `at`'s `y`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct TextRun {
-    pub at: [f32; 2],
-    pub text: String,
-    pub token: Token,
-    pub align: Align,
-    pub size: TextSize,
-}
-
-/// One thing to paint.
-#[derive(Debug, Clone, PartialEq)]
-pub enum ScenePrim {
-    /// A filled `[x, y, width, height]` rectangle at an opacity.
-    Rect([f32; 4], Token, f32),
-    Text(TextRun),
-    /// A polyline through its points.
-    Line(Vec<[f32; 2]>, Token),
-    /// A filled circle: centre and radius.
-    Circle([f32; 2], f32, Token),
 }
 
 /// A pane body as painted.
@@ -114,9 +89,10 @@ impl WidgetScene {
         let run = TextRun {
             at,
             text,
-            token,
+            ink: token.into(),
             align,
-            size,
+            font: FontRole::Monospace,
+            size: size.points(),
         };
         self.prims.push(ScenePrim::Text(run));
     }
@@ -128,7 +104,8 @@ impl WidgetScene {
     /// A filled rectangle; nothing when it has no area.
     pub fn rect(&mut self, rect: [f32; 4], token: Token, opacity: f32) {
         if rect[2] > 0.0 && rect[3] > 0.0 {
-            self.prims.push(ScenePrim::Rect(rect, token, opacity));
+            let fill = Ink::Token(token, opacity);
+            self.prims.push(ScenePrim::Rect(rect, 0.0, fill));
         }
     }
 
@@ -136,7 +113,11 @@ impl WidgetScene {
     pub fn line(&mut self, points: &[[f32; 2]], dy: f32, token: Token) {
         if points.len() > 1 {
             let points = points.iter().map(|[x, y]| [*x, y + dy]).collect();
-            self.prims.push(ScenePrim::Line(points, token));
+            let stroke = Stroke {
+                width: LINE_PX,
+                ink: token.into(),
+            };
+            self.prims.push(ScenePrim::Line(points, stroke));
         }
     }
 

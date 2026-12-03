@@ -1,0 +1,118 @@
+//! A paint list: what a headless builder lays a surface out as, in points from
+//! an origin the painter is handed. The window's one painter maps each prim to
+//! one shape and decides nothing; a builder that places text by its size asks
+//! a [`TextMeasure`] for it.
+//!
+//! Owned here, beside [`Token`] and [`PremultipliedRgba`], so every builder
+//! crate can name it without depending on another builder.
+
+use crate::{FontRole, PremultipliedRgba, Token};
+
+/// A colour as a builder decides it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Ink {
+    /// A theme role the painter resolves, its every channel scaled by the
+    /// opacity in gamma space (`1.0` leaves it as the theme has it).
+    Token(Token, f32),
+    /// Fixed bytes, for a colour the builder resolved itself.
+    Rgba(PremultipliedRgba),
+}
+
+impl From<Token> for Ink {
+    fn from(token: Token) -> Self {
+        Self::Token(token, 1.0)
+    }
+}
+
+impl From<PremultipliedRgba> for Ink {
+    fn from(rgba: PremultipliedRgba) -> Self {
+        Self::Rgba(rgba)
+    }
+}
+
+/// A line's width, in points, and its colour.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stroke {
+    pub width: f32,
+    pub ink: Ink,
+}
+
+/// Where a text item's anchor sits on the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Align {
+    /// The left edge, centred vertically.
+    Left,
+    Centre,
+    Right,
+    /// The top-left corner, for a builder that measured the text.
+    TopLeft,
+}
+
+/// One run of unwrapped text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextRun {
+    pub at: [f32; 2],
+    pub text: String,
+    pub ink: Ink,
+    pub align: Align,
+    /// The theme's font for this role, at `size` reference points.
+    pub font: FontRole,
+    pub size: f32,
+}
+
+/// Triangles with a colour at every vertex.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Mesh {
+    pub vertices: Vec<([f32; 2], PremultipliedRgba)>,
+    /// Three per triangle, into `vertices`.
+    pub indices: Vec<u32>,
+}
+
+impl Mesh {
+    /// A `[left, top, right, bottom]` box shaded across from `left` to
+    /// `right`; nothing when it has no area.
+    pub fn gradient_rect(
+        &mut self,
+        [x0, y0, x1, y1]: [f32; 4],
+        left: PremultipliedRgba,
+        right: PremultipliedRgba,
+    ) {
+        if !(x0 < x1 && y0 < y1) {
+            return;
+        }
+        let base = u32::try_from(self.vertices.len()).unwrap_or(u32::MAX);
+        let corners = [([x0, y0], left), ([x1, y0], right)];
+        let lower = [([x1, y1], right), ([x0, y1], left)];
+        self.vertices.extend(corners.into_iter().chain(lower));
+        let quad = [0, 1, 2, 0, 2, 3].map(|corner| base + corner);
+        self.indices.extend_from_slice(&quad);
+    }
+}
+
+/// One thing to paint.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ScenePrim {
+    /// A filled `[x, y, width, height]` rectangle, its corners rounded by
+    /// the radius.
+    Rect([f32; 4], f32, Ink),
+    /// The outline of a rectangle given as for [`ScenePrim::Rect`].
+    RectStroke([f32; 4], f32, Stroke),
+    Text(TextRun),
+    /// A polyline through its points.
+    Line(Vec<[f32; 2]>, Stroke),
+    /// One straight segment.
+    Segment([[f32; 2]; 2], Stroke),
+    /// A filled circle: centre and radius.
+    Circle([f32; 2], f32, Ink),
+    /// A circle's outline: centre and radius.
+    Ring([f32; 2], f32, Stroke),
+    Mesh(Mesh),
+}
+
+/// Text as the window's fonts lay it out: the port a builder measures through,
+/// so it can place text by size without holding a font.
+pub trait TextMeasure {
+    /// `text`'s unwrapped `[width, height]` in the theme's `font` at `size`
+    /// reference points.
+    fn measure(&self, text: &str, font: FontRole, size: f32) -> [f32; 2];
+}
