@@ -290,6 +290,10 @@ fn whole_day_and_tag_calls_open_one_origin_and_refuse_empty_or_invalid_scopes() 
         assert_eq!(result["action"], action);
         assert_eq!(result["origin"], origin);
         assert_eq!(
+            result["skipped_rows"], "1",
+            "successful {origin} report discloses the full scan"
+        );
+        assert_eq!(
             result["session"],
             Value::Null,
             "no one session is the scope"
@@ -319,6 +323,14 @@ fn whole_day_and_tag_calls_open_one_origin_and_refuse_empty_or_invalid_scopes() 
         (
             json!({"action":"tag", "origin":"broker", "tag":"fade"}),
             Some("session_unreadable"),
+        ),
+        (
+            json!({"action":"whole_day", "origin":"simulator", "day":"2026-11-19"}),
+            Some("no_trades_in_scope"),
+        ),
+        (
+            json!({"action":"tag", "origin":"simulator", "tag":"fade"}),
+            Some("no_trades_in_scope"),
         ),
         (
             json!({"action":"tag", "origin":"simulator", "tag":"two words"}),

@@ -528,21 +528,38 @@ fn a_missing_journal_is_empty_and_an_unreadable_root_is_reported() {
     let scratch = ScratchDir::new("journal-io-failure");
     let dir = scratch.join("paper");
     let chosen = ["BTCUSDT".to_owned()].into();
-    let request = ReportRequest::Tag {
-        origin: ReportOrigin::Broker,
-        tag: "absent".to_owned(),
+    let requests = |origin| {
+        [
+            ReportRequest::Tag {
+                origin,
+                tag: "absent".to_owned(),
+            },
+            ReportRequest::Day {
+                origin,
+                day: CivilDate::from_ymd(2026, 11, 19),
+            },
+        ]
     };
-    let refusal = || {
-        prepare(&dir, request.clone(), TzOffset::new(0))
-            .err()
-            .unwrap()
-    };
-    assert_eq!(refusal().code(), "no_trades_in_scope");
+    let refusal = |request: ReportRequest| prepare(&dir, request, TzOffset::new(0)).err().unwrap();
     assert_eq!(
         journals::load_symbols(&dir, &chosen, "").0.unreadable_files,
         0
     );
+    for request in requests(ReportOrigin::Simulator) {
+        assert_eq!(
+            refusal(request.clone()).code(),
+            "no_trades_in_scope",
+            "{request:?}"
+        );
+    }
     scratch.write("paper", "a file where the journal directory should be");
+    for request in requests(ReportOrigin::Broker) {
+        assert_eq!(
+            refusal(request.clone()).code(),
+            "no_trades_in_scope",
+            "the simulator root cannot block {request:?}"
+        );
+    }
     let torn = history::write_header("BTCUSDT", SessionSource::Live) + "torn row\n";
     scratch.write("real-trades/BTCUSDT/session.csv", &torn);
     let direct_errors = load_history(&dir, Some("BTCUSDT"), &[]).unreadable_files;
@@ -553,14 +570,22 @@ fn a_missing_journal_is_empty_and_an_unreadable_root_is_reported() {
         1 + direct_errors,
         "count the failed listing as well as any direct read failure"
     );
-    let error = refusal();
-    assert_eq!(error.code(), "session_unreadable");
-    assert!(
-        error
-            .to_string()
-            .contains("1 journal path(s) unreadable, 1 row(s) skipped"),
-        "{error}"
-    );
+    for (origin, evidence) in [
+        (
+            ReportOrigin::Simulator,
+            "1 journal path(s) unreadable, 0 row(s) skipped",
+        ),
+        (
+            ReportOrigin::Broker,
+            "0 journal path(s) unreadable, 1 row(s) skipped",
+        ),
+    ] {
+        for request in requests(origin) {
+            let error = refusal(request.clone());
+            assert_eq!(error.code(), "session_unreadable", "{request:?}");
+            assert!(error.to_string().contains(evidence), "{request:?}: {error}");
+        }
+    }
 }
 
 #[test]

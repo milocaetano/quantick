@@ -33,7 +33,7 @@ pub fn load(dir: &Path, symbol: Option<&str>, exclude: &[PathBuf]) -> LoadedHist
     )
 }
 
-fn combine(mut history: LoadedHistory, broker: LoadedHistory) -> LoadedHistory {
+pub(super) fn combine(mut history: LoadedHistory, broker: LoadedHistory) -> LoadedHistory {
     history.files += broker.files;
     history.unreadable_files += broker.unreadable_files;
     history.problem_rows += broker.problem_rows;
@@ -117,7 +117,7 @@ impl JournalFolders {
         }
     }
 
-    fn resolve(&mut self, name: &str, direct: bool) -> Option<String> {
+    fn resolve(&self, name: &str, direct: bool, fallback: &mut Vec<PathBuf>) -> Option<String> {
         let path = self.root.join(name);
         if let Some(candidates) = self.by_case.get(&name.to_ascii_lowercase()) {
             if let Some(exact) = candidates.iter().find(|&candidate| candidate == name) {
@@ -134,10 +134,15 @@ impl JournalFolders {
         if (!direct && self.unreadable == 0) || !path.is_dir() {
             return None;
         }
-        if let Some(found) = self.paths.iter().find(|found| same_folder(&path, found)) {
+        if let Some(found) = self
+            .paths
+            .iter()
+            .chain(fallback.iter())
+            .find(|found| same_folder(&path, found))
+        {
             return found.file_name()?.to_str().map(str::to_owned);
         }
-        self.paths.push(path);
+        fallback.push(path);
         Some(name.to_owned())
     }
 
@@ -160,6 +165,7 @@ fn choose_folders(
     let mut picker = SymbolChoices::default();
     let mut labels = BTreeMap::new();
     let mut selected: [BTreeSet<PathBuf>; 2] = Default::default();
+    let mut fallback: [Vec<PathBuf>; 2] = Default::default();
     let chart = sanitize_symbol(chart);
     for name in available
         .iter()
@@ -171,9 +177,8 @@ fn choose_folders(
         }
         let chosen = requested.contains(name);
         let direct = chosen || name == &chart;
-        let folders = journals
-            .each_mut()
-            .map(|journal| journal.resolve(name, direct));
+        let folders =
+            std::array::from_fn::<_, 2, _>(|i| journals[i].resolve(name, direct, &mut fallback[i]));
         if chosen {
             for (i, folder) in folders.iter().enumerate() {
                 selected[i].insert(journals[i].root.join(folder.as_ref().unwrap_or(name)));
@@ -255,9 +260,21 @@ pub fn load_symbols(
     symbols: &BTreeSet<String>,
     chart: &str,
 ) -> (LoadedHistory, SymbolChoices) {
-    let (picker, journals) = selection(dir, symbols, chart);
-    let [sim, broker] = journals.map(|journal| journal.read(!symbols.is_empty()));
+    let (picker, [sim, broker]) = read_symbols(dir, symbols, chart);
     (combine(sim, broker), picker)
+}
+
+/// Keep each origin's scan evidence available until the caller combines the histories.
+pub(super) fn read_symbols(
+    dir: &Path,
+    symbols: &BTreeSet<String>,
+    chart: &str,
+) -> (SymbolChoices, [LoadedHistory; 2]) {
+    let (picker, journals) = selection(dir, symbols, chart);
+    (
+        picker,
+        journals.map(|journal| journal.read(!symbols.is_empty())),
+    )
 }
 
 #[cfg(test)]
@@ -269,13 +286,26 @@ mod tests {
     fn a_failed_listing_still_reads_reachable_aliases_once_and_reports_the_failure() {
         let scratch = ScratchDir::new("report-folder-fallback");
         let dir = scratch.write("paper", "unlistable root");
-        let mut journals = [dir.clone(), broker_dir(&dir)].map(JournalFolders::discover);
+        let discover = || [dir.clone(), broker_dir(&dir)].map(JournalFolders::discover);
+        let mut journals = discover();
+        let all = ["BTCUSDT", "ETHUSDT", ""].map(|chart| (chart, discover()));
         // Make the child reachable without relying on the test runner's ACL privileges.
         std::fs::remove_file(&dir).unwrap();
-        scratch.write(
-            "paper/BTCUSDT/session.csv",
-            &quantick_sim::history::write_header("BTCUSDT", SessionSource::Live),
-        );
+        for (symbol, pnl) in [("BTCUSDT", 7), ("ETHUSDT", 3)] {
+            let journal = quantick_sim::history::write_header(symbol, SessionSource::Live)
+                + &quantick_sim::history::write_trade(&crate::report::tests::trade_at(1000, pnl));
+            scratch.write(format!("paper/{symbol}/session.csv"), &journal);
+        }
+        for (chart, mut journals) in all {
+            choose_folders(&mut journals, &BTreeSet::new(), chart);
+            let [sim, broker] = journals.map(|journal| journal.read(false));
+            let all = combine(sim, broker);
+            assert_eq!(
+                (all.rows.len(), all.files, all.unreadable_files),
+                (0, 0, 1),
+                "All with chart {chart:?}"
+            );
+        }
         #[cfg(unix)]
         if !dir.join("btcusdt").is_dir() {
             std::os::unix::fs::symlink("BTCUSDT", dir.join("btcusdt")).unwrap();
@@ -284,7 +314,10 @@ mod tests {
         let picker = choose_folders(&mut journals, &requested, "");
         let [sim, _] = journals;
         let history = sim.read(true);
-        assert_eq!((history.files, history.unreadable_files), (1, 1));
+        assert_eq!(
+            (history.rows.len(), history.files, history.unreadable_files),
+            (1, 1, 1)
+        );
         assert_eq!(picker.names, ["BTCUSDT"]);
         if dir.join("btcusdt").is_dir() {
             assert_eq!(picker.resolve("btcusdt"), "BTCUSDT");

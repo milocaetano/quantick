@@ -188,7 +188,12 @@ pub fn prepare(
         }
         ReportRequest::Day { .. } => {}
     }
-    let (history, symbols) = journals::load_symbols(dir, &Default::default(), "");
+    let (symbols, [sim, broker]) = journals::read_symbols(dir, &Default::default(), "");
+    let scope_warning = match request.origin() {
+        ReportOrigin::Simulator => sim.scan_warning(),
+        ReportOrigin::Broker => broker.scan_warning(),
+    };
+    let history = journals::combine(sim, broker);
     if let ReportRequest::Session { session, day } = &request {
         if !history.sessions.contains_key(session) {
             return Err(SessionEditError::Unreadable(
@@ -213,7 +218,7 @@ pub fn prepare(
     }
     let title = request.title(&history, tz);
     if trades == 0 && !matches!(request, ReportRequest::Session { .. }) {
-        return Err(match history.scan_warning() {
+        return Err(match scope_warning {
             Some(warning) => SessionEditError::IncompleteScan(warning),
             None => SessionEditError::EmptyScope(title),
         });

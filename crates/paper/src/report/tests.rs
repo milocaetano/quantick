@@ -13,7 +13,7 @@ use super::*;
 mod broker;
 
 /// A closed trade that netted `pnl` points, closing at `closed_ms`.
-fn trade_at(closed_ms: i64, pnl: i64) -> ClosedTrade {
+pub(super) fn trade_at(closed_ms: i64, pnl: i64) -> ClosedTrade {
     ClosedTrade {
         side: Side::Buy,
         quantity: Decimal::ONE,
