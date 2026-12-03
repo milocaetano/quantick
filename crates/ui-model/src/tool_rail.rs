@@ -51,6 +51,13 @@ impl Tool {
             .is_some_and(|armed| !(armed.freehand() && selected.freehand()))
     }
 
+    /// Whether a selected `selected` object's bar offers its tool again: a
+    /// stroke or a note does, unless that tool is this armed one already.
+    #[must_use]
+    pub fn offers_draw_again(self, selected: DrawingTool) -> bool {
+        (selected.freehand() || selected.holds_text()) && self != Self::Drawing(selected)
+    }
+
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {

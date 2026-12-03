@@ -84,16 +84,13 @@ pub(crate) fn draw(
     if dismissed {
         return ask;
     }
-    // An armed tool means the trader is drawing, not editing. The bar is
-    // opaque to the pointer, so leaving it up would let it eat the click that
-    // places the next object. The pencil is the exception: its bar opens
-    // clear of the stroke and a press elsewhere dismisses it.
+    // An armed tool means the trader is drawing, not editing: the opaque bar
+    // would eat the click that places the next object. A stroke's bar under
+    // the pencil stays, clear of the stroke ([`Tool::clears_context_bar`]).
     // The manager (or an open Alerts surface) owns the pointer until it closes;
     // the bar keeps its parked position.
-    if env.armed_tool.clears_context_bar(selected.drawing.tool)
-        || chrome.manager_open()
-        || chrome.surface_over
-    {
+    let clears = env.armed_tool.clears_context_bar(selected.drawing.tool);
+    if clears || chrome.manager_open() || chrome.surface_over {
         return ask;
     }
     // Suppressed means suppressed: nothing below this line runs, so the bar
@@ -141,12 +138,11 @@ pub(crate) fn draw(
         confirming_delete: chrome.shared.delete_confirm && locked,
         tool_name: tool.name(),
         position: quantick_drawings::position_edit::position_face(drawing),
-        // Already in hand, the tool would arm to no effect.
-        draw_again: ((tool.freehand() || tool.holds_text())
-            && env.armed_tool != crate::toolrail::Tool::Drawing(tool))
-        .then(|| drawings::context_bar::DrawAgain {
-            glyph: tool.icon(),
-            hover: tool.hover_text(),
+        draw_again: env.armed_tool.offers_draw_again(tool).then(|| {
+            drawings::context_bar::DrawAgain {
+                glyph: tool.icon(),
+                hover: tool.hover_text(),
+            }
         }),
     };
     let size = drawings::context_bar::bar_size(&drawings::context_bar::slots(
