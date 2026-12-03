@@ -11,6 +11,8 @@ mod effects;
 mod inline;
 #[path = "drawing_chrome/inspector.rs"]
 pub mod inspector;
+#[path = "drawing_chrome/paste_chord.rs"]
+mod paste_chord;
 #[path = "drawing_chrome/position.rs"]
 mod position;
 #[path = "drawing_chrome/presets.rs"]
@@ -24,6 +26,7 @@ mod types;
 pub use actions::{ActionInput, apply as apply_actions};
 pub use effects::{DrawingChromeAsk, SelectionToggles};
 pub use inline::InlineEditor;
+pub use paste_chord::{PasteChord, PasteSignals};
 pub use position::ask_position_default;
 pub use presets::{PresetWrite, RecordingPresetHost};
 pub use types::{DrawingEdit, InspectorActions, InspectorTab, SavedDefault};

@@ -16,10 +16,12 @@ pub(crate) use response::resolve_drawing_response;
 use crate::toolrail::ToolRailExt as _;
 pub(crate) struct DrawingController {
     pub(crate) presets: drawings::presets::PresetStore,
+    paste_chord: quantick_ui_model::drawing_chrome::PasteChord,
 }
 pub(crate) struct DrawingControllerAccess<'a> {
     chrome: &'a mut DrawingChromeSurface,
     presets: &'a mut drawings::presets::PresetStore,
+    paste_chord: &'a mut quantick_ui_model::drawing_chrome::PasteChord,
 }
 impl DrawingController {
     pub(crate) fn with<'a>(
@@ -29,11 +31,13 @@ impl DrawingController {
         DrawingControllerAccess {
             chrome,
             presets: &mut self.presets,
+            paste_chord: &mut self.paste_chord,
         }
     }
     pub(crate) fn new() -> Self {
         Self {
             presets: drawings::presets::PresetStore::load_from(drawings::presets::default_path()),
+            paste_chord: Default::default(),
         }
     }
 }
