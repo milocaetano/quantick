@@ -38,7 +38,7 @@ pub struct Stroke {
 }
 
 /// Where a text item's anchor sits on the text. Every variant but
-/// [`Align::TopLeft`] centres the text vertically on the anchor.
+/// the corners centres the text vertically on the anchor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
     Left,
@@ -46,6 +46,10 @@ pub enum Align {
     Right,
     /// The top-left corner, for a builder that measured the text.
     TopLeft,
+    /// The top-right corner.
+    RightTop,
+    /// The bottom-right corner.
+    RightBottom,
 }
 
 /// One run of unwrapped text.

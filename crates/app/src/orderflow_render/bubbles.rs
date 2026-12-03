@@ -26,7 +26,7 @@ use quantick_orderflow::{
     AggressionPrimitive, BubbleRenderMode, BubbleStyle, ConsumptionMark, INV_PHI,
     bubble_halo_padding, bubble_impact_ring_padding,
 };
-pub(super) use quantick_orderflow::{bubble_radius, side_offset_y};
+pub(super) use quantick_orderflow::bubble_radius;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
@@ -641,10 +641,11 @@ pub(crate) fn draw_aggression_bubbles(painter: &egui::Painter, context: &RenderC
     };
 
     if factual_tape {
-        super::tape_path::draw(
-            &lane_clip,
-            marks().filter(|trade| trade.live).map(center_at),
-        );
+        let centers = marks()
+            .filter(|trade| trade.live)
+            .map(|trade| center_at(trade).into());
+        let path = quantick_chart::flow_scene::lane::tape_path(centers);
+        crate::scene_painter::paint(&lane_clip, egui::Pos2::ZERO, &path, &crate::theme::get(painter.ctx()));
     }
 
     // Consumption trail behind the bubbles, so a bubble's own fill never hides it.

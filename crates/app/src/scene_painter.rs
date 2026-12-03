@@ -7,6 +7,8 @@ use eframe::egui::epaint::{Vertex, WHITE_UV};
 use eframe::egui::{self, Align2, Color32, Painter, Pos2, Rect, Shape, vec2};
 use quantick_appearance::FontRole;
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure};
+use quantick_chart::flow_geometry::FlowRect;
+use quantick_chart::flow_scene::ClippedScene;
 
 use crate::theme::Palette;
 
@@ -30,6 +32,8 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
                     Align::Centre => Align2::CENTER_CENTER,
                     Align::Right => Align2::RIGHT_CENTER,
                     Align::TopLeft => Align2::LEFT_TOP,
+                    Align::RightTop => Align2::RIGHT_TOP,
+                    Align::RightBottom => Align2::RIGHT_BOTTOM,
                 };
                 let font = palette.font_at(run.font, run.size);
                 painter.text(at(run.at), anchor, &run.text, font, color(palette, run.ink));
@@ -61,6 +65,22 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
             }
         }
     }
+}
+
+/// Paint each scene inside its own clip, under the window's theme.
+pub(crate) fn paint_clipped(painter: &Painter, scenes: impl IntoIterator<Item = ClippedScene>) {
+    let palette = crate::theme::get(painter.ctx());
+    for scene in scenes {
+        let clip = painter.with_clip_rect(egui_rect(scene.clip));
+        paint(&clip, Pos2::ZERO, &scene.prims, &palette);
+    }
+}
+
+fn egui_rect(rect: FlowRect) -> Rect {
+    Rect::from_min_max(
+        Pos2::new(rect.left, rect.top),
+        Pos2::new(rect.right, rect.bottom),
+    )
 }
 
 fn color(palette: &Palette, ink: Ink) -> Color32 {

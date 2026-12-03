@@ -1,0 +1,332 @@
+//! The depth layers' scenes: which marks a coverage gap draws, where the
+//! book's current row previews, and what each pane's switch lets through.
+
+use std::sync::Arc;
+
+use quantick_appearance::scene::{ScenePrim, texts};
+use quantick_orderflow::config::theme::OrderflowRenderStyle;
+use quantick_orderflow::projection::GapMarks;
+use quantick_orderflow::{
+    DisplayGrouping, EffectiveGrouping, GapPrimitive, HeatmapCell, HeatmapProjection,
+    LiquidityEventPrimitive, LiquidityEvidence, RestingSide,
+};
+use rust_decimal::Decimal;
+
+use super::ClippedScene;
+use super::heatmap::{FlowFrame, gap_marks, heatmap_background};
+use super::liquidity_events::liquidity_events;
+use crate::flow_geometry::{FlowRect, ProjectedLayout};
+use crate::viewport::Viewport;
+
+fn rect(left: f32, top: f32, right: f32, bottom: f32) -> FlowRect {
+    FlowRect {
+        left,
+        top,
+        right,
+        bottom,
+    }
+}
+
+fn projection() -> HeatmapProjection {
+    HeatmapProjection::empty(
+        true,
+        EffectiveGrouping::resolve(DisplayGrouping::Native, Decimal::ONE, Decimal::from(100)),
+    )
+}
+
+fn frame<'a>(
+    projection: &'a HeatmapProjection,
+    layout: ProjectedLayout<'a>,
+    style: &'a OrderflowRenderStyle,
+    current_book_live: bool,
+) -> FlowFrame<'a> {
+    FlowFrame {
+        projection,
+        layout,
+        style,
+        current_book_live,
+    }
+}
+
+fn meshes(scene: &ClippedScene) -> usize {
+    scene
+        .prims
+        .iter()
+        .filter(|prim| matches!(prim, ScenePrim::Mesh(_)))
+        .count()
+}
+
+fn gap(x0: f64, x1: f64, reason: &str) -> GapPrimitive {
+    GapPrimitive {
+        from_generation: None,
+        to_generation: None,
+        x0,
+        x1,
+        reason: reason.to_owned(),
+        lead_span: None,
+    }
+}
+
+/// Each row is a gap's box against a 400 x 200 chart, and the marks it draws.
+#[test]
+fn a_gap_draws_the_marks_its_position_calls_for() {
+    let chart = rect(0.0, 0.0, 400.0, 200.0);
+    let marks = |fill, left_boundary, right_boundary| GapMarks {
+        fill,
+        left_boundary,
+        right_boundary,
+    };
+    let rows = [
+        // The span older than the capture is its boundary alone.
+        ("leading", rect(0.0, 0.0, 120.0, 200.0), true, marks(false, false, true)),
+        // A chart the bars do not fill starts it at the oldest bar: still one line.
+        ("inset", rect(60.0, 0.0, 120.0, 200.0), true, marks(false, false, true)),
+        // An interior gap is a few pixels wide: without a fill it reads as an empty book.
+        ("interior", rect(180.0, 0.0, 186.0, 200.0), false, marks(true, true, true)),
+        // Nothing captured at all: framing the whole chart says nothing the label does not.
+        ("whole chart", chart, true, marks(false, false, false)),
+    ];
+    for (name, gap_rect, leading, expected) in rows {
+        assert_eq!(gap_marks(gap_rect, chart, leading), expected, "{name}");
+    }
+}
+
+/// One current-book row standing at the live edge, on a pane whose strip
+/// between the last candle and the tape is open: whether the strip filled,
+/// whether anything was painted in the lane, and whether the caption names
+/// the preview.
+fn paint_one_current_row(style: &OrderflowRenderStyle, live: bool) -> (bool, bool, bool) {
+    let chart = rect(0.0, 0.0, 1000.0, 100.0);
+    let mut viewport = Viewport::new();
+    viewport.pan_pixels(-160.0, 60);
+    let layout = ProjectedLayout::new(chart, &viewport, 60, 56, 5, 300.0);
+    let strip = layout.current_book_preview_rect(0.2, 0.3);
+    assert!(strip.is_positive());
+    let mut projection = projection();
+    projection.cells = Arc::new(vec![HeatmapCell {
+        generation: 1,
+        side: RestingSide::Bid,
+        price_bucket: Decimal::from(99),
+        quantity: Decimal::from(5),
+        x0: 1.0,
+        x1: 1.0,
+        y0: 0.2,
+        y1: 0.3,
+        intensity: 0.8,
+        alpha: 0.8,
+        carried: false,
+        time_averaged: false,
+        current_book: true,
+        lead_span: None,
+    }]);
+    projection.current_book = Some(quantick_orderflow::projection::BookSource {
+        update_id: Some(1),
+        event_ms: 1_000,
+    });
+    let scene = heatmap_background(frame(&projection, layout, style, live), None)
+        .expect("a pane draws a layer");
+    let xs = |predicate: &dyn Fn(f32) -> bool| {
+        scene.prims.iter().any(|prim| match prim {
+            ScenePrim::Mesh(mesh) => mesh.vertices.iter().any(|(at, _)| predicate(at[0])),
+            _ => false,
+        })
+    };
+    let divider = layout.lane_left_x().unwrap();
+    let filled = xs(&|x| x >= strip.left - 0.01 && x <= strip.right + 0.01);
+    let claims_lane = xs(&|x| x > divider + 0.01);
+    let caption = texts(&scene.prims).any(|text| text.contains("Current book preview"));
+    (filled, claims_lane, caption)
+}
+
+#[test]
+fn the_strip_previews_a_live_current_book_and_drops_an_expired_one() {
+    for averaging in [false, true] {
+        let mut style = OrderflowRenderStyle {
+            depth_layer: true,
+            lane_depth_layer: true,
+            edge_glow: 0.0,
+            ..OrderflowRenderStyle::default()
+        };
+        style.live_lane.depth_time_averaging = averaging;
+        style.live_lane.forward_book_preview = true;
+        for live in [true, false] {
+            let (filled, claims_lane, caption) = paint_one_current_row(&style, live);
+            assert_eq!(filled, live, "averaging {averaging}, live {live}");
+            assert!(
+                !claims_lane,
+                "averaging {averaging}: a row at the live edge claims no lane time"
+            );
+            assert_eq!(
+                caption, live,
+                "averaging {averaging}, live {live}: the caption follows the strip"
+            );
+        }
+    }
+}
+
+/// A pane whose lane does not ask for the forward preview keeps the strip
+/// between the last candle and the tape empty, caption and all, even while
+/// its frame holds a current book, with depth averaging on or off.
+#[test]
+fn a_lane_without_the_forward_preview_keeps_the_strip_empty() {
+    for averaging in [false, true] {
+        let mut style = OrderflowRenderStyle {
+            depth_layer: true,
+            lane_depth_layer: true,
+            edge_glow: 0.0,
+            ..OrderflowRenderStyle::default()
+        };
+        style.live_lane.depth_time_averaging = averaging;
+        let (filled, _, caption) = paint_one_current_row(&style, true);
+        assert!(
+            !filled && !caption,
+            "averaging {averaging}: the strip previewed a book nobody asked for"
+        );
+    }
+}
+
+/// The book beside a held tape is placed on the tape alone, its edge clamped
+/// to the lane's opening. That opening is the divider, however far the
+/// candles are panned: a gap clamped there is drawn and labelled.
+#[test]
+fn a_held_book_clamped_to_the_lane_opening_is_drawn_from_the_divider() {
+    let chart = rect(0.0, 0.0, 1000.0, 400.0);
+    let mut panned = Viewport::new();
+    panned.pan_pixels(240.0, 60);
+    let opening = 4.0 / 5.0;
+    let mut projection = projection();
+    projection.gaps = Arc::new(vec![
+        gap(opening, 0.95, quantick_orderflow::BEFORE_CAPTURE),
+        gap(0.95, 1.0, quantick_orderflow::BOOK_PENDING),
+    ]);
+    let style = OrderflowRenderStyle {
+        depth_layer: false,
+        lane_depth_layer: true,
+        ..OrderflowRenderStyle::default()
+    };
+    let fill = super::heatmap::palette_of(&style).gap_fill;
+    let draw = |layout, pointer| {
+        heatmap_background(frame(&projection, layout, &style, true), pointer)
+            .expect("the tape draws a layer")
+    };
+    for viewport in [&Viewport::new(), &panned] {
+        let layout = ProjectedLayout::new(chart, viewport, 60, 0, 5, 300.0).with_lane_only();
+        let divider = layout.lane_left_x().expect("a lane");
+        assert!((layout.x(opening) - divider).abs() < 0.01);
+        let band = layout.band(opening, 0.9, 0.4, 0.6, 1.0);
+        assert!(
+            (band.left - divider).abs() < 0.01 && band.right > band.left,
+            "the band starts at the divider: {band:?}"
+        );
+        let rest = draw(layout, None);
+        assert_eq!(texts(&rest.prims).count(), 0, "no words at rest");
+        let fills = rest
+            .prims
+            .iter()
+            .filter(|prim| matches!(prim, ScenePrim::Rect(_, _, ink) if *ink == fill.into()))
+            .count();
+        assert_eq!(fills, 1, "the pending stretch is filled");
+        // Its reason comes out with the pointer on the mark, and only there: a
+        // pointer in the stretch is reading the chart.
+        let reasons = (0..=chart.width() as i32)
+            .filter(|x| {
+                let scene = draw(layout, Some([*x as f32, 200.0]));
+                texts(&scene.prims).any(|text| text == "L2 unavailable before capture")
+            })
+            .count();
+        assert!((1..=7).contains(&reasons), "{reasons} px bring out the reason");
+    }
+}
+
+fn event(event_id: u64, x: f64, evidence: LiquidityEvidence) -> LiquidityEventPrimitive {
+    LiquidityEventPrimitive {
+        event_id,
+        generation: 1,
+        side: quantick_orderflow::RestingSide::Bid,
+        price_bucket: Decimal::from(100),
+        timestamp_ms: 0,
+        before: Decimal::from(10),
+        after: Decimal::ZERO,
+        removed: Decimal::from(10),
+        fraction: 1.0,
+        full_removal: true,
+        matched_quantity: Decimal::ZERO,
+        matched_fraction: 0.0,
+        evidence,
+        x,
+        y0: 0.4,
+        y1: 0.6,
+    }
+}
+
+/// Switching the book off clears the marks that describe it, on the pane
+/// that lost it, and switching one kind off clears that kind everywhere.
+///
+/// The projection filters reductions by threshold and never by the trader's
+/// choice, so the scene is the only place left to ask. The pane half matters
+/// just as much: the two maps switch apart, so "the book is off" is a
+/// question per canvas.
+#[test]
+fn a_reduction_leaves_the_canvas_with_the_book_that_explains_it() {
+    let viewport = Viewport::new();
+    // A lane 200 px wide: everything past x = 600 belongs to the tape.
+    let layout = ProjectedLayout::new(rect(0.0, 0.0, 800.0, 400.0), &viewport, 2, 0, 2, 200.0);
+    let mut projection = projection();
+    // One of each kind on the candles, one of each on the tape.
+    projection.liquidity_events = vec![
+        event(1, 0.2, LiquidityEvidence::DepthOnly),
+        event(2, 0.3, LiquidityEvidence::AggressionAligned),
+        event(3, 0.9, LiquidityEvidence::DepthOnly),
+        event(4, 0.95, LiquidityEvidence::AggressionAligned),
+    ];
+    let both_maps = OrderflowRenderStyle {
+        depth_layer: true,
+        lane_depth_layer: true,
+        ..OrderflowRenderStyle::default()
+    };
+    let ink = |style: &OrderflowRenderStyle| {
+        let scene = liquidity_events(frame(&projection, layout, style, true));
+        let vertices: usize = scene
+            .prims
+            .iter()
+            .map(|prim| match prim {
+                ScenePrim::Mesh(mesh) => mesh.vertices.len(),
+                _ => 0,
+            })
+            .sum();
+        (vertices, meshes(&scene))
+    };
+    let all = ink(&both_maps).0;
+    assert!(all > 0, "the baseline has to actually paint");
+    let no_candles = OrderflowRenderStyle {
+        depth_layer: false,
+        ..both_maps.clone()
+    };
+    assert!(ink(&no_candles).0 < all, "the candles' book removed no ink");
+    let no_tape = OrderflowRenderStyle {
+        lane_depth_layer: false,
+        ..both_maps.clone()
+    };
+    assert!(ink(&no_tape).0 < all, "the tape's book removed no ink");
+    let no_book = OrderflowRenderStyle {
+        depth_layer: false,
+        lane_depth_layer: false,
+        ..both_maps.clone()
+    };
+    assert_eq!(ink(&no_book), (0, 0), "the book is off and something paints");
+    let no_unattributed = OrderflowRenderStyle {
+        show_unattributed: false,
+        ..both_maps.clone()
+    };
+    let (vertices, mesh_count) = ink(&no_unattributed);
+    assert!(vertices < all, "the unattributed reductions painted anyway");
+    // What is left is the aligned bites, and a bite is a hole and nothing
+    // else: no line on the book.
+    assert_eq!(mesh_count, 1, "an aligned bite painted more than its hole");
+    let neither = OrderflowRenderStyle {
+        show_unattributed: false,
+        show_aligned: false,
+        ..both_maps.clone()
+    };
+    assert_eq!(ink(&neither), (0, 0), "both kinds off and something paints");
+}
