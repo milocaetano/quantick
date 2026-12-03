@@ -275,9 +275,8 @@ impl TradingLock {
         self.changed = true;
     }
 
-    /// Judge an order that would open or grow exposure on `route`. `None`
-    /// judges only the day's rules — a reprice, whose size and stop were
-    /// judged when it was placed.
+    /// Judge an order that would open or grow exposure on `route`; `None`
+    /// judges the day's rules alone — what stands against any entry.
     #[must_use]
     pub fn judge(&self, route: Route, entry: Option<&Entry>) -> Verdict {
         let Some(day) = &self.day else {

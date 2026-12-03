@@ -37,8 +37,9 @@ struct PositionMark {
     opened_ms: i64,
     long: bool,
     pnl_points: Decimal,
-    /// Whether it stands in `losing_streak` now.
-    counted: bool,
+    /// The losing run before this position, so each partial recounts the
+    /// run from the position's whole result so far.
+    streak_before: u32,
     /// A pause already answered its loss; its later partials start nothing.
     spent: bool,
 }
@@ -58,7 +59,7 @@ impl RouteDay {
             self.pause_until_ms = Some(now_ms + i64::from(pause.minutes) * MINUTE_MS);
             self.losing_streak = 0;
             if let Some(last) = &mut self.last {
-                last.counted = false;
+                last.streak_before = 0;
                 last.spent = true;
             }
         }
@@ -71,7 +72,9 @@ impl RouteDay {
         }
     }
 
-    /// Fold the close into its position, and the position into the run.
+    /// Fold the close into its position, and the position into the run: a
+    /// position whose result so far is a loss extends the run it followed,
+    /// any other ends it.
     fn count_streak(&mut self, trade: &ClosedTrade) {
         let long = trade.side == Side::Buy;
         let same = (self.last.as_ref())
@@ -81,23 +84,19 @@ impl RouteDay {
                 opened_ms: trade.opened_ms,
                 long,
                 pnl_points: Decimal::ZERO,
-                counted: false,
+                streak_before: self.losing_streak,
                 spent: false,
             });
         }
         let Some(last) = &mut self.last else {
             return;
         };
-        if last.counted {
-            self.losing_streak = self.losing_streak.saturating_sub(1);
-        }
         last.pnl_points += trade.pnl_points;
-        last.counted = last.pnl_points < Decimal::ZERO && !last.spent;
-        if last.counted {
-            self.losing_streak += 1;
-        } else if last.pnl_points >= Decimal::ZERO {
-            self.losing_streak = 0;
-        }
+        self.losing_streak = match (last.pnl_points < Decimal::ZERO, last.spent) {
+            (false, _) => 0,
+            (true, false) => last.streak_before + 1,
+            (true, true) => last.streak_before,
+        };
     }
 
     /// The day's loss as `basis` counts it, never negative.

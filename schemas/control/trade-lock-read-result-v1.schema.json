@@ -154,7 +154,7 @@
           "type": "string"
         },
         "size_allowed_now": {
-          "description": "The largest position an entry may leave now: `0` while entries\nstop, `None` while no size rule stands and nothing stops them.",
+          "description": "The cap on the position an entry may leave (open, working and in\nflight included): `0` while entries stop, `None` while no size rule\nstands and nothing stops them.",
           "type": [
             "string",
             "null"

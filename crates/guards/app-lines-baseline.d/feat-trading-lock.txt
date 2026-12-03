@@ -1,7 +1,4 @@
 # The trading lock: the workspace holds the one LockHandle every tab's account
-# shares, tells it the time and session date, and saves its day. Signed growth against the merge base.
-crates/app +24
-!budget +24
-# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-crates/app -207
-!budget -207
+# shares, tells it the time and session date, and saves its day; two harness store overrides. Signed growth against the merge base.
+crates/app +26
+!budget +26

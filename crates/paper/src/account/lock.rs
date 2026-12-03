@@ -66,20 +66,10 @@ impl PaperAccount {
         quantity: Option<Decimal>,
         except: Option<OrderId>,
     ) -> bool {
-        let venue = self.venue();
-        let (Some(open), Some(quantity)) = (venue.position(), quantity) else {
+        let (Some(open), Some(quantity)) = (self.venue().position(), quantity) else {
             return true;
         };
-        let mut in_flight = Vec::new();
-        venue.in_flight_entries(&mut in_flight);
-        let in_flight = in_flight
-            .into_iter()
-            .filter_map(|id| venue.in_flight_entry(id));
-        let reducing: Decimal = (venue.working_orders().iter().chain(in_flight))
-            .filter(|order| order.side == side && Some(order.id) != except)
-            .map(|order| order.quantity)
-            .sum();
-        open.side == side || quantity + reducing > open.quantity
+        open.side == side || quantity + self.pending(side, except) > open.quantity
     }
 
     /// The lock's word on an order of `quantity` on `side` at `reference`,
@@ -91,32 +81,39 @@ impl PaperAccount {
         reference: Decimal,
         bracket: &Bracket,
     ) -> LockGate {
+        self.judge_entry(side, quantity, None, stop_points(bracket, reference))
+    }
+
+    /// The lock's word on moving working order `id` to `price`: judged as
+    /// the entry it becomes there, its stop measured from the new price,
+    /// when it would grow exposure.
+    pub(super) fn lock_reprice(&self, id: OrderId, price: Decimal) -> LockGate {
+        let orders = self.venue().working_orders();
+        let Some(order) = orders.iter().find(|order| order.id == id) else {
+            return Ok(None);
+        };
+        let stop = stop_points(&order.bracket, price);
+        self.judge_entry(order.side, order.quantity, Some(id), stop)
+    }
+
+    fn judge_entry(
+        &self,
+        side: Side,
+        quantity: Decimal,
+        except: Option<OrderId>,
+        stop_points: Option<Decimal>,
+    ) -> LockGate {
         let Some(lock) = &self.lock else {
             return Ok(None);
         };
-        if !self.grows_exposure(side, Some(quantity), None) {
+        if !self.grows_exposure(side, Some(quantity), except) {
             return Ok(None);
         }
         let entry = Entry {
-            exposure: self.exposure_after(side, quantity),
-            stop_points: stop_points(bracket, reference),
+            exposure: self.exposure_after(side, quantity, except),
+            stop_points,
         };
         gate(lock.judge(self.route_kind(), Some(&entry)))
-    }
-
-    /// The lock's word on moving working order `id`: only the day's rules,
-    /// and only when the order would grow exposure.
-    pub(super) fn lock_reprice(&self, id: OrderId) -> LockGate {
-        let Some(lock) = &self.lock else {
-            return Ok(None);
-        };
-        let orders = self.venue().working_orders();
-        let grows = (orders.iter().find(|order| order.id == id))
-            .is_some_and(|order| self.grows_exposure(order.side, Some(order.quantity), Some(id)));
-        if !grows {
-            return Ok(None);
-        }
-        gate(lock.judge(self.route_kind(), None))
     }
 
     /// Count a journaled close on the route it closed on.
@@ -141,13 +138,31 @@ impl PaperAccount {
         }
     }
 
-    /// The position on `side` once an order of `quantity` there fills.
-    fn exposure_after(&self, side: Side, quantity: Decimal) -> Decimal {
+    /// The position on `side` once an order of `quantity` there fills, with
+    /// every other order on that side working or in flight — `except` the
+    /// one being judged — filled before it.
+    fn exposure_after(&self, side: Side, quantity: Decimal, except: Option<OrderId>) -> Decimal {
+        let filled = quantity + self.pending(side, except);
         match self.venue().position() {
-            Some(open) if open.side == side => open.quantity + quantity,
-            Some(open) => (quantity - open.quantity).max(Decimal::ZERO),
-            None => quantity,
+            Some(open) if open.side == side => open.quantity + filled,
+            Some(open) => (filled - open.quantity).max(Decimal::ZERO),
+            None => filled,
         }
+    }
+
+    /// The quantity of every order on `side` working or in flight, but
+    /// `except`.
+    fn pending(&self, side: Side, except: Option<OrderId>) -> Decimal {
+        let venue = self.venue();
+        let mut in_flight = Vec::new();
+        venue.in_flight_entries(&mut in_flight);
+        let in_flight = in_flight
+            .into_iter()
+            .filter_map(|id| venue.in_flight_entry(id));
+        (venue.working_orders().iter().chain(in_flight))
+            .filter(|order| order.side == side && Some(order.id) != except)
+            .map(|order| order.quantity)
+            .sum()
     }
 }
 

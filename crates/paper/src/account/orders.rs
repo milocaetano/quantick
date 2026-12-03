@@ -161,10 +161,11 @@ impl PaperAccount {
         events
     }
 
-    /// Move one working order to `price`; a working entry waits while the
-    /// trading lock stands, with nothing sent.
+    /// Move one working order to `price`; a working entry that would grow
+    /// exposure is judged by the trading lock as the entry it becomes there,
+    /// with nothing sent when refused.
     pub fn amend_order_price(&mut self, id: OrderId, price: Decimal) -> Vec<VenueEvent> {
-        let warning = match self.lock_reprice(id) {
+        let warning = match self.lock_reprice(id, price) {
             Ok(warning) => warning,
             Err(refusal) => {
                 self.say_lock_refusal(&refusal);
@@ -372,8 +373,8 @@ impl PaperAccount {
         events
     }
 
-    /// The lock's word on a strategy's command: its entries as any entry,
-    /// a reprice by the day's rules, anything else never waits. No toast
+    /// The lock's word on a strategy's command: its entries and its
+    /// reprices as any entry, anything else never waits. No toast
     /// on a refusal — a strategy acts on every print, and the venue's
     /// answer is its refusal.
     fn lock_strategy(&self, command: &Command) -> super::lock::LockGate {
@@ -397,7 +398,7 @@ impl PaperAccount {
                 trigger,
                 bracket,
             } => self.lock_entry(*side, *quantity, *trigger, bracket),
-            Command::ModifyOrder { id, .. } => self.lock_reprice(*id),
+            Command::ModifyOrder { id, price } => self.lock_reprice(*id, *price),
             _ => Ok(None),
         }
     }

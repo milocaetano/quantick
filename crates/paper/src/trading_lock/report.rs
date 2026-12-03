@@ -35,8 +35,9 @@ pub struct RouteLockView {
     /// What is left before the daily limit; `None` while that rule is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub budget_left_points: Option<String>,
-    /// The largest position an entry may leave now: `0` while entries
-    /// stop, `None` while no size rule stands and nothing stops them.
+    /// The cap on the position an entry may leave (open, working and in
+    /// flight included): `0` while entries stop, `None` while no size rule
+    /// stands and nothing stops them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size_allowed_now: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

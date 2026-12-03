@@ -306,8 +306,15 @@ fn every_refusal_names_its_rule_and_number() {
     let mut paused = lock_on(only(Pause));
     walk(&mut paused, &REAL_DAY[..3]);
     paused.tell(at(26), today());
+    let mut exact = lock_on(loss_on(LossBasis::Net, 1200));
+    exact.record_close(Route::Sim, &closed(at(0), 2, -1200));
+    let (mut ending, mut ended) = (lock_on(only(Pause)), lock_on(only(Pause)));
+    walk(&mut ending, &REAL_DAY[..3]);
+    walk(&mut ended, &REAL_DAY[..3]);
+    ending.tell(at(35) - 1, today());
+    ended.tell(at(35), today());
     let sized = lock_on(profile());
-    let cases: [(&str, &TradingLock, Option<Entry>, Option<&str>); 7] = [
+    let cases: [(&str, &TradingLock, Option<Entry>, Option<&str>); 10] = [
         (
             "the daily limit",
             &day,
@@ -322,6 +329,21 @@ fn every_refusal_names_its_rule_and_number() {
             None,
             Some("2 losing closes in a row: entries pause 10 min, 9m 00s left"),
         ),
+        (
+            "the limit reached exactly",
+            &exact,
+            None,
+            Some(
+                "day loss -1200 reached your limit of -1200 pts - no entries until the next session",
+            ),
+        ),
+        (
+            "a millisecond before the pause ends",
+            &ending,
+            None,
+            Some("2 losing closes in a row: entries pause 10 min, 0m 01s left"),
+        ),
+        ("ten minutes after the second loss", &ended, None, None),
         (
             "3 contracts",
             &sized,
@@ -358,12 +380,7 @@ fn every_refusal_names_its_rule_and_number() {
             }),
             Some("this entry carries no stop - every entry needs one within 500 pts per contract"),
         ),
-        (
-            "a reprice is judged by the day's rules alone",
-            &sized,
-            None,
-            None,
-        ),
+        ("no day rule stands against any entry", &sized, None, None),
     ];
     for (name, lock, entry, expected) in cases {
         let sentence = match lock.judge(Route::Sim, entry.as_ref()) {
@@ -375,38 +392,6 @@ fn every_refusal_names_its_rule_and_number() {
         };
         assert_eq!(sentence.as_deref(), expected, "{name}");
     }
-}
-
-#[test]
-fn the_limit_reached_exactly_is_reached_not_passed() {
-    let mut lock = lock_on(loss_on(LossBasis::Net, 1200));
-    lock.record_close(Route::Sim, &closed(at(0), 2, -1200));
-    let Verdict::Refuse(refusal) = lock.judge(Route::Sim, None) else {
-        panic!("a loss of exactly the limit locks");
-    };
-    assert!(
-        refusal
-            .sentence
-            .starts_with("day loss -1200 reached your limit of -1200 pts")
-    );
-}
-
-#[test]
-fn the_pause_ends_on_its_minute() {
-    let mut lock = lock_on(only(Pause));
-    walk(&mut lock, &REAL_DAY[..3]);
-    lock.tell(at(35) - 1, today());
-    assert_eq!(
-        seen(&lock.judge(Route::Sim, None)),
-        Refuse(Pause),
-        "a millisecond before"
-    );
-    lock.tell(at(35), today());
-    assert_eq!(
-        seen(&lock.judge(Route::Sim, None)),
-        Pass,
-        "ten minutes after the second loss"
-    );
 }
 
 #[test]
@@ -434,6 +419,16 @@ fn partial_exits_of_one_position_are_one_losing_close() {
         seen(&lock.judge(Route::Sim, None)),
         Pass,
         "one loss since the pause"
+    );
+    // A position that took profit on one part and was stopped on the rest
+    // is a losing position.
+    lock.tell(at(60), today());
+    lock.record_close(Route::Sim, &closed(at(40), 1, 50));
+    lock.record_close(Route::Sim, &closed(at(40), 1, -200));
+    assert_eq!(
+        seen(&lock.judge(Route::Sim, None)),
+        Refuse(Pause),
+        "+50 then -200 extends the run to two"
     );
 }
 

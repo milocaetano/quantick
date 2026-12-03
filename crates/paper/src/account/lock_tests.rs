@@ -1,9 +1,11 @@
 // The account's doors to the trading lock: every entry door refuses while
-// the lock stands, every reducing door goes, a close is counted where it is
-// journaled, and the journal's files are not where the lock reads its day.
+// the lock stands, every reducing door goes, the size counts every order
+// already on its way, a reprice is measured where it lands, a close is
+// counted where it is journaled — parked broker included — and the
+// journal's files are not where the lock reads its day.
 
 use quantick_engine::civil::CivilDate;
-use quantick_trading::{EntryKind, RejectReason};
+use quantick_trading::{EntryKind, RejectReason, TradeMode};
 
 use super::*;
 use crate::scratch::ScratchDir;
@@ -29,6 +31,27 @@ fn env(quantity: i64) -> AccountEnv {
     }
 }
 
+/// A SIM account marked at 100 that answers to a lock under `rules`.
+fn account_under(dir: &ScratchDir, rules: LockRules) -> (PaperAccount, LockHandle) {
+    let lock = LockHandle::new(TradingLock::new(rules, None));
+    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    let mut account = PaperAccount::with_trades_dir(dir.path().to_path_buf());
+    account.set_symbol("LOCKX");
+    account.set_trading_lock(lock.clone());
+    account.seed(&print(0, 100));
+    (account, lock)
+}
+
+fn rest_buy(account: &mut PaperAccount, price: i64, bracket: Bracket) -> bool {
+    account.place_resting(
+        Side::Buy,
+        EntryKind::Limit,
+        Decimal::from(price),
+        bracket,
+        &env(1),
+    )
+}
+
 /// Long 1 at 100 with a buy limit working at 80, after a partial exit of
 /// -10 points passed a daily limit of 5: the lock stands on SIM.
 fn locked_account(dir: &ScratchDir, mode: LockMode) -> (PaperAccount, LockHandle) {
@@ -38,21 +61,10 @@ fn locked_account(dir: &ScratchDir, mode: LockMode) -> (PaperAccount, LockHandle
     };
     rules.daily_loss.enabled = true;
     rules.daily_loss.limit_points = Decimal::from(5);
-    let lock = LockHandle::new(TradingLock::new(rules, None));
-    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
-    let mut account = PaperAccount::with_trades_dir(dir.path().to_path_buf());
-    account.set_symbol("LOCKX");
-    account.set_trading_lock(lock.clone());
-    account.seed(&print(0, 100));
+    let (mut account, lock) = account_under(dir, rules);
     account.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(2));
     account.on_trade(&print(1, 100));
-    assert!(account.place_resting(
-        Side::Buy,
-        EntryKind::Limit,
-        Decimal::from(80),
-        Bracket::none(),
-        &env(1)
-    ));
+    assert!(rest_buy(&mut account, 80, Bracket::none()));
     let events = account.dispatch(Command::ClosePartial {
         quantity: Decimal::ONE,
     });
@@ -65,26 +77,23 @@ fn locked_account(dir: &ScratchDir, mode: LockMode) -> (PaperAccount, LockHandle
 
 type Door = fn(&mut PaperAccount) -> bool;
 
+/// Whether a refusal comes back typed to its caller rather than toasted.
+const TYPED: bool = true;
+
 #[test]
 fn entry_doors_refuse_and_reducing_doors_go_while_the_lock_stands() {
-    let cases: [(&str, Door, bool); 10] = [
+    let cases: [(&str, Door, bool, bool); 10] = [
         (
             "a market buy",
             |account| account.market(Side::Buy, Decimal::from(90), Bracket::none(), &env(1)),
             false,
+            !TYPED,
         ),
         (
             "a resting buy",
-            |account| {
-                account.place_resting(
-                    Side::Buy,
-                    EntryKind::Limit,
-                    Decimal::from(85),
-                    Bracket::none(),
-                    &env(1),
-                )
-            },
+            |account| rest_buy(account, 85, Bracket::none()),
             false,
+            !TYPED,
         ),
         (
             "a named buy",
@@ -94,11 +103,13 @@ fn entry_doors_refuse_and_reducing_doors_go_while_the_lock_stands() {
                     .is_ok()
             },
             false,
+            TYPED,
         ),
         (
             "a reversal",
             |account| account.try_reverse_position(Bracket::none()).is_ok(),
             false,
+            TYPED,
         ),
         (
             "a strategy's buy",
@@ -114,6 +125,7 @@ fn entry_doors_refuse_and_reducing_doors_go_while_the_lock_stands() {
                     ))]
             },
             false,
+            TYPED,
         ),
         (
             "a reprice of the working buy",
@@ -122,11 +134,13 @@ fn entry_doors_refuse_and_reducing_doors_go_while_the_lock_stands() {
                 !account.amend_order_price(id, Decimal::from(85)).is_empty()
             },
             false,
+            !TYPED,
         ),
         (
             "a market sell of the open contract",
             |account| account.market(Side::Sell, Decimal::from(90), Bracket::none(), &env(1)),
             true,
+            !TYPED,
         ),
         (
             "a named sell of the open contract",
@@ -136,6 +150,7 @@ fn entry_doors_refuse_and_reducing_doors_go_while_the_lock_stands() {
                     .is_ok()
             },
             true,
+            TYPED,
         ),
         (
             "a cancel of the working buy",
@@ -144,6 +159,7 @@ fn entry_doors_refuse_and_reducing_doors_go_while_the_lock_stands() {
                 !account.cancel_order(id).is_empty()
             },
             true,
+            !TYPED,
         ),
         (
             "a close",
@@ -153,18 +169,79 @@ fn entry_doors_refuse_and_reducing_doors_go_while_the_lock_stands() {
                 account.position_summary().is_none()
             },
             true,
+            !TYPED,
         ),
     ];
-    for (name, door, goes) in cases {
+    for (name, door, goes, typed) in cases {
         let dir = ScratchDir::new("account-lock-doors");
         let (mut account, _lock) = locked_account(&dir, LockMode::Refuse);
         assert_eq!(door(&mut account), goes, "{name}");
         let toast = account.take_toast().unwrap_or_default();
         let named = toast.contains("day loss -10 passed your limit of -5 pts");
-        let typed =
-            name.contains("named") || name.contains("reversal") || name.contains("strategy");
         assert_eq!(named, !goes && !typed, "{name}: {toast}");
     }
+}
+
+#[test]
+fn the_size_counts_every_order_already_working_or_in_flight() {
+    let mut rules = LockRules::default();
+    rules.max_size.enabled = true;
+    let dir = ScratchDir::new("account-lock-stacked");
+    let (mut account, _lock) = account_under(&dir, rules.clone());
+    assert!(rest_buy(&mut account, 90, Bracket::none()));
+    assert!(
+        rest_buy(&mut account, 85, Bracket::none()),
+        "two resting: 2 contracts"
+    );
+    assert!(
+        !rest_buy(&mut account, 80, Bracket::none()),
+        "a third stacks to 3"
+    );
+    assert_eq!(
+        account.take_toast().as_deref(),
+        Some("SIM: this order leaves 3 contracts open - over your limit of 2"),
+    );
+
+    let dir = ScratchDir::new("account-lock-in-flight");
+    let (mut account, _lock) = account_under(&dir, rules);
+    let buy = |quantity| OrderIntent::market(Side::Buy, Decimal::from(quantity));
+    assert!(account.try_place_intent(buy(2)).is_ok(), "2 from flat");
+    assert_eq!(
+        account.venue().in_flight(),
+        1,
+        "it waits for the next print"
+    );
+    assert!(
+        matches!(account.try_place_intent(buy(1)), Err(EntryRefusal::Lock(_))),
+        "a second press before the fill stacks to 3",
+    );
+}
+
+#[test]
+fn a_reprice_measures_the_stop_from_where_the_order_lands() {
+    let mut rules = LockRules::default();
+    rules.stop.enabled = true;
+    rules.stop.max_points_per_contract = Decimal::from(10);
+    let dir = ScratchDir::new("account-lock-reprice");
+    let (mut account, _lock) = account_under(&dir, rules);
+    let stop_at_90 = Bracket::whole(Some(Decimal::from(90)), None);
+    assert!(
+        rest_buy(&mut account, 95, stop_at_90),
+        "5 pts from its stop"
+    );
+    let id = account.working_orders()[0].id;
+    assert!(
+        account.amend_order_price(id, Decimal::from(105)).is_empty(),
+        "15 pts away"
+    );
+    assert_eq!(
+        account.take_toast().as_deref(),
+        Some("SIM: this entry's stop is 15 pts away per contract - over your limit of 10 pts"),
+    );
+    assert!(
+        !account.amend_order_price(id, Decimal::from(99)).is_empty(),
+        "9 pts away"
+    );
 }
 
 #[test]
@@ -178,6 +255,28 @@ fn a_warned_entry_goes_and_says_the_breach_over_its_fill() {
             "SIM: lock warning - day loss -10 passed your limit of -5 pts - no entries until the next session"
         ),
     );
+}
+
+#[test]
+fn a_close_at_a_parked_broker_counts_on_its_route() {
+    let dir = ScratchDir::new("account-lock-parked");
+    let (mut account, lock) = locked_account(&dir, LockMode::Refuse);
+    let trade = account.session_trades()[0].clone();
+    let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
+    account.attach_broker(venue);
+    account.park_broker();
+    script.borrow_mut().on_tick.push(VenueEvent::Closed {
+        trade,
+        broker_account: Some(TradeMode::Demo),
+    });
+    let _ = account.poll_broker(0);
+    let report = lock.report();
+    let demo = &report.routes[1];
+    assert_eq!(
+        (demo.route.as_str(), demo.result_points.as_str()),
+        ("demo", "-10")
+    );
+    assert_eq!(report.routes[0].result_points, "-10", "SIM kept its own");
 }
 
 #[test]
