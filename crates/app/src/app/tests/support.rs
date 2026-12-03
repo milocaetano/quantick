@@ -321,13 +321,17 @@ pub(super) fn app_with_history_and_launch(
         app.active_tab().flow_pane.series.state.bars().len() as u64,
         count
     );
+    // A quiet feed that is still alive: a dropped sender is a feed that ended.
+    std::mem::forget(evt_tx);
     (app, cmd_rx)
 }
 
 /// An app whose source quotes prices and nothing else: no book, no traded
 /// volume — what a live CFD bridge publishes.
 pub(super) fn app_without_depth() -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
-    let (_evt_tx, evt_rx) = mpsc::channel(64);
+    let (evt_tx, evt_rx) = mpsc::channel(64);
+    // A quiet feed that is still alive: a dropped sender is a feed that ended.
+    std::mem::forget(evt_tx);
     let (_book_tx, book_rx) = mpsc::channel(64);
     let (cmd_tx, cmd_rx) = mpsc::channel(16);
     let app = QuantickApp::new(
