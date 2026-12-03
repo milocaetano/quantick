@@ -32,7 +32,8 @@ fn slot_of(app: &QuantickApp, side: PaneSide) -> PaneSlot {
 }
 
 fn act(app: &mut QuantickApp, act: CanvasAct) -> Option<PaneSlot> {
-    app.as_window().act_on_canvas(act)
+    app.as_window()
+        .act_on_canvas(act)
         .expect("the canvas takes the act")
         .slot
 }

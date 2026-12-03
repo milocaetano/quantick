@@ -642,7 +642,9 @@ fn a_column_drag_fold_reopens_by_call_where_it_stood() {
         app.active_tab().canvas.state.railed().contains(&flow),
         "folded"
     );
-    let restored = app.as_window().act_on_canvas(CanvasAct::Restore { slot: flow });
+    let restored = app
+        .as_window()
+        .act_on_canvas(CanvasAct::Restore { slot: flow });
     assert!(
         restored.expect("the call takes it").changed,
         "the call opens it"

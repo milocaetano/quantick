@@ -1,6 +1,6 @@
 //! The desk, Settings, REC, workspace book and the layout, paper and route
 //! owners over the window fields they span, built by `workspace_calls!` and
-//! lent to the control plane through the `DeskHost` and `WorkspaceBookHost` doors.
+//! lent to the control plane through `WorkspaceLender` and each family's blanket host.
 
 use std::time::Instant;
 
