@@ -171,19 +171,16 @@ struct Shelf {
     config: quantick_orderflow::HeatmapConfig,
 }
 
-impl PaneBubblesPort for Shelf {
-    type Theme = ();
-    fn bubble_theme(&self) {}
-    fn pane_bubbles(
-        &mut self,
-        _: WireU64,
-        _: WireU64,
-    ) -> Result<&mut dyn crate::bubble_pane::BubblePane<()>, ControlError> {
+/// The shelf is the only pane its window addresses.
+impl AddressedPanePort for Shelf {
+    type Pane = Self;
+    fn addressed_pane(&mut self, _: WireU64, _: WireU64) -> Result<&mut Self, ControlError> {
         Ok(self)
     }
 }
 
-impl crate::bubble_pane::BubblePane<()> for Shelf {
+impl BubblePane for Shelf {
+    type Theme = ();
     fn tick_sphere_pane(&self) -> TickSpherePane {
         TickSpherePane::new(false, false)
     }

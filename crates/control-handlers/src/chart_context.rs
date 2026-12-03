@@ -36,14 +36,15 @@ pub trait ArmedTab {
 }
 
 pub trait ChartContextHost:
-    ChartPort + IndicatorControlHost + OpenTabs<Tab: ArmedTab> + AddressedPanePort<Pane: PaneMarks>
+    IndicatorControlHost
+    + OpenTabs<Tab: ArmedTab, Workspace: ChartPort>
+    + AddressedPanePort<Pane: PaneMarks>
 {
 }
 
 impl<T> ChartContextHost for T where
-    T: ChartPort
-        + IndicatorControlHost
-        + OpenTabs<Tab: ArmedTab>
+    T: IndicatorControlHost
+        + OpenTabs<Tab: ArmedTab, Workspace: ChartPort>
         + AddressedPanePort<Pane: PaneMarks>
         + ?Sized
 {
@@ -77,16 +78,18 @@ pub fn read<H: ChartContextHost + ?Sized>(
 ) -> Result<Document, ControlError> {
     let (tab_id, pane_id) = (input.tab_id.get(), input.pane_id.get());
     let mut market = None;
-    host.visit_chart_pane(tab_id, pane_id, &mut |entry| {
-        let spec = entry.pane.state().spec().into();
-        market = Some((entry.feed_id.to_owned(), entry.symbol.to_owned(), spec));
-    })
-    .map_err(|missing| match missing {
-        MissingPane::Tab => crate::tabs::no_tab(tab_id),
-        MissingPane::Pane => {
-            ControlError::invalid_request("the call names an unknown pane on the requested tab")
-        }
-    })?;
+    let workspace = host.workspace_reads();
+    workspace
+        .visit_chart_pane(host.config(), tab_id, pane_id, &mut |entry| {
+            let spec = entry.pane.state().spec().into();
+            market = Some((entry.feed_id.to_owned(), entry.symbol.to_owned(), spec));
+        })
+        .map_err(|missing| match missing {
+            MissingPane::Tab => crate::tabs::no_tab(tab_id),
+            MissingPane::Pane => {
+                ControlError::invalid_request("the call names an unknown pane on the requested tab")
+            }
+        })?;
     let (feed_id, symbol, bar_spec) = market
         .ok_or_else(|| ControlError::invalid_request("the pane closed while the call ran"))?;
     let target = Target {

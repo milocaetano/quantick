@@ -1,6 +1,7 @@
 //! "Save changes for this asset" over the addressed pane's bubble look: the
 //! window resolves the pane, the look's asset binding answers the switch.
-use crate::bubble_pane::PaneBubblesPort;
+use crate::addressed_pane::AddressedPanePort;
+use crate::bubble_pane::BubblePane;
 use crate::call::{answer, parse};
 use crate::wire::bubble_save::{SAVE_CHANGES, SaveChangesInput, SaveChangesResult};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
@@ -8,7 +9,7 @@ use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 use serde_json::Value;
 
-pub fn register<H: PaneBubblesPort + ?Sized, A>(
+pub fn register<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     registry.register(
@@ -17,14 +18,14 @@ pub fn register<H: PaneBubblesPort + ?Sized, A>(
     )
 }
 
-fn set<H: PaneBubblesPort + ?Sized, A>(
+fn set<H: AddressedPanePort<Pane: BubblePane> + ?Sized, A>(
     host: &mut H,
     _access: &mut A,
     _actor: &ActorContext,
     value: &Value,
 ) -> Result<Value, ControlError> {
     let input: SaveChangesInput = parse(value)?;
-    let pane = host.pane_bubbles(input.tab_id, input.pane_id)?;
+    let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
     let view = pane
         .asset_save()
         .ok_or_else(|| crate::invalid("the requested pane has no order-flow view"))?;

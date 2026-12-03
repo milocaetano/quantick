@@ -36,8 +36,6 @@ use quantick_ui_model::market_palette::Intent;
 use quantick_workspace::market_list::{self as list, SwitchTarget};
 
 use crate::config::AppConfig;
-use crate::drawings::{self, DrawingTool, NewDrawing};
-use crate::pane::{ChartPane, PaneSide};
 use crate::style::ChartStyle;
 use crate::tab::Tab;
 use crate::timezone::TzOffset;
@@ -50,7 +48,7 @@ use super::QuantickApp;
 use super::arrangement_host::ArrangementHost;
 use super::chart_layers_wiring::LayerWiring;
 use super::workspace_calls::WorkspaceCalls;
-use super::workspace_runtime::WorkspaceRuntime;
+pub(crate) use super::workspace_runtime::WorkspaceRuntime;
 use quantick_control_handlers::health::FrameReading;
 
 /// The window as the gateway holds it: every family at once, `'static`
@@ -260,8 +258,6 @@ pub(crate) trait GatewayPort {
 pub(crate) struct TabReads<'a> {
     tabs: &'a ArrangementHost,
     config: &'a AppConfig,
-    footprint_config: &'a crate::footprint_config::FootprintConfig,
-    presets: &'a drawings::presets::PresetStore,
     appearance: &'a quantick_appearance::ResolvedTheme,
 }
 
@@ -272,17 +268,10 @@ impl<'a> TabReads<'a> {
     }
     /// The view over the window's own roots. The window's adapter builds it,
     /// and so does a test's fake window over roots it owns.
-    pub(crate) fn new(
-        tabs: &'a ArrangementHost,
-        config: &'a AppConfig,
-        footprint_config: &'a crate::footprint_config::FootprintConfig,
-        presets: &'a drawings::presets::PresetStore,
-    ) -> Self {
+    pub(crate) fn new(tabs: &'a ArrangementHost, config: &'a AppConfig) -> Self {
         Self {
             tabs,
             config,
-            footprint_config,
-            presets,
             appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
         }
     }
@@ -300,21 +289,8 @@ impl<'a> TabReads<'a> {
         self.tabs.active_index()
     }
 
-    /// What a freshly placed object of `tool` opens with on the pane at `side`
-    /// of the tab at `index`, through the same door the click path uses.
-    pub(crate) fn new_drawing(self, index: usize, side: PaneSide, tool: DrawingTool) -> NewDrawing {
-        let pane = &self.tabs[index].pane(side).drawings;
-        pane.preset_context(self.presets).new_drawing(tool)
-    }
-
     pub(crate) fn config(self) -> &'a AppConfig {
         self.config
-    }
-
-    /// The window's footprint setup — the one a pane falls back to when it
-    /// carries no override of its own.
-    pub(crate) fn footprint_config(self) -> &'a crate::footprint_config::FootprintConfig {
-        self.footprint_config
     }
 }
 
@@ -385,16 +361,6 @@ impl<'a> TabsMut<'a> {
     /// The mutable twin of [`TabReads::tab_at`].
     pub(crate) fn tab_at_mut(self, index: usize) -> Option<&'a mut Tab> {
         self.tabs.get_mut(index)
-    }
-
-    /// One pane, by tab position and side — the mutable half of
-    /// [`TabReads::tabs`], for the actions that place objects.
-    pub(crate) fn pane_mut(
-        self,
-        tab_index: usize,
-        side: crate::pane::PaneSide,
-    ) -> &'a mut ChartPane {
-        self.tabs.runtime_mut(tab_index).pane_mut(side)
     }
 
     /// File what an action changed for each tab's asset now, so the next
@@ -667,13 +633,8 @@ impl TabsPort for QuantickApp {
         self.runtime
             .resolve(&self.presentation.binding)
             .expect("bound workspace");
-        TabReads::new(
-            &self.runtime.tabs,
-            &self.config,
-            &self.runtime.footprint_config,
-            &self.drawings.presets,
-        )
-        .with_appearance(self.runtime.appearance.resolved())
+        TabReads::new(&self.runtime.tabs, &self.config)
+            .with_appearance(self.runtime.appearance.resolved())
     }
 }
 
@@ -791,7 +752,7 @@ impl GatewayPort for QuantickApp {
         self
     }
     fn workspace(&self) -> &WorkspaceRuntime {
-        &self.runtime
+        self.runtime.bound(&self.presentation.binding)
     }
     fn workspace_calls(&mut self) -> WorkspaceCalls<'_> {
         workspace_calls!(self)

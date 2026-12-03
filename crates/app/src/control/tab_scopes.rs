@@ -1,6 +1,6 @@
-//! The window's part in the session, analysis, mark and chart-context calls:
-//! it lends its open tabs, the config and the rail's magnet; each tab answers
-//! the read scopes itself.
+//! The window's read lend: its open tabs, the config, the rail's magnet and
+//! the workspace it shows; each tab and the workspace answer the read scopes
+//! themselves.
 use quantick_control_handlers::OpenTabs;
 use quantick_control_handlers::analysis::{AnalysisPaneEntry, AnalysisTab};
 use quantick_control_handlers::attention::MarkTab;
@@ -8,13 +8,14 @@ use quantick_control_handlers::session::{ReplayRead, SessionTab};
 use quantick_control_handlers::trade::TradeDesk;
 use quantick_control_handlers::wire::interaction::CursorSnapshot;
 
-use crate::app::control_host::ControlPort;
+use crate::app::control_host::{ControlPort, WorkspaceRuntime};
 use crate::config::AppConfig;
 use crate::tab::Tab;
 use crate::toolrail::ToolRailExt as _;
 
 impl OpenTabs for dyn ControlPort {
     type Tab = Tab;
+    type Workspace = WorkspaceRuntime;
     fn tab_count(&self) -> usize {
         self.tab_reads().tabs().len()
     }
@@ -26,6 +27,9 @@ impl OpenTabs for dyn ControlPort {
     }
     fn rail_magnet(&self) -> bool {
         self.chrome_reads().tool_rail().magnet()
+    }
+    fn workspace_reads(&self) -> &WorkspaceRuntime {
+        self.workspace()
     }
 }
 

@@ -36,7 +36,9 @@ use quantick_engine::Bar;
 use quantick_sources::candle_series::{SeriesState, SeriesStatus};
 
 use crate::chart_layer::LayerRead;
+use crate::tabs::OpenTabs;
 use quantick_control_host::projection::ProjectionRegistry;
+use quantick_stores::config::AppConfig;
 
 /// One chart pane as the chart projections read it.
 pub trait ChartPaneSource {
@@ -113,15 +115,23 @@ pub enum MissingPane {
     Pane,
 }
 
-/// The window's chart panes, lent one at a time: a pane is read where it
-/// lives, never copied or boxed for the visit.
+/// The workspace's chart panes, lent one at a time: a pane is read where it
+/// lives, never copied or boxed for the visit. The workspace implements it
+/// and a handler reaches it through the read lend,
+/// `OpenTabs<Workspace: ChartPort>`, passing the config the window lends
+/// beside it.
 pub trait ChartPort {
     /// Visit every pane of every tab, tab by tab, with its framing.
-    fn visit_chart_panes(&self, visit: &mut dyn FnMut(ChartPaneEntry<'_>, PaneFraming));
+    fn visit_chart_panes(
+        &self,
+        config: &AppConfig,
+        visit: &mut dyn FnMut(ChartPaneEntry<'_>, PaneFraming),
+    );
     /// Visit the pane `pane_id` on the tab `tab_id`, or say which part of
     /// the address named nothing.
     fn visit_chart_pane(
         &self,
+        config: &AppConfig,
         tab_id: u64,
         pane_id: u64,
         visit: &mut dyn FnMut(ChartPaneEntry<'_>),
@@ -134,7 +144,7 @@ pub trait ChartPort {
 /// Dock the chart module and its summary scope.
 pub fn register<H>(registry: &mut ProjectionRegistry<H>) -> Result<(), ProjectionRegistryError>
 where
-    H: ChartPort + ?Sized + 'static,
+    H: OpenTabs<Workspace: ChartPort> + ?Sized + 'static,
 {
     let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");
     registry.register_module(
@@ -156,19 +166,23 @@ where
     )
 }
 
-fn revision<H: ChartPort + ?Sized>(app: &H) -> ChartSnapshot {
+fn revision<H: OpenTabs<Workspace: ChartPort> + ?Sized>(app: &H) -> ChartSnapshot {
     snapshot(app)
 }
 
-fn project<H: ChartPort + ?Sized>(app: &H, _context: CaptureContext) -> ChartSnapshot {
+fn project<H: OpenTabs<Workspace: ChartPort> + ?Sized>(
+    app: &H,
+    _context: CaptureContext,
+) -> ChartSnapshot {
     snapshot(app)
 }
 
 /// Every pane's summary, tab by tab.
-pub fn snapshot<H: ChartPort + ?Sized>(app: &H) -> ChartSnapshot {
+pub fn snapshot<H: OpenTabs<Workspace: ChartPort> + ?Sized>(app: &H) -> ChartSnapshot {
     let mut panes = Vec::new();
-    app.visit_chart_panes(&mut |entry, framing| {
-        let on = app.price_tag_progress(entry.tab_id);
+    let workspace = app.workspace_reads();
+    workspace.visit_chart_panes(app.config(), &mut |entry, framing| {
+        let on = workspace.price_tag_progress(entry.tab_id);
         panes.push(pane_snapshot(&entry, framing, on));
     });
     ChartSnapshot { panes }
@@ -281,7 +295,7 @@ pub fn bar_snapshot<P: ChartPaneSource + ?Sized>(
 /// A live append is allowed; a prefix install, backfill, reset, or bar-spec
 /// rebuild advances the pane's pagination revision and returns
 /// `control.page_stale`. `captured_at_unix_ms` is the caller's clock.
-pub fn chart_window_prevalidated<H: ChartPort + ?Sized>(
+pub fn chart_window_prevalidated<H: OpenTabs<Workspace: ChartPort> + ?Sized>(
     app: &H,
     instance_id: &InstanceId,
     query: &ChartWindowQuery,
@@ -291,20 +305,23 @@ pub fn chart_window_prevalidated<H: ChartPort + ?Sized>(
 ) -> Result<ChartWindowPage, ControlError> {
     query.validate_page_size()?;
     let mut page = None;
-    app.visit_chart_pane(query.tab_id.get(), query.pane_id.get(), &mut |entry| {
-        page = Some(window_page(
-            &entry,
-            instance_id,
-            query,
-            canonical_query,
-            cursor,
-            captured_at_unix_ms,
-        ));
-    })
-    .map_err(|missing| match missing {
-        MissingPane::Tab => ControlError::invalid_request("chart window names an unknown tab"),
-        MissingPane::Pane => unknown_pane(),
-    })?;
+    let (tab_id, pane_id) = (query.tab_id.get(), query.pane_id.get());
+    let workspace = app.workspace_reads();
+    workspace
+        .visit_chart_pane(app.config(), tab_id, pane_id, &mut |entry| {
+            page = Some(window_page(
+                &entry,
+                instance_id,
+                query,
+                canonical_query,
+                cursor,
+                captured_at_unix_ms,
+            ));
+        })
+        .map_err(|missing| match missing {
+            MissingPane::Tab => ControlError::invalid_request("chart window names an unknown tab"),
+            MissingPane::Pane => unknown_pane(),
+        })?;
     page.unwrap_or_else(|| Err(unknown_pane()))
 }
 
