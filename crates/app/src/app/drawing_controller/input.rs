@@ -22,8 +22,23 @@ struct DrawingKeys {
 }
 
 use crate::toolrail::ToolRailExt as _;
+use quantick_ui_model::drawing_chrome::{PasteChord, PasteKeys};
+/// Ctrl/Cmd+V or Shift+Insert; [`PasteChord`] owns which frame pastes.
+fn paste_keys(input: &egui::InputState) -> PasteKeys {
+    let any = |wanted: fn(&egui::Event) -> bool| input.events.iter().any(wanted);
+    PasteKeys {
+        event: any(|event| matches!(event, egui::Event::Paste(_))),
+        command: input.modifiers.command,
+        shift: input.modifiers.shift,
+        v_pressed: input.key_pressed(egui::Key::V),
+        v_released: input.key_released(egui::Key::V),
+        insert_pressed: input.key_pressed(egui::Key::Insert),
+        insert_released: input.key_released(egui::Key::Insert),
+        focus_changed: any(|event| matches!(event, egui::Event::WindowFocused(_))),
+    }
+}
 impl DrawingKeys {
-    fn read(ctx: &egui::Context) -> Self {
+    fn read(ctx: &egui::Context, paste_chord: &mut PasteChord) -> Self {
         ctx.input(|input| {
             let command = input.modifiers.command;
             let shift = input.modifiers.shift;
@@ -49,28 +64,7 @@ impl DrawingKeys {
                     .iter()
                     .any(|event| matches!(event, egui::Event::Copy))
                     || (command && input.key_pressed(egui::Key::C)),
-                // The chord is read on *release*, not on press, because
-                // `egui-winit` turns a paste shortcut into `Event::Paste`
-                // — and swallows the pressed `Key` — only while the OS
-                // clipboard returns non-empty text. With an image or an
-                // empty clipboard the frame carries neither signal, and the
-                // release is the one thing the platform pushes either way.
-                // A held modifier also tells the two apart: a platform
-                // `Event::Paste` under the chord is that same gesture's
-                // press frame, so honouring it too would paste twice.
-                // Shift+Insert is the same gesture with another key, and a
-                // bare `Event::Paste` still pastes for whoever sends one
-                // without the chord.
-                paste: if command {
-                    input.key_released(egui::Key::V)
-                } else if shift {
-                    input.key_released(egui::Key::Insert)
-                } else {
-                    input
-                        .events
-                        .iter()
-                        .any(|event| matches!(event, egui::Event::Paste(_)))
-                },
+                paste: paste_chord.observe(paste_keys(input)),
                 nudge_bars: horizontal * step,
                 nudge_px: vertical * step,
             }
@@ -79,6 +73,11 @@ impl DrawingKeys {
 }
 
 impl DrawingControllerAccess<'_> {
+    /// Under the close/switch prompt the keys are the prompt's; the paste
+    /// gesture still sees them, so a plain V press is never missed.
+    pub(crate) fn observe_paste_keys(&mut self, ctx: &egui::Context) {
+        ctx.input(|input| self.paste_chord.observe(paste_keys(input)));
+    }
     /// The drawing keys, read before any panel draws. A widget holding the
     /// keyboard keeps them all; Del and Backspace with the pointer on the
     /// dock (`pointer_on_dock`) are the dock's — the Trades ledger deletes a
@@ -94,10 +93,12 @@ impl DrawingControllerAccess<'_> {
     ) -> DrawingEffects {
         let mut output = DrawingEffects::default();
         let effects = &mut output;
+        // Read before the gate: a paste gesture begun in a text field must
+        // not paste on the chart when its key comes up.
+        let mut keys = DrawingKeys::read(ctx, self.paste_chord);
         if ctx.memory(|memory| memory.focused().is_some()) {
             return output;
         }
-        let mut keys = DrawingKeys::read(ctx);
         keys.delete &= !pointer_on_dock;
         keys.backspace &= !pointer_on_dock;
         if keys.escape {
