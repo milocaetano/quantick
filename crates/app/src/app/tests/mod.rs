@@ -46,7 +46,7 @@ use crate::toolrail::tests::ToolRailTestExt as _;
 use crate::toolrail::{Tool, ToolboxDock};
 use crate::ui_state::WorkspaceExt;
 use crate::viewport::Viewport;
-use quantick_control_handlers::market_palette::MarketPaletteOwners;
+use quantick_control_handlers::market_palette::MarketPaletteOwner;
 use quantick_drawings::DrawingScope;
 use quantick_feed::{self as feed, FeedCommand, ReplayControl};
 use quantick_feed::{FeedConnectionState, FeedEvent, FeedNotice};

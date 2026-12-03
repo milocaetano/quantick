@@ -25,7 +25,8 @@ pub(crate) struct WorkspaceCalls<'a> {
     pub(super) presentation: &'a WindowPresentation,
     pub(super) chrome: &'a mut super::chrome::ChromeState,
     pub(super) pane_ids: &'a mut crate::canvas_layout::PaneIdAllocator,
-    pub(super) config: &'a crate::config::AppConfig,
+    pub(super) config: &'a mut crate::config::AppConfig,
+    pub(super) added_symbols: &'a mut crate::symbols_file::AddedSymbols,
     pub(super) control: &'a mut super::control_host::ControlState,
     pub(super) surfaces: &'a mut crate::surfaces::Surfaces,
     pub(super) health: &'a mut super::health::HealthCounters,
@@ -82,7 +83,7 @@ impl<'a> WorkspaceCalls<'a> {
     pub(crate) fn tabs_mut(self) -> super::control_host::TabsMut<'a> {
         let runtime = self.runtime.bound_mut(&self.presentation.binding);
         let reach = &mut runtime.history.history_reach;
-        super::control_host::TabsMut::new(&mut runtime.tabs, self.config, reach)
+        super::control_host::TabsMut::new(&mut runtime.tabs, &*self.config, reach)
     }
     pub(crate) fn layout(&mut self) -> LayoutAdapter<'_> {
         let runtime = self.runtime.bound_mut(&self.presentation.binding);
@@ -329,5 +330,49 @@ impl<'a> From<WorkspaceCalls<'a>> for &'a mut dyn quantick_drawings::PresetHost 
 impl quantick_control_handlers::drawing_magnet::RailMagnetPort for WorkspaceCalls<'_> {
     fn switch_rail_magnet(&mut self, on: bool) -> bool {
         self.surfaces.toolrail.model_state.switch_rail_magnet(on)
+    }
+}
+
+impl<'a> quantick_control_handlers::market_tab::MarketTabOwner<'a> for WorkspaceCalls<'a> {
+    fn lend_tab(self, index: usize) -> Option<quantick_control_handlers::market_tab::LentTab<'a>> {
+        self.tabs_mut().lend_tab(index)
+    }
+    fn carry_market_drawings(&mut self, feed_id: &str, from: &str, to: &str) -> usize {
+        self.layout().carry_market_drawings(feed_id, from, to)
+    }
+}
+
+impl quantick_control_handlers::market_tab::DrawingGestures for WorkspaceRuntime {
+    fn drawing_gesture_on(&self, feed_id: &str, from: &str, to: &str) -> bool {
+        self.layout_state().drawing_gesture_on(feed_id, from, to)
+    }
+}
+
+impl quantick_control_handlers::market_palette::MarketPaletteOwner for WorkspaceCalls<'_> {
+    fn listed_markets(&self) -> quantick_stores::market_list::MarketSnapshot {
+        let lists = (&*self.config, &*self.added_symbols);
+        let recent = &self.surfaces.market_palette.model_state.recent;
+        let book = &self.runtime.workspace.book;
+        super::arrangement_adapter::market_snapshot(&self.runtime.tabs, lists, book, recent)
+    }
+    fn market_tabs(
+        &mut self,
+    ) -> Box<dyn quantick_control_handlers::market_palette::MarketTabs + '_> {
+        Box::new(arrangement_adapter!(self))
+    }
+    fn market_catalog(&mut self) -> quantick_stores::symbol_catalog::SymbolCatalog<'_> {
+        quantick_stores::symbol_catalog::SymbolCatalog {
+            config: &mut *self.config,
+            added: &mut *self.added_symbols,
+            path: self.runtime.workspace.symbols_path(),
+        }
+    }
+    fn show_market_palette(
+        &mut self,
+        query: &str,
+        target: Option<quantick_stores::market_list::SwitchTarget>,
+    ) {
+        let intent = quantick_ui_model::market_palette::Intent::open(query, target);
+        self.surfaces.market_palette.update(intent);
     }
 }

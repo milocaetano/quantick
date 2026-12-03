@@ -27,13 +27,9 @@ use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use eframe::egui;
 use quantick_control_handlers::home_tab::HomeTab;
 use quantick_control_handlers::indicator_host::IndicatorOwner;
-use quantick_control_handlers::market_palette::{MarketPaletteOwners, MarketTabs, PaletteShowing};
 use quantick_control_handlers::market_tab;
 use quantick_control_handlers::widgets::WidgetOwner;
 use quantick_control_handlers::workspace_book::cell_menu::CellRow;
-use quantick_stores::symbol_catalog::SymbolCatalog;
-use quantick_ui_model::market_palette::Intent;
-use quantick_workspace::market_list::{self as list, SwitchTarget};
 
 use crate::config::AppConfig;
 use crate::style::ChartStyle;
@@ -84,7 +80,6 @@ impl quantick_control_handlers::TabDirectory for dyn ControlPort {
 /// Chrome and layout: what the window drew around the tab on screen.
 pub(crate) trait ChromePort:
     quantick_control_handlers::market_windows::NativeWindowHost
-    + quantick_control_handlers::market_palette::MarketPaletteOwners
 {
     fn chrome_reads(&self) -> ChromeReads<'_>;
 }
@@ -644,30 +639,6 @@ impl<'a> From<WorkspaceCalls<'a>> for Box<dyn WidgetOwner + 'a> {
                 .runtime
                 .widget_desk(&mut calls.surfaces.widgets, calls.config),
         )
-    }
-}
-
-impl MarketPaletteOwners for QuantickApp {
-    fn listed_markets(&self) -> list::MarketSnapshot {
-        let lists = (&self.config, &self.added_symbols);
-        let recent = &self.surfaces.market_palette.model_state.recent;
-        let book = &self.runtime.workspace.book;
-        super::arrangement_adapter::market_snapshot(&self.runtime.tabs, lists, book, recent)
-    }
-    fn market_tabs(&mut self) -> Option<Box<dyn MarketTabs + '_>> {
-        Some(Box::new(self.arrangement_adapter()))
-    }
-    fn market_catalog(&mut self) -> Option<SymbolCatalog<'_>> {
-        Some(SymbolCatalog {
-            config: &mut self.config,
-            added: &mut self.added_symbols,
-            path: self.runtime.workspace.symbols_path(),
-        })
-    }
-    fn show_market_palette(&mut self, query: &str, target: Option<SwitchTarget>) -> PaletteShowing {
-        let palette = &mut self.surfaces.market_palette;
-        palette.update(Intent::open(query, target));
-        Ok(())
     }
 }
 
