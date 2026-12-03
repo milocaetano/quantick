@@ -533,7 +533,12 @@ fn holding_ctrl_offers_the_favorites_at_the_pointer() {
             rail.draw(ctx, &mut drawings, &mut manager_open)
         });
     };
-    frame(&mut rail, 0.0, CTRL, vec![egui::Event::PointerMoved(pointer)]);
+    frame(
+        &mut rail,
+        0.0,
+        CTRL,
+        vec![egui::Event::PointerMoved(pointer)],
+    );
     assert!(rail.view.popup_rect.is_none(), "a brief Ctrl shows nothing");
     frame(&mut rail, 0.3, CTRL, Vec::new());
     // egui sizes a new area invisibly on its first frame; the next one places it.
@@ -560,7 +565,10 @@ fn holding_ctrl_offers_the_favorites_at_the_pointer() {
         &mut rail,
         0.4,
         CTRL,
-        vec![egui::Event::PointerMoved(button.center()), press(true, CTRL)],
+        vec![
+            egui::Event::PointerMoved(button.center()),
+            press(true, CTRL),
+        ],
     );
     let none = egui::Modifiers::NONE;
     frame(&mut rail, 0.45, none, Vec::new());
