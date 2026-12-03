@@ -131,29 +131,31 @@ impl crate::TabDirectory for LentBook<'_> {
     }
 }
 
-impl MarketPaletteOwners for Host {
+impl MarketPaletteHost for Host {
+    fn market_palette(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
+        self.lends_palette
+            .then(|| Box::new(self) as Box<dyn MarketPaletteOwner>)
+    }
+}
+
+impl MarketPaletteOwner for &mut Host {
     fn listed_markets(&self) -> MarketSnapshot {
         let mut snapshot = self.snapshot.clone();
         snapshot.markets = self.config.market_catalog(&self.added).1;
         snapshot
     }
-    fn market_tabs(&mut self) -> Option<Box<dyn MarketTabs + '_>> {
-        self.lends_palette
-            .then(|| Box::new(self) as Box<dyn MarketTabs>)
+    fn market_tabs(&mut self) -> Box<dyn MarketTabs + '_> {
+        Box::new(&mut **self)
     }
-    fn market_catalog(&mut self) -> Option<SymbolCatalog<'_>> {
-        self.lends_palette.then_some(SymbolCatalog {
+    fn market_catalog(&mut self) -> SymbolCatalog<'_> {
+        SymbolCatalog {
             config: &mut self.config,
             added: &mut self.added,
             path: &self.catalog_path,
-        })
-    }
-    fn show_market_palette(&mut self, query: &str, target: Option<SwitchTarget>) -> PaletteShowing {
-        if !self.lends_palette {
-            return Err(ControlError::invalid_request(UNAVAILABLE));
         }
+    }
+    fn show_market_palette(&mut self, query: &str, target: Option<SwitchTarget>) {
         self.palette = Some((query.to_owned(), target.is_some()));
-        Ok(())
     }
 }
 
@@ -775,59 +777,45 @@ fn the_palette_rolls_through_the_roll_rule() {
 }
 
 #[test]
-fn calls_without_palette_owners_keep_their_refusals_and_focus_noop() {
+fn calls_without_a_palette_refuse_and_move_nothing() {
     let mut host = Host::new();
-    host.lends_palette = false;
     let snapshot = host.listed_markets();
     let choice = |symbol| {
         snapshot
             .choice(("binance", symbol), None, None, false)
             .unwrap()
     };
-    assert_eq!(
-        open(&mut host, &choice("PEPEUSDT")).unwrap_err(),
-        UNAVAILABLE_MESSAGE
-    );
-    assert_eq!(
-        remove(&mut host, "binance", "PEPEUSDT"),
-        Err(UNAVAILABLE_MESSAGE.to_owned())
-    );
-    assert_eq!(
-        settle(&mut host, PaletteIntent::Add(choice("PEPEUSDT"))),
-        Err(UNAVAILABLE_MESSAGE.to_owned())
-    );
+    let (pepe, btc) = (choice("PEPEUSDT"), choice("BTCUSDT"));
+    host.lends_palette = false;
+    assert!(host.listed_markets().markets.is_empty(), "no list");
+    assert!(open(&mut host, &pepe).is_err(), "open");
+    assert!(open(&mut host, &btc).is_err(), "focus by open");
+    assert!(remove(&mut host, "binance", "PEPEUSDT").is_err(), "remove");
+    assert!(settle(&mut host, PaletteIntent::Add(pepe)).is_err(), "add");
+    assert!(focus(&mut host, 5, "BTCUSDT").is_err(), "focus");
     assert_eq!(
         show(&mut host, "", false).unwrap_err().message,
         UNAVAILABLE_MESSAGE
     );
-    assert_eq!(
-        open(&mut host, &choice("BTCUSDT")).unwrap().focused,
-        Some(1)
-    );
-    assert!(focus(&mut host, 5, "BTCUSDT").is_ok());
     assert!(host.opened.is_empty() && host.focused.is_empty());
     assert!(host.palette.is_none());
     let switch = SwitchChoice {
         bar: Some("tick:77".to_owned()),
         ..switch_to("PEPEUSDT")
     };
-    assert_eq!(
-        crate::market_switch::switch(&mut host, &switch),
-        Err(UNAVAILABLE_MESSAGE.to_owned())
-    );
+    assert!(crate::market_switch::switch(&mut host, &switch).is_err());
     assert!(host.flow_bars.is_empty());
 }
 
 #[test]
-fn default_palette_owners_lend_nothing_and_refuse_showing() {
+fn a_window_without_a_palette_lends_nothing_and_refuses_showing() {
     struct Unavailable;
-    impl MarketPaletteOwners for Unavailable {}
+    impl MarketPaletteHost for Unavailable {
+        fn market_palette(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
+            None
+        }
+    }
     let mut host = Unavailable;
     assert!(host.listed_markets().markets.is_empty());
-    assert!(host.market_tabs().is_none());
-    assert!(host.market_catalog().is_none());
-    assert_eq!(
-        host.show_market_palette("", None).unwrap_err().message,
-        UNAVAILABLE_MESSAGE
-    );
+    assert!(host.market_palette().is_none());
 }

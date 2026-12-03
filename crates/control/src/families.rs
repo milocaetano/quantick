@@ -100,6 +100,7 @@ macro_rules! control_families {
             trace_replay { wire: [], handlers: [], actions: [] }
             trade { wire: [handler_readbacks: trade], handlers: [pub trade], actions: [register] }
             trade_account { wire: [handler_readbacks: trade_account], handlers: [pub trade_account], actions: [] }
+            trade_lock { wire: none, handlers: [pub trade_lock], actions: [] }
             ui_behaviours { wire: [], handlers: [], actions: [] }
             widget { wire: [catalog, readbacks], handlers: [], actions: [] }
             widgets { wire: none, handlers: [pub widgets], actions: [register] }

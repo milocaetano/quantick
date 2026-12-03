@@ -389,6 +389,7 @@ fn run(
         return Err(match refusal {
             TradeRefusal::Paused(gate) => paused_error(&gate),
             TradeRefusal::Ticket(sentence) => ControlError::invalid_request(sentence),
+            TradeRefusal::Locked(refusal) => crate::trade_lock::locked_error(&refusal),
         });
     }
     answer(paper, &outcome.events)
@@ -786,7 +787,8 @@ where
     dock_call::<CancelInput, _, _>(registry)?;
     dock_call::<FlattenInput, _, _>(registry)?;
     dock_call::<ReverseInput, _, _>(registry)?;
-    crate::trade_account::register(registry)
+    crate::trade_account::register(registry)?;
+    crate::trade_lock::register(registry)
 }
 
 pub const TRADE_SHAPING_TEST: &str =

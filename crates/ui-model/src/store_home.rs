@@ -204,6 +204,14 @@ const CAPTURE_OVERRIDES: &[(&str, &str)] = &[
     ),
     (quantick_paper::state::STATE_FILE, "QUANTICK_PAPER_STATE"),
     (
+        quantick_paper::trading_lock::store::RULES_FILE,
+        "QUANTICK_TRADING_LOCK",
+    ),
+    (
+        quantick_paper::trading_lock::store::DAY_FILE,
+        "QUANTICK_TRADING_LOCK_DAY",
+    ),
+    (
         quantick_strategy::presets::STRATEGIES_FILE,
         "QUANTICK_STRATEGY_PRESETS",
     ),

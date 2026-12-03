@@ -1,0 +1,4 @@
+# The trading lock: the store paths its rules and day file resolve to, and the
+# per-frame tell and save in the workspace drain. Signed growth against the merge base.
+crates/app +13
+!budget +13
