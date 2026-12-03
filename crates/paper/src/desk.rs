@@ -449,6 +449,12 @@ impl Desk {
         frame: &ChartFrame,
         axis: Option<&dyn PriceAxis>,
     ) -> InputOutcome {
+        // A new press with a line still in the hand means that line's
+        // release never reached the desk: it is let go unsubmitted, so this
+        // press, on the chart or its chrome, never carries the old line.
+        if frame.primary_pressed {
+            self.gesture.drop_drag();
+        }
         // A press on the pane's chrome (the tape chip, the lane divider, a
         // floating control) is the chrome's: no ✕, aim, armed click or line
         // grab below starts there. A drag already in the hand keeps going.
@@ -475,6 +481,12 @@ impl Desk {
                 .control_at(account, pointer, frame.tag_band(), axis)
         {
             let command = self.press_control(control, axis.price_at(pointer.y));
+            // A handle puts its leg in the hand; a click on it whose release
+            // came in this same frame lets go here, as the line grab does.
+            let command = match command {
+                None if frame.primary_released && self.gesture.active() => self.release(account),
+                command => command,
+            };
             return InputOutcome::claimed(command);
         }
 
@@ -553,10 +565,19 @@ impl Desk {
         // Drop: submit the new price; the simulator answers (a rejection
         // snaps the line back and the toast explains why). Creating a leg
         // and repricing it are the same command — the bracket is replaced
-        // wholesale either way. A line is never held with the button up:
-        // a release this frame never saw (the window lost the pointer, the
-        // pane skipped a frame) drops it at the last price it was carried to.
-        InputOutcome::claimed(self.release(account))
+        // wholesale either way.
+        if frame.primary_released {
+            return InputOutcome::claimed(self.release(account));
+        }
+        // A line is never held with the button up. Its release never reached
+        // the desk (the pane skipped those frames, the window lost the
+        // pointer), so nothing confirmed a price: it is let go unsubmitted
+        // rather than sent later at a price the market may have left.
+        self.gesture.drop_drag();
+        InputOutcome {
+            owned: false,
+            command: None,
+        }
     }
 
     /// Carry the line in the hand to the pointer, held inside the chart,

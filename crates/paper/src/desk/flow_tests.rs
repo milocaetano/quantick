@@ -701,9 +701,9 @@ fn a_pull_reported_only_with_its_release_still_moves_the_leg() {
     );
 }
 
-/// A press and its release in one frame are a click on the line, and the
-/// line is never left in the hand with the button up: the next press grabs
-/// afresh instead of carrying the stale line.
+/// A press and its release in one frame are a click on the line: the leg
+/// stays, and the next drag grabs it afresh rather than carrying a line left
+/// in the hand.
 #[test]
 fn a_press_and_release_in_one_frame_leave_no_line_in_the_hand() {
     let dir = ScratchDir::new("flow-one-frame-click");
@@ -711,25 +711,91 @@ fn a_press_and_release_in_one_frame_leave_no_line_in_the_hand() {
     let mut desk = Desk::default();
     long_at_100(&desk, &mut account);
     drag(&mut desk, &mut account, 200.0, 150.0);
+    let take_profit =
+        |account: &PaperAccount| account.venue().position().expect("long").take_profit;
 
     let click = ChartFrame {
         primary_released: true,
         ..frame(at(150.0), false, true)
     };
     assert!(drive(&mut desk, &mut account, &click));
-    assert_eq!(
-        desk.gesture.drag,
-        PaperDrag::None,
-        "the click let go of the line"
-    );
     assert!(
         !drive(&mut desk, &mut account, &held(at(150.0), false, false)),
         "an idle frame after the click leaves the chart free"
     );
     assert_eq!(
-        account.venue().position().expect("long").take_profit,
+        take_profit(&account),
         Some(Decimal::from(105)),
         "a click never moves the leg"
+    );
+    drag(&mut desk, &mut account, 150.0, 100.0);
+    assert_eq!(
+        take_profit(&account),
+        Some(Decimal::from(110)),
+        "the next drag lands on its own release"
+    );
+}
+
+/// A one-frame click on a bracket handle lets go of the leg it put in the
+/// hand in that same frame.
+#[test]
+fn a_one_frame_click_on_a_handle_leaves_no_leg_in_the_hand() {
+    let dir = ScratchDir::new("flow-one-frame-handle");
+    let mut account = marked_account(&dir);
+    let mut desk = Desk::default();
+    long_at_100(&desk, &mut account);
+    let center = clamp_tag_center(LinearAxis.y(100.0), 0.0, 400.0);
+    let handle = bracket_handle_rect(chart().right(), center, false).center();
+
+    let click = ChartFrame {
+        primary_released: true,
+        ..frame(handle, false, true)
+    };
+    assert!(drive(&mut desk, &mut account, &click));
+    assert_eq!(
+        desk.gesture.drag,
+        PaperDrag::None,
+        "the handle's leg was let go"
+    );
+}
+
+/// A release the desk never saw (the pane skipped its frame) confirmed no
+/// price: the line is let go unsubmitted on the first frame the button is
+/// up, and the next press grabs afresh.
+#[test]
+fn a_release_the_desk_never_saw_submits_nothing_and_frees_the_hand() {
+    let dir = ScratchDir::new("flow-unseen-release");
+    let mut account = marked_account(&dir);
+    let mut desk = Desk::default();
+    long_at_100(&desk, &mut account);
+    drag(&mut desk, &mut account, 200.0, 150.0);
+    let take_profit =
+        |account: &PaperAccount| account.venue().position().expect("long").take_profit;
+
+    assert!(drive(
+        &mut desk,
+        &mut account,
+        &frame(at(150.0), false, true)
+    ));
+    assert!(drive(
+        &mut desk,
+        &mut account,
+        &held(at(100.0), true, false)
+    ));
+    assert!(
+        !drive(&mut desk, &mut account, &held(at(100.0), false, false)),
+        "the button is up and nothing stays in the hand"
+    );
+    assert_eq!(
+        take_profit(&account),
+        Some(Decimal::from(105)),
+        "an unseen release sends nothing"
+    );
+    drag(&mut desk, &mut account, 150.0, 120.0);
+    assert_eq!(
+        take_profit(&account),
+        Some(Decimal::from(108)),
+        "the next drag grabs afresh"
     );
 }
 
