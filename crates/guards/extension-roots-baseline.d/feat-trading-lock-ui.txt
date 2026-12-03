@@ -1,4 +1,4 @@
 # The trading lock's UI: the toolbar draw opens the Discipline window on the
 # day card's button or the harness hook, and draws it after the toolbar.
-QuantickApp +4
-!budget +4
+QuantickApp +5
+!budget +5
