@@ -41,6 +41,15 @@ impl Tool {
         }
     }
 
+    /// Whether arming this tool takes the selection's context bar off the
+    /// canvas, so the bar cannot eat the click that places the next object.
+    /// The pencil keeps it: the trader restyles strokes between strokes, and
+    /// the bar opens clear of the stroke it belongs to.
+    #[must_use]
+    pub fn clears_context_bar(self) -> bool {
+        self.drawing_tool().is_some_and(|tool| !tool.freehand())
+    }
+
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {

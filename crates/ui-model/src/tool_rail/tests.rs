@@ -598,7 +598,11 @@ fn only_the_pencil_keeps_the_context_bar_while_armed() {
         (Tool::Crosshair, false, "nothing armed"),
         (Tool::Drawing(tool("brush")), false, "the pencil keeps it"),
         (Tool::Drawing(tool("rectangle")), true, "a shape clears it"),
-        (Tool::Drawing(tool("horizontal-line")), true, "a line clears it"),
+        (
+            Tool::Drawing(tool("horizontal-line")),
+            true,
+            "a line clears it",
+        ),
     ] {
         assert_eq!(armed.clears_context_bar(), clears, "{why}");
     }

@@ -174,10 +174,9 @@ pub(crate) struct DrawingEnv<'a> {
     /// whatever now sits at its index.
     pub tab: u64,
     pub side: PaneSide,
-    /// Whether a drawing tool is armed. The trader is drawing, not editing:
-    /// the context bar stands down so it cannot eat the click that places the
-    /// next object.
-    pub drawing_tool_armed: bool,
+    /// Whether the armed tool takes the context bar off the canvas
+    /// ([`Tool::clears_context_bar`](quantick_ui_model::tool_rail::Tool::clears_context_bar)).
+    pub armed_tool_clears_bar: bool,
     /// Where the toolbox sits, which is the corner the manager opens beside.
     pub toolbox_dock: ToolboxDock,
     /// How many objects on this chart an assistant placed, for the one
