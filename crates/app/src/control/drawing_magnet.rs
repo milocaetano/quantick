@@ -25,10 +25,7 @@ pub(crate) fn flip_rail_magnet<P: GatewayPort + ?Sized>(app: &mut P, on: bool) {
         .control_action(DRAWING_MAGNET_CAPABILITY_ID, 1, human, input)
         .is_err()
     {
-        app.as_window()
-            .workspace_calls()
-            .tool_rail()
-            .switch_rail_magnet(on);
+        app.as_window().workspace_calls().switch_rail_magnet(on);
     }
 }
 
