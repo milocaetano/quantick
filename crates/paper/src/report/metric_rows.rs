@@ -141,7 +141,7 @@ pub fn metric_rows(report: &PerformanceReport, mixed_symbols: bool) -> Vec<Metri
             duration(report.avg_duration_ms),
             duration(report.median_duration_ms),
         ),
-        "trade lifetimes in venue time",
+        "time between opening and closing",
     );
     row(
         "winner vs loser duration",

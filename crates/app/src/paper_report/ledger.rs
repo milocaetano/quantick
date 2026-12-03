@@ -48,7 +48,7 @@ impl Paint<'_, '_> {
 
         crate::panel_chrome::filter_bar(ui, |ui| {
             self.draw_scope_row(ui, env);
-            self.draw_filter_row(ui, tz);
+            self.draw_filter_row(ui, tz, env.pnl);
         });
         if let Some(receipt) = self.project_ledger(env.live_closes(), tz, env.pnl) {
             self.update(Intent::InstallLedger(receipt));

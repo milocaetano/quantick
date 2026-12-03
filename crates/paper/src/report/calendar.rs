@@ -1,4 +1,5 @@
 //! Calendar statistics, selection and date labels shared by report surfaces.
+use crate::pnl::{PnlKey, PnlReader};
 use quantick_engine::civil::{CivilDate, DateRange, TzOffset, parse_iso_date};
 use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
@@ -77,33 +78,46 @@ impl DayFace {
     }
 }
 
-/// Which civil days hold trades, and what each one did. Built once per history load
-/// and per timezone, never per frame, so a 60 fps repaint never walks months of history.
+/// Which civil days hold trades, and what each one did in the reader's point units.
 #[derive(Debug, Clone, Default)]
 pub struct DayIndex {
     days: BTreeMap<i64, DayStat>,
+    inputs: Option<(TzOffset, PnlKey)>,
 }
 
 impl DayIndex {
-    /// Index every trade by the civil day it *closed* on, as the ledger, equity curve and
-    /// period filter do; `tz` is the caller's cache key (`report_days_key`), not kept.
+    /// Index every trade by the civil day it closed on under the given offset.
     pub fn build<'a>(
         trades: impl Iterator<Item = (&'a str, &'a ClosedTrade)>,
         tz: TzOffset,
+        pnl: PnlReader<'_>,
     ) -> Self {
         let mut days: BTreeMap<i64, DayStat> = BTreeMap::new();
         let mut first_symbols = BTreeMap::new();
         for (symbol, trade) in trades {
             let day = CivilDate::from_ms(trade.closed_ms, tz).day_number();
             let stat = days.entry(day).or_default();
-            stat.mixed_symbols |= *first_symbols.entry(day).or_insert(symbol) != symbol;
+            let first = *first_symbols.entry(day).or_insert(symbol);
+            if first != symbol && !stat.mixed_symbols {
+                stat.mixed_symbols = pnl.book.units(first).point_unit(first)
+                    != pnl.book.units(symbol).point_unit(symbol);
+            }
             stat.trades += 1;
             if trade.net_points() > Decimal::ZERO {
                 stat.wins += 1;
             }
             stat.net = stat.net.saturating_add(trade.net_points());
         }
-        Self { days }
+        Self {
+            days,
+            inputs: Some((tz, pnl.key())),
+        }
+    }
+
+    pub fn current(&self, tz: TzOffset, pnl: PnlReader<'_>) -> bool {
+        self.inputs
+            .as_ref()
+            .is_some_and(|(offset, key)| *offset == tz && pnl.wrote(key))
     }
 
     /// What that day holds, or `None` when it holds nothing.
@@ -529,7 +543,11 @@ mod tests {
             // 00:30 local on the next day — a different cell.
             trade(day.end_ms(sao_paulo()) + 1_800_000, 7),
         ];
-        let index = DayIndex::build(["X", "Y", "X"].into_iter().zip(&trades), sao_paulo());
+        let index = DayIndex::build(
+            ["X", "Y", "X"].into_iter().zip(&trades),
+            sao_paulo(),
+            PnlReader::plain(),
+        );
         assert_eq!(index.len(), 2);
         let stat = index.stat(day).expect("the 17th holds trades");
         assert_eq!(stat.trades, 2);
@@ -554,15 +572,23 @@ mod tests {
         let boundary = CivilDate::from_ymd(2026, 8, 18).start_ms(utc()) + 60 * 60_000;
         let trades = [trade(boundary, 5)];
         assert_eq!(
-            DayIndex::build(trades.iter().map(|trade| ("X", trade)), utc())
-                .first()
-                .map(CivilDate::iso),
+            DayIndex::build(
+                trades.iter().map(|trade| ("X", trade)),
+                utc(),
+                PnlReader::plain()
+            )
+            .first()
+            .map(CivilDate::iso),
             Some("2026-08-18".to_owned())
         );
         assert_eq!(
-            DayIndex::build(trades.iter().map(|trade| ("X", trade)), sao_paulo())
-                .first()
-                .map(CivilDate::iso),
+            DayIndex::build(
+                trades.iter().map(|trade| ("X", trade)),
+                sao_paulo(),
+                PnlReader::plain()
+            )
+            .first()
+            .map(CivilDate::iso),
             Some("2026-08-17".to_owned()),
             "the index must be rebuilt when the display timezone moves"
         );

@@ -70,15 +70,18 @@ impl UnitKey {
                 unit: money.currency.code().to_string(),
                 instrument: String::new(),
             },
-            _ => Self {
-                primary: match chosen {
-                    PnlPrimary::Money => PnlPrimary::PointsTimesQty,
-                    points => points,
-                },
-                fallback: (chosen == PnlPrimary::Money).then_some(UNSET_FALLBACK),
-                unit: units.unit_suffix(),
-                instrument: units.family.unwrap_or(&row.symbol).to_owned(),
-            },
+            _ => {
+                let (unit, instrument) = units.point_unit(&row.symbol);
+                Self {
+                    primary: match chosen {
+                        PnlPrimary::Money => PnlPrimary::PointsTimesQty,
+                        points => points,
+                    },
+                    fallback: (chosen == PnlPrimary::Money).then_some(UNSET_FALLBACK),
+                    unit,
+                    instrument,
+                }
+            }
         }
     }
 }
@@ -308,18 +311,12 @@ impl ReportView {
     /// walk in the figure the trader reads P&L by.
     #[must_use]
     pub fn with_pnl(mut self, pnl: PnlReader<'_>) -> Self {
-        let mut instruments = self
-            .rows
-            .iter()
-            .map(|row| pnl.book.units(&row.symbol).family.unwrap_or(&row.symbol));
-        self.mixed_symbols = instruments
-            .next()
-            .is_some_and(|first| instruments.any(|unit| unit != first));
         let total = pnl.sum(
             self.rows
                 .iter()
                 .map(|row| (row.symbol.as_str(), &row.trade)),
         );
+        self.mixed_symbols = total.mixed_units();
         self.equity = EquityWalks::read(&self.rows, pnl, &total);
         self.pnl_rows = self
             .rows

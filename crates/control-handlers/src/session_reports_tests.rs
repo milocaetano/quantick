@@ -314,11 +314,11 @@ fn whole_day_and_tag_calls_open_one_origin_and_refuse_empty_or_invalid_scopes() 
     for (input, code) in [
         (
             json!({"action":"whole_day", "origin":"broker", "day":"2026-11-19"}),
-            Some("no_trades_in_scope"),
+            Some("session_unreadable"),
         ),
         (
             json!({"action":"tag", "origin":"broker", "tag":"fade"}),
-            Some("no_trades_in_scope"),
+            Some("session_unreadable"),
         ),
         (
             json!({"action":"tag", "origin":"simulator", "tag":"two words"}),
@@ -331,6 +331,15 @@ fn whole_day_and_tag_calls_open_one_origin_and_refuse_empty_or_invalid_scopes() 
         (json!({"action":"tag", "tag":"setup"}), None),
     ] {
         let error = open(&mut host, &mut access, &FakeWindow::assistant(), &input).unwrap_err();
+        if code == Some("session_unreadable") {
+            assert!(
+                error
+                    .message
+                    .contains("0 journal path(s) unreadable, 1 row(s) skipped"),
+                "{input}: {}",
+                error.message
+            );
+        }
         assert_eq!(
             error.context.details.map(|details| details["code"].clone()),
             code.map(Value::from),
@@ -433,18 +442,39 @@ fn a_long_pick_reads_back_its_newest_days() {
 #[test]
 fn symbols_and_merge_calls_set_the_selection_and_the_currency_and_refuse_the_unknown() {
     let scratch = crate::scratch::ScratchDir::new("report-merge");
+    let dir = scratch.join("paper");
     for symbol in ["BTCUSDT", "WINZ26"] {
-        std::fs::create_dir_all(scratch.path().join(symbol)).unwrap();
+        std::fs::create_dir_all(dir.join(symbol)).unwrap();
     }
     let mut host = Host {
         desk: Some(PaperDesk::new(
-            quantick_paper::PaperAccount::with_trades_dir(scratch.path().to_owned()),
+            quantick_paper::PaperAccount::with_trades_dir(dir.clone()),
         )),
-        dir: scratch.path().to_owned(),
+        dir: dir.clone(),
     };
     let mut access = FakeAccess::with_budget(0);
     let mut call =
         |host: &mut Host, input| open(host, &mut access, &FakeWindow::assistant(), &input);
+    let lower = call(
+        &mut host,
+        json!({"action":"symbols", "symbols":["btcusdt"]}),
+    );
+    if dir.join("btcusdt").is_dir() {
+        assert_eq!(lower.unwrap()["symbols"], json!(["BTCUSDT"]));
+    } else {
+        assert_eq!(
+            lower.unwrap_err().context.details.unwrap()["code"],
+            "unknown_symbol"
+        );
+        std::fs::create_dir(dir.join("btcusdt")).unwrap();
+        let both = call(
+            &mut host,
+            json!({"action":"symbols", "symbols":["BTCUSDT","btcusdt"]}),
+        )
+        .unwrap();
+        assert_eq!(both["symbols"], json!(["BTCUSDT", "btcusdt"]));
+        std::fs::remove_dir(dir.join("btcusdt")).unwrap();
+    }
     let chosen = call(
         &mut host,
         json!({"action":"symbols", "symbols":["WINZ26", "BTCUSDT"]}),
@@ -455,12 +485,29 @@ fn symbols_and_merge_calls_set_the_selection_and_the_currency_and_refuse_the_unk
     assert_eq!(chosen["merge"], Value::Null, "per asset until asked");
     let error = call(
         &mut host,
-        json!({"action":"symbols", "symbols":["ETHUSDT"]}),
+        json!({"action":"symbols", "symbols":["WINZ26", "ETHUSDT"]}),
     )
     .unwrap_err();
     let details = error.context.details.unwrap();
     assert_eq!(details["code"], "unknown_symbol");
     assert_eq!(details["symbols"], json!(["BTCUSDT", "WINZ26"]));
+
+    let broker_root = scratch.write("real-trades", "unreadable journal root");
+    let uncertain = call(
+        &mut host,
+        json!({"action":"symbols", "symbols":["ETHUSDT"]}),
+    )
+    .unwrap_err();
+    assert_eq!(
+        uncertain.context.details.unwrap()["code"],
+        "session_unreadable"
+    );
+    assert!(
+        uncertain
+            .message
+            .contains("journal path(s) unreadable while checking ETHUSDT")
+    );
+    std::fs::remove_file(broker_root).unwrap();
 
     let merged = call(&mut host, json!({"action":"merge", "currency":"brl"})).unwrap();
     assert_eq!(merged["merge"], "BRL");

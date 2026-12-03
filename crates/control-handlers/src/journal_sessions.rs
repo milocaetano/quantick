@@ -366,6 +366,7 @@ pub(crate) fn refusal(error: SessionEditError) -> ControlError {
         | SessionEditError::WritesRefused(_)
         | SessionEditError::Io(_) => codes::CAPABILITY_UNAVAILABLE,
         SessionEditError::DayNotInSession(_)
+        | SessionEditError::IncompleteScan(_)
         | SessionEditError::EmptyScope(_)
         | SessionEditError::InvalidKey(_)
         | SessionEditError::TradeNotFound(..)
@@ -389,6 +390,9 @@ pub(crate) fn refusal(error: SessionEditError) -> ControlError {
             "send opened_unix_ms, closed_unix_ms and nth of a trade the session holds, as session.paper, the ledger or a listing reports them"
         }
         SessionEditError::InvalidTag(_) => "send tags as single words, with or without a leading #",
+        SessionEditError::IncompleteScan(_) => {
+            "check the journal paths and skipped rows, then retry the report"
+        }
         SessionEditError::Unreadable(..) => {
             "the file is not a quantick-trades file; it cannot be edited"
         }

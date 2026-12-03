@@ -213,7 +213,10 @@ pub fn prepare(
     }
     let title = request.title(&history, tz);
     if trades == 0 && !matches!(request, ReportRequest::Session { .. }) {
-        return Err(SessionEditError::EmptyScope(title));
+        return Err(match history.scan_warning() {
+            Some(warning) => SessionEditError::IncompleteScan(warning),
+            None => SessionEditError::EmptyScope(title),
+        });
     }
     Ok(PreparedReport {
         rates: crate::rates::read_store(&crate::rates::store_path(dir)),

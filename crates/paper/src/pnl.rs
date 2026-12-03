@@ -421,6 +421,11 @@ pub struct PnlUnits<'a> {
 }
 
 impl PnlUnits<'_> {
+    /// The price unit and the instrument whose moves can be added in it.
+    pub(crate) fn point_unit(&self, symbol: &str) -> (String, String) {
+        (self.unit_suffix(), self.family.unwrap_or(symbol).to_owned())
+    }
+
     /// The suffix a price-unit figure carries: `pts`, `pips`, or the quote
     /// asset's code and `move` for linear crypto.
     #[must_use]
@@ -649,8 +654,7 @@ impl PnlTotal {
             }
             None => self.money_unknown = true,
         }
-        let instrument = units.family.unwrap_or(symbol).to_owned();
-        self.note_unit((units.unit_suffix(), instrument));
+        self.note_unit(units.point_unit(symbol));
     }
 
     /// Fold another total in: the ledger adds this session's trades to the

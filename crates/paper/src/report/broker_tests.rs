@@ -527,9 +527,40 @@ fn hidden_journal_folders_are_excluded_from_discovery_and_explicit_selection() {
 fn a_missing_journal_is_empty_and_an_unreadable_root_is_reported() {
     let scratch = ScratchDir::new("journal-io-failure");
     let dir = scratch.join("paper");
-    assert_eq!(journals::load(&dir, None, &[]).unreadable_files, 0);
+    let chosen = ["BTCUSDT".to_owned()].into();
+    let request = ReportRequest::Tag {
+        origin: ReportOrigin::Broker,
+        tag: "absent".to_owned(),
+    };
+    let refusal = || {
+        prepare(&dir, request.clone(), TzOffset::new(0))
+            .err()
+            .unwrap()
+    };
+    assert_eq!(refusal().code(), "no_trades_in_scope");
+    assert_eq!(
+        journals::load_symbols(&dir, &chosen, "").0.unreadable_files,
+        0
+    );
     scratch.write("paper", "a file where the journal directory should be");
-    assert_eq!(journals::load(&dir, None, &[]).unreadable_files, 1);
+    let torn = history::write_header("BTCUSDT", SessionSource::Live) + "torn row\n";
+    scratch.write("real-trades/BTCUSDT/session.csv", &torn);
+    let direct_errors = load_history(&dir, Some("BTCUSDT"), &[]).unreadable_files;
+    let selected = journals::load_symbols(&dir, &chosen, "").0;
+    assert_eq!((selected.files, selected.problem_rows), (1, 1));
+    assert_eq!(
+        selected.unreadable_files,
+        1 + direct_errors,
+        "count the failed listing as well as any direct read failure"
+    );
+    let error = refusal();
+    assert_eq!(error.code(), "session_unreadable");
+    assert!(
+        error
+            .to_string()
+            .contains("1 journal path(s) unreadable, 1 row(s) skipped"),
+        "{error}"
+    );
 }
 
 #[test]

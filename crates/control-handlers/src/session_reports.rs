@@ -85,16 +85,20 @@ fn open<H: PaperHost + ?Sized, A: NotifyAccess>(
         }
         ReportInput::Inspect {} => report(desk, "inspect", None, tz)?,
         ReportInput::Symbols { symbols } => {
-            let known = journals::symbols(&dir);
-            if let Some(unknown) = symbols
-                .iter()
-                .find(|symbol| !known.contains(&quantick_engine::civil::sanitize_symbol(symbol)))
-            {
-                let mut error = invalid("unknown_symbol", &format!("no journal holds {unknown}"));
-                error.context.details = Some(json!({"code": "unknown_symbol", "symbols": known}));
-                return Err(error);
-            }
-            let change = ReportChange::Symbols(symbols.into_iter().collect());
+            let selected =
+                journals::select_symbols(&dir, &symbols).map_err(|error| match error {
+                    journals::SymbolSelectionError::Unknown(unknown, known) => {
+                        let mut error =
+                            invalid("unknown_symbol", &format!("no journal holds {unknown}"));
+                        error.context.details =
+                            Some(json!({"code": "unknown_symbol", "symbols": known}));
+                        error
+                    }
+                    journals::SymbolSelectionError::IncompleteScan(warning) => {
+                        crate::journal_sessions::refusal(SessionEditError::IncompleteScan(warning))
+                    }
+                })?;
+            let change = ReportChange::Symbols(selected);
             report(desk, "symbols", Some(change), tz)?
         }
         ReportInput::Merge { currency: None } => {

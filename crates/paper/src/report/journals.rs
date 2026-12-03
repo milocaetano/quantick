@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use quantick_sim::history::SessionSource;
 use quantick_trading::TradeMode;
 
-use super::{LoadedHistory, list_symbol_folders, load_folders, load_history};
+use super::{LoadedHistory, load_folders, load_history, symbol_folders};
 use quantick_engine::civil::sanitize_symbol;
 
 pub const BROKER_TRADES_FOLDER: &str = "real-trades";
@@ -21,11 +21,7 @@ pub fn broker_dir(paper: &Path) -> PathBuf {
 }
 
 pub fn symbols(dir: &Path) -> Vec<String> {
-    let mut symbols = list_symbol_folders(dir);
-    symbols.extend(list_symbol_folders(&broker_dir(dir)));
-    symbols.sort();
-    symbols.dedup();
-    symbols
+    selection(dir, [], "").0.names
 }
 
 /// Only simulator live files are excluded: their in-memory rows already appear.
@@ -95,53 +91,92 @@ fn same_folder(first: &Path, second: &Path) -> bool {
     }
 }
 
-/// A spelling on the picker identifies the same folders in *both* journals.
-/// The filesystem decides whether a different case opens an existing directory.
-pub fn load_symbols(
-    dir: &Path,
-    symbols: &BTreeSet<String>,
-    chart: &str,
-) -> (LoadedHistory, SymbolChoices) {
-    let broker = broker_dir(dir);
-    let roots = [dir, broker.as_path()];
-    let names = roots.map(list_symbol_folders);
-    let available: BTreeSet<_> = names.iter().flatten().cloned().collect();
-    let by_case = names.each_ref().map(|names| {
-        let mut index = BTreeMap::<_, Vec<_>>::new();
-        for name in names {
-            index
+struct JournalFolders {
+    root: PathBuf,
+    paths: Vec<PathBuf>,
+    by_case: BTreeMap<String, Vec<String>>,
+    unreadable: usize,
+}
+
+impl JournalFolders {
+    fn discover(root: PathBuf) -> Self {
+        let mut unreadable = 0;
+        let paths = symbol_folders(&root, &mut unreadable);
+        let mut by_case = BTreeMap::<_, Vec<_>>::new();
+        for name in paths.iter().filter_map(|p| p.file_name()?.to_str()) {
+            by_case
                 .entry(name.to_ascii_lowercase())
                 .or_default()
-                .push(name);
+                .push(name.to_owned());
         }
-        index
-    });
-    let requested: BTreeSet<_> = symbols.iter().map(|name| sanitize_symbol(name)).collect();
+        Self {
+            root,
+            paths,
+            by_case,
+            unreadable,
+        }
+    }
+
+    fn resolve(&mut self, name: &str, direct: bool) -> Option<String> {
+        let path = self.root.join(name);
+        if let Some(candidates) = self.by_case.get(&name.to_ascii_lowercase()) {
+            if let Some(exact) = candidates.iter().find(|&candidate| candidate == name) {
+                return Some(exact.clone());
+            }
+            if let Some(alias) = candidates
+                .iter()
+                .find(|candidate| same_folder(&path, &self.root.join(candidate)))
+            {
+                return Some(alias.clone());
+            }
+        }
+        // A parent can allow traversal to known children while denying its listing.
+        if (!direct && self.unreadable == 0) || !path.is_dir() {
+            return None;
+        }
+        if let Some(found) = self.paths.iter().find(|found| same_folder(&path, found)) {
+            return found.file_name()?.to_str().map(str::to_owned);
+        }
+        self.paths.push(path);
+        Some(name.to_owned())
+    }
+
+    fn read(self, missing_ok: bool) -> LoadedHistory {
+        load_folders(&self.root, self.paths, missing_ok, self.unreadable, &[])
+    }
+}
+
+/// A picker label identifies the same folders in both journals. An unlisted
+/// requested path still reaches the reader so that it can report read failures.
+fn choose_folders(
+    journals: &mut [JournalFolders; 2],
+    requested: &BTreeSet<String>,
+    chart: &str,
+) -> SymbolChoices {
+    let available: BTreeSet<_> = journals
+        .iter()
+        .flat_map(|j| j.by_case.values().flatten().cloned())
+        .collect();
     let mut picker = SymbolChoices::default();
     let mut labels = BTreeMap::new();
     let mut selected: [BTreeSet<PathBuf>; 2] = Default::default();
-    // Register real labels first, then resolve aliases supplied by the chart or caller.
+    let chart = sanitize_symbol(chart);
     for name in available
         .iter()
-        .chain(&requested)
-        .chain(std::iter::once(&sanitize_symbol(chart)))
+        .chain(requested)
+        .chain(std::iter::once(&chart))
     {
-        let folders = std::array::from_fn::<_, 2, _>(|i| {
-            let candidates = by_case[i].get(&name.to_ascii_lowercase())?;
-            if candidates.contains(&name) {
-                return Some(name.clone());
-            }
-            let requested = roots[i].join(name);
-            candidates
-                .iter()
-                .copied()
-                .find(|other| same_folder(&requested, &roots[i].join(other)))
-                .cloned()
-        });
-        if requested.contains(name) && !name.starts_with('.') {
+        if name.starts_with('.') {
+            continue;
+        }
+        let chosen = requested.contains(name);
+        let direct = chosen || name == &chart;
+        let folders = journals
+            .each_mut()
+            .map(|journal| journal.resolve(name, direct));
+        if chosen {
             for (i, folder) in folders.iter().enumerate() {
-                // An unlisted entry may be unreadable. Let the journal reader report it.
-                selected[i].insert(roots[i].join(folder.as_ref().unwrap_or(name)));
+                selected[i].insert(journals[i].root.join(folder.as_ref().unwrap_or(name)));
             }
         }
         if folders.iter().any(Option::is_some) {
@@ -154,14 +189,105 @@ pub fn load_symbols(
             }
         }
     }
-    let history = if symbols.is_empty() {
-        load(dir, None, &[])
-    } else {
-        let [sim, real] = selected;
-        combine(
-            load_folders(dir, sim.into_iter().collect(), true, 0, &[]),
-            load_folders(&broker, real.into_iter().collect(), true, 0, &[]),
-        )
-    };
-    (history, picker)
+    if !requested.is_empty() {
+        for (journal, selected) in journals.iter_mut().zip(selected) {
+            journal.paths = selected.into_iter().collect();
+        }
+    }
+    picker
+}
+
+fn selection<'a>(
+    dir: &Path,
+    symbols: impl IntoIterator<Item = &'a String>,
+    chart: &str,
+) -> (SymbolChoices, [JournalFolders; 2]) {
+    let requested = symbols
+        .into_iter()
+        .map(|name| sanitize_symbol(name))
+        .collect();
+    let mut journals = [dir.to_owned(), broker_dir(dir)].map(JournalFolders::discover);
+    let picker = choose_folders(&mut journals, &requested, chart);
+    (picker, journals)
+}
+
+pub enum SymbolSelectionError<'a> {
+    Unknown(&'a str, Vec<String>),
+    IncompleteScan(String),
+}
+
+/// Validate a complete control selection against the same identities the picker uses.
+pub fn select_symbols<'a>(
+    dir: &Path,
+    symbols: &'a [String],
+) -> Result<BTreeSet<String>, SymbolSelectionError<'a>> {
+    let (picker, journals) = selection(dir, symbols, "");
+    let mut selected = BTreeSet::new();
+    for symbol in symbols {
+        let label = picker.resolve(symbol);
+        if !picker.names.contains(&label) {
+            let unreadable: usize = journals
+                .iter()
+                .map(|journal| {
+                    let direct_error = !label.starts_with('.')
+                        && journal
+                            .root
+                            .join(&label)
+                            .metadata()
+                            .is_err_and(|error| error.kind() != std::io::ErrorKind::NotFound);
+                    journal.unreadable + usize::from(direct_error)
+                })
+                .sum();
+            if unreadable > 0 {
+                return Err(SymbolSelectionError::IncompleteScan(format!(
+                    "{unreadable} journal path(s) unreadable while checking {symbol}"
+                )));
+            }
+            return Err(SymbolSelectionError::Unknown(symbol, picker.names));
+        }
+        selected.insert(label);
+    }
+    Ok(selected)
+}
+
+pub fn load_symbols(
+    dir: &Path,
+    symbols: &BTreeSet<String>,
+    chart: &str,
+) -> (LoadedHistory, SymbolChoices) {
+    let (picker, journals) = selection(dir, symbols, chart);
+    let [sim, broker] = journals.map(|journal| journal.read(!symbols.is_empty()));
+    (combine(sim, broker), picker)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scratch::ScratchDir;
+
+    #[test]
+    fn a_failed_listing_still_reads_reachable_aliases_once_and_reports_the_failure() {
+        let scratch = ScratchDir::new("report-folder-fallback");
+        let dir = scratch.write("paper", "unlistable root");
+        let mut journals = [dir.clone(), broker_dir(&dir)].map(JournalFolders::discover);
+        // Make the child reachable without relying on the test runner's ACL privileges.
+        std::fs::remove_file(&dir).unwrap();
+        scratch.write(
+            "paper/BTCUSDT/session.csv",
+            &quantick_sim::history::write_header("BTCUSDT", SessionSource::Live),
+        );
+        #[cfg(unix)]
+        if !dir.join("btcusdt").is_dir() {
+            std::os::unix::fs::symlink("BTCUSDT", dir.join("btcusdt")).unwrap();
+        }
+        let requested = ["BTCUSDT", "btcusdt"].map(str::to_owned).into();
+        let picker = choose_folders(&mut journals, &requested, "");
+        let [sim, _] = journals;
+        let history = sim.read(true);
+        assert_eq!((history.files, history.unreadable_files), (1, 1));
+        assert_eq!(picker.names, ["BTCUSDT"]);
+        if dir.join("btcusdt").is_dir() {
+            assert_eq!(picker.resolve("btcusdt"), "BTCUSDT");
+        }
+    }
 }

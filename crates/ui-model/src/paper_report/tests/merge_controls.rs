@@ -13,7 +13,9 @@ version = 1
 [currencies]
 same = { USDT = "USD" }
 
-[instruments.WINZ26]
+[instruments.WIN]
+series = "b3"
+feeds = ["mt5"]
 currency = "BRL"
 point_value = "0.20"
 size_step = "1"
@@ -22,6 +24,13 @@ size_step = "1"
 currency = "USDT"
 point_value = "1"
 size_step = "0.001"
+price_unit = "quote"
+
+[instruments.QUOTED]
+series = "b3"
+currency = "USD"
+point_value = "1"
+size_step = "1"
 price_unit = "quote"
 "#;
 
@@ -54,7 +63,7 @@ impl World {
             book: PnlBook {
                 declared: &self.declared,
                 catalog: &self.catalog,
-                feed: "",
+                feed: "mt5",
             },
             settings: &self.settings,
         }
@@ -73,6 +82,82 @@ fn report(world: &World, symbols: &[&str]) -> State {
     Model::update(&mut state, loaded_report(rows));
     state.ensure_report_view(TzOffset::new(0), world.pnl());
     state
+}
+
+#[test]
+fn both_calendar_caches_follow_the_current_reader_and_timezone_after_a_period_change() {
+    let world = World::new(None);
+    let utc = TzOffset::new(0);
+    let west = TzOffset::new(-180);
+    let day = CivilDate::from_ymd(2026, 11, 30);
+    let rows = ["WINV26", "WINZ26"]
+        .map(|symbol| row(symbol, None, trade_at(day.start_ms(utc), 5)))
+        .to_vec();
+    let mut adapter = crate::Adapter::<Model, (), Effects>::new((), std::convert::identity);
+    adapter.update(loaded_report(rows.clone()));
+    adapter.update(loaded_ledger(rows));
+    let pnl = world.pnl();
+    let mut other_feed = pnl;
+    other_feed.book.feed = "other";
+    let declared = InstrumentBook::from([(
+        "WINZ26".to_owned(),
+        pnl.book.money("WINZ26").unwrap().clone(),
+    )]);
+    let mut overridden = pnl;
+    overridden.book.declared = &declared;
+    for (context, pnl, tz, expected_day, mixed) in [
+        ("catalog rollovers", pnl, utc, day, false),
+        (
+            "family unavailable on this feed",
+            other_feed,
+            utc,
+            day,
+            true,
+        ),
+        ("return to the catalog feed", pnl, utc, day, false),
+        ("previous civil day", pnl, west, day.offset_days(-1), false),
+        (
+            "declared contract",
+            overridden,
+            west,
+            day.offset_days(-1),
+            true,
+        ),
+    ] {
+        adapter.update(Intent::Period(ReportPeriod::All));
+        assert!(adapter.model_state.report_view().is_none(), "{context}");
+        adapter.model_state.ensure_report_view(tz, pnl);
+        let state = &adapter.model_state;
+        assert_eq!(state.report_days().first(), Some(expected_day), "{context}");
+        let report = state.report_days().stat(expected_day).unwrap();
+        assert_eq!(report.mixed_symbols, mixed, "{context}");
+        assert_eq!(
+            report.mixed_symbols,
+            state.report_view().as_ref().unwrap().mixed_symbols,
+            "{context}"
+        );
+        adapter.with_updates(
+            |_| {},
+            |_, updates| {
+                let days = Model::ledger_days(updates, tz, pnl);
+                assert_eq!(days.stat(expected_day), Some(report), "{context}");
+                let revision = updates.state().revision;
+                Model::ledger_days(updates, tz, pnl);
+                assert_eq!(updates.state().revision, revision, "warm popup: {context}");
+            },
+        );
+    }
+}
+
+#[test]
+fn a_bare_symbol_and_a_catalog_family_with_different_suffixes_stay_apart() {
+    let world = World::new(None);
+    // The bare QUOTED symbol reads in points. Its dated series reads in USD moves.
+    let state = report(&world, &["QUOTED", "QUOTEDZ26"]);
+    let view = state.report_view().as_ref().unwrap();
+    assert!(view.mixed_symbols);
+    let day = state.report_days().first().unwrap();
+    assert!(state.report_days().stat(day).unwrap().mixed_symbols);
 }
 
 #[test]

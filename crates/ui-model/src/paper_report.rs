@@ -22,8 +22,8 @@ use quantick_paper::report::{
     LoadedHistory, ReportPeriod, ReportView, SourceFilter, SourceSelection, parse_period,
 };
 
-/// History generation, sources, timezone and whether the grid reads the scope's journal rows.
-type ReportDaysKey = (u64, SourceSelection, TzOffset, bool);
+/// History generation, sources and whether the grid reads the scope's journal rows.
+type ReportDaysKey = (u64, SourceSelection, bool);
 pub mod io;
 
 struct ReportFilter {
@@ -91,7 +91,7 @@ pub struct State {
     selected_trade: Option<usize>,
     sessions: LedgerState,
     ledger_calendar: CalendarState,
-    ledger_days: Option<DayIndex>,
+    ledger_days: DayIndex,
     ledger_layout_revision: u64,
     ledger_pnl: Option<PnlKey>,
 }
@@ -131,7 +131,7 @@ impl Default for State {
             selected_trade: None,
             sessions: LedgerState::default(),
             ledger_calendar: CalendarState::default(),
-            ledger_days: None,
+            ledger_days: DayIndex::default(),
             ledger_layout_revision: 0,
             ledger_pnl: None,
         }
@@ -271,7 +271,6 @@ pub enum LedgerIntent {
     FoldDays(DayFolds),
     View(LedgerViewChange),
     Calendar(CalendarState),
-    PrepareCalendar(TzOffset),
     Session(SessionPress),
     Rows(Box<RowInput>),
     TagTarget(Option<(SessionKey, TradeRef, Vec<String>)>),
@@ -308,11 +307,13 @@ pub struct ReportProjection {
     view: Option<Box<ReportView>>,
     days: Option<(DayIndex, Option<ReportDaysKey>)>,
 }
+#[derive(Default)]
 pub struct LedgerProjection {
     revision: u64,
     cut: Option<LedgerCut>,
     pnl: Option<PnlKey>,
     totals: Option<LedgerTotals>,
+    days: Option<DayIndex>,
 }
 pub struct DayFolds {
     revision: u64,
@@ -586,9 +587,6 @@ impl State {
     pub fn ledger_calendar(&self) -> CalendarState {
         self.ledger_calendar
     }
-    pub fn ledger_days(&self) -> &Option<DayIndex> {
-        &self.ledger_days
-    }
     pub fn ledger_layout_revision(&self) -> u64 {
         self.ledger_layout_revision
     }
@@ -638,36 +636,23 @@ impl State {
             && !self.filter.scope.as_ref().is_some_and(|scope| {
                 matches!(scope.request, ReportRequest::Session { day: None, .. })
             });
-        let key = (
-            self.report_generation,
-            self.filter.source,
-            tz,
-            grid_by_journal,
-        );
-        let index = (self.report_days_key != Some(key)
-            || self
-                .report_view
-                .as_ref()
-                .is_some_and(|view| !view.worded_by(pnl)))
-        .then(|| {
-            (
-                DayIndex::build(
-                    history
-                        .rows
-                        .iter()
-                        .filter(|row| self.filter.source.admits(row.source))
-                        .filter(|row| admits(grid_by_journal, row))
-                        .map(|row| {
-                            (
-                                pnl.book.units(&row.symbol).family.unwrap_or(&row.symbol),
-                                &row.trade,
-                            )
-                        }),
-                    tz,
-                ),
-                Some(key),
-            )
-        });
+        let key = (self.report_generation, self.filter.source, grid_by_journal);
+        let index =
+            (self.report_days_key != Some(key) || !self.report_days.current(tz, pnl)).then(|| {
+                (
+                    DayIndex::build(
+                        history
+                            .rows
+                            .iter()
+                            .filter(|row| self.filter.source.admits(row.source))
+                            .filter(|row| admits(grid_by_journal, row))
+                            .map(|row| (row.symbol.as_str(), &row.trade)),
+                        tz,
+                        pnl,
+                    ),
+                    Some(key),
+                )
+            });
         let rates = StoredRates {
             rules: pnl.settings.catalog.currencies(),
             store: &self.report_rates,
@@ -721,6 +706,7 @@ impl State {
             cut,
             pnl: key,
             totals,
+            days: None,
         })
     }
 
@@ -766,6 +752,11 @@ impl State {
             ..Default::default()
         }
     }
+    fn evict_ledger(&mut self) {
+        self.history_cache = None;
+        self.ledger_days = DayIndex::default();
+    }
+
     fn ledger_load(&self) -> Effects {
         Effects {
             load: Some(Load::Ledger(self.ledger_scope.clone())),
@@ -788,6 +779,27 @@ pub struct MergeControls {
 }
 
 pub struct Model;
+impl Model {
+    /// Prepare the open ledger popup before its first cell is painted.
+    pub fn ledger_days<'a>(
+        updates: &'a mut crate::UpdateSession<'_, Self>,
+        tz: TzOffset,
+        pnl: PnlReader<'_>,
+    ) -> &'a DayIndex {
+        let state = updates.state();
+        if !state.ledger_days.current(tz, pnl) {
+            let rows = state.history_cache.iter().flat_map(|history| &history.rows);
+            let days = DayIndex::build(rows.map(|row| (row.symbol.as_str(), &row.trade)), tz, pnl);
+            updates.update(Intent::InstallLedger(LedgerProjection {
+                revision: state.revision,
+                days: Some(days),
+                ..Default::default()
+            }));
+        }
+        &updates.state().ledger_days
+    }
+}
+
 impl crate::Model for Model {
     type State = State;
     type Intent = Intent;
@@ -810,14 +822,14 @@ impl crate::Model for Model {
             }
             Intent::ReloadReport => return state.report_load(),
             Intent::JournalChanged => {
-                state.history_cache = None;
+                state.evict_ledger();
                 if state.report_open {
                     return state.report_load();
                 }
             }
             Intent::DirectoryChanged | Intent::HistoryImported => {
                 let directory = matches!(intent, Intent::DirectoryChanged);
-                state.history_cache = None;
+                state.evict_ledger();
                 state.ledger_pages = 1;
                 if directory {
                     state.report = None;
@@ -828,11 +840,11 @@ impl crate::Model for Model {
                 }
             }
             Intent::SymbolChanged => {
-                state.history_cache = None;
+                state.evict_ledger();
                 state.selected_trade = None;
             }
             Intent::JournalEdited => {
-                state.history_cache = None;
+                state.evict_ledger();
                 if state.report_open {
                     return state.report_load();
                 }
@@ -852,7 +864,7 @@ impl crate::Model for Model {
             }
             Intent::LoadedLedger(loaded) => {
                 state.sessions.reloaded(&loaded.history);
-                state.ledger_days = None;
+                state.ledger_days = DayIndex::default();
                 state.history_cache = Some(loaded.history);
                 state.ledger_symbols = loaded.symbols;
                 state.saved_totals = loaded.totals;
@@ -881,6 +893,9 @@ impl crate::Model for Model {
                 }
             }
             Intent::InstallLedger(receipt) if receipt.revision == revision => {
+                if let Some(days) = receipt.days {
+                    state.ledger_days = days;
+                }
                 if let Some(cut) = receipt.cut {
                     state.sessions.cut = Some(cut);
                 }
@@ -1009,7 +1024,7 @@ fn update_ledger(state: &mut State, intent: LedgerIntent, revision: u64) -> Effe
         }
         LedgerIntent::Scope(scope) => {
             state.ledger_scope = scope;
-            state.history_cache = None;
+            state.evict_ledger();
         }
         LedgerIntent::Timezone(tz) => state.ledger_tz = tz,
         LedgerIntent::Pages(pages) => state.ledger_pages = pages.max(1),
@@ -1036,22 +1051,6 @@ fn update_ledger(state: &mut State, intent: LedgerIntent, revision: u64) -> Effe
                 state.sessions.view.filter.range = calendar.selection.range();
             }
             state.ledger_calendar = calendar;
-        }
-        LedgerIntent::PrepareCalendar(tz) => {
-            if state.ledger_days.is_none() {
-                state.ledger_days = Some(state.history_cache.as_ref().map_or_else(
-                    DayIndex::default,
-                    |history| {
-                        DayIndex::build(
-                            history
-                                .rows
-                                .iter()
-                                .map(|row| (row.symbol.as_str(), &row.trade)),
-                            tz,
-                        )
-                    },
-                ));
-            }
         }
         LedgerIntent::Session(SessionPress::Report(request)) => {
             effects.load = Some(Load::Scoped(request, state.ledger_tz));

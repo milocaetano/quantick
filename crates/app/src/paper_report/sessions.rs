@@ -25,7 +25,8 @@ use crate::paper_calendar::{DayFace, draw_month, today};
 use crate::paper_chrome::pill_toggle;
 use crate::theme;
 use crate::timezone::TzOffset;
-use quantick_ui_model::paper_report::LedgerIntent;
+use quantick_paper::pnl::PnlReader;
+use quantick_ui_model::paper_report::{LedgerIntent, Model};
 
 /// Indent of the hidden-session line under its caption.
 const SESSION_INDENT_PX: f32 = 14.0;
@@ -41,7 +42,7 @@ pub(super) use quantick_paper::report::ledger_rows::SessionHead;
 impl Paint<'_, '_> {
     /// Source pills, the date picker and the search box. The cut follows
     /// the filter by itself.
-    pub(super) fn draw_filter_row(&mut self, ui: &mut egui::Ui, tz: TzOffset) {
+    pub(super) fn draw_filter_row(&mut self, ui: &mut egui::Ui, tz: TzOffset, pnl: PnlReader<'_>) {
         ui.horizontal_wrapped(|ui| {
             for pill in SourceFilter::PILLS {
                 let on = self.sessions().view.filter.source == pill;
@@ -52,7 +53,7 @@ impl Paint<'_, '_> {
                     }));
                 }
             }
-            self.draw_date_button(ui, tz);
+            self.draw_date_button(ui, tz, pnl);
             let mut search = self.sessions().view.filter.search.clone();
             ui.add(
                 egui::TextEdit::singleline(&mut search)
@@ -72,7 +73,7 @@ impl Paint<'_, '_> {
         });
     }
 
-    fn draw_date_button(&mut self, ui: &mut egui::Ui, tz: TzOffset) {
+    fn draw_date_button(&mut self, ui: &mut egui::Ui, tz: TzOffset, pnl: PnlReader<'_>) {
         let label = match self.sessions().view.filter.range {
             Some(range) => format!("{} {}", icons::CALENDAR_BLANK, range.label()),
             None => format!("{} any date", icons::CALENDAR_BLANK),
@@ -90,12 +91,8 @@ impl Paint<'_, '_> {
         if !ui.memory(|memory| memory.is_popup_open(id)) {
             return;
         }
-        self.ledger(LedgerIntent::PrepareCalendar(tz));
-        let days = self
-            .ledger_days()
-            .as_ref()
-            .expect("prepared calendar index");
         let mut calendar = self.ledger_calendar();
+        let days = Model::ledger_days(self.updates, tz, pnl);
         egui::popup::popup_below_widget(
             ui,
             id,
