@@ -436,6 +436,7 @@ impl PaperAccount {
                     broker_account: Some(mode),
                 } = event
                 {
+                    self.count_close(&trade, Some(mode));
                     self.journal_broker(&trade, mode);
                     self.outbox.journal_changed = true;
                 }

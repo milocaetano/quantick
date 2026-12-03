@@ -1,0 +1,4 @@
+# The trading lock's two harness store overrides: one generated hook-registry
+# row, so a validation run keeps its closes out of the trader's real day.
+.claude/skills/ui-harness/ +216
+!budget +216

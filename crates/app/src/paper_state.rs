@@ -50,6 +50,17 @@ pub(crate) fn default_path() -> PathBuf {
     crate::store_home::resolve(STATE_FILE)
 }
 
+/// The trading lock every tab's account answers to, from the trader's rules
+/// and the day it saved last, and the file that day is saved to.
+pub(crate) fn open_trading_lock() -> (quantick_paper::trading_lock::LockHandle, PathBuf) {
+    use quantick_paper::trading_lock::{LockHandle, TradingLock, store};
+    let path = |file| (!cfg!(test)).then(|| crate::store_home::resolve(file));
+    let [rules, day] =
+        [store::RULES_FILE, store::DAY_FILE].map(|file| path(file).unwrap_or_else(scratch_path));
+    let lock = TradingLock::new(store::load_rules(&rules), store::load_day(&day));
+    (LockHandle::new(lock), day)
+}
+
 /// A store of its own, for tests. See [`default_path`].
 fn scratch_path() -> PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};

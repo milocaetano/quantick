@@ -7,6 +7,7 @@ use quantick_sources::history_reach::HistoryReach;
 use quantick_sources::recovery::{AutoRoll, Recovery};
 use quantick_stores::config::AppConfig;
 
+use crate::lend::WorkspaceLender;
 use crate::tabs::OpenTabs;
 
 /// The pair a tab shows, and whether it plays a recording.
@@ -76,6 +77,37 @@ pub trait MarketTabHost: OpenTabs<Tab: MarketTab> {
     fn drawing_gesture_on(&self, feed_id: &str, from: &str, to: &str) -> bool;
     /// Copy the drawings on `from` to `to`; how many objects were added.
     fn carry_market_drawings(&mut self, feed_id: &str, from: &str, to: &str) -> usize;
+}
+
+/// What the lent calls do to the tabs: one tab lent for a change, and the
+/// layout's drawings carried between two markets.
+pub trait MarketTabOwner<'a> {
+    /// The tab at `index`, with the config and History default it needs.
+    fn lend_tab(self, index: usize) -> Option<LentTab<'a>>;
+    /// Copy the drawings on `from` to `to`; how many objects were added.
+    fn carry_market_drawings(&mut self, feed_id: &str, from: &str, to: &str) -> usize;
+}
+
+/// What the workspace answers of a drawing in flight.
+pub trait DrawingGestures {
+    fn drawing_gesture_on(&self, feed_id: &str, from: &str, to: &str) -> bool;
+}
+
+/// Every window that lends its calls lends its tabs for a market change.
+impl<H> MarketTabHost for H
+where
+    H: WorkspaceLender + OpenTabs<Tab: MarketTab, Workspace: DrawingGestures> + ?Sized,
+    for<'a> H::Calls<'a>: MarketTabOwner<'a>,
+{
+    fn market_tab_mut(&mut self, index: usize) -> Option<LentTab<'_>> {
+        self.calls().lend_tab(index)
+    }
+    fn drawing_gesture_on(&self, feed_id: &str, from: &str, to: &str) -> bool {
+        (self.workspace_reads()).drawing_gesture_on(feed_id, from, to)
+    }
+    fn carry_market_drawings(&mut self, feed_id: &str, from: &str, to: &str) -> usize {
+        (self.calls()).carry_market_drawings(feed_id, from, to)
+    }
 }
 
 /// A History act on a lent tab, the one the toolbar's press and

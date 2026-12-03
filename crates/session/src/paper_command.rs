@@ -10,12 +10,16 @@
 //! The one decision made before any of that: while the host says the chart
 //! is out of sync with its feed ([`TabPaper::set_trade_gate`]), a command
 //! that would open or grow exposure is refused with the cause, on every
-//! route; one that only reduces it never is (`paper_gate.rs`).
+//! route; one that only reduces it never is (`paper_gate.rs`). The trading
+//! lock (`quantick_paper::trading_lock`) judges the same entries inside the
+//! account, and its refusal comes back as [`TradeRefusal::Locked`].
 
 use std::borrow::BorrowMut;
 
 use quantick_engine::Side;
 use quantick_paper::PaperAccount;
+use quantick_paper::account::EntryRefusal;
+use quantick_paper::trading_lock::LockRefusal;
 use quantick_sources::sync::Desync;
 use quantick_trading::{Bracket, OrderId, OrderIntent, VenueEvent};
 
@@ -81,6 +85,10 @@ pub enum TradeRefusal {
     /// New entries pause while the chart is out of sync with its feed:
     /// nothing was sent, so a retry is safe once it catches up.
     Paused(Desync),
+    /// The trader's trading lock refuses new entries now: the rule and the
+    /// number. Nothing was sent; a retry is refused the same way until the
+    /// rule stops standing.
+    Locked(LockRefusal),
 }
 
 impl TradeRefusal {
@@ -90,6 +98,7 @@ impl TradeRefusal {
         match self {
             Self::Ticket(sentence) => sentence.clone(),
             Self::Paused(gate) => gate.sentence(),
+            Self::Locked(refusal) => refusal.sentence.clone(),
         }
     }
 }
@@ -106,6 +115,17 @@ impl TradeOutcome {
         Self {
             refusal: Some(TradeRefusal::Ticket(sentence)),
             ..Self::default()
+        }
+    }
+
+    /// An entry the account refused, typed by who refused it.
+    fn refused_entry(refusal: EntryRefusal) -> Self {
+        match refusal {
+            EntryRefusal::Lock(refusal) => Self {
+                refusal: Some(TradeRefusal::Locked(refusal)),
+                ..Self::default()
+            },
+            EntryRefusal::Risk(refusal) => Self::refused(refusal.sentence()),
         }
     }
 }
@@ -180,7 +200,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                 self.desk.ruler.clear();
                 TradeOutcome::sent(events)
             }
-            Err(refusal) => TradeOutcome::refused(refusal.sentence()),
+            Err(refusal) => TradeOutcome::refused_entry(refusal),
         }
     }
 
@@ -201,7 +221,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                 let sentence = refusal.sentence();
                 let word = self.core().route_kind().word();
                 self.show_toast(format!("{word}: {sentence}"));
-                TradeOutcome::refused(sentence)
+                TradeOutcome::refused_entry(refusal)
             }
         }
     }
