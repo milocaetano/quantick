@@ -130,15 +130,8 @@ impl WorkspaceRuntime {
     }
 
     pub(crate) fn layout_state(&self) -> super::layout_wiring::LayoutRead<'_> {
-        let (tabs, layouts) = (&self.tabs, self.workspace.layouts());
-        let (session, market) = (layouts.session(), layouts.market());
-        let active = tabs.active_index();
-        super::layout_wiring::LayoutRead {
-            tabs,
-            active,
-            session,
-            market,
-        }
+        let (tabs, store) = (&self.tabs, self.workspace.layouts());
+        super::layout_wiring::LayoutRead { tabs, store }
     }
 
     /// Raise the export dialog, suggesting the active chart's name.

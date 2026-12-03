@@ -480,8 +480,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for SwitchLayoutTabInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutTabResult, ControlError> {
-        let mut lent = host.layout();
-        let app = &mut *lent;
+        let app = &mut *host.layout();
         let id = resolve_layout_tab(app, &input.layout)?;
         let index = crate::tab_index(app, input.tab_id)?;
         let tab = tab_at(app, index)?;
@@ -518,8 +517,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for CreateLayoutTabInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutTabResult, ControlError> {
-        let mut lent = host.layout();
-        let app = &mut *lent;
+        let app = &mut *host.layout();
         let id = app
             .create_layout(input.name.as_deref())
             .map_err(layout_error)?;
@@ -542,8 +540,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for RenameLayoutTabInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutTabResult, ControlError> {
-        let mut lent = host.layout();
-        let app = &mut *lent;
+        let app = &mut *host.layout();
         let id = resolve_layout_tab(app, &input.target)?;
         let changed = app
             .rename_layout(id, &input.new_name)
@@ -595,8 +592,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for ApplyPresetInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
-        let mut lent = host.layout();
-        let app = &mut *lent;
+        let app = &mut *host.layout();
         let index = tab_index(app, input.target)?;
         let preset = canvas_layout::preset(&input.preset_id).ok_or_else(|| {
             ControlError::invalid_request(format!(
@@ -624,8 +620,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for MovePaneInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
-        let mut lent = host.layout();
-        let app = &mut *lent;
+        let app = &mut *host.layout();
         let index = tab_index(app, input.target)?;
         let (from, to) = (input.from.get() as usize, input.to.get() as usize);
         tab_at(app, index)?;
@@ -652,8 +647,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for ResizeInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
-        let mut lent = host.layout();
-        let app = &mut *lent;
+        let app = &mut *host.layout();
         let index = tab_index(app, input.target)?;
         let tab = tab_at(app, index)?;
         // The descriptor promises a call cannot reach a width a hand could not,
@@ -732,8 +726,7 @@ impl<H: LayoutHost + ?Sized, const FLOW: bool, const COLLAPSED: bool> Call<H>
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
-        let mut lent = host.layout();
-        let app = &mut *lent;
+        let app = &mut *host.layout();
         let index = tab_index(app, input)?;
         let tab = tab_at(app, index)?;
         let changed = if FLOW {
@@ -768,8 +761,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for FocusInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
-        let mut lent = host.layout();
-        let app = &mut *lent;
+        let app = &mut *host.layout();
         let index = tab_index(app, input.target)?;
         let pane = input.pane.get() as usize;
         let tab = tab_at(app, index)?;
@@ -804,8 +796,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for IntervalInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
-        let mut lent = host.layout();
-        let app = &mut *lent;
+        let app = &mut *host.layout();
         let asked = quantick_engine::bar_registry::BUILTIN_BARS
             .find("time")
             .expect("registered time definition")
@@ -854,8 +845,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for BarSpecInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<LayoutResult, ControlError> {
-        let mut lent = host.layout();
-        let app = &mut *lent;
+        let app = &mut *host.layout();
         let spec = quantick_engine::bar_registry::BUILTIN_BARS
             .parse(&input.spec)
             .map_err(|error| ControlError::invalid_request(format!("invalid bar spec: {error}")))?;

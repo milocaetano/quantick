@@ -97,9 +97,7 @@ fn marks_of(pane: &mut ChartPane) -> PaneMarks<'_, BarConfiguration> {
 /// Read-only layout projection over the actual session and current pane topology.
 pub(crate) struct LayoutRead<'a> {
     pub(super) tabs: &'a crate::app::arrangement_host::ArrangementHost,
-    pub(super) active: usize,
-    pub(super) session: &'a quantick_workspace::session::LayoutSession,
-    pub(super) market: &'a quantick_workspace::market_settings_store::MarketSettingsStore,
+    pub(super) store: &'a LayoutStore,
 }
 impl<'a> LayoutRead<'a> {
     /// A drawing gesture in flight on a pane holding `from`'s or `to`'s marks.
@@ -112,7 +110,7 @@ impl<'a> LayoutRead<'a> {
     }
 
     pub(crate) fn layouts(&self) -> &'a LayoutBook {
-        self.session.book()
+        self.store.book()
     }
     pub(crate) fn pane_layout(&self, tab: u64, side: PaneSide) -> LayoutId {
         let named = self
@@ -120,17 +118,16 @@ impl<'a> LayoutRead<'a> {
             .by_id(tab)
             .and_then(|tab| tab.pane_at(side.index()))
             .and_then(ChartPane::layout_id);
-        self.session.strip_layout_of(named)
+        self.store.session().strip_layout_of(named)
     }
     pub(crate) fn focused_pane_layout(&self) -> LayoutId {
-        let tab_id = self.tabs.id_at(self.active);
-        let tab = &self.tabs[self.active];
-        self.pane_layout(tab_id, tab.focused_side())
+        let tab = &self.tabs[self.tabs.active_index()];
+        self.pane_layout(self.tabs.active_id(), tab.focused_side())
     }
     /// The indicators the focused pane shows, or would show, on strip layout `id`.
     pub(crate) fn shown_count(&self, id: LayoutId) -> usize {
-        let pane = self.tabs[self.active].focused_pane().id;
-        self.session.shown_count(pane, id)
+        let pane = self.tabs[self.tabs.active_index()].focused_pane().id;
+        self.store.session().shown_count(pane, id)
     }
 }
 
@@ -161,12 +158,8 @@ pub(super) fn open_layout_store(config: &crate::config::AppConfig) -> LayoutStor
 
 impl LayoutAdapter<'_> {
     pub(super) fn reads(&self) -> LayoutRead<'_> {
-        LayoutRead {
-            tabs: self.tabs,
-            active: self.tabs.active_index(),
-            session: self.store.session(),
-            market: self.store.market(),
-        }
+        let (tabs, store) = (&*self.tabs, &*self.store);
+        LayoutRead { tabs, store }
     }
 
     pub(crate) fn drawing_autosave(
@@ -299,11 +292,6 @@ impl LayoutAdapter<'_> {
     // Boot and file
     // ------------------------------------------------------------------
 
-    /// The book, for the strip, the menu and the control plane to read.
-    pub(crate) fn layouts(&self) -> &LayoutBook {
-        self.store.book()
-    }
-
     /// Record that the book changed. The flag and the clock are stamped
     /// together inside [`crate::workspace_store::LayoutStore`]; here they were
     /// two assignments a caller could half-perform.
@@ -334,13 +322,6 @@ impl LayoutAdapter<'_> {
     // ------------------------------------------------------------------
     // Which pane shows which layout
     // ------------------------------------------------------------------
-
-    /// The layout a pane shows: its own, or the book's default for a pane
-    /// that has not been given one yet.
-    pub(crate) fn pane_layout(&self, tab: u64, side: PaneSide) -> LayoutId {
-        let own = self.pane_own_layout(tab, side);
-        self.store.session().book().strip_layout(own)
-    }
 
     /// The entry an edit on this pane writes to: its own copy, once it has one.
     fn pane_own_layout(&self, tab: u64, side: PaneSide) -> LayoutId {
@@ -408,7 +389,7 @@ impl LayoutAdapter<'_> {
         let name = self
             .pane_at(tab, side)
             .and_then(ChartPane::layout_id)
-            .and_then(|id| self.layouts().get(self.layouts().strip_layout(id)))
+            .and_then(|id| self.layout_book().get(self.layout_book().strip_layout(id)))
             .map(|layout| layout.name.clone())
             .unwrap_or_default();
         if let Some(pane) = self.pane_mut_at(tab, side) {
@@ -448,7 +429,7 @@ impl LayoutAdapter<'_> {
                 }
                 LayoutEffect::MaterializeIndicators => {
                     let set = self
-                        .layouts()
+                        .layout_book()
                         .get(selection.to())
                         .map(|layout| layout.indicators.clone())
                         .unwrap_or_default();
@@ -474,7 +455,7 @@ impl LayoutAdapter<'_> {
 
     /// Switch the focused pane to the layout at strip position `index`.
     pub(crate) fn switch_layout_index(&mut self, index: usize) -> Result<bool, LayoutError> {
-        let id = self.layouts().at(index).ok_or(LayoutError::Unknown)?.id;
+        let id = self.layout_book().at(index).ok_or(LayoutError::Unknown)?.id;
         self.switch_layout(id)
     }
 
@@ -507,62 +488,19 @@ impl LayoutAdapter<'_> {
     }
 
     /// The `QUANTICK_PANE_LAYOUTS` hook: one name per pane address of the
-    /// active tab, comma-separated. A name the book lacks is created empty;
-    /// an empty entry leaves that pane on what it has.
-    /// Whether `index` is an address a canvas can hold at all: `0` the flow
-    /// pane, then the context stack up to [`crate::canvas_layout::MAX_CONTEXT_PANES`].
-    /// Distinct from `pane_is_real`, which asks whether the pane is standing
-    /// *now* — a stack lands a frame after the layout that asked for it.
-    #[cfg(any(feature = "scenario-harness", test))]
-    fn pane_address_exists(index: usize) -> bool {
-        index <= crate::canvas_layout::MAX_CONTEXT_PANES
-    }
-
+    /// active tab, comma-separated, named through
+    /// [`quantick_workspace::session::LayoutSession::hook_layout`].
     #[cfg(any(feature = "scenario-harness", test))]
     pub(super) fn apply_pane_layouts_hook(&mut self, names: &str) {
         let tab_id = self.tabs.active_id();
         for (index, name) in names.split(',').enumerate() {
-            let Some(name) = layouts::clean_name(name) else {
+            let Some((id, created)) = self.store.session_mut().hook_layout(index, name) else {
                 continue;
             };
-            let side = PaneSide::from_index(index);
-            // Checked before anything is created: an entry past the last
-            // address a canvas can hold reaches no pane, and creating its
-            // layout first would leave the name behind in the trader's book
-            // — written by the debounce — for a pane that was never set.
-            if !Self::pane_address_exists(index) {
-                tracing::warn!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "PANE_LAYOUTS_HOOK_REFUSED",
-                    layout = %name,
-                    pane = index,
-                    action = "entry_ignored",
-                    "QUANTICK_PANE_LAYOUTS named a pane address no canvas has"
-                );
-                continue;
+            if created {
+                self.mark_layouts_dirty();
             }
-            let id = match self.layouts().by_name(&name).map(|layout| layout.id) {
-                Some(id) => id,
-                None => match self.store.session_mut().create(Some(&name)) {
-                    Ok(id) => {
-                        self.mark_layouts_dirty();
-                        id
-                    }
-                    Err(error) => {
-                        tracing::warn!(
-                            target: "quantick::app",
-                            schema_version = 1_u8,
-                            event_code = "PANE_LAYOUTS_HOOK_REFUSED",
-                            layout = %name,
-                            %error,
-                            action = "entry_ignored",
-                            "QUANTICK_PANE_LAYOUTS could not create the layout"
-                        );
-                        continue;
-                    }
-                },
-            };
+            let side = PaneSide::from_index(index);
             // A context pane not built yet — the stack lands a frame later —
             // is told what to open on; a built pane is switched now.
             if !self.pane_is_real(tab_id, side) {
@@ -576,7 +514,7 @@ impl LayoutAdapter<'_> {
                     target: "quantick::app",
                     schema_version = 1_u8,
                     event_code = "PANE_LAYOUTS_HOOK_REFUSED",
-                    layout = %name,
+                    layout = id.0,
                     pane = index,
                     %error,
                     action = "entry_ignored",
@@ -670,7 +608,7 @@ impl LayoutAdapter<'_> {
                 continue;
             };
             let set = self
-                .layouts()
+                .layout_book()
                 .get(layout)
                 .map(|layout| layout.indicators.clone())
                 .unwrap_or_default();
@@ -949,7 +887,7 @@ impl LayoutOwner for LayoutAdapter<'_> {
             pane = side.index(),
             from = from.0,
             to = id.0,
-            name = %self.layouts().get(id).map_or("", |layout| layout.name.as_str()),
+            name = %self.layout_book().get(id).map_or("", |layout| layout.name.as_str()),
             action = "pane_rematerialized",
             "a pane changed layout"
         );

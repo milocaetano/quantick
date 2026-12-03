@@ -19,8 +19,7 @@ impl<H: LayoutHost + ?Sized> Call<H> for ResizePairInput {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<ResizePairResult, ControlError> {
-        let mut lent = host.layout();
-        let app = &mut *lent;
+        let app = &mut *host.layout();
         let fraction: Decimal = input
             .fraction
             .as_str()
