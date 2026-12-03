@@ -113,7 +113,8 @@ fn recolouring_from_the_bar_keeps_the_pencil_and_colours_the_next_stroke() {
     );
 }
 
-/// A press on the bar is the bar's: it does not start a stroke.
+/// A press on the bar is the bar's: a click opens its slot, and a drag begun
+/// on it draws nothing, even where it ends on the chart.
 #[test]
 fn a_press_on_the_bar_does_not_start_a_stroke() {
     let (mut app, ctx) = pencil_with_one_stroke();
@@ -126,7 +127,17 @@ fn a_press_on_the_bar_does_not_start_a_stroke() {
     hover(&mut app, &ctx, slot.center());
     click_chart(&mut app, &ctx, slot.center());
     run_frame(&mut app, &ctx);
-    assert_eq!(item_count(&app), 1, "pressing the bar added no item");
+    assert!(
+        app.surfaces
+            .drawing_chrome
+            .context_bar()
+            .swatch_rect(0)
+            .is_some(),
+        "the click reached the bar and opened its palette"
+    );
+    drag_chart(&mut app, &ctx, slot.center(), egui::pos2(700.0, 460.0));
+    run_frame(&mut app, &ctx);
+    assert_eq!(item_count(&app), 1, "a press begun on the bar drew nothing");
     assert_eq!(
         app.surfaces.toolrail.tool(),
         brush(),
@@ -140,6 +151,8 @@ fn a_second_stroke_gets_its_own_selection_and_bar() {
     let (mut app, ctx) = pencil_with_one_stroke();
     let second_from = egui::pos2(640.0, 420.0);
     let second_to = egui::pos2(780.0, 460.0);
+    // The rect is only recorded when a bar draws: forget the first one.
+    app.surfaces.drawing_chrome.forget_context_bar_rect();
     drag_chart(&mut app, &ctx, second_from, second_to);
     run_frame(&mut app, &ctx);
     assert_eq!(item_count(&app), 2, "the drag off the bar drew a stroke");
@@ -155,8 +168,8 @@ fn a_second_stroke_gets_its_own_selection_and_bar() {
         .context_bar_rect()
         .expect("the new stroke has its own bar");
     assert!(
-        !bar.intersects(egui::Rect::from_two_pos(second_from, second_to)),
-        "the new bar opens clear of the new stroke"
+        bar.max.y <= second_from.y,
+        "the new bar opens above the new stroke"
     );
 }
 
@@ -184,6 +197,10 @@ fn an_armed_line_tool_still_hides_the_bar() {
 #[test]
 fn draw_again_is_absent_while_armed_and_present_after_the_pencil_is_put_down() {
     let (mut app, ctx) = pencil_with_one_stroke();
+    assert!(
+        app.surfaces.drawing_chrome.context_bar_rect().is_some(),
+        "the stroke's bar is drawn"
+    );
     assert!(
         app.surfaces
             .drawing_chrome
