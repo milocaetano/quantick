@@ -3527,8 +3527,9 @@ fn the_bar_recolours_a_drawing_in_two_clicks() {
     );
 }
 
-/// The pencil keeps the colour the trader last gave a stroke: recolour one,
-/// pick the pencil again, and the next stroke is already that colour.
+/// The armed pencil keeps the finished stroke's bar, clear of the stroke:
+/// the trader recolours it without putting the pencil down, and the next
+/// stroke is already that colour.
 #[test]
 fn a_recoloured_stroke_sets_the_next_pencil_stroke() {
     let (mut app, _commands) = app_with_history(200);
@@ -3543,16 +3544,14 @@ fn a_recoloured_stroke_sets_the_next_pencil_stroke() {
         egui::pos2(620.0, 300.0),
         egui::pos2(760.0, 380.0),
     );
-    // The bar shows once the pencil is put down by picking it again.
-    let pencil_slot = app
-        .surfaces
-        .toolrail
-        .button_rect(Tool::Drawing(drawing_tool("brush")))
-        .expect("the armed pencil has its rail slot");
-    click_chart(&mut app, &ctx, pencil_slot.center());
-    // That press dismissed the bar; a click on the stroke brings it back.
-    click_chart(&mut app, &ctx, egui::pos2(690.0, 340.0));
     run_frame(&mut app, &ctx);
+    let bar = app
+        .surfaces
+        .drawing_chrome
+        .context_bar_rect()
+        .expect("the armed pencil keeps the stroke's bar");
+    let stroke = egui::Rect::from_two_pos(egui::pos2(620.0, 300.0), egui::pos2(760.0, 380.0));
+    assert!(!bar.intersects(stroke), "the bar opens clear of the stroke");
 
     let slot = app
         .surfaces
@@ -3578,8 +3577,13 @@ fn a_recoloured_stroke_sets_the_next_pencil_stroke() {
     run_frame(&mut app, &ctx);
     let recoloured = app.active_tab().flow_pane.drawings.items()[0].style;
     assert_eq!(recoloured.color32(), theme::BUY);
+    assert_eq!(
+        app.surfaces.toolrail.tool(),
+        Tool::Drawing(drawing_tool("brush")),
+        "restyling from the bar keeps the pencil in the hand"
+    );
 
-    arm_drawing_from_toolbox(&mut app, &ctx, "brush");
+    // A press off the bar starts the next stroke.
     drag_chart(
         &mut app,
         &ctx,
