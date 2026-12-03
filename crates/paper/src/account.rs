@@ -256,6 +256,9 @@ pub struct PaperAccount {
     /// The host's trading lock, judging entries and counting closes; `None`
     /// until a host hands one (`lock.rs`).
     lock: Option<crate::trading_lock::LockHandle>,
+    /// How the trader wants the lock's price-axis marks drawn; shared by
+    /// every tab and remembered in the sidecar.
+    lock_mark: crate::trading_lock::MarkDisplay,
 }
 impl PaperAccount {
     /// Take an entry at the market, protected by `ticket`.
@@ -379,6 +382,7 @@ impl PaperAccount {
             bot_events: Vec::new(),
             outbox: AccountResponse::default(),
             lock: None,
+            lock_mark: crate::trading_lock::MarkDisplay::default(),
         }
     }
 

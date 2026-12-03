@@ -267,6 +267,9 @@ pub trait TradeDesk {
     /// Apply `change` to the desk's Trades ledger — an empty one only reads —
     /// and answer what it shows and whether that moved.
     fn ledger_view(&mut self, change: &LedgerViewChange) -> (LedgerView, bool);
+    /// Where the trading lock's price-axis marks stand:
+    /// `quantick_session::paper::TabPaper::lock_marks`.
+    fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks>;
 }
 
 /// The workspace's paper trading as the trade, P&L and journal calls reach

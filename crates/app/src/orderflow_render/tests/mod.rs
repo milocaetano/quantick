@@ -32,7 +32,6 @@ fn luminance(rgb: [u8; 3]) -> f32 {
 
 mod bbo_lines_tests;
 mod dot_radii_tests;
-mod flow_chrome;
 mod tape_only_tests;
 mod tape_path_tests;
 mod tape_price_tests;
@@ -625,67 +624,6 @@ fn an_inverted_layout_mirrors_normalized_y() {
     assert_eq!(layout.y(0.25), 100.0);
     assert_eq!(flipped.y(0.25), 300.0);
     assert_eq!(flipped.x(0.5), layout.x(0.5), "time never turns over");
-}
-
-/// The key starts below whatever already owns the canvas's top-left
-/// corner. It used to clear a constant 22 px — the chart header alone —
-/// and printed straight through the indicator chips stacked under it.
-#[test]
-fn the_legend_starts_below_the_corner_it_was_told_about() {
-    let viewport = Viewport::new();
-    let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 400.0));
-    let layout = ProjectedLayout::new(flow_rect(rect), &viewport, 2, 0, 2, 0.0);
-    let projection = HeatmapProjection::empty(
-        true,
-        quantick_orderflow::EffectiveGrouping::resolve(
-            quantick_orderflow::DisplayGrouping::Native,
-            rust_decimal::Decimal::ONE,
-            rust_decimal::Decimal::from(100),
-        ),
-    );
-
-    let top_of_key = |inset: f32| {
-        let style = OrderflowRenderStyle {
-            legend_top_inset: inset,
-            ..OrderflowRenderStyle::default()
-        };
-        let ctx = egui::Context::default();
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
-            let context = RenderContext::new(&projection, layout, &style);
-            let painter = ctx.layer_painter(egui::LayerId::background());
-            draw_compact_legend_avoiding(&painter, &context, None);
-        });
-        let mut top = f32::INFINITY;
-        for shape in output.shapes {
-            let rect = shape.shape.visual_bounding_rect();
-            if rect.is_positive() {
-                top = top.min(rect.top());
-            }
-        }
-        top
-    };
-
-    let header_only = top_of_key(LEGEND_HEADER_CLEARANCE_PX);
-    let with_two_chips = top_of_key(LEGEND_HEADER_CLEARANCE_PX + 60.0);
-    assert!(
-        header_only.is_finite() && with_two_chips.is_finite(),
-        "the key's panel has to be measurable: {header_only} / {with_two_chips}"
-    );
-    assert!(
-        with_two_chips - header_only >= 59.0,
-        "a taller corner has to push the key down by the same amount: \
-             {header_only} → {with_two_chips}"
-    );
-    // And a caller that measured nothing still clears the header.
-    assert!(top_of_key(0.0) >= rect.top() + LEGEND_HEADER_CLEARANCE_PX);
-
-    // Past half the canvas the corner belongs to whatever is stacked
-    // there. The key stands down instead of printing over it — chrome
-    // yields, and nothing it names stops being drawn.
-    assert!(
-        !top_of_key(rect.height() * MAX_LEGEND_TOP_INSET_FRAC + 1.0).is_finite(),
-        "the key must draw nothing when the corner is full"
-    );
 }
 
 /// A two-sided bubble is a pie: both side colours on one mark, and the

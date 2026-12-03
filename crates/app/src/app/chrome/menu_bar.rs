@@ -5,6 +5,7 @@ use crate::app::{
 };
 use eframe::egui;
 use quantick_control_handlers::strategy_describe::{Command, StrategyDescribeHost};
+use quantick_control_handlers::window_act::WindowAct;
 use quantick_control_handlers::wire::window_menu::{self as menu, RowId};
 use quantick_control_handlers::{desk::DeskAct, notify::AttentionHost};
 use quantick_ui_model::chrome_menu_bar::{Action, Snapshot, Workspace};
@@ -167,12 +168,12 @@ fn settle<W: StrategyDescribeHost + AttentionHost + ?Sized>(
             }
             return;
         }
-        Action::ContextCharts => MenuCommand::ToggleContextCharts,
+        Action::ContextCharts => MenuCommand::window(WindowAct::ToggleContextCharts),
         Action::MoveChart { from, to } => {
             MenuCommand::Call(MenuCall::MoveContextChart { from, to })
         }
-        Action::Legend => MenuCommand::ToggleLegend,
-        Action::Recent(path) => MenuCommand::OpenRecentDesk(path),
+        Action::Legend => MenuCommand::window(WindowAct::ToggleLegend),
+        Action::Recent(path) => MenuCommand::window(WindowAct::OpenRecentDesk(path)),
     };
     commands.push(command);
 }
@@ -184,27 +185,17 @@ fn settle_row(id: RowId, commands: &mut Vec<MenuCommand>) {
         commands.push(MenuCommand::Call(MenuCall::OpenOrderFlowPanel(section)));
         return;
     }
+    if let Some(act) = WindowAct::of_row(id) {
+        commands.push(MenuCommand::window(act));
+        return;
+    }
     let command = match id {
-        RowId::DockSession => MenuCommand::OpenDockTab(crate::dock::DockTab::Session),
-        RowId::DockPaperTrading => MenuCommand::OpenDockTab(crate::dock::DockTab::Trading),
-        RowId::DockTrades => MenuCommand::OpenDockTab(crate::dock::DockTab::Trades),
-        RowId::DockStrategies => MenuCommand::OpenDockTab(crate::dock::DockTab::Strategies),
-        RowId::ToolbarLeft => MenuCommand::SetToolboxDock(crate::toolrail::ToolboxDock::Left),
-        RowId::ToolbarTop => MenuCommand::SetToolboxDock(crate::toolrail::ToolboxDock::Top),
-        RowId::ToolbarBottom => MenuCommand::SetToolboxDock(crate::toolrail::ToolboxDock::Bottom),
-        RowId::ToolbarHidden => MenuCommand::ToggleToolbox,
         RowId::SaveDesk => MenuCommand::Call(MenuCall::Desk(DeskAct::Save("menu"))),
-        RowId::TogglePanels => MenuCommand::ToggleDock,
         RowId::Alerts => MenuCommand::Call(MenuCall::OpenAlerts),
-        RowId::MarketReplay => MenuCommand::OpenReplayBrowser,
-        RowId::CloseReplay => MenuCommand::CloseReplay,
         RowId::Settings => MenuCommand::OpenSettings(SettingsSection::Display),
         RowId::ExportDesk => MenuCommand::Call(MenuCall::Desk(DeskAct::PickExport)),
         RowId::ImportDesk => MenuCommand::Call(MenuCall::Desk(DeskAct::PickImport)),
-        RowId::RevealDesk => MenuCommand::RevealDesk,
-        RowId::ResetStartupDesk => MenuCommand::ForgetWorkspace,
         RowId::KeyboardShortcuts => MenuCommand::OpenHelp(HelpPage::KeyboardShortcuts),
-        RowId::ReplayFileFormat => MenuCommand::OpenReplayFormatHelp,
         RowId::AboutWorkspaces => MenuCommand::OpenHelp(HelpPage::AboutWorkspaces),
         RowId::AboutQuantick => MenuCommand::OpenHelp(HelpPage::AboutQuantick),
         _ => return,

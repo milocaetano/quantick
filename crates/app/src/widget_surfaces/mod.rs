@@ -1,11 +1,9 @@
 //! The widget panes, docked as floating windows over the chart. Each pane is
 //! one [`WIDGET_SURFACES`] line: its id, header title, the feed capability
-//! it needs and its headless scene builder. One shared [`painter`] draws
+//! it needs and its headless scene builder. The shared scene painter draws
 //! every scene, the control plane opens, closes and reads them, and
 //! `QUANTICK_WIDGETS=<id,...>` opens them for a capture. The "+" menu
 //! adopts this list later.
-
-mod painter;
 
 use std::collections::BTreeMap;
 
@@ -138,7 +136,12 @@ pub(crate) fn draw(
                     });
                     let (rect, _) =
                         ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
-                    painter::paint(&ui.painter_at(rect), rect.min, scene, &palette);
+                    crate::scene_painter::paint(
+                        &ui.painter_at(rect),
+                        rect.min,
+                        &scene.prims,
+                        &palette,
+                    );
                     surfaces.sizes.insert(id, (rect.width(), rect.height()));
                 });
             if !shown {

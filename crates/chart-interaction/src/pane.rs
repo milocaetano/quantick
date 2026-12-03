@@ -73,6 +73,20 @@ pub enum MenuIntent {
     StrategyRearm(DrawingId),
     StrategyRemove(DrawingId),
     ObjectsAsk(ObjectAction),
+    /// The price axis's day-lock section: how the trading lock's marks draw.
+    LockMark(LockMarkPick),
+}
+
+/// One choice the price axis's day-lock section makes; the paper account
+/// owns the display it changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LockMarkPick {
+    /// The lock mark as a dashed line across the pane (`true`) or a tick.
+    LockDashed(bool),
+    /// Show the break-even mark.
+    BreakEven(bool),
+    /// The break-even mark as a dashed line across the pane (`true`) or a tick.
+    BreakEvenDashed(bool),
 }
 
 #[derive(Debug, Clone, Default)]

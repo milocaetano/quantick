@@ -31,11 +31,13 @@ fn env(quantity: i64) -> AccountEnv {
     }
 }
 
-/// A SIM account marked at 100 that answers to a lock under `rules`.
+/// A SIM account marked at 100 that answers to a lock under `rules`. Its
+/// journals sit one folder down, so a broker's sibling `real-trades` stays
+/// inside `dir` too.
 fn account_under(dir: &ScratchDir, rules: LockRules) -> (PaperAccount, LockHandle) {
     let lock = LockHandle::new(TradingLock::new(rules, None));
     lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
-    let mut account = PaperAccount::with_trades_dir(dir.path().to_path_buf());
+    let mut account = PaperAccount::with_trades_dir(dir.path().join("paper"));
     account.set_symbol("LOCKX");
     account.set_trading_lock(lock.clone());
     account.seed(&print(0, 100));
@@ -288,7 +290,7 @@ fn deleting_the_journal_leaves_the_day_as_it_was() {
         before.routes[0].result_points, "-10",
         "the close was counted"
     );
-    std::fs::remove_dir_all(dir.path().join("LOCKX")).expect("the journal folder existed");
+    std::fs::remove_dir_all(dir.path().join("paper/LOCKX")).expect("the journal folder existed");
     assert_eq!(lock.report(), before);
     assert!(matches!(
         lock.judge(crate::route::Route::Sim, None),

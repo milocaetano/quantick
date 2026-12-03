@@ -230,6 +230,9 @@ impl TradeDesk for PaperDesk {
         let moved = self.view.apply(change);
         (self.view.clone(), moved)
     }
+    fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks> {
+        self.paper.lock_marks()
+    }
 }
 
 /// A window whose active tab holds `desk`, and every shared setting a call

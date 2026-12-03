@@ -1,0 +1,4 @@
+# The lock's price-axis marks: the shared-setting fan-out, the TradeDesk
+# read and the axis menu's pick. Signed growth against the merge base.
+crates/app +7
+!budget +7
