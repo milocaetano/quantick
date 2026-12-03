@@ -91,6 +91,10 @@ impl TabDirectory for Window {
 }
 impl crate::OpenTabs for Window {
     type Tab = Market;
+    type Workspace = Self;
+    fn workspace_reads(&self) -> &Self {
+        self
+    }
     fn tab_count(&self) -> usize {
         1
     }

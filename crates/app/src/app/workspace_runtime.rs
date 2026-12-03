@@ -115,6 +115,21 @@ impl WorkspaceRuntime {
         &self.workspace.book
     }
 
+    /// The open tabs in screen order, as the read families walk them.
+    pub(crate) fn tabs(&self) -> &super::ArrangementHost {
+        &self.tabs
+    }
+
+    /// The footprint setup a pane falls back to when it carries none.
+    pub(crate) fn footprint_config(&self) -> &crate::footprint_config::FootprintConfig {
+        &self.footprint_config
+    }
+
+    /// The theme this workspace resolved.
+    pub(crate) fn theme(&self) -> &quantick_appearance::ResolvedTheme {
+        self.appearance.resolved()
+    }
+
     pub(crate) fn layout_state(&self) -> super::layout_wiring::LayoutRead<'_> {
         let (tabs, layouts) = (&self.tabs, self.workspace.layouts());
         let (session, market) = (layouts.session(), layouts.market());

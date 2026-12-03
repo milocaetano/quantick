@@ -32,7 +32,6 @@ pub(crate) const FAKE_SYMBOL: &str = "TESTUSDT";
 pub(crate) struct FakeWindow {
     tabs: ArrangementHost,
     config: AppConfig,
-    footprint_config: crate::footprint_config::FootprintConfig,
     presets: crate::drawings::presets::PresetStore,
     style: ChartStyle,
     tool_rail: ToolRail,
@@ -88,7 +87,6 @@ impl FakeWindow {
                 deals: Default::default(),
                 history: Default::default(),
             },
-            footprint_config: crate::footprint_config::FootprintConfig::default(),
             presets: crate::drawings::presets::PresetStore::load_from(
                 scratch.join("drawing-presets.toml"),
             ),
@@ -131,12 +129,7 @@ impl FakeWindow {
 
 impl TabsPort for FakeWindow {
     fn tab_reads(&self) -> TabReads<'_> {
-        TabReads::new(
-            &self.tabs,
-            &self.config,
-            &self.footprint_config,
-            &self.presets,
-        )
+        TabReads::new(&self.tabs, &self.config, &self.presets)
     }
 }
 

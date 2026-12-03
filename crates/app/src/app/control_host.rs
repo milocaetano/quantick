@@ -50,7 +50,7 @@ use super::QuantickApp;
 use super::arrangement_host::ArrangementHost;
 use super::chart_layers_wiring::LayerWiring;
 use super::workspace_calls::WorkspaceCalls;
-use super::workspace_runtime::WorkspaceRuntime;
+pub(crate) use super::workspace_runtime::WorkspaceRuntime;
 use quantick_control_handlers::health::FrameReading;
 
 /// The window as the gateway holds it: every family at once, `'static`
@@ -269,7 +269,6 @@ pub(crate) trait GatewayPort {
 pub(crate) struct TabReads<'a> {
     tabs: &'a ArrangementHost,
     config: &'a AppConfig,
-    footprint_config: &'a crate::footprint_config::FootprintConfig,
     presets: &'a drawings::presets::PresetStore,
     appearance: &'a quantick_appearance::ResolvedTheme,
 }
@@ -284,13 +283,11 @@ impl<'a> TabReads<'a> {
     pub(crate) fn new(
         tabs: &'a ArrangementHost,
         config: &'a AppConfig,
-        footprint_config: &'a crate::footprint_config::FootprintConfig,
         presets: &'a drawings::presets::PresetStore,
     ) -> Self {
         Self {
             tabs,
             config,
-            footprint_config,
             presets,
             appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
         }
@@ -318,12 +315,6 @@ impl<'a> TabReads<'a> {
 
     pub(crate) fn config(self) -> &'a AppConfig {
         self.config
-    }
-
-    /// The window's footprint setup — the one a pane falls back to when it
-    /// carries no override of its own.
-    pub(crate) fn footprint_config(self) -> &'a crate::footprint_config::FootprintConfig {
-        self.footprint_config
     }
 }
 
@@ -676,13 +667,8 @@ impl TabsPort for QuantickApp {
         self.runtime
             .resolve(&self.presentation.binding)
             .expect("bound workspace");
-        TabReads::new(
-            &self.runtime.tabs,
-            &self.config,
-            &self.runtime.footprint_config,
-            &self.drawings.presets,
-        )
-        .with_appearance(self.runtime.appearance.resolved())
+        TabReads::new(&self.runtime.tabs, &self.config, &self.drawings.presets)
+            .with_appearance(self.runtime.appearance.resolved())
     }
 }
 
@@ -811,7 +797,7 @@ impl GatewayPort for QuantickApp {
         self
     }
     fn workspace(&self) -> &WorkspaceRuntime {
-        &self.runtime
+        self.runtime.bound(&self.presentation.binding)
     }
     fn workspace_calls(&mut self) -> WorkspaceCalls<'_> {
         workspace_calls!(self)
