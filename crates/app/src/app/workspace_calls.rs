@@ -5,11 +5,16 @@
 use std::time::Instant;
 
 use eframe::egui;
+use quantick_control_handlers::annotate::{
+    AnnotateOwner, AnnotatedPane, PaneSide as AnnotatedSide, annotated_side, pane_side,
+};
 use quantick_control_handlers::desk::{DeskAct, DeskOwner};
 use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_workspace::book_upkeep;
+
+use crate::drawings::{DrawingTool, NewDrawing};
 
 use super::layout_wiring::LayoutAdapter;
 use super::workspace_runtime::{WindowPresentation, WorkspaceRuntime};
@@ -282,6 +287,42 @@ impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
     }
     fn maintain_workspaces(&mut self) {
         self.maintain();
+    }
+}
+
+/// The annotate tier's tabs and panes, and the preset bank new objects open with.
+impl AnnotateOwner for WorkspaceCalls<'_> {
+    fn tab_count(&self) -> usize {
+        self.runtime.tabs.len()
+    }
+    fn drawing_side(&self, index: usize) -> AnnotatedSide {
+        annotated_side(self.runtime.tabs[index].drawing_side())
+    }
+    fn time_pane_count(&self, index: usize) -> usize {
+        self.runtime.tabs[index].time_panes.len()
+    }
+    fn sides(&self, index: usize) -> Vec<AnnotatedSide> {
+        self.runtime.tabs[index]
+            .sides()
+            .map(annotated_side)
+            .collect()
+    }
+    fn new_drawing(&self, index: usize, side: AnnotatedSide, tool: DrawingTool) -> NewDrawing {
+        let pane = &self.runtime.tabs[index].pane(pane_side(side)).drawings;
+        pane.preset_context(&self.drawings.presets)
+            .new_drawing(tool)
+    }
+    fn pane_mut(&mut self, index: usize, side: AnnotatedSide) -> &mut dyn AnnotatedPane {
+        self.runtime
+            .tabs
+            .runtime_mut(index)
+            .pane_mut(pane_side(side))
+    }
+}
+
+impl<'a> From<WorkspaceCalls<'a>> for &'a mut dyn quantick_drawings::PresetHost {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        calls.drawing_presets()
     }
 }
 

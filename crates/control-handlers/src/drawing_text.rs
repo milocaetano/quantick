@@ -1,6 +1,6 @@
 //! Validated note editing and style-only repetition through the drawing store.
 use crate::JournalAccess;
-use crate::annotate::{AnnotatePort, AnnotatedPane};
+use crate::annotate::{AnnotateHost, AnnotateOwner, AnnotatedPane};
 use crate::call::parse;
 pub use crate::wire::drawing_text::*;
 use quantick_control::{
@@ -20,14 +20,15 @@ use serde_json::Value;
 
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: AnnotatePort + ?Sized,
+    H: AnnotateHost + ?Sized,
     A: JournalAccess,
 {
     registry.register(
         spec_descriptor::<SetInput, TextResult>(&TEXT_SET),
         |host, access, actor, value| {
             let input: SetInput = parse(value)?;
-            let result = set(pane(host, &input.target)?, &input)?;
+            let mut owner = host.annotate();
+            let result = set(pane(&mut *owner, &input.target)?, &input)?;
             answer(access, actor, CHANGED, result)
         },
     )?;
@@ -43,13 +44,14 @@ where
                     actor_kind: actor_kind_name(kind).into(),
                     client_name: client.into(),
                 });
-            let result = repeat(pane(host, &input.source)?, &input, author)?;
+            let mut owner = host.annotate();
+            let result = repeat(pane(&mut *owner, &input.source)?, &input, author)?;
             answer(access, actor, REPEATED, result)
         },
     )
 }
 
-fn pane<'a, H: AnnotatePort + ?Sized>(
+fn pane<'a, H: AnnotateOwner + ?Sized>(
     host: &'a mut H,
     target: &TextTarget,
 ) -> Result<&'a mut dyn AnnotatedPane, ControlError> {
