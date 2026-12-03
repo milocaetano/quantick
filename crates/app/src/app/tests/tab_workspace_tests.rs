@@ -446,12 +446,21 @@ fn footprint_style_and_layers_stay_on_their_tab_until_save_to() {
     assert!(!app.runtime.workspace.book.tab_row(other).1);
 }
 
-/// The upkeep's first-run save reaches the disk: the seeds are there on a
-/// reopen.
+/// A first run on two real tabs: each seed is what its tab shows, and the
+/// upkeep's save reaches the disk, so the seeds are there on a reopen.
 #[test]
-fn a_first_run_writes_its_seeds_to_disk() {
+fn a_first_run_seeds_what_each_tab_shows_and_writes_it_to_disk() {
     let layouts = crate::scratch::ScratchFile::new("workspace-first-run", "layouts.toml");
     let (app, first, second) = two_tabs(&layouts);
+    for tab in [first, second] {
+        let store = &app.runtime.workspace.book;
+        let state = store.book().tab_state(tab).expect("seeded");
+        assert_eq!(
+            store.book().recipe(state.workspace),
+            live_recipe(&app.runtime, tab).as_ref(),
+            "the recipe is what the tab shows"
+        );
+    }
     let book = &app.runtime.workspace.book;
     let reopened = quantick_stores::workspaces::WorkspaceBookStore::open_beside(&layouts);
     for tab in [first, second] {
@@ -557,6 +566,23 @@ fn an_edit_a_command_reads_first_is_due_for_write_through() {
     );
 }
 
+#[test]
+fn panes_on_one_strip_layout_end_on_copies_of_their_own() {
+    let layouts = crate::scratch::ScratchFile::new("workspace-own-copies", "layouts.toml");
+    let (app, first, second) = two_tabs(&layouts);
+    let own = |tab: u64| {
+        app.runtime
+            .tabs
+            .by_id(tab)
+            .and_then(|tab| tab.flow_pane.layout_id())
+            .expect("a seeded pane")
+    };
+    assert_ne!(own(first), own(second));
+    let book = app.runtime.layout_state().layouts();
+    assert!(book.is_private(own(first)) && book.is_private(own(second)));
+    assert_eq!(book.layouts().len(), 1, "the strip did not grow");
+}
+
 /// The trader's report: a new tab opened empty on Default. It opens with what a
 /// new tab has always opened with, the strip layout's set, and clean; the
 /// unsaved edits of the tab it came from stay on that tab.
@@ -629,6 +655,45 @@ fn switching_to_the_factory_default_is_never_a_bare_canvas() {
     );
     let live = live_recipe(&app.runtime, first).expect("an open tab");
     assert_eq!(live.flow_indicators, strip);
+}
+
+/// A layer switched on a context pane belongs to that pane's role in the recipe.
+#[test]
+fn a_context_pane_layer_edit_lands_on_that_pane_in_the_copy() {
+    let layouts = crate::scratch::ScratchFile::new("workspace-pane-layers", "layouts.toml");
+    let (mut app, first, _) = two_tabs(&layouts);
+    let tab = app.runtime.tabs.by_id_mut(first).expect("an open tab");
+    tab.set_layout(CanvasLayout::TimeAndFlow);
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    run_frame(&mut app, &ctx);
+    let live = live_recipe(&app.runtime, first).expect("an open tab");
+    let (layer, was) = live.context_panes[0]
+        .layers
+        .iter()
+        .next()
+        .map(|(layer, on)| (layer.clone(), *on))
+        .expect("a context pane reads its layers");
+    let layer_id = crate::pane::registered_layers()
+        .layers()
+        .iter()
+        .copied()
+        .find(|known| known.id() == layer)
+        .expect("a registered layer");
+    let tab = app.runtime.tabs.by_id_mut(first).expect("an open tab");
+    tab.time_panes[0]
+        .layer_write()
+        .apply_states(&std::collections::BTreeMap::from([(layer_id, !was)]));
+    observe_tab(&mut app, first);
+    let store = &app.runtime.workspace.book;
+    assert!(store.tab_row(first).1, "the edit marks the tab");
+    let copy = store.book().tab_copy(first).expect("held");
+    assert_eq!(copy.context_panes[0].layers.get(&layer), Some(&!was));
+    assert_eq!(
+        copy.layers.get(&layer),
+        live.layers.get(&layer),
+        "the flow pane did not move, so its switch reads as it did"
+    );
 }
 
 /// A desk brought back joins the book through the real frame alone, on the
@@ -837,7 +902,7 @@ fn restore_desk(
 /// A stored file like the trader's: the flow pane and two context panes of one
 /// tab on three copies of one strip layout, each with another set. Brought
 /// back, all three show the fullest set, a context pane's, on one copy, and
-/// the desk saved from that names it.
+/// the file saved from that reads back the same.
 #[test]
 fn a_desk_on_twin_copies_comes_back_on_the_fullest_set() {
     let layouts = crate::scratch::ScratchFile::new("workspace-twin-copies", "layouts.toml");
@@ -879,6 +944,17 @@ fn a_desk_on_twin_copies_comes_back_on_the_fullest_set() {
         saved.context_layouts, [copies[1].0; 2],
         "the desk names one copy"
     );
+    let text = toml::to_string(app.runtime.layout_state().layouts()).expect("a book writes");
+    let reread = quantick_workspace::layout_document::parse(&text).expect("and reads back");
+    let (mut app, _evt, _cmd, _book) = test_app();
+    let relaunch = crate::scratch::ScratchFile::new("workspace-twin-relaunch", "layouts.toml");
+    app.runtime
+        .workspace
+        .set_layouts_path(relaunch.to_path_buf());
+    app.runtime.workspace.layouts_mut().set_book(reread);
+    restore_desk(&mut app, saved, "ETHUSDT");
+    assert_eq!(one_copy(&app), copies[1], "after a relaunch too");
+    assert_eq!(three_counts(&mut app), [3; 3]);
 }
 
 /// The review's case: workspace W saved from tab A, whose flow pane is on the
@@ -1694,6 +1770,62 @@ fn a_flow_bar_size_change_never_counts_as_a_drawing_edit() {
     frames(&mut app, 2);
     let changes = held(&app).expect("the timeframe is still unsaved").changes;
     assert_eq!(changes, ["timeframe"], "the re-cut level is not counted");
+}
+
+/// Golden: a workspace remembers its timeframes. A saved on 5m and Tick 2000,
+/// B on 1m and Tick 500; switching back to A reopens 5m and Tick 2000.
+#[test]
+fn a_workspace_switch_restores_the_timeframes_it_saved() {
+    let ctx = egui::Context::default();
+    let (mut app, _commands) = split_app(&ctx, 50);
+    let tab = app.runtime.tabs.active_id();
+    app.runtime.workspace.book.book_mut().set_autosave(false);
+    let put = |app: &mut QuantickApp, flow: &str, time: &str| {
+        let rules = &quantick_engine::bar_registry::BUILTIN_BARS;
+        let tab = app.active_tab_mut();
+        tab.set_pane_bar_spec(0, rules.parse(flow).expect("a flow rule"))
+            .expect("taken");
+        tab.set_pane_bar_spec(1, rules.parse(time).expect("a time rule"))
+            .expect("taken");
+        frames(app, 3);
+    };
+    let shown = |app: &QuantickApp| {
+        let tab = app.active_tab();
+        let rule = |pane: &crate::pane::ChartPane| pane.series.state.spec().to_config_string();
+        (rule(&tab.flow_pane), rule(&tab.time_panes[0]))
+    };
+    put(&mut app, "tick:2000", "time:300000");
+    let a = shown(&app);
+    quantick_control_handlers::workspace_book::save_tab_as(
+        &mut app.workspace_calls(),
+        tab,
+        ("A", None),
+    )
+    .expect("A saved to disk");
+    put(&mut app, "tick:500", "time:60000");
+    let state = app.runtime.workspace.book.book().tab_state(tab);
+    assert!(
+        state.expect("adopted").modified,
+        "a timeframe change marks A"
+    );
+    let b = shown(&app);
+    quantick_control_handlers::workspace_book::save_tab_as(
+        &mut app.workspace_calls(),
+        tab,
+        ("B", None),
+    )
+    .expect("B saved to disk");
+    assert_ne!(a, b);
+    app.runtime.workspace.book.reload();
+    frames(&mut app, 2);
+    set_tab_workspace(&mut app.workspace_calls(), tab, "A").expect("a known workspace");
+    frames(&mut app, 4);
+    assert_eq!(shown(&app), a, "A reopens on its own timeframes");
+    let state = app.runtime.workspace.book.book().tab_state(tab);
+    assert!(!state.expect("adopted").modified, "and reads clean");
+    set_tab_workspace(&mut app.workspace_calls(), tab, "B").expect("a known workspace");
+    frames(&mut app, 4);
+    assert_eq!(shown(&app), b, "and B on its");
 }
 
 /// A new tab on a market opens its context chart on the interval that market
@@ -2625,6 +2757,25 @@ fn only_the_switch_toggles_autosave() {
     assert_eq!(app.runtime.workspace.book.book().autosave(), !before);
 }
 
+/// Typed into the filter, Enter switches to the first match.
+#[test]
+fn enter_in_the_filter_switches_to_the_first_match() {
+    let layouts = crate::scratch::ScratchFile::new("workspace-menu-b-enter", "layouts.toml");
+    let (mut app, first, _) = two_tabs(&layouts);
+    app.runtime.tabs.select(0);
+    fill_book(&mut app, first, 14);
+    let ctx = egui::Context::default();
+    let shown = open_cell_menu(&mut app, &ctx);
+    assert!(shown.row("workspace_menu.filter").is_some());
+    let typed = vec![egui::Event::Text("desk 05".to_owned())];
+    run_frame_sized(&mut app, &ctx, FULL_HD, typed, egui::Modifiers::NONE);
+    assert_eq!(app.chrome.window_menu.tab_workspace.filter, "desk 05");
+    let enter = vec![key_press(egui::Key::Enter)];
+    run_frame_sized(&mut app, &ctx, FULL_HD, enter, egui::Modifiers::NONE);
+    run_frame_at(&mut app, &ctx, FULL_HD);
+    assert_eq!(app.runtime.workspace.book.tab_row(first).0, "Desk 05");
+}
+
 /// Typed into the filter and Enter in one frame: the keystroke narrows the
 /// list before Enter reads it.
 #[test]
@@ -3181,8 +3332,8 @@ fn a_workspace_switch_paints_the_other_workspace_s_layout() {
     assert_eq!(canvas_read(&mut app), quad, "the call paints Quad's layout");
 }
 
-/// The trader's book, cut down. A two-chart workspace puts its flow chart on
-/// a tick rule and its lower chart on a range rule with a layer of its own. Landed on a one-chart tab, whose second chart is built
+/// The trader's book, cut down. A two-chart workspace puts its lower chart
+/// on a range rule with a layer of its own. Landed on a one-chart tab, whose second chart is built
 /// after the canvas, and on a tab still holding a second chart off screen,
 /// each tab reads as the recipe; back on a one-chart workspace, so does the
 /// tab with the second chart built. No landing reads as an edit.
@@ -3201,7 +3352,6 @@ fn a_switch_lands_every_chart_s_rule_and_layers_and_reads_clean() {
     // Read back as a save writes it: a stacked canvas whose slots a landing
     // numbers its own way, unlike the slots the pick above gave this tab.
     let mut two = live_recipe(&app.runtime, first).expect("an open tab");
-    two.flow_bars = Some("tick:2000".to_owned());
     let lower = &mut two.context_panes[1];
     lower.bars = Some("renko:20".to_owned());
     let footprint = lower.layers.get("footprint").copied().expect("read");
