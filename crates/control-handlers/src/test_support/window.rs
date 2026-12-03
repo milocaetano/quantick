@@ -172,9 +172,15 @@ impl RailMagnetPort for FakeWindow {
     }
 }
 
+impl RailMagnetPort for &mut FakeWindow {
+    fn switch_rail_magnet(&mut self, on: bool) -> bool {
+        (**self).switch_rail_magnet(on)
+    }
+}
+
 impl RailMagnetHost for FakeWindow {
-    fn tool_rail(&mut self) -> &mut dyn RailMagnetPort {
-        self
+    fn tool_rail(&mut self) -> Box<dyn RailMagnetPort + '_> {
+        Box::new(self)
     }
 }
 
