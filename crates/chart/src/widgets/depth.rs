@@ -7,9 +7,10 @@ use quantick_orderflow::widgets::depth::{
 };
 use rust_decimal::Decimal;
 
-use super::scene::{Align, BAND_OPACITY, ROW_PX, WidgetScene, row_y, rows_between};
+use super::scene::{BAND_OPACITY, ROW_PX, WidgetScene, row_y, rows_between};
 use super::{WidgetBar, WidgetCell, bar_px, price_text};
 use crate::footprint_projection::fmt_qty;
+use quantick_appearance::scene::Align;
 
 pub const DEPTH_COLUMNS: [&str; 6] = ["SOLD", "BID", "PRICE", "ASK", "BOUGHT", "VOLUME"];
 

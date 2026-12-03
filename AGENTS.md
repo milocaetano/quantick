@@ -25,7 +25,7 @@ Load only relevant `.agents/skills/` adapters.
 | `session` | Candles, paging, draft choices. |
 | `drawings` | Chart marks: store, update, scenes; anchored studies. |
 | `alerts` | Alerts and sounds. |
-| `appearance` | Colors and typography. |
+| `appearance` | Colors, typography and the scene paint list. |
 | `chart` | Chart model; indicator sessions. |
 | `pine` | "Quantick Pine", a Pine v5 subset; zero external dependencies. |
 | `strategy` | Regions, brackets, `SignalAlarm`, presets, drawing anchors. |
