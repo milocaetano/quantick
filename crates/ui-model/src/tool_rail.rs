@@ -201,6 +201,16 @@ impl State {
         })
     }
 
+    /// Draft progress on the armed tool while a multi-point object is being
+    /// placed ("2/3") — answers "how many more clicks?" on its button.
+    #[must_use]
+    pub fn draft_badge(&self, tool: Tool) -> Option<String> {
+        let drawing = tool.drawing_tool()?;
+        let points = drawing.required_points();
+        (self.tool == tool && self.facts.draft && points >= 2)
+            .then(|| format!("{}/{}", self.facts.draft_len, points))
+    }
+
     /// Where the armed tool sits among the band's items: the spilled
     /// favorites first, then the tool slots in registry order. `None` when
     /// nothing is armed, or when the armed tool is anchored outside the band
