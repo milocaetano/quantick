@@ -20,6 +20,7 @@ use quantick_sim::{PerformanceReport, Simulator};
 use quantick_trading::{ClosedTrade, FillCosts, RejectReason, VenueEvent};
 use rust_decimal::Decimal;
 
+use crate::fills::LimitFills;
 use crate::strategy::{Account, Signals, SimPort, Strategy};
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_engine::bar_selection::BarInputAvailability;
@@ -412,6 +413,8 @@ pub struct RunOutcome {
     pub strategy: String,
     /// The bar rule it ran on.
     pub spec: BarConfiguration,
+    /// The rule that decided its resting limits filled.
+    pub limit_fills: LimitFills,
     /// Per-session results, in the order the sessions were run.
     pub sessions: Vec<SessionRun>,
     /// Metrics over every round trip of every session, concatenated in
@@ -431,6 +434,7 @@ impl RunOutcome {
     pub fn from_sessions(
         strategy: &str,
         spec: impl Into<BarConfiguration>,
+        limit_fills: LimitFills,
         sessions: Vec<SessionRun>,
     ) -> Self {
         let spec = spec.into();
@@ -479,6 +483,7 @@ impl RunOutcome {
         Self {
             strategy: strategy.to_owned(),
             spec,
+            limit_fills,
             aggregate: PerformanceReport::from_trades(&all_trades),
             sessions,
             distribution,

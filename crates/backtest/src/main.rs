@@ -30,6 +30,7 @@ use std::time::Instant;
 
 use quantick_backtest::bars::{self, BarSpec};
 use quantick_backtest::diagnostics::Event;
+use quantick_backtest::fills::{CostFlags, LimitFills};
 use quantick_backtest::report::render_run;
 use quantick_backtest::run::{RunOutcome, SessionRun, run_session_with_costs};
 use quantick_backtest::script_orders::ScriptOrders;
@@ -40,7 +41,7 @@ use quantick_replay::format::ParseOptions;
 use quantick_replay::library::{self, ProblemKind, SessionEntry};
 use quantick_replay::session::{Session, SessionDate};
 use quantick_sim::history;
-use quantick_trading::{Commission, CostsError, FillCosts};
+use quantick_trading::FillCosts;
 use rust_decimal::Decimal;
 
 /// Where sessions come from when `--dir` is absent. It is the desktop app's
@@ -173,48 +174,10 @@ struct Args {
     protection: Protection,
     /// What each fill costs; free unless a cost flag says otherwise.
     costs: FillCosts,
+    /// The limit-fill rule `costs` carries, for the report to name.
+    limit_fills: LimitFills,
     write_trades: Option<PathBuf>,
     limit: Option<usize>,
-}
-
-/// The fill-cost flags as given; [`CostFlags::resolve`] checks they agree.
-/// None given is the free fill model, the one every earlier run used.
-#[derive(Debug, Default)]
-struct CostFlags {
-    commission_contract: Option<Decimal>,
-    commission_rate: Option<Decimal>,
-    slippage_ticks: u32,
-    tick_size: Option<Decimal>,
-    conservative_limits: bool,
-}
-
-impl CostFlags {
-    fn resolve(&self) -> Result<FillCosts, String> {
-        let commission = match (self.commission_contract, self.commission_rate) {
-            (Some(_), Some(_)) => {
-                return Err(
-                    "--commission-contract and --commission-rate are two ways to charge one \
-                     commission; pass one"
-                        .to_owned(),
-                );
-            }
-            (Some(points), None) => Commission::PerContract(points),
-            (None, Some(rate)) => Commission::PerNotional(rate),
-            (None, None) => Commission::Free,
-        };
-        FillCosts::new(
-            commission,
-            self.slippage_ticks,
-            self.tick_size,
-            self.conservative_limits,
-        )
-        .map_err(|error| match error {
-            CostsError::MissingTick => {
-                "--slippage-ticks and --conservative-limits need --tick-size <price>".to_owned()
-            }
-            other => other.to_string(),
-        })
-    }
 }
 
 /// A calendar day, for the `--from`/`--to` window. Compared against the day
@@ -282,9 +245,14 @@ fn usage() -> String {
                            commission per side as a fraction of notional
                            (0.0004 = 4 bp); not with --commission-contract
   --slippage-ticks <n>     market, stop and close fills land n ticks worse
-  --tick-size <price>      the instrument's tick, for the two flags around it
+  --tick-size <price>      the instrument's tick: slippage and conservative
+                           limits measure in it
   --conservative-limits    a limit or take profit fills only on a print one
-                           tick through its price, not on a touch
+                           tick through its price (the default whenever
+                           --tick-size is given); refused without it
+  --touch-limits           a limit or take profit fills on a touch at full
+                           size; without --tick-size this is the fallback,
+                           and the report says so
   --write-trades <folder>  write one quantick-trades CSV per session
   --help
 
@@ -312,6 +280,7 @@ fn parse_args() -> Result<Args, String> {
         quantity: DEFAULT_QUANTITY,
         protection: Protection::default(),
         costs: FillCosts::default(),
+        limit_fills: LimitFills::Conservative,
         write_trades: None,
         limit: None,
     };
@@ -386,13 +355,14 @@ fn parse_args() -> Result<Args, String> {
                 cost_flags.tick_size = Some(positive_decimal("--tick-size", &value()?)?);
             }
             "--conservative-limits" => cost_flags.conservative_limits = true,
+            "--touch-limits" => cost_flags.touch_limits = true,
             "--write-trades" => args.write_trades = Some(PathBuf::from(value()?)),
             "--help" | "-h" => return Err("help".to_string()),
             other => return Err(format!("unexpected argument `{other}`")),
         }
     }
 
-    args.costs = cost_flags.resolve()?;
+    (args.costs, args.limit_fills) = cost_flags.resolve()?;
     if args.dir.is_none() {
         args.dir = std::env::var_os(REPLAY_DIR_ENV).map(PathBuf::from);
     }
@@ -565,6 +535,7 @@ fn run(args: &Args) -> Result<usize, String> {
         .count("problems", library.problems.len() as u64)
         .text("strategy", strategy.name())
         .text("bars", &args.bars.summary())
+        .text("limit_fills", args.limit_fills.code())
         .emit();
 
     // A folder that cannot be used at all is a failure, not an empty run.
@@ -644,7 +615,7 @@ fn run(args: &Args) -> Result<usize, String> {
         return Ok(0);
     }
     let elapsed = started.elapsed();
-    let outcome = RunOutcome::from_sessions(strategy.name(), args.bars, runs);
+    let outcome = RunOutcome::from_sessions(strategy.name(), args.bars, args.limit_fills, runs);
     print!("{}", render_run(&outcome));
 
     Event::new("BACKTEST_DONE")
