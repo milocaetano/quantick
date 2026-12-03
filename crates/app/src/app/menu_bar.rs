@@ -415,6 +415,10 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
         MenuCommand::ToggleToolbox => app.surfaces.toolrail.toggle_visible(),
         MenuCommand::OpenDockTab(tab) => app.surfaces.dock.open_tab(tab),
         MenuCommand::OpenReplayFormatHelp => app.surfaces.replay_browser.open_format_help(),
+        MenuCommand::OpenDiscipline => super::chrome::discipline_window::open(
+            &mut app.chrome.discipline,
+            &app.runtime.lock.handle,
+        ),
         MenuCommand::ToggleWindowMenu => app.chrome.window_menu.toggle(viewport, true),
         MenuCommand::OpenHelp(page) => app.chrome.window_menu.help = Some(page),
     }

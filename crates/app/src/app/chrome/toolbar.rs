@@ -11,7 +11,6 @@ use quantick_control_handlers::market_palette;
 use quantick_engine::Side;
 use quantick_paper::route::RoutePress;
 use quantick_session::paper::TradeCommand;
-use quantick_ui_model::discipline::RulesForm;
 
 use crate::app::indicator_manager::IndicatorEdit;
 use crate::indicator_worker::SlotId;
@@ -78,7 +77,9 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ctx: &egui::Context) {
         Some("card") => {
             ctx.memory_mut(|memory| memory.open_popup(crate::toolbar::discipline_signal::card_id()))
         }
-        Some("window") => app.chrome.discipline = Some(RulesForm::open(&app.runtime.lock.handle)),
+        Some("window") => {
+            super::discipline_window::open(&mut app.chrome.discipline, &app.runtime.lock.handle)
+        }
         _ => {}
     }
     let scope = app.runtime.tabs.windows().presented().0;
@@ -151,8 +152,26 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ctx: &egui::Context) {
     for action in settle(app, ctx, &capsule, capsule_rects, toolbar_door, actions) {
         app.apply_toolbar_action(action);
     }
-    let lock = &app.runtime.lock.handle;
-    super::discipline_window::draw(&mut app.chrome.discipline, lock, ctx);
+    if let Some(rules) = super::discipline_window::draw(&mut app.chrome.discipline, ctx) {
+        // The hand's Save is `trade.lock.set`, so it journals alike; without
+        // control access the form saves through the lock itself.
+        let id = quantick_control_handlers::trade_lock::SET_CAPABILITY_ID;
+        let (human, input) = (
+            crate::control::ActionOrigin::Human,
+            serde_json::json!({ "rules": rules }),
+        );
+        let called = app.control_action(id, 1, human, input).is_ok();
+        let lock = &app.runtime.lock.handle;
+        if called
+            || app
+                .chrome
+                .discipline
+                .as_mut()
+                .is_some_and(|form| form.save(lock))
+        {
+            app.chrome.discipline = None;
+        }
+    }
 }
 
 impl QuantickApp {
@@ -245,9 +264,10 @@ impl QuantickApp {
             ToolbarAction::PaperSell => self.trade(TradeCommand::Market { side: Side::Sell }),
             ToolbarAction::PaperClose => self.trade(TradeCommand::Close),
             ToolbarAction::PaperReverse => self.trade(TradeCommand::Reverse),
-            ToolbarAction::OpenDiscipline => {
-                self.chrome.discipline = Some(RulesForm::open(&self.runtime.lock.handle));
-            }
+            ToolbarAction::OpenDiscipline => super::discipline_window::open(
+                &mut self.chrome.discipline,
+                &self.runtime.lock.handle,
+            ),
         }
     }
 }

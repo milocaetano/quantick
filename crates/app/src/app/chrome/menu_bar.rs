@@ -205,6 +205,7 @@ fn settle_row(id: RowId, commands: &mut Vec<MenuCommand>) {
         RowId::ResetStartupDesk => MenuCommand::ForgetWorkspace,
         RowId::KeyboardShortcuts => MenuCommand::OpenHelp(HelpPage::KeyboardShortcuts),
         RowId::ReplayFileFormat => MenuCommand::OpenReplayFormatHelp,
+        RowId::Discipline => MenuCommand::OpenDiscipline,
         RowId::AboutWorkspaces => MenuCommand::OpenHelp(HelpPage::AboutWorkspaces),
         RowId::AboutQuantick => MenuCommand::OpenHelp(HelpPage::AboutQuantick),
         _ => return,

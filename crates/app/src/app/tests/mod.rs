@@ -75,6 +75,7 @@ pub(super) use indicator_support::{pane_set, settle_indicators};
 use support::*;
 
 mod account_route_tests;
+mod discipline_tests;
 mod alert_target_binding_tests;
 mod alerts_control_tests;
 mod alerts_native_tests;

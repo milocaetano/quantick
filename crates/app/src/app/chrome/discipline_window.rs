@@ -4,24 +4,35 @@
 //! lock's one edit (`trade.lock.set` runs the same); this file paints it.
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_paper::trading_lock::{LockHandle, Preset};
+use quantick_paper::trading_lock::{LockHandle, LockRules, Preset};
 use quantick_ui_model::discipline::{self, Part, RulesForm, Tone};
 
-/// Paint the window while `window` holds its draft; Save keeps the rules in
-/// `lock` and closes it.
-pub(in crate::app) fn draw(window: &mut Option<RulesForm>, lock: &LockHandle, ctx: &egui::Context) {
-    let Some(form) = window else {
-        return;
-    };
+/// Bring the window up on the rules the next session starts with.
+pub(in crate::app) fn open(window: &mut Option<RulesForm>, lock: &LockHandle) {
+    *window = Some(RulesForm::open(lock));
+}
+
+/// Paint the window while `window` holds its draft; the rules a Save asks
+/// for, once they read, for the caller to keep.
+pub(in crate::app) fn draw(
+    window: &mut Option<RulesForm>,
+    ctx: &egui::Context,
+) -> Option<LockRules> {
+    let form = window.as_mut()?;
     let (mut open, mut save) = (true, false);
     egui::Window::new("Discipline")
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
         .show(ctx, |ui| save = paint(ui, form));
-    if !open || (save && form.save(lock)) {
+    if !open {
         *window = None;
+        return None;
     }
+    if !save {
+        return None;
+    }
+    form.rules().map_err(|error| form.error = Some(error)).ok()
 }
 
 /// The form; `true` when Save was pressed.

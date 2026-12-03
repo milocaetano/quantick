@@ -51,6 +51,8 @@ pub(in crate::app) enum MenuCommand {
     ToggleToolbox,
     OpenDockTab(DockTab),
     OpenReplayFormatHelp,
+    /// The Discipline window, on the rules the next session starts with.
+    OpenDiscipline,
     /// `F10`: open or close the `⋮` window menu.
     ToggleWindowMenu,
     OpenHelp(HelpPage),
