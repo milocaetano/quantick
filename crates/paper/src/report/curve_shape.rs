@@ -18,29 +18,11 @@ impl EquityWalk {
         self.plot.len().saturating_sub(1)
     }
 
-    /// The step that keeps a curve under `max_points` points; at least 1.
-    #[must_use]
-    pub fn stride(&self, max_points: usize) -> usize {
-        self.trades().div_ceil(max_points.max(1)).max(1)
-    }
-
-    /// The indices a curve draws at `stride`: the start, every
-    /// `stride`-th trade, and always the last.
-    #[must_use]
-    pub fn drawn(&self, stride: usize) -> Vec<usize> {
-        let n = self.trades();
-        let mut drawn = vec![0];
-        while let Some(&last) = drawn.last().filter(|&&last| last < n) {
-            drawn.push((last + stride.max(1)).min(n));
-        }
-        drawn
-    }
-
     /// The diverging fill to zero under the drawn line: each step one
     /// piece, or two split at the exact zero crossing.
     #[must_use]
-    pub fn fill_pieces(&self, stride: usize) -> Vec<FillPiece> {
-        self.drawn(stride)
+    pub fn fill_pieces(&self) -> Vec<FillPiece> {
+        self.drawn
             .windows(2)
             .flat_map(|pair| {
                 let (x0, x1) = (pair[0] as f32, pair[1] as f32);
@@ -48,6 +30,42 @@ impl EquityWalk {
             })
             .collect()
     }
+}
+
+/// At most the plot budget of vertices, retaining each bucket's extremes.
+pub(super) fn sample(plot: &[f32], budget: usize, drawdown: Option<(usize, usize)>) -> Vec<usize> {
+    if plot.len() <= budget {
+        return (0..plot.len()).collect();
+    }
+    let n = plot.len() - 1;
+    let reserved = if drawdown.is_some() { 4 } else { 2 };
+    let stride = (n - 1).div_ceil((budget - reserved) / 2);
+    let mut drawn = vec![0];
+    for start in (1..n).step_by(stride) {
+        let mut low = start;
+        let mut high = start;
+        for i in start + 1..start.saturating_add(stride).min(n) {
+            if plot[i] < plot[low] {
+                low = i;
+            }
+            if plot[i] > plot[high] {
+                high = i;
+            }
+        }
+        drawn.push(low.min(high));
+        if low != high {
+            drawn.push(low.max(high));
+        }
+    }
+    drawn.push(n);
+    if let Some((peak, trough)) = drawdown {
+        for at in [peak, trough] {
+            if let Err(index) = drawn.binary_search(&at) {
+                drawn.insert(index, at);
+            }
+        }
+    }
+    drawn
 }
 
 /// The fill under one step, from `a` at `x0` to `b` at `x1`.
@@ -92,7 +110,7 @@ mod tests {
     #[test]
     fn a_step_across_zero_splits_at_the_exact_crossing() {
         // 0 -> +30 -> -10: a gain, then a step crossing zero at 3/4.
-        let pieces = walk(&[30, -40]).fill_pieces(1);
+        let pieces = walk(&[30, -40]).fill_pieces();
         assert_eq!(
             pieces,
             vec![
@@ -114,15 +132,26 @@ mod tests {
 
     #[test]
     fn a_flat_walk_on_zero_fills_nothing() {
-        assert!(walk(&[0, 0]).fill_pieces(1).is_empty());
+        assert!(walk(&[0, 0]).fill_pieces().is_empty());
+    }
+
+    #[test]
+    fn the_reported_drawdown_stays_on_the_line_after_an_earlier_bucket_minimum() {
+        let mut deltas = vec![0; super::super::layout::CURVE_MAX_POINTS + 1];
+        deltas[..4].copy_from_slice(&[-100, 1100, -1090, 990]);
+        let walk = walk(&deltas);
+        let (peak, trough, depth) = walk.drawdown.unwrap();
+        assert_eq!((peak, trough, depth), (2, 3, Decimal::from(1090)));
+        assert!(walk.drawn.contains(&1), "earlier bucket minimum");
+        assert!(walk.drawn.contains(&peak) && walk.drawn.contains(&trough));
+        assert!(walk.drawn.len() <= super::super::layout::CURVE_MAX_POINTS);
     }
 
     #[test]
     fn a_downsampled_curve_keeps_the_start_and_the_last_trade() {
-        let long = walk(&[1; 7]);
-        assert_eq!(long.stride(3), 3);
-        assert_eq!(long.drawn(3), vec![0, 3, 6, 7]);
-        assert_eq!(long.drawn(1).len(), 8);
-        assert_eq!(walk(&[]).drawn(1), vec![0], "no trades, the start alone");
+        let swings = walk(&[2, 8, -25, 17, -8, 15, -11, 1]);
+        assert_eq!(sample(&swings.plot, 6, None), vec![0, 2, 3, 5, 6, 8]);
+        assert_eq!(walk(&[]).drawn, vec![0]);
+        assert_eq!(swings.drawn, (0..=8).collect::<Vec<_>>());
     }
 }

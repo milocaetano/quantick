@@ -291,6 +291,8 @@ fn points_merge_one_instrument_across_sources_and_never_two_instruments() {
     );
     assert_eq!(plot(&view), vec![d("0"), d("400"), d("300")]);
 
+    assert!(!view.mixed_symbols, "aliases share a price unit");
+    assert!(view.notices().any(|note| note.contains("tape times")));
     let mut mixed = win;
     mixed.push(row("BTCUSDT", "2026-11-20", "60", false));
     let view = world.view(mixed, Some("BRL"));
@@ -299,6 +301,11 @@ fn points_merge_one_instrument_across_sources_and_never_two_instruments() {
         2,
         "WIN and BTC points stay apart"
     );
+    assert!(view.mixed_symbols);
+    let metrics = crate::report::metric_rows::metric_rows(&view.report, view.mixed_symbols);
+    assert!(metrics.iter().any(|row| row.0 == "trades"));
+    assert!(!metrics.iter().any(|row| row.0 == "max drawdown"));
+    assert_eq!(view.profit_factor_tile().1, "Requires one instrument");
     assert!(view.merge.readout.is_none(), "Merge all is money only");
     assert_eq!(view.merge.note, Some(POINTS_APART));
 }

@@ -9,6 +9,37 @@ use rust_decimal::Decimal;
 
 use crate::format::{fmt_duration_ms, fmt_points, fmt_signed_points};
 
+pub const MIXED_POINTS: &str = "Point-based metrics require one instrument. Points from different instruments cannot be compared.";
+pub const BROKER_COSTS: &str = "Broker results are before unrecorded commissions, fees and swap. Broker dates use approximate chart tape times.";
+
+impl super::ReportView {
+    pub fn profit_factor_tile(&self) -> (String, String) {
+        if self.mixed_symbols {
+            return ("\u{2014}".to_owned(), "Requires one instrument".to_owned());
+        }
+        let report = &self.report;
+        (
+            report
+                .profit_factor
+                .map_or_else(|| "\u{2014}".to_owned(), fmt_points),
+            format!(
+                "+{} / -{}",
+                fmt_points(report.gross_profit),
+                fmt_points(report.gross_loss)
+            ),
+        )
+    }
+
+    pub fn notices(&self) -> impl Iterator<Item = &'static str> {
+        [
+            self.includes_broker.then_some(BROKER_COSTS),
+            self.mixed_symbols.then_some(MIXED_POINTS),
+        ]
+        .into_iter()
+        .flatten()
+    }
+}
+
 /// One metric grid row: its label, its value and what it means.
 pub type MetricRow = (&'static str, String, &'static str);
 
@@ -17,7 +48,7 @@ pub type SideValue = Box<dyn Fn(&SideReport) -> String>;
 
 /// The metric grid's rows, top to bottom.
 #[must_use]
-pub fn metric_rows(report: &PerformanceReport) -> Vec<MetricRow> {
+pub fn metric_rows(report: &PerformanceReport, mixed_symbols: bool) -> Vec<MetricRow> {
     let blank = || "—".to_owned();
     let pts = |value: Decimal| format!("{} pts", fmt_points(value));
     let opt_pts = |value: Option<Decimal>| {
@@ -33,7 +64,7 @@ pub fn metric_rows(report: &PerformanceReport) -> Vec<MetricRow> {
             "{} ({} long / {} short)",
             report.trades, report.long_trades, report.short_trades
         ),
-        "closed round trips under the current filter",
+        "closing legs under the current filter, including partial exits",
     );
     row(
         "gross / fees / net",
@@ -43,7 +74,7 @@ pub fn metric_rows(report: &PerformanceReport) -> Vec<MetricRow> {
             fmt_points(report.fees_points),
             fmt_signed_points(report.net_points)
         ),
-        "points before fees, the commission paid on both sides, and what was kept; every other row reads trades after their fees",
+        "gross points, recorded fees and points after recorded fees",
     );
     row(
         "max drawdown",
@@ -155,6 +186,14 @@ pub fn metric_rows(report: &PerformanceReport) -> Vec<MetricRow> {
         }),
         "how far the average loser was in profit before it lost; same disclosure",
     );
+    if mixed_symbols {
+        rows.retain(|(label, _, _)| {
+            matches!(
+                *label,
+                "trades" | "longest streaks" | "avg / median duration" | "winner vs loser duration"
+            )
+        });
+    }
     rows
 }
 
@@ -198,7 +237,7 @@ mod tests {
     #[test]
     fn an_empty_report_reads_blank_where_a_ratio_has_no_denominator() {
         let report = PerformanceReport::from_trades(&[]);
-        let rows = metric_rows(&report);
+        let rows = metric_rows(&report, false);
         let value = |label: &str| {
             let row = rows.iter().find(|row| row.0 == label).expect(label);
             row.1.clone()
@@ -231,7 +270,7 @@ mod tests {
             mfe_points: None,
             fees_points: Decimal::from(4),
         };
-        let rows = metric_rows(&PerformanceReport::from_trades(&[trade]));
+        let rows = metric_rows(&PerformanceReport::from_trades(&[trade]), false);
         let row = rows
             .iter()
             .find(|row| row.0 == "gross / fees / net")

@@ -18,7 +18,7 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 
-use crate::paper_chrome::{fmt_signed_points, points_color};
+use crate::paper_chrome::points_color;
 use crate::theme;
 use crate::timezone::TzOffset;
 
@@ -168,7 +168,7 @@ fn draw_day_cell(
         (Some(accent), Some(accent))
     } else if picked {
         (Some(theme::active_tint(accent)), Some(accent))
-    } else if let Some(stat) = stat {
+    } else if let Some(stat) = stat.filter(|stat| !stat.mixed_symbols) {
         // Tinted by the day's outcome: a month's shape is readable before
         // a single number is. A day that netted exactly zero is neither —
         // the same verdict `points_color` gives it everywhere else, and
@@ -210,6 +210,7 @@ fn draw_day_cell(
         let color = match face {
             _ if solid => ink,
             DayFace::Trades => palette.text_faint(),
+            DayFace::Net if stat.mixed_symbols => ink,
             DayFace::Net => points_color(&palette, stat.net),
         };
         // Clipped to the cell: a wide figure never prints into its neighbour.
@@ -231,13 +232,7 @@ fn draw_day_cell(
         ui.label(match stat {
             // The same signed-points spelling the ledger and the tiles use
             // — a day cannot net "+12.3456789" here and "+12.35" there.
-            Some(stat) => format!(
-                "{} · {} trade(s) · {} pts · {} win",
-                date.iso(),
-                stat.trades,
-                fmt_signed_points(stat.net),
-                stat.wins,
-            ),
+            Some(stat) => stat.hover(date),
             None => format!("{} · no trades", date.iso()),
         });
     });

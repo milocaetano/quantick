@@ -50,13 +50,28 @@ pub struct HistoryRow {
     pub tags: Vec<String>,
 }
 
+impl HistoryRow {
+    pub fn closing_order(&self, other: &Self) -> std::cmp::Ordering {
+        fn key(row: &HistoryRow) -> (i64, i64, &str, &Option<SessionKey>, u32) {
+            (
+                row.trade.closed_ms,
+                row.trade.opened_ms,
+                &row.symbol,
+                &row.session,
+                row.trade_ref.nth,
+            )
+        }
+        key(self).cmp(&key(other))
+    }
+}
+
 /// Journal rows loaded from disk, each remembering the symbol folder it
 /// came from, merged into one closing-order timeline.
 pub struct LoadedHistory {
     /// Rows in closing order across every file read.
     pub rows: Vec<HistoryRow>,
     pub files: usize,
-    /// Files that were not readable quantick-trades files.
+    /// Unreadable journal files, directories or directory entries.
     pub unreadable_files: usize,
     /// Rows the parser had to report as unreadable (torn tails and such).
     pub problem_rows: usize,
@@ -69,7 +84,7 @@ impl LoadedHistory {
     pub fn scan_warning(&self) -> Option<String> {
         (self.unreadable_files > 0 || self.problem_rows > 0).then(|| {
             format!(
-                "{} file(s) unreadable, {} row(s) skipped - counted, never silently dropped.",
+                "{} journal path(s) unreadable, {} row(s) skipped - counted, never silently dropped.",
                 self.unreadable_files, self.problem_rows,
             )
         })
@@ -148,14 +163,42 @@ impl SourceFilter {
 
 /// The symbol folders under the history dir, for the report's combo box.
 pub fn list_symbol_folders(dir: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut folders: Vec<String> = entries
-        .flatten()
-        .filter(|entry| entry.path().is_dir())
-        .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
-        .collect();
+    symbol_folders(dir, &mut 0)
+        .into_iter()
+        .filter_map(|path| path.file_name()?.to_str().map(str::to_owned))
+        .collect()
+}
+
+fn entries(dir: &Path, missing_ok: bool, errors: &mut usize) -> Vec<std::fs::DirEntry> {
+    match std::fs::read_dir(dir) {
+        Ok(entries) => entries
+            .filter_map(|entry| match entry {
+                Ok(entry) => Some(entry),
+                Err(_) => {
+                    *errors += 1;
+                    None
+                }
+            })
+            .collect(),
+        Err(error) => {
+            *errors += usize::from(!missing_ok || error.kind() != std::io::ErrorKind::NotFound);
+            Vec::new()
+        }
+    }
+}
+
+fn symbol_folders(dir: &Path, errors: &mut usize) -> Vec<PathBuf> {
+    let mut folders = Vec::new();
+    for entry in entries(dir, true, errors) {
+        if entry.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        match entry.path().metadata() {
+            Ok(meta) if meta.is_dir() => folders.push(entry.path()),
+            Err(_) => *errors += 1,
+            _ => {}
+        }
+    }
     folders.sort();
     folders
 }
@@ -167,37 +210,24 @@ pub fn list_symbol_folders(dir: &Path) -> Vec<String> {
 /// Missing folders are simply empty, not an error; dot folders (deleted
 /// sessions) are never read.
 pub fn load_history(dir: &Path, symbol: Option<&str>, exclude: &[PathBuf]) -> LoadedHistory {
-    let mut folders = Vec::new();
-    match symbol {
-        Some(symbol) => folders.push(dir.join(sanitize_symbol(symbol))),
-        None => {
-            if let Ok(entries) = std::fs::read_dir(dir) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    let hidden = entry.file_name().to_string_lossy().starts_with('.');
-                    if path.is_dir() && !hidden {
-                        folders.push(path);
-                    }
-                }
-                folders.sort();
-            }
-        }
-    }
+    let mut unreadable_files = 0;
+    let folders = match symbol.map(sanitize_symbol) {
+        Some(folder) if folder.starts_with('.') => Vec::new(),
+        Some(folder) => vec![dir.join(folder)],
+        None => symbol_folders(dir, &mut unreadable_files),
+    };
     let mut rows = Vec::new();
-    let mut files = 0usize;
-    let mut unreadable_files = 0usize;
+    let mut files = 0;
     let mut problem_rows = 0usize;
     let mut sessions = BTreeMap::new();
     for folder in folders {
-        let Ok(entries) = std::fs::read_dir(&folder) else {
-            continue;
-        };
+        let entries = entries(&folder, symbol.is_some(), &mut unreadable_files);
         let folder_symbol = folder
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
         let mut paths: Vec<PathBuf> = entries
-            .flatten()
+            .into_iter()
             .map(|entry| entry.path())
             .filter(|path| {
                 path.extension()
@@ -259,7 +289,7 @@ pub fn load_history(dir: &Path, symbol: Option<&str>, exclude: &[PathBuf]) -> Lo
     }
     // Files are per-session; merge into one closing-order timeline so the
     // drawdown walk is honest across sessions.
-    rows.sort_by_key(|row| (row.trade.closed_ms, row.trade.opened_ms));
+    rows.sort_by(HistoryRow::closing_order);
     LoadedHistory {
         rows,
         files,
@@ -295,7 +325,7 @@ impl ReportPeriod {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Today => "Today",
+            Self::Today => "Latest trade day",
             Self::Week => "7d",
             Self::Month => "30d",
             Self::Quarter => "90d",
@@ -396,6 +426,8 @@ pub struct ReportView {
     /// re-walked on every frame.
     pub equity: EquityWalks,
     pub report: PerformanceReport,
+    pub mixed_symbols: bool,
+    pub includes_broker: bool,
     /// Each row worded by [`Self::with_pnl`]; empty on a bare cut.
     pnl_rows: Vec<String>,
     /// The net as the headline reads it: primary figure, then secondary.
@@ -483,6 +515,10 @@ impl ReportView {
             anchor_ms,
             hidden_outside,
             hidden_by_source_or_scope,
+            mixed_symbols: rows.windows(2).any(|pair| pair[0].symbol != pair[1].symbol),
+            includes_broker: in_scope
+                .iter()
+                .any(|row| SourceFilter::Broker.admits(row.source)),
             rows,
             equity,
             report,

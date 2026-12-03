@@ -134,6 +134,7 @@ fn source_edits_leave_context_and_all_readouts_follow_the_union_across_reloads()
         Model::update(
             &mut state,
             Intent::Scoped(Box::new(PreparedReport {
+                rates: Default::default(),
                 receipt: ReportReceipt {
                     request: ReportRequest::Session {
                         session: SessionKey::parse("X/live.csv").unwrap(),
@@ -244,6 +245,7 @@ fn context_dates_cut_the_view_but_leave_other_days_available_for_selection() {
     Model::update(
         &mut state,
         Intent::Scoped(Box::new(PreparedReport {
+            rates: Default::default(),
             receipt: ReportReceipt {
                 request: ReportRequest::Session {
                     session: SessionKey::parse("X/live.csv").unwrap(),
@@ -323,6 +325,7 @@ fn picked_days_replace_session_context_and_keep_tags_through_period_changes() {
         Model::update(
             &mut state,
             Intent::Scoped(Box::new(PreparedReport {
+                rates: Default::default(),
                 receipt: ReportReceipt {
                     request,
                     title: "Context".to_owned(),

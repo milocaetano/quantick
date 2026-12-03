@@ -12,6 +12,7 @@ use quantick_trading::{ClosedTrade, ExitReason};
 use rust_decimal::Decimal;
 
 mod date_context;
+mod journal_consistency;
 mod merge_controls;
 mod source_selection;
 
@@ -45,6 +46,7 @@ fn scoped_open_replaces_stale_filters_and_reloads_keep_the_exact_session() {
     Model::update(&mut state, Intent::Days(DaySet::single(day.offset_days(1))));
     let scoped = |rows| {
         Intent::Scoped(Box::new(PreparedReport {
+            rates: Default::default(),
             receipt: ReportReceipt {
                 request: ReportRequest::Session {
                     session: key.clone(),

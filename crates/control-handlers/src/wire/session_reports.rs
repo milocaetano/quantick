@@ -127,10 +127,11 @@ pub struct ReportResult {
     pub tag: Option<String>,
     pub title: String,
     pub trade_count: quantick_control::wire::WireU64,
-    /// Files unreadable in the history scanned for this report.
+    /// Unreadable journal paths, including directories and entries.
     pub unreadable_files: quantick_control::wire::WireU64,
     /// Malformed rows skipped in that history.
     pub skipped_rows: quantick_control::wire::WireU64,
+    /// Sum of recorded point results. Across instruments these units are incomparable. Broker results exclude unrecorded charges and use approximate tape dates.
     pub net_points: quantick_control::wire::CanonicalDecimal,
 }
 
@@ -164,12 +165,14 @@ pub enum ReportOutput {
         merge: Option<String>,
         /// What the merge converted; null per asset or in points.
         merged: Option<Box<MergedWire>>,
-        /// Why a merge asked of a points report kept one curve per instrument.
+        /// Limitations of point aggregation or conversion.
         merge_note: Option<String>,
         scope: Option<String>,
         trade_count: quantick_control::wire::WireU64,
+        /// Unreadable journal paths, including directories and entries.
         unreadable_files: quantick_control::wire::WireU64,
         skipped_rows: quantick_control::wire::WireU64,
+        /// Sum of recorded point results. Across instruments these units are incomparable. Broker results exclude unrecorded charges and use approximate tape dates.
         net_points: quantick_control::wire::CanonicalDecimal,
     },
 }

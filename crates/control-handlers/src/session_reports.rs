@@ -86,7 +86,10 @@ fn open<H: PaperHost + ?Sized, A: NotifyAccess>(
         ReportInput::Inspect {} => report(desk, "inspect", None, tz)?,
         ReportInput::Symbols { symbols } => {
             let known = journals::symbols(&dir);
-            if let Some(unknown) = symbols.iter().find(|symbol| !known.contains(symbol)) {
+            if let Some(unknown) = symbols
+                .iter()
+                .find(|symbol| !known.contains(&quantick_engine::civil::sanitize_symbol(symbol)))
+            {
                 let mut error = invalid("unknown_symbol", &format!("no journal holds {unknown}"));
                 error.context.details = Some(json!({"code": "unknown_symbol", "symbols": known}));
                 return Err(error);
@@ -134,7 +137,11 @@ fn open<H: PaperHost + ?Sized, A: NotifyAccess>(
                 .then(|| {
                     ReportPeriod::PILLS
                         .into_iter()
-                        .find(|preset| preset.label().eq_ignore_ascii_case(&period))
+                        .find(|preset| {
+                            preset.label().eq_ignore_ascii_case(&period)
+                                || (*preset == ReportPeriod::Today
+                                    && period.eq_ignore_ascii_case("today"))
+                        })
                         .or_else(|| parse_period(&period).map(ReportPeriod::Custom))
                 })
                 .flatten()
@@ -336,6 +343,19 @@ fn scoped(
         ReportRequest::Day { .. } => ("whole_day", None, None),
         ReportRequest::Tag { tag, .. } => ("tag", None, Some(tag.clone())),
     };
+    let mut symbols = prepared
+        .history
+        .rows
+        .iter()
+        .filter(|row| receipt.request.admits(row, tz))
+        .map(|row| &row.symbol);
+    let mut title = receipt.title.clone();
+    if symbols
+        .next()
+        .is_some_and(|first| symbols.any(|symbol| symbol != first))
+    {
+        title.push_str(" (raw points across recorded symbols)");
+    }
     let result = ReportResult {
         action: action.to_owned(),
         session,
@@ -346,7 +366,7 @@ fn scoped(
         .to_owned(),
         day: receipt.request.day().map(|day| day.iso()),
         tag,
-        title: receipt.title.clone(),
+        title,
         trade_count: WireU64::new(receipt.trades as u64),
         unreadable_files: WireU64::new(prepared.history.unreadable_files as u64),
         skipped_rows: WireU64::new(prepared.history.problem_rows as u64),

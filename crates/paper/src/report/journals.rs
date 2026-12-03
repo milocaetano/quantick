@@ -49,9 +49,7 @@ pub fn load(dir: &Path, symbol: Option<&str>, exclude: &[PathBuf]) -> LoadedHist
             info.source = Some(SessionSource::Broker(TradeMode::Unknown));
             (info.key.clone(), info)
         }));
-    history
-        .rows
-        .sort_by_key(|row| (row.trade.closed_ms, row.trade.opened_ms));
+    history.rows.sort_by(super::HistoryRow::closing_order);
     history
 }
 
@@ -59,7 +57,11 @@ pub fn load(dir: &Path, symbol: Option<&str>, exclude: &[PathBuf]) -> LoadedHist
 /// symbol, in both journals, merged into one closing-order timeline; an
 /// empty choice reads them all.
 pub fn load_symbols(dir: &Path, symbols: &std::collections::BTreeSet<String>) -> LoadedHistory {
-    let mut chosen = symbols.iter();
+    let folders: std::collections::BTreeSet<_> = symbols
+        .iter()
+        .map(|symbol| quantick_engine::civil::sanitize_symbol(symbol))
+        .collect();
+    let mut chosen = folders.iter();
     let Some(first) = chosen.next() else {
         return load(dir, None, &[]);
     };
@@ -72,8 +74,6 @@ pub fn load_symbols(dir: &Path, symbols: &std::collections::BTreeSet<String>) ->
         history.rows.extend(more.rows);
         history.sessions.extend(more.sessions);
     }
-    history
-        .rows
-        .sort_by_key(|row| (row.trade.closed_ms, row.trade.opened_ms));
+    history.rows.sort_by(super::HistoryRow::closing_order);
     history
 }

@@ -130,7 +130,8 @@
           ]
         },
         "net_points": {
-          "$ref": "#/$defs/CanonicalDecimal"
+          "$ref": "#/$defs/CanonicalDecimal",
+          "description": "Sum of recorded point results. Across instruments these units are incomparable. Broker results exclude unrecorded charges and use approximate tape dates."
         },
         "origin": {
           "type": "string"
@@ -161,7 +162,7 @@
         },
         "unreadable_files": {
           "$ref": "#/$defs/WireU64",
-          "description": "Files unreadable in the history scanned for this report."
+          "description": "Unreadable journal paths, including directories and entries."
         }
       },
       "required": [
@@ -272,7 +273,7 @@
           ]
         },
         "merge_note": {
-          "description": "Why a merge asked of a points report kept one curve per instrument.",
+          "description": "Limitations of point aggregation or conversion.",
           "type": [
             "string",
             "null"
@@ -290,7 +291,8 @@
           "description": "What the merge converted; null per asset or in points."
         },
         "net_points": {
-          "$ref": "#/$defs/CanonicalDecimal"
+          "$ref": "#/$defs/CanonicalDecimal",
+          "description": "Sum of recorded point results. Across instruments these units are incomparable. Broker results exclude unrecorded charges and use approximate tape dates."
         },
         "open": {
           "type": "boolean"
@@ -330,7 +332,8 @@
           "$ref": "#/$defs/WireU64"
         },
         "unreadable_files": {
-          "$ref": "#/$defs/WireU64"
+          "$ref": "#/$defs/WireU64",
+          "description": "Unreadable journal paths, including directories and entries."
         },
         "window": {
           "type": "string"

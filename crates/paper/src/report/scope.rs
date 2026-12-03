@@ -166,6 +166,7 @@ pub struct ReportReceipt {
 }
 
 pub struct PreparedReport {
+    pub rates: crate::rates::RateStore,
     pub receipt: ReportReceipt,
     pub history: LoadedHistory,
     pub symbols: Vec<String>,
@@ -215,6 +216,7 @@ pub fn prepare(
         return Err(SessionEditError::EmptyScope(title));
     }
     Ok(PreparedReport {
+        rates: crate::rates::read_store(&crate::rates::store_path(dir)),
         receipt: ReportReceipt {
             request,
             title,

@@ -24,6 +24,8 @@ pub struct EquityWalk {
     pub points: Vec<Decimal>,
     /// The same walk as the curve plots it.
     pub plot: Vec<f32>,
+    /// Bounded line and fill vertices, sampled once when the walk changes.
+    pub drawn: Vec<usize>,
     pub low: f32,
     pub high: f32,
     /// The figure the walk is in.
@@ -250,6 +252,11 @@ impl EquityWalk {
             }
         }
         Self {
+            drawn: super::curve_shape::sample(
+                &plot,
+                super::layout::CURVE_MAX_POINTS,
+                drawdown.map(|(peak, trough, _)| (peak, trough)),
+            ),
             points,
             plot,
             low,
@@ -301,6 +308,13 @@ impl ReportView {
     /// walk in the figure the trader reads P&L by.
     #[must_use]
     pub fn with_pnl(mut self, pnl: PnlReader<'_>) -> Self {
+        let mut instruments = self
+            .rows
+            .iter()
+            .map(|row| pnl.book.units(&row.symbol).family.unwrap_or(&row.symbol));
+        self.mixed_symbols = instruments
+            .next()
+            .is_some_and(|first| instruments.any(|unit| unit != first));
         let total = pnl.sum(
             self.rows
                 .iter()

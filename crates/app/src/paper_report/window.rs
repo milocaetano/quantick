@@ -88,7 +88,11 @@ impl Paint<'_, '_> {
                 }
                 ui.separator();
                 let list_open = self.report_list_open();
-                match self.updates.state().report_view() {
+                let view = self.updates.state().report_view();
+                for notice in view.iter().flat_map(|view| view.notices()) {
+                    ui.label(notice);
+                }
+                match view {
                     Some(view) if !view.rows.is_empty() => {
                         draw_report_tiles(ui, view);
                         ui.add_space(8.0);
@@ -118,9 +122,9 @@ impl Paint<'_, '_> {
                                     list_open,
                                     &mut self.native.report_table_layout,
                                 );
-                                draw_report_grid(ui, &view.report);
-                                draw_side_grid(ui, &view.report);
-                                draw_exit_reason_grid(ui, &view.report);
+                                draw_report_grid(ui, view);
+                                draw_side_grid(ui, view);
+                                draw_exit_reason_grid(ui, view);
                             });
                         #[cfg(any(feature = "scenario-harness", test))]
                         self.native.scroll_probe.rows(ui);

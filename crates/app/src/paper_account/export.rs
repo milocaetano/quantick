@@ -80,7 +80,7 @@ impl PaperAccount {
             report.saved_rows(&env).to_vec()
         };
         rows.extend(self.session_history_rows());
-        rows.sort_by_key(|row| (row.trade.closed_ms, row.trade.opened_ms));
+        rows.sort_by(HistoryRow::closing_order);
         if rows.is_empty() {
             self.set_toast("SIM: nothing to export yet - close a trade first.".to_owned());
             return;

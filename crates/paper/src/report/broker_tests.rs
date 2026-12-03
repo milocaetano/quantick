@@ -27,6 +27,21 @@ fn broker_history_and_simulator_with_identical_names_never_alias() {
     write_session(&dir, &key, None, &[1000]);
     write_session(&dir, &key.for_broker(), Some("Opening"), &[2000]);
     let history = journals::load(&dir, None, &[]);
+    let absent_day = calendar::DaySet::single(CivilDate::from_ymd(2026, 11, 18));
+    for (source, warns) in [(SourceFilter::All, true), (SourceFilter::Simulator, false)] {
+        let view = ReportView::cut(
+            &history,
+            ReportPeriod::All,
+            source,
+            &absent_day,
+            TzOffset::new(0),
+        );
+        assert!(view.rows.is_empty());
+        assert_eq!(
+            view.notices().any(|note| note.contains("tape times")),
+            warns
+        );
+    }
     assert_eq!(history.files, 2);
     assert_eq!(history.sessions.len(), 2);
     assert_eq!(history.rows[0].source, Some(SessionSource::Live));
@@ -442,4 +457,77 @@ fn the_symbol_filter_reads_each_chosen_folder_from_both_journals() {
     assert_eq!((history.files, history.sessions.len()), (3, 3));
     let all = journals::load_symbols(&dir, &Default::default());
     assert_eq!(all.rows.len(), 4, "an empty choice reads every symbol");
+}
+
+#[test]
+fn tied_closes_keep_the_same_rows_metrics_and_walks_for_all_symbol_spellings() {
+    let scratch = ScratchDir::new("tied-closes");
+    let dir = scratch.join("paper");
+    for (key, pnl) in [
+        ("EUR_USD/a.csv", -7),
+        ("broker/EUR_USD/a.csv", 9),
+        ("X/a.csv", -3),
+        ("broker/X/a.csv", 8),
+    ] {
+        let key = SessionKey::parse(key).unwrap();
+        let journal = history::write_header(key.parts().0, SessionSource::Live)
+            + &history::write_trade(&trade_at(1_000, pnl));
+        scratch.write(key.path(&dir), &journal);
+    }
+    let cut = |symbols| {
+        let loaded = journals::load_symbols(&dir, &symbols);
+        assert_eq!((loaded.files, loaded.rows.len()), (4, 4));
+        ReportView::cut(
+            &loaded,
+            ReportPeriod::All,
+            SourceFilter::All,
+            &calendar::DaySet::default(),
+            TzOffset::new(0),
+        )
+    };
+    let all = cut(Default::default());
+    assert_eq!(all.report.net_points, Decimal::from(7));
+    assert_eq!(all.report.max_drawdown_points, Decimal::from(7));
+    assert_eq!(all.report.max_consecutive_losses, 1);
+    for symbols in [vec!["EUR_USD", "X"], vec!["EUR/USD", "EUR_USD", "X"]] {
+        let chosen = cut(symbols.into_iter().map(str::to_owned).collect());
+        assert!(
+            all.rows
+                .iter()
+                .map(|row| &row.session)
+                .eq(chosen.rows.iter().map(|row| &row.session))
+        );
+        assert_eq!(all.report, chosen.report);
+        assert!(
+            all.equity.walks().iter().map(|walk| &walk.points).eq(chosen
+                .equity
+                .walks()
+                .iter()
+                .map(|walk| &walk.points))
+        );
+    }
+}
+
+#[test]
+fn hidden_journal_folders_are_excluded_from_discovery_and_explicit_selection() {
+    let scratch = ScratchDir::new("hidden-journals");
+    let dir = scratch.join("paper");
+    let journal = history::write_header("X", SessionSource::Live)
+        + &history::write_trade(&trade_at(1_000, 1));
+    for root in ["paper", journals::BROKER_TRADES_FOLDER] {
+        scratch.write(format!("{root}/.deleted/a.csv"), &journal);
+    }
+    assert!(journals::symbols(&dir).is_empty());
+    for symbols in [Default::default(), [".deleted".to_owned()].into()] {
+        assert_eq!(journals::load_symbols(&dir, &symbols).files, 0);
+    }
+}
+
+#[test]
+fn a_missing_journal_is_empty_and_an_unreadable_root_is_reported() {
+    let scratch = ScratchDir::new("journal-io-failure");
+    let dir = scratch.join("paper");
+    assert_eq!(journals::load(&dir, None, &[]).unreadable_files, 0);
+    scratch.write("paper", "a file where the journal directory should be");
+    assert_eq!(journals::load(&dir, None, &[]).unreadable_files, 1);
 }

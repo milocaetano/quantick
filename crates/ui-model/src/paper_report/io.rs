@@ -33,6 +33,12 @@ pub fn report(
         .as_ref()
         .and_then(|receipt| receipt.view.as_deref())
         .or(state.report_view().as_ref());
+    let mut merge = view.map(|view| view.merge.clone()).unwrap_or_default();
+    if view.is_some_and(|view| view.mixed_symbols) {
+        merge
+            .note
+            .get_or_insert(quantick_paper::report::metric_rows::MIXED_POINTS);
+    }
     ReportReadout {
         days: state.picked_days().clone(),
         open: state.report_open(),
@@ -40,7 +46,7 @@ pub fn report(
         source: state.report_source(),
         symbol: state.report_symbol().map(str::to_owned),
         symbols: state.report_symbols_chosen().iter().cloned().collect(),
-        merge: view.map(|view| view.merge.clone()).unwrap_or_default(),
+        merge,
         window: if state.picked_days().is_empty() {
             state.report_period().phrase()
         } else {

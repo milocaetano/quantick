@@ -371,6 +371,7 @@ impl State {
         self.filter.scope = Some(prepared.receipt);
         self.report = Some(prepared.history);
         self.report_symbols = prepared.symbols;
+        self.report_rates = prepared.rates;
         self.report_generation = self.report_generation.wrapping_add(1);
         self.report_view = None;
     }
@@ -641,7 +642,12 @@ impl State {
             tz,
             grid_by_journal,
         );
-        let index = (self.report_days_key != Some(key)).then(|| {
+        let index = (self.report_days_key != Some(key)
+            || self
+                .report_view
+                .as_ref()
+                .is_some_and(|view| !view.worded_by(pnl)))
+        .then(|| {
             (
                 DayIndex::build(
                     history
@@ -649,7 +655,12 @@ impl State {
                         .iter()
                         .filter(|row| self.filter.source.admits(row.source))
                         .filter(|row| admits(grid_by_journal, row))
-                        .map(|row| &row.trade),
+                        .map(|row| {
+                            (
+                                pnl.book.units(&row.symbol).family.unwrap_or(&row.symbol),
+                                &row.trade,
+                            )
+                        }),
                     tz,
                 ),
                 Some(key),
@@ -756,7 +767,10 @@ impl State {
 
 /// The chart's symbol alone, or every symbol before a market is chosen.
 fn chart_only(symbol: String) -> BTreeSet<String> {
-    (!symbol.is_empty()).then_some(symbol).into_iter().collect()
+    (!symbol.is_empty())
+        .then(|| quantick_engine::civil::sanitize_symbol(&symbol))
+        .into_iter()
+        .collect()
 }
 
 /// The report's merge controls for one frame; see [`State::merge_controls`].
@@ -873,10 +887,16 @@ impl crate::Model for Model {
             }
             Intent::InstallReport(_) | Intent::InstallLedger(_) => {}
             Intent::Symbols(symbols) => {
-                state.report_symbol = ReportSymbol::Selected(symbols);
+                state.report_symbol = ReportSymbol::Selected(
+                    symbols
+                        .iter()
+                        .map(|symbol| quantick_engine::civil::sanitize_symbol(symbol))
+                        .collect(),
+                );
                 return state.report_load();
             }
             Intent::ToggleSymbol(symbol) => {
+                let symbol = quantick_engine::civil::sanitize_symbol(&symbol);
                 let mut symbols = state.report_symbols_chosen().clone();
                 if !symbols.remove(&symbol) {
                     symbols.insert(symbol);
@@ -1012,14 +1032,18 @@ fn update_ledger(state: &mut State, intent: LedgerIntent, revision: u64) -> Effe
         }
         LedgerIntent::PrepareCalendar(tz) => {
             if state.ledger_days.is_none() {
-                state.ledger_days = Some(
-                    state
-                        .history_cache
-                        .as_ref()
-                        .map_or_else(DayIndex::default, |history| {
-                            DayIndex::build(history.rows.iter().map(|row| &row.trade), tz)
-                        }),
-                );
+                state.ledger_days = Some(state.history_cache.as_ref().map_or_else(
+                    DayIndex::default,
+                    |history| {
+                        DayIndex::build(
+                            history
+                                .rows
+                                .iter()
+                                .map(|row| (row.symbol.as_str(), &row.trade)),
+                            tz,
+                        )
+                    },
+                ));
             }
         }
         LedgerIntent::Session(SessionPress::Report(request)) => {

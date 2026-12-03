@@ -62,12 +62,11 @@ fn draw_walk(ui: &mut egui::Ui, view: &ReportView, walk: &EquityWalk, height: f3
         walk,
     };
     curve.grid(high);
-    let stride = walk.stride(CURVE_MAX_POINTS);
-    curve.fill_and_line(stride);
+    curve.fill_and_line();
     if let Some((peak, trough, _)) = walk.drawdown {
         curve.drawdown(peak, trough);
     }
-    curve.axis_words(stride);
+    curve.axis_words();
     // Hover: snap to the nearest trade index and answer in the ledger's
     // vocabulary, so the two surfaces never disagree.
     if let Some(pointer) = response.hover_pos()
@@ -132,13 +131,13 @@ impl CurveFrame<'_> {
     /// own area colour (`paper::equity_area`), split where the walk crosses
     /// zero (`EquityWalk::fill_pieces`). Then the zero baseline over the
     /// fill, and the line over everything.
-    fn fill_and_line(&self, stride: usize) {
+    fn fill_and_line(&self) {
         let (palette, plot, equity) = (&self.palette, self.plot, &self.walk.plot);
         let at = |(k, value): (f32, f32)| {
             let x = plot.left() + plot.width() * k / (self.n as f32);
             egui::pos2(x, self.y_at(value))
         };
-        for piece in self.walk.fill_pieces(stride) {
+        for piece in self.walk.fill_pieces() {
             let area = quantick_appearance::paper::equity_area(palette.resolved.dark, piece.gain);
             let fill = theme::with_opacity(*palette.get(area), CURVE_FILL_ALPHA);
             let corners = piece.corners.into_iter().map(at).collect();
@@ -156,7 +155,7 @@ impl CurveFrame<'_> {
             ],
             egui::Stroke::new(1.0_f32, palette.border()),
         );
-        let drawn = self.walk.drawn(stride).into_iter();
+        let drawn = self.walk.drawn.iter().copied();
         self.painter.add(egui::Shape::line(
             drawn.map(|k| at((k as f32, equity[k]))).collect(),
             egui::Stroke::new(1.5_f32, palette.text_primary()),
@@ -216,7 +215,7 @@ impl CurveFrame<'_> {
 
     /// Axis words: first and last trade index, with the unit between them,
     /// and the downsampling note when the line skips trades.
-    fn axis_words(&self, stride: usize) {
+    fn axis_words(&self) {
         let palette = &self.palette;
         let (painter, plot, rect) = (&self.painter, self.plot, self.rect);
         painter.text(
@@ -240,7 +239,7 @@ impl CurveFrame<'_> {
             palette.mono_font(10.0),
             palette.text_faint(),
         );
-        if stride > 1 {
+        if self.walk.drawn.len() < self.walk.plot.len() {
             painter.text(
                 egui::pos2(plot.left() + 4.0, plot.top() + 2.0),
                 egui::Align2::LEFT_TOP,

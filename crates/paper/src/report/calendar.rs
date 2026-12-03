@@ -32,6 +32,24 @@ pub struct DayStat {
     pub trades: usize,
     pub wins: usize,
     pub net: Decimal,
+    pub mixed_symbols: bool,
+}
+
+impl DayStat {
+    pub fn hover(&self, date: CivilDate) -> String {
+        let result = if self.mixed_symbols {
+            "points span instruments".to_owned()
+        } else {
+            format!("{} pts", crate::format::fmt_signed_points(self.net))
+        };
+        format!(
+            "{} \u{b7} {} trade(s) \u{b7} {} \u{b7} {} win",
+            date.iso(),
+            self.trades,
+            result,
+            self.wins
+        )
+    }
 }
 
 /// What a day cell says under its number, and how a picked day is filled.
@@ -48,6 +66,7 @@ impl DayFace {
     pub fn figure(self, stat: &DayStat) -> String {
         match self {
             Self::Trades => stat.trades.to_string(),
+            Self::Net if stat.mixed_symbols => format!("{} legs", stat.trades),
             Self::Net => crate::format::fmt_compact_signed_points(stat.net),
         }
     }
@@ -68,11 +87,16 @@ pub struct DayIndex {
 impl DayIndex {
     /// Index every trade by the civil day it *closed* on, as the ledger, equity curve and
     /// period filter do; `tz` is the caller's cache key (`report_days_key`), not kept.
-    pub fn build<'a>(trades: impl Iterator<Item = &'a ClosedTrade>, tz: TzOffset) -> Self {
+    pub fn build<'a>(
+        trades: impl Iterator<Item = (&'a str, &'a ClosedTrade)>,
+        tz: TzOffset,
+    ) -> Self {
         let mut days: BTreeMap<i64, DayStat> = BTreeMap::new();
-        for trade in trades {
+        let mut first_symbols = BTreeMap::new();
+        for (symbol, trade) in trades {
             let day = CivilDate::from_ms(trade.closed_ms, tz).day_number();
             let stat = days.entry(day).or_default();
+            stat.mixed_symbols |= *first_symbols.entry(day).or_insert(symbol) != symbol;
             stat.trades += 1;
             if trade.net_points() > Decimal::ZERO {
                 stat.wins += 1;
@@ -505,12 +529,17 @@ mod tests {
             // 00:30 local on the next day — a different cell.
             trade(day.end_ms(sao_paulo()) + 1_800_000, 7),
         ];
-        let index = DayIndex::build(trades.iter(), sao_paulo());
+        let index = DayIndex::build(["X", "Y", "X"].into_iter().zip(&trades), sao_paulo());
         assert_eq!(index.len(), 2);
         let stat = index.stat(day).expect("the 17th holds trades");
         assert_eq!(stat.trades, 2);
         assert_eq!(stat.wins, 1);
-        assert_eq!(stat.net, Decimal::from(6));
+        assert!(stat.mixed_symbols);
+        assert_eq!(DayFace::Net.figure(&stat), "2 legs");
+        assert!(stat.hover(day).contains("points span instruments"));
+        let next = index.stat(day.offset_days(1)).unwrap();
+        assert!(!next.mixed_symbols);
+        assert_eq!(next.net, Decimal::from(7));
         assert_eq!(index.first(), Some(day));
         assert_eq!(index.last(), Some(day.offset_days(1)));
         assert_eq!(
@@ -525,13 +554,13 @@ mod tests {
         let boundary = CivilDate::from_ymd(2026, 8, 18).start_ms(utc()) + 60 * 60_000;
         let trades = [trade(boundary, 5)];
         assert_eq!(
-            DayIndex::build(trades.iter(), utc())
+            DayIndex::build(trades.iter().map(|trade| ("X", trade)), utc())
                 .first()
                 .map(CivilDate::iso),
             Some("2026-08-18".to_owned())
         );
         assert_eq!(
-            DayIndex::build(trades.iter(), sao_paulo())
+            DayIndex::build(trades.iter().map(|trade| ("X", trade)), sao_paulo())
                 .first()
                 .map(CivilDate::iso),
             Some("2026-08-17".to_owned()),
@@ -811,6 +840,7 @@ mod tests {
     fn the_ledger_face_counts_trades_and_the_report_face_fills_a_compact_net() {
         let stat = DayStat {
             trades: 3,
+            mixed_symbols: false,
             wins: 2,
             net: Decimal::new(123_456, 1),
         };

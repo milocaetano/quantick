@@ -9,14 +9,14 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_paper::report::metric_rows::{metric_rows, side_rows};
-use quantick_sim::{PerformanceReport, history};
+use quantick_sim::history;
 
 use super::rows::text_width;
 use super::{HEADLINE_FONT_PX, REPORT_LIST_MAX_H_PX, ReportView, TILE_GUTTER_PX};
 use crate::paper_calendar::CivilDate;
 use crate::paper_chrome::{
-    caption, financial_text, fmt_decimal, fmt_duration_ms, fmt_points, fmt_signed_points,
-    points_color, position_word,
+    caption, financial_text, fmt_decimal, fmt_duration_ms, fmt_signed_points, points_color,
+    position_word,
 };
 use crate::theme;
 
@@ -65,20 +65,15 @@ pub(super) fn draw_report_tiles(ui: &mut egui::Ui, view: &ReportView) {
                 report.wins, report.losses, report.scratches
             ),
         );
+        let (factor, basis) = view.profit_factor_tile();
         draw_tile(
             ui,
             width,
             "PROFIT FACTOR",
-            report
-                .profit_factor
-                .map_or_else(|| "—".to_owned(), fmt_points),
+            factor,
             "",
             palette.text_primary(),
-            format!(
-                "+{} / -{}",
-                fmt_points(report.gross_profit),
-                fmt_points(report.gross_loss)
-            ),
+            basis,
         );
     };
     if columns_fit {
@@ -377,13 +372,13 @@ fn trade_cells(
 /// blanks (`—`) where a ratio has no denominator
 /// ([`quantick_paper::report::metric_rows`]). Every value here has a
 /// structurally fixed sign, so none of them is coloured.
-pub(super) fn draw_report_grid(ui: &mut egui::Ui, report: &PerformanceReport) {
+pub(super) fn draw_report_grid(ui: &mut egui::Ui, view: &ReportView) {
     let palette = theme::get(ui.ctx());
     egui::Grid::new("paper_report_grid")
         .num_columns(2)
         .spacing([16.0, 4.0])
         .show(ui, |ui| {
-            for (label, value, explain) in metric_rows(report) {
+            for (label, value, explain) in metric_rows(&view.report, view.mixed_symbols) {
                 ui.label(egui::RichText::new(label).color(palette.text_muted()))
                     .on_hover_text(explain);
                 ui.label(value);
@@ -393,7 +388,7 @@ pub(super) fn draw_report_grid(ui: &mut egui::Ui, report: &PerformanceReport) {
 }
 
 /// Long and short, side by side, with the core metrics in each column.
-pub(super) fn draw_side_grid(ui: &mut egui::Ui, report: &PerformanceReport) {
+pub(super) fn draw_side_grid(ui: &mut egui::Ui, view: &ReportView) {
     let palette = theme::get(ui.ctx());
     ui.add_space(8.0);
     ui.label(caption(&palette, "LONG VS SHORT"));
@@ -407,18 +402,21 @@ pub(super) fn draw_side_grid(ui: &mut egui::Ui, report: &PerformanceReport) {
             ui.label(egui::RichText::new("SHORT").color(palette.sell()).small());
             ui.end_row();
             for (label, value_of) in &side_rows {
+                if view.mixed_symbols && !matches!(*label, "trades" | "win rate") {
+                    continue;
+                }
                 ui.label(egui::RichText::new(*label).color(palette.text_muted()));
-                ui.label(value_of(&report.long));
-                ui.label(value_of(&report.short));
+                ui.label(value_of(&view.report.long));
+                ui.label(value_of(&view.report.short));
                 ui.end_row();
             }
         });
 }
 
 /// How trades that left one way performed — count and net per exit reason.
-pub(super) fn draw_exit_reason_grid(ui: &mut egui::Ui, report: &PerformanceReport) {
+pub(super) fn draw_exit_reason_grid(ui: &mut egui::Ui, view: &ReportView) {
     let palette = theme::get(ui.ctx());
-    if report.by_exit_reason.is_empty() {
+    if view.report.by_exit_reason.is_empty() {
         return;
     }
     ui.add_space(8.0);
@@ -427,13 +425,15 @@ pub(super) fn draw_exit_reason_grid(ui: &mut egui::Ui, report: &PerformanceRepor
         .num_columns(3)
         .spacing([16.0, 4.0])
         .show(ui, |ui| {
-            for reason in &report.by_exit_reason {
+            for reason in &view.report.by_exit_reason {
                 ui.label(
                     egui::RichText::new(reason.reason.as_str().replace('_', " "))
                         .color(palette.text_muted()),
                 );
                 ui.label(format!("{} trade(s)", reason.trades));
-                ui.label(format!("{} pts", fmt_signed_points(reason.net_points)));
+                if !view.mixed_symbols {
+                    ui.label(format!("{} pts", fmt_signed_points(reason.net_points)));
+                }
                 ui.end_row();
             }
         });
