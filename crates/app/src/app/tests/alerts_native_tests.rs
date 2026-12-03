@@ -4,6 +4,7 @@ use quantick_alerts::{
     Operator, Predicate, TargetRef,
 };
 use quantick_control_handlers::alerts::AlertDefinitionsPort;
+use quantick_control_handlers::layout::LayoutOwner as _;
 
 /// A command through the alert owner's flush path, as a control call makes it.
 fn command(

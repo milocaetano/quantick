@@ -3,7 +3,7 @@
 //!
 //! A versioned TOML (override with `QUANTICK_CANDLE_PRESETS`), read once at
 //! startup and written on every change through
-//! `crate::bundle::write_atomically`; an unreadable file is ignored. File
+//! `crate::atomic_write::atomic_write`; an unreadable file is ignored. File
 //! entries pass the same gate a new save does; refused ones are set aside
 //! ([`CandlePresetStore::set_aside`]) and written back as read. A change that
 //! cannot be written is undone. A built-in preset changes the candles only; a
@@ -280,7 +280,7 @@ impl CandlePresetStore {
         let written = toml::to_string_pretty(&file)
             .map_err(|error| error.to_string())
             .and_then(|text| {
-                crate::bundle::write_atomically(path, &text).map_err(|error| error.to_string())
+                crate::atomic_write::atomic_write(path, text).map_err(|error| error.to_string())
             });
         if let Err(error) = &written {
             tracing::warn!(

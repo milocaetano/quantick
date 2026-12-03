@@ -6,11 +6,14 @@
 //! Restoring is filtered, never trusted: a feed or symbol that left the config is
 //! dropped with a log line (see `restore`). Versioned TOML (`QUANTICK_UI_STATE`
 //! overrides), temp file + rename; an unreadable or unknown-version file is ignored
-//! *entirely*, since a half-restored cockpit hides which half is missing.
+//! *entirely*, since a half-restored cockpit hides which half is missing, and is
+//! set aside under a new name first so no save overwrites it (see `quarantine`).
 
 use std::path::Path;
 
+mod quarantine;
 mod startup;
+pub use quarantine::notice as set_aside_notice;
 pub use startup::reconcile_startup;
 
 #[cfg(test)]
@@ -245,12 +248,18 @@ fn read(path: &Path) -> Read {
 }
 
 /// Load the saved workspace; the default (nothing saved) when the file is missing,
-/// unreadable or from an unknown version: reported, never half-read.
+/// unreadable or from an unknown version: reported, never half-read. An unusable
+/// file is first set aside (see [`quarantine`]) so no later save overwrites it.
 #[must_use]
 pub fn load(path: &Path) -> Workspace {
-    match read(path) {
-        Read::Workspace(workspace) => *workspace,
-        Read::Missing => Workspace::default(),
+    load_with(path, |from, to| std::fs::rename(from, to))
+}
+
+/// [`load`] with the rename that sets an unusable file aside handed in.
+fn load_with(path: &Path, rename: impl FnOnce(&Path, &Path) -> std::io::Result<()>) -> Workspace {
+    let why = match read(path) {
+        Read::Workspace(workspace) => return *workspace,
+        Read::Missing => return Workspace::default(),
         Read::UnknownVersion(version) => {
             tracing::warn!(
                 target: "quantick::app",
@@ -261,7 +270,7 @@ pub fn load(path: &Path) -> Workspace {
                 action = "opening_on_defaults",
                 "workspace file is from an unknown version"
             );
-            Workspace::default()
+            format!("the file is from format version {version}")
         }
         Read::Unreadable(error) => {
             tracing::warn!(
@@ -273,9 +282,11 @@ pub fn load(path: &Path) -> Workspace {
                 action = "opening_on_defaults",
                 "workspace file is unreadable"
             );
-            Workspace::default()
+            "the file is unreadable".to_owned()
         }
-    }
+    };
+    quarantine::set_aside(path, &why, rename);
+    Workspace::default()
 }
 
 /// The file as it stands, for an edit that changes one field and writes the rest
@@ -319,7 +330,7 @@ pub fn load_for_edit(path: &Path) -> Option<Workspace> {
 /// Write the workspace. `true` when it reached the disk, so the status line never
 /// says "saved" when nothing was written.
 pub fn save(path: &Path, workspace: &Workspace) -> bool {
-    if quantick_workspace::write_refusal::guard_write(path).is_err() {
+    if quantick_workspace::write_refusal::guard_write(path).is_err() || stuck(path) {
         return false;
     }
     let workspace = workspace.clone().into_current_format();
@@ -356,6 +367,23 @@ pub fn save(path: &Path, workspace: &Workspace) -> bool {
             false
         }
     }
+}
+
+/// Whether `path` holds an unusable file [`load`] could not set aside: then no
+/// write may touch it this session. Logged, like the session's own refusal.
+fn stuck(path: &Path) -> bool {
+    let refused = quarantine::refused(path);
+    if refused {
+        tracing::warn!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code = "UI_STATE_WRITE_REFUSED",
+            path = %path.display(),
+            action = "nothing_written",
+            "the unreadable workspace file could not be set aside, so it is not overwritten"
+        );
+    }
+    refused
 }
 
 /// Save a captured desk together with the layout catalogue it references.
@@ -397,8 +425,8 @@ pub fn save_cockpit(
 /// Forget the saved workspace: the next launch opens on the configured defaults.
 /// `true` when nothing is left on disk (a missing file is a success).
 pub fn forget(path: &Path) -> bool {
-    // Deleting the file is a store write too, so the write refusal applies.
-    if quantick_workspace::write_refusal::guard_write(path).is_err() {
+    // Deleting the file is a store write too, so the write refusals apply.
+    if quantick_workspace::write_refusal::guard_write(path).is_err() || stuck(path) {
         return false;
     }
     match std::fs::remove_file(path) {
@@ -783,23 +811,6 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    #[test]
-    fn a_missing_file_opens_on_the_defaults() {
-        let workspace = load(&temp_path("never-written"));
-        assert_eq!(workspace, Workspace::default());
-        assert!(workspace.is_empty());
-        assert!(!workspace.save_on_exit);
-        assert!(!workspace.auto_save);
-    }
-
-    #[test]
-    fn an_unreadable_file_restores_nothing_rather_than_half_a_cockpit() {
-        let path = temp_path("garbage");
-        std::fs::write(&path, "this is not toml {{{").unwrap();
-        assert_eq!(load(&path), Workspace::default());
-        let _ = std::fs::remove_file(&path);
-    }
-
     /// The reach the trader picked comes back at the next launch, and the
     /// default writes no key at all.
     ///
@@ -861,14 +872,6 @@ mod tests {
             chrome.progressive_history,
             "a missing field means the trader never chose the slower path"
         );
-        let _ = std::fs::remove_file(&path);
-    }
-
-    #[test]
-    fn a_file_from_another_version_restores_nothing() {
-        let path = temp_path("future");
-        std::fs::write(&path, "version = 99\ntabs = []\n").unwrap();
-        assert_eq!(load(&path), Workspace::default());
         let _ = std::fs::remove_file(&path);
     }
 

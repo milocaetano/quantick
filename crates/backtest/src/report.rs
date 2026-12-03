@@ -46,6 +46,7 @@ pub fn render_run(outcome: &RunOutcome) -> String {
         outcome.spec.summary(),
         outcome.sessions.len()
     );
+    let _ = writeln!(out, "{}", outcome.limit_fills.describe());
     for session in &outcome.sessions {
         out.push('\n');
         out.push_str(&render_session(session));
@@ -426,6 +427,34 @@ mod tests {
         let mut out = String::new();
         push_metrics(&mut out, report);
         out
+    }
+
+    #[test]
+    fn every_run_names_the_limit_fill_rule_it_ran_on() {
+        use crate::fills::LimitFills;
+        let rows = [
+            (LimitFills::Conservative, "one tick through the limit price"),
+            (
+                LimitFills::Touch,
+                "on a touch at full size (--touch-limits)",
+            ),
+            (LimitFills::TouchWithoutTick, "no --tick-size"),
+        ];
+        for (fills, expected) in rows {
+            let outcome = RunOutcome::from_sessions(
+                "ema-cross(9/21)",
+                crate::bars::BarSpec::Tick(10),
+                fills,
+                Vec::new(),
+            );
+            let text = render_run(&outcome);
+            let second = text.lines().nth(1).unwrap_or_default();
+            assert!(
+                second.starts_with("limit fills: ") && second.contains(expected),
+                "{fills:?} under the header:
+{text}"
+            );
+        }
     }
 
     #[test]

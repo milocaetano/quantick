@@ -1,6 +1,7 @@
 use super::bare_canvas::app_with_history;
 use super::*;
 use crate::workspace_store::WorkspacePick;
+use quantick_control_handlers::layout::LayoutOwner as _;
 #[test]
 fn bundle_baseline_refused_import_still_flushes_pending_layouts() {
     let (mut app, _evt, _cmd, _book) = test_app();

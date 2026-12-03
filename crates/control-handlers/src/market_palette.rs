@@ -3,6 +3,7 @@
 //! [`remove`] and [`settle`] here, over the headless market list, so the two
 //! doors cannot decide differently. The host lends primitives only.
 use crate::call::{answer, parse};
+use crate::lend::WorkspaceLender;
 use crate::notify::NotifyAccess;
 use crate::wire::market_palette::PALETTE_OPENED_EVENT_KIND;
 use crate::wire::market_palette::{
@@ -30,32 +31,42 @@ pub type TabOpening = Result<u64, String>;
 /// The palette on screen, or why it is not.
 pub type PaletteShowing = Result<(), ControlError>;
 
-/// What the window lends the palette: the owners each primitive acts on,
-/// borrowed for one call. Each default lends nothing, which every call
-/// answers as unavailable.
-pub trait MarketPaletteOwners {
+/// The palette's owners, built from what the window lends for one call.
+pub trait MarketPaletteOwner {
     /// What "Open a market" lists now: the config's markets and the open tabs.
-    fn listed_markets(&self) -> MarketSnapshot {
-        MarketSnapshot::default()
-    }
+    fn listed_markets(&self) -> MarketSnapshot;
     /// The open tabs, as an open, a focus or a bar change moves them.
-    fn market_tabs(&mut self) -> Option<Box<dyn MarketTabs + '_>> {
-        None
-    }
+    fn market_tabs(&mut self) -> Box<dyn MarketTabs + '_>;
     /// Each feed's symbol list, which an add or a removal edits.
-    fn market_catalog(&mut self) -> Option<SymbolCatalog<'_>> {
-        None
-    }
+    fn market_catalog(&mut self) -> SymbolCatalog<'_>;
     /// Show the palette on `query`, switching `target`'s tab when there is one.
-    ///
-    /// # Errors
-    /// A window without the palette.
-    fn show_market_palette(
-        &mut self,
-        _query: &str,
-        _target: Option<SwitchTarget>,
-    ) -> PaletteShowing {
-        Err(ControlError::invalid_request(UNAVAILABLE))
+    fn show_market_palette(&mut self, query: &str, target: Option<SwitchTarget>);
+}
+
+/// The door to the window's [`MarketPaletteOwner`]; a window without one
+/// lends nothing, which every call answers as unavailable.
+pub trait MarketPaletteHost {
+    fn market_palette(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>>;
+    /// The markets listed now; none where the window lends no palette.
+    fn listed_markets(&mut self) -> MarketSnapshot {
+        (self.market_palette()).map_or_else(MarketSnapshot::default, |owner| owner.listed_markets())
+    }
+}
+
+/// Every window that lends its calls lends the palette owner.
+impl<H: WorkspaceLender + ?Sized> MarketPaletteHost for H
+where
+    for<'a> H::Calls<'a>: Into<Box<dyn MarketPaletteOwner + 'a>>,
+{
+    fn market_palette(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
+        Some(self.calls().into())
+    }
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: MarketPaletteOwner + 'a> From<T> for Box<dyn MarketPaletteOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
     }
 }
 
@@ -83,7 +94,10 @@ pub fn show<H: crate::market_switch::SwitchHost + ?Sized>(
 ) -> Result<(), ControlError> {
     let target = switch.then(|| crate::market_switch::target(app));
     let target = target.transpose().map_err(ControlError::invalid_request)?;
-    app.show_market_palette(query, target)
+    let mut palette =
+        (app.market_palette()).ok_or_else(|| ControlError::invalid_request(UNAVAILABLE))?;
+    palette.show_market_palette(query, target);
+    Ok(())
 }
 
 /// What an open did: the choice as checked, the tab, and its place when an
@@ -101,7 +115,7 @@ pub struct Opened {
 ///
 /// # Errors
 /// The reason, in the trader's words.
-pub fn open<H: MarketPaletteOwners + ?Sized>(
+pub fn open<H: MarketPaletteHost + ?Sized>(
     app: &mut H,
     asked: &OpenChoice,
 ) -> Result<Opened, String> {
@@ -115,8 +129,8 @@ pub fn open<H: MarketPaletteOwners + ?Sized>(
     )?;
     let (feed, symbol) = (choice.feed_id.as_str(), choice.symbol.as_str());
     if let Some(tab) = focus_target(&snapshot.open, feed, symbol, &choice.bar, &choice.workspace) {
-        if let Some(mut tabs) = app.market_tabs() {
-            tabs.focus_tab(tab.position - 1);
+        if let Some(mut palette) = app.market_palette() {
+            palette.market_tabs().focus_tab(tab.position - 1);
         }
         let (tab, focused) = (tab.tab_id, Some(tab.position));
         return Ok(Opened {
@@ -126,9 +140,9 @@ pub fn open<H: MarketPaletteOwners + ?Sized>(
         });
     }
     let bar = named_bar(&choice)?;
-    let tab = app
-        .market_tabs()
+    let tab = (app.market_palette())
         .ok_or(UNAVAILABLE)?
+        .market_tabs()
         .open_tab(&choice, bar)?;
     Ok(Opened {
         choice,
@@ -149,7 +163,7 @@ fn named_bar(asked: &OpenChoice) -> Result<Option<BarConfiguration>, String> {
 }
 
 /// Bring tab `tab_id` forward, wherever it sits on the strip now.
-fn focus<H: MarketPaletteOwners + ?Sized>(
+fn focus<H: MarketPaletteHost + ?Sized>(
     app: &mut H,
     tab_id: u64,
     symbol: &str,
@@ -158,8 +172,8 @@ fn focus<H: MarketPaletteOwners + ?Sized>(
     let tab = (snapshot.open.iter())
         .find(|tab| tab.tab_id == tab_id)
         .ok_or_else(|| format!("The tab showing {symbol} has closed"))?;
-    if let Some(mut tabs) = app.market_tabs() {
-        tabs.focus_tab(tab.position - 1);
+    if let Some(mut palette) = app.market_palette() {
+        palette.market_tabs().focus_tab(tab.position - 1);
     }
     Ok(focus_toast(symbol, tab.position))
 }
@@ -169,7 +183,7 @@ fn focus<H: MarketPaletteOwners + ?Sized>(
 ///
 /// # Errors
 /// The refusal.
-pub fn remove<H: MarketPaletteOwners + ?Sized>(
+pub fn remove<H: MarketPaletteHost + ?Sized>(
     app: &mut H,
     feed: &str,
     symbol: &str,
@@ -177,8 +191,9 @@ pub fn remove<H: MarketPaletteOwners + ?Sized>(
     if let Some(reason) = removal_refusal(&app.listed_markets().world(), feed, symbol) {
         return Err(reason);
     }
-    app.market_catalog()
+    (app.market_palette())
         .ok_or(UNAVAILABLE)?
+        .market_catalog()
         .remove(feed, symbol)
 }
 
@@ -198,8 +213,9 @@ pub fn settle<H: crate::market_switch::SwitchHost + ?Sized>(
         PaletteIntent::Add(choice) => {
             named_bar(&choice)?;
             app.listed_markets().check_workspace(&choice.workspace)?;
-            app.market_catalog()
+            (app.market_palette())
                 .ok_or(UNAVAILABLE)?
+                .market_catalog()
                 .add(&choice.feed_id, &choice.symbol)?;
             choice
         }
@@ -248,7 +264,7 @@ pub fn register<H: crate::market_switch::SwitchHost + ?Sized, A: NotifyAccess>(
     )
 }
 
-fn open_call<H: MarketPaletteOwners + ?Sized, A>(
+fn open_call<H: MarketPaletteHost + ?Sized, A>(
     app: &mut H,
     _: &mut A,
     _: &ActorContext,
@@ -294,7 +310,7 @@ fn palette_call<H: crate::market_switch::SwitchHost + ?Sized, A: NotifyAccess>(
     answer(&MarketPaletteOpenResult { query, switch })
 }
 
-fn remove_call<H: MarketPaletteOwners + ?Sized, A>(
+fn remove_call<H: MarketPaletteHost + ?Sized, A>(
     app: &mut H,
     _: &mut A,
     _: &ActorContext,

@@ -6,6 +6,7 @@ use super::LayoutAdapter;
 use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::layouts::{self, LayoutBook, LayoutError, LayoutId};
 use crate::pane::PaneSide;
+use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_stores::market_settings;
 use quantick_ui_model::layout_dialogs::{Effects, Intent};
 use smallvec::SmallVec;
@@ -122,7 +123,7 @@ impl LayoutAdapter<'_> {
     /// Open one pane footer's rename box on `id`.
     fn begin_layout_rename_at(&mut self, tab: u64, pane: PaneSide, id: LayoutId) {
         if self.pane_is_real(tab, pane)
-            && let Some(layout) = self.layouts().get(id)
+            && let Some(layout) = self.layout_book().get(id)
         {
             self.dialogs.update(Intent::BeginRename {
                 tab,
@@ -168,7 +169,7 @@ impl LayoutAdapter<'_> {
         let Some(id) = self.dialogs.model_state.pending_delete() else {
             return;
         };
-        let Some(layout) = self.layouts().get(id) else {
+        let Some(layout) = self.layout_book().get(id) else {
             self.dialogs.update(Intent::RequestDelete {
                 layout: id,
                 exists: false,
@@ -249,18 +250,18 @@ fn pane_strip_actions(
     ui: &mut eframe::egui::Ui,
 ) -> (Vec<AddressedStripAction>, Vec<Effects>) {
     let targets: SmallVec<[PaneStripTarget; MAX_CANVAS_PANES]> = {
-        let tab_id = app.tabs.active_id();
+        let (tab_id, reads) = (app.tabs.active_id(), app.reads());
         let tab = app.active_tab();
         tab.panes()
             .filter_map(|(pane, side)| {
                 pane.frame
                     .layout_strip
-                    .map(|rect| (tab_id, side, pane.id, rect, app.pane_layout(tab_id, side)))
+                    .map(|rect| (tab_id, side, pane.id, rect, reads.pane_layout(tab_id, side)))
             })
             .collect()
     };
-    let can_add = app.layouts().layouts().len() < layouts::MAX_LAYOUTS;
-    let can_delete = app.layouts().layouts().len() > 1;
+    let can_add = app.layout_book().layouts().len() < layouts::MAX_LAYOUTS;
+    let can_delete = app.layout_book().layouts().len() > 1;
     let LayoutAdapter { dialogs, store, .. } = app;
     let layouts = store.book().layouts();
     let mut addressed = Vec::new();
@@ -334,7 +335,7 @@ fn apply_addressed_strip_action(
             Ok(())
         }
         StripAction::Delete(id) => {
-            let exists = app.layouts().get(id).is_some();
+            let exists = app.layout_book().get(id).is_some();
             app.dialogs
                 .update(Intent::RequestDelete { layout: id, exists });
             Ok(())

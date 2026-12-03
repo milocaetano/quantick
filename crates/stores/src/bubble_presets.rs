@@ -397,7 +397,8 @@ pub fn save_to(path: PathBuf, file: &BubblePresetFile) -> Result<PathBuf, String
             .map_err(|error| format!("{}: {error}", parent.display()))?;
     }
     let text = render(file)?;
-    std::fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))?;
+    crate::atomic_write::atomic_write(&path, text)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
     Ok(path)
 }
 
