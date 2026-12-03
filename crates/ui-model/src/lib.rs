@@ -3,6 +3,7 @@
 pub mod canvas_guides;
 mod catalog;
 pub mod colour_palette;
+pub mod discipline;
 pub mod frame_settlement;
 pub mod late_effects;
 #[cfg(any(feature = "scenario-harness", test))]

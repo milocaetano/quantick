@@ -6820,6 +6820,43 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Sets the trader's day discipline from a preset (off, light, standard, strict; the mode stays) or from the whole set of rules. The edit takes effect at the next session date: today's rules never change, so loosening never unlocks today. Answers the lock as trade.lock.read does, the edited rules under next_rules. Only the trader's own grant reaches it.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "trade",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "trade.lock.set",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "trade-lock-set-input-v1.schema.json"
+      },
+      "module": "trade",
+      "output_schema": {
+        "$ref": "trade-lock-set-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "trade"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "The call states the whole outcome: the rules it names replace the rules wanted, whatever they were, and today's rules are never touched.",
+      "title": "Edit the trading lock's rules",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Replaces the stop and target riding a working order, which arm the moment it fills. Both legs are replaced wholesale: an absent leg is a cleared leg, exactly as dragging one off the chart clears it. The levels are judged against the order's own resting price, not the market.",
       "destructive": false,
       "dry_run_supported": false,

@@ -9,6 +9,11 @@ use quantick_workspace::canvas_layout::recipe_canvas;
 /// carry out a ⋯ row or a strip's restore, Esc on a maximized chart, and the
 /// remove dialog's answer, each as the act its capability takes.
 pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
+    // The price axis's day-lock section asked for the Discipline window.
+    if std::mem::take(&mut app.runtime.workspace.layers_mut().actions.open_discipline) {
+        let lock = &app.runtime.lock.handle;
+        super::chrome::discipline_window::open(&mut app.chrome.discipline, lock);
+    }
     if let Some(side) = app.active_tab_mut().take_indicator_picker_request() {
         app.indicator_wiring().open_indicator_picker_on(side);
     }
