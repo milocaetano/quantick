@@ -16,7 +16,7 @@ pub(crate) struct WorkspaceRuntime {
     pub(super) tabs: super::ArrangementHost,
     pub(super) indicators: super::indicator_manager::IndicatorState,
     pub(super) footprint_config: crate::footprint_config::FootprintConfig,
-    pub(super) style: crate::style::ChartStyle,
+    pub(crate) style: crate::style::ChartStyle,
     pub(super) style_revision: u64,
     pub(super) history: quantick_session::HistorySettings,
     pub(super) tz: crate::timezone::TzOffset,
@@ -147,15 +147,8 @@ impl WorkspaceRuntime {
     }
 
     pub(crate) fn layout_state(&self) -> super::layout_wiring::LayoutRead<'_> {
-        let (tabs, layouts) = (&self.tabs, self.workspace.layouts());
-        let (session, market) = (layouts.session(), layouts.market());
-        let active = tabs.active_index();
-        super::layout_wiring::LayoutRead {
-            tabs,
-            active,
-            session,
-            market,
-        }
+        let (tabs, store) = (&self.tabs, self.workspace.layouts());
+        super::layout_wiring::LayoutRead { tabs, store }
     }
 
     /// Raise the export dialog, suggesting the active chart's name.

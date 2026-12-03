@@ -3,23 +3,19 @@
 //! what its feed provides under the config the window lends.
 
 use quantick_chart::style::ChartStyle;
-use quantick_control::{error::ControlError, wire::WireU64};
 pub(crate) use quantick_control_handlers::chart::chart_window_prevalidated;
 use quantick_control_handlers::chart::{
     ChartPaneEntry, ChartPaneSource, ChartPort, MissingPane, PaneFraming,
 };
 use quantick_control_handlers::chart_layer::{LayerBlocked, LayerRead};
-use quantick_control_handlers::chart_settings::ChartStylePort;
 pub(crate) use quantick_control_handlers::wire::chart::*;
-use quantick_control_handlers::wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
 use quantick_control_handlers::wire::layers::LayerSnapshot;
 use quantick_layers::ChartLayer;
-use quantick_stores::candle_presets::PresetError;
 
 use quantick_engine::Bar;
 
 use crate::{
-    app::control_host::{ControlPort, WorkspaceRuntime},
+    app::control_host::WorkspaceRuntime,
     config::AppConfig,
     pane::{ChartPane, PaneSide},
     state::ChartState,
@@ -57,6 +53,10 @@ impl ChartPort for WorkspaceRuntime {
         self.layout_state().bar_progress_on(tab_id)
     }
 
+    fn chart_style(&self) -> &ChartStyle {
+        &self.style
+    }
+
     fn visit_chart_pane(
         &self,
         config: &AppConfig,
@@ -74,57 +74,6 @@ impl ChartPort for WorkspaceRuntime {
         let read = PaneRead { tab, pane, config };
         visit(entry(tab_id, tab, side, &read, on_screen));
         Ok(())
-    }
-}
-
-impl ChartStylePort for dyn ControlPort {
-    fn drawing_autosave(
-        &mut self,
-        tab: u64,
-        pane: u64,
-        on: Option<bool>,
-    ) -> Result<(bool, bool), ControlError> {
-        super::addressed_pane::pane(self, WireU64::new(tab), WireU64::new(pane))?;
-        self.workspace_calls()
-            .layout()
-            .drawing_autosave(tab, pane, on)
-            .map_err(quantick_control_handlers::drawing_autosave::unavailable)
-    }
-    fn apply_chart_settings(
-        &mut self,
-        input: ChartSettingsInput,
-    ) -> Result<ChartSettingsResult, PresetError> {
-        self.layers().chart_settings(input)
-    }
-
-    fn chart_style(&self) -> &ChartStyle {
-        self.chrome_reads().style()
-    }
-
-    fn switch_chart_layer(&mut self, tab_id: u64, pane_id: u64, layer_id: &str, visible: bool) {
-        let reads = self.tab_reads();
-        let Some(index) = reads.tabs().position(tab_id) else {
-            return;
-        };
-        let found = reads
-            .tab_at(index)
-            .and_then(|tab| tab.panes().find(|(pane, _)| pane.id == pane_id));
-        let Some((pane, side)) = found else { return };
-        let Some(layer) = pane.layers.registry().resolve(layer_id) else {
-            return;
-        };
-        self.layers().set_visible(index, side, layer, visible);
-    }
-
-    fn set_price_tag_progress(
-        &mut self,
-        tab: u64,
-        id: u64,
-        on: bool,
-    ) -> Result<bool, ControlError> {
-        super::addressed_pane::pane(self, WireU64::new(tab), WireU64::new(id))?;
-        let changed = self.layers().set_bar_progress(tab, on);
-        changed.ok_or_else(|| super::addressed_pane::invalid("the tab closed while the call ran"))
     }
 }
 
@@ -289,6 +238,9 @@ pub(crate) fn bar_snapshot(
     let read = PaneRead { tab, pane, config };
     quantick_control_handlers::chart::bar_snapshot(&read, slot, bar, state, &provenance)
 }
+
+#[cfg(test)]
+use quantick_control::error::ControlError;
 
 /// Read one append-only page of closed chart bars, stamped now.
 #[cfg(test)]

@@ -906,8 +906,8 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
         ),
         ("catalog.remove", 1, Moves, |app, _| {
             let feed = app.active_tab().feed_id.clone();
-            app.market_catalog()
-                .unwrap()
+            app.workspace_calls()
+                .market_catalog()
                 .add(&feed, "RETRYUSDT")
                 .unwrap();
             json!({ "feed": feed, "symbol": "RETRYUSDT" })

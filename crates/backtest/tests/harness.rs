@@ -9,6 +9,7 @@
 use std::path::Path;
 
 use quantick_backtest::bars::BarSpec;
+use quantick_backtest::fills::LimitFills;
 use quantick_backtest::report::{NOT_AVAILABLE, render_run, render_session};
 use quantick_backtest::run::{RunOutcome, run_session, run_session_with_costs};
 use quantick_backtest::strategies::{EmaCross, ForceRegion, PlotSignal, Protection};
@@ -516,7 +517,8 @@ fn the_same_session_run_twice_produces_identical_reports() {
             false,
         );
         let run = run_session(&session, spec, &mut strategy);
-        let outcome = RunOutcome::from_sessions("ema-cross(3/9)", spec, vec![run]);
+        let outcome =
+            RunOutcome::from_sessions("ema-cross(3/9)", spec, LimitFills::Touch, vec![run]);
         render_run(&outcome)
     };
 
@@ -550,7 +552,7 @@ fn the_recorded_opening_auction_is_a_smoke_test_and_says_so() {
     assert_eq!(run.prints, 34);
     assert_eq!(run.report.trades, 0, "no rule signals inside an auction");
     assert!(run.anomalies.is_clean());
-    let outcome = RunOutcome::from_sessions("ema-cross(9/21)", spec, vec![run]);
+    let outcome = RunOutcome::from_sessions("ema-cross(9/21)", spec, LimitFills::Touch, vec![run]);
     let text = render_run(&outcome);
     assert!(text.contains("no closed trade"), "{text}");
     assert!(
@@ -611,7 +613,12 @@ fn the_aggregate_keeps_the_spread_the_average_hides() {
         run_session(&falling, BarSpec::Tick(10), &mut down),
     ];
 
-    let outcome = RunOutcome::from_sessions("scripted-orders", BarSpec::Tick(10), runs);
+    let outcome = RunOutcome::from_sessions(
+        "scripted-orders",
+        BarSpec::Tick(10),
+        LimitFills::Touch,
+        runs,
+    );
     assert_eq!(outcome.aggregate.trades, 2);
     assert_eq!(outcome.distribution.sessions, 2);
     assert_eq!(outcome.distribution.up, 1);

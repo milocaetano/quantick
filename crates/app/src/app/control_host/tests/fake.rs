@@ -145,7 +145,13 @@ impl quantick_control_handlers::strategy_describe::StrategyDescribeHost for Fake
 }
 
 impl quantick_control_handlers::market_windows::NativeWindowHost for FakeWindow {}
-impl quantick_control_handlers::market_palette::MarketPaletteOwners for FakeWindow {}
+impl quantick_control_handlers::market_palette::MarketPaletteHost for FakeWindow {
+    fn market_palette(
+        &mut self,
+    ) -> Option<Box<dyn quantick_control_handlers::market_palette::MarketPaletteOwner + '_>> {
+        None
+    }
+}
 
 impl ChromePort for FakeWindow {
     fn chrome_reads(&self) -> ChromeReads<'_> {

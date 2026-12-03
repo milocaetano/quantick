@@ -4,7 +4,7 @@ use crate::wire::{
     chart::MODULE_ID,
     drawing_autosave::{self as wire, Input, Output},
 };
-use crate::{JournalAccess, chart_settings::ChartStylePort};
+use crate::{JournalAccess, chart_settings::ChartStyleHost};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
@@ -22,7 +22,7 @@ pub fn unavailable(reason: String) -> ControlError {
     error
 }
 
-pub fn register<H: ChartStylePort + ?Sized, A: JournalAccess>(
+pub fn register<H: ChartStyleHost + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     registry.register_outside_replay(
@@ -31,14 +31,16 @@ pub fn register<H: ChartStylePort + ?Sized, A: JournalAccess>(
     )
 }
 
-fn set<H: ChartStylePort + ?Sized, A: JournalAccess>(
+fn set<H: ChartStyleHost + ?Sized, A: JournalAccess>(
     host: &mut H,
     access: &mut A,
     actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
     let input: Input = parse(input)?;
-    let (on, changed) = host.drawing_autosave(input.tab_id.get(), input.pane_id.get(), input.on)?;
+    let (on, changed) =
+        host.style_owner()
+            .drawing_autosave(input.tab_id.get(), input.pane_id.get(), input.on)?;
     let result = Output {
         tab_id: input.tab_id,
         pane_id: input.pane_id,

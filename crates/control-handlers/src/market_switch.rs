@@ -5,7 +5,7 @@
 //! window's other source changes do.
 use crate::contract_roll;
 use crate::feed_source::{check_source, set_source};
-use crate::market_palette::{MarketPaletteOwners, UNAVAILABLE};
+use crate::market_palette::{MarketPaletteHost, UNAVAILABLE};
 use crate::market_tab::{MarketTabHost, market};
 use crate::workspace_book::switch::ask_unjournaled;
 use crate::workspace_book::{WorkspaceBookHost, WorkspaceOwner, set_tab_workspace, unavailable};
@@ -18,8 +18,8 @@ use quantick_stores::market_list::{
 
 /// What a switch host can do: the window's switch, its roll, its palette and
 /// the door to its workspace book.
-pub trait SwitchHost: MarketTabHost + MarketPaletteOwners + WorkspaceBookHost {}
-impl<H: MarketTabHost + MarketPaletteOwners + WorkspaceBookHost + ?Sized> SwitchHost for H {}
+pub trait SwitchHost: MarketTabHost + MarketPaletteHost + WorkspaceBookHost {}
+impl<H: MarketTabHost + MarketPaletteHost + WorkspaceBookHost + ?Sized> SwitchHost for H {}
 
 const TAB_GONE: &str = "The tab being switched has closed";
 
@@ -28,7 +28,7 @@ const TAB_GONE: &str = "The tab being switched has closed";
 ///
 /// # Errors
 /// The active tab is a recording, which has no market to switch.
-pub fn target<H: SwitchHost + ?Sized>(app: &H) -> Result<SwitchTarget, String> {
+pub fn target<H: SwitchHost + ?Sized>(app: &mut H) -> Result<SwitchTarget, String> {
     let roll = contract_roll::offer(app).map(|(target, refusal)| RollOffer {
         target,
         refusal: refusal.map(str::to_owned),
@@ -65,8 +65,9 @@ pub fn switch<H: SwitchHost + ?Sized>(
     let listed = (!choice.add).then_some(choice.symbol.as_str());
     check_source(&*app, tab, &choice.feed_id, listed).map_err(|error| error.message)?;
     if choice.add {
-        app.market_catalog()
+        (app.market_palette())
             .ok_or(UNAVAILABLE)?
+            .market_catalog()
             .add(&choice.feed_id, &choice.symbol)?;
     }
     set_source(app, tab, &choice.feed_id, &choice.symbol).map_err(|error| error.message)?;
@@ -78,8 +79,9 @@ pub fn switch<H: SwitchHost + ?Sized>(
         set_tab_workspace(&mut *book, choice.tab_id, name).map_err(|error| error.message)?;
     }
     if let Some(bar) = bar {
-        app.market_tabs()
+        (app.market_palette())
             .ok_or(UNAVAILABLE)?
+            .market_tabs()
             .set_flow_bar(choice.tab_id, bar)?;
     }
     Ok(switch_toast(&choice.symbol))

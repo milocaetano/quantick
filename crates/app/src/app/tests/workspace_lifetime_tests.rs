@@ -1,6 +1,7 @@
 //! Native binding exercises over the actual workspace, feeds and frame adapters.
 use super::*;
 use quantick_control_handlers::indicator_host::{IndicatorRefusal, ScriptsPort};
+use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_workspace::lifetime::{LifetimeError, ResourceError, WorkspaceId};
 
 fn native_frame(
@@ -498,7 +499,7 @@ fn workspace_lifetime_reordered_pane_never_retargets_a_captured_slot() {
         target.side,
         crate::indicator_legend::LegendAction::OpenSettings(target.slot),
     );
-    assert!(app.layout_adapter().move_context_pane_at(target.tab, 1, 2));
+    assert!(app.layout_adapter().move_context_pane(target.tab, 1, 2));
     assert_eq!(
         app.runtime.validate_target(target),
         Err(ResourceError::MissingPane)
