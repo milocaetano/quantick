@@ -22,6 +22,7 @@ use quantick_control::registry::RegistryError;
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, READ, Spec, TRADE_MODULE_ID};
+use quantick_control_host::journal::NewEvent;
 use quantick_paper::trading_lock::{LockMarks, LockRefusal, LockReport, MarkDisplay};
 use quantick_session::paper::SharedChange;
 use schemars::JsonSchema;
@@ -178,14 +179,14 @@ impl<H: PaperHost + ?Sized> Call<H> for SetLockMarkInput {
             posture: DURABLE,
             pagination: None,
         },
-        event: Some(MARK_EVENT_KIND),
+        event: None,
         replay: ReplayTrace::Excluded,
     };
 
     fn run<A: JournalAccess>(
         input: Self,
         host: &mut H,
-        _cx: &mut CallCx<'_, A>,
+        cx: &mut CallCx<'_, A>,
     ) -> Result<LockMarkView, ControlError> {
         let mut owner = host.paper();
         let paper = &mut *owner;
@@ -202,6 +203,15 @@ impl<H: PaperHost + ?Sized> Call<H> for SetLockMarkInput {
         if display != was {
             account.set_lock_mark(display);
             paper.persist(SharedChange::LockMark);
+            // Journaled only when the display moved, and without the marks:
+            // the event says what changed, not where the position stands.
+            let payload = json!({ "asked": input, "display": display });
+            cx.access.record_event(NewEvent::by(
+                crate::wire::session::MODULE_ID,
+                MARK_EVENT_KIND,
+                cx.actor,
+                payload,
+            ));
         }
         Ok(mark_view(paper.active_desk().ok_or_else(no_chart_open)?))
     }

@@ -35,11 +35,14 @@ fn prices(marks: &LockMarks) -> Vec<(bool, Option<Decimal>, Option<Decimal>)> {
         .collect()
 }
 
+/// A table row: its name, the day's closes, the basis, the lock price and
+/// the break-even price.
+type Row = (&'static str, &'static [i64], MarkBasis, Option<i64>, i64);
+
 #[test]
 fn a_position_marks_where_its_close_locks_the_day_and_where_it_is_back_to_zero() {
     let net = loss_on(LossBasis::Net, 1200);
-    // (row, day's closes, basis, lock price, break-even price)
-    let rows: [(&str, &[i64], MarkBasis, Option<i64>, i64); 6] = [
+    let rows: [Row; 6] = [
         (
             "the mock's long of 2",
             &[-340],

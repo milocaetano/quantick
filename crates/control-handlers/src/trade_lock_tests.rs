@@ -147,8 +147,7 @@ fn the_marks_read_for_an_observer_and_their_display_sets_in_the_cockpit_tier_onc
         answer["marks"]["position"], false,
         "flat: the ticket's entry"
     );
-    assert_eq!(answer["marks"]["sides"][0]["lock"], "60");
-    assert_eq!(answer["marks"]["sides"][1]["lock"], "140");
+    assert!(access.events.is_empty(), "a read journals nothing");
 
     let ask = json!({ "lock_dashed": true, "break_even": true });
     let answer = (set.handler)(&mut window, &mut access, &agent, &ask).expect("set");
@@ -160,6 +159,20 @@ fn the_marks_read_for_an_observer_and_their_display_sets_in_the_cockpit_tier_onc
     );
     let again = (set.handler)(&mut window, &mut access, &agent, &ask).expect("a repeat");
     assert_eq!(again, answer);
+    let journaled: Vec<_> = (access.events.iter())
+        .map(|event| {
+            (
+                event.kind.as_str(),
+                event.payload["display"]["lock_dashed"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        journaled,
+        [(MARK_EVENT_KIND, json!(true))],
+        "the move journals once, its display without the marks"
+    );
+    assert!(access.events[0].payload.get("marks").is_none());
     assert_eq!(
         window.persisted,
         [SharedChange::LockMark],

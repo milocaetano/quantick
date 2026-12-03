@@ -157,6 +157,8 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
 fn menu_fact(marks: &LockMarks, display: MarkDisplay) -> LockMarkFact {
     let lock_heading = if marks.locked {
         "DAY LOCK \u{b7} the day is locked".to_owned()
+    } else if marks.sides.iter().all(|side| side.lock.is_none()) {
+        "DAY LOCK \u{b7} the limit is reached".to_owned()
     } else {
         heading("DAY LOCK", marks, Kind::Lock)
     };

@@ -31,9 +31,11 @@ use serde::{Deserialize, Serialize};
 use super::{LockRules, LossBasis, RouteDay};
 
 /// How the trader wants the marks drawn. Every choice ships off: the lock
-/// mark as a tick at the axis edge, no break-even mark.
+/// mark as a tick at the axis edge, no break-even mark. It lives in the paper
+/// sidecar, so an unknown field is ignored rather than refused: a newer
+/// build's choice must not make an older one drop the whole file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct MarkDisplay {
     /// The lock mark as a dashed line across the pane, not a tick.
     pub lock_dashed: bool,

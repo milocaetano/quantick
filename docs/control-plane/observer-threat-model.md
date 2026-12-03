@@ -215,16 +215,17 @@ exception. `trade.lock.read` and `trade.lock.mark.read` ask only for
   budget left in points times contracts, along with the rules and whether
   entries are locked and why.
 - `trade.lock.mark.read` exposes the prices where closing the open position
-  would lock the day or bring it back to zero. It also exposes the reference
-  price, the quantity and the day's result. From these a reader can derive
-  the open position's side, size and average entry on the active chart's
-  route.
+  would lock the day or bring it back to zero. With a position open, it
+  states the position's side, size and average entry on the active chart's
+  route, and the day's result. Flat, it states the last price and the
+  ticket's quantity instead.
 
 The reason: the trader's own copilot connects as an observer, and it has to
 see the lock state to answer "hold or exit?" against his day rules. Both
 reads change nothing. Neither returns orders, fills, the trade journal or
 money amounts, and the gateway still refuses every write from this
-profile. Any further paper read that wants the observer profile needs its
+profile. `session.lock_mark.set` journals only the display it set, never
+the marks, so `events.read` carries no position. Any further paper read that wants the observer profile needs its
 own line here.
 
 ## 8. Threats and required controls

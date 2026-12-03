@@ -165,8 +165,9 @@ impl SharedSettings {
 impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     /// Open with the ticket settings the sidecar remembers: cmd trading, the
     /// named ladders and the one the ticket was set to, the wheel's steps,
-    /// how the trading lock's marks draw, and the risk per trade with its capital unless a launch hook set the
-    /// risk for this run (an explicit one-run request outranks the store).
+    /// how the trading lock's marks draw, and the risk per trade with its
+    /// capital unless a launch hook set the risk for this run (an explicit
+    /// one-run request outranks the store).
     ///
     /// A selection naming a strategy the file no longer carries selects
     /// nothing; a step this build cannot parse is dropped, so the instrument

@@ -52,8 +52,7 @@
       "type": "object"
     },
     "MarkDisplay": {
-      "additionalProperties": false,
-      "description": "How the trader wants the marks drawn. Every choice ships off: the lock\nmark as a tick at the axis edge, no break-even mark.",
+      "description": "How the trader wants the marks drawn. Every choice ships off: the lock\nmark as a tick at the axis edge, no break-even mark. It lives in the paper\nsidecar, so an unknown field is ignored rather than refused: a newer\nbuild's choice must not make an older one drop the whole file.",
       "properties": {
         "break_even": {
           "default": false,
