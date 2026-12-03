@@ -159,3 +159,52 @@ impl IndicatorView {
         )
     }
 }
+
+#[cfg(test)]
+impl IndicatorView {
+    /// One line plot per column, white, nothing else set: the view every
+    /// scene and range test starts from.
+    pub(crate) fn fixture(columns: Vec<Vec<f64>>, preview: Option<Vec<f64>>) -> Self {
+        use quantick_indicators::{PlotId, PlotStyle};
+        Self {
+            slot: SlotId(0),
+            kind: std::sync::Arc::from("test.indicator"),
+            ordinal: 0,
+            style: crate::indicator_style::StyleOverride::default(),
+            label: std::sync::Arc::from("test"),
+            descriptor: IndicatorDescriptor {
+                title: "test".to_owned(),
+                short_title: None,
+                overlay: false,
+                plots: (0..columns.len())
+                    .map(|i| PlotSpec {
+                        id: PlotId::new(i),
+                        title: format!("p{i}"),
+                        style: PlotStyle::Line,
+                        base_color: Rgba8::opaque(255, 255, 255),
+                        width: 1.0,
+                        offset: 0,
+                        marker: None,
+                    })
+                    .collect(),
+                fills: Vec::new(),
+                inputs: Vec::new(),
+            },
+            rows: columns.first().map_or(0, Vec::len),
+            columns,
+            bar_paints: Vec::new(),
+            preview: preview.map(PreviewFrame::new),
+            lane: Vec::new(),
+            objects: quantick_indicators::ObjectSnapshot::default(),
+            input_values: Vec::new(),
+            stale: None,
+            error: None,
+            hidden: false,
+            mouse_vertical_line: false,
+            scale: crate::price_view::PriceView::new(),
+            sizing: crate::indicator_views::PaneSizing::Auto,
+            inks: Vec::new(),
+            last_auto: None,
+        }
+    }
+}
