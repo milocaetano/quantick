@@ -439,6 +439,9 @@ impl QuantickApp {
         if let Some(notice) = crate::store_home::rescue_notice() {
             app.runtime.tabs.runtime_mut(0).paper.show_toast(notice);
         }
+        if let Some(notice) = ui_state::set_aside_notice(app.runtime.workspace.ui_state_path()) {
+            crate::surfaces::toast::note(&mut app.surfaces.toast, notice, Instant::now());
+        }
         if let Some(summary) = consolidated
             && summary.imported() > 0
         {

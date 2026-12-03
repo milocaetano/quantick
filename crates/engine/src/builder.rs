@@ -9,7 +9,7 @@ pub trait DealCounterInput {
     fn observe(&mut self, sample: DealSample);
 }
 
-/// What a builder could not do with its prints (uncounted, held, off-grid), counted rather than
+/// What a builder could not do with its prints (uncounted, held, off-grid, late), counted rather than
 /// hidden. All zero when every print is cut on arrival.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BarBuilderDiagnostics {
@@ -21,6 +21,9 @@ pub struct BarBuilderDiagnostics {
     pub held_prints: u64,
     /// Prints off the frozen price grid: cut on that grid and counted, never snapped onto it.
     pub off_grid_prints: u64,
+    /// Prints stamped before the forming bar's time bucket, arriving after it opened: folded into
+    /// that bar (volume and extremes, not its open, close or stamps), never a bar back in time.
+    pub late_prints: u64,
 }
 
 /// How far the in-progress bar is from closing. Both figures are in the rule's own measure (trades,

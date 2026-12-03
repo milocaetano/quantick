@@ -71,10 +71,7 @@ pub fn save(path: &Path, book: &LayoutBook) -> bool {
     }
     match toml::to_string_pretty(book) {
         Ok(text) => {
-            let temp = path.with_extension("toml.tmp");
-            let written = std::fs::write(&temp, text).and_then(|()| std::fs::rename(&temp, path));
-            if let Err(error) = written {
-                let _ = std::fs::remove_file(&temp);
+            if let Err(error) = crate::atomic_write::atomic_write(path, text) {
                 tracing::warn!(
                     target: "quantick::app",
                     schema_version = 1_u8,

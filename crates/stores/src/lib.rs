@@ -9,6 +9,7 @@
 
 pub mod alerts;
 pub mod appearance;
+mod atomic_write;
 pub mod bubble_asset_store;
 pub mod bubble_assets;
 pub mod bubble_look;
