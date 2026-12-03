@@ -33,7 +33,6 @@ pub(crate) struct FakeWindow {
     tabs: ArrangementHost,
     config: AppConfig,
     footprint_config: crate::footprint_config::FootprintConfig,
-    presets: crate::drawings::presets::PresetStore,
     style: ChartStyle,
     tool_rail: ToolRail,
     drawing_chrome: crate::surfaces::drawing_chrome::DrawingChromeSurface,
@@ -66,7 +65,6 @@ impl FakeWindow {
             },
             crate::scratch::thread_dir("fake-window"),
         );
-        let scratch = crate::scratch::thread_dir("fake-window-presets");
         Self {
             tabs: ArrangementHost::new(
                 quantick_workspace::lifetime::WorkspaceId(0),
@@ -89,9 +87,6 @@ impl FakeWindow {
                 history: Default::default(),
             },
             footprint_config: crate::footprint_config::FootprintConfig::default(),
-            presets: crate::drawings::presets::PresetStore::load_from(
-                scratch.join("drawing-presets.toml"),
-            ),
             style: ChartStyle::default(),
             tool_rail: ToolRail::new_rail(),
             drawing_chrome: crate::surfaces::drawing_chrome::new_owner(),
@@ -131,12 +126,7 @@ impl FakeWindow {
 
 impl TabsPort for FakeWindow {
     fn tab_reads(&self) -> TabReads<'_> {
-        TabReads::new(
-            &self.tabs,
-            &self.config,
-            &self.footprint_config,
-            &self.presets,
-        )
+        TabReads::new(&self.tabs, &self.config, &self.footprint_config)
     }
 }
 

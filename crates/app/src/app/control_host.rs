@@ -36,8 +36,6 @@ use quantick_ui_model::market_palette::Intent;
 use quantick_workspace::market_list::{self as list, SwitchTarget};
 
 use crate::config::AppConfig;
-use crate::drawings::{self, DrawingTool, NewDrawing};
-use crate::pane::PaneSide;
 use crate::style::ChartStyle;
 use crate::tab::Tab;
 use crate::timezone::TzOffset;
@@ -270,7 +268,6 @@ pub(crate) struct TabReads<'a> {
     tabs: &'a ArrangementHost,
     config: &'a AppConfig,
     footprint_config: &'a crate::footprint_config::FootprintConfig,
-    presets: &'a drawings::presets::PresetStore,
     appearance: &'a quantick_appearance::ResolvedTheme,
 }
 
@@ -285,13 +282,11 @@ impl<'a> TabReads<'a> {
         tabs: &'a ArrangementHost,
         config: &'a AppConfig,
         footprint_config: &'a crate::footprint_config::FootprintConfig,
-        presets: &'a drawings::presets::PresetStore,
     ) -> Self {
         Self {
             tabs,
             config,
             footprint_config,
-            presets,
             appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
         }
     }
@@ -307,13 +302,6 @@ impl<'a> TabReads<'a> {
 
     pub(crate) fn active_tab_index(self) -> usize {
         self.tabs.active_index()
-    }
-
-    /// What a freshly placed object of `tool` opens with on the pane at `side`
-    /// of the tab at `index`, through the same door the click path uses.
-    pub(crate) fn new_drawing(self, index: usize, side: PaneSide, tool: DrawingTool) -> NewDrawing {
-        let pane = &self.tabs[index].pane(side).drawings;
-        pane.preset_context(self.presets).new_drawing(tool)
     }
 
     pub(crate) fn config(self) -> &'a AppConfig {
@@ -670,7 +658,6 @@ impl TabsPort for QuantickApp {
             &self.runtime.tabs,
             &self.config,
             &self.runtime.footprint_config,
-            &self.drawings.presets,
         )
         .with_appearance(self.runtime.appearance.resolved())
     }
