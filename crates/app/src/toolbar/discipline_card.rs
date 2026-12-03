@@ -47,12 +47,9 @@ pub(crate) fn draw(ui: &mut egui::Ui, card: &DayCard) -> bool {
         ui.label(faint(line));
     }
     ui.separator();
-    ui.horizontal(|ui| {
-        ui.label(faint(&card.note));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.button("Discipline rules…").clicked()
-        })
-        .inner
+    ui.label(faint(&card.note));
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.button("Discipline rules…").clicked()
     })
     .inner
 }

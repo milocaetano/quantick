@@ -201,7 +201,7 @@
           "type": "null"
         }
       ],
-      "description": "Every rule, its switch and its number, and the mode."
+      "description": "Every rule, its switch and its number, and the mode; a part left out\nreads as off (a rule) or `refuse` (the mode), so send the whole set."
     }
   },
   "title": "LockSetInput",

@@ -7,7 +7,10 @@
 //! these values and maps a [`Tone`] to its palette; it decides nothing.
 
 use quantick_paper::PaperAccount;
-use quantick_paper::trading_lock::{LockMode, LockReport, LockRules, LossBasis, RouteLockView};
+use quantick_paper::route::RouteTone;
+use quantick_paper::trading_lock::{
+    LockMode, LockReport, LockRule, LockRules, LossBasis, RouteLockView,
+};
 
 mod form;
 
@@ -20,6 +23,8 @@ pub use form::{Field, Part, RuleRow, RulesForm};
 pub const NEAR_SHARE: f64 = 0.7;
 /// What every surface says about when an edit takes effect.
 pub const NEXT_SESSION_NOTE: &str = "Rule changes start at the next session.";
+/// The card's note while an edit waits for the next session.
+pub const EDITED_NOTE: &str = "Your edited rules start at the next session.";
 /// The Discipline window's footer.
 pub const FOOTER: &str =
     "Changes made during a session start at the next one. Loosening a rule cannot unlock today.";
@@ -56,9 +61,9 @@ impl Tone {
         match (self, dark) {
             (Self::Calm, _) => None,
             // Locked is a fill under white ink, so it keeps the deep red.
-            (Self::Near, false) | (Self::Locked, _) => Some([0xC6, 0x28, 0x28]),
+            (Self::Near, false) | (Self::Locked, _) => RouteTone::Real.rgb(),
             (Self::Near, true) => Some([0xE5, 0x6A, 0x6A]),
-            (Self::Pause, false) => Some([0x1F, 0x5F, 0xBF]),
+            (Self::Pause, false) => RouteTone::Demo.rgb(),
             (Self::Pause, true) => Some([0x7F, 0xA8, 0xE8]),
         }
     }
@@ -140,14 +145,16 @@ fn signal(rules: &LockRules, view: &RouteLockView) -> Signal {
     let share = limit
         .as_deref()
         .map(|limit| used / number(limit).max(f64::MIN_POSITIVE));
-    let (tone, label) = match (view.pause_left_ms, view.locked) {
-        (Some(left), _) => (Tone::Pause, format!("PAUSE {}", clock(left))),
-        (None, true) if rules.mode == LockMode::Warn => (Tone::Locked, "WARNING".to_owned()),
-        (None, true) => (Tone::Locked, "LOCKED".to_owned()),
-        (None, false) if share.is_some_and(|share| share >= NEAR_SHARE) => {
+    // The lock names the rule that stands; a pause shows only while it is
+    // that rule.
+    let (tone, label) = match (view.rule, view.pause_left_ms) {
+        (Some(LockRule::Pause), Some(left)) => (Tone::Pause, format!("PAUSE {}", clock(left))),
+        (Some(_), _) if rules.mode == LockMode::Warn => (Tone::Locked, "WARNING".to_owned()),
+        (Some(_), _) => (Tone::Locked, "LOCKED".to_owned()),
+        (None, _) if share.is_some_and(|share| share >= NEAR_SHARE) => {
             (Tone::Near, "DAY".to_owned())
         }
-        (None, false) => (Tone::Calm, "DAY".to_owned()),
+        (None, _) => (Tone::Calm, "DAY".to_owned()),
     };
     let figures = match &limit {
         Some(limit) if tone == Tone::Locked => {
@@ -254,12 +261,19 @@ fn card(report: &LockReport, view: &RouteLockView) -> DayCard {
             row("Size now", (size_value, size_detail)),
             row("Stop", (stop_value, stop_detail)),
             row("Pause after losses", (pause_value, pause_detail)),
+            row(
+                "Losing run",
+                (
+                    format!("{} in a row", view.losing_streak),
+                    "losing closes in a row; a win or a pause starts it over".to_owned(),
+                ),
+            ),
             row("When a rule trips", (mode.0.to_owned(), mode.1.to_owned())),
         ],
         why: view.why.clone(),
         routes: report.routes.iter().map(route_line).collect(),
         note: if report.next_rules.is_some() {
-            format!("Your edited rules start at the next session. {NEXT_SESSION_NOTE}")
+            EDITED_NOTE.to_owned()
         } else {
             NEXT_SESSION_NOTE.to_owned()
         },
@@ -268,10 +282,10 @@ fn card(report: &LockReport, view: &RouteLockView) -> DayCard {
 
 /// `SIM  day -340 - locked`.
 fn route_line(view: &RouteLockView) -> String {
-    let state = match (view.pause_left_ms, view.locked) {
-        (Some(left), _) => format!(" - pause {}", clock(left)),
-        (None, true) => " - locked".to_owned(),
-        (None, false) => String::new(),
+    let state = match (view.rule, view.pause_left_ms) {
+        (Some(LockRule::Pause), Some(left)) => format!(" - pause {}", clock(left)),
+        (Some(_), _) => " - locked".to_owned(),
+        (None, _) => String::new(),
     };
     format!(
         "{}  day {}{state}",

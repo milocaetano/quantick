@@ -73,7 +73,8 @@ pub struct LockSetInput {
     /// A named set of the four rules; the mode wanted stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<Preset>,
-    /// Every rule, its switch and its number, and the mode.
+    /// Every rule, its switch and its number, and the mode; a part left out
+    /// reads as off (a rule) or `refuse` (the mode), so send the whole set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<LockRules>,
 }

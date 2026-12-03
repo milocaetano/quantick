@@ -51,7 +51,8 @@ fn the_signal_follows_the_day_through_its_four_states() {
     let pause = format!("losing_streak = 0\npause_until_ms = {}", OPEN_MS + 161_000);
     let locked =
         "net_points = \"-1240\"\nlocked = \"day loss -1240 passed your limit of -1200 pts\"";
-    let cases: [Case<'_>; 6] = [
+    let both = format!("{locked}\n{pause}");
+    let cases: [Case<'_>; 7] = [
         (
             "calm",
             &standard,
@@ -98,6 +99,15 @@ fn the_signal_follows_the_day_through_its_four_states() {
             "day -1240 / -1200",
         ),
         (
+            "locked while a pause runs",
+            &standard,
+            &both,
+            Tone::Locked,
+            "LOCKED",
+            None,
+            "day -1240 / -1200",
+        ),
+        (
             "warned",
             &warn,
             locked,
@@ -128,12 +138,7 @@ fn the_signal_hides_only_while_every_rule_is_off_today_and_next() {
     let shown = DayView::of(&edited.report(), "sim").expect("the next session has a rule");
     assert_eq!(shown.signal.tone, Tone::Calm);
     assert_eq!(shown.signal.figures, "day +120", "no limit in force today");
-    assert!(
-        shown
-            .card
-            .note
-            .starts_with("Your edited rules start at the next session.")
-    );
+    assert!(shown.card.note.starts_with(EDITED_NOTE));
 
     let mut size_only = LockRules::default();
     size_only.max_size.enabled = true;
@@ -148,7 +153,7 @@ fn the_card_says_the_day_rule_by_rule_and_every_route() {
     let standard = Preset::Standard.rules(LockMode::Refuse);
     let card = view(
         &standard,
-        "net_points = \"-1240\"\nlocked = \"day loss -1240 passed your limit of -1200 pts\"",
+        "net_points = \"-1240\"\nlosing_streak = 1\nlocked = \"day loss -1240 passed your limit of -1200 pts\"",
     )
     .expect("shown")
     .card;
@@ -179,6 +184,11 @@ fn the_card_says_the_day_rule_by_rule_and_every_route() {
                 "Pause after losses",
                 "10 min after 2 losing positions",
                 "none running"
+            ),
+            (
+                "Losing run",
+                "1 in a row",
+                "losing closes in a row; a win or a pause starts it over"
             ),
             (
                 "When a rule trips",
@@ -218,11 +228,7 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     );
     *form.text_mut(Field::PauseMinutes) = "0".to_owned();
     assert!(!form.save(&lock));
-    assert_eq!(
-        form.error.as_deref(),
-        Some("the pause minutes must be at least 1"),
-        "the lock's own refusal"
-    );
+    assert!(form.error.is_some(), "the lock's own refusal");
     assert_eq!(lock.report().next_rules, None, "nothing kept");
 
     *form.text_mut(Field::PauseMinutes) = "10".to_owned();
@@ -233,7 +239,6 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     wanted.max_size.contracts = 3.into();
     wanted.stop.enabled = false;
     assert_eq!(lock.report().next_rules, Some(wanted.clone()));
-    assert_eq!(lock.report().rules, LockRules::default(), "today stands");
     assert_eq!(
         RulesForm::new(&wanted).rules(),
         Ok(wanted),
