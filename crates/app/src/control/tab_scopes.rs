@@ -28,7 +28,6 @@ impl OpenTabs for dyn ControlPort {
     fn rail_magnet(&self) -> bool {
         self.chrome_reads().tool_rail().magnet()
     }
-    /// The workspace this window shows, bound to it.
     fn workspace_reads(&self) -> &WorkspaceRuntime {
         self.workspace()
     }

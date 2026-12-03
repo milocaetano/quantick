@@ -125,7 +125,6 @@ impl WorkspaceRuntime {
         &self.footprint_config
     }
 
-    /// The theme this workspace resolved.
     pub(crate) fn theme(&self) -> &quantick_appearance::ResolvedTheme {
         self.appearance.resolved()
     }
