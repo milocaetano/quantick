@@ -322,12 +322,9 @@ fn active_opening(
     app: &QuantickApp,
     tool: crate::drawings::DrawingTool,
 ) -> crate::drawings::NewDrawing {
-    let reads = app.tab_reads();
-    reads.new_drawing(
-        reads.active_tab_index(),
-        app.active_tab().drawing_side(),
-        tool,
-    )
+    let side = app.active_tab().drawing_side();
+    let pane = &app.active_tab().pane(side).drawings;
+    pane.preset_context(&app.drawings.presets).new_drawing(tool)
 }
 
 /// Place one horizontal line by hand, as a click does.

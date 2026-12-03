@@ -2,7 +2,7 @@
 //! floating-bar edits and its per-tool default, through the same headless
 //! edits the bar makes (`quantick_drawings::position_edit`). The window
 //! lends the addressed pane's marks and the preset bank
-//! ([`DrawingDefaultsPort`]).
+//! ([`DrawingDefaultsHost`]).
 
 use crate::call::{answer, parse};
 use crate::wire::chart::PRICE_DECIMAL_PLACES;
@@ -28,12 +28,23 @@ use serde_json::Value;
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
 use crate::invalid;
+use crate::lend::WorkspaceLender;
 use crate::pane_marks::PaneMarks;
 use quantick_control_host::actions::ActionRegistry;
 
 /// The window's bank of saved drawing defaults and named presets.
-pub trait DrawingDefaultsPort {
+pub trait DrawingDefaultsHost {
     fn drawing_defaults(&mut self) -> &mut dyn PresetHost;
+}
+
+/// Every window that lends its calls lends the preset bank they convert into.
+impl<H: WorkspaceLender + ?Sized> DrawingDefaultsHost for H
+where
+    for<'a> H::Calls<'a>: Into<&'a mut dyn PresetHost>,
+{
+    fn drawing_defaults(&mut self) -> &mut dyn PresetHost {
+        self.calls().into()
+    }
 }
 
 /// Dock both calls.
@@ -42,7 +53,7 @@ pub trait DrawingDefaultsPort {
 /// A capability already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: DrawingDefaultsPort + AddressedPanePort<Pane: PaneMarks> + ?Sized,
+    H: DrawingDefaultsHost + AddressedPanePort<Pane: PaneMarks> + ?Sized,
     A: JournalAccess,
 {
     registry.register(

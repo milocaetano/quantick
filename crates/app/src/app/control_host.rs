@@ -36,8 +36,6 @@ use quantick_ui_model::market_palette::Intent;
 use quantick_workspace::market_list::{self as list, SwitchTarget};
 
 use crate::config::AppConfig;
-use crate::drawings::{self, DrawingTool, NewDrawing};
-use crate::pane::{ChartPane, PaneSide};
 use crate::style::ChartStyle;
 use crate::tab::Tab;
 use crate::timezone::TzOffset;
@@ -260,7 +258,6 @@ pub(crate) trait GatewayPort {
 pub(crate) struct TabReads<'a> {
     tabs: &'a ArrangementHost,
     config: &'a AppConfig,
-    presets: &'a drawings::presets::PresetStore,
     appearance: &'a quantick_appearance::ResolvedTheme,
 }
 
@@ -271,15 +268,10 @@ impl<'a> TabReads<'a> {
     }
     /// The view over the window's own roots. The window's adapter builds it,
     /// and so does a test's fake window over roots it owns.
-    pub(crate) fn new(
-        tabs: &'a ArrangementHost,
-        config: &'a AppConfig,
-        presets: &'a drawings::presets::PresetStore,
-    ) -> Self {
+    pub(crate) fn new(tabs: &'a ArrangementHost, config: &'a AppConfig) -> Self {
         Self {
             tabs,
             config,
-            presets,
             appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
         }
     }
@@ -295,13 +287,6 @@ impl<'a> TabReads<'a> {
 
     pub(crate) fn active_tab_index(self) -> usize {
         self.tabs.active_index()
-    }
-
-    /// What a freshly placed object of `tool` opens with on the pane at `side`
-    /// of the tab at `index`, through the same door the click path uses.
-    pub(crate) fn new_drawing(self, index: usize, side: PaneSide, tool: DrawingTool) -> NewDrawing {
-        let pane = &self.tabs[index].pane(side).drawings;
-        pane.preset_context(self.presets).new_drawing(tool)
     }
 
     pub(crate) fn config(self) -> &'a AppConfig {
@@ -376,16 +361,6 @@ impl<'a> TabsMut<'a> {
     /// The mutable twin of [`TabReads::tab_at`].
     pub(crate) fn tab_at_mut(self, index: usize) -> Option<&'a mut Tab> {
         self.tabs.get_mut(index)
-    }
-
-    /// One pane, by tab position and side — the mutable half of
-    /// [`TabReads::tabs`], for the actions that place objects.
-    pub(crate) fn pane_mut(
-        self,
-        tab_index: usize,
-        side: crate::pane::PaneSide,
-    ) -> &'a mut ChartPane {
-        self.tabs.runtime_mut(tab_index).pane_mut(side)
     }
 
     /// File what an action changed for each tab's asset now, so the next
@@ -658,7 +633,7 @@ impl TabsPort for QuantickApp {
         self.runtime
             .resolve(&self.presentation.binding)
             .expect("bound workspace");
-        TabReads::new(&self.runtime.tabs, &self.config, &self.drawings.presets)
+        TabReads::new(&self.runtime.tabs, &self.config)
             .with_appearance(self.runtime.appearance.resolved())
     }
 }

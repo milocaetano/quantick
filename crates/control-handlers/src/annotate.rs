@@ -12,7 +12,8 @@
 //! What is decided here is the whole capability: the input's parse, the
 //! pane it names, every anchor resolved before anything is placed, the
 //! intent folded into that pane's marks, the journal entry and the answer.
-//! The window lends its tabs and panes through [`AnnotatePort`] and
+//! The window lends its tabs and panes through [`AnnotateHost`] (an
+//! [`AnnotateOwner`] built from the lent calls) and
 //! [`AnnotatedPane`], and the replayed author through [`JournalAccess`].
 //!
 //! Rate class: a human or an agent placing a mark. Never per trade, never
@@ -20,6 +21,7 @@
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
+use crate::lend::WorkspaceLender;
 use quantick_chart_interaction::{
     annotation::{self as resolver, InputAnchor, Refusal, Series, horizontal_level_anchors},
     quick_range::{Owner, PlaceRequest, RangeContext},
@@ -136,7 +138,7 @@ pub trait AnnotatedPane {
 }
 
 /// The window's tabs and panes as the annotate tier reaches them.
-pub trait AnnotatePort: TabDirectory {
+pub trait AnnotateOwner: TabDirectory {
     /// How many tabs are open.
     fn tab_count(&self) -> usize;
     /// The pane drawings go to on the tab at `index`.
@@ -151,6 +153,29 @@ pub trait AnnotatePort: TabDirectory {
     fn new_drawing(&self, index: usize, side: PaneSide, tool: DrawingTool) -> NewDrawing;
     /// The pane on `side` of the tab at `index`, a position this port gave.
     fn pane_mut(&mut self, index: usize, side: PaneSide) -> &mut dyn AnnotatedPane;
+}
+
+/// The window lends its [`AnnotateOwner`] for one call.
+pub trait AnnotateHost {
+    fn annotate(&mut self) -> Box<dyn AnnotateOwner + '_>;
+}
+
+/// Every window that lends its calls lends the annotate owner: the owner is
+/// whatever the lent calls convert into.
+impl<H: WorkspaceLender + ?Sized> AnnotateHost for H
+where
+    for<'a> H::Calls<'a>: Into<Box<dyn AnnotateOwner + 'a>>,
+{
+    fn annotate(&mut self) -> Box<dyn AnnotateOwner + '_> {
+        self.calls().into()
+    }
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: AnnotateOwner + 'a> From<T> for Box<dyn AnnotateOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
+    }
 }
 
 /// An annotation adds one object and edits nothing, behind the annotate
@@ -305,7 +330,7 @@ pub struct HorizontalLevels;
 /// Dock the annotate tier's actions.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: AnnotatePort + ?Sized,
+    H: AnnotateHost + ?Sized,
     A: JournalAccess,
 {
     dock_call::<Place<0>, _, _>(registry)?;
@@ -329,13 +354,13 @@ where
 /// Dock [`Chart<N>`] at the version its shape publishes.
 fn chart<const N: usize, H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: AnnotatePort + ?Sized,
+    H: AnnotateHost + ?Sized,
     A: JournalAccess,
 {
     dock_call_with::<Chart<N>, H, A>(registry, |descriptor| descriptor.version = CHART[N].2)
 }
 
-impl<H: AnnotatePort + ?Sized, const N: usize> Call<H> for Place<N> {
+impl<H: AnnotateHost + ?Sized, const N: usize> Call<H> for Place<N> {
     type Input = AnnotationInput;
     type Answer = AnnotationResult;
     const SPEC: CallSpec = PLACE[N].0;
@@ -345,11 +370,11 @@ impl<H: AnnotatePort + ?Sized, const N: usize> Call<H> for Place<N> {
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<AnnotationResult, ControlError> {
-        place(app, cx.access, cx.actor, input, PLACE[N].1)
+        place(&mut *app.annotate(), cx.access, cx.actor, input, PLACE[N].1)
     }
 }
 
-impl<H: AnnotatePort + ?Sized, const N: usize> Call<H> for Chart<N> {
+impl<H: AnnotateHost + ?Sized, const N: usize> Call<H> for Chart<N> {
     type Input = ChartAnnotationInput;
     type Answer = ChartAnnotationResult;
     const SPEC: CallSpec = CHART[N].0;
@@ -359,11 +384,11 @@ impl<H: AnnotatePort + ?Sized, const N: usize> Call<H> for Chart<N> {
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<ChartAnnotationResult, ControlError> {
-        place_chart(app, cx.access, cx.actor, input, CHART[N].1)
+        place_chart(&mut *app.annotate(), cx.access, cx.actor, input, CHART[N].1)
     }
 }
 
-impl<H: AnnotatePort + ?Sized> Call<H> for HorizontalLevels {
+impl<H: AnnotateHost + ?Sized> Call<H> for HorizontalLevels {
     type Input = ChartAnnotationInput;
     type Answer = ChartAnnotationSetResult;
     const SPEC: CallSpec = placing(
@@ -377,11 +402,11 @@ impl<H: AnnotatePort + ?Sized> Call<H> for HorizontalLevels {
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<ChartAnnotationSetResult, ControlError> {
-        place_horizontal_levels(app, cx.access, cx.actor, input)
+        place_horizontal_levels(&mut *app.annotate(), cx.access, cx.actor, input)
     }
 }
 
-impl<H: AnnotatePort + ?Sized> Call<H> for RemoveInput {
+impl<H: AnnotateHost + ?Sized> Call<H> for RemoveInput {
     type Input = Self;
     type Answer = RemoveResult;
     const SPEC: CallSpec = CallSpec::traced(Spec {
@@ -402,7 +427,7 @@ impl<H: AnnotatePort + ?Sized> Call<H> for RemoveInput {
         app: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<RemoveResult, ControlError> {
-        remove(app, cx.access, cx.actor, input)
+        remove(&mut *app.annotate(), cx.access, cx.actor, input)
     }
 }
 
@@ -412,7 +437,7 @@ const PROFILE_TOOL_ID: &str = quantick_drawings::frvp::TOOL_ID;
 /// The v1 placement path: resolve the target pane, resolve every anchor's
 /// market time against that pane's series, then fold the placement through
 /// the drawings' update exactly as a click places.
-fn place<H: AnnotatePort + ?Sized, A: JournalAccess>(
+fn place<H: AnnotateOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -494,7 +519,7 @@ fn place<H: AnnotatePort + ?Sized, A: JournalAccess>(
 
 /// The v2 placement path: anchors in chart coordinates, future space
 /// included, validated completely before the placement is folded in.
-fn place_chart<H: AnnotatePort + ?Sized, A: JournalAccess>(
+fn place_chart<H: AnnotateOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -553,7 +578,7 @@ fn place_chart<H: AnnotatePort + ?Sized, A: JournalAccess>(
 /// at the earlier bar. Every coordinate resolves before anything is placed,
 /// the lines go on all or none, and each line is journaled as its own
 /// created object, exactly as a single-shape create journals one.
-fn place_horizontal_levels<H: AnnotatePort + ?Sized, A: JournalAccess>(
+fn place_horizontal_levels<H: AnnotateOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -604,7 +629,7 @@ fn place_horizontal_levels<H: AnnotatePort + ?Sized, A: JournalAccess>(
 /// Remove one annotation — and only an annotation. An object the trader drew
 /// stays where it is, whatever id was asked for (plan §2.6: this tier cannot
 /// discard work done by hand).
-fn remove<H: AnnotatePort + ?Sized, A: JournalAccess>(
+fn remove<H: AnnotateOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     access: &mut A,
     actor: &ActorContext,
@@ -879,7 +904,7 @@ fn journal<A: JournalAccess, T: Serialize>(
 
 /// Which tab and pane an annotation addresses, defaulting to the chart the
 /// trader is looking at.
-fn resolve_target<H: AnnotatePort + ?Sized>(
+fn resolve_target<H: AnnotateOwner + ?Sized>(
     app: &H,
     target: Option<&AnnotationTarget>,
 ) -> Result<(u64, PaneSide), ControlError> {
@@ -916,7 +941,7 @@ fn resolve_target<H: AnnotatePort + ?Sized>(
 
 /// The look a fresh object opens with on the target pane, read before the pane
 /// is borrowed mutably.
-fn opening_on<H: AnnotatePort + ?Sized>(
+fn opening_on<H: AnnotateOwner + ?Sized>(
     app: &H,
     tab_id: u64,
     side: PaneSide,
@@ -928,7 +953,7 @@ fn opening_on<H: AnnotatePort + ?Sized>(
     Ok(app.new_drawing(index, side, tool))
 }
 
-fn target_pane<H: AnnotatePort + ?Sized>(
+fn target_pane<H: AnnotateOwner + ?Sized>(
     app: &mut H,
     tab_id: u64,
     side: PaneSide,
