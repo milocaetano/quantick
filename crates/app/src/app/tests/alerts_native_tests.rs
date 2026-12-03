@@ -10,7 +10,8 @@ fn command(
     app: &mut QuantickApp,
     command: AlertCommand,
 ) -> Result<quantick_alerts::CommandResult, quantick_alerts::AlertError> {
-    app.alert_runtime()
+    app.workspace_calls()
+        .alert_runtime()
         .command(command, crate::metrics::wall_clock_ms())
 }
 
@@ -169,7 +170,12 @@ fn alert_target_binding_end_to_end() {
         pane_id: app.active_tab().drawing_pane().id,
         drawing_id: app.active_tab().drawing_pane().drawings.items()[index].id.0,
     };
-    assert_eq!(app.alert_resolve_target(selector).unwrap(), target);
+    assert_eq!(
+        app.workspace_calls()
+            .alert_resolve_target(selector)
+            .unwrap(),
+        target
+    );
     let mut rule = spec(&app);
     rule.conditions[0] = Predicate {
         operator: Operator::Inside,
@@ -501,7 +507,9 @@ fn the_context_bar_yields_to_the_open_alert_surface() {
         "the selection raised the bar"
     );
 
-    _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(&mut app);
+    _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(
+        &mut app.workspace_calls().bound(),
+    );
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     assert!(app.surfaces.alerts.is_open());
@@ -666,7 +674,9 @@ fn alerts_manager_owns_delete_keys_in_its_viewport() {
             let drawing = place_drawing(&mut app, &ctx, "horizontal-line", &[chart]);
             app.surfaces.toolrail.arm(Tool::Pointer);
             app.drawing_pane_mut().drawings.select(Some(drawing));
-            _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(&mut app);
+            _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(
+                &mut app.workspace_calls().bound(),
+            );
             if hide_strip {
                 app.surfaces.dock.toggle_visible();
             }

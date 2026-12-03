@@ -8,7 +8,7 @@ fn stale_grid_menu_target_does_not_redirect_to_the_focused_chart() {
     let actions = &mut app.runtime.workspace.layers_mut().actions;
     actions.grid = Some(false);
     actions.grid_pane = Some(u64::MAX);
-    app.layer_wiring().apply_actions();
+    app.layers().apply_actions();
     assert!(
         app.active_tab()
             .flow_pane
@@ -16,7 +16,7 @@ fn stale_grid_menu_target_does_not_redirect_to_the_focused_chart() {
     );
     assert_eq!(app.runtime.style_revision, before);
     app.runtime.workspace.layers_mut().actions.grid = Some(false);
-    app.layer_wiring().apply_actions();
+    app.layers().apply_actions();
     assert!(
         !app.active_tab()
             .flow_pane
@@ -42,7 +42,7 @@ fn restoring_the_layers_keeps_the_share_the_hold_and_an_old_closed_tape() {
         config.live_lane.width_share = 0.42;
         config.live_lane.market_hold.held = true;
     });
-    app.layer_wiring().restore();
+    app.layers().restore();
     let lane = &app.active_tab().tape().cached_config().live_lane;
     assert!(lane.enabled, "the saved switch");
     assert_eq!(lane.width_share, 0.42, "the saved share, not the default");
@@ -66,13 +66,13 @@ fn restoring_the_layers_keeps_the_share_the_hold_and_an_old_closed_tape() {
         tab.tape_mut().open_look_for_test(loaded);
         tab.bind_asset_bubbles(config, &store);
     });
-    app.layer_wiring().restore();
+    app.layers().restore();
     assert_eq!(
         app.active_tab().tape().cached_config().live_lane.view(),
         LaneView::Beside,
         "the restore put the switch back"
     );
-    app.layer_wiring().maintain(&egui::Context::default());
+    app.layers().maintain(&egui::Context::default());
     assert_eq!(
         app.active_tab().tape().cached_config().live_lane.view(),
         LaneView::CandlesOnly,
@@ -208,7 +208,7 @@ fn layer_visibility_survives_a_restart() {
     // its defaults every single launch.
     switch_layer(&mut app, ChartLayer::TapeHeatmap, false);
     switch_layer(&mut app, ChartLayer::TapeChart, false);
-    app.layer_wiring().maintain(&egui::Context::default());
+    app.layers().maintain(&egui::Context::default());
     assert_eq!(
         app.runtime.workspace.layers().mask(),
         app.active_tab()
@@ -223,7 +223,7 @@ fn layer_visibility_survives_a_restart() {
         .runtime
         .workspace
         .set_chart_layers_path(path.clone());
-    restored.layer_wiring().restore();
+    restored.layers().restore();
     for (layer, expected) in [
         (ChartLayer::Crosshair, false),
         (ChartLayer::PaperTrading, false),
@@ -270,14 +270,14 @@ fn a_new_tab_opens_on_the_layers_the_user_left_showing() {
         .mask(&app.runtime.style);
     app.runtime.workspace.layers_mut().record(mask);
     switch_layer(&mut app, ChartLayer::Crosshair, false);
-    app.layer_wiring().maintain(&egui::Context::default());
+    app.layers().maintain(&egui::Context::default());
     // A fresh app reads the file, then opens a second market.
     let (mut restored, _events, _commands, _book) = test_app();
     restored
         .runtime
         .workspace
         .set_chart_layers_path(path.clone());
-    restored.layer_wiring().restore();
+    restored.layers().restore();
     let (_evt_tx, evt_rx) = mpsc::channel(4);
     let (_book_tx, book_rx) = mpsc::channel(4);
     let (cmd_tx, _cmd_rx) = mpsc::channel(4);
@@ -380,7 +380,7 @@ crosshair = false
 ",
     )
     .unwrap();
-    app.layer_wiring().restore();
+    app.layers().restore();
     assert!(!layer_on(&app, ChartLayer::Crosshair), "the file was read");
     // ...then the trader switches it back on, and opens a second market.
     switch_layer(&mut app, ChartLayer::Crosshair, true);

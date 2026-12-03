@@ -35,10 +35,16 @@ fn alert_target_binding_bridge() {
     let _other_channels = open_second_tab(&mut app, &ctx, "OTHERUSDT");
     let other_selector = legacy(&mut app);
     assert_eq!(selector.drawing_id, other_selector.drawing_id);
-    let other_target = app.alert_resolve_target(other_selector).unwrap();
+    let other_target = app
+        .workspace_calls()
+        .alert_resolve_target(other_selector)
+        .unwrap();
     let target = app.layout_adapter().resolve_alert_target(selector).unwrap();
     assert_ne!(target, other_target);
-    assert_eq!(app.alert_resolve_target(selector), Ok(target.clone()));
+    assert_eq!(
+        app.workspace_calls().alert_resolve_target(selector),
+        Ok(target.clone())
+    );
     let path = app.layout_adapter().store.market().path().to_owned();
     let contents = std::fs::read_to_string(path).unwrap();
     assert!(contents.contains(&target.incarnation));
@@ -47,10 +53,13 @@ fn alert_target_binding_bridge() {
         ..selector
     };
     assert_eq!(
-        app.alert_resolve_target(other),
+        app.workspace_calls().alert_resolve_target(other),
         Err(TargetResolveError::Missing)
     );
-    assert_eq!(app.alert_resolve_target(selector), Ok(target));
+    assert_eq!(
+        app.workspace_calls().alert_resolve_target(selector),
+        Ok(target)
+    );
 }
 
 #[test]
@@ -59,11 +68,14 @@ fn alert_target_binding_failure() {
     let selector = legacy(&mut app);
     app.layout_adapter().store.market_mut().set_blocked(true);
     assert!(matches!(
-        app.alert_resolve_target(selector),
+        app.workspace_calls().alert_resolve_target(selector),
         Err(TargetResolveError::WriteFailed(_))
     ));
     app.layout_adapter().store.market_mut().set_blocked(false);
-    let target = app.alert_resolve_target(selector).unwrap();
+    let target = app
+        .workspace_calls()
+        .alert_resolve_target(selector)
+        .unwrap();
     let pane = app
         .runtime
         .tabs
@@ -75,7 +87,7 @@ fn alert_target_binding_failure() {
             .remove_by_id(quantick_drawings::DrawingId(selector.drawing_id))
     );
     assert_eq!(
-        app.alert_resolve_target(selector),
+        app.workspace_calls().alert_resolve_target(selector),
         Err(TargetResolveError::Missing)
     );
     let pane = app
@@ -85,7 +97,10 @@ fn alert_target_binding_failure() {
         .unwrap()
         .focused_pane_mut();
     assert!(pane.drawings.undo());
-    assert_eq!(app.alert_resolve_target(selector), Ok(target));
+    assert_eq!(
+        app.workspace_calls().alert_resolve_target(selector),
+        Ok(target)
+    );
 }
 
 #[test]
@@ -102,7 +117,7 @@ fn alert_target_binding_failure_ambiguous_selector() {
     let _ = pane.drawings.paste(&copy, 1.0);
     pane.drawings.items_mut()[1].id = copy.id;
     assert_eq!(
-        app.alert_resolve_target(selector),
+        app.workspace_calls().alert_resolve_target(selector),
         Err(TargetResolveError::Ambiguous)
     );
 }

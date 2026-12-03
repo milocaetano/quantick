@@ -1,4 +1,5 @@
 use super::*;
+use crate::alerts::AlertDefinitionsPort;
 use crate::scratch;
 use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_alerts::SourceContext;
@@ -10,6 +11,13 @@ struct Host(AlertRuntime);
 impl AlertDefinitionsPort for Host {
     fn alert_runtime(&mut self) -> &mut AlertRuntime {
         &mut self.0
+    }
+}
+
+impl crate::lend::WorkspaceLender for Host {
+    type Calls<'a> = &'a mut Self;
+    fn calls(&mut self) -> &mut Self {
+        self
     }
 }
 

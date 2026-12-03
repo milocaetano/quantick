@@ -6,6 +6,9 @@ use std::time::Instant;
 
 use eframe::egui;
 use quantick_control::{error::ControlError, wire::WireU64};
+use quantick_control_handlers::annotate::{
+    AnnotateOwner, AnnotatedPane, PaneSide as AnnotatedSide, annotated_side, pane_side,
+};
 use quantick_control_handlers::desk::{DeskAct, DeskOwner};
 use quantick_control_handlers::orderflow_settings::{OrderflowSettingsOwner, PanelSeat};
 use quantick_control_handlers::tab_index;
@@ -13,6 +16,8 @@ use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_workspace::book_upkeep;
+
+use crate::drawings::{DrawingTool, NewDrawing};
 
 use super::layout_wiring::LayoutAdapter;
 use super::workspace_runtime::{WindowPresentation, WorkspaceRuntime};
@@ -57,6 +62,20 @@ impl<'a> WorkspaceCalls<'a> {
             harness: &mut self.chrome.harness,
         }
     }
+    /// The indicator owners reborrowed, for a call that keeps the lent calls.
+    pub(super) fn wiring(&mut self) -> super::indicator_wiring::IndicatorWiring<'_> {
+        super::indicator_wiring::IndicatorWiring {
+            runtime: &mut *self.runtime,
+            surfaces: &mut *self.surfaces,
+            #[cfg(any(feature = "scenario-harness", test))]
+            harness: &mut self.chrome.harness,
+        }
+    }
+    /// The chart-layer owner.
+    pub(crate) fn layers(self) -> super::chart_layers_wiring::LayerWiring<'a> {
+        let chart_settings = &mut self.surfaces.chart_settings.model_state;
+        super::chart_layers_wiring::LayerWiring::of(self.runtime, chart_settings)
+    }
     /// The bank of saved drawing defaults and named presets.
     pub(crate) fn drawing_presets(self) -> &'a mut crate::drawings::presets::PresetStore {
         &mut self.drawings.presets
@@ -73,7 +92,6 @@ impl<'a> WorkspaceCalls<'a> {
         layout_adapter!(runtime, self.surfaces)
     }
 
-    /// The chart look's ports over the bound workspace and the settings window.
     fn layer_wiring(&mut self) -> super::chart_layers_wiring::LayerWiring<'_> {
         let settings = &mut self.surfaces.chart_settings.model_state;
         super::chart_layers_wiring::LayerWiring::of(self.runtime, settings)
@@ -139,6 +157,29 @@ impl<'a> WorkspaceCalls<'a> {
         let closed = asked.1.is_some();
         super::menu_bar::settle_strip(&mut self.surfaces.market_palette, self.runtime.tz, asked);
         closed
+    }
+}
+
+impl quantick_control_handlers::appearance::AppearanceRead for WorkspaceRuntime {
+    fn appearance_store(&self) -> &quantick_stores::appearance::AppearanceStore {
+        &self.appearance
+    }
+}
+
+/// `appearance.apply` stores the theme and publishes it to every painter.
+impl quantick_control_handlers::appearance::AppearancePort for WorkspaceCalls<'_> {
+    fn appearance_store(&self) -> &quantick_stores::appearance::AppearanceStore {
+        &self.runtime.appearance
+    }
+    fn appearance_store_mut(&mut self) -> &mut quantick_stores::appearance::AppearanceStore {
+        &mut self.runtime.appearance
+    }
+    fn publish_appearance(&mut self) {
+        super::frame::sync_appearance(
+            self.presentation.context.as_ref(),
+            self.runtime,
+            &mut self.drawings.presets,
+        );
     }
 }
 
@@ -264,6 +305,42 @@ impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
     }
     fn maintain_workspaces(&mut self) {
         self.maintain();
+    }
+}
+
+/// The annotate tier's tabs and panes, and the preset bank new objects open with.
+impl AnnotateOwner for WorkspaceCalls<'_> {
+    fn tab_count(&self) -> usize {
+        self.runtime.tabs.len()
+    }
+    fn drawing_side(&self, index: usize) -> AnnotatedSide {
+        annotated_side(self.runtime.tabs[index].drawing_side())
+    }
+    fn time_pane_count(&self, index: usize) -> usize {
+        self.runtime.tabs[index].time_panes.len()
+    }
+    fn sides(&self, index: usize) -> Vec<AnnotatedSide> {
+        self.runtime.tabs[index]
+            .sides()
+            .map(annotated_side)
+            .collect()
+    }
+    fn new_drawing(&self, index: usize, side: AnnotatedSide, tool: DrawingTool) -> NewDrawing {
+        let pane = &self.runtime.tabs[index].pane(pane_side(side)).drawings;
+        pane.preset_context(&self.drawings.presets)
+            .new_drawing(tool)
+    }
+    fn pane_mut(&mut self, index: usize, side: AnnotatedSide) -> &mut dyn AnnotatedPane {
+        self.runtime
+            .tabs
+            .runtime_mut(index)
+            .pane_mut(pane_side(side))
+    }
+}
+
+impl<'a> From<WorkspaceCalls<'a>> for &'a mut dyn quantick_drawings::PresetHost {
+    fn from(calls: WorkspaceCalls<'a>) -> Self {
+        calls.drawing_presets()
     }
 }
 

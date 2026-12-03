@@ -1,4 +1,5 @@
 //! Native shell adapter for the workspace's headless alert owner.
+use super::workspace_calls::WorkspaceCalls;
 use crate::metrics::wall_clock_ms;
 use quantick_alerts::sound::Cue;
 use quantick_alerts::{AlertError, DurableDrawingRef};
@@ -134,17 +135,16 @@ pub(super) fn play(
     }
 }
 
-impl quantick_control_handlers::alerts::AlertDefinitionsPort for super::QuantickApp {
+impl quantick_control_handlers::alerts::AlertDefinitionsPort for WorkspaceCalls<'_> {
     fn alert_open(&mut self) -> Result<(), AlertError> {
-        let open = crate::surfaces::alerts::Request::opening();
-        apply_alert_request(self.indicator_wiring(), open);
+        apply_alert_request(self.wiring(), crate::surfaces::alerts::Request::opening());
         Ok(())
     }
     fn alert_resolve_target(
         &mut self,
         selector: DrawingSelector,
     ) -> Result<DurableDrawingRef, TargetResolveError> {
-        self.layout_adapter().resolve_alert_target(selector)
+        self.layout().resolve_alert_target(selector)
     }
     fn alert_runtime(&mut self) -> &mut quantick_stores::alerts::AlertRuntime {
         &mut self.runtime.alerts.core

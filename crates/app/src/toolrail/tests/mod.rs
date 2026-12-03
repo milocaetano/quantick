@@ -113,14 +113,17 @@ fn shortcuts_cannot_arm_a_tool_while_the_rail_is_hidden() {
         rail.set_visible(visible);
         let shortcut = DRAWING_TOOLS[0].shortcut().expect("the first tool has one");
         let key = crate::drawings::shortcut_key(shortcut).expect("a letter key");
+        // Pressed and released, so the next round is a fresh press, not
+        // a repeat egui would mark as one.
+        let key_event = |pressed| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
         let press = egui::RawInput {
-            events: vec![egui::Event::Key {
-                key,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
+            events: vec![key_event(true), key_event(false)],
             ..Default::default()
         };
         let _ = ctx.run(press, |ctx| rail.handle_keys(ctx));
@@ -475,6 +478,129 @@ fn the_pinned_button_arms_and_never_unstars() {
         rail.is_favorite(members[1]),
         "arming a favorite must never unstar it"
     );
+}
+
+/// The pinned pencil, clicked again while armed, is put down: the hand path
+/// reaches `Intent::Pick`, not the idempotent `Arm`.
+#[test]
+fn clicking_the_armed_pencil_again_puts_it_down() {
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 900.0));
+    let ctx = egui::Context::default();
+    let mut rail = ToolRail::new_rail();
+    let mut drawings = Drawings::default();
+    let pencil = DrawingTool::by_id("brush").expect("registered");
+    rail.toggle_favorite(pencil);
+    rail_frame_with(&mut rail, &mut drawings, &ctx, screen, Vec::new());
+    let pinned = rail
+        .view
+        .favorite_rects
+        .iter()
+        .find_map(|(tool, rect)| (*tool == pencil).then_some(*rect))
+        .expect("the favorites section rendered the pencil");
+    click_at(&mut rail, &mut drawings, &ctx, screen, pinned.center());
+    assert_eq!(rail.tool(), Tool::Drawing(pencil));
+    click_at(&mut rail, &mut drawings, &ctx, screen, pinned.center());
+    assert_eq!(rail.tool(), Tool::Pointer);
+}
+
+/// Ctrl held alone over the chart opens the favorites beside the pointer;
+/// a click on one arms it, even with Ctrl let go before the button, and the
+/// popup is gone on the next frame. A clipboard chord never opens it.
+#[test]
+fn holding_ctrl_offers_the_favorites_at_the_pointer() {
+    const CTRL: egui::Modifiers = egui::Modifiers {
+        ctrl: true,
+        command: true,
+        ..egui::Modifiers::NONE
+    };
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 900.0));
+    let ctx = egui::Context::default();
+    let mut rail = ToolRail::new_rail();
+    let mut drawings = Drawings::default();
+    let members = first_family();
+    rail.toggle_favorite(members[1]);
+    let pointer = egui::pos2(500.0, 400.0);
+    let mut frame = |rail: &mut ToolRail, time: f64, modifiers, events: Vec<egui::Event>| {
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(time),
+            modifiers,
+            events,
+            ..Default::default()
+        };
+        let mut manager_open = false;
+        let _ = ctx.run(input, |ctx| {
+            rail.draw(ctx, &mut drawings, &mut manager_open)
+        });
+    };
+    frame(
+        &mut rail,
+        0.0,
+        CTRL,
+        vec![egui::Event::PointerMoved(pointer)],
+    );
+    assert!(rail.view.popup_rect.is_none(), "a brief Ctrl shows nothing");
+    frame(&mut rail, 0.3, CTRL, Vec::new());
+    // egui sizes a new area invisibly on its first frame; the next one places it.
+    frame(&mut rail, 0.35, CTRL, Vec::new());
+    // The popup paints after the rail, so its button is the last pin recorded.
+    let button = rail
+        .view
+        .favorite_rects
+        .iter()
+        .rev()
+        .find_map(|(tool, rect)| (*tool == members[1]).then_some(*rect))
+        .expect("the held Ctrl painted the favorite");
+    assert!(
+        button.min.x > pointer.x && button.min.y > pointer.y,
+        "beside the pointer"
+    );
+    let press = |pressed, modifiers| egui::Event::PointerButton {
+        pos: button.center(),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers,
+    };
+    frame(
+        &mut rail,
+        0.4,
+        CTRL,
+        vec![
+            egui::Event::PointerMoved(button.center()),
+            press(true, CTRL),
+        ],
+    );
+    let none = egui::Modifiers::NONE;
+    frame(&mut rail, 0.45, none, Vec::new());
+    frame(&mut rail, 0.5, none, vec![press(false, none)]);
+    assert_eq!(rail.tool(), Tool::Drawing(members[1]), "the click armed it");
+    frame(&mut rail, 0.6, none, Vec::new());
+    assert!(rail.view.popup_rect.is_none(), "the pick closed the popup");
+    frame(&mut rail, 1.0, CTRL, vec![egui::Event::Copy]);
+    frame(&mut rail, 1.5, CTRL, Vec::new());
+    assert!(rail.view.popup_rect.is_none(), "Ctrl+C is a chord");
+}
+
+/// A held key repeats its press; only the fresh one picks, so holding `P`
+/// cannot flip the pencil on and off.
+#[test]
+fn holding_the_pencil_key_picks_it_once() {
+    let ctx = egui::Context::default();
+    let mut rail = ToolRail::new_rail();
+    for repeat in [false, true, true] {
+        let input = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: egui::Key::P,
+                physical_key: None,
+                pressed: true,
+                repeat,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| rail.handle_keys(ctx));
+    }
+    assert_eq!(rail.tool().id(), "brush");
 }
 
 /// The painted buttons are the scene's controls at every stage, so the

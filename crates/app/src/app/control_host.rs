@@ -36,8 +36,6 @@ use quantick_ui_model::market_palette::Intent;
 use quantick_workspace::market_list::{self as list, SwitchTarget};
 
 use crate::config::AppConfig;
-use crate::drawings::{self, DrawingTool, NewDrawing};
-use crate::pane::{ChartPane, PaneSide};
 use crate::style::ChartStyle;
 use crate::tab::Tab;
 use crate::timezone::TzOffset;
@@ -48,7 +46,6 @@ use quantick_feed::history_reach;
 
 use super::QuantickApp;
 use super::arrangement_host::ArrangementHost;
-use super::chart_layers_wiring::LayerWiring;
 use super::workspace_calls::WorkspaceCalls;
 pub(crate) use super::workspace_runtime::WorkspaceRuntime;
 use quantick_control_handlers::health::FrameReading;
@@ -59,28 +56,9 @@ pub(crate) type ControlWindow = dyn ControlPort;
 
 /// Every family together — what the gateway itself needs to dispatch any
 /// capability. Handlers never take this; they name their families.
-pub(crate) trait ControlPort:
-    quantick_control_handlers::appearance::AppearancePort
-    + TabsPort
-    + ChromePort
-    + HealthPort
-    + quantick_control_handlers::alerts::AlertDefinitionsPort
-    + LayersPort
-    + GatewayPort
-{
-}
+pub(crate) trait ControlPort: TabsPort + ChromePort + HealthPort + GatewayPort {}
 
-impl<T> ControlPort for T where
-    T: quantick_control_handlers::appearance::AppearancePort
-        + TabsPort
-        + ChromePort
-        + HealthPort
-        + quantick_control_handlers::alerts::AlertDefinitionsPort
-        + LayersPort
-        + GatewayPort
-        + ?Sized
-{
-}
+impl<T> ControlPort for T where T: TabsPort + ChromePort + HealthPort + GatewayPort + ?Sized {}
 
 /// Tabs and panes, read: the markets, their config and drawing defaults.
 pub(crate) trait TabsPort {
@@ -114,11 +92,6 @@ pub(crate) trait HealthPort {
     fn health_reads(&self) -> HealthReads<'_>;
 }
 
-/// The chart-layer owner.
-pub(crate) trait LayersPort {
-    fn layer_wiring(&mut self) -> super::chart_layers_wiring::LayerWiring<'_>;
-}
-
 /// The gateway's own seat on the window, and the doors every in-window
 /// caller (the hotkey, the launch hooks, the tests) invokes an action by.
 pub(crate) trait GatewayPort {
@@ -139,6 +112,10 @@ pub(crate) trait GatewayPort {
     /// the owners [`Self::workspace_calls`] lends.
     fn tabs_mut(&mut self) -> TabsMut<'_> {
         self.workspace_calls().tabs_mut()
+    }
+    /// The chart-layer owner the calls lend.
+    fn layers(&mut self) -> super::chart_layers_wiring::LayerWiring<'_> {
+        self.workspace_calls().layers()
     }
 
     /// Invoke one registered control action from inside the application,
@@ -257,7 +234,6 @@ pub(crate) trait GatewayPort {
 pub(crate) struct TabReads<'a> {
     tabs: &'a ArrangementHost,
     config: &'a AppConfig,
-    presets: &'a drawings::presets::PresetStore,
     appearance: &'a quantick_appearance::ResolvedTheme,
 }
 
@@ -268,15 +244,10 @@ impl<'a> TabReads<'a> {
     }
     /// The view over the window's own roots. The window's adapter builds it,
     /// and so does a test's fake window over roots it owns.
-    pub(crate) fn new(
-        tabs: &'a ArrangementHost,
-        config: &'a AppConfig,
-        presets: &'a drawings::presets::PresetStore,
-    ) -> Self {
+    pub(crate) fn new(tabs: &'a ArrangementHost, config: &'a AppConfig) -> Self {
         Self {
             tabs,
             config,
-            presets,
             appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
         }
     }
@@ -292,13 +263,6 @@ impl<'a> TabReads<'a> {
 
     pub(crate) fn active_tab_index(self) -> usize {
         self.tabs.active_index()
-    }
-
-    /// What a freshly placed object of `tool` opens with on the pane at `side`
-    /// of the tab at `index`, through the same door the click path uses.
-    pub(crate) fn new_drawing(self, index: usize, side: PaneSide, tool: DrawingTool) -> NewDrawing {
-        let pane = &self.tabs[index].pane(side).drawings;
-        pane.preset_context(self.presets).new_drawing(tool)
     }
 
     pub(crate) fn config(self) -> &'a AppConfig {
@@ -365,16 +329,6 @@ impl<'a> TabsMut<'a> {
     /// The mutable twin of [`TabReads::tab_at`].
     pub(crate) fn tab_at_mut(self, index: usize) -> Option<&'a mut Tab> {
         self.tabs.get_mut(index)
-    }
-
-    /// One pane, by tab position and side — the mutable half of
-    /// [`TabReads::tabs`], for the actions that place objects.
-    pub(crate) fn pane_mut(
-        self,
-        tab_index: usize,
-        side: crate::pane::PaneSide,
-    ) -> &'a mut ChartPane {
-        self.tabs.runtime_mut(tab_index).pane_mut(side)
     }
 
     /// File what an action changed for each tab's asset now, so the next
@@ -647,7 +601,7 @@ impl TabsPort for QuantickApp {
         self.runtime
             .resolve(&self.presentation.binding)
             .expect("bound workspace");
-        TabReads::new(&self.runtime.tabs, &self.config, &self.drawings.presets)
+        TabReads::new(&self.runtime.tabs, &self.config)
             .with_appearance(self.runtime.appearance.resolved())
     }
 }
@@ -742,13 +696,6 @@ impl HealthPort for QuantickApp {
 impl<'a> From<WorkspaceCalls<'a>> for Box<dyn quantick_control_handlers::notify::Attention + 'a> {
     fn from(calls: WorkspaceCalls<'a>) -> Self {
         Box::new(Alerts::new(calls.surfaces, calls.audio))
-    }
-}
-
-impl LayersPort for QuantickApp {
-    fn layer_wiring(&mut self) -> LayerWiring<'_> {
-        let chart_settings = &mut self.surfaces.chart_settings.model_state;
-        LayerWiring::of(&mut self.runtime, chart_settings)
     }
 }
 
@@ -859,19 +806,3 @@ crate::hooks::declare_hooks![
 
 #[cfg(test)]
 pub(crate) mod tests;
-
-impl quantick_control_handlers::appearance::AppearancePort for QuantickApp {
-    fn appearance_store(&self) -> &quantick_stores::appearance::AppearanceStore {
-        &self.runtime.appearance
-    }
-    fn appearance_store_mut(&mut self) -> &mut quantick_stores::appearance::AppearanceStore {
-        &mut self.runtime.appearance
-    }
-    fn publish_appearance(&mut self) {
-        super::frame::sync_appearance(
-            self.presentation.context.as_ref(),
-            &mut self.runtime,
-            &mut self.drawings.presets,
-        );
-    }
-}

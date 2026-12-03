@@ -13,7 +13,7 @@ use quantick_stores::script_alarms::{ScriptAlarmEntry, ScriptAlarmLog};
 use serde_json::Value;
 
 use crate::JournalAccess;
-use crate::alerts::AlertDefinitionsPort;
+use crate::alerts::AlertsHost;
 use crate::workspace_book::Journal;
 use quantick_control_host::actions::ActionRegistry;
 
@@ -21,19 +21,22 @@ use quantick_control_host::actions::ActionRegistry;
 /// The capability is already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: AlertDefinitionsPort + ?Sized,
+    H: AlertsHost + ?Sized,
 {
     registry.register(spec_descriptor::<Input, History>(&wire::HISTORY), request)
 }
 
-fn request<H: AlertDefinitionsPort + ?Sized, A>(
+fn request<H: AlertsHost + ?Sized, A>(
     host: &mut H,
     _access: &mut A,
     _actor: &ActorContext,
     input: &Value,
 ) -> Result<Value, ControlError> {
     let input: wire::Input = parse(input)?;
-    answer(&history(&host.alert_runtime().script_alarms, &input))
+    answer(&history(
+        &host.alerts().alert_runtime().script_alarms,
+        &input,
+    ))
 }
 
 fn history(log: &ScriptAlarmLog, input: &wire::Input) -> History {

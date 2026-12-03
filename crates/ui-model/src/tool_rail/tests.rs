@@ -389,6 +389,69 @@ fn every_tool_names_itself_and_the_key_it_really_answers_to() {
     }
 }
 
+/// A hand pick toggles only the pencil, the tool a stroke never disarms;
+/// every other re-pick, and every `Arm`, leaves the tool armed.
+#[test]
+fn picking_the_armed_pencil_again_puts_it_down() {
+    for (row, armed_id, intent, expected) in [
+        (
+            "pencil re-picked",
+            "brush",
+            Intent::Pick(Tool::Drawing(tool("brush"))),
+            "pointer",
+        ),
+        (
+            "pencil re-armed by code",
+            "brush",
+            Intent::Arm(Tool::Drawing(tool("brush"))),
+            "brush",
+        ),
+        (
+            "other tool re-picked",
+            "rectangle",
+            Intent::Pick(Tool::Drawing(tool("rectangle"))),
+            "rectangle",
+        ),
+        (
+            "pencil picked fresh",
+            "rectangle",
+            Intent::Pick(Tool::Drawing(tool("brush"))),
+            "brush",
+        ),
+    ] {
+        let mut rail = armed(armed_id);
+        Model::update(&mut rail, intent);
+        assert_eq!(rail.tool.id(), expected, "{row}");
+    }
+}
+
+#[test]
+fn a_popup_pick_arms_the_favorite_and_closes_the_popup() {
+    let mut rail = State::default();
+    Model::update(&mut rail, Intent::ToggleFavorite(tool("rectangle")));
+    let held = PopupInput {
+        ctrl_alone: true,
+        over_chart: true,
+        ..PopupInput::default()
+    };
+    Model::update(&mut rail, Intent::ObservePopup(held));
+    Model::update(
+        &mut rail,
+        Intent::ObservePopup(PopupInput {
+            now: POPUP_HOLD_S,
+            ..held
+        }),
+    );
+    assert_eq!(rail.favorites_popup, FavoritesPopup::Open);
+    Model::update(&mut rail, Intent::Pick(Tool::Drawing(tool("rectangle"))));
+    assert_eq!(rail.tool.id(), "rectangle");
+    assert_eq!(rail.favorites_popup, FavoritesPopup::Spent);
+}
+
+fn tool(id: &str) -> DrawingTool {
+    DrawingTool::by_id(id).expect("registered")
+}
+
 #[test]
 fn key_chords_arm_only_their_declared_tools_on_a_visible_rail() {
     const BARE: Chord = Chord {

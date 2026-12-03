@@ -9,12 +9,12 @@
 use eframe::egui;
 use quantick_control_handlers::wire::{settings_sections::SettingsSection, window_menu::HelpPage};
 use quantick_control_handlers::{
-    alerts::AlertDefinitionsPort, desk::DeskAct, layout::LayoutHost,
+    alerts::AlertsHost, desk::DeskAct, layout::LayoutHost,
     orderflow_settings::OrderflowSettingsHost, trade::PaperHost,
 };
 use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
 
-use crate::app::{ChromePort, GatewayPort, LayersPort, TabsPort};
+use crate::app::{ChromePort, GatewayPort, TabsPort};
 use crate::layouts::LayoutError;
 use crate::{canvas_layout::LayoutPreset, chart_layers::ChartLayer, dock::DockTab};
 use crate::{layout_strip::StripAction, toolrail::ToolboxDock, ui_state::PanelSection};
@@ -111,17 +111,16 @@ impl MenuCall {
     where
         W: TabsPort
             + ChromePort
-            + LayersPort
             + LayoutHost
             + GatewayPort
-            + AlertDefinitionsPort
+            + AlertsHost
             + PaperHost
             + quantick_control_handlers::desk::DeskHost
             + OrderflowSettingsHost
             + ?Sized,
     {
         match self {
-            Self::OpenAlerts => _ = window.alert_open(),
+            Self::OpenAlerts => _ = window.alerts().alert_open(),
             Self::ToggleLayer(layer) => {
                 let (reads, style) = (window.tab_reads(), window.chrome_reads().style());
                 let index = reads.active_tab_index();
@@ -130,9 +129,7 @@ impl MenuCall {
                 let blocked = pane.layer_blocked(layer, tab.capabilities(reads.config()));
                 let visible = !pane.layer_visible(layer, style);
                 if blocked.is_none() {
-                    window
-                        .layer_wiring()
-                        .set_visible(index, side, layer, visible);
+                    window.layers().set_visible(index, side, layer, visible);
                 }
             }
             Self::ApplyLayoutPreset(preset) => {
