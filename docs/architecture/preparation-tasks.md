@@ -252,7 +252,7 @@ inside the architecture-preparation tasks.
 
 ## Gates for every implementation task
 
-The mandatory four-check loop and reviews come from `CLAUDE.md` and the mission
+The mandatory checks come from `CONTRIBUTING.md`, the reviews from the mission
 tier. Use a high tier for cross-cutting lifetime/authority work. Preserve generated
 schemas or explicitly version changes. Any hot path requires actual before/after
 evidence. New action surfaces must be callable, readable and discoverable through
