@@ -129,10 +129,7 @@ impl MenuCall {
                 let blocked = pane.layer_blocked(layer, tab.capabilities(reads.config()));
                 let visible = !pane.layer_visible(layer, style);
                 if blocked.is_none() {
-                    window
-                        .workspace_calls()
-                        .layers()
-                        .set_visible(index, side, layer, visible);
+                    window.layers().set_visible(index, side, layer, visible);
                 }
             }
             Self::ApplyLayoutPreset(preset) => {

@@ -443,9 +443,7 @@ impl QuantickApp {
         // After the assignment, never before: the log line reports the
         // appearance that is now in force, and the revision it landed on.
         if let Some(request) = late.log_style_change {
-            self.workspace_calls()
-                .layers()
-                .log_editor_style(request.applied_preset);
+            self.layers().log_editor_style(request.applied_preset);
         }
         // The audition goes through the one speaker every armed instance
         // shares, and reports a sound that could not be heard exactly as a
@@ -473,9 +471,7 @@ impl QuantickApp {
             self.apply_palette_intent(request);
         }
         if let Some(change) = late.footprint {
-            self.workspace_calls()
-                .layers()
-                .apply_footprint_change(change);
+            self.layers().apply_footprint_change(change);
         }
         late.undo_drawing
             .then(|| self.active_tab_mut().undo_drawing());

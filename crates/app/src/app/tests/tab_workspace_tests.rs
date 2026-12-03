@@ -419,8 +419,7 @@ fn footprint_style_and_layers_stay_on_their_tab_until_save_to() {
         .find(|style| *style != window.style)
         .expect("more than one style");
     let change = crate::footprint_config::FootprintConfig { style, ..window };
-    app.workspace_calls()
-        .layers()
+    app.layers()
         .apply_footprint_change(crate::surfaces::FootprintChange::Applied(Box::new(change)));
     app.layout_adapter()
         .show_pane_indicators(edited, PaneSide::Flow, &[ema()]);

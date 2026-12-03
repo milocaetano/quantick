@@ -18,7 +18,6 @@ fn settings_call(
 fn addressed_style(app: &mut QuantickApp) -> ChartStyle {
     use quantick_control_handlers::wire::chart_settings::ChartSettingsInput;
     let inspected = app
-        .workspace_calls()
         .layers()
         .chart_settings(ChartSettingsInput::Inspect { target: None })
         .unwrap();
@@ -73,7 +72,6 @@ fn a_double_click_on_the_candles_opens_the_candles_tab() {
         "the double click at {at:?} opened the chart settings"
     );
     let inspected = app
-        .workspace_calls()
         .layers()
         .chart_settings(
             quantick_control_handlers::wire::chart_settings::ChartSettingsInput::Inspect {
@@ -98,9 +96,7 @@ fn a_double_click_on_the_candles_opens_the_candles_tab() {
 #[test]
 fn the_footprint_entry_points_open_the_footprint_tab() {
     let (mut app, _commands) = app_with_history(20);
-    app.workspace_calls()
-        .layers()
-        .open_settings(ChartSettingsTab::Candles);
+    app.layers().open_settings(ChartSettingsTab::Candles);
     // The pane's layer menu, drained by the window.
     app.runtime
         .workspace
@@ -123,9 +119,7 @@ fn the_footprint_entry_points_open_the_footprint_tab() {
         ),
         &mut quantick_layers::LayerActions::default(),
     );
-    app.workspace_calls()
-        .layers()
-        .open_settings(ChartSettingsTab::Footprint);
+    app.layers().open_settings(ChartSettingsTab::Footprint);
     assert!(
         app.surfaces
             .chart_settings
@@ -165,10 +159,7 @@ fn a_named_style_change_leaves_the_appearance_log_line() {
         let (mut app, _commands) = app_with_history(20);
         let original = addressed_style(&mut app);
         let call = |app: &mut QuantickApp, input| {
-            app.workspace_calls()
-                .layers()
-                .chart_settings(input)
-                .expect("the call lands")
+            app.layers().chart_settings(input).expect("the call lands")
         };
         call(
             &mut app,

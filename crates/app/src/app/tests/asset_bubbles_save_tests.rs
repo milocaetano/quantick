@@ -7,9 +7,7 @@ use quantick_control_host::authority::spec_descriptor;
 const ACTION: &str = "orderflow.bubbles.save_changes.set";
 
 fn maintain(app: &mut QuantickApp) {
-    app.workspace_calls()
-        .layers()
-        .maintain(&egui::Context::default());
+    app.layers().maintain(&egui::Context::default());
 }
 
 fn input(app: &QuantickApp, save_changes: bool) -> Value {

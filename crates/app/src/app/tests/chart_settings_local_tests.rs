@@ -8,8 +8,7 @@ fn dispatch(
     input: Value,
 ) -> Result<Value, crate::candle_presets::PresetError> {
     let input = serde_json::from_value::<ChartSettingsInput>(input).unwrap();
-    app.workspace_calls()
-        .layers()
+    app.layers()
         .chart_settings(input)
         .map(|result| serde_json::to_value(result).unwrap())
 }

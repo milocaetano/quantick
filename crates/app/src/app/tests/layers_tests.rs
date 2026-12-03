@@ -72,9 +72,7 @@ fn restoring_the_layers_keeps_the_share_the_hold_and_an_old_closed_tape() {
         LaneView::Beside,
         "the restore put the switch back"
     );
-    app.workspace_calls()
-        .layers()
-        .maintain(&egui::Context::default());
+    app.layers().maintain(&egui::Context::default());
     assert_eq!(
         app.active_tab().tape().cached_config().live_lane.view(),
         LaneView::CandlesOnly,
@@ -210,9 +208,7 @@ fn layer_visibility_survives_a_restart() {
     // its defaults every single launch.
     switch_layer(&mut app, ChartLayer::TapeHeatmap, false);
     switch_layer(&mut app, ChartLayer::TapeChart, false);
-    app.workspace_calls()
-        .layers()
-        .maintain(&egui::Context::default());
+    app.layers().maintain(&egui::Context::default());
     assert_eq!(
         app.runtime.workspace.layers().mask(),
         app.active_tab()
@@ -274,9 +270,7 @@ fn a_new_tab_opens_on_the_layers_the_user_left_showing() {
         .mask(&app.runtime.style);
     app.runtime.workspace.layers_mut().record(mask);
     switch_layer(&mut app, ChartLayer::Crosshair, false);
-    app.workspace_calls()
-        .layers()
-        .maintain(&egui::Context::default());
+    app.layers().maintain(&egui::Context::default());
     // A fresh app reads the file, then opens a second market.
     let (mut restored, _events, _commands, _book) = test_app();
     restored
