@@ -240,13 +240,8 @@ pub fn save_to(path: &Path, file: &AssetBubblesFile) -> Result<(), String> {
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("{}: {error}", parent.display()))?;
     }
-    let temp = path.with_extension("toml.tmp");
-    std::fs::write(&temp, render(file)?)
-        .and_then(|()| std::fs::rename(&temp, path))
-        .map_err(|error| {
-            let _ = std::fs::remove_file(&temp);
-            format!("{}: {error}", path.display())
-        })
+    crate::atomic_write::atomic_write(path, render(file)?)
+        .map_err(|error| format!("{}: {error}", path.display()))
 }
 
 const FILE_HEADER: &str = "\

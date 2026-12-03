@@ -527,10 +527,7 @@ pub fn save(settings: &Path, config: &FootprintConfig) {
     let Ok(text) = toml::to_string_pretty(&file) else {
         return;
     };
-    let temp = settings.with_extension("toml.tmp");
-    if let Err(error) = std::fs::write(&temp, text).and_then(|()| std::fs::rename(&temp, settings))
-    {
-        let _ = std::fs::remove_file(&temp);
+    if let Err(error) = crate::atomic_write::atomic_write(settings, text) {
         tracing::warn!(
             target: "quantick::app",
             schema_version = 1_u8,

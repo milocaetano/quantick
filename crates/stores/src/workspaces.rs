@@ -124,13 +124,7 @@ pub fn save(path: &Path, book: &WorkspaceBook) -> Result<(), String> {
     let written = toml::to_string_pretty(book)
         .map_err(|error| error.to_string())
         .and_then(|text| {
-            let temp = path.with_extension("toml.tmp");
-            std::fs::write(&temp, text)
-                .and_then(|()| std::fs::rename(&temp, path))
-                .map_err(|error| {
-                    let _ = std::fs::remove_file(&temp);
-                    error.to_string()
-                })
+            crate::atomic_write::atomic_write(path, text).map_err(|error| error.to_string())
         });
     if let Err(error) = &written {
         tracing::warn!(
