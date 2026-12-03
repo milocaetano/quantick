@@ -87,7 +87,11 @@ impl PaperSettingsAdapter<'_> {
     /// call whether a click or a capability changed it, so a named call
     /// leaves the durable trace a click does.
     pub(crate) fn persist(&mut self, change: PaperSettingsChange) {
-        let shared = SharedSettings::of(&**self.active(), change);
+        self.share(&SharedSettings::of(&**self.active(), change));
+    }
+
+    /// Tell every tab `shared` and record it in the sidecar.
+    pub(crate) fn share(&mut self, shared: &SharedSettings) {
         for tab in self.tabs.iter_mut() {
             shared.apply(&mut *tab.paper);
         }

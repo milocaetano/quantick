@@ -894,6 +894,7 @@ impl ChartPane {
             }
             PaneMenuIntent::SetPriceInverted(inverted) => self.price_view.set_inverted(inverted),
             PaneMenuIntent::SetBarProgress(on) => chrome.layers.bar_progress = Some(on),
+            PaneMenuIntent::LockMark(pick) => chrome.paper.pick_lock_mark(pick),
             PaneMenuIntent::SetDrawingAutosave(on) => {
                 if let Some(key) = &self.layout.drawings_key {
                     chrome
