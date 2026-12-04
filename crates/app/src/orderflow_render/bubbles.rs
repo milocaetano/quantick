@@ -13,6 +13,7 @@ use crate::orderflow_render::constants::{
 };
 use eframe::egui;
 use quantick_engine::Side;
+pub(super) use quantick_orderflow::bubble_radius;
 use quantick_orderflow::config::crown::{
     CROWN_BACKING_PX, CROWN_MIN_ARC_PX, CROWN_PIP_RADIUS_PX, crown_alpha, crown_center_angle,
     crown_geometry,
@@ -26,7 +27,6 @@ use quantick_orderflow::{
     AggressionPrimitive, BubbleRenderMode, BubbleStyle, ConsumptionMark, INV_PHI,
     bubble_halo_padding, bubble_impact_ring_padding,
 };
-pub(super) use quantick_orderflow::{bubble_radius, side_offset_y};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
@@ -641,9 +641,15 @@ pub(crate) fn draw_aggression_bubbles(painter: &egui::Painter, context: &RenderC
     };
 
     if factual_tape {
-        super::tape_path::draw(
+        let centers = marks()
+            .filter(|trade| trade.live)
+            .map(|trade| center_at(trade).into());
+        let path = quantick_chart::flow_scene::lane::tape_path(centers);
+        crate::scene_painter::paint(
             &lane_clip,
-            marks().filter(|trade| trade.live).map(center_at),
+            egui::Pos2::ZERO,
+            &path,
+            &crate::theme::get(painter.ctx()),
         );
     }
 

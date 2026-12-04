@@ -38,7 +38,7 @@ pub struct Stroke {
 }
 
 /// Where a text item's anchor sits on the text. Every variant but
-/// [`Align::TopLeft`] centres the text vertically on the anchor.
+/// the corners centres the text vertically on the anchor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
     Left,
@@ -48,6 +48,8 @@ pub enum Align {
     TopLeft,
     /// The top-right corner.
     TopRight,
+    /// The bottom-right corner.
+    BottomRight,
     /// Centred across the anchor, whose y is the text's top.
     TopCentre,
     /// Centred across the anchor, whose y is the text's bottom.
@@ -87,11 +89,42 @@ impl Mesh {
             return;
         }
         let base = u32::try_from(self.vertices.len()).unwrap_or(u32::MAX);
-        let corners = [([x0, y0], left), ([x1, y0], right)];
-        let lower = [([x1, y1], right), ([x0, y1], left)];
-        self.vertices.extend(corners.into_iter().chain(lower));
-        let quad = [0, 1, 2, 0, 2, 3].map(|corner| base + corner);
-        self.indices.extend_from_slice(&quad);
+        self.vertices.extend_from_slice(&[
+            ([x0, y0], left),
+            ([x1, y0], right),
+            ([x1, y1], right),
+            ([x0, y1], left),
+        ]);
+        self.indices
+            .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+}
+
+/// A `[left, top, right, bottom]` box shaded across from `left` to `right`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Quad {
+    pub rect: [f32; 4],
+    pub left: PremultipliedRgba,
+    pub right: PremultipliedRgba,
+}
+
+/// Many shaded boxes the painter lays out as one mesh, four vertices each:
+/// the compact form of a frame's cells, so the painter writes the triangles
+/// once.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Quads(pub Vec<Quad>);
+
+impl Quads {
+    /// Add a box; nothing when it has no area.
+    pub fn gradient_rect(
+        &mut self,
+        rect @ [x0, y0, x1, y1]: [f32; 4],
+        left: PremultipliedRgba,
+        right: PremultipliedRgba,
+    ) {
+        if x0 < x1 && y0 < y1 {
+            self.0.push(Quad { rect, left, right });
+        }
     }
 }
 
@@ -112,6 +145,8 @@ pub enum ScenePrim {
     /// Centre and radius, outlined.
     Ring([f32; 2], f32, Stroke),
     Mesh(Mesh),
+    /// Shaded boxes laid out as one mesh.
+    Quads(Quads),
     /// A convex polygon, filled.
     Polygon(Vec<[f32; 2]>, Ink),
     /// A convex polygon, filled and outlined.

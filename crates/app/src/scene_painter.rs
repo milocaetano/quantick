@@ -68,6 +68,39 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
             ScenePrim::Ring(centre, radius, line) => {
                 painter.circle_stroke(at(*centre), *radius, stroke(line));
             }
+            ScenePrim::Quads(quads) => {
+                let mut mesh = egui::Mesh::default();
+                mesh.vertices.reserve(quads.0.len() * 4);
+                mesh.indices.reserve(quads.0.len() * 6);
+                for quad in &quads.0 {
+                    let [x0, y0, x1, y1] = quad.rect;
+                    let base = u32::try_from(mesh.vertices.len()).unwrap_or(u32::MAX);
+                    let (left, right) = (
+                        color(palette, Ink::Rgba(quad.left)),
+                        color(palette, Ink::Rgba(quad.right)),
+                    );
+                    let vertex = |point: [f32; 2], color| Vertex {
+                        pos: at(point),
+                        uv: WHITE_UV,
+                        color,
+                    };
+                    mesh.vertices.extend_from_slice(&[
+                        vertex([x0, y0], left),
+                        vertex([x1, y0], right),
+                        vertex([x1, y1], right),
+                        vertex([x0, y1], left),
+                    ]);
+                    mesh.indices.extend_from_slice(&[
+                        base,
+                        base + 1,
+                        base + 2,
+                        base,
+                        base + 2,
+                        base + 3,
+                    ]);
+                }
+                painter.add(Shape::mesh(mesh));
+            }
             ScenePrim::Mesh(mesh) => {
                 let vertices = mesh.vertices.iter().map(|(point, rgba)| Vertex {
                     pos: at(*point),
@@ -122,6 +155,7 @@ fn anchor(align: Align) -> Align2 {
         Align::Right => Align2::RIGHT_CENTER,
         Align::TopLeft => Align2::LEFT_TOP,
         Align::TopRight => Align2::RIGHT_TOP,
+        Align::BottomRight => Align2::RIGHT_BOTTOM,
         Align::TopCentre => Align2::CENTER_TOP,
         Align::BottomCentre => Align2::CENTER_BOTTOM,
     }
