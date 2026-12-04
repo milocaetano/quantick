@@ -1,11 +1,12 @@
 //! The indicator owner's worker, layout and control recipients at the frame boundary.
-use super::indicator_manager::{Change as SettingsChange, IndicatorEdit, IndicatorState, deliver};
+use super::indicator_manager::{IndicatorEdit, IndicatorState, deliver};
 use super::{layout_wiring::LayoutAdapter, workspace_runtime::WorkspaceRuntime};
 use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::indicator_legend::LegendAction;
 use crate::indicator_worker::SlotId;
 use crate::pane::PaneSide;
 use eframe::egui;
+use quantick_ui_model::indicator_settings::Change;
 use smallvec::SmallVec;
 
 /// The ports an indicator edit lands on: the workspace, the library, and the
@@ -66,7 +67,7 @@ impl IndicatorWiring<'_> {
         self.layout().apply_indicator_edit(edit);
     }
 
-    pub(super) fn apply_indicator_settings_change(&mut self, change: SettingsChange) {
+    pub(super) fn apply_indicator_settings_change(&mut self, change: Change) {
         if self.runtime.validate_target(change.target()).is_err() {
             return;
         }

@@ -79,7 +79,7 @@ impl IndicatorEdit {
     }
 }
 
-pub(super) use quantick_ui_model::indicator_settings::Change;
+use quantick_ui_model::indicator_settings::Change;
 
 /// Send a settings change to the slot's worker; only a committed one becomes
 /// a persisted edit, a preview stays with the worker.
@@ -92,11 +92,12 @@ pub(super) fn deliver(change: Change, worker: Option<&IndicatorWorker>) -> Optio
             commit,
         } => (target, values, commit),
     };
+    let edit = commit.then(|| IndicatorEdit::Inputs(target, values.clone()));
     if let Some(worker) = worker {
-        let (slot, values) = (target.slot, values.clone());
+        let slot = target.slot;
         worker.send(IndicatorCommand::SetInputs { slot, values });
     }
-    commit.then_some(IndicatorEdit::Inputs(target, values))
+    edit
 }
 
 pub(super) struct LibraryAttachment {

@@ -69,7 +69,7 @@ impl MarkTool for Brush {
     fn family(&self) -> Option<ToolFamily> {
         Some(BRUSH_FAMILY)
     }
-    /// Its two ends only: a ring on every captured point is a cloud.
+    /// Its two ends, so the trader sees the stroke is selected.
     fn selection_marks(&self, points: &[Px]) -> Option<Handles> {
         Some(points.first().into_iter().chain(points.last()).copied().collect())
     }

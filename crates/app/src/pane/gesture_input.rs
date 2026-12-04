@@ -30,6 +30,8 @@ pub(super) fn cursor_icon(cursor: GestureCursor) -> egui::CursorIcon {
 
 /// Glyph size of the armed pencil's cursor.
 const PENCIL_CURSOR_PX: f32 = 20.0;
+/// The glyph sits up and right of the hot-spot dot, its tip beside it.
+const PENCIL_LIFT: egui::Vec2 = egui::vec2(2.0, -2.0);
 
 /// Whether floating chrome — the inspector, the manager, a flyout — sits over
 /// `position`.
@@ -111,11 +113,20 @@ pub(super) fn update_placement(
     if let Some(GestureCursor::Pencil(ink)) = outcome.cursor
         && let (Some(tool), Some(at)) = (tool, latest)
     {
-        // The glyph's lower-left corner is the pencil's tip: it sits on the hand.
-        let font = egui::FontId::proportional(PENCIL_CURSOR_PX);
+        // The dot is the hot spot the stroke starts at, whatever the glyph's
+        // bearing; an edge in the ink readable on this colour keeps any stroke
+        // colour visible on the canvas.
+        let ink = to_color32(ink);
+        let edge = crate::theme::get(ui.ctx()).ink_on(ink);
+        let (font, glyph) = (egui::FontId::proportional(PENCIL_CURSOR_PX), tool.icon());
         let layer = egui::LayerId::new(egui::Order::Tooltip, input.id);
         let (painter, tip) = (ui.ctx().layer_painter(layer), egui::Align2::LEFT_BOTTOM);
-        painter.text(at, tip, tool.icon(), font, to_color32(ink));
+        for offset in [[-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0]] {
+            let origin = at + PENCIL_LIFT + egui::Vec2::from(offset);
+            painter.text(origin, tip, glyph, font.clone(), edge);
+        }
+        painter.text(at + PENCIL_LIFT, tip, glyph, font, ink);
+        painter.circle(at, 2.5, ink, egui::Stroke::new(1.0_f32, edge));
     }
     if let (Some(response), Some(refusal)) = (response, outcome.refusal) {
         response.on_hover_text(refusal);
