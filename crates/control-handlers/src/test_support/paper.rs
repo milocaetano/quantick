@@ -129,8 +129,6 @@ impl std::ops::DerefMut for PaperDesk {
     }
 }
 
-/// The fake's report half; every trade call runs `TradeDesk`'s own impl
-/// over the tab's paper this dereferences to, as the app's desk does.
 impl DeskReport for PaperDesk {
     fn report_change(
         &mut self,

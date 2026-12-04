@@ -61,12 +61,12 @@ use quantick_session::paper::{
     FlattenInput, PLACE_EVENT_KIND, PlaceInput, REVERSE_EVENT_KIND, ReverseInput, SharedChange,
     TabPaper, TradeCommand, TradeOutcome, TradeRefusal, TradeResult,
 };
-use std::borrow::BorrowMut;
-use std::ops::DerefMut;
 use quantick_trading::{Order, VenueEvent};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::borrow::BorrowMut;
+use std::ops::DerefMut;
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
@@ -260,7 +260,8 @@ pub trait DeskReport {
 ///
 /// Answered once, below: any host that dereferences to the tab's paper
 /// ([`TabPaper`]) and answers its [`DeskReport`] is a desk, so a new trade
-/// call is one method here and never a forwarder in the host.
+/// call is one method here and never a forwarder in the host. The account is
+/// owned (`'static`): only there does `&self` outlive what `TabPaper` lends.
 pub trait TradeDesk: DeskReport {
     /// The simulated account.
     fn account(&self) -> &PaperAccount;
