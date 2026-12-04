@@ -56,6 +56,29 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
             ScenePrim::Ring(centre, radius, line) => {
                 painter.circle_stroke(at(*centre), *radius, stroke(line));
             }
+            ScenePrim::Quads(quads) => {
+                let mut mesh = egui::Mesh::default();
+                mesh.vertices.reserve(quads.0.len() * 4);
+                mesh.indices.reserve(quads.0.len() * 6);
+                for quad in &quads.0 {
+                    let [x0, y0, x1, y1] = quad.rect;
+                    let base = u32::try_from(mesh.vertices.len()).unwrap_or(u32::MAX);
+                    let corners = [
+                        ([x0, y0], quad.left),
+                        ([x1, y0], quad.right),
+                        ([x1, y1], quad.right),
+                        ([x0, y1], quad.left),
+                    ];
+                    mesh.vertices.extend(corners.map(|(point, rgba)| Vertex {
+                        pos: at(point),
+                        uv: WHITE_UV,
+                        color: color(palette, Ink::Rgba(rgba)),
+                    }));
+                    let quad = [0, 1, 2, 0, 2, 3].map(|corner| base + corner);
+                    mesh.indices.extend_from_slice(&quad);
+                }
+                painter.add(Shape::mesh(mesh));
+            }
             ScenePrim::Mesh(mesh) => {
                 let vertices = mesh.vertices.iter().map(|(point, rgba)| Vertex {
                     pos: at(*point),

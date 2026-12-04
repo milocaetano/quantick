@@ -6,7 +6,7 @@
 //! mesh, whatever the book is doing.
 
 use quantick_appearance::color::PremultipliedRgba;
-use quantick_appearance::scene::{Align, Ink, Mesh, ScenePrim, TextRun};
+use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, TextRun};
 use quantick_appearance::{FontRole, Token};
 use quantick_orderflow::HeatmapProjection;
 use quantick_orderflow::config::painting::GAP_HOVER_PX;
@@ -59,8 +59,8 @@ pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Op
     let clip = layout.layer_clip(style.depth_layer, style.lane_depth_layer)?;
     let mut prims = vec![];
     let mesh = heat_mesh(frame, &style);
-    if !mesh.vertices.is_empty() {
-        prims.push(ScenePrim::Mesh(mesh));
+    if !mesh.0.is_empty() {
+        prims.push(ScenePrim::Quads(mesh));
     }
     if style.lane_depth_layer
         && let Some(caption) = quantick_orderflow::projection::depth_caption(
@@ -82,16 +82,15 @@ pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Op
 }
 
 /// One mesh of every cell's fill, its glow and the current book's preview.
-fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Mesh {
+fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
     let layout = frame.layout;
     let previews = quantick_orderflow::projection::forward_book_preview(
         &style.live_lane,
         frame.current_book_live,
     );
     let cells = &frame.projection.cells;
-    let mut mesh = Mesh::default();
-    mesh.vertices.reserve(cells.len().saturating_mul(8));
-    mesh.indices.reserve(cells.len().saturating_mul(12));
+    let mut mesh = Quads::default();
+    mesh.0.reserve(cells.len().saturating_mul(2));
     for cell in cells.iter() {
         let rect = layout.heat_cell_rect(cell, style.min_cell_height, frame.current_book_live);
         let in_lane = rect.is_positive();
@@ -103,7 +102,7 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Mesh {
             continue;
         };
         let fill = rgba(rgb, alpha);
-        let solid = |mesh: &mut Mesh, rect: FlowRect, color| {
+        let solid = |mesh: &mut Quads, rect: FlowRect, color| {
             mesh.gradient_rect(corners(rect), color, color);
         };
         if in_lane && style.edge_glow > 0.0 {

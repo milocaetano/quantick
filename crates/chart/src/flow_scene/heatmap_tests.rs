@@ -52,7 +52,7 @@ fn meshes(scene: &SceneLayer) -> usize {
     scene
         .prims
         .iter()
-        .filter(|prim| matches!(prim, ScenePrim::Mesh(_)))
+        .filter(|prim| matches!(prim, ScenePrim::Quads(_)))
         .count()
 }
 
@@ -142,7 +142,10 @@ fn paint_one_current_row(style: &OrderflowRenderStyle, live: bool) -> (bool, boo
         .expect("a pane draws a layer");
     let xs = |predicate: &dyn Fn(f32) -> bool| {
         scene.prims.iter().any(|prim| match prim {
-            ScenePrim::Mesh(mesh) => mesh.vertices.iter().any(|(at, _)| predicate(at[0])),
+            ScenePrim::Quads(quads) => quads
+                .0
+                .iter()
+                .any(|quad| predicate(quad.rect[0]) || predicate(quad.rect[2])),
             _ => false,
         })
     };
@@ -308,7 +311,7 @@ fn a_reduction_leaves_the_canvas_with_the_book_that_explains_it() {
             .prims
             .iter()
             .map(|prim| match prim {
-                ScenePrim::Mesh(mesh) => mesh.vertices.len(),
+                ScenePrim::Quads(quads) => quads.0.len(),
                 _ => 0,
             })
             .sum();

@@ -12,7 +12,7 @@
 
 use quantick_appearance::PremultipliedRgba;
 use quantick_appearance::color::{RgbaExt, TRANSPARENT};
-use quantick_appearance::scene::{Mesh, ScenePrim};
+use quantick_appearance::scene::{Quads, ScenePrim};
 use quantick_orderflow::LiquidityEvidence;
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette, finite_unit};
 use quantick_orderflow::projection::{EventBand, marker_band};
@@ -29,9 +29,8 @@ use crate::indicator_scene::SceneLayer;
 pub fn liquidity_events(frame: FlowFrame<'_>) -> SceneLayer {
     let pass = EventPass::new(frame);
     let event_count = frame.projection.liquidity_events.len();
-    let mut hole_mesh = Mesh::default();
-    hole_mesh.vertices.reserve(event_count.saturating_mul(4));
-    hole_mesh.indices.reserve(event_count.saturating_mul(6));
+    let mut hole_mesh = Quads::default();
+    hole_mesh.0.reserve(event_count);
     let mut fronts = Vec::with_capacity(event_count);
 
     pass.carve_event_holes(&mut hole_mesh, &mut fronts);
@@ -42,7 +41,7 @@ pub fn liquidity_events(frame: FlowFrame<'_>) -> SceneLayer {
     // A calm violet ghost fading rightward = "the offer was pulled here": the
     // wall's band ends, the fade marks the pull, and the dark canvas after it
     // shows the level stayed empty. Drawn under the cap lines.
-    let mut tail_mesh = Mesh::default();
+    let mut tail_mesh = Quads::default();
     for front in &fronts {
         front.add_tail(&pass.palette, &mut tail_mesh);
     }
@@ -51,7 +50,7 @@ pub fn liquidity_events(frame: FlowFrame<'_>) -> SceneLayer {
     // Fronts and caps as solid mesh quads: hundreds of stroked segments per
     // frame would pay stroke tessellation each; one mesh keeps the per-frame
     // cost flat during storms of reductions.
-    let mut front_mesh = Mesh::default();
+    let mut front_mesh = Quads::default();
     for front in fronts {
         front.add_front(&pass.palette, &mut front_mesh);
     }
@@ -59,9 +58,9 @@ pub fn liquidity_events(frame: FlowFrame<'_>) -> SceneLayer {
     layer(frame.layout.chart_rect, prims)
 }
 
-fn add_mesh(prims: &mut Vec<ScenePrim>, mesh: Mesh) {
-    if !mesh.vertices.is_empty() {
-        prims.push(ScenePrim::Mesh(mesh));
+fn add_mesh(prims: &mut Vec<ScenePrim>, mesh: Quads) {
+    if !mesh.0.is_empty() {
+        prims.push(ScenePrim::Quads(mesh));
     }
 }
 
@@ -89,7 +88,7 @@ impl<'a> EventPass<'a> {
 
     /// The hole every shown reduction leaves, plus the front each one will
     /// paint later, in projection order.
-    fn carve_event_holes(&self, hole_mesh: &mut Mesh, fronts: &mut Vec<EventFront>) {
+    fn carve_event_holes(&self, hole_mesh: &mut Quads, fronts: &mut Vec<EventFront>) {
         let layout = &self.frame.layout;
         let style = &self.style;
         let right_edge = layout.chart_rect.right;
@@ -169,7 +168,7 @@ impl<'a> EventPass<'a> {
     /// Carve a gap around each consumption bubble so a re-stacked wall does not
     /// slide through it: the eaten wall ends, the bubble marks the bite, and the
     /// fresh wall only resumes to the bubble's right.
-    fn carve_bubble_gaps(&self, hole_mesh: &mut Mesh) {
+    fn carve_bubble_gaps(&self, hole_mesh: &mut Quads) {
         let layout = &self.frame.layout;
         let bubbles = &self.style.bubbles;
         let dots = self.frame.projection.volume_dots;
@@ -208,7 +207,7 @@ impl<'a> EventPass<'a> {
         }
     }
 
-    fn solid(&self, mesh: &mut Mesh, rect: FlowRect, color: PremultipliedRgba) {
+    fn solid(&self, mesh: &mut Quads, rect: FlowRect, color: PremultipliedRgba) {
         mesh.gradient_rect(corners(rect), color, color);
     }
 }
@@ -226,7 +225,7 @@ struct EventFront {
 
 impl EventFront {
     /// The violet fade a depth-only pull leaves.
-    fn add_tail(&self, palette: &Palette<PremultipliedRgba>, mesh: &mut Mesh) {
+    fn add_tail(&self, palette: &Palette<PremultipliedRgba>, mesh: &mut Quads) {
         let Self {
             band,
             reduction,
@@ -250,7 +249,7 @@ impl EventFront {
 
     /// The front line itself: a solid quad spanning the band at its `x`,
     /// clipped to its pane.
-    fn add_front(self, palette: &Palette<PremultipliedRgba>, mesh: &mut Mesh) {
+    fn add_front(self, palette: &Palette<PremultipliedRgba>, mesh: &mut Quads) {
         let width = if self.full { 1.6 } else { 1.1 };
         let strength = if self.full {
             0.9

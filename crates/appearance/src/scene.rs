@@ -100,6 +100,34 @@ impl Mesh {
     }
 }
 
+/// A `[left, top, right, bottom]` box shaded across from `left` to `right`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Quad {
+    pub rect: [f32; 4],
+    pub left: PremultipliedRgba,
+    pub right: PremultipliedRgba,
+}
+
+/// Many shaded boxes the painter lays out as one mesh, four vertices each:
+/// the compact form of a frame's cells, so the painter writes the triangles
+/// once.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Quads(pub Vec<Quad>);
+
+impl Quads {
+    /// Add a box; nothing when it has no area.
+    pub fn gradient_rect(
+        &mut self,
+        rect @ [x0, y0, x1, y1]: [f32; 4],
+        left: PremultipliedRgba,
+        right: PremultipliedRgba,
+    ) {
+        if x0 < x1 && y0 < y1 {
+            self.0.push(Quad { rect, left, right });
+        }
+    }
+}
+
 /// One thing to paint.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ScenePrim {
@@ -117,6 +145,8 @@ pub enum ScenePrim {
     /// Centre and radius, outlined.
     Ring([f32; 2], f32, Stroke),
     Mesh(Mesh),
+    /// Shaded boxes laid out as one mesh.
+    Quads(Quads),
     /// A convex polygon, filled.
     Polygon(Vec<[f32; 2]>, Ink),
     /// A text run kept to one row of at most this many points, cut where it
