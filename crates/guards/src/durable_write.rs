@@ -78,6 +78,11 @@ pub const RAW_WRITES: &[RawWrite] = &[
         because: "renames by hand, skipping the sync and the write gate",
     },
     RawWrite {
+        name: "fs::hard_link",
+        identifiers: &["fs", "hard_link"],
+        because: "installs a file by hand, skipping the write gate",
+    },
+    RawWrite {
         name: "fs::copy",
         identifiers: &["fs", "copy"],
         because: "writes the destination in place",
@@ -227,14 +232,15 @@ pub fn check(root: &Path) -> Vec<Finding> {
     findings
 }
 
-/// The same scan for one file, for the edit-time hook. Stale entries are the
-/// whole-repo run's to report: editing one file says nothing about another
-/// file's exception.
+/// The same scan for one file, for the edit-time hook. Allowlist problems are
+/// the whole-repo run's to report, as in [`headless::check_file`]: editing one
+/// file says nothing about another file's exception.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     if !in_scope(relative) {
         return Vec::new();
     }
     let (allowed, mut findings) = allowlist(root);
+    findings.retain(|f| f.remedy != REMEDY_STALE);
     let Ok(source) = fs::read_to_string(root.join(relative)) else {
         findings.push(Finding::new(
             format!("{relative}: could not be read"),
@@ -303,7 +309,8 @@ fn c(p: &Path) { let _ = std::fs::File::create_new(p); }
 fn d(p: &Path) { let _ = std::fs::OpenOptions::new().append(true).open(p); }
 fn e(p: &Path) { let _ = File::options().write(true).open(p); }
 fn f(a: &Path, b: &Path) { std::fs::rename(a, b).ok(); }
-fn g(a: &Path, b: &Path) { std::fs::copy(a, b).ok(); }
+fn g(a: &Path, b: &Path) { std::fs::hard_link(a, b).ok(); }
+fn h(a: &Path, b: &Path) { std::fs::copy(a, b).ok(); }
 ";
         let root = workspace("crates/paper/src/lib.rs", source, "");
         let found = check(root.path());

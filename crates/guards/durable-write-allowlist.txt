@@ -15,12 +15,13 @@
 
 # The helper itself.
 crates/workspace/src/durable_file.rs File::create `write_synced` is the one create-write-sync every durable write goes through.
-crates/workspace/src/durable_file.rs fs::rename `replace` renames its synced temp sibling over the file; this is the rename every other writer borrows.
+crates/workspace/src/durable_file.rs fs::rename `replace` renames its synced temp sibling over the file: the rename every writer that calls the helper goes through.
 
-# Exclusive staging that already syncs before its rename (left outside the helper on purpose).
+# Exclusive staging, synced before it is installed (left outside the helper on purpose).
 crates/stores/src/appearance.rs OpenOptions `create_new` staging after the session write gate, synced before the rename: it never truncates a staging file another writer owns, which `replace`'s shared `.tmp` sibling would.
 crates/stores/src/appearance.rs fs::rename installs the synced exclusive staging file above over the theme.
-crates/stores/src/script_library/create_source.rs File::create_new reserves a new script's name exclusively, so two creates of one name cannot both win; the file is synced before it is renamed into place.
+crates/stores/src/script_library/create_source.rs File::create_new reserves a new script's name exclusively, so two creates of one name cannot both win; the staging file is synced before the hard link publishes it.
+crates/stores/src/script_library/create_source.rs fs::hard_link publishes the synced exclusive staging file under the new script's name; a link fails rather than replacing a script that appeared meanwhile, which a rename would overwrite.
 crates/stores/src/script_library/persistence.rs OpenOptions `write_source` writes the exclusive `.pine.saving` staging file (create_new, synced) or a new script; never follows a link or truncates a concurrent writer's temp.
 crates/stores/src/script_library/persistence.rs fs::rename installs the synced `.pine.saving` staging file over the script, leaving the old source on failure.
 
@@ -35,12 +36,11 @@ crates/paper/src/account/venues.rs OpenOptions appends one broker fill to the br
 crates/paper/src/report/session_edit.rs OpenOptions appends one comment line to a session file, starting it on a line of its own so a torn row cannot swallow it.
 
 # Markers and one-time rescues that signal by existing.
-crates/paper/src/home.rs fs::write the consolidation marker: its existence is the signal, and a torn or failed write only re-runs the idempotent rescue next launch.
-crates/stores/src/home.rs fs::write the consolidation marker: its existence is the signal, and a torn or failed write only re-runs the idempotent rescue next launch.
-crates/stores/src/home.rs fs::copy the one-time rescue copies a legacy store only into an absent destination and leaves the original in the launch directory, so a torn copy loses none of the trader's bytes.
+crates/paper/src/home.rs fs::write the consolidation marker: its existence is the signal and its text is never read, so a torn write still marks the home, and a failed one only re-runs the idempotent rescue next launch.
+crates/stores/src/home.rs fs::write the consolidation marker: its existence is the signal and its text is never read, so a torn write still marks the home, and a failed one only re-runs the idempotent rescue next launch.
 
 # Exports the trader asked for.
-crates/app/src/paper_account/export.rs fs::write the timestamped CSV export: a new file per press, never a store the app reads back, so there is no previous document to lose.
+crates/app/src/paper_account/export.rs fs::write the timestamped CSV export: a file named for the second the trader pressed Export, never a store the app reads back; a second press in the same second rewrites that same export.
 
 # Test support.
 crates/stores/src/scratch.rs fs::write test-only helper; every crate's tests mount this one file with `#[path]` to write fixtures into a scratch directory.
