@@ -19,9 +19,28 @@ pub const FOOTPRINT_FILE: &str = "config/footprint.toml";
 /// Where the in-app edits persist. Separate from `config/footprint.toml`, a
 /// hand-written preset the app must never rewrite.
 pub const SETTINGS_FILE: &str = "footprint-settings.toml";
-/// Bumped on breaking layout changes; unknown versions are ignored. v2 moved the
-/// knobs under a `[config]` table, the shape presets share.
+/// Bumped on breaking layout changes; a newer version is left alone, an older
+/// one migrated. v2 moved the knobs under a `[config]` table, the shape presets
+/// share.
 const SETTINGS_VERSION: u32 = 2;
+const SETTINGS_FORMAT: versioned_store::Format = versioned_store::Format {
+    current: SETTINGS_VERSION,
+    oldest: 1,
+    migrate: migrate_settings,
+};
+
+/// v1 → v2: every knob moves from the top level into `[config]`, under the
+/// same name; a knob v1 did not write keeps its default by absence.
+fn migrate_settings(from: u32, raw: &mut toml::Table) -> Result<(), String> {
+    if from != 1 {
+        return Err(format!("no step migrates format version {from}"));
+    }
+    let version = raw.remove("version");
+    let knobs = std::mem::take(raw);
+    raw.extend(version.map(|version| ("version".to_owned(), version)));
+    raw.insert("config".to_owned(), toml::Value::Table(knobs));
+    Ok(())
+}
 
 pub use quantick_chart::footprint_style::{
     CANDLE_LANE_PX, COMPACT_FROM_PX_RANGE, CandleTreatment, DETAIL_SCALE_RANGE,
@@ -100,15 +119,13 @@ struct SettingsFile {
 /// Parse a footprint-settings file, reporting why it is not one. The gate a
 /// bundle section goes through.
 pub fn validate_settings(text: &str) -> Result<(), String> {
-    let file: SettingsFile = toml::from_str(text).map_err(|error| error.to_string())?;
-    if file.version == SETTINGS_VERSION {
-        Ok(())
-    } else {
-        Err(format!(
-            "footprint-settings format version {} (this build reads {SETTINGS_VERSION})",
-            file.version
-        ))
-    }
+    parse_settings(text)
+        .map(|_| ())
+        .map_err(|unusable| format!("footprint settings: {unusable}"))
+}
+
+fn parse_settings(text: &str) -> Result<SettingsFile, versioned_store::Unusable> {
+    versioned_store::parse_versioned(text, &SETTINGS_FORMAT)
 }
 
 /// Resolve the config for this run: the preset file, then the user's in-app edits
@@ -117,10 +134,7 @@ pub fn validate_settings(text: &str) -> Result<(), String> {
 /// `preset` is the launch-time preset file; the window resolves it, since only the
 /// window reads the environment.
 pub fn load(settings: &Path, preset: &Path) -> FootprintConfig {
-    let parse = |text: &str| {
-        versioned_store::parse_versioned(text, SETTINGS_VERSION, |file: &SettingsFile| file.version)
-    };
-    match versioned_store::open(settings, "Footprint settings", parse).loaded() {
+    match versioned_store::open(settings, "Footprint settings", parse_settings).loaded() {
         Some(file) => resolve(file.config),
         None => load_preset(preset),
     }

@@ -215,9 +215,7 @@ pub fn render(file: &AssetBubblesFile) -> Result<String, String> {
 #[must_use]
 pub fn load(path: &Path) -> (AssetBubblesFile, Option<String>) {
     let parse = |text: &str| {
-        versioned_store::parse_versioned(text, FORMAT_VERSION, |file: &AssetBubblesFile| {
-            file.version
-        })
+        versioned_store::parse_versioned(text, &versioned_store::Format::only(FORMAT_VERSION))
     };
     match versioned_store::open(path, "Bubble asset settings", parse) {
         Opened::Loaded(file) => (sanitized(file), None),

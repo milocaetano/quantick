@@ -1,0 +1,40 @@
+version = 1
+save_on_exit = true
+active_tab = 0
+
+[[tabs]]
+feed = "binance"
+symbol = "WINQ26"
+layout = "time+flow"
+flow_bars = "imbalance:5000"
+
+[chrome]
+timezone_minutes = -180
+dock_visible = false
+rail_visible = true
+rail_dock = "left"
+perf_readings = true
+favorite_tools = [
+    "fixed-range-profile",
+    "measure",
+    "horizontal-line",
+]
+progressive_history = true
+
+[[saved]]
+name = "scalp"
+active_tab = 0
+
+[[saved.tabs]]
+feed = "binance"
+symbol = "WINQ26"
+layout = "flow"
+flow_bars = "tick:50"
+
+[saved.chrome]
+timezone_minutes = -180
+dock_visible = true
+rail_visible = true
+rail_dock = "left"
+perf_readings = false
+favorite_tools = ["measure"]

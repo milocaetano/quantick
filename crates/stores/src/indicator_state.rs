@@ -106,11 +106,11 @@ pub fn validate(text: &str) -> Result<(), String> {
 #[must_use]
 pub fn load(path: &std::path::Path) -> Vec<SavedIndicator> {
     let parse = |text: &str| {
-        versioned_store::parse_versioned(text, FORMAT_VERSION, |file: &StateFile| file.version)
+        versioned_store::parse_versioned(text, &versioned_store::Format::only(FORMAT_VERSION))
     };
     versioned_store::open(path, "Indicator state", parse)
         .loaded()
-        .map(|file| file.indicators)
+        .map(|file: StateFile| file.indicators)
         .unwrap_or_default()
 }
 

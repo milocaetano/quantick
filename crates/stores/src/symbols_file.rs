@@ -101,7 +101,7 @@ pub fn validate(text: &str) -> Result<(), String> {
 #[must_use]
 pub fn load(path: &std::path::Path) -> AddedSymbols {
     let parse = |text: &str| {
-        versioned_store::parse_versioned(text, FORMAT_VERSION, |added: &AddedSymbols| added.version)
+        versioned_store::parse_versioned(text, &versioned_store::Format::only(FORMAT_VERSION))
     };
     versioned_store::open(path, "Added symbols", parse)
         .loaded()

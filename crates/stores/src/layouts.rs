@@ -1,6 +1,6 @@
 //! Layout document validation and guarded disk persistence.
 use quantick_workspace::layout_commit::LayoutSave;
-use quantick_workspace::layout_document::{LayoutBook, parse};
+use quantick_workspace::layout_document::{FORMAT_VERSION, LayoutBook, ParseError, parse};
 use std::path::Path;
 
 use crate::versioned_store::{self, Opened, Unusable};
@@ -31,7 +31,12 @@ pub enum Loaded {
 
 #[must_use]
 pub fn load(path: &Path) -> Loaded {
-    let parse = |text: &str| parse(text).map_err(|error| Unusable::Unreadable(error.to_string()));
+    let parse = |text: &str| {
+        parse(text).map_err(|error| match error {
+            ParseError::Version(found) => Unusable::of_version(found, FORMAT_VERSION),
+            error => Unusable::Unreadable(error.to_string()),
+        })
+    };
     match versioned_store::open(path, "Layouts", parse) {
         Opened::Loaded(book) => Loaded::Book(book),
         Opened::Missing => Loaded::Missing,

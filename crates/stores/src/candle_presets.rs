@@ -129,9 +129,10 @@ impl CandlePresetStore {
     #[must_use]
     pub fn load(path: &Path) -> Self {
         let parse = |text: &str| {
-            versioned_store::parse_versioned(text, FORMAT_VERSION, |file: &PresetsFile| {
-                file.version
-            })
+            versioned_store::parse_versioned::<PresetsFile>(
+                text,
+                &versioned_store::Format::only(FORMAT_VERSION),
+            )
         };
         match versioned_store::open(path, "Candle presets", parse).loaded() {
             Some(file) => {

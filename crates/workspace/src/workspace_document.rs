@@ -2,8 +2,10 @@
 use crate::arrangement_document::{SavedChrome, SavedTab};
 use serde::{Deserialize, Serialize};
 
-/// Bumped on breaking format changes; readers refuse unknown versions.
-pub const FORMAT_VERSION: u32 = 1;
+/// Bumped on breaking format changes; the persistence adapter migrates an
+/// older version and refuses a newer one. v2 holds starred tools only at the
+/// top level, never inside a `[chrome]` table.
+pub const FORMAT_VERSION: u32 = 2;
 
 /// The workspace as a whole: what the app opens on.
 ///
@@ -353,7 +355,7 @@ mod tests {
             chrome: None,
         });
         let literal = concat!(
-            "version = 1\n",
+            "version = 2\n",
             "save_on_exit = false\n",
             "auto_save = false\n",
             "window = [\n    1200.0,\n    800.0,\n]\n",
@@ -386,7 +388,7 @@ mod tests {
             toml::from_str::<Workspace>(&toml::to_string(&original).unwrap()).unwrap(),
             original
         );
-        let old: Workspace = toml::from_str("version = 1\n").unwrap();
+        let old: Workspace = toml::from_str("version = 2\n").unwrap();
         assert_eq!(old, Workspace::default());
         assert!(!old.save_on_exit);
         assert_eq!(old.replay_day_before, None);
