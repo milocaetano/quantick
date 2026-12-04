@@ -7,7 +7,7 @@ mod access;
 mod input;
 mod response;
 mod view;
-pub(crate) use access::{DrawingAccess, DrawingReadAccess};
+pub(crate) use access::{ChromeFacts, DrawingAccess, DrawingReadAccess};
 #[cfg(test)]
 pub(super) use input::DUPLICATE_OFFSET_BARS;
 pub(crate) use response::resolve_drawing_response;

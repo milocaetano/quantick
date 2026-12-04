@@ -54,18 +54,18 @@ fn draw_inner(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
     // happened: the object it made is the selected one.
     if chrome.pending_text_edit {
         let edit = env.selected.as_ref().map(|selected| super::DrawingEdit {
-            tab: env.tab,
-            side: env.side,
+            tab: env.facts.tab,
+            side: env.facts.side,
             index: selected.index,
             before: selected.drawing.clone(),
         });
         ask.merge(chrome.emit(super::Intent::BeginPendingInline(edit)));
     }
     ask.merge(chrome.emit(super::Intent::ObserveInline {
-        tab: env.tab,
-        side: env.side,
+        tab: env.facts.tab,
+        side: env.facts.side,
         selected: env.selected_index(),
-        visible: env.chart_area.is_some() && env.selected_bbox.is_some(),
+        visible: env.facts.chart_area.is_some() && env.selected_bbox.is_some(),
         editable: env.selected.as_ref().is_some_and(|selected| {
             !selected.drawing.locked
                 && selected
@@ -79,7 +79,7 @@ fn draw_inner(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
         return ask;
     }
     let (Some(chart), Some(bbox), Some(selected)) =
-        (env.chart_area, env.selected_bbox, env.selected.as_ref())
+        (env.facts.chart_area, env.selected_bbox, env.selected.as_ref())
     else {
         return ask;
     };
@@ -104,8 +104,8 @@ fn draw_inner(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
         ask.merge(chrome.emit(super::Intent::EndInline));
         return ask;
     }
-    env.note_display.observe(payload, env.text_spacing);
-    let format = payload.format_at(env.text_spacing);
+    env.store.note_display().observe(payload, env.facts.text_spacing);
+    let format = payload.format_at(env.facts.text_spacing);
     let legacy = payload.appearance == quantick_drawings::text::TextAppearance::default();
     let color = crate::drawings::to_color32(if legacy {
         palette.resolved.legible_drawing(drawing.style.color)
@@ -119,7 +119,7 @@ fn draw_inner(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
         payload.appearance,
     );
     let bounds =
-        crate::drawings::egui_rect(payload.bounds_at(anchor, &crate::drawings::text::TextFonts(ctx), env.text_spacing));
+        crate::drawings::egui_rect(payload.bounds_at(anchor, &crate::drawings::text::TextFonts(ctx), env.facts.text_spacing));
     let pad = payload.appearance.padding();
     let background = if legacy {
         crate::drawings::text_backing(&palette, color, palette.chrome()).unwrap_or(palette.chrome())

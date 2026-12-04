@@ -79,7 +79,7 @@ fn target_placement(
     ctx: &egui::Context,
     env: &DrawingEnv<'_>,
 ) -> Option<PanelPlacement> {
-    let chart = crate::bands::drawing_area(env.chart_area?, env.candles_right);
+    let chart = crate::bands::drawing_area(env.facts.chart_area?, env.facts.candles_right);
     let bbox = env.selected_bbox?;
     Some(placement(chart, bbox, inspector.size(ctx)))
 }
@@ -138,7 +138,7 @@ pub(crate) fn draw_floating(
     let index = selected.index;
     chrome.emit(Intent::InspectorPrepare {
         index,
-        width: env.chart_area.map(|chart| chart.width()),
+        width: env.facts.chart_area.map(|chart| chart.width()),
     });
     let Some(selection_changed) = chrome.state().inspector.prepared else {
         return ask;
@@ -166,7 +166,7 @@ pub(crate) fn draw_floating(
     let inspector_size = chrome.view.inspector.size(ctx);
     let draw_at = chrome.state().inspector.pos.map(|[x, y]| {
         let position = egui::pos2(x, y);
-        env.chart_area.map_or(position, |chart| {
+        env.facts.chart_area.map_or(position, |chart| {
             clamp_into_chart(position, inspector_size, chart)
         })
     });
@@ -185,7 +185,7 @@ pub(crate) fn draw_floating(
     // that was out of reach here was the Fib's own "extend", the one that
     // decides whether its targets project forward at all.
     let max_height = (ctx.screen_rect().height()
-        - env.chart_area.map_or(0.0, |chart| chart.top())
+        - env.facts.chart_area.map_or(0.0, |chart| chart.top())
         - 2.0 * INSPECTOR_OBJECT_GAP_PX)
         .max(INSPECTOR_FALLBACK_HEIGHT_PX);
     let mut window = egui::Window::new(edited.tool.settings_title())

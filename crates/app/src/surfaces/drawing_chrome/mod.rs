@@ -34,7 +34,8 @@ use eframe::egui;
 use quantick_ui_model::drawing_chrome::Intent;
 
 use crate::bands::BandLabel;
-use crate::drawings::{Drawing, PresetContext, PresetHost};
+use crate::app::drawing_controller::ChromeFacts;
+use crate::drawings::{Drawing, Drawings, PresetContext, PresetHost};
 use crate::pane::PaneSide;
 use crate::toolrail::{Tool, ToolboxDock};
 
@@ -132,48 +133,25 @@ pub(crate) struct ManagerRow {
 /// one subsystem's slice, and eleven more fields on the shared env would move
 /// the loose-field problem out one level instead of solving it.
 pub(crate) struct DrawingEnv<'a> {
+    /// The drawing pane's facts, lent by value: a new one edits only
+    /// `drawing_controller/access.rs`.
+    pub facts: ChromeFacts,
+    /// The store of the pane the chrome speaks for, read-only.
+    pub store: &'a Drawings,
     pub linked_alerts: usize,
-    pub pane_id: u64,
-    pub text_spacing: quantick_drawings::TextSpacing,
-    pub note_display: &'a quantick_drawings::NoteDisplay,
     /// The selected object on the pane the chrome speaks for, if any.
     pub selected: Option<SelectedDrawing<'a>>,
-    /// Whether the store shows the selection in all windows: its word.
-    pub selected_all_windows: bool,
-    /// That pane's chart rectangle, or `None` before it has been laid out.
-    pub chart_area: Option<egui::Rect>,
     /// Selected indicator band's body, excluding its header. Parked chrome
     /// keeps its existing pane-relative placement instead.
     pub automatic_bar_area: Option<egui::Rect>,
-    /// The *focused* pane's rectangle, which is not always the one above: a
-    /// shared mark can be selected from the chart it is mirrored on. The
-    /// object manager opens beside the toolbox button that opened it, and that
-    /// button is on the focused pane.
-    pub focused_chart_area: Option<egui::Rect>,
-    /// Where the live lane begins. Every popup keeps clear of it: that strip
-    /// is where the price the trader is reading is being formed.
-    pub candles_right: Option<f32>,
-    /// Measured footprint of the stacked flow and indicator legends.
-    pub legends: Option<egui::Rect>,
-    /// The visible price range, which is what makes a coordinate drag move at
-    /// the same speed on a two-dollar symbol and a hundred-thousand one.
-    pub auto_range: Option<(f64, f64)>,
     /// Where the selected object is painted, in screen points, already
     /// expanded by the anchor radius and through the tool's own
     /// `painted_bounds`. Projected by the host, which owns the viewport and
     /// the price scale, and only when something is selected.
     pub selected_bbox: Option<egui::Rect>,
-    /// What the pane's Pointer gesture picked for the press in flight:
-    /// `Some(None)` is empty canvas, `None` a press the chart never saw.
-    pub press_pick: Option<Option<usize>>,
     /// Which band the selected object is on, for the inspector's title. `None`
     /// on the price band, where a suffix on every object would be noise.
     pub selected_band: Option<String>,
-    /// The **stable id** of the tab on screen, and the pane the chrome speaks
-    /// for. An inline edit outlives a tab switch and must not write into
-    /// whatever now sits at its index.
-    pub tab: u64,
-    pub side: PaneSide,
     /// The rail's armed tool, which may take the context bar off the canvas
     /// ([`Tool::clears_context_bar`]).
     pub armed_tool: Tool,
@@ -194,6 +172,12 @@ impl DrawingEnv<'_> {
     /// The selection's index, when there is one.
     fn selected_index(&self) -> Option<usize> {
         self.selected.as_ref().map(|selected| selected.index)
+    }
+    /// Whether the store shows the selection in all windows: its word.
+    fn selected_all_windows(&self) -> bool {
+        self.store
+            .selected()
+            .is_some_and(|index| self.store.in_all_windows(index))
     }
 }
 
@@ -491,15 +475,15 @@ impl Chrome<'_> {
         env: &DrawingEnv<'_>,
         current_owner: Option<QuickRangeOwner>,
     ) -> DrawingChromeAsk {
-        self.quick_range().reconcile_tab(env.tab);
+        self.quick_range().reconcile_tab(env.facts.tab);
         if self.quick_range().owner().is_some() {
             self.quick_range().reconcile(current_owner);
         }
         self.quick_range().note_selection(
-            env.pane_id,
+            env.facts.pane_id,
             env.selected.as_ref().map(|selected| selected.drawing.id.0),
         );
-        let mut ask = match self.quick_range().reconcile_tab(env.tab) {
+        let mut ask = match self.quick_range().reconcile_tab(env.facts.tab) {
             Some(true) => quick_range::draw(&mut self.quick_range(), ctx, env),
             // A temporary ruler is already the active chart selection. Its
             // own action arrives on release; unrelated object chrome stands
@@ -516,7 +500,7 @@ impl Chrome<'_> {
         ask.merge(self.emit(Intent::Ask(inspector)));
         let manager = manager::draw(self, ctx, env);
         ask.merge(self.emit(Intent::Ask(manager)));
-        ask.merge(self.emit(Intent::TakeMenu(env.pane_id)));
+        ask.merge(self.emit(Intent::TakeMenu(env.facts.pane_id)));
         ask
     }
 
@@ -625,8 +609,8 @@ fn apply_actions(
         quantick_ui_model::drawing_chrome::ActionInput {
             actions,
             index,
-            tab: env.tab,
-            side: env.side,
+            tab: env.facts.tab,
+            side: env.facts.side,
             before,
             gesture_settled: ctx.input(|input| !input.pointer.any_down())
                 && ctx.memory(|memory| memory.focused().is_none()),

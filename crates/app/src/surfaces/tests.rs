@@ -167,33 +167,9 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
     let presets = quantick_drawings::presets::PresetStore::load_from(std::path::Path::new(
         "missing-borrowed-probe-presets.toml",
     ));
-    let drawings = DrawingEnv {
-        linked_alerts: 0,
-        pane_id: 42,
-        text_spacing: quantick_drawings::TextSpacing::horizontal(10.0),
-        note_display: &Default::default(),
-        selected: None,
-        selected_all_windows: false,
-        chart_area: None,
-        automatic_bar_area: None,
-        focused_chart_area: None,
-        candles_right: None,
-        legends: None,
-        auto_range: None,
-        selected_bbox: None,
-        press_pick: None,
-        selected_band: None,
-        tab: 0,
-        side: crate::pane::PaneSide::Flow,
-        armed_tool: crate::toolrail::Tool::Pointer,
-        toolbox_dock: Default::default(),
-        authored_objects: 0,
-        manager_rows: &[],
-        presets: crate::drawings::PresetContext::new(
-            &presets,
-            quantick_appearance::ChartSurface::Flow.into(),
-        ),
-    };
+    let store = crate::drawings::Drawings::default();
+    let mut drawings = DrawingEnv::fixture(&store, &presets);
+    drawings.facts.pane_id = 42;
     let mut wrong = BorrowedSurfaceEnv::Drawings(&drawings);
     for env in [None, Some(&mut wrong)] {
         // Seed stale observations independently before each absent/wrong facet.
@@ -230,7 +206,7 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
     let BorrowedSurfaceEnv::Drawings(env) = &wrong else {
         unreachable!()
     };
-    assert_eq!(env.pane_id, 42);
+    assert_eq!(env.facts.pane_id, 42);
     // Borrowed-only rows do not intercept ordinary/default views, even when
     // the pass carries a facet they do not support.
     for has_env in [false, true] {
