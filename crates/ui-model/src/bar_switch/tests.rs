@@ -40,6 +40,7 @@ fn migration_preserves_state_and_effects() {
         ("2000t", "tick:2000"),
         ("1d", "time:1d"),
         ("50R", "renko:50"),
+        ("1mo", "time:1mo"),
     ] {
         let mut state = open(query);
         assert_eq!(
@@ -97,25 +98,33 @@ fn enter_takes_the_first_reading_and_the_arrow_the_next() {
     }
 }
 #[test]
-fn query_limits_aliases_and_empty_candidates_use_engine_rules() {
+fn a_letter_after_the_number_lists_the_kind_that_declares_it() {
     let mut state = open("123456789T");
-    for query in [
-        "123456789TR",
-        "123456789R5",
-        "123456789Rr",
-        "1mo",
-        "2d",
-        "1w",
-        "0",
-        "",
+    for (text, query, listed) in [
+        ("50R", "50R", &[("renko:50", "50 Ticks (Renko)")][..]),
+        ("123456789TR", "123456789R", &[("renko:123456789", "123456789 Ticks (Renko)")]),
+        ("123456789R5", "123456789R", &[("renko:123456789", "123456789 Ticks (Renko)")]),
+        ("123456789Rr", "123456789r", &[("renko:123456789", "123456789 Ticks (Renko)")]),
+        ("1m", "1m", &[("time:1m", "1 Minute")]),
+        ("1mo", "1mo", &[("time:1mo", "1 Month")]),
+        ("2d", "2d", &[("time:2d", "2 Days"), ("dollar:2", "2 Dollars")]),
+        ("1w", "1w", &[("time:1w", "1 Week")]),
+        ("0", "0", &[]),
+        ("", "", &[]),
     ] {
-        edit(&mut state, query, false, false);
+        edit(&mut state, text, false, false);
         let current = state.open().unwrap();
-        assert_eq!(current.query, quick_query_text(query));
-        assert_eq!(
-            current.candidates,
-            BUILTIN_BARS.quick_matches(&current.query)
-        );
+        assert_eq!(current.query, query, "{text:?}");
+        let candidates: Vec<_> = current
+            .candidates
+            .iter()
+            .map(|bar| (bar.to_config_string(), bar.quick_label()))
+            .collect();
+        let expected: Vec<_> = listed
+            .iter()
+            .map(|(config, label)| ((*config).to_owned(), (*label).to_owned()))
+            .collect();
+        assert_eq!(candidates, expected, "{text:?}");
     }
     assert_eq!(finish(&mut state, true, false), None);
     assert!(state.open().is_none());
