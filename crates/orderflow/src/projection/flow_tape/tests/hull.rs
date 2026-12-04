@@ -18,18 +18,8 @@ fn at_scale(trades: &[Trade], width: f32, height: f32, prices: PriceWindow) -> F
         trades.len(),
         trades.len(),
         FlowTapeView {
-            first_slot: 0,
-            end_slot: 1,
-            clip_left: Decimal::ZERO,
-            clip_right: Decimal::ONE,
-            width_px: width,
-            height_px: height,
-            prices,
-            reference: FlowReference::VisibleRegions,
             radius_limit: 7.0,
-            merge_support_radius: 6.0,
-            region: Default::default(),
-            exclude_opening: false,
+            ..FlowTapeView::window(0..1, prices, width, height)
         },
     )
 }

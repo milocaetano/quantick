@@ -53,18 +53,15 @@ fn projected_reference(
         trades.len(),
         trades.len(),
         FlowTapeView {
-            first_slot: 0,
-            end_slot: slots,
-            clip_left: Decimal::ZERO,
-            clip_right: Decimal::from(slots),
-            width_px: width,
-            height_px: height,
-            prices: PriceWindow::new(90.into(), 130.into()).unwrap(),
             reference,
             radius_limit: 7.0,
             merge_support_radius: 12.0,
-            region: Default::default(),
-            exclude_opening: false,
+            ..FlowTapeView::window(
+                0..slots,
+                PriceWindow::new(90.into(), 130.into()).unwrap(),
+                width,
+                height,
+            )
         },
     )
 }

@@ -21,18 +21,16 @@ fn peak_view(
     px_per_price: f32,
 ) -> FlowTapeView {
     FlowTapeView {
-        first_slot: 0,
-        end_slot: candles,
         clip_left: clip.0.into(),
         clip_right: clip.1.into(),
-        width_px: 10.0 * candles as f32,
-        height_px: px_per_price * (prices.1 - prices.0) as f32,
-        prices: PriceWindow::new(prices.0.into(), prices.1.into()).unwrap(),
-        reference: FlowReference::VisibleRegions,
         radius_limit: 32.0,
-        merge_support_radius: 6.0,
         region,
-        exclude_opening: false,
+        ..FlowTapeView::window(
+            0..candles,
+            PriceWindow::new(prices.0.into(), prices.1.into()).unwrap(),
+            10.0 * candles as f32,
+            px_per_price * (prices.1 - prices.0) as f32,
+        )
     }
 }
 
@@ -773,18 +771,15 @@ fn a_recorded_win_session_matches_the_prototype() {
             trades.len(),
             trades.len(),
             FlowTapeView {
-                first_slot: 0,
-                end_slot: 60,
-                clip_left: 0.into(),
-                clip_right: 60.into(),
-                width_px: 60.0 * px_per_candle,
-                height_px: HEIGHT_PX,
-                prices: PriceWindow::new(low, high).unwrap(),
                 reference: FlowReference::VisibleRegionsAtLeast(Decimal::ONE),
                 radius_limit: 18.0,
-                merge_support_radius: 6.0,
                 region: FlowRegionSpan::Peaks(candles),
-                exclude_opening: false,
+                ..FlowTapeView::window(
+                    0..60,
+                    PriceWindow::new(low, high).unwrap(),
+                    60.0 * px_per_candle,
+                    HEIGHT_PX,
+                )
             },
         );
         let elapsed = started.elapsed();

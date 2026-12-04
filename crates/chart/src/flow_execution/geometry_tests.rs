@@ -25,20 +25,12 @@ fn dot() -> FlowTapeDot {
         1,
         1,
         1,
-        FlowTapeView {
-            first_slot: 2,
-            end_slot: 3,
-            clip_left: 2.into(),
-            clip_right: 3.into(),
-            width_px: 100.0,
-            height_px: 200.0,
-            prices: PriceWindow::new(90.into(), 110.into()).unwrap(),
-            reference: FlowReference::VisibleRegions,
-            radius_limit: 12.0,
-            merge_support_radius: 6.0,
-            region: Default::default(),
-            exclude_opening: false,
-        },
+        FlowTapeView::window(
+            2..3,
+            PriceWindow::new(90.into(), 110.into()).unwrap(),
+            100.0,
+            200.0,
+        ),
     );
     frame.dots.into_iter().next().unwrap()
 }
@@ -131,17 +123,12 @@ fn rect_move_and_resize_change_the_key_while_invalid_price_ranges_are_rejected()
 
 fn viewport_style() -> quantick_orderflow::TickBubbleStyle {
     quantick_orderflow::TickBubbleStyle {
-        zoom_regions: false,
-        peak_spheres: None,
-        reference_quantity: 900.0,
         reference_mode: quantick_orderflow::TickReferenceMode::VisibleMax,
         viewport_scale: Some(quantick_orderflow::ViewportBubbleScale {
             x_units_per_pixel: 1.0 / 22.0,
             price_units_per_pixel: 1.0,
         }),
-        max_radius: 32.0,
-        label_min_radius: 8.0,
-        opacity: 0.9,
+        ..quantick_orderflow::TickBubbleStyle::fixed(900.0)
     }
 }
 
@@ -169,18 +156,14 @@ fn viewport_source() -> FlowTapeFrame {
         3,
         3,
         FlowTapeView {
-            first_slot: 0,
-            end_slot: 3,
-            clip_left: 0.into(),
-            clip_right: 3.into(),
-            width_px: 300.0,
-            height_px: 200.0,
-            prices: PriceWindow::new(90.into(), 110.into()).unwrap(),
             reference: FlowReference::VisibleRegionsAtLeast(900.into()),
             radius_limit: 32.0,
-            merge_support_radius: 6.0,
-            region: Default::default(),
-            exclude_opening: false,
+            ..FlowTapeView::window(
+                0..3,
+                PriceWindow::new(90.into(), 110.into()).unwrap(),
+                300.0,
+                200.0,
+            )
         },
     )
 }
@@ -483,18 +466,14 @@ fn a_sub_cent_btc_region_drawn_at_the_current_camera_never_reads_zero() {
         1,
         3,
         FlowTapeView {
-            first_slot: 0,
-            end_slot: 3,
-            clip_left: 0.into(),
-            clip_right: 3.into(),
-            width_px: 300.0,
-            height_px: 200.0,
-            prices: PriceWindow::new(90.into(), 110.into()).unwrap(),
             reference: FlowReference::VisibleRegionsAtLeast(900.into()),
             radius_limit: 32.0,
-            merge_support_radius: 6.0,
-            region: Default::default(),
-            exclude_opening: false,
+            ..FlowTapeView::window(
+                0..3,
+                PriceWindow::new(90.into(), 110.into()).unwrap(),
+                300.0,
+                200.0,
+            )
         },
     );
     let original = source.clone();

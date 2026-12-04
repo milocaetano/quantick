@@ -90,18 +90,14 @@ fn recorded_flow_cold_enable_and_layout_costs() {
     let low = trades.iter().map(|trade| trade.price).min().unwrap() - Decimal::from(5);
     let high = trades.iter().map(|trade| trade.price).max().unwrap() + Decimal::from(5);
     let view = FlowTapeView {
-        first_slot: 0,
-        end_slot: PRINTS / TICKS,
-        clip_left: Decimal::ZERO,
-        clip_right: Decimal::from(PRINTS / TICKS),
-        width_px: 1200.0,
-        height_px: 700.0,
-        prices: PriceWindow::new(low, high).unwrap(),
-        reference: FlowReference::VisibleRegions,
         radius_limit: 7.0,
-        merge_support_radius: 6.0,
-        region: Default::default(),
         exclude_opening: true,
+        ..FlowTapeView::window(
+            0..PRINTS / TICKS,
+            PriceWindow::new(low, high).unwrap(),
+            1200.0,
+            700.0,
+        )
     };
     let request = FlowRequest {
         epoch: 1,

@@ -34,18 +34,15 @@ fn project(
         trades.len(),
         trades.len(),
         FlowTapeView {
-            first_slot: 0,
-            end_slot: candles,
             clip_left: clip.0.into(),
             clip_right: clip.1.into(),
-            width_px: px_per_candle * candles as f32,
-            height_px: 200.0,
-            prices: PriceWindow::new(90.into(), 110.into()).unwrap(),
-            reference: FlowReference::VisibleRegions,
-            radius_limit: 12.0,
-            merge_support_radius: 6.0,
             region,
-            exclude_opening: false,
+            ..FlowTapeView::window(
+                0..candles,
+                PriceWindow::new(90.into(), 110.into()).unwrap(),
+                px_per_candle * candles as f32,
+                200.0,
+            )
         },
     )
 }

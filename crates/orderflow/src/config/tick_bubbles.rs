@@ -8,6 +8,12 @@ use serde::{Deserialize, Serialize};
 /// from the tape.
 pub const FALLBACK_REFERENCE_QUANTITY: f64 = 40.0;
 
+/// Full-size radius of [`TickBubbleStyle::fixed`], in logical pixels: the
+/// offered candle-sphere presets' own.
+const FIXED_MAX_RADIUS: f32 = 32.0;
+/// Smallest labelled disc of [`TickBubbleStyle::fixed`], in logical pixels.
+const FIXED_LABEL_MIN_RADIUS: f32 = 8.0;
+
 impl super::HeatmapConfig {
     /// Whether a change affects the tape or book. Tick painting has its own
     /// cache identity and must not restart their retained factual groups.
@@ -215,16 +221,7 @@ zoom_regions = true
     #[test]
     fn an_invalid_reference_falls_back_to_the_named_quantity() {
         for invalid in [f64::NAN, f64::INFINITY, 0.0, -1.0] {
-            let mut style = super::TickBubbleStyle {
-                zoom_regions: false,
-                peak_spheres: None,
-                viewport_scale: None,
-                reference_mode: crate::TickReferenceMode::Fixed,
-                reference_quantity: invalid,
-                max_radius: 32.0,
-                label_min_radius: 8.0,
-                opacity: 0.9,
-            };
+            let mut style = super::TickBubbleStyle::fixed(invalid);
             style.sanitize();
             assert_eq!(style.reference_quantity, super::FALLBACK_REFERENCE_QUANTITY);
             assert_eq!(style.reference(), rust_decimal::Decimal::from(40));
@@ -292,6 +289,24 @@ pub struct TickBubbleStyle {
 }
 
 impl TickBubbleStyle {
+    /// Spheres of `reference_quantity` at full radius on a fixed scale, merged
+    /// in market-time regions without peaks or a viewport scale, at the presets'
+    /// radius and label floor and the default bubble opacity. Any other style
+    /// sets its fields over this one.
+    #[must_use]
+    pub const fn fixed(reference_quantity: f64) -> Self {
+        Self {
+            reference_quantity,
+            reference_mode: TickReferenceMode::Fixed,
+            viewport_scale: None,
+            zoom_regions: false,
+            peak_spheres: None,
+            max_radius: FIXED_MAX_RADIUS,
+            label_min_radius: FIXED_LABEL_MIN_RADIUS,
+            opacity: super::bubbles::DEFAULT_BUBBLE_OPACITY,
+        }
+    }
+
     pub fn sanitize(&mut self) {
         self.viewport_scale = self
             .viewport_scale

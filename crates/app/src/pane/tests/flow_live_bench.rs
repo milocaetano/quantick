@@ -45,16 +45,7 @@ const HISTORY: egui::Rect = egui::Rect {
     max: egui::pos2(970.0, 1300.0),
 };
 /// The "Binance BTC Spot spheres" look.
-const TICK: quantick_orderflow::TickBubbleStyle = quantick_orderflow::TickBubbleStyle {
-    zoom_regions: false,
-    peak_spheres: None,
-    reference_quantity: 1.0,
-    max_radius: 32.0,
-    label_min_radius: 8.0,
-    opacity: 0.9,
-    reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-    viewport_scale: None,
-};
+const TICK: quantick_orderflow::TickBubbleStyle = quantick_orderflow::TickBubbleStyle::fixed(1.0);
 const WARMUP_FRAMES: usize = 240;
 const MEASURED_FRAMES: usize = 900;
 
