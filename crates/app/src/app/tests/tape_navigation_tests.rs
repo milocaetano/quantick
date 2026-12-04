@@ -1332,6 +1332,35 @@ fn dragging_the_divider_to_an_edge_is_that_view_and_its_rail_reopens_at_the_defa
     assert_eq!(lane_of(&app).width_share, DEFAULT_LIVE_LANE_SHARE);
 }
 
+/// A side closed by button reopens by dragging its rail: the rail takes the
+/// drag and the tape opens under the hand. The width the drag lands on is
+/// `lane_fold_tests::a_button_closed_side_reopens_under_the_hand_with_no_snap`'s.
+#[test]
+fn a_button_closed_side_reopens_by_dragging_its_rail() {
+    use quantick_orderflow::LaneView;
+    let ctx = egui::Context::default();
+    for (closed, from_right) in [(LaneView::CandlesOnly, true), (LaneView::TapeOnly, false)] {
+        let (mut app, _, _) = split_app(&ctx);
+        app.active_tab_mut().tape_mut().set_lane_view(closed);
+        run_frame(&mut app, &ctx);
+        run_frame(&mut app, &ctx);
+        let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap();
+        let y = chart.center().y;
+        let (grab, drop) = if from_right {
+            (chart.right() - 4.0, chart.right() - 300.0)
+        } else {
+            (chart.left() + 4.0, chart.left() + 300.0)
+        };
+        primary_drag(&mut app, &ctx, egui::pos2(grab, y), egui::pos2(drop, y));
+        assert_eq!(view_of(&app), LaneView::Beside, "{closed:?}");
+        let divider = app.active_tab().flow_pane.frame.lane_divider_x.unwrap();
+        assert!(
+            (divider - drop).abs() < 6.0,
+            "{closed:?}: {divider} at {drop}"
+        );
+    }
+}
+
 fn read_fold(app: &mut QuantickApp, client: &mut LocalClient) -> Value {
     let pane_id = app.active_tab().flow_pane.id.to_string();
     let scopes = json!({"scopes":["orderflow.bubbles"]});
