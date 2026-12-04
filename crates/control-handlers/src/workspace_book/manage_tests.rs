@@ -9,8 +9,8 @@ use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::{WorkspaceBook, WorkspaceColour, parse_book};
 use serde_json::{Value, json};
 
-use quantick_engine::bar_registry::BarConfiguration;
 use quantick_engine::BarSpec;
+use quantick_engine::bar_registry::BarConfiguration;
 use quantick_workspace::workspace_book::WorkspaceCreation;
 
 use crate::tabs::TabDirectory;
@@ -665,6 +665,10 @@ fn the_create_dialog_starts_on_the_focused_charts_time_interval() {
     for (row, spec, timeframe_ms) in rows {
         let (mut host, _, _) = host();
         host.spec = spec.map(BarConfiguration::from);
-        assert_eq!(initial_creation(&host, 1).timeframe_ms, timeframe_ms, "{row}");
+        assert_eq!(
+            initial_creation(&host, 1).timeframe_ms,
+            timeframe_ms,
+            "{row}"
+        );
     }
 }

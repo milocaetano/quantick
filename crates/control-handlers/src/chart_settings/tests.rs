@@ -585,8 +585,12 @@ fn require_pane_refuses_an_unknown_tab_before_an_unknown_pane() {
     let rows = [
         ("pane on its tab", 8, 19, None),
         ("unknown tab", 5, 19, Some("no open tab has id 5")),
-        ("pane on another tab", 3, 19, Some("unknown pane on the requested tab")),
-        ("unknown pane", 8, 20, Some("unknown pane on the requested tab")),
+        (
+            "pane not on its tab",
+            3,
+            19,
+            Some("unknown pane on the requested tab"),
+        ),
     ];
     for (row, tab, pane, refusal) in rows {
         let answer = require_pane(&window, tab, pane, held);

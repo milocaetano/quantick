@@ -14,8 +14,8 @@ use quantick_control::{
     id::ErrorCode,
     wire::{ActorContext, WireU64},
 };
-use quantick_engine::bar_registry::BarConfiguration;
 use quantick_control_host::journal::NewEvent;
+use quantick_engine::bar_registry::BarConfiguration;
 use quantick_session::close_queue::{
     CloseAnswer, CloseQuestion, CloseQueue, CloseScope, CloseStep,
 };

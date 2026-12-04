@@ -331,7 +331,7 @@ impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
     fn follow_market(&mut self) {
         self.layout().follow_market_changes();
     }
-    fn tab_count(&self) -> usize {
+    fn open_tabs(&self) -> usize {
         self.runtime.tabs.len()
     }
     fn pending_layout(&mut self, index: usize) {

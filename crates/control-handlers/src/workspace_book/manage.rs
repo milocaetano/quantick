@@ -198,7 +198,9 @@ pub fn initial_creation<H: WorkspaceOwner + ?Sized>(
     tab: u64,
 ) -> quantick_workspace::workspace_book::WorkspaceCreation {
     let mut creation = quantick_workspace::workspace_book::WorkspaceCreation::default();
-    let interval = host.focused_bar_spec(tab).and_then(|spec| spec.time_interval_ms());
+    let interval = host
+        .focused_bar_spec(tab)
+        .and_then(|spec| spec.time_interval_ms());
     if let Some(ms) = interval.and_then(|ms| u64::try_from(ms).ok()) {
         creation.timeframe_ms = ms;
     }

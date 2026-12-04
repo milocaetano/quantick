@@ -5,7 +5,7 @@ pub trait Host {
     fn apply_spec(&mut self);
     fn follow_market(&mut self);
     /// The open tabs, each of which may hold a deferred layout.
-    fn tab_count(&self) -> usize;
+    fn open_tabs(&self) -> usize;
     /// Apply the deferred layout of the tab at screen position `index`.
     fn pending_layout(&mut self, index: usize);
     fn maintain_layouts(&mut self);
@@ -23,7 +23,7 @@ pub fn apply_feed_switch(host: &mut impl Host) {
 /// Every open tab settles its deferred layout, in screen order, before the
 /// layouts and workspaces are maintained.
 pub fn apply_layout_switches(host: &mut impl Host) {
-    for index in 0..host.tab_count() {
+    for index in 0..host.open_tabs() {
         host.pending_layout(index);
     }
     host.maintain_layouts();
@@ -51,7 +51,7 @@ mod tests {
         fn follow_market(&mut self) {
             self.calls.push("follow".into());
         }
-        fn tab_count(&self) -> usize {
+        fn open_tabs(&self) -> usize {
             self.tabs
         }
         fn pending_layout(&mut self, index: usize) {
