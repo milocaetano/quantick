@@ -38,7 +38,7 @@ pub struct FlowFrame<'a> {
 }
 
 /// The depth's palette as the scene paints it.
-pub(super) fn palette_of(style: &OrderflowRenderStyle) -> Palette<PremultipliedRgba> {
+pub fn palette_of(style: &OrderflowRenderStyle) -> Palette<PremultipliedRgba> {
     style.colors(PremultipliedRgba::from_premultiplied)
 }
 

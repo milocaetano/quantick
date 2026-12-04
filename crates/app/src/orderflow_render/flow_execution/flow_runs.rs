@@ -1,5 +1,11 @@
 //! FLOW's runs as a drawing builds them, kept from the one before where their keys held.
 use super::*;
+use crate::scene_painter::{egui_color, egui_mesh};
+use quantick_appearance::PremultipliedRgba;
+use quantick_appearance::color::RgbaExt as _;
+use quantick_appearance::scene::Mesh;
+use quantick_chart::flow_scene::bubble::bubble_colors;
+use quantick_chart::flow_scene::heatmap::palette_of;
 
 /// `plan`'s runs, sectors then rims, kept from `previous` where their keys held.
 pub(super) fn flow_runs(
@@ -18,10 +24,7 @@ pub(super) fn flow_runs(
     let tick_colors = tick_look.map(|(tick, theme)| {
         let mut style = quantick_orderflow::config::theme::OrderflowRenderStyle::default();
         style.resolve_palette(theme, &appearance.resolved.orderflow);
-        super::super::bubbles::bubble_colors(
-            &style.colors(super::super::premultiplied),
-            &tick.bubbles(),
-        )
+        bubble_colors(&palette_of(&style), &tick.bubbles())
     });
     let canvas = background.to_array();
     let underlay = backing.as_ref().map(egui::Color32::to_array);
@@ -36,14 +39,14 @@ pub(super) fn flow_runs(
         None => SphereShading::flat(color),
     };
     let mut build = |regions: &[flow::FlowRegionVisual]| {
-        let [mut mesh, mut rim] = [egui::Mesh::default(), egui::Mesh::default()];
+        let (mut mesh, mut rim) = (Mesh::default(), egui::Mesh::default());
         for region in regions {
             let disc = region.disc;
             let colors = match tick_colors {
                 Some(colors) => [colors.buy, colors.sell],
                 None => region
                     .regional_fill_with(frame, canvas, underlay, &appearance.resolved)
-                    .map(super::premultiplied),
+                    .map(PremultipliedRgba::from_premultiplied),
             };
             if let (Some(style), Some(colors)) = (&tick_style, tick_colors)
                 && disc.radius >= style.detail_min_radius
@@ -53,22 +56,26 @@ pub(super) fn flow_runs(
                     .edge(side, disc.radius)
                     .rings(disc.radius, colors.separator);
                 for (radius, width, ink, alpha) in rings {
-                    let stroke = egui::Stroke::new(width, ink.gamma_multiply(alpha));
+                    let stroke = egui::Stroke::new(width, egui_color(ink.gamma_multiply(alpha)));
                     let shape = egui::Shape::circle_stroke(disc.center.into(), radius, stroke);
                     tessellator.tessellate_shape(shape, &mut rim);
                 }
             }
             let strength = frame.peak_fill_strength(&frame.dots[region.dot_index]);
             for (side, angle, sweep) in region.sectors(frame, PIE_START_ANGLE) {
-                let (center, radius, color) = (
-                    disc.center.into(),
+                let color = shade(colors[side], strength);
+                add_sector(
+                    &mut mesh,
+                    disc.center,
                     disc.radius,
-                    shade(colors[side], strength),
+                    angle,
+                    sweep,
+                    color,
+                    light,
                 );
-                add_sector(&mut mesh, center, radius, angle, sweep, color, light);
             }
         }
-        Arc::new([mesh, rim])
+        Arc::new([egui_mesh(&mesh, egui::Pos2::ZERO), rim])
     };
     let empty = flow::FlowRunCache::default();
     let held = previous.unwrap_or(&empty);

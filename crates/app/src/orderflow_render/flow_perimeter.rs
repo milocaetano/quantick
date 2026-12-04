@@ -1,7 +1,5 @@
 //! FLOW silhouettes inside the earned radius, above candle bodies.
-use crate::orderflow_render::constants::{
-    FLOW_OPENING_LABEL_FONT_PX, FLOW_OPENING_LABEL_SHADOW_OFFSET,
-};
+
 use eframe::egui::{
     self,
     epaint::{Vertex, WHITE_UV},
@@ -10,6 +8,11 @@ use quantick_chart::flow_execution::{FlowDisc, FlowPresentation, FlowRegionRole}
 use quantick_orderflow::{
     config::dressing::inner_perimeter_quads, projection::flow_tape::FlowTapeFrame,
 };
+
+/// Text size of the first-contour quantity label, in points.
+const FLOW_OPENING_LABEL_FONT_PX: f32 = 11.0;
+/// Drop-shadow offset behind the first-contour quantity label, in pixels.
+const FLOW_OPENING_LABEL_SHADOW_OFFSET: egui::Vec2 = egui::vec2(1.0, 1.0);
 
 pub(crate) fn draw_flow_perimeters(
     painter: &egui::Painter,
