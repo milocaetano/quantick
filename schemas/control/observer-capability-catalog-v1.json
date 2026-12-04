@@ -7152,7 +7152,7 @@
       "revision_policy": "optional_for_additive",
       "risk_flags": [],
       "risk_reducing": false,
-      "stale_input_safety": "The call states the whole outcome: the rules it names replace the rules wanted, whatever they were, and today's rules are never touched.",
+      "stale_input_safety": "The call states the whole outcome: the rules it names replace the rules wanted, whatever they were; today's rules change too only while the day has no activity (no close, no fired auto-flatten, no losing run), and edit_takes_effect says which.",
       "title": "Edit the trading lock's rules",
       "version": 1
     },

@@ -141,7 +141,7 @@ impl<H: PaperHost + ?Sized> Call<H> for LockSetInput {
             description: "Sets the trader's day discipline from a preset (off, light, standard, strict; the mode stays) or from the whole set of rules. While today has no activity (no close on any route, no fired auto-flatten, no losing run) the edit takes effect today; from the day's first activity it takes effect at the next session date and today's rules never change, so loosening never unlocks today. Answers the lock as trade.lock.read does: edit_takes_effect says which date it was (today = session_date, or next_session), and an edit that waits shows under next_rules. Only the trader's own grant reaches it.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
-                "The call states the whole outcome: the rules it names replace the rules wanted, whatever they were, and today's rules are never touched.",
+                "The call states the whole outcome: the rules it names replace the rules wanted, whatever they were; today's rules change too only while the day has no activity (no close, no fired auto-flatten, no losing run), and edit_takes_effect says which.",
             ),
             posture: EDIT,
             pagination: None,

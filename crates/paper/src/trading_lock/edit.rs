@@ -9,8 +9,9 @@
 //! rules wanted then), so loosening never unlocks today and tightening
 //! waits for the next date too. Before the host first told a date there is
 //! no day in force, and the first day starts with the rules wanted. The
-//! report names which it was ([`super::EditTakesEffect`]). The host saves the edited rules
-//! once ([`super::TradingLock::take_rules_changed`], [`super::store`]).
+//! report names which it was ([`super::EditTakesEffect`]). The host saves
+//! the edited rules once ([`super::TradingLock::take_rules_changed`],
+//! [`super::store`]).
 //! Who may edit is the caller's gate: the `trade.lock.set` call asks for
 //! the trader's grant.
 

@@ -345,9 +345,9 @@ pub struct TradingLock {
 }
 
 impl TradingLock {
-    /// A lock wanting `wanted`, resuming `day` when the store had one.
+    /// A lock wanting `wanted`, resuming `day` when the store had one. A
+    /// quiet day resumes under the rules wanted.
     #[must_use]
-    /// A quiet day resumes under the rules wanted.
     pub fn new(wanted: LockRules, day: Option<LockDay>) -> Self {
         let mut lock = Self {
             wanted,
