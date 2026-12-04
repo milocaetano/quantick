@@ -1,0 +1,337 @@
+//! The window's surfaces as named calls: the panels dock, the toolbox, the
+//! replay browser and the indicator legend.
+//!
+//! Each call runs the one [`WindowOwner::act`] the `⋮` menu and its shortcuts
+//! run, so a click and a call land on the same method. The toggles flip the
+//! surface as the menu row does; their answer says the act ran, and a retry
+//! of a dropped answer replays the stored one rather than flipping twice.
+//!
+//! Rate class: a human or an agent acting on the window. Never per trade.
+
+use crate::JournalAccess;
+use crate::call::{Call, CallCx, CallSpec, dock_call};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
+use crate::window_act::{WindowAct, WindowHost};
+use quantick_chart_interaction::tool_rail::ToolboxDock;
+use quantick_control::{
+    error::ControlError,
+    registry::{IdempotencyPolicy, RegistryError},
+};
+use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::authority::{
+    DESK_MODULE_ID, DOCK_MODULE_ID, LAYOUT_PERMISSIONS, Posture, REPLAY_MODULE_ID, SCRIPT_MODULE_ID,
+    Spec, TOOLRAIL_MODULE_ID, TRANSIENT,
+};
+use quantick_control_host::journal::NewEvent;
+use quantick_workspace::dock::DockTab;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+pub const DOCK_TOGGLE_CAPABILITY_ID: &str = "dock.toggle";
+pub const DOCK_TAB_OPEN_CAPABILITY_ID: &str = "dock.tab.open";
+pub const TOOLRAIL_DOCK_SET_CAPABILITY_ID: &str = "toolrail.dock.set";
+pub const TOOLRAIL_VISIBLE_TOGGLE_CAPABILITY_ID: &str = "toolrail.visible.toggle";
+pub const REPLAY_BROWSER_OPEN_CAPABILITY_ID: &str = "replay.browser.open";
+pub const REPLAY_FORMAT_HELP_CAPABILITY_ID: &str = "replay.format_help.open";
+pub const REPLAY_CLOSE_CAPABILITY_ID: &str = "replay.close";
+pub const LEGEND_COLLAPSE_CAPABILITY_ID: &str = "indicator.legend.collapse";
+
+/// A surface act that ran.
+pub const WINDOW_ACTED_EVENT_KIND: &str = "window.surface.acted";
+
+/// Which surface a call moved; the one field of the journal payload.
+const EVENT_FIELD: &str = "payload.capability";
+
+const RESULT_MAX_BYTES: usize = 256;
+
+/// Takes nothing: the surface is the window's own.
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SurfaceInput {}
+
+/// The panel `dock.tab.open` brings up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelName {
+    Session,
+    Trading,
+    Trades,
+    Strategies,
+}
+
+/// Which panel to open; the dock is revealed if it was hidden.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DockTabInput {
+    pub panel: PanelName,
+}
+
+/// The edge the toolbox sits on; the right edge belongs to the price axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolboxEdge {
+    Left,
+    Top,
+    Bottom,
+}
+
+/// Which edge to seat the toolbox on.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolboxDockInput {
+    pub edge: ToolboxEdge,
+}
+
+/// Whether the act ran on the window's surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct SurfaceResult {
+    pub done: bool,
+}
+
+impl From<PanelName> for DockTab {
+    fn from(panel: PanelName) -> Self {
+        match panel {
+            PanelName::Session => Self::Session,
+            PanelName::Trading => Self::Trading,
+            PanelName::Trades => Self::Trades,
+            PanelName::Strategies => Self::Strategies,
+        }
+    }
+}
+
+impl From<ToolboxEdge> for ToolboxDock {
+    fn from(edge: ToolboxEdge) -> Self {
+        match edge {
+            ToolboxEdge::Left => Self::Left,
+            ToolboxEdge::Top => Self::Top,
+            ToolboxEdge::Bottom => Self::Bottom,
+        }
+    }
+}
+
+/// A transient call whose answer is capped at [`RESULT_MAX_BYTES`].
+const BOUNDED: Posture = Posture {
+    cost: RESULT_MAX_BYTES,
+    ..TRANSIENT
+};
+
+const fn spec(
+    module: &'static str,
+    id: &'static str,
+    title: &'static str,
+    description: &'static str,
+    stale: &'static str,
+) -> CallSpec {
+    CallSpec::untraced(Spec {
+        id,
+        module,
+        title,
+        description,
+        permissions: LAYOUT_PERMISSIONS,
+        stale_input_safety: Some(stale),
+        posture: BOUNDED,
+        pagination: None,
+    })
+}
+
+const FLIPS: &str = "A repeat flips the surface again; a retry after a dropped answer carries the same idempotency key and replays the stored answer instead.";
+const SETS: &str = "The call names the state it wants, so a repeat leaves the same surface.";
+
+/// Run one act and journal that it ran.
+fn surface<H: WindowHost + ?Sized, A: JournalAccess>(
+    host: &mut H,
+    cx: &mut CallCx<'_, A>,
+    capability: &'static str,
+    act: WindowAct,
+) -> Result<SurfaceResult, ControlError> {
+    let done = host.surfaces().act(act);
+    if done {
+        let payload = json!({ "capability": capability });
+        let kind = WINDOW_ACTED_EVENT_KIND;
+        cx.access
+            .record_event(NewEvent::by(DESK_MODULE_ID, kind, cx.actor, payload));
+    }
+    Ok(SurfaceResult { done })
+}
+
+/// The calls on [`SurfaceInput`]: one marker per act, by its index in [`PLAIN`].
+pub struct Plain<const K: usize>;
+
+/// What a plain call publishes (module, id, title, description, stale-input
+/// safety), and the act it runs.
+type PlainRow = (&'static str, &'static str, &'static str, &'static str, &'static str, ActFn);
+type ActFn = fn() -> WindowAct;
+
+const PLAIN: [PlainRow; 6] = [
+    (
+        DOCK_MODULE_ID,
+        DOCK_TOGGLE_CAPABILITY_ID,
+        "Show or hide the panels dock",
+        "Shows the panels dock when hidden and hides it when shown, as the toolbar button and Ctrl+Shift+B do.",
+        FLIPS,
+        || WindowAct::ToggleDock,
+    ),
+    (
+        TOOLRAIL_MODULE_ID,
+        TOOLRAIL_VISIBLE_TOGGLE_CAPABILITY_ID,
+        "Show or hide the toolbox",
+        "Shows the drawing toolbox when hidden and hides it when shown, as the window menu's Hidden row does.",
+        FLIPS,
+        || WindowAct::ToggleToolbox,
+    ),
+    (
+        REPLAY_MODULE_ID,
+        REPLAY_BROWSER_OPEN_CAPABILITY_ID,
+        "Open the market replay browser",
+        "Brings up the replay browser, as Ctrl+R does. It starts no replay: the trader picks the file there.",
+        "Opening the browser twice is the same state.",
+        || WindowAct::OpenReplayBrowser,
+    ),
+    (
+        REPLAY_MODULE_ID,
+        REPLAY_FORMAT_HELP_CAPABILITY_ID,
+        "Read what a replay file has to look like",
+        "Brings up the replay file format help, as the window menu's Help entry does.",
+        "Opening the help twice is the same state.",
+        || WindowAct::OpenReplayFormatHelp,
+    ),
+    (
+        REPLAY_MODULE_ID,
+        REPLAY_CLOSE_CAPABILITY_ID,
+        "Leave replay and go back to the live tape",
+        "Closes the replay on the active tab and returns it to its live feed. A tab already live is left alone.",
+        "Closing twice leaves the tab live.",
+        || WindowAct::CloseReplay,
+    ),
+    (
+        SCRIPT_MODULE_ID,
+        LEGEND_COLLAPSE_CAPABILITY_ID,
+        "Fold or open the focused pane's indicator legend",
+        "Folds the focused pane's indicator legend, or opens it back up, as the window menu's legend row does.",
+        FLIPS,
+        || WindowAct::ToggleLegend,
+    ),
+];
+
+impl<H: WindowHost + ?Sized, const K: usize> Call<H> for Plain<K> {
+    type Input = SurfaceInput;
+    type Answer = SurfaceResult;
+    const SPEC: CallSpec = {
+        let (module, id, title, description, stale, _) = PLAIN[K];
+        spec(module, id, title, description, stale)
+    };
+
+    fn run<A: JournalAccess>(
+        _: SurfaceInput,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<SurfaceResult, ControlError> {
+        surface(host, cx, PLAIN[K].1, PLAIN[K].5())
+    }
+}
+
+impl<H: WindowHost + ?Sized> Call<H> for DockTabInput {
+    type Input = Self;
+    type Answer = SurfaceResult;
+    const SPEC: CallSpec = spec(
+        DOCK_MODULE_ID,
+        DOCK_TAB_OPEN_CAPABILITY_ID,
+        "Open a panel",
+        "Opens the session, trading, trades or strategies panel and reveals the dock if it was hidden, as the dock's own strip does.",
+        SETS,
+    );
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<SurfaceResult, ControlError> {
+        let act = WindowAct::OpenDockTab(input.panel.into());
+        surface(host, cx, DOCK_TAB_OPEN_CAPABILITY_ID, act)
+    }
+}
+
+impl<H: WindowHost + ?Sized> Call<H> for ToolboxDockInput {
+    type Input = Self;
+    type Answer = SurfaceResult;
+    const SPEC: CallSpec = spec(
+        TOOLRAIL_MODULE_ID,
+        TOOLRAIL_DOCK_SET_CAPABILITY_ID,
+        "Seat the toolbox on an edge",
+        "Moves the drawing toolbox to the left, top or bottom edge, as the window menu's Toolbar rows do.",
+        SETS,
+    );
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<SurfaceResult, ControlError> {
+        let act = WindowAct::SetToolboxDock(input.edge.into());
+        surface(host, cx, TOOLRAIL_DOCK_SET_CAPABILITY_ID, act)
+    }
+}
+
+/// Outside the replay trace: these are the trader's view choices.
+pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
+where
+    H: WindowHost + ?Sized,
+    A: JournalAccess,
+{
+    dock_call::<Plain<0>, _, _>(registry)?;
+    dock_call::<Plain<1>, _, _>(registry)?;
+    dock_call::<Plain<2>, _, _>(registry)?;
+    dock_call::<Plain<3>, _, _>(registry)?;
+    dock_call::<Plain<4>, _, _>(registry)?;
+    dock_call::<Plain<5>, _, _>(registry)?;
+    dock_call::<DockTabInput, _, _>(registry)?;
+    dock_call::<ToolboxDockInput, _, _>(registry)
+}
+
+const fn readback(capability: &'static str) -> Readback {
+    journal(
+        capability,
+        IdempotencyPolicy::Optional,
+        WINDOW_ACTED_EVENT_KIND,
+        EVENT_FIELD,
+        "an event after the pre-call cursor names the capability",
+        &[EVERY_OPTIONAL_TEST],
+    )
+}
+
+/// How a client reconciles an interrupted call.
+pub const READBACKS: &[Readback] = &[
+    readback(DOCK_TOGGLE_CAPABILITY_ID),
+    readback(TOOLRAIL_VISIBLE_TOGGLE_CAPABILITY_ID),
+    readback(REPLAY_BROWSER_OPEN_CAPABILITY_ID),
+    readback(REPLAY_FORMAT_HELP_CAPABILITY_ID),
+    readback(REPLAY_CLOSE_CAPABILITY_ID),
+    readback(LEGEND_COLLAPSE_CAPABILITY_ID),
+    readback(DOCK_TAB_OPEN_CAPABILITY_ID),
+    readback(TOOLRAIL_DOCK_SET_CAPABILITY_ID),
+];
+
+/// Published schemas of the surface calls.
+pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
+    use quantick_control::schema::generated_schema as schema;
+    vec![
+        ("window-surface-input-v1.schema.json", schema::<SurfaceInput>()),
+        (
+            "window-dock-tab-input-v1.schema.json",
+            schema::<DockTabInput>(),
+        ),
+        (
+            "window-toolbox-dock-input-v1.schema.json",
+            schema::<ToolboxDockInput>(),
+        ),
+        (
+            "window-surface-result-v1.schema.json",
+            schema::<SurfaceResult>(),
+        ),
+    ]
+}
+
+#[cfg(test)]
+#[path = "window_surface_tests.rs"]
+mod window_surface_tests;

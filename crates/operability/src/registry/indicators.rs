@@ -57,7 +57,7 @@ pub const ROWS: &[UiBehaviour] = &[
         title: "Fold the focused chart's indicator legend to its count",
         reach: "the legend's own chevron, window menu, Ctrl+L",
         keys: &[(Source::Hotkey, "LEGEND_SHORTCUT")],
-        mapping: PENDING_SURFACE,
+        mapping: capability!("indicator.legend.collapse"),
     },
     UiBehaviour {
         id: "indicator.mouse_vertical_line.toggle",

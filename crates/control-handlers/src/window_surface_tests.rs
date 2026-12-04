@@ -1,0 +1,125 @@
+//! The surface calls through a fake window: each reaches its act once and
+//! journals that it ran, and a stranger is refused before anything moves.
+
+use super::*;
+use crate::window_act::WindowOwner;
+use crate::test_support::{FakeAccess, FakeWindow};
+use quantick_control::wire::ActorContext;
+use serde_json::{Value, json};
+
+/// The acts a fake window was asked for.
+#[derive(Default)]
+struct FakeSurfaces {
+    acts: Vec<WindowAct>,
+}
+
+struct Door<'a>(&'a mut FakeSurfaces);
+
+impl WindowOwner for Door<'_> {
+    fn act(&mut self, act: WindowAct) -> bool {
+        self.0.acts.push(act);
+        true
+    }
+}
+
+impl WindowHost for FakeSurfaces {
+    fn surfaces(&mut self) -> Box<dyn WindowOwner + '_> {
+        Box::new(Door(self))
+    }
+}
+
+fn run<C: Call<FakeSurfaces>>(
+    host: &mut FakeSurfaces,
+    access: &mut FakeAccess,
+    actor: &ActorContext,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    crate::call::handler::<C, FakeSurfaces, FakeAccess>()(host, access, actor, input)
+}
+
+type Run = fn(&mut FakeSurfaces, &mut FakeAccess, &ActorContext, &Value) -> Result<Value, ControlError>;
+
+#[test]
+fn each_call_runs_its_act_once_and_journals_its_capability() {
+    let rows: [(&str, WindowAct, Run, Value); 8] = [
+        (DOCK_TOGGLE_CAPABILITY_ID, WindowAct::ToggleDock, run::<Plain<0>>, json!({})),
+        (
+            TOOLRAIL_VISIBLE_TOGGLE_CAPABILITY_ID,
+            WindowAct::ToggleToolbox,
+            run::<Plain<1>>,
+            json!({}),
+        ),
+        (
+            REPLAY_BROWSER_OPEN_CAPABILITY_ID,
+            WindowAct::OpenReplayBrowser,
+            run::<Plain<2>>,
+            json!({}),
+        ),
+        (
+            REPLAY_FORMAT_HELP_CAPABILITY_ID,
+            WindowAct::OpenReplayFormatHelp,
+            run::<Plain<3>>,
+            json!({}),
+        ),
+        (REPLAY_CLOSE_CAPABILITY_ID, WindowAct::CloseReplay, run::<Plain<4>>, json!({})),
+        (LEGEND_COLLAPSE_CAPABILITY_ID, WindowAct::ToggleLegend, run::<Plain<5>>, json!({})),
+        (
+            DOCK_TAB_OPEN_CAPABILITY_ID,
+            WindowAct::OpenDockTab(DockTab::Trades),
+            run::<DockTabInput>,
+            json!({ "panel": "trades" }),
+        ),
+        (
+            TOOLRAIL_DOCK_SET_CAPABILITY_ID,
+            WindowAct::SetToolboxDock(ToolboxDock::Bottom),
+            run::<ToolboxDockInput>,
+            json!({ "edge": "bottom" }),
+        ),
+    ];
+    for (capability, act, call, input) in rows {
+        let mut host = FakeSurfaces::default();
+        let mut access = FakeAccess::default();
+        let actor = FakeWindow::assistant();
+        let answer = call(&mut host, &mut access, &actor, &input).unwrap();
+        assert_eq!(answer, json!({ "done": true }), "{capability} answer");
+        assert_eq!(host.acts, [act], "{capability} act");
+        let [event] = &access.events[..] else {
+            panic!("{capability} journals one event");
+        };
+        assert_eq!(event.kind.as_str(), WINDOW_ACTED_EVENT_KIND, "{capability} kind");
+        assert_eq!(event.payload["capability"], capability, "{capability} payload");
+    }
+}
+
+#[test]
+fn a_stranger_is_refused_before_the_window_moves() {
+    let mut host = FakeSurfaces::default();
+    let mut access = FakeAccess::default();
+    let actor = FakeWindow::assistant();
+    for (name, refused) in [
+        (
+            "an unknown panel",
+            run::<DockTabInput>(&mut host, &mut access, &actor, &json!({ "panel": "l2" })),
+        ),
+        (
+            "the right edge",
+            run::<ToolboxDockInput>(&mut host, &mut access, &actor, &json!({ "edge": "right" })),
+        ),
+        (
+            "a field on a plain call",
+            run::<Plain<0>>(&mut host, &mut access, &actor, &json!({ "extra": 1 })),
+        ),
+    ] {
+        assert!(refused.is_err(), "{name} is refused");
+    }
+    assert!(host.acts.is_empty());
+    assert!(access.events.is_empty());
+}
+
+#[test]
+fn every_call_has_a_readback() {
+    let rows: Vec<_> = READBACKS.iter().map(|row| row.capability).collect();
+    let mut docked: Vec<_> = PLAIN.iter().map(|row| row.1).collect();
+    docked.extend([DOCK_TAB_OPEN_CAPABILITY_ID, TOOLRAIL_DOCK_SET_CAPABILITY_ID]);
+    assert_eq!(rows, docked);
+}

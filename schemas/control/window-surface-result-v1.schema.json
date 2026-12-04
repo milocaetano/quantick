@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Whether the act ran on the window's surface.",
+  "properties": {
+    "done": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "done"
+  ],
+  "title": "SurfaceResult",
+  "type": "object"
+}

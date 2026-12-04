@@ -60,9 +60,9 @@ The three exclusion classes are closed:
 | `market.palette.remove` | Remove a market the trader added | Delete on a palette row the trader added | `catalog.remove` | — |
 | `tab.market.source.set` | Switch the active tab to another configured feed and symbol | the toolbar's market button, then Enter on a row of the palette in switch mode | `tab.market.set`, `feed.source.set` | — |
 | `tab.market.roll` | Roll the active tab to its next configured contract | the toolbar's market button, then the roll row of the palette in switch mode; the feed notice popup's Roll button on a contract the venue no longer lists, and the same Roll beside the status word and on the empty chart | `feed.contract.roll` | — |
-| `replay.browser.open` | Open the market replay browser | window menu, Ctrl+R | — | `pending_capability` — no capability opens or closes this surface; an operator can read what is on screen and not change it. Tracked in issue 401 |
-| `replay.close` | Leave replay and go back to the live tape | window menu, while a tab is replaying | — | `pending_capability` — no capability drives the replay transport, so an operator can neither start a session nor end one. Tracked in issue 401 |
-| `replay.format_help.open` | Read what a replay file has to look like | window menu, Help | — | `pending_capability` — no capability opens or closes this surface; an operator can read what is on screen and not change it. Tracked in issue 401 |
+| `replay.browser.open` | Open the market replay browser | window menu, Ctrl+R | `replay.browser.open` | — |
+| `replay.close` | Leave replay and go back to the live tape | window menu, while a tab is replaying | `replay.close` | — |
+| `replay.format_help.open` | Read what a replay file has to look like | window menu, Help | `replay.format_help.open` | — |
 | `layout.tab.create` | Add a layout tab | layout strip +, window menu, Workspace, Layouts | `layout.tab.create` | — |
 | `layout.tab.delete` | Delete a layout tab | layout strip context menu, window menu, Workspace, Layouts | — | `ui_only_by_decision` — `crate::control::layout` states it: `layout.tab.delete` is deliberately not registered, because deleting a layout destroys its indicator set and every drawing under it and no effect policy in the control contract allows a destructive capability yet. The trader deletes from the strip or the window menu |
 | `layout.tab.rename` | Rename a layout tab | layout strip double-click, window menu, Workspace, Layouts | `layout.tab.rename` | — |
@@ -98,8 +98,8 @@ The three exclusion classes are closed:
 | `canvas.pane.return` | Bring a chart from its own window back over the canvas | the chart window's ⋯ menu, Return to canvas; closing that window | `canvas.pane.return` | — |
 | `canvas.pane.resize` | Resize docked charts of a canvas layout | drag the divider between two docked charts of a layout the canvas tree lays out | `canvas.pane.resize` | — |
 | `canvas.seam.drag` | Fold a docked chart to its rail, or reopen it, by its seam | drag a seam of a layout the canvas tree lays out to the canvas edge, or a rail back | `canvas.seam.drag` | — |
-| `dock.tab.open` | Open a panel — session, trading, trades or strategies | window menu, Panels, the dock's own strip | — | `pending_capability` — no capability opens or closes this surface; an operator can read what is on screen and not change it. Tracked in issue 401 |
-| `dock.toggle` | Show or hide the panels dock | toolbar sidebar button, window menu, Ctrl+Shift+B | — | `pending_capability` — no capability opens or closes this surface; an operator can read what is on screen and not change it. Tracked in issue 401 |
+| `dock.tab.open` | Open a panel — session, trading, trades or strategies | window menu, Panels, the dock's own strip | `dock.tab.open` | — |
+| `dock.toggle` | Show or hide the panels dock | toolbar sidebar button, window menu, Ctrl+Shift+B | `dock.toggle` | — |
 | `layer.bubbles.toggle` | Switch the aggression bubbles on or off | trail capsule glyph, pane right-click layer menu, Ctrl+B | `layers.visibility.set` | — |
 | `layer.footprint.settings.open` | Open the footprint's settings window | right-click the capsule's footprint glyph; the pane's footprint menu | `chart.settings.set` | — |
 | `layer.candle_aggression.toggle` | Show discreet aggression dots over tick candles | pane right-click layer menu, off until switched on | `layers.visibility.set` | — |
@@ -134,7 +134,7 @@ The three exclusion classes are closed:
 | `appearance.dialog.toggle` | Open the chart settings on the Candles tab — candles, canvas, grid | Settings window, a double click on a candle | `chart.settings.set` | — |
 | `appearance.candle_presets` | Apply, save, delete or reset a candle preset | the chart settings window's Candles tab | `chart.settings.set` | — |
 | `indicator.hidden.toggle` | Hide an indicator's drawing without removing it | the eye on the legend row, and the indicator picker | — | `pending_capability` — `indicator.native.edit` hides a native slot; a script slot has no hide capability. Tracked in issue 401 |
-| `indicator.legend.collapse` | Fold the focused chart's indicator legend to its count | the legend's own chevron, window menu, Ctrl+L | — | `pending_capability` — no capability opens or closes this surface; an operator can read what is on screen and not change it. Tracked in issue 401 |
+| `indicator.legend.collapse` | Fold the focused chart's indicator legend to its count | the legend's own chevron, window menu, Ctrl+L | `indicator.legend.collapse` | — |
 | `indicator.mouse_vertical_line.toggle` | Mirror price hover into one non-price indicator pane | right-click menu on an indicator pane | `indicator.mouse_vertical_line.set` | — |
 | `indicator.native.add` | Add a native indicator from the catalog | toolbar indicator picker | `indicator.native.edit` | — |
 | `indicator.native.remove` | Remove a native indicator | the legend row's close, and the indicator picker | `indicator.native.edit` | — |
@@ -168,8 +168,8 @@ The three exclusion classes are closed:
 | `feed.reload` | Throw the timeline away and rebuild the chart | the feed notice popup | `feed.reload` | — |
 | `feed.connection_state` | Read what the chart says about its feed, book, trades and current job | the flow header's chip and slot, the connection overlay, the status word | — | `ui_only_by_decision` — nothing to perform: the state is readable as `connection` on the `feed.status` scope, and the recovery it offers is `feed.reconnect` and `feed.reload` |
 | `feed.deal_recording.set` | Record the venue's deal counter, stop, load a recorded day, or show the pane as trades bars | the REC control beside the symbol and its popover; the Settings window's `Record deals by default` row | `feed.deal_recording.set`, `layout.pane.set_bar_spec` | — |
-| `toolrail.dock.set` | Park the drawing rail on the left, top or bottom edge | window menu, Panels, and dragging the rail grip | — | `pending_capability` — no capability opens or closes this surface; an operator can read what is on screen and not change it. Tracked in issue 401 |
-| `toolrail.visible.toggle` | Show or hide the drawing rail | window menu | — | `pending_capability` — no capability opens or closes this surface; an operator can read what is on screen and not change it. Tracked in issue 401 |
+| `toolrail.dock.set` | Park the drawing rail on the left, top or bottom edge | window menu, Panels, and dragging the rail grip | `toolrail.dock.set` | — |
+| `toolrail.visible.toggle` | Show or hide the drawing rail | window menu | `toolrail.visible.toggle` | — |
 | `toolrail.magnet.toggle` | Snap drawing anchors to the candle's open, high, low or close | tool rail magnet button; the rail's More menu on its narrowest stage | `annotate.magnet.set` | — |
 | `toolrail.favorites.popup` | Pick a starred drawing tool from the popup Ctrl opens beside the pointer | hold Ctrl alone over the chart | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
 | `tool.crosshair` | Arm the crosshair | tool rail | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |

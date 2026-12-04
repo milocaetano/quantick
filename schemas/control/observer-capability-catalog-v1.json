@@ -2540,6 +2540,82 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Opens the session, trading, trades or strategies panel and reveals the dock if it was hidden, as the dock's own strip does.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "cockpit",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 256
+      },
+      "id": "dock.tab.open",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "window-dock-tab-input-v1.schema.json"
+      },
+      "module": "dock",
+      "output_schema": {
+        "$ref": "window-surface-result-v1.schema.json"
+      },
+      "persistence": "transient",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "cockpit",
+        "cockpit.layout"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "The call names the state it wants, so a repeat leaves the same surface.",
+      "title": "Open a panel",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Shows the panels dock when hidden and hides it when shown, as the toolbar button and Ctrl+Shift+B do.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "cockpit",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 256
+      },
+      "id": "dock.toggle",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "window-surface-input-v1.schema.json"
+      },
+      "module": "dock",
+      "output_schema": {
+        "$ref": "window-surface-result-v1.schema.json"
+      },
+      "persistence": "transient",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "cockpit",
+        "cockpit.layout"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "A repeat flips the surface again; a retry after a dropped answer carries the same idempotency key and replays the stored answer instead.",
+      "title": "Show or hide the panels dock",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Reads a bounded page of the semantic event journal after a cursor or from an explicit start, and says when older events were dropped.",
       "destructive": false,
       "dry_run_supported": false,
@@ -3091,6 +3167,44 @@
       "risk_reducing": false,
       "stale_input_safety": "Showing Home twice is the same state, so a stale or repeated call can only show Home.",
       "title": "Show the Home tab",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Folds the focused pane's indicator legend, or opens it back up, as the window menu's legend row does.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "cockpit",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 256
+      },
+      "id": "indicator.legend.collapse",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "window-surface-input-v1.schema.json"
+      },
+      "module": "indicator",
+      "output_schema": {
+        "$ref": "window-surface-result-v1.schema.json"
+      },
+      "persistence": "transient",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "cockpit",
+        "cockpit.layout"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "A repeat flips the surface again; a retry after a dropped answer carries the same idempotency key and replays the stored answer instead.",
+      "title": "Fold or open the focused pane's indicator legend",
       "version": 1
     },
     {
@@ -5407,6 +5521,120 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Brings up the replay browser, as Ctrl+R does. It starts no replay: the trader picks the file there.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "cockpit",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 256
+      },
+      "id": "replay.browser.open",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "window-surface-input-v1.schema.json"
+      },
+      "module": "replay",
+      "output_schema": {
+        "$ref": "window-surface-result-v1.schema.json"
+      },
+      "persistence": "transient",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "cockpit",
+        "cockpit.layout"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "Opening the browser twice is the same state.",
+      "title": "Open the market replay browser",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Closes the replay on the active tab and returns it to its live feed. A tab already live is left alone.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "cockpit",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 256
+      },
+      "id": "replay.close",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "window-surface-input-v1.schema.json"
+      },
+      "module": "replay",
+      "output_schema": {
+        "$ref": "window-surface-result-v1.schema.json"
+      },
+      "persistence": "transient",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "cockpit",
+        "cockpit.layout"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "Closing twice leaves the tab live.",
+      "title": "Leave replay and go back to the live tape",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Brings up the replay file format help, as the window menu's Help entry does.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "cockpit",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 256
+      },
+      "id": "replay.format_help.open",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "window-surface-input-v1.schema.json"
+      },
+      "module": "replay",
+      "output_schema": {
+        "$ref": "window-surface-result-v1.schema.json"
+      },
+      "persistence": "transient",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "cockpit",
+        "cockpit.layout"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "Opening the help twice is the same state.",
+      "title": "Read what a replay file has to look like",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Names controls on the requested window_id with frame-stable IDs, selection, geometry and coded availability. Omission pins the focused live window at UI admission; a closed pinned target is refused.",
       "destructive": false,
       "dry_run_supported": false,
@@ -6593,6 +6821,82 @@
       "risk_reducing": false,
       "stale_input_safety": "The call names the workspace it wants, so a repeat leaves the tab there, keeps any edits made since and answers changed false.",
       "title": "Put a tab on a workspace",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Moves the drawing toolbox to the left, top or bottom edge, as the window menu's Toolbar rows do.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "cockpit",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 256
+      },
+      "id": "toolrail.dock.set",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "window-toolbox-dock-input-v1.schema.json"
+      },
+      "module": "toolrail",
+      "output_schema": {
+        "$ref": "window-surface-result-v1.schema.json"
+      },
+      "persistence": "transient",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "cockpit",
+        "cockpit.layout"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "The call names the state it wants, so a repeat leaves the same surface.",
+      "title": "Seat the toolbox on an edge",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Shows the drawing toolbox when hidden and hides it when shown, as the window menu's Hidden row does.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "cockpit",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 256
+      },
+      "id": "toolrail.visible.toggle",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "window-surface-input-v1.schema.json"
+      },
+      "module": "toolrail",
+      "output_schema": {
+        "$ref": "window-surface-result-v1.schema.json"
+      },
+      "persistence": "transient",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "cockpit",
+        "cockpit.layout"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "A repeat flips the surface again; a retry after a dropped answer carries the same idempotency key and replays the stored answer instead.",
+      "title": "Show or hide the toolbox",
       "version": 1
     },
     {
@@ -7822,6 +8126,11 @@
       "title": "Desk"
     },
     {
+      "description": "The panels dock: shown or hidden, and which panel is open.",
+      "id": "dock",
+      "title": "Dock"
+    },
+    {
       "description": "The bounded semantic event journal and its cursor.",
       "id": "events",
       "title": "Events"
@@ -7882,6 +8191,11 @@
       "title": "Order flow"
     },
     {
+      "description": "The replay browser, its format help, and leaving a replay.",
+      "id": "replay",
+      "title": "Replay"
+    },
+    {
       "description": "What is on screen, as named controls rather than pixels.",
       "id": "scene",
       "title": "Scene"
@@ -7915,6 +8229,11 @@
       "description": "What one open tab uses: the workspace it reads its market with.",
       "id": "tab",
       "title": "Tab"
+    },
+    {
+      "description": "The drawing toolbox: shown or hidden, and the edge it sits on.",
+      "id": "toolrail",
+      "title": "Toolbox"
     },
     {
       "description": "Placing, bracketing and cancelling orders on the charted symbol. Fills are simulated.",

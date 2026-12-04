@@ -91,6 +91,8 @@ capability that cannot change application state.
 | `desk.import` | 1 | `desk` | no | `cockpit`, `cockpit.desk` |
 | `desk.reopen_on_launch.set` | 1 | `desk` | no | `cockpit`, `cockpit.layout` |
 | `desk.save` | 1 | `desk` | no | `cockpit`, `cockpit.desk` |
+| `dock.tab.open` | 1 | `dock` | no | `cockpit`, `cockpit.layout` |
+| `dock.toggle` | 1 | `dock` | no | `cockpit`, `cockpit.layout` |
 | `events.read` | 1 | `events` | yes | `observe`, `observe.events` |
 | `events.wait` | 1 | `events` | yes | `observe`, `observe.events` |
 | `evidence.capture` | 1 | `evidence` | yes | `observe`, `observe.evidence` |
@@ -105,6 +107,7 @@ capability that cannot change application state.
 | `health.diagnostics.read` | 1 | `health` | yes | `observe`, `observe.health`, `observe.indicators`, `observe.orderflow` |
 | `home.leave` | 1 | `home` | no | `cockpit`, `cockpit.layout` |
 | `home.show` | 1 | `home` | no | `cockpit`, `cockpit.layout` |
+| `indicator.legend.collapse` | 1 | `indicator` | no | `cockpit`, `cockpit.layout` |
 | `indicator.library.edit` | 1 | `indicator` | no | `cockpit`, `cockpit.layout`, `observe.user_text` |
 | `indicator.mouse_vertical_line.set` | 1 | `indicator` | no | `cockpit`, `cockpit.layout` |
 | `indicator.native.edit` | 1 | `indicator` | no | `cockpit`, `cockpit.indicators` |
@@ -165,6 +168,9 @@ capability that cannot change application state.
 | `orderflow.tape.market_fold.set` | 1 | `orderflow` | no | `cockpit`, `cockpit.layout` |
 | `orderflow.tape.opening_scale.set` | 1 | `orderflow` | no | `cockpit`, `cockpit.layout` |
 | `orderflow.tape.view.set` | 1 | `orderflow` | no | `cockpit`, `cockpit.layout` |
+| `replay.browser.open` | 1 | `replay` | no | `cockpit`, `cockpit.layout` |
+| `replay.close` | 1 | `replay` | no | `cockpit`, `cockpit.layout` |
+| `replay.format_help.open` | 1 | `replay` | no | `cockpit`, `cockpit.layout` |
 | `scene.read` | 1 | `scene` | yes | `observe`, `observe.attention`, `observe.market`, `observe.workspace` |
 | `session.journal.delete` | 1 | `session` | no | `cockpit`, `cockpit.journal.delete` |
 | `session.journal.set` | 1 | `session` | no | `cockpit` |
@@ -196,6 +202,8 @@ capability that cannot change application state.
 | `tab.close` | 1 | `tab` | no | `cockpit`, `cockpit.desk` |
 | `tab.market.set` | 1 | `tab` | no | `cockpit`, `cockpit.recover` |
 | `tab.workspace.set` | 1 | `tab` | no | `cockpit`, `cockpit.layout` |
+| `toolrail.dock.set` | 1 | `toolrail` | no | `cockpit`, `cockpit.layout` |
+| `toolrail.visible.toggle` | 1 | `toolrail` | no | `cockpit`, `cockpit.layout` |
 | `trade.account.disarm` | 1 | `trade` | no | `trade` |
 | `trade.account.read` | 1 | `trade` | yes | `observe`, `observe.paper` |
 | `trade.account.select` | 1 | `trade` | no | `trade` |
