@@ -233,7 +233,8 @@ impl WindowOwner for WorkspaceCalls<'_> {
             WindowAct::OpenReplayBrowser => self.surfaces.replay_browser.open_browser(),
             WindowAct::OpenReplayFormatHelp => self.surfaces.replay_browser.open_format_help(),
             WindowAct::CloseReplay => {
-                return self.runtime.active_tab_mut().close_replay(self.config);
+                let tab = self.runtime.active_tab_mut();
+                return tab.close_replay(self.config).is_some();
             }
             WindowAct::ToggleContextCharts => {
                 let canvas = &mut self.runtime.active_tab_mut().canvas;
