@@ -370,7 +370,6 @@ impl LayoutAdapter<'_> {
     // Layout operations
     // ------------------------------------------------------------------
 
-    /// Whether a pane can be swapped under the trader right now.
     fn pane_facts(&self, tab: u64, side: PaneSide) -> PaneFacts {
         self.pane_at(tab, side)
             .map_or(PaneFacts::default(), |pane| pane.layout_facts())

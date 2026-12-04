@@ -1,4 +1,5 @@
-//! The chart pane's tunables: drag and zoom gains and candle overlays. One file, so retuning touches one place.
+//! The chart pane's tunables: the divider's grab band, the live ladder and repaint cadence, and
+//! the candle overlays. One file, so retuning touches one place.
 
 /// Half-height of the grab band over a pane's top edge, in pixels. The rule stays a hairline (a
 /// thick bar reads as a wall in the data); the handle around it makes it catchable and the resize

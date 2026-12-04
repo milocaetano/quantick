@@ -1308,18 +1308,5 @@ impl OrderflowView {
     }
 }
 
-/// The view hears what the headless pane core (`quantick_session::pane_core`) decides.
-impl quantick_session::pane_core::PaneFlow for OrderflowView {
-    fn record_trade(&mut self, trade: &Trade) {
-        OrderflowView::record_trade(self, trade);
-    }
-    fn observe_tape_price_grid(&mut self, step: Decimal, reference: Option<Decimal>) {
-        OrderflowView::observe_tape_price_grid(self, step, reference);
-    }
-    fn reset_flow_executions(&mut self) {
-        OrderflowView::reset_flow_executions(self);
-    }
-}
-
 #[cfg(test)]
 mod tests;

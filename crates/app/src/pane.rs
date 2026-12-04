@@ -14,6 +14,7 @@
 //! share a drag.
 
 mod axes_and_panes;
+mod bubbles;
 mod canvas_gestures;
 pub(crate) mod canvas_split;
 mod context_menu;
@@ -38,6 +39,7 @@ mod objects_menu;
 mod pointer_hit;
 mod primary_button;
 mod quick_range;
+mod series;
 pub(crate) mod strategies;
 
 /// Every sub-struct of a pane is `Pane*`, without exception: prefixing only
@@ -61,8 +63,8 @@ pub use quantick_drawings::gesture::{PaneIndex, SharedEdit, SharedInteraction, S
 // The pane's own vocabulary, one leaf per question: the pane itself in
 // `chart_pane`, what surrounds its plot area in `chrome`, the placement
 // plate in `hint`, the pane's decoration in `painting` and the axis claims
-// in `price_axis`. The leaves
-// are private, so the names below stay the only address for all of them.
+// in `price_axis`. The leaves are private, so the names below stay the only
+// address for all of them.
 mod chart_pane;
 mod chrome;
 mod hint;
