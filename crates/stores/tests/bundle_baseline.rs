@@ -16,7 +16,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-fn path() -> PathBuf {
+fn path(_: &str) -> PathBuf {
     panic!("fixture resolves its own paths")
 }
 fn validate(text: &str) -> Result<(), String> {

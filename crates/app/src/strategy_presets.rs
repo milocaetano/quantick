@@ -9,8 +9,5 @@ pub(crate) use quantick_strategy::presets::*;
 /// home. Under test, a scratch file per store.
 #[must_use]
 pub fn default_path() -> PathBuf {
-    if cfg!(test) {
-        return crate::store_home::test_path(STRATEGIES_FILE);
-    }
-    crate::store_home::resolve(STRATEGIES_FILE)
+    crate::store_home::path(STRATEGIES_FILE)
 }

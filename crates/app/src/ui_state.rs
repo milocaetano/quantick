@@ -74,8 +74,5 @@ impl WorkspaceExt for Workspace {
 /// [`crate::store_home`] for why the arrangement used to vanish.
 #[must_use]
 pub fn default_path() -> PathBuf {
-    if cfg!(test) {
-        return crate::store_home::test_path(UI_STATE_FILE);
-    }
-    crate::store_home::resolve(UI_STATE_FILE)
+    crate::store_home::path(UI_STATE_FILE)
 }

@@ -11,8 +11,5 @@ pub(crate) use quantick_stores::indicator_state::*;
 /// [`crate::store_home`] for why the indicator set used to vanish.
 #[must_use]
 pub(crate) fn default_path() -> PathBuf {
-    if cfg!(test) {
-        return crate::store_home::test_path(STATE_FILE);
-    }
-    crate::store_home::resolve(STATE_FILE)
+    crate::store_home::path(STATE_FILE)
 }
