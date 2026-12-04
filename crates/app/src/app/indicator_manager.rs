@@ -60,78 +60,25 @@ impl IndicatorState {
 
 pub(super) use quantick_ui_model::indicator_layout::IndicatorEdit;
 
-/// The settings owner distinguishes a worker preview from a persisted edit.
-pub(super) enum SettingsChange {
-    Inputs {
-        target: TabSlot,
-        slot: SlotId,
-        values: Vec<quantick_indicators::InputValue>,
-        commit: bool,
-    },
-    Style(TabSlot),
-}
+use quantick_ui_model::indicator_settings::Change;
 
-impl From<quantick_ui_model::indicator_settings::Change> for SettingsChange {
-    fn from(change: quantick_ui_model::indicator_settings::Change) -> Self {
-        match change {
-            quantick_ui_model::indicator_settings::Change::Inputs {
-                target,
-                values,
-                commit,
-            } => Self::Inputs {
-                target,
-                slot: target.slot,
-                values,
-                commit,
-            },
-            quantick_ui_model::indicator_settings::Change::Style(target) => Self::Style(target),
-        }
+/// Send a settings change to the slot's worker; only a committed one becomes
+/// a persisted edit, a preview stays with the worker.
+pub(super) fn deliver(change: Change, worker: Option<&IndicatorWorker>) -> Option<IndicatorEdit> {
+    let (target, values, commit) = match change {
+        Change::Style(target) => return Some(IndicatorEdit::Style(target)),
+        Change::Inputs {
+            target,
+            values,
+            commit,
+        } => (target, values, commit),
+    };
+    let edit = commit.then(|| IndicatorEdit::Inputs(target, values.clone()));
+    if let Some(worker) = worker {
+        let slot = target.slot;
+        worker.send(IndicatorCommand::SetInputs { slot, values });
     }
-}
-
-impl SettingsChange {
-    pub(super) fn target(&self) -> TabSlot {
-        match self {
-            Self::Inputs { target, .. } | Self::Style(target) => *target,
-        }
-    }
-    pub(super) fn worker_target(&self) -> Option<TabSlot> {
-        match self {
-            Self::Inputs { target, .. } => Some(*target),
-            _ => None,
-        }
-    }
-
-    pub(super) fn deliver(self, worker: Option<&IndicatorWorker>) -> Option<IndicatorEdit> {
-        match self {
-            Self::Style(target) => Some(IndicatorEdit::Style(target)),
-            Self::Inputs {
-                target,
-                slot,
-                values,
-                commit: true,
-            } => {
-                if let Some(worker) = worker {
-                    worker.send(IndicatorCommand::SetInputs {
-                        slot,
-                        values: values.clone(),
-                    });
-                }
-                Some(IndicatorEdit::Inputs(target, values))
-            }
-            Self::Inputs {
-                slot,
-                values,
-                commit: false,
-                ..
-            } => {
-                if let Some(worker) = worker {
-                    worker.send(IndicatorCommand::SetInputs { slot, values });
-                }
-                None
-            }
-        }
-    }
+    edit
 }
 
 pub(super) struct LibraryAttachment {

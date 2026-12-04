@@ -51,7 +51,8 @@ pub(crate) const QUICK_RANGE_REFUSED: &str =
 pub(crate) struct DrawingEffects {
     notices: smallvec::SmallVec<[(String, Instant, bool); 8]>,
     pub(crate) inspector_moved: bool,
-    /// Arm this tool: a conversion left a draft for the trader to finish.
+    /// Pick this tool as the rail does: a conversion left a draft to finish,
+    /// or the bar's pencil was clicked, which puts an armed pencil down.
     arm: Option<crate::drawings::DrawingTool>,
     /// The selection's own magnet, when the bar's applied edit moved it.
     pub(crate) own_magnet: Option<(crate::drawings::DrawingId, bool)>,
@@ -72,7 +73,7 @@ impl DrawingEffects {
         tools: &mut crate::toolrail::ToolRail,
     ) {
         if let Some(tool) = self.arm {
-            tools.arm(crate::toolrail::Tool::Drawing(tool));
+            tools.pick(crate::toolrail::Tool::Drawing(tool));
         }
         for (message, now, undo) in self.notices {
             if undo {

@@ -292,6 +292,14 @@ clip=[[0.0 0.0] - [500.0 300.0]]
   Path(PathShape { points: [[100.0 100.0], [130.0 120.0], [170.0 110.0], [200.0 150.0], [240.0 140.0]], closed: false, fill: #00_00_00_00, stroke: PathStroke { width: 3.5, color: Solid(#1C_1C_1C_1C), kind: Middle } })
 clip=[[0.0 0.0] - [500.0 300.0]]
   Path(PathShape { points: [[100.0 100.0], [130.0 120.0], [170.0 110.0], [200.0 150.0], [240.0 140.0]], closed: false, fill: #00_00_00_00, stroke: PathStroke { width: 1.0, color: Solid(#8A_B4_F8_FF), kind: Middle } })
+clip=[[0.0 0.0] - [500.0 300.0]]
+  Circle(CircleShape { center: [100.0 100.0], radius: 3.5, fill: #13_17_22_FF, stroke: Stroke { width: 0.0, color: #00_00_00_00 } })
+clip=[[0.0 0.0] - [500.0 300.0]]
+  Circle(CircleShape { center: [100.0 100.0], radius: 3.5, fill: #00_00_00_00, stroke: Stroke { width: 1.25, color: #8A_B4_F8_FF } })
+clip=[[0.0 0.0] - [500.0 300.0]]
+  Circle(CircleShape { center: [240.0 140.0], radius: 3.5, fill: #13_17_22_FF, stroke: Stroke { width: 0.0, color: #00_00_00_00 } })
+clip=[[0.0 0.0] - [500.0 300.0]]
+  Circle(CircleShape { center: [240.0 140.0], radius: 3.5, fill: #00_00_00_00, stroke: Stroke { width: 1.25, color: #8A_B4_F8_FF } })
 ## rectangle plain
 clip=[[0.0 0.0] - [500.0 300.0]]
   Rect(RectShape { rect: [[140.0 90.0] - [340.0 210.0]], rounding: Rounding { nw: 0.0, ne: 0.0, sw: 0.0, se: 0.0 }, fill: #1F_2C_40_0E, stroke: Stroke { width: 0.0, color: #00_00_00_00 }, blur_width: 0.0, fill_texture_id: Managed(0), uv: [[0.0 0.0] - [0.0 0.0]] })

@@ -17,7 +17,7 @@ pub(crate) fn update_indicator_settings(
             );
             for change in effects.changes {
                 app.indicator_wiring()
-                    .apply_indicator_settings_change(change.into());
+                    .apply_indicator_settings_change(change);
             }
         }
     }

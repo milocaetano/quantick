@@ -1,11 +1,12 @@
 //! The indicator owner's worker, layout and control recipients at the frame boundary.
-use super::indicator_manager::{IndicatorEdit, IndicatorState, SettingsChange};
+use super::indicator_manager::{IndicatorEdit, IndicatorState, deliver};
 use super::{layout_wiring::LayoutAdapter, workspace_runtime::WorkspaceRuntime};
 use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::indicator_legend::LegendAction;
 use crate::indicator_worker::SlotId;
 use crate::pane::PaneSide;
 use eframe::egui;
+use quantick_ui_model::indicator_settings::Change;
 use smallvec::SmallVec;
 
 /// The ports an indicator edit lands on: the workspace, the library, and the
@@ -66,7 +67,7 @@ impl IndicatorWiring<'_> {
         self.layout().apply_indicator_edit(edit);
     }
 
-    pub(super) fn apply_indicator_settings_change(&mut self, change: SettingsChange) {
+    pub(super) fn apply_indicator_settings_change(&mut self, change: Change) {
         if self.runtime.validate_target(change.target()).is_err() {
             return;
         }
@@ -76,7 +77,7 @@ impl IndicatorWiring<'_> {
                 .by_id(target.tab)
                 .map(|tab| &tab.pane(target.side).indicator_worker)
         });
-        if let Some(edit) = change.deliver(worker) {
+        if let Some(edit) = deliver(change, worker) {
             self.apply_indicator_edit(edit);
         }
     }
@@ -210,7 +211,7 @@ impl IndicatorWiring<'_> {
         for effect in response.model_effects {
             if let quantick_ui_model::HostEffect::IndicatorSettings(effects) = effect {
                 for change in effects.changes {
-                    self.apply_indicator_settings_change(change.into());
+                    self.apply_indicator_settings_change(change);
                 }
             }
         }
