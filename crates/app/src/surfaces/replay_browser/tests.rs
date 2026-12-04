@@ -1,12 +1,12 @@
 #[cfg(test)]
 mod lifecycle {
     use super::super::*;
-    use quantick_ui_model::launch_scenario::Replay as _;
     use crate::surfaces::View as _;
     use quantick_feed::replay_download::{
         DownloadError, DownloadEvent, DownloadJob, DownloadRequest, SessionSource,
     };
     use quantick_feed::{FeedCommand, ReplayControl};
+    use quantick_ui_model::launch_scenario::Replay as _;
     use quantick_ui_model::{Slot, replay_browser::BrowserTab};
     use std::{
         path::Path,
@@ -473,8 +473,8 @@ mod lifecycle {
         );
         let request = wait_open(browser, &ctx);
         assert_eq!(request.session.symbol, "WINJ26");
-        let (sender, receiver) = std::sync::mpsc::channel();
-        browser.view.io.picker = Some(receiver);
+        let (sender, dialog) = PendingDialog::channel();
+        browser.view.io.picker = Some(dialog);
         browser.dispatch(Intent::PickerStarted);
         sender.send(Some(root.to_path_buf())).unwrap();
         drop(sender);

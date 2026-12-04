@@ -1,5 +1,5 @@
 use super::*;
-use crate::indicators::state_file::SavedPlotStyleExt;
+use quantick_stores::indicator_state::SavedPlotStyleExt;
 
 fn selected_cvd_line() -> (QuantickApp, egui::Context, usize, egui::Pos2) {
     let (mut app, _commands) = app_with_history(200);
@@ -185,18 +185,18 @@ fn opening_a_workspace_keeps_the_indicator_set_being_saved() {
 /// edit writes back.
 #[test]
 fn the_indicator_set_restores_from_disk_and_saves_back() {
-    use crate::indicators::state_file::{SavedIndicator, SavedInput, SavedKind};
+    use quantick_stores::indicator_state::{SavedIndicator, SavedInput, SavedKind};
 
     let (mut app, _events, _commands, _book) = test_app();
-    let path = crate::indicators::state_file::default_path();
-    let layouts_path = crate::layouts::default_path();
+    let path = crate::store_home::path(quantick_stores::indicator_state::STATE_FILE);
+    let layouts_path = crate::store_home::path(quantick_stores::layouts::LAYOUTS_FILE);
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(&layouts_path);
     app.runtime.workspace.set_layouts_path(layouts_path.clone());
 
     // A saved set: one native with bound inputs, one hidden native, and
     // a script the library does not have.
-    crate::indicators::state_file::save(
+    quantick_stores::indicator_state::save(
         &path,
         &[
             SavedIndicator {
@@ -414,7 +414,7 @@ fn an_indicator_added_on_one_pane_appears_on_every_pane() {
     assert_eq!(pane_set(&app, PaneSide::Flow).len(), 1);
     assert_eq!(
         pane_set(&app, PaneSide::Flow)[0].kind,
-        crate::indicators::state_file::SavedKind::native("native.ema")
+        quantick_stores::indicator_state::SavedKind::native("native.ema")
     );
 }
 
@@ -538,7 +538,7 @@ fn a_restyled_plot_comes_back_after_a_restart() {
         );
 
     // What the save path would write, and what a fresh launch reads back.
-    use crate::indicators::state_file::SavedPlotStyle;
+    use quantick_stores::indicator_state::SavedPlotStyle;
     let saved: Vec<_> = app.active_tab().flow_pane.indicators.all()[0]
         .style
         .plots()
@@ -868,7 +868,7 @@ fn every_native_in_the_catalog_adds_and_registers_without_being_named_here() {
         app.layout_adapter().apply_pending_indicator_state();
         assert_eq!(
             app.runtime.layout_state().layouts().active().indicators[0].kind,
-            crate::indicators::state_file::SavedKind::native(entry.id),
+            quantick_stores::indicator_state::SavedKind::native(entry.id),
             "{} registered how it restores",
             entry.id
         );
@@ -911,16 +911,16 @@ fn an_unknown_native_id_is_an_error_slot_rather_than_a_silent_ema() {
 /// not ship keeps its slot and says so.
 #[test]
 fn a_workspace_naming_a_native_this_build_lacks_restores_an_error_slot() {
-    use crate::indicators::state_file::{SavedIndicator, SavedKind};
+    use quantick_stores::indicator_state::{SavedIndicator, SavedKind};
 
     let (mut app, _events, _commands, _book) = test_app();
-    let path = crate::indicators::state_file::default_path();
-    let layouts_path = crate::layouts::default_path();
+    let path = crate::store_home::path(quantick_stores::indicator_state::STATE_FILE);
+    let layouts_path = crate::store_home::path(quantick_stores::layouts::LAYOUTS_FILE);
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_file(&layouts_path);
     app.runtime.workspace.set_layouts_path(layouts_path.clone());
 
-    crate::indicators::state_file::save(
+    quantick_stores::indicator_state::save(
         &path,
         &[SavedIndicator {
             kind: SavedKind::native("native.from.the.future"),

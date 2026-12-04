@@ -1,8 +1,6 @@
 //! The window arrangement: the document is `quantick_stores::ui_state`; this
-//! is where its path is resolved, where the window's own vocabulary meets the
-//! file's, and where the divider's clamp is handed to the restore.
-
-use std::path::PathBuf;
+//! is where the window's own vocabulary meets the file's, and where the
+//! divider's clamp is handed to the restore.
 
 use crate::config::AppConfig;
 pub use quantick_stores::ui_state::*;
@@ -66,13 +64,4 @@ impl WorkspaceExt for Workspace {
     fn named(&self, name: &str) -> Option<&NamedArrangement> {
         self.saved.iter().find(|entry| entry.name == name)
     }
-}
-
-/// The workspace file the app opens with and writes back to.
-///
-/// In the durable cockpit home rather than the launch directory — see
-/// [`crate::store_home`] for why the arrangement used to vanish.
-#[must_use]
-pub fn default_path() -> PathBuf {
-    crate::store_home::path(UI_STATE_FILE)
 }

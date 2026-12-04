@@ -164,7 +164,7 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
             egui::Rect::from_min_max(egui::pos2(37.0, 29.0), egui::pos2(dock_body.left(), 600.0))
         );
     }
-    let presets = crate::drawings::presets::PresetStore::load_from(std::path::Path::new(
+    let presets = quantick_drawings::presets::PresetStore::load_from(std::path::Path::new(
         "missing-borrowed-probe-presets.toml",
     ));
     let drawings = DrawingEnv {

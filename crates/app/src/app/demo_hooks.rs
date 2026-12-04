@@ -379,7 +379,7 @@ pub(super) fn apply_strategy_demo(
     // Staged: the rectangle exists, so the hook is consumed.
     harness.strategy_demo_staged();
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     // The alarm scenes tick the checkbox the trader would tick, and the
     // share gate under it, so the section is unfolded with every control
     // it owns on screen.
@@ -399,7 +399,7 @@ pub(super) fn apply_strategy_demo(
             .next()
             .expect("the shipped library has a standard clip");
         form.alarm_sound = clip.token().to_owned();
-        form.alarm_play_secs = Some(crate::strategy_presets::DEFAULT_ALARM_PLAY_SECS);
+        form.alarm_play_secs = Some(quantick_strategy::presets::DEFAULT_ALARM_PLAY_SECS);
     }
     if mode == StrategyDemoMode::AlarmBadge {
         form.alarm_only = true;

@@ -1271,12 +1271,12 @@ fn btc_bubbles(app: &mut QuantickApp) -> Value {
 /// real one on whoever runs the tests. Its sender is never dropped, so the
 /// pick stays pending for the rest of the test.
 fn desk_dialog_up(app: &mut QuantickApp, _: &egui::Context) -> Value {
-    let (sender, receiver) = std::sync::mpsc::channel();
+    let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
     std::mem::forget(sender);
     app.runtime
         .workspace
         .picker_mut()
-        .set_pending_for_test(crate::workspace_picker::WorkspacePick::Export, receiver);
+        .set_pending_for_test(crate::workspace_picker::WorkspacePick::Export, dialog);
     json!({})
 }
 

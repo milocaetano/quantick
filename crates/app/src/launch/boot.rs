@@ -211,7 +211,10 @@ pub(crate) fn run() -> eframe::Result {
         );
     }
 
-    let workspace = crate::ui_state::load(&crate::ui_state::default_path()).restore(&config);
+    let workspace = crate::ui_state::load(&crate::store_home::path(
+        quantick_stores::ui_state::UI_STATE_FILE,
+    ))
+    .restore(&config);
     let env_chose_market = startup.names_market();
     let workspace = crate::ui_state::reconcile_startup(workspace, &config, env_chose_market);
     if !env_chose_market && let Some((feed, symbol)) = workspace.first_market() {

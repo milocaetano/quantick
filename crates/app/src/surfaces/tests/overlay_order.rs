@@ -226,7 +226,7 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
             tab: 0,
             side: crate::pane::PaneSide::Flow,
             drawing: crate::drawings::DrawingId(1),
-            form: Box::new(crate::strategy_presets::StoredPreset::starting_point(
+            form: Box::new(quantick_strategy::presets::StoredPreset::starting_point(
                 quantick_engine::Side::Buy,
             )),
         });

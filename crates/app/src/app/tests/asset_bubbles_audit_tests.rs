@@ -38,7 +38,9 @@ fn saves_changes(app: &QuantickApp) -> bool {
 
 /// What the store on disk holds for the mini index.
 fn stored_win() -> Option<AssetBubbles> {
-    let store = AssetBubblesStore::load(crate::bubble_presets::assets_path());
+    let store = AssetBubblesStore::load(crate::store_home::path(
+        quantick_stores::bubble_assets::ASSETS_FILE,
+    ));
     store.get("WIN*").cloned()
 }
 
@@ -488,7 +490,10 @@ fn btc(
     );
     assert!(saves_changes(app), "BTC's own switch");
     app.runtime.tabs.select(0);
-    let store = AssetBubblesStore::load(crate::bubble_presets::assets_path()).shared();
+    let store = AssetBubblesStore::load(crate::store_home::path(
+        quantick_stores::bubble_assets::ASSETS_FILE,
+    ))
+    .shared();
     let (_, reopened) = bind_btc(store, presets);
     (shown.0, shown.1, shown.2, reopened)
 }

@@ -17,7 +17,7 @@ pub(crate) fn update_indicator_settings(
             );
             for change in effects.changes {
                 app.indicator_wiring()
-                    .apply_indicator_settings_change(change.into());
+                    .apply_indicator_settings_change(change);
             }
         }
     }
@@ -164,7 +164,7 @@ pub(in crate::app) fn settle_indicators(app: &mut QuantickApp) {
 pub(in crate::app) fn pane_set(
     app: &QuantickApp,
     side: PaneSide,
-) -> &[crate::indicators::state_file::SavedIndicator] {
+) -> &[quantick_stores::indicator_state::SavedIndicator] {
     let own = app
         .active_tab()
         .pane(side)

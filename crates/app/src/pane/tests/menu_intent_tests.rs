@@ -121,7 +121,7 @@ fn arm_strategy(pane: &mut ChartPane, drawing: DrawingId) {
     let instance = crate::strategy_anchors::AnchoredInstance {
         drawing,
         preset: "BF".to_owned(),
-        spec: crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Sell),
+        spec: quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell),
         armed: quantick_strategy::ArmedStrategy::new(
             quantick_strategy::StrategyParams {
                 side: quantick_engine::Side::Sell,

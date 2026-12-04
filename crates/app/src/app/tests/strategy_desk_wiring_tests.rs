@@ -95,7 +95,7 @@ fn strategy_popup_host_routes_audition_refusal_and_successful_arm() {
     let drawing = pane.drawings.items()[0].id;
     pane.drawings.select(None);
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     form.quantity = "invalid quantity".into();
     form.alarm = true;
     let expected_cue =

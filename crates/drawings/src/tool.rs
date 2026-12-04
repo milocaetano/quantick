@@ -214,6 +214,11 @@ pub trait MarkTool: Sync {
     ) -> Option<Handles> {
         None
     }
+    /// Where a selected object paints its rings when they are not its grab
+    /// points. `None` rings the handles.
+    fn selection_marks(&self, _points: &[Px]) -> Option<Handles> {
+        None
+    }
     /// Whether grab point `handle` paints as a square: a handle that resizes
     /// a box's side rather than moving a point. Circles otherwise.
     fn square_handle(&self, _handle: usize) -> bool {
@@ -603,11 +608,9 @@ impl DrawingTool {
             );
             let fill = ctxt.appearance.color(Token::Canvas);
             let side = Px::splat(2.0 * SELECTED_ANCHOR_RADIUS_PX);
-            for (handle, point) in self
-                .handles(chart_rect, points, ctxt)
-                .into_iter()
-                .enumerate()
-            {
+            let rings = (self.0.selection_marks(points))
+                .unwrap_or_else(|| self.handles(chart_rect, points, ctxt));
+            for (handle, point) in rings.into_iter().enumerate() {
                 if self.0.square_handle(handle) {
                     let square = PxRect::from_center_size(point, side);
                     painter.rect_filled(square, 0.0, fill);

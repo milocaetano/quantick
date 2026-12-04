@@ -13,7 +13,7 @@ fn armed_app() -> (QuantickApp, mpsc::Sender<FeedEvent>, drawings::DrawingId) {
     pane.drawings.place(rectangle, ChartPoint::at(30.0, 110.0));
     let drawing = pane.drawings.items()[0].id;
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     form.window = 3;
     form.min_range = "0".to_owned();
     app.runtime
@@ -173,7 +173,7 @@ fn armed_strategy_on_a_stacked_pane_reaches_paper() {
     pane.drawings.place(rectangle, ChartPoint::at(30.0, 110.0));
     let drawing = pane.drawings.items()[0].id;
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     form.window = 3;
     form.min_range = "0".to_owned();
     app.runtime
@@ -475,7 +475,7 @@ fn live_trade_clock_is_read_only_when_an_alarm_is_present() {
     );
     assert_eq!(reads, 0);
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     form.alarm = true;
     let setup = form.to_kernel().unwrap().alarm.unwrap();
     let instance = app

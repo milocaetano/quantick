@@ -322,12 +322,17 @@ pub struct BarObject<'a> {
     pub position: Option<PositionFace>,
 }
 
+/// The lit pencil's hover text.
+const PUT_DOWN: &str = "Put the pencil down";
+
 /// The rail's own face for the tool the bar offers again, so the bar and
 /// the rail cannot name one tool two ways.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DrawAgain {
     pub glyph: &'static str,
     pub hover: &'static str,
+    /// Lit: this pencil is armed, and a click puts it down.
+    pub active: bool,
 }
 
 /// Which controls this object earns a slot for.
@@ -437,8 +442,8 @@ fn draw_slot(
             let Some(face) = object.draw_again else {
                 return;
             };
-            let pencil = IconButton::new(face.glyph, TOOLRAIL_ICON)
-                .hover_text(face.hover)
+            let pencil = (IconButton::new(face.glyph, TOOLRAIL_ICON).active(face.active))
+                .hover_text(if face.active { PUT_DOWN } else { face.hover })
                 .show(ui);
             #[cfg(test)]
             {

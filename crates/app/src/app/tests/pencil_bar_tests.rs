@@ -192,41 +192,90 @@ fn an_armed_line_tool_still_hides_the_bar() {
     );
 }
 
-/// While the pencil is armed the bar does not offer the pencil again; once the
-/// pencil is put down and the stroke is clicked, it does.
-#[test]
-fn draw_again_is_absent_while_armed_and_present_after_the_pencil_is_put_down() {
-    let (mut app, ctx) = pencil_with_one_stroke();
-    assert!(
-        app.surfaces.drawing_chrome.context_bar_rect().is_some(),
-        "the stroke's bar is drawn"
-    );
-    assert!(
-        app.surfaces
-            .drawing_chrome
-            .context_bar()
-            .draw_again_rect()
-            .is_none(),
-        "the armed pencil is already in the hand"
-    );
-
-    let slot = app
+/// Hover then click the stroke bar's pencil button.
+fn click_bar_pencil(app: &mut QuantickApp, ctx: &egui::Context) {
+    let pencil = app
         .surfaces
-        .toolrail
-        .button_rect(brush())
-        .expect("the armed pencil has its rail slot");
-    click_chart(&mut app, &ctx, slot.center());
-    click_chart(&mut app, &ctx, egui::pos2(690.0, 340.0));
-    run_frame(&mut app, &ctx);
+        .drawing_chrome
+        .context_bar()
+        .draw_again_rect()
+        .expect("the stroke's bar offers its pencil");
+    hover(app, ctx, pencil.center());
+    click_chart(app, ctx, pencil.center());
+    run_frame(app, ctx);
+}
+
+/// The OS cursor of a frame with the pointer resting at `at`.
+fn cursor_at(app: &mut QuantickApp, ctx: &egui::Context, at: egui::Pos2) -> egui::CursorIcon {
+    hover(app, ctx, at);
+    run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(at)])
+        .platform_output
+        .cursor_icon
+}
+
+/// The stroke's bar offers its pencil while that pencil is armed, and a click
+/// on it puts the pencil down right there: the stroke stays selected and a
+/// later drag on the chart draws nothing.
+#[test]
+fn the_bars_pencil_puts_the_armed_pencil_down() {
+    let (mut app, ctx) = pencil_with_one_stroke();
+    click_bar_pencil(&mut app, &ctx);
     assert_eq!(app.surfaces.toolrail.tool(), Tool::Pointer, "put down");
     assert_eq!(app.active_tab().flow_pane.drawings.selected(), Some(0));
-    assert!(
-        app.surfaces
-            .drawing_chrome
-            .context_bar()
-            .draw_again_rect()
-            .is_some(),
-        "with the pencil down, the stroke's bar offers it"
+    let (from, to) = (egui::pos2(500.0, 420.0), egui::pos2(560.0, 460.0));
+    drag_chart(&mut app, &ctx, from, to);
+    run_frame(&mut app, &ctx);
+    assert_eq!(item_count(&app), 1, "the put-down pencil draws nothing");
+}
+
+/// The trader picks the pencil up again from the bar and draws a second stroke.
+#[test]
+fn the_unlit_bar_pencil_arms_the_pencil_again() {
+    let (mut app, ctx) = pencil_with_one_stroke();
+    click_bar_pencil(&mut app, &ctx);
+    assert_eq!(app.surfaces.toolrail.tool(), Tool::Pointer, "put down");
+    click_bar_pencil(&mut app, &ctx);
+    assert_eq!(app.surfaces.toolrail.tool(), brush(), "armed again");
+    let (from, to) = (egui::pos2(640.0, 420.0), egui::pos2(780.0, 460.0));
+    drag_chart(&mut app, &ctx, from, to);
+    run_frame(&mut app, &ctx);
+    assert_eq!(item_count(&app), 2, "the re-armed pencil draws a stroke");
+}
+
+/// The trader presses Esc twice with a stroke selected: the pencil is down.
+#[test]
+fn esc_twice_puts_the_pencil_down() {
+    let (mut app, ctx) = pencil_with_one_stroke();
+    for _ in 0..2 {
+        run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);
+        run_frame(&mut app, &ctx);
+    }
+    assert_eq!(app.surfaces.toolrail.tool(), Tool::Pointer);
+    assert_eq!(item_count(&app), 1, "Esc keeps the finished stroke");
+}
+
+/// The trader hovers an empty chart area: the pencil hides the OS cursor,
+/// any other armed tool keeps the crosshair.
+#[test]
+fn the_armed_pencil_hides_the_os_cursor_and_other_tools_keep_the_crosshair() {
+    let (mut app, _commands) = app_with_history(200);
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    let empty = STROKE_FROM;
+    app.surfaces.toolrail.arm(brush());
+    let pencil = cursor_at(&mut app, &ctx, empty);
+    assert_eq!(
+        pencil,
+        egui::CursorIcon::None,
+        "the pencil glyph replaces it"
+    );
+    let line = Tool::Drawing(drawing_tool("trend-line"));
+    app.surfaces.toolrail.arm(line);
+    let line = cursor_at(&mut app, &ctx, empty);
+    assert_eq!(
+        line,
+        egui::CursorIcon::Crosshair,
+        "a line keeps the crosshair"
     );
 }
 

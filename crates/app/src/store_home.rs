@@ -29,11 +29,12 @@ pub(crate) fn resolve(file: &str) -> PathBuf {
 }
 /// Where a cockpit store's `file` lives this run. Under test a scratch file
 /// per thread and home epoch, never the captured environment or the home:
-/// app tests mint scratch through app's own scratch module.
+/// app tests mint scratch through app's own scratch module. The operator's
+/// theme still wins for the appearance file, under test too.
 pub(crate) fn path(file: &str) -> PathBuf {
-    let theme = crate::launch::operator_paths()
-        .theme
-        .clone()
+    let theme = (file == quantick_stores::appearance::THEME_FILE)
+        .then(|| crate::launch::operator_paths().theme.clone())
+        .flatten()
         .map(PathBuf::from);
     if cfg!(test) {
         return store_path(file, &scratch, &|_| None, theme);

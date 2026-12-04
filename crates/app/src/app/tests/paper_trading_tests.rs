@@ -460,7 +460,7 @@ fn an_armed_rectangle_fires_on_the_force_bar_inside_it() {
     let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
 
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     form.window = 3;
     // The fixture's bodies are 4 points; the elephant floor is off so
     // the test exercises the band, not the floor (which has its own).
@@ -593,7 +593,7 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
     let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
 
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     form.window = 3;
     form.min_range = "0".to_owned();
     form.alarm = true;
@@ -770,7 +770,7 @@ fn arming_a_region_that_already_ended_is_refused() {
             .place(rectangle, drawings::ChartPoint::at(4.0, 101.0));
     }
     let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
-    let form = crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
+    let form = quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     let refused = app
         .runtime
         .tabs
@@ -893,7 +893,7 @@ fn delete_all_sweeps_the_armed_instances_pending_entries() {
     }
     let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
     form.window = 3;
     form.min_range = "0".to_owned();
     form.on_break = "retest_limit".to_owned();
@@ -990,7 +990,7 @@ fn a_force_bar_that_never_crossed_the_region_leaves_no_order_in_it() {
     }
     let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
     form.window = 3;
     form.min_range = "0".to_owned();
     form.on_break = "retest_limit".to_owned();
@@ -1095,7 +1095,7 @@ fn a_resting_retest_limit_stands_down_over_a_manual_position() {
     }
     let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
     form.window = 3;
     form.min_range = "0".to_owned();
     form.on_break = "retest_limit".to_owned();
@@ -1201,7 +1201,7 @@ fn co_triggered_instances_do_not_stack_orders() {
     let first = app.active_tab().flow_pane.drawings.items()[0].id;
     let second = app.active_tab().flow_pane.drawings.items()[1].id;
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     form.window = 3;
     form.min_range = "0".to_owned();
     app.runtime
@@ -1269,7 +1269,8 @@ fn a_timeline_reset_disarms_the_armed_instances_by_name() {
             .place(rectangle, drawings::ChartPoint::at(30.0, 110.0));
     }
     let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
-    let form = crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
+    let form =
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
     app.runtime
         .tabs
         .runtime_mut(app.runtime.tabs.active_index())
@@ -2141,7 +2142,7 @@ fn duplicating_a_band_carries_its_armed_strategy_but_not_its_state() {
     }
 
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
     form.window = 7;
     form.min_range = "0".to_owned();
     form.alarm = true;
@@ -2695,7 +2696,7 @@ fn drawing_owner_cleanup_case(operation: &str, focused_owner: bool) {
         assert!(drawings.undo(), "restore before arming the deletion redo");
     }
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
     form.window = 3;
     form.min_range = "0".to_owned();
     form.on_break = "retest_limit".to_owned();

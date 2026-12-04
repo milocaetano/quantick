@@ -3,7 +3,6 @@
 use quantick_layers::LayerActions;
 
 use crate::config::FeedCapabilities;
-use crate::drawings;
 use crate::paper_trading::PaperTrading;
 use crate::style::ChartStyle;
 use crate::timezone::TzOffset;
@@ -18,7 +17,7 @@ pub struct PaneChrome<'a> {
     pub tab: u64,
     pub side: PaneSide,
     pub toolrail: &'a mut ToolRail,
-    pub presets: &'a drawings::presets::PresetStore,
+    pub presets: &'a quantick_drawings::presets::PresetStore,
     pub drawing_chrome: &'a mut crate::surfaces::DrawingChromeSurface,
     /// Raised when a tool whose content is words was just placed, so the
     /// host puts the caret in the object it just made.

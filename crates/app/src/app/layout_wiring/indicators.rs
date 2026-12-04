@@ -8,8 +8,8 @@ use super::TabSlot;
 use crate::app::arrangement_host::ArrangementHost;
 use crate::indicator_worker::{IndicatorCommand, SlotId};
 use crate::indicators::IndicatorViews;
-use crate::indicators::state_file::SavedIndicator;
 use crate::pane::{ChartPane, PaneSide};
+use quantick_stores::indicator_state::SavedIndicator;
 use quantick_ui_model::indicator_layout::{
     self as owner, IndicatorEdit, IndicatorLayout, IndicatorPanes, PaneAt, PaneRead, PaneReads,
 };

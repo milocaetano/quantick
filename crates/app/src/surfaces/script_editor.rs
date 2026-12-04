@@ -1,16 +1,11 @@
 //! Pine source window and its app-owned background compiler handle.
 use super::{SurfaceEnv, SurfaceResponse, ViewContext};
 use eframe::egui;
-use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction};
+use quantick_stores::script_library::ScriptEditorAction;
 use quantick_ui_model::script_editor::{Effect, Intent, Model, State};
 use std::{sync::mpsc::Receiver, time::Instant};
 
-pub(crate) type CompileResult = (
-    u64,
-    ScriptDocument,
-    Option<String>,
-    Vec<quantick_indicators::InputSpec>,
-);
+use quantick_ui_model::script_editor_host::CompileResult;
 
 pub(crate) struct View {
     pub compilation: Option<(u64, Receiver<CompileResult>)>,

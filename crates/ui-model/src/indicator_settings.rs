@@ -138,6 +138,25 @@ pub enum Change {
     Style(TabSlot),
 }
 
+impl Change {
+    /// The slot the change edits.
+    #[must_use]
+    pub fn target(&self) -> TabSlot {
+        match self {
+            Self::Inputs { target, .. } | Self::Style(target) => *target,
+        }
+    }
+
+    /// The slot whose worker hears it: only inputs reach the worker.
+    #[must_use]
+    pub fn worker_target(&self) -> Option<TabSlot> {
+        match self {
+            Self::Inputs { target, .. } => Some(*target),
+            Self::Style(_) => None,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum LocalOperation {
     Load {
