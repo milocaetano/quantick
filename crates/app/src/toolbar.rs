@@ -31,6 +31,8 @@ use quantick_chart::toolbar_collapse::{
 pub(crate) use quantick_ui_model::chrome_toolbar::available_bar_inputs;
 pub(crate) mod bar_parameters;
 pub mod capsule;
+mod discipline_card;
+pub(crate) mod discipline_signal;
 pub mod layout_popover;
 use crate::theme;
 use crate::widgets::{IconButton, RAIL_ICON, TOOLBAR_ICON};
@@ -63,6 +65,9 @@ const ROW_MARGIN: egui::Margin = egui::Margin {
 /// What `≡` and its separator take from the row, beside what the collapse
 /// plan counts.
 const WINDOW_MENU_RUN_PX: f32 = TOOLBAR_ICON.hit + SEPARATOR_AIR_PX * 2.0 + SEPARATOR_WIDTH_PX;
+
+/// What the trading lock's day signal and its air take from the row.
+const SIGNAL_RUN_PX: f32 = discipline_signal::WIDTH_PX + SEPARATOR_AIR_PX;
 
 /// Gap between History's main button and its caret, in pixels.
 const HISTORY_SPLIT_GAP_PX: f32 = 6.0;
@@ -139,7 +144,8 @@ pub fn draw(ctx: &egui::Context, model: &mut ToolbarModel) -> Vec<ToolbarAction>
             } else {
                 0.0
             };
-            let fixed = ui.available_width() - rec_width - WINDOW_MENU_RUN_PX + W_PICKER;
+            let signal = model.discipline.as_ref().map_or(0.0, |_| SIGNAL_RUN_PX);
+            let fixed = ui.available_width() - rec_width - WINDOW_MENU_RUN_PX + W_PICKER - signal;
             let mut plan = collapse_plan(fixed - capsule::width(ui, &model.capsule), W_TRADE);
             if !plan.trade_inline {
                 model.capsule.compact = true;
@@ -196,6 +202,10 @@ pub fn draw(ctx: &egui::Context, model: &mut ToolbarModel) -> Vec<ToolbarAction>
                     }
                     row_separator(ui, SEPARATOR_AIR_PX - DOCK_INSET_PX, SEPARATOR_AIR_PX);
                     *model.capsule_rects = capsule::draw(ui, &model.capsule, &mut actions);
+                    if let Some(day) = &model.discipline {
+                        ui.add_space(SEPARATOR_AIR_PX);
+                        discipline_signal::draw(ui, day, &mut actions);
+                    }
                 });
             });
         });
@@ -477,6 +487,11 @@ fn draw_trade(ui: &mut egui::Ui, paper: &PaperTradeModel, actions: &mut Vec<Tool
     };
     let enabled = paper.blocked.is_none();
     let locked = paper.blocked.as_deref().unwrap_or_default();
+    // The trading lock's refusal wears its padlock on both faces.
+    let face = |face: &str| {
+        let padlock = if paper.rule_locked { icons::LOCK } else { "" };
+        format!("{padlock} {face}").trim_start().to_owned()
+    };
     // Left-aligned after History: the exits open right of the entries,
     // which never move.
     let flat = 2.0 * TRADE_ENTRY_WIDTH_PX + TRADE_GAP_PX;
@@ -484,7 +499,7 @@ fn draw_trade(ui: &mut egui::Ui, paper: &PaperTradeModel, actions: &mut Vec<Tool
     let row = egui::Layout::left_to_right(egui::Align::Center);
     ui.allocate_ui_with_layout(egui::vec2(width, 24.0), row, |ui| {
         ui.spacing_mut().item_spacing.x = TRADE_GAP_PX;
-        let buy = entry(ui, &paper.buy.face, palette.buy(), enabled)
+        let buy = entry(ui, &face(&paper.buy.face), palette.buy(), enabled)
             .on_hover_text(&paper.buy.hover)
             .on_disabled_hover_text(locked);
         #[cfg(test)]
@@ -492,7 +507,7 @@ fn draw_trade(ui: &mut egui::Ui, paper: &PaperTradeModel, actions: &mut Vec<Tool
         if buy.clicked() {
             actions.push(ToolbarAction::PaperBuy);
         }
-        let sell = entry(ui, &paper.sell.face, palette.sell(), enabled)
+        let sell = entry(ui, &face(&paper.sell.face), palette.sell(), enabled)
             .on_hover_text(&paper.sell.hover)
             .on_disabled_hover_text(locked);
         if sell.clicked() {
