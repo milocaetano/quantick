@@ -57,8 +57,8 @@ quantick-orderflow = { path = "../orderflow" }
 quantick-paper = { path = "../paper" }
 # The MetaTrader broker venue's staged fake, for the account-route scenarios.
 quantick-broker-mt5 = { path = "../broker-mt5", optional = true }
-# The OS-window exception: the DPI adapter, the hidden-root paint pump and
-# the exposed-window lookup, behind safe calls; no-ops off Windows.
+# The OS exception: the DPI adapter, the hidden-root paint pump, the
+# exposed-window lookup and the sound device, behind safe calls.
 quantick-platform = { path = "../platform" }
 quantick-replay = { path = "../replay" }
 quantick-sim = { path = "../sim" }
@@ -100,16 +100,7 @@ raw-window-handle = { workspace = true }
 png = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-# Playback of the shipped alarm clips (`assets/alarms/`, see `audio/`). The
-# narrowest cut: the output-device half and the AAC-in-MP4 decoder the clips
-# need, nothing else — no recording, no other codecs, no dither noise.
-# Windows only, like the platform sound beside it: on Linux cpal links ALSA,
-# which the CI runner does not carry, and a build there reports "no audio
-# backend" for a clip exactly as it already does for a system sound.
-rodio = { workspace = true }
-# The platform's own attention sounds — the system-scheme half of the alarm
-# catalogue. `MessageBeep` is the sound Windows itself uses, and a platform
-# without one reports that instead of pretending (see `audio/platform.rs`).
+# The client-rect read `window_scale.rs` makes on the root window.
 windows-sys = { workspace = true }
 
 [dev-dependencies]
@@ -151,6 +142,8 @@ quantick-session = { path = "../session", features = ["test-support"] }
 quantick-workspace = { path = "../workspace", features = ["test-support"] }
 # The scratch-path setters, kept out of the shipped binary.
 quantick-stores = { path = "../stores", features = ["test-support", "test-paths"] }
+# `sound::decodes`, which the shipped-clip test runs over the library.
+quantick-platform = { path = "../platform", features = ["test-support"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = { workspace = true }
