@@ -44,7 +44,8 @@ pub enum LiveSync {
 }
 
 impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
-    /// Apply `sync` to the account and the desk, in the module's order.
+    /// Apply `sync`: the tick, then the costs, to the account; or the gate
+    /// to the tab's entry pause. The caller keeps the module's order.
     pub fn follow_feed(&mut self, sync: LiveSync) {
         match sync {
             LiveSync::Declared { tick, costs } => {

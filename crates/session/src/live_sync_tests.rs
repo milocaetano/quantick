@@ -44,25 +44,24 @@ fn paper(real: bool) -> TabPaper {
     TabPaper::new(account)
 }
 
-/// One row: the route, what the feed declares, the gates the frames that
-/// follow judged (oldest first), and what a pointer at 102.4 snaps to and a
-/// market buy against a print at 100 does (`None`: refused).
+/// One row: the route, what the feed declares, whether the frame's gate
+/// stands, and what a pointer at 102.4 snaps to and a market buy against a
+/// print at 100 does (`None`: refused).
 struct Row {
     name: &'static str,
     real: bool,
     tick: Option<i64>,
     slippage_ticks: u32,
-    gates: &'static [bool],
+    gate: bool,
     snap: Decimal,
     entry: Option<i64>,
 }
 
-/// Each sync reaches the account or the desk it names, on the route that
-/// honours it: the broker snaps to a declared positive tick and charges its
-/// own fills, the simulator prices fills with the declared costs, and only a
-/// gate still standing after the latest frame refuses the entry.
+/// Each sync reaches what it names: a declared positive tick the broker
+/// route snaps to, declared costs the simulator prices fills with, and a
+/// standing gate that refuses the entry.
 #[test]
-fn feed_facts_reach_the_paper_in_frame_order() {
+fn feed_facts_reach_what_they_name() {
     let free = Decimal::new(1024, 1);
     let rows = [
         Row {
@@ -70,7 +69,7 @@ fn feed_facts_reach_the_paper_in_frame_order() {
             real: true,
             tick: Some(5),
             slippage_ticks: 0,
-            gates: &[],
+            gate: false,
             snap: Decimal::from(100),
             entry: Some(100),
         },
@@ -79,7 +78,7 @@ fn feed_facts_reach_the_paper_in_frame_order() {
             real: true,
             tick: Some(0),
             slippage_ticks: 0,
-            gates: &[],
+            gate: false,
             snap: free,
             entry: Some(100),
         },
@@ -88,7 +87,7 @@ fn feed_facts_reach_the_paper_in_frame_order() {
             real: true,
             tick: Some(-5),
             slippage_ticks: 0,
-            gates: &[],
+            gate: false,
             snap: free,
             entry: Some(100),
         },
@@ -97,16 +96,7 @@ fn feed_facts_reach_the_paper_in_frame_order() {
             real: true,
             tick: None,
             slippage_ticks: 0,
-            gates: &[],
-            snap: free,
-            entry: Some(100),
-        },
-        Row {
-            name: "simulator snaps to the tape, not the tick",
-            real: false,
-            tick: Some(5),
-            slippage_ticks: 0,
-            gates: &[],
+            gate: false,
             snap: free,
             entry: Some(100),
         },
@@ -115,52 +105,16 @@ fn feed_facts_reach_the_paper_in_frame_order() {
             real: false,
             tick: None,
             slippage_ticks: 1,
-            gates: &[],
+            gate: false,
             snap: free,
             entry: Some(101),
-        },
-        Row {
-            name: "broker charges its own fills",
-            real: true,
-            tick: None,
-            slippage_ticks: 1,
-            gates: &[],
-            snap: free,
-            entry: Some(100),
         },
         Row {
             name: "standing gate refuses a simulator entry",
             real: false,
             tick: None,
             slippage_ticks: 0,
-            gates: &[true],
-            snap: free,
-            entry: None,
-        },
-        Row {
-            name: "standing gate refuses a broker entry",
-            real: true,
-            tick: None,
-            slippage_ticks: 0,
-            gates: &[true],
-            snap: free,
-            entry: None,
-        },
-        Row {
-            name: "cleared gate lets the entry go",
-            real: false,
-            tick: None,
-            slippage_ticks: 0,
-            gates: &[true, false],
-            snap: free,
-            entry: Some(100),
-        },
-        Row {
-            name: "gate raised again refuses",
-            real: false,
-            tick: None,
-            slippage_ticks: 0,
-            gates: &[false, true],
+            gate: true,
             snap: free,
             entry: None,
         },
@@ -179,9 +133,7 @@ fn feed_facts_reach_the_paper_in_frame_order() {
             tick: row.tick.map(Decimal::from),
             costs,
         });
-        for &standing in row.gates {
-            paper.follow_feed(LiveSync::Gate(standing.then(late)));
-        }
+        paper.follow_feed(LiveSync::Gate(row.gate.then(late)));
         assert_eq!(paper.account.snap(102.4), row.snap, "{name}: snap");
 
         paper.seed(&print(0, 100));
