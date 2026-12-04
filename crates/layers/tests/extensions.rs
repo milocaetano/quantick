@@ -28,7 +28,7 @@ fn extension_identity_is_assigned_internally_and_unregistered_values_are_safe() 
     assert_eq!(state.set(rogue, true), Err(LayerError::UnknownLayer));
     assert_eq!(state.set(extra, true), Ok(None));
     assert!(state.requested(extra));
-    assert!(state.projection_demand(|layer| state.requested(layer)));
+    assert!(state.projection_demand(|_| false));
     let mask = state.requested_mask(|layer| state.requested(layer));
     assert_ne!(mask & state.registry().bit(extra).unwrap(), 0);
 }
