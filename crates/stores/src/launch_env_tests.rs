@@ -69,7 +69,6 @@ fn a_saved_sliver_reopens_on_something_the_trader_can_grab() {
         restore_size(Some([4.0, 900.0])),
         [REOPEN_FLOOR_PX[0], 900.0]
     );
-    assert_eq!(restore_size(Some([900.0, 700.0])), [900.0, 700.0]);
     assert_eq!(restore_size(Some([1280.0, 720.0])), [1280.0, 720.0]);
     assert_eq!(restore_size(None), DEFAULT_WINDOW_PX);
 }

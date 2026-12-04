@@ -30,6 +30,10 @@ fn absent_and_invalid_values_keep_the_saved_size_and_no_maximize() {
     for raw in [None, Some(""), Some("true"), Some(" 1 ")] {
         let launch = LaunchConfig::capture(|_| raw.map(OsString::from));
         assert_eq!(launch.window_size(Some([900.0, 700.0])), [900.0, 700.0]);
+        assert_eq!(
+            launch.window_size(None),
+            quantick_stores::launch_env::DEFAULT_WINDOW_PX
+        );
         assert!(!launch.window.into_window_state().maximize);
     }
 }
@@ -39,7 +43,8 @@ fn absent_and_invalid_values_keep_the_saved_size_and_no_maximize() {
 fn a_non_unicode_size_opens_at_the_default() {
     use std::os::windows::ffi::OsStringExt;
     let invalid = OsString::from_wide(&[0xD800]);
-    let launch = LaunchConfig::capture(|_| Some(invalid.clone()));
+    let launch =
+        LaunchConfig::capture(|name| (name == "QUANTICK_WINDOW_SIZE").then(|| invalid.clone()));
     assert_eq!(
         launch.window_size(None),
         quantick_stores::launch_env::DEFAULT_WINDOW_PX

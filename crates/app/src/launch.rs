@@ -21,7 +21,7 @@
 
 use std::ffi::OsString;
 
-pub(crate) use quantick_stores::launch_env::{LaunchEnv, OperatorPaths};
+use quantick_stores::launch_env::{LaunchEnv, OperatorPaths, restore_size};
 
 // Gated inside the file (`#![cfg]`): the window hooks are harness.
 pub(super) mod boot;
@@ -63,8 +63,7 @@ impl LaunchConfig {
             // reads badly, not one that breaks, and a trader parking the chart
             // in a sliver beside another window is a real thing to want. The
             // one place a floor is still kept is what the app *reopens* at;
-            // see
-            // [`quantick_stores::launch_env::REOPEN_FLOOR_PX`].
+            // see `quantick_stores::launch_env::REOPEN_FLOOR_PX`.
             viewport: eframe::egui::ViewportBuilder::default()
                 .with_inner_size(self.window_size(saved))
                 .with_title("quantick")
@@ -81,7 +80,7 @@ impl LaunchConfig {
         if let Some(size) = self.window.requested_size() {
             return size;
         }
-        quantick_stores::launch_env::restore_size(saved)
+        restore_size(saved)
     }
 }
 
