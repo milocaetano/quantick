@@ -1,0 +1,4 @@
+# This branch moved the candles and the closed-trade marks out of crates/app (-445);
+# the other 212 is slack main already carried below its ceiling.
+crates/app -657
+!budget -657

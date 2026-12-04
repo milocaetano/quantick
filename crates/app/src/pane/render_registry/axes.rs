@@ -163,7 +163,7 @@ fn last_price(p: &mut LastPricePass<'_>) {
     // Same predicate the candle uses, so the chip and the bar it reports can
     // never disagree about direction; the colours are the theme's choice.
     let theme = &theme::get(painter.ctx()).resolved;
-    let up = crate::candle_view::is_bullish(bar);
+    let up = quantick_chart::style::is_bullish(bar);
     let rgb = quantick_chart::price_tag::last_price_rgb(theme, &style.candles, up);
     let color = egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
 

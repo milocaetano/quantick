@@ -1,6 +1,12 @@
-use super::*;
-use quantick_trading::ExitReason;
+use quantick_appearance::scene::{ScenePrim, TextMeasure, texts};
+use quantick_appearance::{FontRole, PremultipliedRgba, ResolvedTheme};
+use quantick_chart::flow_geometry::FlowRect;
+use quantick_chart::geometry::PriceScale;
+use quantick_engine::{Side, civil::TzOffset};
+use quantick_trading::{ClosedTrade, ExitReason};
 use rust_decimal::Decimal;
+
+use crate::trade_scene::{TradeAxes, TradeFrame, trade_scene};
 
 fn trade(open_s: i64, close_s: i64, pnl: i64) -> ClosedTrade {
     ClosedTrade {
@@ -20,67 +26,70 @@ fn trade(open_s: i64, close_s: i64, pnl: i64) -> ClosedTrade {
     }
 }
 
-/// What one paint pass put on screen.
-struct Painted {
-    /// Every shape emitted, marks and connectors alike.
-    shapes: usize,
-    /// Text galleys: the cap notice and the hover tooltip.
-    texts: Vec<String>,
-    /// The convex polygons — the entry triangles and exit diamonds — as
-    /// their vertices, in paint order.
-    polygons: Vec<Vec<egui::Pos2>>,
+/// Every run is 6 points per character and 12 high.
+struct Fixed;
+
+impl TextMeasure for Fixed {
+    fn measure(&self, text: &str, _: FontRole, _: f32) -> [f32; 2] {
+        [text.chars().count() as f32 * 6.0, 12.0]
+    }
 }
 
-/// Run one paint pass against a real context, the pane's time→slot
-/// mapping covering the whole tape.
-fn painted(trades: &[ClosedTrade], pointer: Option<egui::Pos2>) -> Painted {
+/// What one pass put on screen.
+struct Painted {
+    prims: Vec<ScenePrim>,
+    texts: Vec<String>,
+    /// The filled marks — the entry triangles and exit diamonds — as their
+    /// vertices, in paint order.
+    polygons: Vec<Vec<[f32; 2]>>,
+}
+
+/// Run one pass, the pane's time→slot mapping covering the whole tape.
+fn painted(trades: &[ClosedTrade], pointer: Option<[f32; 2]>) -> Painted {
     painted_over(trades, pointer, |ms| usize::try_from(ms / 1000).ok())
 }
 
-/// Run one paint pass with `slot_at_time` standing in for the pane's
-/// own lookup — `None` is how a pane says its bars do not reach that
-/// instant, which is the whole subject of the tests below.
+/// Run one pass with `slot_at_time` standing in for the pane's own lookup —
+/// `None` is how a pane says its bars do not reach that instant, which is the
+/// whole subject of the tests below.
 fn painted_over(
     trades: &[ClosedTrade],
-    pointer: Option<egui::Pos2>,
+    pointer: Option<[f32; 2]>,
     slot_at_time: impl Fn(i64) -> Option<usize>,
 ) -> Painted {
-    let ctx = egui::Context::default();
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 400.0));
-    let output = ctx.run(
-        egui::RawInput {
-            screen_rect: Some(screen),
-            ..Default::default()
+    let theme = ResolvedTheme::default();
+    let scale = PriceScale::from_range(80.0, 120.0, 0.0, 400.0);
+    let frame = TradeFrame {
+        chart: FlowRect {
+            left: 0.0,
+            top: 0.0,
+            right: 800.0,
+            bottom: 400.0,
         },
-        |ctx| {
-            let painter = ctx.layer_painter(egui::LayerId::background());
-            let scale = PriceScale::from_range(80.0, 120.0, 0.0, 400.0);
-            let frame = TradePaintFrame {
-                painter: &painter,
-                chart_rect: screen,
-                scale: &scale,
-                background: egui::Color32::BLACK,
-                pointer,
-                tz: TzOffset::default(),
-                pnl: quantick_paper::pnl::PnlReader::plain().of("WINV26"),
-            };
-            draw(&frame, trades, None, &slot_at_time, |slot| {
-                ((slot % 100) as f32) * 4.0
-            });
-        },
-    );
-    let mut texts = Vec::new();
-    let mut polygons = Vec::new();
-    let shapes = output.shapes.len();
-    for shape in output.shapes {
-        match shape.shape {
-            egui::epaint::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
-            egui::epaint::Shape::Path(path) => polygons.push(path.points.to_vec()),
-            _ => {}
-        }
-    }
+        scale: &scale,
+        background: PremultipliedRgba::from_rgb(0, 0, 0),
+        pointer,
+        tz: TzOffset::default(),
+        pnl: quantick_paper::pnl::PnlReader::plain().of("WINV26"),
+        theme: &theme,
+    };
+    let x_at_slot = |slot: usize| ((slot % 100) as f32) * 4.0;
+    let axes = TradeAxes {
+        slot_at_time: &slot_at_time,
+        x_at_slot: &x_at_slot,
+    };
+    let layer = trade_scene(&frame, trades, None, &axes, &Fixed);
+    let texts = texts(&layer.prims).map(str::to_owned).collect();
+    let polygons = layer
+        .prims
+        .iter()
+        .filter_map(|prim| match prim {
+            ScenePrim::OutlinedPolygon(points, ..) => Some(points.clone()),
+            _ => None,
+        })
+        .collect();
     Painted {
-        shapes,
+        prims: layer.prims,
         texts,
         polygons,
     }
@@ -102,10 +111,10 @@ fn a_round_trip_paints_marks_and_nothing_paints_empty() {
     let empty = painted(&[], None);
     let one = painted(&[trade(10, 20, 5)], None);
     assert!(
-        one.shapes > empty.shapes,
+        one.prims.len() > empty.prims.len(),
         "a closed trade adds its marks: {} vs {}",
-        one.shapes,
-        empty.shapes
+        one.prims.len(),
+        empty.prims.len()
     );
     assert!(
         one.texts.is_empty(),
@@ -130,7 +139,7 @@ fn the_cap_discloses_what_it_withheld() {
 #[test]
 fn a_hovered_mark_speaks_the_ledgers_words() {
     // Entry: slot 10 → x 40; price 100 → y 200 on this scale.
-    let out = painted(&[trade(10, 20, 5)], Some(egui::pos2(41.0, 202.0)));
+    let out = painted(&[trade(10, 20, 5)], Some([41.0, 202.0]));
     let tooltip = out.texts.join(" ");
     assert!(
         tooltip.contains("LONG 1 · 100 → 105 · +5 pts"),
@@ -153,15 +162,15 @@ fn a_covered_round_trip_lands_on_its_own_bars() {
     // 150, diamond centred there.
     let out = painted_over(&[trade(15, 25, 5)], None, tape(10, 30));
     assert_eq!(out.polygons.len(), 2, "one triangle and one diamond");
-    let apex = out.polygons[0][0];
+    let [apex_x, apex_y] = out.polygons[0][0];
     assert!(
-        (apex.x - 60.0).abs() < 0.01 && (apex.y - 203.0).abs() < 0.01,
-        "the entry apex sits on the bar holding the fill: {apex:?}"
+        (apex_x - 60.0).abs() < 0.01 && (apex_y - 203.0).abs() < 0.01,
+        "the entry apex sits on the bar holding the fill: {apex_x} {apex_y}"
     );
-    let top = out.polygons[1][0];
+    let [top_x, top_y] = out.polygons[1][0];
     assert!(
-        (top.x - 100.0).abs() < 0.01 && (top.y - 145.5).abs() < 0.01,
-        "and the exit diamond on its own: {top:?}"
+        (top_x - 100.0).abs() < 0.01 && (top_y - 145.5).abs() < 0.01,
+        "and the exit diamond on its own: {top_x} {top_y}"
     );
 }
 
@@ -193,11 +202,7 @@ fn a_trade_the_tape_does_not_cover_paints_nothing() {
 fn an_off_tape_trade_cannot_be_hovered_either() {
     // The pixel the entry mark would have occupied had it been clamped
     // onto the tape's first bar (slot 10 → x 40, price 100 → y 200).
-    let out = painted_over(
-        &[trade(2, 5, 5)],
-        Some(egui::pos2(41.0, 202.0)),
-        tape(10, 30),
-    );
+    let out = painted_over(&[trade(2, 5, 5)], Some([41.0, 202.0]), tape(10, 30));
     let text = out.texts.join(" ");
     assert!(
         !text.contains("LONG"),
