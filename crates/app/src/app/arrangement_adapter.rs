@@ -7,7 +7,8 @@ use crate::tab::Tab;
 use crate::timezone::TzOffset;
 use crate::ui_state::{self, SavedFocusExt};
 use quantick_control_handlers::market_palette::TabOpening;
-use quantick_feed::{self as feed, FeedHandle, history_reach};
+use quantick_feed::{self as feed, FeedHandle};
+use quantick_layers::LayerWrites as _;
 use quantick_workspace::market_list::{MarketSnapshot, OpenChoice, OpenMarket, RecentMarkets};
 
 use crate::toolrail::ToolRailExt as _;
@@ -330,25 +331,12 @@ impl ArrangementAdapter<'_> {
         self.toolrail.set_visible(chrome.rail_visible);
         *self.show_perf = chrome.perf_readings;
         *self.record_deals = chrome.record_deals;
-        self.history.progressive_history = chrome.progressive_history;
-        // A token this release does not know keeps the reach it had — the
-        // default on startup, whatever the trader picked when a bookmark is
-        // opened mid-session. Never a silent fallback to something else: the
-        // reach decides how much a press fetches.
-        // Through the setter, so a hand-edited workspace cannot restore a span
-        // no hours target could reach. Read first: an old `span` token means it.
-        if let Some(minutes) = chrome.history_reach_span_minutes {
-            self.history.set_span_minutes(minutes);
-        }
-        let span = self.history.history_reach_span_minutes;
-        if let Some(reach) = chrome
-            .history_reach
-            .as_deref()
-            .and_then(|token| history_reach::HistoryReach::from_legacy_span(token, span))
-        {
-            self.history.history_reach = reach;
-        }
-        self.history.venue_lead_in = chrome.venue_lead_in;
+        self.history.restore_saved(
+            chrome.progressive_history,
+            chrome.history_reach_span_minutes,
+            chrome.history_reach.as_deref(),
+            chrome.venue_lead_in,
+        );
         self.drawing_chrome
             .restore_inspector_position(chrome.inspector_position);
     }
@@ -377,6 +365,8 @@ impl ArrangementRead<'_> {
                 Some(saved)
             })
             .collect();
+        let seeded_span = self.config.history.reach_span_minutes;
+        let (history_reach_span_minutes, history_reach) = self.history.saved_reach(seeded_span);
         let chrome = ui_state::SavedChrome {
             timezone_minutes: self.tz.minutes(),
             dock_visible: self.dock.visible(),
@@ -389,16 +379,8 @@ impl ArrangementRead<'_> {
             // be an arrangement that could overwrite them on open.
             record_deals: self.record_deals,
             progressive_history: self.history.progressive_history,
-            // The default writes no key: a workspace that says nothing about
-            // the reach restores the press the button has always had, which is
-            // exactly what the default is.
-            // Written whenever it differs from what the config seeds, so a
-            // workspace only carries an opinion its owner actually formed.
-            history_reach_span_minutes: (self.history.history_reach_span_minutes
-                != self.config.history.reach_span_minutes)
-                .then_some(self.history.history_reach_span_minutes),
-            history_reach: (self.history.history_reach != history_reach::HistoryReach::default())
-                .then(|| self.history.history_reach.token()),
+            history_reach_span_minutes,
+            history_reach,
             venue_lead_in: self.history.venue_lead_in,
             inspector_position: self.drawing_chrome.remembered_inspector_position(),
             orderflow_folds: self.tabs.panel_folds().clone(),

@@ -1,6 +1,6 @@
 //! Filesystem and window effects around the headless layer session.
 use crate::{pane::ChartPane, style::ChartStyle, tab::Tab, workspace_store::WorkspaceStore};
-use quantick_layers::LayerSource;
+use quantick_layers::{LayerSource, LayerWrites as _};
 use quantick_stores::chart_layers::{load, save};
 
 pub(crate) fn maintain(

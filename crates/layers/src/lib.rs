@@ -7,12 +7,14 @@ mod candle_aggression;
 mod constants;
 mod descriptor;
 mod document;
+mod owners;
 mod persistence;
 mod recipe;
 mod state;
 
 pub use descriptor::*;
 pub use document::*;
+pub use owners::*;
 pub use persistence::*;
 pub use recipe::*;
 pub use state::*;

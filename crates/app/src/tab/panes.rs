@@ -19,6 +19,7 @@ use crate::state::BarKind;
 use crate::style::ChartStyle;
 use quantick_chart_interaction::pane_focus::{DrawnPanes, resolve_focus};
 use quantick_feed::{FeedConnectionState, FeedNotice};
+use quantick_layers::LayerWrites as _;
 use quantick_session::PaneView;
 use quantick_workspace::canvas::seat_drawn;
 
