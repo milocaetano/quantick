@@ -8,8 +8,8 @@
 use crate::pane::constants::PANE_DIVIDER_HANDLE_PX;
 use eframe::egui;
 
-use crate::indicator_render;
 use crate::indicators::{MIN_PANE_HEIGHT_PX, PaneSizing};
+use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::plot_area::{PlotAreas, split_time_strip};
 use crate::price_view::PriceView;
 use quantick_layers::ChartLayer;
@@ -466,7 +466,7 @@ pub(super) fn handle_indicator_pane_gestures(
         // the square that brings a pane back also puts it away. Registered last, like the body
         // after the gutter, so this corner beats the pan that covers the band.
         let disclosure = ui.interact(
-            indicator_render::pane_disclosure_rect(body.rect, body.collapsed),
+            pane_disclosure_rect(body.rect, body.collapsed),
             egui::Id::new(("pane_disclosure", pane_id, view.slot)),
             egui::Sense::click(),
         );
@@ -477,7 +477,7 @@ pub(super) fn handle_indicator_pane_gestures(
         // the pan so it takes the double click the body would spend resetting the scale.
         if !body.collapsed {
             let header = ui.interact(
-                indicator_render::pane_header_rect(body.rect, body.collapsed, body.header_height),
+                pane_header_rect(body.rect, body.collapsed, body.header_height),
                 egui::Id::new(("pane_header", pane_id, view.slot)),
                 egui::Sense::click(),
             );

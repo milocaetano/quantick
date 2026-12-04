@@ -100,7 +100,7 @@ fn the_disclosure_closes_a_pane_as_well_as_opening_it() {
         "the roomy window starts with every pane open"
     );
 
-    let corner = crate::indicator_render::pane_disclosure_rect(pane_slots(&app)[0].rect, false);
+    let corner = crate::indicators::pane_disclosure_rect(pane_slots(&app)[0].rect, false);
     click_sized(&mut app, &ctx, TEST_WINDOW, corner.center());
     run_frame_at(&mut app, &ctx, TEST_WINDOW);
     assert!(

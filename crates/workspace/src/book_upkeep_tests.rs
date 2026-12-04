@@ -208,6 +208,8 @@ fn a_first_run_seeds_the_tab_and_applies_nothing_to_it() {
     let state = host.book.tab_state(7).expect("the tab was adopted");
     assert_eq!(state.workspace, "WINV26", "the bare symbol, no `from `");
     assert!(!state.modified);
+    let seeded = host.book.recipe(state.workspace);
+    assert_eq!(seeded, Some(&host.shows), "the seed is what the tab shows");
 }
 
 #[test]

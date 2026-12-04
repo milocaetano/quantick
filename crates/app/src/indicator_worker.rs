@@ -9,7 +9,7 @@ pub(crate) use quantick_chart::indicator_session::{
 };
 #[cfg(test)]
 pub(crate) use quantick_chart::indicator_session::{
-    IndicatorEvent, LaneProbe, LaneSample, LaneTransport, MAX_LANE_RUNGS, WorkerCommand,
+    IndicatorEvent, LaneProbe, LaneTransport, MAX_LANE_RUNGS, WorkerCommand,
 };
 #[cfg(test)]
 use quantick_engine::Bar;
