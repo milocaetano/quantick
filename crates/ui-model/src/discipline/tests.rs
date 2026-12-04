@@ -252,7 +252,11 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     wanted.daily_loss.final_contract_points = 50.into();
     wanted.auto_flatten.enabled = false;
     wanted.auto_flatten.overshoot_points = 0.into();
-    assert_eq!(lock.report().next_rules, Some(wanted.clone()));
+    let report = lock.report();
+    assert_eq!(report.rules, wanted, "a quiet day takes the edit today");
+    assert_eq!(report.next_rules, None);
+    let card = DayView::of(&report, "sim").expect("rules on").card;
+    assert_eq!(card.note, TODAY_NOTE, "until the day's first trade");
     assert_eq!(
         RulesForm::new(&wanted).rules(),
         Ok(wanted),

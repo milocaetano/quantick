@@ -1,11 +1,15 @@
 //! The trader's edit of the lock's rules, and the presets offered for it.
 //!
-//! Contract: an edit replaces the rules *wanted* and nothing else. Today's
-//! rules stay frozen ([`super::TradingLock::tell`] starts the next session
-//! date with the rules wanted then), so loosening never unlocks today and
-//! tightening waits for the next date too: the lock has no mid-day change.
-//! Before the host first told a date there is no day in force, and the
-//! first day starts with the rules wanted. The host saves the edited rules
+//! Contract: an edit replaces the rules *wanted*. While today is quiet (no
+//! close on any route, no fired auto-flatten, no losing run;
+//! [`super::LockDay::quiet`]) today's rules become them at once, at the
+//! edit and when the app loads the day: with nothing done there is no loss
+//! to escape. From the day's first activity today's rules stay frozen
+//! ([`super::TradingLock::tell`] starts the next session date with the
+//! rules wanted then), so loosening never unlocks today and tightening
+//! waits for the next date too. Before the host first told a date there is
+//! no day in force, and the first day starts with the rules wanted. The
+//! report names which it was ([`super::EditTakesEffect`]). The host saves the edited rules
 //! once ([`super::TradingLock::take_rules_changed`], [`super::store`]).
 //! Who may edit is the caller's gate: the `trade.lock.set` call asks for
 //! the trader's grant.

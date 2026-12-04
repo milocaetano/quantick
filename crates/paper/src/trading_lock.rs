@@ -15,10 +15,13 @@
 //! auto-flatten only says so.
 //!
 //! Contract:
-//! - Rules are frozen per session date. The trader's file is the rules
-//!   *wanted*; a day starts with them, and a change made during a day takes
-//!   effect at the next session date, so loosening never unlocks today.
-//!   The trader edits them through [`TradingLock::set_rules`] (`edit.rs`).
+//! - Rules are frozen per session date once the day has activity. The
+//!   trader's file is the rules *wanted*; a day starts with them, and while
+//!   it is quiet — no close on any route, no fired auto-flatten, no losing
+//!   run — it takes them again at every edit and every load. After that a
+//!   change takes effect at the next session date, so loosening never
+//!   unlocks today. The trader edits them through
+//!   [`TradingLock::set_rules`] (`edit.rs`).
 //! - The day ledger is the lock's own ([`store::DAY_FILE`]), fed close by
 //!   close as the account journals them. It is never derived from the
 //!   editable trade CSVs, so editing or deleting history rows changes
@@ -65,7 +68,7 @@ mod tests;
 pub use day::{Flattened, RouteDay};
 pub use edit::Preset;
 pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
-pub use report::{LockReport, RouteLockView};
+pub use report::{EditTakesEffect, LockReport, RouteLockView};
 
 /// Every route a day is kept for, in the order the read lists them.
 pub const ROUTES: [Route; 3] = [Route::Sim, Route::Demo, Route::Real];
@@ -302,11 +305,22 @@ pub struct Entry {
 pub struct LockDay {
     /// `YYYY-MM-DD` in the display timezone.
     pub session_date: String,
-    /// The rules frozen when the day started.
+    /// The rules frozen at the day's first activity.
     pub rules: LockRules,
     /// By route id (`sim`, `demo`, `real`).
     #[serde(default)]
     pub routes: BTreeMap<String, RouteDay>,
+}
+
+impl LockDay {
+    /// Nothing happened yet on any route: no close, no fired auto-flatten,
+    /// no losing run. There is no loss to escape, so the rules may change.
+    #[must_use]
+    pub fn quiet(&self) -> bool {
+        self.routes
+            .values()
+            .all(|route| *route == RouteDay::default())
+    }
 }
 
 /// The rules wanted, the day in force and the time told. See the module docs.
@@ -333,8 +347,9 @@ pub struct TradingLock {
 impl TradingLock {
     /// A lock wanting `wanted`, resuming `day` when the store had one.
     #[must_use]
+    /// A quiet day resumes under the rules wanted.
     pub fn new(wanted: LockRules, day: Option<LockDay>) -> Self {
-        Self {
+        let mut lock = Self {
             wanted,
             day,
             now_ms: 0,
@@ -344,6 +359,19 @@ impl TradingLock {
             seats: 0,
             due: BTreeMap::new(),
             sent: BTreeSet::new(),
+        };
+        lock.adopt_while_quiet();
+        lock
+    }
+
+    /// While today is quiet, today's rules become the rules wanted.
+    fn adopt_while_quiet(&mut self) {
+        if let Some(day) = self.day.as_mut()
+            && day.quiet()
+            && day.rules != self.wanted
+        {
+            day.rules = self.wanted.clone();
+            self.changed = true;
         }
     }
 
@@ -468,8 +496,8 @@ impl TradingLock {
             .flatten()
     }
 
-    /// The trader's edit: `rules` become the rules wanted, which the next
-    /// session date starts with; today's stay as they are (`edit.rs`).
+    /// The trader's edit: `rules` become the rules wanted, today's too while
+    /// the day is quiet, else from the next session date (`edit.rs`).
     ///
     /// # Errors
     ///
@@ -480,6 +508,7 @@ impl TradingLock {
             self.wanted = rules;
             self.rules_changed = true;
         }
+        self.adopt_while_quiet();
         Ok(())
     }
 

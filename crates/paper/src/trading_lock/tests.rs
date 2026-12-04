@@ -490,27 +490,7 @@ fn each_route_keeps_its_own_day() {
 }
 
 #[test]
-fn a_rule_change_waits_for_the_next_session_date() {
-    // Tightening mid-day: the day began with every rule off.
-    let mut loose = lock_on(LockRules::default());
-    let day = loose.take_changed().expect("a fresh day is saved");
-    let mut tightened = TradingLock::new(profile(), Some(day));
-    tightened.tell(at(30), today());
-    let three = flat_entry(3, None);
-    assert_eq!(
-        seen(&tightened.judge(Route::Sim, Some(&three))),
-        Pass,
-        "today keeps its rules"
-    );
-    assert_eq!(tightened.report().next_rules, Some(profile()));
-    tightened.tell(at(30), tomorrow());
-    assert_eq!(
-        seen(&tightened.judge(Route::Sim, Some(&flat_entry(3, Some(100))))),
-        Trim(MaxSize),
-        "tomorrow"
-    );
-
-    // Loosening mid-day never unlocks today.
+fn a_loosening_restart_never_unlocks_today() {
     let mut strict = lock_on(loss_on(LossBasis::Net, 1200));
     lose_the_day(&mut strict);
     let day = strict.take_changed().expect("the day moved");

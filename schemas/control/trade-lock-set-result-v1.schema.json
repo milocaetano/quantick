@@ -1,5 +1,20 @@
 {
   "$defs": {
+    "EditTakesEffect": {
+      "description": "When an edit of the rules takes effect.",
+      "oneOf": [
+        {
+          "const": "today",
+          "description": "On `session_date` itself: nothing happened today yet (no close, no\nfired auto-flatten, no losing run), or no day was told yet.",
+          "type": "string"
+        },
+        {
+          "const": "next_session",
+          "description": "At the next session date: today already has activity.",
+          "type": "string"
+        }
+      ]
+    },
     "FlattenRule": {
       "additionalProperties": false,
       "description": "Flatten the route once the day's loss, open positions included, passes\nthe daily limit by `overshoot_points`, then keep it locked for the date.\nActs only while the daily loss limit is on; in warn mode it only says so.",
@@ -329,6 +344,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The rules in force, what they make of each route's day, and the rules\nthe next session date starts with when the trader changed them.",
   "properties": {
+    "edit_takes_effect": {
+      "$ref": "#/$defs/EditTakesEffect",
+      "description": "When an edit made now takes effect."
+    },
     "next_rules": {
       "anyOf": [
         {
@@ -361,6 +380,7 @@
   },
   "required": [
     "rules",
+    "edit_takes_effect",
     "routes"
   ],
   "title": "LockReport",

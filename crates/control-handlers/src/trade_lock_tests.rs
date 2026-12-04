@@ -109,7 +109,7 @@ fn a_window_without_a_lock_says_so() {
 }
 
 #[test]
-fn the_edit_is_the_traders_alone_and_waits_for_the_next_session() {
+fn the_edit_is_the_traders_alone_and_says_when_it_takes_effect() {
     let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
     crate::trade::register(&mut registry).unwrap();
     let set = registry
@@ -139,12 +139,11 @@ fn the_edit_is_the_traders_alone_and_waits_for_the_next_session() {
     )
     .expect("the edit");
     set.output.validate(&answer).expect("the published result");
-    assert_eq!(
-        answer["rules"]["daily_loss"]["enabled"], false,
-        "today stands"
-    );
-    assert_eq!(answer["next_rules"]["daily_loss"]["limit_points"], "1000");
-    assert_eq!(answer["next_rules"]["mode"], "refuse", "the mode stays");
+    // Nothing happened today yet, so the edit is today's.
+    assert_eq!(answer["edit_takes_effect"], "today");
+    assert_eq!(answer["rules"]["daily_loss"]["limit_points"], "1000");
+    assert_eq!(answer["rules"]["mode"], "refuse", "the mode stays");
+    assert_eq!(answer.get("next_rules"), None, "nothing waits");
 }
 
 #[test]

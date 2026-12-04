@@ -9,7 +9,7 @@
 use quantick_paper::PaperAccount;
 use quantick_paper::route::RouteTone;
 use quantick_paper::trading_lock::{
-    LockMode, LockReport, LockRule, LockRules, LossBasis, RouteLockView,
+    EditTakesEffect, LockMode, LockReport, LockRule, LockRules, LossBasis, RouteLockView,
 };
 
 mod form;
@@ -21,13 +21,15 @@ pub use form::{Field, Part, RuleRow, RulesForm};
 
 /// The share of the day's loss limit from which the signal turns red.
 pub const NEAR_SHARE: f64 = 0.7;
-/// What every surface says about when an edit takes effect.
+/// What every surface says about when an edit takes effect, once today has
+/// activity.
 pub const NEXT_SESSION_NOTE: &str = "Rule changes start at the next session.";
+/// The same while today has no activity yet.
+pub const TODAY_NOTE: &str = "Rule changes apply now, until the day's first trade.";
 /// The card's note while an edit waits for the next session.
 pub const EDITED_NOTE: &str = "Your edited rules start at the next session.";
 /// The Discipline window's footer.
-pub const FOOTER: &str =
-    "Changes made during a session start at the next one. Loosening a rule cannot unlock today.";
+pub const FOOTER: &str = "Changes apply now until the day's first trade, then at the next session. Loosening a rule cannot unlock today.";
 /// The routes the lock judges; the window shows them, and no switch turns
 /// one off.
 pub const ROUTES_NOTE: &str = "The lock judges SIM, DEMO and REAL alike.";
@@ -273,10 +275,13 @@ fn card(report: &LockReport, view: &RouteLockView) -> DayCard {
         why: view.why.clone(),
         routes: report.routes.iter().map(route_line).collect(),
         note: if report.next_rules.is_some() {
-            EDITED_NOTE.to_owned()
+            EDITED_NOTE
+        } else if report.edit_takes_effect == EditTakesEffect::Today {
+            TODAY_NOTE
         } else {
-            NEXT_SESSION_NOTE.to_owned()
-        },
+            NEXT_SESSION_NOTE
+        }
+        .to_owned(),
     }
 }
 

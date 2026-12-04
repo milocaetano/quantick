@@ -21,6 +21,8 @@ pub struct LockReport {
     /// the next session date, never today.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_rules: Option<LockRules>,
+    /// When an edit made now takes effect.
+    pub edit_takes_effect: EditTakesEffect,
     /// SIM, DEMO and REAL, in that order.
     pub routes: Vec<RouteLockView>,
 }
@@ -70,6 +72,17 @@ pub struct RouteLockView {
     pub auto_flattened: Option<Flattened>,
 }
 
+/// When an edit of the rules takes effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum EditTakesEffect {
+    /// On `session_date` itself: nothing happened today yet (no close, no
+    /// fired auto-flatten, no losing run), or no day was told yet.
+    Today,
+    /// At the next session date: today already has activity.
+    NextSession,
+}
+
 impl LockReport {
     /// The rules the next session date starts with: the edited ones, or
     /// today's.
@@ -100,6 +113,11 @@ pub(super) fn of(
         session_date: day.map(|day| day.session_date.clone()),
         rules: rules.clone(),
         next_rules: (wanted != rules).then(|| wanted.clone()),
+        edit_takes_effect: if day.is_none_or(LockDay::quiet) {
+            EditTakesEffect::Today
+        } else {
+            EditTakesEffect::NextSession
+        },
         routes,
     }
 }
