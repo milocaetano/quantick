@@ -71,7 +71,7 @@ impl Default for FakeChart {
         }
     }
 }
-fn close(slot: usize, open: i64, close: i64) -> HistoricalClose {
+pub(in crate::strategy_describe) fn close(slot: usize, open: i64, close: i64) -> HistoricalClose {
     let (open, close) = (Decimal::from(open), Decimal::from(close));
     HistoricalClose {
         close: LiveClose {

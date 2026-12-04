@@ -21,6 +21,11 @@ impl Credential {
         Self(key.into())
     }
 
+    /// The `Authorization` value; the one place the key leaves this type.
+    pub fn bearer(&self) -> String {
+        format!("Bearer {}", self.0)
+    }
+
     pub fn validate(&self, text: &str) -> Result<(), &'static str> {
         if includes_credential(text, &self.0) {
             return Err("Input contains the provider credential");
