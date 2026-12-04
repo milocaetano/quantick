@@ -82,7 +82,7 @@ impl ScriptEditorPort for IndicatorWiring<'_> {
         &mut self,
         action: ScriptEditorAction,
     ) -> Result<Option<ScriptDocument>, IndicatorRefusal> {
-        script_editor_wiring::apply(self.surfaces, &mut self.runtime.indicators, action)
+        quantick_ui_model::script_editor_host::apply(&mut self.editor(), action)
             .map_err(IndicatorRefusal::Rejected)
     }
     fn script_library_state(&self, offset: usize, limit: usize) -> EditorResult {
