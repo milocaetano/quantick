@@ -8,8 +8,7 @@ use serde::{Deserialize, Serialize};
 /// from the tape.
 pub const FALLBACK_REFERENCE_QUANTITY: f64 = 40.0;
 
-/// Full-size radius of [`TickBubbleStyle::fixed`], in logical pixels: the
-/// offered candle-sphere presets' own.
+/// Full-size radius of [`TickBubbleStyle::fixed`], in logical pixels.
 const FIXED_MAX_RADIUS: f32 = 32.0;
 /// Smallest labelled disc of [`TickBubbleStyle::fixed`], in logical pixels.
 const FIXED_LABEL_MIN_RADIUS: f32 = 8.0;
@@ -290,8 +289,8 @@ pub struct TickBubbleStyle {
 
 impl TickBubbleStyle {
     /// Spheres of `reference_quantity` at full radius on a fixed scale, merged
-    /// in market-time regions without peaks or a viewport scale, at the presets'
-    /// radius and label floor and the default bubble opacity. Any other style
+    /// in market-time regions without peaks or a viewport scale, at a 32 px
+    /// radius, an 8 px label floor and the default bubble opacity. Any other style
     /// sets its fields over this one.
     #[must_use]
     pub const fn fixed(reference_quantity: f64) -> Self {
