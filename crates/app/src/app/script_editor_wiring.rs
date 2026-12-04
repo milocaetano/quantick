@@ -6,6 +6,7 @@ use crate::{
     surfaces::Surfaces,
 };
 use quantick_control_handlers::indicator_host::{IndicatorRefusal, NumericInputGate, ScriptView};
+use quantick_control_handlers::wire::script::validate_script;
 use quantick_control_handlers::wire::script_editor::{
     NumericValue, capture_numeric_inputs, update_numeric_input,
 };
@@ -234,7 +235,7 @@ fn execute(
                     .name("quantick-script-validator".into())
                     .spawn(move || {
                         let (inputs, error) =
-                            match quantick_pine::validate(&document.source, &document.title) {
+                            match validate_script(&document.source, &document.title) {
                                 Ok(inputs) => (inputs, None),
                                 Err(error) => (Vec::new(), Some(error)),
                             };
