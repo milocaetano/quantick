@@ -174,7 +174,7 @@ fn forget_reaches_the_host_and_journals_what_it_wrote() {
     host.write_fails = true;
     let answer = run::<Wrote<true>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer["written"], false, "nothing left to forget");
-    assert_eq!(access.events.len(), 1, "no event claims a forget it did not do");
+    assert_eq!(access.events.len(), 1, "nothing journaled");
 }
 
 #[test]
