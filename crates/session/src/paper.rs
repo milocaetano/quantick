@@ -43,7 +43,9 @@ mod wire;
 
 pub use command::{NOTHING_TO_REVERSE, TradeCommand, TradeOutcome, TradeRefusal};
 pub use lock_mark::MarkFrame;
-pub use settings::{SharedChange, SharedSettings};
+pub use settings::{
+    SharedChange, SharedSettings, journal_scope, record_trades_dir, rereads_journal,
+};
 pub use wire::{
     BRACKET_EVENT_KIND, BracketInput, CANCEL_EVENT_KIND, CancelInput, FLATTEN_EVENT_KIND,
     FlattenInput, PLACE_EVENT_KIND, PlaceInput, REVERSE_EVENT_KIND, ReverseInput, TradeResult,
