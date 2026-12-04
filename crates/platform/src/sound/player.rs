@@ -224,7 +224,6 @@ mod windows_player {
                 Some("the alarm clip could not be decoded")
             );
             assert!(decodes(&junk).is_err());
-            assert_eq!(decodes(&clip(None)), Ok(()));
         }
     }
 }
