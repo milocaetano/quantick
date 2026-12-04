@@ -55,7 +55,7 @@ fn drawing_env<'a>(
                 return None;
             }
             let band = drawings::egui_rect(host.band(selection.drawing)?.rect);
-            let header = crate::indicator_render::pane_header_rect(
+            let header = crate::indicators::pane_header_rect(
                 band,
                 false,
                 crate::theme::get(ctx)

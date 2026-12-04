@@ -13,12 +13,14 @@
 use crate::pane::constants::FLOW_PENDING_REPAINT;
 use std::sync::Arc;
 
+use crate::indicators::{COLLAPSED_CHEVRON, EXPANDED_CHEVRON};
+use crate::scene_painter::{flow_rect, premultiplied};
 use eframe::egui;
+use quantick_chart::indicator_scene::{LaneFrame, PaneFrame, PlotX};
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::{PaneGeometry, lane_bars, reserved_span_ms};
 
 use crate::drawings::Drawings;
-use crate::indicator_render::{self, PlotX};
 use crate::indicators::IndicatorViews;
 use crate::orderflow_view::{LiveLane, OrderflowView, VisibleBarTimeline};
 use crate::style::CandleStyle;
@@ -594,24 +596,30 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
             .zip(&frame.areas.indicator_panes)
             .zip(&frame.areas.pane_gutters)
         {
-            let pane_frame = indicator_render::PaneFrame {
-                rect: egui::Rect::from_min_max(
-                    egui::pos2(frame.history_rect.left(), pane.rect.top()),
-                    egui::pos2(frame.history_rect.right(), pane.rect.bottom()),
-                ),
-                lane: lane.map(|lane| indicator_render::LaneFrame {
-                    rect: egui::Rect::from_min_max(
+            let pane_rect = egui::Rect::from_min_max(
+                egui::pos2(frame.history_rect.left(), pane.rect.top()),
+                egui::pos2(frame.history_rect.right(), pane.rect.bottom()),
+            );
+            let pane_frame = PaneFrame {
+                rect: flow_rect(pane_rect),
+                lane: lane.map(|lane| LaneFrame {
+                    rect: flow_rect(egui::Rect::from_min_max(
                         egui::pos2(lane.divider, pane.rect.top()),
                         egui::pos2(frame.chart_rect.right(), pane.rect.bottom()),
-                    ),
+                    )),
                     start_ms: lane.start_ms,
                     end_ms: lane.end_ms,
                     steps: &lane_steps,
                 }),
-                gutter: *gutter,
-                background: frame.canvas_background,
-                grid,
+                gutter: flow_rect(*gutter),
+                background: premultiplied(frame.canvas_background),
+                grid: premultiplied(grid),
                 collapsed: pane.collapsed,
+                chevron: if pane.collapsed {
+                    COLLAPSED_CHEVRON
+                } else {
+                    EXPANDED_CHEVRON
+                },
             };
             self.renderers.indicator_pane(&mut IndicatorPanePass {
                 painter: frame.painter,
@@ -626,7 +634,7 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
                 && !pane.collapsed
                 && let Some(x) = guide_x
             {
-                crate::indicator_guide::paint(frame.painter, pane_frame.rect, x);
+                crate::indicator_guide::paint(frame.painter, pane_rect, x);
             }
         }
     }

@@ -19,7 +19,7 @@ the source migration. Visual/performance acceptance is recorded separately. The 
 | Drawing selection and placement | drawings/DrawContext and tool; app scene adapter | drawing_selection_halo, canvas/accent, drawing_readout_plate |
 | Empty note, VWAP anchor | drawings/tools/text, anchored_vwap | text_muted and canvas; new strokes use drawing_default/drawing_buy/drawing_sell/drawing_vwap; existing object color remains authored |
 | Ruler, Fib and profile annotations | drawings/tools | monospace/body roles, buy/sell/poc/text_muted/casing and drawing_readout_plate |
-| Script object labels/marker captions | app/indicator_render | body role, historical proportional 11-pixel reference; authored object colors remain intact |
+| Script object labels/marker captions | chart/indicator_scene | body role, historical proportional 11-pixel reference; authored object colors remain intact |
 | Candle-style preview | appearance; app/candle_view/style_window | candle_preview_background/bid/ask/buy/sell; authored candle/canvas fields remain explicit |
 | Trade selection / paper drag | appearance; app trade/paper painters | trade_selection_halo |
 | Bubble crown / separator | appearance/orderflow; selected orderflow palette | crown_backing/separator; legacy snapshots default missing properties to historical bytes |

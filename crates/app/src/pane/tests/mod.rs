@@ -30,7 +30,7 @@ use super::pointer_hit::PLOT_PICK_TOLERANCE_PX;
 use super::strategies::strategy_badge_text;
 use super::*;
 use crate::drawings::{self, ChartPoint, DrawingBand};
-use crate::indicator_render;
+use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::plot_area::split_time_strip;
 use quantick_drawings::gesture::MAGNET_REACH_PX;
 
@@ -1458,7 +1458,7 @@ fn a_double_click_on_a_pane_header_asks_for_that_indicators_settings() {
     let areas = test_areas(&pane, TEST_PLOT);
     let slot = areas.indicator_panes.first().copied().expect("one pane");
     assert!(!slot.collapsed, "the fixture pane has room for its curve");
-    let header = indicator_render::pane_header_rect(slot.rect, slot.collapsed, slot.header_height);
+    let header = pane_header_rect(slot.rect, slot.collapsed, slot.header_height);
     let expected = pane.indicators.all()[0].slot;
 
     assert_eq!(
@@ -1542,7 +1542,7 @@ fn a_double_click_on_a_collapsed_strip_opens_it_and_asks_for_its_settings() {
         .first()
         .copied()
         .expect("one pane");
-    let chevron = indicator_render::pane_disclosure_rect(open.rect, open.collapsed).center();
+    let chevron = pane_disclosure_rect(open.rect, open.collapsed).center();
     single_click_at(&mut plain, &ctx, TEST_PLOT, chevron);
     assert!(
         matches!(plain.indicators.all()[0].sizing, PaneSizing::Collapsed),
@@ -1727,8 +1727,8 @@ fn the_pane_header_is_chrome_and_never_overlaps_the_chevron() {
     let pane = pane_with_indicator("native.cvd", vec![vec![0.0, 40.0]]);
     let areas = test_areas(&pane, TEST_PLOT);
     let slot = areas.indicator_panes.first().expect("one pane");
-    let header = indicator_render::pane_header_rect(slot.rect, slot.collapsed, slot.header_height);
-    let chevron = indicator_render::pane_disclosure_rect(slot.rect, slot.collapsed);
+    let header = pane_header_rect(slot.rect, slot.collapsed, slot.header_height);
+    let chevron = pane_disclosure_rect(slot.rect, slot.collapsed);
 
     assert!(header.is_positive(), "an open pane has a header row");
     assert!(
@@ -1746,7 +1746,7 @@ fn the_pane_header_is_chrome_and_never_overlaps_the_chevron() {
 
     // A collapsed strip has no header of its own: the strip *is* the
     // disclosure, and reads its double click from there.
-    assert!(!indicator_render::pane_header_rect(slot.rect, true, slot.header_height).is_positive());
+    assert!(!pane_header_rect(slot.rect, true, slot.header_height).is_positive());
 }
 
 /// egui gives an overlapping rect to whoever registers last, and both the
@@ -1758,7 +1758,7 @@ fn the_chevron_and_the_divider_are_never_drawing_surfaces() {
     let pane = pane_with_indicator("native.cvd", vec![vec![0.0, 1.0]]);
     let areas = test_areas(&pane, TEST_PLOT);
     let slot = areas.indicator_panes.first().expect("one indicator pane");
-    let chevron = indicator_render::pane_disclosure_rect(slot.rect, slot.collapsed);
+    let chevron = pane_disclosure_rect(slot.rect, slot.collapsed);
     assert!(super::primary_button::pane_chrome_hit(
         &areas,
         chevron.center()
