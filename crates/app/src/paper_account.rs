@@ -21,8 +21,8 @@
 //! the control plane — keeps asking `account().place_intent(..)` and the
 //! rest of the money path by the names it already used, and it lends the
 //! account to the tab's paper (`quantick_session::paper::TabPaper`), which
-//! holds it. A print (`PaperTrading::on_trade`), `handle_events` and a chart
-//! command re-read the report at once; a close
+//! holds it. A print (`PaperTrading::on_trade`) and a chart command re-read
+//! the report at once; a close
 //! any other core call journals waits for `settle`, run before the report
 //! window paints. So the painted report never lags the journal it reads.
 
@@ -30,7 +30,6 @@ use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 
 use quantick_paper::PaperAccount as Core;
-use quantick_trading::VenueEvent;
 
 mod export;
 mod report;
@@ -173,13 +172,6 @@ impl PaperAccount {
         self.follow_journal();
     }
 
-    /// Everything the simulator reported, through the account's one funnel
-    /// (journal, acknowledgements, the bot buffer), and then the report.
-    pub(crate) fn handle_events(&mut self, events: Vec<VenueEvent>) {
-        self.core.handle_events(events);
-        self.follow_journal();
-    }
-
     pub(crate) fn follow_journal(&mut self) {
         if self.core.take_journal_changed() {
             self.journal_written = true;
@@ -225,5 +217,12 @@ impl PaperAccount {
     pub(crate) fn apply_sim_command_for_tests(&mut self, command: quantick_trading::Command) {
         let events = self.core.dispatch(command);
         self.handle_events(events);
+    }
+
+    /// Everything the simulator reported, through the account's one funnel
+    /// (journal, acknowledgements, the bot buffer), and then the report.
+    pub(crate) fn handle_events(&mut self, events: Vec<quantick_trading::VenueEvent>) {
+        self.core.handle_events(events);
+        self.follow_journal();
     }
 }
