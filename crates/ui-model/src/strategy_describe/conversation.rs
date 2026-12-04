@@ -198,4 +198,4 @@ pub fn frame(
 
 #[cfg(test)]
 #[path = "conversation_tests.rs"]
-mod tests;
+pub(super) mod tests;

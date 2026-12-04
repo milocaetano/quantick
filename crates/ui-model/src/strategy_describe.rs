@@ -6,6 +6,11 @@ pub mod conversation;
 pub mod credential;
 #[path = "strategy_describe/protocol.rs"]
 pub mod protocol;
+#[path = "strategy_describe/settings.rs"]
+pub mod settings;
+use quantick_chart_interaction::drawing_model::DrawingId;
+use quantick_drawings::{Drawings, DrawingTool, alert_geometry::check_arm};
+use quantick_session::script_strategies::ScriptPlacement;
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -18,7 +23,63 @@ pub struct State {
     repairs: u8,
 }
 
+/// What the focused pane shows, as the conversation's context reads it.
+pub struct ChartFacts<'a> {
+    pub workspace: quantick_workspace::lifetime::WorkspaceId,
+    pub tab: u64,
+    pub pane: u64,
+    pub market: (&'a str, &'a str),
+    pub bars: String,
+    pub indicators: Vec<&'a str>,
+    pub drawings: &'a Drawings<DrawingTool>,
+    pub closed_slots: usize,
+}
+
+/// Indicator labels are the trader's; the provider sees a bounded prefix.
+const MAX_LABEL_CHARS: usize = 128;
+
 impl Context {
+    /// The selected drawing anchors the strategy only when it could be armed;
+    /// `history` reads the closes for the placement chosen.
+    pub fn assemble(
+        facts: ChartFacts<'_>,
+        history: impl FnOnce(ScriptPlacement<DrawingId>) -> Vec<HistoricalClose>,
+    ) -> Self {
+        let drawings = facts.drawings;
+        let placement = drawings
+            .selected_id()
+            .filter(|id| check_arm(drawings, *id, facts.closed_slots).is_ok())
+            .map_or(ScriptPlacement::Anywhere, ScriptPlacement::Region);
+        let history = history(placement);
+        let with_poc = history.iter().filter(|s| s.close.poc.is_some()).count();
+        Self {
+            workspace: facts.workspace,
+            tab: facts.tab,
+            pane: facts.pane,
+            feed: facts.market.0.to_owned(),
+            symbol: facts.market.1.to_owned(),
+            bars: facts.bars,
+            indicators: facts
+                .indicators
+                .into_iter()
+                .take(MAX_CONTEXT_ITEMS)
+                .map(|label| label.chars().take(MAX_LABEL_CHARS).collect())
+                .collect(),
+            drawings: drawings
+                .items()
+                .iter()
+                .take(MAX_CONTEXT_ITEMS)
+                .map(|d| format!("{} #{}", d.tool.name(), d.id.0))
+                .collect(),
+            availability: vec![format!(
+                "Footprint POC on {with_poc} of {} captured closes",
+                history.len()
+            )],
+            placement,
+            history,
+        }
+    }
+
     /// Live closes and changed observations on this chart do not replace a conversation.
     pub fn matches_chart(
         &self,
