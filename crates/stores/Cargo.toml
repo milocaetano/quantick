@@ -16,6 +16,8 @@ quantick-appearance = { path = "../appearance" }
 quantick-chart = { path = "../chart" }
 quantick-engine = { path = "../engine" }
 quantick-indicators = { path = "../indicators" }
+# The chart-layer vocabulary and document the visibility file stores.
+quantick-layers = { path = "../layers" }
 quantick-orderflow = { path = "../orderflow" }
 # The feed-shaped config types and the history reach the catalogue speaks.
 quantick-sources = { path = "../sources" }

@@ -10,12 +10,12 @@ use std::time::Instant;
 
 use eframe::egui;
 
-use crate::chart_layers::ChartLayer;
 use crate::metrics;
 use crate::metrics::FrameStats;
 use crate::statusbar;
 use crate::style::CandlePreset;
 use crate::window_scale;
+use quantick_layers::ChartLayer;
 use quantick_orderflow::engine::OrderflowHealth;
 
 use super::workspace_runtime::WorkspaceRuntime;

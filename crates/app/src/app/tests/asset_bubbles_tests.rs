@@ -119,7 +119,7 @@ fn an_inactive_tabs_old_closed_tape_is_never_lost_unapplied() {
     );
     assert_eq!(filed(&store), Some(LaneFold::Tape), "and is not lost");
     assert!(
-        crate::chart_layers::load(&path)
+        quantick_stores::chart_layers::load(&path, &crate::pane::registered_layers())
             .get(&ChartLayer::TapeChart)
             .is_none_or(|on| *on),
         "another tab's mask says nothing for it"
@@ -128,7 +128,8 @@ fn an_inactive_tabs_old_closed_tape_is_never_lost_unapplied() {
     app.runtime.tabs.select(0);
     maintain(&mut app);
     assert_eq!(
-        crate::chart_layers::load(&path).get(&ChartLayer::TapeChart),
+        quantick_stores::chart_layers::load(&path, &crate::pane::registered_layers())
+            .get(&ChartLayer::TapeChart),
         Some(&false),
         "the Tape layer saved it"
     );
