@@ -73,7 +73,7 @@ impl OrderflowView {
             &crate::theme::get(painter.ctx()).resolved.orderflow,
         );
         let boundary = lane_boundary(flow_rect(rect), lane_width, &style);
-        crate::scene_painter::paint_clipped(painter, boundary);
+        crate::scene_painter::paint_layers(painter, boundary.as_slice());
     }
 
     /// Request projection of the visible bar slice and return the newest
@@ -161,7 +161,9 @@ impl OrderflowView {
             .with_current_book_live(frame.current_book_live);
         let pointer = painter.ctx().pointer_hover_pos().map(|at| [at.x, at.y]);
         let lines = super::layers::bbo_lines_drawn(&self.config);
-        let paint = crate::scene_painter::paint_clipped;
+        let paint = |painter: &egui::Painter, layer: Option<_>| {
+            crate::scene_painter::paint_layers(painter, Option::as_slice(&layer));
+        };
         paint(&depth, heatmap_background(context.heat_frame(), pointer));
         if let Some(heat) = self.held_heat(frame) {
             let mut tape = style.clone();
@@ -233,7 +235,7 @@ impl OrderflowView {
         draw_aggression_bubbles(painter, &context);
         let edge = context.tape_time.map(|(edge, _)| edge);
         let scene = past_tape_edge(context.heat_frame(), edge, past);
-        crate::scene_painter::paint_clipped(painter, scene);
+        crate::scene_painter::paint_layers(painter, scene.as_slice());
     }
 
     /// The book beside a tape held in the past, on the tape's clock.

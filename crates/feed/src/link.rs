@@ -18,6 +18,11 @@ use crate::{
     FeedLatency, FeedNotice, ReplayLink,
 };
 
+/// The attention a session whose event channel closed reports.
+pub const FEED_ENDED_HEADLINE: &str = "the feed ended - no more prints will arrive";
+/// What the trader does about it: a new session.
+pub const FEED_ENDED_NEXT_STEP: &str = "Reconnect to start a new feed session.";
+
 /// Why a tab shows another contract than it was opened on: it rolled off one
 /// the venue no longer lists onto the one its feed config names next.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +52,7 @@ pub struct BookLink {
 /// The feed half of a tab: its session's channels, notices and transport
 /// state, and the newest live trade it has seen.
 pub struct FeedLink {
+    /// Drained through [`Self::next_event`], which reports a closed channel.
     pub events: mpsc::Receiver<FeedEvent>,
     pub book_events: mpsc::Receiver<DepthEvent>,
     /// Connection trouble the feed wants the user to know about.
@@ -155,6 +161,8 @@ pub struct FeedLink {
     pub intake_lag: quantick_operability::intake_lag::IntakeLag,
     /// A session of this link has connected at least once.
     connected_once: bool,
+    /// The running session's event channel closed and the end was reported.
+    ended_reported: bool,
     /// When new entries paused on this link, kept across attaches.
     sync_watch: SyncWatch,
     /// Wall clock when the newest live print or book event of this session
@@ -195,6 +203,7 @@ impl FeedLink {
             intake_lag: Default::default(),
             auto_roll: AutoRoll::default(),
             connected_once: false,
+            ended_reported: false,
             sync_watch: SyncWatch::default(),
             latest_arrival_ms: None,
         }
@@ -226,6 +235,7 @@ impl FeedLink {
         self.commands = handle.commands;
         self.replay = handle.replay;
         self.book.channel_closed_reported = false;
+        self.ended_reported = false;
         self.intake_lag.clear();
         self.latest_arrival_ms = None;
         self.quote = Default::default();
@@ -259,6 +269,11 @@ impl FeedLink {
     /// it stands in [`Self::rolled`], beside every notice this drains.
     pub fn drain_notices_at(&mut self, now_ms: i64) {
         while let Ok(notice) = self.notices.try_recv() {
+            // Queued before the session ended, these describe a session that
+            // is gone; only the provider's own attention outranks the end.
+            if self.ended_reported && !matches!(notice, FeedNotice::Attention { .. }) {
+                continue;
+            }
             let held = matches!(
                 self.notice,
                 FeedNotice::Attention {
@@ -286,6 +301,38 @@ impl FeedLink {
                 }
             };
             self.notice = next;
+        }
+    }
+
+    /// The running session's next event, or `None` once nothing is waiting.
+    ///
+    /// An empty channel is a quiet feed. A closed one is a feed thread that
+    /// is gone and will deliver nothing more: that is a fact, not a stall's
+    /// inference, so it is reported once per session as an attention notice
+    /// every surface already shows, and logged under `symbol`. An attention
+    /// the provider already raised stands: its reason is the better one.
+    pub fn next_event(&mut self, symbol: &str) -> Option<FeedEvent> {
+        match self.events.try_recv() {
+            Ok(event) => Some(event),
+            Err(mpsc::error::TryRecvError::Empty) => None,
+            Err(mpsc::error::TryRecvError::Disconnected) => {
+                if !self.ended_reported {
+                    self.ended_reported = true;
+                    tracing::warn!(
+                        target: "quantick::app",
+                        schema_version = 1_u8,
+                        event_code = "FEED_EVENT_CHANNEL_CLOSED",
+                        symbol,
+                        action = "retain_chart_and_wait_for_reconnect",
+                        "feed event channel closed"
+                    );
+                    if !matches!(self.notice, FeedNotice::Attention { .. }) {
+                        self.notice =
+                            FeedNotice::attention(FEED_ENDED_HEADLINE, FEED_ENDED_NEXT_STEP);
+                    }
+                }
+                None
+            }
         }
     }
 

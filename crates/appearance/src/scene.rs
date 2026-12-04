@@ -47,9 +47,13 @@ pub enum Align {
     /// The top-left corner, for a builder that measured the text.
     TopLeft,
     /// The top-right corner.
-    RightTop,
+    TopRight,
     /// The bottom-right corner.
-    RightBottom,
+    BottomRight,
+    /// Centred across the anchor, whose y is the text's top.
+    TopCentre,
+    /// Centred across the anchor, whose y is the text's bottom.
+    BottomCentre,
 }
 
 /// One run of unwrapped text.
@@ -113,12 +117,17 @@ pub enum ScenePrim {
     /// Centre and radius, outlined.
     Ring([f32; 2], f32, Stroke),
     Mesh(Mesh),
+    /// A convex polygon, filled.
+    Polygon(Vec<[f32; 2]>, Ink),
+    /// A text run kept to one row of at most this many points, cut where it
+    /// no longer fits.
+    FittedText(TextRun, f32),
 }
 
 /// Every text item, in paint order: what a read of the scene says.
 pub fn texts(prims: &[ScenePrim]) -> impl Iterator<Item = &str> {
     prims.iter().filter_map(|prim| match prim {
-        ScenePrim::Text(run) => Some(run.text.as_str()),
+        ScenePrim::Text(run) | ScenePrim::FittedText(run, _) => Some(run.text.as_str()),
         _ => None,
     })
 }

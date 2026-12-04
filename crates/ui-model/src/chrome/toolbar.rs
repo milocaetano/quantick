@@ -69,6 +69,8 @@ pub enum ToolbarAction {
     /// The read-only `orders →` notice: open the Trading panel on its
     /// account list.
     OpenAccountList,
+    /// The day card's "Discipline rules…": open the Discipline window.
+    OpenDiscipline,
 }
 
 pub use ToolbarAction as Action;
@@ -212,6 +214,8 @@ pub struct Snapshot {
     pub capabilities: FeedCapabilities,
     pub dock_visible: bool,
     pub paper: quantick_paper::desk::TradeBar,
+    /// The trading lock's day signal and card; `None` hides them.
+    pub discipline: Option<crate::discipline::DayView>,
 }
 #[derive(Default)]
 pub struct State {
@@ -271,6 +275,7 @@ impl Snapshot {
             Action::PaperReverse => self.paper.blocked.is_none() && self.paper.close.is_some(),
             Action::PaperClose => self.paper.close.is_some(),
             Action::OpenAccountList => self.paper.notice.is_some(),
+            Action::OpenDiscipline => self.discipline.is_some(),
             _ => true,
         }
     }

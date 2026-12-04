@@ -1,44 +1,60 @@
-//! `trade.lock.read`: the trading lock as a named read, and its refusal as a
-//! coded error; `trade.lock.mark.read` and `session.lock_mark.set`: its
-//! price-axis marks, and how they draw.
+//! `trade.lock.read` and `trade.lock.set`: the trading lock as a named read
+//! and the trader's edit of its rules, and its refusal as a coded error;
+//! `trade.lock.mark.read` and `session.lock_mark.set`: its price-axis marks,
+//! and how they draw.
 //!
 //! Every decision is the lock's (`quantick_paper::trading_lock`): the rules
-//! in force, each route's day, what stands against an entry now and where
-//! the marks stand. This module reads it through the active desk's account,
+//! in force, each route's day, what stands against an entry now, where the
+//! marks stand, and that an edit only changes the rules the next session
+//! date starts with. This module reads it through the active desk's account,
 //! which shares the host's one lock, and turns a refused entry into
 //! `control.permission_denied` naming the rule in `details.trading_lock`.
-//! Nothing here changes the lock: editing the rules is the trader's alone,
-//! and no call here can loosen one. The marks' display is a preference with
-//! no trading side effect, so its set sits in the cockpit tier, like
-//! `session.pnl_display.set`, and persists through the same fan-out a
-//! menu pick does.
+//! The edit asks for the `trade` grant, the trader's alone: an observer or an
+//! analyst is refused before dispatch, and no call here changes today's
+//! rules. The marks' display is a preference with no trading side effect, so
+//! its set sits in the cockpit tier, like `session.pnl_display.set`, and
+//! persists through the same fan-out a menu pick does.
 //!
 //! Both reads ask only for `observe`: an exception the observer threat model
 //! names (`docs/control-plane/observer-threat-model.md`, section 7).
 
 use quantick_control::error::{ControlError, codes};
-use quantick_control::registry::IdempotencyPolicy;
-use quantick_control::registry::RegistryError;
+use quantick_control::registry::{EffectPersistence, IdempotencyPolicy, RegistryError};
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_host::admission::known_error;
-use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, READ, Spec, TRADE_MODULE_ID};
+use quantick_control_host::authority::{
+    COCKPIT_PERMISSIONS, DURABLE, Posture, READ, Spec, TRADE_MODULE_ID, TRADE_PERMISSION_ID,
+};
 use quantick_control_host::journal::NewEvent;
-use quantick_paper::trading_lock::{LockMarks, LockRefusal, LockReport, MarkDisplay};
+use quantick_paper::trading_lock::{
+    LockHandle, LockMarks, LockRefusal, LockReport, LockRules, MarkDisplay, Preset,
+};
 use quantick_session::paper::SharedChange;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::trade::{PaperHost, TradeDesk, no_chart_open};
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
+use crate::trade::{PaperHost, TRADE, TradeDesk, no_chart_open};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, TRADE_UNREACHABLE_TEST, journal};
 
 pub const READ_CAPABILITY_ID: &str = "trade.lock.read";
+pub const SET_CAPABILITY_ID: &str = "trade.lock.set";
 pub const MARK_READ_CAPABILITY_ID: &str = "trade.lock.mark.read";
 pub const MARK_SET_CAPABILITY_ID: &str = "session.lock_mark.set";
-/// What a set journals.
+/// What an edit journals under, with the caller's input as `asked`.
+pub const CHANGED_EVENT_KIND: &str = "trade.lock.changed";
+/// What a mark display set journals.
 pub const MARK_EVENT_KIND: &str = "session.lock_mark.changed";
+
+/// An edit saves the rules wanted, and the same rules twice leave the same
+/// rules, so a dropped call may be retried.
+const EDIT: Posture = Posture {
+    persistence: EffectPersistence::Durable,
+    idempotency: IdempotencyPolicy::Optional,
+    ..TRADE
+};
 
 /// Reads take nothing.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -55,6 +71,32 @@ pub fn locked_error(refusal: &LockRefusal) -> ControlError {
         "call {READ_CAPABILITY_ID} to see what stands and until when"
     )];
     error
+}
+
+/// The trader's edit: a preset, or the whole set of rules. Exactly one.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LockSetInput {
+    /// A named set of the four rules; the mode wanted stays as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<Preset>,
+    /// Every rule, its switch and its number, and the mode; a part left out
+    /// reads as off (a rule) or `refuse` (the mode), so send the whole set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<LockRules>,
+}
+
+/// The lock the active desk's account answers to.
+fn active_lock<H: PaperHost + ?Sized>(host: &mut H) -> Result<LockHandle, ControlError> {
+    let owner = host.paper();
+    let desk = owner.active_desk().ok_or_else(no_chart_open)?;
+    desk.account().trading_lock().cloned().ok_or_else(|| {
+        known_error(
+            codes::CAPABILITY_UNAVAILABLE,
+            "this window keeps no trading lock",
+            false,
+        )
+    })
 }
 
 impl<H: PaperHost + ?Sized> Call<H> for LockReadInput {
@@ -81,16 +123,54 @@ impl<H: PaperHost + ?Sized> Call<H> for LockReadInput {
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<LockReport, ControlError> {
-        let owner = host.paper();
-        let desk = owner.active_desk().ok_or_else(no_chart_open)?;
-        let lock = desk.account().trading_lock().ok_or_else(|| {
-            known_error(
-                codes::CAPABILITY_UNAVAILABLE,
-                "this window keeps no trading lock",
-                false,
-            )
-        })?;
+        Ok(active_lock(host)?.report())
+    }
+}
+
+impl<H: PaperHost + ?Sized> Call<H> for LockSetInput {
+    type Input = Self;
+    type Answer = LockReport;
+
+    const SPEC: CallSpec = CallSpec {
+        spec: Spec {
+            id: SET_CAPABILITY_ID,
+            module: TRADE_MODULE_ID,
+            title: "Edit the trading lock's rules",
+            description: "Sets the trader's day discipline from a preset (off, light, standard, strict; the mode stays) or from the whole set of rules. The edit takes effect at the next session date: today's rules never change, so loosening never unlocks today. Answers the lock as trade.lock.read does, the edited rules under next_rules. Only the trader's own grant reaches it.",
+            permissions: &[TRADE_PERMISSION_ID],
+            stale_input_safety: Some(
+                "The call states the whole outcome: the rules it names replace the rules wanted, whatever they were, and today's rules are never touched.",
+            ),
+            posture: EDIT,
+            pagination: None,
+        },
+        event: Some(CHANGED_EVENT_KIND),
+        replay: ReplayTrace::Recorded,
+    };
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        _cx: &mut CallCx<'_, A>,
+    ) -> Result<LockReport, ControlError> {
+        let lock = active_lock(host)?;
+        let report = lock.report();
+        let rules = match (input.preset, input.rules) {
+            (Some(preset), None) => preset.rules(report.wanted().mode),
+            (None, Some(rules)) => rules,
+            _ => {
+                return Err(ControlError::invalid_request(
+                    "name exactly one of preset and rules",
+                ));
+            }
+        };
+        lock.set_rules(rules)
+            .map_err(ControlError::invalid_request)?;
         Ok(lock.report())
+    }
+
+    fn entry(asked: Value, answer: &Value) -> Value {
+        json!({ "asked": asked, "next_rules": answer["next_rules"] })
     }
 }
 
@@ -218,14 +298,24 @@ impl<H: PaperHost + ?Sized> Call<H> for SetLockMarkInput {
 }
 
 /// How a client reconciles an interrupted set.
-pub const READBACKS: &[Readback] = &[journal(
-    MARK_SET_CAPABILITY_ID,
-    IdempotencyPolicy::Optional,
-    MARK_EVENT_KIND,
-    "payload.display.lock_dashed, payload.display.break_even, payload.display.break_even_dashed",
-    "an event after the pre-call cursor carries the display asked for",
-    &[EVERY_OPTIONAL_TEST],
-)];
+pub const READBACKS: &[Readback] = &[
+    journal(
+        SET_CAPABILITY_ID,
+        IdempotencyPolicy::Optional,
+        CHANGED_EVENT_KIND,
+        "payload.asked",
+        "an event after the pre-call cursor carries the caller's input as `asked`",
+        &[TRADE_UNREACHABLE_TEST],
+    ),
+    journal(
+        MARK_SET_CAPABILITY_ID,
+        IdempotencyPolicy::Optional,
+        MARK_EVENT_KIND,
+        "payload.display.lock_dashed, payload.display.break_even, payload.display.break_even_dashed",
+        "an event after the pre-call cursor carries the display asked for",
+        &[EVERY_OPTIONAL_TEST],
+    ),
+];
 
 /// Dock the reads and the display set beside the trade calls.
 ///
@@ -238,6 +328,7 @@ where
     A: JournalAccess,
 {
     dock_call::<LockReadInput, _, _>(registry)?;
+    dock_call::<LockSetInput, _, _>(registry)?;
     dock_call::<LockMarkRead, _, _>(registry)?;
     dock_call::<SetLockMarkInput, _, _>(registry)
 }

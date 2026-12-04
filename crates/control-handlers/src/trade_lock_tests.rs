@@ -107,6 +107,92 @@ fn a_window_without_a_lock_says_so() {
 }
 
 #[test]
+fn the_edit_is_the_traders_alone_and_waits_for_the_next_session() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let set = registry
+        .lookup(SET_CAPABILITY_ID, CAPABILITY_VERSION)
+        .expect("docked with the trade calls");
+    assert!(!set.descriptor.read_only);
+    let required: Vec<_> = (set.descriptor.required_permissions.iter())
+        .map(|permission| permission.as_str())
+        .collect();
+    assert_eq!(required, ["trade"], "the trader's grant");
+    let ceilings = quantick_control_host::authority::permissions()
+        .into_iter()
+        .find(|permission| permission.id.as_str() == "trade")
+        .expect("the trade permission")
+        .profile_ceilings;
+    let ceilings: Vec<_> = ceilings.iter().map(|profile| profile.as_str()).collect();
+    assert_eq!(ceilings, ["trader"], "never an observer's or an analyst's");
+
+    let mut access = FakeAccess::with_budget(0);
+    let mut window = locked_desk();
+    let trader = FakeWindow::trader();
+    let answer = (set.handler)(
+        &mut window,
+        &mut access,
+        &trader,
+        &json!({ "preset": "standard" }),
+    )
+    .expect("the edit");
+    set.output.validate(&answer).expect("the published result");
+    assert_eq!(
+        answer["rules"]["daily_loss"]["enabled"], false,
+        "today stands"
+    );
+    assert_eq!(answer["next_rules"]["daily_loss"]["limit_points"], "1200");
+    assert_eq!(answer["next_rules"]["mode"], "refuse", "the mode stays");
+}
+
+#[test]
+fn an_edit_naming_both_or_neither_or_a_bad_number_changes_nothing() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let set = registry
+        .lookup(SET_CAPABILITY_ID, CAPABILITY_VERSION)
+        .unwrap();
+    let mut zero = LockRules::default();
+    zero.max_size.contracts = rust_decimal::Decimal::ZERO;
+    let cases = [
+        ("neither", json!({}), "name exactly one of preset and rules"),
+        (
+            "both",
+            json!({ "preset": "off", "rules": LockRules::default() }),
+            "name exactly one of preset and rules",
+        ),
+        (
+            "zero",
+            json!({ "rules": zero }),
+            "the max size must be above 0 contracts, not 0",
+        ),
+    ];
+    for (name, input, message) in cases {
+        let mut access = FakeAccess::with_budget(0);
+        let mut window = locked_desk();
+        let error =
+            (set.handler)(&mut window, &mut access, &FakeWindow::trader(), &input).expect_err(name);
+        assert_eq!(
+            error.code.as_str(),
+            quantick_control::error::codes::INVALID_REQUEST,
+            "{name}"
+        );
+        assert_eq!(error.message, message, "{name}");
+        let read = registry
+            .lookup(READ_CAPABILITY_ID, CAPABILITY_VERSION)
+            .unwrap();
+        let after = (read.handler)(
+            &mut window,
+            &mut access,
+            &FakeWindow::assistant(),
+            &json!({}),
+        )
+        .expect("read");
+        assert_eq!(after.get("next_rules"), None, "{name}: nothing wanted");
+    }
+}
+
+#[test]
 fn the_marks_read_for_an_observer_and_their_display_sets_in_the_cockpit_tier_once() {
     let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
     crate::trade::register(&mut registry).unwrap();

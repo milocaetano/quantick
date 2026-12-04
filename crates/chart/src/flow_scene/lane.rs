@@ -14,8 +14,9 @@ use quantick_orderflow::projection::{PastTape, TapeHorizontalGeometry};
 use quantick_orderflow::tape_view::{PAST_TAPE_LABEL, RETAINED_EDGE_LABEL, retained_edge_fraction};
 
 use super::heatmap::{FlowFrame, palette_of};
-use super::{ClippedScene, dashed_vertical};
+use super::{dashed_vertical, layer};
 use crate::flow_geometry::{FlowRect, lane_divider_x};
+use crate::indicator_scene::SceneLayer;
 
 /// Text size of the held-tape and retained-edge labels, in points.
 const PAST_TAPE_LABEL_FONT_PX: f32 = 11.0;
@@ -29,7 +30,7 @@ pub fn lane_boundary(
     rect: FlowRect,
     lane_width: f32,
     style: &OrderflowRenderStyle,
-) -> Option<ClippedScene> {
+) -> Option<SceneLayer> {
     if !style.live_lane.show_marks {
         return None;
     }
@@ -38,10 +39,8 @@ pub fn lane_boundary(
         width: LANE_DIVIDER_WIDTH_PX,
         ink: Ink::Token(Token::Border, 1.0),
     };
-    Some(ClippedScene {
-        clip: rect,
-        prims: vec![ScenePrim::Segment([[x, rect.top], [x, rect.bottom]], line)],
-    })
+    let prims = vec![ScenePrim::Segment([[x, rect.top], [x, rect.bottom]], line)];
+    Some(layer(rect, prims))
 }
 
 /// The live lane's two marks: the boundary it opens at, and the line market
@@ -53,17 +52,15 @@ pub fn lane_boundary(
 /// is time the lane is holding open — not liquidity that disappeared — and
 /// without the line an empty band would be indistinguishable from a dead feed.
 #[must_use]
-pub fn live_lane_marks(frame: FlowFrame<'_>) -> Option<ClippedScene> {
+pub fn live_lane_marks(frame: FlowFrame<'_>) -> Option<SceneLayer> {
     let style = frame.style.sanitized();
     if !style.live_lane.show_marks {
         return None;
     }
     let layout = frame.layout;
     let rect = layout.chart_rect;
-    let mut marks = lane_boundary(rect, layout.lane_width_px, &style).unwrap_or(ClippedScene {
-        clip: rect,
-        prims: vec![],
-    });
+    let mut marks =
+        lane_boundary(rect, layout.lane_width_px, &style).unwrap_or(layer(rect, vec![]));
     // The divider is layout; only the moving time mark needs a market clock.
     if let Some(now_x) = frame.projection.live_now_x
         && layout.lane_left_x().is_some()
@@ -106,7 +103,7 @@ pub fn past_tape_edge(
     frame: FlowFrame<'_>,
     tape_edge: Option<LiveEdge>,
     past: Option<&PastTape>,
-) -> Option<ClippedScene> {
+) -> Option<SceneLayer> {
     let (past, edge) = (past?, tape_edge?);
     let lane = frame.layout.lane_rect();
     let color = Ink::Token(Token::TapeLabel, 1.0);
@@ -145,7 +142,7 @@ pub fn past_tape_edge(
             x - RETAINED_EDGE_LABEL_GAP_PX,
             lane.top + RETAINED_EDGE_LABEL_TOP_PX,
         ];
-        prims.push(label(at, RETAINED_EDGE_LABEL, Align::RightTop));
+        prims.push(label(at, RETAINED_EDGE_LABEL, Align::TopRight));
     }
-    Some(ClippedScene { clip: lane, prims })
+    Some(layer(lane, prims))
 }

@@ -12,10 +12,10 @@ use quantick_orderflow::{
 };
 use rust_decimal::Decimal;
 
-use super::ClippedScene;
 use super::heatmap::{FlowFrame, gap_marks, heatmap_background};
 use super::liquidity_events::liquidity_events;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
+use crate::indicator_scene::SceneLayer;
 use crate::viewport::Viewport;
 
 fn rect(left: f32, top: f32, right: f32, bottom: f32) -> FlowRect {
@@ -48,7 +48,7 @@ fn frame<'a>(
     }
 }
 
-fn meshes(scene: &ClippedScene) -> usize {
+fn meshes(scene: &SceneLayer) -> usize {
     scene
         .prims
         .iter()

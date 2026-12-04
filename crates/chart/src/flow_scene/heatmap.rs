@@ -15,8 +15,9 @@ use quantick_orderflow::config::theme::{
 };
 use quantick_orderflow::projection::{GapMarks, drawn_gaps};
 
-use super::{ClippedScene, dashed_vertical, rgba, stroke};
+use super::{dashed_vertical, layer, rgba, stroke};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
+use crate::indicator_scene::SceneLayer;
 
 /// The lane depth caption's offset from the lane's left edge and chart top.
 const DEPTH_CAPTION_OFFSET: [f32; 2] = [8.0, 30.0];
@@ -45,7 +46,7 @@ pub(super) fn palette_of(style: &OrderflowRenderStyle) -> Palette<PremultipliedR
 /// where no pane draws a layer. `pointer` is where the pointer rests, which
 /// a gap answers with its reason.
 #[must_use]
-pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Option<ClippedScene> {
+pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Option<SceneLayer> {
     let style = frame.style.sanitized();
     let palette = palette_of(&style);
     let layout = frame.layout;
@@ -77,7 +78,7 @@ pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Op
         text_with_shadow(&mut prims, at, Align::TopLeft, caption, palette.muted_text);
     }
     gaps(&mut prims, frame, &style, pointer);
-    Some(ClippedScene { clip, prims })
+    Some(layer(clip, prims))
 }
 
 /// One mesh of every cell's fill, its glow and the current book's preview.
@@ -190,7 +191,7 @@ fn gaps(
         {
             let label = quantick_orderflow::projection::gap_label(&gap.reason);
             let at = [x - GAP_HOVER_PX, y - GAP_HOVER_PX];
-            text_with_shadow(prims, at, Align::RightBottom, label, palette.muted_text);
+            text_with_shadow(prims, at, Align::BottomRight, label, palette.muted_text);
         }
     }
 }

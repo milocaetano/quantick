@@ -6,14 +6,15 @@ use quantick_appearance::scene::{Ink, ScenePrim, Stroke};
 use quantick_orderflow::config::BubbleColors;
 use quantick_orderflow::projection::bbo_strokes;
 
-use super::ClippedScene;
 use super::heatmap::{FlowFrame, palette_of};
+use super::layer;
+use crate::indicator_scene::SceneLayer;
 
 /// The projected lines, over the heatmap and under the dots, clipped to the
 /// tape, as [`bbo_strokes`] lays them; `None` unless `shown`. Every vertex is
 /// a tape position, so it maps through the tape alone.
 #[must_use]
-pub fn bbo_lines(frame: FlowFrame<'_>, shown: bool) -> Option<ClippedScene> {
+pub fn bbo_lines(frame: FlowFrame<'_>, shown: bool) -> Option<SceneLayer> {
     if !shown {
         return None;
     }
@@ -42,8 +43,5 @@ pub fn bbo_lines(frame: FlowFrame<'_>, shown: bool) -> Option<ClippedScene> {
             )
         })
         .collect();
-    Some(ClippedScene {
-        clip: layout.lane_rect(),
-        prims,
-    })
+    Some(layer(layout.lane_rect(), prims))
 }

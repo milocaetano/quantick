@@ -39,7 +39,10 @@ pub fn detailed_min_width(
     style: FootprintStyle,
     config: &crate::footprint_config::FootprintConfig,
 ) -> f32 {
-    let typographic = detailed_min_width_for(style, style.detailed_quantity_columns(config));
+    let typographic = detailed_min_width_for(
+        style,
+        style.detailed_quantity_columns(config.cluster_show_total),
+    );
     detailed_entry_width(typographic, config.detailed_from_px, config.detail_scale)
 }
 
@@ -287,8 +290,9 @@ pub const CLUSTER_GUTTER_PX: f32 = 3.0;
 fn cluster_column_px(candle_width: f32) -> f32 {
     cluster_column_px_from(
         candle_width * TYPICAL_BODY_FRAC,
-        FootprintStyle::Cluster
-            .detailed_quantity_columns(&crate::footprint_config::FootprintConfig::default()),
+        FootprintStyle::Cluster.detailed_quantity_columns(
+            crate::footprint_config::FootprintConfig::default().cluster_show_total,
+        ),
     )
 }
 
@@ -324,7 +328,7 @@ mod tests {
                     cluster_show_total,
                     ..FootprintConfig::default()
                 };
-                let columns = style.detailed_quantity_columns(&config);
+                let columns = style.detailed_quantity_columns(config.cluster_show_total);
                 let floor = detailed_min_width_for(style, columns);
                 assert!(
                     floor <= quantick_chart::viewport::MAX_CANDLE_WIDTH,

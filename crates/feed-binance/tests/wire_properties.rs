@@ -1,9 +1,11 @@
 //! Properties of the Binance wire decoders over untrusted text: no message
 //! makes a parser or the mapping behind it panic, what is accepted keeps the
 //! documented invariants, and every message Binance could send decodes back
-//! to the values it was written from.
+//! to the values it was written from. Inputs are random text, generated
+//! near-valid messages, and edits of the recorded fixture messages.
 
 use proptest::prelude::*;
+use proptest::sample::Index;
 use quantick_engine::Side;
 use quantick_feed_binance::depth::wire::{DepthLevel, parse_snapshot, parse_update};
 use quantick_feed_binance::wire::{parse_rest, parse_ws_message};
@@ -85,6 +87,88 @@ fn depth_snapshot_json() -> impl Strategy<Value = String> {
     })
 }
 
+/// The recorded messages, valid on the wire, for the edits to break.
+const FIXTURES: [&str; 4] = [
+    include_str!("fixtures/rest_aggtrades.json"),
+    include_str!("fixtures/ws_aggtrade.json"),
+    include_str!("fixtures/rest_depth_snapshot.json"),
+    include_str!("fixtures/ws_depth_update.json"),
+];
+
+/// JSON pieces an edit splices in: structure, the wrong kinds of value, and
+/// numbers and decimals the decoders have to refuse.
+const SPLICES: &[&str] = &[
+    "{",
+    "}",
+    "[",
+    "]",
+    ",",
+    ":",
+    "\"",
+    "\\",
+    "null",
+    "true",
+    "-",
+    "0",
+    "1e400",
+    "\"-1\"",
+    "\"0\"",
+    "\"1e5\"",
+    "\"NaN\"",
+    "\"79228162514264337593543950336\"",
+    "18446744073709551616",
+    "-9223372036854775809",
+    "[\"1\",\"1\"]",
+    "\u{0}",
+    "é",
+];
+
+/// One edit a dropped frame, a proxy or a changed API makes to a message.
+#[derive(Clone, Debug)]
+enum Edit {
+    Delete(Index, usize),
+    Insert(Index, &'static str),
+    ReplaceByte(Index, u8),
+    Truncate(Index),
+}
+
+fn edit() -> impl Strategy<Value = Edit> {
+    prop_oneof![
+        (any::<Index>(), 1_usize..16).prop_map(|(at, len)| Edit::Delete(at, len)),
+        (any::<Index>(), prop::sample::select(SPLICES))
+            .prop_map(|(at, text)| Edit::Insert(at, text)),
+        (any::<Index>(), any::<u8>()).prop_map(|(at, byte)| Edit::ReplaceByte(at, byte)),
+        any::<Index>().prop_map(Edit::Truncate),
+    ]
+}
+
+/// `message` after `edits`, as bytes so an edit may split a character; the
+/// lossy decode is what a text frame carrying such bytes yields.
+fn mutated(message: &str, edits: &[Edit]) -> String {
+    let mut bytes = message.as_bytes().to_vec();
+    for edit in edits {
+        let at = |index: &Index| index.index(bytes.len() + 1);
+        match edit {
+            Edit::Delete(index, len) => {
+                let start = at(index);
+                bytes.drain(start..(start + len).min(bytes.len()));
+            }
+            Edit::Insert(index, text) => {
+                let start = at(index);
+                bytes.splice(start..start, text.bytes());
+            }
+            Edit::ReplaceByte(index, byte) => {
+                if !bytes.is_empty() {
+                    let position = index.index(bytes.len());
+                    bytes[position] = *byte;
+                }
+            }
+            Edit::Truncate(index) => bytes.truncate(at(index)),
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
 /// A decimal as Binance writes it, from its mantissa and scale.
 fn decimal(mantissa: i64, scale: u32) -> Decimal {
     Decimal::new(mantissa, scale)
@@ -104,6 +188,7 @@ fn exercise_text(text: &str) {
         prop_assert_levels(&update.asks);
         assert!(update.first_update_id <= update.final_update_id);
         let _ = update.to_book_delta();
+        let _ = update.to_snapshot_bridge_delta();
     }
     if let Ok(snapshot) = parse_snapshot(text) {
         prop_assert_levels(&snapshot.bids);
@@ -134,6 +219,14 @@ proptest! {
     ) {
         exercise_text(&text);
         exercise_text(&format!("[{text}]"));
+    }
+
+    #[test]
+    fn edited_fixture_messages_never_panic_a_decoder(
+        message in prop::sample::select(&FIXTURES[..]),
+        edits in prop::collection::vec(edit(), 1..6),
+    ) {
+        exercise_text(&mutated(message, &edits));
     }
 
     #[test]

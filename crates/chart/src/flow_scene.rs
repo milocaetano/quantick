@@ -3,6 +3,7 @@
 //! one scene painter.
 
 use crate::flow_geometry::FlowRect;
+use crate::indicator_scene::SceneLayer;
 use quantick_appearance::PremultipliedRgba;
 use quantick_appearance::color::rgba_unmultiplied;
 use quantick_appearance::scene::{Ink, ScenePrim, Stroke};
@@ -21,11 +22,13 @@ mod lane_tests;
 #[cfg(test)]
 mod legend_tests;
 
-/// Prims the painter clips to one box: a layer paints inside its own pane.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ClippedScene {
-    pub clip: FlowRect,
-    pub prims: Vec<ScenePrim>,
+/// `prims` under `clip`, in the pane's own palette.
+fn layer(clip: FlowRect, prims: Vec<ScenePrim>) -> SceneLayer {
+    SceneLayer {
+        clip: Some(clip),
+        axes: false,
+        prims,
+    }
 }
 
 /// `rgb` at `alpha` of full opacity, as straight (unmultiplied) bytes.

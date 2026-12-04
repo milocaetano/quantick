@@ -18,14 +18,15 @@ use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette, finite_un
 use quantick_orderflow::projection::{EventBand, marker_band};
 use quantick_orderflow::{bubble_radius, side_offset_y};
 
-use super::ClippedScene;
 use super::heatmap::{FlowFrame, corners, palette_of};
+use super::layer;
 use crate::flow_geometry::FlowRect;
+use crate::indicator_scene::SceneLayer;
 
 /// The reduction marks over the chart: the holes, then the tails, then the
 /// fronts, each one mesh.
 #[must_use]
-pub fn liquidity_events(frame: FlowFrame<'_>) -> ClippedScene {
+pub fn liquidity_events(frame: FlowFrame<'_>) -> SceneLayer {
     let pass = EventPass::new(frame);
     let event_count = frame.projection.liquidity_events.len();
     let mut hole_mesh = Mesh::default();
@@ -55,10 +56,7 @@ pub fn liquidity_events(frame: FlowFrame<'_>) -> ClippedScene {
         front.add_front(&pass.palette, &mut front_mesh);
     }
     add_mesh(&mut prims, front_mesh);
-    ClippedScene {
-        clip: frame.layout.chart_rect,
-        prims,
-    }
+    layer(frame.layout.chart_rect, prims)
 }
 
 fn add_mesh(prims: &mut Vec<ScenePrim>, mesh: Mesh) {

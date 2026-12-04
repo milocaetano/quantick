@@ -15,7 +15,7 @@ use eframe::egui;
 
 use crate::bands::{self, Bands};
 use crate::drawings::{Drawings, egui_rect, pos, px};
-use crate::indicator_render;
+use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::paper_trading::ChartInput;
 use crate::plot_area::PlotAreas;
 use crate::toolrail::Tool;
@@ -205,10 +205,10 @@ pub(super) fn capsule_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
 pub(super) fn pane_chrome_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
     capsule_hit(areas, pos)
         || areas.indicator_panes.iter().any(|slot| {
-            indicator_render::pane_disclosure_rect(slot.rect, slot.collapsed).contains(pos)
+            pane_disclosure_rect(slot.rect, slot.collapsed).contains(pos)
             // The header opens the pane's settings; like the chevron and
             // the divider, arming a drawing tool must not silently kill it.
-            || indicator_render::pane_header_rect(slot.rect, slot.collapsed, slot.header_height).contains(pos)
+            || pane_header_rect(slot.rect, slot.collapsed, slot.header_height).contains(pos)
             || (pos.y - slot.rect.top()).abs() <= PANE_DIVIDER_HANDLE_PX
         })
 }

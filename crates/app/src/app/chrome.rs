@@ -55,6 +55,9 @@ pub(super) struct ChromeState {
     /// to open, and a hook must photograph that rather than force it.
     pub(super) history_menu_rect: Option<egui::Rect>,
 
+    /// The Discipline window's draft, while the window is up.
+    pub(super) discipline: Option<quantick_ui_model::discipline::RulesForm>,
+
     /// The window this app is drawing into, kept so the health summary can
     /// report the client area the platform believes it has — see
     /// [`crate::window_scale`] for why that number is worth logging, and for
@@ -63,6 +66,7 @@ pub(super) struct ChromeState {
 }
 
 pub(in crate::app) mod capsule;
+pub(in crate::app) mod discipline_window;
 pub(in crate::app) mod toolbar;
 
 pub(in crate::app) mod menu_bar;
