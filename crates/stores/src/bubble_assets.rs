@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use quantick_orderflow::{HeatmapConfig, LaneFold};
 
 use crate::bubble_presets::BubblePreset;
+use crate::versioned_store::{self, Opened};
 
 pub const ASSETS_FILE: &str = "bubble-assets.toml";
 
@@ -171,17 +172,21 @@ impl AssetSource {
 ///
 /// Returns the parser's message when the text is not a store of this version.
 pub fn parse(text: &str) -> Result<AssetBubblesFile, String> {
-    let mut file: AssetBubblesFile = toml::from_str(text).map_err(|error| error.to_string())?;
+    let file: AssetBubblesFile = toml::from_str(text).map_err(|error| error.to_string())?;
     if file.version != FORMAT_VERSION {
         return Err(format!(
             "bubble assets file version {} is not {FORMAT_VERSION}",
             file.version
         ));
     }
+    Ok(sanitized(file))
+}
+
+fn sanitized(mut file: AssetBubblesFile) -> AssetBubblesFile {
     for settings in file.assets.values_mut() {
         settings.look.sanitize();
     }
-    Ok(file)
+    file
 }
 
 /// Whether `text` is a store this build reads (the bundle import gate).
@@ -203,25 +208,21 @@ pub fn render(file: &AssetBubblesFile) -> Result<String, String> {
     Ok(format!("{FILE_HEADER}{body}"))
 }
 
-/// Read the store at `path`: empty when missing; empty plus the reason when
-/// unreadable.
+/// Read the store at `path`: empty when missing, or when unreadable or from
+/// another version, which is set aside first ([`crate::versioned_store`]).
+/// The reason comes back only when that file could not be set aside, so the
+/// store keeps its edits in memory rather than write over it.
 #[must_use]
 pub fn load(path: &Path) -> (AssetBubblesFile, Option<String>) {
-    match std::fs::read_to_string(path) {
-        Ok(text) => match parse(&text) {
-            Ok(file) => (file, None),
-            Err(message) => (
-                AssetBubblesFile::default(),
-                Some(format!("{}: {message}", path.display())),
-            ),
-        },
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            (AssetBubblesFile::default(), None)
-        }
-        Err(error) => (
-            AssetBubblesFile::default(),
-            Some(format!("cannot read {}: {error}", path.display())),
-        ),
+    let parse = |text: &str| {
+        versioned_store::parse_versioned(text, FORMAT_VERSION, |file: &AssetBubblesFile| {
+            file.version
+        })
+    };
+    match versioned_store::open(path, "Bubble asset settings", parse) {
+        Opened::Loaded(file) => (sanitized(file), None),
+        Opened::Missing | Opened::SetAside(_) => (AssetBubblesFile::default(), None),
+        Opened::Refused => (AssetBubblesFile::default(), versioned_store::notice(path)),
     }
 }
 
@@ -232,7 +233,6 @@ pub fn load(path: &Path) -> (AssetBubblesFile, Option<String>) {
 ///
 /// Returns a human-readable message when it cannot be written.
 pub fn save_to(path: &Path, file: &AssetBubblesFile) -> Result<(), String> {
-    quantick_workspace::write_refusal::guard_write(path)?;
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
