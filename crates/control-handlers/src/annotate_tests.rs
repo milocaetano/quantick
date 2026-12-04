@@ -277,13 +277,16 @@ fn horizontal_levels_and_their_intent_place_the_same_lines() {
             { "time_unix_ms": 1_000, "bar_position": "0.5", "price": "101" },
         ],
     });
-    call(
+    let answer = call(
         &mut window,
         &mut access,
         HORIZONTAL_LEVELS_CAPABILITY_ID,
         input,
     )
     .expect("placed");
+    let first = &answer["annotations"][0]["anchors"][0];
+    assert_eq!(first["slot"], "0", "the earlier bar");
+    assert_eq!(first["price"], "101", "the top price first");
 
     let tool = DrawingTool::by_id(HORIZONTAL_LINE_TOOL_ID).expect("registered");
     let mut line = |price| Placement {
@@ -332,6 +335,7 @@ fn horizontal_levels_journal_each_line_in_order_and_undo_as_one_step() {
         .iter()
         .map(|annotation| annotation["annotation_id"].clone())
         .collect();
+    assert_eq!(placed.len(), 2);
     let journaled: Vec<_> = access
         .events
         .iter()
@@ -339,11 +343,17 @@ fn horizontal_levels_journal_each_line_in_order_and_undo_as_one_step() {
             assert_eq!(event.kind.as_str(), ANNOTATION_CREATED_EVENT_KIND);
             let annotation = &event.payload["annotation"];
             assert_eq!(annotation["tool_id"], HORIZONTAL_LINE_TOOL_ID);
-            assert!(annotation.get("annotations").is_none(), "one line, not a set");
+            assert!(
+                annotation.get("annotations").is_none(),
+                "one line, not a set"
+            );
             annotation["annotation_id"].clone()
         })
         .collect();
-    assert_eq!(journaled, placed, "one standard event per line, in placement order");
+    assert_eq!(
+        journaled, placed,
+        "one standard event per line, in placement order"
+    );
 
     let drawings = &mut window.flow.drawings;
     let lines = drawings.items().to_vec();
@@ -356,18 +366,34 @@ fn horizontal_levels_journal_each_line_in_order_and_undo_as_one_step() {
 
 #[test]
 fn each_shape_capability_places_its_own_tool() {
-    let anchor = |time: i64, bar: &str| json!({ "time_unix_ms": time, "bar_position": bar, "price": "100" });
+    let anchor =
+        |time: i64, bar: &str| json!({ "time_unix_ms": time, "bar_position": bar, "price": "100" });
     for (capability, tool, count) in [
-        ((RECTANGLE_CAPABILITY_ID, CAPABILITY_VERSION), "rectangle", 2),
-        ((TREND_LINE_CAPABILITY_ID, CAPABILITY_VERSION), "trend-line", 2),
         (
-            (PARALLEL_CHANNEL_CAPABILITY_ID, PARALLEL_CHANNEL_CAPABILITY_VERSION),
+            (RECTANGLE_CAPABILITY_ID, CAPABILITY_VERSION),
+            "rectangle",
+            2,
+        ),
+        (
+            (TREND_LINE_CAPABILITY_ID, CAPABILITY_VERSION),
+            "trend-line",
+            2,
+        ),
+        (
+            (
+                PARALLEL_CHANNEL_CAPABILITY_ID,
+                PARALLEL_CHANNEL_CAPABILITY_VERSION,
+            ),
             "parallel-channel",
             3,
         ),
     ] {
         let mut window = FakeWindow::new();
-        let anchors = [anchor(1_000, "0.5"), anchor(3_000, "2.5"), anchor(2_000, "1.5")];
+        let anchors = [
+            anchor(1_000, "0.5"),
+            anchor(3_000, "2.5"),
+            anchor(2_000, "1.5"),
+        ];
         let input = json!({ "anchors": anchors[..count] });
         let result = call_version(&mut window, &mut FakeAccess::default(), capability, input)
             .expect("placed");
