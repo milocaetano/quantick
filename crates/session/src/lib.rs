@@ -26,6 +26,7 @@
 mod button;
 pub mod close_queue;
 pub mod colour_popover;
+pub mod live_sync;
 pub mod live_trade;
 pub mod manage_workspaces;
 pub mod market;
