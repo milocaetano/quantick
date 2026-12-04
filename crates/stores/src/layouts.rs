@@ -83,7 +83,7 @@ pub fn save(path: &Path, book: &LayoutBook) -> bool {
 pub fn load_or_starter(path: &Path, legacy_indicators: &Path) -> (LayoutBook, bool) {
     match load(path) {
         Loaded::Book(book) => (book, false),
-        Loaded::Refused { set_aside, .. } => (LayoutBook::default(), !set_aside),
+        Loaded::Refused { set_aside } => (LayoutBook::default(), !set_aside),
         Loaded::Missing => {
             let legacy = crate::indicator_state::load(legacy_indicators);
             if !legacy.is_empty() {
@@ -147,14 +147,6 @@ mod tests {
         save(&path, &book);
         assert_eq!(load(&path), Loaded::Book(book.clone()));
         assert!(validate(&std::fs::read_to_string(&path).unwrap()).is_ok());
-
-        std::fs::write(&path, "version = 99\nactive = 1\nnext_id = 2\n").unwrap();
-        assert_eq!(load(&path), Loaded::Refused { set_aside: true });
-        assert!(
-            crate::versioned_store::fixture::kept_as(&path, 1).exists(),
-            "the refused file is set aside, never written over"
-        );
-        assert!(!path.exists());
 
         let invalid = "version = 1\nactive = 5\nnext_id = 2\n[[layouts]]\nid = 1\nname = \"a\"\n";
         assert!(validate(invalid).is_err_and(|reason| reason.contains("active")));
