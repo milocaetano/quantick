@@ -10,6 +10,7 @@
 // The leaves are private: the re-exports below are this module's address.
 mod bottom_scale;
 mod column_hit;
+pub mod legend;
 pub use bottom_scale::BottomScale;
 pub use column_hit::{COLUMNS_WIDTH_FRAC, ColumnPick};
 mod pane_layout;

@@ -34,114 +34,19 @@ use crate::indicator_worker::SlotId;
 use crate::indicators::IndicatorView;
 use crate::indicators::{COLLAPSED_CHEVRON, EXPANDED_CHEVRON, PANE_DISCLOSURE_PX};
 use crate::theme;
+use quantick_chart::indicator_views::legend::{
+    COLLAPSE_HINT, EXPAND_HINT, FRAME_PADDING_Y_PX, LEGEND_MARGIN_PX, MAX_PUCK_DOTS,
+    ROW_SPACING_PX, folded_summary, folded_views, survives_collapse,
+};
+pub(crate) use quantick_chart::indicator_views::legend::{
+    LegendAction, hud_offset_px, stack_height_px,
+};
 
-/// Gap between the pane's corner and the legend, in pixels.
-const LEGEND_MARGIN_PX: f32 = 8.0;
 /// Diameter of a row's colour dot, in pixels.
 const DOT_DIAMETER_PX: f32 = 8.0;
 /// How much of a hidden row's dot colour survives — enough to still name
 /// the plot, faded enough to read as off.
 const HIDDEN_DOT_FADE: f32 = 0.4;
-/// Height of one row, in pixels: a small button plus egui's button padding,
-/// which is the tallest widget in the row.
-const ROW_HEIGHT_PX: f32 = 20.0;
-/// Vertical gap between two rows, matching the spacing the frame sets.
-const ROW_SPACING_PX: f32 = 3.0;
-/// The frame's own vertical padding, top and bottom.
-const FRAME_PADDING_Y_PX: f32 = 5.0;
-/// How many folded indicators the puck names with their own colour dot before
-/// it gives up and counts the rest.
-///
-/// Four fits the puck without turning it into the row it replaced. Past that
-/// the dots stop being countable at a glance anyway, and the overflow reads
-/// as `+N` — still never a bare integer, which beside the position HUD is a
-/// number in the vocabulary of contracts.
-const MAX_PUCK_DOTS: usize = 4;
-/// How many folded indicators the puck's hover names before it says "+N more".
-/// A tooltip taller than the chart it covers is not a way to read anything.
-const MAX_HOVER_LINES: usize = 8;
-/// How far this legend drops below the position HUD when both claim the
-/// chart's top-left corner. See [`hud_offset_px`].
-const HUD_OFFSET_PX: f32 = 64.0;
-
-/// What a legend row asked of the app this frame. The caller applies each
-/// against the pane the legend was drawn for — never the focused pane, so a
-/// row can never act on the chart beside it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LegendAction {
-    /// Flip the render-side eye (no recompute).
-    ToggleHidden(SlotId),
-    /// Open the settings dialog.
-    OpenSettings(SlotId),
-    /// Remove the indicator.
-    Remove(SlotId),
-    /// Fold the legend down to its count puck, or open it back up. Carries the
-    /// state it wants rather than "toggle", so the hotkey, the harness hook
-    /// and the chevron all name one outcome instead of three flips that can
-    /// disagree about what they started from.
-    SetCollapsed(bool),
-}
-
-/// How far down this legend starts when the position HUD claims the very
-/// corner of *this* pane. Zero anywhere the HUD is not painting.
-///
-/// One owner for one number: the app places this legend with it, and the pane
-/// stacks the order-flow key below the same corner with it. What it must be
-/// asked is "does the HUD paint here", not "is there a position" — the HUD
-/// rides the pane that owns order entry, which is the focused one
-/// (`tab.rs`: `paper_hud_here = side == focused`, and the HUD draws from
-/// `focused_pane().paper_hud_anchor()`). Ask the wrong question and a split
-/// with a position open moves the overlap to the other pane rather than
-/// removing it: chips that never dropped under a HUD that is right on top of
-/// them, and 64 px reserved on the pane where no HUD is.
-pub(crate) fn hud_offset_px(hud_paints_here: bool) -> f32 {
-    if hud_paints_here { HUD_OFFSET_PX } else { 0.0 }
-}
-
-/// How much of the canvas's top-left corner this legend claims, measured
-/// from the corner itself — its own margin included, zero when it draws
-/// nothing.
-///
-/// Predicted rather than measured, so whoever stacks below it (the order-flow
-/// key) lands correctly on the very first frame instead of printing over a
-/// legend that had not been laid out yet. `the_predicted_stack_height_covers_
-/// what_the_legend_actually_draws` keeps the prediction honest against the
-/// real layout.
-pub(crate) fn stack_height_px(views: &[IndicatorView], collapsed: bool) -> f32 {
-    if views.is_empty() {
-        return 0.0;
-    }
-    let rows = row_count(views, collapsed) as f32;
-    LEGEND_MARGIN_PX
-        + FRAME_PADDING_Y_PX * 2.0
-        + rows * ROW_HEIGHT_PX
-        + (rows - 1.0) * ROW_SPACING_PX
-}
-
-/// Whether a row keeps its place while the legend is collapsed.
-///
-/// The exception, and only the exception. A healthy row repeats what the
-/// chart says elsewhere, so folding it costs the trader nothing. A row that
-/// is errored or stale says something no other surface says — and B1 in this
-/// module's docs is what an indicator disappearing with its message unread
-/// already cost once.
-///
-/// It is written as a predicate over the view, not as a rule the drawing
-/// remembers to apply, because both the painter and [`stack_height_px`] ask
-/// it: there is no code path where the collapse holds power over a broken
-/// indicator, which is a stronger statement than promising not to hide one.
-pub(crate) fn survives_collapse(view: &IndicatorView) -> bool {
-    view.error.is_some() || view.stale.is_some()
-}
-
-/// How many rows the legend draws — the count puck included, since it is a
-/// row of the same height as any other.
-fn row_count(views: &[IndicatorView], collapsed: bool) -> usize {
-    if !collapsed {
-        return views.len();
-    }
-    1 + views.iter().filter(|view| survives_collapse(view)).count()
-}
 
 /// Draw the legend over `chart_rect`. A no-op with no indicators — an empty
 /// legend frame would be chart chrome with nothing to say.
@@ -168,9 +73,9 @@ pub(crate) fn draw(
                 .fill(palette.inset())
                 .stroke(egui::Stroke::new(1.0_f32, palette.border()))
                 .rounding(egui::Rounding::same(4.0))
-                .inner_margin(egui::Margin::symmetric(8.0, 5.0))
+                .inner_margin(egui::Margin::symmetric(8.0, FRAME_PADDING_Y_PX))
                 .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(6.0, 3.0);
+                    ui.spacing_mut().item_spacing = egui::vec2(6.0, ROW_SPACING_PX);
                     if collapsed {
                         // The puck leads, then the rows the collapse has no
                         // power over. Preview rides the puck rather than
@@ -300,46 +205,6 @@ fn draw_folded_dots(ui: &mut egui::Ui, views: &[IndicatorView]) {
     }
 }
 
-/// The rows the fold took off the chart, in the order they were added.
-fn folded_views(views: &[IndicatorView]) -> Vec<&IndicatorView> {
-    views
-        .iter()
-        .filter(|view| !survives_collapse(view))
-        .collect()
-}
-
-/// What the puck's hover says: one line per folded indicator, named and
-/// valued, so "which ones?" is answered without opening anything.
-///
-/// A row that is hidden or has display layers switched off says so here, in
-/// the words its expanded row used. Without them the summary would report a
-/// name and no number and leave the trader to guess whether the indicator is
-/// off, broken, or merely new — the same guess the expanded row never makes
-/// them make.
-fn folded_summary(views: &[IndicatorView]) -> String {
-    let folded = folded_views(views);
-    let mut lines: Vec<String> = folded
-        .iter()
-        .take(MAX_HOVER_LINES)
-        .map(|view| {
-            let value = (!view.hidden).then(|| view.headline_value()).flatten();
-            match value {
-                Some(value) => format!("{}  {}", view.label(), chart::compact_value(value)),
-                // A hidden row has no value worth quoting — the same silence
-                // its expanded row keeps, for the same reason.
-                None => format!("{}  hidden", view.label()),
-            }
-        })
-        .collect();
-    if folded.len() > MAX_HOVER_LINES {
-        lines.push(format!("+{} more", folded.len() - MAX_HOVER_LINES));
-    }
-    lines.join(
-        "
-",
-    )
-}
-
 /// The disclosure column every row reserves, whether or not it draws one.
 ///
 /// `Some(glyph)` draws the control and hands back its response; `None`
@@ -367,15 +232,6 @@ fn chevron(ui: &mut egui::Ui, glyph: Option<&str>) -> Option<egui::Response> {
         ),
     )
 }
-
-/// What the chevron's hover says on each half of the gesture.
-///
-/// The key is spelled the way `LEGEND_SHORTCUT` binds it — Ctrl+L. A tooltip
-/// that names a key the app does not answer to is worse than one that names
-/// none: the trader presses it, nothing happens, and the feature reads as
-/// broken rather than as mis-documented.
-const EXPAND_HINT: &str = "show every indicator (Ctrl+L)";
-const COLLAPSE_HINT: &str = "collapse to a count — broken ones stay (Ctrl+L)";
 
 /// One legend row. Status precedence matches the toolbar menu's dot:
 /// errored beats stale beats hidden — a broken indicator must never read as
