@@ -240,10 +240,8 @@ impl WindowOwner for WorkspaceCalls<'_> {
                 return canvas.fold(false, !canvas.folds().0 && canvas.column_painted());
             }
             WindowAct::ToggleLegend => {
-                self.runtime
-                    .active_tab_mut()
-                    .focused_pane_mut()
-                    .legend_collapsed ^= true;
+                let pane = self.runtime.active_tab_mut().focused_pane_mut();
+                pane.legend_collapsed = !pane.legend_collapsed;
             }
             WindowAct::ResetStartupDesk => return self.save_adapter().forget_workspace(),
             WindowAct::OpenRecentDesk(path) => bundle_adapter!(self).import_workspace_from(&path),
