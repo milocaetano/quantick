@@ -219,3 +219,40 @@ fn a_seat_is_kept_while_the_same_lock_is_handed_again() {
         "it left with the account"
     );
 }
+
+#[test]
+fn a_broker_venue_handed_to_another_tab_is_counted_once_and_flattened_once() {
+    let dir = ScratchDir::new("account-lock-venue-moves");
+    let (mut first, lock) = account_under(&dir, budget_rules(LockMode::Refuse));
+    let mut second = PaperAccount::with_trades_dir(dir.path().join("second"));
+    second.set_symbol("LOCKX");
+    second.set_trading_lock(lock.clone());
+    let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
+    first.attach_broker(venue);
+    first.seed(&print(1, 10_000));
+    assert!(first.market(Side::Buy, Decimal::from(10_000), Bracket::none(), &env(2)));
+    first.on_trade(&print(2, 10_000));
+    first.on_trade(&print(3, 9700));
+    // The trader switches tabs: the venue moves with its long 2, 600 down.
+    second.attach_broker(first.detach_broker().expect("attached"));
+    second.on_trade(&print(4, 9700));
+    first.on_trade(&print(4, 9700));
+    let demo = &lock.report().routes[1];
+    assert_eq!(demo.open_points, "-600", "one venue, counted once");
+    assert!(demo.auto_flattened.is_none(), "-600 is no breach");
+
+    second.on_trade(&print(5, 9450));
+    assert_eq!(script.borrow().flattens, 1, "-1100 flattens");
+    // Back before the close fills: the venue's flatten is in flight.
+    first.attach_broker(second.detach_broker().expect("attached"));
+    for (id, price) in [(6, 9400), (7, 9300)] {
+        first.on_trade(&print(id, price));
+        second.on_trade(&print(id, price));
+    }
+    assert!(first.position_summary().is_none(), "flat at the broker");
+    assert_eq!(
+        script.borrow().flattens,
+        1,
+        "never a second, whichever tab holds it"
+    );
+}

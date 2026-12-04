@@ -41,7 +41,7 @@
 //! traded it.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use quantick_engine::civil::CivilDate;
@@ -326,6 +326,8 @@ pub struct TradingLock {
     /// when: what the accounts on them still have to flatten. Never saved,
     /// so a restart sends nothing again.
     due: BTreeMap<&'static str, i64>,
+    /// Broker routes whose due flatten was sent ([`Self::claim_flatten`]).
+    sent: BTreeSet<&'static str>,
 }
 
 impl TradingLock {
@@ -341,6 +343,7 @@ impl TradingLock {
             open: BTreeMap::new(),
             seats: 0,
             due: BTreeMap::new(),
+            sent: BTreeSet::new(),
         }
     }
 
@@ -358,6 +361,7 @@ impl TradingLock {
             routes: BTreeMap::new(),
         });
         self.due.clear();
+        self.sent.clear();
         self.changed = true;
     }
 
@@ -411,8 +415,10 @@ impl TradingLock {
         let open = self.open_points(route);
         let now_ms = self.now_ms;
         let day = self.day.as_mut()?;
-        let ledger = day.routes.entry(route.id().to_owned()).or_default();
-        let fired = budget::fire(&day.rules, ledger, open, now_ms)?;
+        // A route's day is kept only once something happened on it.
+        let mut ledger = day.routes.get(route.id()).cloned().unwrap_or_default();
+        let fired = budget::fire(&day.rules, &mut ledger, open, now_ms)?;
+        day.routes.insert(route.id().to_owned(), ledger);
         if day.rules.mode == LockMode::Refuse {
             self.due.insert(route.id(), now_ms);
         }
@@ -425,6 +431,14 @@ impl TradingLock {
     #[must_use]
     pub fn flatten_due(&self, route: Route) -> Option<i64> {
         self.due.get(route.id()).copied()
+    }
+
+    /// Claim `route`'s due flatten for the broker venue that holds the
+    /// route: `true` once per firing. The venue moves between accounts as
+    /// the trader switches tabs, so the claim is the route's, not an
+    /// account's; each simulator is its own account's and keeps its own.
+    pub fn claim_flatten(&mut self, route: Route) -> bool {
+        self.due.contains_key(route.id()) && self.sent.insert(route.id())
     }
 
     /// The day as a caller reads it.
@@ -582,6 +596,11 @@ impl LockHandle {
         self.0.borrow().flatten_due(route)
     }
 
+    /// [`TradingLock::claim_flatten`].
+    pub fn claim_flatten(&self, route: Route) -> bool {
+        self.0.borrow_mut().claim_flatten(route)
+    }
+
     /// Whether `other` is this same lock.
     #[must_use]
     pub fn same(&self, other: &Self) -> bool {
@@ -628,8 +647,9 @@ impl LockSeat {
 
 impl Drop for LockSeat {
     fn drop(&mut self) {
-        // Never panic in a drop: a lock borrowed elsewhere keeps the stale
-        // figure until its next tell, which is the safe side.
+        // Never panic in a drop. A lock borrowed elsewhere at that instant
+        // keeps the seat's last figure, counting a loss that is gone: the
+        // tight side, never the loose one.
         if let Ok(mut lock) = self.handle.0.try_borrow_mut() {
             lock.open.remove(&self.id);
         }

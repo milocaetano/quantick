@@ -252,6 +252,7 @@ impl PaperAccount {
             for_route: Vec::new(),
         });
         self.handle_events(events);
+        let _ = self.told_lock();
     }
 
     /// Route orders back to the simulator, keeping the broker venue in view
@@ -260,6 +261,7 @@ impl PaperAccount {
         if let Some(broker) = self.venue.broker.as_mut() {
             broker.routed = false;
         }
+        let _ = self.told_lock();
     }
 
     /// Refuse every write to the attached broker venue while `held` (reconnecting).
@@ -275,12 +277,17 @@ impl PaperAccount {
             return false;
         };
         broker.routed = true;
+        let _ = self.told_lock();
         true
     }
 
-    /// Hand the broker venue back, routing orders to the simulator.
+    /// Hand the broker venue back, routing orders to the simulator. Every
+    /// change of the venue shown re-tells the lock this account's open
+    /// result, so a venue handed to another tab is never counted twice.
     pub fn detach_broker(&mut self) -> Option<Box<dyn BrokerVenue>> {
-        self.venue.broker.take().map(|broker| broker.venue)
+        let venue = self.venue.broker.take().map(|broker| broker.venue);
+        let _ = self.told_lock();
+        venue
     }
 
     /// The broker venue attached to this account, routed to or parked.
