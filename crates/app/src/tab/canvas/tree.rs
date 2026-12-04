@@ -17,11 +17,12 @@ use smallvec::SmallVec;
 
 use super::{CanvasChrome, CanvasFrame, PaneRects, Tab};
 use crate::canvas_layout::{CANVAS_DIVIDER_PX, MAX_CANVAS_PANES};
+use crate::layout_strip::STRIP_HEIGHT;
 use crate::pane::canvas_split::PaneAreas;
-use crate::pane::{
-    CANVAS_DIVIDER_HANDLE_PX, PaneSide, split_flow_pane, split_pane_header, split_pane_layout_strip,
-};
+use crate::pane::{CANVAS_DIVIDER_HANDLE_PX, PaneSide};
+use crate::scene_painter::{EguiRect as _, flow_rect};
 use crate::{floating_panes, theme};
+use quantick_chart::pane_bands::{split_flow_pane, split_pane_header, split_pane_layout_strip};
 
 /// The resize cursor over a seam laying charts top to bottom, then side by side.
 const CURSORS: [egui::CursorIcon; 2] = [
@@ -106,7 +107,7 @@ impl Tab {
             }
             rects.pane_bands.push((side, rect));
             focus_bands[slot] = rect;
-            let pane_areas = split_pane_layout_strip(rect);
+            let pane_areas = split_pane_layout_strip(flow_rect(rect), STRIP_HEIGHT);
             let areas = split_pane_header(
                 pane_areas.body,
                 palette.layout(crate::time_header::HEIGHT_PX),
@@ -114,12 +115,13 @@ impl Tab {
             self.draw_time_header(
                 ui,
                 slot,
-                areas.header,
+                areas.header.egui(),
                 bar_inputs,
                 job_slot.take(),
                 (tab_id, chrome.surfaces),
             );
-            rects.context_charts[slot] = Some((areas.chart, pane_areas.layout_strip));
+            let chart = (areas.chart.egui(), pane_areas.layout_strip.egui());
+            rects.context_charts[slot] = Some(chart);
         }
         if rects.pane_bands.len() + usize::from(flow_band.is_some()) > 1 {
             self.focus_from_pointer(ui, &focus_bands, flow_band.unwrap_or(egui::Rect::NOTHING));
@@ -204,23 +206,21 @@ impl Tab {
         let bar_inputs = self.bar_inputs(chrome);
         rects.pane_bands.push((PaneSide::Flow, band));
         // A floating chart keeps no layout footer: it would draw under it.
-        let mut pane_areas = split_pane_layout_strip(band);
+        let mut pane_areas = split_pane_layout_strip(flow_rect(band), STRIP_HEIGHT);
         if floating {
-            pane_areas.body = band;
+            pane_areas.body = flow_rect(band);
         }
         let areas = split_flow_pane(pane_areas.body, palette.layout(1.0));
-        ui.painter().rect_filled(
-            pane_areas.body,
-            egui::Rounding::ZERO,
-            palette.flow_surface(),
-        );
-        let header = areas.band;
-        self.draw_flow_header(tab_id, ui, header, chrome);
-        rects.flow_side_row = Some((areas.side_row, bar_inputs));
-        self.flow_pane.frame.side_row = Some(areas.side_row);
+        let body = pane_areas.body.egui();
+        ui.painter()
+            .rect_filled(body, egui::Rounding::ZERO, palette.flow_surface());
+        self.draw_flow_header(tab_id, ui, areas.band.egui(), chrome);
+        rects.flow_side_row = Some((areas.side_row.egui(), bar_inputs));
+        self.flow_pane.frame.side_row = Some(areas.side_row.egui());
+        let chart = areas.chart.egui();
         rects.flow_areas = Some(PaneAreas {
-            body: crate::orderflow_panel::draw(self, ui, areas.chart, chrome.panel_folds),
-            layout_strip: pane_areas.layout_strip,
+            body: crate::orderflow_panel::draw(self, ui, chart, chrome.panel_folds),
+            layout_strip: pane_areas.layout_strip.egui(),
         });
     }
 
@@ -312,8 +312,8 @@ impl Tab {
             PaneSide::Time(seat) if seat < built => {
                 let bar_inputs = self.bar_inputs(chrome);
                 let height = palette.layout(crate::time_header::HEIGHT_PX);
-                let areas = split_pane_header(content, height);
-                let header = areas.header;
+                let areas = split_pane_header(flow_rect(content), height);
+                let header = areas.header.egui();
                 self.draw_time_header(
                     ui,
                     seat,
@@ -322,7 +322,7 @@ impl Tab {
                     None,
                     (tab_id, chrome.surfaces),
                 );
-                rects.context_charts[seat] = Some((areas.chart, egui::Rect::NOTHING));
+                rects.context_charts[seat] = Some((areas.chart.egui(), egui::Rect::NOTHING));
                 rects.pane_bands.push((side, content));
             }
             PaneSide::Time(_) => {

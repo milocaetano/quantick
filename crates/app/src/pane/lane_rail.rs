@@ -2,12 +2,14 @@
 //! decisions are [`quantick_orderflow::LaneDividerDrag`]'s.
 use eframe::egui;
 use quantick_chart::flow_band::{DIVIDER_WIDTH_PX, GRIP_DOT_PX, grip_dots, side_headers};
+use quantick_chart::pane_bands::{lane_span, live_chip_rect};
 use quantick_chart_interaction::{pane::Intent, pane_axis::AxisGesture};
 use quantick_orderflow::{FoldRail, LaneFold, LaneSide, LiveLaneStyle};
 
 use super::{ChartPane, LANE_HANDLE_HALF_WIDTH_PX};
 use crate::canvas_layout as canvas;
 use crate::plot_area::split_time_strip;
+use crate::scene_painter::{EguiRect as _, flow_rect};
 use crate::theme;
 use quantick_workspace::canvas::RailLook;
 
@@ -19,8 +21,8 @@ const _: () = assert!(quantick_orderflow::LANE_FOLD_RAIL_PX == canvas::COLLAPSED
 const _: () = assert!(quantick_orderflow::LANE_FOLD_AT_PX == canvas::COLLAPSE_AT_PX);
 const _: () = assert!(quantick_orderflow::LANE_FOLD_HIT_PX == canvas::COLLAPSED_HIT_PX);
 
-fn span(chart: egui::Rect, (from, to): (f32, f32)) -> egui::Rect {
-    egui::Rect::from_x_y_ranges(chart.left() + from..=chart.left() + to, chart.y_range())
+fn span(chart: egui::Rect, offsets: (f32, f32)) -> egui::Rect {
+    lane_span(flow_rect(chart), offsets).egui()
 }
 
 fn lane(pane: &ChartPane) -> Option<&LiveLaneStyle> {
@@ -46,7 +48,7 @@ pub(crate) fn painted_rail(pane: &ChartPane) -> Option<(LaneSide, egui::Rect)> {
 pub(super) fn live_chip(pane: &ChartPane, strip: egui::Rect) -> Option<egui::Rect> {
     let away = !pane.model.viewport.follows_live();
     let (history_strip, _) = split_time_strip(strip, pane.frame.lane_divider_x);
-    away.then(|| super::live_chip_rect(history_strip))
+    away.then(|| live_chip_rect(flow_rect(history_strip)).egui())
 }
 
 /// Where the divider takes the pointer; `None` without a divider to move.
