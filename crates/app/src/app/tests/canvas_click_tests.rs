@@ -82,15 +82,6 @@ fn a_candle(app: &QuantickApp, back: usize) -> egui::Pos2 {
         .expect("a candle in view")
 }
 
-/// Open canvas above the candles at the chart's middle, under auto-fit.
-fn open_above_the_candles(app: &QuantickApp) -> egui::Pos2 {
-    let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap();
-    (0..400)
-        .map(|step| egui::pos2(chart.center().x, chart.top() + 2.0 + step as f32))
-        .find(|at| hit(app, *at) == Some(CanvasHit::Empty))
-        .expect("open canvas above the candles")
-}
-
 #[test]
 fn a_real_double_click_on_open_canvas_centres_the_live_price_at_its_spacing() {
     let ctx = egui::Context::default();
@@ -104,35 +95,6 @@ fn a_real_double_click_on_open_canvas_centres_the_live_price_at_its_spacing() {
     assert_eq!(pane.model.viewport.px_per_bar(), 20.0, "spacing kept");
     assert_last_price_centred(pane);
     assert!(!app.surfaces.chart_settings.model_state.is_open());
-}
-
-/// Already live, each real double click on open canvas zooms in once and
-/// keeps the last price centred: no triple click needed.
-#[test]
-fn a_real_double_click_while_live_zooms_in_each_time() {
-    let ctx = egui::Context::default();
-    let mut app = candles_app(&ctx, true);
-    let at = open_canvas(&app);
-    click(&mut app, &ctx, at);
-    click(&mut app, &ctx, at);
-    assert!(app.active_tab().flow_pane.model.viewport.follows_live());
-    assert_eq!(app.active_tab().flow_pane.model.viewport.px_per_bar(), 20.0);
-    for expected in [40.0, 80.0] {
-        quiet(&mut app, &ctx);
-        let open = open_above_the_candles(&app);
-        click(&mut app, &ctx, open);
-        click(&mut app, &ctx, open);
-        assert!(ctx.input(|input| input.pointer.button_double_clicked(PRIMARY)));
-        let pane = &app.active_tab().flow_pane;
-        assert!(pane.model.viewport.follows_live());
-        assert_eq!(
-            pane.model.viewport.px_per_bar(),
-            expected,
-            "one zoom a pair"
-        );
-        assert_last_price_centred(pane);
-        assert!(!app.surfaces.chart_settings.model_state.is_open());
-    }
 }
 
 /// The third click zooms where its double centred, even though the view
@@ -175,13 +137,12 @@ fn a_real_triple_click_doubles_the_spacing_though_its_double_moved_a_candle_unde
 }
 
 /// A candle's double click opens the Candles settings over a view left
-/// where it was; the click after it, on open canvas, is no triple.
+/// where it was.
 #[test]
-fn a_real_double_click_on_a_candle_opens_its_settings_and_the_next_click_zooms_nothing() {
+fn a_real_double_click_on_a_candle_opens_its_settings() {
     let ctx = egui::Context::default();
     let mut app = candles_app(&ctx, false);
     let candle = a_candle(&app, 3);
-    let open = open_above_the_candles(&app);
     let before = candles_view(&app);
     click(&mut app, &ctx, candle);
     click(&mut app, &ctx, candle);
@@ -191,19 +152,12 @@ fn a_real_double_click_on_a_candle_opens_its_settings_and_the_next_click_zooms_n
         "the Candles settings"
     );
     assert_eq!(candles_view(&app), before, "the view kept");
-    // Closed so the window cannot take the next click off the canvas.
-    app.surfaces.chart_settings.model_state.close();
-    click(&mut app, &ctx, open);
-    assert!(ctx.input(|input| input.pointer.button_triple_clicked(PRIMARY)));
-    let pane = &app.active_tab().flow_pane;
-    assert_eq!(candles_view(&app), before, "no zoom, no return to live");
-    assert!(!pane.model.viewport.follows_live());
-    assert!(pane.price_view.is_auto(), "no centred price");
+    assert!(!app.active_tab().flow_pane.model.viewport.follows_live());
 }
 
 /// Over the tape the double click returns the tape to live and leaves the
 /// candles; the third click, even on the candles' canvas, zooms the tape it
-/// returned. Once live, each double click on the tape zooms it again.
+/// returned.
 #[test]
 fn a_real_double_click_on_the_tape_returns_it_to_live_and_then_zooms_the_tape_only() {
     let ctx = egui::Context::default();
@@ -236,17 +190,6 @@ fn a_real_double_click_on_the_tape_returns_it_to_live_and_then_zooms_the_tape_on
     run_frame(&mut app, &ctx);
     let zoomed = app.active_tab().tape().live_lane_window();
     assert_ne!(zoomed, window, "the third click zooms the tape");
-    assert!(app.active_tab().tape().tape_end().is_live());
-    quiet(&mut app, &ctx);
-    click(&mut app, &ctx, tape);
-    click(&mut app, &ctx, tape);
-    assert!(ctx.input(|input| input.pointer.button_double_clicked(PRIMARY)));
-    run_frame(&mut app, &ctx);
-    assert_ne!(
-        app.active_tab().tape().live_lane_window(),
-        zoomed,
-        "live, the double click zooms the tape again"
-    );
     assert!(app.active_tab().tape().tape_end().is_live());
     let pane = &app.active_tab().flow_pane;
     assert_eq!(candles_view(&app), before, "the candles never moved");

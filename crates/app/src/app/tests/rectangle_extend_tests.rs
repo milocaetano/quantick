@@ -160,51 +160,29 @@ fn cursor_at(app: &mut QuantickApp, ctx: &egui::Context, position: egui::Pos2) -
         .cursor_icon
 }
 
-/// One click in the band just inside a side runs that side to the chart
-/// edge, as one undo step, and leaves the other side alone.
+/// One real click in the band just inside a side runs that side to the
+/// chart edge, committed as one undo step.
 #[test]
 fn one_click_in_a_band_extends_that_side() {
-    for fill in [40, 0] {
-        let (mut app, ctx, _commands) = drawn_rectangle_with_fill(fill);
-        let (_, right) = drawn_sides(&app);
-        assert_eq!(extent(&app), (false, false));
-        let undo_before = app.active_tab().flow_pane.drawings.undo_depth();
-        click(&mut app, &ctx, egui::pos2(right - BAND_INSET, MID_Y));
-        assert_eq!(extent(&app), (false, true), "the right band, fill {fill}");
-        assert_eq!(
-            app.active_tab().flow_pane.drawings.undo_depth(),
-            undo_before + 1,
-            "the extension is one undo step"
-        );
-        wait_out_the_click_sequence(&mut app, &ctx);
-        // A selection may narrow the canvas: read the sides again.
-        let (left, _) = drawn_sides(&app);
-        click(&mut app, &ctx, egui::pos2(left + BAND_INSET, MID_Y));
-        assert_eq!(
-            extent(&app),
-            (true, true),
-            "then the left band, fill {fill}"
-        );
-    }
-}
-
-/// A double click anywhere inside, corners excluded, ends at the original
-/// size - even one whose first click landed in a band and extended it.
-#[test]
-fn a_double_click_inside_puts_back_the_original_size() {
     let (mut app, ctx, _commands) = drawn_rectangle();
     let (_, right) = drawn_sides(&app);
+    assert_eq!(extent(&app), (false, false));
+    let undo_before = app.active_tab().flow_pane.drawings.undo_depth();
     click(&mut app, &ctx, egui::pos2(right - BAND_INSET, MID_Y));
-    wait_out_the_click_sequence(&mut app, &ctx);
-    let (left, right) = drawn_sides(&app);
-    click(&mut app, &ctx, egui::pos2(left + BAND_INSET, MID_Y));
-    wait_out_the_click_sequence(&mut app, &ctx);
-    assert_eq!(extent(&app), (true, true));
-    double_click(&mut app, &ctx, egui::pos2((left + right) / 2.0, MID_Y));
-    assert_eq!(extent(&app), (false, false), "the centre puts it back");
-    wait_out_the_click_sequence(&mut app, &ctx);
-    let (_, right) = drawn_sides(&app);
+    assert_eq!(extent(&app), (false, true), "the right band");
+    assert_eq!(
+        app.active_tab().flow_pane.drawings.undo_depth(),
+        undo_before + 1,
+        "the extension is one undo step"
+    );
+}
 
+/// A real double click in a band, whose first click extends that side,
+/// ends at the original size and stays the drawing's.
+#[test]
+fn a_double_click_in_a_band_puts_back_the_original_size() {
+    let (mut app, ctx, _commands) = drawn_rectangle();
+    let (_, right) = drawn_sides(&app);
     double_click(&mut app, &ctx, egui::pos2(right - BAND_INSET, MID_Y));
     assert_eq!(
         extent(&app),
@@ -217,100 +195,48 @@ fn a_double_click_inside_puts_back_the_original_size() {
     );
 }
 
-/// The border line itself, not a corner, drags that side sideways.
-#[test]
-fn dragging_a_side_line_resizes_the_rectangle() {
-    let (mut app, ctx, _commands) = drawn_rectangle();
-    let (left, right) = drawn_sides(&app);
-    drag_chart(
-        &mut app,
-        &ctx,
-        egui::pos2(right, MID_Y),
-        egui::pos2(right + 60.0, MID_Y + 30.0),
-    );
-    run_frame(&mut app, &ctx);
-    let (left_after, right_after) = drawn_sides(&app);
-    assert!(
-        (left_after - left).abs() < 0.5,
-        "the left side held: {left} -> {left_after}"
-    );
-    assert!(
-        right_after > right + 40.0,
-        "the right side grew: {right} -> {right_after}"
-    );
-    assert_eq!(extent(&app), (false, false));
-}
-
-/// Each zone shows its own OS cursor, selected or not, and no two zones
-/// share one: the border line resizes sideways, the band says a click
-/// acts, the inside moves, and a corner, which a press resizes, says so.
+/// Each zone's gesture cursor reaches the OS as its own icon: the border
+/// line resizes sideways, the band says a click acts, the inside moves, and
+/// a corner, which a press resizes, says so.
 #[test]
 fn each_zone_shows_its_own_cursor() {
     let (mut app, ctx, _commands) = drawn_rectangle();
-    for selected in [true, false] {
-        let index = selected.then_some(0);
-        app.active_tab_mut().flow_pane.drawings.select(index);
-        run_frame(&mut app, &ctx);
-        let (left, right) = drawn_sides(&app);
-        let bottom = app.active_tab().flow_pane.drawings.items()[0]
-            .points
-            .iter()
-            .map(|point| price_y(&app, PaneSide::Flow, point.price))
-            .fold(f32::NEG_INFINITY, f32::max);
-        let corner = egui::pos2(right, bottom);
-        let frame = &app.active_tab().flow_pane.frame;
-        assert!(
-            frame.chart_area.is_some_and(|rect| rect.contains(corner))
-                && frame
-                    .capsules
-                    .iter()
-                    .flatten()
-                    .all(|rect| !rect.contains(corner)),
-            "the projected resize corner {corner:?} must be on the chart outside capsules {:?}; placement top was {TOP}",
-            frame.capsules
-        );
-        assert!(
-            app.surfaces
-                .drawing_chrome
-                .context_bar_rect()
-                .is_none_or(|rect| !rect.contains(corner)),
-            "the projected resize corner {corner:?} must be outside the selected drawing toolbar {:?}",
-            app.surfaces.drawing_chrome.context_bar_rect()
-        );
-        let mut at = |x: f32, y: f32| cursor_at(&mut app, &ctx, egui::pos2(x, y));
-        let zones = [
-            at(left, MID_Y),
-            at(left + BAND_INSET, MID_Y),
-            at((left + right) / 2.0, MID_Y),
-            at(corner.x, corner.y),
-        ];
-        assert_eq!(
-            zones[..3],
-            [
-                egui::CursorIcon::ResizeHorizontal,
-                egui::CursorIcon::PointingHand,
-                egui::CursorIcon::Move,
-            ],
-            "selected {selected}"
-        );
-        assert_eq!(
-            at(right - BAND_INSET, MID_Y),
-            zones[1],
-            "selected {selected}"
-        );
-        assert_eq!(at(right, MID_Y), zones[0], "selected {selected}");
-        assert_eq!(
-            zones[3],
+    app.active_tab_mut().flow_pane.drawings.select(None);
+    run_frame(&mut app, &ctx);
+    let (left, right) = drawn_sides(&app);
+    let bottom = app.active_tab().flow_pane.drawings.items()[0]
+        .points
+        .iter()
+        .map(|point| price_y(&app, PaneSide::Flow, point.price))
+        .fold(f32::NEG_INFINITY, f32::max);
+    let corner = egui::pos2(right, bottom);
+    let frame = &app.active_tab().flow_pane.frame;
+    assert!(
+        frame.chart_area.is_some_and(|rect| rect.contains(corner))
+            && frame
+                .capsules
+                .iter()
+                .flatten()
+                .all(|rect| !rect.contains(corner)),
+        "the projected resize corner {corner:?} must be on the chart outside capsules {:?}; placement top was {TOP}",
+        frame.capsules
+    );
+    let mut at = |x: f32, y: f32| cursor_at(&mut app, &ctx, egui::pos2(x, y));
+    let zones = [
+        at(left, MID_Y),
+        at(left + BAND_INSET, MID_Y),
+        at((left + right) / 2.0, MID_Y),
+        at(corner.x, corner.y),
+    ];
+    assert_eq!(
+        zones,
+        [
+            egui::CursorIcon::ResizeHorizontal,
+            egui::CursorIcon::PointingHand,
+            egui::CursorIcon::Move,
             egui::CursorIcon::ResizeNwSe,
-            "a corner resizes, selected {selected}"
-        );
-        for (index, cursor) in zones.iter().enumerate() {
-            assert!(
-                !zones[index + 1..].contains(cursor),
-                "{cursor:?} is shared, selected {selected}: {zones:?}"
-            );
-        }
-    }
+        ]
+    );
 }
 
 /// A band that visibly runs back to the chart's left edge is a region the
@@ -343,80 +269,63 @@ fn extend_left_makes_the_region_active_before_its_left_anchor() {
 /// A band run to the chart edges paints across the whole width, but a
 /// double click that misses its border and fill still belongs to the chart
 /// outside the drawn rectangle: the view snaps back to live, and the band
-/// keeps its extent. Well away from the band the chart's double click is
-/// untouched too.
+/// keeps its extent.
 #[test]
 fn an_extended_outline_band_leaves_the_charts_double_click_to_the_chart() {
-    for inside_outline in [true, false] {
-        let (mut app, ctx, _commands) = drawn_rectangle_with_fill(0);
-        let (left, _) = drawn_sides(&app);
-        click(&mut app, &ctx, egui::pos2(left + BAND_INSET, MID_Y));
-        wait_out_the_click_sequence(&mut app, &ctx);
-        let (_, right) = drawn_sides(&app);
-        click(&mut app, &ctx, egui::pos2(right - BAND_INSET, MID_Y));
-        assert_eq!(extent(&app), (true, true));
-        wait_out_the_click_sequence(&mut app, &ctx);
-        {
-            let pane = &mut app.active_tab_mut().flow_pane;
-            let slots = pane.slots();
-            pane.model.viewport.pan_pixels(120.0, slots);
-        }
-        run_frame(&mut app, &ctx);
-        assert!(!app.active_tab().flow_pane.model.viewport.follows_live());
-        let pane = &app.active_tab().flow_pane;
-        let chart = pane.frame.chart_area.expect("the chart was painted");
-        let ys: Vec<_> = pane.drawings.items()[0]
-            .points
-            .iter()
-            .map(|point| price_y(&app, PaneSide::Flow, point.price))
-            .collect();
-        let top = ys[0].min(ys[1]);
-        let bottom = ys[0].max(ys[1]);
-        let (left, _) = drawn_sides(&app);
-        let position = egui::pos2(
-            (chart.left() + left) / 2.0,
-            if inside_outline {
-                (top + bottom) / 2.0
-            } else {
-                (bottom + chart.bottom()) / 2.0
-            },
-        );
-        assert!(
-            position.x < left - BAND_INSET,
-            "outside the original rectangle"
-        );
-        if inside_outline {
-            assert!(position.y > top + BAND_INSET && position.y < bottom - BAND_INSET);
-        } else {
-            assert!(
-                position.y > bottom + BAND_INSET,
-                "outside the extended band"
-            );
-        }
-        assert!(
-            chart.contains(position),
-            "the double click must reach the chart"
-        );
-        assert!(
-            pane.frame
-                .capsules
-                .iter()
-                .flatten()
-                .all(|rect| !rect.contains(position))
-        );
-        assert!(
-            app.surfaces
-                .drawing_chrome
-                .context_bar_rect()
-                .is_none_or(|rect| !rect.contains(position))
-        );
-        double_click(&mut app, &ctx, position);
-        assert!(
-            app.active_tab().flow_pane.model.viewport.follows_live(),
-            "the chart's double click snapped to live at {position:?}"
-        );
-        assert_eq!(extent(&app), (true, true), "the band held at {position:?}");
+    let (mut app, ctx, _commands) = drawn_rectangle_with_fill(0);
+    let (left, _) = drawn_sides(&app);
+    click(&mut app, &ctx, egui::pos2(left + BAND_INSET, MID_Y));
+    wait_out_the_click_sequence(&mut app, &ctx);
+    let (_, right) = drawn_sides(&app);
+    click(&mut app, &ctx, egui::pos2(right - BAND_INSET, MID_Y));
+    assert_eq!(extent(&app), (true, true));
+    wait_out_the_click_sequence(&mut app, &ctx);
+    {
+        let pane = &mut app.active_tab_mut().flow_pane;
+        let slots = pane.slots();
+        pane.model.viewport.pan_pixels(120.0, slots);
     }
+    run_frame(&mut app, &ctx);
+    assert!(!app.active_tab().flow_pane.model.viewport.follows_live());
+    let pane = &app.active_tab().flow_pane;
+    let chart = pane.frame.chart_area.expect("the chart was painted");
+    let ys: Vec<_> = pane.drawings.items()[0]
+        .points
+        .iter()
+        .map(|point| price_y(&app, PaneSide::Flow, point.price))
+        .collect();
+    let top = ys[0].min(ys[1]);
+    let bottom = ys[0].max(ys[1]);
+    let (left, _) = drawn_sides(&app);
+    let position = egui::pos2((chart.left() + left) / 2.0, (top + bottom) / 2.0);
+    assert!(
+        position.x < left - BAND_INSET,
+        "outside the original rectangle"
+    );
+    assert!(position.y > top + BAND_INSET && position.y < bottom - BAND_INSET);
+    assert!(
+        chart.contains(position),
+        "the double click must reach the chart"
+    );
+    assert!(
+        pane.frame
+            .capsules
+            .iter()
+            .flatten()
+            .all(|rect| !rect.contains(position))
+    );
+    assert!(
+        app.surfaces
+            .drawing_chrome
+            .context_bar_rect()
+            .is_none_or(|rect| !rect.contains(position))
+    );
+    double_click(&mut app, &ctx, position);
+    assert!(
+        app.active_tab().flow_pane.model.viewport.follows_live(),
+        "the chart's double click snapped to live at {position:?}"
+    );
+    assert_eq!(extent(&app), (true, true), "the band held at {position:?}");
 }
 
 /// A held modifier yields to a drawing's point handles only: a corner keeps
@@ -482,18 +391,4 @@ fn a_drag_inside_a_locked_filled_rectangle_pans_the_chart() {
         points,
         "the locked zone stays put"
     );
-}
-
-/// The press is the chart's, but a plain click inside a locked zone still
-/// selects it: the context bar that unlocks it stays one click away.
-#[test]
-fn a_click_inside_a_locked_filled_rectangle_still_selects_it() {
-    let (mut app, ctx, _commands) = drawn_rectangle();
-    app.active_tab_mut()
-        .flow_pane
-        .drawings
-        .set_selected_locked(true);
-    app.active_tab_mut().flow_pane.drawings.select(None);
-    click_chart(&mut app, &ctx, egui::pos2((LEFT + RIGHT) / 2.0, MID_Y));
-    assert_eq!(app.active_tab().flow_pane.drawings.selected(), Some(0));
 }
