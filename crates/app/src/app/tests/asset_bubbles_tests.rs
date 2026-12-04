@@ -61,18 +61,21 @@ fn candle_aggression_on_a_win_tab_does_not_reach_a_btc_tab_after_a_restart() {
     let dir = crate::scratch::ScratchDir::new("asset-layers");
     let path = dir.join("chart-layers.toml");
     let mut win = app_on(shipped_config(), "metatrader-b3", "WINV26");
-    win.runtime.workspace.set_chart_layers_path(path.clone());
+    win.runtime
+        .workspace
+        .files
+        .set_chart_layers_path(path.clone());
     let mask = win
         .active_tab()
         .flow_pane
         .layer_read()
         .mask(&win.runtime.style);
-    win.runtime.workspace.layers_mut().record(mask);
+    win.runtime.workspace.files.layers_mut().record(mask);
     switch_layer(&mut win, ChartLayer::CandleAggression, true);
     win.layers().maintain(&egui::Context::default());
 
     let mut btc = app_on(shipped_config(), "binance", "BTCUSDT");
-    btc.runtime.workspace.set_chart_layers_path(path);
+    btc.runtime.workspace.files.set_chart_layers_path(path);
     btc.layers().restore();
     assert!(
         !candle_aggression(&btc),
@@ -89,9 +92,12 @@ fn an_inactive_tabs_old_closed_tape_is_never_lost_unapplied() {
     let dir = crate::scratch::ScratchDir::new("old-tape-inactive");
     let path = dir.join("chart-layers.toml");
     let mut app = app_on(shipped_config(), "metatrader-b3", "WINV26");
-    app.runtime.workspace.set_chart_layers_path(path.clone());
+    app.runtime
+        .workspace
+        .files
+        .set_chart_layers_path(path.clone());
     let config = shipped_config();
-    let store = app.runtime.workspace.bubble_assets().clone();
+    let store = app.runtime.workspace.files.bubble_assets().clone();
     let (binding, mut settings) = AssetBinding::bind(
         store.clone(),
         &config,
@@ -217,7 +223,7 @@ fn the_bubbles_autostart_hook_holds_through_a_switch_and_files_nothing() {
     assert!(app.active_tab().tape().bubbles_enabled());
     app.config = shipped_config();
     // The trader switched the mini index's bubbles off in an earlier run.
-    let store = app.runtime.workspace.bubble_assets().clone();
+    let store = app.runtime.workspace.files.bubble_assets().clone();
     let presets = app.active_tab().tape().bubble_presets().clone();
     let win = ("metatrader-b3", "WINV26");
     let (_, declared) = AssetBinding::bind(store.clone(), &app.config, win, &presets, false);

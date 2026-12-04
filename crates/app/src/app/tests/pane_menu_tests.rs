@@ -49,7 +49,12 @@ fn saved_tab(id: &str) -> (QuantickApp, egui::Context) {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
     frames(&mut app, &ctx, 2);
-    app.runtime.workspace.book.book_mut().set_autosave(false);
+    app.runtime
+        .workspace
+        .files
+        .book_mut()
+        .book_mut()
+        .set_autosave(false);
     _ = crate::tab::layout::pick(app.active_tab_mut(), preset(id).unwrap());
     frames(&mut app, &ctx, 6);
     let save = vec![key_press_with(egui::Key::S, egui::Modifiers::CTRL)];
@@ -153,7 +158,7 @@ fn remove_asks_only_for_saved_panes() {
     );
     assert_eq!(pending(&mut app), None);
 
-    let name = (app.runtime.workspace.book)
+    let name = (app.runtime.workspace.files.book())
         .tab_row(app.runtime.tabs.active_id())
         .0;
     press(&mut app, &ctx, &format!("pane_menu.{time}"));
@@ -274,7 +279,7 @@ fn remove_clicked_answer_wins_over_simultaneous_escape() {
 fn remove_pending_follows_tabs_and_prunes_only_closed_owners() {
     let (mut app, ctx) = saved_tab("time+flow");
     let first = app.runtime.tabs.active_id();
-    let workspace = app.runtime.workspace.book.tab_row(first).0;
+    let workspace = app.runtime.workspace.files.book().tab_row(first).0;
     let slot = slot_of(&app, PaneKind::Time);
     press(&mut app, &ctx, &format!("pane_menu.{slot}"));
     press(&mut app, &ctx, &format!("pane_menu.{slot}.remove"));
@@ -290,7 +295,7 @@ fn remove_pending_follows_tabs_and_prunes_only_closed_owners() {
     .unwrap();
     frames(&mut app, &ctx, 6);
     assert_eq!(slot_of(&app, PaneKind::Time), slot);
-    let book = &app.runtime.workspace.book;
+    let book = app.runtime.workspace.files.book();
     let saved = book
         .book()
         .recipe(&book.tab_row(second).0)

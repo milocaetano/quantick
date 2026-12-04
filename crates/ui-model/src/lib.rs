@@ -11,6 +11,7 @@ pub mod late_effects;
 pub mod launch_scenario;
 pub mod layout_picker;
 pub mod manage_workspaces;
+pub mod pane;
 pub mod pane_alerts;
 pub mod pane_layers;
 pub mod pane_strategies;

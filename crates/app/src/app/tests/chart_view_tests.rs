@@ -383,7 +383,8 @@ fn an_offline_empty_tab_gives_the_overlay_the_whole_canvas() {
     let workspace = app
         .runtime
         .workspace
-        .book
+        .files
+        .book()
         .tab_row(app.runtime.tabs.active_id())
         .0;
     for chrome in CHROME.into_iter().filter(|chrome| *chrome != workspace) {

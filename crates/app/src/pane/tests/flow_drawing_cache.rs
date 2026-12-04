@@ -3,7 +3,7 @@ use quantick_chart::viewport::Viewport;
 use quantick_engine::{Side, Trade};
 use quantick_orderflow::projection::{
     PriceWindow,
-    flow_tape::{FlowExecution, FlowReference, FlowTapeView, project_flow_tape},
+    flow_tape::{FlowExecution, FlowTapeView, project_flow_tape},
 };
 
 fn frame() -> Arc<FlowTapeFrame> {
@@ -26,20 +26,12 @@ fn frame() -> Arc<FlowTapeFrame> {
         7,
         1,
         1,
-        FlowTapeView {
-            first_slot: 0,
-            end_slot: 1,
-            clip_left: 0.into(),
-            clip_right: 1.into(),
-            width_px: 200.0,
-            height_px: 120.0,
-            prices: PriceWindow::new(90.into(), 110.into()).unwrap(),
-            reference: FlowReference::VisibleRegions,
-            radius_limit: 12.0,
-            merge_support_radius: 6.0,
-            region: Default::default(),
-            exclude_opening: false,
-        },
+        FlowTapeView::window(
+            0..1,
+            PriceWindow::new(90.into(), 110.into()).unwrap(),
+            200.0,
+            120.0,
+        ),
     ))
 }
 
@@ -154,14 +146,8 @@ fn tick_sphere_appearance_invalidates_cached_mesh_without_changing_facts() {
     let mut styled = key(&frame);
     styled.tick = Some((
         quantick_orderflow::TickBubbleStyle {
-            zoom_regions: false,
-            peak_spheres: None,
-            viewport_scale: None,
-            reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-            reference_quantity: 10.0,
             max_radius: 36.0,
-            label_min_radius: 8.0,
-            opacity: 0.9,
+            ..quantick_orderflow::TickBubbleStyle::fixed(10.0)
         },
         quantick_orderflow::config::theme::PaletteChoice::default(),
     ));
@@ -199,17 +185,12 @@ fn viewport_tick_mesh_and_readback_follow_the_current_camera_before_worker_publi
     let original = (*frame).clone();
     let ctx = egui::Context::default();
     let style = quantick_orderflow::TickBubbleStyle {
-        zoom_regions: false,
-        peak_spheres: None,
         viewport_scale: Some(quantick_orderflow::ViewportBubbleScale {
             x_units_per_pixel: 1.0 / 22.0,
             price_units_per_pixel: 1.0,
         }),
         reference_mode: quantick_orderflow::TickReferenceMode::VisibleMax,
-        reference_quantity: 9_000.0,
-        max_radius: 32.0,
-        label_min_radius: 8.0,
-        opacity: 0.9,
+        ..quantick_orderflow::TickBubbleStyle::fixed(9_000.0)
     };
     let mut a = key(&frame);
     a.tick = Some((
@@ -299,14 +280,9 @@ fn tick_spheres_follow_the_pane_theme() {
     let mut bookmap = key(&frame);
     bookmap.tick = Some((
         quantick_orderflow::TickBubbleStyle {
-            zoom_regions: false,
-            peak_spheres: None,
-            viewport_scale: None,
-            reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-            reference_quantity: 10.0,
             max_radius: 36.0,
-            label_min_radius: 8.0,
             opacity: 1.0,
+            ..quantick_orderflow::TickBubbleStyle::fixed(10.0)
         },
         quantick_orderflow::config::theme::PaletteChoice::default(),
     ));
@@ -736,14 +712,9 @@ fn tick_separator_palette_changes_rebuild_cached_meshes_and_keep_snapshots() {
     let mut k = key(&frame);
     k.tick = Some((
         quantick_orderflow::TickBubbleStyle {
-            zoom_regions: false,
-            peak_spheres: None,
-            viewport_scale: None,
             reference_mode: quantick_orderflow::TickReferenceMode::VisibleMax,
-            reference_quantity: 9000.0,
             max_radius: 12.0,
-            label_min_radius: 8.0,
-            opacity: 0.9,
+            ..quantick_orderflow::TickBubbleStyle::fixed(9000.0)
         },
         quantick_orderflow::config::theme::PaletteChoice::Inherited,
     ));

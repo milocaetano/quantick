@@ -2798,7 +2798,7 @@ fn giving_the_placement_back_is_saved_as_well() {
     draw_horizontal_line(&mut app, &ctx, 300.0);
     park_the_popup(&mut app, &ctx, egui::vec2(120.0, 90.0));
     assert!(
-        ui_state::load(app.runtime.workspace.ui_state_path())
+        ui_state::load(app.runtime.workspace.files.ui_state_path())
             .chrome
             .is_some_and(|chrome| chrome.inspector_position.is_some()),
         "the parked position is on disk before the reset"
@@ -2822,14 +2822,14 @@ fn giving_the_placement_back_is_saved_as_well() {
     run_frame(&mut app, &ctx);
 
     assert_eq!(
-        ui_state::load(app.runtime.workspace.ui_state_path())
+        ui_state::load(app.runtime.workspace.files.ui_state_path())
             .chrome
             .expect("the chrome is still recorded")
             .inspector_position,
         None,
         "the file forgets the position the trader discarded"
     );
-    let _ = std::fs::remove_file(app.runtime.workspace.ui_state_path());
+    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
 }
 
 /// The harness table tells an agent to pair `QUANTICK_DRAWING_INSPECTOR=1`
@@ -2860,6 +2860,7 @@ fn the_inspector_hook_survives_the_demo_that_runs_before_it() {
     );
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("hook-inspector"));
     app.surfaces
         .drawing_chrome
@@ -4207,7 +4208,7 @@ fn a_selection_on_a_twin_does_not_cost_the_other_chart_its_drawing() {
     place_level(&mut app, PaneSide::Flow, 100.0);
     run_frame(&mut app, &ctx);
 
-    let workspace = app.runtime.workspace.book.tab_row(home).0;
+    let workspace = app.runtime.workspace.files.book().tab_row(home).0;
     let key = app
         .active_tab()
         .flow_pane
@@ -4554,7 +4555,14 @@ points = [{ time_ms = 1000, price = 200.0, bar = 3.0 }]
 
     app.layout_adapter().reload_layouts(&["layouts"]);
     run_frame(&mut app, &ctx);
-    let legacy = app.runtime.workspace.layouts().market().settings().clone();
+    let legacy = app
+        .runtime
+        .workspace
+        .files
+        .layouts()
+        .market()
+        .settings()
+        .clone();
     assert_eq!(legacy.drawing_count(), 2);
     assert!(legacy.keys().all(|key| key.scope.is_none()));
     assert!(drawings_on(&app, PaneSide::Time(0)).is_empty());
@@ -4566,7 +4574,7 @@ points = [{ time_ms = 1000, price = 200.0, bar = 3.0 }]
     let all = vec![300.0];
     assert_eq!(drawings_on(&app, PaneSide::Time(0)), all);
     assert_eq!(drawings_on(&app, PaneSide::Time(1)), all);
-    let current = app.runtime.workspace.layouts().market().settings();
+    let current = app.runtime.workspace.files.layouts().market().settings();
     for key in legacy.keys() {
         assert_eq!(current.drawings(&key), legacy.drawings(&key));
     }
@@ -4771,7 +4779,7 @@ points = [{ time_ms = 1000, price = 100.0, bar = 3.0 }]
 
     assert!(drawings_on(&app, PaneSide::Flow).is_empty());
     assert!(drawings_on(&app, PaneSide::Time(0)).is_empty());
-    let legacy = app.runtime.workspace.layouts().market().settings();
+    let legacy = app.runtime.workspace.files.layouts().market().settings();
     assert_eq!(legacy.drawing_count(), 2);
     assert!(legacy.keys().all(|key| key.scope.is_none()));
     let drawing = legacy
@@ -4827,6 +4835,7 @@ fn drawings_stay_with_their_named_layout_when_the_layout_changes() {
     assert_eq!(
         app.runtime
             .workspace
+            .files
             .layouts()
             .market()
             .settings()

@@ -10,7 +10,8 @@ use quantick_workspace::canvas_layout::recipe_canvas;
 /// remove dialog's answer, each as the act its capability takes.
 pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     // The price axis's day-lock section asked for the Discipline window.
-    if std::mem::take(&mut app.runtime.workspace.layers_mut().actions.open_discipline) {
+    let actions = &mut app.runtime.workspace.files.layers_mut().actions;
+    if std::mem::take(&mut actions.open_discipline) {
         let lock = &app.runtime.lock.handle;
         super::chrome::discipline_window::open(&mut app.chrome.discipline, lock);
     }
@@ -79,13 +80,8 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     if !app.surfaces.remove_chart.scoped(scope).0.has_pick() && pending.is_none() && !escape {
         return;
     }
-    let saved = app
-        .runtime
-        .workspace
-        .book
-        .saved_recipe(app.runtime.tabs.active_id())
-        .map(recipe_canvas);
-    let book = &app.runtime.workspace.book;
+    let book = app.runtime.workspace.files.book();
+    let saved = (book.saved_recipe(app.runtime.tabs.active_id())).map(recipe_canvas);
     let (name, autosave) = (
         book.tab_row(app.runtime.tabs.active_id()).0,
         book.autosave(),

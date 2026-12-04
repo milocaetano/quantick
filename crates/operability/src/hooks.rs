@@ -1,4 +1,6 @@
-//! The declaration half of the launch-hook registry.
+//! The declaration half of the launch-hook registry, and the shared
+//! readers over it: [`catalog`] and [`names`] join owner tables, and
+//! [`CapturedInputs`] holds the values a composition root read for them.
 //!
 //! A *hook* is a `QUANTICK_*` environment variable the application reads to put
 //! itself into a state a hand would otherwise have to click it into. Each
@@ -94,32 +96,34 @@ pub struct CapturedInputs(std::collections::BTreeMap<&'static str, Option<String
 
 impl CapturedInputs {
     /// Read each name `owners` declare, once, through `lookup`; a value that
-    /// is not Unicode counts as unset.
+    /// is not Unicode counts as unset. Takes the owner table [`names`] does.
     pub fn capture(
-        owners: &[&[HookSpec]],
+        owners: &[(&str, &[HookSpec])],
         mut lookup: impl FnMut(&str) -> Option<std::ffi::OsString>,
     ) -> Self {
-        Self(
-            owners
-                .iter()
-                .flat_map(|specs| specs.iter())
-                .map(|spec| {
-                    let value = lookup(spec.name).and_then(|value| value.into_string().ok());
-                    (spec.name, value)
-                })
-                .collect(),
-        )
+        let mut out = std::collections::BTreeMap::new();
+        for spec in owners.iter().flat_map(|(_, specs)| specs.iter()) {
+            let value = lookup(spec.name).and_then(|value| value.into_string().ok());
+            let fresh = out.insert(spec.name, value).is_none();
+            debug_assert!(fresh, "{} is declared by two owners", spec.name);
+        }
+        Self(out)
     }
 
     /// Inputs stated outright as `(name, value)` pairs, for `owners`' names.
     #[must_use]
-    pub fn from_pairs(owners: &[&[HookSpec]], pairs: &[(&str, &str)]) -> Self {
+    pub fn from_pairs(owners: &[(&str, &[HookSpec])], pairs: &[(&str, &str)]) -> Self {
         Self::capture(owners, |name| {
             pairs
                 .iter()
                 .find(|(key, _)| *key == name)
                 .map(|(_, value)| (*value).into())
         })
+    }
+
+    /// Every name the launch set, with its value.
+    pub fn set_values(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        (self.0.iter()).filter_map(|(name, value)| Some((*name, value.as_deref()?)))
     }
 
     /// The captured value of `name`, when the launch set one.

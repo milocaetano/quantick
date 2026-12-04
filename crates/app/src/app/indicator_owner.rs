@@ -90,7 +90,7 @@ impl ScriptEditorPort for IndicatorWiring<'_> {
             self.surfaces,
             &self.runtime.indicators,
             &self.runtime.tabs,
-            self.runtime.workspace.layouts(),
+            self.runtime.workspace.files.layouts(),
             offset,
             limit,
         )

@@ -48,7 +48,11 @@ fn name(
     pen: Pen<'_, '_>,
 ) -> Option<Command> {
     let dialog = menu.dialog.as_mut().filter(|dialog| dialog.tab == tab)?;
-    let (book, held, dark) = (app.runtime.workspace.book.book(), dialog.clone(), pen.2);
+    let (book, held, dark) = (
+        app.runtime.workspace.files.book().book(),
+        dialog.clone(),
+        pen.2,
+    );
     let esc = ctx.input_mut(|i| i.consume_key(Mods::NONE, Key::Escape));
     // Its top stays where it opens at rest; Custom grows it downward.
     let screen = ctx.screen_rect();
@@ -87,7 +91,7 @@ fn manage(
     let open = dialog.palette.as_ref().map(|open| open.popover.clone());
     let takes = |k: PopKey| open.as_ref().is_some_and(|open| open.takes(k));
     let pop_keys = PopKey::ALL.map(|k| takes(k) && consume(k.name(), false));
-    let book = app.runtime.workspace.book.book();
+    let book = app.runtime.workspace.files.book().book();
     let names = marks::names(book);
     let ours = ManageKeys::of(
         ManageKey::ALL.map(|k| dialog.takes(k, now_ms, &names) && consume(k.name(), k.command())),

@@ -19,9 +19,9 @@ impl ArrangementAdapter<'_> {
             return;
         }
         tracing::info!(target: "quantick::app", schema_version = 1_u8,
-            event_code = "UI_STATE_RESTORED", path = %self.workspace.ui_state_path().display(),
+            event_code = "UI_STATE_RESTORED", path = %self.workspace.files.ui_state_path().display(),
             tabs = self.tabs.len(), active = self.tabs.active_index(),
-            save_on_exit = self.workspace.session().save_on_exit(), "workspace restored");
+            save_on_exit = self.workspace.files.session().save_on_exit(), "workspace restored");
     }
     pub(super) fn run_restore(
         &mut self,
@@ -110,10 +110,11 @@ impl ArrangementAdapter<'_> {
                     tab.tape_mut().settings_panel = saved.restored_panel(chrome, showing);
                     let workspace = self
                         .workspace
-                        .book
+                        .files
+                        .book_mut()
                         .book_mut()
                         .restore_saved_workspace(target.0, saved);
-                    self.workspace.book.sync_mut().arrive(
+                    self.workspace.files.book_mut().sync_mut().arrive(
                         target.0,
                         workspace,
                         saved.workspace_copy.clone(),
@@ -142,12 +143,16 @@ impl ArrangementAdapter<'_> {
         }
         let named = documents.iter().flat_map(ui_state::SavedTab::layout_ids);
         self.workspace
+            .files
             .layouts_mut()
             .prune_private(named, std::time::Instant::now());
     }
     fn adopt_workspace_settings(&mut self, workspace: &ui_state::Workspace) {
-        self.workspace.book.set_autosave(workspace.auto_save);
-        self.workspace.session_mut().adopt(
+        self.workspace
+            .files
+            .book_mut()
+            .set_autosave(workspace.auto_save);
+        self.workspace.files.session_mut().adopt(
             workspace.save_on_exit,
             workspace.saved.clone(),
             workspace.parked.clone(),
@@ -161,8 +166,8 @@ impl ArrangementAdapter<'_> {
         // the filesystem for the rest of the session. A file with no tabs
         // still counts: it carries the autosave setting, and Reset is how the
         // trader gets rid of it.
-        let on_disk = self.workspace.ui_state_path().exists();
-        self.workspace.session_mut().set_saved(on_disk);
+        let on_disk = self.workspace.files.ui_state_path().exists();
+        self.workspace.files.session_mut().set_saved(on_disk);
         // Outside the chrome block deliberately: the stars belong to the file,
         // not to the arrangement, so a workspace with nothing else in it still
         // hands the rail back its pinned section.

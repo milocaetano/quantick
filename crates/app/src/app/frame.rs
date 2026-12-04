@@ -329,7 +329,7 @@ impl QuantickApp {
                 alerts: &mut self.runtime.alerts,
                 display_offset_minutes: self.runtime.tz.minutes(),
                 indicators: &mut self.runtime.indicators,
-                store: self.runtime.workspace.layouts(),
+                store: self.runtime.workspace.files.layouts(),
                 alert_failure: self.audio.alert_failure.as_deref(),
                 style: &self.runtime.style,
                 footprint_config: &self.runtime.footprint_config,
@@ -413,7 +413,7 @@ impl QuantickApp {
                     side_inferred,
                     bar_progress,
                     footprint: &mut self.runtime.footprint_config,
-                    settings: self.runtime.workspace.canvas_settings(),
+                    settings: self.runtime.workspace.files.canvas_settings(),
                     panel_folds,
                 };
                 tab.draw_canvas(popup_tab, ui, area, &mut chrome);

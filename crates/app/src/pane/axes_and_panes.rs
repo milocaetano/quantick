@@ -5,8 +5,8 @@
 //! arms of [`ChartPane::handle_navigation`] plus the `pane_*_gesture` and `axis_zoom_gesture`
 //! helpers only they call.
 
-use crate::pane::constants::PANE_DIVIDER_HANDLE_PX;
 use eframe::egui;
+use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 
 use crate::indicators::MIN_PANE_HEIGHT_PX;
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};

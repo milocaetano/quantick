@@ -167,14 +167,21 @@ fn clear_objects_asks_first_and_one_ctrl_z_brings_everything_back() {
     let (mut app, _events, _commands, _book) = test_app();
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
-    assert!(!app.runtime.workspace.book.autosave());
+    assert!(!app.runtime.workspace.files.book().autosave());
     place_rectangles(&mut app, 2);
     app.active_tab_mut()
         .flow_pane
         .drawings
         .set_locked_at(0, true);
     app.layout_adapter().flush_layouts();
-    let path = app.runtime.workspace.layouts().market().path().to_owned();
+    let path = app
+        .runtime
+        .workspace
+        .files
+        .layouts()
+        .market()
+        .path()
+        .to_owned();
     let saved_count = || {
         let saved = quantick_stores::market_settings::parse_settings(
             &std::fs::read_to_string(&path).unwrap(),

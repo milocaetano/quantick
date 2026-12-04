@@ -23,6 +23,7 @@ fn granted(name: &str) -> (QuantickApp, egui::Context, std::path::PathBuf) {
     let (mut app, _, _, _) = test_app();
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state(name));
     run_frame(&mut app, &ctx);
     let directory = gateway_test_directory(name);
@@ -75,7 +76,7 @@ fn settings_open_needs_a_grant_shows_each_section_and_the_scene_says_which() {
 #[test]
 fn workspace_save_is_refused_by_a_code_naming_both_successors() {
     let (mut app, ctx, directory) = granted("workspace-save-retired");
-    let saved = app.runtime.workspace.session().saved();
+    let saved = app.runtime.workspace.files.session().saved();
     for profile in [options("observer", &[]), options("cockpit", COCKPIT_SCOPES)] {
         let mut client = connect(&directory, &profile);
         let (refused, _) = unkeyed_call(&mut app, &mut client, "workspace.save", json!({}));
@@ -93,7 +94,7 @@ fn workspace_save_is_refused_by_a_code_naming_both_successors() {
         assert!(error.message.contains("workspace.save_to"));
         assert!(!error.message.contains("not built"));
     }
-    assert_eq!(app.runtime.workspace.session().saved(), saved);
+    assert_eq!(app.runtime.workspace.files.session().saved(), saved);
     disable_test_gateway(&mut app, &ctx);
 }
 
@@ -103,7 +104,7 @@ fn desk_save_writes_the_file_and_forget_removes_it() {
     let mut observer = connect(&directory, &options("observer", &[]));
     let (denied, _) = unkeyed_call(&mut app, &mut observer, "desk.save", json!({}));
     assert_eq!(failure(&denied).code.as_str(), codes::PERMISSION_DENIED);
-    assert!(!app.runtime.workspace.session().saved());
+    assert!(!app.runtime.workspace.files.session().saved());
 
     let mut layout = connect(&directory, &options("cockpit", COCKPIT_SCOPES));
     for capability in ["desk.save", "desk.forget", "desk.export", "desk.import"] {
@@ -119,11 +120,11 @@ fn desk_save_writes_the_file_and_forget_removes_it() {
     let mut client = connect(&directory, &options("cockpit", DESK_SCOPES));
     let (saved, _) = unkeyed_call(&mut app, &mut client, "desk.save", json!({}));
     assert_eq!(success_result(&saved)["written"], true);
-    assert!(app.runtime.workspace.session().saved());
+    assert!(app.runtime.workspace.files.session().saved());
 
     let (forgotten, _) = unkeyed_call(&mut app, &mut client, "desk.forget", json!({}));
     assert_eq!(success_result(&forgotten)["written"], true);
-    assert!(!app.runtime.workspace.session().saved());
+    assert!(!app.runtime.workspace.files.session().saved());
     let (again, _) = unkeyed_call(&mut app, &mut client, "desk.forget", json!({}));
     assert_eq!(
         success_result(&again)["written"],
@@ -143,11 +144,12 @@ fn desk_save_reports_a_layout_write_failure_and_retries() {
     app.layout_adapter()
         .create_layout(Some("Research"))
         .unwrap();
-    let path = app.runtime.workspace.ui_state_path().to_owned();
+    let path = app.runtime.workspace.files.ui_state_path().to_owned();
     let before = std::fs::read(&path).ok();
     let obstacle = app
         .runtime
         .workspace
+        .files
         .layouts()
         .path()
         .with_extension("toml.tmp");
@@ -156,11 +158,11 @@ fn desk_save_reports_a_layout_write_failure_and_retries() {
     let (refused, _) = unkeyed_call(&mut app, &mut client, "desk.save", json!({}));
     assert_eq!(success_result(&refused)["written"], false);
     assert_eq!(std::fs::read(&path).ok(), before);
-    assert!(!app.runtime.workspace.session().saved());
+    assert!(!app.runtime.workspace.files.session().saved());
     std::fs::remove_dir(obstacle).unwrap();
     let (saved, _) = unkeyed_call(&mut app, &mut client, "desk.save", json!({}));
     assert_eq!(success_result(&saved)["written"], true);
-    assert!(app.runtime.workspace.session().saved());
+    assert!(app.runtime.workspace.files.session().saved());
     disable_test_gateway(&mut app, &ctx);
 }
 
@@ -174,7 +176,7 @@ fn immediate_drawing_preference_uses_the_just_selected_manual_configuration_poli
     call(&mut app, "workspace.autosave.set", json!({ "on": true }));
     run_frame(&mut app, &ctx);
     app.layout_adapter().flush_layouts();
-    let path = app.runtime.workspace.layouts().path().to_owned();
+    let path = app.runtime.workspace.files.layouts().path().to_owned();
     let quantick_stores::layouts::Loaded::Book(before) = quantick_stores::layouts::load(&path)
     else {
         panic!("the automatic configuration was saved");
@@ -185,7 +187,7 @@ fn immediate_drawing_preference_uses_the_just_selected_manual_configuration_poli
         "layout.tab.create",
         json!({ "name": "Pending manual" }),
     );
-    let pending = app.runtime.workspace.layouts().book().active_id();
+    let pending = app.runtime.workspace.files.layouts().book().active_id();
     let tab = app.runtime.tabs.active_id();
     let pane = app.active_tab().focused_pane().id;
     let answer = call(
@@ -211,24 +213,24 @@ fn immediate_drawing_preference_uses_the_just_selected_manual_configuration_poli
 fn the_reopen_choice_leaves_the_saved_desk_alone() {
     let (mut app, ctx, directory) = granted("desk-reopen-standing");
     let mut client = connect(&directory, &options("cockpit", COCKPIT_SCOPES));
-    let before = app.runtime.workspace.session().save_on_exit();
+    let before = app.runtime.workspace.files.session().save_on_exit();
     let input = json!({ "reopen": !before });
     let (moved, _) = unkeyed_call(&mut app, &mut client, "desk.reopen_on_launch.set", input);
     assert_eq!(success_result(&moved)["written"], true);
-    let file = crate::ui_state::load(app.runtime.workspace.ui_state_path());
+    let file = crate::ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert_eq!(file.save_on_exit, !before);
     assert!(
         file.tabs.is_empty(),
         "writing the choice did not make what is on screen the startup desk"
     );
     assert!(
-        !app.runtime.workspace.session().saved(),
+        !app.runtime.workspace.files.session().saved(),
         "a choice is not a desk"
     );
     let mut desk = connect(&directory, &options("cockpit", DESK_SCOPES));
     let (forget, _) = unkeyed_call(&mut app, &mut desk, "desk.forget", json!({}));
     assert_eq!(success_result(&forget)["written"], false);
-    let file = crate::ui_state::load(app.runtime.workspace.ui_state_path());
+    let file = crate::ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert_eq!(file.save_on_exit, !before, "the choice survives");
     disable_test_gateway(&mut app, &ctx);
 }

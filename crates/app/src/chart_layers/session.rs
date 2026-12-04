@@ -1,7 +1,7 @@
 //! Restoring the saved layer states onto every pane; filing a moved switch
 //! is [`quantick_ui_model::pane_layers::PaneLayerRead::maintain`].
 use crate::{style::ChartStyle, tab::Tab, workspace_store::WorkspaceStore};
-use quantick_layers::{LayerSource, LayerWrites as _};
+use quantick_layers::LayerSource;
 use quantick_stores::chart_layers::load;
 
 pub(crate) fn restore(
@@ -11,12 +11,12 @@ pub(crate) fn restore(
     style: &mut ChartStyle,
 ) {
     let defaults = load(
-        workspace.chart_layers_path(),
+        workspace.files.chart_layers_path(),
         &crate::pane::registered_layers(),
     );
     if defaults.is_empty() {
         tracing::error!(target: "quantick::app", schema_version = 1_u8,
-            event_code = "CHART_LAYERS_UNAVAILABLE", path = %workspace.chart_layers_path().display(),
+            event_code = "CHART_LAYERS_UNAVAILABLE", path = %workspace.files.chart_layers_path().display(),
             action = "keep_code_defaults", "no layer visibility to apply; the shipped config did not parse");
     } else {
         for (&layer, &visible) in &defaults {
@@ -25,14 +25,14 @@ pub(crate) fn restore(
             }
         }
         for pane in tabs.iter_mut().flat_map(Tab::panes_mut) {
-            pane.layer_write().apply_states(&defaults);
+            quantick_layers::apply_states(&mut pane.layer_write(), &defaults);
         }
         tracing::info!(target: "quantick::app", schema_version = 1_u8,
-            event_code = "CHART_LAYERS_RESTORED", path = %workspace.chart_layers_path().display(),
+            event_code = "CHART_LAYERS_RESTORED", path = %workspace.files.chart_layers_path().display(),
             off = defaults.values().filter(|visible| !**visible).count(), layers = defaults.len(),
             "chart layer visibility restored");
     }
-    workspace.layers_mut().rebaseline(
+    workspace.files.layers_mut().rebaseline(
         tabs.id_at(active),
         tabs[active].flow_pane.layer_read().mask(style),
     );

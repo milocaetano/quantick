@@ -5,7 +5,7 @@ use crate::drawings::StyleColor32;
 fn stale_grid_menu_target_does_not_redirect_to_the_focused_chart() {
     let (mut app, _events, _commands, _book) = test_app();
     let before = app.runtime.style_revision;
-    let actions = &mut app.runtime.workspace.layers_mut().actions;
+    let actions = &mut app.runtime.workspace.files.layers_mut().actions;
     actions.grid = Some(false);
     actions.grid_pane = Some(u64::MAX);
     app.layers().apply_actions();
@@ -15,7 +15,7 @@ fn stale_grid_menu_target_does_not_redirect_to_the_focused_chart() {
             .layer_switched_on(ChartLayer::Grid, &app.runtime.style)
     );
     assert_eq!(app.runtime.style_revision, before);
-    app.runtime.workspace.layers_mut().actions.grid = Some(false);
+    app.runtime.workspace.files.layers_mut().actions.grid = Some(false);
     app.layers().apply_actions();
     assert!(
         !app.active_tab()
@@ -35,7 +35,7 @@ fn restoring_the_layers_keeps_the_share_the_hold_and_an_old_closed_tape() {
     let path = dir.join("chart-layers.toml");
     std::fs::write(&path, "version = 1\n[layers]\ntape_chart = true\n").unwrap();
     let (mut app, _events, _commands, _book) = test_app();
-    app.runtime.workspace.set_chart_layers_path(path);
+    app.runtime.workspace.files.set_chart_layers_path(path);
     let tape = app.active_tab_mut().tape_mut();
     tape.edit_config(|config| {
         config.live_lane.enabled = false;
@@ -60,8 +60,8 @@ fn restoring_the_layers_keeps_the_share_the_hold_and_an_old_closed_tape() {
     let dir = crate::scratch::ScratchDir::new("restore-old-preset");
     let path = dir.join("chart-layers.toml");
     std::fs::write(&path, "version = 1\n[layers]\ntape_chart = true\n").unwrap();
-    app.runtime.workspace.set_chart_layers_path(path);
-    let store = app.runtime.workspace.bubble_assets().clone();
+    app.runtime.workspace.files.set_chart_layers_path(path);
+    let store = app.runtime.workspace.files.bubble_assets().clone();
     with_config(&mut app, |tab, config| {
         tab.tape_mut().open_look_for_test(loaded);
         tab.bind_asset_bubbles(config, &store);
@@ -183,13 +183,16 @@ fn layer_visibility_survives_a_restart() {
     let _ = std::fs::remove_file(&path);
 
     let (mut app, _events, _commands, _book) = test_app();
-    app.runtime.workspace.set_chart_layers_path(path.clone());
+    app.runtime
+        .workspace
+        .files
+        .set_chart_layers_path(path.clone());
     let mask = app
         .active_tab()
         .flow_pane
         .layer_read()
         .mask(&app.runtime.style);
-    app.runtime.workspace.layers_mut().record(mask);
+    app.runtime.workspace.files.layers_mut().record(mask);
     switch_layer(&mut app, ChartLayer::Crosshair, false);
     switch_layer(&mut app, ChartLayer::PaperTrading, false);
     switch_layer(&mut app, ChartLayer::Grid, false);
@@ -210,7 +213,7 @@ fn layer_visibility_survives_a_restart() {
     switch_layer(&mut app, ChartLayer::TapeChart, false);
     app.layers().maintain(&egui::Context::default());
     assert_eq!(
-        app.runtime.workspace.layers().mask(),
+        app.runtime.workspace.files.layers().mask(),
         app.active_tab()
             .flow_pane
             .layer_read()
@@ -222,6 +225,7 @@ fn layer_visibility_survives_a_restart() {
     restored
         .runtime
         .workspace
+        .files
         .set_chart_layers_path(path.clone());
     restored.layers().restore();
     for (layer, expected) in [
@@ -262,13 +266,16 @@ fn a_new_tab_opens_on_the_layers_the_user_left_showing() {
     let _ = std::fs::remove_file(&path);
 
     let (mut app, _events, _commands, _book) = test_app();
-    app.runtime.workspace.set_chart_layers_path(path.clone());
+    app.runtime
+        .workspace
+        .files
+        .set_chart_layers_path(path.clone());
     let mask = app
         .active_tab()
         .flow_pane
         .layer_read()
         .mask(&app.runtime.style);
-    app.runtime.workspace.layers_mut().record(mask);
+    app.runtime.workspace.files.layers_mut().record(mask);
     switch_layer(&mut app, ChartLayer::Crosshair, false);
     app.layers().maintain(&egui::Context::default());
     // A fresh app reads the file, then opens a second market.
@@ -276,6 +283,7 @@ fn a_new_tab_opens_on_the_layers_the_user_left_showing() {
     restored
         .runtime
         .workspace
+        .files
         .set_chart_layers_path(path.clone());
     restored.layers().restore();
     let (_evt_tx, evt_rx) = mpsc::channel(4);
@@ -370,7 +378,10 @@ fn a_new_tab_inherits_the_live_layers_not_the_startup_file() {
     let _ = std::fs::remove_file(&path);
 
     let (mut app, _events, _commands, _book) = test_app();
-    app.runtime.workspace.set_chart_layers_path(path.clone());
+    app.runtime
+        .workspace
+        .files
+        .set_chart_layers_path(path.clone());
     // Boot on a file that says the crosshair is off...
     std::fs::write(
         &path,
@@ -420,7 +431,10 @@ fn the_layer_menu_offers_every_layer_and_its_switches_work() {
     let ctx = egui::Context::default();
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 700.0));
     let (mut app, _events, _commands, _book) = test_app();
-    app.runtime.workspace.set_chart_layers_path(path.clone());
+    app.runtime
+        .workspace
+        .files
+        .set_chart_layers_path(path.clone());
 
     let menu_frame = |ctx: &egui::Context, app: &mut QuantickApp, events: Vec<egui::Event>| {
         with_flow_pane(app, |pane, chrome| {

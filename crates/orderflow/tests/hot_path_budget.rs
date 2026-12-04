@@ -36,8 +36,8 @@ use quantick_orderflow::HeatmapConfig;
 use quantick_orderflow::engine::{BookEngine, ProjectionRequest};
 use quantick_orderflow::projection::PriceWindow;
 use quantick_orderflow::projection::flow_tape::{
-    FlowChunk, FlowReference, FlowRegionSpan, FlowRequest, FlowRunner, FlowSession, FlowTapeFrame,
-    FlowTapeView, FlowWorkerCache, OwnedFlowExecution,
+    FLOW_RADIUS_LIMIT_PX, FlowChunk, FlowReference, FlowRegionSpan, FlowRequest, FlowRunner,
+    FlowSession, FlowTapeFrame, FlowTapeView, FlowWorkerCache, OwnedFlowExecution,
 };
 use rust_decimal::Decimal;
 
@@ -170,10 +170,6 @@ const VISIBLE_BARS: usize = 120;
 const FLOW_HISTORY_PRINTS: usize = 12_000;
 const FLOW_WARMUP_FRAMES: usize = 20;
 const FLOW_MEASURED_FRAMES: usize = 60;
-/// The chart's regional FLOW request sizes (`quantick_chart`'s
-/// `flow_execution` constants), in logical pixels.
-const FLOW_RADIUS_LIMIT_PX: f32 = 12.0;
-const FLOW_MERGE_SUPPORT_RADIUS_PX: f32 = 6.0;
 const PX_PER_BAR: f32 = 8.0;
 const PANE_HEIGHT_PX: f32 = 1_180.0;
 
@@ -552,18 +548,15 @@ fn flow_frame(session: &mut FlowSession<InlineWorker>, tape: &[Trade], look: Flo
         opening_windows: Vec::new(),
         opening_ordinals: Vec::new(),
         view: FlowTapeView {
-            clip_left: Decimal::from(slots.start),
-            clip_right: Decimal::from(slots.end),
-            first_slot: slots.start,
-            end_slot: slots.end,
-            width_px: slots.len() as f32 * PX_PER_BAR,
-            height_px: PANE_HEIGHT_PX,
-            prices: PriceWindow::from_f64_range(PRICE_RANGE).expect("a valid axis"),
             reference: look.reference,
             radius_limit: look.radius_limit,
-            merge_support_radius: FLOW_MERGE_SUPPORT_RADIUS_PX,
             region: look.region,
-            exclude_opening: false,
+            ..FlowTapeView::window(
+                slots.start..slots.end,
+                PriceWindow::from_f64_range(PRICE_RANGE).expect("a valid axis"),
+                slots.len() as f32 * PX_PER_BAR,
+                PANE_HEIGHT_PX,
+            )
         },
     };
     session.project(request, |range| FlowChunk {
@@ -600,16 +593,7 @@ const REGIONS: FlowLook = FlowLook {
 /// Tick spheres against a typed reference, as the BTC spheres look sizes
 /// them: the projection the worker keeps and refinishes per region window.
 fn spheres() -> FlowLook {
-    let style = quantick_orderflow::TickBubbleStyle {
-        zoom_regions: false,
-        peak_spheres: None,
-        reference_quantity: 10.0,
-        max_radius: 32.0,
-        label_min_radius: 8.0,
-        opacity: 0.9,
-        reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-        viewport_scale: None,
-    };
+    let style = quantick_orderflow::TickBubbleStyle::fixed(10.0);
     FlowLook {
         reference: FlowReference::from(style),
         radius_limit: style.bubbles().max_radius,

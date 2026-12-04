@@ -1,13 +1,9 @@
 //! Tunable sizes, offsets and search bounds of regional FLOW: the projection
 //! request, the earned circles and peak placement, in logical pixels unless named.
 
-/// Ordinary reference radius, in logical pixels. Compact marks and a separate
-/// spatial support preserve the surrounding candle path.
-pub(crate) const FLOW_RADIUS_LIMIT_PX: f32 = 12.0;
-
-/// Spatial support radius, in logical pixels: pools unresolved neighbours without
-/// letting another region's largest volume decide which executions belong together.
-pub(crate) const FLOW_MERGE_SUPPORT_RADIUS_PX: f32 = 6.0;
+pub(crate) use quantick_orderflow::projection::flow_tape::{
+    FLOW_MERGE_SUPPORT_RADIUS_PX, FLOW_RADIUS_LIMIT_PX,
+};
 
 /// Spatial support of a zoom region's merge, as a share of the look's full-size
 /// radius, so the support follows the size its spheres are drawn at.

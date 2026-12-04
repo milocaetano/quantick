@@ -1,6 +1,14 @@
 //! Tunable limits of the FLOW tape: worker bounds, merge reach, region
 //! support and streaming cadence.
 
+/// Ordinary reference radius, in logical pixels. Compact marks and a separate
+/// spatial support preserve the surrounding candle path.
+pub const FLOW_RADIUS_LIMIT_PX: f32 = 12.0;
+
+/// Spatial support radius, in logical pixels: pools unresolved neighbours without
+/// letting another region's largest volume decide which executions belong together.
+pub const FLOW_MERGE_SUPPORT_RADIUS_PX: f32 = 6.0;
+
 /// Retained worker cache bound, in executions, independent of per-frame
 /// source admission. The readback reports missing coverage if a larger
 /// source exhausts it.

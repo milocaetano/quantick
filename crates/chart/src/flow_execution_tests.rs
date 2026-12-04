@@ -180,16 +180,7 @@ fn tick_spheres_keep_their_regions_through_axis_drift_and_regroup_on_zoom() {
             side: Side::Buy,
         });
     }
-    let tick = quantick_orderflow::TickBubbleStyle {
-        zoom_regions: false,
-        peak_spheres: None,
-        viewport_scale: None,
-        reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-        reference_quantity: 1.0,
-        max_radius: 32.0,
-        label_min_radius: 8.0,
-        opacity: 0.9,
-    };
+    let tick = quantick_orderflow::TickBubbleStyle::fixed(1.0);
     let mut session = FlowSession::<WorkerRunner>::default();
     let mut regions = |range: (f64, f64)| {
         for _ in 0..2 {
@@ -237,16 +228,7 @@ fn an_unrepresentable_reference_reads_the_named_fallback() {
         quantity: 20.into(),
         side: Side::Buy,
     });
-    let tick = quantick_orderflow::TickBubbleStyle {
-        zoom_regions: false,
-        peak_spheres: None,
-        viewport_scale: None,
-        reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-        reference_quantity: 1e30,
-        max_radius: 32.0,
-        label_min_radius: 8.0,
-        opacity: 0.9,
-    };
+    let tick = quantick_orderflow::TickBubbleStyle::fixed(1e30);
     let mut session = FlowSession::<WorkerRunner>::default();
     for _ in 0..2 {
         project_styled_flow_executions(
@@ -278,16 +260,7 @@ fn tick_reference_mode_changes_at_eof_without_changing_execution_regions() {
             side: if id == 1 { Side::Buy } else { Side::Sell },
         });
     }
-    let mut tick = quantick_orderflow::TickBubbleStyle {
-        zoom_regions: false,
-        peak_spheres: None,
-        viewport_scale: None,
-        reference_quantity: 1.0,
-        reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-        max_radius: 32.0,
-        label_min_radius: 8.0,
-        opacity: 0.9,
-    };
+    let mut tick = quantick_orderflow::TickBubbleStyle::fixed(1.0);
     let mut session = FlowSession::<WorkerRunner>::default();
     let mut frame = |tick| {
         for _ in 0..2 {
@@ -342,16 +315,7 @@ fn a_busy_tape_never_starves_the_seed_of_spheres() {
     };
     let mut state = ChartState::new(BarSpec::Tick(50));
     state.ingest_backfill(&(0..6_000).map(print).collect::<Vec<_>>());
-    let tick = quantick_orderflow::TickBubbleStyle {
-        zoom_regions: false,
-        peak_spheres: None,
-        viewport_scale: None,
-        reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-        reference_quantity: 1.0,
-        max_radius: 32.0,
-        label_min_radius: 8.0,
-        opacity: 0.9,
-    };
+    let tick = quantick_orderflow::TickBubbleStyle::fixed(1.0);
     let mut session = FlowSession::<WorkerRunner>::default();
     let show = |state: &ChartState, session: &mut FlowSession<WorkerRunner>| {
         let total = state.bars().len() + usize::from(state.partial().is_some());
@@ -409,16 +373,7 @@ fn a_busy_seed_fill_is_bounded_and_the_live_edge_publishes_at_once() {
     };
     let mut state = ChartState::new(BarSpec::Tick(50));
     state.ingest_backfill(&(0..SEED).map(print).collect::<Vec<_>>());
-    let tick = quantick_orderflow::TickBubbleStyle {
-        zoom_regions: false,
-        peak_spheres: None,
-        viewport_scale: None,
-        reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-        reference_quantity: 1.0,
-        max_radius: 32.0,
-        label_min_radius: 8.0,
-        opacity: 0.9,
-    };
+    let tick = quantick_orderflow::TickBubbleStyle::fixed(1.0);
     let mut session = FlowSession::<WorkerRunner>::default();
     let show = |state: &ChartState, session: &mut FlowSession<WorkerRunner>| {
         let total = state.bars().len() + usize::from(state.partial().is_some());
@@ -489,16 +444,7 @@ fn seed_and_live_candles_all_get_spheres() {
     };
     let mut state = ChartState::new(BarSpec::Tick(50));
     state.ingest_backfill(&(0..1_000).map(print).collect::<Vec<_>>());
-    let tick = quantick_orderflow::TickBubbleStyle {
-        zoom_regions: false,
-        peak_spheres: None,
-        viewport_scale: None,
-        reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-        reference_quantity: 1.0,
-        max_radius: 32.0,
-        label_min_radius: 8.0,
-        opacity: 0.9,
-    };
+    let tick = quantick_orderflow::TickBubbleStyle::fixed(1.0);
     let mut session = FlowSession::<WorkerRunner>::default();
     let show = |state: &ChartState, session: &mut FlowSession<WorkerRunner>| {
         let total = state.bars().len() + usize::from(state.partial().is_some());
@@ -555,16 +501,7 @@ fn a_pan_keeps_every_tick_sphere_on_screen() {
             },
         });
     }
-    let tick = quantick_orderflow::TickBubbleStyle {
-        zoom_regions: false,
-        peak_spheres: None,
-        viewport_scale: None,
-        reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-        reference_quantity: 4.0,
-        max_radius: 32.0,
-        label_min_radius: 8.0,
-        opacity: 0.9,
-    };
+    let tick = quantick_orderflow::TickBubbleStyle::fixed(4.0);
     let mut session = FlowSession::<WorkerRunner>::default();
     let mut spheres = |slots: std::ops::Range<usize>| {
         let clip = (slots.start as f64, slots.end as f64);
@@ -677,16 +614,7 @@ fn bench_flow_frames_over_five_days() {
     let history: Vec<Trade> = (0..PRINTS).map(print).collect();
     state.ingest_backfill(&history);
     drop(history);
-    let tick = quantick_orderflow::TickBubbleStyle {
-        zoom_regions: false,
-        peak_spheres: None,
-        viewport_scale: None,
-        reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-        reference_quantity: 1.0,
-        max_radius: 32.0,
-        label_min_radius: 8.0,
-        opacity: 0.9,
-    };
+    let tick = quantick_orderflow::TickBubbleStyle::fixed(1.0);
     let mut session = FlowSession::<WorkerRunner>::default();
     // One painted frame: its total time and the worker's share of it.
     let frame = |state: &ChartState, session: &mut FlowSession<WorkerRunner>| {
@@ -761,12 +689,9 @@ fn a_pan_never_cuts_a_peak_region_at_the_edge() {
     let tick = quantick_orderflow::TickBubbleStyle {
         zoom_regions: true,
         peak_spheres: Some(true),
-        viewport_scale: None,
         reference_mode: quantick_orderflow::TickReferenceMode::VisibleMax,
-        reference_quantity: 1.0,
         max_radius: 18.0,
-        label_min_radius: 8.0,
-        opacity: 0.9,
+        ..quantick_orderflow::TickBubbleStyle::fixed(1.0)
     };
     let mut session = FlowSession::<WorkerRunner>::default();
     let mut masses = |slots: std::ops::Range<usize>| {

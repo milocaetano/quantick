@@ -4,7 +4,7 @@ use quantick_stores::indicator_state::SavedKind;
 use quantick_workspace::layout_commit::LayoutSave;
 
 fn assert_one_indicator_save(app: &mut QuantickApp) {
-    let store = app.runtime.workspace.layouts_mut();
+    let store = app.runtime.workspace.files.layouts_mut();
     // Worker completion may outlast the debounce; save intent has no deadline.
     assert!(store.is_dirty(), "the edit leaves a pending save");
     assert_eq!(store.take_flush(), LayoutSave::Write, "one save is pending");
@@ -28,7 +28,7 @@ fn human_script_operations_mirror_two_panes_and_save_once() {
             .layout_state()
             .pane_layout(tab, PaneSide::Time(0))
     );
-    app.runtime.workspace.layouts_mut().take_flush();
+    app.runtime.workspace.files.layouts_mut().take_flush();
     let index = app
         .runtime
         .indicators
@@ -87,7 +87,7 @@ fn operator_script_operations_preserve_human_mirrors_and_saved_content() {
     settle_indicators(&mut app);
     let saved = app.runtime.layout_state().layouts().clone();
     let human_targets = app.runtime.indicators.registry.slot_kinds().to_vec();
-    app.runtime.workspace.layouts_mut().take_flush();
+    app.runtime.workspace.files.layouts_mut().take_flush();
     let attached = app
         .run_agent_action(
             "indicator.script.attach",
@@ -132,7 +132,7 @@ fn operator_script_operations_preserve_human_mirrors_and_saved_content() {
         quantick_control::error::codes::PERMISSION_DENIED
     );
     assert_eq!(
-        app.runtime.workspace.layouts_mut().take_flush(),
+        app.runtime.workspace.files.layouts_mut().take_flush(),
         LayoutSave::Wait
     );
     assert_eq!(app.runtime.indicators.registry.slot_kinds(), human_targets);
@@ -148,7 +148,7 @@ fn invalid_control_script_leaves_both_panes_layout_and_save_intent_unchanged() {
     let before = app.runtime.layout_state().layouts().clone();
     let slots = app.runtime.indicators.registry.slot_kinds().to_vec();
     let owners = app.runtime.indicators.registry.operator_slots().clone();
-    app.runtime.workspace.layouts_mut().take_flush();
+    app.runtime.workspace.files.layouts_mut().take_flush();
     let input = serde_json::json!({
         "name": "broken", "source": "//@version=5\nindicator(\"broken\")\nplot(\n"
     });
@@ -172,7 +172,7 @@ fn invalid_control_script_leaves_both_panes_layout_and_save_intent_unchanged() {
         assert_eq!(app.runtime.indicators.registry.slot_kinds(), slots);
         assert_eq!(*app.runtime.indicators.registry.operator_slots(), owners);
         assert_eq!(
-            app.runtime.workspace.layouts_mut().take_flush(),
+            app.runtime.workspace.files.layouts_mut().take_flush(),
             LayoutSave::Wait
         );
         for side in [PaneSide::Flow, PaneSide::Time(0)] {
@@ -201,7 +201,7 @@ fn invalid_library_script_retains_mirrored_error_slots_for_repair() {
         .iter()
         .position(|entry| entry.name == "broken.pine")
         .unwrap();
-    app.runtime.workspace.layouts_mut().take_flush();
+    app.runtime.workspace.files.layouts_mut().take_flush();
     app.apply_toolbar_action(ToolbarAction::AddScriptIndicator(index));
     settle_indicators(&mut app);
     assert_one_indicator_save(&mut app);
@@ -240,7 +240,7 @@ fn native_toolbar_operations_mirror_two_panes_and_save_once() {
                 .layout_state()
                 .pane_layout(tab, PaneSide::Time(0))
         );
-        app.runtime.workspace.layouts_mut().take_flush();
+        app.runtime.workspace.files.layouts_mut().take_flush();
         app.apply_toolbar_action(ToolbarAction::AddNative(id));
         settle_indicators(&mut app);
         assert_one_indicator_save(&mut app);
@@ -289,7 +289,7 @@ fn canvas_menu_hide_mirrors_two_panes_and_records_the_layout_entry() {
     );
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
     settle_indicators(&mut app);
-    app.runtime.workspace.layouts_mut().take_flush();
+    app.runtime.workspace.files.layouts_mut().take_flush();
     let slot = app.active_tab().flow_pane.indicators.all()[0].slot;
     with_flow_pane(&mut app, |pane, chrome| {
         pane.apply_menu_intent(

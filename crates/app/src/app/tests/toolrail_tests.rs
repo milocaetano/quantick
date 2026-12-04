@@ -9,16 +9,17 @@ fn starring_a_tool_reaches_the_disk_on_the_spot() {
     let (mut app, _commands) = app_with_history(50);
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("star-written"));
     app.surfaces.toolrail.toggle_favorite(starrable_tool());
     run_frame(&mut app, &ctx);
 
     assert_eq!(
-        ui_state::load(app.runtime.workspace.ui_state_path()).favorite_tools,
+        ui_state::load(app.runtime.workspace.files.ui_state_path()).favorite_tools,
         vec!["measure".to_owned()],
         "the star is on disk with nobody having saved the workspace"
     );
-    let _ = std::fs::remove_file(app.runtime.workspace.ui_state_path());
+    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
 }
 
 /// Unstarring is a choice too — it must reach the disk exactly as starring
@@ -29,6 +30,7 @@ fn unstarring_a_tool_reaches_the_disk_too() {
     let (mut app, _commands) = app_with_history(50);
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("star-removed"));
     app.surfaces.toolrail.toggle_favorite(starrable_tool());
     run_frame(&mut app, &ctx);
@@ -36,12 +38,12 @@ fn unstarring_a_tool_reaches_the_disk_too() {
     run_frame(&mut app, &ctx);
 
     assert!(
-        ui_state::load(app.runtime.workspace.ui_state_path())
+        ui_state::load(app.runtime.workspace.files.ui_state_path())
             .favorite_tools
             .is_empty(),
         "the rail the trader emptied stays empty"
     );
-    let _ = std::fs::remove_file(app.runtime.workspace.ui_state_path());
+    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
 }
 
 /// Autosave governs the arrangement, never the rail: a trader who switched
@@ -54,12 +56,17 @@ fn starring_a_tool_is_written_with_autosave_off_and_drags_nothing_along() {
     let (mut app, _commands) = app_with_history(50);
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("star-no-autosave"));
-    app.runtime.workspace.session_mut().set_save_on_exit(false);
+    app.runtime
+        .workspace
+        .files
+        .session_mut()
+        .set_save_on_exit(false);
     app.surfaces.toolrail.toggle_favorite(starrable_tool());
     run_frame(&mut app, &ctx);
 
-    let file = ui_state::load(app.runtime.workspace.ui_state_path());
+    let file = ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert_eq!(
         file.favorite_tools,
         vec!["measure".to_owned()],
@@ -73,7 +80,7 @@ fn starring_a_tool_is_written_with_autosave_off_and_drags_nothing_along() {
         !file.save_on_exit,
         "and the trader's autosave switch stayed off"
     );
-    let _ = std::fs::remove_file(app.runtime.workspace.ui_state_path());
+    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
 }
 
 /// Restoring a saved list is not the trader making a choice, so it must
@@ -85,12 +92,13 @@ fn restoring_the_saved_stars_writes_nothing() {
     let (mut app, _commands) = app_with_history(50);
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("star-restore"));
     app.surfaces.toolrail.set_favorites(&["measure".to_owned()]);
     run_frame(&mut app, &ctx);
 
     assert!(
-        !app.runtime.workspace.ui_state_path().exists(),
+        !app.runtime.workspace.files.ui_state_path().exists(),
         "a restore is not a save: nothing was written"
     );
 }
@@ -104,6 +112,7 @@ fn resetting_the_startup_layout_keeps_the_starred_tools() {
     let (mut app, _commands) = app_with_history(50);
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("reset-stars"));
     app.workspace_save_adapter().save_workspace("test");
     app.surfaces.toolrail.toggle_favorite(starrable_tool());
@@ -111,14 +120,14 @@ fn resetting_the_startup_layout_keeps_the_starred_tools() {
 
     app.workspace_save_adapter().forget_workspace();
 
-    let file = ui_state::load(app.runtime.workspace.ui_state_path());
+    let file = ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert_eq!(
         file.favorite_tools,
         vec!["measure".to_owned()],
         "resetting a layout is not asking to rebuild the rail"
     );
     assert!(file.tabs.is_empty(), "and the arrangement really was reset");
-    let _ = std::fs::remove_file(app.runtime.workspace.ui_state_path());
+    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
 }
 
 /// The rail a validation run wears is a costume, not a choice.
@@ -134,14 +143,15 @@ fn a_staged_rail_is_never_written_down() {
     let (mut app, _commands) = app_with_history(50);
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("star-staged"));
-    app.runtime.workspace.session_mut().stage_favorites();
+    app.runtime.workspace.files.session_mut().stage_favorites();
 
     app.surfaces.toolrail.toggle_favorite(starrable_tool());
     run_frame(&mut app, &ctx);
 
     assert!(
-        !app.runtime.workspace.ui_state_path().exists(),
+        !app.runtime.workspace.files.ui_state_path().exists(),
         "a staged rail leaves no trace in the trader's workspace"
     );
 }
@@ -158,17 +168,18 @@ fn starring_a_tool_does_not_pretend_a_layout_was_saved() {
     let (mut app, _commands) = app_with_history(50);
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("star-not-a-layout"));
-    app.runtime.workspace.session_mut().set_saved(false);
+    app.runtime.workspace.files.session_mut().set_saved(false);
 
     app.surfaces.toolrail.toggle_favorite(starrable_tool());
     run_frame(&mut app, &ctx);
 
     assert!(
-        !app.runtime.workspace.session().saved(),
+        !app.runtime.workspace.files.session().saved(),
         "a star is a standing choice, not a saved arrangement"
     );
-    let _ = std::fs::remove_file(app.runtime.workspace.ui_state_path());
+    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
 }
 
 /// An empty list in a file is silence, not an order to empty the rail.
@@ -204,6 +215,7 @@ fn the_next_session_opens_on_the_stars_the_last_one_left() {
     let (mut app, _commands) = app_with_history(50);
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("star-next-session"));
     app.surfaces.toolrail.toggle_favorite(starrable_tool());
     run_frame(&mut app, &ctx);
@@ -212,9 +224,10 @@ fn the_next_session_opens_on_the_stars_the_last_one_left() {
     let (mut next, _commands) = app_with_history(50);
     next.runtime
         .workspace
-        .set_ui_state_path(app.runtime.workspace.ui_state_path().to_path_buf());
+        .files
+        .set_ui_state_path(app.runtime.workspace.files.ui_state_path().to_path_buf());
     let saved =
-        ui_state::load(next.runtime.workspace.ui_state_path()).restore(&next.config.clone());
+        ui_state::load(next.runtime.workspace.files.ui_state_path()).restore(&next.config.clone());
     next.arrangement_adapter().restore_workspace(saved);
 
     assert_eq!(
@@ -222,7 +235,7 @@ fn the_next_session_opens_on_the_stars_the_last_one_left() {
         vec!["measure".to_owned()],
         "the rail opens on what the trader starred"
     );
-    let _ = std::fs::remove_file(app.runtime.workspace.ui_state_path());
+    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
 }
 
 #[test]
@@ -403,7 +416,7 @@ fn launch_case(case: &str, env: Env, workspace: ui_state::Workspace) {
         (target, flyout)
     );
     assert_eq!(
-        app.runtime.workspace.session().favorites_are_staged(),
+        app.runtime.workspace.files.session().favorites_are_staged(),
         staged
     );
 
@@ -437,7 +450,7 @@ fn launch_case(case: &str, env: Env, workspace: ui_state::Workspace) {
         }
     }
     let path = scratch_ui_state(&format!("launch-favorites-{case}"));
-    app.runtime.workspace.set_ui_state_path(path.clone());
+    app.runtime.workspace.files.set_ui_state_path(path.clone());
     app.surfaces.toolrail.toggle_favorite(starrable_tool());
     run_frame(&mut app, &ctx);
     assert_eq!(path.exists(), !staged, "only ordinary stars reach disk");

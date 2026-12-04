@@ -51,7 +51,7 @@ pub(super) fn set_numeric_input(
     let saved = super::layout_wiring::saved_inputs(
         &wiring.runtime.tabs,
         &wiring.runtime.indicators,
-        wiring.runtime.workspace.layouts(),
+        wiring.runtime.workspace.files.layouts(),
         target,
     )
     .ok_or(IndicatorRefusal::InputsUnavailable)?;
@@ -127,7 +127,7 @@ impl IndicatorWiring<'_> {
             surfaces: &mut *self.surfaces,
             indicators: &mut runtime.indicators,
             tabs: &mut runtime.tabs,
-            store: runtime.workspace.layouts(),
+            store: runtime.workspace.files.layouts(),
         }
     }
 }

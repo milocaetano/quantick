@@ -54,18 +54,15 @@ fn measure(
     // control limits the captured packet to its former 2048 executions.
     let membership = state.tick_membership().unwrap();
     let view = quantick_orderflow::projection::flow_tape::FlowTapeView {
-        first_slot: slots.start,
-        end_slot: slots.end,
         clip_left: 0.into(),
-        clip_right: slots.end.into(),
-        width_px: 1200.0,
-        height_px: 700.0,
-        prices: quantick_orderflow::projection::PriceWindow::from_f64_range(prices).unwrap(),
-        reference: quantick_orderflow::projection::flow_tape::FlowReference::VisibleRegions,
-        radius_limit: 12.0,
         merge_support_radius: 12.0,
-        region: Default::default(),
         exclude_opening: true,
+        ..quantick_orderflow::projection::flow_tape::FlowTapeView::window(
+            slots.start..slots.end,
+            quantick_orderflow::projection::PriceWindow::from_f64_range(prices).unwrap(),
+            1200.0,
+            700.0,
+        )
     };
     let request = FlowRequest {
         epoch: state.series_revision(),

@@ -201,7 +201,7 @@ impl IndicatorWiring<'_> {
                 view,
                 kind,
                 presets: &mut self.runtime.indicators.indicator_presets,
-                presets_path: self.runtime.workspace.indicator_presets_path(),
+                presets_path: self.runtime.workspace.files.indicator_presets_path(),
             });
         let response = self.surfaces.draw_slot_unscoped_with_env(
             quantick_ui_model::Slot::EditorDialogs,

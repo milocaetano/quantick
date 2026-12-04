@@ -245,7 +245,7 @@ impl<F: FlowLayers> PaneLayerWrite<'_, F> {
             Tool::Pointer => return,
         };
         if !self.read().visible(layer, style) {
-            self.set_visible(layer, true, actions);
+            quantick_layers::set_visible(self, layer, true, actions);
         }
     }
 }

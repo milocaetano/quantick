@@ -61,9 +61,9 @@ fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> Snapshot {
         return Snapshot::default();
     }
     let tab = app.active_tab();
-    let book = app.runtime.workspace.book.book();
+    let book = app.runtime.workspace.files.book().book();
     let tab_id = app.runtime.tabs.active_id();
-    let (name, modified) = app.runtime.workspace.book.tab_row(tab_id);
+    let (name, modified) = app.runtime.workspace.files.book().tab_row(tab_id);
     let followers = book.save_to_preview(tab_id).unwrap_or_default();
     let workspace = Workspace {
         name,
@@ -102,8 +102,8 @@ fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> Snapshot {
         keyboard: app.chrome.window_menu.keyboard,
         chart_shown: !app.chrome.title_bar.surface.is_home(),
         replaying: tab.link.replay.is_some(),
-        startup_saved: app.runtime.workspace.session().saved(),
-        save_on_exit: app.runtime.workspace.session().save_on_exit(),
+        startup_saved: app.runtime.workspace.files.session().saved(),
+        save_on_exit: app.runtime.workspace.files.session().save_on_exit(),
         describe_available: app.surfaces.strategy_describe.view.worker.available(),
         dock_visible: app.surfaces.dock.visible(),
         selected_rows,
@@ -134,6 +134,7 @@ fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> Snapshot {
         recent: app
             .runtime
             .workspace
+            .files
             .recent_on_disk()
             .iter()
             .map(|path| (path.clone(), crate::workspace_bundle::recent_label(path)))
