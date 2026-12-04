@@ -1,0 +1,6 @@
+# workspace.summary moves to quantick-control-handlers in the health shape:
+# the window lends what only it holds (market windows, save-on-exit, the
+# performance overlay, replay-day-before) as WorkspaceScopePort on
+# dyn ControlPort, as HealthScopePort does; QuantickApp gains no impl.
+window-reach +1
+!budget +1

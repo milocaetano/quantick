@@ -17,8 +17,9 @@
 //! a test's temporary directory is minted by its
 //! crate's scratch module rather than spelled by hand ([`scratch`]), the
 //! crate graph runs one way ([`graph`]), everything below `app` stays
-//! headless ([`headless`]), and execution evidence stays out of Git
-//! ([`evidence`]).
+//! headless ([`headless`]), the trader's files are written through the one
+//! durable helper ([`durable_write`]), and execution evidence stays out of
+//! Git ([`evidence`]).
 //!
 //! Each is a rule `CLAUDE.md` states and each fails invisibly — fmt, clippy,
 //! build and the whole suite stay green while it is broken. Counting them
@@ -57,6 +58,7 @@ pub mod blast_radius;
 pub mod context;
 pub mod cycle;
 pub mod delta;
+pub mod durable_write;
 pub mod encoding;
 pub mod evidence;
 pub mod exemption;
@@ -353,6 +355,14 @@ pub const GUARDS: &[Guard] = &[
         name: "headless",
         check: headless::check,
         check_file: headless::check_file,
+        ratchet: None,
+    },
+    Guard {
+        // No ratchet, like `headless`: every raw write left is signed in
+        // `durable-write-allowlist.txt` with a reason, and a stale entry fails.
+        name: "durable-write",
+        check: durable_write::check,
+        check_file: durable_write::check_file,
         ratchet: None,
     },
     Guard {

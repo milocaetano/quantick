@@ -97,7 +97,7 @@ pub(crate) fn capture_prevalidated(
         session: context.session.clone(),
         snapshot,
         events,
-        system: super::system::snapshot(),
+        system: quantick_control_host::system::snapshot(super::system::BUILD),
         configuration,
         screenshot,
         pending_gaps,
