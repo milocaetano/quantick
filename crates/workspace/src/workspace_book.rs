@@ -52,7 +52,7 @@ pub const DEFAULT_WORKSPACE: &str = "Default";
 /// Longest a workspace name may be: it sits on a tab chip.
 pub const MAX_WORKSPACE_NAME: usize = 32;
 /// Bumped on breaking format changes; unknown versions are refused whole.
-const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 2;
 
 /// Why a workspace call was refused. `code` is stable and `Display` is the
 /// sentence shown under the field.

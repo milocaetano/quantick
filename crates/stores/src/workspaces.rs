@@ -92,7 +92,13 @@ pub fn validate(text: &str) -> Result<(), String> {
 #[must_use]
 pub fn load(path: &Path) -> (WorkspaceBook, bool) {
     let parse = |text: &str| {
-        parse_book(text).map_err(|error| versioned_store::Unusable::Unreadable(error.to_string()))
+        parse_book(text).map_err(|error| match error {
+            BookParseError::Version(found) => versioned_store::Unusable::of_version(
+                found,
+                quantick_workspace::workspace_book::FORMAT_VERSION,
+            ),
+            error => versioned_store::Unusable::Unreadable(error.to_string()),
+        })
     };
     match versioned_store::open(path, "Workspaces", parse) {
         Opened::Loaded(book) => (book, false),

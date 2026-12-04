@@ -665,7 +665,6 @@ fn a_restored_workspace_puts_the_window_back() {
                 rail_visible: false,
                 rail_dock: ui_state::SavedRailDock::Bottom,
                 perf_readings: false,
-                legacy_favorite_tools: Vec::new(),
                 progressive_history: false,
                 history_reach: None,
                 history_reach_span_minutes: None,

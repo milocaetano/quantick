@@ -5,10 +5,11 @@
 //!
 //! Restoring is filtered, never trusted: a tab whose feed or symbol left the config
 //! is parked, kept verbatim and reopened when it returns (see `restore`). Versioned TOML (`QUANTICK_UI_STATE`
-//! overrides), temp file + rename; an unreadable or unknown-version file is ignored
-//! *entirely*, since a half-restored cockpit hides which half is missing, and is
-//! set aside under a new name first so no save overwrites it (see
-//! [`crate::versioned_store`]).
+//! overrides), temp file + rename; an older version is migrated ([`FORMAT`]); an
+//! unreadable or unknown-version file is ignored *entirely*, since a
+//! half-restored cockpit hides which half is missing, and is set aside under a
+//! new name first (a newer build's is left in place) so no save overwrites it
+//! (see [`crate::versioned_store`]).
 
 use std::path::Path;
 
@@ -22,7 +23,7 @@ use serde::Serialize;
 use crate::config::AppConfig;
 #[cfg(test)]
 use crate::config::DeclaredLayout;
-use crate::versioned_store::{self, Unusable};
+use crate::versioned_store::{self, Format, Unusable};
 pub use quantick_workspace::arrangement_document::{
     SavedChrome, SavedDockTab, SavedFocus, SavedRailDock, SavedTab,
 };
@@ -130,40 +131,59 @@ fn named<'a>(workspace: &'a Workspace, name: &str) -> Option<&'a NamedArrangemen
     workspace.saved.iter().find(|entry| entry.name == name)
 }
 
-/// Lift starred tools out of the old chrome key and leave nothing behind.
+/// The workspace file's format: v1 kept starred tools inside `[chrome]`.
+pub const FORMAT: Format = Format {
+    current: FORMAT_VERSION,
+    oldest: 1,
+    migrate,
+};
+
+fn migrate(from: u32, raw: &mut toml::Table) -> Result<(), String> {
+    match from {
+        1 => {
+            lift_starred_tools(raw);
+            Ok(())
+        }
+        _ => versioned_store::no_step(from, raw),
+    }
+}
+
+/// v1 → v2: starred tools move from the startup `[chrome]` to the top level.
 ///
-/// Run once on load, so every reader sees one answer. Only the startup chrome is
-/// lifted; bookmarks' copies are dropped, not merged. A file that already has the
-/// top-level list keeps it.
-fn lift_legacy_favorites(workspace: &mut Workspace) {
-    let lifted = if workspace.favorite_tools.is_empty() {
-        let chrome = workspace
-            .chrome
-            .as_mut()
-            .map(|chrome| std::mem::take(&mut chrome.legacy_favorite_tools));
-        workspace.favorite_tools = chrome.unwrap_or_default();
-        !workspace.favorite_tools.is_empty()
-    } else {
-        if let Some(chrome) = workspace.chrome.as_mut() {
-            chrome.legacy_favorite_tools.clear();
-        }
-        false
+/// Favorites were part of the arrangement once, so a bookmark saved before
+/// the trader starred anything wiped the rail on open. They are a standing
+/// choice: the startup chrome's list is lifted unless the file already has a
+/// top-level one, which wins, and bookmarks' copies are dropped, not merged.
+fn lift_starred_tools(raw: &mut toml::Table) {
+    let take = |chrome: Option<&mut toml::Value>| {
+        chrome
+            .and_then(toml::Value::as_table_mut)
+            .and_then(|chrome| chrome.remove("favorite_tools"))
     };
-    for entry in &mut workspace.saved {
-        if let Some(chrome) = entry.chrome.as_mut() {
-            chrome.legacy_favorite_tools.clear();
+    let lifted = take(raw.get_mut("chrome"));
+    if let Some(saved) = raw.get_mut("saved").and_then(toml::Value::as_array_mut) {
+        for entry in saved {
+            take(entry.get_mut("chrome"));
         }
     }
-    if lifted {
-        tracing::info!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "UI_STATE_FAVORITES_LIFTED",
-            tools = workspace.favorite_tools.len(),
-            action = "favorites_are_a_standing_choice",
-            "starred tools moved out of the saved arrangement"
-        );
-    }
+    let has_own = raw
+        .get("favorite_tools")
+        .and_then(toml::Value::as_array)
+        .is_some_and(|tools| !tools.is_empty());
+    let lifted =
+        lifted.filter(|tools| !has_own && tools.as_array().is_none_or(|tools| !tools.is_empty()));
+    let Some(lifted) = lifted else {
+        return;
+    };
+    tracing::info!(
+        target: "quantick::app",
+        schema_version = 1_u8,
+        event_code = "UI_STATE_FAVORITES_LIFTED",
+        tools = lifted.as_array().map_or(0, Vec::len),
+        action = "favorites_are_a_standing_choice",
+        "starred tools moved out of the saved arrangement"
+    );
+    raw.insert("favorite_tools".to_owned(), lifted);
 }
 
 /// Park every tab `config` can no longer open and reopen every parked one it
@@ -260,30 +280,19 @@ pub fn filter_tabs(
 /// Parse a workspace file, reporting why it is not one: the bundle import gate.
 /// Stricter than [`load`], which opens on defaults; an import must say what was wrong.
 pub fn validate(text: &str) -> Result<(), String> {
-    let workspace: Workspace = toml::from_str(text).map_err(|error| error.to_string())?;
-    if workspace.format_version() == FORMAT_VERSION {
-        Ok(())
-    } else {
-        Err(format!(
-            "workspace format version {} (this build reads {FORMAT_VERSION})",
-            workspace.format_version()
-        ))
-    }
+    versioned_store::validate::<Workspace>(text, &FORMAT, "workspace")
 }
 
-/// The workspace in `text`, legacy fields lifted, when it is this build's
-/// version. [`load`] and [`load_for_edit`] handle an unusable file oppositely;
-/// the parse is shared.
+/// The workspace in `text`, migrated to this build's version. [`load`] and
+/// [`load_for_edit`] handle an unusable file oppositely; the parse is shared.
 fn parse(text: &str) -> Result<Workspace, Unusable> {
-    let mut workspace =
-        versioned_store::parse_versioned(text, FORMAT_VERSION, Workspace::format_version)?;
-    lift_legacy_favorites(&mut workspace);
-    Ok(workspace)
+    versioned_store::parse_versioned(text, &FORMAT)
 }
 
-/// Load the saved workspace; the default (nothing saved) when the file is missing,
-/// unreadable or from an unknown version: reported, never half-read. An unusable
-/// file is first set aside (see [`crate::versioned_store`]) so no later save
+/// Load the saved workspace, an older version migrated; the default (nothing
+/// saved) when the file is missing, unreadable or from an unknown version:
+/// reported, never half-read. An unusable file is first set aside, and a newer
+/// one left in place (see [`crate::versioned_store`]), so no later save
 /// overwrites it.
 #[must_use]
 pub fn load(path: &Path) -> Workspace {
@@ -431,7 +440,6 @@ mod tests {
                 rail_visible: true,
                 rail_dock: SavedRailDock::Left,
                 perf_readings: true,
-                legacy_favorite_tools: Vec::new(),
                 progressive_history: false,
                 history_reach: None,
                 history_reach_span_minutes: None,
@@ -463,7 +471,7 @@ mod tests {
             chrome: None,
         });
         let literal = concat!(
-            "version = 1\n",
+            "version = 2\n",
             "save_on_exit = false\n",
             "auto_save = false\n",
             "window = [\n    1200.0,\n    800.0,\n]\n",
@@ -593,154 +601,6 @@ mod tests {
         assert_eq!(
             load(&path).favorite_tools,
             vec!["parallel-channel".to_owned()]
-        );
-        let _ = std::fs::remove_file(&path);
-    }
-
-    /// A file written while favorites lived in the chrome opens with the stars
-    /// it had. The trader starred those tools; a format change is not a reason
-    /// to make them do it again.
-    #[test]
-    fn a_file_that_kept_its_stars_in_the_chrome_still_opens_on_them() {
-        let path = temp_path("legacy-favorites");
-        let mut older = sample();
-        older.favorite_tools = Vec::new();
-        older.chrome.as_mut().expect("chrome").legacy_favorite_tools =
-            vec!["measure".to_owned(), "fib-retracement".to_owned()];
-        assert!(save(&path, &older));
-        let loaded = load(&path);
-        assert_eq!(
-            loaded.favorite_tools,
-            vec!["measure".to_owned(), "fib-retracement".to_owned()],
-            "the stars move up rather than vanish"
-        );
-        assert!(
-            loaded
-                .chrome
-                .expect("chrome")
-                .legacy_favorite_tools
-                .is_empty(),
-            "and the old key is left empty, so the file carries one answer"
-        );
-        let _ = std::fs::remove_file(&path);
-    }
-
-    /// The same migration against a file written by the shipped build rather
-    /// than by this module's own serializer.
-    ///
-    /// The test above proves the round trip; this one proves the *format*. A
-    /// real `ui-state.toml` puts the stars inside `[chrome]` and has no
-    /// top-level key at all, and it is the file every trader upgrading to this
-    /// build is holding — reading it wrong empties their rail on first launch.
-    #[test]
-    fn a_workspace_written_by_the_shipped_build_keeps_its_stars() {
-        let path = temp_path("shipped-file");
-        std::fs::write(
-            &path,
-            "version = 1\n\
-             save_on_exit = true\n\
-             active_tab = 0\n\
-             saved = []\n\
-             \n\
-             [[tabs]]\n\
-             feed = \"binance\"\n\
-             symbol = \"WINQ26\"\n\
-             layout = \"time+flow\"\n\
-             flow_bars = \"imbalance:5000\"\n\
-             \n\
-             [chrome]\n\
-             timezone_minutes = -180\n\
-             dock_visible = false\n\
-             rail_visible = true\n\
-             rail_dock = \"left\"\n\
-             perf_readings = true\n\
-             favorite_tools = [\n\
-             \"fixed-range-profile\",\n\
-             \"measure\",\n\
-             \"horizontal-line\",\n\
-             ]\n\
-             progressive_history = true\n",
-        )
-        .unwrap();
-
-        assert_eq!(
-            load(&path).favorite_tools,
-            vec![
-                "fixed-range-profile".to_owned(),
-                "measure".to_owned(),
-                "horizontal-line".to_owned(),
-            ],
-            "the rail an upgrading trader already had is the rail they get"
-        );
-        let _ = std::fs::remove_file(&path);
-    }
-
-    /// Migration is one-way and one-time: once lifted, the old key is gone
-    /// from the file, so nothing can resurrect a stale list later.
-    #[test]
-    fn a_migrated_file_stops_writing_the_old_key() {
-        let path = temp_path("legacy-rewritten");
-        let mut older = sample();
-        older.favorite_tools = Vec::new();
-        older.chrome.as_mut().expect("chrome").legacy_favorite_tools = vec!["measure".to_owned()];
-        assert!(save(&path, &older));
-        let lifted = load(&path);
-        assert!(save(&path, &lifted));
-        let body = std::fs::read_to_string(&path).expect("written");
-        assert_eq!(
-            body.matches("favorite_tools").count(),
-            1,
-            "exactly one favorites key, at the top level: {body}"
-        );
-        let _ = std::fs::remove_file(&path);
-    }
-
-    /// The trader's live stars beat whatever an old arrangement remembers —
-    /// otherwise unstarring a tool would come back on the next launch.
-    #[test]
-    fn the_top_level_stars_win_over_the_old_chrome_key() {
-        let path = temp_path("both-favorites");
-        let mut mixed = sample();
-        mixed.favorite_tools = vec!["measure".to_owned()];
-        mixed.chrome.as_mut().expect("chrome").legacy_favorite_tools =
-            vec!["parallel-channel".to_owned()];
-        assert!(save(&path, &mixed));
-        assert_eq!(load(&path).favorite_tools, vec!["measure".to_owned()]);
-        let _ = std::fs::remove_file(&path);
-    }
-
-    /// A bookmark's copy is dropped, not merged: nothing applies it any more,
-    /// and a key that is written but never read is a lie in waiting.
-    #[test]
-    fn a_bookmarks_copy_of_the_stars_is_dropped() {
-        let path = temp_path("bookmark-favorites");
-        let mut with_bookmark = sample();
-        with_bookmark.saved = vec![NamedArrangement {
-            name: "scalp".to_owned(),
-            window: None,
-            active_tab: 0,
-            tabs: sample().tabs,
-            parked: Vec::new(),
-            chrome: Some(SavedChrome {
-                legacy_favorite_tools: vec!["measure".to_owned()],
-                ..sample().chrome.expect("chrome")
-            }),
-        }];
-        assert!(save(&path, &with_bookmark));
-        let loaded = load(&path);
-        assert!(
-            loaded.saved[0]
-                .chrome
-                .as_ref()
-                .expect("chrome")
-                .legacy_favorite_tools
-                .is_empty(),
-            "a bookmark no longer carries stars"
-        );
-        assert_eq!(
-            loaded.favorite_tools,
-            vec!["parallel-channel".to_owned()],
-            "and it does not overwrite the trader's own"
         );
         let _ = std::fs::remove_file(&path);
     }
@@ -1242,16 +1102,57 @@ flow_bars = "tick:50"
 time_bars = "time:60000"
 "#;
 
+    /// The v1 step: the startup chrome's stars move up unless the file already
+    /// has its own, which win (an unstarred tool must not come back), and a
+    /// bookmark's copy is dropped. The whole-file golden is
+    /// `tests/fixtures/versions/ui-state-v1.toml`.
+    #[test]
+    fn the_v1_step_lifts_the_startup_stars_unless_the_file_has_its_own() {
+        const CHROME: &str = "timezone_minutes = 0\ndock_visible = true\nrail_visible = true\n\
+                              rail_dock = \"left\"\nperf_readings = false\n";
+        // (row, v1 file, the starred tools it opens on)
+        for (row, text, expected) in [
+            (
+                "chrome only",
+                format!("version = 1\n[chrome]\n{CHROME}favorite_tools = [\"measure\"]\n"),
+                vec!["measure"],
+            ),
+            (
+                "top level wins",
+                format!(
+                    "version = 1\nfavorite_tools = [\"measure\"]\n[chrome]\n{CHROME}\
+                     favorite_tools = [\"parallel-channel\"]\n"
+                ),
+                vec!["measure"],
+            ),
+            (
+                "a bookmark's copy is not lifted",
+                format!(
+                    "version = 1\n[[saved]]\nname = \"scalp\"\nactive_tab = 0\ntabs = []\n\
+                     [saved.chrome]\n{CHROME}favorite_tools = [\"measure\"]\n"
+                ),
+                vec![],
+            ),
+        ] {
+            let workspace = parse(&text).unwrap_or_else(|error| panic!("{row}: {error}"));
+            assert_eq!(workspace.favorite_tools, expected, "{row}");
+            let written = toml::to_string(&workspace).unwrap();
+            assert!(
+                written.matches("favorite_tools").count() <= 1,
+                "{row}: one answer in the file: {written}"
+            );
+        }
+    }
+
     /// The migration guarantee: an old file opens, and every field the canvas
     /// has learned since defaults to what that file meant.
     #[test]
     fn a_workspace_with_no_context_keys_still_opens() {
-        let workspace: Workspace =
-            toml::from_str(V1_WORKSPACE).expect("a v1 workspace must still parse");
+        let workspace: Workspace = parse(V1_WORKSPACE).expect("a v1 workspace must still open");
         assert_eq!(
             workspace.format_version(),
             FORMAT_VERSION,
-            "the format is still 1"
+            "migrated to this build's format"
         );
         assert_eq!(workspace.tabs.len(), 1);
 

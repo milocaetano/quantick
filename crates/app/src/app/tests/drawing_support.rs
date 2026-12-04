@@ -223,7 +223,6 @@ pub(super) fn chrome_with_popup_at(position: Option<[f32; 2]>) -> ui_state::Save
         rail_visible: true,
         rail_dock: ui_state::SavedRailDock::Left,
         perf_readings: false,
-        legacy_favorite_tools: Vec::new(),
         progressive_history: true,
         history_reach: None,
         history_reach_span_minutes: None,

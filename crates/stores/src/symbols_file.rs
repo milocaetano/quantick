@@ -16,6 +16,7 @@ use crate::versioned_store;
 pub const SYMBOLS_FILE: &str = "quantick-symbols.toml";
 /// Bumped on breaking layout changes; unknown versions start empty.
 const FORMAT_VERSION: u32 = 1;
+pub(crate) const FORMAT: versioned_store::Format = versioned_store::Format::only(FORMAT_VERSION);
 
 const HEADER: &str = "\
 # quantick — symbols added from the app's source picker.
@@ -85,24 +86,14 @@ impl AddedSymbols {
 
 /// The bundle section gate: why `text` is not an added-symbols file.
 pub fn validate(text: &str) -> Result<(), String> {
-    let added: AddedSymbols = toml::from_str(text).map_err(|error| error.to_string())?;
-    if added.version == FORMAT_VERSION {
-        Ok(())
-    } else {
-        Err(format!(
-            "added-symbols format version {} (this build reads {FORMAT_VERSION})",
-            added.version
-        ))
-    }
+    versioned_store::validate::<AddedSymbols>(text, &FORMAT, "added-symbols")
 }
 
 /// Load the added symbols; empty when missing, unreadable or from an unknown
 /// version, which is set aside first (reported, never half-read).
 #[must_use]
 pub fn load(path: &std::path::Path) -> AddedSymbols {
-    let parse = |text: &str| {
-        versioned_store::parse_versioned(text, FORMAT_VERSION, |added: &AddedSymbols| added.version)
-    };
+    let parse = |text: &str| versioned_store::parse_versioned(text, &FORMAT);
     versioned_store::open(path, "Added symbols", parse)
         .loaded()
         .unwrap_or_default()

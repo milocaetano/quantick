@@ -1,0 +1,16 @@
+version = 1
+next_workspace_id = 2
+
+[recipes.Default]
+layout = "flow"
+context_collapsed = false
+flow_collapsed = false
+context_heights = []
+context_panes_collapsed = []
+flow_indicators = []
+context_panes = []
+
+[recipes.Default.layers]
+
+[workspace_ids]
+Default = 1
