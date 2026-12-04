@@ -253,7 +253,6 @@ pub(crate) const SCENARIO_INPUTS: &[&[HookSpec]] = &[
     crate::surfaces::toast::HOOKS,
 ];
 
-/// Scenario inputs a test states outright, as `(name, value)` pairs.
 #[cfg(test)]
 pub(crate) fn scenario_pairs(pairs: &[(&str, &str)]) -> ScenarioInputs {
     ScenarioInputs::from_pairs(SCENARIO_INPUTS, pairs)

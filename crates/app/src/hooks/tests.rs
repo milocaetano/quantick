@@ -48,8 +48,7 @@ fn an_unrecognised_hook_is_reported_rather_than_ignored() {
 }
 
 /// The scenario inputs the root captures are the launch phase's and the
-/// harness's hooks, not the operator configuration; the capture itself is
-/// `quantick_operability::hooks`' and tested there.
+/// harness's hooks, each declared once, not the operator configuration.
 #[test]
 fn scenario_inputs_cover_the_scenario_owners_alone() {
     let names: Vec<&str> = SCENARIO_INPUTS
@@ -59,12 +58,8 @@ fn scenario_inputs_cover_the_scenario_owners_alone() {
     assert!(names.contains(&"QUANTICK_INVERTED"));
     assert!(names.contains(&"QUANTICK_POINTER"));
     assert!(!names.contains(&"QUANTICK_CONFIG"));
-    assert_eq!(
-        scenario_pairs(&[("QUANTICK_TAPE", "off")])
-            .var("QUANTICK_TAPE")
-            .as_deref(),
-        Some("off")
-    );
+    let unique: BTreeSet<&str> = names.iter().copied().collect();
+    assert_eq!(unique.len(), names.len(), "each input is declared once");
 }
 
 /// A default build registers the composition root's configuration and
