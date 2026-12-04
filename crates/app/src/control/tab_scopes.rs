@@ -4,7 +4,7 @@
 use quantick_control_handlers::OpenTabs;
 use quantick_control_handlers::analysis::{AnalysisPaneEntry, AnalysisTab};
 use quantick_control_handlers::attention::MarkTab;
-use quantick_control_handlers::session::{ReplayRead, SessionTab};
+use quantick_control_handlers::session::{ReplayReading, SessionTab};
 use quantick_control_handlers::trade::TradeDesk;
 use quantick_control_handlers::wire::interaction::CursorSnapshot;
 
@@ -40,9 +40,22 @@ impl SessionTab for Tab {
     fn desk(&self) -> &dyn TradeDesk {
         &self.paper
     }
-    fn replay(&self) -> Option<Box<dyn ReplayRead + '_>> {
+    fn replay(&self) -> Option<ReplayReading<'_>> {
         let link = self.link.replay.as_ref()?;
-        Some(Box::new(ReplayLinkRead(link)))
+        let status = &link.status;
+        Some(ReplayReading {
+            session: &link.session,
+            playing: status.is_playing(),
+            finished: status.is_finished(),
+            position_ms: status.position_ms(),
+            start_ms: status.start_ms(),
+            end_ms: status.end_ms(),
+            elapsed_ms: status.elapsed_ms(),
+            progress: status.progress(),
+            speed: status.speed(),
+            rewinds: status.rewinds(),
+            day_prints: link.day_prints(),
+        })
     }
 }
 
@@ -69,49 +82,5 @@ impl quantick_control_handlers::chart_context::ArmedTab for Tab {
         pane_id: u64,
     ) -> Vec<quantick_session::strategy_reading::ArmedReading<crate::drawings::DrawingId>> {
         self.market.strategies.readings(pane_id)
-    }
-}
-
-/// One linked recording, lent for the read.
-struct ReplayLinkRead<'a>(&'a quantick_feed::replay::ReplayLink);
-
-impl ReplayRead for ReplayLinkRead<'_> {
-    fn session(&self) -> &quantick_replay::Session {
-        &self.0.session
-    }
-    fn playing(&self) -> bool {
-        self.0.status.is_playing()
-    }
-    fn finished(&self) -> bool {
-        self.0.status.is_finished()
-    }
-    fn position_ms(&self) -> i64 {
-        self.0.status.position_ms()
-    }
-    fn start_ms(&self) -> i64 {
-        self.0.status.start_ms()
-    }
-    fn end_ms(&self) -> i64 {
-        self.0.status.end_ms()
-    }
-    fn elapsed_ms(&self) -> i64 {
-        self.0.status.elapsed_ms()
-    }
-    fn progress(&self) -> f32 {
-        self.0.status.progress()
-    }
-    fn speed(&self) -> f32 {
-        self.0.status.speed()
-    }
-    fn rewinds(&self) -> u64 {
-        self.0.status.rewinds()
-    }
-    fn day_prints(&self) -> (usize, usize) {
-        self.0.day_prints()
-    }
-    fn trace_file_name(&self) -> String {
-        quantick_control_handlers::wire::session::file_name(
-            &super::trace::ReplayTraceFile::path_for(&self.0.session.path),
-        )
     }
 }
