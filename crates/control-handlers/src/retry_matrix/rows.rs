@@ -18,7 +18,7 @@ macro_rules! family_readbacks {
     (@family $family:ident [$(catalog)?]) => { &[] };
 }
 
-quantick_control::control_families!(family_readbacks);
+crate::control_families!(family_readbacks);
 
 /// `flatten` seeds from the first family's first row, so the join starts at
 /// the first family declaring any.
