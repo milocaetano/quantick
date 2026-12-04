@@ -63,19 +63,29 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
                 for quad in &quads.0 {
                     let [x0, y0, x1, y1] = quad.rect;
                     let base = u32::try_from(mesh.vertices.len()).unwrap_or(u32::MAX);
-                    let corners = [
-                        ([x0, y0], quad.left),
-                        ([x1, y0], quad.right),
-                        ([x1, y1], quad.right),
-                        ([x0, y1], quad.left),
-                    ];
-                    mesh.vertices.extend(corners.map(|(point, rgba)| Vertex {
+                    let (left, right) = (
+                        color(palette, Ink::Rgba(quad.left)),
+                        color(palette, Ink::Rgba(quad.right)),
+                    );
+                    let vertex = |point: [f32; 2], color| Vertex {
                         pos: at(point),
                         uv: WHITE_UV,
-                        color: color(palette, Ink::Rgba(rgba)),
-                    }));
-                    let quad = [0, 1, 2, 0, 2, 3].map(|corner| base + corner);
-                    mesh.indices.extend_from_slice(&quad);
+                        color,
+                    };
+                    mesh.vertices.extend_from_slice(&[
+                        vertex([x0, y0], left),
+                        vertex([x1, y0], right),
+                        vertex([x1, y1], right),
+                        vertex([x0, y1], left),
+                    ]);
+                    mesh.indices.extend_from_slice(&[
+                        base,
+                        base + 1,
+                        base + 2,
+                        base,
+                        base + 2,
+                        base + 3,
+                    ]);
                 }
                 painter.add(Shape::mesh(mesh));
             }
