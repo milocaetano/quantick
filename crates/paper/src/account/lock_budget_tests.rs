@@ -1,0 +1,217 @@
+// The account's doors under what is left of the day (1000 / 250 / 100,
+// max 2): an entry over the size allowed goes trimmed at every door, a
+// reversal keeps its close whole, and an open loss 100 past the limit
+// flattens the account once — on SIM and through a broker route alike.
+
+use super::*;
+use crate::trading_lock::LockRule;
+
+/// Max size 2 and the daily loss limit at its defaults, in `mode`.
+fn budget_rules(mode: LockMode) -> LockRules {
+    let mut rules = LockRules {
+        mode,
+        ..LockRules::default()
+    };
+    rules.max_size.enabled = true;
+    rules.daily_loss.enabled = true;
+    rules
+}
+
+/// A SIM account marked at 10000 under `rules`.
+fn account_at_10000(dir: &ScratchDir, rules: LockRules) -> (PaperAccount, LockHandle) {
+    let (mut account, lock) = account_under(dir, rules);
+    account.seed(&print(1, 10_000));
+    (account, lock)
+}
+
+/// Lose `points` on one contract round trip at 10000, journaled as any
+/// close, ending flat and marked where it closed.
+fn lose(account: &mut PaperAccount, points: i64) {
+    assert!(account.market(Side::Buy, Decimal::from(10_000), Bracket::none(), &env(1)));
+    account.on_trade(&print(2, 10_000));
+    let _ = account.close_position();
+    account.on_trade(&print(3, 10_000 - points));
+    assert!(account.position_summary().is_none(), "the loss closed");
+    let _ = account.take_toast();
+}
+
+fn held(account: &PaperAccount) -> Decimal {
+    account
+        .position_summary()
+        .map_or(Decimal::ZERO, |open| open.quantity)
+}
+
+#[test]
+fn an_entry_over_what_the_day_has_left_goes_trimmed_at_every_door() {
+    // Each row at day -600, 2 asked: 400 left allows 1.
+    let cases: [(&str, LockMode, Door, i64, &str); 5] = [
+        (
+            "a market buy",
+            LockMode::Refuse,
+            |account| account.market(Side::Buy, Decimal::from(9400), Bracket::none(), &env(2)),
+            1,
+            "SIM: trimmed to 1 by the lock",
+        ),
+        (
+            "a named buy",
+            LockMode::Refuse,
+            |account| {
+                let intent = OrderIntent::market(Side::Buy, Decimal::TWO);
+                account.try_place_intent(intent).is_ok()
+            },
+            1,
+            "SIM: trimmed to 1 by the lock",
+        ),
+        (
+            "a resting buy",
+            LockMode::Refuse,
+            |account| {
+                let price = Decimal::from(9300);
+                account.place_resting(Side::Buy, EntryKind::Limit, price, Bracket::none(), &env(2))
+            },
+            1,
+            "SIM: trimmed to 1 by the lock",
+        ),
+        (
+            "a strategy's buy",
+            LockMode::Refuse,
+            |account| {
+                let events = account.apply_strategy_command(Command::PlaceMarket {
+                    side: Side::Buy,
+                    quantity: Decimal::TWO,
+                    bracket: Bracket::none(),
+                });
+                !matches!(events.as_slice(), [VenueEvent::Rejected(_)])
+            },
+            1,
+            "SIM: trimmed to 1 by the lock",
+        ),
+        (
+            "a market buy in warn mode goes whole",
+            LockMode::Warn,
+            |account| account.market(Side::Buy, Decimal::from(9400), Bracket::none(), &env(2)),
+            2,
+            "SIM: lock warning - would be trimmed to 1 by the lock",
+        ),
+    ];
+    for (name, mode, door, quantity, said) in cases {
+        let dir = ScratchDir::new("account-lock-trim");
+        let (mut account, _lock) = account_at_10000(&dir, budget_rules(mode));
+        lose(&mut account, 600);
+        assert!(door(&mut account), "{name} goes");
+        let toast = account.take_toast().unwrap_or_default();
+        assert!(toast.starts_with(said), "{name}: {toast}");
+        account.on_trade(&print(4, 9400));
+        let working: Decimal = (account.working_orders().iter())
+            .map(|order| order.quantity)
+            .sum();
+        assert_eq!(held(&account) + working, Decimal::from(quantity), "{name}");
+    }
+}
+
+#[test]
+fn a_reversal_at_an_open_loss_closes_whole_and_opens_what_is_left() {
+    let dir = ScratchDir::new("account-lock-reverse");
+    let (mut account, _lock) = account_at_10000(&dir, budget_rules(LockMode::Refuse));
+    assert!(account.market(Side::Buy, Decimal::from(10_000), Bracket::none(), &env(2)));
+    account.on_trade(&print(2, 10_000));
+    account.on_trade(&print(3, 9700));
+    assert_eq!(held(&account), Decimal::TWO, "long 2, 600 down");
+    let events = account
+        .try_reverse_position(Bracket::none())
+        .expect("a reversal is trimmed, never refused");
+    assert!(!events.is_empty());
+    assert!(
+        (account.take_toast().unwrap_or_default()).starts_with("SIM: trimmed to 1 by the lock"),
+    );
+    account.on_trade(&print(4, 9700));
+    let open = account.position_summary().expect("reversed");
+    assert_eq!((open.side, open.quantity), (Side::Sell, Decimal::ONE));
+}
+
+#[test]
+fn an_open_loss_past_the_overshoot_flattens_once_and_locks() {
+    let dir = ScratchDir::new("account-lock-auto-flatten");
+    let mut rules = budget_rules(LockMode::Refuse);
+    rules.max_size.enabled = false;
+    let (mut account, lock) = account_at_10000(&dir, rules);
+    lose(&mut account, 400);
+    assert!(account.market(Side::Buy, Decimal::from(9600), Bracket::none(), &env(1)));
+    account.on_trade(&print(4, 10_000));
+    let rest = Decimal::from(9000);
+    assert!(account.place_resting(Side::Buy, EntryKind::Limit, rest, Bracket::none(), &env(1)));
+    account.on_trade(&print(5, 9301));
+    assert_eq!(account.venue().in_flight(), 0, "-1099: nothing yet");
+    account.on_trade(&print(6, 9300));
+    assert!(
+        account.working_orders().is_empty(),
+        "the working entry is cancelled"
+    );
+    assert_eq!(account.venue().in_flight(), 1, "one close queued");
+    assert!(lock.report().routes[0].auto_flattened.is_some());
+    for (id, price) in [(7, 9200), (8, 9100), (9, 9000), (10, 8900)] {
+        account.on_trade(&print(id, price));
+    }
+    assert!(account.position_summary().is_none(), "flat");
+    assert_eq!(
+        account.session_trades().len(),
+        2,
+        "the loss and one flatten"
+    );
+    assert_eq!(account.venue().in_flight(), 0, "nothing more was sent");
+    let Verdict::Refuse(refusal) = account.lock_standing() else {
+        panic!("the day is locked");
+    };
+    assert_eq!(refusal.rule, LockRule::AutoFlatten);
+}
+
+#[test]
+fn a_broker_route_sends_exactly_one_flatten() {
+    let dir = ScratchDir::new("account-lock-broker-flatten");
+    let (mut account, lock) = account_under(&dir, budget_rules(LockMode::Refuse));
+    let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
+    account.attach_broker(venue);
+    account.seed(&print(1, 10_000));
+    assert!(account.market(Side::Buy, Decimal::from(10_000), Bracket::none(), &env(1)));
+    account.on_trade(&print(2, 10_000));
+    account.on_trade(&print(3, 8950));
+    assert_eq!(script.borrow().flattens, 0, "-1050 is inside the overshoot");
+    account.on_trade(&print(4, 8900));
+    assert_eq!(script.borrow().flattens, 1, "-1100 flattens");
+    for now_ms in 0..3 {
+        let _ = account.poll_broker(now_ms);
+    }
+    for (id, price) in [(5, 8850), (6, 8800), (7, 8700)] {
+        account.on_trade(&print(id, price));
+    }
+    assert!(account.position_summary().is_none(), "flat at the broker");
+    assert_eq!(
+        script.borrow().flattens,
+        1,
+        "in flight and after, never a second"
+    );
+    let report = lock.report();
+    assert!(report.routes[1].auto_flattened.is_some(), "DEMO fired");
+    assert!(report.routes[0].auto_flattened.is_none(), "SIM did not");
+}
+
+#[test]
+fn a_seat_is_kept_while_the_same_lock_is_handed_again() {
+    let dir = ScratchDir::new("account-lock-seat");
+    let (mut account, lock) = account_at_10000(&dir, budget_rules(LockMode::Refuse));
+    assert!(account.market(Side::Buy, Decimal::from(10_000), Bracket::none(), &env(1)));
+    account.on_trade(&print(2, 10_000));
+    account.on_trade(&print(3, 9900));
+    account.set_trading_lock(lock.clone());
+    assert_eq!(
+        lock.report().routes[0].open_points,
+        "-100",
+        "one seat, told once"
+    );
+    drop(account);
+    assert_eq!(
+        lock.report().routes[0].open_points,
+        "0",
+        "it left with the account"
+    );
+}

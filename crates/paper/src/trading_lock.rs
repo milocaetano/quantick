@@ -5,9 +5,14 @@
 //! rules, each switched on by the trader and all off as shipped: a largest
 //! position ([`SizeRule`]), a daily loss limit counted net, gross or as the
 //! fall from the day's best ([`LossRule`]), a pause after consecutive losing
-//! closes ([`PauseRule`]) and a stop every entry carries ([`StopRule`]). In
-//! [`LockMode::Refuse`] a breach refuses the order whole, never trimmed; in
-//! [`LockMode::Warn`] it goes and the breach is said.
+//! closes ([`PauseRule`]) and a stop every entry carries ([`StopRule`]).
+//! While the daily loss limit is on, what is left of it — the open
+//! positions' result included — sizes every entry and bounds its stop, and
+//! [`FlattenRule`] flattens the route once the day passes the limit by its
+//! overshoot (`budget.rs`). In [`LockMode::Refuse`] an entry over the size
+//! allowed is trimmed to it and any other breach refuses the order; in
+//! [`LockMode::Warn`] it goes whole and the breach is said, and the
+//! auto-flatten only says so.
 //!
 //! Contract:
 //! - Rules are frozen per session date. The trader's file is the rules
@@ -23,9 +28,17 @@
 //!   `account/lock.rs`).
 //! - Told the time and the session date ([`TradingLock::tell`]); reads no
 //!   clock. Only [`store`] touches a file.
+//! - The open result is told, never read: each account holds a [`LockSeat`]
+//!   and tells its open points on its route ([`LockSeat::tell_open`]); a
+//!   route's open result is the sum of its seats, and a seat leaves with its
+//!   account. It is never saved.
+//! - The auto-flatten fires once per route and session date, and its fired
+//!   state is saved with the day: a restart keeps the day locked and sends
+//!   nothing again ([`TradingLock::check_flatten`]).
 //!
-//! The account holds a [`LockHandle`]; the host hands every tab's account the
-//! same one, so a route's day is one ledger whichever tab traded it.
+//! The account holds a [`LockSeat`] on a [`LockHandle`]; the host hands every
+//! tab's account the same handle, so a route's day is one ledger whichever tab
+//! traded it.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -39,6 +52,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::route::Route;
 
+mod budget;
 mod day;
 mod edit;
 mod mark;
@@ -48,7 +62,7 @@ pub mod store;
 #[cfg(test)]
 mod tests;
 
-pub use day::RouteDay;
+pub use day::{Flattened, RouteDay};
 pub use edit::Preset;
 pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
 pub use report::{LockReport, RouteLockView};
@@ -98,6 +112,27 @@ pub struct LossRule {
     #[schemars(with = "String")]
     pub limit_points: Decimal,
     pub basis: LossBasis,
+    /// What is left of the limit that each contract of an entry needs: the
+    /// size allowed is what is left over this, rounded down.
+    #[schemars(with = "String")]
+    pub contract_margin_points: Decimal,
+    /// While less than one contract's margin is left, one last contract is
+    /// still allowed as long as at least this is left.
+    #[schemars(with = "String")]
+    pub final_contract_points: Decimal,
+}
+
+/// Flatten the route once the day's loss, open positions included, passes
+/// the daily limit by `overshoot_points`, then keep it locked for the date.
+/// Acts only while the daily loss limit is on; in warn mode it only says so.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct FlattenRule {
+    pub enabled: bool,
+    /// Past the daily limit, in points times contracts. Also the slack an
+    /// entry's stop may take beyond what is left of the limit.
+    #[schemars(with = "String")]
+    pub overshoot_points: Decimal,
 }
 
 /// No entries for a while after a run of losing closes.
@@ -130,6 +165,7 @@ pub struct LockRules {
     pub daily_loss: LossRule,
     pub pause: PauseRule,
     pub stop: StopRule,
+    pub auto_flatten: FlattenRule,
 }
 
 impl Default for SizeRule {
@@ -145,8 +181,19 @@ impl Default for LossRule {
     fn default() -> Self {
         Self {
             enabled: false,
-            limit_points: Decimal::from(1200),
+            limit_points: Decimal::from(1000),
             basis: LossBasis::Net,
+            contract_margin_points: Decimal::from(250),
+            final_contract_points: Decimal::from(100),
+        }
+    }
+}
+
+impl Default for FlattenRule {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            overshoot_points: Decimal::from(100),
         }
     }
 }
@@ -178,6 +225,10 @@ pub enum LockRule {
     DailyLoss,
     Pause,
     Stop,
+    /// An entry's stop would lose more than is left of the day's limit.
+    StopBudget,
+    /// The day passed its limit by the overshoot and was flattened.
+    AutoFlatten,
 }
 
 impl LockRule {
@@ -189,6 +240,8 @@ impl LockRule {
             Self::DailyLoss => "daily_loss",
             Self::Pause => "pause",
             Self::Stop => "stop",
+            Self::StopBudget => "stop_budget",
+            Self::AutoFlatten => "auto_flatten",
         }
     }
 
@@ -200,6 +253,8 @@ impl LockRule {
             Self::DailyLoss => "day loss limit",
             Self::Pause => "pause after losses",
             Self::Stop => "stop distance",
+            Self::StopBudget => "stop within the day's budget",
+            Self::AutoFlatten => "auto-flatten",
         }
     }
 }
@@ -215,6 +270,12 @@ pub struct LockRefusal {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
     Pass,
+    /// Refuse mode: the entry goes at `to`, the quantity the lock allows
+    /// (its reducing part kept whole), and `note` is said.
+    Trim {
+        to: Decimal,
+        note: LockRefusal,
+    },
     /// Warn mode: the order goes and this is said.
     Warn(LockRefusal),
     Refuse(LockRefusal),
@@ -223,6 +284,12 @@ pub enum Verdict {
 /// What an entry would do, as the lock measures it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
+    /// The order's own quantity.
+    pub quantity: Decimal,
+    /// The part of it that only reduces the open position; never trimmed.
+    pub reducing: Decimal,
+    /// The open position already on the order's side.
+    pub held: Decimal,
     /// The position the order leaves on its side once it fills.
     pub exposure: Decimal,
     /// Price points from the entry to its stop; `None` without a stop.
@@ -252,6 +319,13 @@ pub struct TradingLock {
     changed: bool,
     /// The rules wanted changed since the host last saved them.
     rules_changed: bool,
+    /// Each seat's route id and open points ([`LockSeat`]).
+    open: BTreeMap<u64, (&'static str, Decimal)>,
+    seats: u64,
+    /// Routes whose auto-flatten fired in this run, in refuse mode, with
+    /// when: what the accounts on them still have to flatten. Never saved,
+    /// so a restart sends nothing again.
+    due: BTreeMap<&'static str, i64>,
 }
 
 impl TradingLock {
@@ -264,6 +338,9 @@ impl TradingLock {
             now_ms: 0,
             changed: false,
             rules_changed: false,
+            open: BTreeMap::new(),
+            seats: 0,
+            due: BTreeMap::new(),
         }
     }
 
@@ -280,6 +357,7 @@ impl TradingLock {
             rules: self.wanted.clone(),
             routes: BTreeMap::new(),
         });
+        self.due.clear();
         self.changed = true;
     }
 
@@ -302,21 +380,59 @@ impl TradingLock {
             return Verdict::Pass;
         };
         let rules = &day.rules;
-        let ledger = day.routes.get(route.id());
-        let breach = ledger
-            .and_then(|ledger| ledger.day_breach(rules, self.now_ms))
-            .or_else(|| entry.and_then(|entry| entry_breach(rules, entry)));
-        match (breach, rules.mode) {
-            (None, _) => Verdict::Pass,
-            (Some(refusal), LockMode::Refuse) => Verdict::Refuse(refusal),
-            (Some(refusal), LockMode::Warn) => Verdict::Warn(refusal),
+        let empty = RouteDay::default();
+        let ledger = day.routes.get(route.id()).unwrap_or(&empty);
+        let open = self.open_points(route);
+        let standing = ledger
+            .day_breach(rules, self.now_ms)
+            .or_else(|| budget::standing(rules, ledger, open));
+        if let Some(refusal) = standing {
+            return said(rules.mode, refusal);
         }
+        entry.map_or(Verdict::Pass, |entry| {
+            budget::judge_entry(rules, ledger, open, entry)
+        })
+    }
+
+    /// The open points every seat on `route` last told, summed.
+    #[must_use]
+    pub fn open_points(&self, route: Route) -> Decimal {
+        (self.open.values())
+            .filter(|(id, _)| *id == route.id())
+            .map(|(_, points)| *points)
+            .sum()
+    }
+
+    /// Whether `route`'s day, open positions included, passed the daily
+    /// limit by the overshoot: the first time it does, the fired state is
+    /// kept with the day, the day locks, and in refuse mode the route is due
+    /// to flatten ([`Self::flatten_due`]). The sentence to say, then only.
+    pub fn check_flatten(&mut self, route: Route) -> Option<String> {
+        let open = self.open_points(route);
+        let now_ms = self.now_ms;
+        let day = self.day.as_mut()?;
+        let ledger = day.routes.entry(route.id().to_owned()).or_default();
+        let fired = budget::fire(&day.rules, ledger, open, now_ms)?;
+        if day.rules.mode == LockMode::Refuse {
+            self.due.insert(route.id(), now_ms);
+        }
+        self.changed = true;
+        Some(fired)
+    }
+
+    /// When `route`'s auto-flatten fired in this run, while it is due: the
+    /// mark an account keeps so it flattens once for it.
+    #[must_use]
+    pub fn flatten_due(&self, route: Route) -> Option<i64> {
+        self.due.get(route.id()).copied()
     }
 
     /// The day as a caller reads it.
     #[must_use]
     pub fn report(&self) -> LockReport {
-        report::of(&self.wanted, self.day.as_ref(), self.now_ms)
+        report::of(&self.wanted, self.day.as_ref(), self.now_ms, &|route| {
+            self.open_points(route)
+        })
     }
 
     /// Where `basis` would lock `route`'s day and bring it back to zero, on
@@ -359,19 +475,16 @@ impl TradingLock {
     }
 }
 
-/// The size or stop rule an entry breaks, in that order.
-fn entry_breach(rules: &LockRules, entry: &Entry) -> Option<LockRefusal> {
-    let size = &rules.max_size;
-    if size.enabled && entry.exposure > size.contracts {
-        return Some(LockRefusal {
-            rule: LockRule::MaxSize,
-            sentence: format!(
-                "this order leaves {} contracts open - over your limit of {}",
-                fmt(entry.exposure),
-                fmt(size.contracts),
-            ),
-        });
+/// A breach as the mode says it.
+fn said(mode: LockMode, refusal: LockRefusal) -> Verdict {
+    match mode {
+        LockMode::Refuse => Verdict::Refuse(refusal),
+        LockMode::Warn => Verdict::Warn(refusal),
     }
+}
+
+/// The stop rule an entry breaks: none, or one too far per contract.
+fn stop_breach(rules: &LockRules, entry: &Entry) -> Option<LockRefusal> {
     let stop = &rules.stop;
     if !stop.enabled {
         return None;
@@ -456,5 +569,69 @@ impl LockHandle {
     #[must_use]
     pub fn take_rules_changed(&self) -> Option<LockRules> {
         self.0.borrow_mut().take_rules_changed()
+    }
+
+    /// [`TradingLock::check_flatten`].
+    pub fn check_flatten(&self, route: Route) -> Option<String> {
+        self.0.borrow_mut().check_flatten(route)
+    }
+
+    /// [`TradingLock::flatten_due`].
+    #[must_use]
+    pub fn flatten_due(&self, route: Route) -> Option<i64> {
+        self.0.borrow().flatten_due(route)
+    }
+
+    /// Whether `other` is this same lock.
+    #[must_use]
+    pub fn same(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// A new seat for one account's open result.
+    #[must_use]
+    pub fn seat(&self) -> LockSeat {
+        let mut lock = self.0.borrow_mut();
+        lock.seats += 1;
+        LockSeat {
+            handle: self.clone(),
+            id: lock.seats,
+        }
+    }
+}
+
+/// One account's place at the lock: the open points it last told, counted
+/// in its route's day until it tells again or the seat is dropped.
+#[derive(Debug)]
+pub struct LockSeat {
+    handle: LockHandle,
+    id: u64,
+}
+
+impl LockSeat {
+    /// The lock this seat is at.
+    #[must_use]
+    pub fn handle(&self) -> &LockHandle {
+        &self.handle
+    }
+
+    /// This account's open points now on `route`; `None` while it holds
+    /// nothing it can price.
+    pub fn tell_open(&self, route: Route, points: Option<Decimal>) {
+        let mut lock = self.handle.0.borrow_mut();
+        match points {
+            Some(points) => lock.open.insert(self.id, (route.id(), points)),
+            None => lock.open.remove(&self.id),
+        };
+    }
+}
+
+impl Drop for LockSeat {
+    fn drop(&mut self) {
+        // Never panic in a drop: a lock borrowed elsewhere keeps the stale
+        // figure until its next tell, which is the safe side.
+        if let Ok(mut lock) = self.handle.0.try_borrow_mut() {
+            lock.open.remove(&self.id);
+        }
     }
 }

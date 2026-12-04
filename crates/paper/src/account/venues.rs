@@ -442,6 +442,7 @@ impl PaperAccount {
                 }
             }
         }
+        self.watch_lock();
         notices
     }
 

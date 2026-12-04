@@ -30,6 +30,8 @@ pub struct Script {
     pub trade_mode: Option<TradeMode>,
     /// A fill print delivered by the broker poll instead of the chart tape.
     pub poll_print: Option<Trade>,
+    /// Every flatten the account sent.
+    pub flattens: u32,
 }
 
 struct FakeBroker {
@@ -67,6 +69,7 @@ impl TradingVenue for FakeBroker {
         self.sim.close(amount)
     }
     fn flatten(&mut self) -> Vec<VenueEvent> {
+        self.script.borrow_mut().flattens += 1;
         self.sim.flatten()
     }
     fn on_trade(&mut self, trade: &Trade) -> Vec<VenueEvent> {

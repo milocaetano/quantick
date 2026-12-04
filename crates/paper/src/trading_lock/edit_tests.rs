@@ -20,7 +20,7 @@ fn each_preset_holds_its_numbers_and_keeps_the_mode() {
         ),
         (
             Decimal::TWO,
-            Decimal::from(1200),
+            Decimal::from(1000),
             LossBasis::Net,
             2,
             10,
@@ -28,9 +28,9 @@ fn each_preset_holds_its_numbers_and_keeps_the_mode() {
         ),
     );
     let cases: [(Preset, [bool; 4], i64, u32); 4] = [
-        (Preset::Off, [false; 4], 1200, 10),
-        (Preset::Light, [false, true, false, false], 1200, 10),
-        (Preset::Standard, [true; 4], 1200, 10),
+        (Preset::Off, [false; 4], 1000, 10),
+        (Preset::Light, [false, true, false, false], 1000, 10),
+        (Preset::Standard, [true; 4], 1000, 10),
         (Preset::Strict, [true; 4], 600, 30),
     ];
     for (preset, on, limit, minutes) in cases {
@@ -65,10 +65,7 @@ fn a_tightening_edit_waits_for_the_next_session_date() {
     let mut lock = lock_on(LockRules::default());
     let _ = lock.take_changed();
     lock.set_rules(profile()).expect("valid rules");
-    let three = Entry {
-        exposure: Decimal::from(3),
-        stop_points: None,
-    };
+    let three = flat_entry(3, Some(100));
     assert_eq!(seen(&lock.judge(Route::Sim, Some(&three))), Pass, "today");
     let report = lock.report();
     assert_eq!(report.rules, LockRules::default(), "today's rules stand");
@@ -78,7 +75,7 @@ fn a_tightening_edit_waits_for_the_next_session_date() {
     lock.tell(at(30), tomorrow());
     assert_eq!(
         seen(&lock.judge(Route::Sim, Some(&three))),
-        Refuse(MaxSize),
+        Trim(MaxSize),
         "the next session"
     );
 }
@@ -86,7 +83,7 @@ fn a_tightening_edit_waits_for_the_next_session_date() {
 #[test]
 fn a_loosening_edit_never_unlocks_today() {
     let mut lock = lock_on(loss_on(LossBasis::Net, 1200));
-    walk(&mut lock, &REAL_DAY[..5]);
+    lose_the_day(&mut lock);
     assert_eq!(seen(&lock.judge(Route::Sim, None)), Refuse(DailyLoss));
 
     lock.set_rules(Preset::Off.rules(LockMode::Refuse))
@@ -112,7 +109,27 @@ type Breaker = fn(&mut LockRules);
 
 #[test]
 fn a_number_the_rules_cannot_hold_is_refused_and_changes_nothing() {
-    let cases: [(&str, Breaker, &str); 5] = [
+    let cases: [(&str, Breaker, &str); 9] = [
+        (
+            "contract margin",
+            |rules| rules.daily_loss.contract_margin_points = Decimal::ZERO,
+            "the contract margin must be above 0 pts, not 0",
+        ),
+        (
+            "last contract margin",
+            |rules| rules.daily_loss.final_contract_points = Decimal::ZERO,
+            "the last contract margin must be above 0 pts, not 0",
+        ),
+        (
+            "last contract margin over a contract's",
+            |rules| rules.daily_loss.final_contract_points = Decimal::from(300),
+            "the last contract margin must be at most the contract margin of 250 pts, not 300",
+        ),
+        (
+            "overshoot",
+            |rules| rules.auto_flatten.overshoot_points = Decimal::NEGATIVE_ONE,
+            "the auto-flatten overshoot must be 0 pts or more, not -1",
+        ),
         (
             "size",
             |rules| rules.max_size.contracts = Decimal::ZERO,

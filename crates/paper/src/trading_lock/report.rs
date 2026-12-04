@@ -4,7 +4,9 @@ use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{LockDay, LockRule, LockRules, ROUTES, RouteDay, fmt};
+use crate::route::Route;
+
+use super::{Flattened, LockDay, LockRule, LockRules, ROUTES, RouteDay, budget, fmt};
 
 /// The rules in force, what they make of each route's day, and the rules
 /// the next session date starts with when the trader changed them.
@@ -30,14 +32,20 @@ pub struct RouteLockView {
     pub route: String,
     /// Today's result in points times contracts, as the journal counts it.
     pub result_points: String,
-    /// The loss the daily limit counts, by its basis.
+    /// The open positions' result on the route now, as their accounts told
+    /// it; `0` while flat.
+    pub open_points: String,
+    /// The loss the daily limit counts, by its basis, open positions
+    /// included.
     pub loss_points: String,
-    /// What is left before the daily limit; `None` while that rule is off.
+    /// What is left before the daily limit, open positions included; `None`
+    /// while that rule is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub budget_left_points: Option<String>,
     /// The cap on the position an entry may leave (open, working and in
-    /// flight included): `0` while entries stop, `None` while no size rule
-    /// stands and nothing stops them.
+    /// flight included), by the max size and what is left of the day's
+    /// limit: `0` while entries stop, `None` while no size rule stands and
+    /// nothing stops them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size_allowed_now: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -53,6 +61,13 @@ pub struct RouteLockView {
     pub why: Option<String>,
     /// Losing closes in a row, as the pause rule counts them.
     pub losing_streak: u32,
+    /// The day's loss, open positions included, at which the auto-flatten
+    /// fires; `None` while it cannot fire.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_flatten_at_points: Option<String>,
+    /// The auto-flatten, once it fired this session date.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_flattened: Option<Flattened>,
 }
 
 impl LockReport {
@@ -64,7 +79,12 @@ impl LockReport {
     }
 }
 
-pub(super) fn of(wanted: &LockRules, day: Option<&LockDay>, now_ms: i64) -> LockReport {
+pub(super) fn of(
+    wanted: &LockRules,
+    day: Option<&LockDay>,
+    now_ms: i64,
+    open: &dyn Fn(Route) -> Decimal,
+) -> LockReport {
     let rules = day.map_or(wanted, |day| &day.rules);
     let empty = RouteDay::default();
     let routes = ROUTES
@@ -73,7 +93,7 @@ pub(super) fn of(wanted: &LockRules, day: Option<&LockDay>, now_ms: i64) -> Lock
             let ledger = day
                 .and_then(|day| day.routes.get(route.id()))
                 .unwrap_or(&empty);
-            route_view(route.id(), rules, ledger, now_ms)
+            route_view(route.id(), rules, ledger, now_ms, open(*route))
         })
         .collect();
     LockReport {
@@ -84,27 +104,39 @@ pub(super) fn of(wanted: &LockRules, day: Option<&LockDay>, now_ms: i64) -> Lock
     }
 }
 
-fn route_view(route: &str, rules: &LockRules, ledger: &RouteDay, now_ms: i64) -> RouteLockView {
+fn route_view(
+    route: &str,
+    rules: &LockRules,
+    ledger: &RouteDay,
+    now_ms: i64,
+    open: Decimal,
+) -> RouteLockView {
     let loss = &rules.daily_loss;
-    let counted = ledger.loss_points(loss.basis);
-    let breach = ledger.day_breach(rules, now_ms);
+    let counted = ledger.loss_with_open(loss.basis, open);
+    let left = budget::remaining(rules, ledger, open);
+    let breach =
+        (ledger.day_breach(rules, now_ms)).or_else(|| budget::standing(rules, ledger, open));
     let why = breach.as_ref().map(|breach| breach.sentence.clone());
     let size_allowed_now = if why.is_some() {
         Some(fmt(Decimal::ZERO))
     } else {
-        (rules.max_size.enabled).then(|| fmt(rules.max_size.contracts))
+        budget::allowed_size(rules, left).map(fmt)
     };
+    let flattens = loss.enabled && rules.auto_flatten.enabled && ledger.flattened.is_none();
     RouteLockView {
         route: route.to_owned(),
         result_points: fmt(ledger.net_points),
+        open_points: fmt(open),
         loss_points: fmt(counted),
-        budget_left_points: (loss.enabled)
-            .then(|| fmt((loss.limit_points - counted).max(Decimal::ZERO))),
+        budget_left_points: left.map(|left| fmt(left.max(Decimal::ZERO))),
         size_allowed_now,
         pause_left_ms: ledger.pause_left_ms(now_ms),
         locked: why.is_some(),
         rule: breach.map(|breach| breach.rule),
         why,
         losing_streak: ledger.losing_streak,
+        auto_flatten_at_points: flattens
+            .then(|| fmt(loss.limit_points + rules.auto_flatten.overshoot_points)),
+        auto_flattened: ledger.flattened.clone(),
     }
 }
