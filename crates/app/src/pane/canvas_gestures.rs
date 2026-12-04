@@ -255,10 +255,7 @@ pub(super) fn navigate(pane: &mut ChartPane, intent: quantick_chart_interaction:
                 }
             }
             Effect::IndicatorSizing { slot, sizing } => {
-                if let Some(view) = pane
-                    .indicators
-                    .view_mut(crate::indicator_worker::SlotId(slot))
-                {
+                if let Some(view) = pane.indicators.view_mut(SlotId(slot)) {
                     view.sizing = sizing.into();
                 }
             }

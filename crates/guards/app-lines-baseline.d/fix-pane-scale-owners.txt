@@ -1,4 +1,4 @@
 # Scale actions and pane sizing execute in their chart owners (PriceView::apply_scale,
 # From<Sizing> for PaneSizing); this branch's measured app fall against its merge base.
-crates/app -32
-!budget -32
+crates/app -35
+!budget -35
