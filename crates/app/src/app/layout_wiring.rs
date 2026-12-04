@@ -303,12 +303,6 @@ impl LayoutAdapter<'_> {
     // Which pane shows which layout
     // ------------------------------------------------------------------
 
-    /// The entry an edit on this pane writes to: its own copy, once it has one.
-    fn pane_own_layout(&self, tab: u64, side: PaneSide) -> LayoutId {
-        self.store
-            .session()
-            .resolve_layout(self.pane_at(tab, side).and_then(ChartPane::layout_id))
-    }
 
     /// Every seeded pane on its workspace's copy of its strip layout; see
     /// [`quantick_workspace::session::LayoutSession::own_copies`].
@@ -542,11 +536,6 @@ impl LayoutAdapter<'_> {
             .and_then(|candidate| candidate.pane_at(side.index()))
     }
 
-    /// The layout's slots on one pane, in layout order: every slot the
-    /// bookkeeping knows for the pane, minus the operator's overlays.
-    fn layout_slots_at(&self, tab: u64, side: PaneSide) -> Vec<SlotId> {
-        self.indicators.registry.layout_slots_at(tab, side)
-    }
 
     /// Panes that appeared since last frame — a tab opened, a split built —
     /// take a layout: the one a restored workspace named for them, else the
