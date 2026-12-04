@@ -109,19 +109,20 @@ macro_rules! layout_adapter {
             $surfaces.indicator_settings
         )
     };
-    ($runtime:expr, $drawing_chrome:expr, $toast:expr, $dialogs:expr, $settings:expr) => {
+    ($runtime:expr, $drawing_chrome:expr, $toast:expr, $dialogs:expr, $settings:expr) => {{
+        let files: &mut quantick_stores::workspace_files::WorkspaceFiles = &mut $runtime.workspace;
         $crate::app::layout_wiring::LayoutAdapter {
             active: $runtime.tabs.active_index(),
             tabs: &mut $runtime.tabs,
             indicators: &mut $runtime.indicators,
-            store: &mut $runtime.workspace.layouts,
-            book: &$runtime.workspace.book,
+            store: &mut files.layouts,
+            book: &files.book,
             drawing_chrome: &mut $drawing_chrome,
             toast: &mut $toast,
             dialogs: &mut $dialogs,
             indicator_settings: &mut $settings,
         }
-    };
+    }};
 }
 
 pub(crate) mod alerts_runtime;

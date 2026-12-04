@@ -1,55 +1,42 @@
 //! Resolved cockpit paths and desktop storage ports.
 //!
-//! LayoutSession, LayoutCommitPolicy and WorkspaceCommitSession own the
-//! documents, membership and persistence decisions below the app. This shell
-//! holds their handles alongside resolved paths, layer state and pending OS
-//! dialogs. It neither serializes documents nor resolves environment overrides.
-//! The recent-on-disk menu projection stays here because filesystem existence
-//! is a shell observation, refreshed only on adoption or a recent-file visit.
+//! [`WorkspaceFiles`] holds the store handles below the app; this shell adds
+//! the pending OS dialogs and the clock the drawings binding reads. It neither
+//! serializes documents nor resolves environment overrides.
 
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
-
-use quantick_workspace::workspace_commit::WorkspaceCommitSession;
 
 pub(crate) use quantick_workspace::layout_store::LayoutStore;
 
 pub(crate) use quantick_stores::paths::ResolvedStorePaths;
-
-use quantick_layers::SavedLayers;
+use quantick_stores::workspace_files::WorkspaceFiles;
 
 /// The app's one handle on where the workspace lives and whether it is saved.
 ///
-/// One field on `QuantickApp` where there were twenty-one.
-///
-/// Four named parts stay separate inside because they answer different
-/// questions and have different lifetimes — a path is fixed for the run, the
-/// layout rule changes every edit, the layer baseline changes per tab, the
-/// session state changes per menu action — and folding them into one flat bag
-/// would lose exactly the structure that makes the layout rule guardable.
-///
-/// Three fields sit beside those parts rather than inside one, because they
-/// belong to no store in particular: the two in-flight OS file dialogs, which
-/// are answers on their way back from outside the process, and the trades
-/// folder, which is a machine fact this window hands to every tab it opens.
+/// Two fields sit beside the stores rather than inside them, because they
+/// belong to no store in particular: the in-flight OS file dialogs are answers
+/// on their way back from outside the process.
 pub(crate) struct WorkspaceStore {
-    paths: ResolvedStorePaths,
-    pub(crate) layouts: LayoutStore,
-    /// The workspace book, beside the layouts file.
-    pub(crate) book: quantick_stores::workspaces::WorkspaceBookStore,
-    layers: SavedLayers,
-    session: WorkspaceCommitSession,
-    recent_on_disk: Vec<PathBuf>,
+    files: WorkspaceFiles,
     /// The native file dialog, while one is open, and what it is for. One at a
     /// time, and off the UI thread — the OS dialog never blocks a frame.
     picker: crate::workspace_picker::WorkspacePicker,
-    /// Where trades save this run — resolved once at boot (environment > the
-    /// user's stored pick > config) and updated by the panel's folder picker;
-    /// new tabs journal here too.
-    trades_dir: PathBuf,
     /// The in-flight trades-folder dialog, if any. One at a time.
     trades_dir_picker: quantick_platform::dialog::DialogSlot,
-    /// Every asset's bubble settings, which every tab binds to.
-    bubble_assets: quantick_stores::bubble_asset_store::SharedAssetBubbles,
+}
+
+impl Deref for WorkspaceStore {
+    type Target = WorkspaceFiles;
+    fn deref(&self) -> &WorkspaceFiles {
+        &self.files
+    }
+}
+
+impl DerefMut for WorkspaceStore {
+    fn deref_mut(&mut self) -> &mut WorkspaceFiles {
+        &mut self.files
+    }
 }
 
 #[cfg(test)]
@@ -88,106 +75,10 @@ impl WorkspaceStore {
         let book = open_book(layouts.path());
         book.bind_drawings(&mut layouts, std::time::Instant::now());
         Self {
-            book,
-            layouts,
-            layers: SavedLayers::default(),
-            session: WorkspaceCommitSession::default(),
-            recent_on_disk: Vec::new(),
+            files: WorkspaceFiles::new(paths, layouts, book, trades_dir),
             picker: Default::default(),
-            trades_dir,
             trades_dir_picker: Default::default(),
-            bubble_assets: quantick_stores::bubble_asset_store::AssetBubblesStore::load(
-                paths.bubble_assets.clone(),
-            )
-            .shared(),
-            paths,
         }
-    }
-
-    /// Every asset's bubble settings, which every tab binds to.
-    pub(crate) fn bubble_assets(&self) -> &quantick_stores::bubble_asset_store::SharedAssetBubbles {
-        &self.bubble_assets
-    }
-
-    /// Where the picker's added instruments persist.
-    pub(crate) fn symbols_path(&self) -> &Path {
-        &self.paths.symbols
-    }
-
-    /// Where layer visibility persists.
-    pub(crate) fn chart_layers_path(&self) -> &Path {
-        &self.paths.chart_layers
-    }
-
-    /// Where the footprint's live edits persist.
-    pub(crate) fn footprint_settings_path(&self) -> &Path {
-        &self.paths.footprint_settings
-    }
-
-    /// Where the settings dialog's named input setups persist.
-    pub(crate) fn indicator_presets_path(&self) -> &Path {
-        &self.paths.indicator_presets
-    }
-
-    /// Where the workspace persists.
-    pub(crate) fn ui_state_path(&self) -> &Path {
-        &self.paths.ui_state
-    }
-
-    /// The layout book and the rule that guards it.
-    pub(crate) fn layouts(&self) -> &LayoutStore {
-        &self.layouts
-    }
-
-    /// The same, for the edits and the debounced save.
-    pub(crate) fn layouts_mut(&mut self) -> &mut LayoutStore {
-        &mut self.layouts
-    }
-
-    /// The same, for the per-frame compare that writes a switch down.
-    pub(crate) fn layers_mut(&mut self) -> &mut SavedLayers {
-        &mut self.layers
-    }
-
-    pub(crate) fn canvas_settings(
-        &mut self,
-    ) -> (
-        &mut quantick_stores::market_settings::MarketSettingsStore,
-        &mut quantick_layers::LayerActions,
-    ) {
-        (self.layouts.market_mut(), &mut self.layers.actions)
-    }
-
-    /// What the Workspace menu knows without asking the filesystem.
-    pub(crate) fn session(&self) -> &WorkspaceCommitSession {
-        &self.session
-    }
-
-    /// The same, for the menu actions that change it.
-    pub(crate) fn session_mut(&mut self) -> &mut WorkspaceCommitSession {
-        &mut self.session
-    }
-
-    pub(crate) fn recent_on_disk(&self) -> &[PathBuf] {
-        &self.recent_on_disk
-    }
-    pub(crate) fn set_recent_on_disk(&mut self, existing: Vec<PathBuf>) {
-        self.recent_on_disk = existing;
-    }
-    pub(crate) fn commit_parts(
-        &mut self,
-    ) -> (
-        &mut WorkspaceCommitSession,
-        &Path,
-        &quantick_stores::workspaces::WorkspaceBook,
-        &mut LayoutStore,
-    ) {
-        (
-            &mut self.session,
-            &self.paths.ui_state,
-            self.book.book(),
-            &mut self.layouts,
-        )
     }
 
     #[cfg(test)]
@@ -199,78 +90,16 @@ impl WorkspaceStore {
         &mut self.picker
     }
 
-    /// Where trades save this run.
-    pub(crate) fn trades_dir(&self) -> &Path {
-        &self.trades_dir
-    }
-
-    /// The panel's folder picker chose a new one.
-    pub(crate) fn set_trades_dir(&mut self, dir: PathBuf) {
-        self.trades_dir = dir;
-    }
-
     /// The trades-folder dialog's slot. One at a time.
     pub(crate) fn trades_dir_picker(&mut self) -> &mut quantick_platform::dialog::DialogSlot {
         &mut self.trades_dir_picker
     }
-}
 
-#[cfg(test)]
-impl WorkspaceStore {
-    /// What the chart-layer file already says.
-    pub(crate) fn layers(&self) -> &SavedLayers {
-        &self.layers
-    }
-
-    /// Point a store at a scratch file for the length of one test.
-    ///
-    /// Test-only, and deliberately so: in a running app a store's path is
-    /// resolved once at construction and never moves, which is what makes
-    /// "where does this write?" answerable from the launch alone. A test needs
-    /// the opposite — it builds an app, then redirects one store at the
-    /// temporary file it is about to inspect — and that is the only reason a
-    /// setter exists at all. It compiles out of the shipped binary.
-    pub(crate) fn set_ui_state_path(&mut self, path: PathBuf) {
-        self.paths.ui_state = path;
-    }
-
-    /// See [`Self::set_ui_state_path`].
-    pub(crate) fn set_symbols_path(&mut self, path: PathBuf) {
-        self.paths.symbols = path;
-    }
-
-    /// See [`Self::set_ui_state_path`].
-    pub(crate) fn set_chart_layers_path(&mut self, path: PathBuf) {
-        self.paths.chart_layers = path;
-    }
-
-    /// See [`Self::set_ui_state_path`].
+    /// Point the layouts and the book beside them at a scratch file; see
+    /// [`WorkspaceFiles::set_ui_state_path`].
+    #[cfg(test)]
     pub(crate) fn set_layouts_path(&mut self, path: PathBuf) {
         self.book.move_beside(&path);
         self.layouts.set_path(path);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_tab_switch_rebaselines_the_layers_rather_than_recording_a_switch() {
-        let mut layers = SavedLayers::new(1, 0b101);
-        layers.rebaseline(2, 0b010);
-        assert_eq!(layers.tab(), 2);
-        assert_eq!(
-            layers.mask(),
-            0b010,
-            "the other tab's opinion becomes the baseline, not an edit to write"
-        );
-        layers.record(0b011);
-        assert_eq!(layers.mask(), 0b011);
-        assert_eq!(
-            layers.tab(),
-            2,
-            "recording a mask does not change whose it is"
-        );
     }
 }
