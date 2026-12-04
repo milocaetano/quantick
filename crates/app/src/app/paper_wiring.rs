@@ -70,7 +70,10 @@ impl PaperSettingsAdapter<'_> {
     }
 
     fn set_trades_dir(&mut self, dir: PathBuf) {
-        quantick_session::paper::record_trades_dir(&crate::paper_state::default_path(), &dir);
+        quantick_session::paper::record_trades_dir(
+            &crate::store_home::path(quantick_paper::state::STATE_FILE),
+            &dir,
+        );
         self.workspace.set_trades_dir(dir);
         for tab in self.tabs.iter_mut() {
             tab.paper
@@ -90,7 +93,10 @@ impl PaperSettingsAdapter<'_> {
     /// Tell every tab `shared` and record it in the sidecar.
     pub(crate) fn share(&mut self, shared: &SharedSettings) {
         let tabs = self.tabs.iter_mut().map(|tab| &mut *tab.paper);
-        shared.fan_out(tabs, &crate::paper_state::default_path());
+        shared.fan_out(
+            tabs,
+            &crate::store_home::path(quantick_paper::state::STATE_FILE),
+        );
     }
 }
 

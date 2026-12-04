@@ -1,6 +1,6 @@
 use super::*;
 
-use crate::indicators::state_file::SavedKind;
+use quantick_stores::indicator_state::SavedKind;
 use quantick_workspace::layout_commit::LayoutSave;
 
 fn assert_one_indicator_save(app: &mut QuantickApp) {

@@ -201,7 +201,7 @@ fn a_region_the_tape_walked_past_says_so_on_the_badge_and_keeps_listening() {
     }
     let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
     form.window = 3;
     form.min_range = "0".to_owned();
     form.alarm = true;

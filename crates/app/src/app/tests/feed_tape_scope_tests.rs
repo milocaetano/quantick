@@ -58,7 +58,7 @@ fn a_crypto_tab_reopens_on_its_filed_custom_look() {
         let before = customize_crypto(&mut app);
         app.layers().maintain(&egui::Context::default());
         // What a restart runs for the tab it opens: the store read back.
-        let path = crate::bubble_presets::assets_path();
+        let path = crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE);
         let reread = quantick_stores::bubble_asset_store::AssetBubblesStore::load(path).shared();
         with_config(&mut app, |tab, config| {
             tab.bind_asset_bubbles(config, &reread)

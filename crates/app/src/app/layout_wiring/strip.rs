@@ -65,11 +65,11 @@ impl LayoutAdapter<'_> {
                 pane.layout.view = quantick_workspace::session::LayoutView::default();
             }
         }
-        let legacy = crate::indicators::state_file::default_path();
+        let legacy = crate::store_home::path(quantick_stores::indicator_state::STATE_FILE);
         let migrate_imported_indicators =
             imported.contains(&"indicators") && !imported.contains(&"layouts");
         let (mut book, blocked) = if migrate_imported_indicators {
-            let set = crate::indicators::state_file::load(&legacy);
+            let set = quantick_stores::indicator_state::load(&legacy);
             tracing::info!(
                 target: "quantick::app",
                 schema_version = 1_u8,

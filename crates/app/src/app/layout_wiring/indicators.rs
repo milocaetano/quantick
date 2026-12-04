@@ -8,10 +8,10 @@ use super::TabSlot;
 use crate::indicator_style::StyleOverride;
 use crate::indicator_worker::{IndicatorCommand, IndicatorSource, SlotId};
 use crate::indicators::IndicatorView;
-use crate::indicators::state_file::{SavedIndicator, SavedInput, SavedKind, SavedPlotStyle};
-use crate::indicators::state_file::{SavedInputExt, SavedPlotStyleExt};
 use crate::layouts::LayoutId;
 use crate::pane::PaneSide;
+use quantick_stores::indicator_state::{SavedIndicator, SavedInput, SavedKind, SavedPlotStyle};
+use quantick_stores::indicator_state::{SavedInputExt, SavedPlotStyleExt};
 use quantick_stores::script_library::LoadedScript;
 use quantick_workspace::indicator_mirror::{self as mirror, LayoutEdit, MirrorAction, SavedInputs};
 

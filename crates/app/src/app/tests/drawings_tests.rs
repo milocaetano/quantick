@@ -1065,7 +1065,7 @@ fn rearm_after_a_series_reset_rewarms_the_ruler_from_the_chart() {
     }
     let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     form.window = 3;
     form.min_range = "0".to_owned();
     app.runtime
@@ -1154,7 +1154,7 @@ fn extend_right_keeps_the_region_active_past_the_drawn_end() {
     }
     let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     form.window = 3;
     form.min_range = "0".to_owned();
     app.runtime
@@ -1879,7 +1879,8 @@ fn a_click_on_the_flow_pane_opens_with_the_dark_ground_s_default() {
     let (mut app, _commands) = app_with_history(200);
     let ctx = egui::Context::default();
     let presets = crate::scratch::ScratchFile::new("ground-default", "presets.toml");
-    app.drawings.presets = drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
+    app.drawings.presets =
+        quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
     app.runtime
         .appearance
         .apply_candidate(quantick_appearance::LIGHT, false)
@@ -1912,7 +1913,8 @@ fn a_theme_switch_reaches_the_marks_through_the_painted_canvas() {
     let (mut app, _commands) = app_with_history(200);
     let ctx = egui::Context::default();
     let presets = crate::scratch::ScratchFile::new("ground-follow", "presets.toml");
-    app.drawings.presets = drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
+    app.drawings.presets =
+        quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
     app.runtime
         .appearance
         .apply_candidate(quantick_appearance::LIGHT, false)
@@ -1951,7 +1953,8 @@ fn a_saved_default_style_reaches_the_next_drawing_and_only_that() {
     let (mut app, _commands) = app_with_history(200);
     let ctx = egui::Context::default();
     let presets = crate::scratch::ScratchFile::new("default-style", "presets.toml");
-    app.drawings.presets = drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
+    app.drawings.presets =
+        quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
     run_frame(&mut app, &ctx);
 
     arm_drawing_from_toolbox(&mut app, &ctx, "horizontal-line");
@@ -3535,7 +3538,8 @@ fn a_recoloured_stroke_sets_the_next_pencil_stroke() {
     let (mut app, _commands) = app_with_history(200);
     let ctx = egui::Context::default();
     let presets = crate::scratch::ScratchFile::new("pencil-last-style", "presets.toml");
-    app.drawings.presets = drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
+    app.drawings.presets =
+        quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
     run_frame(&mut app, &ctx);
     arm_drawing_from_toolbox(&mut app, &ctx, "brush");
     drag_chart(
@@ -3597,7 +3601,7 @@ fn a_recoloured_stroke_sets_the_next_pencil_stroke() {
         "the next stroke opens with the last look"
     );
     // Remembered on disk too, so a restart keeps it.
-    let reloaded = drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
+    let reloaded = quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
     assert_eq!(
         drawings::PresetHost::default_style(&reloaded, "brush", Ground::Dark),
         Some(recoloured)
@@ -4544,7 +4548,7 @@ points = [{ time_ms = 1000, price = 200.0, bar = 3.0 }]
     app.active_tab_mut().apply_spec_changes();
     run_frame(&mut app, &ctx);
     let dir = crate::scratch::ScratchDir::new("twin-claim");
-    let path = dir.join(crate::layouts::LAYOUTS_FILE);
+    let path = dir.join(quantick_stores::layouts::LAYOUTS_FILE);
     app.runtime.workspace.set_layouts_path(path.clone());
     std::fs::write(&path, OLD_LAYOUTS).unwrap();
 
@@ -4584,7 +4588,7 @@ fn a_context_chart_with_a_strategy_armed_keeps_its_drawings_through_a_recut() {
     pane.drawings.place(rectangle, ChartPoint::at(30.0, 110.0));
     let drawing = pane.drawings.items()[0].id;
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     form.window = 3;
     form.min_range = "0".to_owned();
     app.runtime
@@ -4628,7 +4632,7 @@ fn armed_rectangle(app: &mut QuantickApp, side: PaneSide) -> drawings::DrawingId
     pane.drawings.place(rectangle, ChartPoint::at(30.0, 110.0));
     let drawing = pane.drawings.items().last().unwrap().id;
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     form.window = 3;
     form.min_range = "0".to_owned();
     app.runtime
@@ -4758,7 +4762,7 @@ points = [{ time_ms = 1000, price = 100.0, bar = 3.0 }]
     let ctx = egui::Context::default();
     let (mut app, _commands) = split_app(&ctx, 200);
     let dir = crate::scratch::ScratchDir::new("old-export");
-    let path = dir.join(crate::layouts::LAYOUTS_FILE);
+    let path = dir.join(quantick_stores::layouts::LAYOUTS_FILE);
     app.runtime.workspace.set_layouts_path(path.clone());
     std::fs::write(&path, OLD_LAYOUTS).unwrap();
 

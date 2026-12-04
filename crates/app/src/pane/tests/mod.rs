@@ -814,7 +814,7 @@ fn drive_navigation_asking(
     events: Vec<egui::Event>,
 ) -> (Option<SlotId>, quantick_layers::LayerActions) {
     let mut toolrail = crate::toolrail::ToolRail::new_rail();
-    let presets = drawings::presets::PresetStore::load_from(
+    let presets = quantick_drawings::presets::PresetStore::load_from(
         crate::scratch::thread_dir("pane-presets").join("no-such.toml"),
     );
     let mut begin_text_edit = false;
@@ -888,7 +888,7 @@ fn with_chrome_over<R>(
 ) -> R {
     let mut toolrail = crate::toolrail::ToolRail::new_rail();
     toolrail.arm(tool);
-    let presets = drawings::presets::PresetStore::load_from(
+    let presets = quantick_drawings::presets::PresetStore::load_from(
         crate::scratch::thread_dir("pane-presets").join("no-such.toml"),
     );
     let mut begin_text_edit = false;
@@ -1980,7 +1980,7 @@ fn a_paused_regions_badge_says_the_specific_thing_and_not_the_general_one() {
     let instance = crate::strategy_anchors::AnchoredInstance {
         drawing: id,
         preset: "BF".to_owned(),
-        spec: crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Sell),
+        spec: quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell),
         armed: quantick_strategy::ArmedStrategy::new(
             quantick_strategy::StrategyParams {
                 side: quantick_engine::Side::Sell,
@@ -2062,7 +2062,7 @@ fn the_badge_names_the_rulers_own_refusal_and_not_only_an_older_bars() {
     let mut instance = crate::strategy_anchors::AnchoredInstance {
         drawing: id,
         preset: "SellGainAlarm".to_owned(),
-        spec: crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Sell),
+        spec: quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell),
         armed: quantick_strategy::ArmedStrategy::new(
             quantick_strategy::StrategyParams {
                 side: quantick_engine::Side::Sell,
@@ -2159,7 +2159,7 @@ fn g6_badge_pane() -> (ChartPane, crate::strategy_anchors::StrategyAnchors) {
     let instance = crate::strategy_anchors::AnchoredInstance {
         drawing: id,
         preset: "G6-anchored".to_owned(),
-        spec: crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Sell),
+        spec: quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell),
         armed: quantick_strategy::ArmedStrategy::new(
             quantick_strategy::StrategyParams {
                 side: quantick_engine::Side::Sell,

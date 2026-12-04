@@ -205,7 +205,7 @@ impl<'a> DrawingAccess<'a> {
         &mut self,
         side: PaneSide,
         copy: drawings::DrawingId,
-        spec: &crate::strategy_presets::StoredPreset,
+        spec: &quantick_strategy::presets::StoredPreset,
         label: String,
         alerts: &mut dyn crate::audio::AlertSink,
     ) -> Result<(), String> {
@@ -307,7 +307,7 @@ impl DrawingAccess<'_> {
     pub(super) fn watching_strategies(
         &self,
         source: drawings::DrawingId,
-    ) -> Vec<(crate::strategy_presets::StoredPreset, String)> {
+    ) -> Vec<(quantick_strategy::presets::StoredPreset, String)> {
         let tab = &self.tabs[self.tabs.active_index()];
         (tab.market.strategies).watching_on(tab.drawing_pane().id, source)
     }

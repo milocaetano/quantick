@@ -16,7 +16,6 @@ use crate::indicator_panel;
 use crate::indicator_worker::{IndicatorCommand, IndicatorWorker, SlotId};
 use crate::indicators::IndicatorView;
 use crate::indicators::library::ScriptLibrary;
-use crate::indicators::preset_file;
 use crate::pane::ChartPane;
 use crate::pane::PaneSide;
 use crate::surfaces::indicator_settings::IndicatorSettingsSurface;
@@ -40,7 +39,7 @@ pub(super) struct IndicatorState {
     pub(super) last_script_poll: Instant,
     // Named input setups per indicator kind, offered by the settings
     // dialog's preset picker.
-    pub(super) indicator_presets: preset_file::PresetStore,
+    pub(super) indicator_presets: quantick_stores::indicator_presets::PresetStore,
 }
 
 impl IndicatorState {
@@ -53,7 +52,7 @@ impl IndicatorState {
             registry: IndicatorRegistry::new(workspace),
             script_library: crate::indicators::library::scan(),
             last_script_poll: Instant::now(),
-            indicator_presets: preset_file::PresetStore::load(presets_path),
+            indicator_presets: quantick_stores::indicator_presets::PresetStore::load(presets_path),
         }
     }
 }

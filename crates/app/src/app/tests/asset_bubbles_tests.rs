@@ -160,7 +160,7 @@ fn wheeling_the_tape_window_is_navigation_not_a_setting() {
     maintain(&mut app);
     assert_eq!(source(&app), AssetSource::Declared);
     assert!(
-        !crate::bubble_presets::assets_path().exists(),
+        !crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE).exists(),
         "navigation writes nothing"
     );
 
@@ -171,7 +171,7 @@ fn wheeling_the_tape_window_is_navigation_not_a_setting() {
     tape.set_live_lane_window(wheeled);
     maintain(&mut app);
     assert_eq!(source(&app), AssetSource::Stored);
-    assert!(crate::bubble_presets::assets_path().is_file());
+    assert!(crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE).is_file());
     let tape = app.active_tab().tape();
     assert_eq!(tape.asset().expect("bound").unsaved(), None);
 }
@@ -197,7 +197,7 @@ fn the_launch_window_hook_holds_through_a_switch_and_files_nothing() {
     maintain(&mut app);
     assert_eq!(source(&app), AssetSource::Declared);
     assert!(
-        !crate::bubble_presets::assets_path().exists(),
+        !crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE).exists(),
         "a launch hook writes nothing"
     );
 }
@@ -228,9 +228,11 @@ fn the_bubbles_autostart_hook_holds_through_a_switch_and_files_nothing() {
     assert!(store.borrow_mut().record("WIN*", &off, &declared));
     maintain(&mut app);
     let stored = || {
-        AssetBubblesStore::load(crate::bubble_presets::assets_path())
-            .get("WIN*")
-            .cloned()
+        AssetBubblesStore::load(crate::store_home::path(
+            quantick_stores::bubble_assets::ASSETS_FILE,
+        ))
+        .get("WIN*")
+        .cloned()
     };
 
     select_market(&mut app, "binance", "WINV26");
@@ -281,7 +283,7 @@ fn an_export_files_pending_edits_and_says_when_the_disk_refused_them() {
     );
     assert_eq!(source(&app), AssetSource::Stored);
 
-    let path = crate::bubble_presets::assets_path();
+    let path = crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE);
     let blocked = path.with_extension("toml.tmp");
     std::fs::create_dir_all(&blocked).expect("a folder where the write goes");
     assert!(

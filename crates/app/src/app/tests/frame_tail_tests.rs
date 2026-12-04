@@ -117,7 +117,7 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
             .place(rectangle, drawings::ChartPoint::at(60.0, 120.0));
         drawing = pane.drawings.items().last().unwrap().id;
     }
-    let form = crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
+    let form = quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     app.runtime
         .tabs
         .runtime_mut(app.runtime.tabs.active_index())

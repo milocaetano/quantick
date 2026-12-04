@@ -96,7 +96,9 @@ fn values(app: &QuantickApp) -> Vec<Vec<f64>> {
         .columns
         .clone()
 }
-fn saved_flow_indicators(app: &QuantickApp) -> Vec<crate::indicators::state_file::SavedIndicator> {
+fn saved_flow_indicators(
+    app: &QuantickApp,
+) -> Vec<quantick_stores::indicator_state::SavedIndicator> {
     let layout = app
         .runtime
         .layout_state()
@@ -111,7 +113,7 @@ fn saved_flow_indicators(app: &QuantickApp) -> Vec<crate::indicators::state_file
 }
 fn reopen_serialized_indicators(
     directory: &std::path::Path,
-    saved: &[crate::indicators::state_file::SavedIndicator],
+    saved: &[quantick_stores::indicator_state::SavedIndicator],
 ) -> QuantickApp {
     let encoded = toml::to_string(&saved[0]).unwrap();
     let restored = vec![toml::from_str(&encoded).unwrap()];

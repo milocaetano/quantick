@@ -1,9 +1,9 @@
 //! Workspace bundle file actions: ordered runtime effects.
 //! The headless bundle transaction owns capture/install policy; this owner
 //! executes effects over explicit app ports.
-use crate::indicators::preset_file;
+use crate::ui_state;
 use crate::ui_state::WorkspaceExt;
-use crate::{drawings, symbols_file, ui_state};
+use quantick_stores::symbols_file;
 
 pub(super) fn report_picker_lost(toast: &mut crate::surfaces::ToastSurface) {
     tracing::warn!(target: "quantick::app", schema_version = 1_u8,
@@ -21,8 +21,8 @@ pub(crate) struct WorkspaceBundleAdapter<'a> {
         &'a mut crate::surfaces::indicator_settings::IndicatorSettingsSurface,
     pub(super) replay_view: &'a crate::surfaces::replay_browser::ReplayBrowser,
     pub(super) dialogs: &'a mut crate::surfaces::layout_dialogs::LayoutDialogsSurface,
-    pub(super) added_symbols: &'a mut crate::symbols_file::AddedSymbols,
-    pub(super) drawing_presets: &'a mut crate::drawings::presets::PresetStore,
+    pub(super) added_symbols: &'a mut quantick_stores::symbols_file::AddedSymbols,
+    pub(super) drawing_presets: &'a mut quantick_drawings::presets::PresetStore,
     pub(super) footprint_config: &'a mut crate::footprint_config::FootprintConfig,
     pub(super) chart_settings: &'a mut crate::surfaces::ChartSettingsSurface,
 }
@@ -219,13 +219,16 @@ impl WorkspaceBundleAdapter<'_> {
     fn reload_cockpit_stores(&mut self, imported: &[&str]) {
         let _ = self.alerts.reload(crate::metrics::wall_clock_ms());
         *self.added_symbols = symbols_file::load(self.arrangement.workspace.symbols_path());
-        *self.drawing_presets =
-            drawings::presets::PresetStore::load_from(drawings::presets::default_path());
+        *self.drawing_presets = quantick_drawings::presets::PresetStore::load_from(
+            crate::store_home::path(quantick_drawings::presets::PRESETS_FILE),
+        );
         *self.footprint_config =
             crate::footprint_config::load(self.arrangement.workspace.footprint_settings_path());
         super::chart_settings_wiring::reload(self.chart_settings);
         self.arrangement.indicators.indicator_presets =
-            preset_file::PresetStore::load(self.arrangement.workspace.indicator_presets_path());
+            quantick_stores::indicator_presets::PresetStore::load(
+                self.arrangement.workspace.indicator_presets_path(),
+            );
 
         self.arrangement.workspace.book.reload();
         // The tab strip first, and *before* the indicators: the restore adds

@@ -36,7 +36,7 @@ fn drawing_env<'a>(
     ctx: &egui::Context,
     host: &'a DrawingReadAccess<'_>,
     toolrail: &ToolRail,
-    presets: &'a drawings::presets::PresetStore,
+    presets: &'a quantick_drawings::presets::PresetStore,
     read: DrawingViewCosts<'a>,
 ) -> crate::surfaces::DrawingEnv<'a> {
     let facts = host.chrome_facts();
