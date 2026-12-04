@@ -6,7 +6,7 @@
 //!
 //! Each open tab answers [`SessionTab`] itself, lent by the window through
 //! [`OpenTabs`]: its paper desk as the trade family already reads it, and —
-//! while a recording is linked — the replay as [`ReplayRead`]. Everything the
+//! while a recording is linked — the replay as a [`ReplayReading`]. Everything the
 //! two scopes decide from those is here.
 
 pub use crate::wire::session::*;
@@ -19,6 +19,7 @@ use quantick_control::{
 };
 use quantick_control_host::{
     projection::{CaptureContext, ProjectionRegistryError},
+    trace::ReplayTraceFile,
     wire::{canonical_decimal, canonical_f32, unavailable, wire_usize},
 };
 use quantick_paper::{format::PositionSummary, risk_sizing::RiskState};
@@ -30,24 +31,22 @@ use crate::trade::TradeDesk;
 use quantick_control_host::projection::ProjectionRegistry;
 
 /// One linked recording as the replay scope reads it: the session file, and
-/// the live playback state.
-pub trait ReplayRead {
+/// the live playback state sampled once for the read.
+pub struct ReplayReading<'a> {
     /// The recording being played.
-    fn session(&self) -> &Session;
-    fn playing(&self) -> bool;
-    fn finished(&self) -> bool;
-    fn position_ms(&self) -> i64;
-    fn start_ms(&self) -> i64;
-    fn end_ms(&self) -> i64;
-    fn elapsed_ms(&self) -> i64;
-    fn progress(&self) -> f32;
-    fn speed(&self) -> f32;
-    fn rewinds(&self) -> u64;
+    pub session: &'a Session,
+    pub playing: bool,
+    pub finished: bool,
+    pub position_ms: i64,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub elapsed_ms: i64,
+    pub progress: f32,
+    pub speed: f32,
+    pub rewinds: u64,
     /// `(played, total)` prints over the session's own day, from the same
     /// function the transport bar draws them with.
-    fn day_prints(&self) -> (usize, usize);
-    /// The name of the control trace that sits beside the recording.
-    fn trace_file_name(&self) -> String;
+    pub day_prints: (usize, usize),
 }
 
 /// One open tab as the session scopes read it.
@@ -57,7 +56,7 @@ pub trait SessionTab {
     /// The tab's paper desk.
     fn desk(&self) -> &dyn TradeDesk;
     /// The recording the tab is playing, if any, lent for the read.
-    fn replay(&self) -> Option<Box<dyn ReplayRead + '_>>;
+    fn replay(&self) -> Option<ReplayReading<'_>>;
 }
 
 /// Dock the session module and its two scopes.
@@ -120,11 +119,11 @@ fn revision<P: OpenTabs<Tab: SessionTab> + ?Sized>(app: &P) -> Vec<SessionRevisi
             // can be pointed at another one without touching the ledger.
             symbol: tab.symbol().to_owned(),
             replay: tab.replay().map(|link| ReplayRevisionKey {
-                file_name: file_name(&link.session().path),
-                playing: link.playing(),
-                finished: link.finished(),
-                speed_milli: (link.speed() * 1000.0) as i64,
-                rewinds: link.rewinds(),
+                file_name: file_name(&link.session.path),
+                playing: link.playing,
+                finished: link.finished,
+                speed_milli: (link.speed * 1000.0) as i64,
+                rewinds: link.rewinds,
             }),
             position: desk
                 .position_summary()
@@ -201,7 +200,7 @@ fn project_replay<P: OpenTabs<Tab: SessionTab> + ?Sized>(
             TabReplaySnapshot {
                 tab_id: WireU64::new(tab_id),
                 replaying: replay.is_some(),
-                session: replay.as_deref().map(replay_session_snapshot),
+                session: replay.as_ref().map(replay_session_snapshot),
             }
         }),
     }
@@ -216,22 +215,22 @@ fn project_paper<P: OpenTabs<Tab: SessionTab> + ?Sized>(
     }
 }
 
-fn replay_session_snapshot(link: &dyn ReplayRead) -> ReplaySessionSnapshot {
-    let session = link.session();
+fn replay_session_snapshot(link: &ReplayReading<'_>) -> ReplaySessionSnapshot {
+    let session = link.session;
     let joined = session.day_before_prints();
-    let (day_played, day_total) = link.day_prints();
+    let (day_played, day_total) = link.day_prints;
     ReplaySessionSnapshot {
         symbol: session.symbol.clone(),
         date: session
             .date
             .map(|date| format!("{:04}-{:02}-{:02}", date.year, date.month, date.day)),
         file_name: file_name(&session.path),
-        playing: link.playing(),
-        finished: link.finished(),
-        position_unix_ms: link.position_ms(),
-        start_unix_ms: link.start_ms(),
-        end_unix_ms: link.end_ms(),
-        elapsed_ms: link.elapsed_ms(),
+        playing: link.playing,
+        finished: link.finished,
+        position_unix_ms: link.position_ms,
+        start_unix_ms: link.start_ms,
+        end_unix_ms: link.end_ms,
+        elapsed_ms: link.elapsed_ms,
         // Both counted over the session's own day, from the same function
         // the transport bar draws them with. See the field docs.
         played_trades: wire_usize(day_played),
@@ -242,12 +241,12 @@ fn replay_session_snapshot(link: &dyn ReplayRead) -> ReplaySessionSnapshot {
             .day_before_problem
             .as_ref()
             .map(|problem| format!("{} {}", problem.detail, problem.advice)),
-        progress: canonical_f32(link.progress(), RATIO_DECIMAL_PLACES),
-        speed: canonical_f32(link.speed(), RATIO_DECIMAL_PLACES),
-        rewinds: WireU64::new(link.rewinds()),
+        progress: canonical_f32(link.progress, RATIO_DECIMAL_PLACES),
+        speed: canonical_f32(link.speed, RATIO_DECIMAL_PLACES),
+        rewinds: WireU64::new(link.rewinds),
         trace: ReplayTraceSnapshot {
             state: unavailable("trace_state_is_served_by_the_gateway_not_by_a_capture"),
-            file_name: link.trace_file_name(),
+            file_name: file_name(&ReplayTraceFile::path_for(&session.path)),
         },
     }
 }

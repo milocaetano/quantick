@@ -1,13 +1,15 @@
 //! Chart summary and append-only paginated bar-window projections.
 //!
-//! The window hands each pane over through [`ChartPaneSource`]: the chart
-//! model it already keeps headless (`ChartState`), the slot arithmetic its
-//! venue prefix composes with that model, and the framing only the window
-//! knows — the viewport its last frame laid out, which tab and side the pane
-//! sits on, and what its feed can page. Everything a read decides from those
-//! is here: the summary's wire shape, which pane a window read names and the
-//! refusal when it names none, the page selection, and the provenance marks
-//! a bar knowingly short of its bucket carries.
+//! Each open tab lends its panes through [`ChartTab`], each pane through
+//! [`ChartPaneSource`]: the composed series it already keeps headless
+//! (`PaneSeriesRead`), and the framing only the window knows — the viewport
+//! its last frame laid out, which side the pane sits on, whether its canvas
+//! draws it, and what its feed can page. Everything a read decides from those
+//! is here: which tab is on screen and so which panes read as visible and
+//! focused, whose market clock is read, the summary's wire shape, which pane
+//! a window read names and the refusal when it names none, the page
+//! selection, and the provenance marks a bar knowingly short of its bucket
+//! carries.
 //!
 //! Rate class: a capture or a read. The summary's revision key is the
 //! summary itself, so it runs once per capture, never per frame.
@@ -19,7 +21,7 @@ use crate::wire::chart::{
     VenueCandleStatus, ViewportSnapshot,
 };
 use crate::wire::layers::LayerSnapshot;
-use quantick_chart::state::ChartState;
+use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::style::ChartStyle;
 use quantick_control::{
     cursor::PageCursor,
@@ -44,21 +46,13 @@ use quantick_stores::config::AppConfig;
 pub trait ChartPaneSource {
     /// The pane's stable id.
     fn pane_id(&self) -> u64;
-    /// The pane's bar model: closed bars, the forming one, the bar rule.
-    fn state(&self) -> &ChartState;
+    /// The pane's composed series: the venue prefix before the seam, then
+    /// the bars the engine cut from prints and the forming one. Every slot
+    /// a read names counts across both.
+    fn series(&self) -> PaneSeriesRead<'_>;
     /// The revision a rewrite of the closed-bar prefix advances; live
     /// appends do not.
     fn pagination_revision(&self) -> u64;
-    /// Slots holding a closed bar, venue prefix included.
-    fn closed_slots(&self) -> usize;
-    /// The slot the trade-derived series starts at, after the venue prefix.
-    fn seam_slot(&self) -> usize;
-    /// The closed bar in `slot`, from whichever series owns it.
-    fn closed_bar(&self, slot: usize) -> Option<&Bar>;
-    /// The venue candles before the seam, oldest first.
-    fn venue_prefix(&self) -> &[Bar];
-    /// When the bar in `slot` opened, across both series and the forming bar.
-    fn slot_open_time(&self, slot: usize) -> Option<i64>;
     /// The slots the last frame showed; `None` before it laid the pane out.
     fn visible_slots(&self) -> Option<(usize, usize)>;
     /// The pane's framing as the last frame laid it out.
@@ -115,27 +109,37 @@ pub enum MissingPane {
     Pane,
 }
 
-/// The workspace's chart panes, lent one at a time: a pane is read where it
-/// lives, never copied or boxed for the visit. The workspace implements it
-/// and a handler reaches it through the read lend,
-/// `OpenTabs<Workspace: ChartPort>`, passing the config the window lends
-/// beside it.
+/// One pane as its tab lends it.
+pub struct ChartTabPane<'a> {
+    pub side: PaneSideDto,
+    /// The pane's address: `0` the flow chart, `1..` the context stack.
+    pub pane_index: usize,
+    /// Whether the tab's canvas lays the pane out.
+    pub drawn: bool,
+    /// Whether it is the tab's focused pane.
+    pub focused: bool,
+    pub pane: &'a dyn ChartPaneSource,
+}
+
+/// One open tab as the chart reads see it, lent through [`OpenTabs`]: its
+/// market, its clock and its panes, each read where it lives, never copied
+/// or boxed for the visit. Whether the tab is on screen is decided here, from
+/// the directory, never by the tab.
+pub trait ChartTab {
+    /// The tab's `(feed_id, symbol)`.
+    fn chart_market(&self) -> (&str, &str);
+    /// The tab's market clock: the replay's playhead while replaying, the
+    /// last print advanced by the host's own time live; `None` before a
+    /// print. Read only for the tab on screen, whose clock advances while it
+    /// is drawn.
+    fn market_clock_ms(&self) -> Option<i64>;
+    /// Visit the tab's panes in its order, each read under `config`.
+    fn visit_chart_panes(&self, config: &AppConfig, visit: &mut dyn FnMut(ChartTabPane<'_>));
+}
+
+/// What the workspace alone holds for the chart reads. A handler reaches it
+/// through the read lend, `OpenTabs<Tab: ChartTab, Workspace: ChartPort>`.
 pub trait ChartPort {
-    /// Visit every pane of every tab, tab by tab, with its framing.
-    fn visit_chart_panes(
-        &self,
-        config: &AppConfig,
-        visit: &mut dyn FnMut(ChartPaneEntry<'_>, PaneFraming),
-    );
-    /// Visit the pane `pane_id` on the tab `tab_id`, or say which part of
-    /// the address named nothing.
-    fn visit_chart_pane(
-        &self,
-        config: &AppConfig,
-        tab_id: u64,
-        pane_id: u64,
-        visit: &mut dyn FnMut(ChartPaneEntry<'_>),
-    ) -> Result<(), MissingPane>;
     /// Whether tab `tab_id`'s market prints the forming bar's progress on
     /// its last-price tag.
     fn price_tag_progress(&self, tab_id: u64) -> bool;
@@ -144,10 +148,77 @@ pub trait ChartPort {
     fn chart_style(&self) -> &quantick_chart::style::ChartStyle;
 }
 
+/// Visit every pane of every open tab, tab by tab in screen order, with its
+/// framing.
+pub fn visit_chart_panes<H: OpenTabs<Tab: ChartTab> + ?Sized>(
+    app: &H,
+    visit: &mut dyn FnMut(ChartPaneEntry<'_>, PaneFraming),
+) {
+    let active = app.active_tab_index();
+    for index in 0..app.tab_count() {
+        if let Some(tab) = app.open_tab(index) {
+            let tab_id = app.tab_id_at(index);
+            visit_tab(tab_id, tab, index == active, app.config(), visit);
+        }
+    }
+}
+
+/// Visit the pane `pane_id` on the tab `tab_id`, or say which part of the
+/// address named nothing.
+///
+/// # Errors
+/// [`MissingPane::Tab`] when no open tab has `tab_id`, [`MissingPane::Pane`]
+/// when that tab has no pane `pane_id`.
+pub fn visit_chart_pane<H: OpenTabs<Tab: ChartTab> + ?Sized>(
+    app: &H,
+    tab_id: u64,
+    pane_id: u64,
+    visit: &mut dyn FnMut(ChartPaneEntry<'_>),
+) -> Result<(), MissingPane> {
+    let index = app.tab_position(tab_id).ok_or(MissingPane::Tab)?;
+    let tab = app.open_tab(index).ok_or(MissingPane::Tab)?;
+    let on_screen = index == app.active_tab_index();
+    let mut found = false;
+    visit_tab(tab_id, tab, on_screen, app.config(), &mut |entry, _| {
+        if !found && entry.pane.pane_id() == pane_id {
+            found = true;
+            visit(entry);
+        }
+    });
+    found.then_some(()).ok_or(MissingPane::Pane)
+}
+
+fn visit_tab<T: ChartTab + ?Sized>(
+    tab_id: u64,
+    tab: &T,
+    on_screen: bool,
+    config: &AppConfig,
+    visit: &mut dyn FnMut(ChartPaneEntry<'_>, PaneFraming),
+) {
+    let (feed_id, symbol) = tab.chart_market();
+    let market_clock_ms = on_screen.then(|| tab.market_clock_ms()).flatten();
+    tab.visit_chart_panes(config, &mut |seat| {
+        let framing = PaneFraming {
+            visible: on_screen && seat.drawn,
+            focused: on_screen && seat.focused,
+        };
+        let entry = ChartPaneEntry {
+            tab_id,
+            side: seat.side,
+            pane_index: seat.pane_index,
+            feed_id,
+            symbol,
+            pane: seat.pane,
+            market_clock_ms,
+        };
+        visit(entry, framing);
+    });
+}
+
 /// Dock the chart module and its summary scope.
 pub fn register<H>(registry: &mut ProjectionRegistry<H>) -> Result<(), ProjectionRegistryError>
 where
-    H: OpenTabs<Workspace: ChartPort> + ?Sized + 'static,
+    H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized + 'static,
 {
     let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");
     registry.register_module(
@@ -169,11 +240,11 @@ where
     )
 }
 
-fn revision<H: OpenTabs<Workspace: ChartPort> + ?Sized>(app: &H) -> ChartSnapshot {
+fn revision<H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized>(app: &H) -> ChartSnapshot {
     snapshot(app)
 }
 
-fn project<H: OpenTabs<Workspace: ChartPort> + ?Sized>(
+fn project<H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized>(
     app: &H,
     _context: CaptureContext,
 ) -> ChartSnapshot {
@@ -181,10 +252,12 @@ fn project<H: OpenTabs<Workspace: ChartPort> + ?Sized>(
 }
 
 /// Every pane's summary, tab by tab.
-pub fn snapshot<H: OpenTabs<Workspace: ChartPort> + ?Sized>(app: &H) -> ChartSnapshot {
+pub fn snapshot<H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized>(
+    app: &H,
+) -> ChartSnapshot {
     let mut panes = Vec::new();
     let workspace = app.workspace_reads();
-    workspace.visit_chart_panes(app.config(), &mut |entry, framing| {
+    visit_chart_panes(app, &mut |entry, framing| {
         let on = workspace.price_tag_progress(entry.tab_id);
         panes.push(pane_snapshot(&entry, framing, on));
     });
@@ -193,8 +266,9 @@ pub fn snapshot<H: OpenTabs<Workspace: ChartPort> + ?Sized>(app: &H) -> ChartSna
 
 fn pane_snapshot(entry: &ChartPaneEntry<'_>, framing: PaneFraming, on: bool) -> ChartPaneSnapshot {
     let pane = entry.pane;
-    let state = pane.state();
-    let seam = pane.seam_slot();
+    let series = pane.series();
+    let state = series.state;
+    let seam = series.seam_slot();
     let rule = state.rule_diagnostics();
     ChartPaneSnapshot {
         tab_id: WireU64::new(entry.tab_id),
@@ -208,7 +282,7 @@ fn pane_snapshot(entry: &ChartPaneEntry<'_>, framing: PaneFraming, on: bool) -> 
         bar_spec: state.spec().into(),
         timeline_revision: WireU64::new(state.timeline_revision()),
         pagination_revision: WireU64::new(pane.pagination_revision()),
-        closed_bar_count: wire_usize(pane.closed_slots()),
+        closed_bar_count: wire_usize(series.closed_slots()),
         uncounted_prints: Some(WireU64::new(rule.uncounted_trades)),
         inferred_price_step: state.inferred_price_step().map(canonical_decimal),
         held_prints: Some(WireU64::new(rule.held_prints)),
@@ -232,18 +306,17 @@ fn pane_snapshot(entry: &ChartPaneEntry<'_>, framing: PaneFraming, on: bool) -> 
 }
 
 fn coverage(pane: &dyn ChartPaneSource) -> ChartCoverage {
-    let oldest = pane.slot_open_time(0);
-    let newest = pane
-        .state()
-        .partial()
-        .or_else(|| pane.state().bars().last())
-        .or_else(|| pane.venue_prefix().last())
+    let series = pane.series();
+    let oldest = series.slot_open_time(0);
+    let newest = (series.state.partial())
+        .or_else(|| series.state.bars().last())
+        .or_else(|| series.history_prefix.last())
         .map(|bar| bar.close_time);
     ChartCoverage {
         oldest_open_time_unix_ms: oldest,
         newest_close_time_unix_ms: newest,
         older_history_paging_supported: pane.history_paging(),
-        venue_prefix_present: !pane.venue_prefix().is_empty(),
+        venue_prefix_present: !series.history_prefix.is_empty(),
         venue_candles: pane.venue_candles().map(|status| VenueCandleStatus {
             state: match status.state {
                 SeriesState::Idle => VenueCandleState::Idle,
@@ -268,16 +341,17 @@ pub fn bar_snapshot<P: ChartPaneSource + ?Sized>(
     state: BarStateDto,
     context: &BarProvenanceContext,
 ) -> BarSnapshot {
-    let model = pane.state();
+    let series = pane.series();
+    let model = series.state;
     let mut snapshot = BarSnapshot::from_bar(
         slot,
         bar,
         state,
-        pane.seam_slot(),
+        series.seam_slot(),
         model.backfill_boundary(),
         context,
     );
-    if slot == pane.seam_slot() {
+    if slot == series.seam_slot() {
         if let Some(lead) = model.venue_lead() {
             snapshot.mark_venue_lead(lead, context);
         }
@@ -298,7 +372,7 @@ pub fn bar_snapshot<P: ChartPaneSource + ?Sized>(
 /// A live append is allowed; a prefix install, backfill, reset, or bar-spec
 /// rebuild advances the pane's pagination revision and returns
 /// `control.page_stale`. `captured_at_unix_ms` is the caller's clock.
-pub fn chart_window_prevalidated<H: OpenTabs<Workspace: ChartPort> + ?Sized>(
+pub fn chart_window_prevalidated<H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized>(
     app: &H,
     instance_id: &InstanceId,
     query: &ChartWindowQuery,
@@ -309,22 +383,20 @@ pub fn chart_window_prevalidated<H: OpenTabs<Workspace: ChartPort> + ?Sized>(
     query.validate_page_size()?;
     let mut page = None;
     let (tab_id, pane_id) = (query.tab_id.get(), query.pane_id.get());
-    let workspace = app.workspace_reads();
-    workspace
-        .visit_chart_pane(app.config(), tab_id, pane_id, &mut |entry| {
-            page = Some(window_page(
-                &entry,
-                instance_id,
-                query,
-                canonical_query,
-                cursor,
-                captured_at_unix_ms,
-            ));
-        })
-        .map_err(|missing| match missing {
-            MissingPane::Tab => ControlError::invalid_request("chart window names an unknown tab"),
-            MissingPane::Pane => unknown_pane(),
-        })?;
+    visit_chart_pane(app, tab_id, pane_id, &mut |entry| {
+        page = Some(window_page(
+            &entry,
+            instance_id,
+            query,
+            canonical_query,
+            cursor,
+            captured_at_unix_ms,
+        ));
+    })
+    .map_err(|missing| match missing {
+        MissingPane::Tab => ControlError::invalid_request("chart window names an unknown tab"),
+        MissingPane::Pane => unknown_pane(),
+    })?;
     page.unwrap_or_else(|| Err(unknown_pane()))
 }
 
@@ -341,7 +413,8 @@ fn window_page(
     captured_at_unix_ms: i64,
 ) -> Result<ChartWindowPage, ControlError> {
     let pane = entry.pane;
-    let closed = pane.closed_slots();
+    let series = pane.series();
+    let closed = series.closed_slots();
     let consistency_revision = WireU64::new(pane.pagination_revision());
     let selection = ChartWindowSelection::resolve(
         query,
@@ -357,14 +430,13 @@ fn window_page(
         .slots
         .clone()
         .filter_map(|slot| {
-            pane.closed_bar(slot)
+            series
+                .closed_bar(slot)
                 .map(|bar| bar_snapshot(pane, slot, bar, BarStateDto::Closed, &provenance))
         })
         .collect::<Vec<_>>();
     let bars = selection.complete(items)?;
-    let in_progress_bar = pane
-        .state()
-        .partial()
+    let in_progress_bar = (series.state.partial())
         .map(|bar| bar_snapshot(pane, closed, bar, BarStateDto::InProgress, &provenance));
 
     Ok(ChartWindowPage {
