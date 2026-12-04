@@ -48,3 +48,20 @@ fn the_catalogue_matches_the_assets_folder() {
         assert_eq!(on_disk, listed, "{folder} folder vs table");
     }
 }
+
+/// Every clip in the shipped library decodes with the decoder this build
+/// carries: an alarm that cannot decode is one the trader would discover on
+/// the bar that mattered. The cut itself is the platform's own test.
+#[cfg(windows)]
+#[test]
+fn every_shipped_clip_decodes() {
+    for id in ClipId::all() {
+        let clip = crate::audio::clip(id, crate::audio::PlayLength::Whole);
+        assert_eq!(
+            quantick_platform::sound::decodes(&clip),
+            Ok(()),
+            "{}",
+            clip.name
+        );
+    }
+}
