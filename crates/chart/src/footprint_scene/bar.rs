@@ -641,9 +641,13 @@ impl<'p, 'f> BarRender<'p, 'f> {
         frame
             .sink
             .outline(chip, 2.0, 1.0, side_token(dominant_side));
-        frame
-            .sink
-            .text([min_x, min_y], Align::TopLeft, text, font, Token::TextPrimary);
+        frame.sink.text(
+            [min_x, min_y],
+            Align::TopLeft,
+            text,
+            font,
+            Token::TextPrimary,
+        );
     }
 }
 

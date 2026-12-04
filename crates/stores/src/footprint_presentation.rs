@@ -5,17 +5,17 @@ pub use pane::PaneFootprint;
 use crate::footprint_config::CandleTreatment;
 #[cfg(test)]
 use crate::footprint_config::FootprintStyle;
-pub use quantick_chart::footprint_scene::lod::{
-    CENTER_GUTTER_PX, CLUSTER_BOX_PAD_PX, CLUSTER_GUTTER_PX, FootprintLod, cluster_column_px_from,
-    detailed_min_width,
-};
-#[cfg(test)]
-use quantick_chart::footprint_scene::lod::detailed_min_width_for;
 pub use quantick_chart::footprint_lod::candle_body_fade;
 #[cfg(test)]
 use quantick_chart::footprint_lod::*;
 #[cfg(test)]
 use quantick_chart::footprint_projection::heat::HeatScale;
+#[cfg(test)]
+use quantick_chart::footprint_scene::lod::detailed_min_width_for;
+pub use quantick_chart::footprint_scene::lod::{
+    CENTER_GUTTER_PX, CLUSTER_BOX_PAD_PX, CLUSTER_GUTTER_PX, FootprintLod, cluster_column_px_from,
+    detailed_min_width,
+};
 use quantick_chart::style::CandleStyle;
 use quantick_engine::BarFootprint;
 #[cfg(test)]

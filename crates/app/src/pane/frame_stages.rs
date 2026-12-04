@@ -43,7 +43,8 @@ fn footprint_debug() -> bool {
     {
         static DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         *DEBUG.get_or_init(|| {
-            crate::hooks::captured::var("QUANTICK_FOOTPRINT_DEBUG").is_some_and(|value| value == "1")
+            crate::hooks::captured::var("QUANTICK_FOOTPRINT_DEBUG")
+                .is_some_and(|value| value == "1")
         })
     }
     #[cfg(not(any(feature = "scenario-harness", test)))]

@@ -30,7 +30,8 @@ fn side_color(theme: &ResolvedTheme, side: Side) -> PremultipliedRgba {
 fn the_ladder_plate_makes_every_background_readable() {
     let theme = ResolvedTheme::default();
     let canvas = theme.color(Token::Canvas);
-    let candle_at = |fill: f32, side: Side| over(side_color(&theme, side).gamma_multiply(fill), canvas);
+    let candle_at =
+        |fill: f32, side: Side| over(side_color(&theme, side).gamma_multiply(fill), canvas);
     let backgrounds = [
         ("canvas", canvas),
         ("orderflow buy", candle_at(0.20, Side::Buy)),
@@ -80,7 +81,10 @@ fn the_total_columns_silhouette_stays_under_its_ceiling() {
     let theme = ResolvedTheme::default();
     let plate = over(theme.color(Token::Casing), theme.color(Token::Canvas));
     let profile = PremultipliedRgba::from_rgb(0xD8, 0xD8, 0xD8);
-    let filled = over(profile.gamma_multiply(CLUSTER_TOTAL_SILHOUETTE_ALPHA), plate);
+    let filled = over(
+        profile.gamma_multiply(CLUSTER_TOTAL_SILHOUETTE_ALPHA),
+        plate,
+    );
     let ratio = contrast_ratio(theme.color(Token::TextPrimary), filled);
     assert!(
         ratio >= AA,

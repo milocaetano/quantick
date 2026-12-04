@@ -41,10 +41,10 @@ use crate::geometry::PriceScale;
 
 use bar::{BarPaint, draw_bar, draw_poc_dot, draw_zone_mark};
 use heat::{HeatScale, heat_scale};
-use sink::{rect, side_token};
-use lod::detailed_min_width;
 pub use lod::FootprintLod;
+use lod::detailed_min_width;
 pub use sink::Sink;
+use sink::{rect, side_token};
 
 mod bar;
 mod heat;
@@ -175,19 +175,14 @@ impl LayerPlan {
         // The chain is walked richest-first and the first link the candle can pay
         // for wins, so one wheel walks three columns → two → a shape.
         let requested = frame.config.style.resolve_auto(|style| {
-            scaled_width
-                >= detailed_min_width(style, frame.config)
-                    * frame.text.width_scale()
+            scaled_width >= detailed_min_width(style, frame.config) * frame.text.width_scale()
         });
         let scaled = lod.levels.resolve(
             scaled_width,
             base_row_px,
-            frame
-                .text
-                .row_floors(frame.config.row_floors()),
+            frame.text.row_floors(frame.config.row_floors()),
             frame.config.compact_entry_width() * frame.text.width_scale(),
-            detailed_min_width(requested, frame.config)
-                * frame.text.width_scale(),
+            detailed_min_width(requested, frame.config) * frame.text.width_scale(),
         );
         let level = with_poc_floor(scaled, frame.candle_width);
         // A style that cannot pay for itself at this zoom hands over to the one it

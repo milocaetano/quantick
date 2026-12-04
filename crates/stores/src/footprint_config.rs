@@ -20,9 +20,9 @@ pub const SETTINGS_FILE: &str = "footprint-settings.toml";
 const SETTINGS_VERSION: u32 = 2;
 
 pub use quantick_chart::footprint_style::{
-    COMPACT_FROM_PX_RANGE, DETAIL_SCALE_RANGE, DETAILED_FROM_PX_RANGE, FootprintConfig,
-    NUMBER_ROW_PX_RANGE, PROFILE_ROW_PX_RANGE,
-    CANDLE_LANE_PX, CandleTreatment, FootprintStyle, SLOT_GAP_PX, StylePlate,
+    CANDLE_LANE_PX, COMPACT_FROM_PX_RANGE, CandleTreatment, DETAIL_SCALE_RANGE,
+    DETAILED_FROM_PX_RANGE, FootprintConfig, FootprintStyle, NUMBER_ROW_PX_RANGE,
+    PROFILE_ROW_PX_RANGE, SLOT_GAP_PX, StylePlate,
 };
 
 /// The file's shape and the canonical serde form of a config (preset, named

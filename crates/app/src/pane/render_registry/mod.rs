@@ -22,12 +22,12 @@ pub(in crate::pane) use drawings::{TextFonts, paint_scene};
 #[cfg(test)]
 mod drawings_scene_golden_tests;
 mod paper;
-use quantick_chart::footprint_scene::{FootprintLod, LayerFrame, build_layer};
 pub(super) use candles::CandlePass;
 pub(super) use drawings::DrawingPass;
 pub(super) use flow::{FlowPass, LegendPass, StripPass};
 pub(super) use indicators::{IndicatorPanePass, OverlayPass};
 pub(super) use paper::{PaperPass, TradesPass};
+use quantick_chart::footprint_scene::{FootprintLod, LayerFrame, build_layer};
 
 pub(super) struct FootprintPass<'a> {
     pub frame: &'a LayerFrame<'a>,
@@ -153,7 +153,12 @@ const PACKAGES: &[Package] = &[
         contributions: &[Contribution::Footprint(|pass| {
             if pass.footprint_visible {
                 let scene = build_layer(pass.frame, pass.lod);
-                crate::scene_painter::paint(pass.painter, eframe::egui::Pos2::ZERO, &scene, pass.palette);
+                crate::scene_painter::paint(
+                    pass.painter,
+                    eframe::egui::Pos2::ZERO,
+                    &scene,
+                    pass.palette,
+                );
             }
         })],
     },

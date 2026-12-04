@@ -3,9 +3,9 @@
 
 use std::cell::RefCell;
 
+use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextRun};
 use quantick_appearance::{FontRole, Token};
 use quantick_engine::Side;
-use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextRun};
 
 /// The box `[left, top, right, bottom]` spanning two corners given as the
 /// painter's `from_min_max` takes them.

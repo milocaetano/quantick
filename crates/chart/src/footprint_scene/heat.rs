@@ -1,7 +1,7 @@
 //! Scene inks for the configuration-owned footprint heat ramp.
-use quantick_appearance::scene::Ink;
-use quantick_appearance::heat::HeatRamp;
 pub(super) use crate::footprint_projection::heat::{HeatScale, heat_scale, heat_step};
+use quantick_appearance::heat::HeatRamp;
+use quantick_appearance::scene::Ink;
 use quantick_engine::Side;
 
 pub(super) const HEAT_INK_FLIP_STEP: usize = 4;

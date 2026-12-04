@@ -2,6 +2,8 @@
 //! a bar's ladder is drawn, its candle treatment and plate. Headless; `stores`
 //! re-exports it beside the persisted document.
 
+use rust_decimal::Decimal;
+
 /// How a bar's ladder is drawn.
 ///
 /// The layer's **registry**: everything the app needs to know about a style is a
@@ -229,8 +231,6 @@ impl FootprintStyle {
     }
 }
 
-use rust_decimal::Decimal;
-
 /// The resolved tunables the render layer reads every frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FootprintConfig {
@@ -356,7 +356,7 @@ impl FootprintConfig {
     }
 }
 
-
+/// The bounds [`FootprintConfig::profile_row_px`] is clamped to.
 pub const PROFILE_ROW_PX_RANGE: std::ops::RangeInclusive<f32> = 2.0..=10.0;
 
 /// The bounds [`FootprintConfig::number_row_px`] is clamped to. The low end keeps
@@ -378,4 +378,3 @@ pub const COMPACT_FROM_PX_RANGE: std::ops::RangeInclusive<f32> = 24.0..=160.0;
 /// never offered at a width its text does not fit.
 pub const DETAILED_FROM_PX_RANGE: std::ops::RangeInclusive<f32> =
     crate::footprint_lod::DETAILED_MIN_WIDTH.ceil()..=240.0;
-

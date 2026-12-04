@@ -17,10 +17,7 @@ pub const CENTER_GUTTER_PX: f32 = AXIS_CLEARANCE_PX;
 /// padding, gutters), without which columns overlap at the declared floor.
 ///
 /// Moved by the trader's `detailed_from_px` ([`detailed_entry_width`]).
-pub fn detailed_min_width(
-    style: FootprintStyle,
-    config: &FootprintConfig,
-) -> f32 {
+pub fn detailed_min_width(style: FootprintStyle, config: &FootprintConfig) -> f32 {
     let typographic = detailed_min_width_for(
         style,
         style.detailed_quantity_columns(config.cluster_show_total),
@@ -85,11 +82,7 @@ impl FootprintLod {
     /// The style the previous painted frame drew, or `requested` before there has
     /// been one. See [`Self::drawn_style`].
     #[must_use]
-    pub fn effective_style(
-        &self,
-        requested: FootprintStyle,
-    ) -> FootprintStyle {
-        use FootprintStyle;
+    pub fn effective_style(&self, requested: FootprintStyle) -> FootprintStyle {
         match self.drawn_style {
             // `auto` is a question: the last frame's concrete answer is the layout.
             Some(drawn) if requested == FootprintStyle::Auto => drawn,
@@ -139,4 +132,3 @@ pub fn cluster_column_px_from(body_width: f32, columns: f32) -> f32 {
         - (columns - 1.0) * CLUSTER_GUTTER_PX;
     (inner / columns).max(1.0)
 }
-
