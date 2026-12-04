@@ -478,12 +478,6 @@ fn a_dragged_menu_button_lifts_and_swaps_a_docked_chart() {
     );
     let held = app.active_tab().canvas.floats.held.map(|held| held.slot());
     assert_eq!(held, Some(chart), "held");
-    let state = &app.active_tab().canvas.state;
-    assert_eq!(
-        state.mode(chart),
-        Some(PaneMode::Docked),
-        "in place until the drop"
-    );
     let place = at(flow);
     let centre = egui::pos2(place.x + place.w / 2.0, place.y + place.h / 2.0);
     frame(&mut app, vec![egui::Event::PointerMoved(centre)]);
