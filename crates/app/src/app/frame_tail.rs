@@ -172,27 +172,17 @@ fn settle_paper_panels_where(
     now: Instant,
     include: impl Fn(u64) -> bool,
 ) {
-    let active_tab = tabs.active_index();
-    let mut watched = None;
-    let mut background = None;
-    for (index, (id, tab)) in tabs.iter_with_ids_mut().enumerate() {
-        if !include(id) {
-            continue;
-        }
-        tab.paper.settle();
-        let Some(message) = tab.paper.take_toast() else {
-            continue;
-        };
-        if index == active_tab {
-            watched = Some(message);
-        } else if background.is_none() {
-            // The interpunct is the window's own separator — the status
-            // bar, the tape's axis caption and the layout strip all use
-            // it, and the messages themselves already carry a colon
-            // (`SIM: …`). A second one would read as two labels.
-            background = Some(format!("{} · {message}", tab.symbol));
-        }
-    }
+    let active = tabs.active_index();
+    let settled = tabs
+        .iter_with_ids_mut()
+        .enumerate()
+        .filter(|(_, (id, _))| include(*id))
+        .filter_map(|(index, (_, tab))| {
+            tab.paper.settle();
+            let message = tab.paper.take_toast()?;
+            Some((index, tab.symbol.as_str(), message))
+        });
+    let (watched, background) = quantick_ui_model::toast::pick_settlement(active, settled);
     if let Some(message) = background {
         crate::surfaces::toast::note(toast, message, now);
     }

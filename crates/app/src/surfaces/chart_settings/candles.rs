@@ -59,14 +59,9 @@ pub(crate) fn draw(
             });
         }
     });
-    ui.small(format!(
-        "current: {}",
-        session
-            .state()
-            .matching_candle
-            .as_deref()
-            .unwrap_or("Custom")
-    ));
+    let state = session.state();
+    let current = state.matching_candle.as_deref().unwrap_or("Custom");
+    ui.small(format!("current: {current}"));
     ui.horizontal(|ui| {
         let mut name = session.state().candle_name.clone();
         let hint = theme::supporting_text(ui, "name this look");

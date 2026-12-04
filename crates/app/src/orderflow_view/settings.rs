@@ -112,6 +112,10 @@ impl OrderflowView {
             );
         }
         ui.small(format!("presets · {}", self.look.source()));
+        self.draw_asset_save(ui);
+    }
+
+    fn draw_asset_save(&mut self, ui: &mut egui::Ui) {
         let mut save_switched = None;
         if let Some(asset) = self.look.asset() {
             let mut save = asset.saves_changes();

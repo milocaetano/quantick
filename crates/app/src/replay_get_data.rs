@@ -168,11 +168,7 @@ fn draw_offered_row(
 /// possible time to learn a day was a holiday.
 fn draw_calendar(panel: &mut GetDataPanel, ui: &mut egui::Ui) {
     let palette = theme::get(ui.ctx());
-    ui.label(
-        egui::RichText::new("Days")
-            .color(palette.text_muted())
-            .small(),
-    );
+    small_muted(ui, "Days");
     // A retyped symbol invalidates the calendar rather than showing another
     // instrument's days under the new name — the fastest way to download
     // the wrong contract.
@@ -222,11 +218,7 @@ fn draw_calendar(panel: &mut GetDataPanel, ui: &mut egui::Ui) {
                 .spacing([2.0, 2.0])
                 .show(ui, |ui| {
                     for name in ["M", "T", "W", "T", "F", "S", "S"] {
-                        ui.label(
-                            egui::RichText::new(name)
-                                .color(palette.text_muted())
-                                .small(),
-                        );
+                        small_muted(ui, name);
                     }
                     ui.end_row();
 
@@ -236,17 +228,11 @@ fn draw_calendar(panel: &mut GetDataPanel, ui: &mut egui::Ui) {
                         ui.label("");
                     }
                     let mut column = lead;
+                    let selection = &mut panel.days.selection;
                     for day in 1..=days_in_month(year, month) {
                         let iso = format!("{year:04}-{month:02}-{day:02}");
                         let on_disk = panel.days.held.contains(&iso);
-                        draw_day_cell(
-                            ui,
-                            &mut panel.days.selection,
-                            &available,
-                            day,
-                            &iso,
-                            on_disk,
-                        );
+                        draw_day_cell(ui, selection, &available, day, &iso, on_disk);
                         column += 1;
                         if column.is_multiple_of(7) {
                             ui.end_row();
@@ -261,16 +247,18 @@ fn draw_calendar(panel: &mut GetDataPanel, ui: &mut egui::Ui) {
                         .color(palette.amber())
                         .small(),
                 );
-                ui.label(
-                    egui::RichText::new(
-                        "· greyed days have no data at this broker · Shift+click adds a range",
-                    )
-                    .color(palette.text_muted())
-                    .small(),
+                small_muted(
+                    ui,
+                    "· greyed days have no data at this broker · Shift+click adds a range",
                 );
             });
         });
     panel.available = Some(available);
+}
+
+fn small_muted(ui: &mut egui::Ui, text: &str) {
+    let muted = theme::get(ui.ctx()).text_muted();
+    ui.label(egui::RichText::new(text).color(muted).small());
 }
 
 fn draw_context_row(panel: &mut GetDataPanel, ui: &mut egui::Ui) {

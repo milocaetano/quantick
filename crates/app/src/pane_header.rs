@@ -211,9 +211,7 @@ pub fn draw_marked(
         .chip
         .as_ref()
         .map_or((0.0, 0.0), |dots| loading::chip_widths(ui, dots));
-    let slot_px = slot
-        .as_ref()
-        .map_or(0.0, |slot| loading::slot_width(ui, slot));
+    let slot_px = slot.as_ref().map_or(0.0, |s| loading::slot_width(ui, s));
     let mark_text_px = mark.as_ref().map_or(0.0, |mark| mark.size().x);
     let fit = flow_fit(&HeaderWidths {
         strip: inner.width(),
@@ -264,15 +262,10 @@ pub fn draw_marked(
             painted,
             &mut intent,
         );
-        let gear = key_rect(
-            inner.right() - GEAR_KEY_PX,
-            GEAR_KEY_PX,
-            inner,
-            palette.layout(SEGMENT_HEIGHT_PX),
-        );
+        let height = palette.layout(SEGMENT_HEIGHT_PX);
+        let gear = key_rect(inner.right() - GEAR_KEY_PX, GEAR_KEY_PX, inner, height);
         settings_gear(&band, gear, salt, row.settings_open, painted, &mut intent);
         if let Some(on) = bulb {
-            let height = palette.layout(SEGMENT_HEIGHT_PX);
             let rect = key_rect(gear.left() - BULB_END_PX, BULB_KEY_PX, inner, height);
             lights_bulb(&band, rect, (salt, on), painted, &mut intent);
         }

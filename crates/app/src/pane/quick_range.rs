@@ -172,47 +172,7 @@ impl QuickRangeView<'_> {
         let owner = self.owner;
         chrome.drawing_chrome.quick_range().reconcile(Some(owner));
         #[cfg(any(feature = "quick-range-harness", test))]
-        let pane = self.presets;
-        #[cfg(any(feature = "quick-range-harness", test))]
-        if chrome.side == super::PaneSide::Flow {
-            chrome
-                .drawing_chrome
-                .quick_range()
-                .stage_demo(owner, |key, future| {
-                    if total < DEMO_MIN_BARS {
-                        return Ok(None);
-                    }
-                    let Some(band) = quantick_drawings::gesture::asked_band(bands, key)? else {
-                        return Ok(None);
-                    };
-                    let (Some(scale), Some(measure)) =
-                        (band.scale.as_ref(), drawings::DrawingTool::by_id("measure"))
-                    else {
-                        return Ok(None);
-                    };
-                    Ok(Some({
-                        let (start, end) = if future {
-                            (total.saturating_sub(28), total.saturating_add(2))
-                        } else {
-                            (total.saturating_sub(70), total.saturating_sub(12))
-                        };
-                        let point = |slot: usize, y: f32| {
-                            drawings::ChartPoint::at_time(
-                                slot as f32 + 0.5,
-                                scale.price_at(y),
-                                self.projection.series.anchor_time(slot as f32 + 0.5),
-                            )
-                        };
-                        (
-                            [
-                                point(start, band.rect.center().y + band.rect.height() * 0.12),
-                                point(end, band.rect.center().y - band.rect.height() * 0.12),
-                            ],
-                            pane.on(chrome.presets).new_drawing(measure),
-                        )
-                    }))
-                });
-        }
+        self.stage_demo(bands, total, chrome);
         let geometry = chrome
             .drawing_chrome
             .quick_range_read()
@@ -272,6 +232,52 @@ impl QuickRangeView<'_> {
                 bounds,
                 history_right,
             );
+        }
+    }
+
+    #[cfg(any(feature = "quick-range-harness", test))]
+    fn stage_demo(&self, bands: &[Band], total: usize, chrome: &mut PaneChrome<'_>) {
+        let owner = self.owner;
+        #[cfg(any(feature = "quick-range-harness", test))]
+        let pane = self.presets;
+        if chrome.side == super::PaneSide::Flow {
+            chrome
+                .drawing_chrome
+                .quick_range()
+                .stage_demo(owner, |key, future| {
+                    if total < DEMO_MIN_BARS {
+                        return Ok(None);
+                    }
+                    let Some(band) = quantick_drawings::gesture::asked_band(bands, key)? else {
+                        return Ok(None);
+                    };
+                    let (Some(scale), Some(measure)) =
+                        (band.scale.as_ref(), drawings::DrawingTool::by_id("measure"))
+                    else {
+                        return Ok(None);
+                    };
+                    Ok(Some({
+                        let (start, end) = if future {
+                            (total.saturating_sub(28), total.saturating_add(2))
+                        } else {
+                            (total.saturating_sub(70), total.saturating_sub(12))
+                        };
+                        let point = |slot: usize, y: f32| {
+                            drawings::ChartPoint::at_time(
+                                slot as f32 + 0.5,
+                                scale.price_at(y),
+                                self.projection.series.anchor_time(slot as f32 + 0.5),
+                            )
+                        };
+                        (
+                            [
+                                point(start, band.rect.center().y + band.rect.height() * 0.12),
+                                point(end, band.rect.center().y - band.rect.height() * 0.12),
+                            ],
+                            pane.on(chrome.presets).new_drawing(measure),
+                        )
+                    }))
+                });
         }
     }
 }
