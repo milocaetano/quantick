@@ -12,10 +12,12 @@
 mod dpi;
 mod exposed;
 mod monitors;
+mod motion;
 mod pump;
 
 pub use exposed::{window_at, window_title};
 pub use monitors::{monitor_at, monitors};
+pub use motion::system_reduced_motion;
 pub use pump::HiddenRootPump;
 
 /// Give one market child window the Windows 11 DPI-transition rectangle fix.
