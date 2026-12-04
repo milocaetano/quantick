@@ -41,27 +41,7 @@ pub(crate) fn draw_kinds(
 pub(crate) fn draw(ui: &mut egui::Ui, selection: &mut BarSelection, inputs: BarInputAvailability) {
     let config = selection.spec();
     let definition = config.definition();
-    for choice in definition.choices {
-        let reason = inputs.refusal(definition.requirements_for(Some(choice.id)));
-        let chip = ui
-            .add_enabled(
-                reason.is_none(),
-                egui::SelectableLabel::new(config.choice() == Some(choice.id), choice.id),
-            )
-            .on_hover_text(choice.hover);
-        if chip.clicked() {
-            let _ = selection.update(
-                SelectionCommand::Choice {
-                    name: definition.choice_parameter.expect("choice parameter"),
-                    value: choice.id,
-                },
-                inputs,
-            );
-        }
-        if let Some(reason) = reason {
-            chip.on_disabled_hover_text(reason.reason());
-        }
-    }
+    choice_chips(ui, selection, inputs);
     let descriptor = &definition.parameter;
     let editor = &descriptor.editor;
     if !editor.label.is_empty() {
@@ -155,6 +135,32 @@ pub(crate) fn draw(ui: &mut egui::Ui, selection: &mut BarSelection, inputs: BarI
             },
             inputs,
         );
+    }
+}
+
+fn choice_chips(ui: &mut egui::Ui, selection: &mut BarSelection, inputs: BarInputAvailability) {
+    let config = selection.spec();
+    let definition = config.definition();
+    for choice in definition.choices {
+        let reason = inputs.refusal(definition.requirements_for(Some(choice.id)));
+        let chip = ui
+            .add_enabled(
+                reason.is_none(),
+                egui::SelectableLabel::new(config.choice() == Some(choice.id), choice.id),
+            )
+            .on_hover_text(choice.hover);
+        if chip.clicked() {
+            let _ = selection.update(
+                SelectionCommand::Choice {
+                    name: definition.choice_parameter.expect("choice parameter"),
+                    value: choice.id,
+                },
+                inputs,
+            );
+        }
+        if let Some(reason) = reason {
+            chip.on_disabled_hover_text(reason.reason());
+        }
     }
 }
 

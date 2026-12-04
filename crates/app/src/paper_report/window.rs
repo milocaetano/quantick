@@ -20,7 +20,7 @@ use super::{
     REPORT_DEFAULT_H_PX, REPORT_DEFAULT_W_PX, REPORT_FOOTER_RESERVE_PX, REPORT_GRID_MIN_H_PX,
     REPORT_MIN_HEIGHT_PX, REPORT_MIN_WIDTH_PX, ReportEnv, SourceFilter,
 };
-use crate::paper_calendar::{DayFace, draw_month, today};
+use crate::paper_calendar::{CivilDate, DayFace, draw_month, today};
 use crate::paper_chrome::{pill_toggle, pnl_mode_switch};
 use crate::theme;
 use crate::timezone::TzOffset;
@@ -334,9 +334,24 @@ impl Paint<'_, '_> {
             return;
         }
         let today = today(tz);
-        let popover = egui::Area::new(egui::Id::new("paper_report_dates_popover"))
+        let popover = self.popover(ui, button.rect, today);
+        let toggles = [Some(button.rect), chip.map(|chip| chip.rect)];
+        let outside = ui.input(|input| {
+            input.pointer.any_pressed()
+                && input.pointer.interact_pos().is_some_and(|pos| {
+                    !popover.rect.contains(pos)
+                        && !toggles.iter().flatten().any(|r| r.contains(pos))
+                })
+        });
+        if outside {
+            self.update(Intent::DatesOpen(false));
+        }
+    }
+
+    fn popover(&mut self, ui: &mut egui::Ui, from: egui::Rect, today: CivilDate) -> egui::Response {
+        egui::Area::new(egui::Id::new("paper_report_dates_popover"))
             .order(egui::Order::Foreground)
-            .fixed_pos(button.rect.left_bottom() + egui::vec2(0.0, 4.0))
+            .fixed_pos(from.left_bottom() + egui::vec2(0.0, 4.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -366,17 +381,6 @@ impl Paint<'_, '_> {
                     ui.weak("Click = day · Shift+click = range");
                 });
             })
-            .response;
-        let toggles = [Some(button.rect), chip.map(|chip| chip.rect)];
-        let outside = ui.input(|input| {
-            input.pointer.any_pressed()
-                && input.pointer.interact_pos().is_some_and(|pos| {
-                    !popover.rect.contains(pos)
-                        && !toggles.iter().flatten().any(|r| r.contains(pos))
-                })
-        });
-        if outside {
-            self.update(Intent::DatesOpen(false));
-        }
+            .response
     }
 }

@@ -812,34 +812,7 @@ impl View {
                         {
                             action = Some(ReplayAction::Close);
                         }
-                        // Counted over the session being rehearsed, like the
-                        // seek track beside it: a joined day is context the
-                        // chart was handed, and counting its prints here would
-                        // open a fresh replay at "half played". Asked of the
-                        // link rather than worked out here, so the control
-                        // plane cannot answer the same question differently.
-                        let (played, total) = link.day_prints();
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "{} / {} prints",
-                                thousands(played),
-                                thousands(total)
-                            ))
-                            .color(palette.text_muted())
-                            .small(),
-                        );
-                        // The seek track takes every pixel left between the
-                        // speed chips and the counts.
-                        if let Some(fraction) = seek_track(ui, status.progress(), &mut self.scrub) {
-                            action = Some(ReplayAction::Control(ReplayControl::SeekToFraction(
-                                fraction,
-                            )));
-                        }
-                        if self.scrub.is_some() {
-                            let (layer, id) = (ui.layer_id(), ui.id().with("scrub_time"));
-                            let time = link.clock_text(self.scrub);
-                            egui::show_tooltip_at_pointer(ctx, layer, id, |ui| ui.monospace(time));
-                        }
+                        action = self.draw_seek(ui, ctx, link).or(action.take());
                     });
                 });
             });
@@ -848,6 +821,39 @@ impl View {
         // while nothing has keyboard focus, so typing in a field is untouched.
         if ctx.memory(|m| m.focused().is_none()) && ctx.input(|i| i.key_pressed(egui::Key::Space)) {
             action = Some(ReplayAction::Control(ReplayControl::TogglePlay));
+        }
+        action
+    }
+
+    fn draw_seek(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, link: &ReplayLink) -> Option<ReplayAction> {
+        let (palette, status, mut action) = (theme::get(ctx), &link.status, None);
+        // Counted over the session being rehearsed, like the
+        // seek track beside it: a joined day is context the
+        // chart was handed, and counting its prints here would
+        // open a fresh replay at "half played". Asked of the
+        // link rather than worked out here, so the control
+        // plane cannot answer the same question differently.
+        let (played, total) = link.day_prints();
+        ui.label(
+            egui::RichText::new(format!(
+                "{} / {} prints",
+                thousands(played),
+                thousands(total)
+            ))
+            .color(palette.text_muted())
+            .small(),
+        );
+        // The seek track takes every pixel left between the
+        // speed chips and the counts.
+        if let Some(fraction) = seek_track(ui, status.progress(), &mut self.scrub) {
+            action = Some(ReplayAction::Control(ReplayControl::SeekToFraction(
+                fraction,
+            )));
+        }
+        if self.scrub.is_some() {
+            let (layer, id) = (ui.layer_id(), ui.id().with("scrub_time"));
+            let time = link.clock_text(self.scrub);
+            egui::show_tooltip_at_pointer(ctx, layer, id, |ui| ui.monospace(time));
         }
         action
     }
