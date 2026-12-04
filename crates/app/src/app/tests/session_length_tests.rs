@@ -11,7 +11,7 @@
 //! | `trade.book` | print | book worker | `BookEngine::record_trade` |
 //! | `depth.book` | depth update | book worker | `BookEngine::handle_depth_event_at` |
 //! | `frame.book` | frame | book worker | `BookEngine::project_at` over the newest 120 bars, heatmap and bubbles on |
-//! | `frame.app.tick50` / `frame.app.time1d` | frame of 5 prints | UI | the whole application frame (`run_frame`): feed drain, ingest, worker sends and reads, layout and paint, with the lane and CVD on |
+//! | `frame.app.tick50` / `frame.app.time1d` | frame of 5 prints | UI | the whole application frame (`run_frame`): feed drain, ingest, worker sends and reads, layout and paint, with the lane and CVD on and the bubble reference fixed |
 //! | `frame.worker.tick50` / `frame.worker.time1d` | frame of 5 prints | indicator worker | the same frames on the worker: the batch, the lane walk, the deltas |
 //!
 //! `time:1d` keeps the whole session inside one forming bar, so its lane walk
@@ -122,9 +122,10 @@ const LONG_WINDOW: Window = Window { frames: 1_800 };
 /// seed, the first layout) is not charged to it.
 const WARMUP_FRAMES: usize = 30;
 
-/// The application rig's full-size bubble quantity: the fixture's usual
-/// cluster, so the window paints labelled and unlabelled bubbles alike.
-const FIXED_BUBBLE_REFERENCE: f64 = 20.0;
+/// The application rig's full-size bubble quantity: the fixture's largest
+/// single print, so most lane bubbles reach the label radius and the window
+/// pays for its labels in both sessions.
+const FIXED_BUBBLE_REFERENCE: f64 = 5.0;
 
 /// Lane rungs the ingest path asks for, as a lane on screen does.
 const LANE_RUNGS: usize = 16;
@@ -806,13 +807,16 @@ impl AppRig {
         );
         // A bubble is labelled only past a radius, and the preset sizes radii
         // against the session's print scale (`VisibleP99`), so the two
-        // sessions would paint different label counts over the same window:
-        // a difference in the picture, not in work per frame. A fixed
-        // reference paints both sessions alike.
-        app.active_tab_mut().tape_mut().edit_config(|config| {
-            config.bubbles.size_reference = BubbleSizeReference::Fixed;
-            config.bubbles.size_reference_quantity = FIXED_BUBBLE_REFERENCE;
-        });
+        // sessions would label different shares of the same window's
+        // bubbles: work that tracks the picture, not the session's length.
+        // A fixed reference labels both sessions alike.
+        assert!(
+            app.active_tab_mut().tape_mut().edit_config(|config| {
+                config.bubbles.size_reference = BubbleSizeReference::Fixed;
+                config.bubbles.size_reference_quantity = FIXED_BUBBLE_REFERENCE;
+            }),
+            "the dense preset sizes bubbles on the session's scale"
+        );
         app.active_tab_mut()
             .flow_pane
             .add_indicator(IndicatorSource::Native {
