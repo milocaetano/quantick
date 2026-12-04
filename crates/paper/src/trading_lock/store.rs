@@ -104,8 +104,8 @@ impl HostedLock {
     }
 }
 
-/// Write `value` to `path` through a temp file and a rename; a failure is
-/// logged and leaves the saved file as it was.
+/// Write `value` to `path` durably; a failure is logged and leaves the saved
+/// file as it was.
 fn write<T: Serialize>(path: &Path, value: &T) {
     if quantick_workspace::write_refusal::guard_write(path).is_err() {
         return;
@@ -113,13 +113,7 @@ fn write<T: Serialize>(path: &Path, value: &T) {
     let written = toml::to_string_pretty(value)
         .map_err(|error| error.to_string())
         .and_then(|text| {
-            let temp = path.with_extension("toml.tmp");
-            std::fs::write(&temp, text)
-                .and_then(|()| std::fs::rename(&temp, path))
-                .map_err(|error| {
-                    let _ = std::fs::remove_file(&temp);
-                    error.to_string()
-                })
+            quantick_workspace::durable_file::replace(path, text).map_err(|error| error.to_string())
         });
     if let Err(error) = written {
         tracing::warn!(
