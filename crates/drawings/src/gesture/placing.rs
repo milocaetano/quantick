@@ -137,12 +137,12 @@ impl PaneGestures {
                 .include(self.place_point(drawings, tool, &band, point, defaults));
         }
         let released_position = frame.released;
-        // Capture the tool for the whole update, even when a press completes an
-        // object and requests Pointer. Existing release behavior still uses it.
         outcome.cursor = crate::arming::placement_cursor(tool, outcome.cursor, || {
             let opening = drawings.preset_context(defaults.presets).new_drawing(tool);
             opening.style.color
         });
+        // Capture the tool for the whole update, even when a press completes an
+        // object and requests Pointer. Existing release behavior still uses it.
         if tool.freehand() {
             outcome
                 .completion

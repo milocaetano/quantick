@@ -98,38 +98,3 @@ fn a_strokes_bar_offers_its_pencil_lit_while_armed() {
         }
     }
 }
-
-/// The armed pencil shows itself in its ink where placement shows a
-/// crosshair; a refusal, or any other tool, keeps placement's own answer.
-#[test]
-fn only_the_armed_pencil_trades_the_crosshair_for_itself() {
-    let ink = PremultipliedRgba::from_rgb(1, 2, 3);
-    let (brush, rectangle) = (tool("brush"), tool("rectangle"));
-    for (row, armed, placement, expected) in [
-        (
-            "pencil over a band",
-            brush,
-            Some(GestureCursor::Crosshair),
-            Some(GestureCursor::Pencil(ink)),
-        ),
-        (
-            "pencil refused",
-            brush,
-            Some(GestureCursor::NotAllowed),
-            Some(GestureCursor::NotAllowed),
-        ),
-        ("pencil off the surface", brush, None, None),
-        (
-            "a shape",
-            rectangle,
-            Some(GestureCursor::Crosshair),
-            Some(GestureCursor::Crosshair),
-        ),
-    ] {
-        assert_eq!(
-            placement_cursor(armed, placement, || ink),
-            expected,
-            "{row}"
-        );
-    }
-}

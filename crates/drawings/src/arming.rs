@@ -2,9 +2,10 @@
 //! follows from it (what a re-pick does, what Esc puts down, what the
 //! selected object's bar offers, whether the bar stays, which cursor shows).
 //!
-//! Contract: the rail (`quantick_ui_model::tool_rail`) holds one [`Tool`] and
-//! changes it only through [`Tool::picked`] and [`Tool::put_down`]; the window
-//! reads these answers and paints them, deciding nothing itself.
+//! Contract: the rail (`quantick_ui_model::tool_rail`) holds one [`Tool`]; a
+//! hand pick goes through [`Tool::picked`] and Esc through [`Tool::put_down`],
+//! and placement's own completion (`PlacementCompletion::arm_pointer`) puts a
+//! finished tool down. The window reads these answers and paints them.
 use crate::gesture::GestureCursor;
 use crate::{DrawingTool, IconDots, IconLetter, IconStrokes};
 use quantick_appearance::PremultipliedRgba;

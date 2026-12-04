@@ -15,7 +15,6 @@ pub(crate) trait ToolRailExt {
     fn toggle_visible(&mut self);
     fn arm(&mut self, tool: Tool);
     fn pick(&mut self, tool: Tool);
-    /// Esc's put-down ([`Tool::put_down`]): whether anything was in hand.
     fn put_down(&mut self) -> bool;
     fn favorites(&self) -> &[DrawingTool];
     #[cfg(test)]
