@@ -211,9 +211,10 @@ Paper performance stays behind `observe.paper` (section 5), with one named
 exception. `trade.lock.read` and `trade.lock.mark.read` ask only for
 `observe`, so the observer profile reads them:
 
-- `trade.lock.read` exposes each route's day result, counted loss and
-  budget left in points times contracts, along with the rules and whether
-  entries are locked and why.
+- `trade.lock.read` exposes each route's day result, open positions'
+  result, counted loss and budget left in points times contracts, along
+  with the rules, the size an entry may take, whether the auto-flatten
+  fired, and whether entries are locked and why.
 - `trade.lock.mark.read` exposes the prices where closing the open position
   would lock the day or bring it back to zero. With a position open, it
   states the position's side, size and average entry on the active chart's

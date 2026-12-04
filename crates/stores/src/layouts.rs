@@ -3,6 +3,8 @@ use quantick_workspace::layout_commit::LayoutSave;
 use quantick_workspace::layout_document::{LayoutBook, parse};
 use std::path::Path;
 
+use crate::versioned_store::{self, Opened, Unusable};
+
 /// In the cockpit home.
 pub const LAYOUTS_FILE: &str = "layouts.toml";
 
@@ -21,45 +23,20 @@ pub enum Loaded {
     Missing,
     /// A file this build reads.
     Book(LayoutBook),
-    /// A file this build refuses; none of it is used. It is renamed aside as
-    /// `.broken`; when `set_aside` is false the caller must not save at all.
-    Refused { reason: String, set_aside: bool },
+    /// A file this build refuses; none of it is used. It is set aside as
+    /// `.unreadable-N` ([`crate::versioned_store`]); when `set_aside` is
+    /// false the caller must not save at all.
+    Refused { set_aside: bool },
 }
 
 #[must_use]
 pub fn load(path: &Path) -> Loaded {
-    let refused = |reason: String| {
-        let aside = path.with_extension("toml.broken");
-        // A saves-off session moves no file; `false` keeps the caller from saving.
-        let set_aside = quantick_workspace::write_refusal::guard_write(path).is_ok()
-            && std::fs::rename(path, &aside).is_ok();
-        tracing::warn!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "LAYOUTS_UNREADABLE",
-            path = %path.display(),
-            set_aside_to = %aside.display(),
-            set_aside,
-            reason = %reason,
-            action = if set_aside {
-                "starting_with_one_layout"
-            } else {
-                "starting_with_one_layout_and_never_saving_over_the_file"
-            },
-            "the layouts file could not be read"
-        );
-        Loaded::Refused { reason, set_aside }
-    };
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Loaded::Missing,
-        // A file that exists but cannot be read is refused like one that
-        // does not parse.
-        Err(error) => return refused(error.to_string()),
-    };
-    match parse(&text) {
-        Ok(book) => Loaded::Book(book),
-        Err(reason) => refused(reason.to_string()),
+    let parse = |text: &str| parse(text).map_err(|error| Unusable::Unreadable(error.to_string()));
+    match versioned_store::open(path, "Layouts", parse) {
+        Opened::Loaded(book) => Loaded::Book(book),
+        Opened::Missing => Loaded::Missing,
+        Opened::SetAside(_) => Loaded::Refused { set_aside: true },
+        Opened::Refused => Loaded::Refused { set_aside: false },
     }
 }
 
@@ -106,7 +83,7 @@ pub fn save(path: &Path, book: &LayoutBook) -> bool {
 pub fn load_or_starter(path: &Path, legacy_indicators: &Path) -> (LayoutBook, bool) {
     match load(path) {
         Loaded::Book(book) => (book, false),
-        Loaded::Refused { set_aside, .. } => (LayoutBook::default(), !set_aside),
+        Loaded::Refused { set_aside } => (LayoutBook::default(), !set_aside),
         Loaded::Missing => {
             let legacy = crate::indicator_state::load(legacy_indicators);
             if !legacy.is_empty() {
@@ -171,24 +148,19 @@ mod tests {
         assert_eq!(load(&path), Loaded::Book(book.clone()));
         assert!(validate(&std::fs::read_to_string(&path).unwrap()).is_ok());
 
-        std::fs::write(&path, "version = 99\nactive = 1\nnext_id = 2\n").unwrap();
-        assert!(matches!(
-            load(&path),
-            Loaded::Refused { reason, set_aside: true } if reason.contains("version 99")
-        ));
-        assert!(
-            path.with_extension("toml.broken").exists(),
-            "the refused file is set aside, never written over"
-        );
-        assert!(!path.exists());
-
-        std::fs::write(
-            &path,
-            "version = 1\nactive = 5\nnext_id = 2\n[[layouts]]\nid = 1\nname = \"a\"\n",
-        )
-        .unwrap();
-        assert!(matches!(load(&path), Loaded::Refused { reason, .. } if reason.contains("active")));
+        let invalid = "version = 1\nactive = 5\nnext_id = 2\n[[layouts]]\nid = 1\nname = \"a\"\n";
+        assert!(validate(invalid).is_err_and(|reason| reason.contains("active")));
         assert!(validate("not = [toml").is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unusable_file_is_kept_through_a_save() {
+        let dir = crate::scratch::ScratchDir::new("layouts-kept");
+        crate::versioned_store::fixture::assert_kept_through_a_save(
+            &dir.join(LAYOUTS_FILE),
+            |path| assert_eq!(load(path), Loaded::Refused { set_aside: true }),
+            |path| assert!(save(path, &LayoutBook::starter(vec![ema()]))),
+        );
     }
 }
