@@ -433,6 +433,7 @@ impl OrderflowView {
 
     /// Whether the aggression layer is on over the candles. Independent of the
     /// depth map: it reads the trade stream the chart already consumes.
+    #[cfg(test)]
     #[must_use]
     pub fn bubbles_enabled(&self) -> bool {
         self.config.show_aggressions
@@ -464,6 +465,7 @@ impl OrderflowView {
     }
 
     /// Whether the tape is on the canvas at all.
+    #[cfg(test)]
     #[must_use]
     pub fn lane_enabled(&self) -> bool {
         self.config.lane_enabled()
@@ -550,16 +552,10 @@ impl OrderflowView {
     /// source with no book the map is undrawn however the switch stands, and saving that as the
     /// trader's answer would outrank the shipped default on every market. The rule
     /// [`Self::set_depth_visible`] uses.
+    #[cfg(test)]
     #[must_use]
     pub fn depth_switched_on(&self) -> bool {
         self.config.show_depth
-    }
-
-    /// The tape's depth switch alone. Twin of [`Self::depth_switched_on`],
-    /// same rule and the same reason.
-    #[must_use]
-    pub fn lane_depth_switched_on(&self) -> bool {
-        self.config.live_lane.show_depth
     }
 
     /// Show or hide the depth map on the tape alone. Capture is untouched, and
@@ -580,6 +576,7 @@ impl OrderflowView {
     }
 
     /// Whether aggression bubbles are switched on for the tape.
+    #[cfg(test)]
     #[must_use]
     pub fn lane_bubbles_enabled(&self) -> bool {
         self.config.lane_aggressions_visible()
@@ -608,12 +605,6 @@ impl OrderflowView {
         self.commit_config_changes(before);
     }
 
-    /// Whether the live lane's boundary and live-edge lines are drawn.
-    #[must_use]
-    pub fn lane_marks_visible(&self) -> bool {
-        self.config.live_lane.show_marks
-    }
-
     /// Show or hide those marks. The very field the dock's checkbox writes, so
     /// the two entry points can never disagree — and, like every other lane
     /// setting, it is saved with the order-flow preset rather than on its own.
@@ -627,6 +618,7 @@ impl OrderflowView {
     }
 
     /// Whether the canvas's compact visual key is drawn.
+    #[cfg(test)]
     #[must_use]
     pub fn legend_visible(&self) -> bool {
         self.config.show_legend
@@ -641,12 +633,6 @@ impl OrderflowView {
         let before = self.config.clone();
         self.config.show_legend = visible;
         self.commit_config_changes(before);
-    }
-
-    /// Whether intervals with no depth coverage are marked out.
-    #[must_use]
-    pub fn gaps_visible(&self) -> bool {
-        self.config.show_gaps
     }
 
     /// Show or hide the gap boundaries, the field behind the dock's "L2 gap" checkbox. It hides a

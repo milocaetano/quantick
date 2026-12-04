@@ -3435,6 +3435,7 @@ version = "0.1.0"
 dependencies = [
  "quantick-alerts",
  "quantick-appearance",
+ "quantick-backpressure",
  "quantick-chart",
  "quantick-chart-interaction",
  "quantick-control",
@@ -3457,6 +3458,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
+ "smallvec",
  "toml 0.8.20",
  "tracing",
 ]

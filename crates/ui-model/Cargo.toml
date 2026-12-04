@@ -13,6 +13,10 @@ scenario-harness = []
 [dependencies]
 tracing.workspace = true
 quantick-layers = { path = "../layers" }
+# The worker threads a pane core is generic over, named where a pane is read.
+quantick-backpressure = { path = "../backpressure" }
+# The per-print pane walk stays allocation-free up to a full canvas.
+smallvec.workspace = true
 quantick-alerts = { path = "../alerts" }
 quantick-control = { path = "../control" }
 # The launch scenario declares its hooks with the registry's one type.

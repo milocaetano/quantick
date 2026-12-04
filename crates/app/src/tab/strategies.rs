@@ -1,51 +1,5 @@
-//! Running the armed strategy instances against the bars that just closed.
-//!
-//! The bridge between a print landing and a paper account hearing about it:
-//! the tab's [`TabStrategies`](crate::strategy_anchors::TabStrategies) judges,
-//! and this lends it what only the panes know — which drawings still exist,
-//! the region each marks, the bar still forming. Deliberately cheap when
-//! nothing is armed — the common case, and the one a per-trade path must not
-//! start charging for.
-
-use smallvec::SmallVec;
-
-use crate::canvas_layout::MAX_CANVAS_PANES;
-use crate::pane::ChartPane;
-use quantick_session::strategies::Print;
-
-/// Evaluate the panes against the print the paper account has already consumed.
-/// The supplied clock only governs alarms; commands still acknowledge immediately.
-pub(super) fn evaluate(
-    paper: &mut crate::paper_trading::PaperTrading,
-    strategies: &mut crate::strategy_anchors::TabStrategies,
-    (flow_pane, time_panes): (&ChartPane, &[ChartPane]),
-    now_ms: u64,
-) -> Vec<quantick_strategy::sound::Cue> {
-    let events = paper.account_mut().drain_bot_events();
-    // Flow first, then the context stack: a strategy armed on the second
-    // stacked chart has to trade and ring like one armed on the first.
-    let panes: SmallVec<[&ChartPane; MAX_CANVAS_PANES]> =
-        std::iter::once(flow_pane).chain(time_panes).collect();
-    let ids: SmallVec<[u64; MAX_CANVAS_PANES]> = panes.iter().map(|pane| pane.id).collect();
-    let pane = |id: u64| panes.iter().copied().find(|pane| pane.id == id);
-    let answer = strategies.evaluate(
-        &ids,
-        &mut **paper,
-        Print {
-            events: &events,
-            now_ms,
-        },
-        |id, drawing| pane(id).is_some_and(|pane| pane.drawings.index_of(drawing).is_some()),
-        |id, drawing, slot| {
-            pane(id).and_then(|pane| {
-                crate::pane::strategies::drawing_region(&pane.drawings, drawing, slot)
-            })
-        },
-        |id| pane(id)?.series.forming(),
-    );
-    paper.account_mut().set_bot_listening(answer.watching > 0);
-    answer.alarms
-}
+//! The test reads of the strategies armed on a tab's panes; the per-print
+//! evaluation is [`quantick_ui_model::pane_strategies`].
 
 #[cfg(test)]
 impl super::Tab {

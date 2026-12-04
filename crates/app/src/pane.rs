@@ -47,7 +47,6 @@ pub(crate) mod strategies;
 /// Every sub-struct of a pane is `Pane*`, without exception: prefixing only
 /// where the bare noun clashes is how one ends up beside a `PaneFrame`.
 pub use context_menu::PaneContextMenu;
-pub use footprint::PaneFootprint;
 pub use frame::PaneFrame;
 
 /// The canvas split and the shared-mark contract keep their public paths

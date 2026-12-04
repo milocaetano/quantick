@@ -464,7 +464,8 @@ impl ChartPane {
         chrome: &mut PaneChrome<'_>,
     ) {
         self.sync_price_axis_mode();
-        self.layer_write().unhide_for_tool(chrome);
+        let tool = chrome.toolrail.tool();
+        (self.layer_write()).unhide_for_tool(tool, chrome.style, chrome.layers);
         // The magnet applies to every anchor gesture, placement and re-drag
         // alike: a handle that snaps only while you first draw it would make
         // the second edit undo the precision of the first. An object's own

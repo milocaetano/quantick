@@ -17,7 +17,6 @@ use crate::drawings::Drawings;
 use crate::indicators::IndicatorViews;
 use crate::paper_trading::PaperTrading;
 use crate::style::ChartStyle;
-use quantick_layers::ChartLayer;
 use quantick_orderflow::LaneWindow;
 
 use super::PaneContextMenu;
@@ -52,41 +51,6 @@ pub(crate) struct PaneMenuView<'a> {
     pub(crate) flow_settings: bool,
     /// The tape's section, `Some` when the menu was opened on a tape.
     pub(crate) tape: Option<TapeMenuView>,
-}
-
-/// The layer rows a menu draws, read where the pane's layer answers are.
-impl PaneLayerRead<'_> {
-    /// One side's layer switches as a menu draws them, in registry order:
-    /// the candles' (`on_tape == false`) or the tape's.
-    pub(crate) fn rows(
-        &self,
-        on_tape: bool,
-        capabilities: FeedCapabilities,
-        style: &ChartStyle,
-    ) -> Vec<LayerFact> {
-        self.layers
-            .registry()
-            .layers()
-            .iter()
-            .copied()
-            .filter(|layer| layer.on_tape() == on_tape)
-            .map(|layer| self.row(layer, capabilities, style))
-            .collect()
-    }
-    /// One layer's switch as a menu draws it: the answer to both questions a
-    /// checkbox asks, read once.
-    pub(crate) fn row(
-        &self,
-        layer: ChartLayer,
-        capabilities: FeedCapabilities,
-        style: &ChartStyle,
-    ) -> LayerFact {
-        LayerFact {
-            layer,
-            blocked: self.blocked(layer, capabilities),
-            visible: self.visible(layer, style),
-        }
-    }
 }
 
 /// The host that still draws, and writes, its own entries in the menu.
