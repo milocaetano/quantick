@@ -17,7 +17,7 @@ use crate::drawings::Drawings;
 use crate::indicators::IndicatorViews;
 use crate::paper_trading::PaperTrading;
 use crate::style::ChartStyle;
-use quantick_layers::{ChartLayer, LayerBlock};
+use quantick_layers::ChartLayer;
 use quantick_orderflow::LaneWindow;
 
 use super::PaneContextMenu;
@@ -27,14 +27,6 @@ use quantick_drawings::gesture::PaneSeriesRead;
 
 pub(crate) use quantick_chart_interaction::pane::MenuIntent as PaneMenuIntent;
 use quantick_chart_interaction::pane::Model;
-
-/// One layer's switch as the pane answers for it this frame.
-#[derive(Clone, Copy)]
-pub(crate) struct LayerRow {
-    pub(crate) layer: ChartLayer,
-    pub(crate) blocked: Option<LayerBlock>,
-    pub(crate) visible: bool,
-}
 
 /// What the tape's section reads besides its layers: its lane window.
 pub(crate) struct TapeMenuView {
@@ -71,7 +63,7 @@ impl PaneLayerRead<'_> {
         on_tape: bool,
         capabilities: FeedCapabilities,
         style: &ChartStyle,
-    ) -> Vec<LayerRow> {
+    ) -> Vec<LayerFact> {
         self.layers
             .registry()
             .layers()
@@ -88,8 +80,8 @@ impl PaneLayerRead<'_> {
         layer: ChartLayer,
         capabilities: FeedCapabilities,
         style: &ChartStyle,
-    ) -> LayerRow {
-        LayerRow {
+    ) -> LayerFact {
+        LayerFact {
             layer,
             blocked: self.blocked(layer, capabilities),
             visible: self.visible(layer, style),
@@ -108,15 +100,6 @@ use quantick_chart_interaction::pane_menu::{
     PlaceFact, StrategyFact, TapeFact,
 };
 
-impl From<LayerRow> for LayerFact {
-    fn from(row: LayerRow) -> Self {
-        Self {
-            layer: row.layer,
-            blocked: row.blocked,
-            visible: row.visible,
-        }
-    }
-}
 impl PaneMenuView<'_> {
     fn facts(&self, model: &Model) -> Facts {
         let drawing = model
@@ -154,7 +137,6 @@ impl PaneMenuView<'_> {
                 .rows(false, self.capabilities, self.style)
                 .into_iter()
                 .chain(self.layers.rows(true, self.capabilities, self.style))
-                .map(Into::into)
                 .collect(),
             flow_opening: self.flow_opening,
             flow_settings: self.flow_settings,
@@ -232,13 +214,13 @@ impl PaneContextMenu {
     pub(crate) fn layer_checkbox(
         &mut self,
         ui: &mut egui::Ui,
-        row: LayerRow,
+        row: LayerFact,
     ) -> Option<PaneMenuIntent> {
         super::menu_renderer::render(
             ui,
             self,
             &mut Model::default(),
-            &[menu::layer_entry(row.into())],
+            &[menu::layer_entry(row)],
             None,
         )
         .into_iter()

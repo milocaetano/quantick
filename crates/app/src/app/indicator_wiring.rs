@@ -1,5 +1,5 @@
 //! The indicator owner's worker, layout and control recipients at the frame boundary.
-use super::indicator_manager::{IndicatorEdit, IndicatorState, SettingsChange};
+use super::indicator_manager::{Change as SettingsChange, IndicatorEdit, IndicatorState, deliver};
 use super::{layout_wiring::LayoutAdapter, workspace_runtime::WorkspaceRuntime};
 use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::indicator_legend::LegendAction;
@@ -76,7 +76,7 @@ impl IndicatorWiring<'_> {
                 .by_id(target.tab)
                 .map(|tab| &tab.pane(target.side).indicator_worker)
         });
-        if let Some(edit) = change.deliver(worker) {
+        if let Some(edit) = deliver(change, worker) {
             self.apply_indicator_edit(edit);
         }
     }
@@ -210,7 +210,7 @@ impl IndicatorWiring<'_> {
         for effect in response.model_effects {
             if let quantick_ui_model::HostEffect::IndicatorSettings(effects) = effect {
                 for change in effects.changes {
-                    self.apply_indicator_settings_change(change.into());
+                    self.apply_indicator_settings_change(change);
                 }
             }
         }
