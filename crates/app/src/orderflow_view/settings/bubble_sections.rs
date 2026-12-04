@@ -123,7 +123,12 @@ impl ClusteringSection<'_> {
     );
     }
 
-    fn dot_size_rows(ui: &mut egui::Ui, config: &mut HeatmapConfig, native_tape: bool, fixed_tape: bool) {
+    fn dot_size_rows(
+        ui: &mut egui::Ui,
+        config: &mut HeatmapConfig,
+        native_tape: bool,
+        fixed_tape: bool,
+    ) {
         ui.horizontal(|ui| {
             let quantity = if fixed_tape {
                 &mut config.bubbles.size_reference_quantity
