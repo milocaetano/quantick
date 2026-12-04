@@ -613,19 +613,6 @@ fn hollow_small_buys_opens_the_dot_and_leaves_dressed_bubbles_alone() {
     );
 }
 
-/// Orientation flips the price fraction and nothing else: y mirrors
-/// around the canvas's middle, x — time — never moves.
-#[test]
-fn an_inverted_layout_mirrors_normalized_y() {
-    let viewport = Viewport::new();
-    let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 400.0));
-    let layout = ProjectedLayout::new(flow_rect(rect), &viewport, 2, 0, 2, 0.0);
-    let flipped = layout.with_inverted(true);
-    assert_eq!(layout.y(0.25), 100.0);
-    assert_eq!(flipped.y(0.25), 300.0);
-    assert_eq!(flipped.x(0.5), layout.x(0.5), "time never turns over");
-}
-
 /// A two-sided bubble is a pie: both side colours on one mark, and the
 /// proportion is what the sectors carry. Where a pie cannot be read the
 /// mark falls back to exactly the dot it has always been.

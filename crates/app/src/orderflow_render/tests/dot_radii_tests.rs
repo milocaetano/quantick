@@ -292,46 +292,48 @@ fn native_painted_radii(style: &OrderflowRenderStyle) -> (Vec<f32>, Vec<f32>) {
     (tape, candles)
 }
 
+/// Each native size-reference policy reaches the painted circle and sphere
+/// radii: a stable fixed reference sizes tape dots by area against it, small
+/// prints keep a visible radius and their quantity order, and the legacy
+/// policies keep every tape dot at the full radius. Candles never change.
 #[test]
-fn stable_native_fixed_display_reference_reaches_circle_and_sphere_radii() {
-    for spheres in [false, true] {
-        let style = stable_native_style(spheres);
+fn native_size_reference_policies_reach_the_painted_radii() {
+    use quantick_orderflow::BubbleSizeReference::{Fixed, VisibleP99};
+    let by_area = |reference: f32| {
+        [1.0_f32, 4.0, 8.0].map(|quantity| bubble_radius((quantity / reference).sqrt(), 2.0, 15.0))
+    };
+    // (row, spheres, stable, reference, reference quantity, tape radii of 1, 4, 8 contracts)
+    let rows = [
+        ("fixed circles", false, true, Fixed, 8.0, by_area(8.0)),
+        ("fixed spheres", true, true, Fixed, 8.0, by_area(8.0)),
+        ("small prints", false, true, Fixed, 8e5, by_area(8e5)),
+        ("unstable circles", false, false, Fixed, 8.0, [15.0; 3]),
+        ("unstable spheres", true, false, Fixed, 8.0, [15.0; 3]),
+        ("p99 circles", false, true, VisibleP99, 8.0, [15.0; 3]),
+        ("p99 spheres", true, true, VisibleP99, 8.0, [15.0; 3]),
+    ];
+    for (row, spheres, stable, reference, quantity, expected) in rows {
+        let mut style = stable_native_style(spheres);
+        style.live_lane.stable_size = stable;
+        style.bubbles.size_reference = reference;
+        style.bubbles.size_reference_quantity = quantity;
         let (tape, candles) = native_painted_radii(&style);
-        for (radius, quantity) in tape.iter().zip([1.0_f32, 4.0, 8.0]) {
-            let expected = bubble_radius((quantity / 8.0).sqrt(), 2.0, 15.0);
+        for (radius, expected) in tape.iter().zip(expected) {
             assert!(
                 (radius - expected).abs() < 0.001,
-                "drawn={radius}, expected={expected}"
+                "{row}: drawn={radius}, expected={expected}"
             );
-            assert!(*radius >= style.bubbles.min_radius);
         }
-        assert!(tape.windows(2).all(|pair| pair[0] < pair[1]));
-        assert!(candles.iter().all(|radius| (radius - 6.0).abs() < 0.001));
-    }
-}
-
-#[test]
-fn fixed_native_small_prints_keep_a_visible_radius_and_quantity_order() {
-    let mut style = stable_native_style(false);
-    style.bubbles.size_reference_quantity = 800_000.0;
-    let (tape, _) = native_painted_radii(&style);
-    assert!(tape[0] >= style.bubbles.min_radius);
-    assert!(tape[2] < style.bubbles.min_radius + 0.01);
-    assert!(tape.windows(2).all(|pair| pair[0] < pair[1]));
-}
-
-#[test]
-fn legacy_native_reference_policies_keep_their_painted_radii() {
-    for spheres in [false, true] {
-        for stable in [false, true] {
-            let mut style = stable_native_style(spheres);
-            style.live_lane.stable_size = stable;
-            if stable {
-                style.bubbles.size_reference = quantick_orderflow::BubbleSizeReference::VisibleP99;
-            }
-            let (tape, candles) = native_painted_radii(&style);
-            assert!(tape.iter().all(|radius| (radius - 15.0).abs() < 0.001));
-            assert!(candles.iter().all(|radius| (radius - 6.0).abs() < 0.001));
+        if reference == Fixed && stable {
+            assert!(tape[0] >= style.bubbles.min_radius, "{row}: {tape:?}");
+            assert!(
+                tape.windows(2).all(|pair| pair[0] < pair[1]),
+                "{row}: {tape:?}"
+            );
         }
+        assert!(
+            candles.iter().all(|radius| (radius - 6.0).abs() < 0.001),
+            "{row}: {candles:?}"
+        );
     }
 }
