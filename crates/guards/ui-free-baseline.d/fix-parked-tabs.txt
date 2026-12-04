@@ -1,0 +1,4 @@
+# Parked tabs: adopting, announcing and carrying the parked list are app wiring
+# with no egui name. Signed growth against the merge base.
+crates/app +4
+!budget +4
