@@ -1,6 +1,7 @@
 //! Lazy pane worker with a bounded source mailbox and one replaceable view
 //! request, started on its host's threads ([`WorkerThreads`]).
 use super::{FlowChunk, FlowRequest, FlowRunner, FlowTapeFrame, FlowWorkerCache};
+use crate::book_worker::recovered;
 use quantick_backpressure::worker::{WorkerLife, WorkerThreads};
 use std::marker::PhantomData;
 use std::sync::{
@@ -50,7 +51,7 @@ impl<T: WorkerThreads> FlowRunner for FlowThread<T> {
         let channels = self
             .channels
             .get_or_insert_with(|| start::<T>(request.clone()));
-        *channels.request.lock().expect("FLOW view request") = request.clone();
+        *recovered(&channels.request) = request.clone();
         if notify {
             let _ = channels.input.try_send(Message::Wake);
         }
@@ -116,7 +117,7 @@ fn run<T: WorkerThreads>(
             .into_iter()
             .chain(inbox.try_iter().take(QUEUE_CHUNKS - 1))
             .collect::<Vec<_>>();
-        let request = worker_request.lock().expect("FLOW view request").clone();
+        let request = recovered(worker_request).clone();
         cache.select_request(&request);
         // Fold every packet; the headless gate schedules expensive regional projections.
         for message in messages {
@@ -125,7 +126,7 @@ fn run<T: WorkerThreads>(
             }
         }
         if let Some(frame) = cache.project_if_due(&request, quiet) {
-            let retired = worker_output.lock().expect("FLOW result").replace(frame);
+            let retired = recovered(worker_output).replace(frame);
             drop(retired);
         }
         pending = cache.publication_pending(&request);

@@ -24,7 +24,11 @@ impl RecordedOpeningAnchors {
             Ok(index) => self.0[index] = self.0[index].min(candidate),
             Err(index) => self.0.insert(index, candidate),
         }
-        let newest = self.0.last().unwrap().0.div_euclid(UTC_DAY_MS);
+        let newest = day.max(
+            self.0
+                .last()
+                .map_or(day, |(time, _)| time.div_euclid(UTC_DAY_MS)),
+        );
         self.0
             .retain(|(time, _)| time.div_euclid(UTC_DAY_MS) > newest - RECORDED_DATES);
     }
