@@ -185,8 +185,8 @@ impl PaneGestures {
         tool: DrawingTool,
         preview_position: Option<Px>,
     ) {
-        // Widget hover serves the hint/cursor; raw pointer serves the preview.
-        // A dragged widget is not necessarily hovered.
+        // Widget hover serves the hint; raw pointer serves the preview and the
+        // cursor, since the host's surface may sit under another response.
         let hovered = frame
             .hover
             .filter(|position| !(frame.over_chrome)(*position))
@@ -203,8 +203,11 @@ impl PaneGestures {
                 read.shaped_placement(drawings, tool, position)
                     .map(|(_, point)| point)
             });
-        if frame.surface_active && !over_pane_chrome {
-            outcome.cursor = Some(match hovered {
+        let pointer = (frame.latest).filter(|position| !(frame.over_chrome)(*position));
+        let pointed = pointer.and_then(|position| band::band_at(read.bands, position));
+        if frame.surface_active && !pointer.is_some_and(|position| (frame.on_pane_chrome)(position))
+        {
+            outcome.cursor = Some(match pointed {
                 Some(band) if band.drawable() => GestureCursor::Crosshair,
                 _ => GestureCursor::NotAllowed,
             });

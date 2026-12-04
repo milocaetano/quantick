@@ -82,8 +82,8 @@ pub(super) fn update_placement(
         )
     });
     // The chart's own response, registered after this one, tops it in egui's
-    // hit test, so the surface never reads as hovered: test the pointer
-    // against it directly, which another layer (the bar, a panel) still hides.
+    // hit test, so the surface never reads as hovered: the cursor tests the
+    // pointer against it directly, which another layer (the bar) still hides.
     let over_surface = response.is_some() && ui.rect_contains_pointer(egui_rect(surface));
     let over = |position| over_chrome(ui, pos(position));
     let on_pane_chrome = |position| pane_chrome_hit(input.areas, pos(position));
@@ -94,7 +94,10 @@ pub(super) fn update_placement(
             bands: input.bands,
             surface,
             history_right: input.history_right,
-            hover: latest.filter(|_| over_surface).map(px),
+            hover: response
+                .as_ref()
+                .and_then(egui::Response::hover_pos)
+                .map(px),
             surface_active: over_surface
                 || (response.as_ref()).is_some_and(egui::Response::dragged),
             latest: latest.map(px),
