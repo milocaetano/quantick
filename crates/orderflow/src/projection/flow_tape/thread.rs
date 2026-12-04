@@ -5,7 +5,7 @@ use crate::book_worker::recovered;
 use quantick_backpressure::worker::{WorkerLife, WorkerThreads};
 use std::marker::PhantomData;
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, TryLockError,
     mpsc::{self, Receiver, SyncSender},
 };
 
@@ -71,7 +71,13 @@ impl<T: WorkerThreads> FlowRunner for FlowThread<T> {
             })
     }
     fn finished(&self) -> Option<Arc<FlowTapeFrame>> {
-        self.channels.as_ref()?.output.try_lock().ok()?.take()
+        let output = &self.channels.as_ref()?.output;
+        match output.try_lock() {
+            Ok(mut held) => held.take(),
+            // A poisoned mailbox still holds the last whole frame; see `recovered`.
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().take(),
+            Err(TryLockError::WouldBlock) => None,
+        }
     }
 }
 fn start<T: WorkerThreads>(initial: FlowRequest) -> Channels {
