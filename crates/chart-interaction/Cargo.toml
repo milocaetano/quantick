@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 quantick-layers = { path = "../layers" }
 quantick-orderflow = { path = "../orderflow" }
+smallvec.workspace = true
 
 [features]
 # The time-less anchor constructor a dependent crate's tests place marks with.

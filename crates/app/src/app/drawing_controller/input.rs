@@ -3,26 +3,12 @@
 //! and geometry assembly remain separate; neither input path owns a pane.
 use super::{DrawingAccess, DrawingControllerAccess, DrawingEffects};
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
+use crate::toolrail::ToolRailExt as _;
 use crate::toolrail::{Tool, ToolRail};
 use eframe::egui;
-use std::time::Instant;
-struct DrawingKeys {
-    escape: bool,
-    delete: bool,
-    backspace: bool,
-    undo: bool,
-    redo: bool,
-    lock: bool,
-    hide: bool,
-    duplicate: bool,
-    copy: bool,
-    paste: bool,
-    nudge_bars: f32,
-    nudge_px: f32,
-}
-
-use crate::toolrail::ToolRailExt as _;
+use quantick_chart_interaction::drawing_commands::{DrawingKeyPress, KeyAct};
 use quantick_ui_model::drawing_chrome::{PasteChord, PasteKeys};
+use std::time::Instant;
 /// Ctrl/Cmd+V or Shift+Insert; [`PasteChord`] owns which frame pastes.
 fn paste_keys(input: &egui::InputState) -> PasteKeys {
     let any = |wanted: fn(&egui::Event) -> bool| input.events.iter().any(wanted);
@@ -37,39 +23,33 @@ fn paste_keys(input: &egui::InputState) -> PasteKeys {
         focus_changed: any(|event| matches!(event, egui::Event::WindowFocused(_))),
     }
 }
-impl DrawingKeys {
-    fn read(ctx: &egui::Context, paste_chord: &mut PasteChord) -> Self {
-        ctx.input(|input| {
-            let command = input.modifiers.command;
-            let shift = input.modifiers.shift;
-            let alt = input.modifiers.alt;
-            // Shift turns a nudge into ten steps (UX spec).
-            let step = if shift { 10.0 } else { 1.0 };
-            let horizontal = f32::from(input.key_pressed(egui::Key::ArrowRight))
-                - f32::from(input.key_pressed(egui::Key::ArrowLeft));
-            let vertical = f32::from(input.key_pressed(egui::Key::ArrowUp))
-                - f32::from(input.key_pressed(egui::Key::ArrowDown));
-            Self {
-                escape: input.key_pressed(egui::Key::Escape),
-                delete: input.key_pressed(egui::Key::Delete),
-                backspace: input.key_pressed(egui::Key::Backspace),
-                undo: command && !shift && input.key_pressed(egui::Key::Z),
-                redo: (command && input.key_pressed(egui::Key::Y))
-                    || (command && shift && input.key_pressed(egui::Key::Z)),
-                lock: alt && input.key_pressed(egui::Key::L),
-                hide: alt && input.key_pressed(egui::Key::H),
-                duplicate: command && input.key_pressed(egui::Key::D),
-                copy: input
-                    .events
-                    .iter()
-                    .any(|event| matches!(event, egui::Event::Copy))
-                    || (command && input.key_pressed(egui::Key::C)),
-                paste: paste_chord.observe(paste_keys(input)),
-                nudge_bars: horizontal * step,
-                nudge_px: vertical * step,
-            }
-        })
-    }
+fn read_keys(ctx: &egui::Context, paste_chord: &mut PasteChord) -> DrawingKeyPress {
+    ctx.input(|input| {
+        let pressed = |key| input.key_pressed(key);
+        DrawingKeyPress {
+            command: input.modifiers.command,
+            shift: input.modifiers.shift,
+            alt: input.modifiers.alt,
+            escape: pressed(egui::Key::Escape),
+            delete: pressed(egui::Key::Delete),
+            backspace: pressed(egui::Key::Backspace),
+            z: pressed(egui::Key::Z),
+            y: pressed(egui::Key::Y),
+            l: pressed(egui::Key::L),
+            h: pressed(egui::Key::H),
+            d: pressed(egui::Key::D),
+            c: pressed(egui::Key::C),
+            copy_event: input
+                .events
+                .iter()
+                .any(|event| matches!(event, egui::Event::Copy)),
+            paste: paste_chord.observe(paste_keys(input)),
+            left: pressed(egui::Key::ArrowLeft),
+            right: pressed(egui::Key::ArrowRight),
+            up: pressed(egui::Key::ArrowUp),
+            down: pressed(egui::Key::ArrowDown),
+        }
+    })
 }
 
 impl DrawingControllerAccess<'_> {
@@ -91,22 +71,42 @@ impl DrawingControllerAccess<'_> {
         now: Instant,
         pointer_on_dock: bool,
     ) -> DrawingEffects {
-        let mut output = DrawingEffects::default();
-        let effects = &mut output;
+        let mut effects = DrawingEffects::default();
         // Read before the gate: a paste gesture begun in a text field must
         // not paste on the chart when its key comes up.
-        let mut keys = DrawingKeys::read(ctx, self.paste_chord);
+        let keys = read_keys(ctx, self.paste_chord);
         if ctx.memory(|memory| memory.focused().is_some()) {
-            return output;
+            return effects;
         }
-        keys.delete &= !pointer_on_dock;
-        keys.backspace &= !pointer_on_dock;
-        if keys.escape {
-            self.cancel_one_layer(host, tools);
+        let drafting = host.drawings().draft().is_some();
+        for act in
+            quantick_chart_interaction::drawing_commands::plan(&keys, drafting, pointer_on_dock)
+        {
+            match act {
+                KeyAct::CancelLayer => self.cancel_one_layer(host, tools),
+                KeyAct::StepBackDraft => drop(host.update(DrawingIntent::StepBackDraft)),
+                KeyAct::DeleteSelected => self.request_delete_selected(host, &mut effects, now),
+                // Undoing a rectangle's placement takes its drawing away from
+                // any armed instance without passing through the removal
+                // funnel; the sweep `update` runs keeps a resting bot order
+                // from outliving its badge (redo, and delete-all, share it).
+                KeyAct::Undo => drop(host.update(DrawingIntent::Undo)),
+                KeyAct::Redo => drop(host.update(DrawingIntent::Redo)),
+                KeyAct::ToggleLock => drop(host.update(DrawingIntent::ToggleLockSelected)),
+                KeyAct::ToggleHide => drop(host.update(DrawingIntent::ToggleHideSelected)),
+                KeyAct::Duplicate => self.duplicate_selected_drawing(host, &mut effects, alerts),
+                KeyAct::Copy => self.copy_selected(host, &mut effects),
+                KeyAct::Paste => {
+                    if host.paste_ready()
+                        && let Some((drawing, count)) = self.chrome.next_drawing_paste()
+                    {
+                        host.paste(&drawing, DUPLICATE_OFFSET_BARS * count as f32);
+                    }
+                }
+                KeyAct::Nudge { bars, px } => nudge_selected(host, bars, px),
+            }
         }
-        self.apply_edit_keys(&keys, host, effects, now);
-        self.apply_clipboard_keys(&keys, host, effects, alerts);
-        output
+        effects
     }
 
     fn cancel_one_layer(&mut self, host: &mut DrawingAccess<'_>, tools: &mut ToolRail) {
@@ -152,84 +152,37 @@ impl DrawingControllerAccess<'_> {
             EscapeLayer::HistoryRun => host.cancel_history(),
         });
     }
-    fn apply_edit_keys(
-        &mut self,
-        keys: &DrawingKeys,
-        host: &mut DrawingAccess<'_>,
-        effects: &mut DrawingEffects,
-        now: Instant,
-    ) {
-        if host.drawings().draft().is_some() {
-            // During placement the delete keys belong to the draft workflow:
-            // Backspace steps back one anchor.
-            if keys.backspace {
-                host.update(DrawingIntent::StepBackDraft);
-            }
-        } else if keys.delete || keys.backspace {
-            self.request_delete_selected(host, effects, now);
-        }
-        // Undoing a rectangle's placement takes its drawing away from any
-        // armed instance without passing through the removal funnel; the
-        // sweep `update` runs keeps a resting bot order from outliving its
-        // badge (redo, and delete-all, share the risk).
-        if keys.undo {
-            host.update(DrawingIntent::Undo);
-        }
-        if keys.redo {
-            host.update(DrawingIntent::Redo);
-        }
-        if keys.lock {
-            host.update(DrawingIntent::ToggleLockSelected);
-        }
-        if keys.hide {
-            host.update(DrawingIntent::ToggleHideSelected);
-        }
-    }
-    fn apply_clipboard_keys(
-        &mut self,
-        keys: &DrawingKeys,
-        host: &mut DrawingAccess<'_>,
-        effects: &mut DrawingEffects,
-        alerts: &mut dyn crate::audio::AlertSink,
-    ) {
-        if keys.duplicate {
-            self.duplicate_selected_drawing(host, effects, alerts);
-        }
-        if keys.copy
-            && let Some(drawing) = host
-                .drawings()
-                .selected()
-                .and_then(|index| host.drawings().items().get(index))
+    fn copy_selected(&mut self, host: &mut DrawingAccess<'_>, effects: &mut DrawingEffects) {
+        if let Some(drawing) = host
+            .drawings()
+            .selected()
+            .and_then(|index| host.drawings().items().get(index))
         {
             self.chrome.copy_drawing(drawing);
             effects.note("Drawing copied. Press Ctrl+V to paste.", Instant::now());
         }
-        if keys.paste
-            && host.paste_ready()
-            && let Some((drawing, count)) = self.chrome.next_drawing_paste()
-        {
-            host.paste(&drawing, DUPLICATE_OFFSET_BARS * count as f32);
-        }
-        if (keys.nudge_bars != 0.0 || keys.nudge_px != 0.0) && host.drawings().selected().is_some()
-        {
-            // Arrows write the same honest chart coordinates a drag does:
-            // one bar per horizontal step, one pixel's worth of *that
-            // object's own axis* per vertical step. Each press lands as one
-            // undo entry. Reading the candles' scale for an object on an
-            // indicator band would nudge a CVD level by a quantity of price —
-            // a wrong number arriving through the one gesture that exists for
-            // precision. Asked of the pane that owns the mark, which for a
-            // shared one is not always the focused pane.
-            let price_per_px = host.selected_value_per_px().unwrap_or(0.0);
-            host.drawings_mut().begin_gesture();
-            host.drawings_mut()
-                .translate_selected(keys.nudge_bars, f64::from(keys.nudge_px) * price_per_px);
-            // Same rule as the drag: the instants behind the anchors move
-            // with them, or the object's shared twin stays behind.
-            host.retime_selected();
-            host.drawings_mut().commit_gesture();
-        }
     }
+}
+
+/// Arrows write the same honest chart coordinates a drag does: one bar per
+/// horizontal step, one pixel's worth of *that object's own axis* per
+/// vertical step. Each press lands as one undo entry. Reading the candles'
+/// scale for an object on an indicator band would nudge a CVD level by a
+/// quantity of price — a wrong number arriving through the one gesture that
+/// exists for precision. Asked of the pane that owns the mark, which for a
+/// shared one is not always the focused pane.
+fn nudge_selected(host: &mut DrawingAccess<'_>, bars: f32, px: f32) {
+    if host.drawings().selected().is_none() {
+        return;
+    }
+    let price_per_px = host.selected_value_per_px().unwrap_or(0.0);
+    host.drawings_mut().begin_gesture();
+    host.drawings_mut()
+        .translate_selected(bars, f64::from(px) * price_per_px);
+    // Same rule as the drag: the instants behind the anchors move with
+    // them, or the object's shared twin stays behind.
+    host.retime_selected();
+    host.drawings_mut().commit_gesture();
 }
 
 use crate::drawings;
