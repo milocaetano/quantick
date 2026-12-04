@@ -463,7 +463,8 @@ fn label(
     [cx, cy]: [f32; 2],
     radius: f32,
 ) {
-    if radius < bubbles.label_min_radius {
+    // A NaN radius is no radius: it labels nothing, as `>=` always read.
+    if radius.is_nan() || radius < bubbles.label_min_radius {
         return;
     }
     let Some(text) = quantick_orderflow::config::labels::bubble_label(

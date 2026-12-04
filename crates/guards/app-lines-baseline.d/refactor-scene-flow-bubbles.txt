@@ -1,3 +1,6 @@
 # This branch moved 1457 more lines out of crates/app than it added (the order-flow bubbles and the settings preview are now headless chart scenes).
 crates/app -1457
 !budget -1457
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+crates/app -496
+!budget -496
