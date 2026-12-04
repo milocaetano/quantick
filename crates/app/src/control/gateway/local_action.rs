@@ -15,7 +15,6 @@
 
 use quantick_control::{
     error::ControlError,
-    id::RequestId,
     wire::{ActorContext, ActorKind},
 };
 use serde_json::Value;
@@ -28,13 +27,9 @@ use super::super::contract::{PreparedDispatch, UiReadContext};
 use super::super::types::known_error;
 #[cfg(any(feature = "control-harness", feature = "scenario-harness", test))]
 use super::HOOK_ACTOR_CLIENT_NAME;
-use super::{ActionOrigin, ControlAccess, ProcessIdentity, RecordedActor, UI_ACTOR_CLIENT_NAME};
+use super::{ActionOrigin, ControlAccess, RecordedActor};
 #[cfg(any(feature = "control-harness", test))]
-use quantick_control::{
-    error::codes,
-    handshake::{CURRENT_PROTOCOL_VERSION, ProtocolLimits},
-    wire::RequestEnvelope,
-};
+use quantick_control::{error::codes, handshake::ProtocolLimits};
 use quantick_control_handlers::local_invoke::{self, LocalCall};
 
 impl ControlAccess {
@@ -99,7 +94,11 @@ impl ControlAccess {
         };
         let next_ui_request = &mut self.next_ui_request;
         let local_actor = self.identity.as_ref().map(|identity| {
-            move |kind, reason| local_actor_of(identity, next_ui_request, kind, reason)
+            move |kind, reason| {
+                identity
+                    .ui_actor
+                    .mint(next_ui_request, kind, reason, metrics::wall_clock_ms())
+            }
         });
         let call = LocalCall {
             capability_id,
@@ -172,22 +171,12 @@ impl ControlAccess {
         };
         let instance_id = identity.instance_id.clone();
         let session = identity.session();
-        let envelope = RequestEnvelope {
-            protocol_version: CURRENT_PROTOCOL_VERSION,
-            request_id: RequestId::new(format!("ui-read-{}", self.next_ui_request))
-                .expect("generated request ID is valid"),
-            instance_id: instance_id.clone(),
-            capability_id: quantick_control::id::CapabilityId::new(capability_id).map_err(
-                |error| ControlError::invalid_request(format!("invalid capability ID: {error}")),
-            )?,
-            capability_version: 1,
-            expected_revisions: Vec::new(),
-            idempotency_key: None,
-            dry_run: false,
-            reason: None,
-            payload: input,
-        };
-        self.next_ui_request = self.next_ui_request.saturating_add(1);
+        let envelope = local_invoke::read_envelope(
+            &instance_id,
+            &mut self.next_ui_request,
+            capability_id,
+            input,
+        )?;
         let prepared = self.contract.prepare(envelope, &self.configured_scopes)?;
         let profile = self.configured_profile();
         match &prepared.dispatch {
@@ -275,29 +264,11 @@ impl ControlAccess {
             .identity
             .as_ref()
             .expect("local actions need the process identity");
-        local_actor_of(identity, &mut self.next_ui_request, actor_kind, reason)
-    }
-}
-
-/// The window's own actor, minted from the process identity with the next
-/// UI request id; split from [`ControlAccess::local_actor`] so the action
-/// door can lend it while the registry and trace sequence stay borrowed.
-fn local_actor_of(
-    identity: &ProcessIdentity,
-    next_ui_request: &mut u64,
-    actor_kind: ActorKind,
-    reason: Option<String>,
-) -> ActorContext {
-    let request_id =
-        RequestId::new(format!("ui-{next_ui_request}")).expect("generated request ID is valid");
-    *next_ui_request = next_ui_request.saturating_add(1);
-    ActorContext {
-        actor_kind,
-        principal_id: identity.ui_actor.principal_id.clone(),
-        client_name: UI_ACTOR_CLIENT_NAME.to_owned(),
-        connection_id: identity.ui_actor.connection_id.clone(),
-        request_id,
-        reason,
-        requested_at_unix_ms: metrics::wall_clock_ms(),
+        identity.ui_actor.mint(
+            &mut self.next_ui_request,
+            actor_kind,
+            reason,
+            metrics::wall_clock_ms(),
+        )
     }
 }

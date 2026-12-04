@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use quantick_control::id::CapabilityId;
+use quantick_control::limits::CONTROL_RUNTIME_ID_BYTES;
 use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::trace::TraceReplay;
 use serde_json::json;
@@ -370,4 +370,63 @@ fn a_launch_hook_is_never_recorded_and_a_remote_actor_is_the_connection_s() {
     assert_eq!(trace.completed[0].client_name, "connected agent");
     assert_eq!(trace.completed[0].actor_kind, ActorKind::Agent);
     assert_eq!(door.walked(), 1);
+}
+
+fn ui_actor() -> UiActor {
+    UiActor {
+        principal_id: PrincipalId::from_bytes([1; CONTROL_RUNTIME_ID_BYTES]),
+        connection_id: ConnectionId::from_bytes([2; CONTROL_RUNTIME_ID_BYTES]),
+    }
+}
+
+#[test]
+fn the_window_actor_is_the_ui_s_and_spends_one_request_id() {
+    let identity = ui_actor();
+    let mut next = 7;
+    let first = identity.mint(&mut next, ActorKind::HumanUi, None, 1_000);
+    let second = identity.mint(
+        &mut next,
+        ActorKind::Automation,
+        Some("why".to_owned()),
+        2_000,
+    );
+    assert_eq!(first.request_id.as_str(), "ui-7");
+    assert_eq!(second.request_id.as_str(), "ui-8");
+    assert_eq!(next, 9);
+    assert_eq!(first.client_name, UI_ACTOR_CLIENT_NAME);
+    assert_eq!(first.principal_id, identity.principal_id);
+    assert_eq!(first.connection_id, identity.connection_id);
+    assert_eq!(first.actor_kind, ActorKind::HumanUi);
+    assert_eq!(first.requested_at_unix_ms, 1_000);
+    assert_eq!(second.actor_kind, ActorKind::Automation);
+    assert_eq!(second.reason.as_deref(), Some("why"));
+}
+
+#[test]
+fn a_local_read_envelope_spends_a_request_id_only_once_its_capability_id_is_valid() {
+    let instance = InstanceId::from_bytes([3; CONTROL_RUNTIME_ID_BYTES]);
+    let mut next = 4;
+    let refused = read_envelope(&instance, &mut next, "not a capability", json!({}));
+    assert_eq!(
+        refused
+            .expect_err("a malformed id is refused")
+            .code
+            .as_str(),
+        codes::INVALID_REQUEST
+    );
+    assert_eq!(next, 4, "a refused read spends no request id");
+
+    let envelope = read_envelope(&instance, &mut next, "chart.state", json!({"tab": 1}))
+        .expect("a well-formed id builds an envelope");
+    assert_eq!(next, 5);
+    assert_eq!(envelope.request_id.as_str(), "ui-read-4");
+    assert_eq!(envelope.instance_id, instance);
+    assert_eq!(envelope.capability_id.as_str(), "chart.state");
+    assert_eq!(envelope.protocol_version, CURRENT_PROTOCOL_VERSION);
+    assert_eq!(envelope.capability_version, 1);
+    assert!(envelope.expected_revisions.is_empty());
+    assert!(envelope.idempotency_key.is_none());
+    assert!(!envelope.dry_run);
+    assert!(envelope.reason.is_none());
+    assert_eq!(envelope.payload, json!({"tab": 1}));
 }
