@@ -185,9 +185,7 @@ pub fn save(path: &Path, state: &PaperState) {
         );
         return;
     };
-    let temp = path.with_extension("toml.tmp");
-    if let Err(error) = std::fs::write(&temp, text).and_then(|()| std::fs::rename(&temp, path)) {
-        let _ = std::fs::remove_file(&temp);
+    if let Err(error) = quantick_workspace::durable_file::replace(path, text) {
         tracing::warn!(
             target: "quantick::app",
             schema_version = 1_u8,
