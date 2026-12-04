@@ -7,8 +7,6 @@
 //! carves the pane band out of a window rect.
 
 pub(crate) mod library;
-pub(crate) mod preset_file;
-pub(crate) mod state_file;
 
 // The facade re-addresses `quantick_chart::indicator_views` for app callers and
 // keeps the egui `panes` split local.

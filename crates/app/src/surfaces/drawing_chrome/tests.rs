@@ -33,7 +33,7 @@ fn catalog_passes_commit_original_inline_target_once_before_queued_menu() {
             ..Default::default()
         },
     );
-    let presets = crate::drawings::presets::PresetStore::load_from(std::path::Path::new(
+    let presets = quantick_drawings::presets::PresetStore::load_from(std::path::Path::new(
         "missing-drawing-chrome-test-presets.toml",
     ));
     let env = DrawingEnv {
@@ -113,7 +113,7 @@ pub(crate) fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
         .borrowed_second
         .update(quantick_ui_model::borrowed_second::Intent::Enable);
     let drawing = note();
-    let presets = crate::drawings::presets::PresetStore::load_from(std::path::Path::new(
+    let presets = quantick_drawings::presets::PresetStore::load_from(std::path::Path::new(
         "missing-pinned-borrowed-presets.toml",
     ));
     let mut env = DrawingEnv {

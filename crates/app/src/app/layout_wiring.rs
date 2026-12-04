@@ -39,7 +39,7 @@ use quantick_workspace::session::{LayoutEffect, PaneFacts, Selection};
 use std::time::Instant;
 
 use crate::indicator_worker::{IndicatorCommand, SlotId};
-use crate::layouts::{self, DrawingKey, LayoutBook, LayoutError, LayoutId};
+use crate::layouts::{DrawingKey, LayoutBook, LayoutError, LayoutId};
 use crate::pane::{ChartPane, DrawingDrag, PaneSide};
 
 use super::{TabSlot, workspace_calls::WorkspaceCalls};
@@ -133,9 +133,9 @@ pub(crate) struct LayoutAdapter<'a> {
 pub(super) fn open_layout_store(config: &crate::config::AppConfig) -> LayoutStore {
     market_settings::open_cockpit(
         config.clone(),
-        layouts::default_path(),
-        crate::indicators::state_file::default_path(),
-        layouts::market_settings_path(),
+        crate::store_home::path(quantick_stores::layouts::LAYOUTS_FILE),
+        crate::store_home::path(quantick_stores::indicator_state::STATE_FILE),
+        crate::store_home::path(quantick_stores::market_settings::MARKET_SETTINGS_FILE),
     )
 }
 

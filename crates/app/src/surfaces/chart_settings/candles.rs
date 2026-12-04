@@ -69,7 +69,7 @@ pub(crate) fn draw(
             ui,
             egui::TextEdit::singleline(&mut name)
                 .desired_width(150.0)
-                .char_limit(crate::candle_presets::MAX_NAME_LEN)
+                .char_limit(quantick_stores::candle_presets::MAX_NAME_LEN)
                 .hint_text(hint),
         )
         .changed()

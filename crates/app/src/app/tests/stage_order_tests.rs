@@ -15,8 +15,8 @@ const WINDOW: egui::Vec2 = egui::vec2(1600.0, 1000.0);
 
 #[test]
 fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
-    use crate::indicators::state_file::SavedInput;
     use quantick_indicators::{InputValue, SourceId};
+    use quantick_stores::indicator_state::SavedInput;
 
     fn phase(
         app: &mut QuantickApp,

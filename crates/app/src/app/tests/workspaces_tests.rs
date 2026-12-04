@@ -313,7 +313,7 @@ fn a_cut_with_the_retest_preset_rests_a_limit_and_cancels_at_the_target() {
     }
     let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
     let mut form =
-        crate::strategy_presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
+        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
     form.window = 3;
     form.min_range = "0".to_owned();
     form.on_break = "retest_limit".to_owned();
@@ -500,7 +500,8 @@ fn a_default_preset_shapes_new_fibs_and_leaves_existing_ones_alone() {
 
     // Save a compact custom preset and make it the default for new fibs.
     let presets = crate::scratch::ScratchFile::new("default-preset-test", "presets.toml");
-    let mut store = drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
+    let mut store =
+        quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
     let mut compact = FibPayload::new(quantick_drawings::FibKind::Retracement);
     compact.apply_preset(&quantick_drawings::RETRACEMENT_PRESETS[1]);
     let exported = compact.export_preset().expect("fib exports presets");

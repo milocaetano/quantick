@@ -1,8 +1,7 @@
 //! Native targets for transient scenario commands.
 use super::GatewayPort;
-use crate::{
-    indicator_worker::IndicatorSource, indicators::state_file::SavedKind, tab::CanvasLayout,
-};
+use crate::{indicator_worker::IndicatorSource, tab::CanvasLayout};
+use quantick_stores::indicator_state::SavedKind;
 use quantick_ui_model::launch_scenario::{self, Op};
 use std::path::Path;
 

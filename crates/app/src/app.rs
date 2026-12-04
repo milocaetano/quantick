@@ -179,11 +179,11 @@ use crate::config::AppConfig;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::harness::Harness;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
-use crate::symbols_file::{self, AddedSymbols};
 use crate::tab::Tab;
 use crate::ui_state;
 use crate::window_scale;
 use quantick_feed::FeedHandle;
+use quantick_stores::symbols_file::{self, AddedSymbols};
 
 use quantick_stores::bubble_asset_store::open_asset_bubbles;
 
@@ -321,7 +321,7 @@ impl QuantickApp {
         workspace: ui_state::Workspace,
         launch: AppLaunch,
     ) -> Self {
-        let state_path = crate::paper_state::default_path();
+        let state_path = crate::store_home::path(quantick_paper::state::STATE_FILE);
         // Read before `config` is moved into the struct below: this seeds the
         // window's own copy of the span, which the trader then edits.
         let reach_span_minutes = config.history.reach_span_minutes;

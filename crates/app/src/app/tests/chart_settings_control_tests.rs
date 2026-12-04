@@ -262,8 +262,10 @@ fn the_settings_call_reaches_the_window_and_the_addressed_panes_look_only() {
             .unwrap()
             .into();
     assert_eq!(
-        crate::candle_presets::CandlePresetStore::load(&crate::candle_presets::default_path())
-            .get("night"),
+        quantick_stores::candle_presets::CandlePresetStore::load(&crate::store_home::path(
+            quantick_stores::candle_presets::PRESETS_FILE
+        ))
+        .get("night"),
         Some(&night.snapshot()),
         "the saved look is in the app's presets file"
     );

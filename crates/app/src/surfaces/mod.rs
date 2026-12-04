@@ -25,7 +25,7 @@ pub(crate) struct IndicatorPanelEnv<'a> {
     pub target: Option<quantick_chart::indicator_registry::TabSlot>,
     pub view: Option<&'a mut crate::indicators::IndicatorView>,
     pub kind: Option<&'a quantick_workspace::indicator_document::SavedKind>,
-    pub presets: &'a mut crate::indicators::preset_file::PresetStore,
+    pub presets: &'a mut quantick_stores::indicator_presets::PresetStore,
     pub presets_path: &'a std::path::Path,
 }
 /// The access host is optional during initialization and teardown.

@@ -33,23 +33,8 @@
 //!
 //! The file itself — its shipped default, the overlay of the trader's answers
 //! on it, and the write — is [`quantick_stores::chart_layers`]'s. This module
-//! locates it and walks the live panes.
-
-use std::path::PathBuf;
-
-use quantick_layers::LAYERS_FILE;
+//! walks the live panes.
 
 mod session;
 pub(crate) mod shortcuts;
 pub(crate) use session::{maintain, restore};
-
-/// The layer-visibility file the app opens with and writes back to.
-///
-/// Under test it is a scratch file of its own per app instead. The app's own
-/// tests build many apps and draw many frames in one process, and a store
-/// rooted in the working directory would have them restoring one another's
-/// canvas — and rewriting the repo's copy while they did it.
-#[must_use]
-pub(crate) fn default_path() -> PathBuf {
-    crate::store_home::path(LAYERS_FILE)
-}

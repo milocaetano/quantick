@@ -37,10 +37,6 @@ impl Runtime {
     }
 }
 
-pub(crate) fn path() -> std::path::PathBuf {
-    crate::store_home::path(quantick_stores::alerts::ALERTS_FILE)
-}
-
 /// Frame delivery docking: the script alarms every tab labelled are recorded,
 /// and sound and toast with the strategy alarms when their ring gate lets
 /// them. Answers every script alarm delivered this frame, for the journal.

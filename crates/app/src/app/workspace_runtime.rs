@@ -35,17 +35,21 @@ impl WorkspaceRuntime {
         config: &crate::config::AppConfig,
     ) -> Self {
         // Resolve each startup path once: the owned store writes where it loaded.
-        let symbols_path = crate::symbols_file::default_path();
-        let footprint_settings_path = crate::footprint_config::settings_path();
-        let indicator_presets_path = crate::indicators::preset_file::default_path();
+        let symbols_path = crate::store_home::path(quantick_stores::symbols_file::SYMBOLS_FILE);
+        let footprint_settings_path =
+            crate::store_home::path(quantick_stores::footprint_config::SETTINGS_FILE);
+        let indicator_presets_path =
+            crate::store_home::path(quantick_stores::indicator_presets::PRESETS_FILE);
         let layouts = super::layout_wiring::open_layout_store(config);
         Self {
             alerts: super::alerts_runtime::Runtime::new(
-                super::alerts_runtime::path(),
+                crate::store_home::path(quantick_stores::alerts::ALERTS_FILE),
                 crate::metrics::wall_clock_ms(),
             ),
             chart_theme: Default::default(),
-            appearance: crate::theme::store::load(),
+            appearance: quantick_stores::appearance::AppearanceStore::open(
+                crate::store_home::path(quantick_stores::appearance::THEME_FILE),
+            ),
             lifetime: WorkspaceLifetime::new(super::WORKSPACE_ID),
             tabs: super::ArrangementHost::new(
                 super::WORKSPACE_ID,
@@ -69,11 +73,13 @@ impl WorkspaceRuntime {
             workspace: crate::workspace_store::WorkspaceStore::new(
                 crate::workspace_store::ResolvedStorePaths {
                     symbols: symbols_path,
-                    chart_layers: crate::chart_layers::default_path(),
+                    chart_layers: crate::store_home::path(quantick_layers::LAYERS_FILE),
                     footprint_settings: footprint_settings_path,
                     indicator_presets: indicator_presets_path,
-                    ui_state: crate::ui_state::default_path(),
-                    bubble_assets: crate::bubble_presets::assets_path(),
+                    ui_state: crate::store_home::path(quantick_stores::ui_state::UI_STATE_FILE),
+                    bubble_assets: crate::store_home::path(
+                        quantick_stores::bubble_assets::ASSETS_FILE,
+                    ),
                 },
                 layouts,
                 trades_dir,

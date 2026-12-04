@@ -39,7 +39,7 @@ pub(crate) fn load(
     let (config, worker) = parse_with_private_section(
         &text,
         &source,
-        &crate::symbols_file::default_path(),
+        &crate::store_home::path(quantick_stores::symbols_file::SYMBOLS_FILE),
         "strategy_describe",
         |settings: Settings| Worker::configured(settings, lookup),
     )?;
