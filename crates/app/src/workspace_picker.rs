@@ -1,6 +1,7 @@
 //! The sole in-flight workspace dialog and its terminal answer.
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, TryRecvError};
+
+use quantick_platform::dialog::{self, DialogKind, DialogPoll, DialogRequest, PendingDialog};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WorkspacePick {
@@ -20,7 +21,7 @@ pub(crate) enum PickerOutcome {
 
 #[derive(Default)]
 pub(crate) struct WorkspacePickerHost {
-    pending: Option<(WorkspacePick, Receiver<Option<PathBuf>>)>,
+    pending: Option<(WorkspacePick, PendingDialog)>,
 }
 
 impl WorkspacePickerHost {
@@ -28,14 +29,14 @@ impl WorkspacePickerHost {
         self.pending.is_some()
     }
     pub(crate) fn poll(&mut self) -> PickerOutcome {
-        let Some((intent, receiver)) = &self.pending else {
+        let Some((intent, dialog)) = &self.pending else {
             return PickerOutcome::Idle;
         };
-        let outcome = match receiver.try_recv() {
-            Err(TryRecvError::Empty) => return PickerOutcome::Idle,
-            Err(TryRecvError::Disconnected) => PickerOutcome::Lost,
-            Ok(None) => PickerOutcome::Cancelled,
-            Ok(Some(path)) => PickerOutcome::Chosen {
+        let outcome = match dialog.poll() {
+            DialogPoll::Pending => return PickerOutcome::Idle,
+            DialogPoll::Lost => PickerOutcome::Lost,
+            DialogPoll::Cancelled => PickerOutcome::Cancelled,
+            DialogPoll::Chosen(path) => PickerOutcome::Chosen {
                 intent: *intent,
                 path,
             },
@@ -57,61 +58,41 @@ impl WorkspacePickerHost {
         if self.is_open() {
             return;
         }
-        let start = crate::workspace_bundle::default_dir();
-        let suggested = suggested.map(crate::workspace_bundle::file_name_for);
-        let (title, thread, failure) = match intent {
-            WorkspacePick::Export => (
-                "Export workspace",
-                "quantick-workspace-export-picker",
-                "spawn workspace export picker thread",
-            ),
+        let start_dir = crate::workspace_bundle::default_dir();
+        let (thread, title, kind) = match intent {
+            WorkspacePick::Export => {
+                // A save dialog starts in the bundle folder even before the first export.
+                if let Some(start) = &start_dir {
+                    let _ = std::fs::create_dir_all(start);
+                }
+                (
+                    "quantick-workspace-export-picker",
+                    "Export workspace",
+                    DialogKind::SaveFile,
+                )
+            }
             WorkspacePick::Import => (
-                "Open workspace",
                 "quantick-workspace-import-picker",
-                "spawn workspace import picker thread",
+                "Open workspace",
+                DialogKind::PickFile,
             ),
         };
-        let (sender, receiver) = std::sync::mpsc::channel();
-        std::thread::Builder::new()
-            .name(thread.into())
-            .spawn(move || {
-                let mut dialog = rfd::FileDialog::new()
-                    .set_title(title)
-                    .add_filter("quantick workspace", &["toml"]);
-                if let Some(suggested) = suggested {
-                    dialog = dialog.set_file_name(suggested);
-                }
-                if let Some(start) = start {
-                    match intent {
-                        WorkspacePick::Export => {
-                            let _ = std::fs::create_dir_all(&start);
-                            dialog = dialog.set_directory(&start);
-                        }
-                        WorkspacePick::Import if start.is_dir() => {
-                            dialog = dialog.set_directory(&start)
-                        }
-                        WorkspacePick::Import => {}
-                    }
-                }
-                let choice = match intent {
-                    WorkspacePick::Export => dialog.save_file(),
-                    WorkspacePick::Import => dialog.pick_file(),
-                };
-                let _ = sender.send(choice);
-            })
-            .expect(failure);
-        self.pending = Some((intent, receiver));
+        let request = DialogRequest {
+            thread,
+            title,
+            kind,
+            filter: Some(("quantick workspace", &["toml"])),
+            start_dir,
+            file_name: suggested.map(crate::workspace_bundle::file_name_for),
+        };
+        self.pending = Some((intent, dialog::open(request)));
     }
 }
 
 #[cfg(test)]
 impl WorkspacePickerHost {
-    pub(crate) fn set_pending_for_test(
-        &mut self,
-        intent: WorkspacePick,
-        receiver: Receiver<Option<PathBuf>>,
-    ) {
-        self.pending = Some((intent, receiver));
+    pub(crate) fn set_pending_for_test(&mut self, intent: WorkspacePick, dialog: PendingDialog) {
+        self.pending = Some((intent, dialog));
     }
 }
 
@@ -123,8 +104,8 @@ mod tests {
     fn terminal_answer_clears_before_the_caller_can_dispatch() {
         for choice in [None, Some(PathBuf::from("chosen.qws.toml"))] {
             let mut host = WorkspacePickerHost::default();
-            let (sender, receiver) = std::sync::mpsc::channel();
-            host.set_pending_for_test(WorkspacePick::Import, receiver);
+            let (sender, dialog) = PendingDialog::channel();
+            host.set_pending_for_test(WorkspacePick::Import, dialog);
             sender.send(choice.clone()).unwrap();
             let outcome = host.poll();
             assert!(!host.is_open());
@@ -142,8 +123,8 @@ mod tests {
             assert!(matches!(host.poll(), PickerOutcome::Idle));
         }
         let mut host = WorkspacePickerHost::default();
-        let (sender, receiver) = std::sync::mpsc::channel();
-        host.set_pending_for_test(WorkspacePick::Export, receiver);
+        let (sender, dialog) = PendingDialog::channel();
+        host.set_pending_for_test(WorkspacePick::Export, dialog);
         drop(sender);
         assert!(matches!(host.poll(), PickerOutcome::Lost));
         assert!(!host.is_open());

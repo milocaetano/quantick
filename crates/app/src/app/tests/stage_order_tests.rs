@@ -821,15 +821,15 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
 
     // Completed cancelled choices exercise both real pollers without OS dialogs.
     fn ready_pickers(app: &mut QuantickApp) {
-        let (sender, receiver) = std::sync::mpsc::channel();
+        let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
         sender.send(None).unwrap();
-        app.runtime.workspace.open_trades_dir_picker(receiver);
-        let (sender, receiver) = std::sync::mpsc::channel();
+        app.runtime.workspace.open_trades_dir_picker(dialog);
+        let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
         sender.send(None).unwrap();
         app.runtime
             .workspace
             .picker_mut()
-            .set_pending_for_test(crate::workspace_picker::WorkspacePick::Import, receiver);
+            .set_pending_for_test(crate::workspace_picker::WorkspacePick::Import, dialog);
     }
 
     let ctx = egui::Context::default();

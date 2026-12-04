@@ -1,6 +1,6 @@
 [package]
 name = "quantick-platform"
-description = "The OS-window exception: safe calls over the native window APIs app needs and egui does not supply"
+description = "The OS-window exception: safe calls over the native windows and dialogs app needs and egui does not supply"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 # The root surface handle eframe offers `main`, read for its HWND alone.
 raw-window-handle = { workspace = true }
+# The native file and folder dialogs, each shown on its own thread.
+rfd = { workspace = true }
 tracing = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]

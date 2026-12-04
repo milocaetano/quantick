@@ -1,13 +1,16 @@
 //! The OS-window exception: the native window calls `app` needs and egui
-//! does not supply, behind safe functions.
+//! does not supply, behind safe functions. A native file or folder dialog is
+//! such a window; [`dialog`] shows each on its own thread.
 //!
 //! `CLAUDE.md` keeps native APIs out of every crate below `app`; this crate is
 //! the one place they are bound for it, the way `feed` is the one place that
 //! owns a clock. It knows windows by number and title only: no egui, no
 //! workspace or domain type. Windows code sits under `cfg(windows)`; on every
-//! other target each call is a no-op or answers `None`. All `unsafe` stays in
+//! other target each window call is a no-op or answers `None`, while dialogs
+//! show on every target. All `unsafe` stays in
 //! here, beside its SAFETY note, so the caller holds none.
 
+pub mod dialog;
 #[cfg(windows)]
 mod dpi;
 mod exposed;

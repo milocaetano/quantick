@@ -1,0 +1,5 @@
+# The native dialog thread moved to quantick-platform, so workspace_picker.rs
+# lost its "dialog thread" exemption: its intent bookkeeping now counts, which
+# outweighs the four rfd copies deleted. Signed growth against the merge base.
+crates/app +88
+!budget +88
