@@ -30,7 +30,12 @@ pub(super) fn apply_launch_phase<D: GatewayPort>(
             .apply_launch(rail_launch)
             .favorites_staged
         {
-            owners.runtime.workspace.session_mut().stage_favorites();
+            owners
+                .runtime
+                .workspace
+                .files
+                .session_mut()
+                .stage_favorites();
         }
     }
     #[cfg(any(feature = "scenario-harness", test))]
@@ -72,7 +77,7 @@ pub(super) fn apply_launch_phase<D: GatewayPort>(
         .flow_pane
         .layer_read()
         .mask(&runtime.style);
-    runtime.workspace.layers_mut().record(staged_layers);
+    runtime.workspace.files.layers_mut().record(staged_layers);
     #[cfg(any(feature = "scenario-harness", test))]
     scenario.toast(&mut native::Desk(desk));
 }

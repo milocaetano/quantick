@@ -52,12 +52,6 @@ pub(crate) use quantick_feed::hooks::{HookSpec, declare_hooks};
 #[cfg(any(feature = "scenario-harness", test))]
 pub(crate) use quantick_feed::hooks::captured;
 
-/// Every scenario hook's name, for the composition root to capture once.
-#[cfg(feature = "scenario-harness")]
-pub(crate) fn scenario_names() -> BTreeSet<&'static str> {
-    quantick_feed::hooks::names(SCENARIO_OWNERS)
-}
-
 /// `QUANTICK_*` variables that are deliberately **not** launch hooks.
 ///
 /// One definition, two readers. [`unknown_hooks`] skips them, so a build
@@ -243,19 +237,20 @@ const QUICK_RANGE_OWNERS: &[(&str, &[HookSpec])] = &[(
 #[cfg(any(feature = "scenario-harness", test))]
 pub(crate) type ScenarioInputs = quantick_feed::hooks::CapturedInputs;
 
-/// The owners whose hooks travel in [`ScenarioInputs`].
-#[cfg(any(feature = "scenario-harness", test))]
-pub(crate) const SCENARIO_INPUTS: &[&[HookSpec]] = &[
-    quantick_ui_model::launch_scenario::HOOKS,
-    crate::harness::HOOKS,
-    crate::deal_recording::HOOKS,
-    crate::replay_view::HOOKS,
-    crate::surfaces::toast::HOOKS,
-];
+/// Every scenario owner's hooks, captured once; the same values are
+/// [`captured::install`]ed for owners that ask by name.
+#[cfg(feature = "scenario-harness")]
+pub(crate) fn capture_scenario(
+    lookup: impl FnMut(&str) -> Option<std::ffi::OsString>,
+) -> ScenarioInputs {
+    let inputs = ScenarioInputs::capture(SCENARIO_OWNERS, lookup);
+    captured::install(&inputs);
+    inputs
+}
 
 #[cfg(test)]
 pub(crate) fn scenario_pairs(pairs: &[(&str, &str)]) -> ScenarioInputs {
-    ScenarioInputs::from_pairs(SCENARIO_INPUTS, pairs)
+    ScenarioInputs::from_pairs(SCENARIO_OWNERS, pairs)
 }
 
 /// The names a default build registers: the composition root's configuration.

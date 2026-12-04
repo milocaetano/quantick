@@ -175,7 +175,7 @@ pub(super) mod probe {
     use super::*;
     use crate::{pane::ChartPane, style::ChartStyle};
     use quantick_engine::BarSpec;
-    use quantick_layers::{LayerActions, LayerWrites as _};
+    use quantick_layers::LayerActions;
     use quantick_layers::{
         LayerDescriptor, LayerScope, LayerSource, LayerState, Persistence, Requirement,
     };
@@ -228,7 +228,7 @@ pub(super) mod probe {
             .unwrap()
             .resolve(pane.layers.registry());
         let mut second = installed();
-        second.layer_write().apply_states(&restored);
+        quantick_layers::apply_states(&mut second.layer_write(), &restored);
         assert!(second.layer_visible(discovered, &style));
         second.set_layer_visible(discovered, false, &mut LayerActions::default());
         assert!(!second.layer_visible(discovered, &style));

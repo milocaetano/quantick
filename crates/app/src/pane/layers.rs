@@ -14,8 +14,7 @@ use crate::state::ChartState;
 use crate::style::ChartStyle;
 use crate::toolrail::Tool;
 use quantick_chart::tick_membership::TickMembership;
-use quantick_layers::OrderflowSwitch;
-use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerWrites};
+use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerWrites, OrderflowSwitch};
 use quantick_layers::{LayerEffect, LayerFacts, LayerSource, LayerState, VisibilityWrite};
 use quantick_stores::pane_style::PanePresentation;
 use std::collections::BTreeMap;
@@ -159,7 +158,7 @@ impl PaneLayerWrite<'_> {
             Tool::Pointer => return,
         };
         if !self.read().visible(layer, chrome.style) {
-            self.set_visible(layer, true, chrome.layers);
+            quantick_layers::set_visible(self, layer, true, chrome.layers);
         }
     }
 }

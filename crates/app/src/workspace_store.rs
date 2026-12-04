@@ -4,7 +4,6 @@
 //! the pending OS dialogs and the clock the drawings binding reads. It neither
 //! serializes documents nor resolves environment overrides.
 
-use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 
 pub(crate) use quantick_workspace::layout_store::LayoutStore;
@@ -18,25 +17,13 @@ use quantick_stores::workspace_files::WorkspaceFiles;
 /// belong to no store in particular: the in-flight OS file dialogs are answers
 /// on their way back from outside the process.
 pub(crate) struct WorkspaceStore {
-    files: WorkspaceFiles,
+    /// The store handles, named at each call so the owner of a member shows.
+    pub(crate) files: WorkspaceFiles,
     /// The native file dialog, while one is open, and what it is for. One at a
     /// time, and off the UI thread — the OS dialog never blocks a frame.
     picker: crate::workspace_picker::WorkspacePicker,
     /// The in-flight trades-folder dialog, if any. One at a time.
     trades_dir_picker: quantick_platform::dialog::DialogSlot,
-}
-
-impl Deref for WorkspaceStore {
-    type Target = WorkspaceFiles;
-    fn deref(&self) -> &WorkspaceFiles {
-        &self.files
-    }
-}
-
-impl DerefMut for WorkspaceStore {
-    fn deref_mut(&mut self) -> &mut WorkspaceFiles {
-        &mut self.files
-    }
 }
 
 #[cfg(test)]
@@ -99,7 +86,7 @@ impl WorkspaceStore {
     /// [`WorkspaceFiles::set_ui_state_path`].
     #[cfg(test)]
     pub(crate) fn set_layouts_path(&mut self, path: PathBuf) {
-        self.book.move_beside(&path);
-        self.layouts.set_path(path);
+        self.files.book_mut().move_beside(&path);
+        self.files.layouts_mut().set_path(path);
     }
 }

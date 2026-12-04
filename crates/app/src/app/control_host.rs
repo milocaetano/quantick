@@ -659,7 +659,7 @@ impl ChromePort for QuantickApp {
 
 impl HealthPort for QuantickApp {
     fn health_reads(&self) -> HealthReads<'_> {
-        let save_on_exit = self.runtime.workspace.session().save_on_exit();
+        let save_on_exit = self.runtime.workspace.files.session().save_on_exit();
         HealthReads::new(save_on_exit, &self.health, &self.runtime.history)
     }
 }

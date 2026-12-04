@@ -895,7 +895,7 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
                 "feed": app.active_tab().feed_id,
                 "symbol": app.active_tab().symbol,
                 "bar": app.active_tab().flow_pane.series.state.spec().to_config_string(),
-                "workspace": app.runtime.workspace.book.tab_row(app.runtime.tabs.active_id()).0,
+                "workspace": app.runtime.workspace.files.book().tab_row(app.runtime.tabs.active_id()).0,
             })
         }),
         (

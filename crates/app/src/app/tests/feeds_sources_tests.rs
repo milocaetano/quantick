@@ -2058,7 +2058,7 @@ fn adding_a_symbol_opens_it_and_writes_it_to_the_sidecar() {
     let (mut app, _cmd_rx) = app_with_history(50);
     let path = symbols_scratch("added");
     let _ = std::fs::remove_file(&path);
-    app.runtime.workspace.set_symbols_path(path.clone());
+    app.runtime.workspace.files.set_symbols_path(path.clone());
     let tabs_before = app.runtime.tabs.len();
 
     // The real palette: open it, type the contract, press Enter on the
@@ -2138,7 +2138,7 @@ fn an_addition_the_config_would_reject_is_refused_and_not_written() {
     );
     let path = symbols_scratch("refused");
     let _ = std::fs::remove_file(&path);
-    app.runtime.workspace.set_symbols_path(path.clone());
+    app.runtime.workspace.files.set_symbols_path(path.clone());
     let tabs_before = app.runtime.tabs.len();
 
     // The palette's add row on the B3 feed, asking for the Tickmill
@@ -2322,7 +2322,7 @@ fn a_market_opened_on_another_workspace_lands_on_it() {
         run_frame(&mut app, &ctx);
     }
     let first = app.runtime.tabs.active_id();
-    (app.runtime.workspace.book.book_mut())
+    (app.runtime.workspace.files.book_mut().book_mut())
         .save_as(first, "Swing")
         .expect("the first tab saves a workspace");
     type_into_palette(&mut app, &ctx, "ETHUSDT");
@@ -2348,7 +2348,7 @@ fn a_market_opened_on_another_workspace_lands_on_it() {
     let tab = app.runtime.tabs.active_id();
     assert_ne!(tab, first);
     assert_eq!(app.active_tab().symbol, "ETHUSDT");
-    let book = app.runtime.workspace.book.book();
+    let book = app.runtime.workspace.files.book().book();
     assert_eq!(
         book.tab_state(tab).map(|state| state.workspace),
         Some("Swing")

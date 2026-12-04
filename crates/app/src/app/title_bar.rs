@@ -84,7 +84,7 @@ pub(super) fn chips_of(
     indices: &[usize],
     theme: &quantick_appearance::ResolvedTheme,
 ) -> Vec<crate::tabstrip::TabChip> {
-    let (tabs, book) = (&runtime.tabs, runtime.workspace.book.book());
+    let (tabs, book) = (&runtime.tabs, runtime.workspace.files.book().book());
     indices
         .iter()
         .map(|index| {

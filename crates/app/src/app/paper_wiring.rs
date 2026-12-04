@@ -64,11 +64,11 @@ impl PaperSettingsAdapter<'_> {
             &crate::store_home::path(quantick_paper::state::STATE_FILE),
             &dir,
         );
-        self.workspace.set_trades_dir(dir);
+        self.workspace.files.set_trades_dir(dir);
         for tab in self.tabs.iter_mut() {
             tab.paper
                 .account_mut()
-                .set_trades_dir(self.workspace.trades_dir().to_path_buf());
+                .set_trades_dir(self.workspace.files.trades_dir().to_path_buf());
         }
     }
 

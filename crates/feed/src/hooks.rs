@@ -1,9 +1,10 @@
 //! Launch hooks on the feed's side: the captured values, the registry's
 //! rendering and the check for a `QUANTICK_*` nothing declares.
 //! `quantick-app`'s `hooks` module owns the `OWNERS` table — read it first.
-//! The declaration type and macro live in `quantick-operability`, below both
-//! this crate and the headless launch scenario; they are re-exported here so
-//! every adapter keeps declaring through `crate::hooks`.
+//! The declaration type and macro, with `CapturedInputs`, `catalog` and
+//! `names`, live in `quantick-operability`, below both this crate and the
+//! headless launch scenario; they are re-exported here so every adapter keeps
+//! declaring through `crate::hooks`.
 
 #[cfg(any(test, feature = "harness"))]
 pub mod captured;

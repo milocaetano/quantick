@@ -133,7 +133,7 @@ impl WorkspaceRuntime {
     }
 
     pub(crate) fn book(&self) -> &quantick_stores::workspaces::WorkspaceBookStore {
-        &self.workspace.book
+        self.workspace.files.book()
     }
 
     /// The open tabs in screen order, as the read families walk them.
@@ -151,7 +151,7 @@ impl WorkspaceRuntime {
     }
 
     pub(crate) fn layout_state(&self) -> super::layout_wiring::LayoutRead<'_> {
-        let (tabs, store) = (&self.tabs, self.workspace.layouts());
+        let (tabs, store) = (&self.tabs, self.workspace.files.layouts());
         super::layout_wiring::LayoutRead { tabs, store }
     }
 

@@ -195,7 +195,13 @@ fn alert_target_binding_end_to_end() {
         "UI and host share the persisted target"
     );
     // A mirror of the same source, workspace and layout carries the same target.
-    let workspace = app.runtime.workspace.book.tab_row(selector.tab_id).0;
+    let workspace = app
+        .runtime
+        .workspace
+        .files
+        .book()
+        .tab_row(selector.tab_id)
+        .0;
     let side = app.active_tab().drawing_side();
     let key = app
         .active_tab()

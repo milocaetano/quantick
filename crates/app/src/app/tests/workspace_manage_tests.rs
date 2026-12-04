@@ -12,7 +12,7 @@ fn scalp(name: &str) -> (QuantickApp, egui::Context, u64, crate::scratch::Scratc
     let layouts = crate::scratch::ScratchFile::new(name, "layouts.toml");
     let (mut app, first, _) = super::tab_workspace_tests::two_tabs(&layouts);
     app.runtime.tabs.select(0);
-    let book = app.runtime.workspace.book.book_mut();
+    let book = app.runtime.workspace.files.book_mut().book_mut();
     book.save_as(first, "Scalp").unwrap();
     (app, egui::Context::default(), first, layouts)
 }
@@ -120,7 +120,7 @@ fn enter_after_a_swatch_click_saves() {
     run_frame_at(&mut app, &ctx, FULL_HD);
     let lavender = quantick_stores::workspaces::WorkspaceColour::preset(7);
     assert_eq!(
-        app.runtime.workspace.book.book().colour("Scalp 2"),
+        app.runtime.workspace.files.book().book().colour("Scalp 2"),
         lavender
     );
 }
@@ -188,7 +188,7 @@ fn creating_from_the_picker_keeps_its_colour_across_chart_choices() {
     for _ in 0..6 {
         run_frame_at(&mut app, &ctx, FULL_HD);
     }
-    let book = app.runtime.workspace.book.book();
+    let book = app.runtime.workspace.files.book().book();
     assert_eq!(book.tab_workspace(first), name);
     assert_eq!(book.colour(&name).unwrap().key(), draft);
     let tab = app.runtime.tabs.by_id(first).unwrap();
@@ -284,7 +284,8 @@ fn enter_in_the_name_field_reaches_the_rename() {
     assert!(
         app.runtime
             .workspace
-            .book
+            .files
+            .book()
             .book()
             .recipe("Scalper")
             .is_some()
@@ -296,7 +297,7 @@ fn enter_in_the_name_field_reaches_the_rename() {
 #[test]
 fn delete_then_undo_reach_their_handlers() {
     let (mut app, ctx, first, _layouts) = scalp("manage-delete");
-    let colour = app.runtime.workspace.book.book().colour("Scalp");
+    let colour = app.runtime.workspace.files.book().book().colour("Scalp");
     assert!(
         app.chrome
             .window_menu
@@ -305,10 +306,18 @@ fn delete_then_undo_reach_their_handlers() {
     );
     let confirm = drawn(&mut app, &ctx, "manage_workspaces.Scalp.confirm");
     click_sized(&mut app, &ctx, FULL_HD, confirm.center());
-    assert!(app.runtime.workspace.book.book().recipe("Scalp").is_none());
+    assert!(
+        app.runtime
+            .workspace
+            .files
+            .book()
+            .book()
+            .recipe("Scalp")
+            .is_none()
+    );
     let undo = drawn(&mut app, &ctx, "manage_workspaces.Scalp.undo");
     click_sized(&mut app, &ctx, FULL_HD, undo.center());
-    let book = app.runtime.workspace.book.book();
+    let book = app.runtime.workspace.files.book().book();
     assert!(book.recipe("Scalp").is_some());
     assert_eq!(book.colour("Scalp"), colour);
 }
@@ -373,7 +382,12 @@ fn focused_chart_selector_handles_enter_without_creating() {
         .expect("Enter kept the form open");
     assert_eq!(dialog.creation.charts, 3);
     assert_eq!(
-        app.runtime.workspace.book.book().tab_workspace(first),
+        app.runtime
+            .workspace
+            .files
+            .book()
+            .book()
+            .tab_workspace(first),
         "Scalp"
     );
 }
@@ -434,7 +448,7 @@ fn expanded_colour_scroll_reaches_both_footer_actions() {
         );
         run_frame_at(&mut app, &ctx, size);
         assert!(app.chrome.window_menu.tab_workspace.dialog.is_none());
-        let book = app.runtime.workspace.book.book();
+        let book = app.runtime.workspace.files.book().book();
         assert_eq!(book.recipe(&name).is_some(), submit);
         assert_eq!(
             book.tab_workspace(first),

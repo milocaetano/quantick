@@ -173,7 +173,7 @@ fn opening_a_workspace_keeps_the_indicator_set_being_saved() {
         "every pane of the imported strip carries the imported layout"
     );
     assert!(
-        !app.runtime.workspace.layouts().is_dirty(),
+        !app.runtime.workspace.files.layouts().is_dirty(),
         "what is on screen is the file's; nothing to write back yet"
     );
     let _ = std::fs::remove_file(&file);
@@ -250,7 +250,7 @@ fn the_indicator_set_restores_from_disk_and_saves_back() {
         "the hidden flag survived"
     );
     assert!(
-        !app.runtime.workspace.layouts().is_dirty(),
+        !app.runtime.workspace.files.layouts().is_dirty(),
         "restoring is not a user edit and must not rewrite the file"
     );
 
@@ -284,7 +284,7 @@ fn the_indicator_set_restores_from_disk_and_saves_back() {
         "and every entry has its slot on the chart"
     );
     assert!(
-        !app.runtime.workspace.layouts().is_dirty(),
+        !app.runtime.workspace.files.layouts().is_dirty(),
         "the debounce fired, so the change is written"
     );
     let _ = std::fs::remove_file(&path);

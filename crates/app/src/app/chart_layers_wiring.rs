@@ -76,7 +76,7 @@ impl<'a> LayerWiring<'a> {
         self.tabs.runtime_mut(tab).pane_mut(side).set_layer_visible(
             layer,
             visible,
-            &mut self.workspace.layers_mut().actions,
+            &mut self.workspace.files.layers_mut().actions,
         );
         self.apply_actions();
     }
@@ -88,7 +88,7 @@ impl<'a> LayerWiring<'a> {
     /// style, the indicator state file, the market settings — instead of a
     /// second copy on the pane.
     pub(crate) fn apply_actions(&mut self) {
-        let actions = std::mem::take(&mut self.workspace.layers_mut().actions);
+        let actions = std::mem::take(&mut self.workspace.files.layers_mut().actions);
         if let Some(on) = actions.bar_progress {
             self.set_bar_progress(self.tabs.id_at(self.tabs.active_index()), on);
         }
@@ -115,7 +115,7 @@ impl<'a> LayerWiring<'a> {
         }
         if actions.footprint_changed {
             crate::footprint_config::save(
-                self.workspace.footprint_settings_path(),
+                self.workspace.files.footprint_settings_path(),
                 self.footprint_config,
             );
         }
@@ -168,7 +168,7 @@ impl<'a> LayerWiring<'a> {
                         .follow(self.footprint_config);
                 }
                 crate::footprint_config::save(
-                    self.workspace.footprint_settings_path(),
+                    self.workspace.files.footprint_settings_path(),
                     self.footprint_config,
                 );
             }
@@ -190,12 +190,12 @@ impl<'a> LayerWiring<'a> {
         chart_layers::maintain(self.workspace, tab_id, &tab.flow_pane, self.style);
         if tab.tape_mut().settle_old_tape_fold() {
             let states = tab.flow_pane.layer_read().states(self.style);
-            quantick_stores::chart_layers::save(self.workspace.chart_layers_path(), &states);
+            quantick_stores::chart_layers::save(self.workspace.files.chart_layers_path(), &states);
         }
         if !ctx.input(|input| input.pointer.any_down()) {
             self.tabs.iter_mut().for_each(Tab::sync_asset_bubbles);
         }
-        self.workspace.bubble_assets().borrow_mut().flush();
+        self.workspace.files.bubble_assets().borrow_mut().flush();
     }
 
     /// Put the saved layer states back on every pane.

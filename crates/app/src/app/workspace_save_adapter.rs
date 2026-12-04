@@ -431,7 +431,7 @@ impl<'a> super::arrangement_adapter::ArrangementAdapter<'a> {
         self,
         replay_view: &'a crate::surfaces::replay_browser::ReplayBrowser,
     ) -> WorkspaceSaveAdapter<'a> {
-        let (session, path, workspace_book, layouts) = self.workspace.commit_parts();
+        let (session, path, workspace_book, layouts) = self.workspace.files.commit_parts();
         WorkspaceSaveAdapter {
             arrangement: super::arrangement_adapter::ArrangementRead {
                 tabs: self.tabs,

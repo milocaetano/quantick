@@ -2,7 +2,7 @@
 //! putting a recipe on a tab, for [`WorkspaceCalls`]. The upkeep is
 //! `quantick_workspace::book_upkeep`'s; what a row does is
 //! `quantick_control_handlers::workspace_book`'s.
-use quantick_layers::{LayerWrites as _, recipe_layers};
+use quantick_layers::{apply_states, recipe_layers, recipe_states};
 use quantick_stores::workspaces::{TabRecipeSync, WorkspaceBook, WorkspaceRecipe, capture_recipe};
 use quantick_workspace::book_upkeep::TabRecipeHost;
 use quantick_workspace::canvas_layout::lay_recipe_canvas;
@@ -15,10 +15,10 @@ use crate::tab::{CanvasCollapseRestore, LegendFold};
 
 impl TabRecipeHost for WorkspaceCalls<'_> {
     fn recipe_book(&self) -> (&WorkspaceBook, &TabRecipeSync) {
-        self.runtime.workspace.book.parts()
+        self.runtime.workspace.files.book().parts()
     }
     fn recipe_book_mut(&mut self) -> (&mut WorkspaceBook, &mut TabRecipeSync) {
-        self.runtime.workspace.book.parts_mut()
+        self.runtime.workspace.files.book_mut().parts_mut()
     }
     fn recipe_tabs(&self) -> Vec<u64> {
         self.runtime
@@ -57,7 +57,7 @@ impl TabRecipeHost for WorkspaceCalls<'_> {
     fn recipe_signal(&self, id: u64) -> u64 {
         use std::hash::{Hash, Hasher};
         let (runtime, mut hash) = (&*self.runtime, std::hash::DefaultHasher::new());
-        runtime.workspace.layouts().revision().hash(&mut hash);
+        runtime.workspace.files.layouts().revision().hash(&mut hash);
         if let Some(tab) = runtime.tabs.by_id(id) {
             let canvas = (
                 quantick_workspace::canvas::signal(&tab.canvas.state),
@@ -111,7 +111,7 @@ pub(super) fn live_recipe(runtime: &Runtime, id: u64) -> Option<WorkspaceRecipe>
     let layers = (pane_layers(&tab.flow_pane), context_layers);
     let window = &runtime.footprint_config;
     let style = Some(tab.flow_pane.footprint_config(window).style.id().to_owned());
-    let layouts = runtime.workspace.layouts().book();
+    let layouts = runtime.workspace.files.layouts().book();
     let recipe = capture_recipe(&saved, layouts, layers, style);
     let recipe = tab.canvas.with_canvas(recipe);
     Some(recipe.cut_to_canvas(&tab.canvas.state, &tab.canvas.seats))
@@ -182,12 +182,14 @@ fn apply_recipe_switches(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecip
         if recipe.reset_presentation {
             pane.presentation.footprint.config.set_own(None);
         }
-        pane.layer_write()
-            .apply_states(&quantick_layers::recipe_states(
+        apply_states(
+            &mut pane.layer_write(),
+            &recipe_states(
                 crate::pane::registered_layers().layers(),
                 recipe.for_pane(side.index()).1,
                 recipe.reset_presentation,
-            ));
+            ),
+        );
         if let Some(style) = style {
             pane.presentation.footprint.config.pin_style(style, window);
         }

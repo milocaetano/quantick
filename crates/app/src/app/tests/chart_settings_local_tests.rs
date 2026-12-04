@@ -417,7 +417,7 @@ fn local_candles_workspace_save_and_restart_restore_each_chart_and_ownership() {
     let expected = styles(&mut app, &targets);
     app.workspace_save_adapter()
         .save_workspace("local-candles-restart");
-    let saved = ui_state::load(app.runtime.workspace.ui_state_path());
+    let saved = ui_state::load(app.runtime.workspace.files.ui_state_path());
     let document = toml::to_string(&saved).unwrap();
     assert!(
         document.contains("candle_styles"),

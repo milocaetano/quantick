@@ -118,7 +118,7 @@ impl<'a> WorkspaceCalls<'a> {
     pub(super) fn maintain(&mut self) {
         self.layout().own_indicator_copies();
         let upkeep = book_upkeep::maintain(self, Instant::now());
-        self.runtime.workspace.book.save_upkeep(upkeep.save);
+        self.runtime.workspace.files.book().save_upkeep(upkeep.save);
         let due = upkeep.write_through;
         if !due.is_empty() {
             self.as_hand(|calls, to| ops::write_through(calls, to, &due));
@@ -200,7 +200,7 @@ impl DeskOwner for WorkspaceCalls<'_> {
             // A file holding only standing choices has no desk to forget: the
             // call says nothing changed rather than claiming a write.
             DeskAct::Forget => {
-                let saved = crate::ui_state::load(self.runtime.workspace.ui_state_path());
+                let saved = crate::ui_state::load(self.runtime.workspace.files.ui_state_path());
                 !saved.tabs.is_empty() && self.save_adapter().forget_workspace()
             }
             DeskAct::PickExport => {
@@ -214,7 +214,7 @@ impl DeskOwner for WorkspaceCalls<'_> {
                 crate::workspace_picker::open_import(picker);
                 free
             }
-            DeskAct::ReadReopen => self.runtime.workspace.session().save_on_exit(),
+            DeskAct::ReadReopen => self.runtime.workspace.files.session().save_on_exit(),
             DeskAct::SetReopen(reopen) => self.save_adapter().write_reopen(reopen),
         }
     }
@@ -257,7 +257,7 @@ impl WindowOwner for WorkspaceCalls<'_> {
 
 impl WorkspaceOwner for WorkspaceCalls<'_> {
     fn persist_workspace_layouts(&mut self) -> Result<bool, String> {
-        quantick_stores::market_settings::commit_layouts(self.runtime.workspace.layouts_mut())
+        quantick_stores::market_settings::commit_layouts(self.runtime.workspace.files.layouts_mut())
     }
     fn focused_bar_spec(&self, tab: u64) -> Option<BarConfiguration> {
         let pane = self.runtime.tabs.by_id(tab)?.focused_pane();
@@ -273,10 +273,10 @@ impl WorkspaceOwner for WorkspaceCalls<'_> {
         Ok(())
     }
     fn workspace_store(&mut self) -> Option<&mut WorkspaceBookStore> {
-        Some(&mut self.runtime.workspace.book)
+        Some(self.runtime.workspace.files.book_mut())
     }
     fn workspace_store_ref(&self) -> Option<&WorkspaceBookStore> {
-        Some(&self.runtime.workspace.book)
+        Some(self.runtime.workspace.files.book())
     }
     fn show_tab_recipe(&mut self, tab: u64, recipe: &quantick_stores::workspaces::WorkspaceRecipe) {
         book_upkeep::show_recipe(self, tab, recipe);
@@ -474,7 +474,7 @@ impl quantick_control_handlers::market_palette::MarketPaletteOwner for Workspace
     fn listed_markets(&self) -> quantick_stores::market_list::MarketSnapshot {
         let lists = (&*self.config, &*self.added_symbols);
         let recent = &self.surfaces.market_palette.model_state.recent;
-        let book = &self.runtime.workspace.book;
+        let book = self.runtime.workspace.files.book();
         super::arrangement_adapter::market_snapshot(&self.runtime.tabs, lists, book, recent)
     }
     fn market_tabs(
@@ -486,7 +486,7 @@ impl quantick_control_handlers::market_palette::MarketPaletteOwner for Workspace
         quantick_stores::symbol_catalog::SymbolCatalog {
             config: &mut *self.config,
             added: &mut *self.added_symbols,
-            path: self.runtime.workspace.symbols_path(),
+            path: self.runtime.workspace.files.symbols_path(),
         }
     }
     fn show_market_palette(
