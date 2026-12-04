@@ -91,6 +91,29 @@ impl crate::Model for Model {
         Effects::default()
     }
 }
+/// Choose which settled paper acknowledgements reach the one toast slot.
+///
+/// `settled` yields `(tab index, symbol, message)` and is drained in full,
+/// so a caller may settle each tab lazily inside it. Returns
+/// `(watched, background)`: the `active` tab's message as raised, and the
+/// first other tab's prefixed by its market. The interpunct is the window's
+/// own separator; the messages already carry a colon (`SIM: …`), so a
+/// second one would read as two labels.
+pub fn pick_settlement<'a>(
+    active: usize,
+    settled: impl IntoIterator<Item = (usize, &'a str, String)>,
+) -> (Option<String>, Option<String>) {
+    let mut watched = None;
+    let mut background = None;
+    for (index, symbol, message) in settled {
+        if index == active {
+            watched = Some(message);
+        } else if background.is_none() {
+            background = Some(format!("{symbol} · {message}"));
+        }
+    }
+    (watched, background)
+}
 #[cfg(test)]
 #[path = "toast/tests.rs"]
 mod tests;
