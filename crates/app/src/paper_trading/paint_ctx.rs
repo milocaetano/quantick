@@ -331,13 +331,14 @@ impl PaintCtx<'_> {
         points: Option<(String, egui::Color32)>,
     ) -> egui::Rect {
         let palette = &self.palette;
+        let painter = &self.painter;
         let font = palette.mono_font(11.0);
         // A light chart lays the label on the order plate in white, its rail
         // in the side's plate ink; Dark keeps the card in the side colour.
         let plate = self.plate(side_color);
         let ink = plate.map(|_| palette.order_plate_ink());
         let side_color = plate.map_or(side_color, |(_, rail)| rail);
-        let side_galley = self.painter.layout_no_wrap(
+        let side_galley = painter.layout_no_wrap(
             side_text.to_owned(),
             font.clone(),
             match ink {
@@ -351,7 +352,7 @@ impl PaintCtx<'_> {
                 Some(ink) => crate::paper_chrome::plate_text(palette, &text, font.clone(), ink),
                 None => crate::paper_chrome::financial_text(palette, &text, font.clone(), color),
             };
-            (self.painter.layout_job(job), color)
+            (painter.layout_job(job), color)
         });
         let rail = 3.0;
         let mut content_w = rail + TAG_PAD_X + side_galley.size().x + TAG_PAD_X + TAG_BUTTON_PX;
@@ -366,15 +367,11 @@ impl PaintCtx<'_> {
             egui::pos2(right, center_y + half),
         );
         let (body, edge) = plate.map_or((palette.inset(), palette.border()), |(p, _)| (p, p));
-        self.painter
-            .rect_filled(full, egui::Rounding::same(3.0), body);
-        self.painter.rect_stroke(
-            full,
-            egui::Rounding::same(3.0),
-            egui::Stroke::new(1.0_f32, edge),
-        );
+        let round = egui::Rounding::same(3.0);
+        painter.rect_filled(full, round, body);
+        painter.rect_stroke(full, round, egui::Stroke::new(1.0_f32, edge));
         // The side rail rides the card's left edge.
-        self.painter.rect_filled(
+        painter.rect_filled(
             egui::Rect::from_min_max(
                 full.min + egui::vec2(1.0, 1.0),
                 egui::pos2(full.min.x + 1.0 + rail, full.max.y - 1.0),
@@ -389,20 +386,16 @@ impl PaintCtx<'_> {
         );
         let mut x = full.left() + rail + TAG_PAD_X;
         let side_size = side_galley.size();
-        self.painter.galley(
-            egui::pos2(x, center_y - side_size.y / 2.0),
-            side_galley,
-            side_color,
-        );
+        let at = egui::pos2(x, center_y - side_size.y / 2.0);
+        painter.galley(at, side_galley, side_color);
         x += side_size.x + TAG_PAD_X;
         if let Some((galley, color)) = points_galley {
             let size = galley.size();
-            self.painter
-                .galley(egui::pos2(x, center_y - size.y / 2.0), galley, color);
+            painter.galley(egui::pos2(x, center_y - size.y / 2.0), galley, color);
         }
         let button = close_button_rect(self.tag_right, center_y);
         let over_button = self.pointer.is_some_and(|pointer| button.contains(pointer));
-        self.painter.text(
+        painter.text(
             button.center(),
             egui::Align2::CENTER_CENTER,
             "×",
@@ -414,7 +407,7 @@ impl PaintCtx<'_> {
             },
         );
         // A hairline between the words and the ✕ zone.
-        self.painter.line_segment(
+        painter.line_segment(
             [
                 egui::pos2(button.left(), full.top() + 3.0),
                 egui::pos2(button.left(), full.bottom() - 3.0),

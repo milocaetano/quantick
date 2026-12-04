@@ -28,62 +28,48 @@ pub(super) fn draw(ctx: &egui::Context) {
         bounds.bottom(),
     ];
     use egui::CursorIcon as C;
+    let (hz, vt, nwse, nesw) = (
+        C::ResizeHorizontal,
+        C::ResizeVertical,
+        C::ResizeNwSe,
+        C::ResizeNeSw,
+    );
     use egui::viewport::ResizeDirection as D;
     // Corners are L-shaped: their longer reach stays inside the outer border,
     // leaving chart widgets untouched. The window buttons reach the top right
     // corner, as the Windows Terminal's do, so no border runs over them: a flick
     // to that corner closes the window rather than resizing it.
     let regions = [
-        (
-            D::NorthWest,
-            C::ResizeNwSe,
-            [x[0], y[0], x[1], y[0] + BORDER],
-        ),
+        (D::NorthWest, nwse, [x[0], y[0], x[1], y[0] + BORDER]),
         (
             D::North,
-            C::ResizeVertical,
+            vt,
             [x[1], y[0], x[3] - 3.0 * WINDOW_BUTTON_WIDTH, y[0] + BORDER],
         ),
         (
             D::NorthWest,
-            C::ResizeNwSe,
+            nwse,
             [x[0], y[0] + BORDER, x[0] + BORDER, y[1]],
         ),
-        (
-            D::West,
-            C::ResizeHorizontal,
-            [x[0], y[1], x[0] + BORDER, y[2]],
-        ),
+        (D::West, hz, [x[0], y[1], x[0] + BORDER, y[2]]),
         (
             D::East,
-            C::ResizeHorizontal,
+            hz,
             [x[3] - BORDER, bounds.top() + HEIGHT, x[3], y[2]],
         ),
         (
             D::SouthWest,
-            C::ResizeNeSw,
+            nesw,
             [x[0], y[2], x[0] + BORDER, y[3] - BORDER],
         ),
         (
             D::SouthEast,
-            C::ResizeNwSe,
+            nwse,
             [x[3] - BORDER, y[2], x[3], y[3] - BORDER],
         ),
-        (
-            D::SouthWest,
-            C::ResizeNeSw,
-            [x[0], y[3] - BORDER, x[1], y[3]],
-        ),
-        (
-            D::South,
-            C::ResizeVertical,
-            [x[1], y[3] - BORDER, x[2], y[3]],
-        ),
-        (
-            D::SouthEast,
-            C::ResizeNwSe,
-            [x[2], y[3] - BORDER, x[3], y[3]],
-        ),
+        (D::SouthWest, nesw, [x[0], y[3] - BORDER, x[1], y[3]]),
+        (D::South, vt, [x[1], y[3] - BORDER, x[2], y[3]]),
+        (D::SouthEast, nwse, [x[2], y[3] - BORDER, x[3], y[3]]),
     ];
     for (index, (direction, cursor, [left, top, right, bottom])) in regions.into_iter().enumerate()
     {

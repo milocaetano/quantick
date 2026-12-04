@@ -445,46 +445,6 @@ fn draw_history_menu(
 /// seen a price, never on the provider — paper trading works on any feed.
 fn draw_trade(ui: &mut egui::Ui, paper: &PaperTradeModel, actions: &mut Vec<ToolbarAction>) {
     let palette = theme::get(ui.ctx());
-    // The entries speak the chip language: solid side colour, dark ink —
-    // the same grammar as the price chips in the gutter, because the button
-    // and the entry line it will create are one statement. Both wear one
-    // fixed size in every state, the face truncating rather than growing,
-    // so opening a position never slides SELL out from under the pointer.
-    let entry = |ui: &mut egui::Ui, label: &str, fill: egui::Color32, enabled: bool| {
-        let response = ui
-            .add_enabled_ui(enabled, |ui| {
-                ui.add_sized(
-                    egui::vec2(TRADE_ENTRY_WIDTH_PX, 24.0),
-                    egui::Button::new(
-                        egui::RichText::new(label)
-                            .color(if !enabled && !palette.resolved.dark {
-                                palette.text_primary()
-                            } else {
-                                crate::paper_chrome::trade_action_ink(&palette, fill)
-                            })
-                            .strong(),
-                    )
-                    .wrap_mode(egui::TextWrapMode::Truncate)
-                    .fill(if !enabled && !palette.resolved.dark {
-                        palette.control()
-                    } else {
-                        fill
-                    })
-                    .stroke(egui::Stroke::NONE)
-                    .rounding(egui::Rounding::same(3.0)),
-                )
-            })
-            .inner;
-        if !enabled && !palette.resolved.dark {
-            crate::paper_chrome::disabled_action_label(
-                ui,
-                &response,
-                label,
-                egui::TextWrapMode::Truncate,
-            );
-        }
-        response
-    };
     let enabled = paper.blocked.is_none();
     let locked = paper.blocked.as_deref().unwrap_or_default();
     // The trading lock's refusal wears its padlock on both faces.
@@ -499,7 +459,7 @@ fn draw_trade(ui: &mut egui::Ui, paper: &PaperTradeModel, actions: &mut Vec<Tool
     let row = egui::Layout::left_to_right(egui::Align::Center);
     ui.allocate_ui_with_layout(egui::vec2(width, 24.0), row, |ui| {
         ui.spacing_mut().item_spacing.x = TRADE_GAP_PX;
-        let buy = entry(ui, &face(&paper.buy.face), palette.buy(), enabled)
+        let buy = trade_entry(ui, &face(&paper.buy.face), palette.buy(), enabled)
             .on_hover_text(&paper.buy.hover)
             .on_disabled_hover_text(locked);
         #[cfg(test)]
@@ -507,7 +467,7 @@ fn draw_trade(ui: &mut egui::Ui, paper: &PaperTradeModel, actions: &mut Vec<Tool
         if buy.clicked() {
             actions.push(ToolbarAction::PaperBuy);
         }
-        let sell = entry(ui, &face(&paper.sell.face), palette.sell(), enabled)
+        let sell = trade_entry(ui, &face(&paper.sell.face), palette.sell(), enabled)
             .on_hover_text(&paper.sell.hover)
             .on_disabled_hover_text(locked);
         if sell.clicked() {
@@ -519,31 +479,14 @@ fn draw_trade(ui: &mut egui::Ui, paper: &PaperTradeModel, actions: &mut Vec<Tool
         // widths too, so a flip never slides the reverse. Close is never
         // locked; the reverse opens a position, so the entries' lock holds it.
         if let Some(close) = &paper.close {
-            let outlined = |ui: &mut egui::Ui, text: String, width: f32, enabled: bool| {
-                ui.add_enabled_ui(enabled, |ui| {
-                    ui.add_sized(
-                        egui::vec2(width, 24.0),
-                        egui::Button::new(
-                            egui::RichText::new(text)
-                                .color(palette.text_primary())
-                                .strong(),
-                        )
-                        .wrap_mode(egui::TextWrapMode::Truncate)
-                        .fill(palette.control())
-                        .stroke(egui::Stroke::new(1.0_f32, palette.border()))
-                        .rounding(egui::Rounding::same(3.0)),
-                    )
-                })
-                .inner
-            };
-            let button = outlined(ui, format!("× {close}"), TRADE_CLOSE_WIDTH_PX, true)
+            let button = outlined_button(ui, format!("× {close}"), TRADE_CLOSE_WIDTH_PX, true)
                 .on_hover_text(format!(
                     "{close}: exit the open simulated position at the next print (market)"
                 ));
             if button.clicked() {
                 actions.push(ToolbarAction::PaperClose);
             }
-            let reverse = outlined(
+            let reverse = outlined_button(
                 ui,
                 TRADE_REVERSE_LABEL.to_owned(),
                 TRADE_REVERSE_WIDTH_PX,
@@ -556,6 +499,72 @@ fn draw_trade(ui: &mut egui::Ui, paper: &PaperTradeModel, actions: &mut Vec<Tool
             }
         }
     });
+}
+
+/// The entries speak the chip language: solid side colour, dark ink —
+/// the same grammar as the price chips in the gutter, because the button
+/// and the entry line it will create are one statement. Both wear one
+/// fixed size in every state, the face truncating rather than growing,
+/// so opening a position never slides SELL out from under the pointer.
+fn trade_entry(
+    ui: &mut egui::Ui,
+    label: &str,
+    fill: egui::Color32,
+    enabled: bool,
+) -> egui::Response {
+    let palette = theme::get(ui.ctx());
+    let response = ui
+        .add_enabled_ui(enabled, |ui| {
+            ui.add_sized(
+                egui::vec2(TRADE_ENTRY_WIDTH_PX, 24.0),
+                egui::Button::new(
+                    egui::RichText::new(label)
+                        .color(if !enabled && !palette.resolved.dark {
+                            palette.text_primary()
+                        } else {
+                            crate::paper_chrome::trade_action_ink(&palette, fill)
+                        })
+                        .strong(),
+                )
+                .wrap_mode(egui::TextWrapMode::Truncate)
+                .fill(if !enabled && !palette.resolved.dark {
+                    palette.control()
+                } else {
+                    fill
+                })
+                .stroke(egui::Stroke::NONE)
+                .rounding(egui::Rounding::same(3.0)),
+            )
+        })
+        .inner;
+    if !enabled && !palette.resolved.dark {
+        crate::paper_chrome::disabled_action_label(
+            ui,
+            &response,
+            label,
+            egui::TextWrapMode::Truncate,
+        );
+    }
+    response
+}
+
+fn outlined_button(ui: &mut egui::Ui, text: String, width: f32, enabled: bool) -> egui::Response {
+    let palette = theme::get(ui.ctx());
+    ui.add_enabled_ui(enabled, |ui| {
+        ui.add_sized(
+            egui::vec2(width, 24.0),
+            egui::Button::new(
+                egui::RichText::new(text)
+                    .color(palette.text_primary())
+                    .strong(),
+            )
+            .wrap_mode(egui::TextWrapMode::Truncate)
+            .fill(palette.control())
+            .stroke(egui::Stroke::new(1.0_f32, palette.border()))
+            .rounding(egui::Rounding::same(3.0)),
+        )
+    })
+    .inner
 }
 
 /// The read-only `orders → <account>` notice: where the next order goes,

@@ -70,98 +70,111 @@ impl ClusteringSection<'_> {
         } else if native_tape {
             ui.small("Native tape: 100 ms and one price tick before nearby dots join at their quantity-weighted time and price. Automatic sizing uses the largest visible dot; area follows volume. Candle aggression has its own scale.");
         } else {
-            ui.horizontal(|ui| {
-            ui.label("cluster");
-            egui::ComboBox::from_id_salt("heatmap_bubble_cluster")
-                .selected_text(cluster_label(config.bubble_cluster_ms))
-                .show_ui(ui, |ui| {
-                    for (milliseconds, label) in CLUSTER_WINDOW_CHOICES_MS {
-                        ui.selectable_value(&mut config.bubble_cluster_ms, milliseconds, label);
-                    }
-                });
-        })
-        .response
-        .on_hover_text(
-            "merge compatible prints (same side, same price range) inside this window into one bubble; quantities are summed exactly",
-        );
-            ui.horizontal(|ui| {
-            ui.label("fold dust");
-                select(ui, "heatmap_bubble_dust", &mut config.bubble_dust_merge_ms,
-                    DUST_FOLD_CHOICES_MS, dust_label);
-        })
-        .response
-        .on_hover_text(
-            "a second pass over the prints too small to read on their own: inside this window they fold into one bubble per price range. The threshold follows \"readable from px\" — quantities and trade counts are summed exactly",
-        );
-            ui.horizontal(|ui| {
-            ui.label("region height");
-                select(ui, "heatmap_bubble_region", &mut config.bubble_region_rows,
-                    REGION_ROW_CHOICES, region_label);
-            if config.bubble_region_rows > 1 {
-                ui.label("window");
-                    select(ui, "heatmap_bubble_region_ms", &mut config.bubble_region_ms,
-                        REGION_WINDOW_CHOICES_MS, region_window_label);
-            }
-        })
-        .response
-        .on_hover_text(
-            "fold same-side bubbles landing in a price region this many rows tall into one bubble at their volume-weighted price — aggression read per zone, the Bookmap way, instead of one mark per row. Quantities, ids and matched evidence are summed exactly; buy and sell regions stay separate marks",
-        );
+            Self::fold_rows(ui, config);
         }
         if config.volume_dots.enabled && !viewport_scale {
-            ui.horizontal(|ui| {
-                let quantity = if fixed_tape {
-                    &mut config.bubbles.size_reference_quantity
-                } else {
-                    &mut config.volume_dots.full_quantity
-                };
-                let typed = ui
-                    .add(
-                        egui::DragValue::new(quantity)
-                            .range(DOT_FULL_QUANTITY_RANGE)
-                            .speed(DOT_FULL_QUANTITY_DRAG_SPEED)
-                            .prefix(if fixed_tape { "Tape full size qty " } else { "dot full size qty " }),
-                    )
-                    .on_hover_text(if fixed_tape {
-                        "quantity drawn at the largest Tape radius, in the symbol's units. Larger quantities share that radius. Typing a value turns auto off. The fixed scale keeps closed group sizes through arrivals, zoom and pan."
-                    } else if native_tape {
-                        "contracts a tape dot holds at the largest radius; area follows quantity below it. Typing a value turns auto off. Candle aggression keeps its own scale."
-                    } else {
-                        "contracts a volume dot holds at the largest radius; area follows quantity below it, on both panes. Typing a value turns auto off"
-                    });
-                if typed.changed() {
-                    config.volume_dots.auto_full = false;
-                }
-                let label = if config.volume_dots.auto_full {
-                    "auto: on"
-                } else {
-                    "auto"
-                };
-                if ui
-                    .button(label)
-                    .on_hover_text(if native_tape {
-                        "size relative to the largest visible dot on this tape, except any opening burst excluded below. All dot areas share the same volume scale and may shrink together to preserve clearance. Candle aggression keeps its own scale."
-                    } else {
-                        "size relative to the biggest dot on screen, per pane: the tape's biggest dot and the candles' biggest dot are each drawn full size, the rest by their volume"
-                    })
-                    .clicked()
-                {
-                    config.volume_dots.auto_full = true;
-                }
-            });
-            if config.native_tape() {
-                ui.add_enabled_ui(config.volume_dots.auto_full, |ui| {
-                    ui.checkbox(&mut config.volume_dots.ignore_opening_burst_in_scale, "Ignore opening burst in scale")
-                        .on_hover_text("Exclude the first recorded 100 ms burst of each day from automatic sizing. Its volume and buy/sell pie stay exact, but its dot is capped. If opening data is missing, this uses the first available recorded burst. Kept for the asset on screen.")
-                        .on_disabled_hover_text("Use automatic sizing to ignore the opening burst in the size reference.");
-                });
-            }
+            Self::dot_size_rows(ui, config, native_tape, fixed_tape);
         }
         if !native_tape {
             ui.checkbox(&mut config.bubble_candle_summary, "summarize closed bars")
             .on_hover_text(
                 "fold every print of a bar and price range into one bubble carrying both sides, drawn as a pie whose sectors are the buy/sell proportion. The forming bar included: its pie is a running total that grows with each order, so the compressed left side reports what is happening now instead of only what already happened. Quantities, ids and matched evidence are summed exactly, and the tape still shows those same prints one by one",
             );
+        }
+    }
+
+    fn fold_rows(ui: &mut egui::Ui, config: &mut HeatmapConfig) {
+        ui.horizontal(|ui| {
+        ui.label("cluster");
+        egui::ComboBox::from_id_salt("heatmap_bubble_cluster")
+            .selected_text(cluster_label(config.bubble_cluster_ms))
+            .show_ui(ui, |ui| {
+                for (milliseconds, label) in CLUSTER_WINDOW_CHOICES_MS {
+                    ui.selectable_value(&mut config.bubble_cluster_ms, milliseconds, label);
+                }
+            });
+    })
+    .response
+    .on_hover_text(
+        "merge compatible prints (same side, same price range) inside this window into one bubble; quantities are summed exactly",
+    );
+        ui.horizontal(|ui| {
+        ui.label("fold dust");
+            select(ui, "heatmap_bubble_dust", &mut config.bubble_dust_merge_ms,
+                DUST_FOLD_CHOICES_MS, dust_label);
+    })
+    .response
+    .on_hover_text(
+        "a second pass over the prints too small to read on their own: inside this window they fold into one bubble per price range. The threshold follows \"readable from px\" — quantities and trade counts are summed exactly",
+    );
+        ui.horizontal(|ui| {
+        ui.label("region height");
+            select(ui, "heatmap_bubble_region", &mut config.bubble_region_rows,
+                REGION_ROW_CHOICES, region_label);
+        if config.bubble_region_rows > 1 {
+            ui.label("window");
+                select(ui, "heatmap_bubble_region_ms", &mut config.bubble_region_ms,
+                    REGION_WINDOW_CHOICES_MS, region_window_label);
+        }
+    })
+    .response
+    .on_hover_text(
+        "fold same-side bubbles landing in a price region this many rows tall into one bubble at their volume-weighted price — aggression read per zone, the Bookmap way, instead of one mark per row. Quantities, ids and matched evidence are summed exactly; buy and sell regions stay separate marks",
+    );
+    }
+
+    fn dot_size_rows(
+        ui: &mut egui::Ui,
+        config: &mut HeatmapConfig,
+        native_tape: bool,
+        fixed_tape: bool,
+    ) {
+        ui.horizontal(|ui| {
+            let quantity = if fixed_tape {
+                &mut config.bubbles.size_reference_quantity
+            } else {
+                &mut config.volume_dots.full_quantity
+            };
+            let typed = ui
+                .add(
+                    egui::DragValue::new(quantity)
+                        .range(DOT_FULL_QUANTITY_RANGE)
+                        .speed(DOT_FULL_QUANTITY_DRAG_SPEED)
+                        .prefix(if fixed_tape { "Tape full size qty " } else { "dot full size qty " }),
+                )
+                .on_hover_text(if fixed_tape {
+                    "quantity drawn at the largest Tape radius, in the symbol's units. Larger quantities share that radius. Typing a value turns auto off. The fixed scale keeps closed group sizes through arrivals, zoom and pan."
+                } else if native_tape {
+                    "contracts a tape dot holds at the largest radius; area follows quantity below it. Typing a value turns auto off. Candle aggression keeps its own scale."
+                } else {
+                    "contracts a volume dot holds at the largest radius; area follows quantity below it, on both panes. Typing a value turns auto off"
+                });
+            if typed.changed() {
+                config.volume_dots.auto_full = false;
+            }
+            let label = if config.volume_dots.auto_full {
+                "auto: on"
+            } else {
+                "auto"
+            };
+            if ui
+                .button(label)
+                .on_hover_text(if native_tape {
+                    "size relative to the largest visible dot on this tape, except any opening burst excluded below. All dot areas share the same volume scale and may shrink together to preserve clearance. Candle aggression keeps its own scale."
+                } else {
+                    "size relative to the biggest dot on screen, per pane: the tape's biggest dot and the candles' biggest dot are each drawn full size, the rest by their volume"
+                })
+                .clicked()
+            {
+                config.volume_dots.auto_full = true;
+            }
+        });
+        if config.native_tape() {
+            ui.add_enabled_ui(config.volume_dots.auto_full, |ui| {
+                ui.checkbox(&mut config.volume_dots.ignore_opening_burst_in_scale, "Ignore opening burst in scale")
+                    .on_hover_text("Exclude the first recorded 100 ms burst of each day from automatic sizing. Its volume and buy/sell pie stay exact, but its dot is capped. If opening data is missing, this uses the first available recorded burst. Kept for the asset on screen.")
+                    .on_disabled_hover_text("Use automatic sizing to ignore the opening burst in the size reference.");
+            });
         }
     }
 }

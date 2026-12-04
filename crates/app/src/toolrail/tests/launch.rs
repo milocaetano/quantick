@@ -119,18 +119,75 @@ fn a_pending_flyout_can_be_rearmed_after_unknown_family_retry() {
 /// replaces the stars.
 #[test]
 fn each_launch_input_parses_exactly() {
-    type Read = (bool, ToolboxDock, Option<f32>, Option<&'static str>, usize, bool);
+    type Read = (
+        bool,
+        ToolboxDock,
+        Option<f32>,
+        Option<&'static str>,
+        usize,
+        bool,
+    );
     let rows: &[(&str, &str, &str, Read)] = &[
-        ("magnet padded", "QUANTICK_DRAWING_MAGNET", " 1 ", (false, ToolboxDock::Left, None, None, 1, false)),
-        ("magnet zero", "QUANTICK_DRAWING_MAGNET", "0", (false, ToolboxDock::Left, None, None, 1, false)),
-        ("dock uppercase", "QUANTICK_TOOLBOX_DOCK", "TOP", (false, ToolboxDock::Left, None, None, 1, false)),
-        ("dock bottom", "QUANTICK_TOOLBOX_DOCK", "bottom", (false, ToolboxDock::Bottom, None, None, 1, false)),
-        ("scroll negative", "QUANTICK_TOOLBAR_SCROLL", "-40", (false, ToolboxDock::Left, Some(0.0), None, 1, false)),
-        ("scroll inf", "QUANTICK_TOOLBAR_SCROLL", "inf", (false, ToolboxDock::Left, None, None, 1, false)),
-        ("scroll word", "QUANTICK_TOOLBAR_SCROLL", "far", (false, ToolboxDock::Left, None, None, 1, false)),
-        ("flyout blank", "QUANTICK_TOOLBOX_FLYOUT", " ", (false, ToolboxDock::Left, None, Some(""), 1, false)),
-        ("favorites blank", "QUANTICK_TOOL_FAVORITES", " , ", (false, ToolboxDock::Left, None, None, 0, true)),
-        ("favorites unknown", "QUANTICK_TOOL_FAVORITES", "no-such-tool", (false, ToolboxDock::Left, None, None, 0, true)),
+        (
+            "magnet padded",
+            "QUANTICK_DRAWING_MAGNET",
+            " 1 ",
+            (false, ToolboxDock::Left, None, None, 1, false),
+        ),
+        (
+            "magnet zero",
+            "QUANTICK_DRAWING_MAGNET",
+            "0",
+            (false, ToolboxDock::Left, None, None, 1, false),
+        ),
+        (
+            "dock uppercase",
+            "QUANTICK_TOOLBOX_DOCK",
+            "TOP",
+            (false, ToolboxDock::Left, None, None, 1, false),
+        ),
+        (
+            "dock bottom",
+            "QUANTICK_TOOLBOX_DOCK",
+            "bottom",
+            (false, ToolboxDock::Bottom, None, None, 1, false),
+        ),
+        (
+            "scroll negative",
+            "QUANTICK_TOOLBAR_SCROLL",
+            "-40",
+            (false, ToolboxDock::Left, Some(0.0), None, 1, false),
+        ),
+        (
+            "scroll inf",
+            "QUANTICK_TOOLBAR_SCROLL",
+            "inf",
+            (false, ToolboxDock::Left, None, None, 1, false),
+        ),
+        (
+            "scroll word",
+            "QUANTICK_TOOLBAR_SCROLL",
+            "far",
+            (false, ToolboxDock::Left, None, None, 1, false),
+        ),
+        (
+            "flyout blank",
+            "QUANTICK_TOOLBOX_FLYOUT",
+            " ",
+            (false, ToolboxDock::Left, None, Some(""), 1, false),
+        ),
+        (
+            "favorites blank",
+            "QUANTICK_TOOL_FAVORITES",
+            " , ",
+            (false, ToolboxDock::Left, None, None, 0, true),
+        ),
+        (
+            "favorites unknown",
+            "QUANTICK_TOOL_FAVORITES",
+            "no-such-tool",
+            (false, ToolboxDock::Left, None, None, 0, true),
+        ),
     ];
     for (row, hook, raw, expected) in rows {
         let mut rail = ToolRail::new_rail();
