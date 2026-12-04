@@ -1,0 +1,26 @@
+{
+  "$defs": {
+    "ToolboxEdge": {
+      "description": "The edge the toolbox sits on; the right edge belongs to the price axis.",
+      "enum": [
+        "left",
+        "top",
+        "bottom"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Which edge to seat the toolbox on.",
+  "properties": {
+    "edge": {
+      "$ref": "#/$defs/ToolboxEdge"
+    }
+  },
+  "required": [
+    "edge"
+  ],
+  "title": "ToolboxDockInput",
+  "type": "object"
+}
