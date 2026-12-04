@@ -1,7 +1,8 @@
 //! Paper rendering borrows the account view, never the layer policy or application.
 use super::{Contribution, Package};
-use crate::{chart::PriceScale, paper_trading::PaperTrading, trade_paint::TradePaintFrame};
+use crate::{chart::PriceScale, paper_trading::PaperTrading, scene_painter};
 use eframe::egui;
+use quantick_session::trade_scene::{TradeAxes, TradeFrame, trade_scene};
 pub(super) const PACKAGE: Package = Package {
     layers: &[
         quantick_layers::ChartLayer::PaperTrading,
@@ -23,7 +24,8 @@ pub(in crate::pane) struct PaperPass<'a> {
     pub hud_anchor: &'a mut Option<(egui::Rect, PriceScale)>,
 }
 pub(in crate::pane) struct TradesPass<'a> {
-    pub frame: &'a TradePaintFrame<'a>,
+    pub painter: &'a egui::Painter,
+    pub frame: &'a TradeFrame<'a>,
     pub trades: &'a [quantick_trading::ClosedTrade],
     pub selected: Option<usize>,
     pub slot: &'a dyn Fn(i64) -> Option<usize>,
@@ -60,5 +62,12 @@ fn paper(p: &mut PaperPass<'_>) {
     }
 }
 fn trades(p: &mut TradesPass<'_>) {
-    crate::trade_paint::draw(p.frame, p.trades, p.selected, p.slot, p.x);
+    let axes = TradeAxes {
+        slot_at_time: p.slot,
+        x_at_slot: p.x,
+    };
+    let palette = crate::theme::get(p.painter.ctx());
+    let measure = scene_painter::FontMeasure(p.painter.ctx(), &palette);
+    let layer = trade_scene(p.frame, p.trades, p.selected, &axes, &measure);
+    scene_painter::paint_layers(p.painter, &[layer]);
 }

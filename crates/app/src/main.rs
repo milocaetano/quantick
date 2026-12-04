@@ -99,7 +99,6 @@ mod time_header;
 mod timezone;
 mod toolbar;
 use surfaces::toolrail;
-mod trade_paint;
 mod ui_state;
 mod widget_surfaces;
 mod widgets;
