@@ -114,6 +114,10 @@ pub enum ScenePrim {
     Mesh(Mesh),
     /// A convex polygon, filled.
     Polygon(Vec<[f32; 2]>, Ink),
+    /// A convex polygon, filled and outlined.
+    OutlinedPolygon(Vec<[f32; 2]>, Ink, Stroke),
+    /// A polyline cut into `dash` points of line and `gap` points of nothing.
+    Dashed(Vec<[f32; 2]>, Stroke, f32, f32),
     /// A text run kept to one row of at most this many points, cut where it
     /// no longer fits.
     FittedText(TextRun, f32),

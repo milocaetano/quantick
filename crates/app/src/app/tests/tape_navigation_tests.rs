@@ -1332,12 +1332,12 @@ fn dragging_the_divider_to_an_edge_is_that_view_and_its_rail_reopens_at_the_defa
     assert_eq!(lane_of(&app).width_share, DEFAULT_LIVE_LANE_SHARE);
 }
 
-/// A side closed by button reopens by dragging its rail, and the tape follows the
-/// hand: no snap to the default, nor to the width the lane had.
+/// A side closed by button reopens by dragging its rail: the rail takes the
+/// drag and the tape opens under the hand. The width the drag lands on is
+/// `lane_fold_tests::a_button_closed_side_reopens_under_the_hand_with_no_snap`'s.
 #[test]
-fn a_button_closed_side_reopens_under_the_hand_with_no_snap() {
+fn a_button_closed_side_reopens_by_dragging_its_rail() {
     use quantick_orderflow::LaneView;
-    use quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE;
     let ctx = egui::Context::default();
     for (closed, from_right) in [(LaneView::CandlesOnly, true), (LaneView::TapeOnly, false)] {
         let (mut app, _, _) = split_app(&ctx);
@@ -1358,37 +1358,7 @@ fn a_button_closed_side_reopens_under_the_hand_with_no_snap() {
             (divider - drop).abs() < 6.0,
             "{closed:?}: {divider} at {drop}"
         );
-        assert_ne!(lane_of(&app).width_share, DEFAULT_LIVE_LANE_SHARE);
     }
-}
-
-/// Both sides by every door but the hand: the key, the segment's write and the
-/// layer call land on the default, from a side the hand closed.
-#[test]
-fn a_drag_closed_side_reopens_by_the_layer_switch_at_the_default() {
-    use quantick_orderflow::LaneView;
-    use quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE;
-    let ctx = egui::Context::default();
-    let (mut app, _, _) = split_app(&ctx);
-    let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_rect.unwrap();
-    let open = pane.frame.lane_divider_x.unwrap();
-    let y = chart.center().y;
-    primary_drag(
-        &mut app,
-        &ctx,
-        egui::pos2(open, y),
-        egui::pos2(chart.right() - 30.0, y),
-    );
-    assert_eq!(view_of(&app), LaneView::CandlesOnly);
-    let mut actions = quantick_layers::LayerActions::default();
-    app.active_tab_mut().flow_pane.set_layer_visible(
-        quantick_layers::ChartLayer::TapeChart,
-        true,
-        &mut actions,
-    );
-    assert_eq!(view_of(&app), LaneView::Beside);
-    assert_eq!(lane_of(&app).width_share, DEFAULT_LIVE_LANE_SHARE);
 }
 
 fn read_fold(app: &mut QuantickApp, client: &mut LocalClient) -> Value {

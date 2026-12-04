@@ -1,15 +1,12 @@
 use super::super::draw_frame::DrawFrame;
 use super::{Contribution, Package};
 use crate::pane::constants::SIDEBAR_BODY_FRAC;
-use crate::{
-    candle_view::{BarSlot, draw_laid_candle, is_bullish},
-    chart::candle_geometry,
-    indicators::IndicatorViews,
-    viewport::Viewport,
-};
+use crate::{chart::candle_geometry, indicators::IndicatorViews, viewport::Viewport};
 use eframe::egui;
 use quantick_chart::candle_casing::{LaidCandle, bar_casing};
 use quantick_chart::candle_pixels::{CandleRun, PixelBodies};
+use quantick_chart::candle_scene::{BarSlot, candle_prims};
+use quantick_chart::style::is_bullish;
 use quantick_stores::footprint_presentation::CandleStyles;
 use rust_decimal::prelude::ToPrimitive as _;
 pub(super) const PACKAGE: Package = Package {
@@ -104,7 +101,9 @@ fn paint(pass: &mut CandlePass<'_, '_>) {
     let mut run = pass.pixel_run();
     let palette = crate::theme::get(pass.painter.ctx());
     let casing = palette.resolved.candle_casing_px;
+    let ppp = pass.painter.ctx().pixels_per_point();
     let mut laid = Vec::new();
+    let mut prims = Vec::new();
     pass.bars(|index, bar, forming| {
         let color = painted
             .then(|| pass.indicators.slot_paint(index..index + 1, forming))
@@ -120,11 +119,13 @@ fn paint(pass: &mut CandlePass<'_, '_>) {
         };
         match casing {
             Some(_) => laid.push((xc, candle, paint)),
-            None => draw_laid_candle(pass.painter, &candle, &paint),
+            None => candle_prims(&mut prims, &candle, &paint, ppp),
         }
     });
-    let Some(width) = casing else { return };
-    let (ink, ppp) = (palette.casing(), pass.painter.ctx().pixels_per_point());
+    let Some(width) = casing else {
+        return crate::scene_painter::paint(pass.painter, egui::Pos2::ZERO, &prims, &palette);
+    };
+    let ink = palette.casing();
     for (xc, candle, paint) in &laid {
         let plates = bar_casing(candle, *xc, paint, (ppp, width));
         for plate in plates.into_iter().flatten() {
@@ -134,6 +135,7 @@ fn paint(pass: &mut CandlePass<'_, '_>) {
         }
     }
     for (_, candle, paint) in &laid {
-        draw_laid_candle(pass.painter, candle, paint);
+        candle_prims(&mut prims, candle, paint, ppp);
     }
+    crate::scene_painter::paint(pass.painter, egui::Pos2::ZERO, &prims, &palette);
 }
