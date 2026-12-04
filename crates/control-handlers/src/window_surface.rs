@@ -16,8 +16,8 @@ use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_control::{
     error::ControlError,
-    wire::WireU64,
     registry::{IdempotencyPolicy, RegistryError},
+    wire::WireU64,
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{
