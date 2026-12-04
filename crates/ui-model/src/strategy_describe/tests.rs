@@ -220,3 +220,76 @@ fn only_current_valid_drafts_are_saveable() {
     assert_eq!(state.status.phase, Phase::Cancelled);
     assert!(!state.status.message.contains("obsolete"));
 }
+
+fn facts<'a>(drawings: &'a quantick_drawings::Drawings<DrawingTool>, labels: &[&'a str]) -> ChartFacts<'a> {
+    ChartFacts {
+        workspace: quantick_workspace::lifetime::WorkspaceId(7),
+        tab: 11,
+        pane: 24,
+        market: ("recorded", "TEST"),
+        bars: "renko:1".into(),
+        indicators: labels.to_vec(),
+        drawings,
+        closed_slots: 1,
+    }
+}
+
+/// One two-anchor `tool` over bars 0.5 … 1.5, selected.
+fn selected(tool: &str) -> quantick_drawings::Drawings<DrawingTool> {
+    use quantick_drawings::ChartPoint;
+    let tool = DrawingTool::by_id(tool).expect("registered tool");
+    let mut drawings = quantick_drawings::Drawings::default();
+    drawings.place(tool, ChartPoint::at_time(0.5, 40.0, Some(1_000)));
+    drawings.place(tool, ChartPoint::at_time(1.5, 60.0, Some(2_000)));
+    drawings.select(Some(0));
+    drawings
+}
+
+#[test]
+fn only_an_armable_selection_places_the_strategy() {
+    for (row, tool, region) in [("rectangle", quantick_drawings::RECTANGLE_TOOL_ID, true), ("trend line", "trend-line", false)] {
+        let drawings = selected(tool);
+        let id = drawings.items()[0].id;
+        let mut asked = None;
+        let context = Context::assemble(facts(&drawings, &[]), |placement| {
+            asked = Some(placement);
+            vec![]
+        });
+        let expected = if region {
+            ScriptPlacement::Region(id)
+        } else {
+            ScriptPlacement::Anywhere
+        };
+        assert_eq!((context.placement, asked), (expected, Some(expected)), "{row}");
+        assert_eq!(context.drawings, vec![format!("{} #{}", drawings.items()[0].tool.name(), id.0)], "{row}");
+    }
+}
+
+#[test]
+fn context_lists_are_capped_and_labels_truncated() {
+    let long = "x".repeat(200);
+    let labels = vec![long.as_str(); MAX_CONTEXT_ITEMS + 1];
+    let mut drawings = quantick_drawings::Drawings::default();
+    let line = DrawingTool::by_id("horizontal-line").expect("registered tool");
+    for at in 0..=MAX_CONTEXT_ITEMS {
+        drawings.place(line, quantick_drawings::ChartPoint::at_time(at as f32, 10.0, None));
+    }
+    let context = Context::assemble(facts(&drawings, &labels), |_| vec![]);
+    assert_eq!(context.indicators.len(), MAX_CONTEXT_ITEMS);
+    assert_eq!(context.indicators[0].chars().count(), 128);
+    assert_eq!(context.drawings.len(), MAX_CONTEXT_ITEMS);
+    assert_eq!((context.feed.as_str(), context.symbol.as_str(), context.bars.as_str()), ("recorded", "TEST", "renko:1"));
+}
+
+#[test]
+fn availability_counts_the_closes_carrying_a_poc() {
+    use super::conversation::tests::close;
+    let drawings = quantick_drawings::Drawings::default();
+    let context = Context::assemble(facts(&drawings, &[]), |_| {
+        let mut with_poc = close(1, 10, 12);
+        with_poc.close.poc = Some(11.into());
+        vec![close(0, 10, 9), with_poc]
+    });
+    assert_eq!(context.availability, vec!["Footprint POC on 1 of 2 captured closes".to_owned()]);
+    assert_eq!(context.history.len(), 2);
+}
