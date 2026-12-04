@@ -527,8 +527,10 @@ impl ChartPane {
             lane.candles_clear_px(chart_rect.width())
         });
         let flow_chart = crate::scene_painter::flow_rect(chart_rect);
-        self.frame.lane_divider_x = quantick_chart::flow_geometry::lane_divider_x(flow_chart, lane_px);
-        self.frame.candles_right = quantick_chart::flow_geometry::lane_divider_x(flow_chart, clear_px);
+        self.frame.lane_divider_x =
+            quantick_chart::flow_geometry::lane_divider_x(flow_chart, lane_px);
+        self.frame.candles_right =
+            quantick_chart::flow_geometry::lane_divider_x(flow_chart, clear_px);
         self.frame.chart_rect = Some(chart_rect);
         let rungs = lane_rungs(lane_px);
         if self.core.lane.set_rungs(rungs) {

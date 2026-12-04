@@ -29,10 +29,10 @@ use crate::scene_painter::EguiRect;
 type PaneTapeRebuilds = quantick_orderflow::projection::TapeRebuilds<
     quantick_orderflow::projection::RebuildThread<crate::worker_progress::OsThreads>,
 >;
-use quantick_chart::flow_scene::context::RenderContext;
-use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use crate::orderflow_worker::{BookCommand, BookWorker};
 use crate::viewport::Viewport;
+use quantick_chart::flow_scene::context::RenderContext;
+use quantick_orderflow::config::theme::OrderflowRenderStyle;
 
 #[cfg(test)]
 #[path = "orderflow_view/tests/asset_look_tests.rs"]
