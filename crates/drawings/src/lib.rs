@@ -16,6 +16,7 @@ pub mod anchored;
 pub mod avwap;
 pub mod bar_placement;
 pub mod context_bar;
+pub mod desk;
 pub mod frvp;
 pub mod gesture;
 pub mod icons;
