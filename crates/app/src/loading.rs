@@ -67,7 +67,7 @@ pub fn inline(ui: &mut egui::Ui, label: &str) {
 #[must_use]
 pub fn reduced_motion() -> bool {
     static READ: OnceLock<bool> = OnceLock::new();
-    *READ.get_or_init(|| hooked_reduced_motion() || system_reduced_motion())
+    *READ.get_or_init(|| hooked_reduced_motion() || quantick_platform::system_reduced_motion())
 }
 
 #[cfg(any(feature = "scenario-harness", test))]
@@ -77,30 +77,6 @@ fn hooked_reduced_motion() -> bool {
 
 #[cfg(not(any(feature = "scenario-harness", test)))]
 fn hooked_reduced_motion() -> bool {
-    false
-}
-
-#[cfg(windows)]
-fn system_reduced_motion() -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
-    };
-    let mut enabled = 1_i32;
-    // SAFETY: the out pointer is a live BOOL for the length of the call, which
-    // is what this action documents, and nothing is written to the profile.
-    let read = unsafe {
-        SystemParametersInfoW(
-            SPI_GETCLIENTAREAANIMATION,
-            0,
-            std::ptr::from_mut(&mut enabled).cast(),
-            0,
-        )
-    };
-    read != 0 && enabled == 0
-}
-
-#[cfg(not(windows))]
-fn system_reduced_motion() -> bool {
     false
 }
 
