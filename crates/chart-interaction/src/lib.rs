@@ -31,6 +31,7 @@ pub mod tool_rail;
 
 pub mod pane;
 pub mod pane_focus;
+pub mod paper_press;
 pub mod viewport;
 
 pub mod pane_axis;
