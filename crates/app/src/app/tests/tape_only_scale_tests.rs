@@ -1,39 +1,9 @@
 //! Tape only frames its prices like the tape beside the candles. Trader
 //! 2026-11-03, live BTCUSDT: a few cents of recent prints filled the whole
-//! tape-only pane, and squeezing the price gutter turned it upside down
-//! within a few drags, still narrower than the beside view opens.
+//! tape-only pane. The fit and the gutter's flip are
+//! `quantick_chart::price_axis_fit`'s tests; these check the pane hands it
+//! the beside view's candles and strip.
 use super::*;
-
-/// Wide candles ten minutes ago, then a tape of prints a dime apart.
-fn priced(agg_id: u64) -> quantick_engine::Trade {
-    let mut trade = trade(agg_id);
-    if agg_id > 380 {
-        trade.timestamp_ms += 600_000;
-        trade.price = Decimal::from(101) + Decimal::new((agg_id % 2) as i64, 1);
-    } else {
-        trade.price = Decimal::from(90 + (agg_id % 20) as i64);
-    }
-    trade
-}
-
-/// A native split on that tape, with its beside fit drawn.
-fn narrow_tape_app(ctx: &egui::Context) -> QuantickApp {
-    let (mut app, _commands) = app_with_history(200);
-    assert!(
-        app.active_tab_mut()
-            .tape_mut()
-            .apply_preset("mini index regions", false)
-    );
-    for agg_id in 201..=400 {
-        let trade = priced(agg_id);
-        app.active_tab_mut()
-            .ingest_live_trade_at(&trade, trade.timestamp_ms);
-    }
-    run_frame(&mut app, ctx);
-    app.active_tab_mut().tape_mut().flush_for_test();
-    run_frame(&mut app, ctx);
-    app
-}
 
 fn tape_only(app: &mut QuantickApp, ctx: &egui::Context) {
     crate::orderflow_view::layers::set_layer_switch(
@@ -48,68 +18,6 @@ fn tape_only(app: &mut QuantickApp, ctx: &egui::Context) {
 
 fn auto_range(app: &QuantickApp) -> (f64, f64) {
     app.active_tab().flow_pane.frame.auto_range.expect("fitted")
-}
-
-/// The rule: tape only fits the tape's prints with the candles the beside
-/// view would show at the live edge, so both views open on one price window
-/// and switching between them never rescales the prices.
-#[test]
-fn tape_only_opens_on_the_beside_views_price_window() {
-    let ctx = egui::Context::default();
-    let mut app = narrow_tape_app(&ctx);
-    let tape = app.active_tab().tape().tape_price_range().expect("prints");
-    let beside = auto_range(&app);
-    assert!(
-        beside.1 - beside.0 > 50.0 * (tape.1 - tape.0),
-        "the fixture's candles are far wider than its tape: {beside:?} vs {tape:?}"
-    );
-    tape_only(&mut app, &ctx);
-    let alone = auto_range(&app);
-    assert!(
-        (alone.0 - beside.0).abs() < 1e-9 && (alone.1 - beside.1).abs() < 1e-9,
-        "tape only {alone:?} opens where beside {beside:?} does"
-    );
-}
-
-/// Squeezing the tape-only gutter stays upright well past the window the
-/// beside view opens on: the flip waits for flat candles, not flat prints, and
-/// arrives where the beside view's would, near `FLIP_SPAN_FACTOR` spans of it.
-#[test]
-fn squeezing_the_tape_only_gutter_stays_upright_past_the_beside_window() {
-    let ctx = egui::Context::default();
-    let mut app = narrow_tape_app(&ctx);
-    let beside = auto_range(&app);
-    let threshold = (beside.1 - beside.0) * crate::price_view::FLIP_SPAN_FACTOR;
-    tape_only(&mut app, &ctx);
-    let opened = auto_range(&app);
-    let gutter = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .price_gutter
-        .expect("gutter");
-    let mut span = opened.1 - opened.0;
-    for _ in 0..40 {
-        drag_chart(
-            &mut app,
-            &ctx,
-            gutter.center(),
-            gutter.center() + egui::vec2(0.0, 60.0),
-        );
-        let view = &app.active_tab().flow_pane.price_view;
-        let (lo, hi) = view.resolve(opened);
-        assert!(lo < hi, "the squeeze keeps an ordered span: {lo}..{hi}");
-        if view.is_inverted() {
-            let ratio = span / threshold;
-            assert!(
-                (0.9..=1.1).contains(&ratio),
-                "flipped at {span}, {ratio} of the beside threshold {threshold}"
-            );
-            return;
-        }
-        span = hi - lo;
-    }
-    panic!("forty squeezes never flipped, at {span} of {threshold}");
 }
 
 /// A print of the narrow tape. With a `spike`, that trade prints at 150 and the
