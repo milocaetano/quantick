@@ -211,7 +211,9 @@ impl ChartPane {
 
 /// Execute the navigation effects on the established feature owners.
 pub(super) fn navigate(pane: &mut ChartPane, intent: quantick_chart_interaction::pane::Intent) {
+    use crate::indicator_worker::SlotId;
     use quantick_chart_interaction::pane::{Effect, update};
+    use quantick_chart_interaction::pane_axis::ScaleTarget;
     for effect in update(&mut pane.model, intent) {
         match effect {
             Effect::PanPrice {
@@ -235,8 +237,17 @@ pub(super) fn navigate(pane: &mut ChartPane, intent: quantick_chart_interaction:
                 }
             }
             Effect::OpenIndicatorSettings(slot) => pane.model.pending_settings = Some(slot),
-            Effect::Scale { target, action } => {
-                super::axes_and_panes::apply_scale(pane, target, action)
+            Effect::Scale {
+                target: ScaleTarget::Price,
+                action,
+            } => pane.price_view.apply_scale(action),
+            Effect::Scale {
+                target: ScaleTarget::Indicator(slot),
+                action,
+            } => {
+                if let Some(view) = pane.indicators.view_mut(SlotId(slot)) {
+                    view.scale.apply_scale(action);
+                }
             }
             Effect::ResizeTape { delta, width } => {
                 if let Some(tape) = pane.orderflow.as_mut() {
@@ -248,7 +259,7 @@ pub(super) fn navigate(pane: &mut ChartPane, intent: quantick_chart_interaction:
                     .indicators
                     .view_mut(crate::indicator_worker::SlotId(slot))
                 {
-                    view.sizing = super::axes_and_panes::pane_sizing(sizing);
+                    view.sizing = sizing.into();
                 }
             }
             Effect::Menu(_) => unreachable!("navigation adapter receives only gesture intents"),
