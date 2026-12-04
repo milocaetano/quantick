@@ -21,7 +21,6 @@ Owner keys (other paths appear in full):
 | host | `app/control_host.rs` |
 | feed | `crates/feed/src/lib.rs` |
 | scenario | `crates/ui-model/src/launch_scenario.rs` |
-| config | `footprint_config.rs` |
 | harness | `harness.rs` |
 | launch | `launch.rs` |
 | window | `launch/window.rs` |
@@ -74,8 +73,8 @@ Owner keys (other paths appear in full):
 | `QUANTICK_TOAST=paper` | toast | a **simulator acknowledgement** in that same lane, posted through `PaperTrading::show_toast` — the panel's own door. The `plain` and `undo` values raise a message *in* the lane; this one proves the route to it: the panel's outbox, the drain every tab goes through, and the eight-second clock the surface owns. It is the only way to photograph a paper acknowledgement at all — the paper demo trades inside the first second of a launch and the message is gone eight seconds later, so a run without this hook shows an empty lane and cannot tell that from a defect |
 | `QUANTICK_THEME=<toml>` | launch | appearance file override (all builds); read once, never automatically rewritten. Use a scratch copy for captures. See `docs/appearance.md`. |
 | `QUANTICK_FOOTPRINT_SETTINGS=<toml>` / `QUANTICK_FOOTPRINT_PRESETS=<toml>` / `QUANTICK_CANDLE_PRESETS=<toml>` | home | footprint settings/presets and candle looks. **Always use scratch files:** otherwise captures read and overwrite real setups when editing a knob. |
-| `QUANTICK_FOOTPRINT=<toml>` | config | the **hand-written footprint preset** the app reads and must never rewrite, default `config/footprint.toml`. Distinct from `QUANTICK_FOOTPRINT_SETTINGS`, which is where in-app edits persist: point that one at a scratchpad, and point this one at a fixture when a capture needs a known ladder configuration rather than whatever the working directory happens to hold. A malformed file is logged and ignored, never fatal. |
-| `QUANTICK_FOOTPRINT_DEBUG=1` | config | appends the layer's own inputs to its legend (`[w<candle px> row<base row px> g<capture group> lvl<level> n<ladders>]`). The zoom-boundary bugs were all invisible from outside — this is the chart telling you which number it decided on |
+| `QUANTICK_FOOTPRINT=<toml>` | `footprint_config.rs` | the **hand-written footprint preset** the app reads and must never rewrite, default `config/footprint.toml`. Distinct from `QUANTICK_FOOTPRINT_SETTINGS`, which is where in-app edits persist: point that one at a scratchpad, and point this one at a fixture when a capture needs a known ladder configuration rather than whatever the working directory happens to hold. A malformed file is logged and ignored, never fatal. |
+| `QUANTICK_FOOTPRINT_DEBUG=1` | `pane/frame_stages.rs` | appends the layer's own inputs to its legend (`[w<candle px> row<base row px> g<capture group> lvl<level> n<ladders>]`). The zoom-boundary bugs were all invisible from outside — this is the chart telling you which number it decided on |
 | `QUANTICK_INDICATORS_AUTOSTART` / `QUANTICK_INDICATOR_SCRIPTS_AUTOSTART` | scenario | indicator panes / pine scripts |
 | `QUANTICK_INDICATOR_MOUSE_LINE=<index>` | harness | enables the guide for non-price indicator `index`. |
 | `QUANTICK_INDICATORS_DIR=<dir>` | launch | where the `.pine` script library is scanned from, default `./indicators` beside the working directory. Scanned once at startup, so it decides the session's indicator menu: point it at a fixture folder to photograph the menu, the attach dialog or a compile diagnostic against known scripts. A loaded file-backed script still follows its file, reloading on save. |

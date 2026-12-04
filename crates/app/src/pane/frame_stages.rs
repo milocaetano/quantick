@@ -36,6 +36,23 @@ use super::render_registry::{
     RenderRegistry, StripPass,
 };
 
+/// Whether `QUANTICK_FOOTPRINT_DEBUG=1` asks the footprint legend for its own
+/// inputs (scenario harness only; a shipping build never does).
+fn footprint_debug() -> bool {
+    #[cfg(any(feature = "scenario-harness", test))]
+    {
+        static DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *DEBUG.get_or_init(|| {
+            crate::hooks::captured::var("QUANTICK_FOOTPRINT_DEBUG").is_some_and(|value| value == "1")
+        })
+    }
+    #[cfg(not(any(feature = "scenario-harness", test)))]
+    false
+}
+
+#[cfg(any(feature = "scenario-harness", test))]
+crate::hooks::declare_hooks!["QUANTICK_FOOTPRINT_DEBUG"];
+
 /// The tape's share of one frame: the geometry every flow pass reads and the
 /// projection this frame got back from the book worker.
 ///
@@ -507,7 +524,7 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
             heat: &palette.resolved.footprint_heat,
             text: palette.footprint_text,
             measure: &measure,
-            debug: crate::footprint_config::debug_legend(),
+            debug: footprint_debug(),
             sink: Sink::default(),
         };
         self.renderers.footprint(&mut FootprintPass {

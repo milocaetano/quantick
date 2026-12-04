@@ -38,20 +38,5 @@ pub fn load(settings: &Path) -> FootprintConfig {
     quantick_stores::footprint_config::load(settings, &preset_path())
 }
 
-/// Whether `QUANTICK_FOOTPRINT_DEBUG=1` asks the layer's legend for its own
-/// inputs (scenario harness only; always off in a shipping build).
-#[must_use]
-pub fn debug_legend() -> bool {
-    #[cfg(any(feature = "scenario-harness", test))]
-    {
-        static DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *DEBUG.get_or_init(|| {
-            crate::hooks::captured::var("QUANTICK_FOOTPRINT_DEBUG").is_some_and(|value| value == "1")
-        })
-    }
-    #[cfg(not(any(feature = "scenario-harness", test)))]
-    false
-}
-
 #[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_FOOTPRINT", "QUANTICK_FOOTPRINT_DEBUG"];
+crate::hooks::declare_hooks!["QUANTICK_FOOTPRINT"];
