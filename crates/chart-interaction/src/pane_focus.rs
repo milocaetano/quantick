@@ -1,5 +1,5 @@
 //! Which pane holds focus: the one the trader asked for while it is drawn,
-//! otherwise the first pane that is.
+//! otherwise the first pane that is; and which pane a primary press asks for.
 
 use crate::pane::PaneSide;
 
@@ -62,6 +62,44 @@ pub fn resolve_focus(wanted: PaneSide, drawn: DrawnPanes) -> Option<PaneSide> {
     } else {
         drawn.first()
     }
+}
+
+/// What a primary press landed on, as the canvas measured it this frame.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PressFacts {
+    /// On a pane's header line or a layer capsule.
+    pub on_chrome: bool,
+    /// egui routed the press to another layer: a toast, the object manager,
+    /// the inspector floating over the pane.
+    pub other_layer: bool,
+    /// The panes whose bands contain the press.
+    pub under: DrawnPanes,
+    /// The panes a press can focus: context slots not collapsed, the flow
+    /// pane unless its side is folded.
+    pub open: DrawnPanes,
+}
+
+/// The pane a primary press focuses (§11), or `None` to leave focus alone.
+///
+/// Read from the raw press rather than a widget response, so the press that
+/// starts a pan or picks up a drawing focuses its pane on that same frame.
+/// A header line or capsule governs its own pane wherever focus sits, so
+/// changing a pane's bars from there never moves focus. A press on another
+/// layer belongs to what floats there: taking it as a pane click made the
+/// toast's Undo act on the chart the button covered rather than the one it
+/// was raised for. Each context band is its own pane, the top one first, so
+/// a third pane can take focus.
+#[must_use]
+pub fn press_focus(facts: PressFacts) -> Option<PaneSide> {
+    if facts.on_chrome || facts.other_layer {
+        return None;
+    }
+    let (under, open) = (facts.under, facts.open);
+    DrawnPanes {
+        flow: under.flow && open.flow,
+        context: under.context & open.context,
+    }
+    .first()
 }
 
 #[cfg(test)]
@@ -141,5 +179,63 @@ mod pane_focus_tests {
         assert_eq!(drawn(false, &[true, false]).count(), 1);
         assert_eq!(drawn(false, &[true, true]).count(), 2);
         assert_eq!(drawn(true, &[true, true]).count(), 3);
+    }
+
+    #[test]
+    fn a_press_focuses_the_open_pane_it_lands_on_unless_chrome_or_a_layer_owns_it() {
+        let press = |under: DrawnPanes, open: DrawnPanes| PressFacts {
+            under,
+            open,
+            ..PressFacts::default()
+        };
+        let all_open = drawn(true, &[true, true, true]);
+        let rows: [(&str, PressFacts, Option<PaneSide>); 9] = [
+            (
+                "third context pane",
+                press(drawn(false, &[false, false, true]), all_open),
+                Some(PaneSide::Time(2)),
+            ),
+            ("flow pane", press(drawn(true, &[]), all_open), Some(FLOW)),
+            ("between bands", press(drawn(false, &[]), all_open), None),
+            (
+                "collapsed band",
+                press(drawn(false, &[true]), drawn(true, &[false, true])),
+                None,
+            ),
+            (
+                "folded flow side",
+                press(drawn(true, &[]), drawn(false, &[true])),
+                None,
+            ),
+            (
+                "shared edge takes the top open band",
+                press(drawn(false, &[true, true]), all_open),
+                Some(TOP),
+            ),
+            (
+                "edge of a collapsed band",
+                press(drawn(false, &[true, true]), drawn(true, &[false, true])),
+                Some(BOTTOM),
+            ),
+            (
+                "on a header or capsule",
+                PressFacts {
+                    on_chrome: true,
+                    ..press(drawn(true, &[true]), all_open)
+                },
+                None,
+            ),
+            (
+                "on another layer",
+                PressFacts {
+                    other_layer: true,
+                    ..press(drawn(true, &[true]), all_open)
+                },
+                None,
+            ),
+        ];
+        for (name, facts, want) in rows {
+            assert_eq!(press_focus(facts), want, "{name}");
+        }
     }
 }
