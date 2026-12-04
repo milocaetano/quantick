@@ -247,7 +247,7 @@ pub const MAX_RUNG_TICKS: u32 = 100_000;
 /// One change to a strategy's name or rows: the editor sends these, and
 /// [`OrderStrategy::apply`] decides each, so any other caller edits a ladder
 /// through the same refusals.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StrategyEdit {
     Rename(String),
     /// A row's share of the quantity, in percent; kept to two decimals.

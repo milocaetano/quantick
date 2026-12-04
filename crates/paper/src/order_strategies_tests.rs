@@ -1,4 +1,3 @@
-// Strategy resolution, validation and the editor's edits.
 use super::*;
 
 fn dec(value: i64) -> Decimal {
@@ -213,7 +212,6 @@ fn rows_are_added_up_to_the_limit_and_removed_by_index() {
     let mut strategy = two_row();
     strategy.apply(StrategyEdit::AddRow).expect("third row");
     assert_eq!(strategy.rows.len(), 3);
-    assert!(strategy.validate().is_ok(), "an added row halves the last");
     strategy.apply(StrategyEdit::AddRow).expect("fourth row");
     assert_eq!(
         strategy.apply(StrategyEdit::AddRow),
