@@ -14,7 +14,7 @@
 //! the one recording, not for repairs.
 //!
 //! SHA-256 of the recorded file:
-//! `8e69e050e4d42b31a4649f4972b25303cf00e4caf2803fdd28437729224e5108`.
+//! `5c78ddbf2581138685949efedf89213aa9c228c0b1d241b12fffba24beec79c2`.
 
 use std::fmt::Write as _;
 

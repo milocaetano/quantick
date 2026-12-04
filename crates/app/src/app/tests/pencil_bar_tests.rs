@@ -261,7 +261,7 @@ fn the_armed_pencil_hides_the_os_cursor_and_other_tools_keep_the_crosshair() {
     let (mut app, _commands) = app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
-    let empty = egui::pos2(500.0, 450.0);
+    let empty = STROKE_FROM;
     app.surfaces.toolrail.arm(brush());
     let pencil = cursor_at(&mut app, &ctx, empty);
     assert_eq!(
