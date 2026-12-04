@@ -55,7 +55,8 @@ fn rest_buy(account: &mut PaperAccount, price: i64, bracket: Bracket) -> bool {
 }
 
 /// Long 1 at 100 with a buy limit working at 80, after a partial exit of
-/// -10 points passed a daily limit of 5: the lock stands on SIM.
+/// -10 points passed a daily limit of 5, a point a contract: the lock
+/// stands on SIM.
 fn locked_account(dir: &ScratchDir, mode: LockMode) -> (PaperAccount, LockHandle) {
     let mut rules = LockRules {
         mode,
@@ -63,6 +64,8 @@ fn locked_account(dir: &ScratchDir, mode: LockMode) -> (PaperAccount, LockHandle
     };
     rules.daily_loss.enabled = true;
     rules.daily_loss.limit_points = Decimal::from(5);
+    rules.daily_loss.contract_margin_points = Decimal::ONE;
+    rules.daily_loss.final_contract_points = Decimal::ONE;
     let (mut account, lock) = account_under(dir, rules);
     account.market(Side::Buy, Decimal::from(100), Bracket::none(), &env(2));
     account.on_trade(&print(1, 100));
@@ -201,7 +204,7 @@ fn the_size_counts_every_order_already_working_or_in_flight() {
     );
     assert_eq!(
         account.take_toast().as_deref(),
-        Some("SIM: this order leaves 3 contracts open - over your limit of 2"),
+        Some("SIM: this order leaves 3 contracts open - your max size is 2"),
     );
 
     let dir = ScratchDir::new("account-lock-in-flight");
@@ -334,3 +337,6 @@ fn the_entry_buttons_wear_the_rule_that_stands_or_say_its_warning() {
         bar.buy.hover
     );
 }
+
+#[path = "lock_budget_tests.rs"]
+mod lock_budget_tests;

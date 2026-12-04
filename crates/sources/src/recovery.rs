@@ -241,6 +241,14 @@ mod tests {
         );
         roll.rolling("WINV26", "WINZ26", false);
         assert!(!roll.is_armed(), "a pressed roll is a hand");
+
+        roll.arm("WINV26");
+        roll.rolling("WINV26", "WINZ26", true);
+        roll.rolling("WINZ26", "WINV26", true);
+        assert!(
+            !roll.armed_for("WINV26"),
+            "a configured cycle does not loop: WINV26 was decided already"
+        );
     }
 
     #[test]

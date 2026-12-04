@@ -285,21 +285,6 @@ fn a_restored_tab_rolls_itself_once_and_says_so() {
     );
     run_frame(&mut app, &ctx);
     assert!(status_lead(&app).note.is_some(), "it is no toast");
-
-    // The same contract reported again rolls nothing further.
-    app.config.feeds[0]
-        .contract_rolls
-        .insert("ETHUSDT".to_owned(), "TESTUSDT".to_owned());
-    app.active_tab_mut().link.notice = unlisted("ETHUSDT");
-    run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().active.1, "TESTUSDT", "one step per report");
-    app.active_tab_mut().link.notice = unlisted("TESTUSDT");
-    run_frame(&mut app, &ctx);
-    assert_eq!(
-        app.active_tab().active.1,
-        "TESTUSDT",
-        "a configured cycle does not loop: TESTUSDT was decided already"
-    );
 }
 
 /// The roll's note and the feed's notice are two slots: the new feed's
@@ -408,26 +393,22 @@ fn a_hand_switch_takes_a_restored_tab_over() {
     );
 }
 
-/// `feed.contract.roll` as an agent calls it, and the journal it left.
-fn roll_by_agent(app: &mut QuantickApp) -> (serde_json::Value, Vec<serde_json::Value>) {
+/// `feed.contract.roll` as an agent calls it.
+fn roll_by_agent(app: &mut QuantickApp) -> serde_json::Value {
     let mut access = crate::control::ControlAccess::new();
     let actor = crate::app::control_host::tests::fake::FakeWindow::assistant();
     let input = serde_json::json!({
         "tab_id": app.runtime.tabs.active_id().to_string(),
         "from_symbol": "TESTUSDT",
     });
-    let result =
-        crate::control::invoke_action(app, &mut access, &actor, "feed.contract.roll", input)
-            .expect("the roll runs");
-    let journal = access.journal().read(1, 256, 1 << 20).events;
-    let payloads = journal.into_iter().map(|event| event.payload).collect();
-    (result, payloads)
+    crate::control::invoke_action(app, &mut access, &actor, "feed.contract.roll", input)
+        .expect("the roll runs")
 }
 
 /// An agent's roll off the contract the feed reports unlisted — the scene's
 /// `feed_status.roll` — says what the notice's Roll says: the status bar's
-/// note, `feed.status`'s `rolled_from`, and a journaled `trigger`. A roll off
-/// a listed contract is the plain calendar roll, with neither.
+/// note and `feed.status`'s `rolled_from`. Its journal, and a listed
+/// contract's plain roll, are the contract roll's own tests.
 #[test]
 fn an_agent_roll_off_an_unlisted_contract_leaves_the_notice_s_note() {
     let ctx = egui::Context::default();
@@ -435,7 +416,7 @@ fn an_agent_roll_off_an_unlisted_contract_leaves_the_notice_s_note() {
     run_frame(&mut app, &ctx);
     app.active_tab_mut().link.notice = unlisted("TESTUSDT");
     run_frame(&mut app, &ctx);
-    let (result, journal) = roll_by_agent(&mut app);
+    let result = roll_by_agent(&mut app);
     assert_eq!(result["symbol"], "ETHUSDT");
     run_frame(&mut app, &ctx);
     assert_eq!(app.active_tab().active.1, "ETHUSDT");
@@ -444,20 +425,4 @@ fn an_agent_roll_off_an_unlisted_contract_leaves_the_notice_s_note() {
         Some("TESTUSDT is no longer listed; rolled to ETHUSDT")
     );
     assert_eq!(notice_view(&app)["rolled_from"], "TESTUSDT");
-    assert_eq!(journal.len(), 1);
-    assert_eq!(journal[0]["trigger"], "capability");
-    assert_eq!(journal[0]["contract_roll"], result);
-
-    let (mut app, _commands) = rolling_app();
-    run_frame(&mut app, &ctx);
-    let (result, journal) = roll_by_agent(&mut app);
-    assert_eq!(result["symbol"], "ETHUSDT");
-    run_frame(&mut app, &ctx);
-    assert_eq!(
-        status_lead(&app).note,
-        None,
-        "a listed contract says nothing"
-    );
-    assert!(notice_view(&app).get("rolled_from").is_none());
-    assert!(journal[0].get("trigger").is_none());
 }

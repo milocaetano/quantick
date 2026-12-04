@@ -14,6 +14,7 @@ use quantick_control_handlers::orderflow_settings::{OrderflowSettingsOwner, Pane
 use quantick_control_handlers::tab_index;
 use quantick_control_handlers::window_act::{WindowAct, WindowOwner};
 use quantick_control_handlers::workspace_book::{self as ops, WorkspaceOwner};
+use quantick_engine::bar_registry::BarConfiguration;
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_workspace::book_upkeep;
@@ -101,13 +102,10 @@ impl<'a> WorkspaceCalls<'a> {
         super::chart_layers_wiring::LayerWiring::of(self.runtime, settings)
     }
 
-    /// The refusal a call gets when the pane it names is not on the tab it names.
     fn require_pane(&self, tab: u64, pane: u64) -> Result<(), ControlError> {
-        let index = tab_index(self, Some(WireU64::new(tab)))?;
-        let tab = self.runtime.tabs.get(index);
-        let named = tab.is_some_and(|tab| tab.panes().any(|(held, _)| held.id == pane));
-        named.then_some(()).ok_or_else(|| {
-            ControlError::invalid_request("the call names an unknown pane on the requested tab")
+        let tabs = &self.runtime.tabs;
+        quantick_control_handlers::chart_settings::require_pane(self, tab, pane, |index, pane| {
+            (tabs.get(index)).is_some_and(|tab| tab.panes().any(|(held, _)| held.id == pane))
         })
     }
 
@@ -261,10 +259,9 @@ impl WorkspaceOwner for WorkspaceCalls<'_> {
     fn persist_workspace_layouts(&mut self) -> Result<bool, String> {
         quantick_stores::market_settings::commit_layouts(self.runtime.workspace.layouts_mut())
     }
-    fn creation_timeframe_ms(&self, tab: u64) -> Option<u64> {
+    fn focused_bar_spec(&self, tab: u64) -> Option<BarConfiguration> {
         let pane = self.runtime.tabs.by_id(tab)?.focused_pane();
-        let interval = pane.series.state.spec().time_interval_ms()?;
-        u64::try_from(interval).ok()
+        Some(*pane.series.state.spec())
     }
     fn creation_layout(&mut self, tab: u64, apply: bool) -> Result<(), String> {
         self.layout()
@@ -334,10 +331,13 @@ impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
     fn follow_market(&mut self) {
         self.layout().follow_market_changes();
     }
-    fn pending_layouts(&mut self) {
-        for (id, tab) in self.runtime.tabs.iter_with_ids_mut() {
-            tab.apply_pending_layout(id, self.config, &self.runtime.style, self.pane_ids);
-        }
+    fn open_tabs(&self) -> usize {
+        self.runtime.tabs.len()
+    }
+    fn pending_layout(&mut self, index: usize) {
+        let id = self.runtime.tabs.id_at(index);
+        let tab = self.runtime.tabs.runtime_mut(index);
+        tab.apply_pending_layout(id, self.config, &self.runtime.style, self.pane_ids);
     }
     fn maintain_layouts(&mut self) {
         self.layout().maintain_layouts();
