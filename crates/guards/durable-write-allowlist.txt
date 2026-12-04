@@ -1,0 +1,46 @@
+# Signed exceptions to the durable-write rule.
+#
+# `crates/guards/src/durable_write.rs` fails a raw file write in the
+# production source of `stores`, `paper`, `workspace` and `app`: the trader's
+# files are replaced through `quantick_workspace::durable_file` (in `stores`,
+# through `atomic_write`, which gates it first). A remaining call is
+# legitimate only with a reason written here.
+#
+#   <workspace-relative path> <call> <reason>
+#
+# The call is spelled exactly as `RAW_WRITES` names it. Lines beginning with
+# `#` are comments. An entry naming a call the file no longer makes is itself
+# a finding: delete the line. There is no recorded count; each entry is an
+# argument somebody has to make again to add the next one.
+
+# The helper itself.
+crates/workspace/src/durable_file.rs File::create `write_synced` is the one create-write-sync every durable write goes through.
+crates/workspace/src/durable_file.rs fs::rename `replace` renames its synced temp sibling over the file; this is the rename every other writer borrows.
+
+# Exclusive staging that already syncs before its rename (left outside the helper on purpose).
+crates/stores/src/appearance.rs OpenOptions `create_new` staging after the session write gate, synced before the rename: it never truncates a staging file another writer owns, which `replace`'s shared `.tmp` sibling would.
+crates/stores/src/appearance.rs fs::rename installs the synced exclusive staging file above over the theme.
+crates/stores/src/script_library/create_source.rs File::create_new reserves a new script's name exclusively, so two creates of one name cannot both win; the file is synced before it is renamed into place.
+crates/stores/src/script_library/persistence.rs OpenOptions `write_source` writes the exclusive `.pine.saving` staging file (create_new, synced) or a new script; never follows a link or truncates a concurrent writer's temp.
+crates/stores/src/script_library/persistence.rs fs::rename installs the synced `.pine.saving` staging file over the script, leaving the old source on failure.
+
+# Renames that move a whole file and write no bytes.
+crates/stores/src/bundle.rs fs::rename the import transaction's install step: each staged file was written by `durable_file::write_synced` after the saves-off gate, and the rename is injected so recovery tests can fail it.
+crates/stores/src/versioned_store.rs fs::rename sets an unusable store file aside under a kept name so the store opens on defaults; nothing is written, the trader's bytes are moved intact.
+crates/paper/src/report/session_edit.rs fs::rename moves a deleted session file into the journal's deleted bin after the write gate; the bytes are kept, not rewritten.
+
+# Append-only journals: a torn final row is tolerated by the reader, and a replace would rewrite the whole history on every fill.
+crates/paper/src/account/journal.rs OpenOptions appends one closed trade to the paper session journal.
+crates/paper/src/account/venues.rs OpenOptions appends one broker fill to the broker session journal.
+crates/paper/src/report/session_edit.rs OpenOptions appends one comment line to a session file, starting it on a line of its own so a torn row cannot swallow it.
+
+# Markers and one-time rescues that signal by existing.
+crates/paper/src/home.rs fs::write the consolidation marker: its existence is the signal, and a torn or failed write only re-runs the idempotent rescue next launch.
+crates/stores/src/home.rs fs::write the consolidation marker: its existence is the signal, and a torn or failed write only re-runs the idempotent rescue next launch.
+crates/stores/src/home.rs fs::copy the one-time rescue copies a legacy store only into an absent destination and leaves the original in the launch directory, so a torn copy loses none of the trader's bytes.
+
+# Exports the trader asked for.
+crates/app/src/paper_account/export.rs fs::write the timestamped CSV export: a new file per press, never a store the app reads back, so there is no previous document to lose.
+
+# Test support.
+crates/stores/src/scratch.rs fs::write test-only helper; every crate's tests mount this one file with `#[path]` to write fixtures into a scratch directory.

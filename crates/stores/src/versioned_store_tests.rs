@@ -176,3 +176,66 @@ fn a_file_from_a_newer_build_is_never_set_aside_or_written_over() {
         assert!(guard(&path).is_err(), "{row}: writes to it stay refused");
     }
 }
+
+/// Whether `code` declares a store format version: a `…VERSION…: u32`
+/// constant or a [`Format`].
+fn declares_a_version(code: &str) -> bool {
+    code.contains("versioned_store::Format")
+        || code.contains(": Format =")
+        || code.lines().any(|line| {
+            let line = line.trim_start();
+            let line = line
+                .strip_prefix("pub(crate) ")
+                .or_else(|| line.strip_prefix("pub "))
+                .unwrap_or(line);
+            line.strip_prefix("const ")
+                .and_then(|rest| rest.split_once(':'))
+                .is_some_and(|(name, ty)| {
+                    name.contains("VERSION") && ty.trim_start().starts_with("u32")
+                })
+        })
+}
+
+/// Every store module that declares a format version loads through
+/// [`crate::versioned_store`]: it parses with `parse_versioned`, so an older
+/// file migrates and a newer one is refused, and opens with `open`, so an
+/// unusable file is set aside rather than written over.
+#[test]
+fn every_store_declaring_a_format_version_loads_through_the_versioned_store() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut pending = vec![src.clone()];
+    let mut declaring = Vec::new();
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap().map(Result::unwrap) {
+            let path = entry.path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if path.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            if !name.ends_with(".rs") || name.ends_with("_tests.rs") || name == "versioned_store.rs"
+            {
+                continue;
+            }
+            let text = read(&path);
+            // Production code ends where the first inline test module starts.
+            let code = text.split("#[cfg(test)]\nmod ").next().unwrap_or_default();
+            if !declares_a_version(code) {
+                continue;
+            }
+            let module = path.strip_prefix(&src).unwrap().display().to_string();
+            for call in ["versioned_store::parse_versioned", "versioned_store::open("] {
+                assert!(
+                    code.contains(call),
+                    "{module} declares a format version but never calls `{call}`: load it \
+                     through crate::versioned_store"
+                );
+            }
+            declaring.push(module);
+        }
+    }
+    assert!(
+        declaring.iter().any(|module| module == "ui_state.rs"),
+        "the scan sees the stores that declare a version: {declaring:?}"
+    );
+}
