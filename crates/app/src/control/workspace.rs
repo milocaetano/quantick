@@ -39,7 +39,7 @@ impl WorkspaceScopePort for dyn ControlPort {
 
 impl WorkspaceScopeTab for Tab {
     fn workspace_reading(&self) -> WorkspaceTabReading<'_> {
-        let (drawn, focused) = (self.drawn_panes(), self.focused_side());
+        let focused = self.focused_side();
         WorkspaceTabReading {
             label: self.chip_label(),
             feed_id: &self.feed_id,
@@ -53,16 +53,17 @@ impl WorkspaceScopeTab for Tab {
                 &self.canvas.state,
                 self.canvas.drawn(),
             ),
-            panes: (self.panes())
-                .map(|(pane, side)| WorkspacePaneRead {
-                    pane_id: pane.id,
-                    side: super::pane_side_dto(side),
-                    index: side.index(),
-                    drawn: drawn.shows(side),
-                    collapsed: self.canvas.pane_collapsed(side),
-                })
-                .collect(),
         }
+    }
+    fn visit_panes(&self, visit: &mut dyn FnMut(&mut dyn Iterator<Item = WorkspacePaneRead>)) {
+        let drawn = self.drawn_panes();
+        visit(&mut self.panes().map(|(pane, side)| WorkspacePaneRead {
+            pane_id: pane.id,
+            side: super::pane_side_dto(side),
+            index: side.index(),
+            drawn: drawn.shows(side),
+            collapsed: self.canvas.pane_collapsed(side),
+        }));
     }
     fn history_reach_running(&self) -> bool {
         self.session.history_reach_running()

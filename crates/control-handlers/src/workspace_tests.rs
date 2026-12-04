@@ -32,13 +32,6 @@ fn tab(feed_id: &'static str) -> FakeTab {
 
 impl WorkspaceScopeTab for FakeTab {
     fn workspace_reading(&self) -> WorkspaceTabReading<'_> {
-        let pane = |index: usize, side, drawn| WorkspacePaneRead {
-            pane_id: 10 + index as u64,
-            side,
-            index,
-            drawn,
-            collapsed: index == 1 && self.folds.0,
-        };
         WorkspaceTabReading {
             label: "BTCUSDT",
             feed_id: self.feed_id,
@@ -54,11 +47,23 @@ impl WorkspaceScopeTab for FakeTab {
                 floating: Vec::new(),
                 seams: Vec::new(),
             },
-            panes: vec![
+        }
+    }
+    fn visit_panes(&self, visit: &mut dyn FnMut(&mut dyn Iterator<Item = WorkspacePaneRead>)) {
+        let pane = |index: usize, side, drawn| WorkspacePaneRead {
+            pane_id: 10 + index as u64,
+            side,
+            index,
+            drawn,
+            collapsed: index == 1 && self.folds.0,
+        };
+        visit(
+            &mut [
                 pane(0, PaneSideDto::Flow, true),
                 pane(1, PaneSideDto::Time, self.context_drawn),
-            ],
-        }
+            ]
+            .into_iter(),
+        );
     }
     fn history_reach_running(&self) -> bool {
         self.paging
@@ -148,10 +153,21 @@ fn only_the_active_tab_shows_visible_and_focused_panes() {
     let mut second = tab("venue");
     (second.focused_index, second.context_drawn) = (1, false);
     let snapshot = snapshot(&window(vec![tab("venue"), second], 1));
-    assert_eq!((snapshot.active_tab_index.get(), snapshot.active_tab_id.get()), (1, 2));
+    assert_eq!(
+        (
+            snapshot.active_tab_index.get(),
+            snapshot.active_tab_id.get()
+        ),
+        (1, 2)
+    );
     let flags = |tab: &WorkspaceTab| -> Vec<(u64, bool, bool, u64)> {
         let pane = |pane: &WorkspacePane| {
-            (pane.pane_index.get(), pane.visible, pane.focused, pane.layout_id.get())
+            (
+                pane.pane_index.get(),
+                pane.visible,
+                pane.focused,
+                pane.layout_id.get(),
+            )
         };
         tab.panes.iter().map(pane).collect()
     };
@@ -173,7 +189,12 @@ fn only_the_active_tab_shows_visible_and_focused_panes() {
 fn the_history_reach_reads_in_the_v1_vocabulary_and_as_its_target() {
     let rows = [
         (HistoryReach::Hours(4), "span", "hours:4", 240),
-        (HistoryReach::Sessions(1), "previous-session", "sessions:1", 900),
+        (
+            HistoryReach::Sessions(1),
+            "previous-session",
+            "sessions:1",
+            900,
+        ),
         (HistoryReach::Sessions(3), "", "sessions:3", 900),
     ];
     for (reach, legacy, target, span) in rows {
@@ -258,7 +279,10 @@ fn the_frozen_v1_fields_serialize_unchanged() {
             &serde_json::json!(false)
         )
     );
-    assert_eq!((&row["workspace"], &row["modified"]), (&serde_json::json!("Default"), &serde_json::json!(false)));
+    assert_eq!(
+        (&row["workspace"], &row["modified"]),
+        (&serde_json::json!("Default"), &serde_json::json!(false))
+    );
     assert_eq!(row["venue"], "venue");
     assert_eq!(row["panes"][1]["collapsed"], true);
 }

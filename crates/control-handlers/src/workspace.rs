@@ -71,13 +71,15 @@ pub struct WorkspaceTabReading<'a> {
     /// The context and flow folds.
     pub folds: (bool, bool),
     pub canvas: CanvasView,
-    pub panes: Vec<WorkspacePaneRead>,
 }
 
 /// One tab as the workspace scope reads it.
 pub trait WorkspaceScopeTab {
-    /// The tab's canvas and panes.
+    /// The tab's canvas.
     fn workspace_reading(&self) -> WorkspaceTabReading<'_>;
+    /// Hand `visit` the tab's panes in its order, as one sized iterator so
+    /// the row's list is allocated to fit.
+    fn visit_panes(&self, visit: &mut dyn FnMut(&mut dyn Iterator<Item = WorkspacePaneRead>));
     /// Whether a *load older* run is paging on this tab.
     fn history_reach_running(&self) -> bool;
 }
@@ -134,13 +136,20 @@ where
     let window = host.workspace_window();
     let active_index = host.active_tab_index();
     let active_tab = host.open_tab(active_index);
-    let tabs = (0..host.tab_count())
-        .filter_map(|index| Some((index, host.tab_id_at(index), host.open_tab(index)?)))
-        .map(|(index, tab_id, tab)| {
-            let active = index == active_index;
-            tab_row(host, &window, (index, tab_id), active, tab.workspace_reading())
-        })
-        .collect();
+    // Sized up front: a filtered walk would grow the list a step at a time
+    // on every capture.
+    let mut tabs = Vec::with_capacity(host.tab_count());
+    tabs.extend((0..host.tab_count()).filter_map(|index| {
+        let tab = host.open_tab(index)?;
+        let active = index == active_index;
+        Some(tab_row(
+            host,
+            &window,
+            (index, host.tab_id_at(index)),
+            active,
+            tab,
+        ))
+    }));
     WorkspaceSnapshot {
         focused_window_id: window.windows.focused_window_id,
         active_tab_index: wire_usize(active_index),
@@ -173,24 +182,28 @@ where
 
 /// One tab's row: its panes' flags, its place among the market windows, and
 /// the workspace it belongs to with that workspace's colour.
-fn tab_row<H: WorkspaceScopePort + OpenTabs + ?Sized>(
+fn tab_row<H: WorkspaceScopePort + OpenTabs<Tab: WorkspaceScopeTab> + ?Sized>(
     host: &H,
     window: &WorkspaceWindowReading<'_>,
     (index, tab_id): (usize, u64),
     active: bool,
-    tab: WorkspaceTabReading<'_>,
+    lent: &H::Tab,
 ) -> WorkspaceTab {
-    let panes = (tab.panes.into_iter())
-        .map(|pane| WorkspacePane {
-            pane_id: WireU64::new(pane.pane_id),
-            side: pane.side,
-            pane_index: wire_usize(pane.index),
-            layout_id: WireU64::new(host.pane_layout_id(tab_id, pane.index)),
-            visible: active && pane.drawn,
-            collapsed: pane.collapsed,
-            focused: active && pane.index == tab.focused_index,
-        })
-        .collect();
+    let tab = lent.workspace_reading();
+    let mut panes = Vec::new();
+    lent.visit_panes(&mut |all| {
+        panes = all
+            .map(|pane| WorkspacePane {
+                pane_id: WireU64::new(pane.pane_id),
+                side: pane.side,
+                pane_index: wire_usize(pane.index),
+                layout_id: WireU64::new(host.pane_layout_id(tab_id, pane.index)),
+                visible: active && pane.drawn,
+                collapsed: pane.collapsed,
+                focused: active && pane.index == tab.focused_index,
+            })
+            .collect();
+    });
     let (window_id, window_index, selected_in_window) =
         window.windows.tab_location(WireU64::new(tab_id));
     let (workspace, modified) = window.book.tab_row(tab_id);
