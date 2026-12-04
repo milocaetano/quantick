@@ -59,8 +59,10 @@ use quantick_paper::{PaperAccount, format::PositionSummary, risk_sizing::RiskSta
 use quantick_session::paper::{
     BRACKET_EVENT_KIND, BracketInput, CANCEL_EVENT_KIND, CancelInput, FLATTEN_EVENT_KIND,
     FlattenInput, PLACE_EVENT_KIND, PlaceInput, REVERSE_EVENT_KIND, ReverseInput, SharedChange,
-    TradeCommand, TradeOutcome, TradeRefusal, TradeResult,
+    TabPaper, TradeCommand, TradeOutcome, TradeRefusal, TradeResult,
 };
+use std::borrow::BorrowMut;
+use std::ops::DerefMut;
 use quantick_trading::{Order, VenueEvent};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -232,10 +234,10 @@ pub struct SetInstrumentMoneyInput {
     pub currency: Option<String>,
 }
 
-/// The active tab's paper desk as a trade action reaches it: the account the
-/// orders rest in, the ruler that shapes one order, and the bracket the
-/// ticket has armed.
-pub trait TradeDesk {
+/// The report half of a desk: the performance report and the Trades ledger.
+/// Their window state is the host's (the app keeps an egui adapter beside the
+/// account), so the host answers these; every trade call is [`TradeDesk`]'s.
+pub trait DeskReport {
     /// Install a validated report through the same model transition as the context menu.
     fn show_report(&mut self, report: quantick_paper::report::scope::PreparedReport);
     /// Restore the ordinary report for the chart symbol.
@@ -245,6 +247,21 @@ pub trait TradeDesk {
         change: Option<quantick_paper::report::snapshot::ReportChange>,
         tz: TzOffset,
     ) -> quantick_paper::report::snapshot::ReportReadout;
+    /// Which closed-trade row the trader selected in the ledger.
+    fn selected_trade_index(&self) -> Option<usize>;
+    /// Apply `change` to the desk's Trades ledger — an empty one only reads —
+    /// and answer what it shows and whether that moved.
+    fn ledger_view(&mut self, change: &LedgerViewChange) -> (LedgerView, bool);
+}
+
+/// The active tab's paper desk as a trade action reaches it: the account the
+/// orders rest in, the ruler that shapes one order, and the bracket the
+/// ticket has armed.
+///
+/// Answered once, below: any host that dereferences to the tab's paper
+/// ([`TabPaper`]) and answers its [`DeskReport`] is a desk, so a new trade
+/// call is one method here and never a forwarder in the host.
+pub trait TradeDesk: DeskReport {
     /// The simulated account.
     fn account(&self) -> &PaperAccount;
     /// The simulated account, to place into.
@@ -262,14 +279,43 @@ pub trait TradeDesk {
     fn risk_report(&self) -> (RiskState, bool);
     /// The open position, as the desk's own surfaces summarise it.
     fn position_summary(&self) -> Option<PositionSummary>;
-    /// Which closed-trade row the trader selected in the ledger.
-    fn selected_trade_index(&self) -> Option<usize>;
-    /// Apply `change` to the desk's Trades ledger — an empty one only reads —
-    /// and answer what it shows and whether that moved.
-    fn ledger_view(&mut self, change: &LedgerViewChange) -> (LedgerView, bool);
     /// Where the trading lock's price-axis marks stand:
     /// `quantick_session::paper::TabPaper::lock_marks`.
     fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks>;
+}
+
+impl<D, A> TradeDesk for D
+where
+    D: DeskReport + DerefMut<Target = TabPaper<A>>,
+    A: BorrowMut<PaperAccount> + 'static,
+{
+    fn account(&self) -> &PaperAccount {
+        (**self).account().borrow()
+    }
+    fn account_mut(&mut self) -> &mut PaperAccount {
+        (**self).account_mut().borrow_mut()
+    }
+    fn ruler_ticks(&self) -> u32 {
+        (**self).ruler_ticks()
+    }
+    fn set_ruler_ticks(&mut self, ticks: u32) {
+        (**self).set_ruler_ticks(ticks);
+    }
+    fn execute(&mut self, command: TradeCommand) -> TradeOutcome {
+        (**self).execute(command)
+    }
+    fn working_orders(&self) -> &[Order] {
+        (**self).working_orders()
+    }
+    fn risk_report(&self) -> (RiskState, bool) {
+        (**self).risk_report()
+    }
+    fn position_summary(&self) -> Option<PositionSummary> {
+        (**self).position_summary()
+    }
+    fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks> {
+        (**self).lock_marks()
+    }
 }
 
 /// The workspace's paper trading as the trade, P&L and journal calls reach

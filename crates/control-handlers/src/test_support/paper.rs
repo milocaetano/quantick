@@ -2,17 +2,14 @@
 
 use super::FakeWindow;
 use crate::lend::WorkspaceLender;
-use crate::trade::{PaperHost, PaperOwner, TradeDesk};
+use crate::trade::{DeskReport, PaperHost, PaperOwner, TradeDesk};
 use quantick_engine::civil::TzOffset;
 use quantick_paper::PaperAccount;
-use quantick_paper::format::PositionSummary;
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
 use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError,
 };
-use quantick_paper::risk_sizing::RiskState;
-use quantick_session::paper::{SharedChange, TabPaper, TradeCommand, TradeOutcome};
-use quantick_trading::Order;
+use quantick_session::paper::{SharedChange, TabPaper};
 use rust_decimal::Decimal;
 
 /// The fake window keeps no paper desk: every trade action finds no
@@ -132,7 +129,9 @@ impl std::ops::DerefMut for PaperDesk {
     }
 }
 
-impl TradeDesk for PaperDesk {
+/// The fake's report half; every trade call runs `TradeDesk`'s own impl
+/// over the tab's paper this dereferences to, as the app's desk does.
+impl DeskReport for PaperDesk {
     fn report_change(
         &mut self,
         change: Option<quantick_paper::report::snapshot::ReportChange>,
@@ -199,39 +198,12 @@ impl TradeDesk for PaperDesk {
     fn show_report(&mut self, report: quantick_paper::report::scope::PreparedReport) {
         self.reports.push(report.receipt);
     }
-    fn account(&self) -> &PaperAccount {
-        &self.account
-    }
-    fn account_mut(&mut self) -> &mut PaperAccount {
-        &mut self.paper.account
-    }
-    fn ruler_ticks(&self) -> u32 {
-        self.desk.ruler.notches
-    }
-    fn set_ruler_ticks(&mut self, ticks: u32) {
-        self.paper.desk.ruler.set_ticks(ticks);
-    }
-    fn execute(&mut self, command: TradeCommand) -> TradeOutcome {
-        self.paper.execute(command)
-    }
-    fn working_orders(&self) -> &[Order] {
-        self.account.working_orders()
-    }
-    fn risk_report(&self) -> (RiskState, bool) {
-        self.desk.risk_report(&self.account)
-    }
-    fn position_summary(&self) -> Option<PositionSummary> {
-        self.account.position_summary()
-    }
     fn selected_trade_index(&self) -> Option<usize> {
         None
     }
     fn ledger_view(&mut self, change: &LedgerViewChange) -> (LedgerView, bool) {
         let moved = self.view.apply(change);
         (self.view.clone(), moved)
-    }
-    fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks> {
-        self.paper.lock_marks()
     }
 }
 
