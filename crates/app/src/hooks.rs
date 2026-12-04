@@ -54,10 +54,8 @@ pub(crate) use quantick_feed::hooks::captured;
 
 /// Every scenario hook's name, for the composition root to capture once.
 #[cfg(feature = "scenario-harness")]
-pub(crate) fn scenario_names() -> impl Iterator<Item = &'static str> {
-    SCENARIO_OWNERS
-        .iter()
-        .flat_map(|(_, specs)| specs.iter().map(|spec| spec.name))
+pub(crate) fn scenario_names() -> BTreeSet<&'static str> {
+    quantick_feed::hooks::names(SCENARIO_OWNERS)
 }
 
 /// `QUANTICK_*` variables that are deliberately **not** launch hooks.
@@ -242,87 +240,39 @@ const QUICK_RANGE_OWNERS: &[(&str, &[HookSpec])] = &[(
 
 /// The scenario hooks the launch phase and the frame's scripted stages read,
 /// captured once by the composition root and handed to the app.
-///
-/// Holds every name its owners declare, set or not, so asking for a name no
-/// owner declares is a bug caught in a debug build rather than a hook that
-/// silently never fires.
 #[cfg(any(feature = "scenario-harness", test))]
-#[derive(Debug, Default, Clone)]
-pub(crate) struct ScenarioInputs(std::collections::BTreeMap<&'static str, Option<String>>);
+pub(crate) type ScenarioInputs = quantick_feed::hooks::CapturedInputs;
 
+/// The owners whose hooks travel in [`ScenarioInputs`].
 #[cfg(any(feature = "scenario-harness", test))]
-impl ScenarioInputs {
-    /// The owners whose hooks travel in these inputs.
-    const OWNERS: &[&[HookSpec]] = &[
-        quantick_ui_model::launch_scenario::HOOKS,
-        crate::harness::HOOKS,
-        crate::deal_recording::HOOKS,
-        crate::replay_view::HOOKS,
-        crate::surfaces::toast::HOOKS,
-    ];
+pub(crate) const SCENARIO_INPUTS: &[&[HookSpec]] = &[
+    quantick_ui_model::launch_scenario::HOOKS,
+    crate::harness::HOOKS,
+    crate::deal_recording::HOOKS,
+    crate::replay_view::HOOKS,
+    crate::surfaces::toast::HOOKS,
+];
 
-    /// Read every scenario input, once, through `lookup`.
-    pub fn capture(mut lookup: impl FnMut(&str) -> Option<std::ffi::OsString>) -> Self {
-        Self(
-            Self::OWNERS
-                .iter()
-                .flat_map(|specs| specs.iter())
-                .map(|spec| {
-                    let value = lookup(spec.name).and_then(|value| value.into_string().ok());
-                    (spec.name, value)
-                })
-                .collect(),
-        )
-    }
-
-    /// The captured value of `name`, when the launch set one.
-    pub fn var(&self, name: &str) -> Option<String> {
-        debug_assert!(
-            self.0.is_empty() || self.0.contains_key(name),
-            "{name} is not a scenario input; declare it with its owner"
-        );
-        self.0.get(name).cloned().flatten()
-    }
-}
-
+/// Scenario inputs a test states outright, as `(name, value)` pairs.
 #[cfg(test)]
-impl ScenarioInputs {
-    /// Inputs a test states outright, as `(name, value)` pairs.
-    pub fn from_pairs(pairs: &[(&str, &str)]) -> Self {
-        Self::capture(|name| {
-            pairs
-                .iter()
-                .find(|(key, _)| *key == name)
-                .map(|(_, value)| (*value).into())
-        })
-    }
+pub(crate) fn scenario_pairs(pairs: &[(&str, &str)]) -> ScenarioInputs {
+    ScenarioInputs::from_pairs(SCENARIO_INPUTS, pairs)
 }
 
 /// The names a default build registers: the composition root's configuration.
 #[cfg(test)]
 pub(crate) fn configuration_names() -> BTreeSet<&'static str> {
-    CONFIGURATION
-        .iter()
-        .flat_map(|(_, specs)| specs.iter().map(|spec| spec.name))
-        .collect()
+    quantick_feed::hooks::names(CONFIGURATION)
 }
 
 /// Every declared hook, with the file that owns it, in name order.
 pub(crate) fn all() -> Vec<(&'static str, &'static HookSpec)> {
-    let mut out: Vec<(&'static str, &'static HookSpec)> = owners()
-        .into_iter()
-        .flat_map(|(path, specs)| specs.iter().map(move |spec| (path, spec)))
-        .collect();
-    out.sort_by_key(|(_, spec)| spec.name);
-    out
+    quantick_feed::hooks::catalog(&owners())
 }
 
 /// Every declared hook name.
 pub(crate) fn declared_names() -> BTreeSet<&'static str> {
-    owners()
-        .into_iter()
-        .flat_map(|(_, specs)| specs.iter().map(|spec| spec.name))
-        .collect()
+    quantick_feed::hooks::names(&owners())
 }
 
 /// The `QUANTICK_*` variables set in this environment that no slice declares

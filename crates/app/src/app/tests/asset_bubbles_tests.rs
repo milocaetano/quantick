@@ -182,7 +182,7 @@ fn wheeling_the_tape_window_is_navigation_not_a_setting() {
 #[test]
 fn the_launch_window_hook_holds_through_a_switch_and_files_nothing() {
     let launch = AppLaunch {
-        scenario: crate::hooks::ScenarioInputs::from_pairs(&[("QUANTICK_TAPE_WINDOW", "90s")]),
+        scenario: crate::hooks::scenario_pairs(&[("QUANTICK_TAPE_WINDOW", "90s")]),
         ..AppLaunch::default()
     };
     let (mut app, _evt, _cmd, _book) = test_app_with_launch(launch);
@@ -210,7 +210,7 @@ fn the_launch_window_hook_holds_through_a_switch_and_files_nothing() {
 #[test]
 fn the_bubbles_autostart_hook_holds_through_a_switch_and_files_nothing() {
     let launch = AppLaunch {
-        scenario: crate::hooks::ScenarioInputs::from_pairs(&[("QUANTICK_BUBBLES_AUTOSTART", "1")]),
+        scenario: crate::hooks::scenario_pairs(&[("QUANTICK_BUBBLES_AUTOSTART", "1")]),
         ..AppLaunch::default()
     };
     let (mut app, _evt, _cmd, _book) = test_app_with_launch(launch);

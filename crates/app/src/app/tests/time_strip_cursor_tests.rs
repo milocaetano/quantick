@@ -217,7 +217,7 @@ fn the_jump_to_live_chip_shows_only_its_hand() {
 #[test]
 fn the_double_click_returns_to_the_spacing_a_launch_hook_opened_on() {
     let launch = AppLaunch {
-        scenario: crate::hooks::ScenarioInputs::from_pairs(&[("QUANTICK_CANDLE_WIDTH", "20")]),
+        scenario: crate::hooks::scenario_pairs(&[("QUANTICK_CANDLE_WIDTH", "20")]),
         ..AppLaunch::default()
     };
     let (mut app, ctx, history, _) = strip_app_with(launch);

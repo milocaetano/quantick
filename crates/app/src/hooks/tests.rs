@@ -47,30 +47,20 @@ fn an_unrecognised_hook_is_reported_rather_than_ignored() {
     );
 }
 
-/// The root reads each scenario input once, by its declared name, and
-/// nothing it was not told about: a name no owner declares is never
-/// looked up, and a value changed after capture changes nothing.
+/// The scenario inputs the root captures are the launch phase's and the
+/// harness's hooks, not the operator configuration; the capture itself is
+/// `quantick_operability::hooks`' and tested there.
 #[test]
-fn scenario_inputs_capture_declared_names_once() {
-    let mut asked = Vec::new();
-    let mut value = Some(std::ffi::OsString::from("1"));
-    let inputs = ScenarioInputs::capture(|name| {
-        asked.push(name.to_owned());
-        (name == "QUANTICK_INVERTED")
-            .then(|| value.take())
-            .flatten()
-    });
-    assert!(asked.iter().any(|name| name == "QUANTICK_INVERTED"));
-    assert!(asked.iter().any(|name| name == "QUANTICK_POINTER"));
-    assert!(!asked.iter().any(|name| name == "QUANTICK_CONFIG"));
-    let mut unique = asked.clone();
-    unique.sort();
-    unique.dedup();
-    assert_eq!(unique.len(), asked.len(), "each input is read once");
-    assert_eq!(inputs.var("QUANTICK_INVERTED").as_deref(), Some("1"));
-    assert_eq!(inputs.var("QUANTICK_POINTER"), None);
+fn scenario_inputs_cover_the_scenario_owners_alone() {
+    let names: Vec<&str> = SCENARIO_INPUTS
+        .iter()
+        .flat_map(|specs| specs.iter().map(|spec| spec.name))
+        .collect();
+    assert!(names.contains(&"QUANTICK_INVERTED"));
+    assert!(names.contains(&"QUANTICK_POINTER"));
+    assert!(!names.contains(&"QUANTICK_CONFIG"));
     assert_eq!(
-        ScenarioInputs::from_pairs(&[("QUANTICK_TAPE", "off")])
+        scenario_pairs(&[("QUANTICK_TAPE", "off")])
             .var("QUANTICK_TAPE")
             .as_deref(),
         Some("off")

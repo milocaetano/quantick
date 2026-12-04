@@ -6,7 +6,7 @@ use super::*;
 #[test]
 fn captured_scenario_inputs_reach_the_launch_phase() {
     let launch = AppLaunch {
-        scenario: crate::hooks::ScenarioInputs::from_pairs(&[
+        scenario: crate::hooks::scenario_pairs(&[
             ("QUANTICK_INVERTED", "1"),
             ("QUANTICK_DOCK_TAB", "trades"),
         ]),
@@ -25,7 +25,7 @@ fn collapse_hooks_reach_each_rail_after_layout_selection() {
         ("QUANTICK_CONTEXT_LOWER_COLLAPSED", false, false, true),
     ] {
         let launch = AppLaunch {
-            scenario: crate::hooks::ScenarioInputs::from_pairs(&[
+            scenario: crate::hooks::scenario_pairs(&[
                 ("QUANTICK_LAYOUT", "time+time+flow"),
                 (name, "1"),
             ]),
@@ -52,7 +52,7 @@ fn two_pane_launch_hooks_reach_both_horizontal_rails() {
         ("QUANTICK_FLOW_PANE_COLLAPSED", false, true),
     ] {
         let launch = AppLaunch {
-            scenario: crate::hooks::ScenarioInputs::from_pairs(&[
+            scenario: crate::hooks::scenario_pairs(&[
                 ("QUANTICK_LAYOUT", "time+flow"),
                 (name, "1"),
             ]),
@@ -67,7 +67,7 @@ fn two_pane_launch_hooks_reach_both_horizontal_rails() {
 }
 
 fn launched_with(pairs: &[(&str, &str)]) -> QuantickApp {
-    let scenario = crate::hooks::ScenarioInputs::from_pairs(pairs);
+    let scenario = crate::hooks::scenario_pairs(pairs);
     let launch = AppLaunch {
         scenario,
         ..AppLaunch::default()
