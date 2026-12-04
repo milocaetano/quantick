@@ -244,8 +244,8 @@ impl CandleDress {
         // The lane a sidebar candle keeps at the left of its slot, and the
         // style the layer leaves the candle in. Both from one function, whose
         // whole point is that they answer to `paints` and never to the
-        // accumulation switch — see `footprint_render::candle_dressing`.
-        let (candle_lane, faded) = crate::footprint_render::candle_dressing(
+        // accumulation switch — see `candle_dressing`.
+        let (candle_lane, faded) = quantick_stores::footprint_presentation::candle_dressing(
             paints,
             treatment,
             cw,

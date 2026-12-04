@@ -79,7 +79,7 @@ production matches in app and drawings fall into the following classes:
 | --- | --- |
 | Color conversion from candle/drawing/script payloads and saved override arrays | Explicit authored data adapters |
 | Drawing palette aliases and legacy orderflow palette literals | Historical compatibility/default fixtures; current inherited defaults resolve through the theme |
-| `drawings/fib.rs`, `footprint_render.rs`, `loading.rs`, `trade_paint.rs`, `orderflow_view.rs`, `flow_perimeter.rs` inline tests | Regression inputs below explicit test boundaries |
+| `drawings/fib.rs`, `footprint_scene/tests.rs`, `loading.rs`, `trade_paint.rs`, `orderflow_view.rs`, `flow_perimeter.rs` inline tests | Regression inputs below explicit test boundaries |
 | FLOW one-pixel white texture; day-label measurement white; transparent/PLACEHOLDER values | Neutral renderer/measurement mechanics |
 | Sphere white highlight / black shading endpoints | Lighting transform of the selected palette's authored side color, controlled by visualization shading parameters |
 | Body/axis/label reference sizes | Relative hierarchy through configured roles, not fixed final font sizes |

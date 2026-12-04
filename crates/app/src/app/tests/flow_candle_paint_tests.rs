@@ -383,7 +383,7 @@ fn assert_footprint_layering(
             );
         }
     }
-    let (_, dressed) = crate::footprint_render::candle_dressing(
+    let (_, dressed) = quantick_stores::footprint_presentation::candle_dressing(
         true,
         crate::footprint_config::CandleTreatment::Fade,
         app.active_tab().flow_pane.model.viewport.candle_width(),

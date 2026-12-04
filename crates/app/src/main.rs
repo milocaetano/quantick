@@ -40,7 +40,6 @@ mod floating_panes;
 mod footprint_config;
 mod footprint_panel;
 mod footprint_presets;
-mod footprint_render;
 mod frvp;
 mod harness;
 mod hooks;

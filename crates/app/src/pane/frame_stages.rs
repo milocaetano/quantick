@@ -23,6 +23,8 @@ use crate::indicators::IndicatorViews;
 use crate::orderflow_view::{LiveLane, OrderflowView, VisibleBarTimeline};
 use crate::style::CandleStyle;
 use crate::viewport::Viewport;
+use quantick_chart::flow_geometry::FlowRect;
+use quantick_chart::footprint_scene::{LayerFrame, Sink};
 use quantick_stores::footprint_presentation::{CandleStyles, LadderSlots};
 
 use super::PaneChrome;
@@ -465,10 +467,16 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
         // The forming bar's ladder is the ~10 Hz snapshot taken with the
         // accumulation switch at the top of the frame, shared with the
         // range-profile drawings.
-        let layer = crate::footprint_render::LayerFrame {
-            palette: crate::theme::get(frame.painter.ctx()),
-            painter: &self.clip,
-            chart_rect: frame.history_rect,
+        let palette = crate::theme::get(frame.painter.ctx());
+        let measure = crate::scene_painter::FontMeasure(frame.painter.ctx(), &palette);
+        let history = frame.history_rect;
+        let layer = LayerFrame {
+            chart_rect: FlowRect {
+                left: history.left(),
+                top: history.top(),
+                right: history.right(),
+                bottom: history.bottom(),
+            },
             scale: &frame.scale,
             footprints: state.bar_footprints(),
             first_state_slot: frame.prefix.len(),
@@ -496,9 +504,16 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
             // borrows the whole pane and the draw below needs the level of
             // detail mutably. Same resolution rule.
             config: footprint.config.resolve(chrome.footprint),
+            heat: &palette.resolved.footprint_heat,
+            text: palette.footprint_text,
+            measure: &measure,
+            debug: crate::footprint_config::debug_legend(),
+            sink: Sink::default(),
         };
         self.renderers.footprint(&mut FootprintPass {
             frame: &layer,
+            painter: &self.clip,
+            palette: &palette,
             lod: &mut footprint.lod,
             footprint_visible: start.footprint_paints,
             candle_aggression: start.candle_aggression,

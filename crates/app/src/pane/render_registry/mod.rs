@@ -22,7 +22,7 @@ pub(in crate::pane) use drawings::{TextFonts, paint_scene};
 #[cfg(test)]
 mod drawings_scene_golden_tests;
 mod paper;
-use crate::footprint_render::{FootprintLod, LayerFrame};
+use quantick_chart::footprint_scene::{FootprintLod, LayerFrame, build_layer};
 pub(super) use candles::CandlePass;
 pub(super) use drawings::DrawingPass;
 pub(super) use flow::{FlowPass, LegendPass, StripPass};
@@ -31,6 +31,9 @@ pub(super) use paper::{PaperPass, TradesPass};
 
 pub(super) struct FootprintPass<'a> {
     pub frame: &'a LayerFrame<'a>,
+    /// The painter the layer's scene lands on, and the theme it resolves in.
+    pub painter: &'a eframe::egui::Painter,
+    pub palette: &'a crate::theme::Palette,
     pub lod: &'a mut FootprintLod,
     pub footprint_visible: bool,
     pub candle_aggression: bool,
@@ -149,7 +152,8 @@ const PACKAGES: &[Package] = &[
         layers: &[ChartLayer::Footprint],
         contributions: &[Contribution::Footprint(|pass| {
             if pass.footprint_visible {
-                crate::footprint_render::draw_layer(pass.frame, pass.lod);
+                let scene = build_layer(pass.frame, pass.lod);
+                crate::scene_painter::paint(pass.painter, eframe::egui::Pos2::ZERO, &scene, pass.palette);
             }
         })],
     },

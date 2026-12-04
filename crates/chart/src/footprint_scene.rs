@@ -14,37 +14,44 @@
 //!
 //! Everything that decides (levels, grouping, zone coalescing, quantity
 //! formatting) is a pure function tested without egui — the level ladder in
-//! [`quantick_chart::footprint_lod`], the ladder arithmetic in
-//! [`quantick_chart::footprint_projection`]; only the painting itself touches
-//! the frame.
+//! [`crate::footprint_lod`], the ladder arithmetic in
+//! [`crate::footprint_projection`]; only the paint list itself is built here, and
+//! the window's one scene painter turns it into shapes.
 
 use std::collections::BTreeMap;
 
-use eframe::egui;
+use quantick_appearance::FontRole;
+use quantick_appearance::Token;
+use quantick_appearance::heat::HeatRamp;
+use quantick_appearance::scene::{Align, Ink, ScenePrim, TextMeasure};
 use quantick_engine::{BarFootprint, FootprintLevel, Side, StackedZone};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
-use crate::chart::PriceScale;
-use crate::footprint_config::{FootprintStyle, StylePlate};
-#[cfg(test)]
-use crate::theme;
-
-use bar::{BarPaint, draw_bar, draw_poc_dot, draw_zone_mark};
-use heat::{HeatScale, heat_scale};
-use quantick_chart::footprint_legend::{LegendFacts, legend_text};
-use quantick_chart::footprint_lod::{DetailLevel, GROUP_SNAP, height_to_split, with_poc_floor};
-use quantick_chart::footprint_projection::{
+use crate::flow_geometry::FlowRect;
+use crate::footprint_legend::{LegendFacts, legend_text};
+use crate::footprint_lod::typography::FootprintText;
+use crate::footprint_lod::{DetailLevel, GROUP_SNAP, height_to_split, with_poc_floor};
+use crate::footprint_projection::{
     ADAPTIVE_FLOOR_BARS, ZoneMark, adaptive_min_qty, bar_delta, coalesce_zones, fmt_delta, fmt_qty,
     poc_of, regroup, zones_of,
 };
-use quantick_stores::footprint_presentation::{
-    CENTER_GUTTER_PX, CLUSTER_BOX_PAD_PX, CLUSTER_GUTTER_PX, detailed_min_width,
-};
-pub use quantick_stores::footprint_presentation::{FootprintLod, candle_dressing};
+use crate::footprint_style::{FootprintConfig, FootprintStyle, StylePlate};
+use crate::geometry::PriceScale;
+
+use bar::{BarPaint, draw_bar, draw_poc_dot, draw_zone_mark};
+use heat::{HeatScale, heat_scale};
+use sink::{rect, side_token};
+use lod::detailed_min_width;
+pub use lod::FootprintLod;
+pub use sink::Sink;
 
 mod bar;
 mod heat;
+pub mod lod;
+mod sink;
+#[cfg(test)]
+mod tests;
 
 /// Hard cap of painted cells per frame, the heatmap's own budget: beyond it
 /// the layer stops and the legend says "capped" instead of eating the frame.
@@ -60,10 +67,9 @@ const MAX_ZONE_MARKS: usize = 24;
 const TOTALS_STRIP_OFFSET_Y: f32 = 22.0;
 
 /// Everything one frame of the layer needs, borrowed from the pane's draw.
+/// Coordinates are the window's points; [`build_layer`] fills [`Self::sink`].
 pub struct LayerFrame<'a> {
-    pub palette: std::sync::Arc<crate::theme::Palette>,
-    pub painter: &'a egui::Painter,
-    pub chart_rect: egui::Rect,
+    pub chart_rect: FlowRect,
     pub scale: &'a PriceScale,
     /// Closed ladders, indexed by state-bar index (global slot minus the
     /// venue prefix — prefix candles have no tape and draw no footprint).
@@ -92,22 +98,33 @@ pub struct LayerFrame<'a> {
     pub pixels_per_point: f32,
     /// The signal tunables (ratio, min-qty override, stack length, POC and
     /// badge switches).
-    pub config: &'a crate::footprint_config::FootprintConfig,
+    pub config: &'a FootprintConfig,
+    /// The theme's heat ramp, whose colours are not tokens.
+    pub heat: &'a HeatRamp,
+    /// The footprint font's budgets under the theme's typography.
+    pub text: FootprintText,
+    /// The window's fonts, for the few boxes sized by their text.
+    pub measure: &'a dyn TextMeasure,
+    /// Append the level inputs to the legend (`QUANTICK_FOOTPRINT_DEBUG`).
+    pub debug: bool,
+    /// The paint list this frame builds.
+    pub sink: Sink,
 }
 
-/// Paint the layer and its legend. `lod` is the pane's sticky level state.
+/// The layer and its legend as a paint list. `lod` is the pane's sticky level
+/// state.
 ///
 /// One frame is three steps, each a value of its own: resolve what the zoom
 /// supports ([`LayerPlan`]), fix this frame's display grid and thresholds
 /// ([`LayerPass`]), then paint in order — the zone washes under the cells,
 /// the bars, the delta strip, and last the [`Legend`] saying what was drawn.
-pub fn draw_layer(frame: &LayerFrame<'_>, lod: &mut FootprintLod) {
+pub fn build_layer(frame: &LayerFrame<'_>, lod: &mut FootprintLod) -> Vec<ScenePrim> {
     let plan = LayerPlan::resolve(frame, lod);
     if plan.level == DetailLevel::Off {
         // Nothing to compute and nothing to draw — but the legend still
         // explains the silence, or an enabled layer reads as broken.
         plan.into_legend(1, Decimal::ZERO, None).draw(frame);
-        return;
+        return frame.sink.take();
     }
     let pass = LayerPass::new(frame, &plan, lod);
     let ladders = pass.regroup_visible();
@@ -121,6 +138,7 @@ pub fn draw_layer(frame: &LayerFrame<'_>, lod: &mut FootprintLod) {
     legend.capped = cells_left == 0;
     legend.zones_dropped = zones_dropped;
     legend.draw(frame);
+    frame.sink.take()
 }
 
 /// What the zoom supports this frame: the capture grid, the level and the
@@ -159,18 +177,17 @@ impl LayerPlan {
         let requested = frame.config.style.resolve_auto(|style| {
             scaled_width
                 >= detailed_min_width(style, frame.config)
-                    * frame.palette.footprint_text.width_scale()
+                    * frame.text.width_scale()
         });
         let scaled = lod.levels.resolve(
             scaled_width,
             base_row_px,
             frame
-                .palette
-                .footprint_text
+                .text
                 .row_floors(frame.config.row_floors()),
-            frame.config.compact_entry_width() * frame.palette.footprint_text.width_scale(),
+            frame.config.compact_entry_width() * frame.text.width_scale(),
             detailed_min_width(requested, frame.config)
-                * frame.palette.footprint_text.width_scale(),
+                * frame.text.width_scale(),
         );
         let level = with_poc_floor(scaled, frame.candle_width);
         // A style that cannot pay for itself at this zoom hands over to the one it
@@ -188,26 +205,16 @@ impl LayerPlan {
         // the boundary bugs so far were all states the eye could not explain
         // from the outside (wedged k, stale group), and the chart telling its
         // own numbers beats a screenshot guessing game.
-        #[cfg(any(feature = "scenario-harness", test))]
-        let debug = {
-            static DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-            (*DEBUG.get_or_init(|| {
-                crate::hooks::captured::var("QUANTICK_FOOTPRINT_DEBUG")
-                    .is_some_and(|value| value == "1")
-            }))
-            .then(|| {
-                format!(
-                    " · [w{:.0} row{:.3} g{} lvl{:?} n{}]",
-                    frame.candle_width,
-                    base_row_px,
-                    group,
-                    level,
-                    frame.footprints.len(),
-                )
-            })
-        };
-        #[cfg(not(any(feature = "scenario-harness", test)))]
-        let debug: Option<String> = None;
+        let debug = frame.debug.then(|| {
+            format!(
+                " · [w{:.0} row{:.3} g{} lvl{:?} n{}]",
+                frame.candle_width,
+                base_row_px,
+                group,
+                level,
+                frame.footprints.len(),
+            )
+        });
         Self {
             group,
             group_f,
@@ -233,6 +240,24 @@ impl LayerPlan {
             debug: self.debug,
         }
     }
+}
+
+/// The ladders on screen, each beside its global slot.
+fn visible_ladders<'p>(
+    frame: &'p LayerFrame<'p>,
+) -> impl Iterator<Item = (usize, &'p BarFootprint)> + 'p {
+    let (start, end) = frame.visible;
+    (start.max(frame.first_state_slot)..end)
+        .filter_map(move |slot| {
+            let fp = frame.footprints.get(slot - frame.first_state_slot)?;
+            Some((slot, fp))
+        })
+        .chain(
+            frame
+                .partial
+                .filter(|_| frame.partial_slot >= start && frame.partial_slot < end)
+                .map(|fp| (frame.partial_slot, fp)),
+        )
 }
 
 /// The visible ladders on the display grid, carried between the passes.
@@ -267,8 +292,7 @@ impl<'p, 'f> LayerPass<'p, 'f> {
         // The configured floors: band fineness for the profile, the number-row
         // height for the text levels - the trader's "more, thinner rows".
         let min_row = frame
-            .palette
-            .footprint_text
+            .text
             .row_floors(frame.config.row_floors())
             .for_level(plan.level);
         let resolved = lod.levels.resolve_multiple(plan.base_row_px, min_row);
@@ -294,23 +318,6 @@ impl<'p, 'f> LayerPass<'p, 'f> {
         }
     }
 
-    /// The ladders on screen, each beside its global slot.
-    fn visible_ladders(&self) -> impl Iterator<Item = (usize, &'p BarFootprint)> + use<'p, 'f> {
-        let frame = self.frame;
-        let (start, end) = frame.visible;
-        (start.max(frame.first_state_slot)..end)
-            .filter_map(move |slot| {
-                let fp = frame.footprints.get(slot - frame.first_state_slot)?;
-                Some((slot, fp))
-            })
-            .chain(
-                frame
-                    .partial
-                    .filter(|_| frame.partial_slot >= start && frame.partial_slot < end)
-                    .map(|fp| (frame.partial_slot, fp)),
-            )
-    }
-
     /// The first walk over the visible ladders: each regrouped onto the
     /// display grid once, with its zones found on the same rows.
     ///
@@ -328,7 +335,7 @@ impl<'p, 'f> LayerPass<'p, 'f> {
             aggregated_any: false,
         };
         if self.level >= DetailLevel::Marks {
-            for (slot, fp) in self.visible_ladders() {
+            for (slot, fp) in visible_ladders(self.frame) {
                 if fp.is_aggregated() {
                     // A cap-coarsened ladder lives on a doubled grid; drawing it
                     // with the frame's row geometry would put its rows at the
@@ -374,7 +381,7 @@ impl<'p, 'f> LayerPass<'p, 'f> {
         lod: &mut FootprintLod,
         rows: &[(usize, BTreeMap<i64, FootprintLevel>)],
     ) -> Option<HeatScale> {
-        if self.style == crate::footprint_config::FootprintStyle::Cluster {
+        if self.style == FootprintStyle::Cluster {
             lod.heat_scale(
                 self.frame.visible,
                 self.frame.footprints.len(),
@@ -430,7 +437,7 @@ impl<'p, 'f> LayerPass<'p, 'f> {
         if self.level < DetailLevel::Compact || !frame.config.show_delta_totals {
             return;
         }
-        for (slot, fp) in self.visible_ladders() {
+        for (slot, fp) in visible_ladders(self.frame) {
             let delta = bar_delta(fp);
             let Some(text) = fmt_delta(delta) else {
                 continue;
@@ -440,43 +447,26 @@ impl<'p, 'f> LayerPass<'p, 'f> {
             } else {
                 Side::Sell
             };
-            let galley = frame.painter.layout_no_wrap(
+            let font = (FontRole::Footprint, FontRole::Footprint.reference_size());
+            let [width, height] = frame.measure.measure(&text, font.0, font.1);
+            let (size_x, size_y) = (width + 6.0, height + 3.0);
+            // `Rect::from_center_size`: the box's far corner is its near one plus the size.
+            let min_x = (frame.x_center)(slot) - 0.5 * size_x;
+            let min_y = frame.chart_rect.bottom - TOTALS_STRIP_OFFSET_Y - 0.5 * size_y;
+            frame.sink.fill(
+                rect(min_x, min_y, min_x + size_x, min_y + size_y),
+                2.0,
+                Ink::Token(side_token(side), 0.8),
+            );
+            frame.sink.text(
+                [min_x + 3.0, min_y + 1.5],
+                Align::TopLeft,
                 text,
-                frame.palette.font(quantick_appearance::FontRole::Footprint),
-                frame.palette.footprint_total_ink(),
-            );
-            let center = egui::pos2(
-                (frame.x_center)(slot),
-                frame.chart_rect.bottom() - TOTALS_STRIP_OFFSET_Y,
-            );
-            let rect = egui::Rect::from_center_size(center, galley.size() + egui::vec2(6.0, 3.0));
-            frame.painter.rect_filled(
-                rect,
-                egui::Rounding::same(2.0),
-                frame.palette.side_color(side).gamma_multiply(0.8),
-            );
-            frame.painter.galley(
-                rect.min + egui::vec2(3.0, 1.5),
-                galley,
-                frame.palette.footprint_total_ink(),
+                font,
+                Token::FootprintTotalInk,
             );
         }
     }
-}
-
-/// WCAG contrast ratio between two opaque colours. Used by the tests that pin
-/// every number the layer draws against the background it is drawn on.
-///
-/// The luminance under it comes from `theme`, the module that owns colour:
-/// one spelling of that formula is what keeps this guard and `theme::ink_on`
-/// grading on the same scale.
-#[cfg(test)]
-fn contrast_ratio(a: egui::Color32, b: egui::Color32) -> f32 {
-    let (high, low) = {
-        let (x, y) = (theme::relative_luminance(a), theme::relative_luminance(b));
-        (x.max(y), x.min(y))
-    };
-    (high + 0.05) / (low + 0.05)
 }
 
 /// What the legend line says about this frame: the level and style drawn,
@@ -501,7 +491,6 @@ struct Legend {
 
 impl Legend {
     fn draw(self, frame: &LayerFrame<'_>) {
-        let palette = &frame.palette;
         let Self {
             level,
             style,
@@ -524,7 +513,7 @@ impl Legend {
             rows: group.saturating_mul(Decimal::from(k)),
             split_hint,
             min_qty,
-            heat_cells: style == crate::footprint_config::FootprintStyle::Cluster,
+            heat_cells: style == FootprintStyle::Cluster,
             aggregated_any,
             side_inferred: frame.side_inferred,
             plate_over_map: frame.depth_visible && style.plate() == StylePlate::Casing,
@@ -535,21 +524,17 @@ impl Legend {
         // Bottom-left: the top-left is the bubbles legend's home, and that panel
         // paints an opaque background *after* this layer — a legend carrying the
         // rows' meaning must not live under someone else's paint.
-        frame.painter.text(
-            egui::pos2(
-                frame.chart_rect.left() + 6.0,
-                frame.chart_rect.bottom() - 6.0,
-            ),
-            egui::Align2::LEFT_BOTTOM,
+        let font = (FontRole::ChartLabel, 10.5);
+        let [_, height] = frame.measure.measure(&text, font.0, font.1);
+        frame.sink.text(
+            [
+                frame.chart_rect.left + 6.0,
+                frame.chart_rect.bottom - 6.0 - height,
+            ],
+            Align::TopLeft,
             text,
-            frame.palette.label_font(10.5),
-            palette.text_muted(),
+            font,
+            Token::TextMuted,
         );
     }
 }
-
-#[cfg(any(feature = "scenario-harness", test))]
-crate::hooks::declare_hooks!["QUANTICK_FOOTPRINT_DEBUG"];
-
-#[cfg(test)]
-mod tests;
