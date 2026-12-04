@@ -51,7 +51,12 @@ pub(crate) fn resolve_drawing_response<A: GatewayPort + TabsPort + ?Sized>(
     crate::control::journal_own_magnet_flip(app, effects.own_magnet);
     let owners = app.workspace_calls().bound();
     if effects.inspector_moved {
-        (owners.runtime.workspace.files.session_mut()).inspector_moved();
+        owners
+            .runtime
+            .workspace
+            .files
+            .session_mut()
+            .inspector_moved();
     }
     effects.apply(&mut owners.surfaces.toast, &mut owners.surfaces.toolrail);
 }

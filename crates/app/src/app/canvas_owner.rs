@@ -15,13 +15,19 @@ impl CanvasOwner for WorkspaceCalls<'_> {
         self.runtime.active_tab().canvas.drawn()
     }
     fn saved(&self) -> Option<CanvasState> {
-        (self.runtime.workspace.files.book())
+        self.runtime
+            .workspace
+            .files
+            .book()
             .saved_recipe(self.runtime.tabs.active_id())
             .map(recipe_canvas)
     }
     fn unsaved(&self) -> bool {
         let tab = self.runtime.tabs.active_id();
-        (self.runtime.workspace.files.book())
+        self.runtime
+            .workspace
+            .files
+            .book()
             .unsaved(tab, super::tab_workspaces::live_recipe(self.runtime, tab))
     }
     fn origin(&self) -> (f32, f32) {
@@ -56,7 +62,11 @@ impl CanvasOwner for WorkspaceCalls<'_> {
         self.chrome.window_menu.open_from_toolbar()
     }
     fn picker_read(&self) -> LayoutPickerResult {
-        let (workspace, _, marks) = (self.runtime.workspace.files.book())
+        let (workspace, _, marks) = self
+            .runtime
+            .workspace
+            .files
+            .book()
             .canvas_layout(self.runtime.tabs.active_id(), self.state());
         let popovers = &self.surfaces.canvas_popovers.model_state;
         quantick_ui_model::layout_picker::read(

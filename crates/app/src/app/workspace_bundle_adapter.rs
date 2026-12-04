@@ -246,7 +246,10 @@ impl WorkspaceBundleAdapter<'_> {
         self.restore_chart_layers();
         // Every open tab wears the imported settings of its asset, so its
         // next edit files over them rather than over what it showed before.
-        (self.arrangement.workspace.files.bubble_assets())
+        self.arrangement
+            .workspace
+            .files
+            .bubble_assets()
             .borrow_mut()
             .reload(self.arrangement.config);
         self.arrangement
@@ -269,7 +272,10 @@ impl WorkspaceBundleAdapter<'_> {
         let existing = crate::workspace_bundle::existing_recent(
             self.arrangement.workspace.files.session().recent(),
         );
-        (self.arrangement.workspace.files).set_recent_on_disk(existing);
+        self.arrangement
+            .workspace
+            .files
+            .set_recent_on_disk(existing);
     }
 
     /// Show the trader where the cockpit is kept, and open it.

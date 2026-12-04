@@ -131,7 +131,11 @@ fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> Snapshot {
             .shows_context_charts()
             .then(|| tab.focused_side().title()),
         has_legend: !tab.focused_pane().indicators.all().is_empty(),
-        recent: (app.runtime.workspace.files.recent_on_disk())
+        recent: app
+            .runtime
+            .workspace
+            .files
+            .recent_on_disk()
             .iter()
             .map(|path| (path.clone(), crate::workspace_bundle::recent_label(path)))
             .collect(),

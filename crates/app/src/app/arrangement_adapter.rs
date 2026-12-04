@@ -181,7 +181,10 @@ impl ArrangementAdapter<'_> {
         // The layout the trader is looking at is the one the new chart
         // opens on — read before the new tab takes the focus.
         let inherited_layout = (!self.tabs.is_empty()).then(|| {
-            (self.workspace.files.layouts().session())
+            self.workspace
+                .files
+                .layouts()
+                .session()
                 .resolve_layout(self.active_tab().focused_pane().layout_id())
         });
         let flow_pane_id = self.pane_ids.alloc();
@@ -396,7 +399,11 @@ impl quantick_control_handlers::market_palette::MarketTabs for ArrangementAdapte
         let timeframes = super::saved_context_intervals(&choice.context_bars, None);
         self.active_tab_mut().canvas.open_context_on(&timeframes);
         let tab = self.tabs.active_id();
-        (self.workspace.files.book_mut().sync_mut()).join(tab, choice.arrival());
+        self.workspace
+            .files
+            .book_mut()
+            .sync_mut()
+            .join(tab, choice.arrival());
         (choice.background).then(|| self.tabs.select(shown));
         Ok(tab)
     }

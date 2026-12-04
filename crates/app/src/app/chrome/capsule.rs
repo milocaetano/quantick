@@ -19,7 +19,10 @@ use quantick_ui_model::chrome_toolbar::{Capsule as CapsuleState, RevertSlot};
 
 /// The active tab's workspace, whether it holds edits, and its layout marks.
 pub(in crate::app) fn layout_of(app: &QuantickApp) -> (String, bool, LayoutMarks) {
-    (app.runtime.workspace.files.book())
+    app.runtime
+        .workspace
+        .files
+        .book()
         .canvas_layout(app.runtime.tabs.active_id(), &app.active_tab().canvas.state)
 }
 

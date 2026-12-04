@@ -30,7 +30,12 @@ pub(super) fn apply_launch_phase<D: GatewayPort>(
             .apply_launch(rail_launch)
             .favorites_staged
         {
-            (owners.runtime.workspace.files.session_mut()).stage_favorites();
+            owners
+                .runtime
+                .workspace
+                .files
+                .session_mut()
+                .stage_favorites();
         }
     }
     #[cfg(any(feature = "scenario-harness", test))]
