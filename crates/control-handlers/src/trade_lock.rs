@@ -77,11 +77,13 @@ pub fn locked_error(refusal: &LockRefusal) -> ControlError {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LockSetInput {
-    /// A named set of the four rules; the mode wanted stays as it is.
+    /// A named set of the rules; the mode wanted stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<Preset>,
-    /// Every rule, its switch and its number, and the mode; a part left out
-    /// reads as off (a rule) or `refuse` (the mode), so send the whole set.
+    /// Every rule, its switch and its numbers, and the mode; a part left out
+    /// reads as its default — a rule off, except the auto-flatten, which is
+    /// on and acts only with the daily limit on; a number at its shipped
+    /// value; the mode `refuse` — so send the whole set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<LockRules>,
 }
@@ -108,7 +110,7 @@ impl<H: PaperHost + ?Sized> Call<H> for LockReadInput {
             id: READ_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Read the trading lock",
-            description: "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules the next session date starts with when they were changed, and for SIM, DEMO and REAL the day's result in points, the loss the daily limit counts, the budget left, the size an entry may leave now, the pause left, and whether entries are locked and why. Changes nothing.",
+            description: "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules the next session date starts with when they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, and whether entries are locked and why. Changes nothing.",
             permissions: &["observe"],
             stale_input_safety: None,
             posture: READ,

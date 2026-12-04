@@ -1,5 +1,21 @@
 {
   "$defs": {
+    "FlattenRule": {
+      "additionalProperties": false,
+      "description": "Flatten the route once the day's loss, open positions included, passes\nthe daily limit by `overshoot_points`, then keep it locked for the date.\nActs only while the daily loss limit is on; in warn mode it only says so.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "overshoot_points": {
+          "default": "100",
+          "description": "Past the daily limit, in points times contracts. Also the slack an\nentry's stop may take beyond what is left of the limit.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "LockMode": {
       "description": "What a breach does to the order.",
       "oneOf": [
@@ -19,12 +35,21 @@
       "additionalProperties": false,
       "description": "The trader's rules. Every rule ships off; the values are where a rule\nstarts when the trader switches it on.",
       "properties": {
+        "auto_flatten": {
+          "$ref": "#/$defs/FlattenRule",
+          "default": {
+            "enabled": true,
+            "overshoot_points": "100"
+          }
+        },
         "daily_loss": {
           "$ref": "#/$defs/LossRule",
           "default": {
             "basis": "net",
+            "contract_margin_points": "250",
             "enabled": false,
-            "limit_points": "1200"
+            "final_contract_points": "100",
+            "limit_points": "1000"
           }
         },
         "max_size": {
@@ -84,12 +109,22 @@
           "$ref": "#/$defs/LossBasis",
           "default": "net"
         },
+        "contract_margin_points": {
+          "default": "250",
+          "description": "What is left of the limit that each contract of an entry needs: the\nsize allowed is what is left over this, rounded down.",
+          "type": "string"
+        },
         "enabled": {
           "default": false,
           "type": "boolean"
         },
+        "final_contract_points": {
+          "default": "100",
+          "description": "While less than one contract's margin is left, one last contract is\nstill allowed as long as at least this is left.",
+          "type": "string"
+        },
         "limit_points": {
-          "default": "1200",
+          "default": "1000",
           "description": "Points times contracts, the unit of the journal's `pnl_points`.",
           "type": "string"
         }
@@ -135,7 +170,7 @@
         },
         {
           "const": "standard",
-          "description": "The trader's approved profile: 2 contracts, 1200 pts net a day, a\n10 min pause after 2 losing positions, a stop within 500 pts.",
+          "description": "The trader's approved profile: 2 contracts, 1000 pts net a day\nsizing each entry at 250 pts a contract (a last one while 100 are\nleft), flattened past it by 100, a 10 min pause after 2 losing\npositions, a stop within 500 pts.",
           "type": "string"
         },
         {
@@ -190,7 +225,7 @@
           "type": "null"
         }
       ],
-      "description": "A named set of the four rules; the mode wanted stays as it is."
+      "description": "A named set of the rules; the mode wanted stays as it is."
     },
     "rules": {
       "anyOf": [
@@ -201,7 +236,7 @@
           "type": "null"
         }
       ],
-      "description": "Every rule, its switch and its number, and the mode; a part left out\nreads as off (a rule) or `refuse` (the mode), so send the whole set."
+      "description": "Every rule, its switch and its numbers, and the mode; a part left out\nreads as its default — a rule off, except the auto-flatten, which is\non and acts only with the daily limit on; a number at its shipped\nvalue; the mode `refuse` — so send the whole set."
     }
   },
   "title": "LockSetInput",

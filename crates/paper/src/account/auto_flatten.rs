@@ -8,10 +8,12 @@
 //! position or orders there cancels its in-flight entries and calls its own
 //! [`PaperAccount::flatten`] — the path every flatten button takes — once
 //! for that firing, never again while it is in flight or after: a flatten
-//! the venue refused is said, not resent. Warn mode only says so. Nothing
-//! but prints and polls reaches it; no control-plane call can fire it.
+//! the venue refused is said, not resent. A broker shown with no link or
+//! reconnecting gets it once it can take a write, since nothing reached it.
+//! Warn mode only says so. Nothing but prints and polls reaches it; no
+//! control-plane call can fire it.
 
-use quantick_trading::OrderId;
+use quantick_trading::{BrokerVenue, LinkState, OrderId};
 
 use super::PaperAccount;
 
@@ -36,7 +38,7 @@ impl PaperAccount {
         let Some(fired) = lock.flatten_due(route) else {
             return;
         };
-        if self.flattened_for == Some(fired) || self.is_flat() {
+        if self.flattened_for == Some(fired) || self.is_flat() || self.cannot_write() {
             return;
         }
         self.flattened_for = Some(fired);
@@ -57,5 +59,13 @@ impl PaperAccount {
             events = events.len(),
             "the trading lock flattened the account"
         );
+    }
+
+    /// Whether the broker shown would refuse any write now: reconnecting,
+    /// or its link not up.
+    fn cannot_write(&self) -> bool {
+        self.broker_shown()
+            && (self.entry_block() == Some(super::venues::RECONNECTING_BLOCK)
+                || self.broker().map(BrokerVenue::link_state) != Some(LinkState::Up))
     }
 }

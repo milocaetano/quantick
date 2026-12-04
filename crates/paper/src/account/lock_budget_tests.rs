@@ -176,8 +176,12 @@ fn a_broker_route_sends_exactly_one_flatten() {
     account.on_trade(&print(2, 10_000));
     account.on_trade(&print(3, 8950));
     assert_eq!(script.borrow().flattens, 0, "-1050 is inside the overshoot");
+    script.borrow_mut().link = Some(quantick_trading::LinkState::Lost);
     account.on_trade(&print(4, 8900));
-    assert_eq!(script.borrow().flattens, 1, "-1100 flattens");
+    assert_eq!(script.borrow().flattens, 0, "-1100 waits for the link");
+    script.borrow_mut().link = None;
+    let _ = account.poll_broker(0);
+    assert_eq!(script.borrow().flattens, 1, "sent once the link is up");
     for now_ms in 0..3 {
         let _ = account.poll_broker(now_ms);
     }

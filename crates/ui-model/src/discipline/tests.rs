@@ -59,8 +59,8 @@ fn the_signal_follows_the_day_through_its_four_states() {
             "net_points = \"-300\"",
             Tone::Calm,
             "DAY",
-            Some(0.25),
-            "-300 / -1200",
+            Some(0.3),
+            "-300 / -1000",
         ),
         (
             "untouched",
@@ -69,7 +69,7 @@ fn the_signal_follows_the_day_through_its_four_states() {
             Tone::Calm,
             "DAY",
             Some(0.0),
-            "0 / -1200",
+            "0 / -1000",
         ),
         (
             "near",
@@ -77,8 +77,8 @@ fn the_signal_follows_the_day_through_its_four_states() {
             "net_points = \"-900\"",
             Tone::Near,
             "DAY",
-            Some(0.75),
-            "-900 / -1200",
+            Some(0.9),
+            "-900 / -1000",
         ),
         (
             "pause",
@@ -87,7 +87,7 @@ fn the_signal_follows_the_day_through_its_four_states() {
             Tone::Pause,
             "PAUSE 2:41",
             Some(0.0),
-            "0 / -1200",
+            "0 / -1000",
         ),
         (
             "locked",
@@ -96,7 +96,7 @@ fn the_signal_follows_the_day_through_its_four_states() {
             Tone::Locked,
             "LOCKED",
             None,
-            "day -1240 / -1200",
+            "day -1240 / -1000",
         ),
         (
             "locked while a pause runs",
@@ -105,7 +105,7 @@ fn the_signal_follows_the_day_through_its_four_states() {
             Tone::Locked,
             "LOCKED",
             None,
-            "day -1240 / -1200",
+            "day -1240 / -1000",
         ),
         (
             "warned",
@@ -114,7 +114,7 @@ fn the_signal_follows_the_day_through_its_four_states() {
             Tone::Locked,
             "WARNING",
             None,
-            "day -1240 / -1200",
+            "day -1240 / -1000",
         ),
     ];
     for (name, rules, sim, tone, label, fill, figures) in cases {
@@ -167,7 +167,7 @@ fn the_card_says_the_day_rule_by_rule_and_every_route() {
             ("Result", "-1240", "pts x contracts, today"),
             (
                 "Day loss",
-                "-1240 of -1200 pts",
+                "-1240 of -1000 pts",
                 "0 pts left before the day locks - counted as net result"
             ),
             (
@@ -232,12 +232,26 @@ fn the_form_drafts_presets_and_numbers_and_saves_through_the_lock() {
     assert_eq!(lock.report().next_rules, None, "nothing kept");
 
     *form.text_mut(Field::PauseMinutes) = "10".to_owned();
+    *form.text_mut(Field::Overshoot) = "abc".to_owned();
+    assert!(!form.save(&lock));
+    assert_eq!(
+        form.error.as_deref(),
+        Some("the auto-flatten overshoot is not a number: 'abc'")
+    );
+    *form.text_mut(Field::Overshoot) = "0".to_owned();
+    *form.text_mut(Field::ContractMargin) = "200".to_owned();
+    *form.text_mut(Field::FinalContract) = "50".to_owned();
     form.set_enabled(LockRule::Stop, false);
+    form.set_enabled(LockRule::AutoFlatten, false);
     form.set_mode(LockMode::Warn);
     assert!(form.save(&lock), "{:?}", form.error);
     let mut wanted = Preset::Standard.rules(LockMode::Warn);
     wanted.max_size.contracts = 3.into();
     wanted.stop.enabled = false;
+    wanted.daily_loss.contract_margin_points = 200.into();
+    wanted.daily_loss.final_contract_points = 50.into();
+    wanted.auto_flatten.enabled = false;
+    wanted.auto_flatten.overshoot_points = 0.into();
     assert_eq!(lock.report().next_rules, Some(wanted.clone()));
     assert_eq!(
         RulesForm::new(&wanted).rules(),

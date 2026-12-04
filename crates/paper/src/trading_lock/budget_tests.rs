@@ -23,10 +23,13 @@ fn day_at(mode: LockMode, realized: i64, open: i64) -> (LockHandle, LockSeat) {
     (handle, seat)
 }
 
+/// A row, the day realized and open, the contracts asked, the verdict, the
+/// size trimmed to and the size the read allows.
+type SizeCase = (&'static str, i64, i64, i64, Seen, Option<i64>, &'static str);
+
 #[test]
 fn what_the_day_has_left_sizes_each_entry_and_keeps_a_last_contract() {
-    // (row, realized, open, asked, verdict, trimmed to, size the read allows)
-    let cases: [(&str, i64, i64, i64, Seen, Option<i64>, &str); 13] = [
+    let cases: [SizeCase; 13] = [
         ("day -150", -150, 0, 2, Pass, None, "2"),
         ("day -150, 3 asked", -150, 0, 3, Trim(MaxSize), Some(2), "2"),
         ("day -500: exactly 500 left", -500, 0, 2, Pass, None, "2"),

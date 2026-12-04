@@ -60,7 +60,7 @@ fn paint(ui: &mut egui::Ui, form: &mut RulesForm) -> bool {
     ui.separator();
     ui.label(faint("RULES"));
     for row in form.rows() {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let mut on = row.enabled;
             if ui.checkbox(&mut on, "").changed() {
                 form.set_enabled(row.rule, on);
@@ -76,7 +76,7 @@ fn paint(ui: &mut egui::Ui, form: &mut RulesForm) -> bool {
                 }
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add_space(24.0);
             ui.label(faint(row.hint));
         });

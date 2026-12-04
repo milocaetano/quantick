@@ -70,7 +70,9 @@ fn the_read_docks_for_an_observer_and_a_refusal_names_its_rule() {
         .lookup(PLACE_CAPABILITY_ID, CAPABILITY_VERSION)
         .unwrap();
     let three = json!({ "side": "buy", "kind": "market", "quantity": "3" });
-    let refused = (place.handler)(&mut window, &mut access, &trader, &three).unwrap_err();
+    (place.handler)(&mut window, &mut access, &trader, &three).expect("trimmed to 2, not refused");
+    let one = json!({ "side": "buy", "kind": "market", "quantity": "1" });
+    let refused = (place.handler)(&mut window, &mut access, &trader, &one).unwrap_err();
     assert_eq!(
         refused.code.as_str(),
         quantick_control::error::codes::PERMISSION_DENIED
@@ -78,7 +80,7 @@ fn the_read_docks_for_an_observer_and_a_refusal_names_its_rule() {
     assert!(!refused.retryable, "the rule stands for the day");
     assert_eq!(
         refused.message,
-        "this order leaves 3 contracts open - over your limit of 2"
+        "this order leaves 3 contracts open - your max size is 2"
     );
     let details = refused.context.details.expect("the rule is named");
     assert_eq!(details["trading_lock"], "max_size");
@@ -141,7 +143,7 @@ fn the_edit_is_the_traders_alone_and_waits_for_the_next_session() {
         answer["rules"]["daily_loss"]["enabled"], false,
         "today stands"
     );
-    assert_eq!(answer["next_rules"]["daily_loss"]["limit_points"], "1200");
+    assert_eq!(answer["next_rules"]["daily_loss"]["limit_points"], "1000");
     assert_eq!(answer["next_rules"]["mode"], "refuse", "the mode stays");
 }
 
