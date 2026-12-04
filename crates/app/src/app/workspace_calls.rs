@@ -232,10 +232,12 @@ impl WindowOwner for WorkspaceCalls<'_> {
             WindowAct::ToggleToolbox => self.surfaces.toolrail.toggle_visible(),
             WindowAct::OpenReplayBrowser => self.surfaces.replay_browser.open_browser(),
             WindowAct::OpenReplayFormatHelp => self.surfaces.replay_browser.open_format_help(),
-            WindowAct::CloseReplay => self.runtime.active_tab_mut().close_replay(self.config),
+            WindowAct::CloseReplay => {
+                return self.runtime.active_tab_mut().close_replay(self.config);
+            }
             WindowAct::ToggleContextCharts => {
                 let canvas = &mut self.runtime.active_tab_mut().canvas;
-                canvas.fold(false, !canvas.folds().0 && canvas.column_painted());
+                return canvas.fold(false, !canvas.folds().0 && canvas.column_painted());
             }
             WindowAct::ToggleLegend => {
                 self.runtime
@@ -243,7 +245,7 @@ impl WindowOwner for WorkspaceCalls<'_> {
                     .focused_pane_mut()
                     .legend_collapsed ^= true;
             }
-            WindowAct::ResetStartupDesk => _ = self.save_adapter().forget_workspace(),
+            WindowAct::ResetStartupDesk => return self.save_adapter().forget_workspace(),
             WindowAct::OpenRecentDesk(path) => bundle_adapter!(self).import_workspace_from(&path),
             WindowAct::RevealDesk => bundle_adapter!(self).reveal_cockpit_home(),
         }

@@ -1005,10 +1005,10 @@ impl Tab {
         self.reset_market_state(false);
     }
 
-    /// Leave replay and put the live feed back.
-    pub fn close_replay(&mut self, config: &AppConfig) {
+    /// Leave replay and put the live feed back; `false` when none was playing.
+    pub fn close_replay(&mut self, config: &AppConfig) -> bool {
         if self.link.replay.take().is_none() {
-            return;
+            return false;
         }
         for pane in self.panes_mut() {
             pane.presentation.candles.market_changed();
@@ -1032,7 +1032,7 @@ impl Tab {
             // The configuration changed under us; there is nothing to go back
             // to, so the chart stays as it is rather than dying.
             self.reset_market_state(false);
-            return;
+            return true;
         };
         // Same ordering rule as open_replay: the flatten of a replay
         // position must journal under the replay source, before attach()
@@ -1046,6 +1046,7 @@ impl Tab {
         // backfill about to arrive.
         let readings = self.deal_recorder.take_stash();
         self.retain_deal_samples(&readings);
+        true
     }
 
     /// Respawn the transport and keep everything the chart has built:

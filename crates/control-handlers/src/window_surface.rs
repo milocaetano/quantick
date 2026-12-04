@@ -3,15 +3,16 @@
 //!
 //! Each call runs the one [`WindowOwner::act`] the `⋮` menu and its shortcuts
 //! run, so a click and a call land on the same method. The toggles flip the
-//! surface as the menu row does; their answer says the act ran, and a retry
-//! of a dropped answer replays the stored one rather than flipping twice.
+//! surface as the menu row does; their answer says whether it changed. A
+//! dropped answer retried with the same idempotency key replays the stored
+//! one; retried without a key, a toggle flips again.
 //!
 //! Rate class: a human or an agent acting on the window. Never per trade.
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 use crate::window_act::{WindowAct, WindowHost};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
 use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_control::{
     error::ControlError,
@@ -19,8 +20,8 @@ use quantick_control::{
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{
-    DESK_MODULE_ID, DOCK_MODULE_ID, LAYOUT_PERMISSIONS, Posture, REPLAY_MODULE_ID, SCRIPT_MODULE_ID,
-    Spec, TOOLRAIL_MODULE_ID, TRANSIENT,
+    DESK_MODULE_ID, DOCK_MODULE_ID, LAYOUT_PERMISSIONS, Posture, REPLAY_MODULE_ID,
+    SCRIPT_MODULE_ID, Spec, TOOLRAIL_MODULE_ID, TRANSIENT,
 };
 use quantick_control_host::journal::NewEvent;
 use quantick_workspace::dock::DockTab;
@@ -37,7 +38,7 @@ pub const REPLAY_FORMAT_HELP_CAPABILITY_ID: &str = "replay.format_help.open";
 pub const REPLAY_CLOSE_CAPABILITY_ID: &str = "replay.close";
 pub const LEGEND_COLLAPSE_CAPABILITY_ID: &str = "indicator.legend.collapse";
 
-/// A surface act that ran.
+/// A surface act that changed its surface.
 pub const WINDOW_ACTED_EVENT_KIND: &str = "window.surface.acted";
 
 /// Which surface a call moved; the one field of the journal payload.
@@ -83,10 +84,10 @@ pub struct ToolboxDockInput {
     pub edge: ToolboxEdge,
 }
 
-/// Whether the act ran on the window's surface.
+/// Whether the act changed the window's surface; `false` says it was already so or had nothing to act on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub struct SurfaceResult {
-    pub done: bool,
+    pub changed: bool,
 }
 
 impl From<PanelName> for DockTab {
@@ -135,7 +136,7 @@ const fn spec(
     })
 }
 
-const FLIPS: &str = "A repeat flips the surface again; a retry after a dropped answer carries the same idempotency key and replays the stored answer instead.";
+const FLIPS: &str = "A repeat flips the surface again. Retry a dropped answer with the same idempotency key to replay the stored answer; without a key the retry flips it back.";
 const SETS: &str = "The call names the state it wants, so a repeat leaves the same surface.";
 
 /// Run one act and journal that it ran.
@@ -145,14 +146,14 @@ fn surface<H: WindowHost + ?Sized, A: JournalAccess>(
     capability: &'static str,
     act: WindowAct,
 ) -> Result<SurfaceResult, ControlError> {
-    let done = host.surfaces().act(act);
-    if done {
+    let changed = host.surfaces().act(act);
+    if changed {
         let payload = json!({ "capability": capability });
         let kind = WINDOW_ACTED_EVENT_KIND;
         cx.access
             .record_event(NewEvent::by(DESK_MODULE_ID, kind, cx.actor, payload));
     }
-    Ok(SurfaceResult { done })
+    Ok(SurfaceResult { changed })
 }
 
 /// The calls on [`SurfaceInput`]: one marker per act, by its index in [`PLAIN`].
@@ -160,7 +161,14 @@ pub struct Plain<const K: usize>;
 
 /// What a plain call publishes (module, id, title, description, stale-input
 /// safety), and the act it runs.
-type PlainRow = (&'static str, &'static str, &'static str, &'static str, &'static str, ActFn);
+type PlainRow = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    ActFn,
+);
 type ActFn = fn() -> WindowAct;
 
 const PLAIN: [PlainRow; 6] = [
@@ -316,7 +324,10 @@ pub const READBACKS: &[Readback] = &[
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
     use quantick_control::schema::generated_schema as schema;
     vec![
-        ("window-surface-input-v1.schema.json", schema::<SurfaceInput>()),
+        (
+            "window-surface-input-v1.schema.json",
+            schema::<SurfaceInput>(),
+        ),
         (
             "window-dock-tab-input-v1.schema.json",
             schema::<DockTabInput>(),

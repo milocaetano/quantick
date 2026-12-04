@@ -939,7 +939,7 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
         ("toolrail.visible.toggle", 1, Moves, |_, _| json!({})),
         ("replay.browser.open", 1, Moves, |_, _| json!({})),
         ("replay.format_help.open", 1, Moves, |_, _| json!({})),
-        ("replay.close", 1, Moves, |_, _| json!({})),
+        ("replay.close", 1, Stays, |_, _| json!({})),
         ("indicator.legend.collapse", 1, Moves, |_, _| json!({})),
         (
             "dock.tab.open",

@@ -2,8 +2,8 @@
 //! journals that it ran, and a stranger is refused before anything moves.
 
 use super::*;
-use crate::window_act::WindowOwner;
 use crate::test_support::{FakeAccess, FakeWindow};
+use crate::window_act::WindowOwner;
 use quantick_control::wire::ActorContext;
 use serde_json::{Value, json};
 
@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 #[derive(Default)]
 struct FakeSurfaces {
     acts: Vec<WindowAct>,
+    /// The surface is already as asked: an act changes nothing.
+    already: bool,
 }
 
 struct Door<'a>(&'a mut FakeSurfaces);
@@ -18,7 +20,7 @@ struct Door<'a>(&'a mut FakeSurfaces);
 impl WindowOwner for Door<'_> {
     fn act(&mut self, act: WindowAct) -> bool {
         self.0.acts.push(act);
-        true
+        !self.0.already
     }
 }
 
@@ -37,12 +39,18 @@ fn run<C: Call<FakeSurfaces>>(
     crate::call::handler::<C, FakeSurfaces, FakeAccess>()(host, access, actor, input)
 }
 
-type Run = fn(&mut FakeSurfaces, &mut FakeAccess, &ActorContext, &Value) -> Result<Value, ControlError>;
+type Run =
+    fn(&mut FakeSurfaces, &mut FakeAccess, &ActorContext, &Value) -> Result<Value, ControlError>;
 
 #[test]
 fn each_call_runs_its_act_once_and_journals_its_capability() {
     let rows: [(&str, WindowAct, Run, Value); 8] = [
-        (DOCK_TOGGLE_CAPABILITY_ID, WindowAct::ToggleDock, run::<Plain<0>>, json!({})),
+        (
+            DOCK_TOGGLE_CAPABILITY_ID,
+            WindowAct::ToggleDock,
+            run::<Plain<0>>,
+            json!({}),
+        ),
         (
             TOOLRAIL_VISIBLE_TOGGLE_CAPABILITY_ID,
             WindowAct::ToggleToolbox,
@@ -61,8 +69,18 @@ fn each_call_runs_its_act_once_and_journals_its_capability() {
             run::<Plain<3>>,
             json!({}),
         ),
-        (REPLAY_CLOSE_CAPABILITY_ID, WindowAct::CloseReplay, run::<Plain<4>>, json!({})),
-        (LEGEND_COLLAPSE_CAPABILITY_ID, WindowAct::ToggleLegend, run::<Plain<5>>, json!({})),
+        (
+            REPLAY_CLOSE_CAPABILITY_ID,
+            WindowAct::CloseReplay,
+            run::<Plain<4>>,
+            json!({}),
+        ),
+        (
+            LEGEND_COLLAPSE_CAPABILITY_ID,
+            WindowAct::ToggleLegend,
+            run::<Plain<5>>,
+            json!({}),
+        ),
         (
             DOCK_TAB_OPEN_CAPABILITY_ID,
             WindowAct::OpenDockTab(DockTab::Trades),
@@ -81,13 +99,20 @@ fn each_call_runs_its_act_once_and_journals_its_capability() {
         let mut access = FakeAccess::default();
         let actor = FakeWindow::assistant();
         let answer = call(&mut host, &mut access, &actor, &input).unwrap();
-        assert_eq!(answer, json!({ "done": true }), "{capability} answer");
+        assert_eq!(answer, json!({ "changed": true }), "{capability} answer");
         assert_eq!(host.acts, [act], "{capability} act");
         let [event] = &access.events[..] else {
             panic!("{capability} journals one event");
         };
-        assert_eq!(event.kind.as_str(), WINDOW_ACTED_EVENT_KIND, "{capability} kind");
-        assert_eq!(event.payload["capability"], capability, "{capability} payload");
+        assert_eq!(
+            event.kind.as_str(),
+            WINDOW_ACTED_EVENT_KIND,
+            "{capability} kind"
+        );
+        assert_eq!(
+            event.payload["capability"], capability,
+            "{capability} payload"
+        );
     }
 }
 
@@ -122,4 +147,18 @@ fn every_call_has_a_readback() {
     let mut docked: Vec<_> = PLAIN.iter().map(|row| row.1).collect();
     docked.extend([DOCK_TAB_OPEN_CAPABILITY_ID, TOOLRAIL_DOCK_SET_CAPABILITY_ID]);
     assert_eq!(rows, docked);
+}
+
+#[test]
+fn an_act_that_changed_nothing_says_so_and_journals_nothing() {
+    let mut host = FakeSurfaces {
+        already: true,
+        ..FakeSurfaces::default()
+    };
+    let mut access = FakeAccess::default();
+    let actor = FakeWindow::assistant();
+    let answer = run::<Plain<4>>(&mut host, &mut access, &actor, &json!({})).unwrap();
+    assert_eq!(answer, json!({ "changed": false }));
+    assert_eq!(host.acts, [WindowAct::CloseReplay]);
+    assert!(access.events.is_empty());
 }
