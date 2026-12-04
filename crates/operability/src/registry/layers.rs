@@ -3,7 +3,7 @@
 //! Read [`super`] first: it says why the rows are written, how they are
 //! joined, and what the drift guard does with them.
 
-use super::{Mapping, PENDING_SURFACE, Source, UiBehaviour};
+use super::{Mapping, Source, UiBehaviour};
 
 /// A chart layer switch: the capsule or header glyph and the pane's layer menu both set
 /// one pane's layer, which `layers.visibility.set` does by stable pane ID.
@@ -27,7 +27,7 @@ pub const ROWS: &[UiBehaviour] = &[
             (Source::MenuEntry, "Trades"),
             (Source::MenuEntry, "Strategies"),
         ],
-        mapping: PENDING_SURFACE,
+        mapping: capability!("dock.tab.open"),
     },
     UiBehaviour {
         id: "dock.toggle",
@@ -38,7 +38,7 @@ pub const ROWS: &[UiBehaviour] = &[
             (Source::Hotkey, "DOCK_SHORTCUT"),
             (Source::MenuEntry, "Show panels"),
         ],
-        mapping: PENDING_SURFACE,
+        mapping: capability!("dock.toggle"),
     },
     UiBehaviour {
         id: "layer.bubbles.toggle",

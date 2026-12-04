@@ -327,12 +327,24 @@ fn placing_all_is_one_undo_step_and_a_failure_keeps_nothing() {
         [DrawingEffect::Placed { .. }, DrawingEffect::Placed { .. }]
     ));
     assert_eq!(store.undo_depth(), depth + 1, "one step for both");
+    let both = store.items().to_vec();
+    assert!(store.undo(), "a redo step to keep");
+    store.select(Some(0));
     let before = store.items().to_vec();
+    let depth = store.undo_depth();
+    fail_on_the_second_placement(&mut store);
+    assert_eq!(store.items(), &before[..], "no orphan first level");
+    assert_eq!(store.undo_depth(), depth, "no step brings it back");
+    assert_eq!(store.selected(), Some(0), "the selection stays");
+    assert!(store.redo(), "the redo step survives");
+    assert_eq!(store.items(), &both[..]);
+}
+
+/// A batch whose first level places and whose second placement, one anchor
+/// short of a trend line, fails: the whole batch is retracted.
+fn fail_on_the_second_placement(store: &mut Drawings<DrawingTool>) {
     let short = placement(line(), vec![ChartPoint::at(1.0, 100.0)]);
-    let effects = update(
-        &mut store,
-        DrawingIntent::PlaceAll(vec![level(98.0), short]),
-    );
+    let effects = update(store, DrawingIntent::PlaceAll(vec![level(98.0), short]));
     assert_eq!(
         effects,
         [DrawingEffect::NotPlaced {
@@ -340,8 +352,23 @@ fn placing_all_is_one_undo_step_and_a_failure_keeps_nothing() {
             failure: PlacementFailure::Incomplete
         }]
     );
-    assert_eq!(store.items(), &before[..], "no orphan first level");
-    assert_eq!(store.undo_depth(), depth + 1, "no step brings it back");
+}
+
+#[test]
+fn a_failed_placement_at_the_undo_limit_keeps_the_oldest_step() {
+    let mut store = lines(1);
+    let mut locked = false;
+    while store.undo_depth() < crate::UNDO_HISTORY_LIMIT {
+        locked = !locked;
+        store.set_locked_at(0, locked);
+    }
+    fail_on_the_second_placement(&mut store);
+    assert_eq!(store.undo_depth(), crate::UNDO_HISTORY_LIMIT);
+    while store.undo() {}
+    assert!(
+        store.items().is_empty(),
+        "the oldest step still undoes the first line"
+    );
 }
 
 #[test]

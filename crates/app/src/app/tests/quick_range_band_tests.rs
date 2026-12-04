@@ -172,52 +172,6 @@ fn a_right_drag_from_the_pane_divider_raises_no_range() {
     );
 }
 
-#[test]
-fn a_call_names_the_cvd_band_and_one_the_pane_lacks_is_refused() {
-    let Pane {
-        mut app, _commands, ..
-    } = cvd_pane();
-    let mut first = anchor_at_slot(&app, 10);
-    let mut last = anchor_at_slot(&app, 40);
-    first["bar_position"] = serde_json::json!("10.5");
-    last["bar_position"] = serde_json::json!("40.5");
-    first["price"] = serde_json::json!("3020");
-    last["price"] = serde_json::json!("3080");
-    let input = |kind: &str| {
-        serde_json::json!({
-            "anchors": [first, last],
-            "band": {"indicator": {"kind": kind, "ordinal": 0}},
-        })
-    };
-    let missing = input("native.cvd");
-    let error = app
-        .control_action(
-            crate::control::TREND_LINE_CAPABILITY_ID,
-            1,
-            crate::control::ActionOrigin::Human,
-            missing,
-        )
-        .expect_err("this pane shows no native.cvd");
-    assert_eq!(
-        error.code.as_str(),
-        quantick_control::error::codes::CAPABILITY_UNAVAILABLE
-    );
-    assert!(app.active_tab().flow_pane.drawings.items().is_empty());
-    let shown = input("test.indicator");
-    let result = app
-        .control_action(
-            crate::control::TREND_LINE_CAPABILITY_ID,
-            1,
-            crate::control::ActionOrigin::Human,
-            shown,
-        )
-        .expect("the pane shows that indicator");
-    assert_eq!(result["band"]["indicator"]["kind"], "test.indicator");
-    let placed = &app.active_tab().flow_pane.drawings.items()[0];
-    assert!(on_cvd(Some(&placed.band)));
-    assert_eq!(placed.points[0].price, 3_020.0);
-}
-
 fn cvd_slot(app: &QuantickApp) -> crate::indicator_worker::SlotId {
     app.active_tab().flow_pane.indicators.all()[0].slot
 }
@@ -229,6 +183,62 @@ fn cvd_view(app: &mut QuantickApp) -> &mut quantick_chart::indicator_views::Indi
         .indicators
         .view_mut(slot)
         .expect("the CVD view")
+}
+
+/// Wiring only: the app pane reports which indicator it shows and whether it
+/// is collapsed; the refusal rules are tested in `quantick-control-handlers`.
+#[test]
+fn a_call_takes_the_shown_cvd_band_and_refuses_an_absent_or_collapsed_one() {
+    for (kind, collapsed, refusal) in [
+        (
+            "native.cvd",
+            false,
+            Some(quantick_drawings::gesture::ABSENT_BAND_REFUSAL),
+        ),
+        (
+            "test.indicator",
+            true,
+            Some(crate::bands::COLLAPSED_BAND_REFUSAL),
+        ),
+        ("test.indicator", false, None),
+    ] {
+        let Pane {
+            ctx,
+            mut app,
+            _commands,
+        } = cvd_pane();
+        if collapsed {
+            cvd_view(&mut app).sizing = crate::indicators::PaneSizing::Collapsed;
+            run_frame(&mut app, &ctx);
+        }
+        let mut first = anchor_at_slot(&app, 10);
+        let mut last = anchor_at_slot(&app, 40);
+        first["bar_position"] = serde_json::json!("10.5");
+        last["bar_position"] = serde_json::json!("40.5");
+        first["price"] = serde_json::json!("3020");
+        last["price"] = serde_json::json!("3080");
+        let result = app.control_action(
+            crate::control::TREND_LINE_CAPABILITY_ID,
+            1,
+            crate::control::ActionOrigin::Human,
+            serde_json::json!({
+                "anchors": [first, last],
+                "band": {"indicator": {"kind": kind, "ordinal": 0}},
+            }),
+        );
+        let placed = app.active_tab().flow_pane.drawings.items();
+        match refusal {
+            Some(refusal) => {
+                let error = result.expect_err(kind);
+                assert!(error.message.contains(refusal), "{kind}: {}", error.message);
+                assert!(placed.is_empty(), "{kind}");
+            }
+            None => {
+                result.expect("the pane shows that indicator");
+                assert!(on_cvd(Some(&placed[0].band)), "lands on the CVD pane");
+            }
+        }
+    }
 }
 
 #[test]
@@ -350,40 +360,6 @@ fn measuring_the_cvd_pane_shows_no_pan_cursor() {
         "{:?}",
         moving.platform_output.cursor_icon
     );
-}
-
-#[test]
-fn a_call_on_a_collapsed_cvd_pane_is_refused_as_the_hand_is() {
-    let Pane {
-        ctx,
-        mut app,
-        _commands,
-    } = cvd_pane();
-    cvd_view(&mut app).sizing = crate::indicators::PaneSizing::Collapsed;
-    run_frame(&mut app, &ctx);
-    let mut first = anchor_at_slot(&app, 10);
-    let mut last = anchor_at_slot(&app, 40);
-    first["bar_position"] = serde_json::json!("10.5");
-    last["bar_position"] = serde_json::json!("40.5");
-    first["price"] = serde_json::json!("3020");
-    last["price"] = serde_json::json!("3080");
-    let error = app
-        .control_action(
-            crate::control::TREND_LINE_CAPABILITY_ID,
-            1,
-            crate::control::ActionOrigin::Human,
-            serde_json::json!({
-                "anchors": [first, last],
-                "band": {"indicator": {"kind": "test.indicator", "ordinal": 0}},
-            }),
-        )
-        .expect_err("a collapsed strip takes no anchor");
-    assert_eq!(
-        error.code.as_str(),
-        quantick_control::error::codes::CAPABILITY_UNAVAILABLE
-    );
-    assert!(error.message.contains(crate::bands::COLLAPSED_BAND_REFUSAL));
-    assert!(app.active_tab().flow_pane.drawings.items().is_empty());
 }
 
 /// The harness hook's value, staged the way a launch stages it.

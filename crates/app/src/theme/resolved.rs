@@ -25,9 +25,6 @@ pub struct Palette {
     colors: quantick_appearance::RenderPalette<egui::Color32>,
     pub footprint_text: quantick_chart::footprint_lod::typography::FootprintText,
     pub loading_logo: [egui::Color32; 256],
-    pub heat_buy: [egui::Color32; 6],
-    pub heat_sell: [egui::Color32; 6],
-    pub heat_ink: [egui::Color32; 6],
 }
 
 impl std::ops::Deref for Palette {
@@ -48,15 +45,7 @@ impl Palette {
             colors: quantick_appearance::RenderPalette::from_fn(|token| {
                 rendered(resolved.color(token))
             }),
-            heat_buy: resolved.footprint_heat.buy.map(rendered),
-            heat_sell: resolved.footprint_heat.sell.map(rendered),
-            heat_ink: resolved.footprint_heat.ink.map(rendered),
         }
-    }
-    pub fn footprint_font(&self, row_height: f32, width: f32) -> egui::FontId {
-        let mut font = self.font(FontRole::Footprint);
-        font.size = self.footprint_text.fitted_size(row_height, width);
-        font
     }
     pub fn label_space(&self, size: f32) -> f32 {
         self.resolved.typography.reserve(FontRole::ChartLabel, size)

@@ -26,8 +26,4 @@ pub(super) const FLOW_OPENING_LABEL_FONT_PX: f32 = 11.0;
 /// Drop-shadow offset behind the first-contour quantity label, in pixels.
 pub(super) const FLOW_OPENING_LABEL_SHADOW_OFFSET: egui::Vec2 = egui::vec2(1.0, 1.0);
 
-/// Text size of the held-tape and retained-edge labels, in points.
-pub(super) const PAST_TAPE_LABEL_FONT_PX: f32 = 11.0;
-/// Where the held-tape label starts inside the lane, in pixels.
-pub(super) const PAST_TAPE_LABEL_INSET: egui::Vec2 = egui::vec2(6.0, 4.0);
 pub(crate) use quantick_orderflow::config::painting::*;

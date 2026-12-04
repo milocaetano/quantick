@@ -1,0 +1,173 @@
+//! The live lane's marks: the divider, the live-time line, the price path
+//! and the held tape's edge.
+
+use quantick_appearance::scene::ScenePrim;
+use quantick_orderflow::config::theme::OrderflowRenderStyle;
+use quantick_orderflow::projection::BboPath;
+use quantick_orderflow::{
+    DisplayGrouping, EffectiveGrouping, HeatmapProjection, LiveLaneStyle, RestingSide,
+};
+use rust_decimal::Decimal;
+use std::sync::Arc;
+
+use super::bbo_lines::bbo_lines;
+use super::heatmap::FlowFrame;
+use super::lane::{live_lane_marks, tape_path};
+use crate::flow_geometry::{FlowRect, ProjectedLayout};
+use crate::viewport::Viewport;
+
+fn chart(width: f32, height: f32) -> FlowRect {
+    FlowRect::from_corners((0.0, 0.0), (width, height))
+}
+
+fn projection() -> HeatmapProjection {
+    HeatmapProjection::empty(
+        true,
+        EffectiveGrouping::resolve(DisplayGrouping::Native, Decimal::ONE, Decimal::from(100)),
+    )
+}
+
+fn segments(prims: &[ScenePrim]) -> usize {
+    prims
+        .iter()
+        .filter(|prim| matches!(prim, ScenePrim::Segment(..)))
+        .count()
+}
+
+/// Layout owns the boundary; only the time marker needs a live edge.
+#[test]
+fn the_lane_marks_need_a_lane_and_permission_but_keep_the_offline_boundary() {
+    let viewport = Viewport::new();
+    let area = chart(1000.0, 100.0);
+    let style = OrderflowRenderStyle::default();
+    let mut live = projection();
+    live.live_now_x = Some(0.95);
+    let marks = |projection: &HeatmapProjection, lane: f32, style: &OrderflowRenderStyle| {
+        let layout = ProjectedLayout::new(area, &viewport, 4, 0, 4, lane);
+        let frame = FlowFrame {
+            projection,
+            layout,
+            style,
+            current_book_live: true,
+        };
+        live_lane_marks(frame).map_or(0, |scene| segments(&scene.prims))
+    };
+    let drawn = marks(&live, 5.0, &style);
+    assert!(
+        drawn >= 2,
+        "both the boundary and the live-time line draw: {drawn}"
+    );
+
+    // No live edge: keep the requested boundary without inventing market time.
+    let mut settled = live.clone();
+    settled.live_now_x = None;
+    assert_eq!(
+        marks(&settled, 5.0, &style),
+        1,
+        "the offline boundary stays"
+    );
+    assert_eq!(marks(&live, 0.0, &style), 0, "no lane, nothing to divide");
+    let hidden = OrderflowRenderStyle {
+        live_lane: LiveLaneStyle {
+            show_marks: false,
+            ..LiveLaneStyle::default()
+        },
+        ..OrderflowRenderStyle::default()
+    };
+    assert_eq!(marks(&live, 5.0, &hidden), 0, "switched off by the user");
+}
+
+#[test]
+fn the_price_path_joins_centres_left_to_right() {
+    let path = tape_path([[30.0, 1.0], [10.0, 5.0], [20.0, 2.0]].into_iter());
+    let joined: Vec<_> = path
+        .iter()
+        .map(|prim| match prim {
+            ScenePrim::Segment(points, _) => *points,
+            other => panic!("a path is segments: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        joined,
+        [[[10.0, 5.0], [20.0, 2.0]], [[20.0, 2.0], [30.0, 1.0]]]
+    );
+    assert!(tape_path([[1.0, 1.0]].into_iter()).is_empty());
+}
+
+fn bbo_frame() -> HeatmapProjection {
+    let mut projection = projection();
+    projection.bbo_lines = Arc::new(vec![
+        BboPath {
+            side: RestingSide::Bid,
+            carried: false,
+            points: vec![[0.2, 0.6], [0.5, 0.6], [0.5, 0.55], [0.8, 0.55]],
+        },
+        BboPath {
+            side: RestingSide::Ask,
+            carried: true,
+            points: vec![[0.8, 0.45], [0.9, 0.45]],
+        },
+    ]);
+    projection
+}
+
+#[test]
+fn the_tape_draws_bold_bbo_lines_only_while_their_switch_is_on() {
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(chart(600.0, 400.0), &viewport, 3, 0, 4, 600.0);
+    let projection = bbo_frame();
+    let style = OrderflowRenderStyle::default();
+    let frame = FlowFrame {
+        projection: &projection,
+        layout,
+        style: &style,
+        current_book_live: true,
+    };
+    let scene = bbo_lines(frame, true).expect("shown");
+    let widths: Vec<f32> = scene
+        .prims
+        .iter()
+        .map(|prim| match prim {
+            ScenePrim::Line(_, stroke) => stroke.width,
+            other => panic!("a line: {other:?}"),
+        })
+        .collect();
+    assert_eq!(widths.len(), 4, "a halo under each line: {widths:?}");
+    assert!(widths.contains(&quantick_orderflow::config::painting::BBO_LINE_WIDTH_PX));
+    assert!(bbo_lines(frame, false).is_none(), "off, nothing is drawn");
+}
+
+#[test]
+fn a_line_from_the_tape_opening_stays_on_the_tape_with_the_candles_panned() {
+    let mut viewport = Viewport::new();
+    viewport.pan_pixels(400.0, 100);
+    let layout = ProjectedLayout::new(chart(600.0, 400.0), &viewport, 100, 96, 4, 200.0);
+    let lane = layout.lane_left_x().expect("a tape beside the candles");
+    let mut projection = projection();
+    projection.bbo_lines = Arc::new(vec![BboPath {
+        side: RestingSide::Bid,
+        carried: false,
+        points: vec![[3.0 / 4.0, 0.5], [0.9, 0.5]],
+    }]);
+    let style = OrderflowRenderStyle::default();
+    let frame = FlowFrame {
+        projection: &projection,
+        layout,
+        style: &style,
+        current_book_live: true,
+    };
+    let scene = bbo_lines(frame, true).expect("shown");
+    let xs: Vec<f32> = scene
+        .prims
+        .iter()
+        .filter_map(|prim| match prim {
+            ScenePrim::Line(points, _) => Some(points.iter().map(|point| point[0])),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert!(
+        (xs[0] - lane).abs() < 0.5 && xs.iter().all(|x| (lane - 0.5..=600.0).contains(x)),
+        "the opening maps to the divider through the tape, not the candles: {xs:?} vs {lane}"
+    );
+}
