@@ -1,0 +1,6 @@
+## default plain
+Text { at: Px { x: 140.000, y: 86.000 }, anchor: Align2([Min, Max]), text: "Note", font: FontSpec { size_px: 12.000, family: Proportional }, color: PremultipliedRgba([150, 160, 175, 255]), on_plate: false }
+## default selected
+Text { at: Px { x: 140.000, y: 86.000 }, anchor: Align2([Min, Max]), text: "Note", font: FontSpec { size_px: 12.000, family: Proportional }, color: PremultipliedRgba([150, 160, 175, 255]), on_plate: false }
+Circle { center: Px { x: 140.000, y: 90.000 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 140.000, y: 90.000 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }

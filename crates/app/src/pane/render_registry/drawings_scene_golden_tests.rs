@@ -1,37 +1,23 @@
-//! The pixel contract of the drawing tools, frozen before they left `app`.
+//! The renderer contract of the drawing scenes: through [`super::paint_scene`],
+//! the window's one drawings renderer, each [`MarkShape`] variant becomes
+//! exactly the egui shapes `drawings_scene_golden.txt` beside this file
+//! records, text set in the window's real fonts.
 //!
-//! For every registered tool, painted plain and selected, plus a profile and
-//! an anchored VWAP with real cached rows, this records the exact egui shape
-//! list a chart band receives: the tool's [`MarkScene`] through
-//! [`super::paint_scene`], the window's one drawings renderer. The list lives in
-//! `drawings_scene_golden.txt` beside this file and was written from the
-//! tools as they painted *before* the move to `quantick_drawings`; the test
-//! is what proves the move changed no pixel. Never edit the golden to make it
-//! pass: a difference is a painting change, and it is the code that answers
-//! for it.
+//! How each tool looks is not recorded here: the drawings crate freezes every
+//! tool's scene (`crates/drawings/tests/scene_golden/`), so a look change
+//! re-records only there. A difference here is a renderer change.
 //!
-//! Setting `QUANTICK_BLESS_DRAWINGS_GOLDEN` rewrites the file; it exists for
-//! the one recording, not for repairs.
-//!
-//! SHA-256 of the recorded file:
-//! `5c78ddbf2581138685949efedf89213aa9c228c0b1d241b12fffba24beec79c2`.
+//! Setting `QUANTICK_BLESS_DRAWINGS_GOLDEN` rewrites the file.
 
 use std::fmt::Write as _;
 
 use eframe::egui;
-use quantick_drawings::anchored::{
-    AnchoredAverage, AverageInputs, AverageRequest, ProfileInputs, ProfileRequest, RangeProfile,
-};
-use quantick_engine::{BarSpec, Side, Trade, bar_registry::BarConfiguration};
-use rust_decimal::Decimal;
+use quantick_appearance::PremultipliedRgba;
+use quantick_drawings::text::{TextAppearance, TextFormat};
+use quantick_drawings::{Align, Align2, FontSpec, MarkShape, Px, Stroke, TextMetrics};
 
 use super::{TextFonts, paint_scene};
-use crate::chart::PriceScale;
-use crate::drawings::{
-    ChartPoint, DRAWING_TOOLS, DrawContext, DrawingPayload, DrawingStyle, DrawingTool, FrvpPayload,
-    MarkScene, ValueUnit, px, px_rect,
-};
-use quantick_drawings::{AvwapPayload, Px};
+use crate::drawings::{MarkScene, px_rect};
 
 const GOLDEN_FILE: &str = "src/pane/render_registry/drawings_scene_golden.txt";
 
@@ -40,211 +26,105 @@ const CHART: egui::Rect = egui::Rect {
     max: egui::pos2(500.0, 300.0),
 };
 
-/// Anchors a fixture takes from, in order; a tool takes as many as it needs.
-const ANCHORS: [egui::Pos2; 3] = [
-    egui::pos2(140.0, 90.0),
-    egui::pos2(340.0, 210.0),
-    egui::pos2(260.0, 250.0),
+/// The golden's heading for each variant, indexed by [`variant`].
+const VARIANTS: [&str; 7] = [
+    "NoteText",
+    "Line",
+    "Path",
+    "DashedLine",
+    "Rect",
+    "Circle",
+    "Text",
 ];
 
-/// The path a freehand tool is given: a stroke, not a declared count.
-const PATH: [egui::Pos2; 5] = [
-    egui::pos2(100.0, 100.0),
-    egui::pos2(130.0, 120.0),
-    egui::pos2(170.0, 110.0),
-    egui::pos2(200.0, 150.0),
-    egui::pos2(240.0, 140.0),
-];
-
-struct Fixture {
-    label: String,
-    tool: DrawingTool,
-    points: Vec<egui::Pos2>,
-    payload: Box<dyn DrawingPayload>,
-    scale: PriceScale,
-}
-
-fn tool(id: &str) -> DrawingTool {
-    DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == id)
-        .expect("registered fixture tool")
-}
-
-fn trade(id: u64, ms: i64, price: i64, quantity: i64) -> Trade {
-    Trade {
-        agg_id: id,
-        timestamp_ms: ms,
-        price: Decimal::from(price),
-        quantity: Decimal::from(quantity),
-        side: Side::Buy,
+/// The variant a fixture stands for. The match has no wildcard: a new
+/// [`MarkShape`] variant fails to compile here until it has a heading and a
+/// fixture.
+fn variant(shape: &MarkShape) -> usize {
+    match shape {
+        MarkShape::NoteText { .. } => 0,
+        MarkShape::Line { .. } => 1,
+        MarkShape::Path { .. } => 2,
+        MarkShape::DashedLine { .. } => 3,
+        MarkShape::Rect { .. } => 4,
+        MarkShape::Circle { .. } => 5,
+        MarkShape::Text { .. } => 6,
     }
 }
 
-/// A profile at a real B3 price, grouped by 10, four rows deep.
-fn profile_payload() -> FrvpPayload {
-    let group = Decimal::from(10);
-    let mut builder = BarConfiguration::from(BarSpec::Tick(1)).build();
-    let mut footprint = quantick_engine::FootprintBuilder::new(group, 4096);
-    let mut closed = Vec::new();
-    for (index, &(price, quantity)) in [(95_010, 10), (95_020, 8), (95_000, 7), (94_990, 2)]
-        .iter()
-        .enumerate()
-    {
-        let trade = trade(index as u64 + 1, 0, price, quantity);
-        builder.push_into(&trade, &mut closed);
-        footprint.push(&trade);
-    }
-    let bars = vec![closed.pop().expect("the fixture closes a bar"); 20];
-    let ladder = footprint.close().expect("the fixture traded");
-    let mut cache = None;
-    RangeProfile::refresh(
-        &mut cache,
-        ProfileRequest {
-            min_bar: 0.0,
-            max_bar: f32::MAX,
-            extend_right: true,
-            approximate_history: false,
-            value_area_pct: 70,
+/// One shape per [`MarkShape`] variant, in [`VARIANTS`] order.
+fn fixtures() -> Vec<MarkShape> {
+    let ink = PremultipliedRgba::from_rgb(71, 92, 123);
+    let fill = PremultipliedRgba::from_premultiplied([20, 30, 40, 80]);
+    let stroke = Stroke::new(2.0, ink);
+    vec![
+        MarkShape::NoteText {
+            at: Px::new(40.0, 40.0),
+            text: "Absorption at the low\nheld twice".into(),
+            format: TextFormat {
+                font: FontSpec::proportional(14.0),
+                appearance: TextAppearance {
+                    wrap_width_px: Some(120.0),
+                    ..TextAppearance::default()
+                },
+            },
+            color: ink,
         },
-        &ProfileInputs {
-            closed: &bars,
-            ladders: &[ladder],
-            prefix: &[],
-            partial_ladder: None,
-            group,
-            series_revision: 0,
-            partial_version: 0,
-            blocked: false,
-            side_inferred: false,
-            partial_bucket_slot: None,
-            budget: 1500,
+        MarkShape::Line {
+            from: Px::new(140.0, 90.0),
+            to: Px::new(340.0, 210.0),
+            stroke,
         },
-    );
-    FrvpPayload {
-        cache,
-        ..FrvpPayload::default()
-    }
+        MarkShape::Path {
+            points: vec![
+                Px::new(140.0, 90.0),
+                Px::new(340.0, 210.0),
+                Px::new(260.0, 250.0),
+            ],
+            closed: true,
+            fill,
+            stroke,
+        },
+        MarkShape::DashedLine {
+            points: vec![
+                Px::new(100.0, 100.0),
+                Px::new(170.0, 110.0),
+                Px::new(240.0, 140.0),
+            ],
+            stroke,
+            dash_px: 6.0,
+            gap_px: 4.0,
+        },
+        MarkShape::Rect {
+            rect: px_rect(egui::Rect::from_min_max(
+                egui::pos2(140.0, 90.0),
+                egui::pos2(340.0, 210.0),
+            ))
+            .into(),
+            rounding_px: 3.0,
+            fill,
+            stroke,
+        },
+        MarkShape::Circle {
+            center: Px::new(260.0, 150.0),
+            radius_px: 40.0,
+            fill,
+            stroke,
+        },
+        MarkShape::Text {
+            at: Px::new(340.0, 210.0),
+            anchor: Align2([Align::Center, Align::Max]),
+            text: "Target 110.50".into(),
+            font: FontSpec::monospace(11.0),
+            color: ink,
+            on_plate: false,
+        },
+    ]
 }
 
-/// An anchored VWAP over a twelve-print tape cut as tick(3) bars, anchored
-/// on bar 1.
-fn vwap_payload() -> AvwapPayload {
-    let mut builder = BarConfiguration::from(BarSpec::Tick(3)).build();
-    let mut bars = Vec::new();
-    let prints = [
-        (100, 1),
-        (100, 1),
-        (100, 1),
-        (112, 2),
-        (80, 2),
-        (96, 4),
-        (144, 2),
-        (112, 2),
-        (128, 4),
-        (96, 4),
-        (64, 4),
-        (80, 8),
-    ];
-    for (index, &(price, quantity)) in prints.iter().enumerate() {
-        let trade = trade(index as u64 + 1, 1_000 * index as i64, price, quantity);
-        builder.push_into(&trade, &mut bars);
-    }
-    let mut payload = AvwapPayload::default();
-    AnchoredAverage::refresh(
-        &mut payload.cache,
-        AverageRequest {
-            anchor_bar: 1.0,
-            source: payload.source,
-            bands: payload.bands,
-        },
-        &AverageInputs {
-            closed: &bars,
-            partial: None,
-            prefix: &[],
-            timeline_revision: 0,
-        },
-    );
-    payload
-}
-
-fn fixtures() -> Vec<Fixture> {
-    let plain = PriceScale::from_range(0.0, 300.0, 0.0, 300.0);
-    let mut fixtures: Vec<Fixture> = DRAWING_TOOLS
-        .into_iter()
-        .map(|drawing_tool| {
-            let points = if drawing_tool.freehand() {
-                PATH.to_vec()
-            } else {
-                ANCHORS[..drawing_tool.required_points()].to_vec()
-            };
-            let mut payload = drawing_tool.default_payload();
-            // Keep the frozen renderer fixture at its recorded size; owner tests cover defaults.
-            if matches!(drawing_tool.id(), "arrow-mark-up" | "arrow-mark-down") {
-                assert!(payload.import_preset(&toml::toml! { size_px = 28.0 }.into()));
-            }
-            // The golden pins how a projecting extension paints; a fresh one
-            // now opens finite, so the fixture asks for the projection.
-            if let Some(fib) = payload
-                .as_any_mut()
-                .downcast_mut::<quantick_drawings::FibPayload>()
-                && drawing_tool.id() == "fib-extension"
-            {
-                fib.extend = quantick_drawings::FibExtend::Forward;
-            }
-            Fixture {
-                label: drawing_tool.id().to_owned(),
-                tool: drawing_tool,
-                points,
-                payload,
-                scale: plain,
-            }
-        })
-        .collect();
-    fixtures.push(Fixture {
-        label: "fixed-range-profile with rows".to_owned(),
-        tool: tool("fixed-range-profile"),
-        points: vec![egui::pos2(100.0, 150.0), egui::pos2(400.0, 150.0)],
-        payload: Box::new(profile_payload()),
-        scale: PriceScale::from_range(94_950.0, 95_070.0, 0.0, 300.0),
-    });
-    fixtures.push(Fixture {
-        label: "anchored-vwap with rows".to_owned(),
-        tool: tool("anchored-vwap"),
-        points: vec![egui::pos2(120.0, 150.0)],
-        payload: Box::new(vwap_payload()),
-        scale: PriceScale::from_range(40.0, 160.0, 0.0, 300.0),
-    });
-    fixtures
-}
-
-/// Paint one fixture the way a chart band does: the under-candles body, then
-/// the object itself, through a painter clipped to the band.
-fn paint(fixture: &Fixture, selected: bool) -> Vec<egui::epaint::ClippedShape> {
-    let anchors: Vec<ChartPoint> = fixture
-        .points
-        .iter()
-        .enumerate()
-        .map(|(index, point)| {
-            ChartPoint::at(index as f32 * 2.0 + 1.0, fixture.scale.price_at(point.y))
-        })
-        .collect();
-    let style = DrawingStyle::default();
-    let ctxt = DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-        payload: fixture.payload.as_ref(),
-        anchors: &anchors,
-        scale: &fixture.scale,
-        px_per_bar: 20.0,
-        unit: ValueUnit::Price,
-        primary_band: true,
-        style,
-        selected,
-        halo: false,
-        content_editing: false,
-        text: &quantick_drawings::UNMEASURED,
-    };
-    let points: Vec<Px> = fixture.points.iter().copied().map(px).collect();
+/// Paint `scene` the way a chart band does: through a painter clipped to
+/// the band.
+fn paint(scene: &MarkScene) -> Vec<egui::epaint::ClippedShape> {
     let ctx = egui::Context::default();
     let input = egui::RawInput {
         screen_rect: Some(CHART),
@@ -257,22 +137,15 @@ fn paint(fixture: &Fixture, selected: bool) -> Vec<egui::epaint::ClippedShape> {
                 egui::Id::new("drawings-scene-golden"),
             ))
             .with_clip_rect(CHART);
-        let fonts = TextFonts(ctx);
-        let ctxt = DrawContext {
-            appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-            text: &fonts,
-            ..ctxt
-        };
-        let mut scene = MarkScene::default();
-        fixture
-            .tool
-            .paint_under(&mut scene, px_rect(CHART), style, &points, &ctxt);
-        fixture
-            .tool
-            .paint(&mut scene, px_rect(CHART), style, &points, &ctxt, selected);
-        paint_scene(&painter, &scene);
+        paint_scene(&painter, scene);
     })
     .shapes
+}
+
+fn single(shape: MarkShape) -> MarkScene {
+    let mut scene = MarkScene::default();
+    scene.add(shape);
+    scene
 }
 
 fn describe(out: &mut String, depth: usize, shape: &egui::Shape) {
@@ -307,27 +180,26 @@ fn describe(out: &mut String, depth: usize, shape: &egui::Shape) {
 
 fn record() -> String {
     let mut out = String::new();
-    for fixture in fixtures() {
-        for selected in [false, true] {
-            let _ = writeln!(
-                out,
-                "## {} {}",
-                fixture.label,
-                if selected { "selected" } else { "plain" }
-            );
-            for clipped in paint(&fixture, selected) {
-                let _ = writeln!(out, "clip={:?}", clipped.clip_rect);
-                describe(&mut out, 1, &clipped.shape);
-            }
+    for shape in fixtures() {
+        let _ = writeln!(out, "## {}", VARIANTS[variant(&shape)]);
+        for clipped in paint(&single(shape)) {
+            let _ = writeln!(out, "clip={:?}", clipped.clip_rect);
+            describe(&mut out, 1, &clipped.shape);
         }
     }
     out
 }
 
-/// C6: every tool fixture, through the renderer, paints exactly the shapes
-/// it painted before the move.
+/// Every [`MarkShape`] variant has a fixture, and each paints exactly the
+/// egui shapes the golden records.
 #[test]
 fn drawings_scene_golden() {
+    let covered: Vec<usize> = fixtures().iter().map(variant).collect();
+    assert_eq!(
+        covered,
+        (0..VARIANTS.len()).collect::<Vec<_>>(),
+        "one fixture per variant, in heading order"
+    );
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(GOLDEN_FILE);
     let recorded = record();
     if std::env::var_os("QUANTICK_BLESS_DRAWINGS_GOLDEN").is_some() {
@@ -347,6 +219,55 @@ fn drawings_scene_golden() {
             first + 1,
             golden.lines().nth(first),
             recorded.lines().nth(first),
+        );
+    }
+}
+
+/// What [`TextFonts`] measures for a text fixture; `None` for geometry.
+fn measure(fonts: &TextFonts<'_>, shape: &MarkShape) -> Option<Px> {
+    match shape {
+        MarkShape::NoteText { text, format, .. } => Some(fonts.note_size(text, *format)),
+        MarkShape::Text { text, font, .. } => Some(fonts.size(text, *font)),
+        MarkShape::Line { .. }
+        | MarkShape::Path { .. }
+        | MarkShape::DashedLine { .. }
+        | MarkShape::Rect { .. }
+        | MarkShape::Circle { .. } => None,
+    }
+}
+
+/// A tool sizes its labels with [`TextFonts`]; the renderer must set them at
+/// that size, or plates and tags drift off their words.
+#[test]
+fn drawings_scene_golden_text_fonts_measure_what_is_painted() {
+    for shape in fixtures() {
+        let mut measured = None;
+        let output = egui::Context::default().run(egui::RawInput::default(), |ctx| {
+            measured = measure(&TextFonts(ctx), &shape);
+            paint_scene(
+                &ctx.layer_painter(egui::LayerId::new(
+                    egui::Order::Foreground,
+                    egui::Id::new("measure"),
+                )),
+                &single(shape.clone()),
+            );
+        });
+        let Some(measured) = measured else {
+            continue;
+        };
+        let painted = output
+            .shapes
+            .into_iter()
+            .find_map(|clipped| match clipped.shape {
+                egui::Shape::Text(text) => Some(text.galley.size()),
+                _ => None,
+            })
+            .expect("text fixtures paint text");
+        assert_eq!(
+            (measured.x, measured.y),
+            (painted.x, painted.y),
+            "{}",
+            VARIANTS[variant(&shape)]
         );
     }
 }
