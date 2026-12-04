@@ -8,7 +8,6 @@ use crate::style::{
     ResolvedCandlePaint, WickColorMode,
 };
 
-use super::color32;
 use crate::theme::Palette;
 use quantick_chart::candle_pixels::{CandleYs, lone_candle};
 
@@ -397,6 +396,10 @@ pub fn draw_preview(ui: &mut egui::Ui, style: &ChartStyle, palette: &Palette, pi
     );
 }
 
+fn color32([r, g, b, a]: [u8; 4]) -> egui::Color32 {
+    egui::Color32::from_rgba_unmultiplied(r, g, b, a)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn draw_preview_candle(
     painter: &egui::Painter,
@@ -412,7 +415,10 @@ pub fn draw_preview_candle(
         let ys = CandleYs::new(high, body_top, body_bottom, low);
         let ppp = painter.ctx().pixels_per_point();
         let pixels = lone_candle(x, ys, PREVIEW_BODY_PT, ppp, &paint);
-        return super::paint_pixels(painter, &pixels, &paint);
+        let mut prims = Vec::new();
+        quantick_chart::candle_scene::pixel_prims(&mut prims, &pixels, &paint, ppp);
+        let palette = crate::theme::get(painter.ctx());
+        return crate::scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);
     }
     if let Some(wick) = paint.wick {
         let stroke = egui::Stroke::new(paint.wick_width, color32(wick));

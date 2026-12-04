@@ -212,6 +212,12 @@ pub fn retired_capability(id: &str) -> Option<quantick_control::error::ControlEr
 pub const HOME_MODULE_ID: &str = "home";
 pub const SETTINGS_MODULE_ID: &str = "settings";
 pub const DESK_MODULE_ID: &str = "desk";
+/// The panels dock.
+pub const DOCK_MODULE_ID: &str = "dock";
+/// The drawing toolbox.
+pub const TOOLRAIL_MODULE_ID: &str = "toolrail";
+/// The replay browser and leaving a replay.
+pub const REPLAY_MODULE_ID: &str = "replay";
 /// Calls on one open tab.
 pub const TAB_MODULE_ID: &str = "tab";
 /// Opening a market, and the palette that finds one.
@@ -750,6 +756,22 @@ pub fn modules() -> Vec<ModuleDescriptor> {
             title: "Desk".to_owned(),
             description: "The open tabs, panels and window kept as what quantick opens on."
                 .to_owned(),
+        },
+        ModuleDescriptor {
+            id: module(DOCK_MODULE_ID),
+            title: "Dock".to_owned(),
+            description: "The panels dock: shown or hidden, and which panel is open.".to_owned(),
+        },
+        ModuleDescriptor {
+            id: module(TOOLRAIL_MODULE_ID),
+            title: "Toolbox".to_owned(),
+            description: "The drawing toolbox: shown or hidden, and the edge it sits on."
+                .to_owned(),
+        },
+        ModuleDescriptor {
+            id: module(REPLAY_MODULE_ID),
+            title: "Replay".to_owned(),
+            description: "The replay browser, its format help, and leaving a replay.".to_owned(),
         },
         ModuleDescriptor {
             id: module(TAB_MODULE_ID),

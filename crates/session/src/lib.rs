@@ -44,6 +44,7 @@ pub mod strategy_reading;
 pub mod switch_prompt;
 pub mod tab_chip;
 pub mod tab_quote;
+pub mod trade_scene;
 mod venue;
 mod view;
 pub mod workspace_menu;
@@ -984,3 +985,5 @@ mod series_tests;
 mod session_tests;
 #[cfg(test)]
 mod strategies_tests;
+#[cfg(test)]
+mod trade_scene_tests;
