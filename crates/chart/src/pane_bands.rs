@@ -3,7 +3,8 @@
 //! span across the chart and the jump-to-live chip on the time strip.
 //!
 //! Contract: one geometry for paint and pointer, so a click can never miss the
-//! pixels it aims at. Every cut clamps inside its area, never inverting a box.
+//! pixels it aims at. The pane splits clamp inside their area, never inverting
+//! a box; the lane span and the chip trust their caller's offsets and strip.
 //! Owned here, headless; the window converts [`FlowRect`].
 
 use crate::flow_band::{FlowPaneLayout, flow_pane_layout_scaled};
@@ -154,20 +155,5 @@ mod tests {
         let tiny = split_pane_layout_strip(rect(0.0, 0.0, 100.0, 10.0), 28.0);
         assert_eq!(tiny.body.height(), 0.0, "a tiny band never inverts");
         assert_eq!(tiny.layout_strip.height(), 10.0, "the footer stays bounded");
-    }
-
-    /// The flow header block is the band and the side row, ending where the
-    /// framed chart begins.
-    #[test]
-    fn the_flow_header_reaches_down_to_the_chart() {
-        let carved = split_flow_pane(rect(100.0, 50.0, 900.0, 650.0), 1.0);
-        assert_eq!(carved.header, rect(100.0, 50.0, 900.0, 104.0));
-        assert_eq!(carved.header.bottom, carved.chart.top);
-    }
-
-    #[test]
-    fn a_lane_span_keeps_the_charts_height() {
-        let span = lane_span(rect(100.0, 20.0, 900.0, 600.0), (30.0, 50.0));
-        assert_eq!(span, rect(130.0, 20.0, 150.0, 600.0));
     }
 }

@@ -410,6 +410,16 @@ mod flow_band_tests {
                 bottom: 647.0
             }
         );
+        assert_eq!(
+            layout.header,
+            FlowRect {
+                left: 100.0,
+                top: 50.0,
+                right: 900.0,
+                bottom: 104.0
+            },
+            "the band and the side row, down to the chart"
+        );
     }
 
     /// A pane shorter than its chrome keeps every box the right way up.
