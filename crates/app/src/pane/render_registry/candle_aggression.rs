@@ -1,7 +1,6 @@
 //! One quiet, opt-in weighted-price dot per candle, or per held group of
 //! candles when zoomed out, from the native trade ladders.
 use super::{Contribution, FootprintPass, Package};
-use crate::pane::constants::CANDLE_AGGRESSION_DOT_OPACITY;
 use crate::scene_painter::{egui_mesh, premultiplied};
 use eframe::egui;
 use quantick_appearance::scene::Mesh;
@@ -9,6 +8,7 @@ use quantick_chart::flow_scene::bubble::{SphereShading, add_shaded_sector};
 use quantick_layers::ChartLayer;
 use quantick_orderflow::config::painting::PIE_START_ANGLE;
 use quantick_orderflow::projection::{CandleDotView, PriceWindow, project_candle_dots};
+use quantick_ui_model::pane::CANDLE_AGGRESSION_DOT_OPACITY;
 use rust_decimal::prelude::ToPrimitive as _;
 
 pub(super) const PACKAGE: Package = Package {

@@ -1,6 +1,5 @@
 use super::super::draw_frame::DrawFrame;
 use super::{Contribution, Package};
-use crate::pane::constants::SIDEBAR_BODY_FRAC;
 use crate::{chart::candle_geometry, indicators::IndicatorViews, viewport::Viewport};
 use eframe::egui;
 use quantick_chart::candle_casing::{LaidCandle, bar_casing};
@@ -8,6 +7,7 @@ use quantick_chart::candle_pixels::{CandleRun, PixelBodies};
 use quantick_chart::candle_scene::{BarSlot, candle_prims};
 use quantick_chart::style::is_bullish;
 use quantick_stores::footprint_presentation::CandleStyles;
+use quantick_ui_model::pane::SIDEBAR_BODY_FRAC;
 use rust_decimal::prelude::ToPrimitive as _;
 pub(super) const PACKAGE: Package = Package {
     layers: &[],

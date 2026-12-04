@@ -9,9 +9,9 @@
 //! Every one is a plain value or a borrow the frame already holds: nothing
 //! here allocates, and nothing reads the pane past the fields it is handed.
 
-use crate::pane::constants::LIVE_LADDER_REFRESH_S;
 use eframe::egui;
 use quantick_engine::{Bar, BarFootprint};
+use quantick_ui_model::pane::LIVE_LADDER_REFRESH_S;
 
 use crate::orderflow_view::LiveLane;
 use crate::plot_area::PlotAreas;
@@ -19,8 +19,8 @@ use crate::price_view::PriceView;
 use crate::style::CandleStyle;
 
 use super::PaneChrome;
+use super::PaneFootprint;
 use super::draw_frame::DrawFrame;
-use super::footprint::PaneFootprint;
 
 /// What the frame's opening writes decided, for the stages after them.
 pub(super) struct FrameStart {

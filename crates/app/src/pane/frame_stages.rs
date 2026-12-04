@@ -10,7 +10,7 @@
 //! method could not, and a free function handed every input separately would
 //! take a dozen of them.
 
-use crate::pane::constants::FLOW_PENDING_REPAINT;
+use quantick_ui_model::pane::FLOW_PENDING_REPAINT;
 use std::sync::Arc;
 
 use crate::indicators::{COLLAPSED_CHEVRON, EXPANDED_CHEVRON};
@@ -30,8 +30,8 @@ use quantick_chart::footprint_scene::{LayerFrame, Sink};
 use quantick_stores::footprint_presentation::{CandleStyles, LadderSlots};
 
 use super::PaneChrome;
+use super::PaneFootprint;
 use super::draw_frame::DrawFrame;
-use super::footprint::PaneFootprint;
 use super::frame_layout::{CandleDress, FrameStart};
 use super::render_registry::{
     CandlePass, FlowPass, FootprintPass, IndicatorPanePass, LegendPass, OverlayPass,

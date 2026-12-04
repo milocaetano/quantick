@@ -11,6 +11,7 @@ pub mod late_effects;
 pub mod launch_scenario;
 pub mod layout_picker;
 pub mod manage_workspaces;
+pub mod pane;
 pub mod paper_report;
 #[cfg(test)]
 #[path = "../../stores/src/scratch.rs"]
