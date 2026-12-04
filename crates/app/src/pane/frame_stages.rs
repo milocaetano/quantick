@@ -78,7 +78,7 @@ pub(super) struct FlowFrame<'a> {
     projection: Option<Arc<VisibleOrderflow>>,
     regional: Option<(
         Arc<quantick_orderflow::projection::flow_tape::FlowTapeFrame>,
-        Arc<crate::orderflow_render::FlowDrawing>,
+        Arc<super::flow_drawing::FlowDrawing>,
     )>,
 }
 
@@ -251,7 +251,7 @@ impl<'a> FlowFrame<'a> {
             && let Some(frame) = owner.flow_execution_handle()
             && let Some(geometry) = self.execution_geometry()
         {
-            let drawing = crate::orderflow_render::cached_flow(
+            let drawing = super::flow_drawing::cached_flow(
                 self.painter,
                 self.history,
                 frame,
@@ -278,7 +278,7 @@ impl<'a> FlowFrame<'a> {
     /// Earned inner circumferences and labels finish the regional bubbles.
     pub(super) fn regional_perimeters(&self) {
         if let Some((frame, drawing)) = &self.regional {
-            crate::orderflow_render::draw_flow_perimeters(
+            super::flow_drawing::draw_flow_perimeters(
                 self.painter,
                 self.history,
                 frame,

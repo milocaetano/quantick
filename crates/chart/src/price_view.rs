@@ -8,6 +8,7 @@
 
 pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR};
 use crate::geometry::PriceScale;
+use quantick_chart_interaction::pane_axis::ScaleAction;
 use quantick_engine::Bar;
 use rust_decimal::prelude::ToPrimitive as _;
 
@@ -104,6 +105,24 @@ impl PriceView {
     /// chart over would make the panic gesture mean two things at once.
     pub fn reset(&mut self) {
         self.manual = None;
+    }
+
+    /// Execute one axis or pane-body scale gesture resolved by `pane_axis`.
+    pub fn apply_scale(&mut self, action: ScaleAction) {
+        match action {
+            ScaleAction::Reset => self.reset(),
+            ScaleAction::Zoom {
+                factor,
+                auto,
+                flip_span: Some(span),
+            } => self.drag_zoom_against(factor, auto, span),
+            ScaleAction::Zoom { factor, auto, .. } => self.zoom(factor, auto),
+            ScaleAction::Pan {
+                delta,
+                height,
+                auto,
+            } => self.pan_pixels(delta, height, auto),
+        }
     }
 
     /// Pan the price window by `delta` price units (shifts both bounds), taking
@@ -425,6 +444,42 @@ mod tests {
         assert!(!v.centre_on(105.0, (105.0, 105.0)), "no span to hold");
         assert!(!v.centre_on_close(None, AUTO), "no bar, no last price");
         assert!(v.is_auto(), "a refused centre leaves the frame alone");
+    }
+
+    /// Each resolved gesture reaches its view operation: a flip span routes a
+    /// zoom through the drag flip, its absence through the plain zoom.
+    #[test]
+    fn apply_scale_executes_each_action() {
+        let zoom = |flip_span| ScaleAction::Zoom {
+            factor: 2.0,
+            auto: AUTO,
+            flip_span,
+        };
+        let pan = ScaleAction::Pan {
+            delta: 60.0,
+            height: 600.0,
+            auto: AUTO,
+        };
+        let rows = [
+            ("reset", ScaleAction::Reset, AUTO, false, true),
+            ("plain zoom", zoom(None), (95.0, 115.0), false, false),
+            ("drag zoom past the flip", zoom(Some(0.1)), AUTO, true, true),
+            ("pan", pan, (101.0, 111.0), false, false),
+        ];
+        for (name, action, range, inverted, auto) in rows {
+            let mut v = PriceView::new();
+            if matches!(action, ScaleAction::Reset) {
+                v.pan(5.0, AUTO);
+            }
+            v.apply_scale(action);
+            let (lo, hi) = v.resolve(AUTO);
+            assert!(
+                (lo - range.0).abs() < 1e-9 && (hi - range.1).abs() < 1e-9,
+                "{name}: {lo}..{hi}"
+            );
+            assert_eq!(v.is_inverted(), inverted, "{name}");
+            assert_eq!(v.is_auto(), auto, "{name}");
+        }
     }
 
     #[test]

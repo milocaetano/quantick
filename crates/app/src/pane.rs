@@ -27,6 +27,7 @@ pub(crate) mod canvas_split;
 mod context_menu;
 mod draw_chart;
 mod draw_frame;
+mod flow_drawing;
 mod footprint;
 mod frame;
 mod frame_layout;
