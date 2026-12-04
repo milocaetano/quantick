@@ -122,13 +122,7 @@ pub(crate) fn run() -> eframe::Result {
     let startup = super::LaunchConfig::capture(|name| std::env::var_os(name));
     super::install(startup.paths.clone());
     #[cfg(feature = "scenario-harness")]
-    let scenario = crate::hooks::ScenarioInputs::capture(crate::hooks::SCENARIO_INPUTS, |name| {
-        std::env::var_os(name)
-    });
-    #[cfg(feature = "scenario-harness")]
-    crate::hooks::captured::install(crate::hooks::scenario_names(), |name| {
-        std::env::var_os(name)
-    });
+    let scenario = crate::hooks::capture_scenario(|name| std::env::var_os(name));
     #[cfg(feature = "drawing-harness")]
     let toolrail = crate::toolrail::ToolRailLaunch::capture(|name| std::env::var_os(name));
     #[cfg(feature = "control-harness")]

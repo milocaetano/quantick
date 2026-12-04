@@ -1552,7 +1552,11 @@ fn autosave_off_means_the_popup_position_is_not_written_either() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(200);
     with_a_saved_workspace(&mut app, &ctx, "popup-no-autosave");
-    app.runtime.workspace.session_mut().set_save_on_exit(false);
+    app.runtime
+        .workspace
+        .files
+        .session_mut()
+        .set_save_on_exit(false);
     draw_horizontal_line(&mut app, &ctx, 300.0);
 
     let parked = park_the_popup(&mut app, &ctx, egui::vec2(150.0, 90.0));
@@ -1563,14 +1567,14 @@ fn autosave_off_means_the_popup_position_is_not_written_either() {
         "the window still went where it was dragged"
     );
     assert_eq!(
-        ui_state::load(app.runtime.workspace.ui_state_path())
+        ui_state::load(app.runtime.workspace.files.ui_state_path())
             .chrome
             .expect("the chrome is still there")
             .inspector_position,
         None,
         "but autosave off leaves the saved workspace untouched"
     );
-    let _ = std::fs::remove_file(app.runtime.workspace.ui_state_path());
+    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
 }
 
 /// One window, every tool: a position remembered from a *previous session*
@@ -1582,6 +1586,7 @@ fn a_remembered_position_greets_the_next_drawing_too() {
     let (mut app, _commands) = app_with_history(200);
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("popup-next-drawing"));
     run_frame(&mut app, &ctx);
     draw_horizontal_line(&mut app, &ctx, 250.0);
@@ -1618,6 +1623,7 @@ fn a_remembered_position_outranks_the_narrow_chart_auto_pin() {
     let (mut app, _commands) = app_with_history(200);
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("popup-auto-pin"));
     // A chart under INSPECTOR_AUTO_PIN_CHART_WIDTH_PX, which is what a
     // split canvas gives the pane a drawing lives on.
@@ -1657,6 +1663,7 @@ fn a_workspace_with_no_remembered_position_leaves_the_auto_pin_alone() {
     let (mut app, _commands) = app_with_history(200);
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("popup-auto-pin-default"));
     // A previous cockpit that *did* park the popup, so this proves the
     // silence is adopted rather than merely never contradicted.
@@ -1699,6 +1706,7 @@ fn a_position_that_no_longer_fits_is_repaired_for_drawing_and_kept_in_the_file()
     let (mut app, _commands) = app_with_history(200);
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("popup-clamp"));
     // The auto-pin owns a chart this narrow until the trader touches the
     // pin; this test is about the floating window, so say they have.
@@ -1755,6 +1763,7 @@ fn a_temporary_squeeze_never_edits_the_parked_position() {
     let (mut app, _commands) = app_with_history(200);
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("popup-ratchet"));
     app.surfaces.drawing_chrome.set_inspector_pin_touched(true);
     run_sized_frame(&mut app, &ctx, MIN_WINDOW, Vec::new());
@@ -2299,14 +2308,15 @@ fn a_reset_that_failed_leaves_the_entry_live() {
     // which is the case a read-only home or a full disk produces.
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("reset-fails").join("nope.toml"));
     app.surfaces.toolrail.set_favorites(&["measure".to_owned()]);
-    app.runtime.workspace.session_mut().set_saved(true);
+    app.runtime.workspace.files.session_mut().set_saved(true);
 
     app.workspace_save_adapter().forget_workspace();
 
     assert!(
-        app.runtime.workspace.session().saved(),
+        app.runtime.workspace.files.session().saved(),
         "a reset that did not happen must stay retryable"
     );
 }

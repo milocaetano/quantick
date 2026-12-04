@@ -42,7 +42,12 @@ fn layout_change_shows_unsaved_marks_until_ctrl_s() {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
     frames(&mut app, &ctx, 2);
-    app.runtime.workspace.book.book_mut().set_autosave(false);
+    app.runtime
+        .workspace
+        .files
+        .book_mut()
+        .book_mut()
+        .set_autosave(false);
     frames(&mut app, &ctx, 2);
     assert!(
         !snapshot(&app, &egui::Context::default()).marks().1,
@@ -75,7 +80,8 @@ fn layout_change_shows_unsaved_marks_until_ctrl_s() {
     let saved = app
         .runtime
         .workspace
-        .book
+        .files
+        .book()
         .tab_row(app.runtime.tabs.active_id());
     assert!(!saved.1);
 }
@@ -105,7 +111,12 @@ fn the_picker_is_its_contents_size_and_hangs_below_its_button() {
     let ctx = egui::Context::default();
     frames(&mut app, &ctx, 2);
     for autosave in [true, false] {
-        app.runtime.workspace.book.book_mut().set_autosave(autosave);
+        app.runtime
+            .workspace
+            .files
+            .book_mut()
+            .book_mut()
+            .set_autosave(autosave);
         if !autosave {
             _ = crate::tab::layout::pick(app.active_tab_mut(), preset("charts-2").unwrap());
             frames(&mut app, &ctx, 4);
@@ -154,7 +165,12 @@ fn a_pick_confirms_and_ctrl_z_restores_the_previous_layout() {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
     frames(&mut app, &ctx, 2);
-    app.runtime.workspace.book.book_mut().set_autosave(false);
+    app.runtime
+        .workspace
+        .files
+        .book_mut()
+        .book_mut()
+        .set_autosave(false);
     frames(&mut app, &ctx, 2);
     let before = app.active_tab().canvas.state.preset().unwrap();
     open_picker(&mut app, &ctx, TEST_WINDOW);
@@ -386,7 +402,12 @@ fn the_revert_arrow_puts_the_saved_layout_back_and_its_restore_the_change() {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
     frames(&mut app, &ctx, 2);
-    app.runtime.workspace.book.book_mut().set_autosave(false);
+    app.runtime
+        .workspace
+        .files
+        .book_mut()
+        .book_mut()
+        .set_autosave(false);
     frames(&mut app, &ctx, 2);
     assert!(
         control(&app, "toolbar.capsule.revert").is_none(),

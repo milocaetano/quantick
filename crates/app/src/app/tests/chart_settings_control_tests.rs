@@ -100,6 +100,7 @@ fn the_footprint_entry_points_open_the_footprint_tab() {
     // The pane's layer menu, drained by the window.
     app.runtime
         .workspace
+        .files
         .layers_mut()
         .actions
         .open_footprint_settings = true;

@@ -1481,16 +1481,17 @@ fn resetting_the_startup_layout_leaves_this_session_alone() {
     let (mut app, _commands) = app_with_history(50);
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("reset"));
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
     run_frame(&mut app, &ctx);
     app.workspace_save_adapter().save_workspace("test");
-    assert!(app.runtime.workspace.ui_state_path().exists());
+    assert!(app.runtime.workspace.files.ui_state_path().exists());
 
     app.workspace_save_adapter().forget_workspace();
 
     assert!(
-        !app.runtime.workspace.ui_state_path().exists(),
+        !app.runtime.workspace.files.ui_state_path().exists(),
         "the next launch opens on config"
     );
     assert_eq!(
@@ -1562,23 +1563,25 @@ fn resetting_the_startup_layout_keeps_the_other_standing_choices() {
     let (mut app, _commands) = app_with_history(50);
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state("reset-standing"));
     app.runtime
         .workspace
+        .files
         .session_mut()
         .adopt_recent(vec!["D:/desk/scalp.qws.toml".to_owned()]);
     app.workspace_save_adapter().save_workspace("test");
 
     app.workspace_save_adapter().forget_workspace();
 
-    let file = ui_state::load(app.runtime.workspace.ui_state_path());
+    let file = ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert_eq!(
         file.recent_workspaces,
         vec!["D:/desk/scalp.qws.toml".to_owned()],
         "the Open-recent menu is not part of the layout being reset"
     );
     assert!(file.tabs.is_empty(), "and the layout really was reset");
-    let _ = std::fs::remove_file(app.runtime.workspace.ui_state_path());
+    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
 }
 
 /// Switching layouts focuses the pane the switch reveals, so the first
@@ -2542,7 +2545,7 @@ fn pane_local_strip_actions_target_the_footer_that_raised_them() {
 fn desk_save_restores_per_pane_layouts_in_manual_mode() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = split_app(&ctx, 200);
-    assert!(!app.runtime.workspace.book.book().autosave());
+    assert!(!app.runtime.workspace.files.book().book().autosave());
     let first = app.runtime.layout_state().layouts().active_id();
     let point = pane_point(&app, PaneSide::Time(0));
     click_chart(&mut app, &ctx, point);
@@ -2564,7 +2567,7 @@ fn desk_save_restores_per_pane_layouts_in_manual_mode() {
         )
         .unwrap();
     assert_eq!(answer["written"], true);
-    let tabs = ui_state::load(app.runtime.workspace.ui_state_path()).tabs;
+    let tabs = ui_state::load(app.runtime.workspace.files.ui_state_path()).tabs;
     // The desk names the tab's own copies, so its edits come back as its own.
     let flow = crate::layouts::LayoutId(tabs[0].flow_layout.expect("named"));
     let context = crate::layouts::LayoutId(tabs[0].context_layouts[0]);
@@ -2572,7 +2575,7 @@ fn desk_save_restores_per_pane_layouts_in_manual_mode() {
     assert_eq!(book.strip_layout(flow), first);
     assert_eq!(book.strip_layout(context), second);
 
-    let path = app.runtime.workspace.layouts().path().to_path_buf();
+    let path = app.runtime.workspace.files.layouts().path().to_path_buf();
     let (mut again, _commands2) = split_app(&ctx, 200);
     again.runtime.workspace.set_layouts_path(path.to_path_buf());
     again
@@ -2639,7 +2642,12 @@ fn desk_save_restores_per_pane_layouts_in_manual_mode() {
 fn layouts_come_back_after_a_restart_with_configuration_autosave() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = split_app(&ctx, 200);
-    app.runtime.workspace.book.book_mut().set_autosave(true);
+    app.runtime
+        .workspace
+        .files
+        .book_mut()
+        .book_mut()
+        .set_autosave(true);
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
     settle_indicators(&mut app);
     app.layout_adapter().apply_pending_indicator_state();
@@ -2659,7 +2667,7 @@ fn layouts_come_back_after_a_restart_with_configuration_autosave() {
         .expect("renamed");
     app.layout_adapter().flush_layouts();
 
-    let path = app.runtime.workspace.layouts().path().to_path_buf();
+    let path = app.runtime.workspace.files.layouts().path().to_path_buf();
     let quantick_stores::layouts::Loaded::Book(book) = quantick_stores::layouts::load(&path) else {
         panic!("the book was written");
     };
@@ -2671,6 +2679,7 @@ fn layouts_come_back_after_a_restart_with_configuration_autosave() {
     assert_eq!(
         app.runtime
             .workspace
+            .files
             .layouts()
             .market()
             .settings()
@@ -2726,7 +2735,7 @@ fn an_edit_on_layout_1_survives_a_switch_to_layout_2_and_a_restart() {
     run_frame(&mut app, &ctx);
     app.layout_adapter().flush_layouts();
     let (tabs, _chrome) = app.arrangement_state().capture_arrangement();
-    let path = app.runtime.workspace.layouts().path().to_path_buf();
+    let path = app.runtime.workspace.files.layouts().path().to_path_buf();
 
     let (mut again, _commands2) = split_app(&ctx, 200);
     again.runtime.workspace.set_layouts_path(path);
@@ -3247,7 +3256,7 @@ fn removing_a_symbol_updates_the_file_and_leaves_open_tabs_alone() {
     let (mut app, _cmd_rx) = app_with_history(50);
     let path = symbols_scratch("removed");
     let _ = std::fs::remove_file(&path);
-    app.runtime.workspace.set_symbols_path(path.clone());
+    app.runtime.workspace.files.set_symbols_path(path.clone());
     app.workspace_calls()
         .market_catalog()
         .add("binance", "WINQ26")

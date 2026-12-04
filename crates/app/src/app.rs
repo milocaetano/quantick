@@ -110,13 +110,13 @@ macro_rules! layout_adapter {
         )
     };
     ($runtime:expr, $drawing_chrome:expr, $toast:expr, $dialogs:expr, $settings:expr) => {{
-        let files: &mut quantick_stores::workspace_files::WorkspaceFiles = &mut $runtime.workspace;
+        let (store, book) = $runtime.workspace.files.layouts_with_book();
         $crate::app::layout_wiring::LayoutAdapter {
             active: $runtime.tabs.active_index(),
             tabs: &mut $runtime.tabs,
             indicators: &mut $runtime.indicators,
-            store: &mut files.layouts,
-            book: &files.book,
+            store,
+            book,
             drawing_chrome: &mut $drawing_chrome,
             toast: &mut $toast,
             dialogs: &mut $dialogs,
@@ -346,7 +346,7 @@ impl QuantickApp {
         crate::paper_state::restore_money(tab.paper.account_mut(), &paper_state);
         let mut runtime =
             workspace_runtime::WorkspaceRuntime::new(tab, trades_dir, reach_span_minutes, &config);
-        let added_symbols = symbols_file::load(runtime.workspace.symbols_path());
+        let added_symbols = symbols_file::load(runtime.workspace.files.symbols_path());
         let presentation = workspace_runtime::WindowPresentation::new(&mut runtime);
         let mut app = Self {
             runtime,
@@ -397,7 +397,7 @@ impl QuantickApp {
         let config = app.config.clone();
         app.active_tab_mut().refresh_chip_label(&config);
         app.active_tab_mut().ensure_book_capture(&config);
-        let assets = open_asset_bubbles(app.runtime.workspace.bubble_assets(), &config);
+        let assets = open_asset_bubbles(app.runtime.workspace.files.bubble_assets(), &config);
         app.active_tab_mut().bind_asset_bubbles(&config, &assets);
         // A feed read by timeframe can open straight on the timeframe chart.
         app.active_tab_mut().apply_feed_declared_layout(&config);
@@ -441,7 +441,9 @@ impl QuantickApp {
         if let Some(notice) = crate::store_home::rescue_notice() {
             app.runtime.tabs.runtime_mut(0).paper.show_toast(notice);
         }
-        if let Some(notice) = ui_state::set_aside_notice(app.runtime.workspace.ui_state_path()) {
+        if let Some(notice) =
+            ui_state::set_aside_notice(app.runtime.workspace.files.ui_state_path())
+        {
             crate::surfaces::toast::note(&mut app.surfaces.toast, notice, Instant::now());
         }
         if let Some(summary) = consolidated

@@ -615,8 +615,8 @@ fn an_empty_recent_list_opens_nothing() {
             .iter()
             .any(|text| text == "Open recent")
     );
-    assert!(app.runtime.workspace.recent_on_disk().is_empty());
-    assert!(app.runtime.workspace.session().recent().is_empty());
+    assert!(app.runtime.workspace.files.recent_on_disk().is_empty());
+    assert!(app.runtime.workspace.files.session().recent().is_empty());
     assert_eq!(app.surfaces.toast.model_state.message(), None);
     assert!(!app.runtime.workspace.picker_open());
 }
@@ -628,10 +628,15 @@ fn a_recent_desk_click_imports_its_file() {
     let input = crate::scratch::ScratchFile::new("bundle-menu-recent", "chosen.qws.toml");
     std::fs::write(&input, "version = 1\nname = 'chosen'\n[sections]\n").unwrap();
     app.added_symbols.add("binance", "REOPENUSDT");
-    symbols_file::save(app.runtime.workspace.symbols_path(), &app.added_symbols).unwrap();
+    symbols_file::save(
+        app.runtime.workspace.files.symbols_path(),
+        &app.added_symbols,
+    )
+    .unwrap();
     app.added_symbols.remove("binance", "REOPENUSDT");
     app.runtime
         .workspace
+        .files
         .set_recent_on_disk(vec![input.to_path_buf()]);
     let output = open_bundle_menu(&mut app, &ctx, TEST_WINDOW);
     let submenu = click_bundle_label(&mut app, &ctx, TEST_WINDOW, &output, "Open recent");
@@ -640,7 +645,7 @@ fn a_recent_desk_click_imports_its_file() {
     click_bundle_label(&mut app, &ctx, TEST_WINDOW, &submenu, &label);
     assert!(app.added_symbols.contains("binance", "REOPENUSDT"));
     assert_eq!(
-        app.runtime.workspace.session().recent(),
+        app.runtime.workspace.files.session().recent(),
         [input.to_string_lossy().into_owned()]
     );
     assert!(

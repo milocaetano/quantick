@@ -13,14 +13,14 @@ impl QuantickApp {
             record_deals: self.chrome.record_deals,
             history: &self.runtime.history,
             drawing_chrome: &self.surfaces.drawing_chrome,
-            workspace_book: self.runtime.workspace.book.book(),
+            workspace_book: self.runtime.workspace.files.book().book(),
         }
     }
 
     pub(crate) fn workspace_state(&self) -> workspace_save_adapter::WorkspaceRead<'_> {
         workspace_save_adapter::WorkspaceRead {
             arrangement: self.arrangement_state(),
-            session: self.runtime.workspace.session(),
+            session: self.runtime.workspace.files.session(),
             replay_view: &self.surfaces.replay_browser,
         }
     }
@@ -379,13 +379,18 @@ pub(super) fn recording_at(dir: &std::path::Path) -> quantick_replay::Session {
 pub(super) fn with_a_saved_workspace(app: &mut QuantickApp, ctx: &egui::Context, name: &str) {
     app.runtime
         .workspace
+        .files
         .set_ui_state_path(scratch_ui_state(name));
-    app.runtime.workspace.session_mut().set_save_on_exit(true);
+    app.runtime
+        .workspace
+        .files
+        .session_mut()
+        .set_save_on_exit(true);
     run_frame(app, ctx);
     app.workspace_save_adapter().save_workspace("test");
     app.surfaces.toast.model_state = Default::default();
     assert!(
-        app.runtime.workspace.ui_state_path().exists(),
+        app.runtime.workspace.files.ui_state_path().exists(),
         "the cockpit is on disk"
     );
 }

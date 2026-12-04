@@ -31,7 +31,7 @@ use quantick_feed::{
     FeedCommand, FeedEvent, FeedGap, MAX_REMEMBERED_GAPS, MIN_MARKED_GAP_MS,
     REFILL_PRINTS_PER_DRAIN, past_resume_floor_logged,
 };
-use quantick_layers::{ChartLayer, LayerWrites as _};
+use quantick_layers::ChartLayer;
 use quantick_session::live_sync::LiveSync;
 use quantick_session::live_trade::{self, PaneFold};
 use quantick_session::strategies::LiveClose;
@@ -406,7 +406,7 @@ impl Tab {
 
     fn set_candle_aggression(&mut self, on: bool) {
         let state = std::collections::BTreeMap::from([(ChartLayer::CandleAggression, on)]);
-        self.flow_pane.layer_write().apply_states(&state);
+        quantick_layers::apply_states(&mut self.flow_pane.layer_write(), &state);
     }
 
     /// Open wearing the layout the feed declares, if it declares one.

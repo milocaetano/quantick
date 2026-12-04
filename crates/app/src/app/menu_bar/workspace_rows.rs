@@ -64,7 +64,10 @@ pub(super) fn chip_menu(
     }
     let label = |id| tabs.by_id(id).map(|t| t.symbol.clone()).unwrap_or_default();
     let (live, theme) = (app.active_tab().canvas.state.tree(), crate::theme::get(ctx));
-    let (book, dark) = (app.runtime.workspace.book.book(), theme.resolved.dark);
+    let (book, dark) = (
+        app.runtime.workspace.files.book().book(),
+        theme.resolved.dark,
+    );
     let rows = cache.menu(book, tab, &keys, live, dark, label);
     let inert = menu.colour.is_some(); // The popover takes the keys and presses.
     let keys = [Key::ArrowDown, Key::ArrowUp, Key::Enter, Key::Escape];

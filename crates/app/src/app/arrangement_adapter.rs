@@ -8,7 +8,6 @@ use crate::timezone::TzOffset;
 use crate::ui_state::{self, SavedFocusExt};
 use quantick_control_handlers::market_palette::TabOpening;
 use quantick_feed::{self as feed, FeedHandle};
-use quantick_layers::LayerWrites as _;
 use quantick_workspace::market_list::{MarketSnapshot, OpenChoice, OpenMarket, RecentMarkets};
 
 use crate::toolrail::ToolRailExt as _;
@@ -160,7 +159,7 @@ impl ArrangementAdapter<'_> {
                 .startup_spec_for(&feed_id)
                 .unwrap_or_else(|| *self.active_tab().flow_pane.series.state.spec())
         });
-        let trades_dir = self.workspace.trades_dir().to_path_buf();
+        let trades_dir = self.workspace.files.trades_dir().to_path_buf();
         // Orientation travels with the working state the new tab inherits —
         // a market opened to compare against the active one is only
         // comparable the same way up. Per pane; a pane the source tab does
@@ -183,6 +182,7 @@ impl ArrangementAdapter<'_> {
         // opens on — read before the new tab takes the focus.
         let inherited_layout = (!self.tabs.is_empty()).then(|| {
             self.workspace
+                .files
                 .layouts()
                 .session()
                 .resolve_layout(self.active_tab().focused_pane().layout_id())
@@ -197,7 +197,7 @@ impl ArrangementAdapter<'_> {
         let config = self.config.clone();
         self.active_tab_mut().refresh_chip_label(&config);
         self.active_tab_mut().ensure_book_capture(&config);
-        let assets = self.workspace.bubble_assets();
+        let assets = self.workspace.files.bubble_assets();
         self.tabs
             .runtime_mut(self.tabs.active_index())
             .bind_asset_bubbles(&config, assets);
@@ -205,10 +205,10 @@ impl ArrangementAdapter<'_> {
         // The new tab opens on the layers the user left showing, over the
         // preset it just put on: opening a second market is not a request to
         // bring back the chrome they switched off.
-        self.active_tab_mut()
-            .flow_pane
-            .layer_write()
-            .apply_states(&inherited_layers);
+        quantick_layers::apply_states(
+            &mut self.active_tab_mut().flow_pane.layer_write(),
+            &inherited_layers,
+        );
         // The scripted footprint/zoom hooks reach tabs opened later too: the
         // replay tab a validation run autostarts is the tab the run means,
         // and it does not exist yet when the boot hooks fire.
@@ -254,8 +254,8 @@ impl ArrangementAdapter<'_> {
         let runtime = &closed.runtime;
         tracing::info!(target: "quantick::app", schema_version = 1_u8, event_code = "TAB_CLOSED", tab = closed.id, feed = %runtime.feed_id, symbol = %runtime.symbol, tabs = self.tabs.len(), action = "drop_feed_and_workers", "closing a market tab");
         self.indicators.registry.forget_tab(closed.id);
-        self.workspace.book.forget_tab(closed.id);
-        let layouts = self.workspace.layouts_mut().session_mut();
+        self.workspace.files.book_mut().forget_tab(closed.id);
+        let layouts = self.workspace.files.layouts_mut().session_mut();
         for (pane, _) in closed.runtime.panes() {
             layouts.remove_pane(pane.id);
         }
@@ -347,8 +347,9 @@ impl ArrangementAdapter<'_> {
         self.tabs.runtime_mut(self.tabs.active_index())
     }
     pub(super) fn refresh_recent_workspaces(&mut self) {
-        let existing = crate::workspace_bundle::existing_recent(self.workspace.session().recent());
-        self.workspace.set_recent_on_disk(existing);
+        let existing =
+            crate::workspace_bundle::existing_recent(self.workspace.files.session().recent());
+        self.workspace.files.set_recent_on_disk(existing);
     }
 }
 
@@ -400,7 +401,11 @@ impl quantick_control_handlers::market_palette::MarketTabs for ArrangementAdapte
         let timeframes = super::saved_context_intervals(&choice.context_bars, None);
         self.active_tab_mut().canvas.open_context_on(&timeframes);
         let tab = self.tabs.active_id();
-        self.workspace.book.sync_mut().join(tab, choice.arrival());
+        self.workspace
+            .files
+            .book_mut()
+            .sync_mut()
+            .join(tab, choice.arrival());
         (choice.background).then(|| self.tabs.select(shown));
         Ok(tab)
     }

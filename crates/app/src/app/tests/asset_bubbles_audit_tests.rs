@@ -89,6 +89,7 @@ fn ctrl_b_on_win_is_wins_alone_and_the_old_global_switch_is_ignored() {
     let mut app = two_win_tabs();
     app.runtime
         .workspace
+        .files
         .set_chart_layers_path(layers_path.clone());
     app.layers().restore();
     assert!(
@@ -547,9 +548,11 @@ fn no_bubble_edit_on_win_reaches_btc_or_a_file_every_market_reads() {
         .expect("a chart-layers file");
         app.runtime
             .workspace
+            .files
             .set_chart_layers_path(layers_path.clone());
         app.runtime
             .workspace
+            .files
             .set_ui_state_path(dir.join("ui-state.toml"));
         app.layers().restore();
         app.arrangement_adapter()
@@ -570,7 +573,7 @@ fn no_bubble_edit_on_win_reaches_btc_or_a_file_every_market_reads() {
         let read = |path: &Path| std::fs::read(path).unwrap_or_default();
         let (layers, cockpit) = (
             read(&layers_path),
-            read(app.runtime.workspace.ui_state_path()),
+            read(app.runtime.workspace.files.ui_state_path()),
         );
         let shown = win(&app);
 
@@ -582,7 +585,7 @@ fn no_bubble_edit_on_win_reaches_btc_or_a_file_every_market_reads() {
         assert_eq!(read(&layers_path), layers, "{at}: chart-layers.toml moved");
         app.workspace_save_adapter().save_workspace("audit");
         assert!(
-            read(app.runtime.workspace.ui_state_path()) == cockpit,
+            read(app.runtime.workspace.files.ui_state_path()) == cockpit,
             "{at}: the cockpit file moved"
         );
         let written = edit.presets == Presets::Written;

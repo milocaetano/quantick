@@ -51,15 +51,11 @@ fn an_unrecognised_hook_is_reported_rather_than_ignored() {
 /// harness's hooks, each declared once, not the operator configuration.
 #[test]
 fn scenario_inputs_cover_the_scenario_owners_alone() {
-    let names: Vec<&str> = SCENARIO_INPUTS
-        .iter()
-        .flat_map(|specs| specs.iter().map(|spec| spec.name))
-        .collect();
-    assert!(names.contains(&"QUANTICK_INVERTED"));
-    assert!(names.contains(&"QUANTICK_POINTER"));
-    assert!(!names.contains(&"QUANTICK_CONFIG"));
-    let unique: BTreeSet<&str> = names.iter().copied().collect();
-    assert_eq!(unique.len(), names.len(), "each input is declared once");
+    let names = quantick_feed::hooks::names(SCENARIO_OWNERS);
+    assert!(names.contains("QUANTICK_INVERTED"));
+    assert!(names.contains("QUANTICK_POINTER"));
+    assert!(!names.contains("QUANTICK_CONFIG"));
+    let _each_declared_once = scenario_pairs(&[]);
 }
 
 /// A default build registers the composition root's configuration and

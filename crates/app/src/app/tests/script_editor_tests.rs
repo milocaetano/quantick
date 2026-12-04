@@ -20,7 +20,7 @@ pub(super) fn editor_frame(app: &mut QuantickApp, elapsed_ms: u64) {
         &mut app.surfaces,
         &mut app.runtime.indicators,
         &mut app.runtime.tabs,
-        app.runtime.workspace.layouts(),
+        app.runtime.workspace.files.layouts(),
         Vec::new(),
         now,
     );
@@ -145,7 +145,7 @@ fn poll_external_reload(app: &mut QuantickApp) {
     crate::app::script_reload::reload_changed_scripts(
         &mut app.runtime.indicators,
         &mut app.runtime.tabs,
-        app.runtime.workspace.layouts(),
+        app.runtime.workspace.files.layouts(),
     );
     settle_indicators(app);
 }
@@ -809,7 +809,7 @@ fn script_editor_action_batch_settles_success_and_refusal_before_next_request() 
         &mut app.surfaces,
         &mut app.runtime.indicators,
         &mut app.runtime.tabs,
-        app.runtime.workspace.layouts(),
+        app.runtime.workspace.files.layouts(),
         vec![
             Action::Open {
                 id: "ema.pine".into(),

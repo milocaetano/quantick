@@ -94,7 +94,7 @@ impl WorkspaceBundleAdapter<'_> {
         self.maintain_chart_layers();
         let tabs = self.arrangement.tabs.iter_mut();
         tabs.for_each(crate::tab::Tab::sync_asset_bubbles);
-        let assets = self.arrangement.workspace.bubble_assets();
+        let assets = self.arrangement.workspace.files.bubble_assets();
         let unsaved = assets.borrow_mut().write_now();
         let tabs = self.arrangement.tabs.iter();
         let views = tabs.filter_map(|tab| tab.tape().asset());
@@ -121,6 +121,7 @@ impl WorkspaceBundleAdapter<'_> {
             Ok(stores) => {
                 self.arrangement
                     .workspace
+                    .files
                     .session_mut()
                     .visit(path.to_string_lossy().into_owned());
                 self.refresh_recent_workspaces();
@@ -177,6 +178,7 @@ impl WorkspaceBundleAdapter<'_> {
                 self.reload_cockpit_stores(&written);
                 self.arrangement
                     .workspace
+                    .files
                     .session_mut()
                     .visit(path.to_string_lossy().into_owned());
                 self.refresh_recent_workspaces();
@@ -218,26 +220,27 @@ impl WorkspaceBundleAdapter<'_> {
     /// how the two would drift.
     fn reload_cockpit_stores(&mut self, imported: &[&str]) {
         let _ = self.alerts.reload(crate::metrics::wall_clock_ms());
-        *self.added_symbols = symbols_file::load(self.arrangement.workspace.symbols_path());
+        *self.added_symbols = symbols_file::load(self.arrangement.workspace.files.symbols_path());
         *self.drawing_presets = quantick_drawings::presets::PresetStore::load_from(
             crate::store_home::path(quantick_drawings::presets::PRESETS_FILE),
         );
-        *self.footprint_config =
-            crate::footprint_config::load(self.arrangement.workspace.footprint_settings_path());
+        *self.footprint_config = crate::footprint_config::load(
+            self.arrangement.workspace.files.footprint_settings_path(),
+        );
         super::chart_settings_wiring::reload(self.chart_settings);
         self.arrangement.indicators.indicator_presets =
             quantick_stores::indicator_presets::PresetStore::load(
-                self.arrangement.workspace.indicator_presets_path(),
+                self.arrangement.workspace.files.indicator_presets_path(),
             );
 
-        self.arrangement.workspace.book.reload();
+        self.arrangement.workspace.files.book_mut().reload();
         // The tab strip first, and *before* the indicators: the restore adds
         // each indicator to whatever pane is focused right now, so the tabs
         // have to be the imported ones — and the focus on the pane the file
         // describes — before a single indicator is added. Getting this order
         // wrong puts a trader's imported indicators on the tab they happened
         // to be looking at, or on its time pane.
-        let workspace = ui_state::load(self.arrangement.workspace.ui_state_path())
+        let workspace = ui_state::load(self.arrangement.workspace.files.ui_state_path())
             .restore(&(*self.arrangement.config).clone());
         self.arrangement.restore_workspace(workspace);
         self.restore_chart_layers();
@@ -245,6 +248,7 @@ impl WorkspaceBundleAdapter<'_> {
         // next edit files over them rather than over what it showed before.
         self.arrangement
             .workspace
+            .files
             .bubble_assets()
             .borrow_mut()
             .reload(self.arrangement.config);
@@ -265,9 +269,13 @@ impl WorkspaceBundleAdapter<'_> {
     /// a drive that is merely unplugged today comes back when it is plugged
     /// in, and only the menu is filtered.
     pub(super) fn refresh_recent_workspaces(&mut self) {
-        let existing =
-            crate::workspace_bundle::existing_recent(self.arrangement.workspace.session().recent());
-        self.arrangement.workspace.set_recent_on_disk(existing);
+        let existing = crate::workspace_bundle::existing_recent(
+            self.arrangement.workspace.files.session().recent(),
+        );
+        self.arrangement
+            .workspace
+            .files
+            .set_recent_on_disk(existing);
     }
 
     /// Show the trader where the cockpit is kept, and open it.

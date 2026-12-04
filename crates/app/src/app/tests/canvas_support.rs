@@ -59,7 +59,7 @@ pub(super) fn with_flow_pane<R>(
     } = app;
     let tab_id = tabs.id_at(tabs.active_index());
     let tab = tabs.runtime_mut(tabs.active_index());
-    let (market, layers) = workspace.canvas_settings();
+    let (market, layers) = workspace.files.canvas_settings();
     let mut chrome = pane::PaneChrome {
         market,
         tab: tab_id,
