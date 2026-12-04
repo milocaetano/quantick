@@ -4,11 +4,14 @@
 //! and a font role to the theme's font, and measures text for the builders.
 
 use eframe::egui::epaint::{Vertex, WHITE_UV};
-use eframe::egui::{self, Align2, Color32, Painter, Pos2, Rect, Shape, vec2};
+use eframe::egui::{self, Align2, Color32, Painter, Pos2, Rect, Shape, pos2, vec2};
 use quantick_appearance::FontRole;
+use quantick_appearance::PremultipliedRgba;
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure};
+use quantick_chart::flow_geometry::FlowRect;
+use quantick_chart::indicator_scene::SceneLayer;
 
-use crate::theme::Palette;
+use crate::theme::{self, Palette};
 
 pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palette: &Palette) {
     let at = |[x, y]: [f32; 2]| origin + vec2(x, y);
@@ -25,14 +28,20 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
                 painter.rect_stroke(rect(*bounds), *radius, stroke(line));
             }
             ScenePrim::Text(run) => {
-                let anchor = match run.align {
-                    Align::Left => Align2::LEFT_CENTER,
-                    Align::Centre => Align2::CENTER_CENTER,
-                    Align::Right => Align2::RIGHT_CENTER,
-                    Align::TopLeft => Align2::LEFT_TOP,
-                };
                 let font = palette.font_at(run.font, run.size);
-                painter.text(at(run.at), anchor, &run.text, font, color(palette, run.ink));
+                let ink = color(palette, run.ink);
+                painter.text(at(run.at), anchor(run.align), &run.text, font, ink);
+            }
+            ScenePrim::FittedText(run, width) => {
+                let font = palette.font_at(run.font, run.size);
+                let ink = color(palette, run.ink);
+                let at = at(run.at);
+                theme::text_fitted(painter, at, anchor(run.align), &run.text, font, ink, *width);
+            }
+            ScenePrim::Polygon(points, ink) => {
+                let points = points.iter().map(|point| at(*point)).collect();
+                let fill = color(palette, *ink);
+                painter.add(Shape::convex_polygon(points, fill, egui::Stroke::NONE));
             }
             ScenePrim::Line(points, line) => {
                 let points = points.iter().map(|point| at(*point)).collect();
@@ -60,6 +69,49 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
                 }));
             }
         }
+    }
+}
+
+/// An egui box as the scene builders' geometry.
+pub(crate) fn flow_rect(rect: Rect) -> FlowRect {
+    FlowRect {
+        left: rect.left(),
+        top: rect.top(),
+        right: rect.right(),
+        bottom: rect.bottom(),
+    }
+}
+
+/// An egui colour as the bytes a scene carries, which paint back unchanged.
+pub(crate) fn premultiplied(color: Color32) -> PremultipliedRgba {
+    PremultipliedRgba::from_premultiplied(color.to_array())
+}
+
+/// Paint a pane's layers in order, each under its own clip and palette.
+pub(crate) fn paint_layers(painter: &Painter, layers: &[SceneLayer]) {
+    for layer in layers {
+        let palette = if layer.axes {
+            theme::axes(painter.ctx())
+        } else {
+            theme::get(painter.ctx())
+        };
+        let clip = layer
+            .clip
+            .map(|c| Rect::from_min_max(pos2(c.left, c.top), pos2(c.right, c.bottom)));
+        let painter = clip.map_or_else(|| painter.clone(), |clip| painter.with_clip_rect(clip));
+        paint(&painter, Pos2::ZERO, &layer.prims, &palette);
+    }
+}
+
+fn anchor(align: Align) -> Align2 {
+    match align {
+        Align::Left => Align2::LEFT_CENTER,
+        Align::Centre => Align2::CENTER_CENTER,
+        Align::Right => Align2::RIGHT_CENTER,
+        Align::TopLeft => Align2::LEFT_TOP,
+        Align::TopRight => Align2::RIGHT_TOP,
+        Align::TopCentre => Align2::CENTER_TOP,
+        Align::BottomCentre => Align2::CENTER_BOTTOM,
     }
 }
 

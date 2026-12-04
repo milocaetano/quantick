@@ -124,7 +124,7 @@ fn the_pane_chevron_still_wins_its_pixels_with_a_tool_armed() {
         .arm(Tool::Drawing(drawing_tool("horizontal-line")));
 
     let body = pane_body(&app, 0);
-    let chevron = crate::indicator_render::pane_disclosure_rect(body, false).center();
+    let chevron = crate::indicators::pane_disclosure_rect(body, false).center();
     click_chart(&mut app, &ctx, chevron);
 
     let sizing = app
