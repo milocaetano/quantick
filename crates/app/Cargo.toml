@@ -149,6 +149,8 @@ quantick-orderflow = { path = "../orderflow", features = ["test-support"] }
 quantick-session = { path = "../session", features = ["test-support"] }
 # The per-thread store-write refusal the saves-off tests hold (DS7).
 quantick-workspace = { path = "../workspace", features = ["test-support"] }
+# The scratch-path setters, kept out of the shipped binary.
+quantick-stores = { path = "../stores", features = ["test-support", "test-paths"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = { workspace = true }

@@ -105,11 +105,6 @@ impl WorkspaceFiles {
         &mut self.layouts
     }
 
-    /// What the chart-layer file already says.
-    pub fn layers(&self) -> &SavedLayers {
-        &self.layers
-    }
-
     /// The same, for the per-frame compare that writes a switch down.
     pub fn layers_mut(&mut self) -> &mut SavedLayers {
         &mut self.layers
@@ -166,14 +161,19 @@ impl WorkspaceFiles {
 
 /// Point a store at a scratch file for the length of one test.
 ///
-/// Test-support only, and deliberately so: in a running app a store's path is
-/// resolved once at construction and never moves, which is what makes "where
-/// does this write?" answerable from the launch alone. A test needs the
-/// opposite — it builds an app, then redirects one store at the temporary file
-/// it is about to inspect — and that is the only reason a setter exists at all.
-/// No production caller may name one.
-#[cfg(any(test, feature = "test-support"))]
+/// Test-only, and deliberately so: in a running app a store's path is resolved
+/// once at construction and never moves, which is what makes "where does this
+/// write?" answerable from the launch alone. A test needs the opposite — it
+/// builds an app, then redirects one store at the temporary file it is about to
+/// inspect — and that is the only reason a setter exists at all. `test-paths`
+/// is on only in test builds, so it compiles out of the shipped binary.
+#[cfg(any(test, feature = "test-paths"))]
 impl WorkspaceFiles {
+    /// What the chart-layer file already says.
+    pub fn layers(&self) -> &SavedLayers {
+        &self.layers
+    }
+
     pub fn set_ui_state_path(&mut self, path: PathBuf) {
         self.paths.ui_state = path;
     }
