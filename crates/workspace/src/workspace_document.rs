@@ -32,6 +32,10 @@ pub struct Workspace {
     /// The open markets, left to right as the strip showed them.
     #[serde(default)]
     pub tabs: Vec<SavedTab>,
+    /// Tabs whose feed or symbol the configuration did not offer at the last
+    /// restore, kept verbatim and reopened once it does again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parked: Vec<SavedTab>,
     /// The chrome around them.
     #[serde(default)]
     pub chrome: Option<SavedChrome>,
@@ -140,6 +144,10 @@ pub struct NamedArrangement {
     /// The open markets, left to right.
     #[serde(default)]
     pub tabs: Vec<SavedTab>,
+    /// Its tabs for markets the configuration does not offer; see
+    /// [`Workspace::parked`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parked: Vec<SavedTab>,
     /// The chrome around them.
     #[serde(default)]
     pub chrome: Option<SavedChrome>,
@@ -176,6 +184,7 @@ impl Default for Workspace {
             window: None,
             active_tab: 0,
             tabs: Vec::new(),
+            parked: Vec::new(),
             chrome: None,
             saved: Vec::new(),
             replay_folder: None,
@@ -221,6 +230,7 @@ impl Workspace {
             window,
             active_tab,
             tabs,
+            parked: Vec::new(),
             chrome,
             saved: Vec::new(),
             replay_folder: None,
@@ -296,6 +306,14 @@ impl Workspace {
         self
     }
 
+    /// The same, carrying the parked tabs through: like bookmarks, they come
+    /// off disk, not off the screen.
+    #[must_use]
+    pub fn with_parked(mut self, parked: Vec<SavedTab>) -> Self {
+        self.parked = parked;
+        self
+    }
+
     /// Whether this workspace has a cockpit to restore at all.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -331,6 +349,7 @@ mod tests {
             window: Some([900.0, 600.0]),
             active_tab: 1,
             tabs: Vec::new(),
+            parked: Vec::new(),
             chrome: None,
         });
         let literal = concat!(

@@ -148,6 +148,30 @@ fn opening_a_workspace_replaces_the_tab_strip_instead_of_growing_it() {
     );
 }
 
+/// Wiring only: a restored file's parked tabs reach the toast and ride the next save.
+#[test]
+fn parked_tabs_are_announced_and_carried_into_the_next_capture() {
+    let (mut app, _evt, _cmd, _book) = test_app();
+    let waiting = ui_state::SavedTab::new(
+        "absent-venue",
+        "WINZ26",
+        crate::config::DeclaredLayout::Flow,
+        "tick:50",
+    );
+    let config = app.config.clone();
+    app.arrangement_adapter().restore_workspace(
+        ui_state::Workspace::new(true, None, 0, vec![waiting.clone()], None).restore(&config),
+    );
+    assert_eq!(
+        app.surfaces.toast.model_state.message(),
+        Some("1 tab waiting for absent-venue")
+    );
+    assert_eq!(
+        app.workspace_state().capture_workspace().parked,
+        vec![waiting]
+    );
+}
+
 #[test]
 fn saved_workspace_restores_both_right_and_vertical_rails() {
     let ctx = egui::Context::default();
@@ -1052,6 +1076,7 @@ fn seeded_bookmark(app: &QuantickApp, name: &str) -> ui_state::NamedArrangement 
         window: None,
         active_tab: saved.active_tab,
         tabs: saved.tabs,
+        parked: Vec::new(),
         chrome: None,
     }
 }
