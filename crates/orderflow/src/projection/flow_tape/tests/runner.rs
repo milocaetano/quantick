@@ -220,3 +220,48 @@ fn queued_old_epoch_packets_cannot_starve_or_contaminate_the_new_request() {
         7.into()
     );
 }
+#[test]
+fn poisoned_mailboxes_still_carry_requests_and_frames() {
+    let mut runner = FlowThread::<TestThreads>::default();
+    runner.request(&request(1), false);
+    let channels = runner
+        .channels
+        .as_ref()
+        .expect("the first request starts the worker");
+    for poison in [
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let _held = channels.request.lock().expect("fresh lock");
+                    panic!("poison the request mailbox on purpose");
+                })
+                .join()
+                .is_err()
+        }),
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let _held = channels.output.lock().expect("fresh lock");
+                    panic!("poison the output mailbox on purpose");
+                })
+                .join()
+                .is_err()
+        }),
+    ] {
+        assert!(poison, "the fixture must poison the mailbox");
+    }
+    assert!(channels.request.is_poisoned() && channels.output.is_poisoned());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut next = 0;
+    runner.request(&request(1), true);
+    while runner.submit(chunk(next)).is_err() {
+        assert!(Instant::now() < deadline, "the queue must accept a chunk");
+        std::thread::yield_now();
+    }
+    next += 1;
+    let frame = await_frame(&runner, |frame| frame.loaded_executions >= next);
+    assert_eq!(
+        frame.loaded_executions, 1,
+        "a poisoned mailbox still delivers its frame"
+    );
+}

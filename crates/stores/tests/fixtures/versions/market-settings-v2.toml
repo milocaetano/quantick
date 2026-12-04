@@ -1,0 +1,38 @@
+version = 2
+
+[[drawings]]
+venue = "binance"
+asset = "BTCUSDT"
+role = "context-slot:1"
+
+[[drawings.items]]
+id = 4
+tool = "horizontal-line"
+name = "line-1"
+color = [
+    255,
+    200,
+    0,
+    255,
+]
+width_px = 1.5
+fill_alpha = 0
+locked = false
+hidden = false
+shared = false
+
+[[drawings.items.points]]
+time_ms = 1000
+price = 67000.5
+bar = 3.0
+
+[drawings.items.band]
+axis = "price"
+
+[drawings.items.origin]
+layout = "Flow"
+feed = "binance"
+symbol = "BTCUSDT"
+pane = 1
+id = 4
+fingerprint = 970607734

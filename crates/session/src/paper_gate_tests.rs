@@ -117,6 +117,14 @@ fn growing_orders_wait(paper: &mut TabPaper, resting: OrderId) {
     assert_eq!(paper.account.venue().in_flight(), 0, "nothing in flight");
 }
 
+/// The position card's stop edit: a protective leg, never an entry.
+fn protect_at(stop: i64) -> TradeCommand {
+    TradeCommand::SetBracket {
+        stop_loss: Some(Decimal::from(stop)),
+        take_profit: None,
+    }
+}
+
 fn goes(paper: &mut TabPaper, command: TradeCommand) {
     let outcome = paper.execute(command.clone());
     assert_eq!(outcome.refusal, None, "{command:?} was refused");
@@ -160,6 +168,10 @@ fn reducing_orders_go(paper: &mut TabPaper, resting: OrderId) {
     );
     goes(paper, TradeCommand::Cancel { id: resting });
     for exit in [
+        protect_at(95),
+        TradeCommand::ClosePartial {
+            quantity: Decimal::ONE,
+        },
         TradeCommand::CancelAll,
         TradeCommand::Close,
         TradeCommand::Flatten,
@@ -251,7 +263,7 @@ fn a_print_ends_a_pause_for_the_tapes_age() {
 
 /// The trading lock stands behind the same doors, inside the account, on
 /// a REAL route as on SIM: a named entry and a reversal come back typed
-/// as the lock's, an exit goes.
+/// as the lock's; a stop edit, a partial exit and an exit go.
 #[test]
 fn a_locked_real_route_refuses_entries_by_rule_and_takes_the_exit() {
     use quantick_engine::civil::CivilDate;
@@ -290,6 +302,11 @@ fn a_locked_real_route_refuses_entries_by_rule_and_takes_the_exit() {
             "{command:?}"
         );
     }
-    let exit = paper.execute(TradeCommand::Close);
-    assert_eq!(exit.refusal, None, "an exit is never the lock's");
+    let half = TradeCommand::ClosePartial {
+        quantity: Decimal::ONE,
+    };
+    for reducing in [protect_at(95), half, TradeCommand::Close] {
+        let outcome = paper.execute(reducing.clone());
+        assert_eq!(outcome.refusal, None, "{reducing:?} is never the lock's");
+    }
 }

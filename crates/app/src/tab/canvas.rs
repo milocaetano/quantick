@@ -22,14 +22,17 @@ use super::{FOCUS_FRAME_PX, SharedPicks, Tab};
 use crate::canvas_layout::{self, MAX_CANVAS_PANES, MAX_CONTEXT_PANES, PaneKind};
 use crate::config::FeedCapabilities;
 use crate::floating_panes::{model_rect, screen_rect};
+use crate::layout_strip::STRIP_HEIGHT;
 use crate::pane::canvas_split::PaneAreas;
 use crate::pane::{
     CANVAS_DIVIDER_HANDLE_PX, PaneChrome, PaneIndex, PaneSide, SharedEdit, SharedInteraction,
-    SharedPick, split_flow_pane, split_pane_header, split_pane_layout_strip,
+    SharedPick,
 };
+use crate::scene_painter::{EguiRect as _, flow_rect};
 use crate::style::ChartStyle;
 use crate::theme;
 use crate::timezone::TzOffset;
+use quantick_chart::pane_bands::{split_flow_pane, split_pane_header, split_pane_layout_strip};
 
 pub(crate) mod tree;
 
@@ -303,7 +306,7 @@ impl Tab {
                     continue;
                 }
                 rects.pane_bands.push((PaneSide::Time(slot), *band));
-                let pane_areas = split_pane_layout_strip(*band);
+                let pane_areas = split_pane_layout_strip(flow_rect(*band), STRIP_HEIGHT);
                 let areas = split_pane_header(
                     pane_areas.body,
                     palette.layout(crate::time_header::HEIGHT_PX),
@@ -311,33 +314,31 @@ impl Tab {
                 self.draw_time_header(
                     ui,
                     slot,
-                    areas.header,
+                    areas.header.egui(),
                     bar_inputs,
                     job_slot.take(),
                     (tab_id, chrome.surfaces),
                 );
-                rects
-                    .context_charts
-                    .push(Some((areas.chart, pane_areas.layout_strip)));
+                let chart = (areas.chart.egui(), pane_areas.layout_strip.egui());
+                rects.context_charts.push(Some(chart));
             }
         }
         if frame.show_flow {
             rects.pane_bands.push((PaneSide::Flow, frame.flow_band));
         }
         rects.flow_areas = frame.show_flow.then(|| {
-            let pane_areas = split_pane_layout_strip(frame.flow_band);
+            let pane_areas = split_pane_layout_strip(flow_rect(frame.flow_band), STRIP_HEIGHT);
             let areas = split_flow_pane(pane_areas.body, palette.layout(1.0));
-            ui.painter().rect_filled(
-                pane_areas.body,
-                egui::Rounding::ZERO,
-                palette.flow_surface(),
-            );
-            self.draw_flow_header(tab_id, ui, areas.band, chrome);
-            rects.flow_side_row = Some((areas.side_row, bar_inputs));
-            self.flow_pane.frame.side_row = Some(areas.side_row);
+            let body = pane_areas.body.egui();
+            ui.painter()
+                .rect_filled(body, egui::Rounding::ZERO, palette.flow_surface());
+            self.draw_flow_header(tab_id, ui, areas.band.egui(), chrome);
+            rects.flow_side_row = Some((areas.side_row.egui(), bar_inputs));
+            self.flow_pane.frame.side_row = Some(areas.side_row.egui());
+            let chart = areas.chart.egui();
             PaneAreas {
-                body: crate::orderflow_panel::draw(self, ui, areas.chart, chrome.panel_folds),
-                layout_strip: pane_areas.layout_strip,
+                body: crate::orderflow_panel::draw(self, ui, chart, chrome.panel_folds),
+                layout_strip: pane_areas.layout_strip.egui(),
             }
         });
         rects
@@ -1052,12 +1053,14 @@ impl Tab {
         });
         let Some(position) = pressed else { return };
         let palette = crate::theme::get(ui.ctx());
-        let header = |band: &egui::Rect| {
-            let header = split_pane_header(*band, palette.layout(crate::time_header::HEIGHT_PX));
-            header.header.contains(position)
+        let on_header = |band: &egui::Rect| {
+            let height = palette.layout(crate::time_header::HEIGHT_PX);
+            let header = split_pane_header(flow_rect(*band), height).header;
+            header.egui().contains(position)
         };
-        let on_flow_header = split_flow_pane(flow_area, palette.layout(1.0))
+        let on_flow_header = split_flow_pane(flow_rect(flow_area), palette.layout(1.0))
             .header
+            .egui()
             .contains(position);
         let on_capsule = |pane: &crate::pane::ChartPane| {
             let mut capsules = pane.frame.capsules.iter().flatten();
@@ -1066,7 +1069,7 @@ impl Tab {
         let heights = &self.canvas.context_stack.heights;
         let facts = PressFacts {
             on_chrome: on_flow_header
-                || context_bands.iter().any(header)
+                || context_bands.iter().any(on_header)
                 || self.panes().any(|(pane, _)| on_capsule(pane)),
             other_layer: ui.ctx().layer_id_at(position) != Some(ui.layer_id()),
             under: DrawnPanes::new(

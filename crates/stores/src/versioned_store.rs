@@ -1,5 +1,11 @@
-//! One load for every versioned store file, and the set-aside that keeps a
-//! file this build cannot use.
+//! One load for every versioned store file: the migration that lifts an
+//! older file to this build's version, and the set-aside that keeps a file
+//! this build cannot use.
+//!
+//! A store declares its [`Format`]: the version it writes and one step per
+//! older version it still reads, each taking the raw document from `N` to
+//! `N + 1`; [`parse_versioned`] chains them, so an older file is migrated,
+//! never discarded.
 //!
 //! A store opens on defaults when its file is unreadable or from an unknown
 //! version, and its next save would then write over the trader's original.
@@ -8,9 +14,11 @@
 //! clock), and an earlier `-N` is never reused. When even that fails, the path
 //! is refused for the rest of the session: [`guard`], which every store write
 //! passes, stops each write to it, so nothing replaces a file that could not
-//! be kept. Either outcome leaves one notice naming the store, read by
-//! [`notice`]. Owner: this crate; each store module calls [`open`] and
-//! decides what its defaults are.
+//! be kept. A file a newer quantick wrote is neither migrated nor moved: the
+//! store opens on defaults and its path is refused the same way, so this build
+//! never writes over a file it only failed to understand. Each outcome leaves
+//! one notice naming the store, read by [`notice`]. Owner: this crate; each
+//! store module calls [`open`] and decides what its defaults are.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -25,8 +33,10 @@ const QUARANTINE_SLOTS: u32 = 999;
 pub enum Unusable {
     /// Not readable, not UTF-8 or not the store's document; the detail is logged.
     Unreadable(String),
-    /// A well-formed file from another format version.
+    /// A well-formed file from an older format version no step migrates.
     Version(u32),
+    /// A well-formed file from a format version newer than this build's.
+    Newer(u32),
 }
 
 impl Unusable {
@@ -35,8 +45,86 @@ impl Unusable {
         match self {
             Self::Unreadable(_) => "the file is unreadable".to_owned(),
             Self::Version(version) => format!("the file is from format version {version}"),
+            Self::Newer(version) => {
+                format!("a newer quantick wrote it (format version {version})")
+            }
         }
     }
+
+    /// A refused `found` version, against the `current` one this build writes.
+    #[must_use]
+    pub const fn of_version(found: u32, current: u32) -> Self {
+        if found > current {
+            Self::Newer(found)
+        } else {
+            Self::Version(found)
+        }
+    }
+}
+
+impl std::fmt::Display for Unusable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unreadable(detail) => f.write_str(detail),
+            Self::Version(_) | Self::Newer(_) => f.write_str(&self.why()),
+        }
+    }
+}
+
+/// One step: lift the raw document from format version `from` to `from + 1`.
+/// `Err` names what the older document held that the step cannot carry.
+pub type Migrate = fn(from: u32, raw: &mut toml::Table) -> Result<(), String>;
+
+/// A store's format: the version it writes and how an older file reaches it.
+#[derive(Clone, Copy)]
+pub struct Format {
+    /// The version this build writes.
+    pub current: u32,
+    /// The oldest version [`Format::migrate`] lifts; `current` when none.
+    pub oldest: u32,
+    /// Called once for each `from` in `oldest..current`, in order.
+    pub migrate: Migrate,
+}
+
+impl Format {
+    /// A format with no older version this build reads.
+    #[must_use]
+    pub const fn only(current: u32) -> Self {
+        Self {
+            current,
+            oldest: current,
+            migrate: no_step,
+        }
+    }
+}
+
+/// The refusal for a `from` no step of a store's [`Format::migrate`] covers.
+///
+/// # Errors
+/// Always.
+pub(crate) fn no_step(from: u32, _: &mut toml::Table) -> Result<(), String> {
+    Err(format!("no step migrates format version {from}"))
+}
+
+/// The bundle section gate: why `text` is not a `store` file this build
+/// opens, an older version migrated as [`open`] would.
+///
+/// # Errors
+/// The parser's reason, or `<store> format version N (this build reads M)`.
+pub fn validate<F: serde::de::DeserializeOwned>(
+    text: &str,
+    format: &Format,
+    store: &str,
+) -> Result<(), String> {
+    parse_versioned::<F>(text, format)
+        .map(|_| ())
+        .map_err(|unusable| match unusable {
+            Unusable::Unreadable(detail) => detail,
+            Unusable::Version(found) | Unusable::Newer(found) => format!(
+                "{store} format version {found} (this build reads {})",
+                format.current
+            ),
+        })
 }
 
 /// What [`open`] found at a path.
@@ -48,7 +136,8 @@ pub enum Opened<T> {
     Missing,
     /// The unusable file now lives at this path; the store's path is free.
     SetAside(PathBuf),
-    /// The unusable file could not be moved, so no write may reach its path.
+    /// The file stays where it is, so no write may reach its path: it could
+    /// not be moved aside, or a newer quantick wrote it.
     Refused,
 }
 
@@ -62,21 +151,57 @@ impl<T> Opened<T> {
     }
 }
 
-/// Parse `text` as the TOML document `F`, refusing any version but `expected`.
+/// Parse `text` as the TOML document `F` of `format`, migrating an older
+/// version step by step. The top-level `version` key names the version; a
+/// file without one is read as the current version, so `F` decides whether
+/// the key is required.
 ///
 /// # Errors
-/// [`Unusable::Unreadable`] when it does not parse, [`Unusable::Version`] when
-/// it is another version's.
+/// [`Unusable::Unreadable`] when it does not parse or a step fails,
+/// [`Unusable::Version`] when it is older than every step,
+/// [`Unusable::Newer`] when it is newer than this build.
 pub fn parse_versioned<F: serde::de::DeserializeOwned>(
     text: &str,
-    expected: u32,
-    version: impl FnOnce(&F) -> u32,
+    format: &Format,
 ) -> Result<F, Unusable> {
-    let file: F = toml::from_str(text).map_err(|error| Unusable::Unreadable(error.to_string()))?;
-    match version(&file) {
-        found if found == expected => Ok(file),
-        found => Err(Unusable::Version(found)),
+    let unreadable = |error: &dyn std::fmt::Display| Unusable::Unreadable(error.to_string());
+    let mut raw: toml::Table = toml::from_str(text).map_err(|error| unreadable(&error))?;
+    let found = match raw.get("version") {
+        None => format.current,
+        Some(toml::Value::Integer(found)) => u32::try_from(*found)
+            .map_err(|_| Unusable::Unreadable(format!("format version {found} is out of range")))?,
+        Some(other) => {
+            return Err(Unusable::Unreadable(format!(
+                "the format version is a {}, not a number",
+                other.type_str()
+            )));
+        }
+    };
+    if found == format.current {
+        return toml::from_str(text).map_err(|error| unreadable(&error));
     }
+    if found > format.current || found < format.oldest {
+        return Err(Unusable::of_version(found, format.current));
+    }
+    for from in found..format.current {
+        (format.migrate)(from, &mut raw).map_err(|error| {
+            Unusable::Unreadable(format!("migrating format version {from}: {error}"))
+        })?;
+    }
+    raw.insert("version".to_owned(), i64::from(format.current).into());
+    let file = toml::Value::Table(raw)
+        .try_into()
+        .map_err(|error| unreadable(&error))?;
+    tracing::info!(
+        target: "quantick::app",
+        schema_version = 1_u8,
+        event_code = "STORE_FILE_MIGRATED",
+        from = found,
+        to = format.current,
+        action = "opening_migrated",
+        "an older store file was migrated to this build's format; the next save writes it"
+    );
+    Ok(file)
 }
 
 /// Read and parse `path` without touching it; `Ok(None)` when it is missing.
@@ -95,7 +220,8 @@ pub fn read<T>(
 }
 
 /// Read and parse `path`; an unusable file is set aside first, so the store
-/// may open on defaults. `store` names the file in the notice and the log.
+/// may open on defaults, and a newer one is left in place with its path
+/// refused. `store` names the file in the notice and the log.
 #[must_use]
 pub fn open<T>(
     path: &Path,
@@ -115,8 +241,35 @@ pub(crate) fn open_with<T>(
     match read(path, parse) {
         Ok(Some(document)) => Opened::Loaded(document),
         Ok(None) => Opened::Missing,
+        Err(Unusable::Newer(version)) => keep_newer(path, store, version),
         Err(unusable) => set_aside(path, store, &unusable, rename),
     }
+}
+
+/// Leave a file a newer quantick wrote exactly where it is and refuse every
+/// write to its path: moving it aside would break that build's next launch.
+fn keep_newer<T>(path: &Path, store: &str, version: u32) -> Opened<T> {
+    tracing::warn!(
+        target: "quantick::app",
+        schema_version = 1_u8,
+        event_code = "STORE_FILE_NEWER_KEPT",
+        store,
+        path = %path.display(),
+        version,
+        action = "store_writes_refused",
+        "a newer quantick wrote this store file; it is left in place and never written this session"
+    );
+    record(
+        path,
+        Kept {
+            notice: format!(
+                "{store} not restored: {}; left as it is and not saved this session",
+                Unusable::Newer(version).why()
+            ),
+            refused: true,
+        },
+    );
+    Opened::Refused
 }
 
 /// What happened to one path this session: the trader's notice, and whether
@@ -147,8 +300,8 @@ pub fn notice(path: &Path) -> Option<String> {
         .map(|kept| kept.notice.clone())
 }
 
-/// Whether writes to `path` are refused: its unusable file could not be
-/// moved aside, so a write would destroy it.
+/// Whether writes to `path` are refused: its file stays in place (it could
+/// not be moved aside, or a newer quantick wrote it), so a write would destroy it.
 fn refused(path: &Path) -> bool {
     SET_ASIDE
         .lock()
@@ -161,7 +314,7 @@ fn refused(path: &Path) -> bool {
 /// session's write refusal, then this path's own.
 ///
 /// # Errors
-/// The session writes no store, or `path` holds a file that could not be kept.
+/// The session writes no store, or `path` holds a file that stays in place.
 pub(crate) fn guard(path: &Path) -> std::io::Result<()> {
     quantick_workspace::write_refusal::guard_write(path).map_err(std::io::Error::other)?;
     if refused(path) {
@@ -171,10 +324,10 @@ pub(crate) fn guard(path: &Path) -> std::io::Result<()> {
             event_code = "STORE_FILE_WRITE_REFUSED",
             path = %path.display(),
             action = "nothing_written",
-            "the unusable file here could not be set aside, so it is not overwritten"
+            "the file here stays in place, so it is not overwritten"
         );
         return Err(std::io::Error::other(
-            "the unusable file here could not be set aside, so it is not overwritten",
+            "the file here stays in place, so it is not overwritten",
         ));
     }
     Ok(())
@@ -204,7 +357,7 @@ fn set_aside<T>(
     let why = unusable.why();
     let detail = match unusable {
         Unusable::Unreadable(detail) => detail.as_str(),
-        Unusable::Version(_) => "",
+        Unusable::Version(_) | Unusable::Newer(_) => "",
     };
     let moved = quantick_workspace::write_refusal::guard_write(path)
         .map_err(std::io::Error::other)
@@ -317,13 +470,34 @@ mod tests {
 
     const VERSION: u32 = 3;
 
+    /// Version 3 reads versions 1 and 2; each step appends its `from` to
+    /// `steps`, and a document holding `refuse` fails its step.
+    const FORMAT: Format = Format {
+        current: VERSION,
+        oldest: 1,
+        migrate: |from, raw| {
+            if raw.contains_key("refuse") {
+                return Err("a key the step cannot carry".to_owned());
+            }
+            let mut steps = raw
+                .remove("steps")
+                .and_then(|steps| steps.as_array().cloned())
+                .unwrap_or_default();
+            steps.push(i64::from(from).into());
+            raw.insert("steps".to_owned(), steps.into());
+            Ok(())
+        },
+    };
+
     #[derive(Debug, PartialEq, serde::Deserialize)]
     struct Document {
         version: u32,
+        #[serde(default)]
+        steps: Vec<u32>,
     }
 
     fn parse(text: &str) -> Result<Document, Unusable> {
-        parse_versioned(text, VERSION, |document: &Document| document.version)
+        parse_versioned(text, &FORMAT)
     }
 
     fn temp_path(name: &str) -> PathBuf {
@@ -343,7 +517,7 @@ mod tests {
     #[test]
     fn an_unusable_file_is_kept_byte_for_byte_in_the_first_free_slot() {
         // (row, original bytes, quarantine slots already taken, expected slot, notice cause)
-        let rows: [(&str, &[u8], u32, u32, &str); 4] = [
+        let rows: [(&str, &[u8], u32, u32, &str); 5] = [
             ("corrupt", CORRUPT, 0, 1, "the file is unreadable"),
             (
                 "not-utf8",
@@ -352,7 +526,14 @@ mod tests {
                 1,
                 "the file is unreadable",
             ),
-            ("future", b"version = 99\n", 0, 1, "format version 99"),
+            ("too-old", b"version = 0\n", 0, 1, "format version 0"),
+            (
+                "step-fails",
+                b"version = 2\nrefuse = true\n",
+                0,
+                1,
+                "the file is unreadable",
+            ),
             ("second-bad-file", CORRUPT, 1, 2, "the file is unreadable"),
         ];
         for (row, original, taken, slot, cause) in rows {
@@ -452,9 +633,68 @@ mod tests {
         std::fs::write(&path, "version = 3\n").unwrap();
         assert_eq!(
             open(&path, "Test store", parse),
-            Opened::Loaded(Document { version: VERSION })
+            Opened::Loaded(Document {
+                version: VERSION,
+                steps: Vec::new()
+            })
         );
         assert_eq!(files_beside(&path), ["current.toml"]);
         assert_eq!(notice(&path), None);
+    }
+
+    #[test]
+    fn an_older_file_is_migrated_one_step_per_version_in_order() {
+        // (row, file, the steps it takes)
+        for (row, text, steps) in [
+            ("v1", "version = 1\n", vec![1, 2]),
+            ("v2", "version = 2\n", vec![2]),
+            ("v3", "version = 3\n", vec![]),
+        ] {
+            assert_eq!(
+                parse(text),
+                Ok(Document {
+                    version: VERSION,
+                    steps
+                }),
+                "{row}"
+            );
+        }
+        assert_eq!(
+            parse_versioned::<Document>("version = 1\n", &Format::only(VERSION)),
+            Err(Unusable::Version(1)),
+            "a store that declares no step reads no older version"
+        );
+        // (row, file): not a version this build can read the key of.
+        for (row, text) in [
+            ("a string", "version = \"3\"\n"),
+            ("out of range", "version = -1\n"),
+            ("missing where the document requires it", ""),
+        ] {
+            assert!(matches!(parse(text), Err(Unusable::Unreadable(_))), "{row}");
+        }
+    }
+
+    #[test]
+    fn a_file_from_a_newer_build_stays_in_place_and_is_never_written() {
+        let path = temp_path("newer");
+        let original = b"version = 4\nfield_this_build_lacks = 1\n";
+        std::fs::write(&path, original).unwrap();
+
+        assert_eq!(open(&path, "Test store", parse), Opened::Refused);
+
+        assert_eq!(std::fs::read(&path).unwrap(), original, "not moved");
+        assert!(
+            crate::atomic_write::atomic_write(&path, "version = 3\n").is_err(),
+            "a store write is refused"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), original, "not written over");
+        assert_eq!(files_beside(&path), ["newer.toml"], "nothing set aside");
+        assert_eq!(
+            notice(&path).as_deref(),
+            Some(
+                "Test store not restored: a newer quantick wrote it (format version 4); \
+                 left as it is and not saved this session"
+            )
+        );
     }
 }

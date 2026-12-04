@@ -30,7 +30,7 @@ mod entry_pair;
 mod position_card;
 
 use entry_pair::{EntryPress, entry_pair};
-use position_card::{CardCommand, PositionCard};
+use position_card::PositionCard;
 
 impl PaperTrading {
     // ------------------------------------------------------------------
@@ -159,16 +159,8 @@ impl PaperTrading {
                 .flatten(),
             actions: self.paper.position_actions(),
         };
-        match card.show(ui) {
-            None => {}
-            Some(CardCommand::CancelAllOrders) => self.paper.send(TradeCommand::CancelAll),
-            Some(CardCommand::Venue(command)) => {
-                let events = self.paper.account.dispatch(*command);
-                self.paper.account.handle_events(events);
-            }
-            Some(CardCommand::Close) => self.paper.send(TradeCommand::Close),
-            Some(CardCommand::Reverse) => self.paper.send(TradeCommand::Reverse),
-            Some(CardCommand::Flatten) => self.paper.send(TradeCommand::Flatten),
+        if let Some(command) = card.show(ui) {
+            self.paper.send(command);
         }
     }
 

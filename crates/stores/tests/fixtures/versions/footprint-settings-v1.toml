@@ -1,0 +1,9 @@
+version = 1
+style = "ladder"
+imbalance_ratio = 3.5
+imbalance_min_qty = 2.0
+stacked_count = 4
+profile_row_px = 5.0
+show_poc = true
+extreme_ratio_badge = false
+badge_min_ratio = 2.5

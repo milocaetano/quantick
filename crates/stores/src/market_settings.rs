@@ -5,7 +5,7 @@ pub use quantick_workspace::drawing_identity::TargetResolveError;
 use quantick_workspace::layout_commit::LayoutSave;
 use quantick_workspace::layout_document::LayoutBook;
 use quantick_workspace::layout_store::LayoutStore;
-use quantick_workspace::market_settings::{AbsorbReport, to_text};
+use quantick_workspace::market_settings::{AbsorbReport, FORMAT_VERSION, SettingsError, to_text};
 pub use quantick_workspace::market_settings::{DrawingKey, MARKET_SETTINGS_FILE};
 pub use quantick_workspace::market_settings::{MarketSettings, parse_settings};
 use quantick_workspace::market_settings_store::AssetResolver;
@@ -43,10 +43,14 @@ pub struct Opened {
 /// Read the file. A refused file is set aside as `.unreadable-N`
 /// ([`crate::versioned_store`]); `Err` means that failed too, and the session
 /// must never save over it.
-fn load(path: &Path) -> Result<MarketSettings, ()> {
+pub(crate) fn load(path: &Path) -> Result<MarketSettings, ()> {
     let parse = |text: &str| {
-        parse_settings(text)
-            .map_err(|error| versioned_store::Unusable::Unreadable(error.to_string()))
+        parse_settings(text).map_err(|error| match error {
+            SettingsError::Version(found) => {
+                versioned_store::Unusable::of_version(found, FORMAT_VERSION)
+            }
+            error => versioned_store::Unusable::Unreadable(error.to_string()),
+        })
     };
     match versioned_store::open(path, "Market settings", parse) {
         versioned_store::Opened::Loaded(settings) => Ok(settings),

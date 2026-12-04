@@ -1,0 +1,5 @@
+# Position card presses go through TradeCommand: CardCommand and the app's
+# event funnel leave app. This branch's own fall against the merge base
+# (79710 -> 79682).
+crates/app -28
+!budget -28

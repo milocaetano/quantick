@@ -20,6 +20,7 @@ pub const ASSETS_FILE: &str = "bubble-assets.toml";
 
 /// A file from another version is not read.
 pub const FORMAT_VERSION: u32 = 1;
+pub(crate) const FORMAT: versioned_store::Format = versioned_store::Format::only(FORMAT_VERSION);
 
 const fn format_version() -> u32 {
     FORMAT_VERSION
@@ -214,11 +215,7 @@ pub fn render(file: &AssetBubblesFile) -> Result<String, String> {
 /// store keeps its edits in memory rather than write over it.
 #[must_use]
 pub fn load(path: &Path) -> (AssetBubblesFile, Option<String>) {
-    let parse = |text: &str| {
-        versioned_store::parse_versioned(text, FORMAT_VERSION, |file: &AssetBubblesFile| {
-            file.version
-        })
-    };
+    let parse = |text: &str| versioned_store::parse_versioned(text, &FORMAT);
     match versioned_store::open(path, "Bubble asset settings", parse) {
         Opened::Loaded(file) => (sanitized(file), None),
         Opened::Missing | Opened::SetAside(_) => (AssetBubblesFile::default(), None),

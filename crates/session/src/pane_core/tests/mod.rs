@@ -349,3 +349,51 @@ fn prefix_install_preserves_live_and_replay_results() {
         replay.series_read().closed_bars()
     );
 }
+
+/// A note is spaced at this pane's zoom and, on a band with a scale, that
+/// band's value axis; with no mark, no scale or no band the value axis is
+/// left unknown.
+#[test]
+fn a_note_spacing_reads_the_pane_zoom_and_its_band_scale() {
+    use quantick_chart::geometry::PriceScale;
+    use quantick_drawings::gesture::Band;
+    use quantick_drawings::{DrawingBand, Px, PxRect, TextSpacing, pos2};
+
+    let mut pane = ChartPane::time(1, 60_000);
+    pane.model.viewport.set_px_per_bar(12.0);
+    let px_per_bar = pane.model.viewport.px_per_bar();
+    let line = DrawingTool::by_id("horizontal-line").expect("registered tool");
+    assert!(
+        pane.drawings
+            .place(line, ChartPoint::at_time(3.0, 100.0, None))
+    );
+    let mark = &pane.drawings.items()[0];
+    let scale = PriceScale::from_range(0.0, 100.0, 0.0, 200.0);
+    let price = |scale| Band {
+        key: DrawingBand::Price,
+        rect: PxRect::from_min_max(Px::default(), pos2(400.0, 200.0)),
+        scale,
+        label: "price".into(),
+        refusal: None,
+    };
+    let time_only = TextSpacing::horizontal(px_per_bar);
+    let rows = [
+        ("no mark", vec![price(Some(scale))], None, time_only),
+        (
+            "a mark on a scaled band",
+            vec![price(Some(scale))],
+            Some(mark),
+            TextSpacing::at(px_per_bar, Some(&scale)),
+        ),
+        (
+            "a band with no scale",
+            vec![price(None)],
+            Some(mark),
+            time_only,
+        ),
+        ("a mark on no band", Vec::new(), Some(mark), time_only),
+    ];
+    for (row, bands, on, spacing) in rows {
+        assert_eq!(pane.text_spacing(&bands, on), spacing, "{row}");
+    }
+}

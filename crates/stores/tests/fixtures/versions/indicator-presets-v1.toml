@@ -1,0 +1,11 @@
+version = 1
+
+[[presets]]
+name = "fast"
+
+[presets.kind.native]
+id = "native.ema"
+
+[[presets.inputs]]
+type = "int"
+value = 9
