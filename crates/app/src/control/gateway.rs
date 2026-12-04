@@ -64,13 +64,10 @@ const ACCEPT_POLL_MS: u64 = 5;
 /// flag when no tick arrives; a parked wait never waits longer than this past
 /// its own timeout.
 const WAITER_POLL_MS: u64 = 250;
-/// What the journal records as the author of a human action taken in this
-/// window. Self-declared like every client name, and honest.
 /// What the launch hooks call themselves. A name, never a disguise: the
 /// object they place says an assistant put it there.
 #[cfg(any(feature = "control-harness", feature = "scenario-harness", test))]
 const HOOK_ACTOR_CLIENT_NAME: &str = "launch hook (agent)";
-const UI_ACTOR_CLIENT_NAME: &str = "quantick-ui";
 /// Take a mark of what is under the pointer (`attention.mark.create`).
 pub(crate) const MARK_SHORTCUT: eframe::egui::KeyboardShortcut =
     eframe::egui::KeyboardShortcut::new(eframe::egui::Modifiers::CTRL, eframe::egui::Key::M);
@@ -98,15 +95,7 @@ const SCREENSHOT_NOTICE: &str = "Your assistant captured a picture of this windo
 /// capture costs, and small next to the five-second request timeout.
 const CONTROL_SCREENSHOT_GRACE_MS: u64 = 250;
 
-/// The identity a human action in this window is attributed with. One
-/// principal and one "connection" per process, generated with the instance
-/// identity; it is how the journal tells the human from a remote client.
-#[derive(Clone)]
-struct UiActorIdentity {
-    principal_id: PrincipalId,
-    connection_id: ConnectionId,
-}
-
+use quantick_control_handlers::local_invoke::UiActor;
 pub(crate) use quantick_control_handlers::local_invoke::{ActionOrigin, RecordedActor};
 
 #[derive(Clone)]
@@ -114,12 +103,12 @@ struct ProcessIdentity {
     instance_id: InstanceId,
     process_nonce: ProcessNonce,
     process_started_at_unix_ms: i64,
-    ui_actor: UiActorIdentity,
+    ui_actor: UiActor,
 }
 
 impl ProcessIdentity {
     fn generate() -> Result<Self, String> {
-        let ui_actor = UiActorIdentity {
+        let ui_actor = UiActor {
             principal_id: PrincipalId::from_bytes(random_bytes::<CONTROL_RUNTIME_ID_BYTES>()?),
             connection_id: ConnectionId::from_bytes(random_bytes::<CONTROL_RUNTIME_ID_BYTES>()?),
         };
