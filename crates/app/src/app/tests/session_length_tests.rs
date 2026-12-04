@@ -48,8 +48,8 @@ use crate::state::ChartState;
 use crate::work_meter::{self, Tally};
 use quantick_engine::Trade;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
-use quantick_orderflow::HeatmapConfig;
 use quantick_orderflow::engine::{BookEngine, ProjectionRequest};
+use quantick_orderflow::{BubbleSizeReference, HeatmapConfig};
 use std::time::{Duration, Instant};
 
 // ---------------------------------------------------------------------------
@@ -121,6 +121,11 @@ const LONG_WINDOW: Window = Window { frames: 1_800 };
 /// Frames run before the window, so one-off setup work (the lane's cold
 /// seed, the first layout) is not charged to it.
 const WARMUP_FRAMES: usize = 30;
+
+/// The application rig's full-size bubble quantity: the fixture's usual
+/// cluster, so the window paints labelled and unlabelled bubbles alike.
+const FIXED_BUBBLE_REFERENCE: f64 = 20.0;
+
 /// Lane rungs the ingest path asks for, as a lane on screen does.
 const LANE_RUNGS: usize = 16;
 
@@ -799,6 +804,15 @@ impl AppRig {
                 .apply_preset("dense tape btc", false),
             "the dense preset puts a lane on screen"
         );
+        // A bubble is labelled only past a radius, and the preset sizes radii
+        // against the session's print scale (`VisibleP99`), so the two
+        // sessions would paint different label counts over the same window:
+        // a difference in the picture, not in work per frame. A fixed
+        // reference paints both sessions alike.
+        app.active_tab_mut().tape_mut().edit_config(|config| {
+            config.bubbles.size_reference = BubbleSizeReference::Fixed;
+            config.bubbles.size_reference_quantity = FIXED_BUBBLE_REFERENCE;
+        });
         app.active_tab_mut()
             .flow_pane
             .add_indicator(IndicatorSource::Native {
