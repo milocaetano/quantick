@@ -8,7 +8,7 @@
 use crate::pane::constants::PANE_DIVIDER_HANDLE_PX;
 use eframe::egui;
 
-use crate::indicators::{MIN_PANE_HEIGHT_PX, PaneSizing};
+use crate::indicators::MIN_PANE_HEIGHT_PX;
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::plot_area::{PlotAreas, split_time_strip};
 use crate::price_view::PriceView;
@@ -16,9 +16,7 @@ use quantick_layers::ChartLayer;
 
 use super::{ChartPane, PaneChrome, SCROLL_ZOOM_PX};
 use quantick_chart_interaction::pane::{Effect, Intent, Model, update};
-use quantick_chart_interaction::pane_axis::{
-    AxisGesture, IndicatorGesture, ScaleAction, ScaleTarget, Sizing,
-};
+use quantick_chart_interaction::pane_axis::{AxisGesture, IndicatorGesture, ScaleTarget};
 
 struct ScaleView<'a> {
     view: &'a mut PriceView,
@@ -126,7 +124,7 @@ fn pane_pan_gesture(
     );
     for effect in effects {
         if let Effect::Scale { action, .. } = effect {
-            scale_action(view, action);
+            view.apply_scale(action);
         }
     }
     (gesture, response)
@@ -196,51 +194,10 @@ fn axis_zoom_gesture(
     );
     for effect in effects {
         if let Effect::Scale { action, .. } = effect {
-            scale_action(view, action);
+            view.apply_scale(action);
         }
     }
     response
-}
-
-fn scale_action(view: &mut PriceView, action: ScaleAction) {
-    match action {
-        ScaleAction::Reset => view.reset(),
-        ScaleAction::Zoom {
-            factor,
-            auto,
-            flip_span,
-        } => match flip_span {
-            Some(span) => view.drag_zoom_against(factor, auto, span),
-            None => view.zoom(factor, auto),
-        },
-        ScaleAction::Pan {
-            delta,
-            height,
-            auto,
-        } => view.pan_pixels(delta, height, auto),
-    }
-}
-
-pub(super) fn apply_scale(pane: &mut ChartPane, target: ScaleTarget, action: ScaleAction) {
-    match target {
-        ScaleTarget::Price => scale_action(&mut pane.price_view, action),
-        ScaleTarget::Indicator(slot) => {
-            if let Some(view) = pane
-                .core
-                .indicators
-                .view_mut(crate::indicator_worker::SlotId(slot))
-            {
-                scale_action(&mut view.scale, action);
-            }
-        }
-    }
-}
-pub(super) fn pane_sizing(sizing: Sizing) -> PaneSizing {
-    match sizing {
-        Sizing::Auto => PaneSizing::Auto,
-        Sizing::Manual(height) => PaneSizing::Manual(height),
-        Sizing::Collapsed => PaneSizing::Collapsed,
-    }
 }
 
 /// One time strip, the candles' (`tape: false`) or the tape's: drag or scroll
@@ -502,7 +459,7 @@ pub(super) fn handle_indicator_pane_gestures(
             }),
         ) {
             if let Effect::IndicatorSizing { sizing, .. } = effect {
-                view.sizing = pane_sizing(sizing);
+                view.sizing = sizing.into();
             }
         }
     }
@@ -555,7 +512,7 @@ pub(super) fn handle_indicator_pane_gestures(
                 }),
             ) {
                 if let Effect::IndicatorSizing { sizing, .. } = effect {
-                    view.sizing = pane_sizing(sizing);
+                    view.sizing = sizing.into();
                 }
             }
         }
