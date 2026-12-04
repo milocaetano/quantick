@@ -9,31 +9,24 @@
 //! here walks it and runs one adapter per stage. The order the panels are
 //! reserved in *is* the layout, and the plan is where that order lives.
 //!
-//! An adapter lends each stage the owners it reads. Stages whose work is
-//! the window's own methods call them; stages over plain owners live in the
-//! child modules, which never see the window.
+//! Each arm makes one call. The stage's work lives with the owners the
+//! window lends: `frame_calls.rs`, `frame_tail.rs` and, for the order a
+//! frame settles in, `quantick_ui_model::frame_settlement`. What stays here
+//! paints through this module's own children, which never see the window.
 
 use super::control_host::ControlWindow;
-use super::drawing_controller::{DrawingAccess, DrawingReadAccess};
-#[cfg(test)]
-use super::paper_wiring::panel_effects::paper_panel_steps;
-use super::paper_wiring::panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
 use super::{FrameCalls as _, GatewayPort as _, resolve_drawing_response};
 use crate::strategy_desk;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
-use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, ViewContext};
-use crate::toolrail::ToolRailExt as _;
 use quantick_chart_interaction::frame_plan::REPAINT_INTERVAL;
 use quantick_chart_interaction::frame_plan::StageScope;
 use quantick_chart_interaction::frame_tail_plan::{FrameTailPlan, FrameTailStage};
 use quantick_control_handlers::market_palette::MarketPaletteOwner;
-use quantick_control_handlers::notify::AttentionHost as _;
-use quantick_control_handlers::script_alarms::journal as journal_scripts;
 use quantick_control_handlers::wire::settings_sections::SettingsSection;
 use quantick_feed::stall::Stall;
+use quantick_ui_model::frame_settlement::{apply_layout_switches, maintain_indicators};
 use quantick_ui_model::market_palette::Intent as PaletteUiIntent;
-use quantick_ui_model::strategy_popup::Intent::SettleArm;
 use std::time::Instant;
 
 use eframe::egui;
@@ -112,36 +105,6 @@ pub(super) fn settle(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
     run_scope(app, ctx, now, StageScope::Settle);
 }
 
-/// Rail shortcuts (Esc, 1, 2) and the drawing keys. Chrome panels then
-/// claim their zones outside-in (§5): menu and toolbar on top, the status
-/// line at the very bottom with the replay transport directly above it,
-/// then the edge-docked drawing rail and the right dock. The chart keeps
-/// whatever remains.
-fn handle_market_keys(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
-    // The close or switch prompt, painted later this frame, answers Esc and Enter alone.
-    if app.chrome.window_menu.tab_workspace.asking() {
-        app.drawings
-            .with(&mut app.surfaces.drawing_chrome)
-            .observe_paste_keys(ctx);
-        return;
-    }
-    app.surfaces.toolrail.handle_keys(ctx);
-    let alerts_open = app.surfaces.alerts.is_open();
-    let effects = app
-        .drawings
-        .with(&mut app.surfaces.drawing_chrome)
-        .handle_drawing_keys(
-            &mut DrawingAccess::new(&mut app.runtime.tabs),
-            &mut app.surfaces.toolrail,
-            &mut *app.audio.alerts,
-            ctx,
-            now,
-            crate::dock::holds_pointer(&app.surfaces.dock.model_state, ctx, alerts_open),
-        );
-    effects.apply(&mut app.surfaces.toast, &mut app.surfaces.toolrail);
-}
-
-/// Do what the palette asked. A refusal stays under its field.
 /// Home's page where the chart would be, with the canvas's answers seeded
 /// for the tail.
 fn draw_home_canvas_stage(app: &mut QuantickApp, ctx: &egui::Context, scratch: &mut FrameScratch) {
@@ -207,12 +170,6 @@ impl QuantickApp {
         super::native_windows::draw(self, ctx, now);
     }
 
-    /// The health line, from the counters over the bound workspace.
-    pub(super) fn maybe_emit_summary(&mut self, now: Instant, ctx: &egui::Context) {
-        let (surface, view) = (self.chrome.surface.as_ref(), &self.presentation.binding);
-        (self.health).maybe_emit_summary(now, ctx, self.runtime.bound_mut(view), surface);
-    }
-
     fn run_frame_stage<T: IntoIterator<Item = FrameTailStage>>(
         &mut self,
         stage: FrameStage,
@@ -229,11 +186,7 @@ impl QuantickApp {
         match stage {
             FrameStage::RecordFrameTime => self.health.frames.record_frame(now),
             FrameStage::DrainSources => self.drain_tabs(),
-            FrameStage::ExpireHistoryNotes => {
-                for tab in self.runtime.tabs.iter_mut() {
-                    tab.expire_history_note(now);
-                }
-            }
+            FrameStage::ExpireHistoryNotes => self.expire_history_notes(now),
             #[cfg(any(feature = "scenario-harness", test))]
             FrameStage::HistoryNoteHook => {
                 self.chrome
@@ -251,23 +204,16 @@ impl QuantickApp {
             FrameStage::AnnotateHooks => super::demo_hooks::apply_control_annotate_hooks(self),
             #[cfg(any(feature = "control-harness", test))]
             FrameStage::EvidenceHook => super::demo_hooks::apply_control_evidence_hook(self, ctx),
-            FrameStage::GatewayService => self.lend_control_access(|access, app| {
-                if access.needs_frame_service() {
-                    access.begin_frame(app, ctx);
-                }
-            }),
+            FrameStage::GatewayService => self.service_gateway(ctx),
             #[cfg(any(feature = "scenario-harness", feature = "drawing-harness", test))]
             FrameStage::ScenarioHooks => {
                 super::demo_hooks::apply_scenario_hooks(self.workspace_calls().bound())
             }
             #[cfg(any(feature = "scenario-harness", test))]
             FrameStage::WindowStartupHook => self.chrome.window_startup.apply(ctx),
-            FrameStage::WindowHousekeeping => {
-                self.maybe_emit_summary(now, ctx);
-                self.workspace_save_adapter().maintain_workspace(ctx);
-            }
+            FrameStage::WindowHousekeeping => self.window_housekeeping(now, ctx),
             FrameStage::TabKeys => self.tab_keys_stage(ctx, scratch),
-            FrameStage::MarketKeys => handle_market_keys(self, ctx, now),
+            FrameStage::MarketKeys => self.handle_market_keys(ctx, now),
             FrameStage::MenuBar => self.draw_menu_bar_stage(ctx),
             FrameStage::HomeToolbar => super::home_wiring::stand_in_for_toolbar(self),
             FrameStage::Toolbar => super::chrome::toolbar::draw(self, ctx),
@@ -278,23 +224,25 @@ impl QuantickApp {
                 &mut self.surfaces.strategy_popup,
             ),
             FrameStage::Surfaces => self.draw_surface_stage(ctx, now),
-            FrameStage::IndicatorMaintenance => self.maintain_indicators_stage(ctx),
+            FrameStage::IndicatorMaintenance => {
+                maintain_indicators(&mut self.workspace_calls(), ctx)
+            }
             FrameStage::StatusLine => self.draw_status_line(ctx, scratch),
             FrameStage::LayoutDialogs => self.layout_adapter().draw_layout_delete_confirm(ctx),
             FrameStage::ReplayBrowser => self.draw_replay_browser_stage(ctx),
             FrameStage::DrawingRail => self.draw_drawing_rail_stage(ctx),
-            FrameStage::Dock => {
-                let _unsupported = self.draw_dock_stage(ctx);
-            }
+            FrameStage::Dock => self.draw_dock_stage(ctx),
             FrameStage::PinnedInspector => self.draw_pinned_inspector_stage(ctx, now),
-            FrameStage::LayoutSwitches => self.apply_layout_switches(),
+            FrameStage::LayoutSwitches => apply_layout_switches(&mut self.workspace_calls()),
             FrameStage::FeedSwitch => self.apply_feed_switch(),
             FrameStage::MirrorLoadingWaits => {
                 panels::mirror_loading_waits(&self.surfaces.replay_browser, &mut self.runtime.tabs);
             }
             FrameStage::HomeCanvas => draw_home_canvas_stage(self, ctx, scratch),
             FrameStage::Canvas => self.draw_canvas_stage(ctx, scratch),
-            FrameStage::DrawingChrome => self.draw_drawing_chrome_stage(ctx, now, scratch),
+            FrameStage::DrawingChrome => {
+                self.drawing_chrome(ctx, now, scratch.canvas.begin_text_edit)
+            }
             FrameStage::StrategyCleanup => self.active_tab_mut().apply_strategy_cleanup(),
             FrameStage::Tail => {
                 if let Some(tail) = tail.take() {
@@ -305,7 +253,7 @@ impl QuantickApp {
             FrameStage::BackgroundStrategyCleanup => {
                 super::frame_tail::clean_up_background_strategies(&mut self.runtime.tabs);
             }
-            FrameStage::PlayAlerts => self.play_alerts_stage(),
+            FrameStage::PlayAlerts => self.play_alerts(),
             FrameStage::BackgroundPaperPanels => super::frame_tail::settle_background_paper_panels(
                 &mut self.runtime.tabs,
                 &mut self.surfaces.toast,
@@ -347,30 +295,9 @@ impl QuantickApp {
         );
     }
 
-    /// Changed scripts reload, then the pending indicator state, then the
-    /// chart layers that read both.
-    fn maintain_indicators_stage(&mut self, ctx: &egui::Context) {
-        super::script_reload::reload_changed_scripts(
-            &mut self.runtime.indicators,
-            &mut self.runtime.tabs,
-            self.runtime.workspace.layouts(),
-        );
-        self.layout_adapter().apply_pending_indicator_state();
-        self.layers().maintain(ctx);
-    }
-
-    /// The drawing rail, then what it asked for. A star clicked this frame is
-    /// on disk this frame: the pinned rail is what the trader reaches for
-    /// without looking, and rebuilding it after a crash is not a thing anyone
-    /// should have to do twice.
     fn draw_drawing_rail_stage(&mut self, ctx: &egui::Context) {
         panels::draw_drawing_rail(ctx, &mut self.surfaces, &mut self.runtime.tabs);
-        if self.surfaces.toolrail.take_favorites_change() {
-            self.workspace_save_adapter().write_favorites();
-        }
-        if let Some(on) = self.surfaces.toolrail.take_magnet_request() {
-            crate::control::flip_rail_magnet(self, on);
-        }
+        self.settle_drawing_rail();
     }
 
     fn draw_pinned_inspector_stage(&mut self, ctx: &egui::Context, now: Instant) {
@@ -381,30 +308,6 @@ impl QuantickApp {
             &self.runtime.tabs,
         );
         resolve_drawing_response(self, ask, now);
-    }
-
-    /// Every alarm raised this tick sounds, and the script alarms among them
-    /// are journaled as the trader's hand.
-    fn play_alerts_stage(&mut self) {
-        let scripts = super::alerts_runtime::deliver(
-            &mut self.runtime,
-            &mut self.audio,
-            &mut self.surfaces.toast,
-            &mut self.surfaces.agent_popup,
-        );
-        if !scripts.is_empty() {
-            self.workspace_calls()
-                .as_hand(|_, to| journal_scripts(to, &scripts));
-        }
-    }
-
-    #[cfg(any(feature = "control-harness", test))]
-    fn enable_scenario_control(&mut self, ctx: &egui::Context) {
-        if self.control.scenarios.take_enable()
-            && let Some(access) = self.control.control_access.as_mut()
-        {
-            access.enable(ctx);
-        }
     }
 
     /// The registered surfaces, then what they asked for. The environment is
@@ -434,50 +337,7 @@ impl QuantickApp {
                 markets: markets.as_ref(),
             },
         );
-        if let Some(request) = late.alerts {
-            super::alerts_runtime::apply_alert_request(self.indicator_wiring(), *request);
-        }
-        for action in late.indicator_actions {
-            self.apply_toolbar_action(action);
-        }
-        if let Some(style) = late.style {
-            let _ = self.layers().apply_editor_style(style);
-        }
-        // After the assignment, never before: the log line reports the
-        // appearance that is now in force, and the revision it landed on.
-        if let Some(request) = late.log_style_change {
-            self.layers().log_editor_style(request.applied_preset);
-        }
-        // The audition goes through the one speaker every armed instance
-        // shares, and reports a sound that could not be heard exactly as a
-        // missed signal would.
-        if let Some(cue) = late.test_alert
-            && let Some(note) = self.audio.play(&[cue])
-        {
-            self.as_window().attention().show_toast(note);
-        }
-        if let Some(request) = late.arm_strategy {
-            let outcome = self
-                .runtime
-                .tabs
-                .runtime_mut(self.runtime.tabs.active_index())
-                .arm_strategy_instance(
-                    &mut *self.audio.alerts,
-                    request.side,
-                    request.drawing,
-                    &request.form,
-                    request.label,
-                );
-            self.surfaces.strategy_popup.update(SettleArm(outcome));
-        }
-        if let Some(request) = late.market {
-            self.apply_palette_intent(request);
-        }
-        if let Some(change) = late.footprint {
-            self.layers().apply_footprint_change(change);
-        }
-        late.undo_drawing
-            .then(|| self.active_tab_mut().undo_drawing());
+        self.apply_late_effects(late);
     }
 
     fn draw_status_line(&mut self, ctx: &egui::Context, scratch: &mut FrameScratch) {
@@ -490,7 +350,9 @@ impl QuantickApp {
             self.surfaces.feed_notice.model_state.open() == Some(self.runtime.tabs.active_id());
         let tab = &self.runtime.tabs[self.runtime.tabs.active_index()];
         let lead = statusbar::StatusLead::of(tab, stall, now_ms, open);
-        scratch.status = statusbar::draw(ctx, &self.status_model(), self.runtime.tz, &lead);
+        let model = (self.health)
+            .status_model(self.runtime.bound(&self.presentation.binding), &self.config);
+        scratch.status = statusbar::draw(ctx, &model, self.runtime.tz, &lead);
         if scratch.status.open_display_settings {
             let display = SettingsSection::Display;
             super::menu_bar::apply_menu_command_on(self, ctx, MenuCommand::OpenSettings(display));
@@ -504,60 +366,13 @@ impl QuantickApp {
     fn draw_replay_browser_stage(&mut self, ctx: &egui::Context) {
         let action =
             panels::draw_replay_browser(ctx, &mut self.surfaces, &self.runtime.tabs, &self.config);
-        if let Some(action) = action {
-            let (tab, config) = self.active_with_config();
-            super::replay_and_history::apply_replay_action(tab, config, action);
-        }
-        // A folder the trader just pointed the browser at is written down on
-        // the frame they pointed it, not at exit: "it forgot my folder again"
-        // must not be one crash away.
-        if let Some(pick) = self.surfaces.replay_browser.take_folder_change() {
-            self.workspace_save_adapter()
-                .write_replay_folder(pick.as_deref());
-        }
-        // The same, for the tick that decides whether yesterday is on the
-        // chart. Either row can have been the one clicked; the browser owns
-        // the setting, so there is one place to pick the change up.
-        if let Some(enabled) = self.surfaces.replay_browser.take_day_before_change() {
-            self.workspace_save_adapter()
-                .write_replay_day_before(enabled);
-        }
+        self.settle_replay_browser(action);
     }
 
-    fn draw_dock_stage(&mut self, ctx: &egui::Context) -> Option<crate::surfaces::SurfaceResponse> {
+    fn draw_dock_stage(&mut self, ctx: &egui::Context) {
         let rail = strategy_desk::settle(self as &mut ControlWindow, ctx);
         let response = panels::draw_dock(ctx, &mut self.surfaces, &mut self.runtime, rail.as_ref());
-        let response = match begin_dock_effects(self, ctx, response) {
-            Ok(response) => response,
-            Err(response) => return Some(*response),
-        };
-        // The strategy editor is a window of the active tab's ticket, drawn
-        // whatever the dock is showing and whether it is showing at all: it
-        // is opened from the Trading tab but it does not belong to it, and a
-        // trader who opens it and then looks at the ledger has not asked for
-        // it to close.
-        #[cfg(test)]
-        paper_panel_steps::record("strategy-editor");
-        if self.active_tab_mut().paper.draw_strategy_editor(ctx) {
-            self.runtime
-                .paper_settings()
-                .persist(super::paper_wiring::PaperSettingsChange::OrderStrategies);
-        }
-        #[cfg(test)]
-        paper_panel_steps::record("strategy-editor-settled");
-        finish_paper_panel_effects(
-            &mut self.runtime.tabs,
-            &self.config,
-            &mut self.runtime.workspace,
-            response,
-        );
-        #[cfg(test)]
-        paper_panel_steps::record("trades-picker-poll");
-        self.runtime.paper_settings().poll_trades_dir_picker();
-        #[cfg(test)]
-        paper_panel_steps::record("bundle-picker-poll");
-        self.workspace_bundle_adapter().poll_picker();
-        None
+        self.settle_dock(ctx, response)
     }
 
     /// The chart takes whatever the panels left.
@@ -625,31 +440,6 @@ impl QuantickApp {
         scratch.canvas = answers;
     }
 
-    /// Floating drawing controls must be registered after the opaque central
-    /// canvas so they stay in front of the chart. That is why the drawing
-    /// chrome is the one surface `Surfaces::draw_all` does not draw: it is
-    /// anchored *to* the chart rather than floating over the window, so it is
-    /// commanded by name from here instead.
-    fn draw_drawing_chrome_stage(
-        &mut self,
-        ctx: &egui::Context,
-        now: Instant,
-        scratch: &FrameScratch,
-    ) {
-        let open = self.surfaces.alerts.is_editing();
-        self.surfaces
-            .drawing_chrome
-            .frame_facts(scratch.canvas.begin_text_edit, open);
-        let mut drawings = self.drawings.with(&mut self.surfaces.drawing_chrome);
-        let ask = drawings.draw_drawing_chrome(
-            ctx,
-            &DrawingReadAccess::new(&self.runtime.tabs),
-            &self.surfaces.toolrail,
-            &self.runtime.alerts.core.book,
-        );
-        resolve_drawing_response(self, ask, now);
-    }
-
     fn run_frame_tail(
         &mut self,
         ctx: &egui::Context,
@@ -684,35 +474,18 @@ impl QuantickApp {
     }
 }
 
-/// Begin the dock's effects, then draw the alert manager panel: it draws every
-/// frame it is open, whichever way the dock pass ended.
-fn begin_dock_effects(
-    app: &mut QuantickApp,
-    ctx: &egui::Context,
-    response: crate::surfaces::SurfaceResponse,
-) -> Result<crate::surfaces::PaperPanelEffects, Box<crate::surfaces::SurfaceResponse>> {
-    let mut begun = begin_paper_panel_effects(
-        &mut app.runtime.tabs,
-        &mut app.surfaces.replay_browser,
-        response,
-    );
-    if let Ok(effects) = begun.as_mut()
-        && let Some(press) = effects.route.take()
-    {
-        app.runtime.route(&app.config).press(press);
-    }
-    let bell = begun.as_ref().is_ok_and(|effects| effects.open_alerts);
-    if bell {
-        _ = quantick_control_handlers::alerts::AlertDefinitionsPort::alert_open(
-            &mut app.workspace_calls().bound(),
-        );
-    }
-    super::alerts_runtime::after_dock(&mut app.runtime, &mut app.surfaces, ctx);
-    begun
-}
-
 #[cfg(test)]
 impl QuantickApp {
+    /// The status line's model, as the status stage reads it.
+    pub(super) fn status_model(&self) -> crate::statusbar::StatusModel {
+        (self.health).status_model(self.runtime.bound(&self.presentation.binding), &self.config)
+    }
+
+    /// The health line, as the housekeeping stage emits it.
+    pub(super) fn maybe_emit_summary(&mut self, now: Instant, ctx: &egui::Context) {
+        self.emit_summary(now, ctx);
+    }
+
     /// Exercise the real tail interpreter and recipient without unrelated frame IO.
     pub(super) fn run_report_tail_test(
         &mut self,

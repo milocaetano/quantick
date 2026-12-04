@@ -3,25 +3,15 @@ use quantick_ui_model::strategy_describe::{
     Context, Reply, Request,
     conversation::{Completion, Provider},
     credential::Credential,
-    protocol,
+    protocol, settings,
 };
-use serde::Deserialize;
 use std::{
     sync::Arc,
     sync::mpsc::{Receiver, SyncSender, sync_channel},
     time::Duration,
 };
 
-#[derive(Deserialize, Default)]
-#[serde(default, deny_unknown_fields)]
-pub(crate) struct Settings {
-    enabled: bool,
-    provider: String,
-    model: String,
-    endpoint: Option<String>,
-    key: Option<String>,
-    key_env: Option<String>,
-}
+pub(crate) use quantick_ui_model::strategy_describe::settings::Settings;
 
 #[derive(Default)]
 pub(crate) struct Worker {
@@ -38,42 +28,15 @@ impl Worker {
         settings: Settings,
         lookup: impl FnOnce(&str) -> Option<String>,
     ) -> Result<Self, &'static str> {
-        if !settings.enabled {
-            return Ok(Self::default());
-        }
-        if settings.provider != "openai-compatible" || settings.model.trim().is_empty() {
-            return Err("Select openai-compatible and specify a model in strategy_describe");
-        }
-        let key = match (settings.key, settings.key_env) {
-            (Some(_), Some(_)) => {
-                return Err("Configure only one of key and key_env in strategy_describe");
-            }
-            (None, Some(name)) => lookup(&name),
-            (key, None) => key,
-        };
-        let Some(key) = key.filter(|key| !key.trim().is_empty()) else {
+        let Some(plan) = settings::plan(settings, lookup)? else {
             return Ok(Self::default());
         };
-        let endpoint = reqwest::Url::parse(
-            settings
-                .endpoint
-                .as_deref()
-                .unwrap_or("https://api.openai.com/v1/chat/completions"),
-        )
-        .map_err(|_| "Invalid strategy provider endpoint")?;
-        if !matches!(endpoint.scheme(), "http" | "https")
-            || !endpoint.username().is_empty()
-            || endpoint.password().is_some()
-            || endpoint.fragment().is_some()
-        {
-            return Err("Use an HTTP(S) endpoint without embedded credentials or a fragment");
-        }
-        let mut authorization =
-            reqwest::header::HeaderValue::from_str(&format!("Bearer {}", key.trim()))
-                .map_err(|_| "Invalid strategy provider credential")?;
+        let endpoint = reqwest::Url::parse(&plan.endpoint)
+            .map_err(|_| "Invalid strategy provider endpoint")?;
+        let mut authorization = reqwest::header::HeaderValue::from_str(&plan.credential.bearer())
+            .map_err(|_| "Invalid strategy provider credential")?;
         authorization.set_sensitive(true);
-        let credential = Arc::new(Credential::new(key.trim()));
-        credential.validate(&settings.model)?;
+        let (model, credential) = (plan.model, plan.credential);
         let transport = Arc::clone(&credential);
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -98,7 +61,7 @@ impl Worker {
                     }
                     let exchange = async {
                         transport.request(&request)?;
-                        let body = protocol::body(&settings.model, &request)?;
+                        let body = protocol::body(&model, &request)?;
                         let mut response = client
                             .post(endpoint.clone())
                             .header(reqwest::header::AUTHORIZATION, authorization.clone())
