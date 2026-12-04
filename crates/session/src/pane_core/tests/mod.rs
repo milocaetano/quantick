@@ -362,10 +362,7 @@ fn a_note_spacing_reads_the_pane_zoom_and_its_band_scale() {
     let mut pane = ChartPane::time(1, 60_000);
     pane.model.viewport.set_px_per_bar(12.0);
     let px_per_bar = pane.model.viewport.px_per_bar();
-    let line = drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == "horizontal-line")
-        .expect("registered tool");
+    let line = DrawingTool::by_id("horizontal-line").expect("registered tool");
     assert!(
         pane.drawings
             .place(line, ChartPoint::at_time(3.0, 100.0, None))

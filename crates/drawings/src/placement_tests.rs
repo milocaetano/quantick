@@ -1,16 +1,7 @@
 //! Seeding a draft: the refusals that keep the trader's work in progress,
 //! and the one opening look the seeded draft wears.
 
-use crate::{
-    ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, DrawingTool, Drawings, NewDrawing,
-};
-
-fn tool(id: &str) -> DrawingTool {
-    DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == id)
-        .expect("registered test tool")
-}
+use crate::{ChartPoint, DrawingBand, DrawingStyle, DrawingTool, Drawings, NewDrawing};
 
 fn opening(tool: DrawingTool) -> NewDrawing {
     let mut style = DrawingStyle::default();
@@ -20,7 +11,7 @@ fn opening(tool: DrawingTool) -> NewDrawing {
 
 #[test]
 fn a_seed_drafts_its_points_unless_a_draft_stands_or_they_finish_the_object() {
-    let channel = tool("parallel-channel");
+    let channel = DrawingTool::by_id("parallel-channel").expect("registered tool");
     let points = |count: usize| -> Vec<ChartPoint> {
         (0..count)
             .map(|bar| ChartPoint::at(bar as f32, 1.0))
@@ -31,7 +22,13 @@ fn a_seed_drafts_its_points_unless_a_draft_stands_or_they_finish_the_object() {
         ("two of three anchors", channel, false, 2, true),
         ("a draft already held", channel, true, 2, false),
         ("enough points to finish", channel, false, 3, false),
-        ("a freehand tool", tool("brush"), false, 2, false),
+        (
+            "a freehand tool",
+            DrawingTool::by_id("brush").expect("registered tool"),
+            false,
+            2,
+            false,
+        ),
     ];
     for (row, tool, held, count, seeded) in rows {
         let mut drawings = Drawings::default();

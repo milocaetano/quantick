@@ -136,6 +136,18 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         }
     }
 
+    /// The scales a note on `on` is shown at: this pane's pixels per bar and,
+    /// when `on` sits on one of `bands` that has a scale, its pixels per value.
+    #[must_use]
+    pub fn text_spacing(
+        &self,
+        bands: &[Band],
+        on: Option<&quantick_drawings::Drawing<DrawingTool>>,
+    ) -> TextSpacing {
+        let scale = on.and_then(|drawing| band_of(bands, drawing)?.scale);
+        TextSpacing::at(self.model.viewport.px_per_bar(), scale.as_ref())
+    }
+
     pub fn series_read(&self) -> PaneSeriesRead<'_> {
         self.series.read(&self.spec)
     }
@@ -560,22 +572,6 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     fn partial_command(&mut self) -> IndicatorCommand {
         let partial = self.series_read().partial_footprint_bar();
         self.lane.command(partial, self.series.state.trades())
-    }
-}
-
-/// The marks read at this pane's zoom. Bound as the struct is, so a caller
-/// holding any order-flow view reaches it.
-impl<T: WorkerThreads, F> PaneCore<T, F> {
-    /// The scales a note on `on` is shown at: this pane's pixels per bar and,
-    /// when `on` sits on one of `bands` that has a scale, its pixels per value.
-    #[must_use]
-    pub fn text_spacing(
-        &self,
-        bands: &[Band],
-        on: Option<&quantick_drawings::Drawing<DrawingTool>>,
-    ) -> TextSpacing {
-        let scale = on.and_then(|drawing| band_of(bands, drawing)?.scale);
-        TextSpacing::at(self.model.viewport.px_per_bar(), scale.as_ref())
     }
 }
 

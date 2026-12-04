@@ -214,8 +214,8 @@ impl<'a> DrawingAccess<'a> {
             .runtime_mut(active)
             .arm_strategy_instance(alerts, side, copy, spec, label)
     }
-    /// Start a draft of `tool` on one pane from `points`. Refused when that
-    /// pane already holds a draft: the trader's work in progress stands.
+    /// Seed a draft on one pane; refused when its tab is gone or its
+    /// drawing scope is not ready.
     pub(super) fn seed_draft(
         &mut self,
         tab: u64,

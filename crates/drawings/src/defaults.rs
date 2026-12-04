@@ -105,13 +105,13 @@ impl<H> PresetContext<H> {
         Self { host, canvas }
     }
 
-    /// The context of the pane holding `pane`'s marks; a pane that is gone
-    /// answers the default canvas's.
+    /// `marks`' saved-defaults context over `host`; `None`, a pane that is
+    /// gone, answers the default canvas's.
     #[must_use]
-    pub fn of_pane<T: ToolCatalog>(pane: Option<&crate::Drawings<T>>, host: H) -> Self {
+    pub fn of_pane<T: ToolCatalog>(marks: Option<&crate::Drawings<T>>, host: H) -> Self {
         Self::new(
             host,
-            pane.map_or_else(PaneCanvas::default, crate::Drawings::canvas),
+            marks.map_or_else(PaneCanvas::default, crate::Drawings::canvas),
         )
     }
 
