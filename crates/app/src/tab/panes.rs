@@ -732,10 +732,8 @@ impl Tab {
         // this pane exists at all.
         // Headless policy selects inheritable switches and marks their effects
         // as opening state, so feature owners do not create user undo entries.
-        quantick_layers::inherit_states(
-            &mut pane.layer_write(),
-            &self.flow_pane.layer_read().states(style),
-        );
+        let states = self.flow_pane.layer_read().states(style);
+        quantick_layers::inherit_states(&mut pane.layer_write(), &states);
         pane.price_view
             .set_inverted(self.flow_pane.price_view.is_inverted());
         match reseed {

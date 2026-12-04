@@ -181,7 +181,7 @@ use crate::config::AppConfig;
 use crate::harness::Harness;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::tab::Tab;
-use crate::ui_state;
+use crate::ui_state::{self, set_aside_notice};
 use crate::window_scale;
 use quantick_feed::FeedHandle;
 use quantick_stores::symbols_file::{self, AddedSymbols};
@@ -441,9 +441,7 @@ impl QuantickApp {
         if let Some(notice) = crate::store_home::rescue_notice() {
             app.runtime.tabs.runtime_mut(0).paper.show_toast(notice);
         }
-        if let Some(notice) =
-            ui_state::set_aside_notice(app.runtime.workspace.files.ui_state_path())
-        {
+        if let Some(notice) = set_aside_notice(app.runtime.workspace.files.ui_state_path()) {
             crate::surfaces::toast::note(&mut app.surfaces.toast, notice, Instant::now());
         }
         if let Some(summary) = consolidated

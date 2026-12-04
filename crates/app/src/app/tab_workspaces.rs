@@ -2,7 +2,7 @@
 //! putting a recipe on a tab, for [`WorkspaceCalls`]. The upkeep is
 //! `quantick_workspace::book_upkeep`'s; what a row does is
 //! `quantick_control_handlers::workspace_book`'s.
-use quantick_layers::recipe_layers;
+use quantick_layers::{apply_states, recipe_layers, recipe_states};
 use quantick_stores::workspaces::{TabRecipeSync, WorkspaceBook, WorkspaceRecipe, capture_recipe};
 use quantick_workspace::book_upkeep::TabRecipeHost;
 use quantick_workspace::canvas_layout::lay_recipe_canvas;
@@ -182,9 +182,9 @@ fn apply_recipe_switches(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecip
         if recipe.reset_presentation {
             pane.presentation.footprint.config.set_own(None);
         }
-        quantick_layers::apply_states(
+        apply_states(
             &mut pane.layer_write(),
-            &quantick_layers::recipe_states(
+            &recipe_states(
                 crate::pane::registered_layers().layers(),
                 recipe.for_pane(side.index()).1,
                 recipe.reset_presentation,

@@ -181,10 +181,7 @@ impl ArrangementAdapter<'_> {
         // The layout the trader is looking at is the one the new chart
         // opens on — read before the new tab takes the focus.
         let inherited_layout = (!self.tabs.is_empty()).then(|| {
-            self.workspace
-                .files
-                .layouts()
-                .session()
+            (self.workspace.files.layouts().session())
                 .resolve_layout(self.active_tab().focused_pane().layout_id())
         });
         let flow_pane_id = self.pane_ids.alloc();
@@ -205,10 +202,8 @@ impl ArrangementAdapter<'_> {
         // The new tab opens on the layers the user left showing, over the
         // preset it just put on: opening a second market is not a request to
         // bring back the chrome they switched off.
-        quantick_layers::apply_states(
-            &mut self.active_tab_mut().flow_pane.layer_write(),
-            &inherited_layers,
-        );
+        let mut flow = self.active_tab_mut().flow_pane.layer_write();
+        quantick_layers::apply_states(&mut flow, &inherited_layers);
         // The scripted footprint/zoom hooks reach tabs opened later too: the
         // replay tab a validation run autostarts is the tab the run means,
         // and it does not exist yet when the boot hooks fire.
@@ -401,11 +396,7 @@ impl quantick_control_handlers::market_palette::MarketTabs for ArrangementAdapte
         let timeframes = super::saved_context_intervals(&choice.context_bars, None);
         self.active_tab_mut().canvas.open_context_on(&timeframes);
         let tab = self.tabs.active_id();
-        self.workspace
-            .files
-            .book_mut()
-            .sync_mut()
-            .join(tab, choice.arrival());
+        (self.workspace.files.book_mut().sync_mut()).join(tab, choice.arrival());
         (choice.background).then(|| self.tabs.select(shown));
         Ok(tab)
     }
