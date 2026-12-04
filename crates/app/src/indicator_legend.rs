@@ -30,9 +30,9 @@ use egui_phosphor::regular as icons;
 use quantick_indicators::Rgba8;
 
 use crate::chart;
-use crate::indicator_render::{COLLAPSED_CHEVRON, EXPANDED_CHEVRON, PANE_DISCLOSURE_PX};
 use crate::indicator_worker::SlotId;
 use crate::indicators::IndicatorView;
+use crate::indicators::{COLLAPSED_CHEVRON, EXPANDED_CHEVRON, PANE_DISCLOSURE_PX};
 use crate::theme;
 
 /// Gap between the pane's corner and the legend, in pixels.

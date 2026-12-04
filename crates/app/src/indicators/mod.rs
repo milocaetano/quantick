@@ -12,8 +12,12 @@ pub(crate) mod state_file;
 
 // The facade re-addresses `quantick_chart::indicator_views` for app callers and
 // keeps the egui `panes` split local.
+mod pane_rects;
 mod panes;
 
+pub(crate) use pane_rects::{
+    COLLAPSED_CHEVRON, EXPANDED_CHEVRON, PANE_DISCLOSURE_PX, pane_disclosure_rect, pane_header_rect,
+};
 pub(crate) use panes::{PaneSlot, split_panes_with_header};
 pub(crate) use quantick_chart::indicator_views::{
     IndicatorView, IndicatorViews, MAX_PANES, MIN_PANE_HEIGHT_PX, PaneSizing,
@@ -40,11 +44,7 @@ mod appearance_layout_tests {
                 &[PaneSizing::Manual(150.0), PaneSizing::Collapsed],
                 header,
             );
-            let rect = crate::indicator_render::pane_header_rect(
-                slots[0].rect,
-                false,
-                slots[0].header_height,
-            );
+            let rect = pane_header_rect(slots[0].rect, false, slots[0].header_height);
             assert_eq!(rect.height(), 18.0 * scale);
             assert_eq!(slots[1].rect.height(), 20.0 * scale);
             assert!(

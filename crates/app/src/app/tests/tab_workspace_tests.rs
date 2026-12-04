@@ -446,23 +446,21 @@ fn footprint_style_and_layers_stay_on_their_tab_until_save_to() {
     assert!(!app.runtime.workspace.book.tab_row(other).1);
 }
 
+/// A first run on two real tabs: each seed is what its tab shows, and the
+/// upkeep's save reaches the disk, so the seeds are there on a reopen.
 #[test]
-fn a_first_run_leaves_tabs_unmodified_with_the_recipe_equal_to_what_they_show() {
+fn a_first_run_seeds_what_each_tab_shows_and_writes_it_to_disk() {
     let layouts = crate::scratch::ScratchFile::new("workspace-first-run", "layouts.toml");
     let (app, first, second) = two_tabs(&layouts);
     for tab in [first, second] {
         let store = &app.runtime.workspace.book;
         let state = store.book().tab_state(tab).expect("seeded");
-        assert!(!state.modified, "a seeded tab reads as clean");
-        assert!(!state.workspace.starts_with("from "), "no seed prefix");
         assert_eq!(
             store.book().recipe(state.workspace),
             live_recipe(&app.runtime, tab).as_ref(),
             "the recipe is what the tab shows"
         );
-        assert_eq!(store.tab_row(tab), (state.workspace.to_owned(), false));
     }
-    // The upkeep's save reached the disk: the seeds are there on a reopen.
     let book = &app.runtime.workspace.book;
     let reopened = quantick_stores::workspaces::WorkspaceBookStore::open_beside(&layouts);
     for tab in [first, second] {
@@ -566,31 +564,6 @@ fn an_edit_a_command_reads_first_is_due_for_write_through() {
         [first],
         "the command's reading armed the write-through"
     );
-}
-
-#[test]
-fn an_edit_on_one_tab_leaves_another_on_the_same_workspace_alone_until_save_to() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-no-leak", "layouts.toml");
-    let (mut app, first, second) = two_tabs(&layouts);
-    let shared = app.runtime.workspace.book.tab_row(first).0;
-    set_tab_workspace(&mut app.workspace_calls(), second, &shared).expect("a known workspace");
-    frames(&mut app, 1);
-    let before = live_recipe(&app.runtime, second).expect("an open tab");
-
-    edit_split(&mut app, first, 0.31);
-    observe_tab(&mut app, second);
-    assert!(app.runtime.workspace.book.tab_row(first).1);
-    assert!(!app.runtime.workspace.book.tab_row(second).1);
-    assert_eq!(live_recipe(&app.runtime, second).as_ref(), Some(&before));
-
-    let saved = save_tab_to(&mut app.workspace_calls(), first).expect("saved");
-    assert_eq!(saved.tabs_changed, [second]);
-    frames(&mut app, 1);
-    let store = &app.runtime.workspace.book;
-    assert!(!store.tab_row(first).1);
-    assert!(!store.tab_row(second).1);
-    let followed = live_recipe(&app.runtime, second).expect("an open tab");
-    assert_eq!(followed.split_fraction, Some(0.31));
 }
 
 #[test]

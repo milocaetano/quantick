@@ -47,7 +47,6 @@ mod hooks;
 mod indicator_guide;
 mod indicator_legend;
 mod indicator_panel;
-mod indicator_render;
 mod indicator_worker;
 mod indicators;
 mod launch;
