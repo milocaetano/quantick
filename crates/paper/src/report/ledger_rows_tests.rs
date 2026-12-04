@@ -1,7 +1,6 @@
 use super::*;
 use crate::report::readout::LedgerTotals;
 use quantick_engine::Side;
-use quantick_trading::ExitReason;
 
 #[test]
 fn a_hook_scope_reads_chart_all_or_a_symbol_and_blank_is_none() {
@@ -13,21 +12,14 @@ fn a_hook_scope_reads_chart_all_or_a_symbol_and_blank_is_none() {
 }
 
 fn trade_at(closed_ms: i64, pnl: i64) -> ClosedTrade {
-    ClosedTrade {
-        side: Side::Buy,
-        quantity: Decimal::ONE,
-        entry_price: Decimal::from(100),
-        exit_price: Decimal::from(100 + pnl),
-        opened_ms: closed_ms - 1000,
+    ClosedTrade::new(
+        Side::Buy,
+        Decimal::ONE,
+        Decimal::from(100),
+        Decimal::from(100 + pnl),
+        closed_ms - 1000,
         closed_ms,
-        pnl_points: Decimal::from(pnl),
-        exit_reason: ExitReason::Manual,
-        entry_agg_id: None,
-        exit_agg_id: None,
-        mae_points: None,
-        mfe_points: None,
-        fees_points: Decimal::ZERO,
-    }
+    )
 }
 fn plain_items<'a>(items: &[(&'a str, &'a ClosedTrade)]) -> Vec<Item<'a>> {
     items

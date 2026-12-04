@@ -389,19 +389,15 @@ mod tests {
 
     fn trade(side: Side, pnl: i64) -> ClosedTrade {
         ClosedTrade {
-            side,
-            quantity: Decimal::ONE,
-            entry_price: Decimal::ONE_HUNDRED,
-            exit_price: Decimal::ONE_HUNDRED + Decimal::from(pnl),
-            opened_ms: 0,
-            closed_ms: 1,
             pnl_points: Decimal::from(pnl),
-            exit_reason: ExitReason::Manual,
-            entry_agg_id: None,
-            exit_agg_id: None,
-            mae_points: None,
-            mfe_points: None,
-            fees_points: Decimal::ZERO,
+            ..ClosedTrade::new(
+                side,
+                Decimal::ONE,
+                Decimal::ONE_HUNDRED,
+                Decimal::ONE_HUNDRED + Decimal::from(pnl),
+                0,
+                1,
+            )
         }
     }
 
@@ -416,19 +412,20 @@ mod tests {
         reason: ExitReason,
     ) -> ClosedTrade {
         ClosedTrade {
-            side,
-            quantity: Decimal::ONE,
-            entry_price: Decimal::ONE_HUNDRED,
-            exit_price: Decimal::ONE_HUNDRED + Decimal::from(pnl),
-            opened_ms,
-            closed_ms,
             pnl_points: Decimal::from(pnl),
             exit_reason: reason,
             entry_agg_id: Some(1),
             exit_agg_id: Some(2),
             mae_points: mae.map(Decimal::from),
             mfe_points: mfe.map(Decimal::from),
-            fees_points: Decimal::ZERO,
+            ..ClosedTrade::new(
+                side,
+                Decimal::ONE,
+                Decimal::ONE_HUNDRED,
+                Decimal::ONE_HUNDRED + Decimal::from(pnl),
+                opened_ms,
+                closed_ms,
+            )
         }
     }
 

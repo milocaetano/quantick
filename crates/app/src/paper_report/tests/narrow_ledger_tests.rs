@@ -26,19 +26,16 @@ const CLOSED_MS: i64 = 1_792_580_296_000;
 
 fn short_four() -> ClosedTrade {
     ClosedTrade {
-        side: Side::Sell,
-        quantity: Decimal::from(4),
-        entry_price: Decimal::new(2_119_805, 1),
-        exit_price: Decimal::from(211_855),
-        opened_ms: CLOSED_MS - 450_000,
-        closed_ms: CLOSED_MS,
         pnl_points: Decimal::new(1_255, 1),
         exit_reason: ExitReason::TakeProfit,
-        entry_agg_id: None,
-        exit_agg_id: None,
-        mae_points: None,
-        mfe_points: None,
-        fees_points: Decimal::ZERO,
+        ..ClosedTrade::new(
+            Side::Sell,
+            Decimal::from(4),
+            Decimal::new(2_119_805, 1),
+            Decimal::from(211_855),
+            CLOSED_MS - 450_000,
+            CLOSED_MS,
+        )
     }
 }
 
