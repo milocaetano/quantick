@@ -2607,7 +2607,7 @@
       "revision_policy": "optional_for_additive",
       "risk_flags": [],
       "risk_reducing": false,
-      "stale_input_safety": "A repeat flips the surface again; a retry after a dropped answer carries the same idempotency key and replays the stored answer instead.",
+      "stale_input_safety": "A repeat flips the surface again. Retry a dropped answer with the same idempotency key to replay the stored answer; without a key the retry flips it back.",
       "title": "Show or hide the panels dock",
       "version": 1
     },
@@ -3203,7 +3203,7 @@
       "revision_policy": "optional_for_additive",
       "risk_flags": [],
       "risk_reducing": false,
-      "stale_input_safety": "A repeat flips the surface again; a retry after a dropped answer carries the same idempotency key and replays the stored answer instead.",
+      "stale_input_safety": "A repeat flips the surface again. Retry a dropped answer with the same idempotency key to replay the stored answer; without a key the retry flips it back.",
       "title": "Fold or open the focused pane's indicator legend",
       "version": 1
     },
@@ -6895,7 +6895,7 @@
       "revision_policy": "optional_for_additive",
       "risk_flags": [],
       "risk_reducing": false,
-      "stale_input_safety": "A repeat flips the surface again; a retry after a dropped answer carries the same idempotency key and replays the stored answer instead.",
+      "stale_input_safety": "A repeat flips the surface again. Retry a dropped answer with the same idempotency key to replay the stored answer; without a key the retry flips it back.",
       "title": "Show or hide the toolbox",
       "version": 1
     },

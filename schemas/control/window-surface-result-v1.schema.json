@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Whether the act ran on the window's surface.",
+  "description": "Whether the act changed the window's surface; `false` says it was already so or had nothing to act on.",
   "properties": {
-    "done": {
+    "changed": {
       "type": "boolean"
     }
   },
   "required": [
-    "done"
+    "changed"
   ],
   "title": "SurfaceResult",
   "type": "object"
