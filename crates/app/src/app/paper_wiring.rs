@@ -70,10 +70,7 @@ impl PaperSettingsAdapter<'_> {
     }
 
     fn set_trades_dir(&mut self, dir: PathBuf) {
-        let path = crate::paper_state::default_path();
-        let mut state = crate::paper_state::load(&path);
-        state.trades_dir = Some(dir.display().to_string());
-        crate::paper_state::save(&path, &state);
+        quantick_session::paper::record_trades_dir(&crate::paper_state::default_path(), &dir);
         self.workspace.set_trades_dir(dir);
         for tab in self.tabs.iter_mut() {
             tab.paper
@@ -92,13 +89,8 @@ impl PaperSettingsAdapter<'_> {
 
     /// Tell every tab `shared` and record it in the sidecar.
     pub(crate) fn share(&mut self, shared: &SharedSettings) {
-        for tab in self.tabs.iter_mut() {
-            shared.apply(&mut *tab.paper);
-        }
-        let path = crate::paper_state::default_path();
-        let mut state = crate::paper_state::load(&path);
-        shared.record(&mut state);
-        crate::paper_state::save(&path, &state);
+        let tabs = self.tabs.iter_mut().map(|tab| &mut *tab.paper);
+        shared.fan_out(tabs, &crate::paper_state::default_path());
     }
 }
 
@@ -136,17 +128,8 @@ impl PaperOwner for super::workspace_calls::WorkspaceCalls<'_> {
 
 /// The trades folder and every file any tab is still journaling to.
 pub(super) fn journal_scope(tabs: &ArrangementHost) -> JournalScope {
-    let live = tabs
-        .iter()
-        .flat_map(|tab| tab.paper.account().journal_paths());
-    JournalScope {
-        dir: tabs[tabs.active_index()]
-            .paper
-            .account()
-            .trades_dir()
-            .to_path_buf(),
-        live: live.cloned().collect(),
-    }
+    let active = &*tabs[tabs.active_index()].paper;
+    quantick_session::paper::journal_scope(active, tabs.iter().map(|tab| &*tab.paper))
 }
 
 /// Share close notifications before the dock reads its tab's cached ledger.
@@ -155,11 +138,9 @@ pub(super) fn follow_journals(tabs: &mut ArrangementHost) {
         .iter_with_ids_mut()
         .filter_map(|(id, tab)| tab.paper.account_mut().take_journal_write().then_some(id))
         .collect();
-    if !writers.is_empty() {
-        for (id, tab) in tabs.iter_with_ids_mut() {
-            if writers.as_slice() != [id] {
-                tab.paper.account_mut().invalidate_history();
-            }
+    for (id, tab) in tabs.iter_with_ids_mut() {
+        if quantick_session::paper::rereads_journal(&writers, &id) {
+            tab.paper.account_mut().invalidate_history();
         }
     }
 }

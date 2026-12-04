@@ -1,10 +1,9 @@
 //! The seam between the account and the performance report.
 //!
 //! The window, the calendar and the trades tab live in `paper_report`. What
-//! is here is what only this host knows - the journal folder, the symbol and
-//! the venue - gathered into a `ReportEnv` and handed over, plus the
-//! one-line wrappers that keep every control-plane and harness name exactly
-//! where its callers already look.
+//! is here is the split borrow that hands the account's `ReportEnv` to the
+//! window's state, plus the one-line wrappers that keep every control-plane
+//! and harness name exactly where its callers already look.
 
 use super::PaperAccount;
 #[cfg(any(feature = "scenario-harness", test))]
@@ -18,17 +17,16 @@ impl PaperAccount {
     // ------------------------------------------------------------------
     // Report and ledger
     //
-    // The window, the calendar and the trades tab live in `paper_report`.
-    // What stays here is the seam: this host owns the journal folder, the
-    // symbol and the venue, so it gathers those into a `ReportEnv` and
-    // hands them over. Every wrapper below is one line for that reason and
+    // The window, the calendar and the trades tab live in `paper_report`;
+    // the account gathers its `ReportEnv`. What stays here is the seam
+    // between the two. Every wrapper below is one line for that reason and
     // not because a layer was added for its own sake - the control plane
     // and the harness hooks call these names, and a name the operator
     // already knows must not move because the code behind it did.
     // ------------------------------------------------------------------
 
-    /// The report state *and* the environment this host would hand it,
-    /// together.
+    /// The report state *and* the environment the account hands it
+    /// (`quantick_paper::PaperAccount::report_env`), together.
     ///
     /// Together deliberately. Every method on the state that reads the
     /// session takes the env, so a caller needs both at once - and asking
@@ -41,39 +39,8 @@ impl PaperAccount {
         &mut crate::paper_report::ReportState,
         crate::paper_report::ReportEnv<'_>,
     ) {
-        let open = self.open_row();
         let Self { report, core, .. } = self;
-        (
-            report,
-            crate::paper_report::ReportEnv {
-                symbol: core.symbol(),
-                dir: core.trades_dir(),
-                session_journal_paths: core.session_journal_paths(),
-                session_trades: core.simulator_trades(),
-                session_trade_at: core.session_trade_at(),
-                session_trade_sources: core.session_trade_sources(),
-                open,
-                pnl: core.pnl_reader(),
-            },
-        )
-    }
-
-    /// The open position as the ledger's top row needs it, or `None` while
-    /// flat. Three venue reads gathered into one value so the reader can
-    /// never be handed two of the three.
-    pub(crate) fn open_row(&self) -> Option<crate::paper_report::OpenRow> {
-        let summary = self.position_summary()?;
-        let venue = self.venue();
-        let held_ms = venue
-            .mark_timestamp_ms()
-            .zip(venue.position().map(|position| position.opened_ms))
-            .map(|(mark, opened)| mark.saturating_sub(opened));
-        Some(crate::paper_report::OpenRow {
-            summary,
-            mark_price: venue.mark_price(),
-            held_ms,
-            source: self.core.execution_source(),
-        })
+        (report, core.report_env())
     }
 
     /// Open the report window (`QUANTICK_PAPER_REPORT_AUTOSTART`).
