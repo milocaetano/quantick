@@ -157,7 +157,7 @@ fn a_real_double_click_on_a_candle_opens_its_settings() {
 
 /// Over the tape the double click returns the tape to live and leaves the
 /// candles; the third click, even on the candles' canvas, zooms the tape it
-/// returned.
+/// returned. Once live, each double click on the tape zooms it again.
 #[test]
 fn a_real_double_click_on_the_tape_returns_it_to_live_and_then_zooms_the_tape_only() {
     let ctx = egui::Context::default();
@@ -190,6 +190,17 @@ fn a_real_double_click_on_the_tape_returns_it_to_live_and_then_zooms_the_tape_on
     run_frame(&mut app, &ctx);
     let zoomed = app.active_tab().tape().live_lane_window();
     assert_ne!(zoomed, window, "the third click zooms the tape");
+    assert!(app.active_tab().tape().tape_end().is_live());
+    quiet(&mut app, &ctx);
+    click(&mut app, &ctx, tape);
+    click(&mut app, &ctx, tape);
+    assert!(ctx.input(|input| input.pointer.button_double_clicked(PRIMARY)));
+    run_frame(&mut app, &ctx);
+    assert_ne!(
+        app.active_tab().tape().live_lane_window(),
+        zoomed,
+        "live, the double click zooms the tape again"
+    );
     assert!(app.active_tab().tape().tape_end().is_live());
     let pane = &app.active_tab().flow_pane;
     assert_eq!(candles_view(&app), before, "the candles never moved");

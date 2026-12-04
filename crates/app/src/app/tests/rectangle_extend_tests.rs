@@ -161,7 +161,7 @@ fn cursor_at(app: &mut QuantickApp, ctx: &egui::Context, position: egui::Pos2) -
 }
 
 /// One real click in the band just inside a side runs that side to the
-/// chart edge, committed as one undo step.
+/// chart edge, as one undo step.
 #[test]
 fn one_click_in_a_band_extends_that_side() {
     let (mut app, ctx, _commands) = drawn_rectangle();
@@ -273,13 +273,12 @@ fn extend_left_makes_the_region_active_before_its_left_anchor() {
 #[test]
 fn an_extended_outline_band_leaves_the_charts_double_click_to_the_chart() {
     let (mut app, ctx, _commands) = drawn_rectangle_with_fill(0);
-    let (left, _) = drawn_sides(&app);
-    click(&mut app, &ctx, egui::pos2(left + BAND_INSET, MID_Y));
-    wait_out_the_click_sequence(&mut app, &ctx);
-    let (_, right) = drawn_sides(&app);
-    click(&mut app, &ctx, egui::pos2(right - BAND_INSET, MID_Y));
-    assert_eq!(extent(&app), (true, true));
-    wait_out_the_click_sequence(&mut app, &ctx);
+    let payload = app.active_tab_mut().flow_pane.drawings.items_mut()[0]
+        .payload
+        .as_any_mut()
+        .downcast_mut::<drawings::RectanglePayload>()
+        .expect("a rectangle carries a rectangle payload");
+    (payload.extend_left, payload.extend_right) = (true, true);
     {
         let pane = &mut app.active_tab_mut().flow_pane;
         let slots = pane.slots();

@@ -179,16 +179,18 @@ fn a_click_activates_every_drawn_pane_in_every_arrangement() {
             drawn.len(),
             "{name}: panes on screen"
         );
-        // Each drawn pane in turn: the click lands on it and the frame
-        // follows. Which pane a click focuses is `resolve_focus`'s table.
-        for &to in drawn.iter().rev() {
-            let at = chart_centre(&app, to, name);
-            click_chart(&mut app, &ctx, at);
-            assert_eq!(
-                app.active_tab().focused_side(),
-                to,
-                "{name}: the click at {at:?} activates {to:?}"
-            );
+        // Each drawn pane, clicked from another one so the click must move
+        // focus, and the frame must follow.
+        for (index, &to) in drawn.iter().enumerate() {
+            for side in [drawn[(index + 1) % drawn.len()], to] {
+                let at = chart_centre(&app, side, name);
+                click_chart(&mut app, &ctx, at);
+                assert_eq!(
+                    app.active_tab().focused_side(),
+                    side,
+                    "{name}: the click at {at:?} activates {side:?}"
+                );
+            }
             let output = run_frame(&mut app, &ctx);
             for &side in drawn {
                 let framed = drawn.len() > 1 && side == to;
