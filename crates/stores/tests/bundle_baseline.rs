@@ -1,8 +1,10 @@
 //! Literal pre-extraction oracles for observable read/notice order.
 //!
-//! A binary of its own: the first oracle reads a log, and tracing caches a
-//! callsite's interest process-wide, so a parallel test in a shared binary
-//! can leave it reading nothing.
+//! The first oracle reads a log, and tracing caches a callsite's interest
+//! process-wide: while its subscriber is the only one alive, a callsite first
+//! reached on another test's thread is cached as "never" against that
+//! thread's empty dispatcher. So the oracle reads only callsites no other test
+//! reaches: the bundle's unknown-section notice and [`validate_logged`].
 
 #[path = "../src/scratch.rs"]
 mod scratch;
@@ -18,14 +20,21 @@ fn path() -> PathBuf {
     panic!("fixture resolves its own paths")
 }
 fn validate(text: &str) -> Result<(), String> {
-    tracing::info!("validator reached");
     if text.contains("reject") {
         Err("literal refusal".into())
     } else {
         Ok(())
     }
 }
+/// The order oracle's validator; no other test may reach its log line.
+fn validate_logged(text: &str) -> Result<(), String> {
+    tracing::info!("validator reached");
+    validate(text)
+}
 fn store(key: &'static str) -> CockpitStore {
+    validated_store(key, validate)
+}
+fn validated_store(key: &'static str, validate: fn(&str) -> Result<(), String>) -> CockpitStore {
     CockpitStore {
         key,
         file: key,
@@ -49,26 +58,6 @@ impl Write for Buffer {
 
 #[test]
 fn baseline_unknown_notices_precede_validation_error_but_not_version_error() {
-    // Register the notice and validator callsites before this test's
-    // subscriber exists. tracing caches a callsite's interest when it is
-    // first hit; while this test's subscriber is the only live one, a
-    // parallel test hitting a fresh callsite computes that interest against
-    // its own thread's (empty) dispatcher and caches "never", which would
-    // leave this oracle reading an empty log. Registered first, the
-    // callsites are recomputed against every live subscriber when this one
-    // is installed.
-    let warm: Bundle = toml::from_str(
-        "version = 1
-[sections.a_future]
-x = 1
-[sections.known]
-reject = true
-",
-    )
-    .unwrap();
-    let _ = apply(&warm, &[store("known")], &|_| {
-        panic!("validation must prevent all path resolution")
-    });
     for version in [1, 99] {
         let buffer = Buffer::default();
         let writer = buffer.clone();
@@ -81,7 +70,7 @@ reject = true
             "version = {version}\n[sections.z_future]\nx = 1\n[sections.a_future]\nx = 1\n[sections.known]\nreject = true\n"
         );
         let bundle: Bundle = toml::from_str(&text).unwrap();
-        let stores = [store("known")];
+        let stores = [validated_store("known", validate_logged)];
         let error = tracing::subscriber::with_default(subscriber, || {
             apply(&bundle, &stores, &|_| {
                 panic!("validation must prevent all path resolution")

@@ -292,6 +292,9 @@ pub(crate) struct Harness {
     /// `QUANTICK_BARS_MENU`: open the focused pane's bars menu on the first frame,
     /// once, for a capture of the entries a source cannot offer.
     bars_menu: bool,
+    /// `QUANTICK_DISCIPLINE`: `card` opens the day card, `window` the
+    /// Discipline window, once.
+    discipline: Option<String>,
     /// `QUANTICK_FOOTPRINT_AUTOSTART`, kept rather than applied and forgotten,
     /// so tabs opened later (a replay autostart) get it too.
     footprint: bool,
@@ -418,6 +421,7 @@ impl Harness {
                     .as_deref(),
             ),
             bars_menu: flag("QUANTICK_BARS_MENU"),
+            discipline: read("QUANTICK_DISCIPLINE"),
             footprint: flag("QUANTICK_FOOTPRINT_AUTOSTART"),
             candle_width: read("QUANTICK_CANDLE_WIDTH")
                 .and_then(|value| value.trim().parse::<f32>().ok()),
@@ -509,6 +513,11 @@ impl Harness {
     /// The launch's one-shot request for the focused pane's bars menu.
     pub(crate) fn take_bars_menu(&mut self) -> bool {
         std::mem::take(&mut self.bars_menu)
+    }
+
+    /// The launch's one-shot request for the day card or the Discipline window.
+    pub(crate) fn take_discipline(&mut self) -> Option<String> {
+        self.discipline.take()
     }
 
     /// Whether the launch asked for the REC popover, once.
@@ -935,6 +944,7 @@ crate::hooks::declare_hooks![
     "QUANTICK_BARS_MENU",
     "QUANTICK_CANDLE_WIDTH",
     "QUANTICK_CONTEXT_MENU",
+    "QUANTICK_DISCIPLINE",
     "QUANTICK_FOOTPRINT_AUTOSTART",
     "QUANTICK_HISTORY_NOTE",
     "QUANTICK_INDICATOR_SETTINGS",

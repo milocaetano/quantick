@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use quantick_chart::geometry::PriceScale;
 use quantick_chart_interaction::pane::{LockMarkPick, MenuIntent};
-use quantick_chart_interaction::pane_menu::Kind;
+use quantick_chart_interaction::pane_menu::{Event, Kind};
 use quantick_drawings::{FontSpec, MarkScene, MarkShape, Px, PxRect, TextMetrics};
 use quantick_engine::civil::CivilDate;
 use quantick_engine::{Side, Trade};
@@ -255,6 +255,12 @@ fn the_axis_menu_heads_the_section_and_a_pick_reaches_every_tab_once() {
             Some(MenuIntent::LockMark(LockMarkPick::BreakEven(true))),
         ],
         "the tick is in force, so only the dashed line and the switch ask"
+    );
+    let last = paper.lock_mark_menu().pop().expect("the section");
+    let rules = Event::Choice(MenuIntent::OpenDiscipline);
+    assert!(
+        matches!(&last.kind, Kind::Button { event, .. } if *event == rules),
+        "the section ends with the way to the rules: {last:?}"
     );
     assert!(paper.take_shared().is_none());
 

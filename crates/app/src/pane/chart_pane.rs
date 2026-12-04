@@ -908,6 +908,7 @@ impl ChartPane {
                 }
             }
             PaneMenuIntent::OpenFootprintSettings => chrome.layers.open_footprint_settings = true,
+            PaneMenuIntent::OpenDiscipline => chrome.layers.open_discipline = true,
             PaneMenuIntent::OpenLayerSettings(layer) => chrome.layers.open_layer_tab = Some(layer),
             PaneMenuIntent::SetLaneWindow(window) => {
                 if let Some(orderflow) = self.core.orderflow.as_mut() {

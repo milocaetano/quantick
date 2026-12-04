@@ -56,6 +56,13 @@ impl PaperAccount {
         self.lock.as_ref()
     }
 
+    /// What the lock's day rules hold against any entry on this account's
+    /// route now, before an order is in view: what the entry buttons show.
+    #[must_use]
+    pub fn lock_standing(&self) -> Verdict {
+        (self.lock.as_ref()).map_or(Verdict::Pass, |lock| lock.judge(self.route_kind(), None))
+    }
+
     /// Where the lock's price-axis marks stand on this account's route
     /// (`crate::trading_lock::mark`): from the open position, else from an
     /// entry of `ticket_quantity` at the last price. `None` without a lock,

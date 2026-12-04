@@ -13,6 +13,7 @@
 //! - Rules are frozen per session date. The trader's file is the rules
 //!   *wanted*; a day starts with them, and a change made during a day takes
 //!   effect at the next session date, so loosening never unlocks today.
+//!   The trader edits them through [`TradingLock::set_rules`] (`edit.rs`).
 //! - The day ledger is the lock's own ([`store::DAY_FILE`]), fed close by
 //!   close as the account journals them. It is never derived from the
 //!   editable trade CSVs, so editing or deleting history rows changes
@@ -39,6 +40,7 @@ use serde::{Deserialize, Serialize};
 use crate::route::Route;
 
 mod day;
+mod edit;
 mod mark;
 mod report;
 pub mod store;
@@ -47,6 +49,7 @@ pub mod store;
 mod tests;
 
 pub use day::RouteDay;
+pub use edit::Preset;
 pub use mark::{LockMarks, MarkBasis, MarkDisplay, SideMarks};
 pub use report::{LockReport, RouteLockView};
 
@@ -188,6 +191,17 @@ impl LockRule {
             Self::Stop => "stop",
         }
     }
+
+    /// The rule as the trader names it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::MaxSize => "max size",
+            Self::DailyLoss => "day loss limit",
+            Self::Pause => "pause after losses",
+            Self::Stop => "stop distance",
+        }
+    }
 }
 
 /// A rule an entry breaks, in the trader's words with the number.
@@ -236,6 +250,8 @@ pub struct TradingLock {
     now_ms: i64,
     /// The day moved since the host last saved it.
     changed: bool,
+    /// The rules wanted changed since the host last saved them.
+    rules_changed: bool,
 }
 
 impl TradingLock {
@@ -247,6 +263,7 @@ impl TradingLock {
             day,
             now_ms: 0,
             changed: false,
+            rules_changed: false,
         }
     }
 
@@ -319,6 +336,26 @@ impl TradingLock {
         std::mem::take(&mut self.changed)
             .then(|| self.day.clone())
             .flatten()
+    }
+
+    /// The trader's edit: `rules` become the rules wanted, which the next
+    /// session date starts with; today's stay as they are (`edit.rs`).
+    ///
+    /// # Errors
+    ///
+    /// A number the rules cannot hold, named; nothing changed.
+    pub fn set_rules(&mut self, rules: LockRules) -> Result<(), String> {
+        rules.validate()?;
+        if self.wanted != rules {
+            self.wanted = rules;
+            self.rules_changed = true;
+        }
+        Ok(())
+    }
+
+    /// The rules wanted to save, once after each edit.
+    pub fn take_rules_changed(&mut self) -> Option<LockRules> {
+        std::mem::take(&mut self.rules_changed).then(|| self.wanted.clone())
     }
 }
 
@@ -404,5 +441,20 @@ impl LockHandle {
     #[must_use]
     pub fn take_changed(&self) -> Option<LockDay> {
         self.0.borrow_mut().take_changed()
+    }
+
+    /// [`TradingLock::set_rules`].
+    ///
+    /// # Errors
+    ///
+    /// A number the rules cannot hold.
+    pub fn set_rules(&self, rules: LockRules) -> Result<(), String> {
+        self.0.borrow_mut().set_rules(rules)
+    }
+
+    /// [`TradingLock::take_rules_changed`].
+    #[must_use]
+    pub fn take_rules_changed(&self) -> Option<LockRules> {
+        self.0.borrow_mut().take_rules_changed()
     }
 }

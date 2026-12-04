@@ -273,6 +273,7 @@ fn the_toolbar_lays_out_against_a_real_context() {
                         },
                         dock_visible: true,
                         paper: flat_trade(true),
+                        discipline: None,
                     },
                 };
                 let actions = draw(ctx, &mut model);
@@ -326,6 +327,7 @@ fn a_quote_driven_feed_lays_the_toolbar_out_with_its_volume_widgets_disabled() {
                     // Not yet ready: the TRADE pair must lay out in its
                     // disabled state without asking anything of the app.
                     paper: flat_trade(false),
+                    discipline: None,
                 },
             };
             let actions = draw(ctx, &mut model);
@@ -370,6 +372,7 @@ fn flat_trade(ready: bool) -> PaperTradeModel {
     };
     PaperTradeModel {
         blocked: (!ready).then(|| quantick_paper::desk::NO_MARKET_YET.to_owned()),
+        rule_locked: false,
         buy: texts("BUY 1", "simulated market buy"),
         sell: texts("SELL 1", "simulated market sell"),
         close: None,
@@ -430,6 +433,7 @@ fn toolbar_shapes(paper: PaperTradeModel, width: f32) -> Vec<egui::epaint::Clipp
                     },
                     dock_visible: true,
                     paper: paper.clone(),
+                    discipline: None,
                 },
             };
             let actions = draw(ctx, &mut model);

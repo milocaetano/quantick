@@ -247,6 +247,10 @@ impl WindowOwner for WorkspaceCalls<'_> {
             WindowAct::ResetStartupDesk => return self.save_adapter().forget_workspace(),
             WindowAct::OpenRecentDesk(path) => bundle_adapter!(self).import_workspace_from(&path),
             WindowAct::RevealDesk => bundle_adapter!(self).reveal_cockpit_home(),
+            WindowAct::OpenDiscipline => {
+                let lock = &self.runtime.lock.handle;
+                super::chrome::discipline_window::open(&mut self.chrome.discipline, lock)
+            }
         }
         true
     }

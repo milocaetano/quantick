@@ -93,6 +93,7 @@ mod context_menu_settings_tests;
 mod control_hook_wiring_tests;
 mod control_plane_tests;
 mod control_port_tests;
+mod discipline_tests;
 mod drag_to_close_matrix_tests;
 mod drawing_bar_dismiss_tests;
 mod drawing_color_popover_tests;

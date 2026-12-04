@@ -606,9 +606,9 @@ impl Tab {
         let (mut received_at_ms, mut refilled) = (None, 0);
         // Venue candles landing before the first print meet it at the seam.
         let printless = self.flow_pane.series.state.trades().is_empty();
-        loop {
-            match self.link.events.try_recv() {
-                Ok(FeedEvent::Backfilled(trades)) => {
+        while let Some(event) = self.link.next_event(&self.symbol) {
+            match event {
+                FeedEvent::Backfilled(trades) => {
                     observer.reset(quantick_alerts::ResetReason::Hydration);
                     self.loading.end(LoadingTask::History);
                     // A session that resumed onto a kept timeline opens by
@@ -631,7 +631,7 @@ impl Tab {
                         pane.ingest_backfill(&trades);
                     }
                 }
-                Ok(FeedEvent::HistoryPrepended(trades)) => {
+                FeedEvent::HistoryPrepended(trades) => {
                     observer.reset(quantick_alerts::ResetReason::Hydration);
                     // The reply — even an empty one — answers exactly one
                     // pending load; the indicator survives until the last one.
@@ -674,7 +674,7 @@ impl Tab {
                         self.refold_history_prefix();
                     }
                 }
-                Ok(FeedEvent::OpeningPrepended { trades, remaining }) => {
+                FeedEvent::OpeningPrepended { trades, remaining } => {
                     observer.reset(quantick_alerts::ResetReason::Hydration);
                     // What is left of the fill, so the chart and an operator
                     // reading the control plane can both say how much of the
@@ -703,7 +703,7 @@ impl Tab {
                         self.refold_history_prefix();
                     }
                 }
-                Ok(FeedEvent::Live(trade)) => {
+                FeedEvent::Live(trade) => {
                     if self.link.resume_floor_ms.is_some() {
                         live |= self.ingest_resumed(std::slice::from_ref(&trade));
                         continue;
@@ -712,7 +712,7 @@ impl Tab {
                     self.ingest_live_trade_observed(&trade, received_at_ms, observer);
                     live = true;
                 }
-                Ok(FeedEvent::LiveBatch(trades)) => {
+                FeedEvent::LiveBatch(trades) => {
                     if !trades.is_empty() {
                         if self.link.resume_floor_ms.is_some() {
                             live |= self.ingest_resumed(&trades);
@@ -725,19 +725,17 @@ impl Tab {
                         live = true;
                     }
                 }
-                Ok(FeedEvent::Continuity(event)) => {
+                FeedEvent::Continuity(event) => {
                     self.link.feed_integrity.observe(event);
                     if let Some(gap) = event.gap {
                         self.retain_gap(gap);
                     }
                 }
-                Ok(FeedEvent::DealCounter(sample)) => self.observe_deal_counter(sample),
-                Ok(FeedEvent::DayReference(day)) => self.link.quote.hold_day(day),
-                Ok(FeedEvent::PriceDecimals(digits)) => self.link.quote.decimals = Some(digits),
-                Ok(FeedEvent::RefillStatus(fill)) => {
-                    self.link.feed_integrity.last_refill = Some(fill)
-                }
-                Ok(FeedEvent::Refilled(trades)) => {
+                FeedEvent::DealCounter(sample) => self.observe_deal_counter(sample),
+                FeedEvent::DayReference(day) => self.link.quote.hold_day(day),
+                FeedEvent::PriceDecimals(digits) => self.link.quote.decimals = Some(digits),
+                FeedEvent::RefillStatus(fill) => self.link.feed_integrity.last_refill = Some(fill),
+                FeedEvent::Refilled(trades) => {
                     observer.reset(quantick_alerts::ResetReason::Hydration);
                     self.link.resume_floor_ms = None; // the feed owns the seam
                     live |= self.ingest_unheard(&trades, false);
@@ -746,15 +744,15 @@ impl Tab {
                         break; // the rest waits, in order, for the next frame
                     }
                 }
-                Ok(FeedEvent::Reset) => {
+                FeedEvent::Reset => {
                     observer.reset(quantick_alerts::ResetReason::ReplaySeek);
                     self.reset_market_state(true);
                 }
-                Ok(FeedEvent::OhlcvHistory {
+                FeedEvent::OhlcvHistory {
                     interval_ms,
                     bars,
                     slice,
-                }) => {
+                } => {
                     let act = Act::CandleReply {
                         tab_id,
                         interval_ms,
@@ -763,7 +761,6 @@ impl Tab {
                     };
                     self.run_session(None, act);
                 }
-                Err(_) => break,
             }
         }
         if printless

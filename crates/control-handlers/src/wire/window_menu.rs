@@ -29,6 +29,7 @@ pub enum RowId {
     DockPaperTrading,
     DockTrades,
     DockStrategies,
+    Discipline,
     ToolbarLeft,
     ToolbarTop,
     ToolbarBottom,
@@ -205,6 +206,16 @@ pub const ROWS: &[Row] = &[
     row(RowId::DockPaperTrading, "Paper trading", DOCK_BEHAVIOUR),
     row(RowId::DockTrades, "Trades", DOCK_BEHAVIOUR),
     row(RowId::DockStrategies, "Strategies", DOCK_BEHAVIOUR),
+    Row {
+        hover: Some(
+            "The trading lock's rules, from the next session; open even while every rule is off",
+        ),
+        ..row(
+            RowId::Discipline,
+            "Discipline rules\u{2026}",
+            "trade.lock.rules.edit",
+        )
+    },
     row(RowId::ToolbarLeft, "Left", TOOLBAR_BEHAVIOUR),
     row(RowId::ToolbarTop, "Top", TOOLBAR_BEHAVIOUR),
     row(RowId::ToolbarBottom, "Bottom", TOOLBAR_BEHAVIOUR),
@@ -319,6 +330,7 @@ pub const fn submenu(id: SubmenuId) -> (&'static str, &'static [Item]) {
                 Item::Row(RowId::DockPaperTrading),
                 Item::Row(RowId::DockTrades),
                 Item::Row(RowId::DockStrategies),
+                Item::Row(RowId::Discipline),
                 Item::Separator,
                 Item::Caption("Drawing toolbar"),
                 Item::Row(RowId::ToolbarLeft),
