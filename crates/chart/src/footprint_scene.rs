@@ -41,15 +41,17 @@ use crate::geometry::PriceScale;
 
 use bar::{BarPaint, draw_bar, draw_poc_dot, draw_zone_mark};
 use heat::{HeatScale, heat_scale};
-pub use lod::FootprintLod;
-use lod::detailed_min_width;
+pub use memory::FootprintLod;
+use memory::detailed_min_width;
 pub use sink::Sink;
 use sink::{rect, side_token};
 
 mod bar;
 mod heat;
-pub mod lod;
+pub mod memory;
 mod sink;
+#[cfg(test)]
+mod golden_tests;
 #[cfg(test)]
 mod tests;
 
