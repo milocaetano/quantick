@@ -24,6 +24,7 @@
 //! [`Act::FeedAck`].
 
 mod button;
+mod history_chrome;
 pub mod close_queue;
 pub mod colour_popover;
 pub mod live_sync;
@@ -966,6 +967,8 @@ impl TabSession {
     }
 }
 
+#[cfg(test)]
+mod history_chrome_tests;
 #[cfg(test)]
 mod market_tests;
 #[cfg(test)]
