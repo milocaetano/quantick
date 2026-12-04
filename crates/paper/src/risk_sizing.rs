@@ -759,6 +759,22 @@ pub fn parse_hook(spec: &str) -> Option<RiskHook> {
     })
 }
 
+/// A risk hook spec [`parse_hook`] refused. Reported and ignored, never
+/// defaulted: a capture run that silently got a different risk than it asked
+/// for photographs the wrong thing and says nothing about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HookRejected {
+    /// The spec as given.
+    pub value: String,
+}
+
+impl HookRejected {
+    /// What the hook accepts, for the line that reports the refusal.
+    pub const GRAMMAR: &'static str = "QUANTICK_PAPER_RISK wants `<amount>` or \
+         `<percent>%@<capital>`, optionally `:<point value>:<size step>:<currency>` \
+         and `:unlocked`";
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

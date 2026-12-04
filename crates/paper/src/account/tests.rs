@@ -645,6 +645,75 @@ fn a_risk_hook_is_told_rather_than_read() {
     );
 }
 
+/// The report's view of the session reads the account's own state: its
+/// folder and symbol, every close with its journal slot, and an open row
+/// only while a position stands, marked and aged from the tape.
+#[test]
+fn the_report_env_reads_the_session_the_account_holds() {
+    let dir = ScratchDir::new("account-report-env");
+    let mut account = account(&dir, "ENV");
+    account.seed(&print(0, 100));
+    let env = account.report_env();
+    assert_eq!(env.symbol, "ENV");
+    assert_eq!(env.dir, dir.path());
+    assert!(env.open.is_none(), "flat: no open row");
+    assert!(env.session_trades.is_empty());
+
+    ticket_market(&mut account, Side::Buy, &plain_form());
+    account.on_trade(&print(1, 100));
+    let events = account.dispatch(Command::ClosePosition);
+    account.handle_events(events);
+    account.on_trade(&print(2, 101));
+    ticket_market(&mut account, Side::Buy, &plain_form());
+    account.on_trade(&print(5, 103));
+
+    let env = account.report_env();
+    assert_eq!(env.session_trades.len(), 1, "the closed round trip");
+    assert_eq!(env.session_trade_at.len(), 1, "index-aligned journal slots");
+    assert_eq!(env.session_trade_sources.len(), 1, "index-aligned sources");
+    let open = env.open.expect("the second entry is open");
+    assert_eq!(open.mark_price, Some(Decimal::from(103)));
+    assert!(
+        open.held_ms.is_some_and(|held| held >= 0),
+        "aged from the tape: {:?}",
+        open.held_ms
+    );
+}
+
+/// The launch hooks a host reads and tells: a parsed spec stands the risk
+/// up, a spec that does not parse leaves it off and comes back refused, and
+/// the demo flag is independent of both.
+#[test]
+fn launch_hooks_apply_or_refuse_the_risk_and_set_the_demo() {
+    /// Row, risk spec, demo flag, risk standing, refused spec.
+    type Row = (
+        &'static str,
+        Option<&'static str>,
+        bool,
+        bool,
+        Option<&'static str>,
+    );
+    let rows: [Row; 5] = [
+        ("no hooks", None, false, false, None),
+        ("valid risk", Some("100"), false, true, None),
+        ("rejected risk", Some("lots"), false, false, Some("lots")),
+        ("demo only", None, true, false, None),
+        ("rejected risk with demo", Some("0"), true, false, Some("0")),
+    ];
+    for (row, risk, demo, risk_on, refused) in rows {
+        let dir = ScratchDir::new("account-launch-hooks");
+        let (account, rejected) =
+            PaperAccount::with_trades_dir(dir.path().to_path_buf()).with_launch_hooks(risk, demo);
+        assert_eq!(account.risk_from_hook(), risk_on, "{row}: risk standing");
+        assert_eq!(
+            rejected.map(|rejected| rejected.value),
+            refused.map(str::to_owned),
+            "{row}: refusal"
+        );
+        assert_eq!(account.demo.is_some(), demo, "{row}: demo");
+    }
+}
+
 /// A timeline reset flattens at the last mark, journals the forced close,
 /// ends the session file and says what it swept.
 #[test]

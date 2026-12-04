@@ -2,7 +2,8 @@
 //! cell and the mode switch all ask here, so they cannot disagree.
 //!
 //! The figures and their wording are [`crate::pnl`]'s; this file only knows
-//! which symbol and which trades the account holds.
+//! which symbol and which trades the account holds. The report's borrowed view
+//! of the session ([`ReportEnv`]) is gathered here too, from the same getters.
 
 use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
@@ -10,6 +11,7 @@ use rust_decimal::Decimal;
 use super::PaperAccount;
 use crate::format::{fmt_decimal, position_word};
 use crate::pnl::{PnlPrimary, PnlReader, PnlTotal, SymbolPnl};
+use crate::report::snapshot::{OpenRow, ReportEnv};
 
 impl PaperAccount {
     /// Every P&L readout's lookups: the declared book, catalog and display choice.
@@ -169,5 +171,43 @@ impl PaperAccount {
             ),
             self.realized_pnl_tint().cmp(&Decimal::ZERO),
         ))
+    }
+}
+
+impl PaperAccount {
+    /// What the report and the ledger read about this session, borrowed for
+    /// one call: the symbol, the journal folder, this session's closes and
+    /// the open position.
+    #[must_use]
+    pub fn report_env(&self) -> ReportEnv<'_> {
+        ReportEnv {
+            symbol: self.symbol(),
+            dir: self.trades_dir(),
+            session_journal_paths: self.session_journal_paths(),
+            session_trades: self.simulator_trades(),
+            session_trade_at: self.session_trade_at(),
+            session_trade_sources: self.session_trade_sources(),
+            open: self.open_row(),
+            pnl: self.pnl_reader(),
+        }
+    }
+
+    /// The open position as the ledger's top row needs it, or `None` while
+    /// flat. Three venue reads gathered into one value so the reader can
+    /// never be handed two of the three.
+    #[must_use]
+    pub fn open_row(&self) -> Option<OpenRow> {
+        let summary = self.position_summary()?;
+        let venue = self.venue();
+        let held_ms = venue
+            .mark_timestamp_ms()
+            .zip(venue.position().map(|position| position.opened_ms))
+            .map(|(mark, opened)| mark.saturating_sub(opened));
+        Some(OpenRow {
+            summary,
+            mark_price: venue.mark_price(),
+            held_ms,
+            source: self.execution_source(),
+        })
     }
 }
