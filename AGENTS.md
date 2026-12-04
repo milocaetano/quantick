@@ -11,7 +11,7 @@ Load only relevant `.agents/skills/` adapters.
 
 ## The map
 
-`crates/` workspace. Ranks: `RANK` in `crates/guards/src/graph.rs`; edges point lower.
+`crates/` workspace. Ranks: `RANK` in `guards/src/graph.rs`; edges point lower.
 
 | Crate | What it owns |
 | --- | --- |
@@ -49,4 +49,4 @@ Load only relevant `.agents/skills/` adapters.
 | `layers` | Layer visibility and persistence. |
 | `backpressure` | Owner-to-worker admission (never drop); told the time. |
 | `operability` | Behaviour matrix and drift. |
-| `platform` | OS window calls for `app`. |
+| `platform` | OS windows, dialogs and sound for `app`. |
