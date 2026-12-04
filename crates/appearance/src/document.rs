@@ -184,7 +184,7 @@ impl ThemeDocument {
                 {
                     colors[Token::FlowSurface as usize]
                 }
-                None if MODE_TOKENS.contains(&token)
+                None if token.is_mode()
                     && fallback.is_some_and(|theme| theme.dark != self.dark) =>
                 {
                     ResolvedTheme::bundled(self.dark).color(token)
@@ -308,71 +308,6 @@ impl ThemeDocument {
         Ok(resolved)
     }
 }
-
-/// The tokens an older document takes from its own mode's bundled theme.
-/// Both bundled themes write every one, so resolving Light for
-/// [`ResolvedTheme::bundled`] never asks its own lock again.
-pub(crate) const MODE_TOKENS: [Token; 59] = [
-    Token::TabStrip,
-    Token::CapsuleMiniature,
-    Token::RestingIcon,
-    Token::KeyHint,
-    Token::Brand,
-    Token::ReplayInk,
-    Token::ToolbarSheet,
-    Token::TabIdleFill,
-    Token::TabIdleOutline,
-    Token::TabBand,
-    Token::HomeGlow,
-    Token::TabChangeUp,
-    Token::TabChangeDown,
-    Token::AxisInk,
-    Token::PriceAxisRule,
-    Token::TimeAxisRule,
-    Token::LastPriceUp,
-    Token::LastPriceDown,
-    Token::ReplayPlate,
-    Token::ReplayPlateInk,
-    Token::OrderPlate,
-    Token::OrderPlateInk,
-    Token::PlateGain,
-    Token::PlateLoss,
-    Token::HoverFill,
-    Token::ControlEdge,
-    Token::ConnectionAction,
-    Token::LossInk,
-    Token::BrightGainInk,
-    Token::BrightLossInk,
-    Token::LedgerCard,
-    Token::LedgerCardEdge,
-    Token::LedgerSession,
-    Token::LedgerSessionEdge,
-    Token::LedgerSelection,
-    Token::PaperTagGain,
-    Token::PaperTagLoss,
-    Token::ReadoutEdge,
-    Token::PanelGround,
-    Token::PanelPlate,
-    Token::PanelPlateInk,
-    Token::PanelBlock,
-    Token::PanelBlockEdge,
-    Token::PanelBand,
-    Token::PanelBandState,
-    Token::PanelCaption,
-    Token::PanelCaptionRule,
-    Token::PanelFooter,
-    Token::PanelStrongInk,
-    Token::PanelFilterBar,
-    Token::PanelLiveRow,
-    Token::PanelStripeLoss,
-    Token::PanelGainInk,
-    Token::RailBand,
-    Token::RailEdge,
-    Token::RailGrip,
-    Token::RailBandHover,
-    Token::RailEdgeHover,
-    Token::RailGripHover,
-];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedTheme {
