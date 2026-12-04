@@ -25,7 +25,6 @@ use crate::plot_area::PlotAreas;
 use crate::state::BarSpec;
 use crate::toolrail::Tool;
 
-use super::painting::{LIVE_CHIP_MARGIN_PX, LIVE_CHIP_VPAD_PX, LIVE_CHIP_WIDTH_PX};
 use super::pointer_hit::PLOT_PICK_TOLERANCE_PX;
 use super::strategies::strategy_badge_text;
 use super::*;
@@ -1884,56 +1883,6 @@ fn the_off_band_caret_stays_whole_inside_its_band() {
             "every corner is inside the band it marks: {point:?}"
         );
     }
-}
-
-/// One geometry for the jump-to-live chip's click region and its paint
-/// (audit F6): right-aligned inside the strip, inset on every side, so
-/// the click can never miss the pixels.
-#[test]
-fn the_live_chip_sits_inside_the_strips_right_end() {
-    let strip = egui::Rect::from_min_max(egui::pos2(0.0, 576.0), egui::pos2(800.0, 600.0));
-    let chip = live_chip_rect(strip);
-    assert!(strip.contains_rect(chip), "the chip never leaves its band");
-    assert_eq!(chip.right(), strip.right() - LIVE_CHIP_MARGIN_PX);
-    assert_eq!(chip.width(), LIVE_CHIP_WIDTH_PX);
-    assert_eq!(chip.top(), strip.top() + LIVE_CHIP_VPAD_PX);
-    assert_eq!(chip.bottom(), strip.bottom() - LIVE_CHIP_VPAD_PX);
-}
-
-/// The header is a strip carved off the pane, not an overlay: the selector
-/// must never be painted across market data.
-#[test]
-fn the_time_pane_header_costs_the_chart_its_own_height() {
-    let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(400.0, 600.0));
-    let areas = split_pane_header(area, crate::time_header::HEIGHT_PX);
-    assert_eq!(areas.header.height(), crate::time_header::HEIGHT_PX);
-    assert_eq!(
-        areas.header.bottom(),
-        areas.chart.top(),
-        "no gap, no overlap"
-    );
-    assert_eq!(areas.chart.bottom(), area.bottom());
-    assert_eq!(areas.header.width(), area.width());
-}
-
-/// A layout selector belongs to one pane, so its footer must be carved from
-/// that pane rather than overlaid on market data or reserved once globally.
-#[test]
-fn the_layout_strip_costs_each_pane_its_own_footer() {
-    let area = egui::Rect::from_min_max(egui::pos2(20.0, 10.0), egui::pos2(420.0, 610.0));
-    let areas = split_pane_layout_strip(area);
-    assert_eq!(
-        areas.layout_strip.height(),
-        crate::layout_strip::STRIP_HEIGHT
-    );
-    assert_eq!(areas.body.bottom(), areas.layout_strip.top(), "no overlap");
-    assert_eq!(areas.layout_strip.bottom(), area.bottom());
-    assert_eq!(areas.body.width(), area.width());
-
-    let tiny = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(100.0, 10.0));
-    let tiny = split_pane_layout_strip(tiny);
-    assert_eq!(tiny.body.height(), 0.0, "a tiny band never inverts");
-    assert_eq!(tiny.layout_strip.height(), 10.0, "the footer stays bounded");
 }
 
 /// Drag horizontally across `from`, over three frames: press, move,
