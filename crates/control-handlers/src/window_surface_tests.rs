@@ -44,7 +44,7 @@ type Run =
 
 #[test]
 fn each_call_runs_its_act_once_and_journals_its_capability() {
-    let rows: [(&str, WindowAct, Run, Value); 8] = [
+    let rows: [(&str, WindowAct, Run, Value); 9] = [
         (
             DOCK_TOGGLE_CAPABILITY_ID,
             WindowAct::ToggleDock,
@@ -93,6 +93,12 @@ fn each_call_runs_its_act_once_and_journals_its_capability() {
             run::<ToolboxDockInput>,
             json!({ "edge": "bottom" }),
         ),
+        (
+            INDICATOR_SETTINGS_CAPABILITY_ID,
+            WindowAct::OpenIndicatorSettings(7),
+            run::<IndicatorSettingsInput>,
+            json!({ "slot": "7" }),
+        ),
     ];
     for (capability, act, call, input) in rows {
         let mut host = FakeSurfaces::default();
@@ -131,6 +137,10 @@ fn a_stranger_is_refused_before_the_window_moves() {
             run::<ToolboxDockInput>(&mut host, &mut access, &actor, &json!({ "edge": "right" })),
         ),
         (
+            "a slot that is not a string number",
+            run::<IndicatorSettingsInput>(&mut host, &mut access, &actor, &json!({ "slot": -1 })),
+        ),
+        (
             "a field on a plain call",
             run::<Plain<0>>(&mut host, &mut access, &actor, &json!({ "extra": 1 })),
         ),
@@ -145,7 +155,11 @@ fn a_stranger_is_refused_before_the_window_moves() {
 fn every_call_has_a_readback() {
     let rows: Vec<_> = READBACKS.iter().map(|row| row.capability).collect();
     let mut docked: Vec<_> = PLAIN.iter().map(|row| row.1).collect();
-    docked.extend([DOCK_TAB_OPEN_CAPABILITY_ID, TOOLRAIL_DOCK_SET_CAPABILITY_ID]);
+    docked.extend([
+        DOCK_TAB_OPEN_CAPABILITY_ID,
+        TOOLRAIL_DOCK_SET_CAPABILITY_ID,
+        INDICATOR_SETTINGS_CAPABILITY_ID,
+    ]);
     assert_eq!(rows, docked);
 }
 

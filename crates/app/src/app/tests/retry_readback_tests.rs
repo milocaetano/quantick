@@ -948,6 +948,12 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
             |_, _| json!({ "panel": "trades" }),
         ),
         (
+            "indicator.settings.open",
+            1,
+            Stays,
+            |_, _| json!({ "slot": "1" }),
+        ),
+        (
             "toolrail.dock.set",
             1,
             Moves,
