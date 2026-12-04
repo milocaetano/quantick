@@ -3,29 +3,31 @@
 //! bulb's off state, and Dark, paint exactly what they painted then.
 //! One deliberate edit since: Light's paper `drawing_default` is black.
 use crate::{DARK, LIGHT, ResolvedTheme, Token};
+use std::collections::BTreeSet;
 use std::fmt::Write;
 
-/// The tokens added since the lights: the bulb, then the paper plates'
-/// chip colours and readout edge, then the capsule's grey miniature. They
-/// did not exist before them.
-const ADDED: [&str; 5] = [
-    "capsule_miniature",
-    "flow_bulb_lit",
-    "paper_tag_gain",
-    "paper_tag_loss",
-    "readout_edge",
-];
-/// The settings panels' tokens came later still, then the folded pane's
-/// rail, then the open tab's day change, each under one prefix.
-const ADDED_PREFIXES: [&str; 3] = ["panel_", "rail_", "tab_change_"];
+const BEFORE: &str = include_str!("../tests/fixtures/surfaces-before-lights.txt");
+
+/// The tokens the frozen dump names: every one that existed before the
+/// lights. A token added since is not compared; a dumped key no token answers
+/// to fails.
+pub(crate) fn before_lights() -> BTreeSet<Token> {
+    BEFORE
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .filter(|(_, rest)| rest.starts_with('['))
+        .map(|(key, _)| {
+            Token::from_key(key)
+                .unwrap_or_else(|| panic!("the dump names {key}, which no token answers to"))
+        })
+        .collect()
+}
 
 fn dump(name: &str, theme: &ResolvedTheme, out: &mut String) {
     writeln!(out, "[{name}]").unwrap();
+    let named = before_lights();
     for token in Token::ALL {
-        let later = ADDED_PREFIXES
-            .iter()
-            .any(|prefix| token.key().starts_with(prefix));
-        if !ADDED.contains(&token.key()) && !later {
+        if named.contains(&token) {
             writeln!(out, "{} {:?}", token.key(), theme.color(token).to_array()).unwrap();
         }
     }
@@ -63,10 +65,9 @@ fn surfaces() -> String {
 
 #[test]
 fn dark_and_the_lights_off_paint_the_bytes_they_painted_before_the_lights() {
-    let before = include_str!("../tests/fixtures/surfaces-before-lights.txt");
     let now = surfaces();
-    for (line, (was, is)) in before.lines().zip(now.lines()).enumerate() {
+    for (line, (was, is)) in BEFORE.lines().zip(now.lines()).enumerate() {
         assert_eq!(was, is, "line {}", line + 1);
     }
-    assert_eq!(before.lines().count(), now.lines().count());
+    assert_eq!(BEFORE.lines().count(), now.lines().count());
 }

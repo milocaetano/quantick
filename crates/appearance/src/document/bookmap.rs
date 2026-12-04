@@ -72,6 +72,7 @@ mod tests {
             light.bookmap().candle_fill_opacity,
             dark.candle_fill_opacity
         );
+        let before_lights = crate::surface_dump_tests::before_lights();
         for token in Token::ALL {
             let expected = match token {
                 // An override's own canvas is its chart canvas too.
@@ -119,11 +120,10 @@ mod tests {
                 | Token::PaperTagGain
                 | Token::PaperTagLoss
                 | Token::ReadoutEdge => light.color(token).to_array(),
-                // So are the settings panels' blocks and plates, and a
-                // folded pane's rail, which is canvas chrome.
-                _ if token.key().starts_with("panel_") || token.key().starts_with("rail_") => {
-                    light.color(token).to_array()
-                }
+                // So is every token the frozen dump predates, such as the
+                // settings panels' blocks and plates and a folded pane's rail,
+                // which is canvas chrome.
+                _ if !before_lights.contains(&token) => light.color(token).to_array(),
                 _ => dark.color(token).to_array(),
             };
             assert_eq!(

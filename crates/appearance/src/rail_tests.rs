@@ -2,6 +2,7 @@
 //! designers' mock (option 1), its inks at rest and under the pointer, and a
 //! stored theme written before the rail tokens existed.
 use crate::rail::rail_inks;
+use crate::surface_dump_tests::before_lights;
 use crate::{DARK, LIGHT, PremultipliedRgba, ResolvedTheme, ThemeDocument, Token};
 
 const TOKENS: [Token; 6] = [
@@ -48,14 +49,19 @@ fn the_rail_inks_are_band_edge_grip_at_rest_and_under_the_pointer() {
 }
 
 /// A stored theme is a frozen copy of the bundled file it was picked from:
-/// one saved before the rail tokens lacks every one, and still paints the
-/// rail in its own mode's bundled colours, never Dark's on a Light copy.
+/// one saved before the lights, lacking every token the frozen dump does not
+/// name, has no rail token and still paints the rail in its own mode's bundled
+/// colours, never Dark's on a Light copy.
 #[test]
-fn a_frozen_copy_from_before_the_rail_takes_its_own_modes_rail() {
+fn a_frozen_copy_from_before_the_lights_takes_its_own_modes_rail() {
+    let before = before_lights();
     for source in [DARK, LIGHT] {
         let frozen: String = source
             .lines()
-            .filter(|line| !line.starts_with("rail_"))
+            .filter(|line| {
+                let key = line.split('=').next().unwrap_or_default().trim();
+                Token::from_key(key).is_none_or(|token| before.contains(&token))
+            })
             .map(|line| format!("{line}\n"))
             .collect();
         let document = ThemeDocument::parse(&frozen).unwrap();
