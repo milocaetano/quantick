@@ -1,0 +1,18 @@
+## default plain
+Rect { rect: PixelRect { left: 140.000, right: 340.000, top: 0.000, bottom: 300.000 }, rounding_px: 0.000, fill: PremultipliedRgba([31, 44, 64, 14]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Rect { rect: PixelRect { left: 140.000, right: 340.000, top: 0.000, bottom: 300.000 }, rounding_px: 0.000, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 140.000, y: 90.000 }, to: Px { x: 340.000, y: 210.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Rect { rect: PixelRect { left: 217.000, right: 263.000, top: 140.750, bottom: 159.250 }, rounding_px: 3.000, fill: PremultipliedRgba([14, 18, 26, 216]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Text { at: Px { x: 222.000, y: 143.750 }, anchor: Align2([Min, Min]), text: "2 bars", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([138, 180, 248, 255]), on_plate: false }
+## default selected
+Rect { rect: PixelRect { left: 140.000, right: 340.000, top: 0.000, bottom: 300.000 }, rounding_px: 0.000, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Line { from: Px { x: 140.000, y: 90.000 }, to: Px { x: 340.000, y: 210.000 }, stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Rect { rect: PixelRect { left: 140.000, right: 340.000, top: 0.000, bottom: 300.000 }, rounding_px: 0.000, fill: PremultipliedRgba([31, 44, 64, 14]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Rect { rect: PixelRect { left: 140.000, right: 340.000, top: 0.000, bottom: 300.000 }, rounding_px: 0.000, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 140.000, y: 90.000 }, to: Px { x: 340.000, y: 210.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Rect { rect: PixelRect { left: 217.000, right: 263.000, top: 140.750, bottom: 159.250 }, rounding_px: 3.000, fill: PremultipliedRgba([14, 18, 26, 216]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Text { at: Px { x: 222.000, y: 143.750 }, anchor: Align2([Min, Min]), text: "2 bars", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([138, 180, 248, 255]), on_plate: false }
+Circle { center: Px { x: 140.000, y: 90.000 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 140.000, y: 90.000 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Circle { center: Px { x: 340.000, y: 210.000 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 340.000, y: 210.000 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }

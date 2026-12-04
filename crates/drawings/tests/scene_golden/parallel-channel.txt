@@ -1,0 +1,74 @@
+## default plain
+Path { points: [Px { x: 140.000, y: 90.000 }, Px { x: 340.000, y: 210.000 }, Px { x: 301.176, y: 274.706 }, Px { x: 101.176, y: 154.706 }], closed: true, fill: PremultipliedRgba([31, 44, 64, 14]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Line { from: Px { x: 140.000, y: 90.000 }, to: Px { x: 340.000, y: 210.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 101.176, y: 154.706 }, to: Px { x: 301.176, y: 274.706 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 120.588, y: 122.353 }, to: Px { x: 124.876, y: 124.925 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 128.306, y: 126.983 }, to: Px { x: 132.593, y: 129.556 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 136.023, y: 131.614 }, to: Px { x: 140.311, y: 134.186 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 143.741, y: 136.244 }, to: Px { x: 148.028, y: 138.817 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 151.458, y: 140.875 }, to: Px { x: 155.745, y: 143.447 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 159.175, y: 145.505 }, to: Px { x: 163.463, y: 148.078 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 166.893, y: 150.136 }, to: Px { x: 171.180, y: 152.708 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 174.610, y: 154.766 }, to: Px { x: 178.898, y: 157.339 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 182.328, y: 159.397 }, to: Px { x: 186.615, y: 161.969 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 190.045, y: 164.027 }, to: Px { x: 194.333, y: 166.600 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 197.763, y: 168.658 }, to: Px { x: 202.050, y: 171.230 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 205.480, y: 173.288 }, to: Px { x: 209.768, y: 175.861 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 213.197, y: 177.918 }, to: Px { x: 217.485, y: 180.491 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 220.915, y: 182.549 }, to: Px { x: 225.202, y: 185.121 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 228.632, y: 187.179 }, to: Px { x: 232.920, y: 189.752 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 236.350, y: 191.810 }, to: Px { x: 240.637, y: 194.382 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 244.067, y: 196.440 }, to: Px { x: 248.355, y: 199.013 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 251.785, y: 201.071 }, to: Px { x: 256.072, y: 203.643 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 259.502, y: 205.701 }, to: Px { x: 263.790, y: 208.274 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 267.220, y: 210.332 }, to: Px { x: 271.507, y: 212.904 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 274.937, y: 214.962 }, to: Px { x: 279.224, y: 217.535 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 282.654, y: 219.593 }, to: Px { x: 286.942, y: 222.165 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 290.372, y: 224.223 }, to: Px { x: 294.659, y: 226.796 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 298.089, y: 228.854 }, to: Px { x: 302.377, y: 231.426 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 305.807, y: 233.484 }, to: Px { x: 310.094, y: 236.056 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 313.524, y: 238.114 }, to: Px { x: 317.812, y: 240.687 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+## default selected
+Line { from: Px { x: 140.000, y: 90.000 }, to: Px { x: 340.000, y: 210.000 }, stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Line { from: Px { x: 101.176, y: 154.706 }, to: Px { x: 301.176, y: 274.706 }, stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Path { points: [Px { x: 140.000, y: 90.000 }, Px { x: 340.000, y: 210.000 }, Px { x: 301.176, y: 274.706 }, Px { x: 101.176, y: 154.706 }], closed: true, fill: PremultipliedRgba([31, 44, 64, 14]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Line { from: Px { x: 140.000, y: 90.000 }, to: Px { x: 340.000, y: 210.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 101.176, y: 154.706 }, to: Px { x: 301.176, y: 274.706 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 120.588, y: 122.353 }, to: Px { x: 124.876, y: 124.925 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 128.306, y: 126.983 }, to: Px { x: 132.593, y: 129.556 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 136.023, y: 131.614 }, to: Px { x: 140.311, y: 134.186 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 143.741, y: 136.244 }, to: Px { x: 148.028, y: 138.817 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 151.458, y: 140.875 }, to: Px { x: 155.745, y: 143.447 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 159.175, y: 145.505 }, to: Px { x: 163.463, y: 148.078 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 166.893, y: 150.136 }, to: Px { x: 171.180, y: 152.708 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 174.610, y: 154.766 }, to: Px { x: 178.898, y: 157.339 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 182.328, y: 159.397 }, to: Px { x: 186.615, y: 161.969 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 190.045, y: 164.027 }, to: Px { x: 194.333, y: 166.600 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 197.763, y: 168.658 }, to: Px { x: 202.050, y: 171.230 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 205.480, y: 173.288 }, to: Px { x: 209.768, y: 175.861 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 213.197, y: 177.918 }, to: Px { x: 217.485, y: 180.491 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 220.915, y: 182.549 }, to: Px { x: 225.202, y: 185.121 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 228.632, y: 187.179 }, to: Px { x: 232.920, y: 189.752 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 236.350, y: 191.810 }, to: Px { x: 240.637, y: 194.382 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 244.067, y: 196.440 }, to: Px { x: 248.355, y: 199.013 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 251.785, y: 201.071 }, to: Px { x: 256.072, y: 203.643 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 259.502, y: 205.701 }, to: Px { x: 263.790, y: 208.274 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 267.220, y: 210.332 }, to: Px { x: 271.507, y: 212.904 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 274.937, y: 214.962 }, to: Px { x: 279.224, y: 217.535 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 282.654, y: 219.593 }, to: Px { x: 286.942, y: 222.165 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 290.372, y: 224.223 }, to: Px { x: 294.659, y: 226.796 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 298.089, y: 228.854 }, to: Px { x: 302.377, y: 231.426 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 305.807, y: 233.484 }, to: Px { x: 310.094, y: 236.056 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 313.524, y: 238.114 }, to: Px { x: 317.812, y: 240.687 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Circle { center: Px { x: 140.000, y: 90.000 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 140.000, y: 90.000 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Circle { center: Px { x: 340.000, y: 210.000 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 340.000, y: 210.000 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Circle { center: Px { x: 240.000, y: 150.000 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 240.000, y: 150.000 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Circle { center: Px { x: 201.176, y: 214.706 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 201.176, y: 214.706 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Circle { center: Px { x: 101.176, y: 154.706 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 101.176, y: 154.706 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Circle { center: Px { x: 301.176, y: 274.706 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 301.176, y: 274.706 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }

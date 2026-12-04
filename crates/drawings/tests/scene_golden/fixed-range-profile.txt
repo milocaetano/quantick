@@ -1,0 +1,44 @@
+## default plain
+Line { from: Px { x: 140.000, y: 90.000 }, to: Px { x: 140.000, y: 210.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 340.000, y: 90.000 }, to: Px { x: 340.000, y: 210.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+## default selected
+Line { from: Px { x: 140.000, y: 90.000 }, to: Px { x: 140.000, y: 210.000 }, stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Line { from: Px { x: 340.000, y: 90.000 }, to: Px { x: 340.000, y: 210.000 }, stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Line { from: Px { x: 140.000, y: 90.000 }, to: Px { x: 140.000, y: 210.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 340.000, y: 90.000 }, to: Px { x: 340.000, y: 210.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Circle { center: Px { x: 140.000, y: 150.000 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 140.000, y: 150.000 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Circle { center: Px { x: 340.000, y: 150.000 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 340.000, y: 150.000 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }
+## with rows plain
+Rect { rect: PixelRect { left: 100.000, right: 118.000, top: 175.000, bottom: 200.000 }, rounding_px: 0.000, fill: PremultipliedRgba([76, 99, 136, 140]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Rect { rect: PixelRect { left: 100.000, right: 163.000, top: 150.000, bottom: 175.000 }, rounding_px: 0.000, fill: PremultipliedRgba([76, 99, 136, 140]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Rect { rect: PixelRect { left: 100.000, right: 190.000, top: 125.000, bottom: 150.000 }, rounding_px: 0.000, fill: PremultipliedRgba([76, 99, 136, 140]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Rect { rect: PixelRect { left: 100.000, right: 172.000, top: 100.000, bottom: 125.000 }, rounding_px: 0.000, fill: PremultipliedRgba([41, 54, 74, 77]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Line { from: Px { x: 100.000, y: 100.000 }, to: Px { x: 100.000, y: 200.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 400.000, y: 100.000 }, to: Px { x: 400.000, y: 200.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 100.000, y: 137.500 }, to: Px { x: 400.000, y: 137.500 }, stroke: Stroke { width: 3.000, color: PremultipliedRgba([5, 7, 12, 235]) } }
+Line { from: Px { x: 100.000, y: 137.500 }, to: Px { x: 400.000, y: 137.500 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([255, 213, 79, 255]) } }
+DashedLine { points: [Px { x: 100.000, y: 125.000 }, Px { x: 400.000, y: 125.000 }], stroke: Stroke { width: 3.000, color: PremultipliedRgba([5, 7, 12, 235]) }, dash_px: 4.000, gap_px: 3.000 }
+DashedLine { points: [Px { x: 100.000, y: 125.000 }, Px { x: 400.000, y: 125.000 }], stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) }, dash_px: 4.000, gap_px: 3.000 }
+DashedLine { points: [Px { x: 100.000, y: 200.000 }, Px { x: 400.000, y: 200.000 }], stroke: Stroke { width: 3.000, color: PremultipliedRgba([5, 7, 12, 235]) }, dash_px: 4.000, gap_px: 3.000 }
+DashedLine { points: [Px { x: 100.000, y: 200.000 }, Px { x: 400.000, y: 200.000 }], stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) }, dash_px: 4.000, gap_px: 3.000 }
+## with rows selected
+Rect { rect: PixelRect { left: 100.000, right: 118.000, top: 175.000, bottom: 200.000 }, rounding_px: 0.000, fill: PremultipliedRgba([76, 99, 136, 140]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Rect { rect: PixelRect { left: 100.000, right: 163.000, top: 150.000, bottom: 175.000 }, rounding_px: 0.000, fill: PremultipliedRgba([76, 99, 136, 140]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Rect { rect: PixelRect { left: 100.000, right: 190.000, top: 125.000, bottom: 150.000 }, rounding_px: 0.000, fill: PremultipliedRgba([76, 99, 136, 140]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Rect { rect: PixelRect { left: 100.000, right: 172.000, top: 100.000, bottom: 125.000 }, rounding_px: 0.000, fill: PremultipliedRgba([41, 54, 74, 77]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Line { from: Px { x: 100.000, y: 100.000 }, to: Px { x: 100.000, y: 200.000 }, stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Line { from: Px { x: 400.000, y: 100.000 }, to: Px { x: 400.000, y: 200.000 }, stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Line { from: Px { x: 100.000, y: 100.000 }, to: Px { x: 100.000, y: 200.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 400.000, y: 100.000 }, to: Px { x: 400.000, y: 200.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Line { from: Px { x: 100.000, y: 137.500 }, to: Px { x: 400.000, y: 137.500 }, stroke: Stroke { width: 3.000, color: PremultipliedRgba([5, 7, 12, 235]) } }
+Line { from: Px { x: 100.000, y: 137.500 }, to: Px { x: 400.000, y: 137.500 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([255, 213, 79, 255]) } }
+DashedLine { points: [Px { x: 100.000, y: 125.000 }, Px { x: 400.000, y: 125.000 }], stroke: Stroke { width: 3.000, color: PremultipliedRgba([5, 7, 12, 235]) }, dash_px: 4.000, gap_px: 3.000 }
+DashedLine { points: [Px { x: 100.000, y: 125.000 }, Px { x: 400.000, y: 125.000 }], stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) }, dash_px: 4.000, gap_px: 3.000 }
+DashedLine { points: [Px { x: 100.000, y: 200.000 }, Px { x: 400.000, y: 200.000 }], stroke: Stroke { width: 3.000, color: PremultipliedRgba([5, 7, 12, 235]) }, dash_px: 4.000, gap_px: 3.000 }
+DashedLine { points: [Px { x: 100.000, y: 200.000 }, Px { x: 400.000, y: 200.000 }], stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) }, dash_px: 4.000, gap_px: 3.000 }
+Circle { center: Px { x: 100.000, y: 150.000 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 100.000, y: 150.000 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Circle { center: Px { x: 400.000, y: 150.000 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 400.000, y: 150.000 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }
