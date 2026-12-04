@@ -29,7 +29,7 @@
 //! by the agent, and were never part of what a trader keeps.
 //!
 //! **Drawings: put away and brought out.** Each pane holds what one
-//! `DrawingKey` shows at its bars (`market_settings::pane_marks`);
+//! [`DrawingKey`] shows at its bars (`market_settings::pane_marks`);
 //! `quantick_drawings::desk` keeps every pane level with the market store, and
 //! [`desk`] lends it the panes.
 
@@ -39,7 +39,7 @@ use quantick_workspace::session::{LayoutEffect, PaneFacts, Selection};
 use std::time::Instant;
 
 use crate::indicator_worker::{IndicatorCommand, SlotId};
-use crate::layouts::{self, LayoutBook, LayoutError, LayoutId};
+use crate::layouts::{self, DrawingKey, LayoutBook, LayoutError, LayoutId};
 use crate::pane::{ChartPane, DrawingDrag, PaneSide};
 
 use super::{TabSlot, workspace_calls::WorkspaceCalls};
@@ -584,6 +584,58 @@ impl LayoutAdapter<'_> {
             self.bring_out_drawings(tab, side);
             self.refresh_layout_label(tab, side);
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Drawings: `quantick_drawings::desk` decides, over the panes [`desk`] lends
+    // ------------------------------------------------------------------
+
+    /// The market a tab's panes are showing: see `market_settings::shown_market`.
+    fn market_of(tab: &crate::tab::Tab) -> (&str, &str) {
+        let recording = tab.link.replay.as_ref().map(|_| tab.symbol.as_str());
+        let live = (tab.active.0.as_str(), tab.active.1.as_str());
+        quantick_workspace::market_settings::shown_market(live, recording)
+    }
+
+    /// The panes lent to `quantick_drawings::desk`, and the store beside them.
+    fn desk(&mut self) -> (desk::DeskPort<'_>, &mut LayoutStore) {
+        let (tabs, book) = (&mut *self.tabs, self.book);
+        let drawing_chrome = &mut *self.drawing_chrome;
+        let port = desk::DeskPort {
+            tabs,
+            book,
+            drawing_chrome,
+        };
+        (port, &mut *self.store)
+    }
+
+    /// See `quantick_drawings::desk::DeskPanes::drawing_key`.
+    fn drawing_key(&self, tab: u64, side: PaneSide) -> Option<DrawingKey> {
+        desk::drawing_key(self.tabs, self.book, self.store, (tab, side))
+    }
+
+    /// See `quantick_drawings::desk::bring_out`.
+    fn bring_out_drawings(&mut self, tab: u64, side: PaneSide) {
+        let (mut panes, store) = self.desk();
+        quantick_drawings::desk::bring_out(&mut panes, store, (tab, side), Instant::now());
+    }
+
+    /// See `quantick_drawings::desk::carry_roll`.
+    pub(crate) fn carry_market_drawings(&mut self, feed: &str, from: &str, to: &str) -> usize {
+        let (mut panes, store) = self.desk();
+        quantick_drawings::desk::carry_roll(&mut panes, store, feed, from, to, Instant::now())
+    }
+
+    /// See `quantick_drawings::desk::follow_market_changes`.
+    pub(super) fn follow_market_changes(&mut self) {
+        let (mut panes, store) = self.desk();
+        quantick_drawings::desk::follow_market_changes(&mut panes, store, Instant::now());
+    }
+
+    /// See `quantick_drawings::desk::persist_changed`.
+    pub(super) fn persist_changed_drawings(&mut self) {
+        let (mut panes, store) = self.desk();
+        quantick_drawings::desk::persist_changed(&mut panes, store, Instant::now());
     }
 }
 

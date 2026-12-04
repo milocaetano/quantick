@@ -12,17 +12,16 @@ use crate::surfaces::DrawingChromeSurface;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::workspace_store::LayoutStore;
 use quantick_drawings::PaneMarks;
-use quantick_drawings::desk::{self, DeskPanes, PaneAt, PaneRead};
+use quantick_drawings::desk::{DeskPanes, PaneAt, PaneRead};
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_workspace::market_settings::DrawingScope;
 use quantick_workspace::market_settings_store::MarketSettingsStore;
-use std::time::Instant;
 
 /// The panes, the chrome editing them and the workspace book naming their scope.
-struct DeskPort<'a> {
-    tabs: &'a mut ArrangementHost,
-    book: &'a WorkspaceBookStore,
-    drawing_chrome: &'a mut DrawingChromeSurface,
+pub(super) struct DeskPort<'a> {
+    pub(super) tabs: &'a mut ArrangementHost,
+    pub(super) book: &'a WorkspaceBookStore,
+    pub(super) drawing_chrome: &'a mut DrawingChromeSurface,
 }
 
 fn pane_at(tabs: &ArrangementHost, (tab, side): PaneAt) -> Option<&ChartPane> {
@@ -30,7 +29,7 @@ fn pane_at(tabs: &ArrangementHost, (tab, side): PaneAt) -> Option<&ChartPane> {
 }
 
 /// The market and role a pane's drawings belong to right now.
-fn drawing_key(
+pub(super) fn drawing_key(
     tabs: &ArrangementHost,
     book: &WorkspaceBookStore,
     store: &LayoutStore,
@@ -68,9 +67,8 @@ impl DeskPanes for DeskPort<'_> {
     fn gesture_in_flight(&self, at: PaneAt) -> bool {
         pane_at(self.tabs, at).is_some_and(|pane| facts_of(pane).gesture_in_flight)
     }
-    /// The inline text editor commits to the set going out, and the
-    /// inspector's undo baseline is dropped rather than recorded against
-    /// another set's object. Other panes' edits are left alone.
+    /// The inline text editor commits to the set going out; the inspector's
+    /// undo baseline is dropped.
     fn leave_gestures(&mut self, (tab, side): PaneAt) {
         if self.drawing_chrome.inline_edit_is_on(tab, side) {
             self.drawing_chrome.commit_inline_text(self.tabs);
@@ -110,54 +108,5 @@ impl DeskPanes for DeskPort<'_> {
         self.tabs
             .iter_mut()
             .for_each(|tab| tab.follow_lent_marks(store));
-    }
-}
-
-impl LayoutAdapter<'_> {
-    /// The market a tab's panes are showing: see `market_settings::shown_market`.
-    pub(super) fn market_of(tab: &crate::tab::Tab) -> (&str, &str) {
-        let recording = tab.link.replay.as_ref().map(|_| tab.symbol.as_str());
-        let live = (tab.active.0.as_str(), tab.active.1.as_str());
-        quantick_workspace::market_settings::shown_market(live, recording)
-    }
-
-    fn desk(&mut self) -> (DeskPort<'_>, &mut LayoutStore) {
-        let (tabs, book) = (&mut *self.tabs, self.book);
-        let drawing_chrome = &mut *self.drawing_chrome;
-        let port = DeskPort {
-            tabs,
-            book,
-            drawing_chrome,
-        };
-        (port, &mut *self.store)
-    }
-
-    /// See `quantick_drawings::desk::DeskPanes::drawing_key`.
-    pub(super) fn drawing_key(&self, tab: u64, side: PaneSide) -> Option<DrawingKey> {
-        drawing_key(self.tabs, self.book, self.store, (tab, side))
-    }
-
-    /// See `quantick_drawings::desk::bring_out`.
-    pub(super) fn bring_out_drawings(&mut self, tab: u64, side: PaneSide) {
-        let (mut panes, store) = self.desk();
-        desk::bring_out(&mut panes, store, (tab, side), Instant::now());
-    }
-
-    /// See `quantick_drawings::desk::carry_roll`.
-    pub(crate) fn carry_market_drawings(&mut self, feed: &str, from: &str, to: &str) -> usize {
-        let (mut panes, store) = self.desk();
-        desk::carry_roll(&mut panes, store, feed, from, to, Instant::now())
-    }
-
-    /// See `quantick_drawings::desk::follow_market_changes`.
-    pub(in crate::app) fn follow_market_changes(&mut self) {
-        let (mut panes, store) = self.desk();
-        desk::follow_market_changes(&mut panes, store, Instant::now());
-    }
-
-    /// See `quantick_drawings::desk::persist_changed`.
-    pub(in crate::app) fn persist_changed_drawings(&mut self) {
-        let (mut panes, store) = self.desk();
-        desk::persist_changed(&mut panes, store, Instant::now());
     }
 }
