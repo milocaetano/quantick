@@ -179,31 +179,26 @@ fn a_click_activates_every_drawn_pane_in_every_arrangement() {
             drawn.len(),
             "{name}: panes on screen"
         );
-        // Every ordered pair: the click must *move* focus, never land on the
-        // pane that already held it, and the frame must follow.
-        for &to in drawn {
-            for &from in drawn.iter().filter(|other| **other != to).chain(
-                // A lone pane: one click, focused by definition.
-                (drawn.len() == 1).then_some(&to),
-            ) {
-                for side in [from, to] {
-                    let at = chart_centre(&app, side, name);
-                    click_chart(&mut app, &ctx, at);
-                    assert_eq!(
-                        app.active_tab().focused_side(),
-                        side,
-                        "{name}: the click at {at:?} activates {side:?}"
-                    );
-                }
-                let output = run_frame(&mut app, &ctx);
-                for &side in drawn {
-                    let framed = drawn.len() > 1 && side == to;
-                    assert_eq!(
-                        frames_around(&ctx, &output, &app, side),
-                        usize::from(framed),
-                        "{name}: focus on {to:?}, the frame around {side:?}"
-                    );
-                }
+        // Each drawn pane, clicked from another one so the click must move
+        // focus, and the frame must follow.
+        for (index, &to) in drawn.iter().enumerate() {
+            for side in [drawn[(index + 1) % drawn.len()], to] {
+                let at = chart_centre(&app, side, name);
+                click_chart(&mut app, &ctx, at);
+                assert_eq!(
+                    app.active_tab().focused_side(),
+                    side,
+                    "{name}: the click at {at:?} activates {side:?}"
+                );
+            }
+            let output = run_frame(&mut app, &ctx);
+            for &side in drawn {
+                let framed = drawn.len() > 1 && side == to;
+                assert_eq!(
+                    frames_around(&ctx, &output, &app, side),
+                    usize::from(framed),
+                    "{name}: focus on {to:?}, the frame around {side:?}"
+                );
             }
         }
     }

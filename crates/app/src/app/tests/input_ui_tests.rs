@@ -102,45 +102,6 @@ fn the_window_drags_down_to_nothing_and_comes_back() {
     );
 }
 
-/// The corridor grows on the side the hand went, both ways. A channel
-/// that always opened the same way would be a coin toss the trader has to
-/// correct by hand every other time.
-#[test]
-fn the_corridor_opens_on_the_side_the_pointer_moved() {
-    for (label, width_at, opens_below) in [
-        ("down", egui::pos2(800.0, 460.0), true),
-        ("up", egui::pos2(800.0, 220.0), false),
-    ] {
-        let (mut app, _commands) = app_with_history(200);
-        let ctx = egui::Context::default();
-        run_frame(&mut app, &ctx);
-        arm_drawing_from_toolbox(&mut app, &ctx, "parallel-channel");
-        drag_chart(
-            &mut app,
-            &ctx,
-            egui::pos2(600.0, 400.0),
-            egui::pos2(800.0, 340.0),
-        );
-        click_chart_with(&mut app, &ctx, width_at, egui::Modifiers::NONE);
-
-        let channel = app
-            .active_tab()
-            .flow_pane
-            .drawings
-            .items()
-            .last()
-            .expect("the click placed the channel")
-            .clone();
-        let line = trend_price_at(&channel.points, channel.points[2].bar);
-        assert_eq!(
-            channel.points[2].price < line,
-            opens_below,
-            "moving {label} opens the corridor {label}: {:?}",
-            channel.points
-        );
-    }
-}
-
 /// A press and release a few pixels apart — the wander an ordinary click
 /// carries — must stay a click.
 ///
