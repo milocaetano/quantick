@@ -112,8 +112,13 @@ pub fn rescue_into(
         if !source.exists() {
             continue;
         }
-        match std::fs::copy(&source, &dest) {
-            Ok(_) => {
+        // Through the durable replace, never `fs::copy`: a copy torn by a crash
+        // would sit in the home as "the truth" and the original would never
+        // be brought over again.
+        match std::fs::read(&source)
+            .and_then(|bytes| quantick_workspace::durable_file::replace(&dest, bytes))
+        {
+            Ok(()) => {
                 summary.copied += 1;
                 tracing::info!(
                     target: "quantick::app",
