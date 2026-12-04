@@ -29,11 +29,11 @@ use rust_decimal::prelude::ToPrimitive as _;
 use crate::chart::PriceScale;
 use crate::live_strip;
 use crate::orderflow_render::{
-    EguiRect as _, OrderflowRenderStyle, ProjectedLayout, RenderContext, draw_aggression_bubbles,
-    flow_rect,
+    EguiRect as _, OrderflowRenderStyle, ProjectedLayout, RenderContext, flow_rect,
 };
 use crate::orderflow_worker::BookCommand;
 use crate::viewport::Viewport;
+use quantick_chart::flow_scene::bubbles::aggression_bubbles;
 
 use super::{OrderflowView, VisibleBarTimeline};
 
@@ -223,16 +223,20 @@ impl OrderflowView {
                 &self.tape_dots,
                 frame.tape_overlay.as_ref().filter(|_| past.is_none()),
             )
-            .with_tape_rebuilds(
-                past.is_none()
-                    .then_some((&self.tape_rebuilds, &frame.projection)),
-            )
+            .with_tape_rebuilds(past.is_none().then_some((
+                &self.tape_rebuilds as &dyn quantick_chart::flow_scene::context::TapeProjector,
+                &frame.projection,
+            )))
             .with_past_tape(past.map(|past| (&self.past_dots, past)));
         let context = match (self.tape_edge(frame), frame.volume_dots.as_ref()) {
             (Some(edge), Some(dots)) => context.with_tape_time(edge, dots.tape_window_ms),
             _ => context,
         };
-        draw_aggression_bubbles(painter, &context);
+        let theme = crate::theme::get(painter.ctx());
+        let measure = crate::scene_painter::FontMeasure(painter.ctx(), &theme);
+        let fold_glyph = egui_phosphor::regular::PLUS_CIRCLE;
+        let bubbles = aggression_bubbles(&context, &measure, fold_glyph);
+        crate::scene_painter::paint_layers(painter, &bubbles);
         let edge = context.tape_time.map(|(edge, _)| edge);
         let scene = past_tape_edge(context.heat_frame(), edge, past);
         crate::scene_painter::paint_layers(painter, scene.as_slice());

@@ -18,7 +18,10 @@ fn configured_quantity_font_drives_measurement_and_painting_from_one_snapshot() 
         let galley = quantity_galley(&painter, &label, &appearance);
         let font = &galley.job.sections[0].format.font_id;
         assert_eq!(font.family, egui::FontFamily::Monospace);
-        assert_eq!(font.size, 2.0 * super::super::constants::LABEL_MAX_FONT_PX);
+        assert_eq!(
+            font.size,
+            2.0 * quantick_orderflow::config::painting::LABEL_MAX_FONT_PX
+        );
         assert_eq!(
             galley.job.sections[0].format.color,
             appearance.text_primary()

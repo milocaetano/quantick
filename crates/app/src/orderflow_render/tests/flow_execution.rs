@@ -1,5 +1,8 @@
 use super::*;
-use crate::orderflow_render::constants::{FLOW_BUY, FLOW_SELL};
+
+/// FLOW volume uses its own palette, distinct from candle direction and native Tape.
+const FLOW_BUY: egui::Color32 = egui::Color32::from_rgb(112, 185, 244);
+const FLOW_SELL: egui::Color32 = egui::Color32::from_rgb(232, 175, 99);
 use quantick_chart::flow_execution::FlowRegionRole;
 #[path = "flow_live_bench.rs"]
 mod live_bench;
@@ -296,71 +299,6 @@ fn oversized_opening_value_stays_inside_the_pane_even_when_its_perimeter_is_clip
     }
 }
 
-#[test]
-fn flat_centered_sectors_use_one_fan_without_changing_the_outer_arc() {
-    use crate::orderflow_render::bubbles::{SPHERE_LIGHT_OFFSET, sphere_segments};
-
-    let center = egui::pos2(30.0, 40.0);
-    let shading = SphereShading::flat(egui::Color32::GRAY);
-    for radius in [0.1, 0.5, 3.5, 7.0, 12.0, 120.0] {
-        for share in [0.001, 0.01, 0.25, 0.5, 0.75, 1.0] {
-            let sweep = share * std::f32::consts::TAU;
-            let full = sphere_segments(radius).next_multiple_of(4);
-            let segments = ((full as f32 * share).round() as usize).max(2);
-            let mut flat = egui::Mesh::default();
-            add_sector(
-                &mut flat,
-                center,
-                radius,
-                PIE_START_ANGLE,
-                sweep,
-                shading,
-                0.0,
-            );
-            assert_eq!(flat.vertices.len(), segments + 2);
-            assert_eq!(flat.indices.len(), segments * 3);
-            assert_eq!(flat.vertices[0].pos, center);
-            for (index, vertex) in flat.vertices[1..].iter().enumerate() {
-                let angle = PIE_START_ANGLE + sweep * (index as f32 / segments as f32);
-                assert_eq!(
-                    vertex.pos,
-                    center + egui::vec2(angle.cos(), angle.sin()) * radius
-                );
-                assert_eq!(vertex.color, egui::Color32::GRAY);
-            }
-            let mut native = egui::Mesh::default();
-            add_sector(
-                &mut native,
-                center,
-                radius,
-                PIE_START_ANGLE,
-                sweep,
-                shading,
-                SPHERE_LIGHT_OFFSET,
-            );
-            let native_segments = ((sphere_segments(radius) as f32 * share).ceil() as usize).max(2);
-            assert_eq!(native.vertices.len(), 2 * native_segments + 3);
-            assert_eq!(native.indices.len(), native_segments * 9);
-        }
-    }
-    let mut shaded = egui::Mesh::default();
-    add_sector(
-        &mut shaded,
-        center,
-        12.0,
-        PIE_START_ANGLE,
-        std::f32::consts::TAU,
-        SphereShading {
-            core: egui::Color32::WHITE,
-            body: egui::Color32::GRAY,
-            edge: egui::Color32::BLACK,
-        },
-        0.0,
-    );
-    assert_eq!(shaded.vertices.len(), 2 * 24 + 3);
-    assert_eq!(shaded.indices.len(), 24 * 9);
-}
-
 fn dense_flow_fixture(dot_count: u64) -> FlowTapeFrame {
     // Mid-bin quantiles from the 5,798-region recorded 1000 ms candidate.
     // They reproduce its size distribution; this is not a replay identity fixture.
@@ -485,10 +423,6 @@ fn dense_tick_drawing_after(
     )
 }
 
-/// A new print must not rebuild every sphere. A drawing built after the one
-/// before it keeps the runs whose keys held — a poisoned run shows through,
-/// shared, not copied — and builds the rest; after the true one it paints
-/// exactly what a drawing built from nothing paints, labels included.
 #[test]
 fn a_drawing_after_the_one_before_copies_what_held_and_paints_the_same() {
     let history = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 795.0));
@@ -768,10 +702,12 @@ fn per_frame_labels(
     history: egui::Rect,
     labels: &[quantick_chart::flow_execution::FlowQuantityLabel],
 ) {
-    use super::super::constants::{
-        LABEL_FONT_SCALE, LABEL_MAX_FONT_PX, LABEL_MAX_HEIGHT_SCALE, LABEL_MAX_WIDTH_SCALE,
-        LABEL_MIN_FONT_PX, LABEL_SHADOW_ALPHA, LABEL_SHADOW_OFFSET_PX,
+    use quantick_chart::flow_scene::bubbles::{LABEL_MAX_HEIGHT_SCALE, LABEL_MAX_WIDTH_SCALE};
+    use quantick_orderflow::config::painting::{
+        LABEL_FONT_SCALE, LABEL_MAX_FONT_PX, LABEL_MIN_FONT_PX,
     };
+    const LABEL_SHADOW_ALPHA: u8 = 190;
+    const LABEL_SHADOW_OFFSET_PX: egui::Vec2 = egui::vec2(1.0, 1.0);
     // The clear margin the placement keeps around every label.
     const LABEL_CLEARANCE_PX: f32 = 2.0;
     let clip = painter.with_clip_rect(history);
