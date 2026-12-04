@@ -13,6 +13,7 @@ use quantick_chart::geometry as chart;
 pub mod alert_geometry;
 pub mod alerts;
 pub mod anchored;
+pub mod arming;
 pub mod avwap;
 pub mod bar_placement;
 pub mod context_bar;

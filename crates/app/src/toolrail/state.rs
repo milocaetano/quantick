@@ -15,6 +15,8 @@ pub(crate) trait ToolRailExt {
     fn toggle_visible(&mut self);
     fn arm(&mut self, tool: Tool);
     fn pick(&mut self, tool: Tool);
+    /// Esc's put-down ([`Tool::put_down`]): whether anything was in hand.
+    fn put_down(&mut self) -> bool;
     fn favorites(&self) -> &[DrawingTool];
     #[cfg(test)]
     fn is_favorite(&self, tool: DrawingTool) -> bool;
@@ -84,6 +86,11 @@ impl ToolRailExt for ToolRail {
     }
     fn pick(&mut self, tool: Tool) {
         self.update(Intent::Pick(tool));
+    }
+    fn put_down(&mut self) -> bool {
+        let (tool, armed) = self.tool().put_down();
+        self.arm(tool);
+        armed
     }
     fn favorites(&self) -> &[DrawingTool] {
         &self.model_state.favorites

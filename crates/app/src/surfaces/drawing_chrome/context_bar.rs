@@ -138,13 +138,7 @@ pub(crate) fn draw(
         confirming_delete: chrome.shared.delete_confirm && locked,
         tool_name: tool.name(),
         position: quantick_drawings::position_edit::position_face(drawing),
-        draw_again: (env.armed_tool.draw_again(tool)).map(|active| {
-            drawings::context_bar::DrawAgain {
-                glyph: tool.icon(),
-                hover: tool.hover_text(),
-                active,
-            }
-        }),
+        draw_again: env.armed_tool.draw_again(tool),
     };
     let size = drawings::context_bar::bar_size(&drawings::context_bar::slots(
         drawings::context_bar::capabilities(&object),

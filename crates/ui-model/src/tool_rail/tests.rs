@@ -374,52 +374,23 @@ fn stages_fold_the_shipped_registry_by_extent() {
     }
 }
 
-/// A tooltip's trailing `(<label>)` names exactly the key the menus print.
-/// The Fib extension advertised Shift+F long after giving it up, and Shift+F
-/// is *flatten*: the words went stale and nothing failed.
+/// A hand pick goes through the armed tool's rule ([`Tool::picked`]); a
+/// code `Arm` never puts the pencil down.
 #[test]
-fn every_tool_names_itself_and_the_key_it_really_answers_to() {
-    for drawing in DRAWING_TOOLS {
-        let tool = Tool::Drawing(drawing);
-        assert_eq!(tool.drawing_tool(), Some(drawing));
-        let advertised = (tool.hover_text().rsplit_once('('))
-            .and_then(|(_, tail)| tail.strip_suffix(')'))
-            .map(str::to_owned);
-        assert_eq!(advertised, tool.shortcut_label(), "{}", tool.name());
-    }
-}
-
-/// A hand pick toggles only the pencil, the tool a stroke never disarms;
-/// every other re-pick, and every `Arm`, leaves the tool armed.
-#[test]
-fn picking_the_armed_pencil_again_puts_it_down() {
-    for (row, armed_id, intent, expected) in [
+fn only_a_hand_pick_can_put_the_armed_pencil_down() {
+    for (row, intent, expected) in [
         (
             "pencil re-picked",
-            "brush",
             Intent::Pick(Tool::Drawing(tool("brush"))),
             "pointer",
         ),
         (
             "pencil re-armed by code",
-            "brush",
             Intent::Arm(Tool::Drawing(tool("brush"))),
             "brush",
         ),
-        (
-            "other tool re-picked",
-            "rectangle",
-            Intent::Pick(Tool::Drawing(tool("rectangle"))),
-            "rectangle",
-        ),
-        (
-            "pencil picked fresh",
-            "rectangle",
-            Intent::Pick(Tool::Drawing(tool("brush"))),
-            "brush",
-        ),
     ] {
-        let mut rail = armed(armed_id);
+        let mut rail = armed("brush");
         Model::update(&mut rail, intent);
         assert_eq!(rail.tool.id(), expected, "{row}");
     }
@@ -586,38 +557,4 @@ fn painted_controls_name_one_button_per_slot_at_each_stage() {
         named(&rail, Some(RailStage::Full), None).is_empty(),
         "hidden"
     );
-}
-
-/// An armed tool clears the context bar so it cannot eat the click that
-/// places the next object, except the pencil over a stroke: strokes are
-/// restyled between strokes from the bar, which sits clear of the stroke.
-#[test]
-fn only_the_pencil_keeps_a_strokes_context_bar_while_armed() {
-    let (brush, rectangle) = (tool("brush"), tool("rectangle"));
-    for (armed, selected, clears, why) in [
-        (Tool::Pointer, rectangle, false, "nothing armed"),
-        (Tool::Crosshair, brush, false, "nothing armed"),
-        (Tool::Drawing(brush), brush, false, "the pencil keeps it"),
-        (Tool::Drawing(brush), rectangle, true, "not a shape's"),
-        (Tool::Drawing(rectangle), brush, true, "a shape clears it"),
-        (Tool::Drawing(rectangle), rectangle, true, "a shape too"),
-    ] {
-        assert_eq!(armed.clears_context_bar(selected), clears, "{why}");
-    }
-}
-
-/// A stroke's bar always offers its pencil, lit while that pencil is armed,
-/// so the trader can put it down right there.
-#[test]
-fn a_strokes_bar_offers_its_pencil_lit_while_armed() {
-    let (brush, rectangle, text) = (tool("brush"), tool("rectangle"), tool("text"));
-    for (armed, selected, offered, why) in [
-        (Tool::Pointer, brush, Some(false), "a stroke offers it"),
-        (Tool::Drawing(brush), brush, Some(true), "lit in hand"),
-        (Tool::Drawing(rectangle), brush, Some(false), "another tool"),
-        (Tool::Drawing(text), text, Some(false), "a note's never lit"),
-        (Tool::Pointer, rectangle, None, "a shape offers none"),
-    ] {
-        assert_eq!(armed.draw_again(selected), offered, "{why}");
-    }
 }

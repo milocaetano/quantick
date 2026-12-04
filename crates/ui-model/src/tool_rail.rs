@@ -1,125 +1,14 @@
 //! Catalog-owned drawing rail decisions; drawing policy stays in Drawings.
 pub use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_chart_interaction::tool_rail::{BandWindow, RailControl, RailControlKind, RailStage};
-use quantick_drawings::{
-    DRAWING_TOOLS, DrawingTool, IconDots, IconLetter, IconStrokes, ToolFamily, ToolShortcut,
-};
+pub use quantick_drawings::arming::Tool;
+use quantick_drawings::{DRAWING_TOOLS, DrawingTool, ToolFamily, ToolShortcut};
 use quantick_stores::ui_state::SavedRailDock;
 use std::collections::BTreeMap;
 
 #[path = "tool_rail/favorites_popup.rs"]
 mod favorites_popup;
 pub use favorites_popup::{FavoritesPopup, POPUP_HOLD_S, PopupInput};
-/// A chart-acting tool. Only one is armed at a time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Tool {
-    #[default]
-    Pointer,
-    Crosshair,
-    Drawing(DrawingTool),
-}
-
-impl Tool {
-    /// The stable wire name, for the places that name a tool rather than draw
-    /// it. The drawing tools lend their own registered identifier, so a tool
-    /// is called the same thing in the rail, in a saved workspace and in the
-    /// semantic scene.
-    #[must_use]
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Pointer => "pointer",
-            Self::Crosshair => "crosshair",
-            Self::Drawing(tool) => tool.id(),
-        }
-    }
-
-    #[must_use]
-    pub fn drawing_tool(self) -> Option<DrawingTool> {
-        match self {
-            Self::Drawing(tool) => Some(tool),
-            Self::Pointer | Self::Crosshair => None,
-        }
-    }
-
-    /// Whether this armed tool takes the context bar of a selected `selected`
-    /// object off the canvas, so the bar cannot eat the click that places the
-    /// next object. The armed pencil keeps a stroke's bar: the trader
-    /// restyles strokes between strokes, and the bar opens clear of the stroke.
-    #[must_use]
-    pub fn clears_context_bar(self, selected: DrawingTool) -> bool {
-        self.drawing_tool()
-            .is_some_and(|armed| !(armed.freehand() && selected.freehand()))
-    }
-
-    /// The pencil a selected `selected` object's bar offers: a stroke's or a
-    /// note's, `Some(true)` (lit) while it is this armed pencil, whose click
-    /// then puts it down as the rail's does ([`Intent::Pick`]).
-    #[must_use]
-    pub fn draw_again(self, selected: DrawingTool) -> Option<bool> {
-        (selected.freehand() || selected.holds_text())
-            .then_some(selected.freehand() && self == Self::Drawing(selected))
-    }
-
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Pointer => "Pointer",
-            Self::Crosshair => "Crosshair",
-            Self::Drawing(tool) => tool.name(),
-        }
-    }
-
-    #[must_use]
-    pub fn hover_text(self) -> &'static str {
-        match self {
-            Self::Pointer => "Pointer - pan, zoom, select and move (1, Esc)",
-            Self::Crosshair => "Crosshair (2)",
-            Self::Drawing(tool) => tool.hover_text(),
-        }
-    }
-
-    /// The rail glyph; a drawing tool lends its own.
-    #[must_use]
-    pub fn icon(self) -> &'static str {
-        match self {
-            Self::Pointer => quantick_drawings::icons::CURSOR,
-            Self::Crosshair => quantick_drawings::icons::CROSSHAIR,
-            Self::Drawing(tool) => tool.icon(),
-        }
-    }
-
-    #[must_use]
-    pub fn icon_strokes(self) -> IconStrokes {
-        self.drawing_tool().map_or(&[], DrawingTool::icon_strokes)
-    }
-
-    #[must_use]
-    pub fn icon_dots(self) -> IconDots {
-        self.drawing_tool().map_or(&[], DrawingTool::icon_dots)
-    }
-
-    #[must_use]
-    pub fn icon_letter(self) -> Option<IconLetter> {
-        self.drawing_tool().and_then(DrawingTool::icon_letter)
-    }
-
-    /// The shortcut label shown in menus, `None` when the tool has no key.
-    #[must_use]
-    pub fn shortcut_label(self) -> Option<String> {
-        match self {
-            Self::Pointer => Some("1".to_owned()),
-            Self::Crosshair => Some("2".to_owned()),
-            Self::Drawing(tool) => tool.shortcut().map(|shortcut| {
-                let key = shortcut.key.to_string();
-                if shortcut.shift {
-                    format!("Shift+{key}")
-                } else {
-                    key.to_owned()
-                }
-            }),
-        }
-    }
-}
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Facts {
@@ -187,8 +76,7 @@ impl State {
     }
 
     fn pick(&mut self, tool: Tool) {
-        let puts_down = self.tool == tool && tool.drawing_tool().is_some_and(DrawingTool::freehand);
-        self.arm(if puts_down { Tool::Pointer } else { tool });
+        self.arm(self.tool.picked(tool));
     }
 
     pub fn family_member(
