@@ -159,7 +159,7 @@ impl WorkspaceRuntime {
     pub(super) fn open_export(&mut self) {
         let tab = &self.tabs[self.tabs.active_index()];
         let (symbol, spec) = (&tab.symbol, tab.flow_pane.series.state.spec());
-        self.workspace.picker_mut().open_export(symbol, spec);
+        crate::workspace_picker::open_export(self.workspace.picker_mut(), symbol, spec);
     }
 
     pub(super) fn id(&self) -> WorkspaceId {

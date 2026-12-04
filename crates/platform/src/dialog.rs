@@ -5,7 +5,7 @@
 //! [`open`] spawns one thread that shows the dialog and answers once through
 //! a channel; the frame loop polls the [`PendingDialog`] and never blocks.
 //! The request knows titles, paths and extensions only: what a chosen path
-//! means stays with the caller.
+//! means stays with the caller, as the intent a [`DialogSlot`] holds.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
@@ -18,10 +18,10 @@ pub enum DialogKind {
     SaveFile,
 }
 
-/// One dialog to show: its thread name (the logs name it), title and kind,
-/// plus the optional filter, start folder and suggested file name.
-#[derive(Debug, Clone)]
+/// One dialog to show.
+#[derive(Debug)]
 pub struct DialogRequest {
+    /// The dialog thread's name, which the logs carry.
     pub thread: &'static str,
     pub title: &'static str,
     pub kind: DialogKind,
@@ -33,11 +33,9 @@ pub struct DialogRequest {
     pub file_name: Option<String>,
 }
 
-/// What a [`PendingDialog`] has to say this frame.
+/// How a dialog closed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DialogPoll {
-    /// Still open.
-    Pending,
+pub enum DialogAnswer {
     /// Closed without a choice.
     Cancelled,
     /// The dialog thread ended without answering (it panicked, or could not
@@ -46,8 +44,8 @@ pub enum DialogPoll {
     Chosen(PathBuf),
 }
 
-/// The answer side of one open dialog. It answers a terminal poll once; the
-/// caller drops it then, and a later poll reads [`DialogPoll::Lost`].
+/// The answer side of one open dialog. It answers once; a later poll reads
+/// [`DialogAnswer::Lost`], so a [`DialogSlot`] drops it on the first answer.
 #[derive(Debug)]
 pub struct PendingDialog {
     receiver: Receiver<Option<PathBuf>>,
@@ -62,20 +60,63 @@ impl PendingDialog {
         (sender, Self { receiver })
     }
 
-    /// Read the answer without blocking.
-    #[must_use]
-    pub fn poll(&self) -> DialogPoll {
+    /// Read the answer without blocking: `None` while the dialog is open.
+    fn poll(&self) -> Option<DialogAnswer> {
         match self.receiver.try_recv() {
-            Err(TryRecvError::Empty) => DialogPoll::Pending,
-            Err(TryRecvError::Disconnected) => DialogPoll::Lost,
-            Ok(None) => DialogPoll::Cancelled,
-            Ok(Some(path)) => DialogPoll::Chosen(path),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(DialogAnswer::Lost),
+            Ok(None) => Some(DialogAnswer::Cancelled),
+            Ok(Some(path)) => Some(DialogAnswer::Chosen(path)),
         }
     }
 }
 
+/// The one dialog a purpose may have open, with the intent it was opened
+/// for: what its answer will mean to the caller. Opening while one is open
+/// is refused, and the first answer empties the slot before the caller acts
+/// on it, so the next open is allowed again.
+#[derive(Debug)]
+pub struct DialogSlot<T = ()> {
+    open: Option<(T, PendingDialog)>,
+}
+
+impl<T> Default for DialogSlot<T> {
+    fn default() -> Self {
+        Self { open: None }
+    }
+}
+
+impl<T> DialogSlot<T> {
+    /// Whether a dialog is open in this slot.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// Show `request`'s dialog for `intent`, unless one is already open.
+    pub fn open(&mut self, intent: T, request: DialogRequest) {
+        if !self.is_open() {
+            self.hold(intent, open(request));
+        }
+    }
+
+    /// Hold `dialog` for `intent`, dropping any dialog held before: its
+    /// answer is never read. The test seam, beside [`PendingDialog::channel`].
+    pub fn hold(&mut self, intent: T, dialog: PendingDialog) {
+        self.open = Some((intent, dialog));
+    }
+
+    /// The held dialog's answer and intent, once; `None` while the slot is
+    /// empty or the dialog is still open.
+    pub fn poll(&mut self) -> Option<(T, DialogAnswer)> {
+        let answer = self.open.as_ref()?.1.poll()?;
+        let (intent, _) = self.open.take()?;
+        Some((intent, answer))
+    }
+}
+
 /// Show `request`'s dialog on a new thread named `request.thread`. A thread
-/// that cannot be spawned is logged and polls as [`DialogPoll::Lost`].
+/// that cannot be spawned is logged and answers [`DialogAnswer::Lost`].
 #[must_use]
 pub fn open(request: DialogRequest) -> PendingDialog {
     let (sender, pending) = PendingDialog::channel();
@@ -115,33 +156,60 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_pending_dialog_answers_by_what_its_thread_sent() {
+    fn a_pending_dialog_answers_by_what_its_thread_sent_then_reads_lost() {
         let chosen = PathBuf::from("chosen");
         for (row, answer, expected) in [
-            ("cancelled", Some(None), DialogPoll::Cancelled),
+            ("cancelled", Some(None), DialogAnswer::Cancelled),
             (
                 "chosen",
                 Some(Some(chosen.clone())),
-                DialogPoll::Chosen(chosen),
+                DialogAnswer::Chosen(chosen),
             ),
-            ("lost", None, DialogPoll::Lost),
+            ("lost", None, DialogAnswer::Lost),
         ] {
             let (sender, pending) = PendingDialog::channel();
-            assert_eq!(pending.poll(), DialogPoll::Pending, "{row}: before");
-            match answer {
-                Some(answer) => sender.send(answer).unwrap(),
-                None => drop(sender),
+            assert_eq!(pending.poll(), None, "{row}: before");
+            if let Some(answer) = answer {
+                sender.send(answer).unwrap();
             }
-            assert_eq!(pending.poll(), expected, "{row}: the answer");
+            drop(sender);
+            assert_eq!(pending.poll(), Some(expected), "{row}: the answer");
+            assert_eq!(pending.poll(), Some(DialogAnswer::Lost), "{row}: after");
         }
     }
 
     #[test]
-    fn a_dialog_answers_once_and_reads_lost_after() {
-        let (sender, pending) = PendingDialog::channel();
+    fn a_slot_yields_its_intent_with_the_answer_once_then_empties() {
+        let mut slot = DialogSlot::default();
+        assert_eq!(slot.poll(), None, "an empty slot");
+        let (sender, dialog) = PendingDialog::channel();
+        slot.hold("import", dialog);
+        assert!(slot.is_open());
+        assert_eq!(slot.poll(), None, "still open");
+        assert!(slot.is_open(), "an open dialog stays held");
         sender.send(None).unwrap();
-        drop(sender);
-        assert_eq!(pending.poll(), DialogPoll::Cancelled);
-        assert_eq!(pending.poll(), DialogPoll::Lost);
+        assert_eq!(slot.poll(), Some(("import", DialogAnswer::Cancelled)));
+        assert!(!slot.is_open(), "the answer empties the slot");
+        assert_eq!(slot.poll(), None, "the answer comes once");
+    }
+
+    #[test]
+    fn a_slot_refuses_to_open_over_an_open_dialog() {
+        let mut slot = DialogSlot::default();
+        let (sender, dialog) = PendingDialog::channel();
+        slot.hold("first", dialog);
+        slot.open(
+            "second",
+            DialogRequest {
+                thread: "quantick-test-dialog",
+                title: "never shown",
+                kind: DialogKind::PickFolder,
+                filter: None,
+                start_dir: None,
+                file_name: None,
+            },
+        );
+        sender.send(None).unwrap();
+        assert_eq!(slot.poll(), Some(("first", DialogAnswer::Cancelled)));
     }
 }

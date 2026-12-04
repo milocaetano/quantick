@@ -11,7 +11,7 @@ use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_feed::ReplayControl;
 use quantick_feed::{ReplayLink, ReplayOptions, ReplayRequest};
-use quantick_platform::dialog::{self, DialogKind, DialogPoll, DialogRequest, PendingDialog};
+use quantick_platform::dialog::{self, DialogAnswer, DialogKind, DialogRequest, DialogSlot};
 use quantick_replay::{ParseOptions, Session, SessionError, library};
 use quantick_replay::{clock::SPEEDS, format};
 use quantick_ui_model::{
@@ -28,7 +28,7 @@ use std::{
 pub(crate) type ReplayBrowser = Adapter<Model, View>;
 pub(crate) struct ReplayIo {
     loading: Option<Receiver<Result<Session, SessionError>>>,
-    picker: Option<PendingDialog>,
+    picker: DialogSlot,
     loaded: Option<Session>,
     pub(crate) get_data: GetDataPanel,
 }
@@ -36,7 +36,7 @@ impl Default for ReplayIo {
     fn default() -> Self {
         Self {
             loading: None,
-            picker: None,
+            picker: DialogSlot::default(),
             loaded: None,
             get_data: GetDataPanel::new(crate::paper_home::shelf_dir().as_deref()),
         }
@@ -70,14 +70,15 @@ impl ReplayIo {
                 Intent::ScanCompleted(library)
             }
             LocalEffect::PickFolder { folder } => {
-                self.picker = Some(dialog::open(DialogRequest {
+                let request = DialogRequest {
                     thread: "quantick-replay-picker",
                     title: "Choose a replay folder",
                     kind: DialogKind::PickFolder,
                     filter: None,
                     start_dir: Some(PathBuf::from(folder.trim())),
                     file_name: None,
-                }));
+                };
+                self.picker.hold((), dialog::open(request));
                 Intent::PickerStarted
             }
             LocalEffect::Load { path, day_before } => {
@@ -111,12 +112,10 @@ impl ReplayIo {
         }
     }
     fn picker_event(&mut self) -> Option<Intent> {
-        let folder = match self.picker.as_ref()?.poll() {
-            DialogPoll::Pending => return None,
-            DialogPoll::Cancelled | DialogPoll::Lost => None,
-            DialogPoll::Chosen(path) => Some(path.display().to_string()),
+        let folder = match self.picker.poll()?.1 {
+            DialogAnswer::Cancelled | DialogAnswer::Lost => None,
+            DialogAnswer::Chosen(path) => Some(path.display().to_string()),
         };
-        self.picker = None;
         Some(Intent::PickerCompleted(folder))
     }
     fn loading_event(&mut self) -> Option<Intent> {

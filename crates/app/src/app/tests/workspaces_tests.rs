@@ -1074,12 +1074,11 @@ fn an_idle_or_pending_picker_allocates_nothing() {
         for _ in 0..1000 {
             app.workspace_bundle_adapter().poll_picker();
             if pending {
-                app.runtime.workspace.picker_mut().open_import();
+                crate::workspace_picker::open_import(app.runtime.workspace.picker_mut());
                 let tab = &app.runtime.tabs[app.runtime.tabs.active_index()];
-                app.runtime
-                    .workspace
-                    .picker_mut()
-                    .open_export(&tab.symbol, tab.flow_pane.series.state.spec());
+                let spec = tab.flow_pane.series.state.spec();
+                let picker = app.runtime.workspace.picker_mut();
+                crate::workspace_picker::open_export(picker, &tab.symbol, spec);
             }
         }
         let work = crate::work_meter::tally().since(before);

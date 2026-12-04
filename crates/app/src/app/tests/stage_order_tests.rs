@@ -823,13 +823,13 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
     fn ready_pickers(app: &mut QuantickApp) {
         let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
         sender.send(None).unwrap();
-        app.runtime.workspace.open_trades_dir_picker(dialog);
+        app.runtime.workspace.trades_dir_picker().hold((), dialog);
         let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
         sender.send(None).unwrap();
         app.runtime
             .workspace
             .picker_mut()
-            .set_pending_for_test(crate::workspace_picker::WorkspacePick::Import, dialog);
+            .hold(crate::workspace_picker::WorkspacePick::Import, dialog);
     }
 
     let ctx = egui::Context::default();
@@ -890,7 +890,7 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
         "the actual Dock recipient surrounds its editor/persistence section and polls once"
     );
     assert!(app.surfaces.replay_browser.browser_is_open());
-    assert!(!app.runtime.workspace.trades_dir_picker_open());
+    assert!(!app.runtime.workspace.trades_dir_picker().is_open());
     assert!(!app.runtime.workspace.picker_open());
 
     ready_pickers(&mut app);
@@ -923,6 +923,6 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
         app.active_tab_mut().paper.take_toast().as_deref(),
         Some("This trade is outside the bars on the flow chart - nothing to centre on.")
     );
-    assert!(app.runtime.workspace.trades_dir_picker_open());
+    assert!(app.runtime.workspace.trades_dir_picker().is_open());
     assert!(app.runtime.workspace.picker_open());
 }

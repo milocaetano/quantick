@@ -10,7 +10,7 @@ use quantick_control_handlers::trade::PaperOwner;
 use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError, apply_journal_edit, edit_toast,
 };
-use quantick_platform::dialog::{self, DialogKind, DialogPoll, DialogRequest};
+use quantick_platform::dialog::{DialogAnswer, DialogKind, DialogRequest};
 use quantick_session::paper::SharedSettings;
 
 use super::arrangement_host::ArrangementHost;
@@ -34,36 +34,27 @@ impl PaperSettingsAdapter<'_> {
     /// Ask the operating system for a trades folder, off the UI thread —
     /// the panel's "choose where trades are saved". One dialog at a time.
     pub(crate) fn open_trades_dir_picker(&mut self) {
-        if self.workspace.trades_dir_picker_open() {
-            return;
-        }
         // Start where trades actually go right now — under an env override
         // that is the override's folder, not the stored base.
         let start = self.active().account().trades_dir().to_path_buf();
-        self.workspace
-            .open_trades_dir_picker(dialog::open(DialogRequest {
+        self.workspace.trades_dir_picker().open(
+            (),
+            DialogRequest {
                 thread: "quantick-trades-dir-picker",
                 title: "Choose where trades are saved",
                 kind: DialogKind::PickFolder,
                 filter: None,
                 start_dir: Some(start),
                 file_name: None,
-            }));
+            },
+        );
     }
 
     /// Land the picked folder: every tab journals there from now on, and
     /// the choice is remembered across restarts (`paper-state.toml`) —
     /// files already written stay where they are.
     pub(crate) fn poll_trades_dir_picker(&mut self) {
-        let Some(dialog) = self.workspace.trades_dir_picker() else {
-            return;
-        };
-        let poll = dialog.poll();
-        if poll == DialogPoll::Pending {
-            return;
-        }
-        self.workspace.close_trades_dir_picker();
-        if let DialogPoll::Chosen(dir) = poll {
+        if let Some(((), DialogAnswer::Chosen(dir))) = self.workspace.trades_dir_picker().poll() {
             self.set_trades_dir(dir);
         }
     }
