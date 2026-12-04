@@ -2,14 +2,15 @@
 //! nothing.
 //!
 //! [`PositionCard`] reads a snapshot of the position and the ticket's
-//! offsets and paints them; every press comes back as a [`CardCommand`] the
-//! ticket applies to the account once the card is drawn. The card never
+//! offsets and paints them; every press comes back as a [`TradeCommand`] the
+//! ticket sends once the card is drawn. The card never
 //! reaches the account itself, so what it shows and what a press does are
 //! two separate readings a test can hold apart.
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_trading::{Command, Position};
+use quantick_session::paper::TradeCommand;
+use quantick_trading::Position;
 use rust_decimal::Decimal;
 
 use crate::paper_chrome::{
@@ -17,21 +18,6 @@ use crate::paper_chrome::{
 };
 use crate::theme;
 use quantick_paper::desk::ticket::offset_price;
-
-/// What a press on the card asks of the account.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum CardCommand {
-    /// Remove every working order without trading (the flat card's button).
-    CancelAllOrders,
-    /// A venue command: a bracket edit, a breakeven stop, a partial close.
-    Venue(Box<Command>),
-    /// Exit the whole position at the next print.
-    Close,
-    /// Close and open the opposite side at the same size.
-    Reverse,
-    /// Close the position and cancel every working order.
-    Flatten,
-}
 
 /// The snapshot the card paints from: the position, if any, and the few
 /// account and ticket readings its rows need.
@@ -63,15 +49,13 @@ impl PositionCard<'_> {
     /// A bracket edit is returned before the action rows are drawn, exactly
     /// as it was applied before them when the card wrote the account itself;
     /// only one button can be clicked in a frame, so the last one wins.
-    pub(super) fn show(self, ui: &mut egui::Ui) -> Option<CardCommand> {
+    pub(super) fn show(self, ui: &mut egui::Ui) -> Option<TradeCommand> {
         let Some(position) = self.position else {
             return self.flat_row(ui);
         };
         let open = self.mark.map(|mark| position.open_points(mark));
         identity_row(ui, (&self.chip, position), open, self.open_text.as_deref());
-        let mut command = self
-            .brackets(ui, position)
-            .map(|c| CardCommand::Venue(Box::new(c)));
+        let mut command = self.brackets(ui, position);
         reward_to_risk(ui, position);
         if let Some(action) = actions(ui, &self, position) {
             command = Some(action);
@@ -79,7 +63,7 @@ impl PositionCard<'_> {
         command
     }
 
-    fn flat_row(&self, ui: &mut egui::Ui) -> Option<CardCommand> {
+    fn flat_row(&self, ui: &mut egui::Ui) -> Option<TradeCommand> {
         let palette = theme::get(ui.ctx());
         ui.label(
             egui::RichText::new("FLAT")
@@ -98,12 +82,12 @@ impl PositionCard<'_> {
                 .button("Cancel all orders")
                 .on_hover_text("remove every working order without trading (Shift+X)")
                 .clicked();
-        cancel.then_some(CardCommand::CancelAllOrders)
+        cancel.then_some(TradeCommand::CancelAll)
     }
 
     /// Brackets: the level, what it pays, ✕ to clear — or the way to set
     /// the missing leg right here, from the ticket's offset.
-    fn brackets(&self, ui: &mut egui::Ui, position: &Position) -> Option<Command> {
+    fn brackets(&self, ui: &mut egui::Ui, position: &Position) -> Option<TradeCommand> {
         let mut bracket_change = None;
         ui.vertical(|ui| {
             let legs = [
@@ -143,7 +127,7 @@ struct BracketLeg {
 }
 
 impl BracketLeg {
-    fn show(&self, ui: &mut egui::Ui, position: &Position) -> Option<Command> {
+    fn show(&self, ui: &mut egui::Ui, position: &Position) -> Option<TradeCommand> {
         let palette = theme::get(ui.ctx());
         let mut change = None;
         let leg_ink = if self.stop {
@@ -209,14 +193,14 @@ impl BracketLeg {
     }
 
     /// The bracket with this leg at `level` and the other leg untouched.
-    fn with_level(&self, position: &Position, level: Option<Decimal>) -> Command {
+    fn with_level(&self, position: &Position, level: Option<Decimal>) -> TradeCommand {
         if self.stop {
-            Command::SetBracket {
+            TradeCommand::SetBracket {
                 stop_loss: level,
                 take_profit: position.take_profit,
             }
         } else {
-            Command::SetBracket {
+            TradeCommand::SetBracket {
                 stop_loss: position.stop_loss,
                 take_profit: level,
             }
@@ -283,7 +267,11 @@ fn reward_to_risk(ui: &mut egui::Ui, position: &Position) {
 
 /// Actions, two per row at equal width; consequential ones stay text-first,
 /// never a bare glyph.
-fn actions(ui: &mut egui::Ui, card: &PositionCard<'_>, position: &Position) -> Option<CardCommand> {
+fn actions(
+    ui: &mut egui::Ui,
+    card: &PositionCard<'_>,
+    position: &Position,
+) -> Option<TradeCommand> {
     let (palette, may) = (theme::get(ui.ctx()), &card.actions);
     let open = card.mark.map(|mark| position.open_points(mark));
     ui.add_space(4.0);
@@ -298,7 +286,7 @@ fn actions(ui: &mut egui::Ui, card: &PositionCard<'_>, position: &Position) -> O
             .on_hover_text(format!("exit the {word} {qty} at the next print (market)"))
             .clicked()
         {
-            command = Some(CardCommand::Close);
+            command = Some(TradeCommand::Close);
         }
         if ui
             .add_enabled(may.reverse_ready(), quiet_action(&palette, &reverse, half))
@@ -309,7 +297,7 @@ fn actions(ui: &mut egui::Ui, card: &PositionCard<'_>, position: &Position) -> O
             .on_disabled_hover_text(may.reverse_hover())
             .clicked()
         {
-            command = Some(CardCommand::Reverse);
+            command = Some(TradeCommand::Reverse);
         }
     });
     ui.horizontal(|ui| {
@@ -326,10 +314,10 @@ fn actions(ui: &mut egui::Ui, card: &PositionCard<'_>, position: &Position) -> O
             )
             .clicked()
         {
-            command = Some(CardCommand::Venue(Box::new(Command::SetBracket {
+            command = Some(TradeCommand::SetBracket {
                 stop_loss: Some(position.avg_price),
                 take_profit: position.take_profit,
-            })));
+            });
         }
         if ui
             .add_enabled(may.exits, quiet_action(&palette, "Close 50%", half))
@@ -339,9 +327,9 @@ fn actions(ui: &mut egui::Ui, card: &PositionCard<'_>, position: &Position) -> O
             )
             .clicked()
         {
-            command = Some(CardCommand::Venue(Box::new(Command::ClosePartial {
+            command = Some(TradeCommand::ClosePartial {
                 quantity: (position.quantity / Decimal::TWO).normalize(),
-            })));
+            });
         }
     });
     let full = ui.available_width();
@@ -350,7 +338,7 @@ fn actions(ui: &mut egui::Ui, card: &PositionCard<'_>, position: &Position) -> O
         .on_hover_text("close the position and cancel every working order (Shift+F)")
         .clicked()
     {
-        command = Some(CardCommand::Flatten);
+        command = Some(TradeCommand::Flatten);
     }
     command
 }

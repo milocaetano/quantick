@@ -1,0 +1,10 @@
+# quantick — bubble settings per asset, written by the app.
+#
+# One entry per asset whose bubble settings were changed from the look the
+# feed config declares for it (`symbol_bubble_presets` in feeds.toml). Delete
+# an entry and that asset opens on its declared look again. An asset listed
+# in `save_changes_off` keeps what is changed on screen for the session only.
+
+version = 1
+
+[assets]

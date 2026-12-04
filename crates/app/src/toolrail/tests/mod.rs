@@ -10,9 +10,9 @@
 // the line the module already had inline.
 
 use super::*;
-use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
 use crate::drawings::DRAWING_TOOLS;
 use crate::drawings::Drawings;
+use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
 
 mod launch;
 

@@ -417,7 +417,6 @@ impl ArrangementRead<'_> {
             // Never written any more: the stars are a standing choice and live
             // at the top of the file. An arrangement that carried a copy would
             // be an arrangement that could overwrite them on open.
-            legacy_favorite_tools: Vec::new(),
             record_deals: self.record_deals,
             progressive_history: self.history.progressive_history,
             // The default writes no key: a workspace that says nothing about

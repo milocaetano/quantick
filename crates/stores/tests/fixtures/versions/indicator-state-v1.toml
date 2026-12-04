@@ -1,0 +1,11 @@
+version = 1
+
+[[indicators]]
+hidden = false
+
+[indicators.kind.native]
+id = "native.ema"
+
+[[indicators.inputs]]
+type = "int"
+value = 21

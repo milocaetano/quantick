@@ -526,9 +526,11 @@ impl ChartPane {
             let lane = &view.cached_config().live_lane;
             lane.candles_clear_px(chart_rect.width())
         });
-        let flow_chart = crate::orderflow_render::flow_rect(chart_rect);
-        self.frame.lane_divider_x = crate::orderflow_render::lane_divider_x(flow_chart, lane_px);
-        self.frame.candles_right = crate::orderflow_render::lane_divider_x(flow_chart, clear_px);
+        let flow_chart = crate::scene_painter::flow_rect(chart_rect);
+        self.frame.lane_divider_x =
+            quantick_chart::flow_geometry::lane_divider_x(flow_chart, lane_px);
+        self.frame.candles_right =
+            quantick_chart::flow_geometry::lane_divider_x(flow_chart, clear_px);
         self.frame.chart_rect = Some(chart_rect);
         let rungs = lane_rungs(lane_px);
         if self.core.lane.set_rungs(rungs) {
@@ -663,7 +665,7 @@ impl ChartPane {
     /// read back.
     fn legend_inset(&self, chrome: &PaneChrome<'_>) -> f32 {
         let hud_here = chrome.paper_hud_here && chrome.paper.position_summary().is_some();
-        crate::orderflow_render::LEGEND_HEADER_CLEARANCE_PX
+        quantick_orderflow::config::theme::LEGEND_HEADER_CLEARANCE_PX
             + crate::indicator_legend::hud_offset_px(hud_here)
             + crate::indicator_legend::stack_height_px(self.indicators.all(), self.legend_collapsed)
     }

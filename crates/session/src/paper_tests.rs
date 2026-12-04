@@ -14,7 +14,7 @@ use quantick_strategy::runner::StrategyPort;
 use quantick_trading::{Command, VenueEvent};
 use rust_decimal::Decimal;
 
-use crate::paper::TabPaper;
+use crate::paper::{TabPaper, TradeCommand};
 
 fn flat() -> TabPaper {
     TabPaper::new(PaperAccount::with_trades_dir(PathBuf::new()))
@@ -66,6 +66,43 @@ fn reverse_flips_a_filled_market_position() {
         paper.account.take_journal_changed(),
         "and the close went through the journal"
     );
+}
+
+/// The position card's presses reach the venue as commands: Breakeven
+/// moves the stop and keeps the target, Close 50% exits half and leaves
+/// the rest with its entry and brackets.
+#[test]
+fn a_bracket_edit_and_a_partial_close_change_the_open_position() {
+    let mut paper = flat();
+    paper.desk.ticket.qty_text = "2".to_owned();
+    paper.seed(&print(0, 100));
+    paper.market(Side::Buy);
+    paper.on_trade(&print(1, 100));
+    paper.on_trade(&print(2, 105));
+
+    let breakeven = paper.execute(TradeCommand::SetBracket {
+        stop_loss: Some(Decimal::from(100)),
+        take_profit: Some(Decimal::from(120)),
+    });
+    assert_eq!(breakeven.refusal, None);
+    assert!(!breakeven.events.is_empty(), "the venue answered");
+    let long = paper.account.venue().position().expect("still long");
+    assert_eq!(
+        (long.stop_loss, long.take_profit),
+        (Some(Decimal::from(100)), Some(Decimal::from(120)))
+    );
+
+    let half = paper.execute(TradeCommand::ClosePartial {
+        quantity: Decimal::ONE,
+    });
+    assert_eq!(half.refusal, None);
+    paper.on_trade(&print(3, 106));
+    let rest = paper.account.venue().position().expect("half stays open");
+    assert_eq!(
+        (rest.quantity, rest.avg_price, rest.stop_loss),
+        (Decimal::ONE, Decimal::from(100), Some(Decimal::from(100)))
+    );
+    assert_eq!(paper.session_trades().len(), 1, "the half closed once");
 }
 
 /// C5: a live print reaches a resting limit through the tab, and its

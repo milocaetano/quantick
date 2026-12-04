@@ -250,6 +250,24 @@ impl<'a, T: ChartStyleOwner + 'a> From<T> for Box<dyn ChartStyleOwner + 'a> {
     }
 }
 
+/// The refusal a [`ChartStyleOwner`] call gets when its address names
+/// nothing: an unknown tab first, then a pane `held` says is not on the tab
+/// at the position the directory resolved.
+///
+/// # Errors
+/// An unknown tab, or a pane not on that tab.
+pub fn require_pane<D: crate::TabDirectory + ?Sized>(
+    tabs: &D,
+    tab: u64,
+    pane: u64,
+    held: impl FnOnce(usize, u64) -> bool,
+) -> Result<(), ControlError> {
+    let index = crate::tab_index(tabs, Some(WireU64::new(tab)))?;
+    held(index, pane).then_some(()).ok_or_else(|| {
+        ControlError::invalid_request("the call names an unknown pane on the requested tab")
+    })
+}
+
 /// Dock `chart.settings.set`.
 ///
 /// # Errors

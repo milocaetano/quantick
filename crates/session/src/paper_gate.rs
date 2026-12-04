@@ -66,6 +66,8 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             TradeCommand::Amend { .. }
             | TradeCommand::Cancel { .. }
             | TradeCommand::CancelAll
+            | TradeCommand::SetBracket { .. }
+            | TradeCommand::ClosePartial { .. }
             | TradeCommand::Close
             | TradeCommand::Flatten => false,
         };

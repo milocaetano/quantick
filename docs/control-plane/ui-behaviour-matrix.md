@@ -16,8 +16,8 @@ cargo run -p quantick-app -- --dump-ui-behaviour-matrix \
 ```
 
 The rows live one file per family under
-`crates/operability/src/registry/`, or in the `ui` entry of a declared
-control call, joined by `FAMILIES` in
+`crates/control-handlers/src/wire/ui_behaviours/`, or in the `ui` entry
+of a declared control call, joined by `FAMILIES` in
 `crates/control-handlers/src/wire/ui_behaviours.rs`; the guard that compares
 them against the interface and against the capability registry runs as
 `cargo test -p quantick-app operability`.
@@ -64,7 +64,7 @@ The three exclusion classes are closed:
 | `replay.close` | Leave replay and go back to the live tape | window menu, while a tab is replaying | `replay.close` | — |
 | `replay.format_help.open` | Read what a replay file has to look like | window menu, Help | `replay.format_help.open` | — |
 | `layout.tab.create` | Add a layout tab | layout strip +, window menu, Workspace, Layouts | `layout.tab.create` | — |
-| `layout.tab.delete` | Delete a layout tab | layout strip context menu, window menu, Workspace, Layouts | — | `ui_only_by_decision` — `crate::control::layout` states it: `layout.tab.delete` is deliberately not registered, because deleting a layout destroys its indicator set and every drawing under it and no effect policy in the control contract allows a destructive capability yet. The trader deletes from the strip or the window menu |
+| `layout.tab.delete` | Delete a layout tab | layout strip context menu, window menu, Workspace, Layouts | — | `ui_only_by_decision` — `crates/control-handlers/src/layout.rs` states it: `layout.tab.delete` is deliberately not registered, because deleting a layout destroys its indicator set and every drawing under it and no effect policy in the control contract allows a destructive capability yet. The trader deletes from the strip or the window menu |
 | `layout.tab.rename` | Rename a layout tab | layout strip double-click, window menu, Workspace, Layouts | `layout.tab.rename` | — |
 | `layout.tab.rename.cancel` | Abandon a rename in progress | Escape, or clicking away from the strip's rename box | — | `ui_only_by_decision` — `layout.tab.rename` is atomic: a caller sends the new name or sends nothing, so there is no half-finished rename for it to abandon. The begin/cancel pair is the in-place editor's own state and has no remote counterpart by construction |
 | `layout.tab.switch` | Show another layout on the focused chart | layout strip, window menu, Workspace, Layouts, Alt+1 … Alt+9 | `layout.tab.switch` | — |

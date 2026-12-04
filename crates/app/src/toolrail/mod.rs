@@ -315,38 +315,7 @@ impl RailPaint<'_, '_> {
                 self.draw_button(ui, Tool::Crosshair);
                 self.draw_separator(ui, vertical);
             }
-            match stage {
-                RailStage::Full => {
-                    self.view.band_offset = 0.0;
-                    self.view.band_target = None;
-                    self.view.last_band = None;
-                    self.draw_favorites_section(ui, vertical, 0..favorite_count);
-                    for slot in slots {
-                        match slot {
-                            RailSlot::Single(tool) => {
-                                self.draw_button(ui, Tool::Drawing(*tool));
-                            }
-                            RailSlot::Family { family, members } => {
-                                self.draw_family_slot(ui, *family, members);
-                            }
-                        }
-                    }
-                }
-                RailStage::Scroll => {
-                    let anchored = anchored_favorites(available, favorite_count);
-                    self.draw_favorites_section(ui, vertical, 0..anchored);
-                    self.draw_band(ui, vertical, slots, anchored, available);
-                }
-                RailStage::Compact | RailStage::Minimal => {
-                    self.view.band_offset = 0.0;
-                    self.view.band_target = None;
-                    self.view.last_band = None;
-                    if let Some(armed) = self.tool.drawing_tool() {
-                        self.draw_button(ui, Tool::Drawing(armed));
-                    }
-                    self.draw_more_menu(ui, stage);
-                }
-            }
+            self.draw_stage(ui, stage, vertical, available);
         }
 
         // The trailing cluster is pinned to the rail's far end — laid from
@@ -371,6 +340,42 @@ impl RailPaint<'_, '_> {
         }
         ui.advance_cursor_after_rect(band);
         self.draw_family_flyout(ui.ctx());
+    }
+
+    fn draw_stage(&mut self, ui: &mut egui::Ui, stage: RailStage, vertical: bool, available: f32) {
+        let (slots, favorite_count) = (tool_slots(), self.favorites.len());
+        match stage {
+            RailStage::Full => {
+                self.view.band_offset = 0.0;
+                self.view.band_target = None;
+                self.view.last_band = None;
+                self.draw_favorites_section(ui, vertical, 0..favorite_count);
+                for slot in slots {
+                    match slot {
+                        RailSlot::Single(tool) => {
+                            self.draw_button(ui, Tool::Drawing(*tool));
+                        }
+                        RailSlot::Family { family, members } => {
+                            self.draw_family_slot(ui, *family, members);
+                        }
+                    }
+                }
+            }
+            RailStage::Scroll => {
+                let anchored = anchored_favorites(available, favorite_count);
+                self.draw_favorites_section(ui, vertical, 0..anchored);
+                self.draw_band(ui, vertical, slots, anchored, available);
+            }
+            RailStage::Compact | RailStage::Minimal => {
+                self.view.band_offset = 0.0;
+                self.view.band_target = None;
+                self.view.last_band = None;
+                if let Some(armed) = self.tool.drawing_tool() {
+                    self.draw_button(ui, Tool::Drawing(armed));
+                }
+                self.draw_more_menu(ui, stage);
+            }
+        }
     }
 
     /// The grip: hold and drag to dock the rail against another window edge.

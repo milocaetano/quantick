@@ -352,15 +352,10 @@ pub fn try_copy_one(file: &Path, folder: &Path) -> std::io::Result<Outcome> {
     loop {
         if !target.exists() {
             std::fs::create_dir_all(folder)?;
-            // Temp-and-rename, the paper-state discipline: a crash
-            // mid-copy must not leave a torn journal that parses as a
-            // shorter session and double-counts after the next pass.
-            let temp = target.with_extension("csv.tmp");
-            std::fs::write(&temp, &source_bytes)
-                .and_then(|()| std::fs::rename(&temp, &target))
-                .inspect_err(|_| {
-                    let _ = std::fs::remove_file(&temp);
-                })?;
+            // Durable replace: a crash mid-copy must not leave a torn
+            // journal that parses as a shorter session and double-counts
+            // after the next pass.
+            quantick_workspace::durable_file::replace(&target, &source_bytes)?;
             return Ok(if suffix == 0 {
                 Outcome::Copied
             } else {

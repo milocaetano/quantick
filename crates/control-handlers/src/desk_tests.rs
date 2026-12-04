@@ -170,6 +170,11 @@ fn forget_reaches_the_host_and_journals_what_it_wrote() {
     assert_eq!(answer["written"], true);
     assert_eq!(host.forgets, 1);
     assert_eq!(access.events[0].kind.as_str(), DESK_FORGOTTEN_EVENT_KIND);
+
+    host.write_fails = true;
+    let answer = run::<Wrote<true>, _>(&mut host, &mut access, &actor, &json!({})).unwrap();
+    assert_eq!(answer["written"], false, "nothing left to forget");
+    assert_eq!(access.events.len(), 1, "nothing journaled");
 }
 
 #[test]

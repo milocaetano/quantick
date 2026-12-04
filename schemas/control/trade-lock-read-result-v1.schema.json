@@ -1,5 +1,55 @@
 {
   "$defs": {
+    "EditTakesEffect": {
+      "description": "When an edit of the rules takes effect.",
+      "oneOf": [
+        {
+          "const": "today",
+          "description": "On `session_date` itself: nothing happened today yet (no close, no\nfired auto-flatten, no losing run) and no position is held, or no\nday was told yet.",
+          "type": "string"
+        },
+        {
+          "const": "next_session",
+          "description": "At the next session date: today already has activity, or a\nposition is held.",
+          "type": "string"
+        }
+      ]
+    },
+    "FlattenRule": {
+      "additionalProperties": false,
+      "description": "Flatten the route once the day's loss, open positions included, passes\nthe daily limit by `overshoot_points`, then keep it locked for the date.\nActs only while the daily loss limit is on; in warn mode it only says so.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "overshoot_points": {
+          "default": "100",
+          "description": "Past the daily limit, in points times contracts. Also the slack an\nentry's stop may take beyond what is left of the limit.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Flattened": {
+      "additionalProperties": false,
+      "description": "When the auto-flatten fired and the loss it fired at.",
+      "properties": {
+        "at_ms": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "loss_points": {
+          "description": "The day's loss, open positions included, as the limit's basis counts it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "at_ms",
+        "loss_points"
+      ],
+      "type": "object"
+    },
     "LockMode": {
       "description": "What a breach does to the order.",
       "oneOf": [
@@ -17,24 +67,47 @@
     },
     "LockRule": {
       "description": "Which rule a refusal or a warning stands on.",
-      "enum": [
-        "max_size",
-        "daily_loss",
-        "pause",
-        "stop"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "max_size",
+            "daily_loss",
+            "pause",
+            "stop"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "stop_budget",
+          "description": "An entry's stop would lose more than is left of the day's limit.",
+          "type": "string"
+        },
+        {
+          "const": "auto_flatten",
+          "description": "The day passed its limit by the overshoot and was flattened.",
+          "type": "string"
+        }
+      ]
     },
     "LockRules": {
       "additionalProperties": false,
       "description": "The trader's rules. Every rule ships off; the values are where a rule\nstarts when the trader switches it on.",
       "properties": {
+        "auto_flatten": {
+          "$ref": "#/$defs/FlattenRule",
+          "default": {
+            "enabled": true,
+            "overshoot_points": "100"
+          }
+        },
         "daily_loss": {
           "$ref": "#/$defs/LossRule",
           "default": {
             "basis": "net",
+            "contract_margin_points": "250",
             "enabled": false,
-            "limit_points": "1200"
+            "final_contract_points": "100",
+            "limit_points": "1000"
           }
         },
         "max_size": {
@@ -94,12 +167,22 @@
           "$ref": "#/$defs/LossBasis",
           "default": "net"
         },
+        "contract_margin_points": {
+          "default": "250",
+          "description": "What is left of the limit that each contract of an entry needs: the\nsize allowed is what is left over this, rounded down.",
+          "type": "string"
+        },
         "enabled": {
           "default": false,
           "type": "boolean"
         },
+        "final_contract_points": {
+          "default": "100",
+          "description": "While less than one contract's margin is left, one last contract is\nstill allowed as long as at least this is left.",
+          "type": "string"
+        },
         "limit_points": {
-          "default": "1200",
+          "default": "1000",
           "description": "Points times contracts, the unit of the journal's `pnl_points`.",
           "type": "string"
         }
@@ -133,8 +216,26 @@
     "RouteLockView": {
       "description": "One route's day.",
       "properties": {
+        "auto_flatten_at_points": {
+          "description": "The day's loss, open positions included, at which the auto-flatten\nfires; `None` while it cannot fire.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "auto_flattened": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Flattened"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The auto-flatten, once it fired this session date."
+        },
         "budget_left_points": {
-          "description": "What is left before the daily limit; `None` while that rule is off.",
+          "description": "What is left before the daily limit, open positions included; `None`\nwhile that rule is off.",
           "type": [
             "string",
             "null"
@@ -151,7 +252,11 @@
           "type": "integer"
         },
         "loss_points": {
-          "description": "The loss the daily limit counts, by its basis.",
+          "description": "The loss the daily limit counts, by its basis, open positions\nincluded.",
+          "type": "string"
+        },
+        "open_points": {
+          "description": "The open positions' result on the route now, as their accounts told\nit; `0` while flat.",
           "type": "string"
         },
         "pause_left_ms": {
@@ -181,7 +286,7 @@
           "description": "The rule that stands, while one does: the day loss limit outranks a\npause running beside it."
         },
         "size_allowed_now": {
-          "description": "The cap on the position an entry may leave (open, working and in\nflight included): `0` while entries stop, `None` while no size rule\nstands and nothing stops them.",
+          "description": "The cap on the position an entry may leave (open, working and in\nflight included), by the max size and what is left of the day's\nlimit: `0` while entries stop, `None` while no size rule stands and\nnothing stops them.",
           "type": [
             "string",
             "null"
@@ -197,6 +302,7 @@
       "required": [
         "route",
         "result_points",
+        "open_points",
         "loss_points",
         "locked",
         "losing_streak"
@@ -238,6 +344,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The rules in force, what they make of each route's day, and the rules\nthe next session date starts with when the trader changed them.",
   "properties": {
+    "edit_takes_effect": {
+      "$ref": "#/$defs/EditTakesEffect",
+      "description": "When an edit made now takes effect."
+    },
     "next_rules": {
       "anyOf": [
         {
@@ -270,6 +380,7 @@
   },
   "required": [
     "rules",
+    "edit_takes_effect",
     "routes"
   ],
   "title": "LockReport",

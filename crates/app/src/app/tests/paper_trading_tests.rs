@@ -2597,7 +2597,7 @@ fn a_trade_action_reaches_the_active_desk_and_the_journal() {
 /// frame.
 ///
 /// The host re-reads its report at once only for the calls it shadows
-/// (`on_trade`, `handle_events`). A close journaled by a core method reached
+/// (`on_trade`). A close journaled by a core method reached
 /// through `DerefMut` only raises the account's flag, and `settle` answers
 /// it. The simulator closes on prints, so the core's own `on_trade` stands in
 /// here for every such method: the close is queued through `dispatch` and

@@ -43,7 +43,7 @@ pub struct PaneFrame {
     /// offline note is placed against it: an explanation belongs on the pane
     /// with nothing in it, which is precisely the pane that has room for one.
     pub area: Option<egui::Rect>,
-    /// A flow pane's row of side headers as [`super::split_flow_pane`] carved it.
+    /// A flow pane's row of side headers as [`quantick_chart::pane_bands::split_flow_pane`] carved it.
     pub side_row: Option<egui::Rect>,
     /// The pane-local layout strip reserved below [`Self::area`].
     ///

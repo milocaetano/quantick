@@ -127,14 +127,8 @@ fn publish(
     let mut controls = Vec::new();
     if let Some(door) = door {
         let open = menu.opened_from(viewport, MenuDoor::Toolbar);
-        let capability = Some(OPEN_WINDOW_MENU_CAPABILITY_ID);
-        controls.push(control(
-            "window_menu",
-            "Window menu",
-            door,
-            open,
-            capability,
-        ));
+        let cap = Some(OPEN_WINDOW_MENU_CAPABILITY_ID);
+        controls.push(control("window_menu", "Window menu", door, open, cap));
     }
     let layout = state
         .marks
@@ -158,13 +152,13 @@ fn publish(
     workspace.description = state.colour.map(|colour| colour.describe(dark));
     controls.push(workspace);
     if let Some(floppy) = rects.floppy {
-        let save = Some(WORKSPACE_SAVE_TO_CAPABILITY_ID);
+        let cap = Some(WORKSPACE_SAVE_TO_CAPABILITY_ID);
         controls.push(control(
             "capsule.save",
             "Save workspace",
             floppy,
             false,
-            save,
+            cap,
         ));
     }
     if let (Some(rect), Some(press)) = (rects.revert, state.revert.press()) {
@@ -193,13 +187,13 @@ fn publish(
     }
     let add = &app.chrome.add_menu;
     if let Some(door) = add.door {
-        let capability = Some(quantick_control_handlers::canvas::ADD_WIDGET_CAPABILITY_ID);
+        let cap = Some(quantick_control_handlers::canvas::ADD_WIDGET_CAPABILITY_ID);
         controls.push(control(
             "add_widget",
             "Add to canvas",
             door,
             popovers.add_open,
-            capability,
+            cap,
         ));
     }
     controls.extend(add.drawn.iter().cloned());

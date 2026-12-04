@@ -665,7 +665,6 @@ fn a_restored_workspace_puts_the_window_back() {
                 rail_visible: false,
                 rail_dock: ui_state::SavedRailDock::Bottom,
                 perf_readings: false,
-                legacy_favorite_tools: Vec::new(),
                 progressive_history: false,
                 history_reach: None,
                 history_reach_span_minutes: None,
@@ -724,55 +723,6 @@ fn a_restored_workspace_puts_the_window_back() {
     assert!(
         app.surfaces.drawing_chrome.inspector_moved(),
         "and counts as hand-placed, so automatic placement does not undo it"
-    );
-}
-
-/// A stop filling on a chart the trader is not looking at is exactly the
-/// news they most need, and the old per-tab toast dropped it silently —
-/// it was drawn for the active tab only, on a clock that started when the
-/// message was raised, so by the time the tab was looked at the toast had
-/// already expired. It travels now, and it says which market it is about:
-/// an unlabelled "SIM: dropped at the fill" would read as being about the
-/// chart on screen.
-#[test]
-fn a_background_tabs_acknowledgement_travels_and_names_its_market() {
-    let (mut app, _commands) = app_with_history(50);
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "OTHERUSDT".to_owned(), None);
-    assert!(app.runtime.tabs.len() >= 2, "a second market is open");
-    let watched = app.runtime.tabs.active_index();
-    let background = app
-        .runtime
-        .tabs
-        .iter()
-        .position(|tab| tab.symbol != app.runtime.tabs[watched].symbol)
-        .expect("the two tabs are on different markets");
-    let symbol = app.runtime.tabs[background].symbol.clone();
-
-    app.runtime
-        .tabs
-        .runtime_mut(background)
-        .paper
-        .show_toast("SIM: stop filled".to_owned());
-    frame_tail::settle_paper_panels(
-        &mut app.runtime.tabs,
-        &mut app.surfaces.toast,
-        Instant::now(),
-    );
-
-    let toast = app
-        .surfaces
-        .toast
-        .model_state
-        .message()
-        .expect("a background tab is still heard");
-    assert!(
-        toast.starts_with(&format!("{symbol} · ")),
-        "it names the market it is about, in the window's own separator, got '{toast}'"
-    );
-    assert!(
-        toast.contains("stop filled"),
-        "and still says what happened"
     );
 }
 

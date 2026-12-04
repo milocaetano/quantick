@@ -74,6 +74,8 @@ fn only(rule: LockRule) -> LockRules {
         LockRule::DailyLoss => rules.daily_loss.enabled = true,
         LockRule::Pause => rules.pause.enabled = true,
         LockRule::Stop => rules.stop.enabled = true,
+        // Both act under the daily loss limit.
+        LockRule::StopBudget | LockRule::AutoFlatten => rules.daily_loss.enabled = true,
     }
     rules
 }
@@ -108,26 +110,42 @@ fn closed(opened_ms: i64, lots: i64, pnl: i64) -> ClosedTrade {
 }
 
 fn entry(position: &Position) -> Entry {
+    flat_entry(position.lots, position.stop)
+}
+
+/// An entry of `lots` from flat, its stop `stop` points away.
+fn flat_entry(lots: i64, stop: Option<i64>) -> Entry {
     Entry {
-        exposure: Decimal::from(position.lots),
-        stop_points: position.stop.map(Decimal::from),
+        quantity: Decimal::from(lots),
+        reducing: Decimal::ZERO,
+        held: Decimal::ZERO,
+        exposure: Decimal::from(lots),
+        stop_points: stop.map(Decimal::from),
     }
+}
+
+/// The REAL day's net after its -1455: a close that locks a 1200 limit.
+fn lose_the_day(lock: &mut TradingLock) {
+    lock.tell(at(45), today());
+    lock.record_close(Route::Sim, &closed(at(40), 3, -1344));
 }
 
 /// A verdict without its sentence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Seen {
     Pass,
+    Trim(LockRule),
     Warn(LockRule),
     Refuse(LockRule),
 }
 
-use LockRule::{DailyLoss, MaxSize, Pause, Stop};
-use Seen::{Pass, Refuse, Warn};
+use LockRule::{DailyLoss, MaxSize, Pause, Stop, StopBudget};
+use Seen::{Pass, Refuse, Trim, Warn};
 
 fn seen(verdict: &Verdict) -> Seen {
     match verdict {
         Verdict::Pass => Pass,
+        Verdict::Trim { note, .. } => Trim(note.rule),
         Verdict::Warn(refusal) => Warn(refusal.rule),
         Verdict::Refuse(refusal) => Refuse(refusal.rule),
     }
@@ -141,15 +159,24 @@ fn lock_on(rules: LockRules) -> TradingLock {
 }
 
 /// Walk `day` on SIM: each entry is judged at its minute, and one the lock
-/// lets go closes five minutes later; a refused one never trades.
+/// lets go closes five minutes later — a trimmed one with its share of the
+/// result; a refused one never trades.
 fn walk(lock: &mut TradingLock, day: &[Position]) -> Vec<Verdict> {
     day.iter()
         .map(|position| {
             lock.tell(at(position.at), today());
             let verdict = lock.judge(Route::Sim, Some(&entry(position)));
-            if !matches!(verdict, Verdict::Refuse(_)) {
+            let lots = Decimal::from(position.lots);
+            let traded = match &verdict {
+                Verdict::Refuse(_) => None,
+                Verdict::Trim { to, .. } => Some(*to),
+                Verdict::Pass | Verdict::Warn(_) => Some(lots),
+            };
+            if let Some(traded) = traded {
                 lock.tell(at(position.at + 5), today());
-                let trade = closed(at(position.at), position.lots, position.pnl);
+                let mut trade = closed(at(position.at), position.lots, position.pnl);
+                trade.quantity = traded;
+                trade.pnl_points = trade.pnl_points * traded / lots;
                 lock.record_close(Route::Sim, &trade);
             }
             verdict
@@ -161,17 +188,17 @@ fn walk(lock: &mut TradingLock, day: &[Position]) -> Vec<Verdict> {
 fn the_real_day_is_refused_at_the_right_entries_rule_by_rule() {
     let cases: [(&str, LockRules, [Seen; 8]); 8] = [
         (
-            "size alone: every position over 2 contracts",
+            "size alone: every position over 2 contracts is trimmed to 2",
             only(MaxSize),
             [
-                Refuse(MaxSize),
+                Trim(MaxSize),
                 Pass,
                 Pass,
                 Pass,
-                Refuse(MaxSize),
-                Refuse(MaxSize),
-                Refuse(MaxSize),
-                Refuse(MaxSize),
+                Trim(MaxSize),
+                Trim(MaxSize),
+                Trim(MaxSize),
+                Trim(MaxSize),
             ],
         ),
         (
@@ -194,59 +221,63 @@ fn the_real_day_is_refused_at_the_right_entries_rule_by_rule() {
             [Pass; 8],
         ),
         (
-            "net loss: -1344 after the -1455",
+            "net loss: the -1455's 3 x 490 stop is past the 1200 + 100 budget; \
+             after the -690, 621 left sizes 2 and 381 left sizes 1",
             loss_on(LossBasis::Net, 1200),
             [
                 Pass,
                 Pass,
                 Pass,
                 Pass,
+                Refuse(StopBudget),
                 Pass,
-                Refuse(DailyLoss),
-                Refuse(DailyLoss),
-                Refuse(DailyLoss),
+                Trim(DailyLoss),
+                Trim(DailyLoss),
             ],
         ),
         (
-            "gross loss: 1730 of losing closes after the -1455",
+            "gross loss: 235 left after the -690 allows a last contract, and \
+             its 400 stop is past the 115 + 100 then left",
             loss_on(LossBasis::Gross, 1200),
             [
                 Pass,
                 Pass,
                 Pass,
                 Pass,
+                Refuse(StopBudget),
                 Pass,
-                Refuse(DailyLoss),
-                Refuse(DailyLoss),
-                Refuse(DailyLoss),
+                Trim(DailyLoss),
+                Refuse(StopBudget),
             ],
         ),
         (
-            "peak loss: 1640 below the +296 best after the -1455",
+            "peak loss: 325 left after the -690 sizes 1, then 205 left a last \
+             contract whose 400 stop is past 305",
             loss_on(LossBasis::Peak, 1200),
             [
                 Pass,
                 Pass,
                 Pass,
                 Pass,
+                Refuse(StopBudget),
                 Pass,
-                Refuse(DailyLoss),
-                Refuse(DailyLoss),
-                Refuse(DailyLoss),
+                Trim(DailyLoss),
+                Refuse(StopBudget),
             ],
         ),
         (
-            "the whole profile refuses: size first, then the pause",
+            "the whole profile trims to 2, pauses, and locks after the -970 of a \
+             trimmed -1455 passes 1000",
             profile(),
             [
-                Refuse(MaxSize),
+                Trim(MaxSize),
                 Pass,
                 Pass,
                 Refuse(Pause),
-                Refuse(MaxSize),
-                Refuse(MaxSize),
-                Refuse(MaxSize),
-                Refuse(MaxSize),
+                Trim(MaxSize),
+                Refuse(DailyLoss),
+                Refuse(DailyLoss),
+                Refuse(DailyLoss),
             ],
         ),
         (
@@ -305,7 +336,7 @@ fn each_loss_basis_counts_its_own_loss() {
 #[test]
 fn every_refusal_names_its_rule_and_number() {
     let mut day = lock_on(loss_on(LossBasis::Net, 1200));
-    walk(&mut day, &REAL_DAY[..5]);
+    lose_the_day(&mut day);
     let mut paused = lock_on(only(Pause));
     walk(&mut paused, &REAL_DAY[..3]);
     paused.tell(at(26), today());
@@ -350,44 +381,34 @@ fn every_refusal_names_its_rule_and_number() {
         (
             "3 contracts",
             &sized,
-            Some(Entry {
-                exposure: Decimal::from(3),
-                stop_points: Some(Decimal::from(100)),
-            }),
-            Some("this order leaves 3 contracts open - over your limit of 2"),
+            Some(flat_entry(3, Some(100))),
+            Some("trimmed to 2 by the lock - your max size is 2"),
         ),
         (
             "2 contracts at a 500 stop is the edge, inside",
             &sized,
-            Some(Entry {
-                exposure: Decimal::TWO,
-                stop_points: Some(Decimal::from(500)),
-            }),
+            Some(flat_entry(2, Some(500))),
             None,
         ),
         (
             "a stop 510 away",
             &sized,
-            Some(Entry {
-                exposure: Decimal::ONE,
-                stop_points: Some(Decimal::from(510)),
-            }),
+            Some(flat_entry(1, Some(510))),
             Some("this entry's stop is 510 pts away per contract - over your limit of 500 pts"),
         ),
         (
             "no stop",
             &sized,
-            Some(Entry {
-                exposure: Decimal::ONE,
-                stop_points: None,
-            }),
+            Some(flat_entry(1, None)),
             Some("this entry carries no stop - every entry needs one within 500 pts per contract"),
         ),
         ("no day rule stands against any entry", &sized, None, None),
     ];
     for (name, lock, entry, expected) in cases {
         let sentence = match lock.judge(Route::Sim, entry.as_ref()) {
-            Verdict::Refuse(refusal) => Some(refusal.sentence),
+            Verdict::Refuse(refusal) | Verdict::Trim { note: refusal, .. } => {
+                Some(refusal.sentence)
+            }
             other => {
                 assert_eq!(other, Verdict::Pass, "{name}");
                 None
@@ -469,32 +490,9 @@ fn each_route_keeps_its_own_day() {
 }
 
 #[test]
-fn a_rule_change_waits_for_the_next_session_date() {
-    // Tightening mid-day: the day began with every rule off.
-    let mut loose = lock_on(LockRules::default());
-    let day = loose.take_changed().expect("a fresh day is saved");
-    let mut tightened = TradingLock::new(profile(), Some(day));
-    tightened.tell(at(30), today());
-    let three = Entry {
-        exposure: Decimal::from(3),
-        stop_points: None,
-    };
-    assert_eq!(
-        seen(&tightened.judge(Route::Sim, Some(&three))),
-        Pass,
-        "today keeps its rules"
-    );
-    assert_eq!(tightened.report().next_rules, Some(profile()));
-    tightened.tell(at(30), tomorrow());
-    assert_eq!(
-        seen(&tightened.judge(Route::Sim, Some(&three))),
-        Refuse(MaxSize),
-        "tomorrow"
-    );
-
-    // Loosening mid-day never unlocks today.
+fn a_loosening_restart_never_unlocks_today() {
     let mut strict = lock_on(loss_on(LossBasis::Net, 1200));
-    walk(&mut strict, &REAL_DAY[..5]);
+    lose_the_day(&mut strict);
     let day = strict.take_changed().expect("the day moved");
     let mut loosened = TradingLock::new(LockRules::default(), Some(day));
     loosened.tell(at(50), today());
@@ -522,7 +520,7 @@ fn a_restart_resumes_the_locked_day_from_its_own_file() {
 
     let mut before = TradingLock::new(store::load_rules(&rules_path), None);
     before.tell(OPEN_MS, today());
-    walk(&mut before, &REAL_DAY[..5]);
+    lose_the_day(&mut before);
     store::save_day(&day_path, &before.take_changed().expect("the day moved"));
     assert_eq!(before.take_changed(), None, "saved once per change");
 
@@ -548,3 +546,6 @@ fn unreadable_files_leave_every_rule_off_and_no_day() {
 
 #[path = "edit_tests.rs"]
 mod edit_tests;
+
+#[path = "budget_tests.rs"]
+mod budget_tests;

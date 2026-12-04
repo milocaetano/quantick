@@ -28,12 +28,13 @@ use rust_decimal::prelude::ToPrimitive as _;
 
 use crate::chart::PriceScale;
 use crate::live_strip;
-use crate::orderflow_render::{
-    EguiRect as _, OrderflowRenderStyle, ProjectedLayout, RenderContext, flow_rect,
-};
 use crate::orderflow_worker::BookCommand;
+use crate::scene_painter::{EguiRect as _, flow_rect};
 use crate::viewport::Viewport;
+use quantick_chart::flow_geometry::ProjectedLayout;
 use quantick_chart::flow_scene::bubbles::aggression_bubbles;
+use quantick_chart::flow_scene::context::RenderContext;
+use quantick_orderflow::config::theme::OrderflowRenderStyle;
 
 use super::{OrderflowView, VisibleBarTimeline};
 

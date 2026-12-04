@@ -2345,13 +2345,12 @@ fn a_market_hold_refuses_both_segments_and_both_keys() {
 
 /// The numbers of the approved mock, as the trader cut them: the 26 px band holds
 /// the view keys 20 tall, the 28 px row under it the capsules, docked 18 tall
-/// clear of the band, and the selector, and the 3 px frame closes the chart on the
-/// other three sides.
+/// clear of the band, and the selector; the 3 px frame around the chart is
+/// `flow_band`'s `the_pane_carves_band_row_and_chart_inside_the_frame`.
 #[test]
 fn the_flow_pane_wears_its_band_frame_and_side_headers() {
     use quantick_chart::flow_band::{
-        BAND_HEIGHT_PX, DOCKED_SLOT_HEIGHT_PX, FRAME_PX, SECOND_SIDE_PAD_LEFT_PX,
-        SIDE_HEADER_HEIGHT_PX,
+        BAND_HEIGHT_PX, DOCKED_SLOT_HEIGHT_PX, SECOND_SIDE_PAD_LEFT_PX, SIDE_HEADER_HEIGHT_PX,
     };
     let ctx = egui::Context::default();
     let (app, _ends) = flow_fixture(&ctx);
@@ -2403,17 +2402,6 @@ fn the_flow_pane_wears_its_band_frame_and_side_headers() {
     assert_eq!(
         flow.frame.capsules, [None; 2],
         "nothing floats on the chart"
-    );
-    let carved = crate::pane::split_flow_pane(
-        egui::Rect::from_min_max(egui::pos2(100.0, 50.0), egui::pos2(900.0, 650.0)),
-        1.0,
-    );
-    assert_eq!(carved.chart.left(), 100.0 + FRAME_PX);
-    assert_eq!(carved.chart.right(), 900.0 - FRAME_PX);
-    assert_eq!(carved.chart.bottom(), 650.0 - FRAME_PX);
-    assert_eq!(
-        carved.chart.top(),
-        50.0 + BAND_HEIGHT_PX + SIDE_HEADER_HEIGHT_PX
     );
 }
 

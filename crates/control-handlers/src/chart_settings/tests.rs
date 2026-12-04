@@ -574,3 +574,33 @@ fn a_sitting_refuses_applies_saves_resets_and_closes_by_name() {
     let closed = sitting.call(ChartSettingsInput::Close).unwrap();
     assert!(!closed.open && closed.changed);
 }
+
+/// A style call's address is refused for its tab before its pane, and only a
+/// pane on the resolved tab passes.
+#[test]
+fn require_pane_refuses_an_unknown_tab_before_an_unknown_pane() {
+    use crate::test_support::{FakeTab, FakeWindow};
+    let window = FakeWindow::new(vec![FakeTab::new(3, "WIN"), FakeTab::new(8, "WDO")]);
+    let held = |index: usize, pane: u64| (index, pane) == (1, 19);
+    let rows = [
+        ("pane on its tab", 8, 19, None),
+        ("unknown tab", 5, 19, Some("no open tab has id 5")),
+        (
+            "pane not on its tab",
+            3,
+            19,
+            Some("unknown pane on the requested tab"),
+        ),
+    ];
+    for (row, tab, pane, refusal) in rows {
+        let answer = require_pane(&window, tab, pane, held);
+        match refusal {
+            None => assert!(answer.is_ok(), "{row}"),
+            Some(words) => {
+                let error = answer.unwrap_err();
+                assert_eq!(error.code.as_str(), codes::INVALID_REQUEST, "{row}");
+                assert!(error.message.contains(words), "{row}: {}", error.message);
+            }
+        }
+    }
+}

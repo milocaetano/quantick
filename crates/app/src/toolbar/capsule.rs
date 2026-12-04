@@ -230,26 +230,9 @@ pub fn draw(
         (response.on_hover_text(press.hover).clicked()).then(|| actions.push(press.action));
         rect
     });
-    let floppy = model.unsaved.then(|| {
-        let response = square(
-            ui,
-            border,
-            (icons::FLOPPY_DISK, 13.0, palette.text_primary()),
-        );
-        let rect = response.rect;
-        ui.painter().circle_filled(
-            rect.right_top() + egui::vec2(-3.0, 3.0),
-            DOT_RADIUS_PX,
-            palette.accent(),
-        );
-        if response
-            .on_hover_text(format!("Save \u{201c}{}\u{201d} (Ctrl+S)", model.workspace))
-            .clicked()
-        {
-            actions.push(ToolbarAction::SaveWorkspace);
-        }
-        rect
-    });
+    let floppy = model
+        .unsaved
+        .then(|| save_button(ui, model, border, actions));
     CapsuleRects {
         add: Some(add.rect),
         floppy,
@@ -257,6 +240,33 @@ pub fn draw(
         miniature,
         name: name_rect,
     }
+}
+
+fn save_button(
+    ui: &mut egui::Ui,
+    model: &CapsuleModel<'_>,
+    border: egui::Stroke,
+    actions: &mut Vec<ToolbarAction>,
+) -> egui::Rect {
+    let palette = theme::get(ui.ctx());
+    let response = square(
+        ui,
+        border,
+        (icons::FLOPPY_DISK, 13.0, palette.text_primary()),
+    );
+    let rect = response.rect;
+    ui.painter().circle_filled(
+        rect.right_top() + egui::vec2(-3.0, 3.0),
+        DOT_RADIUS_PX,
+        palette.accent(),
+    );
+    if response
+        .on_hover_text(format!("Save \u{201c}{}\u{201d} (Ctrl+S)", model.workspace))
+        .clicked()
+    {
+        actions.push(ToolbarAction::SaveWorkspace);
+    }
+    rect
 }
 
 /// The tree's panes inside `rect`, exactly as the canvas lays them out: a

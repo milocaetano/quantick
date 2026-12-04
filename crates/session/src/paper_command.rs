@@ -21,7 +21,8 @@ use quantick_paper::PaperAccount;
 use quantick_paper::account::EntryRefusal;
 use quantick_paper::trading_lock::LockRefusal;
 use quantick_sources::sync::Desync;
-use quantick_trading::{Bracket, OrderId, OrderIntent, VenueEvent};
+use quantick_trading::{Bracket, Command, OrderId, OrderIntent, VenueEvent};
+use rust_decimal::Decimal;
 
 use super::TabPaper;
 
@@ -58,6 +59,21 @@ pub enum TradeCommand {
     },
     /// Remove every working order without trading.
     CancelAll,
+    /// Replace the open position's protection: each level, or `None` for
+    /// no leg — the position card's ✕, `Set`, and Breakeven (the stop at the
+    /// average entry).
+    SetBracket {
+        /// The protective stop.
+        stop_loss: Option<Decimal>,
+        /// The profit target.
+        take_profit: Option<Decimal>,
+    },
+    /// Exit at most this much of the open position at the market; it never
+    /// reverses — the position card's Close 50%.
+    ClosePartial {
+        /// The quantity to close.
+        quantity: Decimal,
+    },
     /// Exit the open position at the market.
     Close,
     /// Flip the open position in one market order.
@@ -148,6 +164,16 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             }
             TradeCommand::Cancel { id } => TradeOutcome::sent(self.core_mut().cancel_order(id)),
             TradeCommand::CancelAll => TradeOutcome::sent(self.core_mut().cancel_all_orders()),
+            TradeCommand::SetBracket {
+                stop_loss,
+                take_profit,
+            } => self.dispatch(Command::SetBracket {
+                stop_loss,
+                take_profit,
+            }),
+            TradeCommand::ClosePartial { quantity } => {
+                self.dispatch(Command::ClosePartial { quantity })
+            }
             TradeCommand::Close => TradeOutcome::sent(self.core_mut().close_position()),
             TradeCommand::Reverse => self.reverse(),
             TradeCommand::Flatten => TradeOutcome::sent(self.core_mut().flatten()),
@@ -224,6 +250,14 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                 TradeOutcome::refused_entry(refusal)
             }
         }
+    }
+
+    /// A command that only reduces or protects the position, straight to
+    /// the venue; the account toasts its answer.
+    fn dispatch(&mut self, command: Command) -> TradeOutcome {
+        let events = self.core_mut().dispatch(command);
+        self.core_mut().handle_events(events.clone());
+        TradeOutcome::sent(events)
     }
 
     /// A refusal the account already posted as the toast, answered with the

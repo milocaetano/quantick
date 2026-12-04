@@ -194,10 +194,10 @@ fn geometry(
     };
     let button_size = egui::vec2(button_width, BUTTON_SIZE_PX.y);
 
-    let mut height = 2.0 * PAD_PX + headline.size().y;
-    if let Some(step) = &step {
-        height += LINE_GAP_PX + step.size().y;
-    }
+    let step_height = step
+        .as_ref()
+        .map_or(0.0, |step| LINE_GAP_PX + step.size().y);
+    let mut height = 2.0 * PAD_PX + headline.size().y + step_height;
     height += BUTTON_GAP_PX + button_size.y + CAPTION_GAP_PX + caption.size().y;
     height += roll.map_or(0.0, |size| size.y + BUTTON_SPACING_PX);
 
@@ -215,10 +215,7 @@ fn geometry(
     );
 
     let text_left = popup.left() + PAD_PX + DOT_DIAMETER_PX + DOT_GAP_PX;
-    let mut cursor = popup.top() + PAD_PX + headline.size().y;
-    if let Some(step) = &step {
-        cursor += LINE_GAP_PX + step.size().y;
-    }
+    let cursor = popup.top() + PAD_PX + headline.size().y + step_height;
     let roll = roll
         .map(|size| egui::Rect::from_min_size(egui::pos2(text_left, cursor + BUTTON_GAP_PX), size));
     let button_top = roll.map_or(cursor + BUTTON_GAP_PX, |roll| {
