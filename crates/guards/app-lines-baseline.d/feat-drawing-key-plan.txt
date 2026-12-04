@@ -1,0 +1,4 @@
+# Drawing key chords and their act order moved to quantick_chart_interaction::drawing_commands::plan;
+# cuts this branch's own measured app shrink (78291 -> 78244, -47) less one line, not main's slack.
+crates/app -46
+!budget -46
