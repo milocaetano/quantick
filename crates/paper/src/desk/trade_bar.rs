@@ -9,6 +9,7 @@ use quantick_engine::Side;
 use super::Desk;
 use super::ticket::{ENTRY_FACE_MAX_CHARS, entry_face, entry_label};
 use crate::PaperAccount;
+use crate::trading_lock::{LockRefusal, Verdict};
 
 // The toolbar paints these widths; they live beside the faces that fit them.
 /// One TRADE button's own horizontal padding, in pixels.
@@ -58,8 +59,12 @@ pub struct EntryTexts {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TradeBar {
     /// Why the entries and the reverse are off, when they are: no market
-    /// yet, or the risk lock's own sentence. `None` enables them.
+    /// yet, the trading lock's rule, or the risk lock's own sentence. `None`
+    /// enables them.
     pub blocked: Option<String>,
+    /// Whether [`Self::blocked`] is the trading lock's: the buttons wear its
+    /// padlock.
+    pub rule_locked: bool,
     pub buy: EntryTexts,
     pub sell: EntryTexts,
     /// `Close 1 LONG` while a position is open; `None` removes the close
@@ -106,11 +111,17 @@ impl PositionActions {
     }
 }
 
+/// The trading lock's rule as an entry button says it, refused or warned.
+fn rule_sentence(refusal: &LockRefusal) -> String {
+    format!("{} rule - {}", refusal.rule.name(), refusal.sentence)
+}
+
 /// Why a press that opens a position - an entry, or Reverse - is refused
-/// now, if it is: the broker's block first, then no market, then the risk
-/// lock in its own sentence.
+/// now, if it is: the broker's block first, then no market, then the
+/// trading lock's rule (`standing`), then the risk lock in its own sentence.
 fn opening_block(
     account: &PaperAccount,
+    standing: &Verdict,
     locked: bool,
     sentence: impl FnOnce() -> String,
 ) -> Option<String> {
@@ -118,6 +129,8 @@ fn opening_block(
         Some(block.to_owned())
     } else if !account.ready() {
         Some(NO_MARKET_YET.to_owned())
+    } else if let Verdict::Refuse(refusal) = standing {
+        Some(format!("locked by your {}", rule_sentence(refusal)))
     } else if locked {
         Some(format!("the risk lock is on - {}", sentence()))
     } else {
@@ -131,8 +144,9 @@ impl Desk {
     pub fn position_actions(&self, account: &PaperAccount) -> PositionActions {
         let exits = account.venue().position().is_some();
         let (state, locked) = self.risk_report(account);
+        let standing = account.lock_standing();
         PositionActions {
-            reverse_block: opening_block(account, locked, || state.sentence()),
+            reverse_block: opening_block(account, &standing, locked, || state.sentence()),
             exits,
         }
     }
@@ -145,21 +159,31 @@ impl Desk {
         let quantity = state
             .derived_quantity()
             .or_else(|| self.ticket.quantity_preview());
-        let blocked = opening_block(account, locked, || state.sentence());
+        let standing = account.lock_standing();
+        let blocked = opening_block(account, &standing, locked, || state.sentence());
+        let rule_locked = blocked.is_some()
+            && account.entry_block().is_none()
+            && account.ready()
+            && matches!(standing, Verdict::Refuse(_));
+        let warning = match &standing {
+            Verdict::Warn(warning) => format!("lock warning - your {}\n", rule_sentence(warning)),
+            _ => String::new(),
+        };
         let position = account.venue().position();
         let texts = |side: Side| {
             let face = entry_face(side, quantity);
             let label = entry_label(side, quantity, position);
             let details = self.ticket.entry_hover(side);
             let hover = if label == face {
-                details
+                format!("{warning}{details}")
             } else {
-                format!("{label}\n{details}")
+                format!("{warning}{label}\n{details}")
             };
             EntryTexts { face, label, hover }
         };
         TradeBar {
             blocked,
+            rule_locked,
             buy: texts(Side::Buy),
             sell: texts(Side::Sell),
             close: account.close_button_label(),

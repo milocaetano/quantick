@@ -4,7 +4,7 @@ use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use super::{LockDay, LockRules, ROUTES, RouteDay, fmt};
+use super::{LockDay, LockRule, LockRules, ROUTES, RouteDay, fmt};
 
 /// The rules in force, what they make of each route's day, and the rules
 /// the next session date starts with when the trader changed them.
@@ -45,8 +45,23 @@ pub struct RouteLockView {
     /// Whether a rule stands against every entry now: refused in `refuse`
     /// mode, warned in `warn` mode.
     pub locked: bool,
+    /// The rule that stands, while one does: the day loss limit outranks a
+    /// pause running beside it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rule: Option<LockRule>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
+    /// Losing closes in a row, as the pause rule counts them.
+    pub losing_streak: u32,
+}
+
+impl LockReport {
+    /// The rules the next session date starts with: the edited ones, or
+    /// today's.
+    #[must_use]
+    pub fn wanted(&self) -> &LockRules {
+        self.next_rules.as_ref().unwrap_or(&self.rules)
+    }
 }
 
 pub(super) fn of(wanted: &LockRules, day: Option<&LockDay>, now_ms: i64) -> LockReport {
@@ -72,9 +87,8 @@ pub(super) fn of(wanted: &LockRules, day: Option<&LockDay>, now_ms: i64) -> Lock
 fn route_view(route: &str, rules: &LockRules, ledger: &RouteDay, now_ms: i64) -> RouteLockView {
     let loss = &rules.daily_loss;
     let counted = ledger.loss_points(loss.basis);
-    let why = ledger
-        .day_breach(rules, now_ms)
-        .map(|breach| breach.sentence);
+    let breach = ledger.day_breach(rules, now_ms);
+    let why = breach.as_ref().map(|breach| breach.sentence.clone());
     let size_allowed_now = if why.is_some() {
         Some(fmt(Decimal::ZERO))
     } else {
@@ -89,6 +103,8 @@ fn route_view(route: &str, rules: &LockRules, ledger: &RouteDay, now_ms: i64) ->
         size_allowed_now,
         pause_left_ms: ledger.pause_left_ms(now_ms),
         locked: why.is_some(),
+        rule: breach.map(|breach| breach.rule),
         why,
+        losing_streak: ledger.losing_streak,
     }
 }

@@ -95,6 +95,11 @@ fn an_edit_stays_on_its_tab_until_save_to_and_save_to_names_who_follows() {
     assert_eq!(saved.tabs_changed, [2]);
     assert_eq!(book.tab_copy(2).unwrap().layout, DeclaredLayout::Time);
     assert_eq!(state(&book, 1), ("Scalp".to_owned(), false));
+    assert_eq!(
+        state(&book, 2),
+        ("Scalp".to_owned(), false),
+        "it follows clean"
+    );
     assert_eq!(book.tab_copy(3).unwrap().layout, DeclaredLayout::Flow);
     assert!(book.tab_state(3).unwrap().modified, "its edits are its own");
 }

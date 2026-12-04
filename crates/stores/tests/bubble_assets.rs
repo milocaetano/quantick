@@ -69,25 +69,29 @@ fn only_win_and_the_crypto_markets_open_on_native_tape() {
     for feed in &config.feeds {
         for symbol in &feed.symbols {
             let (binding, settings) = bind(&store, symbol);
-            let native = settings.look.live_lane.native_tape && settings.look.overlap_merge;
-            assert_eq!(
-                native,
-                symbol.starts_with("WIN")
-                    || matches!(
-                        feed.id.as_str(),
-                        "binance" | "binance-futures" | "hyperliquid"
-                    ),
-                "{}/{symbol} opens on the native tape: {native}",
-                feed.id
+            let at = format!("{}/{symbol}", feed.id);
+            let crypto = matches!(
+                feed.id.as_str(),
+                "binance" | "binance-futures" | "hyperliquid"
             );
-            assert!(!settings.look.live_lane.tape_only, "{symbol}");
+            let lane = &settings.look.live_lane;
+            let native = symbol.starts_with("WIN") || crypto;
+            assert!(lane.enabled, "{at} lane on");
+            assert_eq!(lane.native_tape, native, "{at} native tape");
+            assert_eq!(settings.look.overlap_merge, native, "{at} volume dots");
+            if crypto {
+                assert!(lane.depth_time_averaging, "{at} averaged depth");
+                assert!(lane.forward_book_preview, "{at} forward book");
+                assert!(lane.stable_size, "{at} stable tape scale");
+            }
+            assert!(!lane.tape_only, "{at}");
             assert!(
                 !settings.look.volume_dot_ignore_opening_burst_in_scale,
-                "{symbol}"
+                "{at}"
             );
-            assert!(!settings.candle_aggression, "{symbol}");
-            assert!(!settings.flow_ignore_opening, "{symbol}");
-            assert_ne!(binding.source(), AssetSource::Stored, "{symbol}");
+            assert!(!settings.candle_aggression, "{at}");
+            assert!(!settings.flow_ignore_opening, "{at}");
+            assert_ne!(binding.source(), AssetSource::Stored, "{at}");
         }
     }
 }

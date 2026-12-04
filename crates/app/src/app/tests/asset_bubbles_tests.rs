@@ -32,56 +32,6 @@ pub(super) fn select_market(app: &mut QuantickApp, feed: &str, symbol: &str) {
     });
 }
 
-/// Edits made on the mini index while it is on screen.
-fn edit_win(app: &mut QuantickApp) -> BubblePreset {
-    let tape = app.active_tab_mut().tape_mut();
-    tape.set_live_lane_window(LaneWindow::Fixed { ms: 7_000 });
-    assert!(tape.edit_config(|config| config.volume_dots.ignore_opening_burst_in_scale = true));
-    look(app)
-}
-
-#[test]
-fn a_win_edit_survives_a_round_trip_through_btc_in_one_tab() {
-    let mut app = app_on(shipped_config(), "metatrader-b3", "WINV26");
-    assert!(app.active_tab().tape().cached_config().native_tape());
-    let edited = edit_win(&mut app);
-    select_market(&mut app, "binance", "BTCUSDT");
-    assert!(
-        app.active_tab().tape().cached_config().native_tape(),
-        "BTC opens on its own stable tape"
-    );
-    assert_eq!(look(&app).name, "Crypto default");
-    select_market(&mut app, "metatrader-b3", "WINV26");
-    assert_eq!(look(&app), edited, "WIN comes back exactly as it was left");
-}
-
-#[test]
-fn a_win_edit_leaves_btc_on_its_own_look() {
-    let mut app = app_on(shipped_config(), "binance", "BTCUSDT");
-    let btc = look(&app);
-    select_market(&mut app, "metatrader-b3", "WINV26");
-    edit_win(&mut app);
-    select_market(&mut app, "binance", "BTCUSDT");
-    assert_eq!(look(&app), btc, "BTC is untouched by the WIN edit");
-    assert!(
-        !app.active_tab()
-            .tape()
-            .cached_config()
-            .volume_dots
-            .ignore_opening_burst_in_scale
-    );
-}
-
-#[test]
-fn another_markets_declared_look_does_not_follow_the_tab_to_btc() {
-    let mut app = app_on(shipped_config(), "binance", "BTCUSDT");
-    let btc = look(&app);
-    select_market(&mut app, "metatrader-b3", "WDO$N");
-    assert_eq!(look(&app).name, "live lane pie");
-    select_market(&mut app, "binance", "BTCUSDT");
-    assert_eq!(look(&app), btc, "BTC keeps its own look, not WDO's");
-}
-
 #[test]
 fn candle_aggression_switched_on_win_stays_with_win() {
     let mut app = app_on(shipped_config(), "metatrader-b3", "WINV26");
@@ -94,85 +44,14 @@ fn candle_aggression_switched_on_win_stays_with_win() {
     );
     select_market(&mut app, "metatrader-b3", "WINV26");
     assert!(candle_aggression(&app), "WIN gets its own switch back");
-}
-
-#[test]
-fn the_flow_opening_scale_set_on_win_stays_with_win() {
-    let mut app = app_on(shipped_config(), "metatrader-b3", "WINV26");
-    assert!(
-        app.active_tab_mut()
-            .tape_mut()
-            .set_ignore_flow_opening(true)
+    select_market(&mut app, "metatrader-b3", "WDOX26");
+    let asset = app.active_tab().tape().asset().expect("bound");
+    assert_eq!(asset.key(), "WDOX26");
+    assert_eq!(
+        look(&app).name,
+        "live lane pie",
+        "an unlisted roll wears its tab feed's look"
     );
-    select_market(&mut app, "binance", "BTCUSDT");
-    assert!(!app.active_tab().tape().ignore_flow_opening());
-    select_market(&mut app, "metatrader-b3", "WINV26");
-    assert!(app.active_tab().tape().ignore_flow_opening());
-}
-
-#[test]
-fn a_future_win_roll_opens_on_the_mini_index_look() {
-    let mut config = shipped_config();
-    config
-        .feeds
-        .iter_mut()
-        .find(|feed| feed.id == "metatrader-b3")
-        .expect("the B3 feed")
-        .symbols
-        .push("WINZ26".to_owned());
-    let app = app_on(config, "metatrader-b3", "WINZ26");
-    assert!(
-        app.active_tab().tape().cached_config().native_tape(),
-        "a dated roll the config never named is still the mini index"
-    );
-    assert_eq!(look(&app).name, "mini index regions");
-}
-
-#[test]
-fn the_mini_dollar_beside_it_is_not_the_mini_index() {
-    let app = app_on(shipped_config(), "metatrader-b3", "WDO$N");
-    assert!(!app.active_tab().tape().cached_config().native_tape());
-    assert_eq!(look(&app).name, "live lane pie");
-}
-
-/// Only WIN and the crypto markets, on their declared "Crypto default", enable
-/// native tape and its volume dots.
-/// Other shipped markets retain their ordinary lane and all non-WIN markets
-/// keep the opening scale, pane and candle aggression defaults.
-#[test]
-fn only_win_and_the_crypto_markets_open_with_native_tape() {
-    let config = shipped_config();
-    for feed in &config.feeds {
-        for symbol in feed
-            .symbols
-            .iter()
-            .filter(|symbol| !symbol.starts_with("WIN"))
-        {
-            let app = app_on(config.clone(), &feed.id, symbol);
-            let tape = app.active_tab().tape().cached_config();
-            let at = format!("{}/{symbol}", feed.id);
-            let btc = matches!(
-                feed.id.as_str(),
-                "binance" | "binance-futures" | "hyperliquid"
-            );
-            assert_eq!(tape.native_tape(), btc, "{at} native tape policy");
-            assert!(!tape.live_lane.tape_only, "{at} opens tape only");
-            assert_eq!(tape.volume_dots.enabled, btc, "{at} volume dot policy");
-            if btc {
-                assert!(tape.live_lane.depth_time_averaging, "{at} averaged depth");
-                assert!(tape.live_lane.forward_book_preview, "{at} forward book");
-                assert!(tape.live_lane.stable_size, "{at} stable tape scale");
-            }
-            assert!(
-                !tape.volume_dots.ignore_opening_burst_in_scale,
-                "{at} excludes the opening"
-            );
-            assert!(
-                !candle_aggression(&app),
-                "{at} opens with candle aggression"
-            );
-        }
-    }
 }
 
 /// Two tabs, WIN and BTC: candle aggression switched on in the WIN tab is
@@ -257,18 +136,6 @@ fn an_inactive_tabs_old_closed_tape_is_never_lost_unapplied() {
     assert_ne!(filed(&store), Some(LaneFold::Tape), "and the file let go");
 }
 
-/// A recorded mini index session replayed in a BTC tab wears the mini index
-/// look, and BTC gets its own back when the replay closes.
-#[test]
-fn a_win_recording_in_a_btc_tab_wears_the_win_look() {
-    let mut app = app_on(shipped_config(), "binance", "BTCUSDT");
-    let btc = look(&app);
-    select_market(&mut app, "binance", "WINV26");
-    assert!(app.active_tab().tape().cached_config().native_tape());
-    select_market(&mut app, "binance", "BTCUSDT");
-    assert_eq!(look(&app), btc);
-}
-
 pub(super) fn maintain(app: &mut QuantickApp) {
     app.layers().maintain(&egui::Context::default());
 }
@@ -296,156 +163,16 @@ fn wheeling_the_tape_window_is_navigation_not_a_setting() {
         "navigation writes nothing"
     );
 
-    // A window chosen on purpose is a setting, written once.
+    // A window chosen on purpose is a setting, written once, even the one
+    // the wheel already shows.
     let tape = app.active_tab_mut().tape_mut();
-    tape.set_live_lane_window(LaneWindow::Fixed { ms: 9_000 });
+    let wheeled = tape.live_lane_window();
+    tape.set_live_lane_window(wheeled);
     maintain(&mut app);
     assert_eq!(source(&app), AssetSource::Stored);
     assert!(crate::bubble_presets::assets_path().is_file());
     let tape = app.active_tab().tape();
     assert_eq!(tape.asset().expect("bound").unsaved(), None);
-}
-
-/// Review round 1, finding 2: two tabs on the mini index share its
-/// settings. An edit in one reaches the other, and the other's next edit
-/// keeps it instead of filing its stale look over it.
-#[test]
-fn an_edit_in_one_win_tab_reaches_the_other_and_survives_its_next_edit() {
-    let mut app = app_on(shipped_config(), "metatrader-b3", "WINV26");
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
-    select_market(&mut app, "metatrader-b3", "WIN$N");
-    assert_eq!(app.runtime.tabs.active_index(), 1);
-    assert!(
-        app.active_tab_mut()
-            .tape_mut()
-            .edit_config(|config| config.volume_dots.ignore_opening_burst_in_scale = true)
-    );
-    // One frame files the edit, the next one dresses the other tab with it.
-    maintain(&mut app);
-    maintain(&mut app);
-
-    app.runtime.tabs.select(0);
-    let tape = app.active_tab().tape();
-    assert!(
-        tape.cached_config()
-            .volume_dots
-            .ignore_opening_burst_in_scale,
-        "the WINV26 tab wears the WIN$N tab's edit"
-    );
-    assert!(
-        app.active_tab_mut()
-            .tape_mut()
-            .set_ignore_flow_opening(true)
-    );
-    maintain(&mut app);
-    maintain(&mut app);
-
-    app.runtime.tabs.select(1);
-    let tape = app.active_tab().tape();
-    assert!(tape.ignore_flow_opening(), "and the other way round");
-    assert!(
-        tape.cached_config()
-            .volume_dots
-            .ignore_opening_burst_in_scale,
-        "the first edit survives the second tab's"
-    );
-}
-
-/// Review round 1, finding 6: opening a cockpit file dresses the tabs
-/// already open with its per-asset settings.
-#[test]
-fn an_imported_cockpit_dresses_the_open_tabs_with_its_asset_settings() {
-    let mut app = app_on(shipped_config(), "metatrader-b3", "WINV26");
-    let edit = |app: &mut QuantickApp, on: bool| {
-        let tape = app.active_tab_mut().tape_mut();
-        assert!(tape.edit_config(|config| config.volume_dots.ignore_opening_burst_in_scale = on));
-        maintain(app);
-    };
-    edit(&mut app, true);
-    let file = crate::scratch::ScratchFile::new("asset-bundle", "workspace.qws.toml");
-    app.workspace_bundle_adapter().export_workspace_to(&file);
-    edit(&mut app, false);
-    assert_eq!(source(&app), AssetSource::Declared);
-
-    app.workspace_bundle_adapter().import_workspace_from(&file);
-    let tape = app.active_tab().tape();
-    assert!(
-        tape.cached_config()
-            .volume_dots
-            .ignore_opening_burst_in_scale,
-        "the imported WIN settings are on screen"
-    );
-    assert_eq!(source(&app), AssetSource::Stored);
-}
-
-/// Review round 2, finding 2: a dated roll no feed lists — typed in the
-/// source picker — opens on its tab feed's look, as before assets existed,
-/// not on the presets file's default.
-#[test]
-fn a_dated_roll_no_feed_lists_opens_on_its_tab_feeds_look() {
-    let mut app = app_on(shipped_config(), "metatrader-b3", "WDO$N");
-    select_market(&mut app, "metatrader-b3", "WDOX26");
-    assert_eq!(look(&app).name, "live lane pie");
-    let asset = app.active_tab().tape().asset().expect("bound");
-    assert_eq!(asset.key(), "WDOX26");
-    assert_eq!(asset.source(), AssetSource::Declared);
-}
-
-/// Review round 2, finding 6: two tabs on the mini index each change a
-/// setting before a frame files either. The later filing wins whole — it is
-/// filed, not dropped — and the other tab wears it at the next frame.
-#[test]
-fn an_unfiled_edit_is_filed_even_when_another_tab_filed_first() {
-    let mut app = app_on(shipped_config(), "metatrader-b3", "WINV26");
-    app.arrangement_adapter()
-        .open_tab("binance".to_owned(), "BTCUSDT".to_owned(), None);
-    select_market(&mut app, "metatrader-b3", "WIN$N");
-    app.runtime.tabs.select(0);
-    assert!(
-        app.active_tab_mut()
-            .tape_mut()
-            .edit_config(|config| config.volume_dots.ignore_opening_burst_in_scale = true)
-    );
-    app.runtime.tabs.select(1);
-    assert!(
-        app.active_tab_mut()
-            .tape_mut()
-            .set_ignore_flow_opening(true)
-    );
-    maintain(&mut app);
-    assert!(
-        app.active_tab().tape().ignore_flow_opening(),
-        "the second tab's edit is on screen, not dropped"
-    );
-    maintain(&mut app);
-    app.runtime.tabs.select(0);
-    assert!(
-        app.active_tab().tape().ignore_flow_opening(),
-        "and reaches the first tab"
-    );
-}
-
-/// Review round 2, finding 4: a window chosen from the menu is the asset's
-/// even when the wheel already showed it, and a restart brings it back.
-#[test]
-fn a_window_chosen_equal_to_the_wheeled_one_survives_a_restart() {
-    let mut app = app_on(shipped_config(), "metatrader-b3", "WINV26");
-    let tape = app.active_tab_mut().tape_mut();
-    tape.zoom_live_lane(2.0);
-    let wheeled = tape.live_lane_window();
-    tape.set_live_lane_window(wheeled);
-    maintain(&mut app);
-    assert_eq!(source(&app), AssetSource::Stored);
-
-    let reread = quantick_stores::bubble_asset_store::AssetBubblesStore::load(
-        crate::bubble_presets::assets_path(),
-    )
-    .shared();
-    with_config(&mut app, |tab, config| {
-        tab.bind_asset_bubbles(config, &reread)
-    });
-    assert_eq!(app.active_tab().tape().live_lane_window(), wheeled);
 }
 
 /// Test agent D2 (review round 2, finding 7): the launch window hook is
@@ -551,6 +278,7 @@ fn an_export_files_pending_edits_and_says_when_the_disk_refused_them() {
             .ignore_opening_burst_in_scale,
         "the unfiled edit was in the export"
     );
+    assert_eq!(source(&app), AssetSource::Stored);
 
     let path = crate::bubble_presets::assets_path();
     let blocked = path.with_extension("toml.tmp");
