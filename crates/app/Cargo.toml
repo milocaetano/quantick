@@ -77,9 +77,6 @@ dirs = { workspace = true }
 crossbeam-channel = { workspace = true }
 # Operating-system entropy for per-process IDs, nonces, and ephemeral bearer tokens.
 getrandom = { workspace = true }
-# Native folder picker for Market Replay. Runs off the UI thread, so the OS
-# dialog never blocks a frame.
-rfd = { workspace = true }
 serde = { workspace = true }
 # The replay exporter reports progress as NDJSON, the same shape the MT5
 # bridge already speaks — read with the same parser rather than a second,

@@ -69,7 +69,7 @@ pub struct PaperAccount {
     /// The in-flight history-folder import, if any; resolved by
     /// [`Self::settle`]'s poll. Imports copy — the picked folder keeps its
     /// files.
-    import_rx: Option<std::sync::mpsc::Receiver<Option<PathBuf>>>,
+    import_rx: Option<quantick_platform::dialog::PendingDialog>,
 }
 
 impl Deref for PaperAccount {

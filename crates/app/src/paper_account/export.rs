@@ -7,6 +7,7 @@
 //! journal home it copies into.
 
 use quantick_paper::account::{export_csv, utc_compact};
+use quantick_platform::dialog::{self, DialogKind, DialogPoll, DialogRequest};
 
 use super::{PaperAccount, elide_path};
 use crate::paper_report::HistoryRow;
@@ -25,33 +26,30 @@ impl PaperAccount {
             self.set_toast("SIM: an import is already running.".to_owned());
             return;
         }
-        let (sender, receiver) = std::sync::mpsc::channel();
-        let start = self.trades_dir().to_path_buf();
-        std::thread::Builder::new()
-            .name("quantick-trades-import-picker".into())
-            .spawn(move || {
-                let mut dialog =
-                    rfd::FileDialog::new().set_title("Import trades from a folder (copies)");
-                if start.is_dir() {
-                    dialog = dialog.set_directory(&start);
-                }
-                let _ = sender.send(dialog.pick_folder());
-            })
-            .expect("spawn trades-import picker thread");
-        self.import_rx = Some(receiver);
+        self.import_rx = Some(dialog::open(DialogRequest {
+            thread: "quantick-trades-import-picker",
+            title: "Import trades from a folder (copies)",
+            kind: DialogKind::PickFolder,
+            filter: None,
+            start_dir: Some(self.trades_dir().to_path_buf()),
+            file_name: None,
+        }));
     }
 
     /// Land the picked folder: copy its history into the journal home and
     /// re-read, so the report answers with the merged truth.
     pub(crate) fn poll_import(&mut self) {
-        let Some(receiver) = &self.import_rx else {
+        let Some(dialog) = &self.import_rx else {
             return;
         };
-        let Ok(choice) = receiver.try_recv() else {
+        let poll = dialog.poll();
+        if poll == DialogPoll::Pending {
             return;
-        };
+        }
         self.import_rx = None;
-        let Some(source) = choice else { return };
+        let DialogPoll::Chosen(source) = poll else {
+            return;
+        };
         let summary = crate::paper_home::consolidate_into(self.trades_dir(), &[source]);
         self.set_toast(crate::paper_home::import_toast(&summary));
         let (report, env) = self.report_parts();
