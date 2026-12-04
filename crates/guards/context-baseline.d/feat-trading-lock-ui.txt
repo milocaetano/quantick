@@ -1,0 +1,4 @@
+# The QUANTICK_DISCIPLINE harness hook: one generated hook-registry row, so a
+# capture can open the day card and the Discipline window without a click.
+.claude/skills/ui-harness/ +138
+!budget +138

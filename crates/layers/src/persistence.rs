@@ -58,6 +58,8 @@ pub struct LayerActions {
     pub grid_pane: Option<u64>,
     pub footprint_changed: bool,
     pub open_footprint_settings: bool,
+    /// The price axis's day-lock section asked for the Discipline window.
+    pub open_discipline: bool,
     /// A pane header's glyph asked for the panel section that configures its layer.
     pub open_layer_tab: Option<crate::ChartLayer>,
     /// The flow pane's gear took a left click.

@@ -82,6 +82,27 @@ pub const ROWS: &[UiBehaviour] = &[
         mapping: capability!("session.journal.set"),
     },
     UiBehaviour {
+        id: "trade.lock.day.read",
+        title: "See the day against the trading lock: loss used, size allowed, pause, why locked",
+        reach: "the toolbar's day signal and the day card it opens, the entry buttons' padlock",
+        keys: &[(
+            Source::Authored,
+            "the toolbar day signal and its card, painted from the read",
+        )],
+        mapping: capability!("trade.lock.read"),
+    },
+    UiBehaviour {
+        id: "trade.lock.rules.edit",
+        title: "Choose the trading lock's rules, from the next session",
+        reach: "window menu, Panels; the day card's button; the price axis menu's day-lock \
+                section; the Discipline window's Save",
+        keys: &[
+            (Source::ToolbarAction, "OpenDiscipline"),
+            (Source::MenuEntry, "Discipline rules…"),
+        ],
+        mapping: capability!("trade.lock.set"),
+    },
+    UiBehaviour {
         id: "trade.market.buy",
         title: "Buy at market, simulated",
         reach: "toolbar trade group, Trading panel, Shift+B",
