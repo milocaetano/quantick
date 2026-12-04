@@ -303,7 +303,6 @@ impl LayoutAdapter<'_> {
     // Which pane shows which layout
     // ------------------------------------------------------------------
 
-
     /// Every seeded pane on its workspace's copy of its strip layout; see
     /// [`quantick_workspace::session::LayoutSession::own_copies`].
     pub(in crate::app) fn own_indicator_copies(&mut self) {
@@ -535,7 +534,6 @@ impl LayoutAdapter<'_> {
             .by_id(tab)
             .and_then(|candidate| candidate.pane_at(side.index()))
     }
-
 
     /// Panes that appeared since last frame — a tab opened, a split built —
     /// take a layout: the one a restored workspace named for them, else the
