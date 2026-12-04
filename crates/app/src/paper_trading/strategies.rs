@@ -9,7 +9,9 @@
 use eframe::egui;
 use quantick_paper::PaperAccount as Core;
 use quantick_paper::desk::StrategyEditor;
-use quantick_paper::order_strategies::{NEW_RUNG_TICKS, OrderStrategy};
+use quantick_paper::order_strategies::{
+    MAX_ROWS, MAX_RUNG_TICKS, NEW_RUNG_TICKS, OrderStrategy, StrategyEdit,
+};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -162,7 +164,7 @@ pub(super) fn draw_strategy_editor(
     changed
 }
 
-/// The open strategy's name and rungs.
+/// The open strategy's name and rungs; every change is a [`StrategyEdit`].
 fn draw_strategy_rows(ui: &mut egui::Ui, account: &mut Core, editing: Option<usize>) -> bool {
     let palette = theme::get(ui.ctx());
     let Some(index) = editing else {
@@ -174,18 +176,18 @@ fn draw_strategy_rows(ui: &mut egui::Ui, account: &mut Core, editing: Option<usi
     let Some(strategy) = account.order_strategy_mut(index) else {
         return false;
     };
-    let mut changed = false;
+    let mut edits = Vec::new();
     ui.horizontal_wrapped(|ui| {
         ui.label(egui::RichText::new("Name").color(palette.text_muted()));
+        let mut name = strategy.name.clone();
         if ui
-            .add(egui::TextEdit::singleline(&mut strategy.name).desired_width(200.0))
+            .add(egui::TextEdit::singleline(&mut name).desired_width(200.0))
             .changed()
         {
-            changed = true;
+            edits.push(StrategyEdit::Rename(name));
         }
     });
     ui.add_space(4.0);
-    let mut remove: Option<usize> = None;
     egui::Grid::new("strategy_rungs")
         .spacing([12.0, 6.0])
         .show(ui, |ui| {
@@ -193,49 +195,43 @@ fn draw_strategy_rows(ui: &mut egui::Ui, account: &mut Core, editing: Option<usi
                 ui.label(label);
             }
             ui.end_row();
-            for (row_index, row) in strategy.rows.iter_mut().enumerate() {
-                let mut share = row.share_percent.to_f64().unwrap_or_default();
-                if ui
-                    .add(
-                        egui::DragValue::new(&mut share)
-                            .speed(1.0)
-                            .range(0.0..=100.0)
-                            .suffix("%"),
-                    )
-                    .changed()
-                {
-                    row.share_percent = Decimal::from_f64_retain(share)
-                        .unwrap_or_default()
-                        .round_dp(2);
-                    changed = true;
+            for (row, rung) in strategy.rows.iter().enumerate() {
+                let mut share = rung.share_percent.to_f64().unwrap_or_default();
+                let drag = egui::DragValue::new(&mut share)
+                    .speed(1.0)
+                    .range(0.0..=100.0);
+                if ui.add(drag.suffix("%")).changed() {
+                    let percent = Decimal::from_f64_retain(share).unwrap_or_default();
+                    edits.push(StrategyEdit::SetShare { row, percent });
                 }
-                changed |= ticks_field(ui, &mut row.gain_ticks, "how far the target sits");
-                changed |= ticks_field(ui, &mut row.loss_ticks, "how far the stop sits");
+                let (mut gain, mut loss) = (rung.gain_ticks, rung.loss_ticks);
+                if ticks_field(ui, &mut gain, "how far the target sits")
+                    | ticks_field(ui, &mut loss, "how far the stop sits")
+                {
+                    edits.push(StrategyEdit::SetTicks { row, gain, loss });
+                }
                 if ui
                     .small_button("−")
                     .on_hover_text("remove this row")
                     .clicked()
                 {
-                    remove = Some(row_index);
+                    edits.push(StrategyEdit::RemoveRow(row));
                 }
-
                 ui.end_row();
             }
         });
-    if let Some(row_index) = remove {
-        strategy.rows.remove(row_index);
-        changed = true;
-    }
-    if strategy.rows.len() < crate::order_strategies::MAX_ROWS
+    if strategy.rows.len() < MAX_ROWS
         && ui
             .small_button("+ Row")
             .on_hover_text("split the exit one more time")
             .clicked()
     {
-        // The new row's share is decided beside the ladder it joins.
-        strategy.push_row();
-        changed = true;
+        edits.push(StrategyEdit::AddRow);
     }
+    // A refused edit is one the widgets' own ranges already prevent.
+    let changed = edits.into_iter().fold(false, |changed, edit| {
+        strategy.apply(edit).is_ok() | changed
+    });
     // The verdict, in one line, beside the fields that caused it.
     match strategy.validate() {
         Ok(()) => {
@@ -254,27 +250,19 @@ fn draw_strategy_rows(ui: &mut egui::Ui, account: &mut Core, editing: Option<usi
 fn ticks_field(ui: &mut egui::Ui, ticks: &mut Option<u32>, hover: &str) -> bool {
     ui.horizontal(|ui| {
         let mut on = ticks.is_some();
-        let mut changed = false;
-        if ui.checkbox(&mut on, "").on_hover_text(hover).changed() {
-            *ticks = if on { Some(NEW_RUNG_TICKS) } else { None };
-            changed = true;
+        let toggled = ui.checkbox(&mut on, "").on_hover_text(hover).changed();
+        if toggled {
+            *ticks = on.then_some(NEW_RUNG_TICKS);
         }
         let mut value = ticks.unwrap_or(0);
-        let enabled = ticks.is_some();
-        if ui
-            .add_enabled(
-                enabled,
-                egui::DragValue::new(&mut value)
-                    .speed(1.0)
-                    .range(1..=100_000),
-            )
-            .changed()
-            && enabled
-        {
+        let drag = egui::DragValue::new(&mut value)
+            .speed(1.0)
+            .range(1..=MAX_RUNG_TICKS);
+        let typed = ui.add_enabled(ticks.is_some(), drag).changed() && ticks.is_some();
+        if typed {
             *ticks = Some(value);
-            changed = true;
         }
-        changed
+        toggled || typed
     })
     .inner
 }

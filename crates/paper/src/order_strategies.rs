@@ -241,176 +241,92 @@ impl OrderStrategy {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The farthest a rung may sit from its entry, in ticks.
+pub const MAX_RUNG_TICKS: u32 = 100_000;
 
-    fn dec(value: i64) -> Decimal {
-        Decimal::from(value)
-    }
+/// One change to a strategy's name or rows: the editor sends these, and
+/// [`OrderStrategy::apply`] decides each, so any other caller edits a ladder
+/// through the same refusals.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StrategyEdit {
+    Rename(String),
+    /// A row's share of the quantity, in percent; kept to two decimals.
+    SetShare {
+        row: usize,
+        percent: Decimal,
+    },
+    /// A row's target and stop distances; `None` removes that leg.
+    SetTicks {
+        row: usize,
+        gain: Option<u32>,
+        loss: Option<u32>,
+    },
+    /// Split the exit once more, as [`OrderStrategy::push_row`] does.
+    AddRow,
+    RemoveRow(usize),
+}
 
-    /// The strategy from the trader's own editor: half at eighty ticks with
-    /// forty of risk, half at twenty with twenty-five.
-    fn two_row() -> OrderStrategy {
-        OrderStrategy {
-            name: "Str ClaudeVEr".to_owned(),
-            rows: vec![
-                StrategyRow {
-                    share_percent: dec(50),
-                    gain_ticks: Some(80),
-                    loss_ticks: Some(40),
-                },
-                StrategyRow {
-                    share_percent: dec(50),
-                    gain_ticks: Some(20),
-                    loss_ticks: Some(25),
-                },
-            ],
+/// Why a [`StrategyEdit`] was refused; the strategy is left unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StrategyEditError {
+    /// The edit names a row the strategy does not have.
+    NoSuchRow,
+    /// The strategy already holds [`MAX_ROWS`] rows.
+    RowLimit,
+    /// A share outside 0–100%.
+    ShareOutOfRange,
+    /// A distance outside 1–[`MAX_RUNG_TICKS`] ticks.
+    TicksOutOfRange,
+}
+
+impl OrderStrategy {
+    /// Apply one edit. An edit may leave the strategy invalid, as a half-typed
+    /// ladder is: [`OrderStrategy::validate`] says so; this refuses only what
+    /// no ladder could hold.
+    ///
+    /// # Errors
+    ///
+    /// [`StrategyEditError`] naming the refused value; nothing changes.
+    pub fn apply(&mut self, edit: StrategyEdit) -> Result<(), StrategyEditError> {
+        match edit {
+            StrategyEdit::Rename(name) => self.name = name,
+            StrategyEdit::SetShare { row, percent } => {
+                if !(Decimal::ZERO..=Decimal::ONE_HUNDRED).contains(&percent) {
+                    return Err(StrategyEditError::ShareOutOfRange);
+                }
+                self.row_mut(row)?.share_percent = percent.round_dp(2);
+            }
+            StrategyEdit::SetTicks { row, gain, loss } => {
+                let valid =
+                    |ticks: Option<u32>| ticks.is_none_or(|t| (1..=MAX_RUNG_TICKS).contains(&t));
+                if !valid(gain) || !valid(loss) {
+                    return Err(StrategyEditError::TicksOutOfRange);
+                }
+                let row = self.row_mut(row)?;
+                row.gain_ticks = gain;
+                row.loss_ticks = loss;
+            }
+            StrategyEdit::AddRow => {
+                if self.rows.len() >= MAX_ROWS {
+                    return Err(StrategyEditError::RowLimit);
+                }
+                self.push_row();
+            }
+            StrategyEdit::RemoveRow(row) => {
+                if row >= self.rows.len() {
+                    return Err(StrategyEditError::NoSuchRow);
+                }
+                self.rows.remove(row);
+            }
         }
+        Ok(())
     }
 
-    #[test]
-    fn a_long_puts_targets_above_and_stops_below() {
-        let bracket = two_row()
-            .resolve(Side::Buy, dec(1000), dec(2), Decimal::ONE)
-            .expect("valid");
-        let parts: Vec<_> = bracket.parts().copied().collect();
-        assert_eq!(parts.len(), 2);
-        assert_eq!(parts[0].quantity, Some(Decimal::ONE));
-        assert_eq!(parts[0].take_profit, Some(dec(1080)), "eighty ticks up");
-        assert_eq!(parts[0].stop_loss, Some(dec(960)), "forty ticks down");
-        assert_eq!(parts[1].take_profit, Some(dec(1020)));
-        assert_eq!(parts[1].stop_loss, Some(dec(975)));
-    }
-
-    #[test]
-    fn a_short_mirrors_every_level() {
-        let bracket = two_row()
-            .resolve(Side::Sell, dec(1000), dec(2), Decimal::ONE)
-            .expect("valid");
-        let parts: Vec<_> = bracket.parts().copied().collect();
-        assert_eq!(parts[0].take_profit, Some(dec(920)), "eighty ticks down");
-        assert_eq!(parts[0].stop_loss, Some(dec(1040)), "forty ticks up");
-        assert_eq!(parts[1].take_profit, Some(dec(980)));
-        assert_eq!(parts[1].stop_loss, Some(dec(1025)));
-    }
-
-    #[test]
-    fn the_tick_is_the_instruments_own_and_not_a_whole_point() {
-        // A two-decimal instrument: one tick is 0.01, so forty ticks is 0.40.
-        let bracket = two_row()
-            .resolve(
-                Side::Buy,
-                Decimal::new(10_000, 2),
-                dec(2),
-                Decimal::new(1, 2),
-            )
-            .expect("valid");
-        let parts: Vec<_> = bracket.parts().copied().collect();
-        assert_eq!(parts[0].stop_loss, Some(Decimal::new(9_960, 2)));
-        assert_eq!(parts[0].take_profit, Some(Decimal::new(10_080, 2)));
-    }
-
-    #[test]
-    fn the_last_row_takes_the_rounding_so_nothing_is_left_naked() {
-        let thirds = OrderStrategy {
-            name: "thirds".to_owned(),
-            rows: vec![
-                StrategyRow {
-                    share_percent: Decimal::new(3333, 2),
-                    gain_ticks: Some(10),
-                    loss_ticks: Some(10),
-                },
-                StrategyRow {
-                    share_percent: Decimal::new(3333, 2),
-                    gain_ticks: Some(20),
-                    loss_ticks: Some(10),
-                },
-                StrategyRow {
-                    share_percent: Decimal::new(3334, 2),
-                    gain_ticks: Some(30),
-                    loss_ticks: Some(10),
-                },
-            ],
-        };
-        let bracket = thirds
-            .resolve(Side::Buy, dec(1000), dec(3), Decimal::ONE)
-            .expect("valid");
-        let covered: Decimal = bracket
-            .parts()
-            .filter_map(|part| part.quantity)
-            .sum::<Decimal>();
-        assert_eq!(covered, dec(3), "every contract is covered: {bracket:?}");
-    }
-
-    #[test]
-    fn a_runner_row_may_carry_a_stop_and_no_target() {
-        let runner = OrderStrategy {
-            name: "runner".to_owned(),
-            rows: vec![
-                StrategyRow {
-                    share_percent: dec(50),
-                    gain_ticks: Some(20),
-                    loss_ticks: Some(20),
-                },
-                StrategyRow {
-                    share_percent: dec(50),
-                    gain_ticks: None,
-                    loss_ticks: Some(20),
-                },
-            ],
-        };
-        let bracket = runner
-            .resolve(Side::Buy, dec(1000), dec(2), Decimal::ONE)
-            .expect("valid");
-        let parts: Vec<_> = bracket.parts().copied().collect();
-        assert_eq!(parts[1].take_profit, None, "the runner has no target");
-        assert_eq!(parts[1].stop_loss, Some(dec(980)), "but it is protected");
-    }
-
-    #[test]
-    fn the_shares_must_add_up_and_say_so_when_they_do_not() {
-        let mut strategy = two_row();
-        strategy.rows[1].share_percent = dec(40);
-        assert_eq!(
-            strategy.validate(),
-            Err(StrategyError::SharesDoNotSumToWhole)
-        );
-        assert_eq!(
-            strategy.resolve(Side::Buy, dec(1000), dec(2), Decimal::ONE),
-            Err(StrategyError::SharesDoNotSumToWhole),
-            "and resolving refuses for the same reason"
-        );
-    }
-
-    #[test]
-    fn a_row_that_protects_nothing_is_refused() {
-        let mut strategy = two_row();
-        strategy.rows[1].gain_ticks = None;
-        strategy.rows[1].loss_ticks = None;
-        assert_eq!(strategy.validate(), Err(StrategyError::RowProtectsNothing));
-    }
-
-    #[test]
-    fn a_fifth_row_is_refused_before_it_reaches_the_simulator() {
-        let row = StrategyRow {
-            share_percent: dec(20),
-            gain_ticks: Some(10),
-            loss_ticks: Some(10),
-        };
-        let strategy = OrderStrategy {
-            name: "five".to_owned(),
-            rows: vec![row.clone(), row.clone(), row.clone(), row.clone(), row],
-        };
-        assert_eq!(strategy.validate(), Err(StrategyError::TooManyRows));
-    }
-
-    #[test]
-    fn an_empty_strategy_is_refused() {
-        let strategy = OrderStrategy {
-            name: "nothing".to_owned(),
-            rows: Vec::new(),
-        };
-        assert_eq!(strategy.validate(), Err(StrategyError::Empty));
+    fn row_mut(&mut self, row: usize) -> Result<&mut StrategyRow, StrategyEditError> {
+        self.rows.get_mut(row).ok_or(StrategyEditError::NoSuchRow)
     }
 }
+
+#[cfg(test)]
+#[path = "order_strategies_tests.rs"]
+mod order_strategies_tests;
