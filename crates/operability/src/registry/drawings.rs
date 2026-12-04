@@ -3,7 +3,7 @@
 //! Read [`super`] first: it says why the rows are written, how they are
 //! joined, and what the drift guard does with them.
 
-use super::{ExclusionClass, Mapping, PENDING_SURFACE, Source, UiBehaviour};
+use super::{ExclusionClass, Mapping, Source, UiBehaviour};
 
 /// A drawing tool the rail arms, for which no capability places the object.
 ///
@@ -32,14 +32,14 @@ pub const TOOL_RAIL: &[UiBehaviour] = &[
             (Source::MenuEntry, "Top"),
             (Source::MenuEntry, "Bottom"),
         ],
-        mapping: PENDING_SURFACE,
+        mapping: capability!("toolrail.dock.set"),
     },
     UiBehaviour {
         id: "toolrail.visible.toggle",
         title: "Show or hide the drawing rail",
         reach: "window menu",
         keys: &[(Source::MenuEntry, "Hidden")],
-        mapping: PENDING_SURFACE,
+        mapping: capability!("toolrail.visible.toggle"),
     },
     UiBehaviour {
         id: "toolrail.magnet.toggle",
