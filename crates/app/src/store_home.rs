@@ -1,30 +1,13 @@
 //! Platform and captured environment inputs for the headless cockpit home.
 pub(crate) use quantick_stores::home::*;
-use quantick_ui_model::store_home::{StoreHome, StorePaths, cockpit_stores};
+use quantick_ui_model::store_home::{StoreHome, cockpit_stores, store_path};
 #[cfg(test)]
 pub(crate) use quantick_workspace::write_refusal::refuse_writes_on_this_thread;
 pub(crate) use quantick_workspace::write_refusal::{WritesRefused, refuse_writes, writes_refused};
 use std::path::PathBuf;
 
 static HOME: StoreHome = StoreHome::new();
-pub(crate) const COCKPIT_STORES: &[CockpitStore] = &cockpit_stores(StorePaths {
-    alerts: crate::app::alerts_runtime::path,
-    appearance: crate::theme::store::path,
-    ui_state: crate::ui_state::default_path,
-    indicators: crate::indicators::state_file::default_path,
-    layouts: crate::layouts::default_path,
-    workspaces: crate::layouts::workspaces_path,
-    market_settings: crate::layouts::market_settings_path,
-    indicator_presets: crate::indicators::preset_file::default_path,
-    bubble_assets: crate::bubble_presets::assets_path,
-    chart_layers: crate::chart_layers::default_path,
-    drawing_presets: crate::drawings::presets::default_path,
-    footprint_settings: crate::footprint_config::settings_path,
-    footprint_presets: crate::footprint_presets::default_path,
-    candle_presets: crate::candle_presets::default_path,
-    paper_state: crate::paper_state::default_path,
-    symbols: crate::symbols_file::default_path,
-});
+pub(crate) const COCKPIT_STORES: &[CockpitStore] = &cockpit_stores(path);
 
 fn captured(name: &str) -> Option<std::ffi::OsString> {
     #[cfg(any(feature = "scenario-harness", test))]
@@ -44,6 +27,27 @@ pub(crate) fn home() -> Option<PathBuf> {
 pub(crate) fn resolve(file: &str) -> PathBuf {
     HOME.resolve(file, crate::paper_home::shelf_dir, captured)
 }
+/// Where a cockpit store's `file` lives this run. Under test a scratch file
+/// per thread and home epoch, never the captured environment or the home:
+/// app tests mint scratch through app's own scratch module. The operator's
+/// theme still wins for the appearance file, under test too.
+pub(crate) fn path(file: &str) -> PathBuf {
+    let theme = (file == quantick_stores::appearance::THEME_FILE)
+        .then(|| crate::launch::operator_paths().theme.clone())
+        .flatten()
+        .map(PathBuf::from);
+    if cfg!(test) {
+        return store_path(file, &scratch, &|_| None, theme);
+    }
+    store_path(file, &resolve, &captured, theme)
+}
+/// The paper sidecar takes a fresh scratch file per call; see its module.
+fn scratch(file: &str) -> PathBuf {
+    if file == quantick_paper::state::STATE_FILE {
+        return crate::paper_state::scratch_path();
+    }
+    test_path(file)
+}
 pub(crate) fn consolidate_once() -> Option<RescueSummary> {
     HOME.consolidate_once(
         cfg!(test),
@@ -56,6 +60,9 @@ pub(crate) fn consolidate_once() -> Option<RescueSummary> {
 pub(crate) fn rescue_notice() -> Option<String> {
     HOME.rescue_notice()
 }
+
+#[cfg(test)]
+mod tests;
 
 #[cfg(any(feature = "scenario-harness", test))]
 crate::hooks::declare_hooks![

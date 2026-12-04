@@ -33,7 +33,7 @@ pub(crate) struct WorkspaceCalls<'a> {
     pub(super) chrome: &'a mut super::chrome::ChromeState,
     pub(super) pane_ids: &'a mut crate::canvas_layout::PaneIdAllocator,
     pub(super) config: &'a mut crate::config::AppConfig,
-    pub(super) added_symbols: &'a mut crate::symbols_file::AddedSymbols,
+    pub(super) added_symbols: &'a mut quantick_stores::symbols_file::AddedSymbols,
     pub(super) control: &'a mut super::control_host::ControlState,
     pub(super) surfaces: &'a mut crate::surfaces::Surfaces,
     pub(super) health: &'a mut super::health::HealthCounters,
@@ -82,7 +82,7 @@ impl<'a> WorkspaceCalls<'a> {
         super::chart_layers_wiring::LayerWiring::of(self.runtime, chart_settings)
     }
     /// The bank of saved drawing defaults and named presets.
-    pub(crate) fn drawing_presets(self) -> &'a mut crate::drawings::presets::PresetStore {
+    pub(crate) fn drawing_presets(self) -> &'a mut quantick_drawings::presets::PresetStore {
         &mut self.drawings.presets
     }
     /// The tabs-and-panes write view over the bound workspace: the tab or

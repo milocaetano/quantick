@@ -17,7 +17,7 @@ use quantick_guards::{GUARDS, remedies, workspace_root};
 /// instead of a green suite over a guard CI never runs — which is the failure
 /// the check exists to prevent, and which a hand-kept list of names invites by
 /// making "add the string" the obvious fix.
-const TESTED: [&str; 18] = [
+const TESTED: [&str; 19] = [
     "size",
     "language",
     "encoding",
@@ -36,6 +36,7 @@ const TESTED: [&str; 18] = [
     "single-consumer",
     "impl-spread",
     "window-reach",
+    "durable-write",
 ];
 
 /// Run one named guard and fail with everything it found.
@@ -679,6 +680,12 @@ fn the_crate_graph_runs_one_way() {
 #[test]
 fn the_crates_below_app_stay_headless() {
     assert_clean(TESTED[8]);
+}
+
+/// The trader's files are replaced through `durable_file`, or signed for.
+#[test]
+fn the_traders_files_are_written_through_the_durable_helper() {
+    assert_clean(TESTED[18]);
 }
 
 #[test]

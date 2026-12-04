@@ -77,16 +77,12 @@ dirs = { workspace = true }
 crossbeam-channel = { workspace = true }
 # Operating-system entropy for per-process IDs, nonces, and ephemeral bearer tokens.
 getrandom = { workspace = true }
-# Native folder picker for Market Replay. Runs off the UI thread, so the OS
-# dialog never blocks a frame.
-rfd = { workspace = true }
 serde = { workspace = true }
 # The replay exporter reports progress as NDJSON, the same shape the MT5
 # bridge already speaks — read with the same parser rather than a second,
 # hand-rolled one.
 serde_json = { workspace = true }
 smallvec = { workspace = true }
-toml = { workspace = true }
 tokio = { workspace = true }
 reqwest = { workspace = true }
 tracing = { workspace = true }
@@ -117,6 +113,8 @@ rodio = { workspace = true }
 windows-sys = { workspace = true }
 
 [dev-dependencies]
+# Tests write and read the documents the app persists through `quantick-stores`.
+toml = { workspace = true }
 # Test-only reach: the operability drift tests, the venue types the feed and
 # status-bar tests build, and the staged broker the account-route tests use.
 quantick-operability = { path = "../operability" }

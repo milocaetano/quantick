@@ -224,7 +224,7 @@ fn a_read_with_a_selector_it_does_not_take_is_drift() {
     assert_finds(&no_kind, &expected("events.read"));
     let snapshot_with_kind = with_row("notify.popup", |row| {
         row.read = SNAPSHOT_CAPABILITY_ID;
-        row.scope = Some(workspace::SCOPE_ID);
+        row.scope = Some(quantick_control_handlers::wire::workspace::SCOPE_ID);
     });
     assert_finds(&snapshot_with_kind, &expected(SNAPSHOT_CAPABILITY_ID));
     let other_read = with_row("notify.popup", |row| row.read = "scene.read");
@@ -262,7 +262,7 @@ fn a_field_the_scope_schema_lacks_is_drift() {
             &rows,
             &Drift::FieldMissing {
                 capability: "layout.tab.rename".to_owned(),
-                scope: workspace::SCOPE_ID.to_owned(),
+                scope: quantick_control_handlers::wire::workspace::SCOPE_ID.to_owned(),
                 field: field.to_owned(),
             },
         );

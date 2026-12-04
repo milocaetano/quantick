@@ -38,18 +38,6 @@ pub(crate) fn restore_money(account: &mut quantick_paper::PaperAccount, state: &
     account.set_pnl_settings(pnl);
 }
 
-/// The paper-state file the app opens with and writes back to. Under test
-/// it is a scratch file of its own per process, for the same reason the
-/// chart layers do it: tests must not restore one another's choice, nor
-/// rewrite the repo's copy.
-#[must_use]
-pub(crate) fn default_path() -> PathBuf {
-    if cfg!(test) {
-        return scratch_path();
-    }
-    crate::store_home::resolve(STATE_FILE)
-}
-
 /// The trading lock every tab's account answers to, from the trader's rules
 /// and the day it saved last.
 pub(crate) fn open_trading_lock() -> quantick_paper::trading_lock::store::HostedLock {
@@ -60,8 +48,9 @@ pub(crate) fn open_trading_lock() -> quantick_paper::trading_lock::store::Hosted
     store::HostedLock::open(rules, day)
 }
 
-/// A store of its own, for tests. See [`default_path`].
-fn scratch_path() -> PathBuf {
+/// A store of its own per call, for tests: tests must not restore one
+/// another's paper state, nor rewrite the repo's copy.
+pub(crate) fn scratch_path() -> PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
     // Inside the thread's own directory rather than beside it: the file is

@@ -1,7 +1,6 @@
 //! Window drawing ownership: commands, clipboard/editor chrome and presets.
 //! The pane retains its drawing store and geometry; external actions return
 //! synchronously to composition before this owner resumes ordinary commands.
-use crate::drawings;
 use crate::surfaces::drawing_chrome::DrawingChromeSurface;
 use std::time::Instant;
 mod access;
@@ -15,12 +14,12 @@ pub(crate) use response::resolve_drawing_response;
 
 use crate::toolrail::ToolRailExt as _;
 pub(crate) struct DrawingController {
-    pub(crate) presets: drawings::presets::PresetStore,
+    pub(crate) presets: quantick_drawings::presets::PresetStore,
     paste_chord: quantick_ui_model::drawing_chrome::PasteChord,
 }
 pub(crate) struct DrawingControllerAccess<'a> {
     chrome: &'a mut DrawingChromeSurface,
-    presets: &'a mut drawings::presets::PresetStore,
+    presets: &'a mut quantick_drawings::presets::PresetStore,
     paste_chord: &'a mut quantick_ui_model::drawing_chrome::PasteChord,
 }
 impl DrawingController {
@@ -36,7 +35,9 @@ impl DrawingController {
     }
     pub(crate) fn new() -> Self {
         Self {
-            presets: drawings::presets::PresetStore::load_from(drawings::presets::default_path()),
+            presets: quantick_drawings::presets::PresetStore::load_from(crate::store_home::path(
+                quantick_drawings::presets::PRESETS_FILE,
+            )),
             paste_chord: Default::default(),
         }
     }
@@ -51,7 +52,8 @@ pub(crate) const QUICK_RANGE_REFUSED: &str =
 pub(crate) struct DrawingEffects {
     notices: smallvec::SmallVec<[(String, Instant, bool); 8]>,
     pub(crate) inspector_moved: bool,
-    /// Arm this tool: a conversion left a draft for the trader to finish.
+    /// Pick this tool as the rail does: a conversion left a draft to finish,
+    /// or the bar's pencil was clicked, which puts an armed pencil down.
     arm: Option<crate::drawings::DrawingTool>,
     /// The selection's own magnet, when the bar's applied edit moved it.
     pub(crate) own_magnet: Option<(crate::drawings::DrawingId, bool)>,
@@ -72,7 +74,7 @@ impl DrawingEffects {
         tools: &mut crate::toolrail::ToolRail,
     ) {
         if let Some(tool) = self.arm {
-            tools.arm(crate::toolrail::Tool::Drawing(tool));
+            tools.pick(crate::toolrail::Tool::Drawing(tool));
         }
         for (message, now, undo) in self.notices {
             if undo {

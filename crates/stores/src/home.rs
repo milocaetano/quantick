@@ -14,8 +14,9 @@ pub struct CockpitStore {
     pub key: &'static str,
     /// The file's name, in the durable home and the legacy launch directory.
     pub file: &'static str,
-    /// The module's own `default_path` for this run (a scratch file under test).
-    pub path: fn() -> PathBuf,
+    /// The window's one resolver, asked with `file`, for this run (a scratch
+    /// file under test).
+    pub path: fn(&str) -> PathBuf,
     /// Parse this store's file with its real type, so a bundle is checked
     /// whole before any of it is written.
     pub validate: fn(&str) -> Result<(), String>,
@@ -112,8 +113,13 @@ pub fn rescue_into(
         if !source.exists() {
             continue;
         }
-        match std::fs::copy(&source, &dest) {
-            Ok(_) => {
+        // Through the durable replace, never `fs::copy`: a copy torn by a crash
+        // would sit in the home as "the truth" and the original would never
+        // be brought over again.
+        match std::fs::read(&source)
+            .and_then(|bytes| quantick_workspace::durable_file::replace(&dest, bytes))
+        {
+            Ok(()) => {
                 summary.copied += 1;
                 tracing::info!(
                     target: "quantick::app",
@@ -232,7 +238,7 @@ mod tests {
         crate::scratch::ScratchDir::new(name)
     }
 
-    fn no_path() -> PathBuf {
+    fn no_path(_: &str) -> PathBuf {
         PathBuf::new()
     }
 

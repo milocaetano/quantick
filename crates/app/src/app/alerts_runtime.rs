@@ -37,18 +37,6 @@ impl Runtime {
     }
 }
 
-pub(crate) fn path() -> std::path::PathBuf {
-    if cfg!(test) {
-        return crate::store_home::test_path(quantick_stores::alerts::ALERTS_FILE);
-    }
-    #[cfg(feature = "scenario-harness")]
-    if let Some(layouts) = crate::hooks::captured::var("QUANTICK_LAYOUTS") {
-        return std::path::PathBuf::from(layouts)
-            .with_file_name(quantick_stores::alerts::ALERTS_FILE);
-    }
-    crate::store_home::resolve(quantick_stores::alerts::ALERTS_FILE)
-}
-
 /// Frame delivery docking: the script alarms every tab labelled are recorded,
 /// and sound and toast with the strategy alarms when their ring gate lets
 /// them. Answers every script alarm delivered this frame, for the journal.

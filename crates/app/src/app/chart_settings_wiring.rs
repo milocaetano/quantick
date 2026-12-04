@@ -1,7 +1,6 @@
 //! Adapters between stable pane appearance owners and the existing settings surface.
 use super::arrangement_host::ArrangementHost;
 use super::chart_layers_wiring::LayerWiring;
-use crate::candle_presets::PresetError;
 use crate::footprint_config::FootprintConfig;
 use crate::pane::{ChartPane, PaneSide};
 use crate::style::ChartStyle;
@@ -10,6 +9,7 @@ use eframe::egui;
 use quantick_chart::pane_style::{ChartSurface, StyleSurface, StyleTarget};
 use quantick_control_handlers::chart_settings as settings;
 use quantick_control_handlers::wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
+use quantick_stores::candle_presets::PresetError;
 use quantick_stores::{candle_settings::CandleSettings, footprint_presets::PresetStore};
 use quantick_ui_model::Model as _;
 use quantick_ui_model::chart_settings::{Intent, Model, Persistence, State};
@@ -227,14 +227,20 @@ pub(crate) fn initialize(state: &mut State) {
 pub(crate) fn reload(state: &mut State) {
     if let Some(candles) = &mut state.candles {
         candles.reload_presets();
-        state.footprint_presets = PresetStore::load(&crate::footprint_presets::default_path());
+        state.footprint_presets = PresetStore::load(&crate::store_home::path(
+            quantick_stores::footprint_presets::PRESETS_FILE,
+        ));
         Model::update(state, Intent::StoresChanged);
     } else {
         Model::update(
             state,
             Intent::Loaded {
-                candles: CandleSettings::open(crate::candle_presets::default_path()),
-                footprint: PresetStore::load(&crate::footprint_presets::default_path()),
+                candles: CandleSettings::open(crate::store_home::path(
+                    quantick_stores::candle_presets::PRESETS_FILE,
+                )),
+                footprint: PresetStore::load(&crate::store_home::path(
+                    quantick_stores::footprint_presets::PRESETS_FILE,
+                )),
             },
         );
     }
@@ -268,9 +274,9 @@ pub(crate) fn persist(state: &mut State, requests: Vec<Persistence>) {
                     });
                 Model::update(state, Intent::CandleDeleted(result));
             }
-            Persistence::SaveFootprint => state
-                .footprint_presets
-                .save(&crate::footprint_presets::default_path()),
+            Persistence::SaveFootprint => state.footprint_presets.save(&crate::store_home::path(
+                quantick_stores::footprint_presets::PRESETS_FILE,
+            )),
         }
     }
 }

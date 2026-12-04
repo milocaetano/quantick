@@ -2,7 +2,7 @@
 //! `layers.visibility.set`: one pane's layer switched the way its menu
 //! switches it.
 //!
-//! The workspace lends each pane through [`ChartPort`]; the pane reads its own
+//! Each tab lends its panes through [`ChartTab`]; the pane reads its own
 //! layers ([`crate::chart::ChartPaneSource::layers`]) because only it knows
 //! which are switched on. What the scope bounds, which address a call names
 //! and the refusal when it names nothing, what is refused, what changed and
@@ -26,7 +26,7 @@ use quantick_control_host::{
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
-use crate::chart::{ChartPort, MissingPane};
+use crate::chart::{ChartPort, ChartTab, MissingPane, visit_chart_pane, visit_chart_panes};
 use crate::chart_layer::LayerRead;
 use crate::chart_settings::ChartStyleHost;
 use crate::tabs::OpenTabs;
@@ -36,7 +36,10 @@ use quantick_control_host::{actions::ActionRegistry, projection::ProjectionRegis
 ///
 /// # Errors
 /// A capability already docked.
-pub fn register<H: OpenTabs<Workspace: ChartPort> + ChartStyleHost + ?Sized, A: JournalAccess>(
+pub fn register<
+    H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ChartStyleHost + ?Sized,
+    A: JournalAccess,
+>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     registry.register(
@@ -53,7 +56,7 @@ pub fn register_scope<H>(
     registry: &mut ProjectionRegistry<H>,
 ) -> Result<(), ProjectionRegistryError>
 where
-    H: OpenTabs<Workspace: ChartPort> + ?Sized + 'static,
+    H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized + 'static,
 {
     let module = ModuleId::new(MODULE_ID).expect("static module ID");
     registry.register_module(
@@ -73,12 +76,13 @@ where
 /// Every pane's registered layers, tab by tab, hidden panes included. Past
 /// [`MAX_SNAPSHOT_PANES`] a pane is counted rather than listed: it can still
 /// be addressed by id.
-pub fn snapshot<H: OpenTabs<Workspace: ChartPort> + ?Sized>(host: &H) -> LayersSnapshot {
+pub fn snapshot<H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized>(
+    host: &H,
+) -> LayersSnapshot {
     let mut panes = Vec::new();
     let mut omitted = 0;
-    let workspace = host.workspace_reads();
-    let style = workspace.chart_style();
-    workspace.visit_chart_panes(host.config(), &mut |entry, _| {
+    let style = host.workspace_reads().chart_style();
+    visit_chart_panes(host, &mut |entry, _| {
         if panes.len() == MAX_SNAPSHOT_PANES {
             omitted += 1;
             return;
@@ -95,7 +99,7 @@ pub fn snapshot<H: OpenTabs<Workspace: ChartPort> + ?Sized>(host: &H) -> LayersS
     }
 }
 
-fn project<H: OpenTabs<Workspace: ChartPort> + ?Sized>(
+fn project<H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized>(
     host: &H,
     _: CaptureContext,
 ) -> LayersSnapshot {
@@ -107,30 +111,31 @@ fn project<H: OpenTabs<Workspace: ChartPort> + ?Sized>(
 ///
 /// # Errors
 /// An unknown tab, pane on that tab, or registered layer on that pane.
-pub fn chart_layer<H: OpenTabs<Workspace: ChartPort> + ?Sized>(
+pub fn chart_layer<H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ?Sized>(
     host: &H,
     tab_id: WireU64,
     pane_id: WireU64,
     layer_id: &str,
 ) -> Result<LayerRead, ControlError> {
-    let (mut read, workspace) = (None, host.workspace_reads());
-    let style = workspace.chart_style();
-    workspace
-        .visit_chart_pane(host.config(), tab_id.get(), pane_id.get(), &mut |entry| {
-            read = entry.pane.layer(layer_id, style);
-        })
-        .map_err(|missing| match missing {
-            MissingPane::Tab => crate::tabs::no_tab(tab_id.get()),
-            MissingPane::Pane => ControlError::invalid_request(
-                "layer visibility names an unknown pane on the requested tab",
-            ),
-        })?;
+    let (mut read, style) = (None, host.workspace_reads().chart_style());
+    visit_chart_pane(host, tab_id.get(), pane_id.get(), &mut |entry| {
+        read = entry.pane.layer(layer_id, style);
+    })
+    .map_err(|missing| match missing {
+        MissingPane::Tab => crate::tabs::no_tab(tab_id.get()),
+        MissingPane::Pane => ControlError::invalid_request(
+            "layer visibility names an unknown pane on the requested tab",
+        ),
+    })?;
     read.ok_or_else(|| {
         ControlError::invalid_request("layer visibility names an unknown registered layer")
     })
 }
 
-fn set_visibility<H: OpenTabs<Workspace: ChartPort> + ChartStyleHost + ?Sized, A: JournalAccess>(
+fn set_visibility<
+    H: OpenTabs<Tab: ChartTab, Workspace: ChartPort> + ChartStyleHost + ?Sized,
+    A: JournalAccess,
+>(
     host: &mut H,
     access: &mut A,
     actor: &ActorContext,

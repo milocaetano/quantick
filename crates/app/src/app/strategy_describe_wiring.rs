@@ -9,7 +9,7 @@ use quantick_session::{
     script_draft, script_strategies::ScriptPlacement, strategies::TabStrategies,
 };
 use quantick_ui_model::strategy_describe::{
-    Context, Effects, HistoricalClose, Intent, MAX_BARS, MAX_CONTEXT_ITEMS, Status,
+    ChartFacts, Context, Effects, HistoricalClose, Intent, MAX_BARS, Status,
     conversation::{self, Chart, Provider as _},
 };
 
@@ -65,48 +65,17 @@ impl Chart for Focused<'_> {
         let id = focused_tab(tabs);
         let tab = tabs.by_id(id).expect("focused tab");
         let pane = tab.focused_pane();
-        let placement = pane
-            .drawings
-            .selected_id()
-            .filter(|id| {
-                quantick_drawings::alert_geometry::check_arm(
-                    &pane.drawings,
-                    *id,
-                    pane.closed_slots(),
-                )
-                .is_ok()
-            })
-            .map_or(ScriptPlacement::Anywhere, ScriptPlacement::Region);
-        let history = history(pane, placement, false);
-        let with_poc = history.iter().filter(|s| s.close.poc.is_some()).count();
-        Context {
+        let facts = ChartFacts {
             workspace: tabs.owner(),
             tab: id,
             pane: pane.id,
-            feed: tab.active.0.clone(),
-            symbol: tab.active.1.clone(),
+            market: (&tab.active.0, &tab.active.1),
             bars: pane.series.bar_config(),
-            indicators: pane
-                .indicators
-                .all()
-                .iter()
-                .take(MAX_CONTEXT_ITEMS)
-                .map(|v| v.label.chars().take(128).collect())
-                .collect(),
-            drawings: pane
-                .drawings
-                .items()
-                .iter()
-                .take(MAX_CONTEXT_ITEMS)
-                .map(|d| format!("{} #{}", d.tool.name(), d.id.0))
-                .collect(),
-            availability: vec![format!(
-                "Footprint POC on {with_poc} of {} captured closes",
-                history.len()
-            )],
-            placement,
-            history,
-        }
+            indicators: pane.indicators.all().iter().map(|v| &*v.label).collect(),
+            drawings: &pane.drawings,
+            closed_slots: pane.closed_slots(),
+        };
+        Context::assemble(facts, |placement| history(pane, placement, false))
     }
     fn shows(&self, context: &Context) -> bool {
         let id = focused_tab(self.tabs);

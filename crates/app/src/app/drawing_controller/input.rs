@@ -517,7 +517,7 @@ impl DrawingControllerAccess<'_> {
             .chrome
             .quick_range()
             .finish_conversion(request.conversion, outcome);
-        effects.arm = seeded;
+        effects.arm = seeded.or(effects.arm);
         if readback.explain_refusal {
             effects.note(super::QUICK_RANGE_REFUSED, now);
         }

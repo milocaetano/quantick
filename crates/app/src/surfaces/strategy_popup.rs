@@ -2,9 +2,10 @@
 use super::{SurfaceEnv, SurfaceResponse, ViewContext};
 use crate::{
     audio::{AlertSound, SoundCategory},
-    strategy_presets as presets, theme,
+    theme,
 };
 use eframe::egui;
+use quantick_strategy::presets;
 use quantick_ui_model::{
     UpdateSession,
     strategy_popup::{Effects, Field, Intent, Model, TextField},
@@ -21,7 +22,9 @@ pub(crate) struct View {
 impl Default for View {
     fn default() -> Self {
         Self {
-            bank: presets::StrategyBank::load_from(presets::default_path()),
+            bank: presets::StrategyBank::load_from(crate::store_home::path(
+                presets::STRATEGIES_FILE,
+            )),
             initialized: false,
         }
     }
@@ -459,7 +462,7 @@ fn trade_fields(ui: &mut egui::Ui, session: &mut Session<'_>) {
             if ui
                 .add(
                     egui::DragValue::new(&mut window)
-                        .range(1..=crate::strategy_presets::MAX_FORCE_WINDOW),
+                        .range(1..=quantick_strategy::presets::MAX_FORCE_WINDOW),
                 )
                 .changed()
             {

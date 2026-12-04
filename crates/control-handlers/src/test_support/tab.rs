@@ -6,7 +6,7 @@ use crate::attention::MarkTab;
 use crate::contract_roll::AutoRoll;
 use crate::deal_recorder::DealRecorder;
 use crate::market_tab::{FeedSelection, MarketTab, RecoveredFeed};
-use crate::session::{ReplayRead, SessionTab};
+use crate::session::{ReplayReading, SessionTab};
 use crate::trade::TradeDesk;
 use crate::wire::interaction::CursorSnapshot;
 use quantick_control::wire::WireU64;
@@ -36,6 +36,10 @@ pub(crate) struct FakeTab {
     pub history: RunStatus,
     pub main_reach: HistoryReach,
     pub panes: Vec<FakePane>,
+    /// The panes the tab's canvas does not lay out, by id.
+    pub hidden_panes: Vec<u64>,
+    /// The tab's market clock, as its tape would read it.
+    pub market_clock_ms: Option<i64>,
     /// The tab plays a recorded session.
     pub replaying: bool,
     /// The recording's symbol while one plays, as a replay puts it on the
@@ -66,6 +70,8 @@ impl FakeTab {
             history: RunStatus::Idle,
             main_reach: HistoryReach::Hours(1),
             panes: Vec::new(),
+            hidden_panes: Vec::new(),
+            market_clock_ms: None,
             replaying: false,
             replay_symbol: None,
             recording: None,
@@ -190,7 +196,7 @@ impl SessionTab for FakeTab {
     fn desk(&self) -> &dyn TradeDesk {
         unreachable!("the fake tab keeps no paper desk")
     }
-    fn replay(&self) -> Option<Box<dyn ReplayRead + '_>> {
+    fn replay(&self) -> Option<ReplayReading<'_>> {
         None
     }
 }

@@ -36,29 +36,12 @@ pub(crate) fn load(
 > {
     use crate::surfaces::strategy_describe::provider::{Settings, Worker};
     let (text, source) = read_config_source(explicit.map(Path::to_path_buf))?;
-    let mut table: toml::Table = toml::from_str(&text).map_err(|error| ConfigError::Parse {
-        source: source.clone(),
-        message: format!(
-            "invalid TOML at byte {:?}",
-            error.span().map(|span| span.start)
-        ),
-    })?;
-    let invalid = |message: &str| ConfigError::Invalid {
-        source: source.clone(),
-        message: message.into(),
-    };
-    let settings = table
-        .remove("strategy_describe")
-        .map(toml::Value::try_into::<Settings>)
-        .transpose()
-        .map_err(|_| invalid("invalid strategy_describe settings"))?
-        .unwrap_or_default();
-    let worker = Worker::configured(settings, lookup).map_err(invalid)?;
-    let public_config = toml::to_string(&table).map_err(|_| invalid("invalid chart settings"))?;
-    let config = parse_config_source(
-        &public_config,
+    let (config, worker) = parse_with_private_section(
+        &text,
         &source,
-        &crate::symbols_file::default_path(),
+        &crate::store_home::path(quantick_stores::symbols_file::SYMBOLS_FILE),
+        "strategy_describe",
+        |settings: Settings| Worker::configured(settings, lookup),
     )?;
     Ok((config, source, worker))
 }

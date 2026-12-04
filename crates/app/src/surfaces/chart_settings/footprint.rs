@@ -56,7 +56,7 @@ pub(crate) fn draw(ui: &mut egui::Ui, session: &mut UpdateSession<'_, Model>) {
             ui,
             egui::TextEdit::singleline(&mut name)
                 .desired_width(150.0)
-                .char_limit(crate::footprint_presets::MAX_NAME_LEN)
+                .char_limit(quantick_stores::footprint_presets::MAX_NAME_LEN)
                 .hint_text(hint),
         )
         .changed()

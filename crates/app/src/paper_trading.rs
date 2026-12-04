@@ -241,7 +241,7 @@ impl PaperTrading {
     pub fn new() -> Self {
         if cfg!(test) {
             // Tests must never journal into a real documents folder — the
-            // same scratch discipline `paper_state::default_path` applies.
+            // same scratch discipline `store_home::path(STATE_FILE)` applies.
             return Self::with_trades_dir(test_scratch_dir());
         }
         Self::with_trades_dir(crate::paper_account::PaperAccount::resolve_trades_dir(

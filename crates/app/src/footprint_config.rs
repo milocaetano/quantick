@@ -9,17 +9,6 @@ pub use quantick_stores::footprint_config::*;
 #[cfg(any(feature = "scenario-harness", test))]
 const FOOTPRINT_ENV: &str = "QUANTICK_FOOTPRINT";
 
-/// Where this run persists in-app edits. Under test, a scratch file per app
-/// for the same reason the chart-layers store does it: many test apps in one
-/// process must not restore one another's knobs.
-#[must_use]
-pub fn settings_path() -> PathBuf {
-    if cfg!(test) {
-        return crate::store_home::test_path(SETTINGS_FILE);
-    }
-    crate::store_home::resolve(SETTINGS_FILE)
-}
-
 /// The launch-time preset file: `QUANTICK_FOOTPRINT` (a capture pointing at
 /// another preset; scenario harness only), else the tracked file in the
 /// launch directory.

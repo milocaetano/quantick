@@ -10,6 +10,10 @@ use crate::{
 #[cfg(any(test, feature = "test-support"))]
 use crate::DrawingStyle;
 
+#[cfg(test)]
+#[path = "placement_tests.rs"]
+mod tests;
+
 impl<T: ToolCatalog> Drawings<T> {
     /// [`Self::place_with`] with the tool's stock look: a test-side shorthand.
     #[cfg(any(test, feature = "test-support"))]
@@ -23,6 +27,29 @@ impl<T: ToolCatalog> Drawings<T> {
         self.place_with(tool, band, point, |tool| {
             NewDrawing::explicit(DrawingStyle::default(), tool.default_payload())
         })
+    }
+
+    /// Start a draft of `tool` on `band` from `points`, opening with
+    /// `opening`. Refused while a draft is held, so the trader's work in
+    /// progress stands, and when `points` would finish the object rather
+    /// than draft it. Answers whether every point landed in the draft.
+    pub fn seed_draft(
+        &mut self,
+        tool: T,
+        band: &DrawingBand,
+        points: &[ChartPoint],
+        opening: NewDrawing,
+    ) -> bool {
+        if self.draft.is_some() || points.len() >= tool.required_points() {
+            return false;
+        }
+        let mut opening = Some(opening);
+        for point in points {
+            self.place_with(tool, band, *point, |_| {
+                opening.take().expect("one opening look per draft")
+            });
+        }
+        self.draft_len() == points.len()
     }
 
     /// `Self::place` with a caller-chosen look for a new draft: how the app

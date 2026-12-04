@@ -288,16 +288,42 @@ struct Hit {
 /// green verdict over sources nobody opened is the failure this whole family
 /// exists to remove.
 fn sources(root: &Path, findings: &mut Vec<Finding>) -> Vec<String> {
-    let mut paths = Vec::new();
-    for name in HEADLESS_CRATES {
-        let dir = root.join("crates").join(name).join("src");
-        collect(&dir, root, &mut paths, findings);
+    let (paths, unlisted) = rust_sources(root, HEADLESS_CRATES, &in_scope);
+    for problem in unlisted {
+        findings.push(Finding::new(format!("{problem} — {RULE}"), REMEDY));
     }
-    paths.sort();
     paths
 }
 
-fn collect(dir: &Path, root: &Path, paths: &mut Vec<String>, findings: &mut Vec<Finding>) {
+/// Every workspace-relative file under `crates/<name>/src/` for each of
+/// `crates` that `in_scope` accepts, sorted; and each directory that would
+/// not list, as `<dir>/: directory could not be listed: <error>`.
+///
+/// Shared with [`crate::durable_write`], so the two source scans cannot
+/// disagree about what a walk that failed to open a directory owes the
+/// author.
+pub(crate) fn rust_sources(
+    root: &Path,
+    crates: &[&str],
+    in_scope: &dyn Fn(&str) -> bool,
+) -> (Vec<String>, Vec<String>) {
+    let mut paths = Vec::new();
+    let mut unlisted = Vec::new();
+    for name in crates {
+        let dir = root.join("crates").join(name).join("src");
+        collect(&dir, root, in_scope, &mut paths, &mut unlisted);
+    }
+    paths.sort();
+    (paths, unlisted)
+}
+
+fn collect(
+    dir: &Path,
+    root: &Path,
+    in_scope: &dyn Fn(&str) -> bool,
+    paths: &mut Vec<String>,
+    unlisted: &mut Vec<String>,
+) {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         // A directory that is not there is not this guard's finding to
@@ -308,12 +334,9 @@ fn collect(dir: &Path, root: &Path, paths: &mut Vec<String>, findings: &mut Vec<
         // must not produce a green verdict over sources nobody opened.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
         Err(e) => {
-            findings.push(Finding::new(
-                format!(
-                    "{}/: directory could not be listed: {e} — {RULE}",
-                    relative_to(dir, root)
-                ),
-                REMEDY,
+            unlisted.push(format!(
+                "{}/: directory could not be listed: {e}",
+                relative_to(dir, root)
             ));
             return;
         }
@@ -321,7 +344,7 @@ fn collect(dir: &Path, root: &Path, paths: &mut Vec<String>, findings: &mut Vec<
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            collect(&path, root, paths, findings);
+            collect(&path, root, in_scope, paths, unlisted);
             continue;
         }
         let relative = relative_to(&path, root);
@@ -375,7 +398,7 @@ fn in_scope(relative: &str) -> bool {
 ///
 /// The same pair [`crate::cycle::module_of`] excludes. Stated once here so
 /// the two arms of `in_scope` read as one rule.
-fn is_test_path(relative: &str) -> bool {
+pub(crate) fn is_test_path(relative: &str) -> bool {
     relative.split('/').any(|part| part == "tests")
         || relative.ends_with("/tests.rs")
         || relative.ends_with("_tests.rs")
@@ -394,16 +417,8 @@ fn is_test_path(relative: &str) -> bool {
 /// of the module. Offsets cannot desync, and they keep
 /// [`size::production_source`] the one owner of where test code starts.
 fn hits(source: &str, path: &str) -> Vec<Hit> {
-    let base = source.as_ptr() as usize;
-    // Where each line of the file begins, strictly increasing.
-    let starts: Vec<usize> = source
-        .lines()
-        .map(|line| line.as_ptr() as usize - base)
-        .collect();
     let mut found = Vec::new();
-    for line in size::production_source(source) {
-        let offset = line.as_ptr() as usize - base;
-        let number = starts.partition_point(|start| *start <= offset);
+    for (number, line) in numbered_production_lines(source) {
         for forbidden in forbidden_on(line) {
             found.push(Hit {
                 path: path.to_owned(),
@@ -415,13 +430,31 @@ fn hits(source: &str, path: &str) -> Vec<Hit> {
     found
 }
 
+/// Each line of [`size::production_source`] with its one-based number in the
+/// whole file. [`crate::durable_write`] numbers its findings through it too.
+pub(crate) fn numbered_production_lines(source: &str) -> Vec<(usize, &str)> {
+    let base = source.as_ptr() as usize;
+    // Where each line of the file begins, strictly increasing.
+    let starts: Vec<usize> = source
+        .lines()
+        .map(|line| line.as_ptr() as usize - base)
+        .collect();
+    size::production_source(source)
+        .into_iter()
+        .map(|line| {
+            let offset = line.as_ptr() as usize - base;
+            (starts.partition_point(|start| *start <= offset), line)
+        })
+        .collect()
+}
+
 /// Every [`FORBIDDEN`] entry one line of code reaches, in list order: its
 /// comment stripped with quotes respected, then matched as whole identifiers.
 ///
 /// The one matcher. [`crate::ui_free`] asks it whether a line names the UI
 /// toolkit, so the two guards cannot disagree about what a reference is.
 pub fn forbidden_on(line: &str) -> Vec<&'static Forbidden> {
-    let tokens = identifiers(without_comments(line));
+    let tokens = code_identifiers(line);
     FORBIDDEN
         .iter()
         .filter(|forbidden| contains_sequence(&tokens, forbidden.identifiers))
@@ -479,6 +512,12 @@ fn without_comments(line: &str) -> &str {
     line
 }
 
+/// The identifiers of a line's code, its comment stripped: the tokens every
+/// needle in this module and in [`crate::durable_write`] is matched against.
+pub(crate) fn code_identifiers(line: &str) -> Vec<&str> {
+    identifiers(without_comments(line))
+}
+
 /// The identifiers on a line, in order. Everything else — punctuation,
 /// operators, the `::` between two halves of a path — is separator.
 fn identifiers(line: &str) -> Vec<&str> {
@@ -488,7 +527,7 @@ fn identifiers(line: &str) -> Vec<&str> {
 }
 
 /// Whether `needle` appears as consecutive elements of `tokens`.
-fn contains_sequence(tokens: &[&str], needle: &[&str]) -> bool {
+pub(crate) fn contains_sequence(tokens: &[&str], needle: &[&str]) -> bool {
     if needle.is_empty() || needle.len() > tokens.len() {
         return false;
     }

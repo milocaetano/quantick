@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 fn dispatch(
     app: &mut QuantickApp,
     input: Value,
-) -> Result<Value, crate::candle_presets::PresetError> {
+) -> Result<Value, quantick_stores::candle_presets::PresetError> {
     let input = serde_json::from_value::<ChartSettingsInput>(input).unwrap();
     app.layers()
         .chart_settings(input)

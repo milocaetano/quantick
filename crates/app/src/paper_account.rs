@@ -69,7 +69,7 @@ pub struct PaperAccount {
     /// The in-flight history-folder import, if any; resolved by
     /// [`Self::settle`]'s poll. Imports copy — the picked folder keeps its
     /// files.
-    import_rx: Option<std::sync::mpsc::Receiver<Option<PathBuf>>>,
+    import_rx: Option<quantick_platform::dialog::PendingDialog>,
 }
 
 impl Deref for PaperAccount {
@@ -118,33 +118,24 @@ impl PaperAccount {
     }
 }
 
-/// The account's capture hooks — the risk standing up and the scripted demo.
-/// Compiled only with the scenario harness (or under test).
+/// The account's capture hooks — the risk standing up and the scripted demo —
+/// read here and told to the account, which decides; a refused risk spec is
+/// logged. Compiled only with the scenario harness (or under test).
 #[cfg(any(feature = "scenario-harness", test))]
-fn apply_launch_hooks(mut core: Core) -> Core {
-    // A spec that does not parse is reported and ignored, never
-    // defaulted: a capture run that silently got a different risk than
-    // it asked for photographs the wrong thing and says nothing about
-    // it. The rule `QUANTICK_PAPER_ORDERS` already follows.
-    let hook = crate::hooks::captured::var(PAPER_RISK_ENV).and_then(|value| {
-        crate::risk_sizing::parse_hook(&value).or_else(|| {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "PAPER_RISK_HOOK_REJECTED",
-                value = %value,
-                action = "risk_left_off",
-                "QUANTICK_PAPER_RISK wants `<amount>` or `<percent>%@<capital>`, optionally \
-                 `:<point value>:<size step>:<currency>` and `:unlocked`"
-            );
-            None
-        })
-    });
-    if let Some(hook) = hook {
-        core = core.with_risk_hook(hook);
-    }
-    if crate::hooks::captured::var(PAPER_DEMO_ENV).is_some_and(|value| value == "1") {
-        core = core.with_demo();
+fn apply_launch_hooks(core: Core) -> Core {
+    let risk = crate::hooks::captured::var(PAPER_RISK_ENV);
+    let demo = crate::hooks::captured::var(PAPER_DEMO_ENV).is_some_and(|value| value == "1");
+    let (core, rejected) = core.with_launch_hooks(risk.as_deref(), demo);
+    if let Some(rejected) = rejected {
+        tracing::warn!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code = "PAPER_RISK_HOOK_REJECTED",
+            value = %rejected.value,
+            action = "risk_left_off",
+            "{}",
+            quantick_paper::risk_sizing::HookRejected::GRAMMAR
+        );
     }
     core
 }

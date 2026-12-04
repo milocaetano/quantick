@@ -17,10 +17,12 @@ mod contract_rolls;
 mod costs;
 mod icons;
 mod market_asset;
+mod sections;
 mod widgets;
 pub use asset_modes::AssetMode;
 pub use costs::{CommissionBasis, CostSetup};
 pub use icons::{AssetIcon, ICON_GLYPH_MAX_CHARS};
+pub use sections::parse_with_private_section;
 pub use widgets::{DEFAULT_BIG_TRADE_PRESETS, NotionalKind, WidgetSetup};
 
 use crate::symbols_file::AddedSymbols;

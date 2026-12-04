@@ -1,19 +1,30 @@
-//! Frame calls borrow their feature owners; the window only lends them.
-use super::{GatewayPort, QuantickApp};
+//! Frame calls borrow their feature owners; the window only lends them. A
+//! frame stage's work lives here, one call from its arm in `frame.rs`.
+use super::drawing_controller::{DrawingAccess, DrawingReadAccess};
+#[cfg(test)]
+use super::paper_wiring::panel_effects::paper_panel_steps;
+use super::paper_wiring::panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
+use super::workspace_save_adapter::WorkspaceSaveAdapter;
+use super::{GatewayPort, QuantickApp, resolve_drawing_response, workspace_calls::WorkspaceCalls};
+use crate::surfaces::replay_browser::ReplayBrowserExt as _;
+use crate::surfaces::{SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
+use crate::{toolbar::ToolbarAction, toolrail::ToolRailExt as _};
+use eframe::egui;
+use quantick_control_handlers::notify::AttentionHost as _;
+use quantick_control_handlers::{alerts::AlertDefinitionsPort, script_alarms::journal};
+use quantick_ui_model::{late_effects::LateEffects, strategy_popup::Intent::SettleArm};
 use quantick_workspace::market_list::PaletteIntent;
-
-type StatusOwners<'a> = (
-    &'a super::health::HealthCounters,
-    &'a super::workspace_runtime::WorkspaceRuntime,
-    &'a crate::config::AppConfig,
-);
+use std::time::Instant;
 
 pub(super) trait FrameCalls: GatewayPort {
-    fn status_owners(&self) -> StatusOwners<'_>;
+    /// One toolbar side effect, which only the window carries out.
+    fn toolbar_action(&mut self, action: ToolbarAction);
+    fn save_adapter(&mut self) -> WorkspaceSaveAdapter<'_>;
 
-    fn status_model(&self) -> crate::statusbar::StatusModel {
-        let (health, runtime, config) = self.status_owners();
-        health.status_model(runtime, config)
+    fn expire_history_notes(&mut self, now: Instant) {
+        for tab in self.workspace_calls().runtime.tabs.iter_mut() {
+            tab.expire_history_note(now);
+        }
     }
     fn drain_tabs(&mut self) {
         self.workspace_calls().drain_sources();
@@ -27,6 +38,213 @@ pub(super) trait FrameCalls: GatewayPort {
         let id = crate::control::INDICATOR_GUIDE_CAPABILITY_ID;
         for input in guides {
             let _ = self.control_action(id, 1, crate::control::ActionOrigin::Human, input);
+        }
+    }
+    #[cfg(any(feature = "control-harness", test))]
+    fn enable_scenario_control(&mut self, ctx: &egui::Context) {
+        let control = self.workspace_calls().control;
+        if control.scenarios.take_enable()
+            && let Some(access) = control.control_access.as_mut()
+        {
+            access.enable(ctx);
+        }
+    }
+    /// The gateway's frame work, lent the window, when it has any.
+    fn service_gateway(&mut self, ctx: &egui::Context) {
+        let Some(mut access) = self.gateway_slot().take() else {
+            return;
+        };
+        if access.needs_frame_service() {
+            access.begin_frame(self.as_window(), ctx);
+        }
+        *self.gateway_slot() = Some(access);
+    }
+    /// The health line, from the counters over the bound workspace.
+    fn emit_summary(&mut self, now: Instant, ctx: &egui::Context) {
+        let calls = self.workspace_calls();
+        let (surface, view) = (calls.chrome.surface.as_ref(), &calls.presentation.binding);
+        (calls.health).maybe_emit_summary(now, ctx, calls.runtime.bound_mut(view), surface);
+    }
+    fn window_housekeeping(&mut self, now: Instant, ctx: &egui::Context) {
+        self.emit_summary(now, ctx);
+        self.save_adapter().maintain_workspace(ctx);
+    }
+    /// Rail shortcuts (Esc, 1, 2) and the drawing keys.
+    fn handle_market_keys(&mut self, ctx: &egui::Context, now: Instant) {
+        let calls = self.workspace_calls();
+        let surfaces = calls.surfaces;
+        let mut chrome = calls.drawings.with(&mut surfaces.drawing_chrome);
+        // The close or switch prompt, painted later this frame, answers Esc and Enter alone.
+        if calls.chrome.window_menu.tab_workspace.asking() {
+            return chrome.observe_paste_keys(ctx);
+        }
+        surfaces.toolrail.handle_keys(ctx);
+        let alerts_open = surfaces.alerts.is_open();
+        let effects = chrome.handle_drawing_keys(
+            &mut DrawingAccess::new(&mut calls.runtime.tabs),
+            &mut surfaces.toolrail,
+            &mut *calls.audio.alerts,
+            ctx,
+            now,
+            crate::dock::holds_pointer(&surfaces.dock.model_state, ctx, alerts_open),
+        );
+        effects.apply(&mut surfaces.toast, &mut surfaces.toolrail);
+    }
+    /// What the registered surfaces asked for, in the order it lands.
+    fn apply_late_effects(&mut self, late: LateEffects) {
+        if let Some(request) = late.alerts {
+            let wiring = self.workspace_calls().bound().into_wiring();
+            super::alerts_runtime::apply_alert_request(wiring, *request);
+        }
+        for action in late.indicator_actions {
+            self.toolbar_action(action);
+        }
+        if let Some(style) = late.style {
+            let _ = self.layers().apply_editor_style(style);
+        }
+        // After the assignment, never before: the log line reports the
+        // appearance that is now in force, and the revision it landed on.
+        if let Some(request) = late.log_style_change {
+            self.layers().log_editor_style(request.applied_preset);
+        }
+        // The audition goes through the one speaker every armed instance
+        // shares, and reports a sound that could not be heard exactly as a
+        // missed signal would.
+        if let Some(cue) = late.test_alert
+            && let Some(note) = self.workspace_calls().audio.play(&[cue])
+        {
+            self.as_window().attention().show_toast(note);
+        }
+        if let Some(request) = late.arm_strategy {
+            let calls = self.workspace_calls();
+            let tabs = &mut calls.runtime.tabs;
+            let outcome = tabs.runtime_mut(tabs.active_index()).arm_strategy_instance(
+                &mut *calls.audio.alerts,
+                request.side,
+                request.drawing,
+                &request.form,
+                request.label,
+            );
+            calls.surfaces.strategy_popup.update(SettleArm(outcome));
+        }
+        if let Some(request) = late.market {
+            self.apply_palette_intent(request);
+        }
+        if let Some(change) = late.footprint {
+            self.layers().apply_footprint_change(change);
+        }
+        if late.undo_drawing {
+            let runtime = self.workspace_calls().bound().runtime;
+            runtime.active_tab_mut().undo_drawing();
+        }
+    }
+    /// What the replay browser asked for. A folder the trader just pointed it
+    /// at is written down on the frame they pointed it, not at exit: "it
+    /// forgot my folder again" must not be one crash away. The same for the
+    /// tick that decides whether yesterday is on the chart: the browser owns
+    /// the setting, so there is one place to pick the change up.
+    fn settle_replay_browser(&mut self, action: Option<crate::replay_view::ReplayAction>) {
+        let calls = self.workspace_calls();
+        if let Some(action) = action {
+            let tab = calls.runtime.active_tab_mut();
+            super::replay_and_history::apply_replay_action(tab, calls.config, action);
+        }
+        let browser = &mut self.workspace_calls().surfaces.replay_browser;
+        if let Some(pick) = browser.take_folder_change() {
+            self.save_adapter().write_replay_folder(pick.as_deref());
+        }
+        let browser = &mut self.workspace_calls().surfaces.replay_browser;
+        if let Some(enabled) = browser.take_day_before_change() {
+            self.save_adapter().write_replay_day_before(enabled);
+        }
+    }
+    /// What the drawing rail asked for. A star clicked this frame is on disk
+    /// this frame: the pinned rail is what the trader reaches for without
+    /// looking, and rebuilding it after a crash is not a thing anyone should
+    /// have to do twice.
+    fn settle_drawing_rail(&mut self) {
+        let toolrail = &mut self.workspace_calls().surfaces.toolrail;
+        if toolrail.take_favorites_change() {
+            self.save_adapter().write_favorites();
+        }
+        let toolrail = &mut self.workspace_calls().surfaces.toolrail;
+        if let Some(on) = toolrail.take_magnet_request() {
+            crate::control::flip_rail_magnet(self, on);
+        }
+    }
+    /// The dock's effects begin, then the alert manager draws: it draws every
+    /// frame it is open, whichever way the dock pass ended.
+    fn settle_dock(&mut self, ctx: &egui::Context, response: SurfaceResponse) {
+        let calls = self.workspace_calls();
+        let tabs = &mut calls.runtime.tabs;
+        let mut begun =
+            begin_paper_panel_effects(tabs, &mut calls.surfaces.replay_browser, response);
+        if let Ok(effects) = begun.as_mut()
+            && let Some(press) = effects.route.take()
+        {
+            calls.runtime.route(calls.config).press(press);
+        }
+        if begun.as_ref().is_ok_and(|effects| effects.open_alerts) {
+            _ = AlertDefinitionsPort::alert_open(&mut self.workspace_calls().bound());
+        }
+        let calls = self.workspace_calls();
+        super::alerts_runtime::after_dock(calls.runtime, calls.surfaces, ctx);
+        let Ok(response) = begun else { return };
+        // The strategy editor is a window of the active tab's ticket, drawn
+        // whatever the dock is showing and whether it is showing at all: it
+        // is opened from the Trading tab but it does not belong to it, and a
+        // trader who opens it and then looks at the ledger has not asked for
+        // it to close.
+        #[cfg(test)]
+        paper_panel_steps::record("strategy-editor");
+        let runtime = self.workspace_calls().bound().runtime;
+        if runtime.active_tab_mut().paper.draw_strategy_editor(ctx) {
+            let runtime = self.workspace_calls().runtime;
+            runtime
+                .paper_settings()
+                .persist(super::paper_wiring::PaperSettingsChange::OrderStrategies);
+        }
+        #[cfg(test)]
+        paper_panel_steps::record("strategy-editor-settled");
+        let calls = self.workspace_calls();
+        let (runtime, config) = (calls.runtime, &*calls.config);
+        finish_paper_panel_effects(&mut runtime.tabs, config, &mut runtime.workspace, response);
+        #[cfg(test)]
+        paper_panel_steps::record("trades-picker-poll");
+        runtime.paper_settings().poll_trades_dir_picker();
+        #[cfg(test)]
+        paper_panel_steps::record("bundle-picker-poll");
+        let mut calls = self.workspace_calls();
+        bundle_adapter!(calls).poll_picker();
+    }
+    /// Floating drawing controls are registered after the opaque central
+    /// canvas so they stay in front of the chart. That is why the drawing
+    /// chrome is the one surface `Surfaces::draw_all` does not draw: it is
+    /// anchored *to* the chart rather than floating over the window, so it is
+    /// commanded by name from the frame instead.
+    fn drawing_chrome(&mut self, ctx: &egui::Context, now: Instant, begin_text_edit: bool) {
+        let calls = self.workspace_calls();
+        let surfaces = calls.surfaces;
+        let open = surfaces.alerts.is_editing();
+        surfaces.drawing_chrome.frame_facts(begin_text_edit, open);
+        let mut drawings = calls.drawings.with(&mut surfaces.drawing_chrome);
+        let ask = drawings.draw_drawing_chrome(
+            ctx,
+            &DrawingReadAccess::new(&calls.runtime.tabs),
+            &surfaces.toolrail,
+            &calls.runtime.alerts.core.book,
+        );
+        resolve_drawing_response(self.as_window(), ask, now);
+    }
+    /// Every alarm raised this tick sounds, and the script alarms among them
+    /// are journaled as the trader's hand.
+    fn play_alerts(&mut self) {
+        let mut calls = self.workspace_calls();
+        let surfaces = &mut *calls.surfaces;
+        let (toast, popup) = (&mut surfaces.toast, &mut surfaces.agent_popup);
+        let scripts = super::alerts_runtime::deliver(calls.runtime, calls.audio, toast, popup);
+        if !scripts.is_empty() {
+            calls.as_hand(|_, to| journal(to, &scripts));
         }
     }
     #[cfg(any(feature = "control-harness", test))]
@@ -59,9 +277,6 @@ pub(super) trait FrameCalls: GatewayPort {
         }
         quantick_ui_model::frame_settlement::apply_feed_switch(&mut self.workspace_calls());
     }
-    fn apply_layout_switches(&mut self) {
-        quantick_ui_model::frame_settlement::apply_layout_switches(&mut self.workspace_calls());
-    }
     #[cfg(test)]
     fn settle_paper_response_test(
         &mut self,
@@ -84,16 +299,37 @@ pub(super) trait FrameCalls: GatewayPort {
 }
 
 impl FrameCalls for QuantickApp {
-    fn status_owners(&self) -> StatusOwners<'_> {
-        (
-            &self.health,
-            self.runtime.bound(&self.presentation.binding),
-            &self.config,
-        )
+    fn toolbar_action(&mut self, action: ToolbarAction) {
+        self.apply_toolbar_action(action);
+    }
+    fn save_adapter(&mut self) -> WorkspaceSaveAdapter<'_> {
+        self.workspace_save_adapter()
     }
 }
 
-impl super::workspace_calls::WorkspaceCalls<'_> {
+impl quantick_ui_model::frame_settlement::IndicatorUpkeep for WorkspaceCalls<'_> {
+    type View = egui::Context;
+    fn reload_scripts(&mut self) {
+        let (runtime, reload) = (
+            &mut *self.runtime,
+            super::script_reload::reload_changed_scripts,
+        );
+        reload(
+            &mut runtime.indicators,
+            &mut runtime.tabs,
+            runtime.workspace.layouts(),
+        );
+    }
+    fn apply_pending_indicator_state(&mut self) {
+        self.layout().apply_pending_indicator_state();
+    }
+    fn maintain_layers(&mut self, ctx: &egui::Context) {
+        let settings = &mut self.surfaces.chart_settings.model_state;
+        super::chart_layers_wiring::LayerWiring::of(self.runtime, settings).maintain(ctx);
+    }
+}
+
+impl WorkspaceCalls<'_> {
     fn drain_sources(&mut self) {
         // A reading arriving during the drain needs its market recorder already installed.
         super::deal_recording_wiring::ensure(self.runtime, self.chrome, self.config);

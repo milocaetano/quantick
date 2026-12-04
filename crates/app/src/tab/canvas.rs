@@ -39,7 +39,7 @@ pub(crate) mod tree;
 /// it with its own symbol to make the [`PaneChrome`] its panes read.
 pub struct CanvasChrome<'a> {
     pub(crate) surfaces: &'a mut crate::surfaces::Surfaces,
-    pub presets: &'a crate::drawings::presets::PresetStore,
+    pub presets: &'a quantick_drawings::presets::PresetStore,
     /// See [`PaneChrome::begin_text_edit`].
     pub begin_text_edit: &'a mut bool,
     pub style: &'a ChartStyle,

@@ -4,15 +4,19 @@
 //! ceiling or builds a ladder in one tab means it in all of them, and the
 //! choice survives a restart in `paper-state.toml`. What is shared, how one
 //! tab's copy reaches every other tab and which sidecar fields record it is
-//! decided here; the host reads and writes the file and walks its tabs.
+//! decided here, and so is the fan-out over every tab and the sidecar write
+//! that follows it. The host resolves the sidecar's path and hands it in, and
+//! hands over its tabs; this never resolves a path of its own.
 
 use std::borrow::BorrowMut;
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use quantick_paper::PaperAccount;
 use quantick_paper::desk::CmdTradingSettings;
 use quantick_paper::order_strategies::OrderStrategy;
 use quantick_paper::pnl::PnlSettings;
+use quantick_paper::report::session_edit::JournalScope;
 use quantick_paper::risk_sizing::{
     Capital, InstrumentBook, RiskSettings, capital_from_records, records_from_book,
     records_from_capital, settings_from_sidecar,
@@ -37,6 +41,16 @@ pub enum SharedChange {
     OrderStrategies,
     /// How the trading lock's price-axis marks draw.
     LockMark,
+}
+
+impl SharedChange {
+    /// Every shared setting, in the order a new tab inherits them.
+    pub const ALL: [Self; 4] = [
+        Self::CmdTrading,
+        Self::RiskSettings,
+        Self::OrderStrategies,
+        Self::LockMark,
+    ];
 }
 
 /// One shared setting as one tab holds it: what every tab is told, and what
@@ -119,6 +133,23 @@ impl SharedSettings {
         }
     }
 
+    /// Tell every tab this setting, then record it in the sidecar at
+    /// `sidecar`: one gesture, one meaning, every tab, and the choice
+    /// survives a restart. Read-modify-write, so the file's other choices
+    /// stay.
+    pub fn fan_out<'t, A: BorrowMut<PaperAccount> + 't>(
+        &self,
+        tabs: impl IntoIterator<Item = &'t mut TabPaper<A>>,
+        sidecar: &Path,
+    ) {
+        for paper in tabs {
+            self.apply(paper);
+        }
+        let mut state = quantick_paper::state::load(sidecar);
+        self.record(&mut state);
+        quantick_paper::state::save(sidecar, &state);
+    }
+
     /// Write this setting into the sidecar's fields, leaving the rest alone.
     pub fn record(&self, state: &mut PaperState) {
         match self {
@@ -163,6 +194,14 @@ impl SharedSettings {
 }
 
 impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
+    /// Take every shared setting `from` holds: a tab opened beside another
+    /// starts with what the trader configured once and meant everywhere.
+    pub fn inherit_shared<B: BorrowMut<PaperAccount>>(&mut self, from: &TabPaper<B>) {
+        for change in SharedChange::ALL {
+            SharedSettings::of(from, change).apply(self);
+        }
+    }
+
     /// Open with the ticket settings the sidecar remembers: cmd trading, the
     /// named ladders and the one the ticket was set to, the wheel's steps,
     /// how the trading lock's marks draw, and the risk per trade with its
@@ -196,5 +235,43 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             ));
             account.set_capital(capital_from_records(&state.paper_capital));
         }
+    }
+}
+
+/// Remember `dir` as the journal folder the trader picked, in the sidecar at
+/// `sidecar`, leaving its other choices alone.
+pub fn record_trades_dir(sidecar: &Path, dir: &Path) {
+    let mut state = quantick_paper::state::load(sidecar);
+    state.trades_dir = Some(dir.display().to_string());
+    quantick_paper::state::save(sidecar, &state);
+}
+
+/// The journal folder a session edit works in, the active tab's, and every
+/// file any tab is still writing, which an edit must refuse.
+pub fn journal_scope<'t, A: BorrowMut<PaperAccount> + 't>(
+    active: &TabPaper<A>,
+    tabs: impl IntoIterator<Item = &'t TabPaper<A>>,
+) -> JournalScope {
+    let active: &PaperAccount = active.account.borrow();
+    JournalScope {
+        dir: active.trades_dir().to_path_buf(),
+        live: (tabs.into_iter())
+            .flat_map(|paper| {
+                let account: &PaperAccount = paper.account.borrow();
+                account.journal_paths()
+            })
+            .cloned()
+            .collect(),
+    }
+}
+
+/// Whether `tab` re-reads its ledger after this frame's journal `writers`:
+/// nobody wrote, nobody re-reads; a sole writer already re-read its own
+/// close; with two or more writers every tab saw a close it did not make.
+pub fn rereads_journal<Id: PartialEq>(writers: &[Id], tab: &Id) -> bool {
+    match writers {
+        [] => false,
+        [writer] => writer != tab,
+        _ => true,
     }
 }

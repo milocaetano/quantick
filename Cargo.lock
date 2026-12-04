@@ -2971,7 +2971,6 @@ dependencies = [
  "quantick-workspace",
  "raw-window-handle",
  "reqwest",
- "rfd",
  "rodio",
  "rust_decimal",
  "serde",
@@ -3326,6 +3325,7 @@ name = "quantick-platform"
 version = "0.1.0"
 dependencies = [
  "raw-window-handle",
+ "rfd",
  "tracing",
  "windows-sys 0.61.2",
 ]

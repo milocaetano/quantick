@@ -7,7 +7,6 @@ mod palette;
 mod resolved;
 mod supporting;
 pub use supporting::{preset_input, supporting_label, supporting_text};
-pub mod store;
 
 pub use resolved::{
     Palette, axes, bookmap, get, install_fonts, scope, surface, sync, title_strip_scope,

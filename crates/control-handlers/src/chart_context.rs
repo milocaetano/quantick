@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::addressed_pane::AddressedPanePort;
 use crate::annotate::annotation_band;
-use crate::chart::{ChartPort, MissingPane};
+use crate::chart::{ChartTab, MissingPane, visit_chart_pane};
 use crate::indicator_host::IndicatorControlHost;
 use crate::pane_marks::PaneMarks;
 use crate::tabs::{OpenTabs, tab_index};
@@ -36,15 +36,13 @@ pub trait ArmedTab {
 }
 
 pub trait ChartContextHost:
-    IndicatorControlHost
-    + OpenTabs<Tab: ArmedTab, Workspace: ChartPort>
-    + AddressedPanePort<Pane: PaneMarks>
+    IndicatorControlHost + OpenTabs<Tab: ArmedTab + ChartTab> + AddressedPanePort<Pane: PaneMarks>
 {
 }
 
 impl<T> ChartContextHost for T where
     T: IndicatorControlHost
-        + OpenTabs<Tab: ArmedTab, Workspace: ChartPort>
+        + OpenTabs<Tab: ArmedTab + ChartTab>
         + AddressedPanePort<Pane: PaneMarks>
         + ?Sized
 {
@@ -78,18 +76,16 @@ pub fn read<H: ChartContextHost + ?Sized>(
 ) -> Result<Document, ControlError> {
     let (tab_id, pane_id) = (input.tab_id.get(), input.pane_id.get());
     let mut market = None;
-    let workspace = host.workspace_reads();
-    workspace
-        .visit_chart_pane(host.config(), tab_id, pane_id, &mut |entry| {
-            let spec = entry.pane.state().spec().into();
-            market = Some((entry.feed_id.to_owned(), entry.symbol.to_owned(), spec));
-        })
-        .map_err(|missing| match missing {
-            MissingPane::Tab => crate::tabs::no_tab(tab_id),
-            MissingPane::Pane => {
-                ControlError::invalid_request("the call names an unknown pane on the requested tab")
-            }
-        })?;
+    visit_chart_pane(host, tab_id, pane_id, &mut |entry| {
+        let spec = entry.pane.series().state.spec().into();
+        market = Some((entry.feed_id.to_owned(), entry.symbol.to_owned(), spec));
+    })
+    .map_err(|missing| match missing {
+        MissingPane::Tab => crate::tabs::no_tab(tab_id),
+        MissingPane::Pane => {
+            ControlError::invalid_request("the call names an unknown pane on the requested tab")
+        }
+    })?;
     let (feed_id, symbol, bar_spec) = market
         .ok_or_else(|| ControlError::invalid_request("the pane closed while the call ran"))?;
     let target = Target {

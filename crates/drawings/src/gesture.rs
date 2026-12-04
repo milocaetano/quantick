@@ -123,6 +123,8 @@ pub enum GestureCursor {
     /// Geometry that refuses: locked, or a band that cannot take an anchor.
     NotAllowed,
     Crosshair,
+    /// The armed pencil under the hand, in the colour its next stroke takes.
+    Pencil(quantick_appearance::PremultipliedRgba),
 }
 
 /// A body drag in flight: the drawing it grabbed, the pointer last frame, and

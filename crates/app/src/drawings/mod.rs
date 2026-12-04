@@ -5,14 +5,13 @@
 //! `quantick_drawings`. This module is their address in the window and the
 //! egui half they need: the colour crossing (`style`), the screen
 //! coordinates in egui's types (`geometry`), the tools' inspector tabs
-//! (`tool_tabs`, `fib`), the context and action bars, and where the preset
-//! file lives. The leaves are private: the re-exports below are the
+//! (`tool_tabs`, `fib`), and the context and action bars. The preset
+//! file is `quantick_drawings::presets`. The leaves are private: the re-exports below are the
 //! subsystem's address, so no call site outside it moves when an item
 //! changes leaf.
 
 pub mod action_bar;
 pub mod context_bar;
-pub mod presets;
 
 mod fib;
 mod geometry;

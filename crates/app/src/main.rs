@@ -21,7 +21,6 @@ use quantick_chart::{indicator_style, live_strip, price_view, state, style, view
 mod audio;
 mod bands;
 mod bubble_presets;
-mod candle_presets;
 mod candle_view;
 mod canvas_layout;
 mod chart_layers;
@@ -35,7 +34,6 @@ mod feed_notice;
 mod floating_panes;
 mod footprint_config;
 mod footprint_panel;
-mod footprint_presets;
 mod frvp;
 mod harness;
 mod hooks;
@@ -81,11 +79,9 @@ mod statusbar;
 mod store_home;
 mod strategy_anchors;
 mod strategy_desk;
-mod strategy_presets;
 #[cfg(any(feature = "scenario-harness", test))]
 mod stress_input;
 mod surfaces;
-mod symbols_file;
 mod tab;
 mod tabstrip;
 mod theme;

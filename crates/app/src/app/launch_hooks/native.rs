@@ -1,8 +1,7 @@
 //! Native targets for transient scenario commands.
 use super::GatewayPort;
-use crate::{
-    indicator_worker::IndicatorSource, indicators::state_file::SavedKind, tab::CanvasLayout,
-};
+use crate::{indicator_worker::IndicatorSource, tab::CanvasLayout};
+use quantick_stores::indicator_state::SavedKind;
 use quantick_ui_model::launch_scenario::{self, Op};
 use std::path::Path;
 
@@ -145,11 +144,13 @@ fn add_script(desk: &mut impl GatewayPort, name: String) {
     let runtime = desk.workspace_calls().bound().runtime;
     let tab = runtime.tabs.active_id();
     let side = runtime.active_tab().focused_side();
-    if let Some(slot) = desk.workspace_calls().bound().layout().add_indicator_at(
-        tab,
-        side,
-        &SavedKind::Script { name },
-    ) {
+    if let Some(slot) = desk
+        .workspace_calls()
+        .bound()
+        .layout()
+        .indicator_layout()
+        .add((tab, side), &SavedKind::Script { name })
+    {
         let runtime = desk.workspace_calls().bound().runtime;
         let pane = runtime.tabs.by_id(tab).expect("launch tab").pane(side).id;
         let slot = crate::app::TabSlot {

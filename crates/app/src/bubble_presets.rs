@@ -11,15 +11,6 @@ pub fn presets_path() -> PathBuf {
     operator_path(crate::launch::operator_paths().bubbles.as_deref())
 }
 
-/// Where each asset's bubble settings are kept: the cockpit home.
-#[must_use]
-pub fn assets_path() -> PathBuf {
-    if cfg!(test) {
-        return crate::store_home::test_path(quantick_stores::bubble_assets::ASSETS_FILE);
-    }
-    crate::store_home::resolve(quantick_stores::bubble_assets::ASSETS_FILE)
-}
-
 /// Load presets from the launch root's `QUANTICK_BUBBLES` or the working
 /// directory, falling back to the embedded file ([`load_from`]).
 #[must_use]

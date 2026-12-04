@@ -543,10 +543,10 @@ pub(super) fn pending_picker(
     app: &mut QuantickApp,
     pick: crate::workspace_store::WorkspacePick,
 ) -> std::sync::mpsc::Sender<Option<std::path::PathBuf>> {
-    let (sender, receiver) = std::sync::mpsc::channel();
+    let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
     app.runtime
         .workspace
         .picker_mut()
-        .set_pending_for_test(pick, receiver);
+        .set_pending_for_test(pick, dialog);
     sender
 }

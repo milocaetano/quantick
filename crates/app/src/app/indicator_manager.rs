@@ -16,7 +16,6 @@ use crate::indicator_panel;
 use crate::indicator_worker::{IndicatorCommand, IndicatorWorker, SlotId};
 use crate::indicators::IndicatorView;
 use crate::indicators::library::ScriptLibrary;
-use crate::indicators::preset_file;
 use crate::pane::ChartPane;
 use crate::pane::PaneSide;
 use crate::surfaces::indicator_settings::IndicatorSettingsSurface;
@@ -40,7 +39,7 @@ pub(super) struct IndicatorState {
     pub(super) last_script_poll: Instant,
     // Named input setups per indicator kind, offered by the settings
     // dialog's preset picker.
-    pub(super) indicator_presets: preset_file::PresetStore,
+    pub(super) indicator_presets: quantick_stores::indicator_presets::PresetStore,
 }
 
 impl IndicatorState {
@@ -53,104 +52,32 @@ impl IndicatorState {
             registry: IndicatorRegistry::new(workspace),
             script_library: crate::indicators::library::scan(),
             last_script_poll: Instant::now(),
-            indicator_presets: preset_file::PresetStore::load(presets_path),
+            indicator_presets: quantick_stores::indicator_presets::PresetStore::load(presets_path),
         }
     }
 }
 
-/// Layout persistence owed by an already applied indicator edit.
-pub(super) enum IndicatorEdit {
-    Attached(IndicatorAttachment),
-    Hidden(TabSlot),
-    Remove(TabSlot),
-    Inputs(TabSlot, Vec<quantick_indicators::InputValue>),
-    Style(TabSlot),
-}
+pub(super) use quantick_ui_model::indicator_layout::IndicatorEdit;
 
-impl IndicatorEdit {
-    pub(super) fn target(&self) -> TabSlot {
-        match self {
-            Self::Attached(attachment) => attachment.target,
-            Self::Hidden(target)
-            | Self::Remove(target)
-            | Self::Inputs(target, _)
-            | Self::Style(target) => *target,
-        }
-    }
-}
+use quantick_ui_model::indicator_settings::Change;
 
-/// The settings owner distinguishes a worker preview from a persisted edit.
-pub(super) enum SettingsChange {
-    Inputs {
-        target: TabSlot,
-        slot: SlotId,
-        values: Vec<quantick_indicators::InputValue>,
-        commit: bool,
-    },
-    Style(TabSlot),
-}
-
-impl From<quantick_ui_model::indicator_settings::Change> for SettingsChange {
-    fn from(change: quantick_ui_model::indicator_settings::Change) -> Self {
-        match change {
-            quantick_ui_model::indicator_settings::Change::Inputs {
-                target,
-                values,
-                commit,
-            } => Self::Inputs {
-                target,
-                slot: target.slot,
-                values,
-                commit,
-            },
-            quantick_ui_model::indicator_settings::Change::Style(target) => Self::Style(target),
-        }
+/// Send a settings change to the slot's worker; only a committed one becomes
+/// a persisted edit, a preview stays with the worker.
+pub(super) fn deliver(change: Change, worker: Option<&IndicatorWorker>) -> Option<IndicatorEdit> {
+    let (target, values, commit) = match change {
+        Change::Style(target) => return Some(IndicatorEdit::Style(target)),
+        Change::Inputs {
+            target,
+            values,
+            commit,
+        } => (target, values, commit),
+    };
+    let edit = commit.then(|| IndicatorEdit::Inputs(target, values.clone()));
+    if let Some(worker) = worker {
+        let slot = target.slot;
+        worker.send(IndicatorCommand::SetInputs { slot, values });
     }
-}
-
-impl SettingsChange {
-    pub(super) fn target(&self) -> TabSlot {
-        match self {
-            Self::Inputs { target, .. } | Self::Style(target) => *target,
-        }
-    }
-    pub(super) fn worker_target(&self) -> Option<TabSlot> {
-        match self {
-            Self::Inputs { target, .. } => Some(*target),
-            _ => None,
-        }
-    }
-
-    pub(super) fn deliver(self, worker: Option<&IndicatorWorker>) -> Option<IndicatorEdit> {
-        match self {
-            Self::Style(target) => Some(IndicatorEdit::Style(target)),
-            Self::Inputs {
-                target,
-                slot,
-                values,
-                commit: true,
-            } => {
-                if let Some(worker) = worker {
-                    worker.send(IndicatorCommand::SetInputs {
-                        slot,
-                        values: values.clone(),
-                    });
-                }
-                Some(IndicatorEdit::Inputs(target, values))
-            }
-            Self::Inputs {
-                slot,
-                values,
-                commit: false,
-                ..
-            } => {
-                if let Some(worker) = worker {
-                    worker.send(IndicatorCommand::SetInputs { slot, values });
-                }
-                None
-            }
-        }
-    }
+    edit
 }
 
 pub(super) struct LibraryAttachment {
@@ -182,11 +109,6 @@ impl IndicatorState {
 
     pub(super) fn operator_target(&mut self, slot: u64) -> Result<Option<TabSlot>, ()> {
         self.registry.operator_target(slot).map_err(|_| ())
-    }
-
-    /// Called only after the layout mirror has read this slot's position.
-    pub(super) fn remove(&mut self, pane: Option<&mut impl IndicatorHost>, target: TabSlot) {
-        self.registry.remove(pane, target);
     }
 
     pub(super) fn open_settings(

@@ -60,9 +60,8 @@ pub(super) fn set_numeric_input(
     .ok_or(IndicatorRefusal::InputsUnavailable)?;
     let values = update_numeric_input(&view.descriptor.inputs, &saved, name, &value)
         .map_err(IndicatorRefusal::Rejected)?;
-    wiring.apply_indicator_settings_change(super::indicator_manager::SettingsChange::Inputs {
+    wiring.apply_indicator_settings_change(quantick_ui_model::indicator_settings::Change::Inputs {
         target,
-        slot: target.slot,
         values,
         commit: true,
     });

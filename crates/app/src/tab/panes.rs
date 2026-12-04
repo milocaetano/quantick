@@ -570,7 +570,7 @@ impl Tab {
         alerts: &mut dyn crate::audio::AlertSink,
         side: PaneSide,
         drawing: crate::drawings::DrawingId,
-        form: &crate::strategy_presets::StoredPreset,
+        form: &quantick_strategy::presets::StoredPreset,
         preset_label: String,
     ) -> Result<(), String> {
         let (pane, strategies) = self.pane_with_strategies(side);

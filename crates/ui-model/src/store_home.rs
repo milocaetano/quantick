@@ -6,36 +6,16 @@ use quantick_workspace::write_refusal::guard_write;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// Platform resolvers keyed by store. Each retains its own test isolation
-/// and captured per-run overrides.
-pub struct StorePaths {
-    pub alerts: fn() -> PathBuf,
-    pub appearance: fn() -> PathBuf,
-    pub ui_state: fn() -> PathBuf,
-    pub indicators: fn() -> PathBuf,
-    pub layouts: fn() -> PathBuf,
-    pub workspaces: fn() -> PathBuf,
-    pub market_settings: fn() -> PathBuf,
-    pub indicator_presets: fn() -> PathBuf,
-    pub bubble_assets: fn() -> PathBuf,
-    pub chart_layers: fn() -> PathBuf,
-    pub drawing_presets: fn() -> PathBuf,
-    pub footprint_settings: fn() -> PathBuf,
-    pub footprint_presets: fn() -> PathBuf,
-    pub candle_presets: fn() -> PathBuf,
-    pub paper_state: fn() -> PathBuf,
-    pub symbols: fn() -> PathBuf,
-}
-
 /// The bundle writes these stores in this order. Every member belongs in the
 /// durable home, including machine-local appearance and paper account state.
-pub const fn cockpit_stores(paths: StorePaths) -> [CockpitStore; 16] {
+/// `path` is the caller's one resolver, asked with each row's `file`.
+pub const fn cockpit_stores(path: fn(&str) -> PathBuf) -> [CockpitStore; 16] {
     [
         CockpitStore {
             key: "alerts",
             file: quantick_stores::alerts::ALERTS_FILE,
             validate: quantick_stores::alerts::validate,
-            path: paths.alerts,
+            path,
             in_bundle: quantick_stores::alerts::BUNDLE_ENABLED,
             local_keys: &[],
         },
@@ -43,7 +23,7 @@ pub const fn cockpit_stores(paths: StorePaths) -> [CockpitStore; 16] {
             key: "appearance",
             file: quantick_stores::appearance::THEME_FILE,
             validate: quantick_stores::appearance::validate,
-            path: paths.appearance,
+            path,
             in_bundle: false,
             local_keys: &[],
         },
@@ -51,7 +31,7 @@ pub const fn cockpit_stores(paths: StorePaths) -> [CockpitStore; 16] {
             key: "ui_state",
             file: quantick_stores::ui_state::UI_STATE_FILE,
             validate: quantick_stores::ui_state::validate,
-            path: paths.ui_state,
+            path,
             in_bundle: true,
             local_keys: quantick_stores::ui_state::LOCAL_KEYS,
         },
@@ -59,7 +39,7 @@ pub const fn cockpit_stores(paths: StorePaths) -> [CockpitStore; 16] {
             key: "indicators",
             file: quantick_stores::indicator_state::STATE_FILE,
             validate: quantick_stores::indicator_state::validate,
-            path: paths.indicators,
+            path,
             in_bundle: true,
             local_keys: &[],
         },
@@ -67,7 +47,7 @@ pub const fn cockpit_stores(paths: StorePaths) -> [CockpitStore; 16] {
             key: "layouts",
             file: quantick_stores::layouts::LAYOUTS_FILE,
             validate: quantick_stores::layouts::validate,
-            path: paths.layouts,
+            path,
             in_bundle: true,
             local_keys: &[],
         },
@@ -75,7 +55,7 @@ pub const fn cockpit_stores(paths: StorePaths) -> [CockpitStore; 16] {
             key: "workspaces",
             file: quantick_stores::workspaces::WORKSPACES_FILE,
             validate: quantick_stores::workspaces::validate,
-            path: paths.workspaces,
+            path,
             in_bundle: true,
             local_keys: &[],
         },
@@ -83,7 +63,7 @@ pub const fn cockpit_stores(paths: StorePaths) -> [CockpitStore; 16] {
             key: "market_settings",
             file: quantick_stores::market_settings::MARKET_SETTINGS_FILE,
             validate: quantick_stores::market_settings::validate,
-            path: paths.market_settings,
+            path,
             in_bundle: true,
             local_keys: &[],
         },
@@ -91,7 +71,7 @@ pub const fn cockpit_stores(paths: StorePaths) -> [CockpitStore; 16] {
             key: "indicator_presets",
             file: quantick_stores::indicator_presets::PRESETS_FILE,
             validate: quantick_stores::indicator_presets::validate,
-            path: paths.indicator_presets,
+            path,
             in_bundle: true,
             local_keys: &[],
         },
@@ -99,7 +79,7 @@ pub const fn cockpit_stores(paths: StorePaths) -> [CockpitStore; 16] {
             key: "bubble_assets",
             file: quantick_stores::bubble_assets::ASSETS_FILE,
             validate: quantick_stores::bubble_assets::validate,
-            path: paths.bubble_assets,
+            path,
             in_bundle: true,
             local_keys: &[],
         },
@@ -107,7 +87,7 @@ pub const fn cockpit_stores(paths: StorePaths) -> [CockpitStore; 16] {
             key: "chart_layers",
             file: quantick_layers::LAYERS_FILE,
             validate: quantick_layers::validate,
-            path: paths.chart_layers,
+            path,
             in_bundle: true,
             local_keys: &[],
         },
@@ -115,7 +95,7 @@ pub const fn cockpit_stores(paths: StorePaths) -> [CockpitStore; 16] {
             key: "drawing_presets",
             file: quantick_drawings::presets::PRESETS_FILE,
             validate: quantick_drawings::presets::validate,
-            path: paths.drawing_presets,
+            path,
             in_bundle: true,
             local_keys: &[],
         },
@@ -123,7 +103,7 @@ pub const fn cockpit_stores(paths: StorePaths) -> [CockpitStore; 16] {
             key: "footprint_settings",
             file: quantick_stores::footprint_config::SETTINGS_FILE,
             validate: quantick_stores::footprint_config::validate_settings,
-            path: paths.footprint_settings,
+            path,
             in_bundle: true,
             local_keys: &[],
         },
@@ -131,7 +111,7 @@ pub const fn cockpit_stores(paths: StorePaths) -> [CockpitStore; 16] {
             key: "footprint_presets",
             file: quantick_stores::footprint_presets::PRESETS_FILE,
             validate: quantick_stores::footprint_presets::validate,
-            path: paths.footprint_presets,
+            path,
             in_bundle: true,
             local_keys: &[],
         },
@@ -139,7 +119,7 @@ pub const fn cockpit_stores(paths: StorePaths) -> [CockpitStore; 16] {
             key: "candle_presets",
             file: quantick_stores::candle_presets::PRESETS_FILE,
             validate: quantick_stores::candle_presets::validate,
-            path: paths.candle_presets,
+            path,
             in_bundle: true,
             local_keys: &[],
         },
@@ -147,7 +127,7 @@ pub const fn cockpit_stores(paths: StorePaths) -> [CockpitStore; 16] {
             key: "paper_state",
             file: quantick_paper::state::STATE_FILE,
             validate: quantick_paper::state::validate,
-            path: paths.paper_state,
+            path,
             in_bundle: false,
             local_keys: &[],
         },
@@ -155,11 +135,44 @@ pub const fn cockpit_stores(paths: StorePaths) -> [CockpitStore; 16] {
             key: "symbols",
             file: quantick_stores::symbols_file::SYMBOLS_FILE,
             validate: quantick_stores::symbols_file::validate,
-            path: paths.symbols,
+            path,
             in_bundle: true,
             local_keys: &[],
         },
     ]
+}
+
+/// Where `file` lives this run. `base` answers a plain store (its capture,
+/// the home or a test scratch); this adds the rows that follow another file:
+/// the operator's theme wins, workspaces sit beside the layouts, and a run
+/// that captured only its layouts keeps alerts and market settings beside
+/// them, so its migration never writes into the trader's home.
+pub fn store_path(
+    file: &str,
+    base: &dyn Fn(&str) -> PathBuf,
+    lookup: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+    theme: Option<PathBuf>,
+) -> PathBuf {
+    use quantick_stores::{alerts, appearance, layouts, market_settings, workspaces};
+    if file == appearance::THEME_FILE
+        && let Some(theme) = theme
+    {
+        return theme;
+    }
+    match file {
+        workspaces::WORKSPACES_FILE => {
+            workspaces::path_beside(&store_path(layouts::LAYOUTS_FILE, base, lookup, None))
+        }
+        alerts::ALERTS_FILE | market_settings::MARKET_SETTINGS_FILE => {
+            let own = file == market_settings::MARKET_SETTINGS_FILE
+                && lookup("QUANTICK_MARKET_SETTINGS").is_some();
+            match lookup("QUANTICK_LAYOUTS").filter(|_| !own) {
+                Some(layouts) => PathBuf::from(layouts).with_file_name(file),
+                None => base(file),
+            }
+        }
+        _ => base(file),
+    }
 }
 
 #[cfg(any(feature = "scenario-harness", test))]

@@ -13,7 +13,7 @@ use quantick_workspace::workspace_commit::WorkspaceCommitSession;
 
 pub(crate) use quantick_workspace::layout_store::LayoutStore;
 
-pub(crate) use quantick_stores::paths::StorePaths;
+pub(crate) use quantick_stores::paths::ResolvedStorePaths;
 
 use quantick_layers::SavedLayers;
 
@@ -32,7 +32,7 @@ use quantick_layers::SavedLayers;
 /// are answers on their way back from outside the process, and the trades
 /// folder, which is a machine fact this window hands to every tab it opens.
 pub(crate) struct WorkspaceStore {
-    paths: StorePaths,
+    paths: ResolvedStorePaths,
     pub(crate) layouts: LayoutStore,
     /// The workspace book, beside the layouts file.
     pub(crate) book: quantick_stores::workspaces::WorkspaceBookStore,
@@ -47,7 +47,7 @@ pub(crate) struct WorkspaceStore {
     /// new tabs journal here too.
     trades_dir: PathBuf,
     /// The in-flight trades-folder dialog, if any. One at a time.
-    trades_dir_picker: Option<std::sync::mpsc::Receiver<Option<PathBuf>>>,
+    trades_dir_picker: Option<quantick_platform::dialog::PendingDialog>,
     /// Every asset's bubble settings, which every tab binds to.
     bubble_assets: quantick_stores::bubble_asset_store::SharedAssetBubbles,
 }
@@ -80,7 +80,11 @@ impl WorkspaceStore {
     /// Every argument arrives resolved. Nothing in this module reads an
     /// environment variable or calls [`crate::store_home::resolve`], so a
     /// store pointed at a scratch file by `QUANTICK_*` still writes there.
-    pub(crate) fn new(paths: StorePaths, mut layouts: LayoutStore, trades_dir: PathBuf) -> Self {
+    pub(crate) fn new(
+        paths: ResolvedStorePaths,
+        mut layouts: LayoutStore,
+        trades_dir: PathBuf,
+    ) -> Self {
         let book = open_book(layouts.path());
         book.bind_drawings(&mut layouts, std::time::Instant::now());
         Self {
@@ -210,21 +214,20 @@ impl WorkspaceStore {
         self.trades_dir_picker.is_some()
     }
 
-    /// Hand the in-flight folder dialog over, so its poll can read the
-    /// channel.
-    pub(crate) fn trades_dir_picker(&self) -> Option<&std::sync::mpsc::Receiver<Option<PathBuf>>> {
+    /// Hand the in-flight folder dialog over, so its poll can read it.
+    pub(crate) fn trades_dir_picker(&self) -> Option<&quantick_platform::dialog::PendingDialog> {
         self.trades_dir_picker.as_ref()
     }
 
     /// A folder dialog just opened.
     pub(crate) fn open_trades_dir_picker(
         &mut self,
-        receiver: std::sync::mpsc::Receiver<Option<PathBuf>>,
+        dialog: quantick_platform::dialog::PendingDialog,
     ) {
-        self.trades_dir_picker = Some(receiver);
+        self.trades_dir_picker = Some(dialog);
     }
 
-    /// The folder dialog answered, or the channel died.
+    /// The folder dialog answered, or its thread was lost.
     pub(crate) fn close_trades_dir_picker(&mut self) {
         self.trades_dir_picker = None;
     }

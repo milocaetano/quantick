@@ -17,7 +17,7 @@ use rust_decimal::Decimal;
 use crate::format::{PositionSummary, fmt_decimal, position_word};
 use crate::order_strategies::OrderStrategy;
 use crate::report::sessions::JournaledTrade;
-use crate::risk_sizing::{Capital, InstrumentBook, RiskHook, RiskSettings};
+use crate::risk_sizing::{Capital, HookRejected, InstrumentBook, RiskHook, RiskSettings};
 use quantick_engine::civil::civil_utc;
 
 mod auto_flatten;
@@ -413,6 +413,30 @@ impl PaperAccount {
     pub fn with_demo(mut self) -> Self {
         self.demo = Some(PaperDemo { prints: 0 });
         self
+    }
+
+    /// This account with a run's launch hooks told to it: the risk spec,
+    /// parsed by [`crate::risk_sizing::parse_hook`], and the scripted demo.
+    /// A spec that does not parse leaves the risk off and comes back as the
+    /// refusal for the host to report.
+    #[must_use]
+    pub fn with_launch_hooks(self, risk: Option<&str>, demo: bool) -> (Self, Option<HookRejected>) {
+        let mut account = self;
+        let mut rejected = None;
+        if let Some(spec) = risk {
+            match crate::risk_sizing::parse_hook(spec) {
+                Some(hook) => account = account.with_risk_hook(hook),
+                None => {
+                    rejected = Some(HookRejected {
+                        value: spec.to_owned(),
+                    });
+                }
+            }
+        }
+        if demo {
+            account = account.with_demo();
+        }
+        (account, rejected)
     }
 
     /// Post an acknowledgement to the one outbox slot ([`AccountResponse::toast`]);

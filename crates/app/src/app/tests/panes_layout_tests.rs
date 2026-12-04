@@ -2307,7 +2307,7 @@ fn two_panes_show_two_layouts_side_by_side() {
     assert_eq!(pane_set(&app, PaneSide::Time(0)).len(), 1);
     assert_eq!(
         pane_set(&app, PaneSide::Time(0))[0].kind,
-        crate::indicators::state_file::SavedKind::native("native.cvd")
+        quantick_stores::indicator_state::SavedKind::native("native.cvd")
     );
     assert_eq!(pane_set(&app, PaneSide::Flow).len(), 1);
     assert_eq!(
@@ -2808,7 +2808,7 @@ fn a_previewed_input_never_reaches_the_layout() {
     );
     assert_eq!(
         pane_set(&app, PaneSide::Flow)[0].inputs[0],
-        crate::indicators::state_file::SavedInput::Int(50),
+        quantick_stores::indicator_state::SavedInput::Int(50),
         "Apply is"
     );
 }
@@ -3277,7 +3277,7 @@ fn removing_a_symbol_updates_the_file_and_leaves_open_tabs_alone() {
     );
     assert!(!app.added_symbols.contains("binance", "WINQ26"));
     assert!(
-        !crate::symbols_file::load(&path).contains("binance", "WINQ26"),
+        !quantick_stores::symbols_file::load(&path).contains("binance", "WINQ26"),
         "and so did the file"
     );
     assert_eq!(app.runtime.tabs.len(), open_tabs, "no tab was closed");

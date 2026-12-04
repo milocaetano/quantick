@@ -11,6 +11,7 @@ use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_feed::ReplayControl;
 use quantick_feed::{ReplayLink, ReplayOptions, ReplayRequest};
+use quantick_platform::dialog::{self, DialogKind, DialogPoll, DialogRequest, PendingDialog};
 use quantick_replay::{ParseOptions, Session, SessionError, library};
 use quantick_replay::{clock::SPEEDS, format};
 use quantick_ui_model::{
@@ -27,7 +28,7 @@ use std::{
 pub(crate) type ReplayBrowser = Adapter<Model, View>;
 pub(crate) struct ReplayIo {
     loading: Option<Receiver<Result<Session, SessionError>>>,
-    picker: Option<Receiver<Option<PathBuf>>>,
+    picker: Option<PendingDialog>,
     loaded: Option<Session>,
     pub(crate) get_data: GetDataPanel,
 }
@@ -69,19 +70,14 @@ impl ReplayIo {
                 Intent::ScanCompleted(library)
             }
             LocalEffect::PickFolder { folder } => {
-                let (tx, rx) = std::sync::mpsc::channel();
-                std::thread::Builder::new()
-                    .name("quantick-replay-picker".into())
-                    .spawn(move || {
-                        let start = PathBuf::from(folder.trim());
-                        let mut dialog = rfd::FileDialog::new().set_title("Choose a replay folder");
-                        if start.is_dir() {
-                            dialog = dialog.set_directory(&start);
-                        }
-                        let _ = tx.send(dialog.pick_folder());
-                    })
-                    .expect("spawn folder picker thread");
-                self.picker = Some(rx);
+                self.picker = Some(dialog::open(DialogRequest {
+                    thread: "quantick-replay-picker",
+                    title: "Choose a replay folder",
+                    kind: DialogKind::PickFolder,
+                    filter: None,
+                    start_dir: Some(PathBuf::from(folder.trim())),
+                    file_name: None,
+                }));
                 Intent::PickerStarted
             }
             LocalEffect::Load { path, day_before } => {
@@ -115,20 +111,13 @@ impl ReplayIo {
         }
     }
     fn picker_event(&mut self) -> Option<Intent> {
-        let result = self.picker.as_ref()?.try_recv();
-        match result {
-            Ok(folder) => {
-                self.picker = None;
-                Some(Intent::PickerCompleted(
-                    folder.map(|path| path.display().to_string()),
-                ))
-            }
-            Err(TryRecvError::Disconnected) => {
-                self.picker = None;
-                Some(Intent::PickerCompleted(None))
-            }
-            Err(TryRecvError::Empty) => None,
-        }
+        let folder = match self.picker.as_ref()?.poll() {
+            DialogPoll::Pending => return None,
+            DialogPoll::Cancelled | DialogPoll::Lost => None,
+            DialogPoll::Chosen(path) => Some(path.display().to_string()),
+        };
+        self.picker = None;
+        Some(Intent::PickerCompleted(folder))
     }
     fn loading_event(&mut self) -> Option<Intent> {
         let result = self.loading.as_ref()?.try_recv();
@@ -825,7 +814,12 @@ impl View {
         action
     }
 
-    fn draw_seek(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, link: &ReplayLink) -> Option<ReplayAction> {
+    fn draw_seek(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        link: &ReplayLink,
+    ) -> Option<ReplayAction> {
         let (palette, status, mut action) = (theme::get(ctx), &link.status, None);
         // Counted over the session being rehearsed, like the
         // seek track beside it: a joined day is context the
