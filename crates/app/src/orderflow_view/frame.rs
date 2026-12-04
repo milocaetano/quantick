@@ -11,7 +11,11 @@ use quantick_orderflow::engine::PENDING_LANE_REFERENCE_MS;
 use std::sync::Arc;
 
 use eframe::egui;
+use quantick_chart::flow_scene::bbo_lines::bbo_lines;
+use quantick_chart::flow_scene::heatmap::heatmap_background;
+use quantick_chart::flow_scene::lane::{lane_boundary, live_lane_marks, past_tape_edge};
 use quantick_chart::flow_scene::legend::compact_legend;
+use quantick_chart::flow_scene::liquidity_events::liquidity_events;
 use quantick_control_handlers::wire::tape_view::TapeViewSnapshot;
 use quantick_engine::BarFootprint;
 use quantick_orderbook::BookLevel;
@@ -26,7 +30,6 @@ use crate::chart::PriceScale;
 use crate::live_strip;
 use crate::orderflow_render::{
     EguiRect as _, OrderflowRenderStyle, ProjectedLayout, RenderContext, draw_aggression_bubbles,
-    draw_bbo_lines, draw_heatmap_background, draw_liquidity_events, draw_live_lane_marks,
     flow_rect,
 };
 use crate::orderflow_worker::BookCommand;
@@ -69,7 +72,8 @@ impl OrderflowView {
             background.to_array(),
             &crate::theme::get(painter.ctx()).resolved.orderflow,
         );
-        crate::orderflow_render::draw_lane_boundary(painter, rect, lane_width, &style);
+        let boundary = lane_boundary(flow_rect(rect), lane_width, &style);
+        crate::scene_painter::paint_layers(painter, boundary.as_slice());
     }
 
     /// Request projection of the visible bar slice and return the newest
@@ -155,18 +159,22 @@ impl OrderflowView {
         let depth = painter.with_clip_rect(chart_rect.with_max_x(right));
         let context = RenderContext::new(&frame.projection, layout, &style)
             .with_current_book_live(frame.current_book_live);
-        draw_heatmap_background(&depth, &context);
+        let pointer = painter.ctx().pointer_hover_pos().map(|at| [at.x, at.y]);
         let lines = super::layers::bbo_lines_drawn(&self.config);
+        let paint = |painter: &egui::Painter, layer: Option<_>| {
+            crate::scene_painter::paint_layers(painter, Option::as_slice(&layer));
+        };
+        paint(&depth, heatmap_background(context.heat_frame(), pointer));
         if let Some(heat) = self.held_heat(frame) {
             let mut tape = style.clone();
             tape.depth_layer = false;
-            let held = RenderContext::new(&heat, layout.with_lane_only(), &tape);
-            draw_heatmap_background(painter, &held);
-            draw_bbo_lines(painter, &held, lines);
+            let held = RenderContext::new(&heat, layout.with_lane_only(), &tape).heat_frame();
+            paint(painter, heatmap_background(held, pointer));
+            paint(painter, bbo_lines(held, lines));
         }
-        draw_bbo_lines(&depth, &context, lines);
-        draw_live_lane_marks(painter, &context);
-        draw_liquidity_events(&depth, &context);
+        paint(&depth, bbo_lines(context.heat_frame(), lines));
+        paint(painter, live_lane_marks(context.heat_frame()));
+        paint(&depth, Some(liquidity_events(context.heat_frame())));
     }
 
     /// Draw factual aggressive prints over the candles. The canvas's key is
@@ -225,7 +233,9 @@ impl OrderflowView {
             _ => context,
         };
         draw_aggression_bubbles(painter, &context);
-        crate::orderflow_render::draw_past_tape_edge(painter, &context, past);
+        let edge = context.tape_time.map(|(edge, _)| edge);
+        let scene = past_tape_edge(context.heat_frame(), edge, past);
+        crate::scene_painter::paint_layers(painter, scene.as_slice());
     }
 
     /// The book beside a tape held in the past, on the tape's clock.
