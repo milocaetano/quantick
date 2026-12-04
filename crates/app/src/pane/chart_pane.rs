@@ -12,7 +12,7 @@ use quantick_chart::pane_header::{
 use quantick_chart::side_label::SideLabel;
 use quantick_control_handlers::bubble_scale::{BubbleScalePane, sample_target as target};
 use quantick_engine::bar_selection::BarInputAvailability;
-use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerFacts};
+use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerFacts, LayerWrites as _};
 
 use crate::bands;
 use crate::chart::PriceScale;

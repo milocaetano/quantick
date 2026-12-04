@@ -31,7 +31,7 @@ use quantick_feed::{
     FeedCommand, FeedEvent, FeedGap, MAX_REMEMBERED_GAPS, MIN_MARKED_GAP_MS,
     REFILL_PRINTS_PER_DRAIN, past_resume_floor_logged,
 };
-use quantick_layers::ChartLayer;
+use quantick_layers::{ChartLayer, LayerWrites as _};
 use quantick_session::live_sync::LiveSync;
 use quantick_session::live_trade::{self, PaneFold};
 use quantick_session::strategies::LiveClose;
