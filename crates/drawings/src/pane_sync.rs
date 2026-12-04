@@ -14,7 +14,7 @@ use quantick_workspace::session::LayoutSession;
 
 #[cfg(test)]
 #[path = "pane_sync_tests.rs"]
-mod pane_sync_tests;
+pub(crate) mod pane_sync_tests;
 
 impl<T: Clone + PartialEq> Drawings<T> {
     /// Never hand out an id at or below `floor`: the highest id the market's

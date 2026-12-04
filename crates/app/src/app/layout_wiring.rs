@@ -29,24 +29,17 @@
 //! by the agent, and were never part of what a trader keeps.
 //!
 //! **Drawings: put away and brought out.** Each pane holds what one
-//! [`DrawingKey`] shows at its bars (`market_settings::pane_marks`). A workspace,
-//! named layout or market switch stores the old scope and adopts the new one's
-//! marks; a chart moving to other bars follows its timeframe visibility. A pane's
-//! revision counter is compared each frame; when it moved, the set goes to the
-//! market store, the panes it reaches are rebuilt and the save follows.
-//!
-//! Per-frame cost: integer and short string compares per pane. Nothing here
-//! allocates on a quiet frame.
+//! `DrawingKey` shows at its bars (`market_settings::pane_marks`);
+//! `quantick_drawings::desk` keeps every pane level with the market store, and
+//! [`desk`] lends it the panes.
 
 use crate::state::BarConfiguration;
-use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
-use quantick_drawings::{PaneMarks, PaneSync, retarget_layout};
-use quantick_workspace::market_settings::{MarketSettings, PaneWrite};
+use quantick_drawings::{PaneMarks, retarget_layout};
 use quantick_workspace::session::{LayoutEffect, PaneFacts, Selection};
 use std::time::Instant;
 
 use crate::indicator_worker::{IndicatorCommand, SlotId};
-use crate::layouts::{self, DrawingKey, LayoutBook, LayoutError, LayoutId};
+use crate::layouts::{self, LayoutBook, LayoutError, LayoutId};
 use crate::pane::{ChartPane, DrawingDrag, PaneSide};
 
 use super::{TabSlot, workspace_calls::WorkspaceCalls};
@@ -55,6 +48,7 @@ use crate::workspace_store::LayoutStore;
 use quantick_stores::market_settings;
 
 mod bar_progress;
+mod desk;
 mod indicators;
 pub(super) use indicators::saved_inputs;
 pub(crate) use indicators::set_indicator_mouse_vertical_line;
@@ -68,17 +62,6 @@ mod strip;
 fn facts_of(pane: &ChartPane) -> PaneFacts {
     pane.drawings
         .layout_facts(!matches!(pane.gestures.drag, DrawingDrag::None))
-}
-
-/// Re-anchor what a pane took from the store, once it has bars to anchor on.
-fn settle_marks(pane: &mut ChartPane) {
-    if pane.slots() == 0 {
-        pane.defer_reanchor();
-    } else {
-        let slots = pane.slots();
-        pane.reanchor_drawings(slots);
-    }
-    pane.layout.saved_revision = pane.drawings.revision();
 }
 
 /// A pane's side of the market store (see `quantick_drawings::PaneMarks`).
@@ -283,9 +266,6 @@ impl LayoutAdapter<'_> {
     }
     fn note_workspace(&mut self, message: String) {
         crate::surfaces::toast::note(self.toast, message, Instant::now());
-    }
-    fn end_inline_text_edit(&mut self) {
-        self.drawing_chrome.commit_inline_text(self.tabs);
     }
 
     // ------------------------------------------------------------------
@@ -524,18 +504,6 @@ impl LayoutAdapter<'_> {
         }
     }
 
-    /// Close whatever off-canvas edit addresses this pane's drawings by
-    /// index before its store is swapped: the inline text editor commits to
-    /// the set going out, and the inspector's undo baseline is dropped rather
-    /// than recorded against another set's object. Other panes' edits are
-    /// left alone.
-    fn leave_pane_gestures(&mut self, tab: u64, side: PaneSide) {
-        if self.drawing_chrome.inline_edit_is_on(tab, side) {
-            self.end_inline_text_edit();
-        }
-        self.drawing_chrome.drop_edit_baseline_on(tab, side);
-    }
-
     /// Whether `side` names a pane the tab has built — `Tab::pane` answers
     /// with the flow pane for a context slot that does not exist yet, which
     /// a caller about to switch a pane must not mistake for the flow pane.
@@ -615,229 +583,6 @@ impl LayoutAdapter<'_> {
             self.materialize_indicators_at(tab, side, &set);
             self.bring_out_drawings(tab, side);
             self.refresh_layout_label(tab, side);
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Drawings
-    // ------------------------------------------------------------------
-
-    /// The market a tab's panes are showing: see `market_settings::shown_market`.
-    fn market_of(tab: &crate::tab::Tab) -> (&str, &str) {
-        let recording = tab.link.replay.as_ref().map(|_| tab.symbol.as_str());
-        let live = (tab.active.0.as_str(), tab.active.1.as_str());
-        quantick_workspace::market_settings::shown_market(live, recording)
-    }
-
-    /// The market and role a pane's drawings belong to right now.
-    fn drawing_key(&self, tab: u64, side: PaneSide) -> Option<DrawingKey> {
-        let pane = self.pane_at(tab, side)?;
-        let (venue, symbol) = Self::market_of(self.tabs.by_id(tab)?);
-        let bars = (side != PaneSide::Flow).then(|| pane.series.bar_config());
-        let asset = self.store.market().asset(venue, symbol);
-        let layout = self.store.session().strip_layout_of(pane.layout_id());
-        let scope = self.book.book().drawing_scope(tab, layout)?;
-        Some(DrawingKey::of_pane(venue, asset, bars).in_scope(scope))
-    }
-
-    /// A pane and the market store beside it, borrowed apart.
-    fn pane_and_store(
-        &mut self,
-        tab: u64,
-        side: PaneSide,
-    ) -> Option<(&mut ChartPane, &mut MarketSettings)> {
-        let pane = self.tabs.by_id_mut(tab)?.pane_at_mut(side.index())?;
-        Some((pane, self.store.market_mut().settings_mut()))
-    }
-
-    /// Serialise what a pane holds into the market store under the key the pane
-    /// says it holds, and empty the pane.
-    fn put_away_drawings(&mut self, tab: u64, side: PaneSide) -> PaneWrite {
-        let Some((pane, market)) = self.pane_and_store(tab, side) else {
-            return PaneWrite::default();
-        };
-        marks_of(pane).put_away(market)
-    }
-
-    /// Adopt the drawings of the pane's current market and role. A context
-    /// chart first claims what a legacy file kept under its address.
-    fn bring_out_drawings(&mut self, tab: u64, side: PaneSide) {
-        let Some(key) = self.drawing_key(tab, side) else {
-            return;
-        };
-        // A twin mid-gesture would write its stale set over a claim when it
-        // lets go; the slot waits in the file until the next time it is asked.
-        let busy = self
-            .tabs
-            .iter()
-            .flat_map(|tab| tab.panes())
-            .any(|(pane, _)| {
-                pane.layout.drawings_key.as_ref() == Some(&key) && facts_of(pane).gesture_in_flight
-            });
-        let market = self.store.market_mut();
-        let claimed = !busy && market.settings_mut().claim_for(&key, side.index());
-        if claimed {
-            self.store.market_mut().mark_changed(Instant::now());
-        }
-        let grown = claimed.then(|| key.clone());
-        let source = self.tabs.by_id(tab).map(Self::market_of);
-        let source = source.map(|(venue, symbol)| (venue.to_owned(), symbol.to_owned()));
-        self.adopt_marks(tab, side, &key, PaneSync::Adopt);
-        let Some(pane) = self.pane_mut_at(tab, side) else {
-            return;
-        };
-        pane.layout.drawings_key = Some(key);
-        pane.layout.drawings_source = source;
-        pane.layout.drawings_spec = Some(*pane.series.state.spec());
-        if let Some(key) = grown {
-            self.refresh_twins(Some((tab, side, &key, PaneWrite::ALL)));
-        }
-    }
-
-    /// Take what `key` shows at the pane's held bars from the store, the `sync`
-    /// way (`quantick_drawings::PaneSync`).
-    fn adopt_marks(&mut self, tab: u64, side: PaneSide, key: &DrawingKey, sync: PaneSync) {
-        let Some((pane, market)) = self.pane_and_store(tab, side) else {
-            return;
-        };
-        marks_of(pane).sync(sync, market, key);
-        settle_marks(pane);
-    }
-
-    /// A contract roll's half of the drawings. Contracts of one asset are one
-    /// market, so nothing moves; a roll onto another asset copies what is on
-    /// screen to it, and a pane already there shows the result instead of
-    /// writing its old set back. The roll's rule refused a gesture on either
-    /// contract before this.
-    pub(crate) fn carry_market_drawings(&mut self, feed: &str, from: &str, to: &str) -> usize {
-        self.persist_changed_drawings();
-        let (to, carried) = self.store.market_mut().carry_roll(feed, from, to);
-        if carried == 0 {
-            return 0;
-        }
-        let holding: Vec<(u64, PaneSide, DrawingKey)> = self
-            .tabs
-            .iter_with_ids()
-            .flat_map(|(tab_id, tab)| {
-                tab.panes().filter_map(move |(pane, side)| {
-                    let key = pane.layout.drawings_key.clone()?;
-                    Some((tab_id, side, key))
-                })
-            })
-            .filter(|(_, _, key)| key.market == to)
-            .collect();
-        for (tab, side, key) in holding {
-            self.adopt_marks(tab, side, &key, PaneSync::Readopt);
-        }
-        self.store.market_mut().mark_changed(Instant::now());
-        carried
-    }
-
-    /// A tab whose market moved out from under a pane, or a chart cut to other
-    /// bars: the drawings go to the key they were drawn on and the new key's
-    /// come out. A roll inside one asset lands on the same key. A chart
-    /// cut to other bars with a strategy live stays on the key it holds until the
-    /// strategy stops: it names one of these drawings, and a re-cut is no reason
-    /// to kill it. Moving the tab to another market still does, as it always has.
-    pub(super) fn follow_market_changes(&mut self) {
-        let book = self.book.book();
-        let session = self.store.session();
-        let moved: Vec<(u64, PaneSide)> = self
-            .tabs
-            .iter_with_ids()
-            .flat_map(|(tab_id, tab)| {
-                let (feed, symbol) = Self::market_of(tab);
-                tab.panes()
-                    .filter(move |(pane, _)| {
-                        let recuttable = tab.market.strategies.watching(pane.id) == 0;
-                        let bars = recuttable.then(|| pane.series.state.spec());
-                        let scope =
-                            book.drawing_scope(tab_id, session.strip_layout_of(pane.layout_id()));
-                        pane.layout.needs_rekey(feed, symbol, bars)
-                            || pane.layout.needs_scope(scope)
-                    })
-                    .map(move |(_, side)| (tab_id, side))
-            })
-            .collect();
-        for (tab, side) in moved {
-            self.leave_pane_gestures(tab, side);
-            let left = self
-                .pane_at(tab, side)
-                .and_then(|pane| pane.layout.drawings_key.clone());
-            let write = self.put_away_drawings(tab, side);
-            self.bring_out_drawings(tab, side);
-            if let Some(left) = left.filter(|_| write.changed()) {
-                self.refresh_twins(Some((tab, side, &left, write)));
-                self.store.market_mut().mark_changed(Instant::now());
-            }
-        }
-    }
-
-    /// Any pane whose drawings changed since they were last written has its
-    /// set copied into the market store, at the bars it is cut to.
-    pub(super) fn persist_changed_drawings(&mut self) {
-        self.follow_quiet_recuts();
-        self.refresh_twins(None);
-        let changed: Vec<(u64, PaneSide)> = self
-            .tabs
-            .iter_with_ids()
-            .flat_map(|(tab_id, tab)| {
-                tab.panes()
-                    .filter(|(pane, _)| {
-                        pane.layout.drawings_dirty(pane.drawings.revision())
-                            && !pane.drawings.in_gesture()
-                    })
-                    .map(move |(_, side)| (tab_id, side))
-            })
-            .collect();
-        for (tab, side) in changed {
-            let Some((pane, market)) = self.pane_and_store(tab, side) else {
-                continue;
-            };
-            let Some((key, write)) = marks_of(pane).persist(market) else {
-                continue;
-            };
-            if write.merged {
-                settle_marks(pane);
-            }
-            if write.changed() {
-                self.store.market_mut().mark_changed(Instant::now());
-                self.refresh_twins(Some((tab, side, &key, write)));
-            }
-        }
-    }
-
-    /// Each frame before a write: `quantick_drawings::PaneMarks::follow_store`,
-    /// and each tab's lent marks.
-    fn follow_quiet_recuts(&mut self) {
-        let (store, session) = (self.store.market(), self.store.session());
-        for tab in self.tabs.iter_mut() {
-            tab.follow_lent_marks(store);
-            tab.panes_mut()
-                .for_each(|pane| marks_of(pane).follow_store(store, session));
-        }
-    }
-
-    /// Every other pane a write reaches ([`PaneWrite::reaches`]), or with none
-    /// every pane that waited one out, is brought to the store once it can take
-    /// it (`quantick_drawings::PaneMarks::follow_write`), or its next edit
-    /// writes a stale set over it. The selection crosses the rebuild by id.
-    fn refresh_twins(&mut self, write: Option<(u64, PaneSide, &DrawingKey, PaneWrite)>) {
-        let writer = write.map(|(tab, side, ..)| (tab, side));
-        let twins: Vec<(u64, PaneSide, bool)> = self
-            .tabs
-            .iter_with_ids()
-            .flat_map(|(id, tab)| tab.panes().map(move |(pane, side)| (id, side, pane)))
-            .filter(|&(id, side, p)| writer.map_or(p.layout.is_behind(), |at| at != (id, side)))
-            .map(|(id, side, pane)| (id, side, facts_of(pane).gesture_in_flight))
-            .collect();
-        let reach = write.map(|(_, _, key, write)| (key, write));
-        for (tab, side, busy) in twins {
-            let follow = |pane: &mut ChartPane| marks_of(pane).follow_write(reach, busy);
-            if let Some((key, sync)) = self.pane_mut_at(tab, side).and_then(follow) {
-                self.leave_pane_gestures(tab, side);
-                self.adopt_marks(tab, side, &key, sync);
-            }
         }
     }
 }
