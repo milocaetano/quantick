@@ -3,10 +3,10 @@
 
 use quantick_appearance::scene::ScenePrim;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
+use quantick_orderflow::projection::BboPath;
 use quantick_orderflow::{
     DisplayGrouping, EffectiveGrouping, HeatmapProjection, LiveLaneStyle, RestingSide,
 };
-use quantick_orderflow::projection::BboPath;
 use rust_decimal::Decimal;
 use std::sync::Arc;
 
@@ -53,12 +53,19 @@ fn the_lane_marks_need_a_lane_and_permission_but_keep_the_offline_boundary() {
         live_lane_marks(frame).map_or(0, |scene| segments(&scene.prims))
     };
     let drawn = marks(&live, 5.0, &style);
-    assert!(drawn >= 2, "both the boundary and the live-time line draw: {drawn}");
+    assert!(
+        drawn >= 2,
+        "both the boundary and the live-time line draw: {drawn}"
+    );
 
     // No live edge: keep the requested boundary without inventing market time.
     let mut settled = live.clone();
     settled.live_now_x = None;
-    assert_eq!(marks(&settled, 5.0, &style), 1, "the offline boundary stays");
+    assert_eq!(
+        marks(&settled, 5.0, &style),
+        1,
+        "the offline boundary stays"
+    );
     assert_eq!(marks(&live, 0.0, &style), 0, "no lane, nothing to divide");
     let hidden = OrderflowRenderStyle {
         live_lane: LiveLaneStyle {

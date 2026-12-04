@@ -171,11 +171,7 @@ fn gaps(
         // coverage resumed at a moment it did not.
         let marks = gap_marks(rect, pane, gap.marks_boundary_only());
         if marks.fill {
-            prims.push(ScenePrim::Rect(
-                corners(rect),
-                0.0,
-                palette.gap_fill.into(),
-            ));
+            prims.push(ScenePrim::Rect(corners(rect), 0.0, palette.gap_fill.into()));
         }
         let boundary = stroke(1.0, palette.gap_boundary);
         for (draw, x) in [
@@ -226,7 +222,10 @@ fn text_with_shadow(
             size: SMALL_PRINT_FONT_PX,
         })
     };
-    prims.push(run([x + 1.0, y + 1.0], Ink::Token(Token::QuantityShadow, 1.0)));
+    prims.push(run(
+        [x + 1.0, y + 1.0],
+        Ink::Token(Token::QuantityShadow, 1.0),
+    ));
     prims.push(run([x, y], color.into()));
 }
 

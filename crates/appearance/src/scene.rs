@@ -85,11 +85,14 @@ impl Mesh {
             return;
         }
         let base = u32::try_from(self.vertices.len()).unwrap_or(u32::MAX);
-        let corners = [([x0, y0], left), ([x1, y0], right)];
-        let lower = [([x1, y1], right), ([x0, y1], left)];
-        self.vertices.extend(corners.into_iter().chain(lower));
-        let quad = [0, 1, 2, 0, 2, 3].map(|corner| base + corner);
-        self.indices.extend_from_slice(&quad);
+        self.vertices.extend_from_slice(&[
+            ([x0, y0], left),
+            ([x1, y0], right),
+            ([x1, y1], right),
+            ([x0, y1], left),
+        ]);
+        self.indices
+            .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
 }
 

@@ -5,8 +5,8 @@
 
 use eframe::egui::epaint::{Vertex, WHITE_UV};
 use eframe::egui::{self, Align2, Color32, Painter, Pos2, Rect, Shape, vec2};
-use quantick_appearance::FontRole;
-use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure};
+use quantick_appearance::scene::{Align, Ink, Mesh, ScenePrim, Stroke, TextMeasure};
+use quantick_appearance::{FontRole, PremultipliedRgba};
 use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::flow_scene::ClippedScene;
 
@@ -52,16 +52,7 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
                 painter.circle_stroke(at(*centre), *radius, stroke(line));
             }
             ScenePrim::Mesh(mesh) => {
-                let vertices = mesh.vertices.iter().map(|(point, rgba)| Vertex {
-                    pos: at(*point),
-                    uv: WHITE_UV,
-                    color: color(palette, Ink::Rgba(*rgba)),
-                });
-                painter.add(Shape::mesh(egui::Mesh {
-                    indices: mesh.indices.clone(),
-                    vertices: vertices.collect(),
-                    ..egui::Mesh::default()
-                }));
+                painter.add(mesh_shape(origin, mesh, mesh.indices.clone()));
             }
         }
     }
@@ -72,8 +63,31 @@ pub(crate) fn paint_clipped(painter: &Painter, scenes: impl IntoIterator<Item = 
     let palette = crate::theme::get(painter.ctx());
     for scene in scenes {
         let clip = painter.with_clip_rect(egui_rect(scene.clip));
-        paint(&clip, Pos2::ZERO, &scene.prims, &palette);
+        for prim in scene.prims {
+            // A frame's meshes are the large prims: hand their indices over
+            // instead of copying them.
+            if let ScenePrim::Mesh(mut mesh) = prim {
+                let indices = std::mem::take(&mut mesh.indices);
+                clip.add(mesh_shape(Pos2::ZERO, &mesh, indices));
+            } else {
+                paint(&clip, Pos2::ZERO, std::slice::from_ref(&prim), &palette);
+            }
+        }
     }
+}
+
+/// A mesh prim as one egui mesh over `indices`.
+fn mesh_shape(origin: Pos2, mesh: &Mesh, indices: Vec<u32>) -> Shape {
+    let vertices = mesh.vertices.iter().map(|(point, rgba)| Vertex {
+        pos: origin + vec2(point[0], point[1]),
+        uv: WHITE_UV,
+        color: color_of_rgba(*rgba),
+    });
+    Shape::mesh(egui::Mesh {
+        indices,
+        vertices: vertices.collect(),
+        ..egui::Mesh::default()
+    })
 }
 
 fn egui_rect(rect: FlowRect) -> Rect {
@@ -86,11 +100,13 @@ fn egui_rect(rect: FlowRect) -> Rect {
 fn color(palette: &Palette, ink: Ink) -> Color32 {
     match ink {
         Ink::Token(token, opacity) => palette.get(token).gamma_multiply(opacity),
-        Ink::Rgba(rgba) => {
-            let [r, g, b, a] = rgba.to_array();
-            Color32::from_rgba_premultiplied(r, g, b, a)
-        }
+        Ink::Rgba(rgba) => color_of_rgba(rgba),
     }
+}
+
+fn color_of_rgba(rgba: PremultipliedRgba) -> Color32 {
+    let [r, g, b, a] = rgba.to_array();
+    Color32::from_rgba_premultiplied(r, g, b, a)
 }
 
 /// The theme's fonts as laid out by this context, measuring for a builder.

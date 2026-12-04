@@ -78,11 +78,26 @@ fn a_gap_draws_the_marks_its_position_calls_for() {
     };
     let rows = [
         // The span older than the capture is its boundary alone.
-        ("leading", rect(0.0, 0.0, 120.0, 200.0), true, marks(false, false, true)),
+        (
+            "leading",
+            rect(0.0, 0.0, 120.0, 200.0),
+            true,
+            marks(false, false, true),
+        ),
         // A chart the bars do not fill starts it at the oldest bar: still one line.
-        ("inset", rect(60.0, 0.0, 120.0, 200.0), true, marks(false, false, true)),
+        (
+            "inset",
+            rect(60.0, 0.0, 120.0, 200.0),
+            true,
+            marks(false, false, true),
+        ),
         // An interior gap is a few pixels wide: without a fill it reads as an empty book.
-        ("interior", rect(180.0, 0.0, 186.0, 200.0), false, marks(true, true, true)),
+        (
+            "interior",
+            rect(180.0, 0.0, 186.0, 200.0),
+            false,
+            marks(true, true, true),
+        ),
         // Nothing captured at all: framing the whole chart says nothing the label does not.
         ("whole chart", chart, true, marks(false, false, false)),
     ];
@@ -234,7 +249,10 @@ fn a_held_book_clamped_to_the_lane_opening_is_drawn_from_the_divider() {
                 texts(&scene.prims).any(|text| text == "L2 unavailable before capture")
             })
             .count();
-        assert!((1..=7).contains(&reasons), "{reasons} px bring out the reason");
+        assert!(
+            (1..=7).contains(&reasons),
+            "{reasons} px bring out the reason"
+        );
     }
 }
 
@@ -313,7 +331,11 @@ fn a_reduction_leaves_the_canvas_with_the_book_that_explains_it() {
         lane_depth_layer: false,
         ..both_maps.clone()
     };
-    assert_eq!(ink(&no_book), (0, 0), "the book is off and something paints");
+    assert_eq!(
+        ink(&no_book),
+        (0, 0),
+        "the book is off and something paints"
+    );
     let no_unattributed = OrderflowRenderStyle {
         show_unattributed: false,
         ..both_maps.clone()

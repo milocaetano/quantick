@@ -40,10 +40,7 @@ pub fn lane_boundary(
     };
     Some(ClippedScene {
         clip: rect,
-        prims: vec![ScenePrim::Segment(
-            [[x, rect.top], [x, rect.bottom]],
-            line,
-        )],
+        prims: vec![ScenePrim::Segment([[x, rect.top], [x, rect.bottom]], line)],
     })
 }
 
@@ -130,11 +127,8 @@ pub fn past_tape_edge(
     let mut prims = vec![label(top_left, PAST_TAPE_LABEL, Align::TopLeft)];
     let edge_at = retained_edge_fraction(edge.now_ms, edge.window_ms, past.retained_from_ms);
     if let Some(fraction) = edge_at {
-        let geometry = TapeHorizontalGeometry::resolve(
-            lane.width(),
-            lane.height(),
-            &frame.style.bubbles,
-        );
+        let geometry =
+            TapeHorizontalGeometry::resolve(lane.width(), lane.height(), &frame.style.bubbles);
         let x = lane.left + geometry.x(fraction);
         let shade = Ink::Token(Token::RetainedTapeShade, 1.0);
         prims.push(ScenePrim::Rect(
