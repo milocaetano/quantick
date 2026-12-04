@@ -20,6 +20,7 @@ use crate::report::sessions::JournaledTrade;
 use crate::risk_sizing::{Capital, InstrumentBook, RiskHook, RiskSettings};
 use quantick_engine::civil::civil_utc;
 
+mod auto_flatten;
 mod broker_log;
 mod capture_orders;
 mod journal;
@@ -253,9 +254,13 @@ pub struct PaperAccount {
     /// What this module asked its host to do. Drained by the ticket
     /// after every call; see [`AccountResponse`].
     outbox: AccountResponse,
-    /// The host's trading lock, judging entries and counting closes; `None`
-    /// until a host hands one (`lock.rs`).
-    lock: Option<crate::trading_lock::LockHandle>,
+    /// This account's seat at the host's trading lock, judging entries,
+    /// counting closes and holding its open result; `None` until a host
+    /// hands one (`lock.rs`).
+    lock: Option<crate::trading_lock::LockSeat>,
+    /// The auto-flatten this account already sent its flatten for, by when
+    /// it fired (`auto_flatten.rs`).
+    flattened_for: Option<i64>,
     /// How the trader wants the lock's price-axis marks drawn; shared by
     /// every tab and remembered in the sidecar.
     lock_mark: crate::trading_lock::MarkDisplay,
@@ -286,18 +291,17 @@ impl PaperAccount {
         // The same sources the aim reads, in the same order, so an armed ladder and the
         // risk per trade govern a toolbar press as much as the aim.
         let (quantity, bracket) = self.entry_size(side, reference, ticket, env)?;
-        let warning = match self.lock_entry(side, quantity, reference, &bracket) {
-            Ok(warning) => warning,
+        let admit = match self.lock_entry(side, quantity, reference, &bracket) {
+            Ok(admit) => admit,
             Err(refusal) => {
                 self.say_lock_refusal(&refusal);
                 return None;
             }
         };
-        let events = self
-            .venue
-            .submit(OrderIntent::market(side, quantity).with_bracket(bracket));
+        let events =
+            (self.venue).submit(OrderIntent::market(side, admit.quantity).with_bracket(bracket));
         self.handle_events(events.clone());
-        self.say_lock_warning(warning);
+        self.say_lock_note(&admit);
         Some(events)
     }
 
@@ -307,6 +311,7 @@ impl PaperAccount {
         let route = self.route_kind();
         let events = self.venue.on_trade(trade);
         self.handle_events_from(events, route);
+        self.watch_lock();
         if self.demo.is_some() {
             self.run_demo_step();
         }
@@ -382,6 +387,7 @@ impl PaperAccount {
             bot_events: Vec::new(),
             outbox: AccountResponse::default(),
             lock: None,
+            flattened_for: None,
             lock_mark: crate::trading_lock::MarkDisplay::default(),
         }
     }
