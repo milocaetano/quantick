@@ -128,6 +128,7 @@ fn bookmark() -> NamedArrangement {
         window: Some([640.0, 480.0]),
         active_tab: 0,
         tabs: vec![],
+        parked: vec![],
         chrome: None,
     }
 }

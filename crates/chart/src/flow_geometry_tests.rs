@@ -179,6 +179,8 @@ fn a_thin_band_grows_to_the_minimum_about_its_centre_and_flips_with_the_chart() 
     assert!(((band.top + band.bottom) / 2.0 - 50.5).abs() < 1e-4);
     let flipped = layout.with_inverted(true).band(0.0, 0.25, 0.1, 0.2, 1.0);
     assert!((flipped.top - 80.0).abs() < 1e-4 && (flipped.bottom - 90.0).abs() < 1e-4);
+    let inverted = layout.with_inverted(true);
+    assert_eq!(inverted.x(0.5), layout.x(0.5), "time never turns over");
     assert!(layout.band(f64::NAN, 0.25, 0.1, 0.2, 1.0).is_finite());
 }
 

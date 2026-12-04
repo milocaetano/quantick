@@ -30,7 +30,7 @@ mod draw_frame;
 mod footprint;
 mod frame;
 mod frame_layout;
-mod frame_stages;
+pub(crate) mod frame_stages;
 mod gesture_input;
 pub(crate) mod lane_rail;
 mod layers;

@@ -50,7 +50,6 @@ quantick-engine = { path = "../engine" }
 # it, and the feed-shaped config types this crate re-exports.
 quantick-feed = { path = "../feed" }
 quantick-indicators = { path = "../indicators" }
-quantick-pine = { path = "../pine" }
 quantick-orderbook = { path = "../orderbook" }
 quantick-orderflow = { path = "../orderflow" }
 # The paper account: orders, sizing, the journal and the report numbers. This
@@ -70,7 +69,6 @@ quantick-trading = { path = "../trading" }
 quantick-stores = { path = "../stores", features = ["test-support"] }
 quantick-strategy = { path = "../strategy" }
 rust_decimal = { workspace = true }
-schemars = { workspace = true }
 # The user's documents folder (Known Folders on Windows, XDG on Linux) —
 # the paper-trading journal's durable default home. Path lookup only; no
 # path is ever invented when the platform reports none.

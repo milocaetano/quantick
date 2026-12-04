@@ -5,23 +5,25 @@
 //!
 //! The frame decides levels, grouping and thresholds once in the root and
 //! lends them here as a [`BarPaint`]; a bar contributes only its own rows
-//! and its own x. Nothing here allocates per row.
+//! and its own x. Nothing here allocates per row beyond the paint list.
 
 use std::collections::BTreeMap;
 
-use eframe::egui;
+use quantick_appearance::palette::CASING_EXTRA_PX;
+use quantick_appearance::scene::{Align, Ink};
+use quantick_appearance::{FontRole, Token};
 use quantick_engine::{Extreme, FootprintLevel, Side};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
-use crate::footprint_config::StylePlate;
-use crate::theme;
+use crate::footprint_style::{CANDLE_LANE_PX, FootprintConfig, FootprintStyle, StylePlate};
 
 use super::heat::{HEAT_INK_FLIP_STEP, HeatScale, heat_fill, heat_ink, heat_step};
-use super::{
-    CENTER_GUTTER_PX, CLUSTER_BOX_PAD_PX, CLUSTER_GUTTER_PX, DetailLevel, LayerFrame, ZoneMark,
-    fmt_delta, fmt_qty, poc_of,
+use super::memory::{
+    CENTER_GUTTER_PX, CLUSTER_BOX_PAD_PX, CLUSTER_GUTTER_PX, cluster_column_px_from,
 };
+use super::sink::{rect, side_ink, side_token};
+use super::{DetailLevel, LayerFrame, ZoneMark, fmt_delta, fmt_qty, poc_of};
 
 /// Where one display row lands on screen, and what the signals say about it.
 ///
@@ -51,7 +53,7 @@ struct RowGeometry {
 pub(super) struct BarPaint<'a> {
     pub(super) frame: &'a LayerFrame<'a>,
     pub(super) level: DetailLevel,
-    pub(super) style: crate::footprint_config::FootprintStyle,
+    pub(super) style: FootprintStyle,
     pub(super) row_group: f64,
     pub(super) ratio: Decimal,
     pub(super) min_qty: Decimal,
@@ -163,7 +165,7 @@ impl<'p, 'f> BarRender<'p, 'f> {
     fn row_geometry(&self, row: i64, cell: &FootprintLevel) -> Option<RowGeometry> {
         let frame = self.frame;
         let (top, bottom) = row_band(frame, row, self.paint.row_group);
-        if bottom < frame.chart_rect.top() || top > frame.chart_rect.bottom() {
+        if bottom < frame.chart_rect.top || top > frame.chart_rect.bottom {
             return None;
         }
         Some(RowGeometry {
@@ -189,7 +191,6 @@ impl<'p, 'f> BarRender<'p, 'f> {
     /// arithmetic happened to leave behind — 2.2:1 on the `Classic` preset,
     /// 4.1:1 on `Glass`.
     fn paint_plate(&self) {
-        let palette = &self.paint.frame.palette;
         let &BarPaint {
             frame,
             level,
@@ -199,8 +200,8 @@ impl<'p, 'f> BarRender<'p, 'f> {
         } = self.paint;
         let xc = self.xc;
         let plate = match style.plate() {
-            StylePlate::Backdrop => canvas_backdrop(palette),
-            StylePlate::Casing => palette.casing(),
+            StylePlate::Backdrop => canvas_backdrop(),
+            StylePlate::Casing => Ink::from(Token::Casing),
         };
         if level >= DetailLevel::Profile
             && let (Some(&first), Some(&last)) =
@@ -218,22 +219,13 @@ impl<'p, 'f> BarRender<'p, 'f> {
             // One plate per bar, never one per cell: thirty rects instead of one,
             // and — worse — a hairline seam of whatever is behind between every
             // pair of rows.
-            let box_rect = egui::Rect::from_min_max(
-                egui::pos2(xc - reach + inset, bar_top),
-                egui::pos2(xc + reach, bar_bottom),
-            );
-            frame
-                .painter
-                .rect_filled(box_rect, egui::Rounding::same(2.0), plate);
+            let box_rect = rect(xc - reach + inset, bar_top, xc + reach, bar_bottom);
+            frame.sink.fill(box_rect, 2.0, plate);
             if inset > 0.0 {
                 // A frame, so the box reads as one object rather than a dark
                 // patch — the reference chart's boxed ladder. Border, never a
                 // competitor: 2.3:1 against the casing.
-                frame.painter.rect_stroke(
-                    box_rect,
-                    egui::Rounding::same(2.0),
-                    egui::Stroke::new(1.0_f32, palette.border()),
-                );
+                frame.sink.outline(box_rect, 2.0, 1.0, Token::Border);
             }
             // A hairline spine at the central axis keeps the bar's midline
             // readable after the candle body fades to outline — the reference
@@ -241,13 +233,15 @@ impl<'p, 'f> BarRender<'p, 'f> {
             // the ruler between the two number columns, without which `123 456`
             // reads as one number, so it is drawn firmer there.
             let spine = match style {
-                crate::footprint_config::FootprintStyle::Ladder => 0.55,
+                FootprintStyle::Ladder => 0.55,
                 _ => 0.3,
             };
             if inset == 0.0 {
-                frame.painter.line_segment(
-                    [egui::pos2(xc, bar_top), egui::pos2(xc, bar_bottom)],
-                    egui::Stroke::new(1.0_f32, palette.text_faint().gamma_multiply(spine)),
+                frame.sink.segment(
+                    [xc, bar_top],
+                    [xc, bar_bottom],
+                    1.0,
+                    Ink::Token(Token::TextFaint, spine),
                 );
             }
         }
@@ -271,7 +265,7 @@ impl<'p, 'f> BarRender<'p, 'f> {
         } = self.paint;
         if style.draws_own_rows() && level >= DetailLevel::Profile {
             match style {
-                crate::footprint_config::FootprintStyle::BidAsk => draw_bidask_row(
+                FootprintStyle::BidAsk => draw_bidask_row(
                     frame,
                     cell,
                     geometry,
@@ -279,7 +273,7 @@ impl<'p, 'f> BarRender<'p, 'f> {
                     self.max_side_volume,
                     row_group,
                 ),
-                crate::footprint_config::FootprintStyle::Cluster => {
+                FootprintStyle::Cluster => {
                     draw_cluster_row(frame, level, cell, geometry, self.xc, heat, self.max_volume);
                 }
                 _ => self.paint_split_row(cell, geometry),
@@ -300,19 +294,8 @@ impl<'p, 'f> BarRender<'p, 'f> {
     /// the winner's color — "who won the fight" readable at a glance, the
     /// volume shape behind it.
     fn paint_split_row(&self, cell: &FootprintLevel, geometry: &RowGeometry) {
-        let palette = &self.paint.frame.palette;
         let frame = self.frame;
-        let painter = frame.painter;
-        let xc = self.xc;
-        let &RowGeometry {
-            row,
-            top,
-            bottom,
-            row_height,
-            is_poc,
-            buy_imbalance,
-            sell_imbalance,
-        } = geometry;
+        let (xc, top, bottom) = (self.xc, geometry.top, geometry.bottom);
         let volume_frac = (cell.volume().to_f64().unwrap_or(0.0) / self.max_volume) as f32;
         let delta = cell.delta();
         let delta_frac = (delta.to_f64().unwrap_or(0.0).abs() / self.max_abs_delta) as f32;
@@ -333,80 +316,90 @@ impl<'p, 'f> BarRender<'p, 'f> {
         // because its own delta leans positive is the one thing a
         // footprint must never say (panel must-fix). Both sides at once
         // is contested — no chip rather than a coin flip.
-        let chip_side = match (buy_imbalance, sell_imbalance) {
+        let chip_side = match (geometry.buy_imbalance, geometry.sell_imbalance) {
             (true, false) => Some(Side::Buy),
             (false, true) => Some(Side::Sell),
             _ => None,
         };
         // Right: the profile. The POC row is the brightest thing in the
         // silhouette even before its yellow line lands on it.
-        painter.rect_filled(
-            egui::Rect::from_min_max(
-                egui::pos2(xc, top + 0.5),
-                egui::pos2(xc + reach * volume_frac, bottom - 0.5),
+        frame.sink.fill(
+            rect(xc, top + 0.5, xc + reach * volume_frac, bottom - 0.5),
+            0.0,
+            Ink::Token(
+                Token::FootprintProfile,
+                if geometry.is_poc { 0.95 } else { 0.60 },
             ),
-            egui::Rounding::ZERO,
-            palette
-                .footprint_profile()
-                .gamma_multiply(if is_poc { 0.95 } else { 0.60 }),
         );
         // Left: the fight.
-        let (left_from, left_color) = match winner {
+        let (left_from, left_ink) = match winner {
             Some(side) => (
                 xc - reach * delta_frac.max(0.04),
-                palette
-                    .side_color(side)
-                    .gamma_multiply(if chip_side.is_some() { 0.55 } else { 0.5 }),
+                Ink::Token(
+                    side_token(side),
+                    if chip_side.is_some() { 0.55 } else { 0.5 },
+                ),
             ),
-            None => (xc - 2.0, palette.text_faint().gamma_multiply(0.35)),
+            None => (xc - 2.0, Ink::Token(Token::TextFaint, 0.35)),
         };
-        painter.rect_filled(
-            egui::Rect::from_min_max(
-                egui::pos2(left_from, top + 0.5),
-                egui::pos2(xc, bottom - 0.5),
-            ),
-            egui::Rounding::ZERO,
-            left_color,
-        );
+        frame
+            .sink
+            .fill(rect(left_from, top + 0.5, xc, bottom - 0.5), 0.0, left_ink);
         if let Some(side) = chip_side
-            && row_height >= 4.0
+            && geometry.row_height >= 4.0
         {
             // The chip hugs its own row's content — bar or number — and
             // is inset vertically so neighbouring chips never fuse into
             // one shouting rectangle (panel must-fix); the full-width
             // multi-row box stays reserved for the stacked-zone mark.
             let chip_reach = (reach * delta_frac).max(MIN_CHIP_PX).min(reach);
-            painter.rect_stroke(
-                egui::Rect::from_min_max(
-                    egui::pos2(xc - chip_reach - 2.0, top + 1.5),
-                    egui::pos2(xc - 1.0, bottom - 1.5),
-                ),
-                egui::Rounding::ZERO,
-                egui::Stroke::new(1.0_f32, palette.side_color(side)),
+            frame.sink.outline(
+                rect(xc - chip_reach - 2.0, top + 1.5, xc - 1.0, bottom - 1.5),
+                0.0,
+                1.0,
+                side_token(side),
             );
         }
-        // Deep zoom: the delta number over the left half, side-colored
-        // so the column scans without reading (panel must-fix), width-
-        // clamped so it never bleeds out.
-        if self.paint.level == DetailLevel::Detailed
-            && frame.config.show_numbers
-            && let Some(text) = delta_text
-        {
-            let width_budget = frame.half - 6.0;
-            let font = palette.footprint_font(row_height, width_budget);
-            painter.text(
-                egui::pos2(xc - CENTER_GUTTER_PX, (top + bottom) / 2.0),
-                egui::Align2::RIGHT_CENTER,
-                text,
-                font,
-                winner.map_or(palette.text_muted(), |side| palette.side_color(side)),
-            );
-        }
-        if is_poc {
+        self.paint_split_delta(delta_text, winner, geometry);
+        if geometry.is_poc {
             // Right half only in the split style: a full-width line
             // would strike through the delta digits it shares the row
             // with; the profile half alone carries it unambiguously.
-            draw_poc_line(frame, xc, xc + frame.half, row, self.paint.row_group);
+            draw_poc_line(
+                frame,
+                xc,
+                xc + frame.half,
+                geometry.row,
+                self.paint.row_group,
+            );
+        }
+    }
+
+    /// Deep zoom: the delta number over the left half, side-colored
+    /// so the column scans without reading (panel must-fix), width-
+    /// clamped so it never bleeds out.
+    fn paint_split_delta(
+        &self,
+        text: Option<String>,
+        winner: Option<Side>,
+        geometry: &RowGeometry,
+    ) {
+        let frame = self.frame;
+        if self.paint.level == DetailLevel::Detailed
+            && frame.config.show_numbers
+            && let Some(text) = text
+        {
+            let width_budget = frame.half - 6.0;
+            frame.sink.text(
+                [
+                    self.xc - CENTER_GUTTER_PX,
+                    (geometry.top + geometry.bottom) / 2.0,
+                ],
+                Align::Right,
+                text,
+                footprint_font(frame, geometry.row_height, width_budget),
+                winner.map_or(Token::TextMuted, side_token),
+            );
         }
     }
 
@@ -414,23 +407,24 @@ impl<'p, 'f> BarRender<'p, 'f> {
     /// colored by the row's delta sign — neutral by design, so the POC and
     /// the zone marks stay the only saturated things.
     fn paint_profile_row(&self, cell: &FootprintLevel, geometry: &RowGeometry) {
-        let palette = &self.paint.frame.palette;
         let frame = self.frame;
         let xc = self.xc;
         let frac = (cell.volume().to_f64().unwrap_or(0.0) / self.max_volume) as f32;
         let width = (2.0 * frame.half - 1.0).max(1.0) * frac;
-        let color = if cell.delta() >= Decimal::ZERO {
-            palette.buy()
+        let side = if cell.delta() >= Decimal::ZERO {
+            Side::Buy
         } else {
-            palette.sell()
+            Side::Sell
         };
-        frame.painter.rect_filled(
-            egui::Rect::from_min_max(
-                egui::pos2(xc - frame.half, geometry.top + 0.5),
-                egui::pos2(xc - frame.half + width, geometry.bottom - 0.5),
+        frame.sink.fill(
+            rect(
+                xc - frame.half,
+                geometry.top + 0.5,
+                xc - frame.half + width,
+                geometry.bottom - 0.5,
             ),
-            egui::Rounding::ZERO,
-            color.gamma_multiply(if geometry.is_poc { 0.55 } else { 0.28 }),
+            0.0,
+            Ink::Token(side_token(side), if geometry.is_poc { 0.55 } else { 0.28 }),
         );
         if geometry.is_poc {
             draw_poc_dot(frame, xc, geometry.row, self.paint.row_group);
@@ -441,15 +435,13 @@ impl<'p, 'f> BarRender<'p, 'f> {
     /// width. A five-glyph quantity ("58.1k") is ~3 em of monospace per side,
     /// and a number that outgrows its candle bleeds into the neighbour — worse
     /// than a smaller number.
-    fn number_font(&self, geometry: &RowGeometry) -> egui::FontId {
+    fn number_font(&self, geometry: &RowGeometry) -> (FontRole, f32) {
         let half = self.frame.half;
         let width_budget = match self.paint.level {
             DetailLevel::Detailed => half - 6.0,
             _ => 2.0 * half - 6.0,
         };
-        self.frame
-            .palette
-            .footprint_font(geometry.row_height, width_budget)
+        footprint_font(self.frame, geometry.row_height, width_budget)
     }
 
     /// A ring around the POC row, not a wash under it.
@@ -462,24 +454,25 @@ impl<'p, 'f> BarRender<'p, 'f> {
     /// gives the POC a *shape*: the only framed row in the bar, readable
     /// without relying on hue.
     fn paint_poc_ring(&self, geometry: &RowGeometry) {
-        let palette = &self.paint.frame.palette;
         if !geometry.is_poc {
             return;
         }
         let (xc, half) = (self.xc, self.frame.half);
-        self.frame.painter.rect_stroke(
-            egui::Rect::from_min_max(
-                egui::pos2(xc - half + 0.5, geometry.top + 0.5),
-                egui::pos2(xc + half - 0.5, geometry.bottom - 0.5),
+        self.frame.sink.outline(
+            rect(
+                xc - half + 0.5,
+                geometry.top + 0.5,
+                xc + half - 0.5,
+                geometry.bottom - 0.5,
             ),
-            egui::Rounding::ZERO,
-            egui::Stroke::new(1.5_f32, palette.poc()),
+            0.0,
+            1.5,
+            Token::Poc,
         );
     }
 
     /// Compact: the POC ring and one delta number, centred and side-inked.
     fn paint_compact_row(&self, cell: &FootprintLevel, geometry: &RowGeometry) {
-        let palette = &self.paint.frame.palette;
         let font = self.number_font(geometry);
         self.paint_poc_ring(geometry);
         if !self.frame.config.show_numbers {
@@ -492,12 +485,12 @@ impl<'p, 'f> BarRender<'p, 'f> {
         } else {
             Side::Sell
         };
-        self.frame.painter.text(
-            egui::pos2(self.xc, mid),
-            egui::Align2::CENTER_CENTER,
+        self.frame.sink.text(
+            [self.xc, mid],
+            Align::Centre,
             fmt_qty(delta),
             font,
-            palette.ink(side),
+            side_ink(side),
         );
     }
 
@@ -505,9 +498,7 @@ impl<'p, 'f> BarRender<'p, 'f> {
     /// left-to-right: taker-sells hit the bid printed on the left, taker-buys
     /// lift the ask on the right.
     fn paint_ladder_row(&self, cell: &FootprintLevel, geometry: &RowGeometry) {
-        let palette = &self.paint.frame.palette;
         let frame = self.frame;
-        let painter = frame.painter;
         let xc = self.xc;
         let (top, bottom) = (geometry.top, geometry.bottom);
         let font = self.number_font(geometry);
@@ -518,27 +509,21 @@ impl<'p, 'f> BarRender<'p, 'f> {
                 Side::Sell,
                 cell.sell,
                 geometry.sell_imbalance,
-                egui::Align2::RIGHT_CENTER,
+                Align::Right,
                 xc - CENTER_GUTTER_PX,
             ),
             (
                 Side::Buy,
                 cell.buy,
                 geometry.buy_imbalance,
-                egui::Align2::LEFT_CENTER,
+                Align::Left,
                 xc + CENTER_GUTTER_PX,
             ),
         ] {
             if imbalanced {
                 let cell_rect = match side {
-                    Side::Sell => egui::Rect::from_min_max(
-                        egui::pos2(xc - frame.half, top + 0.5),
-                        egui::pos2(xc - 1.0, bottom - 0.5),
-                    ),
-                    Side::Buy => egui::Rect::from_min_max(
-                        egui::pos2(xc + 1.0, top + 0.5),
-                        egui::pos2(xc + frame.half, bottom - 0.5),
-                    ),
+                    Side::Sell => rect(xc - frame.half, top + 0.5, xc - 1.0, bottom - 0.5),
+                    Side::Buy => rect(xc + 1.0, top + 0.5, xc + frame.half, bottom - 0.5),
                 };
                 // The cell goes *deeper* than the plate, not
                 // brighter. A light pill under text of its own hue
@@ -548,29 +533,22 @@ impl<'p, 'f> BarRender<'p, 'f> {
                 // important signal ends up its least legible
                 // (3.2:1). Darker cell plus lighter ink inverts
                 // that: 8.6:1 on the same row.
-                painter.rect_filled(
+                frame.sink.fill(
                     cell_rect,
-                    egui::Rounding::same(2.0),
-                    palette
-                        .side_color(side)
-                        .gamma_multiply(IMBALANCE_CELL_ALPHA),
+                    2.0,
+                    Ink::Token(side_token(side), IMBALANCE_CELL_ALPHA),
                 );
                 // And an edge on the *outer* border of the column
                 // that dominated — sell on the body's left, buy on
                 // its right. Position carries the side on its own,
                 // so the colour is redundancy rather than the
                 // channel, and the mark survives colour blindness.
+                let [left, cell_top, right, cell_bottom] = cell_rect;
                 let edge = match side {
-                    Side::Sell => egui::Rect::from_min_max(
-                        egui::pos2(cell_rect.left(), cell_rect.top()),
-                        egui::pos2(cell_rect.left() + IMBALANCE_EDGE_PX, cell_rect.bottom()),
-                    ),
-                    Side::Buy => egui::Rect::from_min_max(
-                        egui::pos2(cell_rect.right() - IMBALANCE_EDGE_PX, cell_rect.top()),
-                        egui::pos2(cell_rect.right(), cell_rect.bottom()),
-                    ),
+                    Side::Sell => rect(left, cell_top, left + IMBALANCE_EDGE_PX, cell_bottom),
+                    Side::Buy => rect(right - IMBALANCE_EDGE_PX, cell_top, right, cell_bottom),
                 };
-                painter.rect_filled(edge, egui::Rounding::ZERO, palette.side_color(side));
+                frame.sink.fill(edge, 0.0, side_token(side));
             }
             if !frame.config.show_numbers {
                 // Numbers off leaves the imbalance cells above:
@@ -582,12 +560,12 @@ impl<'p, 'f> BarRender<'p, 'f> {
             // 6.8:1 on canvas — and the muted grey's 2.2:1 on a
             // `Classic` candle body, which is the reading this
             // plate exists to end).
-            let color = if imbalanced {
-                palette.ink(side)
+            let ink = if imbalanced {
+                side_ink(side)
             } else {
-                palette.text_primary()
+                Token::TextPrimary
             };
-            painter.text(egui::pos2(x, mid), align, fmt_qty(qty), font.clone(), color);
+            frame.sink.text([x, mid], align, fmt_qty(qty), font, ink);
         }
     }
 
@@ -609,9 +587,7 @@ impl<'p, 'f> BarRender<'p, 'f> {
     }
 
     fn paint_extreme_badge(&self, extreme: Extreme) {
-        let palette = &self.paint.frame.palette;
         let frame = self.frame;
-        let painter = frame.painter;
         let cell = match extreme {
             Extreme::Low => self.rows.iter().next(),
             Extreme::High => self.rows.iter().next_back(),
@@ -648,42 +624,53 @@ impl<'p, 'f> BarRender<'p, 'f> {
             Extreme::Low => !frame.scale.is_inverted(),
             Extreme::High => frame.scale.is_inverted(),
         };
-        let (align, y) = if outward_down {
-            (egui::Align2::CENTER_TOP, band_bottom + EXTREME_BADGE_GAP_PX)
-        } else {
-            (egui::Align2::CENTER_BOTTOM, band_top - EXTREME_BADGE_GAP_PX)
-        };
         let text = format!("{:.1}x", ratio_value.to_f64().unwrap_or(0.0));
-        let galley = painter.layout_no_wrap(text, palette.axis_font(10.0), palette.text_primary());
-        let anchor = align.anchor_size(egui::pos2(self.xc, y), galley.size());
-        painter.rect_filled(
-            anchor.expand(2.0),
-            egui::Rounding::same(2.0),
-            canvas_backdrop(palette),
+        let font = (FontRole::ChartAxis, 10.0);
+        let [width, height] = frame.measure.measure(&text, font.0, font.1);
+        let min_x = self.xc - 0.5 * width;
+        let min_y = if outward_down {
+            band_bottom + EXTREME_BADGE_GAP_PX
+        } else {
+            band_top - EXTREME_BADGE_GAP_PX - height
+        };
+        let chip = rect(
+            min_x - 2.0,
+            min_y - 2.0,
+            min_x + width + 2.0,
+            min_y + height + 2.0,
         );
-        painter.rect_stroke(
-            anchor.expand(2.0),
-            egui::Rounding::same(2.0),
-            egui::Stroke::new(1.0_f32, palette.side_color(dominant_side)),
+        frame.sink.fill(chip, 2.0, canvas_backdrop());
+        frame
+            .sink
+            .outline(chip, 2.0, 1.0, side_token(dominant_side));
+        frame.sink.text(
+            [min_x, min_y],
+            Align::TopLeft,
+            text,
+            font,
+            Token::TextPrimary,
         );
-        painter.galley(anchor.min, galley, palette.text_primary());
     }
+}
+
+/// The number font at the size the row height and the width budget fit: the
+/// footprint role at a reference size the painter scales back to that fit.
+fn footprint_font(frame: &LayerFrame<'_>, row_height: f32, width: f32) -> (FontRole, f32) {
+    (
+        FontRole::Footprint,
+        frame.text.reference_size(row_height, width),
+    )
 }
 
 /// The POC line over `[x_from, x_to]`, with a background under-stroke so it
 /// registers against the candle outline it crosses at every level.
 fn draw_poc_line(frame: &LayerFrame<'_>, x_from: f32, x_to: f32, row: i64, row_group: f64) {
-    let palette = &frame.palette;
     let (top, bottom) = row_band(frame, row, row_group);
     let y = (top + bottom) / 2.0;
-    frame.painter.line_segment(
-        [egui::pos2(x_from, y), egui::pos2(x_to, y)],
-        egui::Stroke::new(3.5_f32, canvas_backdrop(palette)),
-    );
-    frame.painter.line_segment(
-        [egui::pos2(x_from, y), egui::pos2(x_to, y)],
-        egui::Stroke::new(1.5_f32, palette.poc()),
-    );
+    frame
+        .sink
+        .segment([x_from, y], [x_to, y], 3.5, canvas_backdrop());
+    frame.sink.segment([x_from, y], [x_to, y], 1.5, Token::Poc);
 }
 
 /// How far the cluster's grey silhouette is allowed to lighten its column.
@@ -724,14 +711,12 @@ const BEVEL_MIN_ROW_PX: f32 = 10.0;
 /// through the tessellator's feathering, and feathering is exactly what blurs
 /// a one-pixel edge into nothing.
 fn paint_bevel(
-    palette: &crate::theme::Palette,
-    painter: &egui::Painter,
-    rect: egui::Rect,
+    frame: &LayerFrame<'_>,
+    [left, top, right, bottom]: [f32; 4],
     row_height: f32,
     step: usize,
-    pixels_per_point: f32,
 ) {
-    if row_height < BEVEL_MIN_ROW_PX || rect.width() < BEVEL_MIN_CELL_PX {
+    if row_height < BEVEL_MIN_ROW_PX || right - left < BEVEL_MIN_CELL_PX {
         return;
     }
     // Snapped to whole *device* pixels before anything is drawn. The rect
@@ -750,45 +735,36 @@ fn paint_bevel(
     // row against a twelve-thousand-row budget. The value is constant for the
     // frame, so asking once and lending it is the difference between one lock
     // and tens of thousands.
+    let pixels_per_point = frame.pixels_per_point;
     let snap = |v: f32| (v * pixels_per_point).round() / pixels_per_point;
-    let rect = egui::Rect::from_min_max(
-        egui::pos2(snap(rect.left()), snap(rect.top())),
-        egui::pos2(snap(rect.right()), snap(rect.bottom())),
-    );
+    let (left, top, right, bottom) = (snap(left), snap(top), snap(right), snap(bottom));
     let (face, lit_top) = if step >= BEVEL_SHADOW_FROM_STEP {
-        (palette.footprint_bevel_shadow(), false)
+        (Token::FootprintBevelShadow, false)
     } else {
-        (palette.footprint_bevel_highlight(), true)
+        (Token::FootprintBevelHighlight, true)
     };
     // Two edges meeting at a corner, not two opposite bars: relief is read at
     // the corner, and a top and a bottom with no sides read as a rule.
     let (horizontal, vertical) = if lit_top {
         (
-            egui::Rect::from_min_max(rect.min, egui::pos2(rect.right(), rect.top() + BEVEL_PX)),
-            egui::Rect::from_min_max(rect.min, egui::pos2(rect.left() + BEVEL_PX, rect.bottom())),
+            rect(left, top, right, top + BEVEL_PX),
+            rect(left, top, left + BEVEL_PX, bottom),
         )
     } else {
         (
-            egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - BEVEL_PX), rect.max),
-            egui::Rect::from_min_max(egui::pos2(rect.right() - BEVEL_PX, rect.top()), rect.max),
+            rect(left, bottom - BEVEL_PX, right, bottom),
+            rect(right - BEVEL_PX, top, right, bottom),
         )
     };
-    painter.rect_filled(horizontal, egui::Rounding::ZERO, face);
-    painter.rect_filled(vertical, egui::Rounding::ZERO, face);
+    frame.sink.fill(horizontal, 0.0, face);
+    frame.sink.fill(vertical, 0.0, face);
 }
-
-/// How wide one cluster column is, given the body width it shares.
-///
-/// The painter and the floor read the *same* function. They used to compute it
-/// apart, which is how the floor came to declare a width legible that the
-/// painter then drew three overlapping numbers into.
-use quantick_stores::footprint_presentation::cluster_column_px_from;
 
 /// How many number columns the cluster draws: three with the total, two
 /// without. The knob exists because the third column costs ~33 px of candle
 /// width, and a trader who would rather see more bars than one more number
 /// should not have to leave the style to get them.
-fn cluster_columns(config: &crate::footprint_config::FootprintConfig) -> f32 {
+fn cluster_columns(config: &FootprintConfig) -> f32 {
     if config.cluster_show_total { 3.0 } else { 2.0 }
 }
 
@@ -809,8 +785,6 @@ fn draw_bidask_row(
     max_side_volume: f64,
     row_group: f64,
 ) {
-    let palette = &frame.palette;
-    let painter = frame.painter;
     let reach = (frame.half - 1.0).max(1.0);
     let top = geometry.top + 0.5;
     let bottom = geometry.bottom - 0.5;
@@ -825,18 +799,14 @@ fn draw_bidask_row(
         }
         // Sell grows left, buy grows right: the tape's own left-to-right, the
         // same one the ladder's columns keep.
-        let bar = match side {
-            Side::Sell => {
-                egui::Rect::from_min_max(egui::pos2(xc - span, top), egui::pos2(xc, bottom))
-            }
-            Side::Buy => {
-                egui::Rect::from_min_max(egui::pos2(xc, top), egui::pos2(xc + span, bottom))
-            }
+        let (bar_left, bar_right) = match side {
+            Side::Sell => (xc - span, xc),
+            Side::Buy => (xc, xc + span),
         };
-        painter.rect_filled(
-            bar,
-            egui::Rounding::ZERO,
-            palette.side_color(side).gamma_multiply(BIDASK_BAR_ALPHA),
+        frame.sink.fill(
+            rect(bar_left, top, bar_right, bottom),
+            0.0,
+            Ink::Token(side_token(side), BIDASK_BAR_ALPHA),
         );
         if imbalanced {
             // A cap on the growing end, in the side's own ink. It reads as a
@@ -844,16 +814,10 @@ fn draw_bidask_row(
             // backup — and it lands where the eye already is, at the end of
             // the longest bar in the row.
             let cap = match side {
-                Side::Sell => egui::Rect::from_min_max(
-                    egui::pos2(bar.left(), top),
-                    egui::pos2(bar.left() + IMBALANCE_EDGE_PX, bottom),
-                ),
-                Side::Buy => egui::Rect::from_min_max(
-                    egui::pos2(bar.right() - IMBALANCE_EDGE_PX, top),
-                    egui::pos2(bar.right(), bottom),
-                ),
+                Side::Sell => rect(bar_left, top, bar_left + IMBALANCE_EDGE_PX, bottom),
+                Side::Buy => rect(bar_right - IMBALANCE_EDGE_PX, top, bar_right, bottom),
             };
-            painter.rect_filled(cap, egui::Rounding::ZERO, palette.ink(side));
+            frame.sink.fill(cap, 0.0, side_ink(side));
         }
     }
     if geometry.is_poc {
@@ -861,73 +825,35 @@ fn draw_bidask_row(
     }
 }
 
-/// One row of the `cluster` style: the reference chart's boxed ladder — bid,
-/// ask and the row total, each cell shaded by how much volume it holds.
-#[allow(clippy::too_many_arguments)]
-fn draw_cluster_row(
-    frame: &LayerFrame<'_>,
-    level: DetailLevel,
-    cell: &FootprintLevel,
-    geometry: &RowGeometry,
+/// What one cluster row is painted from: its frame, its geometry and the
+/// font and relief its three columns share.
+struct ClusterRow<'a> {
+    frame: &'a LayerFrame<'a>,
+    geometry: &'a RowGeometry,
     xc: f32,
-    heat: Option<HeatScale>,
-    max_volume: f64,
-) {
-    let palette = &frame.palette;
-    let painter = frame.painter;
-    let reach = (frame.half - 1.0).max(1.0);
-    let inset = crate::footprint_config::CANDLE_LANE_PX;
-    // No inset: a half pixel a side became a four-pixel seam in a sixteen-pixel
-    // row once antialiasing had spread both edges — a quarter of the row given
-    // to gaps, which reads as a black grid rather than as raised cells. The
-    // bevel is what separates one row from the next here.
-    let top = geometry.top;
-    let bottom = geometry.bottom;
-    let columns = cluster_columns(frame.config);
-    let column_width = cluster_column_px_from(2.0 * reach, columns);
-    let bevel = frame.config.cluster_bevel && level == DetailLevel::Detailed;
-    let pixels_per_point = frame.pixels_per_point;
-    // The width budget is a *font size*, not a width: a five-glyph quantity is
-    // `QUANTITY_GLYPHS * GLYPH_EM` ≈ 3 em of monospace, so the room a column
-    // has buys a third of that in point size. Handing the column's raw width
-    // to the font instead is how three columns of numbers end up written over
-    // each other — which is exactly what the first capture of this style
-    // showed. Same arithmetic the ladder's own budget uses.
-    let font = palette.footprint_font(geometry.row_height, column_width - 2.0);
+    reach: f32,
+    /// The font all three columns share.
+    font: (FontRole, f32),
+    /// Whether the cells carry the raised-cell relief.
+    bevel: bool,
+}
 
-    let mut x = xc - reach + inset + CLUSTER_BOX_PAD_PX;
-    let mut column_rect = || -> egui::Rect {
-        let rect =
-            egui::Rect::from_min_max(egui::pos2(x, top), egui::pos2(x + column_width, bottom));
-        x += column_width + CLUSTER_GUTTER_PX;
-        rect
-    };
-
-    // Bid then ask, in that order and never the other: the ramp is
-    // isoluminant between the two sides, so under deuteranopia the hues
-    // collapse and *position* is what still says which side a number is.
-    // That is a deliberate trade — luminance carries the ordinal reading,
-    // which works for everyone — and it only holds while the columns stay put.
-    for (side, qty, imbalanced) in [
-        (Side::Sell, cell.sell, geometry.sell_imbalance),
-        (Side::Buy, cell.buy, geometry.buy_imbalance),
-    ] {
-        let rect = column_rect();
-        let step = heat_step(qty, heat);
-        painter.rect_filled(
-            rect,
-            egui::Rounding::ZERO,
-            heat_fill(&frame.palette, side, step),
-        );
-        if bevel {
-            paint_bevel(
-                palette,
-                painter,
-                rect,
-                geometry.row_height,
-                step,
-                pixels_per_point,
-            );
+impl ClusterRow<'_> {
+    /// One bid or ask column, shaded by how much volume it holds.
+    fn paint_side(
+        &self,
+        column: [f32; 4],
+        side: Side,
+        qty: Decimal,
+        imbalanced: bool,
+        step: usize,
+    ) {
+        let frame = self.frame;
+        frame
+            .sink
+            .fill(column, 0.0, heat_fill(frame.heat, side, step));
+        if self.bevel {
+            paint_bevel(frame, column, self.geometry.row_height, step);
         }
         if imbalanced {
             // The outline flips with the ink, and for the same reason. A
@@ -936,35 +862,37 @@ fn draw_cluster_row(
             // vanishing into the cell it was meant to ring, precisely on the
             // busiest rows.
             let outline = if step >= HEAT_INK_FLIP_STEP {
-                palette.chip_ink()
+                Token::ChipInk
             } else {
-                palette.ink(side)
+                side_ink(side)
             };
-            painter.rect_stroke(
-                rect.shrink(0.5),
-                egui::Rounding::ZERO,
-                egui::Stroke::new(1.5_f32, outline),
+            let [left, top, right, bottom] = column;
+            frame.sink.outline(
+                rect(left + 0.5, top + 0.5, right - 0.5, bottom - 0.5),
+                0.0,
+                1.5,
+                outline,
             );
         }
         if frame.config.show_numbers && !qty.is_zero() {
-            painter.text(
-                rect.center(),
-                egui::Align2::CENTER_CENTER,
+            frame.sink.text(
+                centre_of(column),
+                Align::Centre,
                 fmt_qty(qty),
-                font.clone(),
-                heat_ink(&frame.palette, step),
+                self.font,
+                heat_ink(frame.heat, step),
             );
         }
     }
 
-    // The total column carries a silhouette, not a heat step. The grey bar
-    // answers "where did volume concentrate" on an axis — length — that does
-    // not compete with the digit for contrast, so the whole column lives on a
-    // single ink with no flip rule. It is also the same silhouette the split
-    // style draws, which is the point: one visual idea, two places.
-    if columns > 2.0 {
-        let rect = column_rect();
-        let volume = cell.volume();
+    /// The total column carries a silhouette, not a heat step. The grey bar
+    /// answers "where did volume concentrate" on an axis — length — that does
+    /// not compete with the digit for contrast, so the whole column lives on a
+    /// single ink with no flip rule. It is also the same silhouette the split
+    /// style draws, which is the point: one visual idea, two places.
+    fn paint_total(&self, column: [f32; 4], volume: Decimal, max_volume: f64) {
+        let frame = self.frame;
+        let [left, top, right, bottom] = column;
         // Against the bar's own busiest row, not the screen-wide side scale.
         // A row total is structurally about twice one side, so measuring it
         // with a per-side scale pinned nine rows in ten at full width —
@@ -976,55 +904,104 @@ fn draw_cluster_row(
         } else {
             0.0
         };
-        painter.rect_filled(
-            egui::Rect::from_min_max(
-                rect.min,
-                egui::pos2(rect.left() + rect.width() * frac, rect.bottom()),
-            ),
-            egui::Rounding::ZERO,
-            palette
-                .footprint_profile()
-                .gamma_multiply(CLUSTER_TOTAL_SILHOUETTE_ALPHA),
+        frame.sink.fill(
+            rect(left, top, left + (right - left) * frac, bottom),
+            0.0,
+            Ink::Token(Token::FootprintProfile, CLUSTER_TOTAL_SILHOUETTE_ALPHA),
         );
-        if bevel {
-            paint_bevel(
-                palette,
-                painter,
-                rect,
-                geometry.row_height,
-                0,
-                pixels_per_point,
-            );
+        if self.bevel {
+            paint_bevel(frame, column, self.geometry.row_height, 0);
         }
         if frame.config.show_numbers {
-            painter.text(
-                rect.center(),
-                egui::Align2::CENTER_CENTER,
+            frame.sink.text(
+                centre_of(column),
+                Align::Centre,
                 fmt_qty(volume),
-                font,
-                palette.text_primary(),
+                self.font,
+                Token::TextPrimary,
             );
         }
     }
 
+    /// A ring, with the casing under-stroke the ramp makes mandatory:
+    /// POC yellow over the ramp's brightest step is 1.1:1, and a signal
+    /// that vanishes on the busiest rows is worse than no signal.
+    fn paint_poc_ring(&self) {
+        let (xc, reach) = (self.xc, self.reach);
+        let ring = rect(
+            xc - reach + CANDLE_LANE_PX,
+            self.geometry.top + 0.5,
+            xc + reach,
+            self.geometry.bottom - 0.5,
+        );
+        self.frame
+            .sink
+            .outline(ring, 0.0, 1.5 + CASING_EXTRA_PX, Token::Casing);
+        self.frame.sink.outline(ring, 0.0, 1.5, Token::Poc);
+    }
+}
+
+/// The middle of a `[left, top, right, bottom]` box.
+fn centre_of([left, top, right, bottom]: [f32; 4]) -> [f32; 2] {
+    [(left + right) / 2.0, (top + bottom) / 2.0]
+}
+
+/// One row of the `cluster` style: the reference chart's boxed ladder — bid,
+/// ask and the row total, each cell shaded by how much volume it holds.
+fn draw_cluster_row(
+    frame: &LayerFrame<'_>,
+    level: DetailLevel,
+    cell: &FootprintLevel,
+    geometry: &RowGeometry,
+    xc: f32,
+    heat: Option<HeatScale>,
+    max_volume: f64,
+) {
+    let reach = (frame.half - 1.0).max(1.0);
+    // No inset: a half pixel a side became a four-pixel seam in a sixteen-pixel
+    // row once antialiasing had spread both edges — a quarter of the row given
+    // to gaps, which reads as a black grid rather than as raised cells. The
+    // bevel is what separates one row from the next here.
+    let columns = cluster_columns(frame.config);
+    let column_width = cluster_column_px_from(2.0 * reach, columns);
+    // The width budget is a *font size*, not a width: a five-glyph quantity is
+    // `QUANTITY_GLYPHS * GLYPH_EM` ≈ 3 em of monospace, so the room a column
+    // has buys a third of that in point size. Handing the column's raw width
+    // to the font instead is how three columns of numbers end up written over
+    // each other — which is exactly what the first capture of this style
+    // showed. Same arithmetic the ladder's own budget uses.
+    let row = ClusterRow {
+        frame,
+        geometry,
+        xc,
+        reach,
+        font: footprint_font(frame, geometry.row_height, column_width - 2.0),
+        bevel: frame.config.cluster_bevel && level == DetailLevel::Detailed,
+    };
+
+    let mut x = xc - reach + CANDLE_LANE_PX + CLUSTER_BOX_PAD_PX;
+    let mut column = || -> [f32; 4] {
+        let column = rect(x, geometry.top, x + column_width, geometry.bottom);
+        x += column_width + CLUSTER_GUTTER_PX;
+        column
+    };
+
+    // Bid then ask, in that order and never the other: the ramp is
+    // isoluminant between the two sides, so under deuteranopia the hues
+    // collapse and *position* is what still says which side a number is.
+    // That is a deliberate trade — luminance carries the ordinal reading,
+    // which works for everyone — and it only holds while the columns stay put.
+    for (side, qty, imbalanced) in [
+        (Side::Sell, cell.sell, geometry.sell_imbalance),
+        (Side::Buy, cell.buy, geometry.buy_imbalance),
+    ] {
+        row.paint_side(column(), side, qty, imbalanced, heat_step(qty, heat));
+    }
+    if columns > 2.0 {
+        row.paint_total(column(), cell.volume(), max_volume);
+    }
     if geometry.is_poc {
-        // A ring, with the casing under-stroke the ramp makes mandatory:
-        // POC yellow over the ramp's brightest step is 1.1:1, and a signal
-        // that vanishes on the busiest rows is worse than no signal.
-        let ring = egui::Rect::from_min_max(
-            egui::pos2(xc - reach + inset, geometry.top + 0.5),
-            egui::pos2(xc + reach, geometry.bottom - 0.5),
-        );
-        painter.rect_stroke(
-            ring,
-            egui::Rounding::ZERO,
-            egui::Stroke::new(1.5 + theme::CASING_EXTRA_PX, palette.casing()),
-        );
-        painter.rect_stroke(
-            ring,
-            egui::Rounding::ZERO,
-            egui::Stroke::new(1.5_f32, palette.poc()),
-        );
+        row.paint_poc_ring();
     }
 }
 
@@ -1034,7 +1011,6 @@ pub(super) fn draw_poc_dot(frame: &LayerFrame<'_>, xc: f32, row: i64, row_group:
 }
 
 pub(super) fn draw_zone_mark(frame: &LayerFrame<'_>, mark: &ZoneMark, row_group: f64) {
-    let palette = &frame.palette;
     // Composed from both rows' screen bands: upside down the high bucket
     // renders below the low one, and reading "top" off it would hand both
     // rects a negative height (see the Split backdrop above).
@@ -1055,17 +1031,15 @@ pub(super) fn draw_zone_mark(frame: &LayerFrame<'_>, mark: &ZoneMark, row_group:
     // because a wick that pierces and returns is the defender holding). That
     // is a level-memory of its own, shared with naked POCs and absorption,
     // and it is not this change.
-    let color = palette.side_color(mark.side);
-    frame.painter.rect_filled(
-        egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, bottom)),
-        egui::Rounding::ZERO,
-        color.gamma_multiply(0.10),
-    );
+    let token = side_token(mark.side);
+    frame
+        .sink
+        .fill(rect(left, top, right, bottom), 0.0, Ink::Token(token, 0.10));
     let edge_x = right + 1.0;
-    frame.painter.rect_filled(
-        egui::Rect::from_min_max(egui::pos2(edge_x, top), egui::pos2(edge_x + 2.0, bottom)),
-        egui::Rounding::ZERO,
-        color.gamma_multiply(0.7),
+    frame.sink.fill(
+        rect(edge_x, top, edge_x + 2.0, bottom),
+        0.0,
+        Ink::Token(token, 0.7),
     );
 }
 
@@ -1082,10 +1056,6 @@ pub(super) const IMBALANCE_CELL_ALPHA: f32 = 0.16;
 /// The side is carried by *which* border it is, so the colour is redundancy.
 const IMBALANCE_EDGE_PX: f32 = 2.0;
 
-/// The split style's volume-profile silhouette: neutral light, after the
-/// reference charts' white/gray histograms — color stays reserved for the
-/// fight (the delta side) and the POC.
-///
 /// The least an imbalance chip spans, in pixels: enough to ring the number
 /// on a short bar without swallowing the whole half.
 const MIN_CHIP_PX: f32 = 14.0;
@@ -1102,8 +1072,8 @@ const BACKDROP_ALPHA: f32 = 0.65;
 /// That backdrop, derived from the theme rather than hand-premultiplied —
 /// a canvas color copied by hand goes stale the day the theme moves, with
 /// no test to notice.
-fn canvas_backdrop(palette: &crate::theme::Palette) -> egui::Color32 {
-    palette.canvas().gamma_multiply(BACKDROP_ALPHA)
+fn canvas_backdrop() -> Ink {
+    Ink::Token(Token::Canvas, BACKDROP_ALPHA)
 }
 
 /// Pixel band of display row `row` (rows are `row_group` of price tall).

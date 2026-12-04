@@ -11,11 +11,6 @@ fn headless(color: Color32) -> PremultipliedRgba {
 }
 
 #[cfg(test)]
-pub fn ink(side: quantick_engine::Side) -> Color32 {
-    rendered(contrast::side_ink(headless(side_color(side))))
-}
-
-#[cfg(test)]
 pub const fn side_color(side: quantick_engine::Side) -> Color32 {
     match side {
         quantick_engine::Side::Buy => BUY,
@@ -26,9 +21,6 @@ pub const fn side_color(side: quantick_engine::Side) -> Color32 {
 impl super::Palette {
     pub fn side_color(&self, side: quantick_engine::Side) -> Color32 {
         self.side_color_for(side == quantick_engine::Side::Buy)
-    }
-    pub fn ink(&self, side: quantick_engine::Side) -> Color32 {
-        self.side_ink_for(side == quantick_engine::Side::Buy)
     }
     pub fn ink_on(&self, fill: Color32) -> Color32 {
         rendered(self.resolved.ink_on(headless(fill)))

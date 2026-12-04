@@ -163,8 +163,8 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
         crate::footprint_config::HOOKS,
     ),
     (
-        "crates/app/src/footprint_render.rs",
-        crate::footprint_render::HOOKS,
+        "crates/app/src/pane/frame_stages.rs",
+        crate::pane::frame_stages::HOOKS,
     ),
     ("crates/app/src/frvp.rs", crate::frvp::HOOKS),
     (

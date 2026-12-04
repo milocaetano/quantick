@@ -3,8 +3,8 @@
 //! `Save on exit` is on (the default), at window close. It owns only the
 //! arrangement no other store owns (one field, one file).
 //!
-//! Restoring is filtered, never trusted: a feed or symbol that left the config is
-//! dropped with a log line (see `restore`). Versioned TOML (`QUANTICK_UI_STATE`
+//! Restoring is filtered, never trusted: a tab whose feed or symbol left the config
+//! is parked, kept verbatim and reopened when it returns (see `restore`). Versioned TOML (`QUANTICK_UI_STATE`
 //! overrides), temp file + rename; an unreadable or unknown-version file is ignored
 //! *entirely*, since a half-restored cockpit hides which half is missing, and is
 //! set aside under a new name first so no save overwrites it (see `quarantine`).
@@ -51,8 +51,9 @@ pub const LOCAL_KEYS: &[&str] = &[
     "auto_save",
 ];
 
-/// The saved workspace with every tab the live `config` can no longer open removed
-/// and every out-of-range value brought back inside its control's domain.
+/// The saved workspace with every tab the live `config` can no longer open
+/// parked, every parked tab it offers again reopened, and every out-of-range value
+/// brought back inside its control's domain.
 ///
 /// `clamp_split` is the divider's own clamp, handed in by the window that owns it,
 /// so a hand-edited fraction lands exactly where a drag could have left it.
@@ -64,6 +65,7 @@ pub fn restore(
 ) -> Workspace {
     workspace.active_tab = filter_tabs(
         &mut workspace.tabs,
+        &mut workspace.parked,
         workspace.active_tab,
         config,
         clamp_split,
@@ -71,25 +73,50 @@ pub fn restore(
     // Bookmarks go through the same gate: reopened months later, they are more
     // likely to name a market that has left the config.
     for entry in &mut workspace.saved {
-        entry.active_tab = filter_tabs(&mut entry.tabs, entry.active_tab, config, clamp_split);
+        entry.active_tab = filter_tabs(
+            &mut entry.tabs,
+            &mut entry.parked,
+            entry.active_tab,
+            config,
+            clamp_split,
+        );
     }
-    // A bookmark with nothing left to open is dropped: every name in the menu opens
-    // something.
+    // A bookmark waiting only on parked markets stays; one with nothing left at
+    // all is dropped: every name in the menu opens something, now or later.
     workspace.saved.retain(|entry| {
-        if entry.tabs.is_empty() {
+        if entry.tabs.is_empty() && entry.parked.is_empty() {
             tracing::info!(
                 target: "quantick::app",
                 schema_version = 1_u8,
                 event_code = "UI_STATE_NAMED_DROPPED",
                 name = %entry.name,
                 action = "forget_bookmark",
-                "a named workspace has no market the configuration still offers"
+                "a named workspace has no tab left to open"
             );
             return false;
         }
         true
     });
     workspace
+}
+
+/// One line naming the tabs that wait for a market the configuration does not
+/// offer, startup and bookmarks together, grouped by feed: `None` when none wait.
+#[must_use]
+pub fn parked_notice(workspace: &Workspace) -> Option<String> {
+    let mut by_feed = std::collections::BTreeMap::<&str, usize>::new();
+    let bookmarks = workspace.saved.iter().flat_map(|entry| &entry.parked);
+    for tab in workspace.parked.iter().chain(bookmarks) {
+        *by_feed.entry(tab.feed.as_str()).or_default() += 1;
+    }
+    let parts: Vec<String> = by_feed
+        .into_iter()
+        .map(|(feed, count)| {
+            let noun = if count == 1 { "tab" } else { "tabs" };
+            format!("{count} {noun} waiting for {feed}")
+        })
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 /// The named arrangement called `name`, if the file has one.
@@ -138,33 +165,54 @@ fn lift_legacy_favorites(workspace: &mut Workspace) {
     }
 }
 
-/// Drop every tab `config` can no longer open, bring the survivors' values back
-/// inside their controls' domains, and return an active-tab index that still points
-/// at one of them. Shared by the startup and every named arrangement.
+/// Park every tab `config` can no longer open and reopen every parked one it
+/// offers again, drop a tab whose bar rule no control could produce, bring the
+/// survivors' values back inside their controls' domains, and return an
+/// active-tab index that still points at one of them. Shared by the startup and
+/// every named arrangement. Parked tabs are kept verbatim, so a restore that
+/// changes nothing writes them back byte for byte.
 pub fn filter_tabs(
     tabs: &mut Vec<SavedTab>,
+    parked: &mut Vec<SavedTab>,
     active_tab: usize,
     config: &AppConfig,
     clamp_split: fn(f32) -> f32,
 ) -> usize {
-    let before = tabs.len();
-    tabs.retain(|tab| {
-        let known = config
+    let offered = |tab: &SavedTab| {
+        config
             .feed(&tab.feed)
-            .is_some_and(|feed| feed.symbols.contains(&tab.symbol));
-        if !known {
+            .is_some_and(|feed| feed.symbols.contains(&tab.symbol))
+    };
+    let (back, waiting): (Vec<_>, Vec<_>) = std::mem::take(parked).into_iter().partition(offered);
+    for tab in &back {
+        tracing::info!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code = "UI_STATE_TAB_UNPARKED",
+            feed = %tab.feed,
+            symbol = %tab.symbol,
+            action = "reopen_tab",
+            "a parked tab's market is offered again"
+        );
+    }
+    *parked = waiting;
+    tabs.extend(back);
+    let before = tabs.len();
+    let mut kept = Vec::with_capacity(before);
+    for tab in std::mem::take(tabs) {
+        if !offered(&tab) {
             tracing::info!(
                 target: "quantick::app",
                 schema_version = 1_u8,
-                event_code = "UI_STATE_TAB_DROPPED",
+                event_code = "UI_STATE_TAB_PARKED",
                 feed = %tab.feed,
                 symbol = %tab.symbol,
-                action = "skip_tab",
-                "saved workspace names a market the configuration no longer offers"
+                action = "park_tab",
+                "saved workspace names a market the configuration does not offer"
             );
-            return false;
-        }
-        if let Err(error) = quantick_engine::bar_registry::BUILTIN_BARS.parse(&tab.flow_bars) {
+            parked.push(tab);
+        } else if let Err(error) = quantick_engine::bar_registry::BUILTIN_BARS.parse(&tab.flow_bars)
+        {
             tracing::info!(
                 target: "quantick::app",
                 schema_version = 1_u8,
@@ -176,10 +224,11 @@ pub fn filter_tabs(
                 action = "skip_tab",
                 "saved workspace names a bar spec no control could produce"
             );
-            return false;
+        } else {
+            kept.push(tab);
         }
-        true
-    });
+    }
+    *tabs = kept;
     if tabs.len() != before {
         // A dropped tab shifts the strip under the saved index; the clamp below fixes it.
         tracing::info!(
@@ -505,6 +554,7 @@ mod tests {
             window: Some([900.0, 600.0]),
             active_tab: 1,
             tabs: Vec::new(),
+            parked: Vec::new(),
             chrome: None,
         });
         let literal = concat!(
@@ -765,6 +815,7 @@ mod tests {
             window: None,
             active_tab: 0,
             tabs: sample().tabs,
+            parked: Vec::new(),
             chrome: Some(SavedChrome {
                 legacy_favorite_tools: vec!["measure".to_owned()],
                 ..sample().chrome.expect("chrome")
@@ -929,6 +980,7 @@ mod tests {
                 .all(|tab| tab.feed == "binance" && tab.symbol.ends_with("USDT")),
             "a stale entry must not survive as a dead tab"
         );
+        assert_eq!(restored.parked.len(), 2, "both wait in the file instead");
     }
 
     #[test]
@@ -1034,6 +1086,7 @@ mod tests {
                 SavedTab::new("gone", "BTCUSDT", DeclaredLayout::Flow, "tick:50"),
                 SavedTab::new("binance", "ETHUSDT", DeclaredLayout::Flow, "tick:50"),
             ],
+            parked: Vec::new(),
             chrome: None,
         });
         let restored = restore(workspace, &catalogue(), clamp);
@@ -1045,25 +1098,119 @@ mod tests {
         );
     }
 
+    /// The tab one launch without its venue costs nothing: it waits in the file,
+    /// written back byte for byte, and reopens once the venue is configured again.
     #[test]
-    fn a_bookmark_with_nothing_left_to_open_is_forgotten() {
+    fn a_tab_for_an_absent_feed_waits_in_the_file_and_returns_with_its_feed() {
+        let path = temp_path("parked-round-trip");
         let mut workspace = sample();
+        let waiting = SavedTab {
+            split_fraction: Some(0.99),
+            ..SavedTab::new("mt5", "WINZ26", DeclaredLayout::Flow, "tick:50")
+        };
+        workspace.tabs.insert(1, waiting.clone());
+        workspace.active_tab = 2;
+
+        let first = restore(workspace, &catalogue(), clamp);
+        assert_eq!(first.tabs, sample().tabs, "the offered tabs are untouched");
+        assert_eq!(
+            first.parked,
+            vec![waiting.clone()],
+            "kept verbatim, unclamped"
+        );
+        assert_eq!(first.active_tab, 1, "the index still names a surviving tab");
+        assert!(save(&path, &first));
+        let written = std::fs::read(&path).expect("written");
+        assert!(save(&path, &restore(load(&path), &catalogue(), clamp)));
+        assert_eq!(
+            std::fs::read(&path).expect("rewritten"),
+            written,
+            "a second launch without the venue rewrites the same bytes"
+        );
+
+        let mut with_mt5 = catalogue();
+        with_mt5.feeds.push(crate::config::FeedConfig::new(
+            "mt5",
+            "MT5",
+            crate::config::ProviderKind::Binance,
+            &["WINZ26"],
+        ));
+        let back = restore(load(&path), &with_mt5, clamp);
+        assert!(
+            back.parked.is_empty(),
+            "nothing waits once the venue is back"
+        );
+        assert_eq!(back.tabs.len(), 3);
+        assert_eq!(
+            back.tabs[2].symbol, "WINZ26",
+            "it reopens at the strip's end"
+        );
+        assert_eq!(
+            back.tabs[2].split_fraction,
+            Some(clamp(0.99)),
+            "and through the same gate as every open tab"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_bookmark_waiting_only_on_absent_markets_is_kept() {
+        let mut workspace = sample();
+        let gone = SavedTab::new("gone", "BTCUSDT", DeclaredLayout::Flow, "tick:50");
         workspace.saved.push(NamedArrangement {
             name: "all-gone".to_owned(),
             window: None,
             active_tab: 0,
+            tabs: vec![gone.clone()],
+            parked: Vec::new(),
+            chrome: None,
+        });
+        let restored = restore(workspace, &catalogue(), clamp);
+        let entry = named(&restored, "all-gone").expect("the bookmark survives");
+        assert!(entry.tabs.is_empty());
+        assert_eq!(entry.parked, vec![gone], "its tab waits for the venue");
+    }
+
+    #[test]
+    fn a_bookmark_with_nothing_left_to_open_is_forgotten() {
+        let mut workspace = sample();
+        workspace.saved.push(NamedArrangement {
+            name: "unbuildable".to_owned(),
+            window: None,
+            active_tab: 0,
             tabs: vec![SavedTab::new(
-                "gone",
+                "binance",
                 "BTCUSDT",
                 DeclaredLayout::Flow,
-                "tick:50",
+                "tick:0",
             )],
+            parked: Vec::new(),
             chrome: None,
         });
         let restored = restore(workspace, &catalogue(), clamp);
         assert!(
-            named(&restored, "all-gone").is_none(),
+            named(&restored, "unbuildable").is_none(),
             "every name in the menu has to open something"
+        );
+    }
+
+    #[test]
+    fn the_notice_counts_waiting_tabs_per_feed_across_bookmarks() {
+        let mut workspace = sample();
+        assert_eq!(parked_notice(&workspace), None, "silent when nothing waits");
+        let tab = |feed: &str| SavedTab::new(feed, "X", DeclaredLayout::Flow, "tick:50");
+        workspace.parked = vec![tab("mt5"), tab("hyperliquid")];
+        workspace.saved.push(NamedArrangement {
+            name: "b3".to_owned(),
+            window: None,
+            active_tab: 0,
+            tabs: Vec::new(),
+            parked: vec![tab("mt5")],
+            chrome: None,
+        });
+        assert_eq!(
+            parked_notice(&workspace).as_deref(),
+            Some("1 tab waiting for hyperliquid, 2 tabs waiting for mt5")
         );
     }
 
@@ -1083,6 +1230,7 @@ mod tests {
         let loaded = load(&path);
         assert_eq!(loaded.tabs.len(), 1, "the arrangement still reads");
         assert!(loaded.saved.is_empty(), "and it simply has no bookmarks");
+        assert!(loaded.parked.is_empty(), "nor parked tabs");
         let _ = std::fs::remove_file(&path);
     }
 

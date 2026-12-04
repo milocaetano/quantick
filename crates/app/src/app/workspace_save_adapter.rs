@@ -44,6 +44,7 @@ impl WorkspaceRead<'_> {
         // Every write rewrites the whole file, so the bookmarks have to ride
         // along or saving the startup screen would silently delete them.
         .with_saved(self.session.bookmarks().to_vec())
+        .with_parked(self.session.parked().to_vec())
         .with_auto_save(self.arrangement.workspace_book.autosave())
         // And the recent workspace files, for the same reason: a save that
         // dropped them would empty the Open-recent menu every time the

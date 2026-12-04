@@ -167,6 +167,11 @@ pub fn declared_inputs(source: &str, name: &str) -> Result<Vec<String>, ControlE
         .collect())
 }
 
+/// The script editor's check of an edited buffer: the inputs it declares, or
+/// its first errors rendered as text. MCP and the window validate through this
+/// one entry, so the editor never links the compiler itself.
+pub use quantick_pine::validate as validate_script;
+
 /// Every compile problem, as data, on one refusal.
 pub fn compile_error(errors: &[quantick_pine::PineError], source: &str) -> ControlError {
     let diagnostics = errors
