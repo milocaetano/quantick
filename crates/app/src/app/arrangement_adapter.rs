@@ -160,21 +160,6 @@ impl ArrangementAdapter<'_> {
                 .unwrap_or_else(|| *self.active_tab().flow_pane.series.state.spec())
         });
         let trades_dir = self.workspace.trades_dir().to_path_buf();
-        // Cmd trading is app-wide (the trades-dir rule): a new tab starts
-        // with the settings every other tab already carries.
-        let cmd_trading = self.active_tab().paper.cmd_trading();
-        let inherited_strategies = self
-            .active_tab()
-            .paper
-            .account()
-            .order_strategies()
-            .to_vec();
-        let inherited_selection = self
-            .active_tab()
-            .paper
-            .account()
-            .selected_order_strategy()
-            .map(|strategy| strategy.name.clone());
         // Orientation travels with the working state the new tab inherits —
         // a market opened to compare against the active one is only
         // comparable the same way up. Per pane; a pane the source tab does
@@ -187,10 +172,6 @@ impl ArrangementAdapter<'_> {
         // that map speaks for every layer, and applying it here would undo the
         // switches of the session mid-flight. Reading the live state is also
         // what the comment below has always promised.
-        let inherited_risk = self.active_tab().paper.account().risk_settings().clone();
-        let inherited_capital = self.active_tab().paper.account().capital().clone();
-        let inherited_money = self.active_tab().paper.account().instrument_money().clone();
-        let inherited_pnl = self.active_tab().paper.account().pnl_settings().clone();
         let inherited_layers = self.active_tab().flow_pane.layer_read().states(self.style);
         let flow_inverted = self.active_tab().flow_pane.price_view.is_inverted();
         let time_inverted = self
@@ -207,20 +188,9 @@ impl ArrangementAdapter<'_> {
         });
         let flow_pane_id = self.pane_ids.alloc();
         let mut tab = Tab::new(flow_pane_id, feed_id, symbol, spec, feed, trades_dir);
-        tab.paper.set_cmd_trading(cmd_trading);
-        tab.paper
-            .account_mut()
-            .set_order_strategies(inherited_strategies, inherited_selection.as_deref());
-        // The risk per trade travels with them. It is app-wide like the rest
-        // of the ticket's settings, and a tab that opened without it would
-        // hand the trader a bare quantity field on a market they meant to
-        // size the same way as the one beside it.
-        tab.paper.account_mut().set_risk_settings(inherited_risk);
-        tab.paper.account_mut().set_capital(inherited_capital);
-        tab.paper
-            .account_mut()
-            .set_instrument_money(inherited_money);
-        tab.paper.account_mut().set_pnl_settings(inherited_pnl);
+        // The ticket settings are app-wide (`SharedSettings`): the new tab
+        // starts with the ones the tab beside it carries.
+        tab.paper.inherit_shared(&self.active_tab().paper);
         tab.flow_pane.request_opening_layout(inherited_layout);
         self.tabs.append(opening, tab);
         let config = self.config.clone();

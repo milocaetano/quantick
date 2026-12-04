@@ -39,6 +39,16 @@ pub enum SharedChange {
     LockMark,
 }
 
+impl SharedChange {
+    /// Every shared setting, in the order a new tab inherits them.
+    pub const ALL: [Self; 4] = [
+        Self::CmdTrading,
+        Self::RiskSettings,
+        Self::OrderStrategies,
+        Self::LockMark,
+    ];
+}
+
 /// One shared setting as one tab holds it: what every tab is told, and what
 /// the sidecar records.
 #[derive(Debug, Clone)]
@@ -163,6 +173,14 @@ impl SharedSettings {
 }
 
 impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
+    /// Take every shared setting `from` holds: a tab opened beside another
+    /// starts with what the trader configured once and meant everywhere.
+    pub fn inherit_shared<B: BorrowMut<PaperAccount>>(&mut self, from: &TabPaper<B>) {
+        for change in SharedChange::ALL {
+            SharedSettings::of(from, change).apply(self);
+        }
+    }
+
     /// Open with the ticket settings the sidecar remembers: cmd trading, the
     /// named ladders and the one the ticket was set to, the wheel's steps,
     /// how the trading lock's marks draw, and the risk per trade with its

@@ -5,8 +5,10 @@ use std::path::PathBuf;
 
 use quantick_paper::PaperAccount;
 use quantick_paper::desk::{CmdEntryKind, CmdModifier};
+use quantick_paper::order_strategies::{OrderStrategy, StrategyRow};
 use quantick_paper::risk_sizing::RiskBasis;
 use quantick_paper::state::PaperState;
+use quantick_paper::trading_lock::MarkDisplay;
 use rust_decimal::Decimal;
 
 use crate::paper::{SharedChange, SharedSettings, TabPaper};
@@ -78,4 +80,46 @@ fn one_tab_s_setting_reaches_another_and_only_that_setting() {
     );
     SharedSettings::of(&source, SharedChange::OrderStrategies).apply(&mut other);
     assert_eq!(other.ruler_steps(), source.ruler_steps());
+}
+
+#[test]
+fn a_new_tab_inherits_every_shared_setting_including_the_ruler_steps() {
+    let mut source = tab();
+    source.restore_settings(&PaperState {
+        order_strategies: Some(vec![OrderStrategy {
+            name: "scalp".to_owned(),
+            rows: vec![StrategyRow {
+                share_percent: Decimal::from(100),
+                gain_ticks: Some(8),
+                loss_ticks: Some(4),
+            }],
+        }]),
+        selected_order_strategy: Some("scalp".to_owned()),
+        lock_mark: Some(MarkDisplay {
+            lock_dashed: true,
+            break_even: true,
+            break_even_dashed: true,
+        }),
+        ..stored()
+    });
+    let recorded = |paper: &TabPaper| {
+        let mut state = PaperState::default();
+        for change in SharedChange::ALL {
+            SharedSettings::of(paper, change).record(&mut state);
+        }
+        state
+    };
+    let mut fresh = tab();
+    assert_ne!(recorded(&fresh), recorded(&source));
+
+    fresh.inherit_shared(&source);
+    assert_eq!(recorded(&fresh), recorded(&source));
+    assert_eq!(fresh.ruler_steps(), source.ruler_steps());
+    assert_eq!(
+        fresh
+            .account()
+            .selected_order_strategy()
+            .map(|s| s.name.as_str()),
+        Some("scalp")
+    );
 }
