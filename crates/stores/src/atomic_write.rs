@@ -8,14 +8,15 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-/// Replace `path` with `bytes`, after the session's write guard.
+/// Replace `path` with `bytes`, after the store write gate
+/// ([`crate::versioned_store::guard`]).
 ///
 /// # Errors
 ///
-/// The session writes no store, or the temp write or the rename failed. The
+/// The gate refused, or the temp write or the rename failed. The
 /// file at `path` is then untouched and the temp sibling removed.
 pub(crate) fn atomic_write(path: &Path, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
-    quantick_workspace::write_refusal::guard_write(path).map_err(std::io::Error::other)?;
+    crate::versioned_store::guard(path)?;
     let temp = temp_sibling(path);
     std::fs::write(&temp, bytes)
         .and_then(|()| std::fs::rename(&temp, path))

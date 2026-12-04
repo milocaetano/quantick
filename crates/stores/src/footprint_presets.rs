@@ -1,8 +1,8 @@
 //! Named tape-reading setups (footprint configs) the trader saves and picks again.
 //!
 //! A versioned TOML (`QUANTICK_FOOTPRINT_PRESETS` overrides), read once at startup,
-//! written on every change via temp file + rename. Anything unreadable is ignored
-//! entirely. Presets store appearance and thresholds only: picking one never
+//! written on every change via temp file + rename. Anything unreadable is set
+//! aside and ignored entirely (see [`crate::versioned_store`]). Presets store appearance and thresholds only: picking one never
 //! switches the layer on, changes which pane draws what, or reaches the tape.
 
 use std::collections::BTreeMap;
@@ -11,6 +11,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::footprint_config::{self, FootprintConfig};
+use crate::versioned_store;
 
 /// The file's name inside the durable cockpit home; see `crate::home`.
 pub const PRESETS_FILE: &str = "footprint-presets.toml";
@@ -37,47 +38,26 @@ pub struct PresetStore {
 
 impl PresetStore {
     /// Load from `path`; empty when the file is missing, unreadable or from
-    /// an unknown version.
+    /// an unknown version, which is set aside first.
     #[must_use]
     pub fn load(path: &Path) -> Self {
-        let Ok(text) = std::fs::read_to_string(path) else {
+        let parse = |text: &str| {
+            versioned_store::parse_versioned(text, FORMAT_VERSION, |file: &PresetsFile| {
+                file.version
+            })
+        };
+        let Some(file) = versioned_store::open(path, "Footprint presets", parse).loaded() else {
             return Self::default();
         };
-        match toml::from_str::<PresetsFile>(&text) {
-            Ok(file) if file.version == FORMAT_VERSION => Self {
-                presets: file
-                    .presets
-                    .into_iter()
-                    .take(MAX_PRESETS)
-                    // Same validation as a hand-written file: a meaning-breaking knob
-                    // degrades to its default.
-                    .map(|(name, data)| (name, footprint_config::resolve(data)))
-                    .collect(),
-            },
-            Ok(file) => {
-                tracing::warn!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "FOOTPRINT_PRESETS_VERSION",
-                    path = %path.display(),
-                    version = file.version,
-                    action = "starting_with_no_presets",
-                    "footprint presets file is from an unknown version"
-                );
-                Self::default()
-            }
-            Err(error) => {
-                tracing::warn!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "FOOTPRINT_PRESETS_UNREADABLE",
-                    path = %path.display(),
-                    %error,
-                    action = "starting_with_no_presets",
-                    "footprint presets file is unreadable"
-                );
-                Self::default()
-            }
+        Self {
+            presets: file
+                .presets
+                .into_iter()
+                .take(MAX_PRESETS)
+                // Same validation as a hand-written file: a meaning-breaking knob
+                // degrades to its default.
+                .map(|(name, data)| (name, footprint_config::resolve(data)))
+                .collect(),
         }
     }
 
@@ -117,9 +97,6 @@ impl PresetStore {
 
     /// Write the store. See the [module docs](self).
     pub fn save(&self, path: &Path) {
-        if quantick_workspace::write_refusal::guard_write(path).is_err() {
-            return;
-        }
         let file = PresetsFile {
             version: FORMAT_VERSION,
             presets: self
@@ -195,14 +172,13 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_or_broken_file_costs_no_chart() {
+    fn a_missing_or_unusable_file_costs_no_chart_and_is_kept() {
         assert_eq!(PresetStore::load(&default_path()).names().count(), 0);
-        let path = default_path();
-        std::fs::write(&path, "not even toml [").unwrap();
-        assert_eq!(PresetStore::load(&path).names().count(), 0);
-        std::fs::write(&path, "version = 99\n[presets]\n").unwrap();
-        assert_eq!(PresetStore::load(&path).names().count(), 0);
-        std::fs::remove_file(&path).ok();
+        crate::versioned_store::fixture::assert_kept_through_a_save(
+            &default_path(),
+            |path| assert_eq!(PresetStore::load(path).names().count(), 0),
+            |path| PresetStore::default().save(path),
+        );
     }
 
     #[test]

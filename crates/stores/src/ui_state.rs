@@ -7,13 +7,13 @@
 //! is parked, kept verbatim and reopened when it returns (see `restore`). Versioned TOML (`QUANTICK_UI_STATE`
 //! overrides), temp file + rename; an unreadable or unknown-version file is ignored
 //! *entirely*, since a half-restored cockpit hides which half is missing, and is
-//! set aside under a new name first so no save overwrites it (see `quarantine`).
+//! set aside under a new name first so no save overwrites it (see
+//! [`crate::versioned_store`]).
 
 use std::path::Path;
 
-mod quarantine;
 mod startup;
-pub use quarantine::notice as set_aside_notice;
+pub use crate::versioned_store::notice as set_aside_notice;
 pub use startup::reconcile_startup;
 
 #[cfg(test)]
@@ -22,6 +22,7 @@ use serde::Serialize;
 use crate::config::AppConfig;
 #[cfg(test)]
 use crate::config::DeclaredLayout;
+use crate::versioned_store::{self, Unusable};
 pub use quantick_workspace::arrangement_document::{
     SavedChrome, SavedDockTab, SavedFocus, SavedRailDock, SavedTab,
 };
@@ -270,72 +271,25 @@ pub fn validate(text: &str) -> Result<(), String> {
     }
 }
 
-/// What reading the file produced. [`load`] and [`load_for_edit`] handle an
-/// unusable file oppositely; the parse is shared.
-enum Read {
-    /// Parsed, this build's version, legacy fields already lifted.
-    Workspace(Box<Workspace>),
-    Missing,
-    Unreadable(String),
-    UnknownVersion(u32),
-}
-
-fn read(path: &Path) -> Read {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Read::Missing,
-        Err(error) => return Read::Unreadable(error.to_string()),
-    };
-    match toml::from_str::<Workspace>(&text) {
-        Ok(mut workspace) if workspace.format_version() == FORMAT_VERSION => {
-            lift_legacy_favorites(&mut workspace);
-            Read::Workspace(Box::new(workspace))
-        }
-        Ok(workspace) => Read::UnknownVersion(workspace.format_version()),
-        Err(error) => Read::Unreadable(error.to_string()),
-    }
+/// The workspace in `text`, legacy fields lifted, when it is this build's
+/// version. [`load`] and [`load_for_edit`] handle an unusable file oppositely;
+/// the parse is shared.
+fn parse(text: &str) -> Result<Workspace, Unusable> {
+    let mut workspace =
+        versioned_store::parse_versioned(text, FORMAT_VERSION, Workspace::format_version)?;
+    lift_legacy_favorites(&mut workspace);
+    Ok(workspace)
 }
 
 /// Load the saved workspace; the default (nothing saved) when the file is missing,
 /// unreadable or from an unknown version: reported, never half-read. An unusable
-/// file is first set aside (see [`quarantine`]) so no later save overwrites it.
+/// file is first set aside (see [`crate::versioned_store`]) so no later save
+/// overwrites it.
 #[must_use]
 pub fn load(path: &Path) -> Workspace {
-    load_with(path, |from, to| std::fs::rename(from, to))
-}
-
-/// [`load`] with the rename that sets an unusable file aside handed in.
-fn load_with(path: &Path, rename: impl FnOnce(&Path, &Path) -> std::io::Result<()>) -> Workspace {
-    let why = match read(path) {
-        Read::Workspace(workspace) => return *workspace,
-        Read::Missing => return Workspace::default(),
-        Read::UnknownVersion(version) => {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "UI_STATE_VERSION",
-                path = %path.display(),
-                version,
-                action = "opening_on_defaults",
-                "workspace file is from an unknown version"
-            );
-            format!("the file is from format version {version}")
-        }
-        Read::Unreadable(error) => {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "UI_STATE_UNREADABLE",
-                path = %path.display(),
-                %error,
-                action = "opening_on_defaults",
-                "workspace file is unreadable"
-            );
-            "the file is unreadable".to_owned()
-        }
-    };
-    quarantine::set_aside(path, &why, rename);
-    Workspace::default()
+    versioned_store::open(path, "Workspace", parse)
+        .loaded()
+        .unwrap_or_default()
 }
 
 /// The file as it stands, for an edit that changes one field and writes the rest
@@ -346,30 +300,17 @@ fn load_with(path: &Path, rename: impl FnOnce(&Path, &Path) -> std::io::Result<(
 /// failed to understand. A missing file is `Some(default)`.
 #[must_use]
 pub fn load_for_edit(path: &Path) -> Option<Workspace> {
-    match read(path) {
-        Read::Workspace(workspace) => Some(*workspace),
-        Read::Missing => Some(Workspace::default()),
-        Read::UnknownVersion(version) => {
+    match versioned_store::read(path, parse) {
+        Ok(workspace) => Some(workspace.unwrap_or_default()),
+        Err(unusable) => {
             tracing::warn!(
                 target: "quantick::app",
                 schema_version = 1_u8,
                 event_code = "UI_STATE_NOT_OURS_TO_EDIT",
                 path = %path.display(),
-                version,
+                ?unusable,
                 action = "leave_the_file_alone",
-                "a workspace from an unknown version is not rewritten"
-            );
-            None
-        }
-        Read::Unreadable(error) => {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "UI_STATE_NOT_OURS_TO_EDIT",
-                path = %path.display(),
-                %error,
-                action = "leave_the_file_alone",
-                "an unreadable workspace is not rewritten"
+                "an unreadable or unknown-version workspace is not rewritten"
             );
             None
         }
@@ -379,60 +320,24 @@ pub fn load_for_edit(path: &Path) -> Option<Workspace> {
 /// Write the workspace. `true` when it reached the disk, so the status line never
 /// says "saved" when nothing was written.
 pub fn save(path: &Path, workspace: &Workspace) -> bool {
-    if quantick_workspace::write_refusal::guard_write(path).is_err() || stuck(path) {
-        return false;
-    }
     let workspace = workspace.clone().into_current_format();
-    let text = match toml::to_string_pretty(&workspace) {
-        Ok(text) => text,
-        Err(error) => {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "UI_STATE_WRITE_FAILED",
-                %error,
-                action = "workspace_not_saved",
-                "could not serialize the workspace"
-            );
-            return false;
-        }
-    };
-    // Temp sibling + rename: `fs::write` truncates first, so a crash mid-write would
-    // leave a half file that `load` reports unreadable.
-    let temp = path.with_extension("toml.tmp");
-    match std::fs::write(&temp, text).and_then(|()| std::fs::rename(&temp, path)) {
-        Ok(()) => true,
-        Err(error) => {
-            let _ = std::fs::remove_file(&temp);
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "UI_STATE_WRITE_FAILED",
-                path = %path.display(),
-                %error,
-                action = "workspace_not_saved",
-                "could not save the workspace"
-            );
-            false
-        }
-    }
-}
-
-/// Whether `path` holds an unusable file [`load`] could not set aside: then no
-/// write may touch it this session. Logged, like the session's own refusal.
-fn stuck(path: &Path) -> bool {
-    let refused = quarantine::refused(path);
-    if refused {
+    let written = toml::to_string_pretty(&workspace)
+        .map_err(|error| error.to_string())
+        .and_then(|text| {
+            crate::atomic_write::atomic_write(path, text).map_err(|error| error.to_string())
+        });
+    if let Err(error) = &written {
         tracing::warn!(
             target: "quantick::app",
             schema_version = 1_u8,
-            event_code = "UI_STATE_WRITE_REFUSED",
+            event_code = "UI_STATE_WRITE_FAILED",
             path = %path.display(),
-            action = "nothing_written",
-            "the unreadable workspace file could not be set aside, so it is not overwritten"
+            %error,
+            action = "workspace_not_saved",
+            "could not save the workspace"
         );
     }
-    refused
+    written.is_ok()
 }
 
 /// Save a captured desk together with the layout catalogue it references.
@@ -475,7 +380,7 @@ pub fn save_cockpit(
 /// `true` when nothing is left on disk (a missing file is a success).
 pub fn forget(path: &Path) -> bool {
     // Deleting the file is a store write too, so the write refusals apply.
-    if quantick_workspace::write_refusal::guard_write(path).is_err() || stuck(path) {
+    if versioned_store::guard(path).is_err() {
         return false;
     }
     match std::fs::remove_file(path) {
@@ -1269,6 +1174,44 @@ mod tests {
         assert!(save(&path, &sample()));
         assert!(forget(&path));
         assert!(load(&path).is_empty());
+    }
+
+    #[test]
+    fn a_missing_workspace_opens_on_defaults_with_saving_off() {
+        let workspace = load(&temp_path("never-written"));
+        assert_eq!(workspace, Workspace::default());
+        assert!(workspace.is_empty());
+        assert!(!workspace.save_on_exit);
+        assert!(!workspace.auto_save);
+    }
+
+    #[test]
+    fn an_unusable_workspace_is_set_aside_before_the_next_save() {
+        let path = temp_path("unusable");
+        versioned_store::fixture::assert_kept_through_a_save(
+            &path,
+            |path| assert_eq!(load(path), Workspace::default()),
+            |path| assert!(save(path, &Workspace::default())),
+        );
+        let notice = set_aside_notice(&path).expect("a notice");
+        assert!(notice.starts_with("Workspace not restored:"), "{notice}");
+    }
+
+    #[test]
+    fn a_workspace_that_could_not_be_set_aside_is_never_saved_or_forgotten() {
+        let path = temp_path("stuck");
+        std::fs::write(&path, versioned_store::fixture::CORRUPT).unwrap();
+        let opened = versioned_store::open_with(&path, "Workspace", parse, |_, _| {
+            Err(std::io::Error::other("denied"))
+        });
+        assert_eq!(opened, versioned_store::Opened::Refused);
+        assert!(!save(&path, &Workspace::default()), "the save is refused");
+        assert!(!forget(&path), "deleting is a write too");
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            versioned_store::fixture::CORRUPT,
+            "untouched"
+        );
     }
 }
 
