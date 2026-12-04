@@ -1,0 +1,4 @@
+# This branch moved the market-keys and dock-effects bodies out of frame.rs
+# onto the lent frame calls, so neither free function takes the window.
+window-reach -2
+!budget -2
