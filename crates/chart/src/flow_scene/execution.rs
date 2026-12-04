@@ -156,13 +156,21 @@ pub fn placed_labels(
     measure: &dyn TextMeasure,
 ) -> Vec<PlacedLabel> {
     let labels = plan.quantity_labels(frame, tick_look.map(|(tick, _)| tick));
+    place_labels(labels, area, measure, frame.view.region.divides_at_peaks())
+}
+
+/// `labels` fitted to their spheres by `measure` and placed in `area` apart.
+pub fn place_labels(
+    labels: Vec<FlowQuantityLabel>,
+    area: [[f32; 2]; 2],
+    measure: &dyn TextMeasure,
+    stop_at_miss: bool,
+) -> Vec<PlacedLabel> {
     let fit = [LABEL_MAX_WIDTH_SCALE, LABEL_MAX_HEIGHT_SCALE];
     let size = |label: &FlowQuantityLabel| {
-        let font = label_font_size(label);
-        measure.measure(&label.text, FontRole::ChartLabel, font)
+        measure.measure(&label.text, FontRole::ChartLabel, label_font_size(label))
     };
-    let peaks = frame.view.region.divides_at_peaks();
-    place_quantity_labels_until_miss(labels, area, fit, size, peaks)
+    place_quantity_labels_until_miss(labels, area, fit, size, stop_at_miss)
 }
 
 fn label_font_size(label: &FlowQuantityLabel) -> f32 {
@@ -250,16 +258,7 @@ pub fn perimeter_prims(
             angle += sweep;
         }
         prims.push(ScenePrim::Mesh(mesh));
-        let half = (disc.radius * 2.0) * 0.5;
-        let [cx, cy] = disc.center;
-        let clipped = !(history.left <= cx - half
-            && cx - half <= history.right
-            && history.top <= cy - half
-            && cy - half <= history.bottom
-            && history.left <= cx + half
-            && cx + half <= history.right
-            && history.top <= cy + half
-            && cy + half <= history.bottom);
+        let clipped = disc_clipped(history, disc);
         let label = format!(
             "First {}{}",
             quantick_engine::display::display_decimal(dot.mark.quantity),
@@ -268,10 +267,7 @@ pub fn perimeter_prims(
         let font = (FontRole::ChartAxis, OPENING_LABEL_FONT_PX);
         let [w, h] = measure.measure(&label, font.0, font.1);
         if w <= width && h <= height {
-            let origin = [
-                (cx.clamp(history.left + w * 0.5, history.right - w * 0.5)) - w * 0.5,
-                (cy.clamp(history.top + h * 0.5, history.bottom - h * 0.5)) - h * 0.5,
-            ];
+            let origin = label_origin(history, disc.center, [w, h]);
             shadowed(
                 (&origin, &label),
                 OPENING_LABEL_SHADOW_OFFSET,
@@ -282,6 +278,24 @@ pub fn perimeter_prims(
         }
     }
     prims
+}
+
+/// Whether the disc's bounding box leaves `history`.
+pub(super) fn disc_clipped(history: FlowRect, disc: FlowDisc) -> bool {
+    let half = (disc.radius * 2.0) * 0.5;
+    let [cx, cy] = disc.center;
+    let inside = |x: f32, y: f32| {
+        history.left <= x && x <= history.right && history.top <= y && y <= history.bottom
+    };
+    !(inside(cx - half, cy - half) && inside(cx + half, cy + half))
+}
+
+/// Where a `size` label centred on `center` sits, held inside `history`.
+pub(super) fn label_origin(history: FlowRect, [cx, cy]: [f32; 2], [w, h]: [f32; 2]) -> [f32; 2] {
+    [
+        cx.clamp(history.left + w * 0.5, history.right - w * 0.5) - w * 0.5,
+        cy.clamp(history.top + h * 0.5, history.bottom - h * 0.5) - h * 0.5,
+    ]
 }
 
 // Explicit annular triangles keep every vertex within the volume radius;

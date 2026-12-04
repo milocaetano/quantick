@@ -183,7 +183,7 @@ fn anchor(align: Align) -> Align2 {
     }
 }
 
-fn color(palette: &Palette, ink: Ink) -> Color32 {
+pub(crate) fn color(palette: &Palette, ink: Ink) -> Color32 {
     match ink {
         Ink::Token(token, opacity) => palette.get(token).gamma_multiply(opacity),
         Ink::Rgba(rgba) => egui_color(rgba),

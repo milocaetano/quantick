@@ -211,9 +211,20 @@ impl FlowDrawing {
     }
 
     /// Labels finish the candle pass, so no candle contour crosses a quantity.
+    /// Each is a shadow then a text of one string: laid out once, painted twice.
     pub fn paint_labels(&self, painter: &egui::Painter) {
         let clip = painter.with_clip_rect(self.history);
-        scene_painter::paint(&clip, egui::Pos2::ZERO, &self.labels, &self.appearance);
+        for pair in self.labels.as_chunks::<2>().0 {
+            let [ScenePrim::Text(shadow), ScenePrim::Text(run)] = pair else {
+                continue;
+            };
+            let font = self.appearance.font_at(run.font, run.size);
+            let ink = scene_painter::color(&self.appearance, run.ink);
+            let galley = clip.layout_no_wrap(run.text.clone(), font, ink);
+            let under = scene_painter::color(&self.appearance, shadow.ink);
+            clip.galley_with_override_text_color(shadow.at.into(), galley.clone(), under);
+            clip.galley(run.at.into(), galley, ink);
+        }
     }
 }
 
