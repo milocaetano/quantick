@@ -25,24 +25,7 @@ fn an_explicit_environment_ask_beats_the_home() {
 /// by one and the rescue copies by the other.
 #[test]
 fn every_store_is_named_once() {
-    let stores = cockpit_stores(StorePaths {
-        alerts: PathBuf::new,
-        appearance: PathBuf::new,
-        ui_state: PathBuf::new,
-        indicators: PathBuf::new,
-        layouts: PathBuf::new,
-        workspaces: PathBuf::new,
-        market_settings: PathBuf::new,
-        indicator_presets: PathBuf::new,
-        bubble_assets: PathBuf::new,
-        chart_layers: PathBuf::new,
-        drawing_presets: PathBuf::new,
-        footprint_settings: PathBuf::new,
-        footprint_presets: PathBuf::new,
-        candle_presets: PathBuf::new,
-        paper_state: PathBuf::new,
-        symbols: PathBuf::new,
-    });
+    let stores = cockpit_stores(|_| PathBuf::new());
     let mut keys: Vec<_> = stores.iter().map(|store| store.key).collect();
     let mut files: Vec<_> = stores.iter().map(|store| store.file).collect();
     let (before_keys, before_files) = (keys.len(), files.len());
@@ -77,4 +60,79 @@ fn resolve_override_skips_the_platform_and_failed_shelf_uses_the_launch_path() {
         "leave this file alone"
     );
     assert_eq!(home.home(|| panic!("shelf failure is cached")), None);
+}
+
+/// Every store row's path for this run, against the per-store answers the
+/// app's sixteen shims gave before one resolver replaced them. A drift here
+/// is a trader's cockpit opening empty.
+#[test]
+fn every_store_resolves_where_its_shim_did() {
+    use quantick_stores::{alerts, appearance, layouts, market_settings, symbols_file, workspaces};
+    // The layouts file is captured elsewhere, as a harness run points it.
+    let base = |file: &str| match file {
+        layouts::LAYOUTS_FILE => PathBuf::from("D:/run/layouts.toml"),
+        _ => PathBuf::from("home").join(file),
+    };
+    let none = |_: &str| None;
+    let harness = |env: &str| (env == "QUANTICK_LAYOUTS").then(|| "D:/run/layouts.toml".into());
+    let both = |env: &str| match env {
+        "QUANTICK_LAYOUTS" => Some("D:/run/layouts.toml".into()),
+        "QUANTICK_MARKET_SETTINGS" => Some("D:/own/market.toml".into()),
+        _ => None,
+    };
+    type Lookup<'a> = &'a dyn Fn(&str) -> Option<std::ffi::OsString>;
+    let rows: [(&str, &str, Lookup, Option<PathBuf>, PathBuf); 7] = [
+        (
+            "plain store",
+            symbols_file::SYMBOLS_FILE,
+            &both,
+            None,
+            base(symbols_file::SYMBOLS_FILE),
+        ),
+        (
+            "workspaces beside layouts",
+            workspaces::WORKSPACES_FILE,
+            &none,
+            None,
+            PathBuf::from("D:/run").join(workspaces::WORKSPACES_FILE),
+        ),
+        (
+            "market beside a captured layouts",
+            market_settings::MARKET_SETTINGS_FILE,
+            &harness,
+            None,
+            PathBuf::from("D:/run").join(market_settings::MARKET_SETTINGS_FILE),
+        ),
+        (
+            "market's own capture wins",
+            market_settings::MARKET_SETTINGS_FILE,
+            &both,
+            None,
+            base(market_settings::MARKET_SETTINGS_FILE),
+        ),
+        (
+            "alerts beside a captured layouts",
+            alerts::ALERTS_FILE,
+            &both,
+            None,
+            PathBuf::from("D:/run").join(alerts::ALERTS_FILE),
+        ),
+        (
+            "operator theme wins",
+            appearance::THEME_FILE,
+            &none,
+            Some("D:/theme.toml".into()),
+            PathBuf::from("D:/theme.toml"),
+        ),
+        (
+            "theme without operator path",
+            appearance::THEME_FILE,
+            &none,
+            None,
+            base(appearance::THEME_FILE),
+        ),
+    ];
+    for (row, file, lookup, theme, expected) in rows {
+        assert_eq!(store_path(file, &base, lookup, theme), expected, "{row}");
+    }
 }

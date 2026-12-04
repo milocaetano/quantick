@@ -10,8 +10,5 @@ pub use quantick_drawings::presets::*;
 /// when the app was launched from elsewhere.
 #[must_use]
 pub fn default_path() -> PathBuf {
-    if cfg!(test) {
-        return crate::store_home::test_path(PRESETS_FILE);
-    }
-    crate::store_home::resolve(PRESETS_FILE)
+    crate::store_home::path(PRESETS_FILE)
 }

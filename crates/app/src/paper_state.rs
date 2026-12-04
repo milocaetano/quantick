@@ -44,10 +44,7 @@ pub(crate) fn restore_money(account: &mut quantick_paper::PaperAccount, state: &
 /// rewrite the repo's copy.
 #[must_use]
 pub(crate) fn default_path() -> PathBuf {
-    if cfg!(test) {
-        return scratch_path();
-    }
-    crate::store_home::resolve(STATE_FILE)
+    crate::store_home::path(STATE_FILE)
 }
 
 /// The trading lock every tab's account answers to, from the trader's rules
@@ -61,7 +58,7 @@ pub(crate) fn open_trading_lock() -> quantick_paper::trading_lock::store::Hosted
 }
 
 /// A store of its own, for tests. See [`default_path`].
-fn scratch_path() -> PathBuf {
+pub(crate) fn scratch_path() -> PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
     // Inside the thread's own directory rather than beside it: the file is

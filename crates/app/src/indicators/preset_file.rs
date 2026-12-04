@@ -9,8 +9,5 @@ pub(crate) use quantick_stores::indicator_presets::*;
 /// for the same reason every other app-state path does it.
 #[must_use]
 pub(crate) fn default_path() -> PathBuf {
-    if cfg!(test) {
-        return crate::store_home::test_path(PRESETS_FILE);
-    }
-    crate::store_home::resolve(PRESETS_FILE)
+    crate::store_home::path(PRESETS_FILE)
 }
