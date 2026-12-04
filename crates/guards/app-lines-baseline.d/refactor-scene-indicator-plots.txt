@@ -1,3 +1,3 @@
-# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-crates/app -1123
-!budget -1123
+# This branch moved the indicator plots out of crates/app: the real fall.
+crates/app -914
+!budget -914
