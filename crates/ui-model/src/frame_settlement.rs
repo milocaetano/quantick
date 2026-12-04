@@ -1,4 +1,5 @@
-//! The order in which a frame settles changed markets and deferred layouts.
+//! The order in which a frame settles changed markets, deferred layouts and
+//! indicator upkeep.
 pub trait Host {
     /// Attach the selected market; report whether a live market changed.
     fn switch_market(&mut self) -> bool;
@@ -29,6 +30,24 @@ pub fn apply_layout_switches(host: &mut impl Host) {
     host.maintain_layouts();
     host.maintain_workspaces();
     host.follow_market();
+}
+
+/// What a frame's indicator upkeep touches, handed the view the layers draw into.
+pub trait IndicatorUpkeep {
+    type View: ?Sized;
+    /// Reload every script whose source changed.
+    fn reload_scripts(&mut self);
+    /// Apply the indicator state a layout left pending.
+    fn apply_pending_indicator_state(&mut self);
+    fn maintain_layers(&mut self, view: &Self::View);
+}
+
+/// Changed scripts reload, then the pending indicator state, then the chart
+/// layers that read both.
+pub fn maintain_indicators<H: IndicatorUpkeep>(host: &mut H, view: &H::View) {
+    host.reload_scripts();
+    host.apply_pending_indicator_state();
+    host.maintain_layers(view);
 }
 
 #[cfg(test)]
@@ -64,6 +83,18 @@ mod tests {
             self.calls.push("workspaces".into());
         }
     }
+    impl IndicatorUpkeep for FakeHost {
+        type View = ();
+        fn reload_scripts(&mut self) {
+            self.calls.push("scripts".into());
+        }
+        fn apply_pending_indicator_state(&mut self) {
+            self.calls.push("indicator state".into());
+        }
+        fn maintain_layers(&mut self, (): &()) {
+            self.calls.push("layers".into());
+        }
+    }
     #[test]
     fn only_a_changed_market_moves_layouts_after_its_spec() {
         let mut host = FakeHost::default();
@@ -83,5 +114,11 @@ mod tests {
         apply_layout_switches(&mut host);
         let order = ["pending 0", "pending 1", "layouts", "workspaces", "follow"];
         assert_eq!(host.calls, order);
+    }
+    #[test]
+    fn layers_are_maintained_after_the_scripts_and_indicator_state_they_read() {
+        let mut host = FakeHost::default();
+        maintain_indicators(&mut host, &());
+        assert_eq!(host.calls, ["scripts", "indicator state", "layers"]);
     }
 }
