@@ -3,7 +3,7 @@
 //! The headings come from the trading lock, worded by its owner; this
 //! section only lays them out with the choices beside them.
 
-use super::{Entry, Kind, heading, separator};
+use super::{Entry, Kind, button, heading, separator};
 use crate::pane::{LockMarkPick, MenuIntent};
 
 /// What the section shows, as the trading lock reads it.
@@ -20,7 +20,8 @@ pub struct LockMarkFact {
 }
 
 /// The section, opened by a separator: each mark's dashed-or-tick pair under
-/// its heading, the break-even switch between them.
+/// its heading, the break-even switch between them, and the way to the
+/// rules last.
 pub fn lock_mark_entries(fact: &LockMarkFact) -> Vec<Entry> {
     let mut out = vec![separator(), heading(&fact.lock_heading)];
     out.extend(style_pair(fact.lock_dashed, LockMarkPick::LockDashed));
@@ -43,6 +44,13 @@ pub fn lock_mark_entries(fact: &LockMarkFact) -> Vec<Entry> {
             LockMarkPick::BreakEvenDashed,
         ));
     }
+    out.push(separator());
+    out.push(button(
+        "Discipline rules\u{2026}",
+        MenuIntent::OpenDiscipline,
+        "the trading lock's rules, from the next session",
+        "discipline rules",
+    ));
     out
 }
 

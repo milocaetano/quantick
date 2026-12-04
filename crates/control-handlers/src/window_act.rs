@@ -39,6 +39,9 @@ pub enum WindowAct {
     OpenRecentDesk(PathBuf),
     /// Show the trader where the cockpit is kept.
     RevealDesk,
+    /// `trade.lock.rules.edit`: the Discipline window, on the rules the next
+    /// session starts with, even while every rule is off.
+    OpenDiscipline,
 }
 
 impl WindowAct {
@@ -60,6 +63,7 @@ impl WindowAct {
             RowId::RevealDesk => Self::RevealDesk,
             RowId::ResetStartupDesk => Self::ResetStartupDesk,
             RowId::ReplayFileFormat => Self::OpenReplayFormatHelp,
+            RowId::Discipline => Self::OpenDiscipline,
             _ => return None,
         })
     }
@@ -114,6 +118,7 @@ mod tests {
             (RowId::TogglePanels, Some(WindowAct::ToggleDock)),
             (RowId::CloseReplay, Some(WindowAct::CloseReplay)),
             (RowId::ResetStartupDesk, Some(WindowAct::ResetStartupDesk)),
+            (RowId::Discipline, Some(WindowAct::OpenDiscipline)),
             (RowId::Settings, None),
             (RowId::SaveDesk, None),
         ];
