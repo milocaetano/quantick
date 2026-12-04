@@ -9,15 +9,21 @@ use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::{WorkspaceBook, WorkspaceColour, parse_book};
 use serde_json::{Value, json};
 
+use quantick_engine::BarSpec;
+use quantick_engine::bar_registry::BarConfiguration;
+use quantick_workspace::workspace_book::WorkspaceCreation;
+
 use crate::tabs::TabDirectory;
 use crate::test_support::{FakeAccess, FakeWindow};
-use crate::workspace_book::{WorkspaceOwner, apply_row_command};
+use crate::workspace_book::{WorkspaceOwner, apply_row_command, manage::initial_creation};
 
 struct Host {
     book: WorkspaceBook,
     menu: WorkspaceMenuState,
     writes: usize,
     now_ms: i64,
+    /// The bar rule every tab's focused chart cuts at.
+    spec: Option<BarConfiguration>,
 }
 
 impl TabDirectory for Host {
@@ -45,6 +51,9 @@ impl WorkspaceOwner for Host {
     }
     fn workspace_menu(&mut self) -> Option<(&mut WorkspaceMenuState, bool)> {
         Some((&mut self.menu, true))
+    }
+    fn focused_bar_spec(&self, _tab: u64) -> Option<BarConfiguration> {
+        self.spec
     }
     fn tab_symbols(&self, tabs: &[u64]) -> Vec<String> {
         let symbol = |tab: &u64| ["WINZ26", "WIN$N", "WDO$N"][*tab as usize - 1].to_owned();
@@ -85,6 +94,7 @@ fn host() -> (Host, FakeAccess, ActorContext) {
         menu,
         writes: 0,
         now_ms: 1_000,
+        spec: None,
     };
     (host, FakeAccess::with_budget(0), FakeWindow::assistant())
 }
@@ -640,4 +650,25 @@ fn the_undo_call_restores_inside_ten_seconds_and_refuses_after() {
         json!({"name": "Macro"}),
     );
     assert_eq!(never.unwrap_err(), "workspace.unknown");
+}
+
+/// A new workspace starts on the focused chart's time interval; a chart that
+/// cuts bars by anything but time, or none, leaves the default timeframe.
+#[test]
+fn the_create_dialog_starts_on_the_focused_charts_time_interval() {
+    let default = WorkspaceCreation::default().timeframe_ms;
+    let rows = [
+        ("one-minute chart", Some(BarSpec::Time(60_000)), 60_000),
+        ("tick chart", Some(BarSpec::Tick(50)), default),
+        ("no chart", None, default),
+    ];
+    for (row, spec, timeframe_ms) in rows {
+        let (mut host, _, _) = host();
+        host.spec = spec.map(BarConfiguration::from);
+        assert_eq!(
+            initial_creation(&host, 1).timeframe_ms,
+            timeframe_ms,
+            "{row}"
+        );
+    }
 }
