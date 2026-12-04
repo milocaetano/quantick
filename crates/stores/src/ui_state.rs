@@ -144,7 +144,7 @@ fn migrate(from: u32, raw: &mut toml::Table) -> Result<(), String> {
             lift_starred_tools(raw);
             Ok(())
         }
-        _ => Err(format!("no step migrates format version {from}")),
+        _ => versioned_store::no_step(from, raw),
     }
 }
 
@@ -170,7 +170,9 @@ fn lift_starred_tools(raw: &mut toml::Table) {
         .get("favorite_tools")
         .and_then(toml::Value::as_array)
         .is_some_and(|tools| !tools.is_empty());
-    let Some(lifted) = lifted.filter(|_| !has_own) else {
+    let lifted =
+        lifted.filter(|tools| !has_own && tools.as_array().is_none_or(|tools| !tools.is_empty()));
+    let Some(lifted) = lifted else {
         return;
     };
     tracing::info!(
@@ -278,9 +280,7 @@ pub fn filter_tabs(
 /// Parse a workspace file, reporting why it is not one: the bundle import gate.
 /// Stricter than [`load`], which opens on defaults; an import must say what was wrong.
 pub fn validate(text: &str) -> Result<(), String> {
-    parse(text)
-        .map(|_| ())
-        .map_err(|unusable| format!("workspace: {unusable}"))
+    versioned_store::validate::<Workspace>(text, &FORMAT, "workspace")
 }
 
 /// The workspace in `text`, migrated to this build's version. [`load`] and

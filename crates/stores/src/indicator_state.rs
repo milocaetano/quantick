@@ -17,6 +17,7 @@ use quantick_chart::indicator_style::PlotOverride;
 pub const STATE_FILE: &str = "indicators-state.toml";
 /// Bumped on breaking layout changes; unknown versions start empty.
 const FORMAT_VERSION: u32 = 1;
+pub(crate) const FORMAT: versioned_store::Format = versioned_store::Format::only(FORMAT_VERSION);
 
 pub use quantick_workspace::indicator_document::{
     SavedIndicator, SavedInput, SavedKind, SavedPlotStyle,
@@ -90,24 +91,14 @@ struct StateFile {
 
 /// The bundle section gate: why `text` is not an indicator-state file.
 pub fn validate(text: &str) -> Result<(), String> {
-    let file: StateFile = toml::from_str(text).map_err(|error| error.to_string())?;
-    if file.version == FORMAT_VERSION {
-        Ok(())
-    } else {
-        Err(format!(
-            "indicator-state format version {} (this build reads {FORMAT_VERSION})",
-            file.version
-        ))
-    }
+    versioned_store::validate::<StateFile>(text, &FORMAT, "indicator-state")
 }
 
 /// Load the saved set; empty when missing, unreadable or from an unknown
 /// version, which is set aside first (reported, never half-read).
 #[must_use]
 pub fn load(path: &std::path::Path) -> Vec<SavedIndicator> {
-    let parse = |text: &str| {
-        versioned_store::parse_versioned(text, &versioned_store::Format::only(FORMAT_VERSION))
-    };
+    let parse = |text: &str| versioned_store::parse_versioned(text, &FORMAT);
     versioned_store::open(path, "Indicator state", parse)
         .loaded()
         .map(|file: StateFile| file.indicators)

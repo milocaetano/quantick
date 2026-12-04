@@ -98,8 +98,33 @@ impl Format {
     }
 }
 
-fn no_step(from: u32, _: &mut toml::Table) -> Result<(), String> {
+/// The refusal for a `from` no step of a store's [`Format::migrate`] covers.
+///
+/// # Errors
+/// Always.
+pub(crate) fn no_step(from: u32, _: &mut toml::Table) -> Result<(), String> {
     Err(format!("no step migrates format version {from}"))
+}
+
+/// The bundle section gate: why `text` is not a `store` file this build
+/// opens, an older version migrated as [`open`] would.
+///
+/// # Errors
+/// The parser's reason, or `<store> format version N (this build reads M)`.
+pub fn validate<F: serde::de::DeserializeOwned>(
+    text: &str,
+    format: &Format,
+    store: &str,
+) -> Result<(), String> {
+    parse_versioned::<F>(text, format)
+        .map(|_| ())
+        .map_err(|unusable| match unusable {
+            Unusable::Unreadable(detail) => detail,
+            Unusable::Version(found) | Unusable::Newer(found) => format!(
+                "{store} format version {found} (this build reads {})",
+                format.current
+            ),
+        })
 }
 
 /// What [`open`] found at a path.

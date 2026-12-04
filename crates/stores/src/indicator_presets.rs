@@ -17,6 +17,7 @@ use crate::versioned_store;
 pub const PRESETS_FILE: &str = "indicator-presets.toml";
 /// Bumped on breaking layout changes; unknown versions are ignored.
 const FORMAT_VERSION: u32 = 1;
+pub(crate) const FORMAT: versioned_store::Format = versioned_store::Format::only(FORMAT_VERSION);
 pub const MAX_PRESETS_PER_KIND: usize = 24;
 /// In bytes.
 pub const MAX_NAME_LEN: usize = 40;
@@ -47,12 +48,7 @@ impl PresetStore {
     /// which is set aside first (see [`crate::versioned_store`]).
     #[must_use]
     pub fn load(path: &Path) -> Self {
-        let parse = |text: &str| {
-            versioned_store::parse_versioned::<PresetsFile>(
-                text,
-                &versioned_store::Format::only(FORMAT_VERSION),
-            )
-        };
+        let parse = |text: &str| versioned_store::parse_versioned::<PresetsFile>(text, &FORMAT);
         let Some(file) = versioned_store::open(path, "Indicator presets", parse).loaded() else {
             return Self::default();
         };
@@ -151,15 +147,7 @@ impl PresetStore {
 
 /// The bundle section gate: why `text` is not an indicator-presets file.
 pub fn validate(text: &str) -> Result<(), String> {
-    let file: PresetsFile = toml::from_str(text).map_err(|error| error.to_string())?;
-    if file.version == FORMAT_VERSION {
-        Ok(())
-    } else {
-        Err(format!(
-            "indicator-presets format version {} (this build reads {FORMAT_VERSION})",
-            file.version
-        ))
-    }
+    versioned_store::validate::<PresetsFile>(text, &FORMAT, "indicator-presets")
 }
 
 #[cfg(test)]

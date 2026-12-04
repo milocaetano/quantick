@@ -23,7 +23,7 @@ pub const SETTINGS_FILE: &str = "footprint-settings.toml";
 /// one migrated. v2 moved the knobs under a `[config]` table, the shape presets
 /// share.
 const SETTINGS_VERSION: u32 = 2;
-const SETTINGS_FORMAT: versioned_store::Format = versioned_store::Format {
+pub(crate) const SETTINGS_FORMAT: versioned_store::Format = versioned_store::Format {
     current: SETTINGS_VERSION,
     oldest: 1,
     migrate: migrate_settings,
@@ -33,7 +33,7 @@ const SETTINGS_FORMAT: versioned_store::Format = versioned_store::Format {
 /// same name; a knob v1 did not write keeps its default by absence.
 fn migrate_settings(from: u32, raw: &mut toml::Table) -> Result<(), String> {
     if from != 1 {
-        return Err(format!("no step migrates format version {from}"));
+        return versioned_store::no_step(from, raw);
     }
     let version = raw.remove("version");
     let knobs = std::mem::take(raw);
@@ -119,9 +119,7 @@ struct SettingsFile {
 /// Parse a footprint-settings file, reporting why it is not one. The gate a
 /// bundle section goes through.
 pub fn validate_settings(text: &str) -> Result<(), String> {
-    parse_settings(text)
-        .map(|_| ())
-        .map_err(|unusable| format!("footprint settings: {unusable}"))
+    versioned_store::validate::<SettingsFile>(text, &SETTINGS_FORMAT, "footprint-settings")
 }
 
 fn parse_settings(text: &str) -> Result<SettingsFile, versioned_store::Unusable> {

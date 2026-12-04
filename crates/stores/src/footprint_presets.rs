@@ -17,6 +17,7 @@ use crate::versioned_store;
 pub const PRESETS_FILE: &str = "footprint-presets.toml";
 /// Bumped on breaking layout changes; unknown versions are ignored.
 const FORMAT_VERSION: u32 = 1;
+pub(crate) const FORMAT: versioned_store::Format = versioned_store::Format::only(FORMAT_VERSION);
 /// Most presets one store keeps: a name list is a menu, not a database.
 pub const MAX_PRESETS: usize = 24;
 /// Longest a preset name may be.
@@ -41,12 +42,7 @@ impl PresetStore {
     /// an unknown version, which is set aside first.
     #[must_use]
     pub fn load(path: &Path) -> Self {
-        let parse = |text: &str| {
-            versioned_store::parse_versioned::<PresetsFile>(
-                text,
-                &versioned_store::Format::only(FORMAT_VERSION),
-            )
-        };
+        let parse = |text: &str| versioned_store::parse_versioned::<PresetsFile>(text, &FORMAT);
         let Some(file) = versioned_store::open(path, "Footprint presets", parse).loaded() else {
             return Self::default();
         };
@@ -125,15 +121,7 @@ impl PresetStore {
 
 /// Parse a footprint-presets file, reporting why it is not one (the bundle gate).
 pub fn validate(text: &str) -> Result<(), String> {
-    let file: PresetsFile = toml::from_str(text).map_err(|error| error.to_string())?;
-    if file.version == FORMAT_VERSION {
-        Ok(())
-    } else {
-        Err(format!(
-            "footprint-presets format version {} (this build reads {FORMAT_VERSION})",
-            file.version
-        ))
-    }
+    versioned_store::validate::<PresetsFile>(text, &FORMAT, "footprint-presets")
 }
 
 #[cfg(test)]

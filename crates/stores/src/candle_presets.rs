@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 pub const PRESETS_FILE: &str = "candle-presets.toml";
 /// Bumped on breaking layout changes; unknown versions are ignored.
 const FORMAT_VERSION: u32 = 1;
+pub(crate) const FORMAT: versioned_store::Format = versioned_store::Format::only(FORMAT_VERSION);
 pub const MAX_PRESETS: usize = 24;
 /// In characters.
 pub const MAX_NAME_LEN: usize = 40;
@@ -128,12 +129,7 @@ impl CandlePresetStore {
     /// an unknown version, which is set aside first.
     #[must_use]
     pub fn load(path: &Path) -> Self {
-        let parse = |text: &str| {
-            versioned_store::parse_versioned::<PresetsFile>(
-                text,
-                &versioned_store::Format::only(FORMAT_VERSION),
-            )
-        };
+        let parse = |text: &str| versioned_store::parse_versioned::<PresetsFile>(text, &FORMAT);
         match versioned_store::open(path, "Candle presets", parse).loaded() {
             Some(file) => {
                 // The new-save gate; a name it would trim is listed trimmed.
@@ -294,15 +290,7 @@ impl CandlePresetStore {
 
 /// The bundle section gate: why `text` is not a candle-presets file.
 pub fn validate(text: &str) -> Result<(), String> {
-    let file: PresetsFile = toml::from_str(text).map_err(|error| error.to_string())?;
-    if file.version == FORMAT_VERSION {
-        Ok(())
-    } else {
-        Err(format!(
-            "candle-presets format version {} (this build reads {FORMAT_VERSION})",
-            file.version
-        ))
-    }
+    versioned_store::validate::<PresetsFile>(text, &FORMAT, "candle-presets")
 }
 
 #[derive(Debug, Serialize, Deserialize)]
