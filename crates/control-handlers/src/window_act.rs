@@ -29,6 +29,8 @@ pub enum WindowAct {
     OpenReplayFormatHelp,
     /// `replay.close`: back to the live tape on the active tab.
     CloseReplay,
+    /// `indicator.settings.open`: open this slot's settings on the focused pane.
+    OpenIndicatorSettings(u64),
     /// Put the context charts away, or bring them back.
     ToggleContextCharts,
     /// Fold the focused pane's indicator legend, or open it back up.
