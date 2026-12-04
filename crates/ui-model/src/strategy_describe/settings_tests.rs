@@ -51,9 +51,11 @@ fn every_misconfiguration_is_refused_in_its_own_words() {
             wrong_endpoint,
         ),
         (
-            "userinfo behind a backslash",
-            enabled(r"key='k-fixture'
-endpoint='https:\\user@host/v1'"),
+            "backslash after the scheme",
+            enabled(
+                r"key='k-fixture'
+endpoint='https:\\user@host/v1'",
+            ),
             wrong_endpoint,
         ),
         (
@@ -101,9 +103,7 @@ fn a_configured_section_trims_the_key_and_defaults_the_endpoint() {
             "HTTP://127.0.0.1:9/v1?u=a@b",
         ),
     ] {
-        let plan = decide(&format!("{ENABLED}{extra}"))
-            .expect(row)
-            .expect(row);
+        let plan = decide(&format!("{ENABLED}{extra}")).expect(row).expect(row);
         assert_eq!(
             (plan.model.as_str(), plan.endpoint.as_str()),
             ("fixture", endpoint),
