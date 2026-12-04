@@ -10,7 +10,7 @@ pub mod captured;
 pub mod registry;
 
 pub use quantick_operability::declare_hooks;
-pub use quantick_operability::hooks::HookSpec;
+pub use quantick_operability::hooks::{CapturedInputs, HookSpec, catalog, names};
 
 /// The `QUANTICK_*` names in `environment` that nothing declares and no
 /// `exempt` row excuses, sorted and unique. The environment is an iterator

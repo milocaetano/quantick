@@ -4,9 +4,10 @@ use quantick_appearance::Builtin;
 use quantick_stores::appearance::AppearanceStore;
 
 fn drive(app: &mut QuantickApp, ctx: &egui::Context, token: &str) -> Vec<String> {
-    app.chrome.harness = crate::harness::Harness::capture(
-        &crate::hooks::ScenarioInputs::from_pairs(&[("QUANTICK_MENU", token)]),
-    );
+    app.chrome.harness = crate::harness::Harness::capture(&crate::hooks::scenario_pairs(&[(
+        "QUANTICK_MENU",
+        token,
+    )]));
     let mut text = Vec::new();
     for _ in 0..30 {
         let mut input = egui::RawInput {
