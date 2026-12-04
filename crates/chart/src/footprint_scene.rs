@@ -92,9 +92,8 @@ pub struct LayerFrame<'a> {
     /// bars, and a map with holes in it that nothing explains reads as a map
     /// that lost data.
     pub depth_visible: bool,
-    /// Device pixels per egui point, for the one thing that must land on a
-    /// whole device pixel. Carried rather than asked for per cell: reading it
-    /// from the context takes an exclusive lock.
+    /// Device pixels per point, for the one thing that must land on a whole
+    /// device pixel (the bevel snap). Handed in, so the builder needs no lookup.
     pub pixels_per_point: f32,
     /// The signal tunables (ratio, min-qty override, stack length, POC and
     /// badge switches).
