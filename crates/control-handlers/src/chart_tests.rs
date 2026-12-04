@@ -75,6 +75,43 @@ fn the_summary_reports_every_pane_with_its_framing_and_coverage() {
     );
 }
 
+/// Only the tab on screen frames its panes as visible and focused and has its
+/// market clock read; a pane its canvas does not lay out reads hidden even
+/// there. The one-pane read agrees on the clock.
+#[test]
+fn only_the_tab_on_screen_frames_its_panes_and_reads_its_clock() {
+    let mut window = window();
+    window.tabs[0].market_clock_ms = Some(9_000);
+    let mut front = FakeTab::new(5, "ETHUSDT");
+    front.panes = vec![
+        FakePane::with_trades(20, 2, []),
+        FakePane::with_trades(21, 2, []),
+    ];
+    front.hidden_panes = vec![21];
+    front.market_clock_ms = Some(7_000);
+    window.tabs.push(front);
+    window.active = 1;
+    let mut seen = Vec::new();
+    visit_chart_panes(&window, &mut |entry, framing| {
+        let pane = entry.pane.pane_id();
+        seen.push((entry.tab_id, pane, framing, entry.market_clock_ms));
+    });
+    let framed = |visible, focused| PaneFraming { visible, focused };
+    assert_eq!(
+        seen,
+        [
+            (4, 10, framed(false, false), None),
+            (4, 11, framed(false, false), None),
+            (5, 20, framed(true, true), Some(7_000)),
+            (5, 21, framed(false, false), Some(7_000)),
+        ]
+    );
+    let mut clock = Some(0);
+    visit_chart_pane(&window, 4, 10, &mut |entry| clock = entry.market_clock_ms)
+        .expect("the pane is open");
+    assert_eq!(clock, None, "a tab behind the one on screen reads no clock");
+}
+
 /// The fake keeps the price tag's switch: a repeat is no change, the summary
 /// reads what was kept, and an unknown pane keeps nothing.
 #[test]

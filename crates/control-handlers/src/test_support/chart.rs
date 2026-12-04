@@ -3,18 +3,17 @@
 use super::pane::fake_viewport;
 use super::{FakePane, FakeTab, FakeWindow};
 use crate::addressed_pane::AddressedPanePort;
-use crate::chart::{ChartPaneEntry, ChartPaneSource, ChartPort, MissingPane, PaneFraming};
+use crate::chart::{ChartPaneSource, ChartPort, ChartTab, ChartTabPane};
 use crate::chart_layer::LayerRead;
 use crate::chart_settings::{ChartStyleHost, ChartStyleOwner};
 use crate::wire::chart::{BarProvenanceContext, ViewportSnapshot};
 use crate::wire::chart_settings::{ChartSettingsInput, ChartSettingsResult};
 use crate::wire::layers::LayerSnapshot;
-use quantick_chart::state::ChartState;
+use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::style::ChartStyle;
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
 use quantick_control_host::wire::PaneSideDto;
-use quantick_engine::Bar;
 use quantick_stores::candle_presets::PresetError;
 use quantick_stores::config::AppConfig;
 
@@ -29,35 +28,15 @@ impl ChartPaneSource for FakePaneRead<'_> {
     fn pane_id(&self) -> u64 {
         self.pane.id
     }
-    fn state(&self) -> &ChartState {
-        &self.pane.state
+    fn series(&self) -> PaneSeriesRead<'_> {
+        PaneSeriesRead {
+            history_prefix: &self.pane.prefix,
+            state: &self.pane.state,
+            spec: &self.pane.spec,
+        }
     }
     fn pagination_revision(&self) -> u64 {
         self.pane.pagination_revision
-    }
-    fn closed_slots(&self) -> usize {
-        self.pane.prefix.len() + self.pane.state.bars().len()
-    }
-    fn seam_slot(&self) -> usize {
-        self.pane.prefix.len()
-    }
-    fn closed_bar(&self, slot: usize) -> Option<&Bar> {
-        self.pane
-            .prefix
-            .get(slot)
-            .or_else(|| self.pane.state.bars().get(slot - self.pane.prefix.len()))
-    }
-    fn venue_prefix(&self) -> &[Bar] {
-        &self.pane.prefix
-    }
-    fn slot_open_time(&self, slot: usize) -> Option<i64> {
-        match self.pane.prefix.get(slot) {
-            Some(bar) => Some(bar.open_time),
-            None => self
-                .pane
-                .state
-                .slot_open_time(slot - self.pane.prefix.len()),
-        }
     }
     fn visible_slots(&self) -> Option<(usize, usize)> {
         self.pane.visible_slots
@@ -162,60 +141,31 @@ impl ChartPort for FakeWindow {
     fn price_tag_progress(&self, tab_id: u64) -> bool {
         !self.progress_off.contains(&tab_id)
     }
-    /// The fake's panes read no config: they carry their own facts.
-    fn visit_chart_panes(
-        &self,
-        _: &AppConfig,
-        visit: &mut dyn FnMut(ChartPaneEntry<'_>, PaneFraming),
-    ) {
-        for (index, tab) in self.tabs.iter().enumerate() {
-            for (slot, pane) in tab.panes.iter().enumerate() {
-                let shown = index == self.active;
-                let framing = PaneFraming {
-                    visible: shown,
-                    focused: shown && slot == 0,
-                };
-                let read = FakePaneRead { tab, pane };
-                visit(entry(tab, slot, &read), framing);
-            }
-        }
-    }
-    fn visit_chart_pane(
-        &self,
-        _: &AppConfig,
-        tab_id: u64,
-        pane_id: u64,
-        visit: &mut dyn FnMut(ChartPaneEntry<'_>),
-    ) -> Result<(), MissingPane> {
-        let tab = self
-            .tabs
-            .iter()
-            .find(|tab| tab.id == tab_id)
-            .ok_or(MissingPane::Tab)?;
-        let (slot, pane) = tab
-            .panes
-            .iter()
-            .enumerate()
-            .find(|(_, pane)| pane.id == pane_id)
-            .ok_or(MissingPane::Pane)?;
-        visit(entry(tab, slot, &FakePaneRead { tab, pane }));
-        Ok(())
-    }
 }
 
-fn entry<'a>(tab: &'a FakeTab, slot: usize, read: &'a FakePaneRead<'a>) -> ChartPaneEntry<'a> {
-    let side = if slot == 0 {
-        PaneSideDto::Flow
-    } else {
-        PaneSideDto::Time
-    };
-    ChartPaneEntry {
-        tab_id: tab.id,
-        side,
-        pane_index: slot,
-        feed_id: &tab.feed_id,
-        symbol: &tab.symbol,
-        pane: read,
-        market_clock_ms: None,
+/// The fake tab's panes read no config: they carry their own facts. The
+/// first pane is the drawn, focused flow chart; the rest the time stack,
+/// drawn while [`FakeTab::hidden_panes`] does not name them.
+impl ChartTab for FakeTab {
+    fn chart_market(&self) -> (&str, &str) {
+        (&self.feed_id, &self.symbol)
+    }
+    fn market_clock_ms(&self) -> Option<i64> {
+        self.market_clock_ms
+    }
+    fn visit_chart_panes(&self, _: &AppConfig, visit: &mut dyn FnMut(ChartTabPane<'_>)) {
+        for (slot, pane) in self.panes.iter().enumerate() {
+            visit(ChartTabPane {
+                side: if slot == 0 {
+                    PaneSideDto::Flow
+                } else {
+                    PaneSideDto::Time
+                },
+                pane_index: slot,
+                drawn: !self.hidden_panes.contains(&pane.id),
+                focused: slot == 0,
+                pane: &FakePaneRead { tab: self, pane },
+            });
+        }
     }
 }
