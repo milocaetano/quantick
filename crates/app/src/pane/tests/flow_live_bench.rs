@@ -20,6 +20,7 @@ use quantick_engine::BarSpec;
 use quantick_orderflow::projection::flow_tape::{
     FlowChunk, FlowRequest, FlowRunner, FlowSession, FlowWorkerCache,
 };
+use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 use std::cell::{Cell, RefCell};
 use std::str::FromStr as _;
@@ -346,7 +347,7 @@ fn live_flow_frames_at(ticks: u64) {
                 // on the app: egui merges FLOW into their mesh.
                 let candles = painter.with_clip_rect(HISTORY);
                 candles.rect_filled(HISTORY, 0.0, crate::theme::CANVAS);
-                let drawing = crate::orderflow_render::cached_flow(
+                let drawing = super::cached_flow(
                     &painter,
                     HISTORY,
                     &frame,
@@ -359,12 +360,7 @@ fn live_flow_frames_at(ticks: u64) {
                 candles.rect_filled(HISTORY.shrink(400.0), 0.0, egui::Color32::GRAY);
                 drawing.paint(&painter, true);
                 candles.rect_filled(HISTORY.shrink(450.0), 0.0, egui::Color32::GRAY);
-                crate::orderflow_render::draw_flow_perimeters(
-                    &painter,
-                    HISTORY,
-                    &frame,
-                    &drawing.plan,
-                );
+                super::draw_flow_perimeters(&painter, HISTORY, &frame, &drawing.plan);
                 drawing.paint_labels(&painter);
                 let caption = [
                     [HISTORY.left() + 8.0, HISTORY.top() + 28.0],
@@ -567,11 +563,11 @@ fn stage_breakdown(
                 assert!(kept.meshes() == built.meshes());
                 let started = Instant::now();
                 let made = (frame.as_ref(), &built.plan);
-                std::hint::black_box(flow_labels::placed_labels(
+                std::hint::black_box(execution::placed_labels(
                     made,
                     look,
-                    (&painter, HISTORY),
-                    &crate::theme::get(ctx),
+                    [HISTORY.min.into(), HISTORY.max.into()],
+                    &FontMeasure(ctx, &crate::theme::get(ctx)),
                 ));
                 labels_time += started.elapsed();
             },

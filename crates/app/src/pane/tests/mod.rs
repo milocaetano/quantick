@@ -217,7 +217,7 @@ fn a_tape_that_is_off_publishes_no_divider_for_anything_to_hang_off() {
     let on = lane.resolved_width_px(chart.width());
     assert!(on > 0.0, "a tape that is on reserves a band");
     assert!(
-        crate::orderflow_render::lane_divider_x(crate::orderflow_render::flow_rect(chart), on)
+        quantick_chart::flow_geometry::lane_divider_x(crate::scene_painter::flow_rect(chart), on)
             .is_some()
     );
     assert!(lane_rungs(on) > 0, "and a ladder is walked for it");
@@ -226,7 +226,7 @@ fn a_tape_that_is_off_publishes_no_divider_for_anything_to_hang_off() {
     let off = lane.resolved_width_px(chart.width());
     assert_eq!(off, 0.0, "a tape that is off reserves nothing");
     assert!(
-        crate::orderflow_render::lane_divider_x(crate::orderflow_render::flow_rect(chart), off)
+        quantick_chart::flow_geometry::lane_divider_x(crate::scene_painter::flow_rect(chart), off)
             .is_none(),
         "so the canvas is not split and the candles take all of it"
     );
