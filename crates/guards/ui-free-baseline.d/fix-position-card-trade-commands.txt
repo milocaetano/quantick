@@ -1,3 +1,4 @@
-# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-crates/app -449
-!budget -449
+# The app's handle_events is test-only now. This branch's own fall against
+# the merge base (12346 -> 12338).
+crates/app -8
+!budget -8

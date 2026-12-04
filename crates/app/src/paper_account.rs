@@ -22,9 +22,8 @@
 //! rest of the money path by the names it already used, and it lends the
 //! account to the tab's paper (`quantick_session::paper::TabPaper`), which
 //! holds it. A print (`PaperTrading::on_trade`) and a chart command re-read
-//! the report at once; a close
-//! any other core call journals waits for `settle`, run before the report
-//! window paints. So the painted report never lags the journal it reads.
+//! the report at once; a close any other core call journals waits for
+//! `settle`, run before the report window paints. So the painted report never lags the journal it reads.
 
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
