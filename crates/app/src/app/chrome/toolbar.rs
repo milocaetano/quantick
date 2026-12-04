@@ -8,7 +8,6 @@
 
 use eframe::egui;
 use quantick_control_handlers::market_palette;
-use quantick_control_handlers::window_act::{WindowAct, WindowOwner as _};
 use quantick_engine::Side;
 use quantick_paper::route::RoutePress;
 use quantick_session::paper::TradeCommand;
@@ -250,9 +249,7 @@ impl QuantickApp {
             ToolbarAction::AddScriptIndicator(index) => {
                 self.indicator_wiring().add_library_script_at(index);
             }
-            ToolbarAction::OpenIndicatorSettings(slot) => {
-                _ = (self.workspace_calls().bound()).act(WindowAct::OpenIndicatorSettings(slot));
-            }
+            ToolbarAction::OpenIndicatorSettings(s) => _ = self.indicator_wiring().open_settings(s),
             // The toolbar acts on the market it is showing: the active tab's
             // simulator, whose tape the buttons' price came from.
             ToolbarAction::PaperBuy => self.trade(TradeCommand::Market { side: Side::Buy }),

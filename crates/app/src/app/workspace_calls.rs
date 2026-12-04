@@ -19,8 +19,6 @@ use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_workspace::book_upkeep;
 
 use crate::drawings::{DrawingTool, NewDrawing};
-use crate::indicator_legend::LegendAction;
-use crate::indicator_worker::SlotId;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::toolrail::ToolRailExt as _;
 
@@ -246,17 +244,7 @@ impl WindowOwner for WorkspaceCalls<'_> {
                 let pane = self.runtime.active_tab_mut().focused_pane_mut();
                 pane.legend_collapsed = !pane.legend_collapsed;
             }
-            WindowAct::OpenIndicatorSettings(slot) => {
-                let mut wiring = self.wiring();
-                let target = wiring.runtime.target_slot(SlotId(slot));
-                let opened = |wiring: &super::indicator_wiring::IndicatorWiring<'_>| {
-                    wiring.surfaces.indicator_settings.model_state.target()
-                };
-                let before = opened(&wiring);
-                let action = LegendAction::OpenSettings(target.slot);
-                wiring.apply_indicator_legend_action(target.tab, target.side, action);
-                return before != opened(&wiring) && opened(&wiring) == Some(target);
-            }
+            WindowAct::OpenIndicatorSettings(slot) => return self.wiring().open_settings(slot),
             WindowAct::ResetStartupDesk => return self.save_adapter().forget_workspace(),
             WindowAct::OpenRecentDesk(path) => bundle_adapter!(self).import_workspace_from(&path),
             WindowAct::RevealDesk => bundle_adapter!(self).reveal_cockpit_home(),
