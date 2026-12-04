@@ -133,7 +133,8 @@ pub fn trade_scene(
             off_tape += 1;
             continue;
         };
-        if entry[0].max(exit[0]) < chart.left || entry[0].min(exit[0]) > chart.right {
+        let visible = entry[0].max(exit[0]) >= chart.left && entry[0].min(exit[0]) <= chart.right;
+        if !visible {
             continue;
         }
         if drawn >= TRADE_PAINT_LIMIT {

@@ -243,3 +243,33 @@ fn the_notice_carries_the_cap_and_the_tape_together() {
         "the corner reports both reasons a round trip is not on screen"
     );
 }
+
+/// A fill the pane cannot place (its x is not a number) is not visible, so it
+/// paints nothing, as before the marks left the window.
+#[test]
+fn a_trade_with_no_x_paints_nothing() {
+    let theme = ResolvedTheme::default();
+    let scale = PriceScale::from_range(80.0, 120.0, 0.0, 400.0);
+    let frame = TradeFrame {
+        chart: FlowRect {
+            left: 0.0,
+            top: 0.0,
+            right: 800.0,
+            bottom: 400.0,
+        },
+        scale: &scale,
+        background: PremultipliedRgba::from_rgb(0, 0, 0),
+        pointer: None,
+        tz: TzOffset::default(),
+        pnl: quantick_paper::pnl::PnlReader::plain().of("WINV26"),
+        theme: &theme,
+    };
+    let slot_at_time = |ms: i64| usize::try_from(ms / 1000).ok();
+    let x_at_slot = |_: usize| f32::NAN;
+    let axes = TradeAxes {
+        slot_at_time: &slot_at_time,
+        x_at_slot: &x_at_slot,
+    };
+    let layer = trade_scene(&frame, &[trade(10, 20, 5)], None, &axes, &Fixed);
+    assert!(layer.prims.is_empty(), "NaN x painted {:?}", layer.prims);
+}
