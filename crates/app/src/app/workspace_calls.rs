@@ -244,6 +244,7 @@ impl WindowOwner for WorkspaceCalls<'_> {
                 let pane = self.runtime.active_tab_mut().focused_pane_mut();
                 pane.legend_collapsed = !pane.legend_collapsed;
             }
+            WindowAct::OpenIndicatorSettings(slot) => return self.wiring().open_settings(slot),
             WindowAct::ResetStartupDesk => return self.save_adapter().forget_workspace(),
             WindowAct::OpenRecentDesk(path) => bundle_adapter!(self).import_workspace_from(&path),
             WindowAct::RevealDesk => bundle_adapter!(self).reveal_cockpit_home(),

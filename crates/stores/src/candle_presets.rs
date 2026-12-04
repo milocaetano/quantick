@@ -3,7 +3,8 @@
 //!
 //! A versioned TOML (override with `QUANTICK_CANDLE_PRESETS`), read once at
 //! startup and written on every change through
-//! `crate::atomic_write::atomic_write`; an unreadable file is ignored. File
+//! `crate::atomic_write::atomic_write`; an unusable file is set aside whole
+//! ([`crate::versioned_store`]) and ignored. File
 //! entries pass the same gate a new save does; refused ones are set aside
 //! ([`CandlePresetStore::set_aside`]) and written back as read. A change that
 //! cannot be written is undone. A built-in preset changes the candles only; a
@@ -15,6 +16,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::chart_style::StyleFile;
+use crate::versioned_store;
 use quantick_chart::style::{CandlePreset, ChartStyle};
 use serde::{Deserialize, Serialize};
 
@@ -123,14 +125,16 @@ pub struct CandlePresetStore {
 
 impl CandlePresetStore {
     /// Load from `path`; empty when the file is missing, unreadable or from
-    /// an unknown version.
+    /// an unknown version, which is set aside first.
     #[must_use]
     pub fn load(path: &Path) -> Self {
-        let Ok(text) = std::fs::read_to_string(path) else {
-            return Self::default();
+        let parse = |text: &str| {
+            versioned_store::parse_versioned(text, FORMAT_VERSION, |file: &PresetsFile| {
+                file.version
+            })
         };
-        match toml::from_str::<PresetsFile>(&text) {
-            Ok(file) if file.version == FORMAT_VERSION => {
+        match versioned_store::open(path, "Candle presets", parse).loaded() {
+            Some(file) => {
                 // The new-save gate; a name it would trim is listed trimmed.
                 // Exact keys go first, so a padded twin is the one set aside.
                 let mut store = Self::default();
@@ -162,17 +166,7 @@ impl CandlePresetStore {
                 }
                 store
             }
-            _ => {
-                tracing::warn!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "CANDLE_PRESETS_UNREADABLE",
-                    path = %path.display(),
-                    action = "starting_with_no_presets",
-                    "candle presets file is unreadable or from an unknown version"
-                );
-                Self::default()
-            }
+            None => Self::default(),
         }
     }
 
@@ -356,17 +350,17 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_or_broken_file_costs_no_chart() {
+    fn a_missing_or_unusable_file_costs_no_chart_and_is_kept() {
         let path = path();
         std::fs::remove_file(&path).ok();
         assert_eq!(CandlePresetStore::load(&path).names().count(), 0);
-        std::fs::write(&path, "not toml [").unwrap();
-        assert_eq!(CandlePresetStore::load(&path).names().count(), 0);
-        std::fs::write(&path, "version = 99\n[presets]\n").unwrap();
-        assert_eq!(CandlePresetStore::load(&path).names().count(), 0);
+        crate::versioned_store::fixture::assert_kept_through_a_save(
+            &path,
+            |path| assert_eq!(CandlePresetStore::load(path).names().count(), 0),
+            |path| CandlePresetStore::default().save(path).unwrap(),
+        );
         assert!(validate("version = 99\n").is_err());
         assert!(validate("version = 1\n").is_ok());
-        std::fs::remove_file(&path).ok();
     }
 
     #[test]

@@ -7,7 +7,7 @@ use eframe::egui::epaint::{Vertex, WHITE_UV};
 use eframe::egui::{self, Align2, Color32, Painter, Pos2, Rect, Shape, pos2, vec2};
 use quantick_appearance::FontRole;
 use quantick_appearance::PremultipliedRgba;
-use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure};
+use quantick_appearance::scene::{self, Align, Ink, ScenePrim, Stroke, TextMeasure};
 use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::indicator_scene::SceneLayer;
 
@@ -102,19 +102,30 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
                 painter.add(Shape::mesh(mesh));
             }
             ScenePrim::Mesh(mesh) => {
-                let vertices = mesh.vertices.iter().map(|(point, rgba)| Vertex {
-                    pos: at(*point),
-                    uv: WHITE_UV,
-                    color: color(palette, Ink::Rgba(*rgba)),
-                });
-                painter.add(Shape::mesh(egui::Mesh {
-                    indices: mesh.indices.clone(),
-                    vertices: vertices.collect(),
-                    ..egui::Mesh::default()
-                }));
+                painter.add(Shape::mesh(egui_mesh(mesh, origin)));
             }
         }
     }
+}
+
+/// A scene mesh as egui's, moved to `origin`.
+pub(crate) fn egui_mesh(mesh: &scene::Mesh, origin: Pos2) -> egui::Mesh {
+    let vertices = mesh.vertices.iter().map(|(point, rgba)| Vertex {
+        pos: origin + vec2(point[0], point[1]),
+        uv: WHITE_UV,
+        color: egui_color(*rgba),
+    });
+    egui::Mesh {
+        indices: mesh.indices.clone(),
+        vertices: vertices.collect(),
+        ..egui::Mesh::default()
+    }
+}
+
+/// A scene colour as egui's bytes.
+pub(crate) fn egui_color(rgba: PremultipliedRgba) -> Color32 {
+    let [r, g, b, a] = rgba.to_array();
+    Color32::from_rgba_premultiplied(r, g, b, a)
 }
 
 /// An egui box as the scene builders' geometry.
@@ -164,10 +175,7 @@ fn anchor(align: Align) -> Align2 {
 fn color(palette: &Palette, ink: Ink) -> Color32 {
     match ink {
         Ink::Token(token, opacity) => palette.get(token).gamma_multiply(opacity),
-        Ink::Rgba(rgba) => {
-            let [r, g, b, a] = rgba.to_array();
-            Color32::from_rgba_premultiplied(r, g, b, a)
-        }
+        Ink::Rgba(rgba) => egui_color(rgba),
     }
 }
 

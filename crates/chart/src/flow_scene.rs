@@ -10,11 +10,23 @@ use quantick_appearance::scene::{Ink, ScenePrim, Stroke};
 use quantick_orderflow::config::theme::finite_unit;
 
 pub mod bbo_lines;
+pub mod bubble;
+pub mod bubbles;
+pub mod context;
 pub mod heatmap;
 pub mod lane;
 pub mod legend;
 pub mod liquidity_events;
+pub mod preview;
 
+#[cfg(test)]
+mod bubble_support;
+#[cfg(test)]
+mod bubble_tests;
+#[cfg(test)]
+mod bubbles_tape_tests;
+#[cfg(test)]
+mod bubbles_tests;
 #[cfg(test)]
 mod heatmap_tests;
 #[cfg(test)]

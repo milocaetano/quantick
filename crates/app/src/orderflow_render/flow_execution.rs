@@ -1,15 +1,13 @@
 //! Compact history execution groups on the FLOW candle coordinate system.
-use super::bubbles::{SPHERE_LIGHT_OFFSET, SphereShading, add_sector};
-use super::{constants, premultiplied};
-use crate::orderflow_render::constants::{
-    LABEL_MAX_HEIGHT_SCALE, LABEL_MAX_WIDTH_SCALE, PIE_START_ANGLE,
-};
 use eframe::egui;
 #[cfg(test)]
 pub(super) use quantick_chart::flow_execution::FlowDisc;
 use quantick_chart::flow_execution::{self as flow, FlowPresentation, FlowQuantityLabel};
+use quantick_chart::flow_scene::bubble::{SPHERE_LIGHT_OFFSET, SphereShading, add_sector};
+use quantick_chart::flow_scene::bubbles::{LABEL_MAX_HEIGHT_SCALE, LABEL_MAX_WIDTH_SCALE};
 #[cfg(test)]
 use quantick_orderflow::HeatmapConfig;
+use quantick_orderflow::config::painting::PIE_START_ANGLE;
 #[cfg(test)]
 use quantick_orderflow::projection::flow_tape::FlowTapeDot;
 use quantick_orderflow::projection::flow_tape::FlowTapeFrame;

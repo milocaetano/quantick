@@ -130,7 +130,7 @@ pub fn documents() -> Vec<SchemaDocument> {
         document::<LayersSnapshot>("observer-layers-visibility-v1.schema.json"),
     ];
     documents.extend(
-        quantick_control::control_families!(family_documents)
+        crate::control_families!(family_documents)
             .into_iter()
             .map(|(file_name, schema)| SchemaDocument { file_name, schema }),
     );
