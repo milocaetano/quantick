@@ -5,12 +5,12 @@
       "oneOf": [
         {
           "const": "today",
-          "description": "On `session_date` itself: nothing happened today yet (no close, no\nfired auto-flatten, no losing run), or no day was told yet.",
+          "description": "On `session_date` itself: nothing happened today yet (no close, no\nfired auto-flatten, no losing run) and no position is held, or no\nday was told yet.",
           "type": "string"
         },
         {
           "const": "next_session",
-          "description": "At the next session date: today already has activity.",
+          "description": "At the next session date: today already has activity, or a\nposition is held.",
           "type": "string"
         }
       ]

@@ -256,3 +256,26 @@ fn a_broker_venue_handed_to_another_tab_is_counted_once_and_flattened_once() {
         "never a second, whichever tab holds it"
     );
 }
+
+#[test]
+fn an_edit_waits_while_the_account_holds_a_position_or_cannot_say() {
+    let dir = ScratchDir::new("account-lock-edit-holding");
+    let (mut account, lock) = account_at_10000(&dir, LockRules::default());
+    let standard = crate::trading_lock::Preset::Standard.rules(LockMode::Refuse);
+    assert!(account.market(Side::Buy, Decimal::from(10_000), Bracket::none(), &env(1)));
+    account.on_trade(&print(2, 10_000));
+    lock.set_rules(standard.clone()).expect("valid rules");
+    assert_eq!(lock.report().rules, LockRules::default(), "held: waits");
+
+    let (mut flat, quiet) = account_at_10000(&dir, LockRules::default());
+    let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
+    flat.attach_broker(venue);
+    script.borrow_mut().link = Some(quantick_trading::LinkState::Lost);
+    flat.on_trade(&print(2, 10_000));
+    quiet.set_rules(standard.clone()).expect("valid rules");
+    assert_eq!(quiet.report().rules, LockRules::default(), "no link: waits");
+    script.borrow_mut().link = None;
+    flat.on_trade(&print(3, 10_000));
+    quiet.tell(1, CivilDate::from_ymd(2026, 12, 3));
+    assert_eq!(quiet.report().rules, standard, "known flat: today");
+}

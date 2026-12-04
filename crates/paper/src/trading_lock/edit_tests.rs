@@ -1,6 +1,6 @@
 //! The trader's edit, on the 2026-12-03 fixture: presets hold the approved
-//! numbers, an edit applies today while the day is quiet and waits for the
-//! next session date from its first activity, whichever way it goes,
+//! numbers, an edit applies today while the day is quiet and every account
+//! flat, and waits for the next session date otherwise, whichever way it goes,
 //! a number the rules cannot hold is refused and changes nothing, and the
 //! host saves the edited rules once.
 
@@ -61,84 +61,119 @@ fn each_preset_holds_its_numbers_and_keeps_the_mode() {
     assert_eq!(Preset::of(&custom), None, "an edited number is custom");
 }
 
-/// What happened today before the edit, and whether it is still quiet.
-type Activity = (&'static str, fn(&mut LockDay), bool);
+/// One account's seat at the lock while the edit is made.
+#[derive(Clone, Copy)]
+enum Seat {
+    /// No account yet.
+    None,
+    /// Told it is flat.
+    Flat,
+    /// Told it holds a position on REAL at these open points.
+    Holds(i64),
+    /// Seated, never told yet: what it holds is unknown.
+    Untold,
+}
+
+/// What happened today before the edit, the account's seat, and whether
+/// the edit then applies today.
+type Activity = (&'static str, fn(&mut LockDay), Seat, bool);
 
 #[test]
-fn an_edit_applies_today_until_the_days_first_activity() {
-    let cases: [Activity; 6] = [
-        ("nothing yet", |_| {}, true),
+fn an_edit_applies_today_only_while_quiet_and_flat() {
+    let flattened = |day: &mut LockDay| {
+        day.routes.entry("sim".to_owned()).or_default().flattened = Some(Flattened {
+            at_ms: OPEN_MS,
+            loss_points: Decimal::from(1100),
+        });
+    };
+    let paused = |day: &mut LockDay| {
+        day.routes
+            .entry("real".to_owned())
+            .or_default()
+            .pause_until_ms = Some(at(10));
+    };
+    let cases: [Activity; 11] = [
+        ("nothing yet", |_| {}, Seat::None, true),
+        ("nothing yet, every seat flat", |_| {}, Seat::Flat, true),
+        ("an open loss on REAL", |_| {}, Seat::Holds(-1050), false),
+        ("an open gain on REAL", |_| {}, Seat::Holds(200), false),
+        ("an unpriced position", |_| {}, Seat::Holds(0), false),
+        ("a seat not told yet", |_| {}, Seat::Untold, false),
         (
             "a flat close on REAL",
             |day| close_on(day, "real", 0),
+            Seat::Flat,
             false,
         ),
         (
             "a winning close on DEMO",
             |day| close_on(day, "demo", 300),
+            Seat::Flat,
             false,
         ),
         (
             "a losing run on SIM",
             |day| close_on(day, "sim", -100),
+            Seat::Flat,
             false,
         ),
-        (
-            "a fired auto-flatten",
-            |day| {
-                day.routes.entry("sim".to_owned()).or_default().flattened = Some(Flattened {
-                    at_ms: OPEN_MS,
-                    loss_points: Decimal::from(1100),
-                });
-            },
-            false,
-        ),
-        (
-            "a pause standing",
-            |day| {
-                day.routes
-                    .entry("real".to_owned())
-                    .or_default()
-                    .pause_until_ms = Some(at(10));
-            },
-            false,
-        ),
+        ("a fired auto-flatten", flattened, Seat::Flat, false),
+        ("a pause standing", paused, Seat::Flat, false),
     ];
     let three = flat_entry(3, Some(100));
-    for (name, happen, quiet) in cases {
+    for (name, happen, seat, quiet) in cases {
         let mut before = lock_on(LockRules::default());
         happen(before.day.as_mut().expect("today was told"));
         let day = before.day.clone().expect("today was told");
         // At the edit, and when the app starts on the saved day.
-        let mut edited = TradingLock::new(LockRules::default(), Some(day.clone()));
+        let edited = LockHandle::new(TradingLock::new(LockRules::default(), Some(day.clone())));
         edited.tell(at(30), today());
+        let edited_seat = seated(&edited, seat);
         edited.set_rules(profile()).expect("valid rules");
-        let mut loaded = TradingLock::new(profile(), Some(day));
+        let loaded = LockHandle::new(TradingLock::new(profile(), Some(day)));
+        let loaded_seat = seated(&loaded, seat);
         loaded.tell(at(30), today());
-        for (door, mut lock) in [("edit", edited), ("load", loaded)] {
+        for (door, lock, _seat) in [("edit", edited, edited_seat), ("load", loaded, loaded_seat)] {
+            // With no account at all, a load waits for the first seat.
+            let applies = quiet && !(door == "load" && matches!(seat, Seat::None));
             let report = lock.report();
-            let (rules, next, when) = if quiet {
-                (profile(), None, EditTakesEffect::Today)
+            let (rules, next) = if applies {
+                (profile(), None)
             } else {
-                (
-                    LockRules::default(),
-                    Some(profile()),
-                    EditTakesEffect::NextSession,
-                )
+                (LockRules::default(), Some(profile()))
             };
             assert_eq!(report.rules, rules, "{name} at the {door}: today's rules");
             assert_eq!(report.next_rules, next, "{name} at the {door}");
-            assert_eq!(report.edit_takes_effect, when, "{name} at the {door}");
             let saved = lock.take_changed().map(|day| day.rules);
-            assert_eq!(saved, quiet.then(profile), "{name} at the {door}: saved");
-            if quiet {
+            assert_eq!(saved, applies.then(profile), "{name} at the {door}: saved");
+            if applies {
+                assert_eq!(report.edit_takes_effect, EditTakesEffect::Today, "{name}");
                 let three = seen(&lock.judge(Route::Sim, Some(&three)));
                 assert_eq!(three, Trim(MaxSize), "{name} at the {door}: today");
+            } else if door == "edit" {
+                assert_eq!(
+                    report.edit_takes_effect,
+                    EditTakesEffect::NextSession,
+                    "{name}"
+                );
             }
             lock.tell(at(30), tomorrow());
             assert_eq!(lock.report().rules, profile(), "{name}: the next session");
         }
     }
+}
+
+/// `lock`'s one account seat as `seat` says, kept alive by the caller.
+fn seated(lock: &LockHandle, seat: Seat) -> Option<LockSeat> {
+    let told = match seat {
+        Seat::None => return None,
+        Seat::Untold => return Some(lock.seat()),
+        Seat::Flat => None,
+        Seat::Holds(points) => Some(Decimal::from(points)),
+    };
+    let held = lock.seat();
+    held.tell_open(Route::Real, told);
+    Some(held)
 }
 
 fn close_on(day: &mut LockDay, route: &str, pnl: i64) {
@@ -151,7 +186,6 @@ fn close_on(day: &mut LockDay, route: &str, pnl: i64) {
     lock.record_close(route, &closed(at(1), 1, pnl));
     *day = lock.day.expect("today was told");
 }
-
 #[test]
 fn a_loosening_edit_never_unlocks_today() {
     let mut lock = lock_on(loss_on(LossBasis::Net, 1200));

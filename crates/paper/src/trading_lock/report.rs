@@ -77,9 +77,11 @@ pub struct RouteLockView {
 #[serde(rename_all = "snake_case")]
 pub enum EditTakesEffect {
     /// On `session_date` itself: nothing happened today yet (no close, no
-    /// fired auto-flatten, no losing run), or no day was told yet.
+    /// fired auto-flatten, no losing run) and no position is held, or no
+    /// day was told yet.
     Today,
-    /// At the next session date: today already has activity.
+    /// At the next session date: today already has activity, or a
+    /// position is held.
     NextSession,
 }
 
@@ -95,6 +97,7 @@ impl LockReport {
 pub(super) fn of(
     wanted: &LockRules,
     day: Option<&LockDay>,
+    today: bool,
     now_ms: i64,
     open: &dyn Fn(Route) -> Decimal,
 ) -> LockReport {
@@ -113,7 +116,7 @@ pub(super) fn of(
         session_date: day.map(|day| day.session_date.clone()),
         rules: rules.clone(),
         next_rules: (wanted != rules).then(|| wanted.clone()),
-        edit_takes_effect: if day.is_none_or(LockDay::quiet) {
+        edit_takes_effect: if today {
             EditTakesEffect::Today
         } else {
             EditTakesEffect::NextSession

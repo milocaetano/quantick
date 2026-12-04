@@ -73,6 +73,7 @@ impl PaperAccount {
     pub fn set_trading_lock(&mut self, lock: LockHandle) {
         if !(self.lock.as_ref()).is_some_and(|seat| seat.handle().same(&lock)) {
             self.lock = Some(lock.seat());
+            let _ = self.told_lock();
         }
     }
 
@@ -86,9 +87,16 @@ impl PaperAccount {
 
     /// The open position's result at the last price, in points times
     /// contracts; `None` while flat or unpriced.
+    /// `0` while a position is held unpriced, or while the broker shown
+    /// cannot say (no link, reconnecting): `None` only while known flat.
     pub(super) fn open_points(&self) -> Option<Decimal> {
         let venue = self.venue();
-        Some(venue.position()?.open_points(venue.mark_price()?))
+        match venue.position() {
+            Some(position) => {
+                Some((venue.mark_price()).map_or(Decimal::ZERO, |mark| position.open_points(mark)))
+            }
+            None => self.cannot_write().then_some(Decimal::ZERO),
+        }
     }
 
     /// Tell the lock this account's open result on its route now, and hand

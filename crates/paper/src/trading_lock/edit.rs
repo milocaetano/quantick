@@ -2,9 +2,12 @@
 //!
 //! Contract: an edit replaces the rules *wanted*. While today is quiet (no
 //! close on any route, no fired auto-flatten, no losing run;
-//! [`super::LockDay::quiet`]) today's rules become them at once, at the
-//! edit and when the app loads the day: with nothing done there is no loss
-//! to escape. From the day's first activity today's rules stay frozen
+//! [`super::LockDay::quiet`]) and no account holds a position, today's
+//! rules become them at once, at the edit, and after the app loads the day
+//! at the first time told with every account's seat told flat: with
+//! nothing done and nothing open there is no loss to escape. While a
+//! position is held, and from the day's first activity, today's rules stay
+//! frozen
 //! ([`super::TradingLock::tell`] starts the next session date with the
 //! rules wanted then), so loosening never unlocks today and tightening
 //! waits for the next date too. Before the host first told a date there is

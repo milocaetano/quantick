@@ -15,12 +15,13 @@
 //! auto-flatten only says so.
 //!
 //! Contract:
-//! - Rules are frozen per session date once the day has activity. The
-//!   trader's file is the rules *wanted*; a day starts with them, and while
-//!   it is quiet — no close on any route, no fired auto-flatten, no losing
-//!   run — it takes them again at every edit and every load. After that a
-//!   change takes effect at the next session date, so loosening never
-//!   unlocks today. The trader edits them through
+//! - Rules are frozen per session date unless today is quiet. The trader's
+//!   file is the rules *wanted*; a day starts with them, and while it is
+//!   quiet — no close on any route, no fired auto-flatten, no losing run,
+//!   and every seat told and flat — it takes them again at every edit and,
+//!   after a load, at the first time told with every seat flat. Otherwise
+//!   a change takes effect at the next session date, so loosening never
+//!   unlocks today, nor a position held. The trader edits them through
 //!   [`TradingLock::set_rules`] (`edit.rs`).
 //! - The day ledger is the lock's own ([`store::DAY_FILE`]), fed close by
 //!   close as the account journals them. It is never derived from the
@@ -314,7 +315,8 @@ pub struct LockDay {
 
 impl LockDay {
     /// Nothing happened yet on any route: no close, no fired auto-flatten,
-    /// no losing run. There is no loss to escape, so the rules may change.
+    /// no losing run. The lock adds that no position is held
+    /// ([`TradingLock::adopt_while_quiet`]).
     #[must_use]
     pub fn quiet(&self) -> bool {
         self.routes
@@ -333,9 +335,13 @@ pub struct TradingLock {
     changed: bool,
     /// The rules wanted changed since the host last saved them.
     rules_changed: bool,
-    /// Each seat's route id and open points ([`LockSeat`]).
+    /// Each seat holding a position: its route id and open points
+    /// ([`LockSeat`]). A seat absent here is flat, or never told.
     open: BTreeMap<u64, (&'static str, Decimal)>,
     seats: u64,
+    /// The seats alive, and those of them that told once.
+    live: BTreeSet<u64>,
+    told: BTreeSet<u64>,
     /// Routes whose auto-flatten fired in this run, in refuse mode, with
     /// when: what the accounts on them still have to flatten. Never saved,
     /// so a restart sends nothing again.
@@ -346,10 +352,11 @@ pub struct TradingLock {
 
 impl TradingLock {
     /// A lock wanting `wanted`, resuming `day` when the store had one. A
-    /// quiet day resumes under the rules wanted.
+    /// quiet day takes the rules wanted once every seat told it is flat
+    /// ([`Self::tell`]).
     #[must_use]
     pub fn new(wanted: LockRules, day: Option<LockDay>) -> Self {
-        let mut lock = Self {
+        Self {
             wanted,
             day,
             now_ms: 0,
@@ -359,15 +366,25 @@ impl TradingLock {
             seats: 0,
             due: BTreeMap::new(),
             sent: BTreeSet::new(),
-        };
-        lock.adopt_while_quiet();
-        lock
+            live: BTreeSet::new(),
+            told: BTreeSet::new(),
+        }
     }
 
-    /// While today is quiet, today's rules become the rules wanted.
+    /// Whether an edit made now changes today's rules: the day is quiet,
+    /// every seat told, and none holds a position.
+    fn edits_today(&self) -> bool {
+        self.day.as_ref().is_none_or(LockDay::quiet)
+            && self.live.is_subset(&self.told)
+            && self.open.is_empty()
+    }
+
+    /// While an edit changes today's rules, they become the rules wanted.
     fn adopt_while_quiet(&mut self) {
+        if !self.edits_today() {
+            return;
+        }
         if let Some(day) = self.day.as_mut()
-            && day.quiet()
             && day.rules != self.wanted
         {
             day.rules = self.wanted.clone();
@@ -377,10 +394,16 @@ impl TradingLock {
 
     /// The host's time and session date. A later date starts a fresh day
     /// under the rules wanted now; the same or an earlier one keeps the day.
+    /// A quiet day the store had takes the rules wanted here, once seats
+    /// exist and all told they are flat: before that, a position nobody
+    /// told of yet may be held.
     pub fn tell(&mut self, now_ms: i64, date: CivilDate) {
         self.now_ms = now_ms;
         let iso = date.iso();
         if self.day.as_ref().is_some_and(|day| day.session_date >= iso) {
+            if !self.live.is_empty() {
+                self.adopt_while_quiet();
+            }
             return;
         }
         self.day = Some(LockDay {
@@ -472,9 +495,14 @@ impl TradingLock {
     /// The day as a caller reads it.
     #[must_use]
     pub fn report(&self) -> LockReport {
-        report::of(&self.wanted, self.day.as_ref(), self.now_ms, &|route| {
-            self.open_points(route)
-        })
+        let today = self.edits_today();
+        report::of(
+            &self.wanted,
+            self.day.as_ref(),
+            today,
+            self.now_ms,
+            &|route| self.open_points(route),
+        )
     }
 
     /// Where `basis` would lock `route`'s day and bring it back to zero, on
@@ -497,7 +525,8 @@ impl TradingLock {
     }
 
     /// The trader's edit: `rules` become the rules wanted, today's too while
-    /// the day is quiet, else from the next session date (`edit.rs`).
+    /// the day is quiet and no position is held, else from the next session
+    /// date (`edit.rs`).
     ///
     /// # Errors
     ///
@@ -641,9 +670,11 @@ impl LockHandle {
     pub fn seat(&self) -> LockSeat {
         let mut lock = self.0.borrow_mut();
         lock.seats += 1;
+        let id = lock.seats;
+        lock.live.insert(id);
         LockSeat {
             handle: self.clone(),
-            id: lock.seats,
+            id,
         }
     }
 }
@@ -665,8 +696,10 @@ impl LockSeat {
 
     /// This account's open points now on `route`; `None` while it holds
     /// nothing it can price.
+    /// `points` is `None` only while the account knows it is flat.
     pub fn tell_open(&self, route: Route, points: Option<Decimal>) {
         let mut lock = self.handle.0.borrow_mut();
+        lock.told.insert(self.id);
         match points {
             Some(points) => lock.open.insert(self.id, (route.id(), points)),
             None => lock.open.remove(&self.id),
@@ -681,6 +714,8 @@ impl Drop for LockSeat {
         // tight side, never the loose one.
         if let Ok(mut lock) = self.handle.0.try_borrow_mut() {
             lock.open.remove(&self.id);
+            lock.live.remove(&self.id);
+            lock.told.remove(&self.id);
         }
     }
 }

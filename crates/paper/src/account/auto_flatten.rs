@@ -67,7 +67,7 @@ impl PaperAccount {
 
     /// Whether the broker shown would refuse any write now: reconnecting,
     /// or its link not up.
-    fn cannot_write(&self) -> bool {
+    pub(super) fn cannot_write(&self) -> bool {
         self.broker_shown()
             && (self.entry_block() == Some(super::venues::RECONNECTING_BLOCK)
                 || self.broker().map(BrokerVenue::link_state) != Some(LinkState::Up))
