@@ -69,6 +69,10 @@ impl MarkTool for Brush {
     fn family(&self) -> Option<ToolFamily> {
         Some(BRUSH_FAMILY)
     }
+    /// Its two ends only: a ring on every captured point is a cloud.
+    fn selection_marks(&self, points: &[Px]) -> Option<Handles> {
+        Some(points.first().into_iter().chain(points.last()).copied().collect())
+    }
     /// No handles: a ring on every captured point is an unaimable cloud. A scribble is moved
     /// as a whole by dragging its body.
     fn handles(

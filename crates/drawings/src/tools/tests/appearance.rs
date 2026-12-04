@@ -29,6 +29,18 @@ fn scene_in(
     selected: bool,
     color: PremultipliedRgba,
 ) -> MarkScene {
+    let points = [pos2(100.0, 400.0), pos2(500.0, 100.0)];
+    scene_at(theme, id, payload, selected, color, &points)
+}
+
+fn scene_at(
+    theme: &ResolvedTheme,
+    id: &str,
+    payload: &dyn DrawingPayload,
+    selected: bool,
+    color: PremultipliedRgba,
+    points: &[Px],
+) -> MarkScene {
     let scale = PriceScale::from_range(0.0, 100.0, 0.0, 500.0);
     let anchors = [ChartPoint::at(1.0, 20.0), ChartPoint::at(5.0, 80.0)];
     let style = DrawingStyle {
@@ -54,11 +66,39 @@ fn scene_in(
         &mut result,
         PxRect::from_min_max(Px::ZERO, pos2(900.0, 500.0)),
         style,
-        &[pos2(100.0, 400.0), pos2(500.0, 100.0)],
+        points,
         &ctxt,
         selected,
     );
     result
+}
+
+/// A selected stroke rings its two ends, never the points between: the
+/// trader sees it is selected without a cloud of rings.
+#[test]
+fn a_selected_stroke_rings_only_its_two_ends() {
+    let theme = ResolvedTheme::bundled_dark();
+    let stroke = [
+        pos2(100.0, 400.0),
+        pos2(200.0, 300.0),
+        pos2(300.0, 350.0),
+        pos2(500.0, 100.0),
+    ];
+    let ink = PremultipliedRgba::from_rgb(71, 92, 123);
+    for (selected, rings) in [(true, vec![stroke[0], stroke[3]]), (false, vec![])] {
+        let painted = scene_at(theme, "brush", &NoPayload, selected, ink, &stroke);
+        let centers: Vec<Px> = (painted.shapes.iter())
+            .filter_map(|shape| match shape {
+                MarkShape::Circle { center, stroke, .. }
+                    if stroke.color == theme.color(Token::Accent) =>
+                {
+                    Some(*center)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(centers, rings, "selected: {selected}");
+    }
 }
 
 #[test]

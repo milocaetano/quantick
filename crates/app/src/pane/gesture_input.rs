@@ -8,7 +8,7 @@ use quantick_drawings::gesture::{
 };
 
 use super::primary_button::pane_chrome_hit;
-use crate::drawings::{Drawings, egui_rect, pos, px};
+use crate::drawings::{Drawings, egui_rect, pos, px, to_color32};
 use crate::plot_area::PlotAreas;
 
 /// The egui cursor a gesture's cursor names.
@@ -23,8 +23,13 @@ pub(super) fn cursor_icon(cursor: GestureCursor) -> egui::CursorIcon {
         GestureCursor::ExtendSide => egui::CursorIcon::PointingHand,
         GestureCursor::NotAllowed => egui::CursorIcon::NotAllowed,
         GestureCursor::Crosshair => egui::CursorIcon::Crosshair,
+        // Painted by hand at the pointer instead ([`update_placement`]).
+        GestureCursor::Pencil(_) => egui::CursorIcon::None,
     }
 }
+
+/// Glyph size of the armed pencil's cursor.
+const PENCIL_CURSOR_PX: f32 = 20.0;
 
 /// Whether floating chrome — the inspector, the manager, a flyout — sits over
 /// `position`.
@@ -54,6 +59,7 @@ pub(super) fn update_placement(
     defaults: PlacementDefaults<'_>,
 ) -> PlacementOutcome {
     let ui = input.ui;
+    let tool = options.tool;
     let surface = gesture::placement_surface(input.bands);
     let response = options
         .tool
@@ -101,6 +107,15 @@ pub(super) fn update_placement(
     );
     if let Some(cursor) = outcome.cursor {
         ui.ctx().set_cursor_icon(cursor_icon(cursor));
+    }
+    if let Some(GestureCursor::Pencil(ink)) = outcome.cursor
+        && let (Some(tool), Some(at)) = (tool, latest)
+    {
+        // The glyph's lower-left corner is the pencil's tip: it sits on the hand.
+        let font = egui::FontId::proportional(PENCIL_CURSOR_PX);
+        let layer = egui::LayerId::new(egui::Order::Tooltip, input.id);
+        let (painter, tip) = (ui.ctx().layer_painter(layer), egui::Align2::LEFT_BOTTOM);
+        painter.text(at, tip, tool.icon(), font, to_color32(ink));
     }
     if let (Some(response), Some(refusal)) = (response, outcome.refusal) {
         response.on_hover_text(refusal);

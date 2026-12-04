@@ -51,11 +51,13 @@ impl Tool {
             .is_some_and(|armed| !(armed.freehand() && selected.freehand()))
     }
 
-    /// Whether a selected `selected` object's bar offers its tool again: a
-    /// stroke or a note does, unless that tool is this armed one already.
+    /// The pencil a selected `selected` object's bar offers: a stroke's or a
+    /// note's, `Some(true)` (lit) while it is this armed pencil, whose click
+    /// then puts it down as the rail's does ([`Intent::Pick`]).
     #[must_use]
-    pub fn offers_draw_again(self, selected: DrawingTool) -> bool {
-        (selected.freehand() || selected.holds_text()) && self != Self::Drawing(selected)
+    pub fn draw_again(self, selected: DrawingTool) -> Option<bool> {
+        (selected.freehand() || selected.holds_text())
+            .then_some(selected.freehand() && self == Self::Drawing(selected))
     }
 
     #[must_use]
