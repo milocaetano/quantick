@@ -1,6 +1,5 @@
 use super::*;
 use quantick_orderflow::HeatmapConfig;
-use rust_decimal::Decimal;
 
 /// FLOW volume uses its own palette, distinct from candle direction and native Tape.
 const FLOW_BUY: egui::Color32 = egui::Color32::from_rgb(112, 185, 244);
@@ -46,18 +45,14 @@ fn painted_region_with_backing(
         2,
         2,
         FlowTapeView {
-            first_slot: 0,
-            end_slot: 1,
-            clip_left: 0.into(),
-            clip_right: 1.into(),
-            width_px: 1.0,
-            height_px: 100.0,
-            prices: PriceWindow::new(90.into(), 110.into()).unwrap(),
             reference: FlowReference::Typed(9187.into()),
-            radius_limit: 12.0,
             merge_support_radius: 12.0,
-            region: Default::default(),
-            exclude_opening: false,
+            ..FlowTapeView::window(
+                0..1,
+                PriceWindow::new(90.into(), 110.into()).unwrap(),
+                1.0,
+                100.0,
+            )
         },
     );
     frame.dots[0].mark.buy_share = 0.0;
@@ -342,18 +337,13 @@ fn dense_flow_fixture(dot_count: u64) -> FlowTapeFrame {
         trades.len(),
         trades.len(),
         FlowTapeView {
-            first_slot: 0,
-            end_slot: slot_count,
-            clip_left: 0.into(),
-            clip_right: Decimal::from(slot_count),
-            width_px: 1200.0,
-            height_px: 795.0,
-            prices: PriceWindow::new(90.into(), 140.into()).unwrap(),
             reference: FlowReference::Typed(12780.into()),
-            radius_limit: 12.0,
-            merge_support_radius: 6.0,
-            region: Default::default(),
-            exclude_opening: false,
+            ..FlowTapeView::window(
+                0..slot_count,
+                PriceWindow::new(90.into(), 140.into()).unwrap(),
+                1200.0,
+                795.0,
+            )
         },
     );
     assert_eq!(frame.dots.len(), dot_count as usize);
@@ -362,16 +352,8 @@ fn dense_flow_fixture(dot_count: u64) -> FlowTapeFrame {
 
 /// The tick spheres the dense fixture is drawn with: rims from 3.5 px,
 /// labels from 8 px.
-const DENSE_TICK: quantick_orderflow::TickBubbleStyle = quantick_orderflow::TickBubbleStyle {
-    zoom_regions: false,
-    peak_spheres: None,
-    viewport_scale: None,
-    reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-    reference_quantity: 2964.0,
-    max_radius: 32.0,
-    label_min_radius: 8.0,
-    opacity: 0.9,
-};
+const DENSE_TICK: quantick_orderflow::TickBubbleStyle =
+    quantick_orderflow::TickBubbleStyle::fixed(2964.0);
 
 /// The dense fixture at sphere size: radii up to 30 px, so most spheres
 /// carry a rim and a label and many labels collide.

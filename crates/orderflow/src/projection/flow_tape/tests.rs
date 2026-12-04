@@ -107,18 +107,15 @@ fn trade(time: i64, price: i64, quantity: i64, side: Side) -> Trade {
 }
 fn view(width: f32) -> FlowTapeView {
     FlowTapeView {
-        first_slot: 0,
-        end_slot: 2,
-        clip_left: 0.into(),
-        clip_right: 2.into(),
-        width_px: width,
-        height_px: 200.0,
-        prices: PriceWindow::new(90.into(), 110.into()).unwrap(),
         reference: FlowReference::Typed(900.into()),
         radius_limit: 7.0,
-        merge_support_radius: 6.0,
-        region: Default::default(),
         exclude_opening: true,
+        ..FlowTapeView::window(
+            0..2,
+            PriceWindow::new(90.into(), 110.into()).unwrap(),
+            width,
+            200.0,
+        )
     }
 }
 fn frame(trades: &[Trade], width: f32) -> FlowTapeFrame {

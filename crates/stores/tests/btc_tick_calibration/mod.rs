@@ -39,18 +39,14 @@ fn btc_tick_spheres_preserve_exact_sides_membership_and_area_at_each_zoom() {
                 prints.len(),
                 prints.len(),
                 FlowTapeView {
-                    first_slot: 0,
-                    end_slot: slots,
-                    clip_left: Decimal::ZERO,
-                    clip_right: Decimal::from(slots),
-                    width_px: width,
-                    height_px: 500.0,
-                    prices: PriceWindow::new(first_price, last_price).unwrap(),
                     reference: FlowReference::from(style),
                     radius_limit: style.max_radius,
-                    merge_support_radius: 6.0,
-                    region: Default::default(),
-                    exclude_opening: false,
+                    ..FlowTapeView::window(
+                        0..slots,
+                        PriceWindow::new(first_price, last_price).unwrap(),
+                        width,
+                        500.0,
+                    )
                 },
             );
             assert_eq!(

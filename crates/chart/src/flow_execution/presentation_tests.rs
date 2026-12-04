@@ -2,7 +2,7 @@ use super::*;
 use quantick_engine::{Side, Trade};
 use quantick_orderflow::projection::{
     PriceWindow,
-    flow_tape::{FlowExecution, FlowReference, FlowTapeView, project_flow_tape},
+    flow_tape::{FlowExecution, FlowTapeView, project_flow_tape},
 };
 use rust_decimal::Decimal;
 
@@ -39,20 +39,12 @@ fn frame(quantities: &[i64]) -> FlowTapeFrame {
         1,
         trades.len(),
         trades.len(),
-        FlowTapeView {
-            first_slot: 0,
-            end_slot: trades.len(),
-            clip_left: 0.into(),
-            clip_right: trades.len().into(),
-            width_px: 400.0,
-            height_px: 300.0,
-            prices: PriceWindow::new(99.into(), 101.into()).unwrap(),
-            reference: FlowReference::VisibleRegions,
-            radius_limit: 12.0,
-            merge_support_radius: 6.0,
-            region: Default::default(),
-            exclude_opening: false,
-        },
+        FlowTapeView::window(
+            0..trades.len(),
+            PriceWindow::new(99.into(), 101.into()).unwrap(),
+            400.0,
+            300.0,
+        ),
     )
 }
 
@@ -530,14 +522,8 @@ fn tick_spheres_stand_on_their_executions() {
     let centers = [[100.0, 150.0], [102.0, 150.0]];
     let at = |dot: &FlowTapeDot| Some(centers[dot.mark.agg_id as usize - 1]);
     let tick = quantick_orderflow::TickBubbleStyle {
-        zoom_regions: false,
-        peak_spheres: None,
-        viewport_scale: None,
-        reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-        reference_quantity: 4500.0,
         max_radius: 12.0,
-        label_min_radius: 8.0,
-        opacity: 0.9,
+        ..quantick_orderflow::TickBubbleStyle::fixed(4500.0)
     };
     let spheres = FlowPresentation::styled(&frame, HISTORY, Some(tick), at);
     let regional = FlowPresentation::new(&frame, HISTORY, at);
@@ -590,30 +576,22 @@ fn peak_spheres_promote_every_mass_and_label_the_top_fifth() {
         3,
         3,
         FlowTapeView {
-            first_slot: 0,
-            end_slot: 3,
-            clip_left: 0.into(),
-            clip_right: 3.into(),
-            width_px: 400.0,
-            height_px: 300.0,
-            prices: PriceWindow::new(99.into(), 101.into()).unwrap(),
-            reference: FlowReference::VisibleRegions,
             radius_limit: 32.0,
-            merge_support_radius: 6.0,
             region: quantick_orderflow::projection::flow_tape::FlowRegionSpan::Peaks(1),
-            exclude_opening: false,
+            ..FlowTapeView::window(
+                0..3,
+                PriceWindow::new(99.into(), 101.into()).unwrap(),
+                400.0,
+                300.0,
+            )
         },
     );
     assert_eq!(frame.large_region_threshold(), None);
     let style = quantick_orderflow::TickBubbleStyle {
-        reference_quantity: 1.0,
         reference_mode: quantick_orderflow::TickReferenceMode::VisibleMax,
-        viewport_scale: None,
         zoom_regions: true,
         peak_spheres: Some(true),
-        max_radius: 32.0,
-        label_min_radius: 8.0,
-        opacity: 0.9,
+        ..quantick_orderflow::TickBubbleStyle::fixed(1.0)
     };
     let centers = [[60.0, 100.0], [200.0, 100.0], [340.0, 100.0]];
     let plan = FlowPresentation::styled(&frame, HISTORY, Some(style), |dot| {

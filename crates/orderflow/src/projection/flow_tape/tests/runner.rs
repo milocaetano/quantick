@@ -20,18 +20,16 @@ fn request(end: usize) -> FlowRequest {
         opening_windows: Vec::new(),
         opening_ordinals: Vec::new(),
         view: FlowTapeView {
-            first_slot: 0,
-            end_slot: 4,
-            clip_left: 0.into(),
-            clip_right: 4.into(),
-            width_px: 400.0,
-            height_px: 200.0,
-            prices: PriceWindow::new(90.into(), 110.into()).unwrap(),
             reference: FlowReference::Typed(900.into()),
             radius_limit: 7.0,
             merge_support_radius: 12.0,
-            region: Default::default(),
             exclude_opening: true,
+            ..FlowTapeView::window(
+                0..4,
+                PriceWindow::new(90.into(), 110.into()).unwrap(),
+                400.0,
+                200.0,
+            )
         },
     }
 }

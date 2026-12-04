@@ -5,13 +5,15 @@ use super::{AggressionPrimitive, DotSizing, PriceWindow, TapeDotGeometry};
 use crate::{BubbleStyle, LiveLaneStyle};
 use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
+use std::ops::Range;
 use std::sync::Arc;
 mod carry;
 pub use carry::FlowTail;
 mod constants;
 use constants::{FLOW_MERGE_HEIGHT_PX, FLOW_MERGE_WIDTH_PX};
 pub use constants::{
-    FLOW_REGION_HOLD_BAND, FLOW_REGION_MIN_WIDTH_PX, FLOW_REGION_WINDOW_MS, FLOW_SCALE_HOLD,
+    FLOW_MERGE_SUPPORT_RADIUS_PX, FLOW_RADIUS_LIMIT_PX, FLOW_REGION_HOLD_BAND,
+    FLOW_REGION_MIN_WIDTH_PX, FLOW_REGION_WINDOW_MS, FLOW_SCALE_HOLD,
     LARGE_REGION_REFERENCE_DIVISOR, MAX_FLOW_EXECUTIONS, PEAK_BALANCED_STRENGTH,
     PEAK_LABEL_SHARE_DIVISOR, PEAK_MIN_RADIUS_PX, PEAK_PROFILE_MAX_ROWS, PEAK_PROMINENCE_PERCENT,
     PEAK_RADIUS_SHARES, PEAK_RANK_STOPS, PEAK_ROW_MAX_DOUBLINGS, PEAK_SIGMA_RADIUS_SHARE,
@@ -106,6 +108,30 @@ pub struct FlowTapeView {
     /// The bounds no merge crosses: market time, or candles chosen by the zoom.
     pub region: FlowRegionSpan,
     pub exclude_opening: bool,
+}
+impl FlowTapeView {
+    /// Candles `slots` painted across exactly those candles in a `width_px`
+    /// by `height_px` pane over `prices`: sized against the visible regions at
+    /// [`FLOW_RADIUS_LIMIT_PX`], merged in market-time regions with
+    /// [`FLOW_MERGE_SUPPORT_RADIUS_PX`] support, the opening kept. Any other
+    /// view sets its fields over this one.
+    #[must_use]
+    pub fn window(slots: Range<usize>, prices: PriceWindow, width_px: f32, height_px: f32) -> Self {
+        Self {
+            first_slot: slots.start,
+            end_slot: slots.end,
+            clip_left: slots.start.into(),
+            clip_right: slots.end.into(),
+            width_px,
+            height_px,
+            prices,
+            reference: FlowReference::VisibleRegions,
+            radius_limit: FLOW_RADIUS_LIMIT_PX,
+            merge_support_radius: FLOW_MERGE_SUPPORT_RADIUS_PX,
+            region: FlowRegionSpan::Time,
+            exclude_opening: false,
+        }
+    }
 }
 
 pub struct FlowExecution<'a> {
