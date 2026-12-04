@@ -403,6 +403,18 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         self.anchors(id).map_or(0, StrategyAnchors::watching)
     }
 
+    /// The stored preset and name of every instance on pane `id` that is
+    /// still watching `drawing`, in arming order: what a copy of the drawing
+    /// is armed with.
+    #[must_use]
+    pub fn watching_on(&self, id: u64, drawing: D) -> Vec<(StoredPreset, String)> {
+        (self.anchors(id).into_iter())
+            .flat_map(|anchors| anchors.on_drawing(drawing))
+            .filter(|instance| instance.watching())
+            .map(|instance| (instance.spec.clone(), instance.preset.clone()))
+            .collect()
+    }
+
     /// Drop a pane that no longer exists, and whatever rode it.
     pub fn forget_pane(&mut self, id: u64) {
         self.panes.remove(&id);

@@ -235,6 +235,38 @@ fn disarm_and_rearm_reach_every_instance_on_the_drawing() {
     );
 }
 
+/// A copy of a drawing re-arms what still watches it: not a bot that
+/// ended, not another drawing's, and nothing on a pane that never held one.
+#[test]
+fn a_copy_takes_only_the_instances_still_watching_its_source() {
+    let mut strategies = TabStrategies::default();
+    let pane = strategies.pane_mut(PANE);
+    pane.anchors.arm(instance(DrawingId(1)));
+    let mut ended = instance(DrawingId(1));
+    ended.preset = "ended".to_owned();
+    let _ = ended.armed.disarm(DisarmReason::User);
+    pane.anchors.arm(ended);
+    let mut other = instance(DrawingId(2));
+    other.preset = "other".to_owned();
+    pane.anchors.arm(other);
+    let mut second = instance(DrawingId(1));
+    second.preset = "second".to_owned();
+    pane.anchors.arm(second);
+
+    let names = |id, drawing| -> Vec<String> {
+        (strategies.watching_on(id, drawing).into_iter())
+            .map(|(_, name)| name)
+            .collect()
+    };
+    assert_eq!(names(PANE, DrawingId(1)), ["test", "second"]);
+    assert_eq!(names(PANE, DrawingId(2)), ["other"]);
+    assert!(names(9, DrawingId(1)).is_empty(), "a pane never armed");
+    assert_eq!(
+        strategies.watching_on(PANE, DrawingId(1))[0].0,
+        StoredPreset::starting_point(Side::Buy)
+    );
+}
+
 #[test]
 fn a_refused_check_arms_nothing_and_a_passed_one_warms_on_the_series() {
     let mut strategies: TabStrategies<DrawingId> = TabStrategies::default();
