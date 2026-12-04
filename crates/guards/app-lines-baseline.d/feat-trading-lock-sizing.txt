@@ -1,6 +1,0 @@
-# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-crates/app -212
-!budget -212
-# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-crates/app -284
-!budget -284
