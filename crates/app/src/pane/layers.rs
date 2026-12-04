@@ -14,7 +14,8 @@ use crate::state::ChartState;
 use crate::style::ChartStyle;
 use crate::toolrail::Tool;
 use quantick_chart::tick_membership::TickMembership;
-use quantick_layers::{ChartLayer, LayerActions, LayerBlock};
+use quantick_layers::OrderflowSwitch;
+use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerWrites};
 use quantick_layers::{LayerEffect, LayerFacts, LayerSource, LayerState, VisibilityWrite};
 use quantick_stores::pane_style::PanePresentation;
 use std::collections::BTreeMap;
@@ -45,11 +46,15 @@ impl PaneLayerRead<'_> {
         }
     }
     pub(crate) fn switched_on(&self, layer: ChartLayer, style: &ChartStyle) -> bool {
-        match layer.0.source {
-            LayerSource::Local => self.layers.requested(layer),
-            LayerSource::Orderflow(switch) => self
-                .orderflow
-                .is_some_and(|owner| layer_switch(owner, switch)),
+        (self.layers).switched_on(layer, |source| self.owner_on(source, style))
+    }
+    fn flow_on(&self, switch: OrderflowSwitch) -> bool {
+        (self.orderflow).is_some_and(|owner| layer_switch(owner, switch))
+    }
+    fn owner_on(&self, source: LayerSource, style: &ChartStyle) -> bool {
+        match source {
+            LayerSource::Local => unreachable!("local switches are read by LayerState"),
+            LayerSource::Orderflow(switch) => self.flow_on(switch),
             LayerSource::Footprint => self.footprint.visible,
             LayerSource::Grid => self.style.grid(style),
             LayerSource::TimeGrid => self.style.time_grid(style),
@@ -75,32 +80,11 @@ impl PaneLayerRead<'_> {
         LayerState::effective(layer, requested, self.facts(Some(capabilities)))
     }
     pub(crate) fn projection_demand(&self) -> bool {
-        self.layers.projection_demand(|layer| match layer.0.source {
-            LayerSource::Local => self.layers.requested(layer),
-            LayerSource::Orderflow(switch) => self
-                .orderflow
-                .is_some_and(|owner| layer_switch(owner, switch)),
-            _ => false,
-        })
+        (self.layers).projection_demand(|switch| self.flow_on(switch))
     }
     pub(crate) fn states(&self, style: &ChartStyle) -> BTreeMap<ChartLayer, bool> {
-        self.layers
-            .registry()
-            .layers()
-            .iter()
-            .copied()
-            .filter(|layer| layer.persisted())
-            .map(|layer| {
-                (
-                    layer,
-                    if layer == ChartLayer::Grid {
-                        style.canvas.grid_enabled
-                    } else {
-                        self.switched_on(layer, style)
-                    },
-                )
-            })
-            .collect()
+        let window_grid = style.canvas.grid_enabled;
+        (self.layers).states(window_grid, |source| self.owner_on(source, style))
     }
     pub(crate) fn mask(&self, style: &ChartStyle) -> u32 {
         self.layers
@@ -119,30 +103,14 @@ pub(crate) struct PaneLayerWrite<'a> {
     pub(super) drawings: &'a mut Drawings,
 }
 
-impl PaneLayerWrite<'_> {
-    fn read(&self) -> PaneLayerRead<'_> {
-        PaneLayerRead {
-            layers: self.layers,
-            orderflow: self.orderflow.as_deref(),
-            state: self.state,
-            footprint: &self.presentation.footprint,
-            style: &self.presentation.candles,
-            drawings: self.drawings,
-        }
+impl LayerWrites for PaneLayerWrite<'_> {
+    fn layers_mut(&mut self) -> &mut LayerState {
+        self.layers
     }
-    /// Common operation for menus, toolbar commands and admitted control calls.
-    pub(crate) fn set_visible(
-        &mut self,
-        layer: ChartLayer,
-        visible: bool,
-        actions: &mut LayerActions,
-    ) {
-        let Ok(Some(effect)) = self.layers.set(layer, visible) else {
-            return;
-        };
-        self.apply_effect(effect, actions);
+    fn facts(&self) -> LayerFacts {
+        self.read().facts(None)
     }
-    fn apply_effect(&mut self, effect: LayerEffect, actions: &mut LayerActions) {
+    fn apply(&mut self, effect: LayerEffect, actions: &mut LayerActions) {
         match effect.source {
             LayerSource::Local => unreachable!("local transitions are applied by LayerState"),
             LayerSource::Orderflow(switch) => {
@@ -165,28 +133,22 @@ impl PaneLayerWrite<'_> {
             },
         }
     }
-    pub(crate) fn apply_states(&mut self, states: &BTreeMap<ChartLayer, bool>) {
-        let facts = self.read().facts(None);
-        let mut discarded = LayerActions::default();
-        if let (Some(tape), Some(&on)) = (
-            self.orderflow.as_deref_mut(),
-            states.get(&ChartLayer::TapeChart),
-        ) {
+    fn restore_tape(&mut self, on: bool) {
+        if let Some(tape) = self.orderflow.as_deref_mut() {
             tape.edit_lane(|lane| lane.restore_enabled(on));
         }
-        for (&layer, &visible) in states {
-            if LayerState::restorable(layer, facts) {
-                self.set_visible(layer, visible, &mut discarded);
-            }
-        }
     }
-    pub(crate) fn inherit_states(&mut self, states: &BTreeMap<ChartLayer, bool>) {
-        let facts = self.read().facts(None);
-        let mut discarded = LayerActions::default();
-        for (&layer, &visible) in states {
-            if let Ok(Some(effect)) = self.layers.initialize(layer, visible, facts) {
-                self.apply_effect(effect, &mut discarded);
-            }
+}
+
+impl PaneLayerWrite<'_> {
+    fn read(&self) -> PaneLayerRead<'_> {
+        PaneLayerRead {
+            layers: self.layers,
+            orderflow: self.orderflow.as_deref(),
+            state: self.state,
+            footprint: &self.presentation.footprint,
+            style: &self.presentation.candles,
+            drawings: self.drawings,
         }
     }
     /// Arming a tool brings back the layer it draws on.

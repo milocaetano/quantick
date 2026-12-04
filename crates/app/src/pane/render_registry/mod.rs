@@ -175,7 +175,7 @@ pub(super) mod probe {
     use super::*;
     use crate::{pane::ChartPane, style::ChartStyle};
     use quantick_engine::BarSpec;
-    use quantick_layers::LayerActions;
+    use quantick_layers::{LayerActions, LayerWrites as _};
     use quantick_layers::{
         LayerDescriptor, LayerScope, LayerSource, LayerState, Persistence, Requirement,
     };

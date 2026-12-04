@@ -41,13 +41,13 @@ pub(crate) struct WorkspaceStore {
     recent_on_disk: Vec<PathBuf>,
     /// The native file dialog, while one is open, and what it is for. One at a
     /// time, and off the UI thread — the OS dialog never blocks a frame.
-    picker: crate::workspace_picker::WorkspacePickerHost,
+    picker: crate::workspace_picker::WorkspacePicker,
     /// Where trades save this run — resolved once at boot (environment > the
     /// user's stored pick > config) and updated by the panel's folder picker;
     /// new tabs journal here too.
     trades_dir: PathBuf,
     /// The in-flight trades-folder dialog, if any. One at a time.
-    trades_dir_picker: Option<quantick_platform::dialog::PendingDialog>,
+    trades_dir_picker: quantick_platform::dialog::DialogSlot,
     /// Every asset's bubble settings, which every tab binds to.
     bubble_assets: quantick_stores::bubble_asset_store::SharedAssetBubbles,
 }
@@ -93,9 +93,9 @@ impl WorkspaceStore {
             layers: SavedLayers::default(),
             session: WorkspaceCommitSession::default(),
             recent_on_disk: Vec::new(),
-            picker: crate::workspace_picker::WorkspacePickerHost::default(),
+            picker: Default::default(),
             trades_dir,
-            trades_dir_picker: None,
+            trades_dir_picker: Default::default(),
             bubble_assets: quantick_stores::bubble_asset_store::AssetBubblesStore::load(
                 paths.bubble_assets.clone(),
             )
@@ -195,7 +195,7 @@ impl WorkspaceStore {
     pub(crate) fn picker_open(&self) -> bool {
         self.picker.is_open()
     }
-    pub(crate) fn picker_mut(&mut self) -> &mut crate::workspace_picker::WorkspacePickerHost {
+    pub(crate) fn picker_mut(&mut self) -> &mut crate::workspace_picker::WorkspacePicker {
         &mut self.picker
     }
 
@@ -209,27 +209,9 @@ impl WorkspaceStore {
         self.trades_dir = dir;
     }
 
-    /// Whether a trades-folder dialog is already open. One at a time.
-    pub(crate) fn trades_dir_picker_open(&self) -> bool {
-        self.trades_dir_picker.is_some()
-    }
-
-    /// Hand the in-flight folder dialog over, so its poll can read it.
-    pub(crate) fn trades_dir_picker(&self) -> Option<&quantick_platform::dialog::PendingDialog> {
-        self.trades_dir_picker.as_ref()
-    }
-
-    /// A folder dialog just opened.
-    pub(crate) fn open_trades_dir_picker(
-        &mut self,
-        dialog: quantick_platform::dialog::PendingDialog,
-    ) {
-        self.trades_dir_picker = Some(dialog);
-    }
-
-    /// The folder dialog answered, or its thread was lost.
-    pub(crate) fn close_trades_dir_picker(&mut self) {
-        self.trades_dir_picker = None;
+    /// The trades-folder dialog's slot. One at a time.
+    pub(crate) fn trades_dir_picker(&mut self) -> &mut quantick_platform::dialog::DialogSlot {
+        &mut self.trades_dir_picker
     }
 }
 

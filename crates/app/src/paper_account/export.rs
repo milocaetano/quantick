@@ -7,7 +7,7 @@
 //! journal home it copies into.
 
 use quantick_paper::account::{export_csv, utc_compact};
-use quantick_platform::dialog::{self, DialogKind, DialogPoll, DialogRequest};
+use quantick_platform::dialog::{DialogAnswer, DialogKind, DialogRequest};
 
 use super::{PaperAccount, elide_path};
 use crate::paper_report::HistoryRow;
@@ -22,32 +22,28 @@ impl PaperAccount {
     /// startup consolidation cannot reach (an old working directory, a
     /// backup). One dialog at a time.
     pub(crate) fn start_import(&mut self) {
-        if self.import_rx.is_some() {
+        if self.import_rx.is_open() {
             self.set_toast("SIM: an import is already running.".to_owned());
             return;
         }
-        self.import_rx = Some(dialog::open(DialogRequest {
-            thread: "quantick-trades-import-picker",
-            title: "Import trades from a folder (copies)",
-            kind: DialogKind::PickFolder,
-            filter: None,
-            start_dir: Some(self.trades_dir().to_path_buf()),
-            file_name: None,
-        }));
+        let start_dir = Some(self.trades_dir().to_path_buf());
+        self.import_rx.open(
+            (),
+            DialogRequest {
+                thread: "quantick-trades-import-picker",
+                title: "Import trades from a folder (copies)",
+                kind: DialogKind::PickFolder,
+                filter: None,
+                start_dir,
+                file_name: None,
+            },
+        );
     }
 
     /// Land the picked folder: copy its history into the journal home and
     /// re-read, so the report answers with the merged truth.
     pub(crate) fn poll_import(&mut self) {
-        let Some(dialog) = &self.import_rx else {
-            return;
-        };
-        let poll = dialog.poll();
-        if poll == DialogPoll::Pending {
-            return;
-        }
-        self.import_rx = None;
-        let DialogPoll::Chosen(source) = poll else {
+        let Some(((), DialogAnswer::Chosen(source))) = self.import_rx.poll() else {
             return;
         };
         let summary = crate::paper_home::consolidate_into(self.trades_dir(), &[source]);
