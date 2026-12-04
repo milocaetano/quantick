@@ -320,6 +320,37 @@ pub struct SavedChrome {
     pub orderflow_folds: AssetFolds,
 }
 
+impl SavedChrome {
+    /// The chrome a section naming only its required keys reads as, every
+    /// other field at what a file that omits it restores: the one full
+    /// literal besides the app's capture, so a new field lands here and in
+    /// that mapper, never in each caller.
+    #[must_use]
+    pub fn new(
+        timezone_minutes: i32,
+        dock_visible: bool,
+        rail_visible: bool,
+        rail_dock: SavedRailDock,
+        perf_readings: bool,
+    ) -> Self {
+        Self {
+            timezone_minutes,
+            dock_visible,
+            dock_tab: None,
+            rail_visible,
+            rail_dock,
+            perf_readings,
+            progressive_history: yes(),
+            history_reach: None,
+            history_reach_span_minutes: None,
+            venue_lead_in: false,
+            record_deals: None,
+            inspector_position: None,
+            orderflow_folds: AssetFolds::default(),
+        }
+    }
+}
+
 pub const LAYOUT_UNRECORDED: u64 = 0;
 const fn yes() -> bool {
     true

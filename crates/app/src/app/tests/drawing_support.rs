@@ -217,19 +217,8 @@ pub(super) fn canvas_point_clear_of_inspector(
 /// one is testing the position and not the dock.
 pub(super) fn chrome_with_popup_at(position: Option<[f32; 2]>) -> ui_state::SavedChrome {
     ui_state::SavedChrome {
-        timezone_minutes: 0,
-        dock_visible: true,
-        dock_tab: None,
-        rail_visible: true,
-        rail_dock: ui_state::SavedRailDock::Left,
-        perf_readings: false,
-        progressive_history: true,
-        history_reach: None,
-        history_reach_span_minutes: None,
-        venue_lead_in: false,
-        record_deals: None,
         inspector_position: position,
-        orderflow_folds: Default::default(),
+        ..ui_state::SavedChrome::new(0, true, true, ui_state::SavedRailDock::Left, false)
     }
 }
 
