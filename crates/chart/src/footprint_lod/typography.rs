@@ -32,6 +32,11 @@ impl FootprintText {
             .min(width / (QUANTITY_GLYPHS * self.glyph_em))
             .clamp(LADDER_MIN_FONT_PX * self.scale, 13.0 * self.scale)
     }
+    /// [`Self::fitted_size`] in the reference units the scene painter scales by
+    /// the role's configured size, so it lands on that fit.
+    pub fn reference_size(self, row_height: f32, width: f32) -> f32 {
+        self.fitted_size(row_height, width) / self.scale
+    }
 }
 
 #[cfg(test)]
