@@ -6,10 +6,10 @@
 //! says so rather than pretending the alert was heard. The alarm clips are
 //! the trader's own library — twenty-seven recordings shipped inside the
 //! binary ([`library`]) — for an alarm whose whole job is to be recognised
-//! across a room. Those the app plays itself, through the default output
-//! device ([`player`]), which is the one thing the system beep could never
-//! offer: a sound long enough, and distinct enough, to say *which* region
-//! spoke.
+//! across a room. Those play through the default output device
+//! ([`quantick_platform::sound`]), which is the one thing the system beep
+//! could never offer: a sound long enough, and distinct enough, to say
+//! *which* region spoke.
 //!
 //! What plays is a [`Cue`]: which [`AlertSound`], and for how long
 //! ([`PlayLength`]). The length is the trader's knife — a rainforest that
@@ -26,11 +26,9 @@
 
 mod library;
 
-mod platform;
-
-mod player;
-
 use std::time::{Duration, Instant};
+
+use quantick_platform::sound::{self, BeepStyle, ClipPlayer};
 
 pub use quantick_strategy::sound::{AlertSound, ClipId, Cue, PlayLength, SoundCategory};
 
@@ -54,19 +52,15 @@ pub const DEVICE_RETRY_AFTER: Duration = Duration::from_secs(30);
 /// about a device that is no longer there.
 #[derive(Default)]
 pub struct Speaker {
-    clips: Option<player::ClipPlayer>,
+    clips: Option<ClipPlayer>,
     /// When the device last refused to open, if it did.
     refused_at: Option<Instant>,
 }
 
 impl Speaker {
     /// The open device, opening or reopening it as needed.
-    fn device(&mut self) -> Result<&mut player::ClipPlayer, &'static str> {
-        if self
-            .clips
-            .as_ref()
-            .is_some_and(player::ClipPlayer::is_faulted)
-        {
+    fn device(&mut self) -> Result<&mut ClipPlayer, &'static str> {
+        if self.clips.as_ref().is_some_and(ClipPlayer::is_faulted) {
             self.clips = None;
         }
         if self.clips.is_none() {
@@ -75,7 +69,7 @@ impl Speaker {
             {
                 return Err("no audio output device could be opened");
             }
-            match player::ClipPlayer::open() {
+            match ClipPlayer::open() {
                 Ok(player) => {
                     self.refused_at = None;
                     self.clips = Some(player);
@@ -96,15 +90,21 @@ impl Speaker {
 impl AlertSink for Speaker {
     fn play(&mut self, cues: &[Cue]) -> Result<(), &'static str> {
         let mut first_failure: Option<&'static str> = None;
-        let mut clips: Vec<(ClipId, PlayLength)> = Vec::with_capacity(cues.len());
+        let mut clips: Vec<sound::Clip> = Vec::with_capacity(cues.len());
         for cue in cues {
-            match cue.sound {
-                AlertSound::Clip(id) => clips.push((id, cue.length)),
-                platform_sound => {
-                    if let Err(reason) = platform::alert(platform_sound) {
-                        first_failure.get_or_insert(reason);
-                    }
+            let style = match cue.sound {
+                AlertSound::Clip(id) => {
+                    clips.push(clip(id, cue.length));
+                    continue;
                 }
+                AlertSound::Information => BeepStyle::Asterisk,
+                AlertSound::Question => BeepStyle::Question,
+                AlertSound::Exclamation => BeepStyle::Exclamation,
+                AlertSound::Critical => BeepStyle::Hand,
+                AlertSound::Beep => BeepStyle::Simple,
+            };
+            if let Err(reason) = sound::beep(style) {
+                first_failure.get_or_insert(reason);
             }
         }
         if clips.is_empty() {
@@ -125,6 +125,18 @@ impl AlertSink for Speaker {
             // device; warming up is silent by design.
             let _ = self.device();
         }
+    }
+}
+
+/// The shipped recording `id` names, cut where `length` says.
+fn clip(id: ClipId, length: PlayLength) -> sound::Clip {
+    sound::Clip {
+        name: id.clip().token,
+        bytes: library::bytes(id),
+        cap: match length {
+            PlayLength::Whole => None,
+            PlayLength::Capped(duration) => Some(duration),
+        },
     }
 }
 
