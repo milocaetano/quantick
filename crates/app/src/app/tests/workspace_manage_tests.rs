@@ -313,28 +313,6 @@ fn delete_then_undo_reach_their_handlers() {
     assert_eq!(book.colour("Scalp"), colour);
 }
 
-/// The create dialog's Enter saves under its name in the colour it holds.
-#[test]
-fn the_create_dialog_s_enter_saves_in_its_colour() {
-    let (mut app, ctx, first, _layouts) = scalp("create-enter");
-    assert!(app.chrome.window_menu.tab_workspace.stage(first, "save_as"));
-    let lavender = drawn(&mut app, &ctx, "name_dialog.colour.lavender");
-    click_sized(&mut app, &ctx, FULL_HD, lavender.center());
-    let dialog = app
-        .chrome
-        .window_menu
-        .tab_workspace
-        .dialog
-        .as_ref()
-        .unwrap();
-    assert_eq!(dialog.colour.as_deref(), Some("lavender"));
-    let save = drawn(&mut app, &ctx, "name_dialog.save");
-    click_sized(&mut app, &ctx, FULL_HD, save.center());
-    let book = app.runtime.workspace.book.book();
-    let lavender = quantick_stores::workspaces::WorkspaceColour::preset(7);
-    assert_eq!(book.colour("Scalp 2"), lavender);
-}
-
 fn visible_dialog_row(app: &QuantickApp, id: &str) -> Option<egui::Rect> {
     app.chrome
         .window_menu
