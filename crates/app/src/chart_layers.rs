@@ -51,8 +51,5 @@ pub(crate) use session::{maintain, restore};
 /// canvas — and rewriting the repo's copy while they did it.
 #[must_use]
 pub(crate) fn default_path() -> PathBuf {
-    if cfg!(test) {
-        return crate::store_home::test_path(LAYERS_FILE);
-    }
-    crate::store_home::resolve(LAYERS_FILE)
+    crate::store_home::path(LAYERS_FILE)
 }

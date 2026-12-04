@@ -9,8 +9,5 @@ pub use quantick_stores::symbols_file::*;
 /// see [`crate::store_home`] for why hand-added symbols used to vanish.
 #[must_use]
 pub fn default_path() -> PathBuf {
-    if cfg!(test) {
-        return crate::store_home::test_path(SYMBOLS_FILE);
-    }
-    crate::store_home::resolve(SYMBOLS_FILE)
+    crate::store_home::path(SYMBOLS_FILE)
 }

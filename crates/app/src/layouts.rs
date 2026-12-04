@@ -14,16 +14,7 @@ pub use quantick_workspace::market_settings::DrawingKey;
 /// The layouts file this cockpit opens with and writes back to.
 #[must_use]
 pub(crate) fn default_path() -> PathBuf {
-    if cfg!(test) {
-        return crate::store_home::test_path(LAYOUTS_FILE);
-    }
-    crate::store_home::resolve(LAYOUTS_FILE)
-}
-
-/// The workspaces file, which lives beside the layouts file.
-#[must_use]
-pub(crate) fn workspaces_path() -> PathBuf {
-    quantick_stores::workspaces::path_beside(&default_path())
+    crate::store_home::path(LAYOUTS_FILE)
 }
 
 /// The market store this cockpit opens with. A run pointed at a scratch layouts
@@ -31,14 +22,5 @@ pub(crate) fn workspaces_path() -> PathBuf {
 /// into the trader's home.
 #[must_use]
 pub(crate) fn market_settings_path() -> PathBuf {
-    if cfg!(test) {
-        return crate::store_home::test_path(MARKET_SETTINGS_FILE);
-    }
-    #[cfg(feature = "scenario-harness")]
-    if crate::hooks::captured::var("QUANTICK_MARKET_SETTINGS").is_none()
-        && let Some(layouts) = crate::hooks::captured::var("QUANTICK_LAYOUTS")
-    {
-        return PathBuf::from(layouts).with_file_name(MARKET_SETTINGS_FILE);
-    }
-    crate::store_home::resolve(MARKET_SETTINGS_FILE)
+    crate::store_home::path(MARKET_SETTINGS_FILE)
 }

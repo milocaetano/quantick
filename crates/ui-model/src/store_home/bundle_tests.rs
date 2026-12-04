@@ -331,7 +331,7 @@ fn validate_fake(text: &str) -> Result<(), String> {
 /// Where the made-up store would live. Never called — every test below
 /// points `capture`/`apply` at a scratch folder — but a registry entry
 /// has to be able to answer it, which is the point.
-fn fake_path() -> PathBuf {
+fn fake_path(_: &str) -> PathBuf {
     crate::scratch::thread_dir("cockpit-stores").join("fake-store.toml")
 }
 

@@ -13,7 +13,7 @@ use quantick_workspace::workspace_commit::WorkspaceCommitSession;
 
 pub(crate) use quantick_workspace::layout_store::LayoutStore;
 
-pub(crate) use quantick_stores::paths::StorePaths;
+pub(crate) use quantick_stores::paths::ResolvedStorePaths;
 
 use quantick_layers::SavedLayers;
 
@@ -32,7 +32,7 @@ use quantick_layers::SavedLayers;
 /// are answers on their way back from outside the process, and the trades
 /// folder, which is a machine fact this window hands to every tab it opens.
 pub(crate) struct WorkspaceStore {
-    paths: StorePaths,
+    paths: ResolvedStorePaths,
     pub(crate) layouts: LayoutStore,
     /// The workspace book, beside the layouts file.
     pub(crate) book: quantick_stores::workspaces::WorkspaceBookStore,
@@ -80,7 +80,11 @@ impl WorkspaceStore {
     /// Every argument arrives resolved. Nothing in this module reads an
     /// environment variable or calls [`crate::store_home::resolve`], so a
     /// store pointed at a scratch file by `QUANTICK_*` still writes there.
-    pub(crate) fn new(paths: StorePaths, mut layouts: LayoutStore, trades_dir: PathBuf) -> Self {
+    pub(crate) fn new(
+        paths: ResolvedStorePaths,
+        mut layouts: LayoutStore,
+        trades_dir: PathBuf,
+    ) -> Self {
         let book = open_book(layouts.path());
         book.bind_drawings(&mut layouts, std::time::Instant::now());
         Self {

@@ -27,9 +27,9 @@ pub const BUNDLE_DIR: &str = "workspaces";
 /// Where a store's file is; tests point it at scratch folders.
 pub type StorePath<'a> = &'a dyn Fn(&CockpitStore) -> PathBuf;
 
-/// Every store where it lives this run, through its own `default_path`.
+/// Every store where it lives this run, through the window's resolver.
 pub fn live_paths(store: &CockpitStore) -> PathBuf {
-    (store.path)()
+    (store.path)(store.file)
 }
 
 /// Read every cockpit store into one bundle. A missing file is skipped; a

@@ -84,7 +84,7 @@ const CASES: &[StoreCase] = &[
     },
 ];
 
-fn foreign_path() -> PathBuf {
+fn foreign_path(_: &str) -> PathBuf {
     panic!("the fixture must resolve only its owned scratch paths")
 }
 
