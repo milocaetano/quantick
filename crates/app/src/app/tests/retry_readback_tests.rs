@@ -1276,7 +1276,7 @@ fn desk_dialog_up(app: &mut QuantickApp, _: &egui::Context) -> Value {
     app.runtime
         .workspace
         .picker_mut()
-        .set_pending_for_test(crate::workspace_picker::WorkspacePick::Export, dialog);
+        .hold(crate::workspace_picker::WorkspacePick::Export, dialog);
     json!({})
 }
 

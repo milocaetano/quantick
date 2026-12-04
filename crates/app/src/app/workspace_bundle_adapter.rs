@@ -65,11 +65,11 @@ impl WorkspaceBundleAdapter<'_> {
     /// Route the file dialog's answer: a chosen path runs the intent the
     /// dialog was opened for, a lost dialog is reported once.
     pub(crate) fn poll_picker(&mut self) {
-        use crate::workspace_picker::PickerOutcome;
+        use quantick_platform::dialog::DialogAnswer;
         match self.arrangement.workspace.picker_mut().poll() {
-            PickerOutcome::Idle | PickerOutcome::Cancelled => {}
-            PickerOutcome::Lost => report_picker_lost(self.arrangement.toast),
-            PickerOutcome::Chosen { intent, path } => self.dispatch(intent, &path),
+            None | Some((_, DialogAnswer::Cancelled)) => {}
+            Some((_, DialogAnswer::Lost)) => report_picker_lost(self.arrangement.toast),
+            Some((intent, DialogAnswer::Chosen(path))) => self.dispatch(intent, &path),
         }
     }
     pub(super) fn dispatch(

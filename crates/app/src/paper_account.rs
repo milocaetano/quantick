@@ -69,7 +69,7 @@ pub struct PaperAccount {
     /// The in-flight history-folder import, if any; resolved by
     /// [`Self::settle`]'s poll. Imports copy — the picked folder keeps its
     /// files.
-    import_rx: Option<quantick_platform::dialog::PendingDialog>,
+    import_rx: quantick_platform::dialog::DialogSlot,
 }
 
 impl Deref for PaperAccount {
@@ -113,7 +113,7 @@ impl PaperAccount {
             journal_written: false,
             report: crate::paper_report::ReportState::default(),
             export_rx: None,
-            import_rx: None,
+            import_rx: Default::default(),
         }
     }
 }

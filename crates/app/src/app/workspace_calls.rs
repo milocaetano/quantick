@@ -211,7 +211,7 @@ impl DeskOwner for WorkspaceCalls<'_> {
             DeskAct::PickImport => {
                 let picker = self.runtime.workspace.picker_mut();
                 let free = !picker.is_open();
-                picker.open_import();
+                crate::workspace_picker::open_import(picker);
                 free
             }
             DeskAct::ReadReopen => self.runtime.workspace.session().save_on_exit(),

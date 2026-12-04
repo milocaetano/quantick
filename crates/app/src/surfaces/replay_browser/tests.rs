@@ -473,8 +473,8 @@ mod lifecycle {
         );
         let request = wait_open(browser, &ctx);
         assert_eq!(request.session.symbol, "WINJ26");
-        let (sender, dialog) = PendingDialog::channel();
-        browser.view.io.picker = Some(dialog);
+        let (sender, dialog) = quantick_platform::dialog::PendingDialog::channel();
+        browser.view.io.picker.hold((), dialog);
         browser.dispatch(Intent::PickerStarted);
         sender.send(Some(root.to_path_buf())).unwrap();
         drop(sender);
