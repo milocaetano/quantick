@@ -606,11 +606,18 @@ fn only_the_pencil_keeps_a_strokes_context_bar_while_armed() {
     }
 }
 
-/// A stroke's bar offers the pencil back only while it is not in hand.
+/// A stroke's bar always offers its pencil, lit while that pencil is armed,
+/// so the trader can put it down right there.
 #[test]
-fn a_bar_offers_its_tool_again_only_when_not_armed() {
-    let (brush, rectangle) = (tool("brush"), tool("rectangle"));
-    assert!(Tool::Pointer.offers_draw_again(brush));
-    assert!(!Tool::Drawing(brush).offers_draw_again(brush));
-    assert!(!Tool::Pointer.offers_draw_again(rectangle));
+fn a_strokes_bar_offers_its_pencil_lit_while_armed() {
+    let (brush, rectangle, text) = (tool("brush"), tool("rectangle"), tool("text"));
+    for (armed, selected, offered, why) in [
+        (Tool::Pointer, brush, Some(false), "a stroke offers it"),
+        (Tool::Drawing(brush), brush, Some(true), "lit in hand"),
+        (Tool::Drawing(rectangle), brush, Some(false), "another tool"),
+        (Tool::Drawing(text), text, Some(false), "a note's never lit"),
+        (Tool::Pointer, rectangle, None, "a shape offers none"),
+    ] {
+        assert_eq!(armed.draw_again(selected), offered, "{why}");
+    }
 }

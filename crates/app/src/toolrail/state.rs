@@ -14,6 +14,7 @@ pub(crate) trait ToolRailExt {
     fn drag_active(&self) -> bool;
     fn toggle_visible(&mut self);
     fn arm(&mut self, tool: Tool);
+    fn pick(&mut self, tool: Tool);
     fn favorites(&self) -> &[DrawingTool];
     #[cfg(test)]
     fn is_favorite(&self, tool: DrawingTool) -> bool;
@@ -80,6 +81,9 @@ impl ToolRailExt for ToolRail {
     }
     fn arm(&mut self, tool: Tool) {
         self.update(Intent::Arm(tool));
+    }
+    fn pick(&mut self, tool: Tool) {
+        self.update(Intent::Pick(tool));
     }
     fn favorites(&self) -> &[DrawingTool] {
         &self.model_state.favorites

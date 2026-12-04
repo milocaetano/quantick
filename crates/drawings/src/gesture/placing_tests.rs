@@ -129,6 +129,38 @@ fn an_armed_tool_asks_for_a_crosshair_and_a_refusing_band_says_why() {
     });
 }
 
+/// The armed pencil shows itself, in the colour its next stroke opens with;
+/// a refusing band still says no.
+#[test]
+fn an_armed_pencil_asks_for_a_pencil_cursor_in_its_stroke_colour() {
+    with_projection(|projection, bands| {
+        let (mut gestures, mut store) = (PaneGestures::default(), Marks::default());
+        let brush = DrawingTool::by_id("brush").expect("the brush is registered");
+        let opening = store.preset_context(&NullPresetHost).new_drawing(brush);
+        let at = pos2(100.0, 100.0);
+        let drawable = update(
+            &mut gestures,
+            &mut store,
+            projection,
+            frame(bands, at, false, false),
+            "brush",
+        );
+        assert_eq!(
+            drawable.cursor,
+            Some(GestureCursor::Pencil(opening.style.color))
+        );
+        let at = pos2(100.0, 230.0);
+        let refusing = update(
+            &mut gestures,
+            &mut store,
+            projection,
+            frame(bands, at, false, false),
+            "brush",
+        );
+        assert_eq!(refusing.cursor, Some(GestureCursor::NotAllowed));
+    });
+}
+
 #[test]
 fn a_release_completes_a_dragged_object_only_from_twelve_pixels() {
     with_projection(|projection, bands| {
