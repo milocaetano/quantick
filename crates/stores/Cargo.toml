@@ -9,6 +9,9 @@ publish.workspace = true
 [features]
 # Exports `scratch`, the self-removing test paths, to `app`.
 test-support = []
+# Redirects a store's resolved path at a scratch file. Only test builds turn
+# it on: `app` names it in `[dev-dependencies]` alone, so it never ships.
+test-paths = []
 
 [dependencies]
 quantick-alerts = { path = "../alerts" }
