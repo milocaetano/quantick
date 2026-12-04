@@ -336,3 +336,65 @@ fn the_next_attach_replaces_the_roll_note() {
         })
     );
 }
+
+fn ended() -> FeedNotice {
+    FeedNotice::attention(FEED_ENDED_HEADLINE, FEED_ENDED_NEXT_STEP)
+}
+
+#[test]
+fn a_closed_event_channel_reports_the_feed_ended_once_per_session() {
+    let (mut link, notices) = link();
+    let (events, rx) = mpsc::channel(1);
+    link.events = rx;
+    events
+        .try_send(FeedEvent::Reset)
+        .expect("room on the channel");
+    drop(events);
+    assert!(
+        matches!(link.next_event("WINZ26"), Some(FeedEvent::Reset)),
+        "what was queued before the end still arrives"
+    );
+    assert_eq!(link.notice, FeedNotice::Clear, "not ended while one waits");
+    assert!(link.next_event("WINZ26").is_none());
+    assert_eq!(link.notice, ended());
+    say(&mut link, &notices, FeedNotice::Connected);
+    assert_eq!(link.notice, ended(), "a notice queued before the end");
+    assert_eq!(link.feed_connection, FeedConnectionState::Connecting);
+    link.notice = FeedNotice::Clear;
+    assert!(link.next_event("WINZ26").is_none());
+    assert_eq!(
+        link.notice,
+        FeedNotice::Clear,
+        "reported once, not per frame"
+    );
+    link.attach(handle().0, 1);
+    assert!(link.next_event("WINZ26").is_none());
+    assert_eq!(
+        link.notice,
+        ended(),
+        "a new session that ends reports again"
+    );
+}
+
+#[test]
+fn a_quiet_open_event_channel_reports_nothing() {
+    let (mut link, _notices) = link();
+    let (_events, rx) = mpsc::channel::<FeedEvent>(1);
+    link.events = rx;
+    for _ in 0..3 {
+        assert!(link.next_event("WINZ26").is_none());
+    }
+    assert_eq!(link.notice, FeedNotice::Clear);
+}
+
+#[test]
+fn a_provider_attention_outranks_the_feed_ended_notice() {
+    let (mut before, notices) = link();
+    say(&mut before, &notices, unlisted("WINZ26"));
+    assert!(before.next_event("WINZ26").is_none());
+    assert_eq!(before.notice, unlisted("WINZ26"), "raised before the end");
+    let (mut after, notices) = link();
+    assert!(after.next_event("WINZ26").is_none());
+    say(&mut after, &notices, unlisted("WINZ26"));
+    assert_eq!(after.notice, unlisted("WINZ26"), "queued before the end");
+}

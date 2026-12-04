@@ -583,6 +583,24 @@ fn closed_depth_channel_is_reported_once_per_feed_handle() {
     );
 }
 
+#[test]
+fn a_closed_trade_channel_reaches_the_tab_notice_through_the_drain() {
+    let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
+    let tab_id = app.runtime.tabs.active_id();
+    app.active_tab_mut().drain_feed(tab_id);
+    assert_eq!(
+        app.active_tab().link.notice,
+        quantick_feed::FeedNotice::Clear
+    );
+    drop(evt_tx);
+    app.active_tab_mut().drain_feed(tab_id);
+    assert!(matches!(
+        &app.active_tab().link.notice,
+        quantick_feed::FeedNotice::Attention { headline, .. }
+            if headline == quantick_feed::link::FEED_ENDED_HEADLINE
+    ));
+}
+
 /// (b) One tape, two panes: the same trades reach both `ChartState`s, and
 /// each cuts them by its own spec — which is the whole point of the split.
 #[test]
