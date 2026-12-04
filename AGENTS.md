@@ -19,7 +19,7 @@ Load only relevant `.agents/skills/` adapters.
 | `backtest` | Recorded sessions to performance. |
 | `mcp` | The MCP adapter; stdout carries MCP frames only. |
 | `guards` | Ratchets and scans. |
-| `control-handlers` | Port handlers; `wire`: wire schemas. |
+| `control-handlers` | Port handlers; `wire`: wire schemas, UI rows. |
 | `stores` | Cockpit documents; the alert observer cache. |
 | `ui-model` | UI contracts and catalog. |
 | `session` | Candles, paging, draft choices. |
@@ -48,5 +48,5 @@ Load only relevant `.agents/skills/` adapters.
 | `chart-interaction` | Pane state, menus, quick ranges, anchors. |
 | `layers` | Layer visibility and persistence. |
 | `backpressure` | Owner-to-worker admission (never drop); told the time. |
-| `operability` | UI behaviours, capabilities and exclusions. |
+| `operability` | Behaviour matrix and drift. |
 | `platform` | OS window calls for `app`. |

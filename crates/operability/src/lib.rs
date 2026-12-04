@@ -349,7 +349,7 @@ impl Drift {
             Self::Unclaimed { source, key } => format!(
                 "`{}` registers `{key}`, and no row in `UI_BEHAVIOURS` claims it. Add a row \
                  mapping it to a capability, or to a recorded exclusion, in its \
-                 family file under crates/operability/src/registry/",
+                 family file under crates/control-handlers/src/wire/ui_behaviours/",
                 source.as_str()
             ),
             Self::Orphan {

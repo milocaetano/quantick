@@ -221,8 +221,8 @@ pub const LAYOUT_TABS: &[UiBehaviour] = &[
         ],
         mapping: excluded!(
             UiOnlyByDecision,
-            "`crate::control::layout` states it: `layout.tab.delete` is deliberately not \
-             registered, because deleting a layout destroys its indicator set and every \
+            "`crates/control-handlers/src/layout.rs` states it: `layout.tab.delete` is \
+             deliberately not registered, because deleting a layout destroys its indicator set and every \
              drawing under it and no effect policy in the control contract allows a \
              destructive capability yet. The trader deletes from the strip or the window menu"
         ),
