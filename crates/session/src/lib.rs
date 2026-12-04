@@ -24,9 +24,9 @@
 //! [`Act::FeedAck`].
 
 mod button;
-mod history_chrome;
 pub mod close_queue;
 pub mod colour_popover;
+mod history_chrome;
 pub mod live_sync;
 pub mod live_trade;
 pub mod manage_workspaces;
