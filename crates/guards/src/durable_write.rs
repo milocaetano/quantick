@@ -423,11 +423,13 @@ fn h(a: &Path, b: &Path) { std::fs::copy(a, b).ok(); }
     }
 
     #[test]
-    fn the_hook_reads_scanned_production_source_and_skips_stale_entries() {
+    fn the_hook_reads_scanned_production_source_and_skips_allowlist_problems() {
         let root = workspace(
             "crates/app/src/export.rs",
             "fn e(p: &Path) { std::fs::write(p, \"\").ok(); }\n",
-            "crates/app/src/gone.rs fs::write a removed export\n",
+            "crates/app/src/gone.rs fs::write a removed export\n\
+             crates/app/src/gone.rs fs::write signed twice\n\
+             crates/app/src/other.rs fs::copy\n",
         );
         let found = check_file(root.path(), "crates/app/src/export.rs");
         assert_eq!(found.len(), 1, "{:#?}", lines(&found));
