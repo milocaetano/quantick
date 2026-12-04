@@ -14,9 +14,12 @@
 //! recording's walk learn the action. Refusals and a failed result line are
 //! returned, never logged: the window owns the log.
 //!
+//! [`UiActor::mint`] is the window's own actor, and [`read_envelope`] the
+//! envelope an in-process read goes through the observer contract with.
+//!
 //! Owner: the window supplies its process identity as the `local_actor`
-//! closure and the active tab's replay as a value; this file reads no clock
-//! and opens nothing but the trace sidecar.
+//! closure, the clock as a value and the active tab's replay as a value; this
+//! file reads no clock and opens nothing but the trace sidecar.
 //!
 //! Rate class: per request. An action is a human gesture; opening the trace
 //! sidecar is rare and off the frame path.
@@ -26,8 +29,9 @@ use std::sync::Arc;
 
 use quantick_control::{
     error::{ControlError, codes},
-    id::ErrorCode,
-    wire::{ActorContext, ActorKind, WireU64},
+    handshake::CURRENT_PROTOCOL_VERSION,
+    id::{CapabilityId, ConnectionId, ErrorCode, InstanceId, PrincipalId, RequestId},
+    wire::{ActorContext, ActorKind, RequestEnvelope, WireU64},
 };
 use quantick_control_host::{
     actions::{ActionRegistry, RegisteredAction},
@@ -40,6 +44,10 @@ use quantick_control_host::{
 use serde_json::Value;
 
 use crate::wire::trace_replay::TraceWalks;
+
+/// What the journal records as the author of a human action taken in the
+/// window. Self-declared like every client name, and honest.
+pub const UI_ACTOR_CLIENT_NAME: &str = "quantick-ui";
 
 /// The reason a replayed call's actor carries.
 pub const REPLAYED_REASON: &str = "replayed from the control trace";
@@ -297,6 +305,74 @@ pub fn finish<H: ?Sized, A>(
         walk.record_this_pass(entry);
     }
     (outcome, recorded)
+}
+
+/// The identity a human action in the window is attributed with: one
+/// principal and one "connection" per process, generated with the instance
+/// identity; it is how the journal tells the human from a remote client.
+#[derive(Clone, Debug)]
+pub struct UiActor {
+    pub principal_id: PrincipalId,
+    pub connection_id: ConnectionId,
+}
+
+impl UiActor {
+    /// The window's own actor for one action, named [`UI_ACTOR_CLIENT_NAME`]
+    /// and carrying request id `ui-<next>`; `next` advances by one.
+    /// `now_unix_ms` is the caller's clock.
+    #[must_use]
+    pub fn mint(
+        &self,
+        next: &mut u64,
+        actor_kind: ActorKind,
+        reason: Option<String>,
+        now_unix_ms: i64,
+    ) -> ActorContext {
+        let request_id =
+            RequestId::new(format!("ui-{next}")).expect("generated request ID is valid");
+        *next = next.saturating_add(1);
+        ActorContext {
+            actor_kind,
+            principal_id: self.principal_id.clone(),
+            client_name: UI_ACTOR_CLIENT_NAME.to_owned(),
+            connection_id: self.connection_id.clone(),
+            request_id,
+            reason,
+            requested_at_unix_ms: now_unix_ms,
+        }
+    }
+}
+
+/// The envelope an in-process read is prepared from: request id
+/// `ui-read-<next>`, capability version 1, no revisions, no idempotency key,
+/// no dry run. `next` advances only once the envelope is built.
+///
+/// # Errors
+///
+/// `control.invalid_request` for a malformed capability id.
+pub fn read_envelope(
+    instance_id: &InstanceId,
+    next: &mut u64,
+    capability_id: &str,
+    payload: Value,
+) -> Result<RequestEnvelope, ControlError> {
+    let envelope = RequestEnvelope {
+        protocol_version: CURRENT_PROTOCOL_VERSION,
+        request_id: RequestId::new(format!("ui-read-{next}"))
+            .expect("generated request ID is valid"),
+        instance_id: instance_id.clone(),
+        capability_id: CapabilityId::new(capability_id).map_err(|error| {
+            ControlError::invalid_request(format!("invalid capability ID: {error}"))
+        })?,
+        capability_version: 1,
+        expected_revisions: Vec::new(),
+        idempotency_key: None,
+        dry_run: false,
+        reason: None,
+        payload,
+    };
+    *next = next.saturating_add(1);
+    Ok(envelope)
 }
 
 #[cfg(test)]

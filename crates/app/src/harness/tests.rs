@@ -90,7 +90,7 @@ fn a_context_menu_pane_is_named_by_either_of_its_two_words() {
 fn the_layout_picker_hook_reads_zero_as_off() {
     let capture = |value| {
         let pairs = [("QUANTICK_LAYOUT_PICKER", value)];
-        Harness::capture(&crate::hooks::ScenarioInputs::from_pairs(&pairs)).take_layout_picker()
+        Harness::capture(&crate::hooks::scenario_pairs(&pairs)).take_layout_picker()
     };
     assert_eq!(capture("0"), None);
     assert_eq!(capture(""), None);

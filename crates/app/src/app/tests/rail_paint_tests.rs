@@ -223,7 +223,7 @@ fn the_column_painters_flat_context_rail_paints_and_lights_on_its_hit_area() {
     };
     for source in [DARK, LIGHT] {
         let launch = AppLaunch {
-            scenario: crate::hooks::ScenarioInputs::from_pairs(&[
+            scenario: crate::hooks::scenario_pairs(&[
                 ("QUANTICK_LAYOUT", "time+time+flow"),
                 ("QUANTICK_CONTEXT_UPPER_COLLAPSED", "1"),
             ]),

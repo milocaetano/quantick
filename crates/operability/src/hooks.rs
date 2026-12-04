@@ -62,3 +62,76 @@ macro_rules! declare_hooks {
 }
 
 pub use declare_hooks;
+
+/// Every hook in `owners`, with the file that owns it, in name order.
+#[must_use]
+pub fn catalog<'a>(owners: &[(&'a str, &'a [HookSpec])]) -> Vec<(&'a str, &'a HookSpec)> {
+    let mut out: Vec<(&str, &HookSpec)> = owners
+        .iter()
+        .flat_map(|(path, specs)| specs.iter().map(move |spec| (*path, spec)))
+        .collect();
+    out.sort_by_key(|(_, spec)| spec.name);
+    out
+}
+
+/// Every hook name `owners` declares.
+#[must_use]
+pub fn names(owners: &[(&str, &[HookSpec])]) -> std::collections::BTreeSet<&'static str> {
+    owners
+        .iter()
+        .flat_map(|(_, specs)| specs.iter().map(|spec| spec.name))
+        .collect()
+}
+
+/// Hook values a composition root captured once, by the names its owners
+/// declare; owners ask it by name rather than reading the process environment.
+///
+/// Holds every declared name, set or not, so asking for a name no owner
+/// declares is a bug caught in a debug build rather than a hook that silently
+/// never fires.
+#[derive(Debug, Default, Clone)]
+pub struct CapturedInputs(std::collections::BTreeMap<&'static str, Option<String>>);
+
+impl CapturedInputs {
+    /// Read each name `owners` declare, once, through `lookup`; a value that
+    /// is not Unicode counts as unset.
+    pub fn capture(
+        owners: &[&[HookSpec]],
+        mut lookup: impl FnMut(&str) -> Option<std::ffi::OsString>,
+    ) -> Self {
+        Self(
+            owners
+                .iter()
+                .flat_map(|specs| specs.iter())
+                .map(|spec| {
+                    let value = lookup(spec.name).and_then(|value| value.into_string().ok());
+                    (spec.name, value)
+                })
+                .collect(),
+        )
+    }
+
+    /// Inputs stated outright as `(name, value)` pairs, for `owners`' names.
+    #[must_use]
+    pub fn from_pairs(owners: &[&[HookSpec]], pairs: &[(&str, &str)]) -> Self {
+        Self::capture(owners, |name| {
+            pairs
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).into())
+        })
+    }
+
+    /// The captured value of `name`, when the launch set one.
+    #[must_use]
+    pub fn var(&self, name: &str) -> Option<String> {
+        debug_assert!(
+            self.0.is_empty() || self.0.contains_key(name),
+            "{name} is not a captured input; declare it with its owner"
+        );
+        self.0.get(name).cloned().flatten()
+    }
+}
+
+#[cfg(test)]
+mod tests;
