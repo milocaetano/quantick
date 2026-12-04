@@ -249,15 +249,7 @@ impl QuantickApp {
             ToolbarAction::AddScriptIndicator(index) => {
                 self.indicator_wiring().add_library_script_at(index);
             }
-            ToolbarAction::OpenIndicatorSettings(slot) => {
-                let mut wiring = self.indicator_wiring();
-                let target = wiring.runtime.target_slot(SlotId(slot));
-                wiring.apply_indicator_legend_action(
-                    target.tab,
-                    target.side,
-                    crate::indicator_legend::LegendAction::OpenSettings(target.slot),
-                );
-            }
+            ToolbarAction::OpenIndicatorSettings(s) => _ = self.indicator_wiring().open_settings(s),
             // The toolbar acts on the market it is showing: the active tab's
             // simulator, whose tape the buttons' price came from.
             ToolbarAction::PaperBuy => self.trade(TradeCommand::Market { side: Side::Buy }),

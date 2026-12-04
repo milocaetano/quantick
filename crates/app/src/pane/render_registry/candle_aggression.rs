@@ -17,7 +17,7 @@ pub(super) const PACKAGE: Package = Package {
 };
 
 fn paint(pass: &mut FootprintPass<'_>) {
-    let palette = &pass.frame.palette;
+    let palette = pass.palette;
     if !pass.candle_aggression {
         return;
     }
@@ -47,7 +47,7 @@ fn paint(pass: &mut FootprintPass<'_>) {
         let x = ((frame.x_center)(dot.slot) + (frame.x_center)(dot.last_slot)) / 2.0;
         let center = [x, frame.scale.y(price)];
         if dot.buy_quantity.is_zero() || dot.sell_quantity.is_zero() {
-            frame.painter.circle_filled(
+            pass.painter.circle_filled(
                 egui::pos2(center[0], center[1]),
                 dot.radius_px,
                 if dot.buy_quantity.is_zero() {
@@ -83,8 +83,7 @@ fn paint(pass: &mut FootprintPass<'_>) {
         }
     }
     if !mesh.vertices.is_empty() {
-        frame
-            .painter
+        pass.painter
             .add(egui::Shape::mesh(egui_mesh(&mesh, egui::Pos2::ZERO)));
     }
 }
