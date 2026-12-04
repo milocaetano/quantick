@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 # The pane's series (`series`): the bar state and the venue prefix in front
 # of it, and the history state and view effects a prefix install decides.
+quantick-appearance = { path = "../appearance" }
 quantick-chart = { path = "../chart" }
 quantick-chart-interaction = { path = "../chart-interaction" }
 # The pane's core (`pane_core`): the history recut's thread port, the marks

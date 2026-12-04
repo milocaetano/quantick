@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 /// Each quick-range action in one row with the single-drawing capability it
 /// reaches, that capability's version and its anchor count, so no action can
 /// drift from its row. `Horizontal` places a set of lines and has its own
-/// tests in `quick_range_shape_tests`.
+/// tests in `quantick-control-handlers`' `annotate_tests`.
 const ACTIONS: [(Action, &str, u32, usize); 6] = [
     (Action::Profile, crate::control::PROFILE_CAPABILITY_ID, 2, 2),
     (

@@ -47,7 +47,7 @@ pub(crate) struct RenderContext<'a> {
     pub(crate) projection: &'a HeatmapProjection,
     pub(crate) layout: ProjectedLayout<'a>,
     pub(crate) style: &'a OrderflowRenderStyle,
-    pub(super) tape_time: Option<(quantick_orderflow::LiveEdge, i64)>,
+    pub(crate) tape_time: Option<(quantick_orderflow::LiveEdge, i64)>,
     pub(super) tape_prices: Option<PriceWindow>,
     pub(super) tape_memory:
         Option<&'a std::cell::RefCell<quantick_orderflow::projection::TapeDotMemory>>,
@@ -145,6 +145,16 @@ impl<'a> RenderContext<'a> {
     ) -> Self {
         self.tape_rebuilds = rebuilds;
         self
+    }
+
+    /// What the depth layers' scenes read of this frame.
+    pub(crate) fn heat_frame(&self) -> quantick_chart::flow_scene::heatmap::FlowFrame<'a> {
+        quantick_chart::flow_scene::heatmap::FlowFrame {
+            projection: self.projection,
+            layout: self.layout,
+            style: self.style,
+            current_book_live: self.current_book_live,
+        }
     }
 
     /// The aggressions this canvas draws as bubbles, in projection order:
