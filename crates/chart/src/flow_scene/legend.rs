@@ -4,8 +4,8 @@
 //! Chrome, not data: everything it names keeps drawing while it is hidden,
 //! and it stands down rather than print over a stack of indicator chips.
 
-use quantick_appearance::color::{RgbaExt, TRANSPARENT, rgba_unmultiplied};
-use quantick_appearance::scene::{Align, Ink, Mesh, ScenePrim, Stroke, TextMeasure, TextRun};
+use quantick_appearance::color::{RgbaExt, TRANSPARENT};
+use quantick_appearance::scene::{Align, Mesh, ScenePrim, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, PremultipliedRgba};
 use quantick_orderflow::config::BubbleColors;
 use quantick_orderflow::config::legend::{LegendGlyph, legend_entries};
@@ -16,12 +16,14 @@ use quantick_orderflow::config::painting::{
     LEGEND_MIN_CHART_WIDTH_PX, LEGEND_MIN_CONTENT_WIDTH_PX, LEGEND_MIN_PANEL_WIDTH_PX,
     LEGEND_OUTER_MARGIN_PX, LEGEND_ROW_HEIGHT_PX, MAX_LEGEND_TOP_INSET_FRAC,
 };
-use quantick_orderflow::config::theme::{OrderflowRenderStyle, finite_unit};
+use quantick_orderflow::config::theme::OrderflowRenderStyle;
 
 use crate::flow_execution::{
     FLOW_CHROME_MAX_WIDTH_PX, FlowRegionVisual, flow_chrome_layout, place_flow_chrome,
 };
 use crate::flow_geometry::FlowRect;
+
+use super::{dashed_vertical, rgba, stroke};
 
 type Palette = quantick_orderflow::config::theme::Palette<PremultipliedRgba>;
 
@@ -242,26 +244,10 @@ fn glyph_prims(
             let [left, top, right, bottom] = rect;
             prims.push(ScenePrim::Rect(rect, 0.0, palette.gap_fill.into()));
             for x in [left, right] {
-                dashed_vertical(prims, x, [top, bottom], palette.gap_boundary);
+                let boundary = stroke(0.9, palette.gap_boundary);
+                dashed_vertical(prims, x, [top, bottom], [2.0, 1.5], boundary);
             }
         }
-    }
-}
-
-/// A gap's boundary: 2 px dashes 1.5 px apart down `x`.
-fn dashed_vertical(
-    prims: &mut Vec<ScenePrim>,
-    x: f32,
-    [top, bottom]: [f32; 2],
-    ink: PremultipliedRgba,
-) {
-    const DASH_PX: f32 = 2.0;
-    const GAP_PX: f32 = 1.5;
-    let mut y = top;
-    while y < bottom {
-        let dash = [[x, y], [x, (y + DASH_PX).min(bottom)]];
-        prims.push(ScenePrim::Segment(dash, stroke(0.9, ink)));
-        y += DASH_PX + GAP_PX;
     }
 }
 
@@ -278,16 +264,4 @@ fn around(center: [f32; 2], size: [f32; 2]) -> [f32; 4] {
 
 fn lerp(start: f32, end: f32, t: f32) -> f32 {
     (1.0 - t) * start + t * end
-}
-
-fn rgba(rgb: [u8; 3], alpha: f32) -> PremultipliedRgba {
-    let alpha = (finite_unit(alpha) * 255.0).round() as u8;
-    rgba_unmultiplied(rgb[0], rgb[1], rgb[2], alpha)
-}
-
-fn stroke(width: f32, ink: PremultipliedRgba) -> Stroke {
-    Stroke {
-        width,
-        ink: Ink::Rgba(ink),
-    }
 }

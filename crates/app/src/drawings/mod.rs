@@ -30,8 +30,6 @@ pub(crate) use quantick_drawings::FrvpPayload;
 #[cfg(test)]
 pub(crate) use quantick_drawings::RectanglePayload;
 #[cfg(test)]
-pub(crate) use quantick_drawings::UNDO_HISTORY_LIMIT;
-#[cfg(test)]
 pub(crate) use quantick_drawings::ValueUnit;
 pub use quantick_drawings::{
     ChartPoint, Constrain, DEFAULT_DRAWING_COLOR, DRAWING_TOOLS, DeleteOutcome, DrawContext,
