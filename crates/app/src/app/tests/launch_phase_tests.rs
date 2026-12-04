@@ -186,7 +186,7 @@ fn a_stray_store_hook_in_a_default_build_turns_saving_off_and_says_so() {
         &dir.join("layouts.toml"),
         &crate::layouts::LayoutBook::default(),
     );
-    crate::chart_layers::save(&dir.join("chart-layers.toml"), &Default::default());
+    quantick_stores::chart_layers::save(&dir.join("chart-layers.toml"), &Default::default());
     assert_eq!(
         std::fs::read_dir(&dir).map_or(0, |entries| entries.count()),
         0,

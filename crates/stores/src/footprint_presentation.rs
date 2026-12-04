@@ -11,8 +11,8 @@ use quantick_chart::footprint_lod::*;
 #[cfg(test)]
 use quantick_chart::footprint_projection::heat::HeatScale;
 #[cfg(test)]
-use quantick_chart::footprint_scene::lod::detailed_min_width_for;
-pub use quantick_chart::footprint_scene::lod::{
+use quantick_chart::footprint_scene::memory::detailed_min_width_for;
+pub use quantick_chart::footprint_scene::memory::{
     CENTER_GUTTER_PX, CLUSTER_BOX_PAD_PX, CLUSTER_GUTTER_PX, FootprintLod, cluster_column_px_from,
     detailed_min_width,
 };

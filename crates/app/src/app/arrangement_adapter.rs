@@ -183,7 +183,7 @@ impl ArrangementAdapter<'_> {
         // tab is pushed. This used to be `self.layer_defaults` — the map read
         // off the file at startup — which was only harmless while that map was
         // whatever partial thing the trader's file happened to hold. Now that a
-        // file's silence resolves to the shipped answer (`chart_layers::load`),
+        // file's silence resolves to the shipped answer (`quantick_stores::chart_layers::load`),
         // that map speaks for every layer, and applying it here would undo the
         // switches of the session mid-flight. Reading the live state is also
         // what the comment below has always promised.

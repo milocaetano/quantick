@@ -11,7 +11,6 @@ use super::menu_bar::{
 use super::*;
 use crate::canvas_layout::CANVAS_DIVIDER_PX;
 use crate::chart::PriceScale;
-use crate::chart_layers::ChartLayer;
 use crate::config::{AppConfig, FeedCapabilities, FeedConfig, ProviderKind};
 use crate::dock::DockTab;
 use crate::drawings;
@@ -51,6 +50,7 @@ use quantick_drawings::DrawingScope;
 use quantick_feed::{self as feed, FeedCommand, ReplayControl};
 use quantick_feed::{FeedConnectionState, FeedEvent, FeedNotice};
 use quantick_feed_binance::depth::DepthEvent;
+use quantick_layers::ChartLayer;
 use rust_decimal::Decimal;
 use settled_frame::{frame_instant, pin_frame_clock, settle_workers, settled_frame};
 use tokio::sync::mpsc;
