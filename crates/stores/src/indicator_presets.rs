@@ -3,7 +3,7 @@
 //! A preset names the whole input set of one indicator *kind*. A versioned
 //! TOML (override with `QUANTICK_INDICATOR_PRESETS`), read once at startup,
 //! written on every change via temp file and rename; anything unreadable is
-//! ignored. Values persist as [`SavedInput`]s in declaration order; "Default"
+//! set aside and ignored. Values persist as [`SavedInput`]s in declaration order; "Default"
 //! is not stored, it is the script's declared defaults.
 
 use std::path::Path;
@@ -11,6 +11,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::indicator_state::{SavedInput, SavedKind};
+use crate::versioned_store;
 
 /// In the durable cockpit home.
 pub const PRESETS_FILE: &str = "indicator-presets.toml";
@@ -42,45 +43,23 @@ pub struct PresetStore {
 }
 
 impl PresetStore {
-    /// Empty when the file is missing, unreadable or from an unknown version.
+    /// Empty when the file is missing, unreadable or from an unknown version,
+    /// which is set aside first (see [`crate::versioned_store`]).
     #[must_use]
     pub fn load(path: &Path) -> Self {
-        let Ok(text) = std::fs::read_to_string(path) else {
+        let parse = |text: &str| {
+            versioned_store::parse_versioned(text, FORMAT_VERSION, |file: &PresetsFile| {
+                file.version
+            })
+        };
+        let Some(file) = versioned_store::open(path, "Indicator presets", parse).loaded() else {
             return Self::default();
         };
-        match toml::from_str::<PresetsFile>(&text) {
-            Ok(file) if file.version == FORMAT_VERSION => {
-                let mut store = Self {
-                    presets: file.presets,
-                };
-                store.sort();
-                store
-            }
-            Ok(file) => {
-                tracing::warn!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "INDICATOR_PRESETS_VERSION",
-                    path = %path.display(),
-                    version = file.version,
-                    action = "starting_with_no_presets",
-                    "indicator presets file is from an unknown version"
-                );
-                Self::default()
-            }
-            Err(error) => {
-                tracing::warn!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "INDICATOR_PRESETS_UNREADABLE",
-                    path = %path.display(),
-                    %error,
-                    action = "starting_with_no_presets",
-                    "indicator presets file is unreadable"
-                );
-                Self::default()
-            }
-        }
+        let mut store = Self {
+            presets: file.presets,
+        };
+        store.sort();
+        store
     }
 
     /// Alphabetical.
@@ -139,9 +118,6 @@ impl PresetStore {
     }
 
     pub fn save(&self, path: &Path) {
-        if quantick_workspace::write_refusal::guard_write(path).is_err() {
-            return;
-        }
         let file = PresetsFile {
             version: FORMAT_VERSION,
             presets: self.presets.clone(),
@@ -280,19 +256,14 @@ inputs = []
     }
 
     #[test]
-    fn a_missing_or_broken_file_costs_no_chart() {
-        assert_eq!(
-            PresetStore::load(&default_path())
-                .names_for(&copilot())
-                .count(),
-            0
+    fn a_missing_or_unusable_file_costs_no_chart_and_is_kept() {
+        let count = |path: &Path| PresetStore::load(path).names_for(&copilot()).count();
+        assert_eq!(count(&default_path()), 0);
+        crate::versioned_store::fixture::assert_kept_through_a_save(
+            &default_path(),
+            |path| assert_eq!(count(path), 0),
+            |path| PresetStore::default().save(path),
         );
-        let path = default_path();
-        std::fs::write(&path, "not even toml [").unwrap();
-        assert_eq!(PresetStore::load(&path).names_for(&copilot()).count(), 0);
-        std::fs::write(&path, "version = 99\n").unwrap();
-        assert_eq!(PresetStore::load(&path).names_for(&copilot()).count(), 0);
-        std::fs::remove_file(&path).ok();
     }
 
     #[test]
