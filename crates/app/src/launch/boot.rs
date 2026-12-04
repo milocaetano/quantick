@@ -15,9 +15,9 @@ use crate::ui_state::WorkspaceExt;
 /// `QUANTICK_LOG_FORMAT=json` for newline-delimited JSON that an operator or an
 /// AI diagnostic tool can parse without scraping prose. Deterministic cores emit
 /// nothing, so logging can never affect replay results.
-fn init_tracing(format: super::LogFormat) {
+fn init_tracing(format: quantick_stores::launch_env::LogFormat) {
     let sink = feed::log_sink::install();
-    if format == super::LogFormat::Json {
+    if format == quantick_stores::launch_env::LogFormat::Json {
         let filter =
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("quantick=info"));
         tracing_subscriber::fmt()
@@ -120,7 +120,7 @@ pub(crate) fn run() -> eframe::Result {
     // each harness family's scenario inputs exist only in a build with its
     // feature.
     let startup = super::LaunchConfig::capture(|name| std::env::var_os(name));
-    super::install(startup.paths.clone());
+    super::install(startup.env.paths.clone());
     #[cfg(feature = "scenario-harness")]
     let scenario = crate::hooks::ScenarioInputs::capture(|name| std::env::var_os(name));
     #[cfg(feature = "scenario-harness")]
@@ -138,7 +138,7 @@ pub(crate) fn run() -> eframe::Result {
     let drawing_chrome = crate::surfaces::drawing_chrome::DrawingChromeLaunch::capture(|name| {
         std::env::var_os(name)
     });
-    init_tracing(startup.log_format);
+    init_tracing(startup.env.log_format);
 
     // Immediately after the subscriber exists, so a mistyped hook is the first
     // thing the run says rather than something inferred later from a surface
@@ -157,7 +157,7 @@ pub(crate) fn run() -> eframe::Result {
     // Feed and asset are configuration, not constants. A malformed external
     // config is fatal and surfaced, never silently ignored.
     let (mut config, source, describe) =
-        match crate::config::load(startup.config_path.as_deref(), |name| {
+        match crate::config::load(startup.env.config_path.as_deref(), |name| {
             std::env::var(name).ok()
         }) {
             Ok(loaded) => loaded,
@@ -172,7 +172,7 @@ pub(crate) fn run() -> eframe::Result {
                 std::process::exit(1);
             }
         };
-    if let Err(e) = startup.apply_selection(&mut config) {
+    if let Err(e) = startup.env.apply_selection(&mut config) {
         tracing::error!(
             target: "quantick::app",
             event_code = "STARTUP_SELECTION_ERROR",
@@ -182,7 +182,7 @@ pub(crate) fn run() -> eframe::Result {
         feed::log_sink::drain_before_exit();
         std::process::exit(1);
     }
-    feed::configure_launch(startup.book_depth.as_deref(), config.idle_timeouts());
+    feed::configure_launch(startup.env.book_depth.as_deref(), config.idle_timeouts());
 
     // The saved workspace, read before anything opens: the market its first
     // tab was on is the market this window has to spawn, because a feed is
@@ -215,7 +215,7 @@ pub(crate) fn run() -> eframe::Result {
         quantick_stores::ui_state::UI_STATE_FILE,
     ))
     .restore(&config);
-    let env_chose_market = startup.names_market();
+    let env_chose_market = startup.env.names_market();
     let workspace = crate::ui_state::reconcile_startup(workspace, &config, env_chose_market);
     if !env_chose_market && let Some((feed, symbol)) = workspace.first_market() {
         config.default_feed = feed.to_owned();

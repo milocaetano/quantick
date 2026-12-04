@@ -27,6 +27,7 @@ pub mod footprint_presets;
 pub mod home;
 pub mod indicator_presets;
 pub mod indicator_state;
+pub mod launch_env;
 pub mod layouts;
 pub mod market_settings;
 pub mod pane_style;

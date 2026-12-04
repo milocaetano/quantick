@@ -1,0 +1,4 @@
+# Launch env parsing (LaunchEnv, OperatorPaths, LogFormat, restore_size) moved to quantick_stores::launch_env;
+# cuts this branch's own measured app shrink (77989 -> 77865, -124), not main's slack.
+crates/app -124
+!budget -124

@@ -387,7 +387,7 @@ band is ever asked to give up its four-tool floor.
   still guarantees is that it survives any size and comes back whole when the
   window is dragged out again (`the_window_drags_down_to_nothing_and_comes_back`),
   and that a session closed on a sliver reopens on something grabbable
-  (`REOPEN_FLOOR_PX`, `main.rs`). Do not re-add `with_min_inner_size`.
+  (`REOPEN_FLOOR_PX`, `crates/stores/src/launch_env.rs`). Do not re-add `with_min_inner_size`.
 
 ---
 

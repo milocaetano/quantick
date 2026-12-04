@@ -34,6 +34,18 @@ fn absent_and_invalid_values_keep_the_saved_size_and_no_maximize() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn a_non_unicode_size_opens_at_the_default() {
+    use std::os::windows::ffi::OsStringExt;
+    let invalid = OsString::from_wide(&[0xD800]);
+    let launch = LaunchConfig::capture(|_| Some(invalid.clone()));
+    assert_eq!(
+        launch.window_size(None),
+        quantick_stores::launch_env::DEFAULT_WINDOW_PX
+    );
+}
+
 #[test]
 fn a_requested_size_is_honoured_however_small_it_is() {
     assert_eq!(parse_window_size("1280x720"), Some([1280.0, 720.0]));
