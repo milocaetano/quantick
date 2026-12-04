@@ -1,23 +1,22 @@
 //! Market settings persistence and the one-way move of drawings out of layouts.
 use crate::layouts;
+use crate::versioned_store;
 pub use quantick_workspace::drawing_identity::TargetResolveError;
 use quantick_workspace::layout_commit::LayoutSave;
 use quantick_workspace::layout_document::LayoutBook;
 use quantick_workspace::layout_store::LayoutStore;
-use quantick_workspace::market_settings::{AbsorbReport, to_text};
+use quantick_workspace::market_settings::{AbsorbReport, FORMAT_VERSION, SettingsError, to_text};
 pub use quantick_workspace::market_settings::{DrawingKey, MARKET_SETTINGS_FILE};
 pub use quantick_workspace::market_settings::{MarketSettings, parse_settings};
 use quantick_workspace::market_settings_store::AssetResolver;
 pub use quantick_workspace::market_settings_store::MarketSettingsStore;
 use quantick_workspace::write_refusal::guard_write;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 /// Beside `layouts.toml`: the file as it was before its drawings moved out.
 /// Written once, never over.
 const LAYOUTS_BACKUP_EXTENSION: &str = "toml.pre-market-settings";
-const LAYOUTS_BACKUP_TEMP_EXTENSION: &str = "toml.pre-market-settings.tmp";
 
 /// The bundle section gate.
 ///
@@ -41,65 +40,37 @@ pub struct Opened {
     pub report: AbsorbReport,
 }
 
-/// Read the file. A refused file is set aside under a `.broken` name; `Err`
-/// means that failed too, and the session must never save over it.
-fn load(path: &Path) -> Result<MarketSettings, ()> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => Ok(text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(MarketSettings::default());
+/// Read the file. A refused file is set aside as `.unreadable-N`
+/// ([`crate::versioned_store`]); `Err` means that failed too, and the session
+/// must never save over it.
+pub(crate) fn load(path: &Path) -> Result<MarketSettings, ()> {
+    let parse = |text: &str| {
+        parse_settings(text).map_err(|error| match error {
+            SettingsError::Version(found) => {
+                versioned_store::Unusable::of_version(found, FORMAT_VERSION)
+            }
+            error => versioned_store::Unusable::Unreadable(error.to_string()),
+        })
+    };
+    match versioned_store::open(path, "Market settings", parse) {
+        versioned_store::Opened::Loaded(settings) => Ok(settings),
+        versioned_store::Opened::Missing | versioned_store::Opened::SetAside(_) => {
+            Ok(MarketSettings::default())
         }
-        Err(error) => Err(error.to_string()),
-    };
-    let reason = match text.and_then(|text| parse_settings(&text).map_err(|e| e.to_string())) {
-        Ok(settings) => return Ok(settings),
-        Err(reason) => reason,
-    };
-    let aside = path.with_extension("toml.broken");
-    let set_aside = guard_write(path).is_ok() && std::fs::rename(path, &aside).is_ok();
-    tracing::warn!(
-        target: "quantick::app",
-        schema_version = 1_u8,
-        event_code = "MARKET_SETTINGS_UNREADABLE",
-        path = %path.display(),
-        set_aside_to = %aside.display(),
-        set_aside,
-        reason = %reason,
-        action = if set_aside { "starting_empty" } else { "starting_empty_and_never_saving_over_the_file" },
-        "the market settings file could not be read"
-    );
-    if set_aside {
-        Ok(MarketSettings::default())
-    } else {
-        Err(())
+        versioned_store::Opened::Refused => Err(()),
     }
 }
 
-/// Write the document via temp sibling + rename; returns whether it reached disk.
+/// Write the document durably (synced temp sibling + rename); returns whether
+/// it reached disk.
 pub fn save(path: &Path, settings: &MarketSettings) -> bool {
-    write_document(path, settings, false)
-}
-
-/// `flushed` syncs before the rename: a migration is about to remove these
-/// drawings from the only other file holding them.
-fn write_document(path: &Path, settings: &MarketSettings, flushed: bool) -> bool {
-    if guard_write(path).is_err() {
+    if versioned_store::guard(path).is_err() {
         return false;
     }
     let written = to_text(settings)
         .map_err(|error| error.to_string())
         .and_then(|text| {
-            let temp = path.with_extension("toml.tmp");
-            std::fs::File::create(&temp)
-                .and_then(|mut file| {
-                    file.write_all(text.as_bytes())?;
-                    if flushed { file.sync_all() } else { Ok(()) }
-                })
-                .and_then(|()| std::fs::rename(&temp, path))
-                .map_err(|error| {
-                    let _ = std::fs::remove_file(&temp);
-                    error.to_string()
-                })
+            crate::atomic_write::atomic_write(path, text).map_err(|error| error.to_string())
         });
     if let Err(error) = &written {
         tracing::warn!(
@@ -488,7 +459,7 @@ pub fn migrate(
     let report = settings.absorb(book, asset);
     let durable = !market_blocked
         && keep_old_layouts(layouts_path)
-        && write_document(path, settings, true)
+        && save(path, settings)
         && layouts::save(layouts_path, book);
     tracing::info!(
         target: "quantick::app",
@@ -517,17 +488,13 @@ fn keep_old_layouts(layouts_path: &Path) -> bool {
     if backup.exists() || !layouts_path.exists() {
         return true;
     }
-    // Temp sibling: the backup is trusted for existing, so a cut copy never
-    // carries its name.
-    let temp = layouts_path.with_extension(LAYOUTS_BACKUP_TEMP_EXTENSION);
-    let copied = std::fs::copy(layouts_path, &temp)
-        .and_then(|_| std::fs::OpenOptions::new().write(true).open(&temp))
-        .and_then(|file| file.sync_all())
-        .and_then(|()| std::fs::rename(&temp, &backup));
+    // The backup is trusted for existing, so it is only ever renamed into
+    // place whole.
+    let copied = std::fs::read(layouts_path)
+        .and_then(|bytes| quantick_workspace::durable_file::replace(&backup, bytes));
     match copied {
         Ok(()) => true,
         Err(error) => {
-            let _ = std::fs::remove_file(&temp);
             tracing::warn!(
                 target: "quantick::app",
                 schema_version = 1_u8,
@@ -672,15 +639,15 @@ mod tests {
     #[test]
     fn a_broken_market_file_is_set_aside_and_never_written_over() {
         let home = home("market-broken");
-        std::fs::write(&home.market, "not toml [").unwrap();
-        let mut book = LayoutBook::default();
-        let opened = open(&home.market, &home.layouts, &mut book, asset);
-        assert!(!opened.blocked);
-        assert_eq!(
-            std::fs::read_to_string(home.market.with_extension("toml.broken")).unwrap(),
-            "not toml ["
+        crate::versioned_store::fixture::assert_kept_through_a_save(
+            &home.market,
+            |path| {
+                let opened = open(path, &home.layouts, &mut LayoutBook::default(), asset);
+                assert!(!opened.blocked);
+                assert_eq!(opened.settings, MarketSettings::default());
+            },
+            |path| assert!(save(path, &MarketSettings::default())),
         );
-        assert_eq!(opened.settings, MarketSettings::default());
     }
 
     /// An old export landing on a cockpit already migrated adds its marks to
@@ -750,20 +717,6 @@ mod tests {
         let opened = open(&home.market, &nowhere, &mut book, asset);
         assert!(opened.layouts_blocked);
         assert!(!opened.blocked);
-    }
-
-    #[test]
-    fn no_temp_file_is_left_beside_the_backup() {
-        let home = home("market-backup-temp");
-        let mut book = parse(LEGACY).unwrap();
-        open(&home.market, &home.layouts, &mut book, asset);
-        assert!(backup_path(&home.layouts).exists());
-        assert!(
-            !home
-                .layouts
-                .with_extension(LAYOUTS_BACKUP_TEMP_EXTENSION)
-                .exists()
-        );
     }
 
     /// Two held sets, the flow chart's and a context chart's, each with one level.

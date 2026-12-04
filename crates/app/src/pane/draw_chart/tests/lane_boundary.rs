@@ -1,5 +1,6 @@
 //! Requested tape layout does not depend on market data arriving.
 use crate::pane::ChartPane;
+use crate::scene_painter::{EguiRect as _, flow_rect};
 use crate::state::BarSpec;
 use eframe::egui;
 
@@ -55,22 +56,17 @@ fn the_divider_grab_stops_at_the_carved_side_row() {
     pane.orderflow.as_mut().unwrap().set_lane_enabled(true);
     for height in [40.0, 60.0, 600.0] {
         let body = egui::Rect::from_min_size(egui::pos2(20.0, 30.0), egui::vec2(1000.0, height));
-        let areas = crate::pane::split_flow_pane(body, 1.0);
-        pane.frame.area = Some(areas.chart);
+        let areas = quantick_chart::pane_bands::split_flow_pane(flow_rect(body), 1.0);
+        let (chart, side_row, band) =
+            (areas.chart.egui(), areas.side_row.egui(), areas.band.egui());
+        pane.frame.area = Some(chart);
         pane.frame.side_row = None;
-        pane.lay_out_lane(areas.chart);
-        let handle = crate::pane::lane_rail::lane_handle(&pane, areas.chart).unwrap();
-        assert_eq!(
-            handle.top(),
-            areas.chart.top(),
-            "{height}: no row, no reach"
-        );
-        pane.frame.side_row = Some(areas.side_row);
-        let handle = crate::pane::lane_rail::lane_handle(&pane, areas.chart).unwrap();
-        assert_eq!(handle.top(), areas.side_row.top(), "{height}");
-        assert!(
-            handle.top() >= areas.band.bottom(),
-            "{height}: into the band"
-        );
+        pane.lay_out_lane(chart);
+        let handle = crate::pane::lane_rail::lane_handle(&pane, chart).unwrap();
+        assert_eq!(handle.top(), chart.top(), "{height}: no row, no reach");
+        pane.frame.side_row = Some(side_row);
+        let handle = crate::pane::lane_rail::lane_handle(&pane, chart).unwrap();
+        assert_eq!(handle.top(), side_row.top(), "{height}");
+        assert!(handle.top() >= band.bottom(), "{height}: into the band");
     }
 }

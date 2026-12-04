@@ -120,7 +120,10 @@ pub fn apply_with_rename<'stores>(
                 let path = paths[stage.store_index()]
                     .as_ref()
                     .expect("Prepare resolved path");
-                let result = std::fs::write(path.with_extension("importing"), stage.text());
+                let result = quantick_workspace::durable_file::write_synced(
+                    &path.with_extension("importing"),
+                    stage.text().as_bytes(),
+                );
                 stage.complete(result)
             }
             ImportStep::Install(install) => {

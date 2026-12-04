@@ -9,6 +9,8 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use crate::versioned_store::{self, Opened};
+
 pub use quantick_workspace::workspace_book::{
     BookParseError, CreateOutcome, DEFAULT_WORKSPACE, DeleteOutcome, MAX_WORKSPACE_NAME,
     RenameOutcome, SaveOutcome, SeedTab, SetOutcome, TabWorkspaceState, UNDO_WINDOW_MS,
@@ -85,34 +87,24 @@ pub fn validate(text: &str) -> Result<(), String> {
 }
 
 /// Read the file; the flag says it must not be written back. A refused file is
-/// set aside under a `.broken` name; if that fails, never save over it.
+/// set aside as `.unreadable-N` ([`crate::versioned_store`]); if that fails,
+/// never save over it.
 #[must_use]
 pub fn load(path: &Path) -> (WorkspaceBook, bool) {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => Ok(text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return (WorkspaceBook::default(), false);
-        }
-        Err(error) => Err(error.to_string()),
+    let parse = |text: &str| {
+        parse_book(text).map_err(|error| match error {
+            BookParseError::Version(found) => versioned_store::Unusable::of_version(
+                found,
+                quantick_workspace::workspace_book::FORMAT_VERSION,
+            ),
+            error => versioned_store::Unusable::Unreadable(error.to_string()),
+        })
     };
-    let reason = match text.and_then(|text| parse_book(&text).map_err(|e| e.to_string())) {
-        Ok(book) => return (book, false),
-        Err(reason) => reason,
-    };
-    let aside = path.with_extension("toml.broken");
-    let set_aside = guard_write(path).is_ok() && std::fs::rename(path, &aside).is_ok();
-    tracing::warn!(
-        target: "quantick::app",
-        schema_version = 1_u8,
-        event_code = "WORKSPACES_UNREADABLE",
-        path = %path.display(),
-        set_aside_to = %aside.display(),
-        set_aside,
-        reason = %reason,
-        action = if set_aside { "starting_on_default" } else { "starting_on_default_and_never_saving_over_the_file" },
-        "the workspaces file could not be read"
-    );
-    (WorkspaceBook::default(), !set_aside)
+    match versioned_store::open(path, "Workspaces", parse) {
+        Opened::Loaded(book) => (book, false),
+        Opened::Missing | Opened::SetAside(_) => (WorkspaceBook::default(), false),
+        Opened::Refused => (WorkspaceBook::default(), true),
+    }
 }
 
 /// Write the book through a temp sibling and a rename.
@@ -551,12 +543,10 @@ mod tests {
     #[test]
     fn a_refused_file_is_set_aside_and_never_written_over() {
         let dir = ScratchDir::new("workspaces-refused");
-        let path = dir.join(WORKSPACES_FILE);
-        std::fs::write(&path, "version = 99\n").unwrap();
-        assert_eq!(load(&path), (WorkspaceBook::default(), false));
-        assert_eq!(
-            std::fs::read_to_string(path.with_extension("toml.broken")).unwrap(),
-            "version = 99\n"
+        crate::versioned_store::fixture::assert_kept_through_a_save(
+            &dir.join(WORKSPACES_FILE),
+            |path| assert_eq!(load(path), (WorkspaceBook::default(), false)),
+            |path| save(path, &saved_book()).unwrap(),
         );
         assert!(validate("not = [toml").is_err());
     }

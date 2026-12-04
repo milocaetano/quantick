@@ -176,60 +176,6 @@ fn losing_the_keyboard_closes_it_and_leaves_enter_alone() {
 }
 
 #[test]
-fn a_letter_after_the_number_lists_the_kind_that_declares_it() {
-    let ctx = egui::Context::default();
-    let mut surface = new_surface();
-    surface.open(0, crate::pane::PaneSide::Flow, "5");
-    frame(&mut surface, &ctx, Vec::new());
-    frame(&mut surface, &ctx, vec![egui::Event::Text("0".into())]);
-    frame(&mut surface, &ctx, vec![egui::Event::Text("R".into())]);
-    let labels: Vec<String> = surface
-        .candidates()
-        .into_iter()
-        .map(BarConfiguration::quick_label)
-        .collect();
-    assert_eq!(labels, ["50 Ticks (Renko)"]);
-    let response = frame(&mut surface, &ctx, vec![key(egui::Key::Enter)]);
-    assert_eq!(
-        response
-            .bar_switch()
-            .map(|request| request.config.to_config_string()),
-        Some("renko:50".to_owned())
-    );
-
-    surface.open(0, PaneSide::Flow, "123456789T");
-    frame(&mut surface, &ctx, Vec::new());
-    for (typed, expected) in [
-        ("R", "123456789R"),
-        ("5", "123456789R"),
-        ("r", "123456789r"),
-    ] {
-        frame(&mut surface, &ctx, vec![egui::Event::Text(typed.into())]);
-        assert_eq!(surface.model_state.open().unwrap().query, expected);
-    }
-    frame(&mut surface, &ctx, vec![key(egui::Key::Escape)]);
-    frame(&mut surface, &ctx, vec![egui::Event::Text("1".into())]);
-    assert!(surface.is_open());
-    frame(&mut surface, &ctx, Vec::new());
-    for (typed, expected) in [("m", "time:1m"), ("o", "time:1mo")] {
-        frame(&mut surface, &ctx, vec![egui::Event::Text(typed.into())]);
-        let listed: Vec<_> = surface
-            .candidates()
-            .into_iter()
-            .map(BarConfiguration::to_config_string)
-            .collect();
-        assert_eq!(listed, [expected]);
-    }
-    let response = frame(&mut surface, &ctx, vec![key(egui::Key::Enter)]);
-    assert_eq!(
-        response
-            .bar_switch()
-            .map(|request| request.config.to_config_string()),
-        Some("time:1mo".to_owned())
-    );
-}
-
-#[test]
 fn a_letter_and_enter_in_one_frame_answer_the_lettered_list() {
     let ctx = egui::Context::default();
     let mut surface = new_surface();

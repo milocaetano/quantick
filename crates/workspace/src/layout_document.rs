@@ -39,7 +39,7 @@ mod persistence;
 use serde::{Deserialize, Serialize};
 
 /// Bumped on breaking format changes; unknown versions are refused whole.
-const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 1;
 
 /// How many layouts a workspace may hold.
 ///

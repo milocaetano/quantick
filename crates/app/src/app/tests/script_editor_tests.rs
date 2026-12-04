@@ -2,6 +2,7 @@
 use super::*;
 use crate::indicator_worker::IndicatorCommand;
 use quantick_control_handlers::indicator_host::ScriptEditorPort;
+use quantick_control_handlers::wire::script::validate_script;
 use quantick_stores::script_library::{
     ScriptEditorAction as Action, ScriptLibrary, ScriptLibraryPort,
 };
@@ -481,9 +482,7 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         );
         let document = editor(&app).document.clone().unwrap();
         let revision = editor(&app).revision;
-        let inputs = quantick_pine::compile(&source, &document.title)
-            .unwrap()
-            .inputs;
+        let inputs = validate_script(&source, &document.title).unwrap();
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
         sender.send((revision, document, None, inputs)).unwrap();
         app.surfaces.script_editor.view.compilation = Some((revision, receiver));
@@ -668,9 +667,7 @@ fn script_editor_read_validation_never_republishes_an_old_open_snapshot() {
             .source,
         external.source
     );
-    let inputs = quantick_pine::compile(&opened.source, &opened.title)
-        .unwrap()
-        .inputs;
+    let inputs = validate_script(&opened.source, &opened.title).unwrap();
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     sender.send((revision, opened, None, inputs)).unwrap();
     app.surfaces.script_editor.view.compilation = Some((revision, receiver));

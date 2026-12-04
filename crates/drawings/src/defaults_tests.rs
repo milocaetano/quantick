@@ -189,3 +189,18 @@ fn a_colour_for_every_tool_reaches_every_tool_on_one_ground() {
     }
     assert_eq!(host.style_writes, DRAWING_TOOLS.len());
 }
+
+/// A pane's defaults follow the canvas its marks are on; a pane that is gone
+/// reads the default canvas's.
+#[test]
+fn a_pane_context_reads_its_canvas_and_a_gone_pane_the_default() {
+    let mut drawings = crate::Drawings::<DrawingTool>::default();
+    let flow = ChartSurface::Flow.into();
+    drawings.follow_ground(&crate::NullPresetHost, flow);
+    assert_ne!(flow, quantick_appearance::PaneCanvas::default());
+    assert_eq!(PresetContext::of_pane(Some(&drawings), ()).canvas, flow);
+    assert_eq!(
+        PresetContext::of_pane(None::<&crate::Drawings<DrawingTool>>, ()).canvas,
+        quantick_appearance::PaneCanvas::default()
+    );
+}

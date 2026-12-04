@@ -1,0 +1,4 @@
+# The Windows reduced-motion query moved to quantick-platform: the branch's
+# own measured cut against its merge base. Other local tighten drift is not this branch's.
+crates/app -24
+!budget -24

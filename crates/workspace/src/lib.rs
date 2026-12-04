@@ -9,6 +9,7 @@ pub mod context_opening;
 pub mod dock;
 pub mod drawing_identity;
 pub mod drawing_names;
+pub mod durable_file;
 pub mod indicator_document;
 pub mod indicator_mirror;
 #[cfg(test)]
@@ -21,6 +22,9 @@ pub mod market_settings;
 pub mod market_settings_store;
 pub mod orderflow_panel;
 pub mod pane_layout;
+#[cfg(test)]
+#[path = "../../stores/src/scratch.rs"]
+mod scratch;
 pub mod session;
 pub mod workspace_book;
 pub mod workspace_colour;

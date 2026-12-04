@@ -2,8 +2,10 @@
 use crate::arrangement_document::{SavedChrome, SavedTab};
 use serde::{Deserialize, Serialize};
 
-/// Bumped on breaking format changes; readers refuse unknown versions.
-pub const FORMAT_VERSION: u32 = 1;
+/// Bumped on breaking format changes; the persistence adapter migrates an
+/// older version and refuses a newer one. v2 holds starred tools only at the
+/// top level, never inside a `[chrome]` table.
+pub const FORMAT_VERSION: u32 = 2;
 
 /// The workspace as a whole: what the app opens on.
 ///
@@ -32,6 +34,10 @@ pub struct Workspace {
     /// The open markets, left to right as the strip showed them.
     #[serde(default)]
     pub tabs: Vec<SavedTab>,
+    /// Tabs whose feed or symbol the configuration did not offer at the last
+    /// restore, kept verbatim and reopened once it does again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parked: Vec<SavedTab>,
     /// The chrome around them.
     #[serde(default)]
     pub chrome: Option<SavedChrome>,
@@ -140,6 +146,10 @@ pub struct NamedArrangement {
     /// The open markets, left to right.
     #[serde(default)]
     pub tabs: Vec<SavedTab>,
+    /// Its tabs for markets the configuration does not offer; see
+    /// [`Workspace::parked`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parked: Vec<SavedTab>,
     /// The chrome around them.
     #[serde(default)]
     pub chrome: Option<SavedChrome>,
@@ -176,6 +186,7 @@ impl Default for Workspace {
             window: None,
             active_tab: 0,
             tabs: Vec::new(),
+            parked: Vec::new(),
             chrome: None,
             saved: Vec::new(),
             replay_folder: None,
@@ -221,6 +232,7 @@ impl Workspace {
             window,
             active_tab,
             tabs,
+            parked: Vec::new(),
             chrome,
             saved: Vec::new(),
             replay_folder: None,
@@ -296,6 +308,14 @@ impl Workspace {
         self
     }
 
+    /// The same, carrying the parked tabs through: like bookmarks, they come
+    /// off disk, not off the screen.
+    #[must_use]
+    pub fn with_parked(mut self, parked: Vec<SavedTab>) -> Self {
+        self.parked = parked;
+        self
+    }
+
     /// Whether this workspace has a cockpit to restore at all.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -331,10 +351,11 @@ mod tests {
             window: Some([900.0, 600.0]),
             active_tab: 1,
             tabs: Vec::new(),
+            parked: Vec::new(),
             chrome: None,
         });
         let literal = concat!(
-            "version = 1\n",
+            "version = 2\n",
             "save_on_exit = false\n",
             "auto_save = false\n",
             "window = [\n    1200.0,\n    800.0,\n]\n",
@@ -367,7 +388,7 @@ mod tests {
             toml::from_str::<Workspace>(&toml::to_string(&original).unwrap()).unwrap(),
             original
         );
-        let old: Workspace = toml::from_str("version = 1\n").unwrap();
+        let old: Workspace = toml::from_str("version = 2\n").unwrap();
         assert_eq!(old, Workspace::default());
         assert!(!old.save_on_exit);
         assert_eq!(old.replay_day_before, None);

@@ -1,7 +1,7 @@
 //! Filesystem and window effects around the headless layer session.
-use super::{load, save};
 use crate::{pane::ChartPane, style::ChartStyle, tab::Tab, workspace_store::WorkspaceStore};
 use quantick_layers::LayerSource;
+use quantick_stores::chart_layers::{load, save};
 
 pub(crate) fn maintain(
     workspace: &mut WorkspaceStore,
@@ -40,7 +40,10 @@ pub(crate) fn restore(
     active: usize,
     style: &mut ChartStyle,
 ) {
-    let defaults = load(workspace.chart_layers_path());
+    let defaults = load(
+        workspace.chart_layers_path(),
+        &crate::pane::registered_layers(),
+    );
     if defaults.is_empty() {
         tracing::error!(target: "quantick::app", schema_version = 1_u8,
             event_code = "CHART_LAYERS_UNAVAILABLE", path = %workspace.chart_layers_path().display(),

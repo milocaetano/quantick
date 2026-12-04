@@ -44,6 +44,8 @@ pub const WINDOW_SELECTOR_NAME: &str = "Tape window";
 pub struct FlowPaneLayout {
     pub band: FlowRect,
     pub side_row: FlowRect,
+    /// The band and the side row together, full width: what a header click owns.
+    pub header: FlowRect,
     pub chart: FlowRect,
 }
 
@@ -76,6 +78,12 @@ pub fn flow_pane_layout_scaled(
             left: inner_left,
             top: band_bottom,
             right: inner_right,
+            bottom: row_bottom,
+        },
+        header: FlowRect {
+            left,
+            top,
+            right,
             bottom: row_bottom,
         },
         chart: FlowRect {
@@ -401,6 +409,16 @@ mod flow_band_tests {
                 right: 897.0,
                 bottom: 647.0
             }
+        );
+        assert_eq!(
+            layout.header,
+            FlowRect {
+                left: 100.0,
+                top: 50.0,
+                right: 900.0,
+                bottom: 104.0
+            },
+            "the band and the side row, down to the chart"
         );
     }
 

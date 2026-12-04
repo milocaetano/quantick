@@ -32,6 +32,7 @@ use quantick_feed::{
     REFILL_PRINTS_PER_DRAIN, past_resume_floor_logged,
 };
 use quantick_layers::ChartLayer;
+use quantick_session::live_sync::LiveSync;
 use quantick_session::live_trade::{self, PaneFold};
 use quantick_session::strategies::LiveClose;
 use quantick_session::{
@@ -478,11 +479,10 @@ impl Tab {
         super::alerts::observe_alert_lifecycle(self, observer);
         self.drain_frame_with_stages(tab_id, config, policy, TabDrainPlan::stages(), observer);
         super::alerts::observe_alert_lifecycle(self, observer);
-        // After the drain took in its prints, before any stage can trade.
         let offline = self.connection.is_offline();
         let (limits, now) = (config.sync_limits(&self.feed_id), metrics::wall_clock_ms());
         let gate = self.link.sync_at(&self.symbol, offline, limits, now);
-        self.paper.set_trade_gate(gate);
+        self.paper.follow_feed(LiveSync::Gate(gate));
     }
 
     fn drain_frame_with_stages(
@@ -502,11 +502,10 @@ impl Tab {
                         quantick_chart_interaction::source_drain_plan::SourceDrainPlan::stages(),
                         observer,
                     );
-                    // After the drain: a symbol switch inside it forgets the old tick.
                     let feed = config.feed(&self.feed_id);
-                    let account = self.paper.account_mut();
-                    account.set_price_tick(feed.and_then(|f| f.widget_tick(&self.symbol)));
-                    account.set_fill_costs(config.fill_costs(&self.feed_id, &self.symbol));
+                    let tick = feed.and_then(|f| f.widget_tick(&self.symbol));
+                    let costs = config.fill_costs(&self.feed_id, &self.symbol);
+                    self.paper.follow_feed(LiveSync::Declared { tick, costs });
                 }
                 TabDrainStage::ApplyIndicatorResults => {
                     for pane in self.panes_mut() {

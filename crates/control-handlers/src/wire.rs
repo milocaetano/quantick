@@ -27,4 +27,4 @@ macro_rules! schema_module {
     };
 }
 
-quantick_control::control_families!(schema_modules);
+crate::control_families!(schema_modules);

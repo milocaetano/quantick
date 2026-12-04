@@ -1,6 +1,6 @@
 //! Keyboard bindings and visible hints for candle layers.
-use super::ChartLayer;
 use eframe::egui;
+use quantick_layers::ChartLayer;
 use quantick_orderflow::LaneView;
 
 /// On a focused flow pane: the tape alone, and from there back beside the

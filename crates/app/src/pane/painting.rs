@@ -88,32 +88,6 @@ pub use quantick_session::pane_core::lane_rungs;
 /// already one number — written out four times.
 pub const SCROLL_ZOOM_PX: f32 = 300.0;
 
-/// Width of the jump-to-live chip on the time strip, in pixels.
-pub const LIVE_CHIP_WIDTH_PX: f32 = 56.0;
-
-/// Gap between the chip and the strip's right edge, in pixels.
-pub const LIVE_CHIP_MARGIN_PX: f32 = 6.0;
-
-/// Vertical inset of the chip inside the strip, in pixels.
-pub const LIVE_CHIP_VPAD_PX: f32 = 3.0;
-
-/// Where the jump-to-live chip sits (audit F6): right-aligned inside the
-/// history segment of the time strip — the live end of the axis, which is
-/// where the eye looks for the way back. One geometry for the input region
-/// and the paint, so the click can never miss the pixels.
-pub fn live_chip_rect(history_strip: egui::Rect) -> egui::Rect {
-    egui::Rect::from_min_max(
-        egui::pos2(
-            history_strip.right() - LIVE_CHIP_MARGIN_PX - LIVE_CHIP_WIDTH_PX,
-            history_strip.top() + LIVE_CHIP_VPAD_PX,
-        ),
-        egui::pos2(
-            history_strip.right() - LIVE_CHIP_MARGIN_PX,
-            history_strip.bottom() - LIVE_CHIP_VPAD_PX,
-        ),
-    )
-}
-
 /// Paint the jump-to-live chip: solid accent, dark ink — the chip language
 /// of the price gutter, because this too is a statement about the axis.
 /// Accent, not amber: it is a control, not a provenance statement.

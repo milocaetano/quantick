@@ -51,7 +51,7 @@ fn print(agg_id: u64, price: i64) -> Trade {
 fn tab(lots: u32) -> TabPaper {
     let day: LockDay = serde_json::from_value(json!({
         "session_date": "2026-12-03",
-        "rules": { "daily_loss": { "enabled": true } },
+        "rules": { "daily_loss": { "enabled": true, "limit_points": "1200" } },
         "routes": { "sim": { "net_points": "-340" } },
     }))
     .expect("a day the store could have written");

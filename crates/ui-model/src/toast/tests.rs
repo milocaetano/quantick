@@ -150,3 +150,41 @@ fn earlier_time_has_zero_age_without_rebasing_the_deadline() {
     tick(&mut state, WINDOW);
     assert_eq!(state.message(), None);
 }
+
+#[test]
+fn settlement_pick_keeps_the_watched_message_and_names_the_first_background_market() {
+    type Row = (&'static str, Vec<(usize, &'static str, &'static str)>, Option<&'static str>, Option<&'static str>);
+    let rows: Vec<Row> = vec![
+        ("nothing settled", vec![], None, None),
+        ("watched alone", vec![(1, "BTCUSDT", "SIM: flat")], Some("SIM: flat"), None),
+        (
+            "background alone names its market",
+            vec![(0, "ETHUSDT", "SIM: stop filled")],
+            None,
+            Some("ETHUSDT · SIM: stop filled"),
+        ),
+        (
+            "both kept apart",
+            vec![(0, "ETHUSDT", "SIM: a"), (1, "BTCUSDT", "SIM: b")],
+            Some("SIM: b"),
+            Some("ETHUSDT · SIM: a"),
+        ),
+        (
+            "first background wins",
+            vec![(0, "ETHUSDT", "SIM: a"), (2, "SOLUSDT", "SIM: c")],
+            None,
+            Some("ETHUSDT · SIM: a"),
+        ),
+    ];
+    for (name, settled, watched, background) in rows {
+        let mut drained = 0;
+        let iter = settled.iter().map(|&(index, symbol, message)| {
+            drained += 1;
+            (index, symbol, message.to_owned())
+        });
+        let (got_watched, got_background) = pick_settlement(1, iter);
+        assert_eq!(got_watched.as_deref(), watched, "{name}: watched");
+        assert_eq!(got_background.as_deref(), background, "{name}: background");
+        assert_eq!(drained, settled.len(), "{name}: every tab is settled");
+    }
+}

@@ -15,7 +15,7 @@ the source migration. Visual/performance acceptance is recorded separately. The 
 | Canvas/candles | chart/style, stores/chart_style | canvas/control/buy/sell/candle contours and candle_fill_opacity, explicit field provenance |
 | Plot axes and footprints | appearance/AxisMetrics; chart/footprint_lod; app painters | chart_axis/footprint; row, width, LOD and candle-fade budgets share configured scaling |
 | Heat/tape/bubbles/FLOW palette | appearance/orderflow; orderflow/render_style; stores | selected inherited/explicit palette, configured ramp, optional authored RGB overrides |
-| FLOW labels/opening text | app/orderflow_render | chart_label, flow_buy/sell, quantity_shadow, text_shadow |
+| FLOW labels/opening text | chart/flow_scene/execution | chart_label, flow_buy/sell, quantity_shadow, text_shadow |
 | Drawing selection and placement | drawings/DrawContext and tool; app scene adapter | drawing_selection_halo, canvas/accent, drawing_readout_plate |
 | Empty note, VWAP anchor | drawings/tools/text, anchored_vwap | text_muted and canvas; new strokes use drawing_default/drawing_buy/drawing_sell/drawing_vwap; existing object color remains authored |
 | Ruler, Fib and profile annotations | drawings/tools | monospace/body roles, buy/sell/poc/text_muted/casing and drawing_readout_plate |
@@ -23,7 +23,7 @@ the source migration. Visual/performance acceptance is recorded separately. The 
 | Candle-style preview | appearance; app/candle_view/style_window | candle_preview_background/bid/ask/buy/sell; authored candle/canvas fields remain explicit |
 | Trade selection / paper drag | appearance; app trade/paper painters | trade_selection_halo |
 | Bubble crown / separator | appearance/orderflow; selected orderflow palette | crown_backing/separator; legacy snapshots default missing properties to historical bytes |
-| Retained-tape shade | appearance; app/orderflow_render/tape_path | retained_tape_shade, ambient alongside tape_label |
+| Retained-tape shade | appearance; chart/flow_scene/lane | retained_tape_shade, ambient alongside tape_label |
 | Indicator headers | appearance/AxisMetrics; chart/indicator_views/pane_layout | shared label/axis height, collapsed strip floor, paint and hit rectangles; title/value fitting |
 | Paper rows/table/calendar | paper/report/layout; app report/calendar | shared role scale for virtual rows/baselines/cells/column widths; side/text/surface tokens |
 | Indicator picker/preview | app/surfaces | heading/body, modal_scrim/accent |

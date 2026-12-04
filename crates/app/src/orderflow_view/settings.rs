@@ -13,7 +13,6 @@ use quantick_control_handlers::bubble_pane::TickSpherePane;
 use rust_decimal::prelude::ToPrimitive as _;
 
 use crate::bubble_presets;
-use crate::orderflow_render::draw_preview;
 use crate::panel_chrome;
 use crate::ui_state::PanelSection;
 
@@ -22,6 +21,7 @@ use quantick_orderflow::status_appearance::status_token;
 
 mod bubble_sections;
 mod l2_sections;
+mod preview;
 #[cfg(test)]
 #[path = "settings/tests/tape_only_controls.rs"]
 mod tape_only_controls;
@@ -34,6 +34,7 @@ use l2_sections::{
     BookHealthSection, LiquidityRangesSection, LiquidityResponseSection, ScaleHistorySection,
     VisualLayersSection,
 };
+use preview::draw_preview;
 
 impl OrderflowView {
     /// Picker, save and reload for the named bubble looks.
@@ -111,6 +112,10 @@ impl OrderflowView {
             );
         }
         ui.small(format!("presets · {}", self.look.source()));
+        self.draw_asset_save(ui);
+    }
+
+    fn draw_asset_save(&mut self, ui: &mut egui::Ui) {
         let mut save_switched = None;
         if let Some(asset) = self.look.asset() {
             let mut save = asset.saves_changes();
