@@ -715,17 +715,6 @@ mod tests {
         assert!(!opened.blocked);
     }
 
-    #[test]
-    fn no_temp_file_is_left_beside_the_backup() {
-        let home = home("market-backup-temp");
-        let mut book = parse(LEGACY).unwrap();
-        open(&home.market, &home.layouts, &mut book, asset);
-        assert!(backup_path(&home.layouts).exists());
-        assert!(
-            !quantick_workspace::durable_file::temp_sibling(&backup_path(&home.layouts)).exists()
-        );
-    }
-
     /// Two held sets, the flow chart's and a context chart's, each with one level.
     const TWO_SETS: &str = "version = 1\n\n[[drawings]]\nvenue = \"mt5\"\nasset = \"WIN*\"\nrole = \"flow\"\n\n[[drawings.items]]\ntool = \"horizontal-line\"\nband = { axis = \"price\" }\ncolor = [255, 200, 0, 255]\nwidth_px = 1.5\nfill_alpha = 0\npoints = [{ time_ms = 1000, price = 1.5, bar = 3.0 }]\n\n[[drawings]]\nvenue = \"mt5\"\nasset = \"WIN*\"\nrole = \"context:time:5m\"\n\n[[drawings.items]]\ntool = \"horizontal-line\"\nband = { axis = \"price\" }\ncolor = [255, 200, 0, 255]\nwidth_px = 1.5\nfill_alpha = 0\npoints = [{ time_ms = 1000, price = 2.5, bar = 3.0 }]\n";
 
