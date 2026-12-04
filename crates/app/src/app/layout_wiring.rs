@@ -40,7 +40,7 @@ use std::time::Instant;
 
 use crate::indicator_worker::{IndicatorCommand, SlotId};
 use crate::layouts::{DrawingKey, LayoutBook, LayoutError, LayoutId};
-use crate::pane::{ChartPane, DrawingDrag, PaneSide};
+use crate::pane::{ChartPane, PaneSide};
 
 use super::{TabSlot, workspace_calls::WorkspaceCalls};
 use crate::control::layout::{LayoutOwner, LayoutTab};
@@ -53,16 +53,6 @@ mod indicators;
 pub(super) use indicators::saved_inputs;
 pub(crate) use indicators::set_indicator_mouse_vertical_line;
 mod strip;
-
-/// Whether a pane can be swapped under the trader right now.
-///
-/// A gesture in flight — a drag, a half-placed object — may address a band of
-/// an indicator the switch takes off. It is the trader's to finish first, and
-/// the refusal says so.
-fn facts_of(pane: &ChartPane) -> PaneFacts {
-    pane.drawings
-        .layout_facts(!matches!(pane.gestures.drag, DrawingDrag::None))
-}
 
 /// A pane's side of the market store (see `quantick_drawings::PaneMarks`).
 fn marks_of(pane: &mut ChartPane) -> PaneMarks<'_, BarConfiguration> {
@@ -185,7 +175,7 @@ impl LayoutAdapter<'_> {
         if pane.layout.drawings_key.as_ref() != Some(&key) || pane.layout.is_behind() {
             return Err(Error::SourceChanged);
         }
-        if facts_of(pane).gesture_in_flight {
+        if pane.layout_facts().gesture_in_flight {
             return Err(Error::Busy);
         }
         let id = quantick_drawings::DrawingId(selector.drawing_id);
@@ -205,7 +195,7 @@ impl LayoutAdapter<'_> {
                     .drawings_key
                     .as_ref()
                     .is_some_and(|held| held.same_scope(&key))
-                    && facts_of(pane).gesture_in_flight
+                    && pane.layout_facts().gesture_in_flight
             })
         {
             return Err(Error::Busy);
@@ -380,10 +370,10 @@ impl LayoutAdapter<'_> {
     // Layout operations
     // ------------------------------------------------------------------
 
-    /// Whether a pane can be swapped under the trader right now; see [`facts_of`].
+    /// Whether a pane can be swapped under the trader right now.
     fn pane_facts(&self, tab: u64, side: PaneSide) -> PaneFacts {
         self.pane_at(tab, side)
-            .map_or(PaneFacts::default(), facts_of)
+            .map_or(PaneFacts::default(), |pane| pane.layout_facts())
     }
 
     /// Imperative adapter for the domain's explicit ordering, with no layout policy.
@@ -442,7 +432,7 @@ impl LayoutAdapter<'_> {
         let facts = self
             .tabs
             .iter()
-            .flat_map(|tab| tab.panes().map(|(pane, _)| (pane.id, facts_of(pane))));
+            .flat_map(|tab| tab.panes().map(|(pane, _)| (pane.id, pane.layout_facts())));
         let selections = self.store.session().plan_delete(id, facts)?;
         for selection in selections {
             let (tab, side) = self

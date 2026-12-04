@@ -135,6 +135,25 @@ impl ChartPane {
         view
     }
 
+    /// The core's reset, and the framing the draw measured with it.
+    pub fn reset_series(&mut self) {
+        self.reset_series_with(false);
+    }
+
+    /// Reset the tape while optionally retaining deal-counter readings for a
+    /// rebuild of the same market.
+    pub fn reset_series_with(&mut self, keep_readings: bool) {
+        self.core.reset_series_with(keep_readings);
+        // Framing dies with the series; orientation is the trader's standing
+        // choice about the view, not about these bars — it survives the way
+        // the drawings do.
+        let inverted = self.price_view.is_inverted();
+        self.price_view = PriceView::new();
+        self.price_view.set_inverted(inverted);
+        self.frame.auto_range = None;
+        self.hover_pos = None;
+    }
+
     /// The `[start, end)` slots the last frame showed; `None` before it laid the pane out.
     pub(crate) fn visible_slots(&self) -> Option<(usize, usize)> {
         let chart = self.frame.chart_area?;
@@ -1272,5 +1291,25 @@ impl ChartPane {
                 }
             }
         }
+    }
+}
+
+/// A chart pane serves its own bubble calls: the tick rule's facts from its
+/// bars and its view's asset, the look and the save switch from its view.
+impl quantick_control_handlers::bubble_pane::BubblePane for ChartPane {
+    type Theme = quantick_appearance::orderflow::OrderflowAppearance;
+    fn tick_sphere_pane(&self) -> quantick_control_handlers::bubble_pane::TickSpherePane {
+        let asset = self.orderflow.as_ref().and_then(|owner| owner.asset());
+        let asset_mode = asset.is_some_and(|asset| asset.mode().is_some());
+        let tick_chart = self.series.state.tick_membership().is_some();
+        quantick_control_handlers::bubble_pane::TickSpherePane::new(tick_chart, asset_mode)
+    }
+    fn bubble_look(
+        &mut self,
+    ) -> Option<&mut dyn quantick_control_handlers::bubble_pane::BubbleLook<Self::Theme>> {
+        Some(self.orderflow.as_mut()?)
+    }
+    fn asset_save(&mut self) -> Option<&mut dyn quantick_control_handlers::bubble_pane::AssetSave> {
+        Some(self.orderflow.as_mut()?)
     }
 }

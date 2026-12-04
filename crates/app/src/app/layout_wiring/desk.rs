@@ -3,7 +3,7 @@
 //! state: the series a pane re-anchors on, the inline text editor, the replay
 //! link a tab shows and the strategies watching a pane.
 
-use super::{LayoutAdapter, facts_of, marks_of};
+use super::{LayoutAdapter, marks_of};
 use crate::app::arrangement_host::ArrangementHost;
 use crate::layouts::{DrawingKey, LayoutId};
 use crate::pane::{ChartPane, PaneSide};
@@ -65,7 +65,7 @@ impl DeskPanes for DeskPort<'_> {
         }
     }
     fn gesture_in_flight(&self, at: PaneAt) -> bool {
-        pane_at(self.tabs, at).is_some_and(|pane| facts_of(pane).gesture_in_flight)
+        pane_at(self.tabs, at).is_some_and(|pane| pane.layout_facts().gesture_in_flight)
     }
     /// The inline text editor commits to the set going out; the inspector's
     /// undo baseline is dropped.
