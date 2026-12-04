@@ -561,7 +561,7 @@ feed rate (a 50× replay can't melt it).
 - Draw objects render after candles, before aggression bubbles (respect the
   existing paint-order contract in `candle_view.rs`).
 - New modules: `app/src/indicators/mod.rs` (UI-side state: applies delta
-  events, owns columns), `indicator_render.rs` (pure geometry where possible,
+  events, owns columns), `indicator_scene.rs` (in chart) (pure geometry where possible,
   mirroring the `chart.rs` vs `candle_view.rs` split), `indicator_panel.rs`
   (manager + settings UI).
 
