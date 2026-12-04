@@ -53,18 +53,14 @@ fn request(epoch: u64, slots: Range<usize>) -> FlowRequest {
         opening_windows: vec![],
         opening_ordinals: vec![],
         view: FlowTapeView {
-            first_slot: slots.start,
-            end_slot: slots.end,
-            clip_left: slots.start.into(),
-            clip_right: slots.end.into(),
-            width_px: 200.0,
-            height_px: 100.0,
-            prices: PriceWindow::new(90.into(), 110.into()).unwrap(),
-            reference: FlowReference::VisibleRegions,
             radius_limit: 7.0,
             merge_support_radius: 12.0,
-            region: Default::default(),
-            exclude_opening: false,
+            ..FlowTapeView::window(
+                slots.start..slots.end,
+                PriceWindow::new(90.into(), 110.into()).unwrap(),
+                200.0,
+                100.0,
+            )
         },
     }
 }
@@ -595,14 +591,8 @@ fn tick_spheres_keep_closed_and_forming_slot_facts_inside_a_long_tape_window() {
         ..HeatmapConfig::default()
     };
     config.volume_dots.tick_bubbles = Some(crate::TickBubbleStyle {
-        zoom_regions: false,
-        peak_spheres: None,
-        viewport_scale: None,
-        reference_mode: crate::TickReferenceMode::Fixed,
-        reference_quantity: 10.0,
         max_radius: 36.0,
-        label_min_radius: 8.0,
-        opacity: 0.9,
+        ..crate::TickBubbleStyle::fixed(10.0)
     });
     config.live_lane.window = crate::LaneWindow::Fixed { ms: 900_000 };
     assert!(FlowSession::<Runner>::active(&config));

@@ -505,6 +505,18 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         self.model.reset_series_view();
     }
 
+    /// Whether the pane can be swapped under the trader right now. A gesture
+    /// in flight — a drag, a half-placed object — may address a band of an
+    /// indicator the switch takes off; it is the trader's to finish first.
+    #[must_use]
+    pub fn layout_facts(&self) -> quantick_workspace::session::PaneFacts {
+        let dragging = !matches!(
+            self.gestures.drag,
+            quantick_drawings::gesture::DrawingDrag::None
+        );
+        self.drawings.layout_facts(dragging)
+    }
+
     /// Fill a pane opened mid-session from the trades another pane of the same
     /// market already holds, keeping the backfill/live boundary where it was:
     /// a trade that was streamed live must not become "history" just because

@@ -34,7 +34,12 @@ fn saved_tab(id: &str) -> (QuantickApp, egui::Context) {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
     frames(&mut app, &ctx, 2);
-    app.runtime.workspace.book.book_mut().set_autosave(false);
+    app.runtime
+        .workspace
+        .files
+        .book_mut()
+        .book_mut()
+        .set_autosave(false);
     _ = crate::tab::layout::pick(app.active_tab_mut(), preset(id).unwrap());
     frames(&mut app, &ctx, 6);
     save(&mut app, &ctx);
@@ -50,7 +55,7 @@ fn save(app: &mut QuantickApp, ctx: &egui::Context) {
 /// Put the tab back on its workspace as saved, as opening it does.
 fn reload(app: &mut QuantickApp, ctx: &egui::Context) {
     let id = app.runtime.tabs.active_id();
-    let book = &app.runtime.workspace.book;
+    let book = app.runtime.workspace.files.book();
     let saved = book.book().recipe(&book.tab_row(id).0).cloned();
     let recipe = saved.expect("the tab's workspace is saved");
     quantick_workspace::book_upkeep::show_recipe(&mut app.workspace_calls(), id, &recipe);

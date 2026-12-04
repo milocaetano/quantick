@@ -317,7 +317,7 @@ impl quantick_ui_model::frame_settlement::IndicatorUpkeep for WorkspaceCalls<'_>
         reload(
             &mut runtime.indicators,
             &mut runtime.tabs,
-            runtime.workspace.layouts(),
+            runtime.workspace.files.layouts(),
         );
     }
     fn apply_pending_indicator_state(&mut self) {

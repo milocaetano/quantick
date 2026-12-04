@@ -510,7 +510,7 @@ fn the_price_tag_progress_call_switches_the_market_and_reads_it_back() {
         );
     }
     let (venue, symbol) = app.active_tab().active.clone();
-    let market = app.runtime.workspace.layouts().market();
+    let market = app.runtime.workspace.files.layouts().market();
     assert!(
         !market.bar_progress_on(&venue, &symbol),
         "kept in the market settings"
@@ -527,7 +527,7 @@ fn the_price_tag_progress_call_switches_the_market_and_reads_it_back() {
         let (unknown, _) = unkeyed_call(&mut app, &mut client, PROGRESS, stale);
         assert_eq!(error_code(&unknown), Some(codes::INVALID_REQUEST));
     }
-    let market = app.runtime.workspace.layouts().market();
+    let market = app.runtime.workspace.files.layouts().market();
     assert!(!market.bar_progress_on(&venue, &symbol), "kept nothing");
     disable_test_gateway(&mut app, &ctx);
 }
@@ -540,17 +540,27 @@ fn the_axis_menu_switch_is_kept_for_that_market_only() {
     let (mut app, _commands) = split_app(&ctx, 40);
     let (venue, symbol) = app.active_tab().active.clone();
     run_frame(&mut app, &ctx);
-    let layouts = app.runtime.workspace.layouts().revision();
-    app.runtime.workspace.layers_mut().actions.bar_progress = Some(false);
+    let layouts = app.runtime.workspace.files.layouts().revision();
+    app.runtime
+        .workspace
+        .files
+        .layers_mut()
+        .actions
+        .bar_progress = Some(false);
     run_frame(&mut app, &ctx);
-    let market = app.runtime.workspace.layouts().market();
+    let market = app.runtime.workspace.files.layouts().market();
     assert!(!market.bar_progress_on(&venue, &symbol));
     assert!(market.bar_progress_on("another venue", &symbol));
     assert!(market.bar_progress_on(&venue, "another symbol"));
-    let after = app.runtime.workspace.layouts().revision();
+    let after = app.runtime.workspace.files.layouts().revision();
     assert_eq!(after, layouts, "not a layout edit");
     assert_eq!(
-        app.runtime.workspace.layers_mut().actions.bar_progress,
+        app.runtime
+            .workspace
+            .files
+            .layers_mut()
+            .actions
+            .bar_progress,
         None,
         "taken once"
     );
@@ -564,12 +574,22 @@ fn every_drain_of_the_layer_actions_writes_the_progress_switch() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = split_app(&ctx, 40);
     let (venue, symbol) = app.active_tab().active.clone();
-    app.runtime.workspace.layers_mut().actions.bar_progress = Some(false);
+    app.runtime
+        .workspace
+        .files
+        .layers_mut()
+        .actions
+        .bar_progress = Some(false);
     app.layers().apply_actions();
-    let market = app.runtime.workspace.layouts().market();
+    let market = app.runtime.workspace.files.layouts().market();
     assert!(!market.bar_progress_on(&venue, &symbol));
     assert_eq!(
-        app.runtime.workspace.layers_mut().actions.bar_progress,
+        app.runtime
+            .workspace
+            .files
+            .layers_mut()
+            .actions
+            .bar_progress,
         None
     );
 }

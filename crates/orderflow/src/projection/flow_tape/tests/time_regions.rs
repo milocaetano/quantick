@@ -18,18 +18,13 @@ fn project(trades: &[Trade], width: f32, opening: bool, exclude: bool) -> FlowTa
         trades.len(),
         trades.len(),
         FlowTapeView {
-            first_slot: 0,
-            end_slot: 1,
-            clip_left: Decimal::ZERO,
-            clip_right: Decimal::ONE,
-            width_px: width,
-            height_px: 100.0,
-            prices: PriceWindow::new(90.into(), 110.into()).unwrap(),
-            reference: FlowReference::VisibleRegions,
-            radius_limit: 12.0,
-            merge_support_radius: 6.0,
-            region: Default::default(),
             exclude_opening: exclude,
+            ..FlowTapeView::window(
+                0..1,
+                PriceWindow::new(90.into(), 110.into()).unwrap(),
+                width,
+                100.0,
+            )
         },
     )
 }

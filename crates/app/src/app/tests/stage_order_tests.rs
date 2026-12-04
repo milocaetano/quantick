@@ -206,7 +206,12 @@ fn indicator_settings_preset_and_preview_effects_settle_once_before_legends() {
             .get(&kind, "Saved by click")
             .is_some()
     );
-    let path = app.runtime.workspace.indicator_presets_path().to_path_buf();
+    let path = app
+        .runtime
+        .workspace
+        .files
+        .indicator_presets_path()
+        .to_path_buf();
     let saved_bytes = std::fs::read(&path).expect("native Save writes the preset file");
 
     // Escape arrives on the same release frame that clicks Save, after the
@@ -445,6 +450,7 @@ fn the_pinned_inspector_before_the_demo_misses_the_selection_it_made() {
         let (mut app, _commands) = app_with_history(500);
         app.runtime
             .workspace
+            .files
             .set_ui_state_path(scratch_ui_state("stage-order-demo-inspector"));
         app.surfaces.drawing_chrome.set_inspector_pinned(true);
         app.surfaces.drawing_chrome.set_inspector_pin_touched(true);

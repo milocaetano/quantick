@@ -20,10 +20,10 @@ use crate::paper_trading::ChartInput;
 use crate::plot_area::PlotAreas;
 use crate::toolrail::Tool;
 
-use super::constants::PANE_DIVIDER_HANDLE_PX;
 use super::{PaneChrome, SharedPointer};
 use quantick_chart_interaction::paper_press::{PanePointer, wheel_travel};
 use quantick_drawings::gesture::DrawingProjection;
+use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 
 /// What the paper arbitration reads off the pane: the projection its handles
 /// are picked through, the drawings under the pointer, and whether the paper

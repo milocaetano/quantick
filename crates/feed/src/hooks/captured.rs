@@ -1,8 +1,8 @@
 //! Harness hook values, read once by the application's composition root.
 //!
 //! No owner reads the process environment. `quantick-app`'s `main` captures
-//! every declared harness hook through a lookup before a thread or a window
-//! exists and [`install`]s the values here; an owner — a feed adapter, a
+//! every declared harness hook into a [`super::CapturedInputs`] before a
+//! thread or a window exists and [`install`]s its values here; an owner — a feed adapter, a
 //! surface, the paper ticket — asks [`var`] for its name. A test states its
 //! inputs with [`set_on_this_thread`] instead of inheriting whatever the
 //! developer's shell exported.
@@ -12,7 +12,6 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::ffi::OsString;
 use std::sync::OnceLock;
 
 type Values = BTreeMap<String, String>;
@@ -25,15 +24,11 @@ thread_local! {
     static ON_THIS_THREAD: RefCell<Option<Values>> = const { RefCell::new(None) };
 }
 
-/// Read each of `names` through `lookup`, once, and keep what was set.
-/// A later call is ignored: the launch inputs are the first launch's.
-pub fn install<'a>(
-    names: impl IntoIterator<Item = &'a str>,
-    mut lookup: impl FnMut(&str) -> Option<OsString>,
-) {
-    let values = names
-        .into_iter()
-        .filter_map(|name| Some((name.to_owned(), lookup(name)?.into_string().ok()?)))
+/// Keep what the launch set in `inputs`, captured once by the composition
+/// root. A later call is ignored: the launch inputs are the first launch's.
+pub fn install(inputs: &super::CapturedInputs) {
+    let values = (inputs.set_values())
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .collect();
     let _ = INSTALLED.set(values);
 }

@@ -446,19 +446,21 @@ fn workspace_lifetime_explicit_close_journals_once_and_exit_preserves_open_paper
         .set_layouts_path(scratch.join("layouts.toml"));
     app.runtime
         .workspace
+        .files
         .layouts_mut()
         .mark_changed(Instant::now());
     eframe::App::on_exit(&mut app, None);
     assert!(scratch.join("layouts.toml").exists());
-    assert!(!app.runtime.workspace.layouts().is_dirty());
+    assert!(!app.runtime.workspace.files.layouts().is_dirty());
     let written = std::fs::read(scratch.join("layouts.toml")).unwrap();
     app.runtime
         .workspace
+        .files
         .layouts_mut()
         .mark_changed(Instant::now());
     eframe::App::on_exit(&mut app, None);
     assert!(
-        app.runtime.workspace.layouts().is_dirty(),
+        app.runtime.workspace.files.layouts().is_dirty(),
         "second exit never consumes another flush"
     );
     assert_eq!(

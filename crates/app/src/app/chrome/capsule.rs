@@ -21,13 +21,14 @@ use quantick_ui_model::chrome_toolbar::{Capsule as CapsuleState, RevertSlot};
 pub(in crate::app) fn layout_of(app: &QuantickApp) -> (String, bool, LayoutMarks) {
     app.runtime
         .workspace
-        .book
+        .files
+        .book()
         .canvas_layout(app.runtime.tabs.active_id(), &app.active_tab().canvas.state)
 }
 
 pub(in crate::app) fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> CapsuleState {
     let tab = app.runtime.tabs.active_id();
-    let book = &app.runtime.workspace.book;
+    let book = app.runtime.workspace.files.book();
     let (workspace, unsaved, marks) = layout_of(app);
     CapsuleState {
         tree: app.active_tab().canvas.state.tree().clone(),

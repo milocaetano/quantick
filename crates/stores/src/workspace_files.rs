@@ -28,9 +28,9 @@ use crate::workspaces::{WorkspaceBook, WorkspaceBookStore};
 /// hands to every tab it opens.
 pub struct WorkspaceFiles {
     paths: ResolvedStorePaths,
-    pub layouts: LayoutStore,
+    layouts: LayoutStore,
     /// The workspace book, beside the layouts file.
-    pub book: WorkspaceBookStore,
+    book: WorkspaceBookStore,
     layers: SavedLayers,
     session: WorkspaceCommitSession,
     /// The recent-on-disk menu projection. Filesystem existence is a shell
@@ -103,6 +103,21 @@ impl WorkspaceFiles {
     /// The same, for the edits and the debounced save.
     pub fn layouts_mut(&mut self) -> &mut LayoutStore {
         &mut self.layouts
+    }
+
+    /// The workspace book, beside the layouts file.
+    pub fn book(&self) -> &WorkspaceBookStore {
+        &self.book
+    }
+
+    /// The same, for tab membership and drawing edits.
+    pub fn book_mut(&mut self) -> &mut WorkspaceBookStore {
+        &mut self.book
+    }
+
+    /// The layouts beside the book they are read with, borrowed apart.
+    pub fn layouts_with_book(&mut self) -> (&mut LayoutStore, &WorkspaceBookStore) {
+        (&mut self.layouts, &self.book)
     }
 
     /// The same, for the per-frame compare that writes a switch down.

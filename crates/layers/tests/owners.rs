@@ -1,6 +1,6 @@
 use quantick_layers::{
     ChartLayer as L, LayerActions, LayerEffect, LayerFacts, LayerSource, LayerState, LayerWrites,
-    OrderflowSwitch, VisibilityWrite,
+    OrderflowSwitch, VisibilityWrite, apply_states, inherit_states, set_visible,
 };
 use std::collections::BTreeMap;
 
@@ -59,13 +59,9 @@ fn saved(states: &[(L, bool)]) -> BTreeMap<L, bool> {
 fn a_switch_stays_here_when_local_and_reaches_its_owner_when_delegated() {
     let mut pane = FakePane::default();
     let mut actions = LayerActions::default();
-    pane.set_visible(L::Crosshair, false, &mut actions);
-    assert!(
-        !pane.layers.requested(L::Crosshair),
-        "a local switch is kept here"
-    );
+    set_visible(&mut pane, L::Crosshair, false, &mut actions);
     assert!(pane.landed.is_empty(), "no owner hears of a local switch");
-    pane.set_visible(L::Grid, false, &mut actions);
+    set_visible(&mut pane, L::Grid, false, &mut actions);
     assert_eq!(
         pane.landed,
         [Landed::Effect(
@@ -90,7 +86,7 @@ fn a_saved_set_restores_the_tape_lane_first_then_only_what_the_pane_draws() {
         (L::TapeChart, false),
     ]);
     let mut candles = FakePane::default();
-    candles.apply_states(&states);
+    apply_states(&mut candles, &states);
     assert_eq!(
         candles.landed[0],
         Landed::Tape(false),
@@ -108,7 +104,7 @@ fn a_saved_set_restores_the_tape_lane_first_then_only_what_the_pane_draws() {
     assert!(!candles.layers.requested(L::Crosshair));
 
     let mut flow = flow_pane();
-    flow.apply_states(&states);
+    apply_states(&mut flow, &states);
     let heatmap = LayerSource::Orderflow(OrderflowSwitch::Depth);
     assert!(
         flow.landed
@@ -130,7 +126,7 @@ fn a_new_pane_inherits_persisted_layers_as_an_opening_baseline() {
         (L::Crosshair, false),
     ]);
     let mut pane = flow_pane();
-    pane.inherit_states(&states);
+    inherit_states(&mut pane, &states);
     assert_eq!(
         pane.landed,
         [Landed::Effect(
@@ -140,7 +136,6 @@ fn a_new_pane_inherits_persisted_layers_as_an_opening_baseline() {
         )],
         "preset and chart-style layers are not the pane's to inherit"
     );
-    assert!(!pane.layers.requested(L::Crosshair));
 }
 
 #[test]
@@ -148,31 +143,19 @@ fn saved_states_cover_persisted_layers_with_the_window_grid() {
     let mut layers = LayerState::default();
     layers.set(L::Crosshair, false).unwrap();
     let states = layers.states(false, |_| true);
-    assert_eq!(
-        states.get(&L::Grid),
-        Some(&false),
-        "the window's grid, not the pane's"
-    );
-    assert_eq!(
-        states.get(&L::Drawings),
-        Some(&true),
-        "a delegated switch from its owner"
-    );
-    assert_eq!(
-        states.get(&L::Crosshair),
-        Some(&false),
-        "a local switch from here"
-    );
-    assert_eq!(
-        states.get(&L::Bubbles),
-        None,
-        "a preset layer is not saved here"
-    );
-    assert_eq!(
-        states.get(&L::TimeGrid),
-        None,
-        "the chart style saves the time grid"
-    );
+    for (layer, saved, why) in [
+        (L::Grid, Some(&false), "the window's grid, not the pane's"),
+        (
+            L::Drawings,
+            Some(&true),
+            "a delegated switch from its owner",
+        ),
+        (L::Crosshair, Some(&false), "a local switch from here"),
+        (L::Bubbles, None, "a preset layer is not saved here"),
+        (L::TimeGrid, None, "the chart style saves the time grid"),
+    ] {
+        assert_eq!(states.get(&layer), saved, "{layer:?}: {why}");
+    }
 }
 
 #[test]

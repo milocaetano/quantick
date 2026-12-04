@@ -10,14 +10,8 @@ use std::sync::Arc;
 
 const HISTORY: FlowBounds = [[0.0, 0.0], [600.0, 400.0]];
 const TICK: quantick_orderflow::TickBubbleStyle = quantick_orderflow::TickBubbleStyle {
-    zoom_regions: false,
-    peak_spheres: None,
-    reference_quantity: 40.0,
     max_radius: 24.0,
-    label_min_radius: 8.0,
-    opacity: 0.9,
-    reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-    viewport_scale: None,
+    ..quantick_orderflow::TickBubbleStyle::fixed(40.0)
 };
 
 /// Prints a second apart at their own prices, so each is a region of its own.
@@ -55,18 +49,14 @@ fn frame(trades: &[Trade], reference: FlowReference) -> FlowTapeFrame {
         trades.len(),
         trades.len(),
         FlowTapeView {
-            first_slot: 0,
-            end_slot: slots,
-            clip_left: 0.into(),
-            clip_right: slots.into(),
-            width_px: 600.0,
-            height_px: 400.0,
-            prices: PriceWindow::new(90.into(), 130.into()).unwrap(),
             reference,
             radius_limit: 24.0,
-            merge_support_radius: 6.0,
-            region: Default::default(),
-            exclude_opening: false,
+            ..FlowTapeView::window(
+                0..slots,
+                PriceWindow::new(90.into(), 130.into()).unwrap(),
+                600.0,
+                400.0,
+            )
         },
     )
 }

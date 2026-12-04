@@ -74,17 +74,11 @@ fn viewport_readback_uses_last_painted_frame_and_rejects_a_changed_look_or_sourc
     owner.config.volume_dots.enabled = true;
     owner.config.show_aggressions = true;
     owner.config.volume_dots.tick_bubbles = Some(quantick_orderflow::TickBubbleStyle {
-        zoom_regions: false,
-        peak_spheres: None,
         viewport_scale: Some(quantick_orderflow::ViewportBubbleScale {
             x_units_per_pixel: 1.0 / 22.0,
             price_units_per_pixel: 1.0,
         }),
-        reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-        reference_quantity: 100.0,
-        max_radius: 32.0,
-        label_min_radius: 8.0,
-        opacity: 0.9,
+        ..quantick_orderflow::TickBubbleStyle::fixed(100.0)
     });
     let mut state = ChartState::new(BarSpec::Tick(1));
     state.ingest_live(&Trade {

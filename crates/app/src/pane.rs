@@ -17,12 +17,10 @@ mod axes_and_panes;
 mod bubbles;
 mod canvas_gestures;
 pub(crate) mod canvas_split;
-mod constants;
 mod context_menu;
 mod draw_chart;
 mod draw_frame;
 mod flow_drawing;
-mod footprint;
 mod frame;
 mod frame_layout;
 pub(crate) mod frame_stages;
@@ -47,8 +45,8 @@ pub(crate) mod strategies;
 /// Every sub-struct of a pane is `Pane*`, without exception: prefixing only
 /// where the bare noun clashes is how one ends up beside a `PaneFrame`.
 pub use context_menu::PaneContextMenu;
-pub use footprint::PaneFootprint;
 pub use frame::PaneFrame;
+pub use quantick_stores::footprint_presentation::PaneFootprint;
 
 /// The canvas split and the shared-mark contract keep their public paths
 /// here: the tab, the layouts and the control plane name them as `pane::`.
@@ -63,13 +61,12 @@ use quantick_drawings::gesture::{self, SharedPointer};
 pub use quantick_drawings::gesture::{PaneIndex, SharedEdit, SharedInteraction, SharedPick};
 
 // The pane's own vocabulary, one leaf per question: the pane itself in
-// `chart_pane`, what surrounds its plot area in `chrome`, the pointer's grip
-// on a drawing in `drag`, the placement plate in `hint`, the pane's
-// decoration in `painting` and the axis claims in `price_axis`. The leaves
-// are private, so the names below stay the only address for all of them.
+// `chart_pane`, what surrounds its plot area in `chrome`, the placement
+// plate in `hint`, the pane's decoration in `painting` and the axis claims
+// in `price_axis`. The leaves are private, so the names below stay the only
+// address for all of them.
 mod chart_pane;
 mod chrome;
-mod drag;
 mod hint;
 mod painting;
 mod price_axis;
@@ -78,7 +75,6 @@ pub use chart_pane::ChartPane;
 use chart_pane::DrawPass;
 pub(crate) use chart_pane::{SideChrome, SideRowChrome};
 pub use chrome::PaneChrome;
-use drag::region_pause;
 use hint::paint_placement_hint;
 use painting::{
     LANE_AXIS_FONT_PX, LANE_AXIS_GAP_PX, LANE_HANDLE_HALF_WIDTH_PX, LAST_PRICE_DASH_PX,
@@ -88,9 +84,10 @@ use painting::{
 pub use painting::{background_color, grid_color};
 use price_axis::PriceAxisClaims;
 pub(crate) use price_axis::PriceAxisLevel;
+use quantick_drawings::alert_geometry::region_pause;
+pub use quantick_drawings::gesture::DRAWING_ANCHOR_RADIUS_PX;
 #[cfg(any(feature = "drawing-harness", test))]
 pub use quantick_drawings::gesture::ParkedHand;
-pub use quantick_drawings::gesture::{DRAWING_ANCHOR_RADIUS_PX, DrawingDrag};
 
 // The compass is painted by several of the leaves and by the axes registry,
 // which all reach it as `pane::PointerCompass`.

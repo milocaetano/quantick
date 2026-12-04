@@ -161,14 +161,8 @@ mod tests {
     #[test]
     fn peak_spheres_read_back_with_their_zoom_regions() {
         let style = quantick_orderflow::TickBubbleStyle {
-            reference_quantity: 1.0,
-            reference_mode: quantick_orderflow::TickReferenceMode::Fixed,
-            viewport_scale: None,
-            zoom_regions: false,
             peak_spheres: Some(true),
-            max_radius: 32.0,
-            label_min_radius: 8.0,
-            opacity: 0.9,
+            ..quantick_orderflow::TickBubbleStyle::fixed(1.0)
         };
         assert!(!style.zoom_regions);
         let snapshot = TickBubblesSnapshot::from(style);

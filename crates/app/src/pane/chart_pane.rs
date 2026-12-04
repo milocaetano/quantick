@@ -12,7 +12,7 @@ use quantick_chart::pane_header::{
 use quantick_chart::side_label::SideLabel;
 use quantick_control_handlers::bubble_scale::{BubbleScalePane, sample_target as target};
 use quantick_engine::bar_selection::BarInputAvailability;
-use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerFacts, LayerWrites as _};
+use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerFacts};
 
 use crate::bands;
 use crate::chart::PriceScale;
@@ -215,7 +215,7 @@ impl ChartPane {
         self.layer_read().blocked(layer, feed)
     }
     pub fn set_layer_visible(&mut self, layer: ChartLayer, on: bool, out: &mut LayerActions) {
-        self.layer_write().set_visible(layer, on, out);
+        quantick_layers::set_visible(&mut self.layer_write(), layer, on, out);
     }
     /// The last frame's geometry, lent out for a hit test — see
     /// [`PaneHitTest`].

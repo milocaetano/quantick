@@ -96,7 +96,7 @@ fn the_tape_hook_switches_the_lane_through_the_layer_call() {
 #[test]
 fn the_workspace_save_hook_writes_the_desk_through_its_call() {
     let app = launched_with(&[("QUANTICK_WORKSPACE_SAVE", "1")]);
-    assert!(app.runtime.workspace.session().saved());
+    assert!(app.runtime.workspace.files.session().saved());
     let kind = quantick_control_handlers::desk::DESK_SAVED_EVENT_KIND;
     assert_eq!(journaled(&app, kind), ["launch hook (agent)"]);
 }
