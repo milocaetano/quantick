@@ -1,5 +1,7 @@
 //! Requested layer state and the effective-visibility policy over caller-supplied facts.
-use crate::{ChartLayer, LayerBlock, LayerRegistry, LayerScope, LayerSource, Requirement, blocks};
+use crate::{ChartLayer, LayerBlock, LayerRegistry, LayerScope, LayerSource, OrderflowSwitch};
+use crate::{Requirement, blocks};
+use std::collections::BTreeMap;
 
 /// Facts needed by policy, supplied by the caller; no clock or feature state is owned here.
 #[derive(Debug, Default, Clone, Copy)]
@@ -191,11 +193,42 @@ impl LayerState {
             .filter(|(_, layer)| layer.persisted() && read(*layer))
             .fold(0, |mask, (slot, _)| mask | (1u32 << slot))
     }
-    pub fn projection_demand(&self, mut read: impl FnMut(ChartLayer) -> bool) -> bool {
+    /// A layer's switch: a local one from this state, a delegated one from
+    /// `owner`, which is never asked about [`LayerSource::Local`].
+    pub fn switched_on(&self, layer: ChartLayer, owner: impl FnOnce(LayerSource) -> bool) -> bool {
+        match layer.0.source {
+            LayerSource::Local => self.requested(layer),
+            source => owner(source),
+        }
+    }
+    /// The persisted layers' switches, as a layer document stores them. The
+    /// grid reads `window_grid`, the window's switch, never a pane override.
+    pub fn states(
+        &self,
+        window_grid: bool,
+        mut owner: impl FnMut(LayerSource) -> bool,
+    ) -> BTreeMap<ChartLayer, bool> {
         self.registry
             .layers()
             .iter()
             .copied()
-            .any(|layer| layer.0.projection_demand && read(layer))
+            .filter(|layer| layer.persisted())
+            .map(|layer| match layer {
+                ChartLayer::Grid => (layer, window_grid),
+                _ => (layer, self.switched_on(layer, &mut owner)),
+            })
+            .collect()
+    }
+    /// Whether a switched-on layer asks for the order-flow projection; only
+    /// local and order-flow switches can, read from `flow` for the latter.
+    pub fn projection_demand(&self, mut flow: impl FnMut(OrderflowSwitch) -> bool) -> bool {
+        self.registry.layers().iter().copied().any(|layer| {
+            layer.0.projection_demand
+                && match layer.0.source {
+                    LayerSource::Local => self.requested(layer),
+                    LayerSource::Orderflow(switch) => flow(switch),
+                    _ => false,
+                }
+        })
     }
 }

@@ -2,7 +2,7 @@
 //! putting a recipe on a tab, for [`WorkspaceCalls`]. The upkeep is
 //! `quantick_workspace::book_upkeep`'s; what a row does is
 //! `quantick_control_handlers::workspace_book`'s.
-use quantick_layers::recipe_layers;
+use quantick_layers::{LayerWrites as _, recipe_layers};
 use quantick_stores::workspaces::{TabRecipeSync, WorkspaceBook, WorkspaceRecipe, capture_recipe};
 use quantick_workspace::book_upkeep::TabRecipeHost;
 use quantick_workspace::canvas_layout::lay_recipe_canvas;

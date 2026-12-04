@@ -8,6 +8,7 @@ use crate::timezone::TzOffset;
 use crate::ui_state::{self, SavedFocusExt};
 use quantick_control_handlers::market_palette::TabOpening;
 use quantick_feed::{self as feed, FeedHandle};
+use quantick_layers::LayerWrites as _;
 use quantick_workspace::market_list::{MarketSnapshot, OpenChoice, OpenMarket, RecentMarkets};
 
 use crate::toolrail::ToolRailExt as _;
