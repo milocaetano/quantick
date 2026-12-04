@@ -720,7 +720,7 @@ fn chip_ink_reads_on_amber_in_both_themes() {
 fn bundled_themes_write_every_mode_token() {
     for source in [DARK, LIGHT] {
         let theme = ThemeDocument::parse(source).unwrap();
-        for token in document::MODE_TOKENS {
+        for token in Token::ALL.into_iter().filter(|token| token.is_mode()) {
             let key = token.key();
             assert!(theme.colors.contains_key(key), "{}: {key}", theme.name);
         }
