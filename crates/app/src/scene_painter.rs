@@ -43,6 +43,18 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
                 let fill = color(palette, *ink);
                 painter.add(Shape::convex_polygon(points, fill, egui::Stroke::NONE));
             }
+            ScenePrim::OutlinedPolygon(points, ink, line) => {
+                let points = points.iter().map(|point| at(*point)).collect();
+                painter.add(Shape::convex_polygon(
+                    points,
+                    color(palette, *ink),
+                    stroke(line),
+                ));
+            }
+            ScenePrim::Dashed(points, line, dash, gap) => {
+                let points: Vec<Pos2> = points.iter().map(|point| at(*point)).collect();
+                painter.extend(Shape::dashed_line(&points, stroke(line), *dash, *gap));
+            }
             ScenePrim::Line(points, line) => {
                 let points = points.iter().map(|point| at(*point)).collect();
                 painter.add(Shape::line(points, stroke(line)));

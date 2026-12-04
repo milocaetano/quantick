@@ -903,20 +903,22 @@ impl ChartPane {
         // no bar to stand on, and standing it on the edge one is the pile-up
         // a replay seek used to draw.
         if self.layer_visible(ChartLayer::TradePaint, chrome.style) {
-            let frame = crate::trade_paint::TradePaintFrame {
-                painter,
-                chart_rect,
+            let palette = crate::theme::get(painter.ctx());
+            let frame = quantick_session::trade_scene::TradeFrame {
+                chart: crate::scene_painter::flow_rect(chart_rect),
                 scale: &scale,
-                background: canvas_background,
-                pointer: self.hover_pos,
+                background: crate::scene_painter::premultiplied(canvas_background),
+                pointer: self.hover_pos.map(|at| [at.x, at.y]),
                 tz: chrome.tz,
                 pnl: chrome.paper.account().symbol_pnl(),
+                theme: &palette.resolved,
             };
             // The window once, not once per fill: `draw` asks about every
             // closed round trip of the session, twice each, every frame.
             let covered = self.covered_window();
             self.layer_renderers
                 .trades(&mut super::render_registry::TradesPass {
+                    painter,
                     frame: &frame,
                     trades: chrome.paper.session_trades(),
                     selected: chrome.paper.account().selected_trade_index(),
