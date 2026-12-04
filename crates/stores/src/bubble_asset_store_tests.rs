@@ -76,14 +76,30 @@ fn a_win_edit_is_filed_for_win_alone_and_survives_a_restart() {
     assert!(!settings.look.live_lane.tape_only && settings.look.live_lane.native_tape);
 }
 
-/// Review round 1, finding 7: when the file cannot be read or written the
-/// settings are kept in memory and reported unsaved, never claimed saved.
+#[test]
+fn an_unusable_store_is_kept_and_a_save_writes_a_fresh_one() {
+    let dir = ScratchDir::new("asset-set-aside");
+    crate::versioned_store::fixture::assert_kept_through_a_save(
+        &dir.join(ASSETS_FILE),
+        |path| assert_eq!(crate::bubble_assets::load(path).1, None),
+        |path| save_to(path, &AssetBubblesFile::default()).unwrap(),
+    );
+}
+
+/// Review round 1, finding 7: when the file cannot be set aside or written
+/// the settings are kept in memory and reported unsaved, never claimed saved.
 #[test]
 fn an_unreadable_or_unwritable_store_reports_unsaved_settings() {
+    use quantick_workspace::write_refusal::{WritesRefused, refuse_writes_on_this_thread};
     let dir = ScratchDir::new("asset-unreadable");
     let path = dir.join(ASSETS_FILE);
     std::fs::write(&path, "assets = [").expect("a broken store");
+    // Saves off while it opens: the broken file cannot be set aside.
+    refuse_writes_on_this_thread(Some(WritesRefused {
+        hooks: vec!["QUANTICK_UI_STATE".to_owned()],
+    }));
     let store = AssetBubblesStore::load(path.clone()).shared();
+    refuse_writes_on_this_thread(None);
     let (mut win, opened) = bind(&store, "WINV26");
     assert!(win.unsaved().is_some(), "an unreadable store is not saved");
     let mut edited = opened;
@@ -103,10 +119,10 @@ fn an_unreadable_or_unwritable_store_reports_unsaved_settings() {
         "nothing on an unreadable store is known to be saved"
     );
 
-    // A folder where the file should be: the write fails, and says so.
-    let blocked = dir.join("blocked.toml");
-    std::fs::create_dir_all(&blocked).expect("a folder in the way");
-    let store = AssetBubblesStore::load(blocked).shared();
+    // A file where its folder should be: the write fails, and says so.
+    let not_a_folder = dir.join("not-a-folder");
+    std::fs::write(&not_a_folder, "").expect("a file in the way");
+    let store = AssetBubblesStore::load(not_a_folder.join(ASSETS_FILE)).shared();
     let (mut btc, opened) = bind(&store, "BTCUSDT");
     let mut edited = opened;
     edited.look.bubbles.max_radius = 28.0;

@@ -31,11 +31,7 @@ fn the_menu_row_opens_the_window_and_its_save_is_the_hands_named_call() {
     let answer = app
         .control_action("trade.lock.set", 1, origin, json!({ "rules": standard }))
         .expect("the hand holds the trader's grant");
-    assert!(answer["next_rules"].is_object(), "{answer}");
+    assert_eq!(answer["edit_takes_effect"], "today", "{answer}");
     let report = app.runtime.lock.handle.report();
-    assert_eq!(
-        report.next_rules,
-        Some(standard),
-        "the edit waits for the next session"
-    );
+    assert_eq!(report.rules, standard, "a quiet day takes the edit today");
 }

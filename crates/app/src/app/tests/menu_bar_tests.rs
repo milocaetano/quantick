@@ -49,7 +49,6 @@ fn the_kebab_is_36_by_30_and_opens_the_groups_of_the_brief() {
     ] {
         assert!(painted_text_center(&output, row).is_some(), "{row}");
     }
-    assert!(painted_text_center(&output, "Exit").is_none());
     assert!(
         painted_text_center(&output, "Close Replay").is_none(),
         "nothing is replaying"
@@ -261,20 +260,6 @@ fn the_scene_lists_the_kebab_beside_drag_and_the_window_buttons() {
         "tab_strip.close",
     ] {
         assert!(ids.iter().any(|known| known == id), "{id} in {ids:?}");
-    }
-}
-
-#[test]
-fn every_menu_row_names_a_behaviour_of_the_table() {
-    use quantick_control_handlers::wire::ui_behaviours::UI_BEHAVIOURS;
-    use quantick_control_handlers::wire::window_menu::ROWS;
-    for row in ROWS {
-        assert!(
-            UI_BEHAVIOURS.iter().any(|known| known.id == row.behaviour),
-            "{} names {}",
-            row.label,
-            row.behaviour
-        );
     }
 }
 

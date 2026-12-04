@@ -1046,4 +1046,17 @@ mod tests {
     fn exit_is_not_a_row() {
         assert!(ROWS.iter().all(|row| !row.label.contains("Exit")));
     }
+
+    #[test]
+    fn every_row_names_a_behaviour_of_the_table() {
+        use crate::wire::ui_behaviours::UI_BEHAVIOURS;
+        for row in ROWS {
+            assert!(
+                UI_BEHAVIOURS.iter().any(|known| known.id == row.behaviour),
+                "{} names {}",
+                row.label,
+                row.behaviour
+            );
+        }
+    }
 }

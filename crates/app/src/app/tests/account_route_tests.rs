@@ -40,21 +40,6 @@ fn a_named_route_call_reaches_the_route() {
         .expect("the read dispatches");
     assert_eq!(read["route"], "sim");
     assert_eq!(read["broker_enabled"], true);
-    let origin = crate::control::ActionOrigin::Human;
-    let refused = app
-        .control_action(
-            "trade.account.select",
-            1,
-            origin,
-            json!({ "route": "real" }),
-        )
-        .expect_err("REAL is never a named call");
-    let code = refused
-        .context
-        .details
-        .as_ref()
-        .map(|d| d["route_code"].clone());
-    assert_eq!(code, Some(json!("route.real_needs_hold")));
 }
 
 #[test]

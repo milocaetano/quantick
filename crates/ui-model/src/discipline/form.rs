@@ -19,14 +19,20 @@ pub enum Field {
     StopPoints,
     AfterLosses,
     PauseMinutes,
+    ContractMargin,
+    FinalContract,
+    Overshoot,
 }
 
-const FIELDS: [Field; 5] = [
+const FIELDS: [Field; 8] = [
     Field::Contracts,
     Field::DayLimit,
     Field::StopPoints,
     Field::AfterLosses,
     Field::PauseMinutes,
+    Field::ContractMargin,
+    Field::FinalContract,
+    Field::Overshoot,
 ];
 
 /// A piece of a rule's sentence.
@@ -51,7 +57,7 @@ pub struct RuleRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RulesForm {
     draft: LockRules,
-    texts: [String; 5],
+    texts: [String; 8],
     /// Why the last save was refused, until the next edit.
     pub error: Option<String>,
 }
@@ -73,7 +79,7 @@ impl RulesForm {
         }
     }
 
-    /// Replace the four rules with `preset`'s, keeping the mode.
+    /// Replace the rules with `preset`'s, keeping the mode.
     pub fn apply(&mut self, preset: Preset) {
         *self = Self::new(&preset.rules(self.draft.mode));
     }
@@ -85,9 +91,9 @@ impl RulesForm {
         self.rules().ok().as_ref().and_then(Preset::of)
     }
 
-    /// The four rules, in the window's order.
+    /// The rules, in the window's order.
     #[must_use]
-    pub fn rows(&self) -> [RuleRow; 4] {
+    pub fn rows(&self) -> [RuleRow; 5] {
         use Part::{Basis, Number, Words};
         let rules = &self.draft;
         [
@@ -99,8 +105,28 @@ impl RulesForm {
                     Number(Field::DayLimit),
                     Words("pts, counted as"),
                     Basis,
+                    Words("- size each entry at"),
+                    Number(Field::ContractMargin),
+                    Words("pts a contract, a last one while"),
+                    Number(Field::FinalContract),
+                    Words("pts are left"),
                 ],
-                hint: "Points times contracts. Entries stop until the next session.",
+                hint: "Points times contracts, open positions included. An entry over the size \
+                       left is trimmed to it; a stop that would lose more than is left, \
+                       overshoot included, is refused. Entries stop until the next session.",
+            },
+            RuleRow {
+                rule: LockRule::AutoFlatten,
+                enabled: rules.auto_flatten.enabled,
+                parts: &[
+                    Words(
+                        "Flatten everything once the day, open positions included, passes the limit by",
+                    ),
+                    Number(Field::Overshoot),
+                    Words("pts"),
+                ],
+                hint: "Needs the day loss limit on. Fires once per session date on SIM, DEMO \
+                       and REAL; the day stays locked. Warn mode only says so.",
             },
             RuleRow {
                 rule: LockRule::MaxSize,
@@ -110,8 +136,8 @@ impl RulesForm {
                     Number(Field::Contracts),
                     Words("contracts"),
                 ],
-                hint: "Open, working and in-flight orders count. A larger order is refused \
-                       whole, never trimmed.",
+                hint: "Open, working and in-flight orders count. A larger order is trimmed \
+                       to fit; a close is never cut.",
             },
             RuleRow {
                 rule: LockRule::Stop,
@@ -143,9 +169,11 @@ impl RulesForm {
         let rules = &mut self.draft;
         *match rule {
             LockRule::MaxSize => &mut rules.max_size.enabled,
-            LockRule::DailyLoss => &mut rules.daily_loss.enabled,
+            // The stop budget is the day limit's own: it has no switch.
+            LockRule::DailyLoss | LockRule::StopBudget => &mut rules.daily_loss.enabled,
             LockRule::Pause => &mut rules.pause.enabled,
             LockRule::Stop => &mut rules.stop.enabled,
+            LockRule::AutoFlatten => &mut rules.auto_flatten.enabled,
         } = on;
         self.error = None;
     }
@@ -185,6 +213,12 @@ impl RulesForm {
         rules.stop.max_points_per_contract = decimal(self, Field::StopPoints, "stop distance")?;
         rules.pause.after_losses = count(self, Field::AfterLosses, "losses before a pause")?;
         rules.pause.minutes = count(self, Field::PauseMinutes, "pause minutes")?;
+        rules.daily_loss.contract_margin_points =
+            decimal(self, Field::ContractMargin, "contract margin")?;
+        rules.daily_loss.final_contract_points =
+            decimal(self, Field::FinalContract, "last contract margin")?;
+        rules.auto_flatten.overshoot_points =
+            decimal(self, Field::Overshoot, "auto-flatten overshoot")?;
         Ok(rules)
     }
 
@@ -204,6 +238,9 @@ const fn index(field: Field) -> usize {
         Field::StopPoints => 2,
         Field::AfterLosses => 3,
         Field::PauseMinutes => 4,
+        Field::ContractMargin => 5,
+        Field::FinalContract => 6,
+        Field::Overshoot => 7,
     }
 }
 
@@ -214,6 +251,17 @@ fn text(rules: &LockRules, field: Field) -> String {
         Field::StopPoints => rules.stop.max_points_per_contract.normalize().to_string(),
         Field::AfterLosses => rules.pause.after_losses.to_string(),
         Field::PauseMinutes => rules.pause.minutes.to_string(),
+        Field::ContractMargin => rules
+            .daily_loss
+            .contract_margin_points
+            .normalize()
+            .to_string(),
+        Field::FinalContract => rules
+            .daily_loss
+            .final_contract_points
+            .normalize()
+            .to_string(),
+        Field::Overshoot => rules.auto_flatten.overshoot_points.normalize().to_string(),
     }
 }
 
