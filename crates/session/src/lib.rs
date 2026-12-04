@@ -26,6 +26,7 @@
 mod button;
 pub mod close_queue;
 pub mod colour_popover;
+mod history_chrome;
 pub mod live_sync;
 pub mod live_trade;
 pub mod manage_workspaces;
@@ -966,6 +967,8 @@ impl TabSession {
     }
 }
 
+#[cfg(test)]
+mod history_chrome_tests;
 #[cfg(test)]
 mod market_tests;
 #[cfg(test)]

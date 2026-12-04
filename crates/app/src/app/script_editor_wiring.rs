@@ -1,17 +1,14 @@
 //! Bind editor requests and its bounded validation worker to existing chart slots.
 use super::indicator_wiring::IndicatorWiring;
 use super::{arrangement_host::ArrangementHost, indicator_manager::IndicatorState};
-use crate::{
-    indicator_worker::{IndicatorCommand, IndicatorSource},
-    surfaces::Surfaces,
-};
+use crate::{indicator_worker::IndicatorSource, surfaces::Surfaces};
 use quantick_control_handlers::indicator_host::{IndicatorRefusal, NumericInputGate, ScriptView};
-use quantick_control_handlers::wire::script::validate_script;
 use quantick_control_handlers::wire::script_editor::{
     NumericValue, capture_numeric_inputs, update_numeric_input,
 };
 use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction, ScriptLibraryPort};
 use quantick_ui_model::script_editor::{Effect, Intent};
+use quantick_ui_model::script_editor_host::{self as host, EditorHost};
 use std::time::Instant;
 
 fn attached_target(wiring: &IndicatorWiring<'_>, id: &str) -> Option<super::TabSlot> {
@@ -123,40 +120,76 @@ pub(super) fn inspect(
     result
 }
 
-pub(super) fn apply(
-    surfaces: &mut Surfaces,
-    indicators: &mut IndicatorState,
-    action: ScriptEditorAction,
-) -> Result<Option<ScriptDocument>, String> {
-    let effects = update(surfaces, Intent::Action(action));
-    for effect in effects {
-        if let Effect::Dispatch { mut editor, action } = effect {
-            let result = editor.dispatch(&mut indicators.script_library, action);
-            for effect in update(surfaces, Intent::ActionSettled { editor, result }) {
-                match effect {
-                    Effect::ObserveSaved(document) => observe_saved(indicators, &document),
-                    Effect::ActionResult(result) => return result,
-                    _ => unreachable!("action settlement effect"),
-                }
-            }
+impl IndicatorWiring<'_> {
+    pub(super) fn editor(&mut self) -> EditorWiring<'_> {
+        let runtime = &mut *self.runtime;
+        EditorWiring {
+            surfaces: &mut *self.surfaces,
+            indicators: &mut runtime.indicators,
+            tabs: &mut runtime.tabs,
+            store: runtime.workspace.layouts(),
         }
     }
-    unreachable!("synchronous editor action result")
 }
 
-fn update(surfaces: &mut Surfaces, intent: Intent) -> Vec<Effect> {
-    surfaces
-        .script_editor
-        .update(intent)
-        .model_effects
-        .into_iter()
-        .flat_map(|effect| {
-            let quantick_ui_model::HostEffect::ScriptEditor(effects) = effect else {
-                unreachable!("editor effect route")
+/// The editor's host: its surface, the library and registry, the panes.
+pub(super) struct EditorWiring<'a> {
+    pub(super) surfaces: &'a mut Surfaces,
+    pub(super) indicators: &'a mut IndicatorState,
+    pub(super) tabs: &'a mut ArrangementHost,
+    pub(super) store: &'a crate::workspace_store::LayoutStore,
+}
+
+impl EditorHost for EditorWiring<'_> {
+    fn update(&mut self, intent: Intent) -> Vec<Effect> {
+        let effects = self.surfaces.script_editor.update(intent).model_effects;
+        effects
+            .into_iter()
+            .flat_map(|effect| {
+                let quantick_ui_model::HostEffect::ScriptEditor(effects) = effect else {
+                    unreachable!("editor effect route")
+                };
+                effects
+            })
+            .collect()
+    }
+    fn library(&mut self) -> &mut dyn ScriptLibraryPort {
+        &mut self.indicators.script_library
+    }
+    fn observe_saved(&mut self, document: &ScriptDocument) {
+        let indicators = &mut *self.indicators;
+        host::observe_saved(
+            &indicators.script_library,
+            &mut indicators.registry,
+            document,
+        );
+    }
+    fn publish(&mut self, document: &ScriptDocument) {
+        for owner in self.indicators.registry.script_slots(&document.id) {
+            let source = IndicatorSource::Script {
+                name: document.id.clone(),
+                text: document.source.clone(),
             };
-            effects
-        })
-        .collect()
+            super::script_reload::send_reload(
+                &*self.indicators,
+                self.tabs,
+                self.store,
+                owner,
+                source,
+            );
+        }
+    }
+    fn validate(&mut self, revision: u64, document: ScriptDocument) -> Result<(), String> {
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("quantick-script-validator".into())
+            .spawn(move || {
+                let _ = sender.send(host::validation(revision, document));
+            })
+            .map_err(|error| format!("cannot validate source: {error}"))?;
+        self.surfaces.script_editor.view.compilation = Some((revision, receiver));
+        Ok(())
+    }
 }
 
 pub(super) fn frame(
@@ -167,139 +200,25 @@ pub(super) fn frame(
     actions: Vec<ScriptEditorAction>,
     now: Instant,
 ) {
+    let mut host = EditorWiring {
+        surfaces,
+        indicators,
+        tabs,
+        store,
+    };
     for action in actions {
-        if let Err(error) = apply(surfaces, indicators, action) {
-            crate::surfaces::toast::note(&mut surfaces.toast, error, now);
+        if let Err(error) = host::apply(&mut host, action) {
+            crate::surfaces::toast::note(&mut host.surfaces.toast, error, now);
         }
     }
-    let view = &mut surfaces.script_editor.view;
-    let completion =
-        view.compilation
-            .as_ref()
-            .and_then(|(revision, receiver)| match receiver.try_recv() {
-                Ok((revision, document, error, inputs)) => Some(Intent::Completed {
-                    revision,
-                    document,
-                    error,
-                    inputs,
-                }),
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Intent::Failed {
-                    revision: *revision,
-                    error: "source validation worker stopped".into(),
-                }),
-                Err(std::sync::mpsc::TryRecvError::Empty) => None,
-            });
-    if let Some(intent) = completion {
-        view.compilation = None;
-        let effects = update(surfaces, intent);
-        execute(surfaces, indicators, tabs, store, effects);
+    let view = &mut host.surfaces.script_editor.view;
+    if let Some(intent) = host::completion(&mut view.compilation) {
+        host::settle(&mut host, intent);
     }
-    let elapsed = u64::try_from(
-        now.saturating_duration_since(surfaces.script_editor.view.epoch)
-            .as_millis(),
-    )
-    .unwrap_or(u64::MAX);
-    let effects = update(surfaces, Intent::Tick(elapsed));
-    execute(surfaces, indicators, tabs, store, effects);
-}
-
-fn execute(
-    surfaces: &mut Surfaces,
-    indicators: &mut IndicatorState,
-    tabs: &mut ArrangementHost,
-    store: &crate::workspace_store::LayoutStore,
-    effects: Vec<Effect>,
-) {
-    for effect in effects {
-        let next = match effect {
-            Effect::Save { revision, document } => {
-                let result = indicators.script_library.save(&document);
-                Some(Intent::Saved {
-                    revision,
-                    document,
-                    result,
-                })
-            }
-            Effect::ObserveSaved(document) => {
-                observe_saved(indicators, &document);
-                None
-            }
-            Effect::Publish(document) => {
-                reload(indicators, tabs, store, &document);
-                None
-            }
-            Effect::Validate { revision, document } => {
-                let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-                match std::thread::Builder::new()
-                    .name("quantick-script-validator".into())
-                    .spawn(move || {
-                        let (inputs, error) =
-                            match validate_script(&document.source, &document.title) {
-                                Ok(inputs) => (inputs, None),
-                                Err(error) => (Vec::new(), Some(error)),
-                            };
-                        let _ = sender.send((revision, document, error, inputs));
-                    }) {
-                    Ok(_) => {
-                        surfaces.script_editor.view.compilation = Some((revision, receiver));
-                        None
-                    }
-                    Err(error) => Some(Intent::Failed {
-                        revision,
-                        error: format!("cannot validate source: {error}"),
-                    }),
-                }
-            }
-            _ => unreachable!("validation effect route"),
-        };
-        if let Some(intent) = next {
-            let effects = update(surfaces, intent);
-            execute(surfaces, indicators, tabs, store, effects);
-        }
-    }
-}
-
-fn observe_saved(indicators: &mut IndicatorState, document: &ScriptDocument) {
-    // Manual and idle saves share the watcher suppression: only a current
-    // validation completion may publish an editor edit.
-    if let Some(index) = indicators.script_library.index_of(&document.id)
-        && let Some((_, modified)) = indicators.script_library.file_info(index)
-    {
-        let owners: Vec<_> = indicators.registry.watching(index).collect();
-        for owner in owners {
-            indicators.registry.observe_script(owner, modified);
-        }
-    }
-}
-
-fn reload(
-    indicators: &IndicatorState,
-    tabs: &mut ArrangementHost,
-    store: &crate::workspace_store::LayoutStore,
-    document: &ScriptDocument,
-) {
-    for owner in indicators.registry.script_slots(&document.id) {
-        let saved = super::layout_wiring::saved_inputs(tabs, indicators, store, owner);
-        if owner.workspace == tabs.owner()
-            && let Some(tab) = tabs.by_id_mut(owner.tab)
-            && let Some(pane) = tab.pane_at_mut(owner.side.index())
-            && pane.id == owner.pane
-        {
-            let source = IndicatorSource::Script {
-                name: document.id.clone(),
-                text: document.source.clone(),
-            };
-            pane.indicator_worker.send(match saved {
-                Some(values) => IndicatorCommand::ReloadWithInputs {
-                    slot: owner.slot,
-                    source,
-                    values,
-                },
-                None => IndicatorCommand::Reload {
-                    slot: owner.slot,
-                    source,
-                },
-            });
-        }
-    }
+    let epoch = host.surfaces.script_editor.view.epoch;
+    let elapsed = now.saturating_duration_since(epoch).as_millis();
+    host::settle(
+        &mut host,
+        Intent::Tick(u64::try_from(elapsed).unwrap_or(u64::MAX)),
+    );
 }

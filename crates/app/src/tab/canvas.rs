@@ -10,6 +10,7 @@
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use eframe::egui;
 use quantick_chart::pane_header::{CapsuleSide, PaneIdentity};
+use quantick_chart_interaction::pane_focus::{DrawnPanes, PressFacts, press_focus};
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_workspace::canvas::{
     Hand, PANE_MENU_BUTTON_PX, RailHolds, RailLook, rail_marks, seat_slot,
@@ -1036,9 +1037,7 @@ impl Tab {
         }
     }
 
-    /// Clicking a pane focuses it (§11). Read from the raw pointer press
-    /// rather than a widget response, so the press that starts a pan or picks
-    /// up a drawing focuses the pane it landed in on that same frame.
+    /// Clicking a pane focuses it, as [`press_focus`] decides from the raw press.
     fn focus_from_pointer(
         &mut self,
         ui: &egui::Ui,
@@ -1053,8 +1052,6 @@ impl Tab {
                 .flatten()
         });
         let Some(position) = pressed else { return };
-        // A header line governs its own pane wherever focus sits: changing a
-        // pane's bars from there never moves focus. Only the chart below takes it.
         let palette = crate::theme::get(ui.ctx());
         let on_header = |band: &egui::Rect| {
             let height = palette.layout(crate::time_header::HEIGHT_PX);
@@ -1065,35 +1062,27 @@ impl Tab {
             .header
             .egui()
             .contains(position);
-        if on_flow_header || context_bands.iter().any(on_header) {
-            return;
-        }
-        // A capsule governs its own pane the same way.
         let on_capsule = |pane: &crate::pane::ChartPane| {
             let mut capsules = pane.frame.capsules.iter().flatten();
             capsules.any(|capsule| capsule.contains(position))
         };
-        if self.panes().any(|(pane, _)| on_capsule(pane)) {
-            return;
-        }
-        // A press egui routed to another layer belongs to whatever floats
-        // there — the toast, the object manager, the inspector — not to the
-        // pane it happens to cover. Taking those as pane clicks made the
-        // toast's Undo act on the chart the button floated over rather than
-        // the one it was raised for.
-        if ui.ctx().layer_id_at(position) != Some(ui.layer_id()) {
-            return;
-        }
-        // Each band of the context column is its own pane (§11): the press
-        // names the chart it landed in, not the column. Before this the whole
-        // column was one target, which is how a third pane could never take
-        // focus.
-        if let Some(slot) = context_bands.iter().enumerate().position(|(slot, band)| {
-            band.contains(position) && !self.canvas.context_stack.heights[slot].is_collapsed()
-        }) {
-            self.focus = PaneSide::Time(slot);
-        } else if !self.canvas.folds().1 && flow_area.contains(position) {
-            self.focus = PaneSide::Flow;
+        let heights = &self.canvas.context_stack.heights;
+        let facts = PressFacts {
+            on_chrome: on_flow_header
+                || context_bands.iter().any(on_header)
+                || self.panes().any(|(pane, _)| on_capsule(pane)),
+            other_layer: ui.ctx().layer_id_at(position) != Some(ui.layer_id()),
+            under: DrawnPanes::new(
+                flow_area.contains(position),
+                context_bands.iter().map(|band| band.contains(position)),
+            ),
+            open: DrawnPanes::new(
+                !self.canvas.folds().1,
+                heights.iter().map(|height| !height.is_collapsed()),
+            ),
+        };
+        if let Some(side) = press_focus(facts) {
+            self.focus = side;
         }
     }
 

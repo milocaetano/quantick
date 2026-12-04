@@ -22,6 +22,7 @@ use crate::toolrail::Tool;
 
 use super::constants::PANE_DIVIDER_HANDLE_PX;
 use super::{PaneChrome, SharedPointer};
+use quantick_chart_interaction::paper_press::{PanePointer, wheel_travel};
 use quantick_drawings::gesture::DrawingProjection;
 
 /// What the paper arbitration reads off the pane: the projection its handles
@@ -77,51 +78,39 @@ impl PaperArbitration<'_> {
         // the gesture: the tab shares one simulator. Not while a drawing tool
         // is armed: the button is handed out once, and a click meant to drop
         // an anchor must not also cancel the order under it.
-        //
-        // The pane's chrome, floating (`over_chrome`: a flyout) or the canvas's
-        // own (the lane divider or its fold rail, an indicator pane's header or
-        // divider),
-        // modifier or not: those pixels already mean something to a press,
-        // so the desk starts no paper press and shows no paper cursor there
-        // (`ChartFrame::on_chrome`).
-        let on_chrome = over_chrome
-            || pointer_position.is_some_and(|position| {
-                pane_chrome_hit(areas, position)
-                    || self
-                        .lane_handle
-                        .is_some_and(|rect| rect.x_range().contains(position.x))
-            });
-        // The aim claims the *whole* plot, so it also yields to a drawing
-        // handle (`ChartFrame::canvas_claimed`); the pane answers that here,
-        // as paper never reads the drawings. Handles only, never a body:
-        // Shift on a corner levels it, while a body may be huge (a
-        // fixed-range profile claims its whole strip) and moves with no
-        // modifier. The pick runs only with a modifier down: the bounded
-        // pick `handle_pointer_tool` performs.
         let modifiers = ui.input(|input| input.modifiers);
-        let modifier_down = modifiers.shift || modifiers.command || modifiers.alt;
+        let press = PanePointer {
+            over_floating: over_chrome,
+            on_pane_chrome: pointer_position
+                .is_some_and(|position| pane_chrome_hit(areas, position)),
+            on_lane_handle: pointer_position
+                .zip(self.lane_handle)
+                .is_some_and(|(position, rect)| rect.x_range().contains(position.x)),
+            pointer_tool: chrome.toolrail.tool() == Tool::Pointer,
+            shift: modifiers.shift,
+            command: modifiers.command,
+            alt: modifiers.alt,
+        };
+        let on_chrome = press.on_chrome();
         // A live quick range (not a raw right button) owns the hand and Shift
         // levels it (`quick_range.rs`): the aim stands down, no press places.
         let range_held = chrome.drawing_chrome.quick_range_read().held();
-        let canvas_claimed = chrome.toolrail.tool() == Tool::Pointer
-            && !on_chrome
-            && pointer_position
-                .filter(|_| modifier_down)
-                .is_some_and(|position| {
-                    bands::band_at(bands, px(position))
-                        .filter(|band| band.drawable())
-                        .is_some_and(|band| {
-                            self.projection
-                                .drawing_point_handle_at(
-                                    self.drawings,
-                                    px(position),
-                                    band,
-                                    history_right,
-                                    total,
-                                )
-                                .is_some()
-                        })
-                });
+        let canvas_claimed = press.handle_may_claim()
+            && pointer_position.is_some_and(|position| {
+                bands::band_at(bands, px(position))
+                    .filter(|band| band.drawable())
+                    .is_some_and(|band| {
+                        self.projection
+                            .drawing_point_handle_at(
+                                self.drawings,
+                                px(position),
+                                band,
+                                history_right,
+                                total,
+                            )
+                            .is_some()
+                    })
+            });
         // The wheel over the plot, offered to the paper layer first: with an
         // aim up it belongs to the ruler, and the chart's zoom is told in
         // `handle_navigation` to leave that frame's travel alone. Floating
@@ -129,19 +118,7 @@ impl PaperArbitration<'_> {
         let paper_scroll = pointer_position
             .filter(|position| !over_chrome && aim_area.contains(*position))
             .map_or(0.0, |_| {
-                ui.input(|input| {
-                    let delta = input.raw_scroll_delta;
-                    // Windows turns a vertical wheel into *horizontal* scroll
-                    // while a modifier is held, so the value the ruler needs
-                    // arrives on `x` for exactly the gesture the ruler is
-                    // made of. Reading only `y` meant the ruler saw nothing
-                    // whenever the trader was actually holding the key.
-                    if delta.y.abs() > f32::EPSILON {
-                        delta.y
-                    } else {
-                        delta.x
-                    }
-                })
+                ui.input(|input| wheel_travel(input.raw_scroll_delta.x, input.raw_scroll_delta.y))
             });
         let paper_gesture = if chrome.paper_takes_input && !tool_armed {
             chrome.paper.handle_chart_input(&ChartInput {
