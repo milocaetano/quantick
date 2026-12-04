@@ -15,6 +15,16 @@
         }
       ]
     },
+    "LockRule": {
+      "description": "Which rule a refusal or a warning stands on.",
+      "enum": [
+        "max_size",
+        "daily_loss",
+        "pause",
+        "stop"
+      ],
+      "type": "string"
+    },
     "LockRules": {
       "additionalProperties": false,
       "description": "The trader's rules. Every rule ships off; the values are where a rule\nstarts when the trader switches it on.",
@@ -134,6 +144,12 @@
           "description": "Whether a rule stands against every entry now: refused in `refuse`\nmode, warned in `warn` mode.",
           "type": "boolean"
         },
+        "losing_streak": {
+          "description": "Losing closes in a row, as the pause rule counts them.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "loss_points": {
           "description": "The loss the daily limit counts, by its basis.",
           "type": "string"
@@ -153,6 +169,17 @@
           "description": "`sim`, `demo` or `real`.",
           "type": "string"
         },
+        "rule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LockRule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The rule that stands, while one does: the day loss limit outranks a\npause running beside it."
+        },
         "size_allowed_now": {
           "description": "The cap on the position an entry may leave (open, working and in\nflight included): `0` while entries stop, `None` while no size rule\nstands and nothing stops them.",
           "type": [
@@ -171,7 +198,8 @@
         "route",
         "result_points",
         "loss_points",
-        "locked"
+        "locked",
+        "losing_streak"
       ],
       "type": "object"
     },

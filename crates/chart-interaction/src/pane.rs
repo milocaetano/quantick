@@ -45,6 +45,9 @@ pub enum MenuIntent {
     SetDrawingAutosave(bool),
     SetIgnoreFlowOpening(bool),
     OpenFootprintSettings,
+    /// The trading lock's Discipline window, from the price axis's day-lock
+    /// section.
+    OpenDiscipline,
     /// Open the flow pane's settings panel on the section that configures
     /// `layer`, the door its header glyph uses.
     OpenLayerSettings(ChartLayer),
