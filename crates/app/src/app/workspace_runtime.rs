@@ -67,7 +67,7 @@ impl WorkspaceRuntime {
             },
             tz: crate::timezone::TzOffset::default(),
             workspace: crate::workspace_store::WorkspaceStore::new(
-                crate::workspace_store::StorePaths {
+                crate::workspace_store::ResolvedStorePaths {
                     symbols: symbols_path,
                     chart_layers: crate::chart_layers::default_path(),
                     footprint_settings: footprint_settings_path,

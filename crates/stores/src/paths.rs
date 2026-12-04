@@ -4,7 +4,7 @@ use std::path::PathBuf;
 /// Where the cockpit's stores live this run, each resolved by its own module.
 /// A carrier without behaviour; the layouts path lives on
 /// [`quantick_workspace::layout_store::LayoutStore`], beside its write rule.
-pub struct StorePaths {
+pub struct ResolvedStorePaths {
     /// The picker's added instruments ([`crate::symbols_file`]).
     pub symbols: PathBuf,
     pub chart_layers: PathBuf,
