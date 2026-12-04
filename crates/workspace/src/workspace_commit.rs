@@ -1,5 +1,6 @@
 //! Workspace persistence model. Inputs describe user commands and admitted documents;
 //! the caller owns file reads, diagnostics, writes, and immediate result delivery.
+use crate::arrangement_document::SavedTab;
 use crate::workspace_document::{NamedArrangement, Workspace};
 
 pub(crate) const MAX_RECENT: usize = 10;
@@ -51,6 +52,7 @@ pub struct WorkspaceCommitSession {
     save_on_exit: bool,
     favorites_are_staged: bool,
     bookmarks: Vec<NamedArrangement>,
+    parked: Vec<SavedTab>,
     saved: bool,
     recent: Vec<String>,
     window_size: Option<[f32; 2]>,
@@ -72,6 +74,10 @@ impl WorkspaceCommitSession {
     }
     pub fn bookmarks(&self) -> &[NamedArrangement] {
         &self.bookmarks
+    }
+    /// Startup tabs waiting for their market to return; every full write carries them.
+    pub fn parked(&self) -> &[SavedTab] {
+        &self.parked
     }
     pub fn saved(&self) -> bool {
         self.saved
@@ -98,10 +104,12 @@ impl WorkspaceCommitSession {
         &mut self,
         save_on_exit: bool,
         bookmarks: Vec<NamedArrangement>,
+        parked: Vec<SavedTab>,
         recent: Vec<String>,
     ) {
         self.save_on_exit = save_on_exit;
         self.bookmarks = bookmarks;
+        self.parked = parked;
         self.recent = recent;
     }
     pub fn adopt_recent(&mut self, recent: Vec<String>) {
@@ -113,13 +121,15 @@ impl WorkspaceCommitSession {
         self.recent.truncate(MAX_RECENT);
     }
     /// Names are validated by the caller before capturing the live arrangement.
-    /// The first exact-name match is replaced; deletion removes every match.
-    pub fn keep_bookmark(&mut self, entry: NamedArrangement) -> bool {
+    /// The first exact-name match is replaced, keeping its parked tabs: a
+    /// capture of the screen cannot hold them. Deletion removes every match.
+    pub fn keep_bookmark(&mut self, mut entry: NamedArrangement) -> bool {
         if let Some(held) = self
             .bookmarks
             .iter_mut()
             .find(|held| held.name == entry.name)
         {
+            entry.parked.extend(std::mem::take(&mut held.parked));
             *held = entry;
             true
         } else {
@@ -157,6 +167,9 @@ impl WorkspaceCommitSession {
     }
     pub fn finish_reset(&mut self, kept: bool, forgotten: bool) {
         self.saved = if forgotten { kept } else { true };
+        if forgotten {
+            self.parked.clear();
+        }
     }
     /// Per frame: scalar work only. Even disabled autosave consumes inspector dirt.
     pub fn frame(&mut self, facts: FrameFacts) -> FrameSave {
@@ -192,6 +205,7 @@ impl WorkspaceCommitSession {
             DocumentEdit::Favorites(tools) => file.favorite_tools = tools,
             DocumentEdit::ClearStartup { favorites } => {
                 file.tabs.clear();
+                file.parked.clear();
                 file.chrome = None;
                 file.window = None;
                 file.active_tab = 0;
@@ -240,6 +254,43 @@ mod tests {
         assert!(cleared.window.is_none());
         session.set_save_on_exit(false);
         assert!(!session.reset_keeps(false, false, false));
+    }
+
+    /// Parked tabs leave only by a reset: re-saving a bookmark keeps its own.
+    #[test]
+    fn parked_tabs_outlive_a_bookmark_resave_and_end_with_a_reset() {
+        let tab = || {
+            SavedTab::new(
+                "mt5",
+                "WINZ26",
+                crate::arrangement_document::DeclaredLayout::Flow,
+                "tick:50",
+            )
+        };
+        let bookmark = |parked| NamedArrangement {
+            name: "b3".into(),
+            window: None,
+            active_tab: 0,
+            tabs: Vec::new(),
+            parked,
+            chrome: None,
+        };
+        let mut session = WorkspaceCommitSession::default();
+        session.adopt(false, vec![bookmark(vec![tab()])], vec![tab()], Vec::new());
+        assert!(session.keep_bookmark(bookmark(Vec::new())));
+        assert_eq!(session.bookmarks()[0].parked, vec![tab()]);
+        let mut file = Workspace::default().with_parked(vec![tab()]);
+        file = session
+            .prepare_edit(Some(file), DocumentEdit::ClearStartup { favorites: vec![] })
+            .unwrap();
+        assert!(
+            file.parked.is_empty(),
+            "the reset file keeps no startup tab"
+        );
+        session.finish_reset(true, false);
+        assert_eq!(session.parked(), [tab()], "a failed reset keeps them");
+        session.finish_reset(true, true);
+        assert!(session.parked().is_empty());
     }
 
     #[test]

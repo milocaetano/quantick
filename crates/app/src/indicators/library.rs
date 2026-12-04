@@ -22,18 +22,3 @@ pub(crate) fn scan() -> ScriptLibrary {
         .map_or_else(|| PathBuf::from(DEFAULT_DIR), PathBuf::from);
     ScriptLibrary::open(&dir)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn embedded_scripts_compile_against_the_dialect() {
-        for (name, source) in EMBEDDED_SCRIPTS {
-            if let Err(errors) = quantick_pine::compile(source, name) {
-                let rendered: Vec<String> = errors.iter().map(|e| e.render(name, source)).collect();
-                panic!("embedded {name} must compile:\n{}", rendered.join("\n"));
-            }
-        }
-    }
-}

@@ -150,8 +150,12 @@ impl ArrangementAdapter<'_> {
         self.workspace.session_mut().adopt(
             workspace.save_on_exit,
             workspace.saved.clone(),
+            workspace.parked.clone(),
             workspace.recent_workspaces.clone(),
         );
+        if let Some(note) = ui_state::parked_notice(workspace) {
+            crate::surfaces::toast::note(self.toast, note, std::time::Instant::now());
+        }
         self.refresh_recent_workspaces();
         // One stat at boot, so the Reset entry can gate on a field instead of
         // the filesystem for the rest of the session. A file with no tabs

@@ -2960,7 +2960,6 @@ dependencies = [
  "quantick-orderbook",
  "quantick-orderflow",
  "quantick-paper",
- "quantick-pine",
  "quantick-platform",
  "quantick-replay",
  "quantick-session",
@@ -2975,7 +2974,6 @@ dependencies = [
  "rfd",
  "rodio",
  "rust_decimal",
- "schemars",
  "serde",
  "serde_json",
  "smallvec",
@@ -3344,6 +3342,7 @@ dependencies = [
 name = "quantick-session"
 version = "0.1.0"
 dependencies = [
+ "quantick-appearance",
  "quantick-backpressure",
  "quantick-chart",
  "quantick-chart-interaction",

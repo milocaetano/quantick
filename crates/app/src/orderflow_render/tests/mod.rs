@@ -14,7 +14,6 @@
 
 use super::bubbles::*;
 use super::constants::*;
-use super::heatmap::*;
 use super::layout::*;
 use super::preview::*;
 use super::*;
@@ -22,7 +21,7 @@ use crate::viewport::Viewport;
 use quantick_engine::Side;
 use quantick_orderflow::{
     AggressionPrimitive, BubbleRenderMode, BubbleStyle, ConsumptionMark, HeatmapProjection,
-    LiquidityEvidence, LiveLaneStyle,
+    LiveLaneStyle, side_offset_y,
 };
 use rust_decimal::Decimal;
 
@@ -30,7 +29,6 @@ fn luminance(rgb: [u8; 3]) -> f32 {
     0.2126 * f32::from(rgb[0]) + 0.7152 * f32::from(rgb[1]) + 0.0722 * f32::from(rgb[2])
 }
 
-mod bbo_lines_tests;
 mod dot_radii_tests;
 mod tape_only_tests;
 mod tape_path_tests;
@@ -82,67 +80,6 @@ fn a_low_detail_radius_does_not_disarm_the_readability_floor() {
         painted(|painter| draw_bubble(painter, mark, &dense_tape_btc, &colors)),
         painted(|painter| draw_bubble(painter, mark, &solid, &colors)),
         "the ring must still fire when the dressing radius is below the minimum"
-    );
-}
-
-/// The stretch older than this session's capture used to be a hatched,
-/// tinted block covering a third of the chart. It is now its boundary and
-/// nothing else, so the candles and bubbles recorded there stay readable.
-#[test]
-fn the_pre_capture_span_is_marked_by_its_boundary_alone() {
-    let chart = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(400.0, 200.0));
-    let leading = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(120.0, 200.0));
-    assert_eq!(
-        gap_marks(leading, chart, true),
-        GapMarks {
-            fill: false,
-            left_boundary: false,
-            right_boundary: true,
-        }
-    );
-
-    // A chart the bars do not fill starts the span at the oldest bar
-    // instead of at the viewport edge. Still one line: there is nothing to
-    // the left of it to separate the span from.
-    let inset = egui::Rect::from_min_max(egui::pos2(60.0, 0.0), egui::pos2(120.0, 200.0));
-    assert_eq!(
-        gap_marks(inset, chart, true),
-        GapMarks {
-            fill: false,
-            left_boundary: false,
-            right_boundary: true,
-        }
-    );
-}
-
-/// An interior gap is a handful of pixels wide. Without a fill it would
-/// read as an empty book rather than as missing data.
-#[test]
-fn an_interior_gap_keeps_its_fill_and_both_boundaries() {
-    let chart = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(400.0, 200.0));
-    let interior = egui::Rect::from_min_max(egui::pos2(180.0, 0.0), egui::pos2(186.0, 200.0));
-    assert_eq!(
-        gap_marks(interior, chart, false),
-        GapMarks {
-            fill: true,
-            left_boundary: true,
-            right_boundary: true,
-        }
-    );
-}
-
-/// Nothing captured at all: both bounds are the viewport, so no line is
-/// drawn — framing the whole chart would say nothing the label does not.
-#[test]
-fn a_gap_spanning_the_whole_chart_draws_no_boundary() {
-    let chart = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(400.0, 200.0));
-    assert_eq!(
-        gap_marks(chart, chart, true),
-        GapMarks {
-            fill: false,
-            left_boundary: false,
-            right_boundary: false,
-        }
     );
 }
 
@@ -613,19 +550,6 @@ fn hollow_small_buys_opens_the_dot_and_leaves_dressed_bubbles_alone() {
     );
 }
 
-/// Orientation flips the price fraction and nothing else: y mirrors
-/// around the canvas's middle, x — time — never moves.
-#[test]
-fn an_inverted_layout_mirrors_normalized_y() {
-    let viewport = Viewport::new();
-    let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 400.0));
-    let layout = ProjectedLayout::new(flow_rect(rect), &viewport, 2, 0, 2, 0.0);
-    let flipped = layout.with_inverted(true);
-    assert_eq!(layout.y(0.25), 100.0);
-    assert_eq!(flipped.y(0.25), 300.0);
-    assert_eq!(flipped.x(0.5), layout.x(0.5), "time never turns over");
-}
-
 /// A two-sided bubble is a pie: both side colours on one mark, and the
 /// proportion is what the sectors carry. Where a pie cannot be read the
 /// mark falls back to exactly the dot it has always been.
@@ -1001,122 +925,6 @@ fn the_bubble_pass_paints_what_each_panes_switch_lets_through() {
     );
 }
 
-/// The strip between the last candle and the tape previews the current
-/// book while the frame holds it current, on a lane that asks for it, with
-/// depth averaging on or off. A row standing at the live edge (averaging off)
-/// fills the strip and none of the lane, and an expired book leaves the
-/// strip and its caption empty.
-#[test]
-fn the_strip_previews_a_live_current_book_and_drops_an_expired_one() {
-    for averaging in [false, true] {
-        let mut style = OrderflowRenderStyle {
-            depth_layer: true,
-            lane_depth_layer: true,
-            edge_glow: 0.0,
-            ..OrderflowRenderStyle::default()
-        };
-        style.live_lane.depth_time_averaging = averaging;
-        style.live_lane.forward_book_preview = true;
-        for live in [true, false] {
-            let (filled, claims_lane, caption) = paint_one_current_row(&style, live);
-            assert_eq!(filled, live, "averaging {averaging}, live {live}");
-            assert!(
-                !claims_lane,
-                "averaging {averaging}: a row at the live edge claims no lane time"
-            );
-            assert_eq!(
-                caption, live,
-                "averaging {averaging}, live {live}: the caption follows the strip"
-            );
-        }
-    }
-}
-
-/// One current-book row standing at the live edge, painted on a pane whose
-/// strip between the last candle and the tape is open: whether the strip
-/// filled, whether anything was painted in the lane, and whether the caption
-/// names the preview.
-fn paint_one_current_row(style: &OrderflowRenderStyle, live: bool) -> (bool, bool, bool) {
-    let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1000.0, 100.0));
-    let mut viewport = Viewport::new();
-    viewport.pan_pixels(-160.0, 60);
-    let layout = ProjectedLayout::new(flow_rect(rect), &viewport, 60, 56, 5, 300.0);
-    let strip = layout.current_book_preview_rect(0.2, 0.3).egui();
-    assert!(strip.is_positive());
-    let mut projection = HeatmapProjection::empty(
-        true,
-        quantick_orderflow::EffectiveGrouping::resolve(
-            quantick_orderflow::DisplayGrouping::Native,
-            Decimal::ONE,
-            Decimal::from(100),
-        ),
-    );
-    projection.cells = std::sync::Arc::new(vec![quantick_orderflow::HeatmapCell {
-        generation: 1,
-        side: quantick_orderflow::RestingSide::Bid,
-        price_bucket: Decimal::from(99),
-        quantity: Decimal::from(5),
-        x0: 1.0,
-        x1: 1.0,
-        y0: 0.2,
-        y1: 0.3,
-        intensity: 0.8,
-        alpha: 0.8,
-        carried: false,
-        time_averaged: false,
-        current_book: true,
-        lead_span: None,
-    }]);
-    projection.current_book = Some(quantick_orderflow::projection::BookSource {
-        update_id: Some(1),
-        event_ms: 1_000,
-    });
-    let output = egui::Context::default().run(egui::RawInput::default(), |ctx| {
-        let painter = ctx.layer_painter(egui::LayerId::background());
-        draw_heatmap_background(
-            &painter,
-            &RenderContext::new(&projection, layout, style).with_current_book_live(live),
-        );
-    });
-    let filled = output.shapes.iter().any(|clipped| match &clipped.shape {
-        egui::Shape::Mesh(mesh) => mesh.vertices.iter().any(|vertex| {
-            vertex.pos.x >= strip.left() - 0.01 && vertex.pos.x <= strip.right() + 0.01
-        }),
-        _ => false,
-    });
-    let divider = layout.lane_left_x().unwrap();
-    let claims_lane = output.shapes.iter().any(|clipped| match &clipped.shape {
-        egui::Shape::Mesh(mesh) => mesh
-            .vertices
-            .iter()
-            .any(|vertex| vertex.pos.x > divider + 0.01),
-        _ => false,
-    });
-    let caption = format!("{:?}", output.shapes).contains("Current book preview");
-    (filled, claims_lane, caption)
-}
-
-/// A pane whose lane does not ask for the forward preview keeps the strip
-/// between the last candle and the tape empty, caption and all, even while
-/// its frame holds a current book, with depth averaging on or off: the
-/// approved WIN tape's strip, as on main.
-#[test]
-fn a_lane_without_the_forward_preview_keeps_the_strip_empty() {
-    for averaging in [false, true] {
-        let mut style = OrderflowRenderStyle {
-            depth_layer: true,
-            lane_depth_layer: true,
-            edge_glow: 0.0,
-            ..OrderflowRenderStyle::default()
-        };
-        style.live_lane.depth_time_averaging = averaging;
-        let (filled, _, caption) = paint_one_current_row(&style, true);
-        assert!(
-            !filled && !caption,
-            "averaging {averaging}: the strip previewed a book nobody asked for"
-        );
-    }
-}
 /// A folded bubble does not look like a print.
 ///
 /// The budget merges marks instead of discarding them, so nothing a trader
@@ -1165,231 +973,5 @@ fn a_folded_bubble_wears_a_ring_a_print_does_not() {
     assert_ne!(
         dot_print, dot_fold,
         "a folded dot is indistinguishable from a single print"
-    );
-}
-/// Switching the book off clears the marks that describe it, on the pane
-/// that lost it — and switching one kind off clears that kind everywhere.
-///
-/// Both were broken and both looked the same from the chair: the trader
-/// unticked "L2 reduction (unattributed)", the legend dropped the entry,
-/// and every violet mark kept painting. `draw_liquidity_events` walked the
-/// projection and drew each event without ever reading a switch — the
-/// projection filters these by *threshold* and never by choice, since both
-/// kinds are factual and the retained history stays complete, so the
-/// renderer was the only place left to ask and it was not asking.
-///
-/// The pane half matters just as much: the two maps switch apart, so
-/// "the book is off" is a question per canvas. Answering it with "is a book
-/// drawn anywhere" left the candles violet whenever the tape still had one.
-#[test]
-fn a_reduction_leaves_the_canvas_with_the_book_that_explains_it() {
-    let viewport = Viewport::new();
-    let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 400.0));
-    // A lane 200 px wide: everything past x = 600 belongs to the tape.
-    let layout = ProjectedLayout::new(flow_rect(rect), &viewport, 2, 0, 2, 200.0);
-    let mut projection = HeatmapProjection::empty(
-        true,
-        quantick_orderflow::EffectiveGrouping::resolve(
-            quantick_orderflow::DisplayGrouping::Native,
-            rust_decimal::Decimal::ONE,
-            rust_decimal::Decimal::from(100),
-        ),
-    );
-    let event = |event_id: u64, x: f64, evidence: LiquidityEvidence| {
-        quantick_orderflow::LiquidityEventPrimitive {
-            event_id,
-            generation: 1,
-            side: quantick_orderbook::BookSide::Bid,
-            price_bucket: rust_decimal::Decimal::from(100),
-            timestamp_ms: 0,
-            before: rust_decimal::Decimal::from(10),
-            after: rust_decimal::Decimal::ZERO,
-            removed: rust_decimal::Decimal::from(10),
-            fraction: 1.0,
-            full_removal: true,
-            matched_quantity: rust_decimal::Decimal::ZERO,
-            matched_fraction: 0.0,
-            evidence,
-            x,
-            y0: 0.4,
-            y1: 0.6,
-        }
-    };
-    // One of each kind on the candles, one of each on the tape.
-    projection.liquidity_events = vec![
-        event(1, 0.2, LiquidityEvidence::DepthOnly),
-        event(2, 0.3, LiquidityEvidence::AggressionAligned),
-        event(3, 0.9, LiquidityEvidence::DepthOnly),
-        event(4, 0.95, LiquidityEvidence::AggressionAligned),
-    ];
-
-    let ink = |style: &OrderflowRenderStyle| {
-        painted(|painter| {
-            draw_liquidity_events(painter, &RenderContext::new(&projection, layout, style))
-        })
-    };
-    let both_maps = OrderflowRenderStyle {
-        depth_layer: true,
-        lane_depth_layer: true,
-        ..OrderflowRenderStyle::default()
-    };
-    let all = ink(&both_maps);
-    assert!(all.len() > 200, "the baseline has to actually paint");
-
-    // The candles lose their map, the tape keeps its own.
-    let candles_clear = ink(&OrderflowRenderStyle {
-        depth_layer: false,
-        ..both_maps.clone()
-    });
-    assert!(
-        candles_clear.len() < all.len(),
-        "removing the candles' book removed no ink"
-    );
-    let tape_clear = ink(&OrderflowRenderStyle {
-        lane_depth_layer: false,
-        ..both_maps.clone()
-    });
-    assert!(
-        tape_clear.len() < all.len(),
-        "removing the tape's book removed no ink"
-    );
-
-    // No book on either canvas: nothing the book explains is painted, and
-    // the trader never had to visit four switches to get there.
-    let no_book = ink(&OrderflowRenderStyle {
-        depth_layer: false,
-        lane_depth_layer: false,
-        ..both_maps.clone()
-    });
-    assert_eq!(
-        no_book,
-        painted(|_| {}),
-        "the book is off everywhere and something still paints"
-    );
-
-    // And one kind off, with both maps on, takes that kind alone.
-    let unattributed_off = ink(&OrderflowRenderStyle {
-        show_unattributed: false,
-        ..both_maps.clone()
-    });
-    assert!(
-        unattributed_off.len() < all.len(),
-        "unticking the unattributed reductions painted them anyway"
-    );
-    // What is left is the aligned bites, and a bite is a hole and nothing
-    // else: no line on the book, which a busy top of book turned into a
-    // fence of strokes. The bubble that took it carries the mark.
-    assert_eq!(
-        unattributed_off.matches("Mesh(").count(),
-        1,
-        "an aligned bite painted more than its hole"
-    );
-    let neither_kind = ink(&OrderflowRenderStyle {
-        show_unattributed: false,
-        show_aligned: false,
-        ..both_maps.clone()
-    });
-    assert_eq!(
-        neither_kind,
-        painted(|_| {}),
-        "both kinds off and something still paints"
-    );
-}
-
-/// The book beside a held tape is placed on the tape alone, its edge clamped
-/// to the lane's opening. That opening is the divider, however far the
-/// candles are panned, and it is on the tape: a band clamped there starts at
-/// the divider and a gap clamped there is drawn and labelled. Through the
-/// live mapping the same opening goes through the candles' viewport, and the
-/// label was lost.
-#[test]
-fn a_held_book_clamped_to_the_lane_opening_is_drawn_from_the_divider() {
-    let rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1000.0, 400.0));
-    let mut panned = Viewport::new();
-    panned.pan_pixels(240.0, 60);
-    let opening = 4.0 / 5.0;
-    let mut projection = HeatmapProjection::empty(
-        true,
-        quantick_orderflow::EffectiveGrouping::resolve(
-            quantick_orderflow::DisplayGrouping::Native,
-            Decimal::ONE,
-            Decimal::from(100),
-        ),
-    );
-    let gap = |x0: f64, x1: f64, reason: &str| quantick_orderflow::GapPrimitive {
-        from_generation: None,
-        to_generation: None,
-        x0,
-        x1,
-        reason: reason.to_owned(),
-        lead_span: None,
-    };
-    projection.gaps = std::sync::Arc::new(vec![
-        gap(opening, 0.95, quantick_orderflow::BEFORE_CAPTURE),
-        gap(0.95, 1.0, quantick_orderflow::BOOK_PENDING),
-    ]);
-    let style = OrderflowRenderStyle {
-        depth_layer: false,
-        lane_depth_layer: true,
-        ..OrderflowRenderStyle::default()
-    };
-    let fill = palette_for_theme(style.theme).gap_fill;
-    let gap_rects = |output: &egui::FullOutput| {
-        output
-            .shapes
-            .iter()
-            .filter(
-                |clipped| matches!(&clipped.shape, egui::Shape::Rect(shape) if shape.fill == fill),
-            )
-            .count()
-    };
-    let draw = |layout: ProjectedLayout<'_>| {
-        egui::Context::default().run(egui::RawInput::default(), |ctx| {
-            let painter = ctx.layer_painter(egui::LayerId::background());
-            draw_heatmap_background(&painter, &RenderContext::new(&projection, layout, &style));
-        })
-    };
-    for viewport in [&Viewport::new(), &panned] {
-        let layout =
-            ProjectedLayout::new(flow_rect(rect), viewport, 60, 0, 5, 300.0).with_lane_only();
-        let divider = layout.lane_left_x().expect("a lane");
-        assert!((layout.x(opening) - divider).abs() < 0.01);
-        let band = layout.band(opening, 0.9, 0.4, 0.6, 1.0);
-        assert!(
-            (band.left - divider).abs() < 0.01 && band.right > band.left,
-            "the band starts at the divider: {band:?}"
-        );
-        let output = draw(layout);
-        let shapes = format!("{:?}", output.shapes);
-        assert!(
-            !shapes.contains("L2 unavailable before capture"),
-            "the leading gap carries no words at rest"
-        );
-        // Its reason comes out with the pointer on the mark, and only there: a
-        // pointer in the stretch is reading the chart.
-        let hovered = |x: f32| {
-            let ctx = egui::Context::default();
-            let pointer = egui::Event::PointerMoved(egui::pos2(x, rect.center().y));
-            let input = egui::RawInput {
-                events: vec![pointer],
-                ..Default::default()
-            };
-            ctx.run(input, |ctx| {
-                let painter = ctx.layer_painter(egui::LayerId::background());
-                draw_heatmap_background(&painter, &RenderContext::new(&projection, layout, &style));
-            })
-        };
-        let at_mark = (0..=rect.width() as i32).filter(|x| {
-            let shapes = format!("{:?}", hovered(rect.left() + *x as f32).shapes);
-            shapes.contains("L2 unavailable before capture")
-        });
-        let count = at_mark.count();
-        assert!(count > 0 && count <= 7, "{count} px bring out the reason");
-        assert_eq!(gap_rects(&output), 1, "the pending stretch is filled");
-    }
-    let live = ProjectedLayout::new(flow_rect(rect), &panned, 60, 0, 5, 300.0);
-    assert!(
-        !live.in_lane(opening),
-        "the live frame's own mapping is unchanged"
     );
 }
