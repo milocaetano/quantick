@@ -39,7 +39,6 @@ fn drawing_env<'a>(
     presets: &'a quantick_drawings::presets::PresetStore,
     read: DrawingViewCosts<'a>,
 ) -> crate::surfaces::DrawingEnv<'a> {
-    let facts = host.chrome_facts();
     let store = host.drawings();
     let selected = store.selected().and_then(|index| {
         store
@@ -72,23 +71,13 @@ fn drawing_env<'a>(
             ))
         });
     crate::surfaces::DrawingEnv {
+        facts: host.chrome_facts(),
+        store,
         linked_alerts: read.linked_alerts,
-        pane_id: facts.pane_id,
-        text_spacing: host.text_spacing(selected.as_ref().map(|s| s.drawing)),
-        note_display: store.note_display(),
         selected,
-        selected_all_windows: store.selected().is_some_and(|i| store.in_all_windows(i)),
-        chart_area: facts.chart_area,
         automatic_bar_area,
-        focused_chart_area: facts.focused_chart_area,
-        candles_right: facts.candles_right,
-        legends: facts.legends,
-        auto_range: facts.auto_range,
         selected_bbox: read.selected_bbox,
-        press_pick: facts.press_pick,
         selected_band: read.selected_band,
-        tab: facts.tab,
-        side: facts.side,
         armed_tool: toolrail.tool(),
         toolbox_dock: toolrail.dock(),
         authored_objects: read.authored_objects,

@@ -69,7 +69,7 @@ pub(crate) fn draw(
         // out of reach.
         .resizable(true);
     if just_opened
-        && let Some(position) = target_position(ctx, env.focused_chart_area, env.toolbox_dock)
+        && let Some(position) = target_position(ctx, env.facts.focused_chart_area, env.toolbox_dock)
     {
         window = window.current_pos(position);
     }

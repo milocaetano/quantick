@@ -1,6 +1,8 @@
 use super::*;
 use quantick_ui_model::{HostEffect, Slot};
 
+mod env_fixture;
+
 fn note() -> Drawing {
     let tool = crate::drawings::DRAWING_TOOLS
         .into_iter()
@@ -36,33 +38,9 @@ fn catalog_passes_commit_original_inline_target_once_before_queued_menu() {
     let presets = quantick_drawings::presets::PresetStore::load_from(std::path::Path::new(
         "missing-drawing-chrome-test-presets.toml",
     ));
-    let env = DrawingEnv {
-        linked_alerts: 0,
-        pane_id: 42,
-        text_spacing: quantick_drawings::TextSpacing::horizontal(10.0),
-        note_display: &Default::default(),
-        selected: None,
-        selected_all_windows: false,
-        chart_area: None,
-        automatic_bar_area: None,
-        focused_chart_area: None,
-        candles_right: None,
-        legends: None,
-        auto_range: None,
-        selected_bbox: None,
-        press_pick: None,
-        selected_band: None,
-        tab: 8,
-        side: PaneSide::Flow,
-        armed_tool: crate::toolrail::Tool::Pointer,
-        toolbox_dock: ToolboxDock::default(),
-        authored_objects: 0,
-        manager_rows: &[],
-        presets: crate::drawings::PresetContext::new(
-            &presets,
-            quantick_appearance::ChartSurface::Flow.into(),
-        ),
-    };
+    let store = crate::drawings::Drawings::default();
+    let mut env = DrawingEnv::fixture(&store, &presets);
+    (env.facts.pane_id, env.facts.tab) = (42, 8);
     let ctx = egui::Context::default();
     let mut effects = DrawingChromeAsk::default();
     let mut original_commits = 0;
@@ -116,36 +94,13 @@ pub(crate) fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
     let presets = quantick_drawings::presets::PresetStore::load_from(std::path::Path::new(
         "missing-pinned-borrowed-presets.toml",
     ));
-    let mut env = DrawingEnv {
-        linked_alerts: 0,
-        pane_id: 42,
-        text_spacing: quantick_drawings::TextSpacing::horizontal(10.0),
-        note_display: &Default::default(),
-        selected: Some(SelectedDrawing {
-            index: 3,
-            drawing: &drawing,
-        }),
-        selected_all_windows: false,
-        chart_area: None,
-        automatic_bar_area: None,
-        focused_chart_area: None,
-        candles_right: None,
-        legends: None,
-        auto_range: None,
-        selected_bbox: None,
-        press_pick: None,
-        selected_band: None,
-        tab: 7,
-        side: PaneSide::Flow,
-        armed_tool: crate::toolrail::Tool::Pointer,
-        toolbox_dock: ToolboxDock::default(),
-        authored_objects: 0,
-        manager_rows: &[],
-        presets: crate::drawings::PresetContext::new(
-            &presets,
-            quantick_appearance::ChartSurface::Flow.into(),
-        ),
-    };
+    let store = crate::drawings::Drawings::default();
+    let mut env = DrawingEnv::fixture(&store, &presets);
+    (env.facts.pane_id, env.facts.tab) = (42, 7);
+    env.selected = Some(SelectedDrawing {
+        index: 3,
+        drawing: &drawing,
+    });
     let ctx = egui::Context::default();
     let pass = |surfaces: &mut Surfaces, env: &DrawingEnv<'_>| {
         let mut response = crate::surfaces::SurfaceResponse::default();
