@@ -138,7 +138,7 @@ mod chart_layers_wiring;
 mod chart_settings_wiring;
 mod chrome;
 pub(crate) mod control_host;
-pub(crate) use control_host::{ChromePort, ControlWindow, GatewayPort, HealthPort, TabsPort};
+pub(crate) use control_host::{ChromePort, ControlWindow, GatewayPort, TabsPort};
 pub(crate) mod deal_recording_wiring;
 mod demo_hooks;
 pub(crate) mod drawing_controller;

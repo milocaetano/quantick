@@ -1,14 +1,20 @@
-//! Build and runtime identity snapshot.
+//! Build and runtime identity snapshot, and the system module that docks it.
 //!
 //! The build facts — the crate version and the commit the build environment
 //! stamped — are the application's, so the application hands them in as a
-//! [`BuildIdentity`] read at its own compile time; the host never claims its
-//! own version is the chart's.
+//! [`BuildIdentity`] read at its own compile time ([`BuiltBy`]); the host
+//! never claims its own version is the chart's.
 
 use quantick_control::{
-    handshake::CURRENT_PROTOCOL_VERSION, limits::CONTROL_UI_BUDGET_US, wire::WireU64,
+    handshake::CURRENT_PROTOCOL_VERSION,
+    id::{ModuleId, SnapshotScopeId},
+    limits::CONTROL_UI_BUDGET_US,
+    registry::ModuleDescriptor,
+    wire::WireU64,
 };
 use schemars::JsonSchema;
+
+use crate::projection::{CaptureContext, ProjectionRegistry, ProjectionRegistryError};
 use serde::{Deserialize, Serialize};
 
 pub const SCOPE_ID: &str = "system.info";
@@ -22,6 +28,13 @@ pub struct BuildIdentity {
     pub application_version: &'static str,
     /// The commit the build environment stamped, if it stamped one.
     pub git_commit: Option<&'static str>,
+}
+
+/// The build a system scope reports: a marker the application implements,
+/// so the scope needs nothing of the host it is docked on.
+pub trait BuiltBy {
+    /// The build, read where `env!` expands: the application crate.
+    const BUILD: BuildIdentity;
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -65,3 +78,42 @@ pub fn snapshot(build: BuildIdentity) -> SystemSnapshot {
         ui_capture_budget_us: WireU64::new(CONTROL_UI_BUDGET_US),
     }
 }
+
+/// Dock the system module and its build-identity scope.
+///
+/// # Errors
+/// A module or scope already docked.
+pub fn register<H: ?Sized + 'static, B: BuiltBy>(
+    registry: &mut ProjectionRegistry<H>,
+) -> Result<(), ProjectionRegistryError> {
+    let module_id = ModuleId::new(MODULE_ID).expect("static module ID is valid");
+    registry.register_module(
+        ModuleDescriptor {
+            id: module_id.clone(),
+            title: "System".to_owned(),
+            description: "Application build and runtime identity.".to_owned(),
+        },
+        revision::<H, B>,
+    )?;
+    registry.register_scope(
+        SnapshotScopeId::new(SCOPE_ID).expect("static scope ID is valid"),
+        module_id,
+        SCHEMA_VERSION,
+        "System information",
+        "Reports the Quantick build, target, protocol, and capture budget.",
+        &["observe", "observe.system"],
+        project::<H, B>,
+    )
+}
+
+fn revision<H: ?Sized, B: BuiltBy>(_host: &H) -> SystemSnapshot {
+    snapshot(B::BUILD)
+}
+
+fn project<H: ?Sized, B: BuiltBy>(_host: &H, _context: CaptureContext) -> SystemSnapshot {
+    snapshot(B::BUILD)
+}
+
+#[cfg(test)]
+#[path = "system_tests.rs"]
+mod tests;
