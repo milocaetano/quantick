@@ -191,12 +191,15 @@ pub fn fill_create<H: WorkspaceOwner + ?Sized>(host: &H, menu: &mut WorkspaceMen
     dialog.creation = initial_creation(host, dialog.tab);
 }
 
+/// The creation a tab's dialog opens on: the focused chart's time interval,
+/// or the default timeframe when that chart cuts bars by anything but time.
 pub fn initial_creation<H: WorkspaceOwner + ?Sized>(
     host: &H,
     tab: u64,
 ) -> quantick_workspace::workspace_book::WorkspaceCreation {
     let mut creation = quantick_workspace::workspace_book::WorkspaceCreation::default();
-    if let Some(ms) = host.creation_timeframe_ms(tab) {
+    let interval = host.focused_bar_spec(tab).and_then(|spec| spec.time_interval_ms());
+    if let Some(ms) = interval.and_then(|ms| u64::try_from(ms).ok()) {
         creation.timeframe_ms = ms;
     }
     creation

@@ -14,6 +14,7 @@ use quantick_control::{
     id::ErrorCode,
     wire::{ActorContext, WireU64},
 };
+use quantick_engine::bar_registry::BarConfiguration;
 use quantick_control_host::journal::NewEvent;
 use quantick_session::close_queue::{
     CloseAnswer, CloseQuestion, CloseQueue, CloseScope, CloseStep,
@@ -75,7 +76,9 @@ pub trait WorkspaceOwner: TabDirectory {
     fn creation_layout(&mut self, _tab: u64, _apply: bool) -> Result<(), String> {
         Ok(())
     }
-    fn creation_timeframe_ms(&self, _tab: u64) -> Option<u64> {
+    /// The bar rule the tab's focused chart cuts at, which a workspace the
+    /// tab creates starts from.
+    fn focused_bar_spec(&self, _tab: u64) -> Option<BarConfiguration> {
         None
     }
     /// The book, for reading.

@@ -4,7 +4,10 @@ pub trait Host {
     fn switch_market(&mut self) -> bool;
     fn apply_spec(&mut self);
     fn follow_market(&mut self);
-    fn pending_layouts(&mut self);
+    /// The open tabs, each of which may hold a deferred layout.
+    fn tab_count(&self) -> usize;
+    /// Apply the deferred layout of the tab at screen position `index`.
+    fn pending_layout(&mut self, index: usize);
     fn maintain_layouts(&mut self);
     fn maintain_workspaces(&mut self);
 }
@@ -17,8 +20,12 @@ pub fn apply_feed_switch(host: &mut impl Host) {
     }
 }
 
+/// Every open tab settles its deferred layout, in screen order, before the
+/// layouts and workspaces are maintained.
 pub fn apply_layout_switches(host: &mut impl Host) {
-    host.pending_layouts();
+    for index in 0..host.tab_count() {
+        host.pending_layout(index);
+    }
     host.maintain_layouts();
     host.maintain_workspaces();
     host.follow_market();
@@ -30,27 +37,31 @@ mod tests {
     #[derive(Default)]
     struct FakeHost {
         changed: bool,
-        calls: Vec<&'static str>,
+        tabs: usize,
+        calls: Vec<String>,
     }
     impl Host for FakeHost {
         fn switch_market(&mut self) -> bool {
-            self.calls.push("switch");
+            self.calls.push("switch".into());
             self.changed
         }
         fn apply_spec(&mut self) {
-            self.calls.push("spec");
+            self.calls.push("spec".into());
         }
         fn follow_market(&mut self) {
-            self.calls.push("follow");
+            self.calls.push("follow".into());
         }
-        fn pending_layouts(&mut self) {
-            self.calls.push("pending");
+        fn tab_count(&self) -> usize {
+            self.tabs
+        }
+        fn pending_layout(&mut self, index: usize) {
+            self.calls.push(format!("pending {index}"));
         }
         fn maintain_layouts(&mut self) {
-            self.calls.push("layouts");
+            self.calls.push("layouts".into());
         }
         fn maintain_workspaces(&mut self) {
-            self.calls.push("workspaces");
+            self.calls.push("workspaces".into());
         }
     }
     #[test]
@@ -65,8 +76,12 @@ mod tests {
     }
     #[test]
     fn seeded_workspace_ownership_is_settled_before_chart_input() {
-        let mut host = FakeHost::default();
+        let mut host = FakeHost {
+            tabs: 2,
+            ..FakeHost::default()
+        };
         apply_layout_switches(&mut host);
-        assert_eq!(host.calls, ["pending", "layouts", "workspaces", "follow"]);
+        let order = ["pending 0", "pending 1", "layouts", "workspaces", "follow"];
+        assert_eq!(host.calls, order);
     }
 }
