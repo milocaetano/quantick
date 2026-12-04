@@ -47,11 +47,11 @@ pub use sink::Sink;
 use sink::{rect, side_token};
 
 mod bar;
+#[cfg(test)]
+mod golden_tests;
 mod heat;
 pub mod memory;
 mod sink;
-#[cfg(test)]
-mod golden_tests;
 #[cfg(test)]
 mod tests;
 
