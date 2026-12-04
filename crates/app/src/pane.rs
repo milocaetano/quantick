@@ -29,6 +29,7 @@ mod draw_chart;
 mod draw_frame;
 mod footprint;
 mod frame;
+mod flow_drawing;
 mod frame_layout;
 pub(crate) mod frame_stages;
 mod gesture_input;

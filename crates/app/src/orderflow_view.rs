@@ -24,7 +24,13 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
 use crate::bubble_presets;
-use crate::orderflow_render::{EguiRect, OrderflowRenderStyle, RenderContext};
+use crate::scene_painter::EguiRect;
+/// A pane's tape rebuilds, run on its own thread.
+type PaneTapeRebuilds = quantick_orderflow::projection::TapeRebuilds<
+    quantick_orderflow::projection::RebuildThread<crate::worker_progress::OsThreads>,
+>;
+use quantick_chart::flow_scene::context::RenderContext;
+use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use crate::orderflow_worker::{BookCommand, BookWorker};
 use crate::viewport::Viewport;
 
@@ -123,7 +129,7 @@ pub struct OrderflowView {
     pane_tape: PaneTape,
     tape_dots: std::cell::RefCell<quantick_orderflow::projection::TapeDotMemory>,
     /// The tape's reconciliations too large for a frame, run beside it.
-    tape_rebuilds: std::cell::RefCell<crate::orderflow_render::PaneTapeRebuilds>,
+    tape_rebuilds: std::cell::RefCell<PaneTapeRebuilds>,
     /// Where the tape's right edge is held, and the frozen past it draws.
     tape_end: quantick_orderflow::tape_view::TapeEnd,
     past_dots: std::cell::RefCell<quantick_orderflow::projection::PastTapeMemory>,

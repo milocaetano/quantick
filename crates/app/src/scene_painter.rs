@@ -128,6 +128,17 @@ pub(crate) fn egui_color(rgba: PremultipliedRgba) -> Color32 {
     Color32::from_rgba_premultiplied(r, g, b, a)
 }
 
+/// A geometry box as egui's: the painters' side of the crossing.
+pub(crate) trait EguiRect {
+    fn egui(self) -> Rect;
+}
+
+impl EguiRect for FlowRect {
+    fn egui(self) -> Rect {
+        Rect::from_min_max(pos2(self.left, self.top), pos2(self.right, self.bottom))
+    }
+}
+
 /// An egui box as the scene builders' geometry.
 pub(crate) fn flow_rect(rect: Rect) -> FlowRect {
     FlowRect {
