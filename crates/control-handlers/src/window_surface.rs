@@ -17,6 +17,7 @@ use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_control::{
     error::ControlError,
     registry::{IdempotencyPolicy, RegistryError},
+    wire::WireU64,
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{
@@ -37,6 +38,7 @@ pub const REPLAY_BROWSER_OPEN_CAPABILITY_ID: &str = "replay.browser.open";
 pub const REPLAY_FORMAT_HELP_CAPABILITY_ID: &str = "replay.format_help.open";
 pub const REPLAY_CLOSE_CAPABILITY_ID: &str = "replay.close";
 pub const LEGEND_COLLAPSE_CAPABILITY_ID: &str = "indicator.legend.collapse";
+pub const INDICATOR_SETTINGS_CAPABILITY_ID: &str = "indicator.settings.open";
 
 /// A surface act that changed its surface.
 pub const WINDOW_ACTED_EVENT_KIND: &str = "window.surface.acted";
@@ -66,6 +68,13 @@ pub enum PanelName {
 #[serde(deny_unknown_fields)]
 pub struct DockTabInput {
     pub panel: PanelName,
+}
+
+/// Which indicator's settings to open: a slot of the focused pane.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IndicatorSettingsInput {
+    pub slot: WireU64,
 }
 
 /// The edge the toolbox sits on; the right edge belongs to the price axis.
@@ -260,6 +269,27 @@ impl<H: WindowHost + ?Sized> Call<H> for DockTabInput {
     }
 }
 
+impl<H: WindowHost + ?Sized> Call<H> for IndicatorSettingsInput {
+    type Input = Self;
+    type Answer = SurfaceResult;
+    const SPEC: CallSpec = spec(
+        SCRIPT_MODULE_ID,
+        INDICATOR_SETTINGS_CAPABILITY_ID,
+        "Open an indicator's settings",
+        "Opens the settings dialog of one indicator on the focused pane, as the legend row's gear does. A slot the pane does not hold changes nothing.",
+        SETS,
+    );
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        cx: &mut CallCx<'_, A>,
+    ) -> Result<SurfaceResult, ControlError> {
+        let act = WindowAct::OpenIndicatorSettings(input.slot.get());
+        surface(host, cx, INDICATOR_SETTINGS_CAPABILITY_ID, act)
+    }
+}
+
 impl<H: WindowHost + ?Sized> Call<H> for ToolboxDockInput {
     type Input = Self;
     type Answer = SurfaceResult;
@@ -294,6 +324,7 @@ where
     dock_call::<Plain<4>, _, _>(registry)?;
     dock_call::<Plain<5>, _, _>(registry)?;
     dock_call::<DockTabInput, _, _>(registry)?;
+    dock_call::<IndicatorSettingsInput, _, _>(registry)?;
     dock_call::<ToolboxDockInput, _, _>(registry)
 }
 
@@ -318,6 +349,7 @@ pub const READBACKS: &[Readback] = &[
     readback(LEGEND_COLLAPSE_CAPABILITY_ID),
     readback(DOCK_TAB_OPEN_CAPABILITY_ID),
     readback(TOOLRAIL_DOCK_SET_CAPABILITY_ID),
+    readback(INDICATOR_SETTINGS_CAPABILITY_ID),
 ];
 
 /// Published schemas of the surface calls.
@@ -331,6 +363,10 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
         (
             "window-dock-tab-input-v1.schema.json",
             schema::<DockTabInput>(),
+        ),
+        (
+            "window-indicator-settings-input-v1.schema.json",
+            schema::<IndicatorSettingsInput>(),
         ),
         (
             "window-toolbox-dock-input-v1.schema.json",

@@ -1,5 +1,6 @@
 //! FLOW's quantity labels: placed once per drawing, laid out and painted each frame.
 use super::*;
+use quantick_chart::flow_scene::bubbles::LABEL_SHADOW_OFFSET_PX;
 
 /// A placed quantity label: where its galley goes, and the label.
 pub(super) type PlacedLabel = ([f32; 2], FlowQuantityLabel);
@@ -40,7 +41,7 @@ fn paint_quantity_labels(
         // frames would outlive a font atlas egui recreates.
         let galley = quantity_galley(painter, label, appearance);
         let shadow = appearance.quantity_shadow();
-        let offset = super::constants::LABEL_SHADOW_OFFSET_PX;
+        let offset = egui::vec2(LABEL_SHADOW_OFFSET_PX[0], LABEL_SHADOW_OFFSET_PX[1]);
         clip.galley_with_override_text_color(pos + offset, galley.clone(), shadow);
         clip.galley(pos, galley, appearance.text_primary());
     }
@@ -51,7 +52,9 @@ fn quantity_galley(
     label: &FlowQuantityLabel,
     appearance: &crate::theme::Palette,
 ) -> Arc<egui::Galley> {
-    use super::constants::{LABEL_FONT_SCALE, LABEL_MAX_FONT_PX, LABEL_MIN_FONT_PX};
+    use quantick_orderflow::config::painting::{
+        LABEL_FONT_SCALE, LABEL_MAX_FONT_PX, LABEL_MIN_FONT_PX,
+    };
     let font = (label.radius * LABEL_FONT_SCALE).clamp(LABEL_MIN_FONT_PX, LABEL_MAX_FONT_PX);
     let font = appearance.label_font(font);
     painter.layout_no_wrap(label.text.clone(), font, appearance.text_primary())

@@ -15,6 +15,7 @@ use crate::surfaces::{ChartSettingsSurface, ChartSettingsTab, FootprintChange};
 use crate::tab::Tab;
 use crate::workspace_store::WorkspaceStore;
 use eframe::egui;
+use quantick_layers::ChartLayer;
 
 use super::arrangement_host::ArrangementHost;
 
@@ -54,20 +55,17 @@ impl<'a> LayerWiring<'a> {
         &mut self,
         tab: usize,
         side: crate::pane::PaneSide,
-        layer: chart_layers::ChartLayer,
+        layer: ChartLayer,
         visible: bool,
     ) {
-        if matches!(
-            layer,
-            chart_layers::ChartLayer::Grid | chart_layers::ChartLayer::TimeGrid
-        ) {
+        if matches!(layer, ChartLayer::Grid | ChartLayer::TimeGrid) {
             let candles = &mut self
                 .tabs
                 .runtime_mut(tab)
                 .pane_mut(side)
                 .presentation
                 .candles;
-            if layer == chart_layers::ChartLayer::Grid {
+            if layer == ChartLayer::Grid {
                 candles.set_grid(self.style, visible);
             } else {
                 candles.set_time_grid(self.style, visible);
@@ -192,7 +190,7 @@ impl<'a> LayerWiring<'a> {
         chart_layers::maintain(self.workspace, tab_id, &tab.flow_pane, self.style);
         if tab.tape_mut().settle_old_tape_fold() {
             let states = tab.flow_pane.layer_read().states(self.style);
-            chart_layers::save(self.workspace.chart_layers_path(), &states);
+            quantick_stores::chart_layers::save(self.workspace.chart_layers_path(), &states);
         }
         if !ctx.input(|input| input.pointer.any_down()) {
             self.tabs.iter_mut().for_each(Tab::sync_asset_bubbles);

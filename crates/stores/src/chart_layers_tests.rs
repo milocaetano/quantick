@@ -1,24 +1,34 @@
 use super::*;
+use crate::scratch::ScratchDir;
 
-/// A directory of this test's own thread. It used to be one fixed folder
-/// shared by every test in this module *and* by every concurrent run on
-/// the machine — two worktrees running the suite at once wrote each
-/// other's fixtures. `thread_dir` rather than a `ScratchDir` because
-/// every caller spells `scratch().join(..)` in a single statement, where
-/// a value would be dropped before the file it names is written.
-fn scratch() -> PathBuf {
-    crate::scratch::thread_dir("chart-layers")
+/// The built-in catalogue: every layer this file can name.
+fn registry() -> LayerRegistry {
+    LayerRegistry::default()
 }
 
+/// Files this build cannot read all open on the shipped answer alone.
 #[test]
-fn a_missing_file_opens_on_the_shipped_default() {
-    let fresh = load(&scratch().join("missing.toml"));
-    assert_eq!(
-        fresh,
-        shipped_default(),
-        "a fresh install opens on the config, not on a struct initialiser"
-    );
-    assert!(!fresh.is_empty(), "the shipped file has to reach the app");
+fn an_unknown_file_opens_on_the_shipped_default() {
+    let dir = ScratchDir::new("chart-layers-fallback");
+    for (row, text) in [
+        ("missing", None),
+        (
+            "unknown version",
+            Some("version = 99\n[layers]\nheatmap = false\n"),
+        ),
+        ("unreadable", Some("this is = = not toml")),
+    ] {
+        let path = dir.join(format!("{}.toml", row.replace(' ', "-")));
+        if let Some(text) = text {
+            std::fs::write(&path, text).unwrap();
+        }
+        let fresh = load(&path, &registry());
+        assert_eq!(fresh, shipped_default(&registry()), "{row}");
+        assert!(
+            !fresh.is_empty(),
+            "{row}: the shipped file has to reach the app"
+        );
+    }
 }
 
 /// The file is tracked and compiled in, so anything wrong with it is a
@@ -26,7 +36,7 @@ fn a_missing_file_opens_on_the_shipped_default() {
 /// "the code decides", which is the state this file exists to end.
 #[test]
 fn the_shipped_default_parses_and_opens_the_flow_layers() {
-    let shipped = shipped_default();
+    let shipped = shipped_default(&registry());
     for layer in [
         ChartLayer::Heatmap,
         ChartLayer::Footprint,
@@ -76,19 +86,28 @@ fn the_shipped_default_parses_and_opens_the_flow_layers() {
     );
 }
 
-/// What `load` must return for a file holding exactly `states`: the
-/// trader's answers over the shipped ones. Written once because three
-/// tests need it and a fourth copy of `shipped_default().extend(...)` is
-/// three chances to encode the *old* contract by accident.
-fn shipped_with(states: &BTreeMap<ChartLayer, bool>) -> BTreeMap<ChartLayer, bool> {
-    let mut expected = shipped_default();
-    expected.extend(states.iter().filter(|(layer, _)| layer.persisted()));
-    expected
+/// A file silent on a layer gets the shipped answer; an explicit `false`
+/// outranks it.
+#[test]
+fn the_traders_own_choice_outranks_the_shipped_default() {
+    let dir = ScratchDir::new("chart-layers-outranks");
+    let path = dir.write(
+        "chart-layers.toml",
+        "version = 1\n[layers]\nheatmap = false\n",
+    );
+    let loaded = load(&path, &registry());
+    assert_eq!(loaded.get(&ChartLayer::Heatmap), Some(&false));
+    assert_eq!(
+        loaded.get(&ChartLayer::Footprint),
+        shipped_default(&registry()).get(&ChartLayer::Footprint),
+        "silence is the shipped answer, not the code's"
+    );
 }
 
 #[test]
 fn visibility_round_trips_through_disk() {
-    let path = scratch().join("round-trip.toml");
+    let dir = ScratchDir::new("chart-layers-round-trip");
+    let path = dir.join("chart-layers.toml");
     let states = BTreeMap::from([
         (ChartLayer::Crosshair, false),
         (ChartLayer::Grid, false),
@@ -98,6 +117,7 @@ fn visibility_round_trips_through_disk() {
         (ChartLayer::PointerTime, false),
     ]);
     save(&path, &states);
-    assert_eq!(load(&path), shipped_with(&states));
-    std::fs::remove_file(&path).ok();
+    let mut expected = shipped_default(&registry());
+    expected.extend(states.iter().filter(|(layer, _)| layer.persisted()));
+    assert_eq!(load(&path, &registry()), expected);
 }

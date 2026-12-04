@@ -4,6 +4,8 @@
 //! chart, drawing, paper or sim type because its host crate links one. Nor
 //! may it reach a handler module, through `crate::` or a `super::` chain
 //! that climbs out of `wire`: `control-schema` could not see the handlers.
+//! The family manifest's macro is the one root path it may name: a token
+//! table that declares the wire modules, never a handler type.
 //! The sole paper exception is the named scalar P&L mode, owned by its catalog.
 
 /// `control-schema`'s sibling dependencies when it folded, by package suffix.
@@ -81,7 +83,8 @@ fn leaves_wire(line: &str, depth: usize) -> bool {
             .chars()
             .next_back()
             .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
-        !preceded && !code[at + "crate::".len()..].starts_with("wire::")
+        let path = &code[at + "crate::".len()..];
+        !preceded && !path.starts_with("wire::") && !path.starts_with("control_families!")
     });
     let climb = code
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == ':'))
@@ -103,6 +106,8 @@ fn a_path_out_of_wire_is_caught() {
     assert!(!leaves_wire("use crate::wire::layout::descriptor;", 1));
     assert!(!leaves_wire("&[$crate::wire::readback::Readback]", 1));
     assert!(!leaves_wire("pub(crate) use super::layout;", 1));
+    assert!(!leaves_wire("crate::control_families!(schema_modules);", 0));
+    assert!(leaves_wire("use crate::control_families_port::Port;", 0));
 }
 
 #[test]

@@ -479,11 +479,11 @@ fn sector_mesh_uses_only_white_uv_and_survives_font_atlas_growth() {
 
 #[test]
 fn direct_mesh_separates_peaks_without_changing_sector_geometry_or_colours() {
-    use super::super::{
-        bubbles::{SphereShading, add_sector},
-        constants::PIE_START_ANGLE,
-        flow_execution::flow_mesh,
-    };
+    use super::super::flow_execution::flow_mesh;
+    use crate::scene_painter::{egui_mesh, premultiplied};
+    use quantick_appearance::scene::Mesh;
+    use quantick_chart::flow_scene::bubble::{SphereShading, add_sector};
+    use quantick_orderflow::config::painting::PIE_START_ANGLE;
 
     let trades = [
         (1000, 750, Side::Buy),
@@ -517,17 +517,17 @@ fn direct_mesh_separates_peaks_without_changing_sector_geometry_or_colours() {
     );
     assert_eq!(frame.dots.len(), 2);
     for backing in [None, Some(egui::Color32::from_rgb(19, 23, 34))] {
-        let mut expected = egui::Mesh::default();
+        let mut expected = Mesh::default();
         // The smaller circle first clears its neighbour at 16px above-left.
         // Radius, shares and absence of a second backing polygon remain exact.
         // At one quarter of the reference it retains context colour; the
         // reference-sized circle earns full emphasis. Both are canvas-opaque.
         for (center, radius, buy, colors) in [
             (
-                egui::pos2(
+                [
                     100.0 - 16.0 / std::f32::consts::SQRT_2,
                     60.0 - 16.0 / std::f32::consts::SQRT_2,
-                ),
+                ],
                 6.0,
                 0.75_f64,
                 [
@@ -536,7 +536,7 @@ fn direct_mesh_separates_peaks_without_changing_sector_geometry_or_colours() {
                 ],
             ),
             (
-                egui::pos2(104.0, 60.0),
+                [104.0, 60.0],
                 12.0,
                 0.25_f64,
                 [
@@ -554,7 +554,7 @@ fn direct_mesh_separates_peaks_without_changing_sector_geometry_or_colours() {
                     radius,
                     angle as f32,
                     sweep as f32,
-                    SphereShading::flat(color),
+                    SphereShading::flat(premultiplied(color)),
                     0.0,
                 );
                 angle += sweep;
@@ -573,7 +573,7 @@ fn direct_mesh_separates_peaks_without_changing_sector_geometry_or_colours() {
         // FLOW's own white texel stands where the font atlas's stood.
         let expected = egui::Mesh {
             texture_id: actual.texture_id,
-            ..expected
+            ..egui_mesh(&expected, egui::Pos2::ZERO)
         };
         assert_eq!(actual, expected, "backing={backing:?}");
     }

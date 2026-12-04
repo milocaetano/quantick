@@ -1,16 +1,18 @@
-//! Compile-time bindings, resolved by consumers in their own crates.
+//! The control family manifest: compile-time bindings, resolved by consumers
+//! in this crate and in the host. This crate owns it, so a family docks here.
 //!
 //! A family docks by adding its files and one row. Support modules also have
-//! rows so module declarations have no second list. `wire: none` declares no
-//! `wire::<family>` module; `wire: [..]` declares it and names the facets it
-//! publishes, `catalog` then `readbacks`. A family whose wire types live with
+//! rows so module declarations have no second list; this file alone is a plain
+//! `mod`, as an exported macro its own expansion declares is unreachable by path.
+//! `wire: none` declares no `wire::<family>` module; `wire: [..]` declares it
+//! and names the facets it publishes, `catalog` then `readbacks`. A family whose wire types live with
 //! its handlers names that module instead: `handler_readbacks: <module>` for
 //! its readbacks alone, `handler_catalog_readbacks: <module>` for its
 //! documents and readbacks. Empty bindings opt out;
 //! runtime-argument actions such as strategy_describe are registered by the host.
 
 /// Pass the complete table and optional arguments to a local consumer macro.
-/// Bindings are tokens, never dependencies from control into a higher crate.
+/// Bindings are tokens, never dependencies from this crate into the host.
 #[macro_export]
 macro_rules! control_families {
     ($($consumer:ident)::+ $(, $argument:expr)* $(,)?) => {

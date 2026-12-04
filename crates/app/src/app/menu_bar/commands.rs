@@ -16,9 +16,10 @@ use quantick_control_handlers::{
 use quantick_session::{paper::TradeCommand, workspace_menu::WorkspaceCommand};
 
 use crate::app::{ChromePort, GatewayPort, TabsPort};
+use crate::canvas_layout::LayoutPreset;
 use crate::layouts::LayoutError;
-use crate::{canvas_layout::LayoutPreset, chart_layers::ChartLayer};
 use crate::{layout_strip::StripAction, ui_state::PanelSection};
+use quantick_layers::ChartLayer;
 
 use super::{
     COLLAPSE_CONTEXT_SHORTCUT, DOCK_SHORTCUT, LAYOUT_PRESET_KEYS, LEGEND_SHORTCUT,
@@ -197,10 +198,7 @@ pub(super) fn read_shortcuts(
         commands.push(MenuCommand::window(WindowAct::ToggleDock));
     }
     if chart_on_screen && !ctx.wants_keyboard_input() {
-        for layer in [
-            crate::chart_layers::ChartLayer::Bubbles,
-            crate::chart_layers::ChartLayer::Footprint,
-        ] {
+        for layer in [ChartLayer::Bubbles, ChartLayer::Footprint] {
             if let Some(shortcut) = crate::chart_layers::shortcuts::binding(layer)
                 && pressed(&shortcut)
             {
