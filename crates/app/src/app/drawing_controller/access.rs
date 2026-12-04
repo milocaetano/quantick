@@ -20,8 +20,8 @@ impl<'a> DrawingReadAccess<'a> {
         self.tabs[self.tabs.active_index()].focused_pane()
     }
     pub(super) fn text_spacing(&self, on: Option<&drawings::Drawing>) -> TextSpacing {
-        let scale = on.and_then(|drawing| self.band(drawing)?.scale);
-        TextSpacing::at(self.pane().model.viewport.px_per_bar(), scale.as_ref())
+        let pane = self.pane();
+        pane.core.text_spacing(pane.frame.cached_bands(), on)
     }
     pub(super) fn current_range_owner(
         &self,
@@ -137,10 +137,8 @@ impl<'a> DrawingAccess<'a> {
     /// The saved-defaults context of `side` on `tab`, to be put `on` the
     /// bank: a tab that is gone answers the default canvas's.
     pub(super) fn presets_of(&self, tab: u64, side: PaneSide) -> drawings::PresetContext<()> {
-        self.tabs.by_id(tab).map_or_else(
-            || drawings::PresetContext::new((), Default::default()),
-            |tab| tab.pane(side).drawings.preset_context(()),
-        )
+        let pane = self.tabs.by_id(tab).map(|tab| &tab.pane(side).drawings);
+        drawings::PresetContext::of_pane(pane, ())
     }
     pub(super) fn target(&self) -> (u64, PaneSide) {
         (
@@ -231,20 +229,7 @@ impl<'a> DrawingAccess<'a> {
             return false;
         };
         let pane = tab.pane_mut(side);
-        if !pane.layout.drawing_scope_ready() {
-            return false;
-        }
-        let drawings = &mut pane.drawings;
-        if drawings.draft().is_some() || points.len() >= tool.required_points() {
-            return false;
-        }
-        let mut opening = Some(opening);
-        for point in points {
-            drawings.place_with(tool, band, *point, |_| {
-                opening.take().expect("one opening look per draft")
-            });
-        }
-        drawings.draft_len() == points.len()
+        pane.layout.drawing_scope_ready() && pane.drawings.seed_draft(tool, band, points, opening)
     }
     pub(crate) fn remove_authored(&mut self) -> usize {
         let mut removed = 0;
@@ -324,13 +309,7 @@ impl DrawingAccess<'_> {
         source: drawings::DrawingId,
     ) -> Vec<(crate::strategy_presets::StoredPreset, String)> {
         let tab = &self.tabs[self.tabs.active_index()];
-        let anchors = tab.market.strategies.anchors(tab.drawing_pane().id);
-        (anchors
-            .into_iter()
-            .flat_map(|anchors| anchors.on_drawing(source)))
-        .filter(|instance| instance.watching())
-        .map(|instance| (instance.spec.clone(), instance.preset.clone()))
-        .collect()
+        (tab.market.strategies).watching_on(tab.drawing_pane().id, source)
     }
     #[cfg(any(feature = "drawing-harness", test))]
     pub(super) fn text_note_point(
