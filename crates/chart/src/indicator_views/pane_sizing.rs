@@ -28,6 +28,17 @@ pub enum PaneSizing {
     Collapsed,
 }
 
+impl From<quantick_chart_interaction::pane_axis::Sizing> for PaneSizing {
+    fn from(sizing: quantick_chart_interaction::pane_axis::Sizing) -> Self {
+        use quantick_chart_interaction::pane_axis::Sizing;
+        match sizing {
+            Sizing::Auto => Self::Auto,
+            Sizing::Manual(height) => Self::Manual(height),
+            Sizing::Collapsed => Self::Collapsed,
+        }
+    }
+}
+
 impl PaneSizing {
     /// Height this sizing asks for in a band `band_height_px` tall, before the
     /// layout decides whether there is room for it.

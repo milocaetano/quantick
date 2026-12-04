@@ -352,6 +352,19 @@ fn a_removed_pane_takes_its_scale_with_it() {
     assert!(fresh.last_auto.is_none(), "and has not been drawn yet");
 }
 
+/// A resolved divider or disclosure gesture lands as the same sizing.
+#[test]
+fn a_resolved_sizing_maps_to_its_pane_sizing() {
+    use quantick_chart_interaction::pane_axis::Sizing;
+    for (sizing, expected) in [
+        (Sizing::Auto, PaneSizing::Auto),
+        (Sizing::Manual(150.0), PaneSizing::Manual(150.0)),
+        (Sizing::Collapsed, PaneSizing::Collapsed),
+    ] {
+        assert_eq!(PaneSizing::from(sizing), expected, "{sizing:?}");
+    }
+}
+
 /// The ask is floored for every sizing but a hand collapse, which asks for
 /// exactly one labelled strip.
 #[test]

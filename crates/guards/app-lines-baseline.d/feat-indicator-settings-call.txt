@@ -1,0 +1,3 @@
+# This branch moved real lines out of crates/app.
+crates/app -1
+!budget -1

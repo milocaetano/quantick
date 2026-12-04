@@ -16,17 +16,12 @@
 mod axes_and_panes;
 mod bubbles;
 mod canvas_gestures;
-mod constants;
-mod orderflow_read;
-mod tape;
-// `pub(crate)`, like `app::launch_hooks`: `split_pane_header` returns
-// `PaneHeaderAreas`, which nothing outside names yet, so a `pub use` of it is an
-// unused import under the workspace's deny-warnings policy while a public
-// module keeps it nameable as `pane::canvas_split::PaneHeaderAreas`.
 pub(crate) mod canvas_split;
+mod constants;
 mod context_menu;
 mod draw_chart;
 mod draw_frame;
+mod flow_drawing;
 mod footprint;
 mod frame;
 mod frame_layout;
@@ -34,7 +29,9 @@ pub(crate) mod frame_stages;
 mod gesture_input;
 pub(crate) mod lane_rail;
 mod layers;
+mod orderflow_read;
 mod render_registry;
+mod tape;
 pub(crate) fn registered_layers() -> quantick_layers::LayerRegistry {
     render_registry::standard().layers()
 }
@@ -53,12 +50,10 @@ pub use context_menu::PaneContextMenu;
 pub use footprint::PaneFootprint;
 pub use frame::PaneFrame;
 
-pub(crate) use canvas_split::split_pane_layout_strip;
 /// The canvas split and the shared-mark contract keep their public paths
 /// here: the tab, the layouts and the control plane name them as `pane::`.
 pub use canvas_split::{
     CANVAS_DIVIDER_HANDLE_PX, DEFAULT_PANE_FRACTION, PaneSide, clamp_pane_fraction,
-    split_flow_pane, split_pane_header,
 };
 pub(crate) use orderflow_read::visit_orderflow_panes;
 pub(crate) use pointer_hit::PaneHitTest;
@@ -89,7 +84,6 @@ use painting::{
     LANE_AXIS_FONT_PX, LANE_AXIS_GAP_PX, LANE_HANDLE_HALF_WIDTH_PX, LAST_PRICE_DASH_PX,
     LAST_PRICE_GAP_PX, LAST_PRICE_LINE_ALPHA, SCROLL_ZOOM_PX, SEAM_DASH_PX, SEAM_GAP_PX,
     SEAM_LABEL_INSET_PX, SEAM_LABEL_PT, draw_dashed_vertical, draw_live_chip, lane_rungs,
-    live_chip_rect,
 };
 pub use painting::{background_color, grid_color};
 use price_axis::PriceAxisClaims;

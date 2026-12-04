@@ -2,10 +2,12 @@
 //!
 //! A versioned TOML (override with `QUANTICK_INDICATORS_STATE`), loaded once
 //! at startup. Scripts are referenced by library name, built-ins by kind, so
-//! no source text is embedded. An unknown version or unreadable file starts
-//! empty and says so, never half-read.
+//! no source text is embedded. An unknown version or unreadable file is set
+//! aside ([`crate::versioned_store`]) and starts empty, never half-read.
 
 use serde::{Deserialize, Serialize};
+
+use crate::versioned_store;
 
 use quantick_indicators::{InputValue, Rgba8, SourceId};
 
@@ -15,6 +17,7 @@ use quantick_chart::indicator_style::PlotOverride;
 pub const STATE_FILE: &str = "indicators-state.toml";
 /// Bumped on breaking layout changes; unknown versions start empty.
 const FORMAT_VERSION: u32 = 1;
+pub(crate) const FORMAT: versioned_store::Format = versioned_store::Format::only(FORMAT_VERSION);
 
 pub use quantick_workspace::indicator_document::{
     SavedIndicator, SavedInput, SavedKind, SavedPlotStyle,
@@ -88,59 +91,23 @@ struct StateFile {
 
 /// The bundle section gate: why `text` is not an indicator-state file.
 pub fn validate(text: &str) -> Result<(), String> {
-    let file: StateFile = toml::from_str(text).map_err(|error| error.to_string())?;
-    if file.version == FORMAT_VERSION {
-        Ok(())
-    } else {
-        Err(format!(
-            "indicator-state format version {} (this build reads {FORMAT_VERSION})",
-            file.version
-        ))
-    }
+    versioned_store::validate::<StateFile>(text, &FORMAT, "indicator-state")
 }
 
 /// Load the saved set; empty when missing, unreadable or from an unknown
-/// version (reported, never half-read).
+/// version, which is set aside first (reported, never half-read).
 #[must_use]
 pub fn load(path: &std::path::Path) -> Vec<SavedIndicator> {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    match toml::from_str::<StateFile>(&text) {
-        Ok(file) if file.version == FORMAT_VERSION => file.indicators,
-        Ok(file) => {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "INDICATOR_STATE_VERSION",
-                path = %path.display(),
-                version = file.version,
-                action = "starting_empty",
-                "indicator state file is from an unknown version"
-            );
-            Vec::new()
-        }
-        Err(error) => {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "INDICATOR_STATE_UNREADABLE",
-                path = %path.display(),
-                %error,
-                action = "starting_empty",
-                "indicator state file is unreadable"
-            );
-            Vec::new()
-        }
-    }
+    let parse = |text: &str| versioned_store::parse_versioned(text, &FORMAT);
+    versioned_store::open(path, "Indicator state", parse)
+        .loaded()
+        .map(|file: StateFile| file.indicators)
+        .unwrap_or_default()
 }
 
 /// Write the saved set. The app only reads this file (to migrate into
 /// layouts); migration tests write it.
 pub fn save(path: &std::path::Path, indicators: &[SavedIndicator]) {
-    if quantick_workspace::write_refusal::guard_write(path).is_err() {
-        return;
-    }
     let file = StateFile {
         version: FORMAT_VERSION,
         indicators: indicators.to_vec(),
@@ -461,15 +428,14 @@ id = \"native.from.the.future\"
     }
 
     #[test]
-    fn unknown_versions_and_garbage_start_empty() {
+    fn a_missing_or_unusable_file_starts_empty_and_is_kept() {
         let dir = crate::scratch::ScratchDir::new("indicator-state");
-        let path = dir.join("bad-state.toml");
-        std::fs::write(&path, "version = 99\n").unwrap();
-        assert!(load(&path).is_empty(), "unknown version starts empty");
-        std::fs::write(&path, "not even toml [").unwrap();
-        assert!(load(&path).is_empty(), "garbage starts empty");
-        std::fs::remove_file(&path).ok();
         assert!(load(&dir.join("missing.toml")).is_empty());
+        crate::versioned_store::fixture::assert_kept_through_a_save(
+            &dir.join("bad-state.toml"),
+            |path| assert!(load(path).is_empty()),
+            |path| save(path, &[]),
+        );
     }
 
     #[test]

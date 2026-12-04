@@ -1,19 +1,12 @@
-//! The table: one row per supported UI behaviour.
+//! What the row table needs from this crate: the join, and the lists that are
+//! not rows.
 //!
-//! Read [`super`] first for why the rows are written and the drift guard is
-//! mechanical. Each family file holds its own rows.
-//!
-//! Adding a behaviour is a row in the family it belongs to — `drawings`,
-//! `layers`, `workspace`, `replay`, `indicators`, `trading`, `chart`,
-//! `control`. `quantick_control_handlers::wire::ui_behaviours` joins them at
-//! compile time with [`flatten`], in the order the matrix renders.
-//!
-//! The guard tells you when a row is missing — it names the registry entry
-//! nothing claims — and it will not tell you what the row should say, because
-//! that is the decision the table exists to record: either a capability
-//! performs the behaviour, or somebody has written down why none does.
+//! The rows themselves live one file per family under
+//! `quantick_control_handlers::wire::ui_behaviours`, in the crate that registers
+//! the capabilities they name. That module joins them with [`flatten`], in the
+//! order the matrix renders.
 
-use super::{ExclusionClass, Mapping, Source, UiBehaviour};
+use super::{Source, UiBehaviour};
 
 /// Behaviours nothing refuses and nothing performs yet, by group.
 ///
@@ -21,43 +14,6 @@ use super::{ExclusionClass, Mapping, Source, UiBehaviour};
 /// enumeration, and thirty stub issues would put that list in two places. The
 /// text differs so a reader sees what each group is actually missing.
 pub const PENDING_ISSUE: &str = "https://github.com/milocaetano/quantick/issues/401";
-
-/// One capability, as a slice, because [`Mapping::Capabilities`] takes the
-/// plural case as the general one.
-macro_rules! capability {
-    ($($id:literal),+ $(,)?) => {
-        Mapping::Capabilities(&[$($id),+])
-    };
-}
-
-/// An exclusion, spelled once per class so a row reads as prose.
-macro_rules! excluded {
-    ($class:ident, $reason:literal) => {
-        Mapping::Excluded {
-            class: ExclusionClass::$class,
-            reason: $reason,
-        }
-    };
-}
-
-/// A window or panel that opens, with no capability that opens it.
-const PENDING_SURFACE: Mapping = Mapping::Excluded {
-    class: ExclusionClass::PendingCapability,
-    reason: "no capability opens or closes this surface; an operator can read what is on screen \
-             and not change it. Tracked in issue 401",
-};
-
-pub mod chart;
-pub mod control;
-pub mod drawings;
-pub mod indicators;
-pub mod layers;
-pub mod replay;
-pub mod script_editor;
-pub mod strategy_describe;
-pub mod strategy_desk;
-pub mod trading;
-pub mod workspace;
 
 /// How many rows the declared families hold between them.
 pub const fn total(families: &[&[UiBehaviour]]) -> usize {

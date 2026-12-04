@@ -32,7 +32,7 @@ pub(super) fn actions_for_strategy_describe(
     available: bool,
 ) -> Result<ActionRegistry, RegistryError> {
     let mut registry = ActionRegistry::new();
-    quantick_control::control_families!(
+    quantick_control_handlers::control_families!(
         quantick_control_handlers::register_family_actions,
         &mut registry
     );

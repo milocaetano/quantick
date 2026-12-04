@@ -18,6 +18,7 @@ pub mod bundle;
 pub mod candle_presets;
 pub mod candle_settings;
 pub mod chart_footprint;
+pub mod chart_layers;
 pub mod chart_style;
 pub mod config;
 pub mod footprint_config;
@@ -40,6 +41,9 @@ pub mod script_library;
 pub mod symbol_catalog;
 pub mod symbols_file;
 pub mod ui_state;
+pub mod versioned_store;
+#[cfg(test)]
+mod versioned_store_tests;
 pub mod workspaces;
 
 pub use quantick_workspace::market_list;

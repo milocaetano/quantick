@@ -65,6 +65,7 @@ pub(crate) fn draw(
     let previewed = dialog.previewed;
     let slot_id = dialog.target.slot.0;
     let has_style = !plots.is_empty();
+    let muted = palette.text_muted();
     let window = egui::Window::new(format!("Settings — {}", dialog.title));
     crate::popup::centred(window, egui::Id::new(("indicator-settings", slot_id)), ctx)
         .open(&mut open)
@@ -96,14 +97,8 @@ pub(crate) fn draw(
             if let Some(names) = presets {
                 let dialog = session.state().dialog().unwrap();
                 let mut name = dialog.preset_name_draft.clone();
-                preset_row(
-                    ui,
-                    slot_id,
-                    names,
-                    &dialog.preset_label,
-                    &mut name,
-                    &mut outcome,
-                );
+                let label = &dialog.preset_label;
+                preset_row(ui, slot_id, names, label, &mut name, &mut outcome);
                 if name != session.state().dialog().unwrap().preset_name_draft {
                     session.update(Intent::EditPresetName(name));
                 }
@@ -120,11 +115,7 @@ pub(crate) fn draw(
                         let (section, label) = split_section(spec.title());
                         if !section.is_empty() && current_section != Some(section) {
                             current_section = Some(section);
-                            ui.label(
-                                egui::RichText::new(section)
-                                    .strong()
-                                    .color(palette.text_muted()),
-                            );
+                            ui.label(egui::RichText::new(section).strong().color(muted));
                             ui.label("");
                             ui.end_row();
                         }
@@ -138,10 +129,7 @@ pub(crate) fn draw(
                     }
                 });
             if specs.is_empty() {
-                ui.label(
-                    egui::RichText::new("this indicator declares no settings")
-                        .color(palette.text_muted()),
-                );
+                ui.label(egui::RichText::new("this indicator declares no settings").color(muted));
             }
             draw_buttons(ui, previewed, &mut outcome);
         });

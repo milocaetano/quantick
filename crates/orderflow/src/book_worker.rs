@@ -13,7 +13,7 @@ use quantick_backpressure::progress::{
 };
 use quantick_backpressure::worker::WorkerThreads;
 use std::sync::mpsc::{Receiver, Sender, sync_channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use quantick_engine::Trade;
@@ -67,6 +67,15 @@ pub enum BookCommand {
     /// Test barrier: acknowledged only after every earlier command in the
     /// queue has been applied and its effects published.
     Flush(Sender<()>),
+}
+
+/// Lock a mailbox, recovering the guard if a holder panicked.
+///
+/// Every mailbox here is replaced or cloned whole, so a panic on a holding
+/// thread cannot leave one torn; recovering keeps a worker panic from
+/// cascading into the UI thread, which reads these every frame.
+pub(crate) fn recovered<T>(mailbox: &Mutex<T>) -> MutexGuard<'_, T> {
+    mailbox.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// UI-side handle: send commands, read the latest published snapshot.
@@ -157,10 +166,7 @@ impl BookWorker {
     #[must_use]
     pub fn publication(&self) -> BookPublication {
         self.commands.pump();
-        self.published
-            .lock()
-            .expect("book published mailbox poisoned")
-            .clone()
+        recovered(&self.published).clone()
     }
 
     /// Just the capture bucket from the published mailbox: the footprint needs
@@ -168,11 +174,7 @@ impl BookWorker {
     pub fn published_base_grouping(&self) -> Decimal {
         // Read every frame even with every layer off, so it pumps too.
         self.commands.pump();
-        self.published
-            .lock()
-            .expect("book published mailbox poisoned")
-            .book
-            .base_price_grouping
+        recovered(&self.published).book.base_price_grouping
     }
 }
 
@@ -294,7 +296,7 @@ fn run(
 
         coalescing.publishing();
         {
-            let mut mailbox = shared.lock().expect("book published mailbox poisoned");
+            let mut mailbox = recovered(shared);
             *mailbox = BookPublication {
                 book: engine.published(),
                 tape_receipt,
@@ -312,3 +314,27 @@ mod fold_tests;
 
 #[cfg(test)]
 mod progress_tests;
+
+#[cfg(test)]
+mod poison_tests {
+    use super::recovered;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn a_mailbox_poisoned_by_a_panicking_holder_still_reads_its_last_value() {
+        let mailbox = Arc::new(Mutex::new(7_u32));
+        let holder = Arc::clone(&mailbox);
+        let joined = std::thread::spawn(move || {
+            let _held = holder.lock().expect("fresh lock");
+            panic!("poison the mailbox on purpose");
+        })
+        .join();
+        assert!(joined.is_err(), "the holder thread must have panicked");
+        assert!(mailbox.is_poisoned(), "the fixture must poison the mailbox");
+        assert_eq!(
+            *recovered(&mailbox),
+            7,
+            "a poisoned mailbox keeps its value"
+        );
+    }
+}

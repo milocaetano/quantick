@@ -3,16 +3,20 @@
 //! A sidecar, so the hand-written `quantick.toml` is never rewritten; deleting
 //! it loses the additions and nothing else. A versioned TOML (override with
 //! `QUANTICK_SYMBOLS`), read once at startup, written when the set changes;
-//! an unknown version or an unreadable file starts empty and says so.
+//! an unknown version or an unreadable file is set aside
+//! ([`crate::versioned_store`]) and starts empty.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::versioned_store;
+
 /// In the durable cockpit home.
 pub const SYMBOLS_FILE: &str = "quantick-symbols.toml";
 /// Bumped on breaking layout changes; unknown versions start empty.
 const FORMAT_VERSION: u32 = 1;
+pub(crate) const FORMAT: versioned_store::Format = versioned_store::Format::only(FORMAT_VERSION);
 
 const HEADER: &str = "\
 # quantick — symbols added from the app's source picker.
@@ -82,67 +86,17 @@ impl AddedSymbols {
 
 /// The bundle section gate: why `text` is not an added-symbols file.
 pub fn validate(text: &str) -> Result<(), String> {
-    let added: AddedSymbols = toml::from_str(text).map_err(|error| error.to_string())?;
-    if added.version == FORMAT_VERSION {
-        Ok(())
-    } else {
-        Err(format!(
-            "added-symbols format version {} (this build reads {FORMAT_VERSION})",
-            added.version
-        ))
-    }
+    versioned_store::validate::<AddedSymbols>(text, &FORMAT, "added-symbols")
 }
 
 /// Load the added symbols; empty when missing, unreadable or from an unknown
-/// version (reported, never half-read).
+/// version, which is set aside first (reported, never half-read).
 #[must_use]
 pub fn load(path: &std::path::Path) -> AddedSymbols {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        // No file is normal; any other read failure is reported.
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return AddedSymbols::default();
-        }
-        Err(error) => {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "SYMBOL_CATALOG_UNREADABLE",
-                path = %path.display(),
-                error = %error,
-                action = "starting_empty",
-                "cannot open the added-symbols file"
-            );
-            return AddedSymbols::default();
-        }
-    };
-    match toml::from_str::<AddedSymbols>(&text) {
-        Ok(added) if added.version == FORMAT_VERSION => added,
-        Ok(added) => {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "SYMBOL_CATALOG_VERSION",
-                path = %path.display(),
-                version = added.version,
-                action = "starting_empty",
-                "added-symbols file is from an unknown version"
-            );
-            AddedSymbols::default()
-        }
-        Err(error) => {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "SYMBOL_CATALOG_UNREADABLE",
-                path = %path.display(),
-                error = %error,
-                action = "starting_empty",
-                "cannot read the added-symbols file"
-            );
-            AddedSymbols::default()
-        }
-    }
+    let parse = |text: &str| versioned_store::parse_versioned(text, &FORMAT);
+    versioned_store::open(path, "Added symbols", parse)
+        .loaded()
+        .unwrap_or_default()
 }
 
 /// Write the added symbols, header and all.
@@ -151,7 +105,6 @@ pub fn load(path: &std::path::Path) -> AddedSymbols {
 ///
 /// What went wrong, for the caller to surface with the path.
 pub fn save(path: &std::path::Path, added: &AddedSymbols) -> Result<(), String> {
-    quantick_workspace::write_refusal::guard_write(path)?;
     let file = AddedSymbols {
         version: FORMAT_VERSION,
         feeds: added.feeds.clone(),
@@ -231,27 +184,16 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_or_unreadable_file_starts_empty_rather_than_failing() {
+    fn a_missing_or_unusable_file_starts_empty_and_is_kept() {
         let missing = scratch("missing");
         let _ = std::fs::remove_file(&missing);
         assert_eq!(load(&missing), AddedSymbols::default());
 
-        let broken = scratch("broken");
-        std::fs::write(&broken, "this is not toml {{{").expect("write");
-        assert_eq!(
-            load(&broken),
-            AddedSymbols::default(),
-            "a corrupt sidecar costs the additions, never the launch"
+        crate::versioned_store::fixture::assert_kept_through_a_save(
+            &scratch("broken"),
+            |path| assert_eq!(load(path), AddedSymbols::default()),
+            |path| save(path, &AddedSymbols::default()).unwrap(),
         );
-        let _ = std::fs::remove_file(&broken);
-    }
-
-    #[test]
-    fn a_file_from_another_version_starts_empty() {
-        let path = scratch("version");
-        std::fs::write(&path, "version = 99\n[feeds]\nmt = [\"WINQ26\"]\n").expect("write");
-        assert_eq!(load(&path), AddedSymbols::default());
-        let _ = std::fs::remove_file(&path);
     }
 }
 

@@ -4,6 +4,8 @@
 //!
 //! Resolution: `QUANTICK_FOOTPRINT`, then `./config/footprint.toml`, then defaults.
 //! A missing file *is* the defaults; an unreadable one is logged and ignored.
+//! An unusable in-app settings file is also set aside first
+//! ([`crate::versioned_store`]), so the next save does not replace it.
 
 use std::path::Path;
 
@@ -11,13 +13,34 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::{FromPrimitive as _, ToPrimitive as _};
 use serde::{Deserialize, Serialize};
 
+use crate::versioned_store;
+
 pub const FOOTPRINT_FILE: &str = "config/footprint.toml";
 /// Where the in-app edits persist. Separate from `config/footprint.toml`, a
 /// hand-written preset the app must never rewrite.
 pub const SETTINGS_FILE: &str = "footprint-settings.toml";
-/// Bumped on breaking layout changes; unknown versions are ignored. v2 moved the
-/// knobs under a `[config]` table, the shape presets share.
+/// Bumped on breaking layout changes; a newer version is left alone, an older
+/// one migrated. v2 moved the knobs under a `[config]` table, the shape presets
+/// share.
 const SETTINGS_VERSION: u32 = 2;
+pub(crate) const SETTINGS_FORMAT: versioned_store::Format = versioned_store::Format {
+    current: SETTINGS_VERSION,
+    oldest: 1,
+    migrate: migrate_settings,
+};
+
+/// v1 → v2: every knob moves from the top level into `[config]`, under the
+/// same name; a knob v1 did not write keeps its default by absence.
+fn migrate_settings(from: u32, raw: &mut toml::Table) -> Result<(), String> {
+    if from != 1 {
+        return versioned_store::no_step(from, raw);
+    }
+    let version = raw.remove("version");
+    let knobs = std::mem::take(raw);
+    raw.extend(version.map(|version| ("version".to_owned(), version)));
+    raw.insert("config".to_owned(), toml::Value::Table(knobs));
+    Ok(())
+}
 
 pub use quantick_chart::footprint_style::{
     CANDLE_LANE_PX, COMPACT_FROM_PX_RANGE, CandleTreatment, DETAIL_SCALE_RANGE,
@@ -96,15 +119,11 @@ struct SettingsFile {
 /// Parse a footprint-settings file, reporting why it is not one. The gate a
 /// bundle section goes through.
 pub fn validate_settings(text: &str) -> Result<(), String> {
-    let file: SettingsFile = toml::from_str(text).map_err(|error| error.to_string())?;
-    if file.version == SETTINGS_VERSION {
-        Ok(())
-    } else {
-        Err(format!(
-            "footprint-settings format version {} (this build reads {SETTINGS_VERSION})",
-            file.version
-        ))
-    }
+    versioned_store::validate::<SettingsFile>(text, &SETTINGS_FORMAT, "footprint-settings")
+}
+
+fn parse_settings(text: &str) -> Result<SettingsFile, versioned_store::Unusable> {
+    versioned_store::parse_versioned(text, &SETTINGS_FORMAT)
 }
 
 /// Resolve the config for this run: the preset file, then the user's in-app edits
@@ -113,44 +132,14 @@ pub fn validate_settings(text: &str) -> Result<(), String> {
 /// `preset` is the launch-time preset file; the window resolves it, since only the
 /// window reads the environment.
 pub fn load(settings: &Path, preset: &Path) -> FootprintConfig {
-    let base = load_preset(preset);
-    let Ok(text) = std::fs::read_to_string(settings) else {
-        return base;
-    };
-    match toml::from_str::<SettingsFile>(&text) {
-        Ok(file) if file.version == SETTINGS_VERSION => resolve(file.config),
-        Ok(file) => {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "FOOTPRINT_SETTINGS_VERSION",
-                path = %settings.display(),
-                version = file.version,
-                action = "keeping_preset_config",
-                "footprint settings file is from an unknown version"
-            );
-            base
-        }
-        Err(error) => {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "FOOTPRINT_SETTINGS_UNREADABLE",
-                path = %settings.display(),
-                %error,
-                action = "keeping_preset_config",
-                "footprint settings file is unreadable"
-            );
-            base
-        }
+    match versioned_store::open(settings, "Footprint settings", parse_settings).loaded() {
+        Some(file) => resolve(file.config),
+        None => load_preset(preset),
     }
 }
 
 /// Persist the in-app edits (temp sibling + rename).
 pub fn save(settings: &Path, config: &FootprintConfig) {
-    if quantick_workspace::write_refusal::guard_write(settings).is_err() {
-        return;
-    }
     let file = SettingsFile {
         version: SETTINGS_VERSION,
         config: to_file(config),
@@ -480,19 +469,17 @@ mod tests {
         std::fs::remove_file(&path).ok();
     }
 
-    /// A missing settings file keeps the preset resolution; an unknown
-    /// version or garbage degrades to it instead of failing.
+    /// A missing settings file keeps the preset resolution; an unusable one
+    /// degrades to it instead of failing, and is kept through the next save.
     #[test]
-    fn settings_degrade_to_the_preset_instead_of_failing() {
-        let missing = settings_path();
-        assert_eq!(load(&missing, &no_preset()), FootprintConfig::default());
-
+    fn settings_degrade_to_the_preset_and_an_unusable_file_is_kept() {
         let path = settings_path();
-        std::fs::write(&path, "version = 99\nimbalance_ratio = 9.0\nstacked_count = 2\nshow_poc = false\nextreme_ratio_badge = false\n").unwrap();
         assert_eq!(load(&path, &no_preset()), FootprintConfig::default());
-        std::fs::write(&path, "not even toml [").unwrap();
-        assert_eq!(load(&path, &no_preset()), FootprintConfig::default());
-        std::fs::remove_file(&path).ok();
+        crate::versioned_store::fixture::assert_kept_through_a_save(
+            &path,
+            |path| assert_eq!(load(path, &no_preset()), FootprintConfig::default()),
+            |path| save(path, &FootprintConfig::default()),
+        );
     }
 
     /// The saved file still refuses meaning-breaking values on the way back
@@ -503,7 +490,7 @@ mod tests {
         let path = settings_path();
         std::fs::write(
             &path,
-            "version = 1\nimbalance_ratio = 0.2\nstacked_count = 1\nshow_poc = true\nextreme_ratio_badge = true\n",
+            "version = 2\n[config]\nimbalance_ratio = 0.2\nstacked_count = 1\nshow_poc = true\nextreme_ratio_badge = true\n",
         )
         .unwrap();
         assert_eq!(load(&path, &no_preset()), FootprintConfig::default());

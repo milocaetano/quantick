@@ -6,7 +6,7 @@
 //! | `chart.frame.flow_plan` | frame | `FlowPresentation::styled` over the published frame and `place_flow_chrome` for the caption |
 //!
 //! The scene is derived from `app`'s ignored live FLOW bench
-//! (`orderflow_render/tests/flow_live_bench.rs`), cut down to one counted
+//! (`pane/tests/flow_live_bench.rs`), cut down to one counted
 //! minute: the recorded busy Binance spot minute only
 //! (`crates/stores/tests/fixtures/btc/spot-busy.csv`) replayed as a seeded
 //! random walk at about 50 prints a second, 60,000 prints of history where

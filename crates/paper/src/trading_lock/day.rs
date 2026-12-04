@@ -5,7 +5,7 @@ use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use super::{LockRefusal, LockRule, LockRules, LossBasis, fmt};
+use super::{LockMode, LockRefusal, LockRule, LockRules, LossBasis, fmt};
 
 const MINUTE_MS: i64 = 60_000;
 
@@ -26,9 +26,23 @@ pub struct RouteDay {
     /// The daily loss sentence, once the limit was reached: entries stay
     /// locked for the rest of the session date.
     pub locked: Option<String>,
+    /// The auto-flatten, once it fired: entries stay locked for the rest of
+    /// the session date, and it never fires again that date.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flattened: Option<Flattened>,
     /// The position the last close belonged to, so a partial exit counts
     /// with the rest of its position, not as a losing close of its own.
     last: Option<PositionMark>,
+}
+
+/// When the auto-flatten fired and the loss it fired at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Flattened {
+    pub at_ms: i64,
+    /// The day's loss, open positions included, as the limit's basis counts it.
+    #[schemars(with = "String")]
+    pub loss_points: Decimal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,8 +123,28 @@ impl RouteDay {
         }
     }
 
-    /// What stands against any entry now: the day's limit, then a pause.
+    /// The day's loss as `basis` counts it with `open` points still open,
+    /// never negative: an open loss counts as if closed now, an open gain
+    /// buys back only on the net basis and from the day's best.
+    #[must_use]
+    pub fn loss_with_open(&self, basis: LossBasis, open: Decimal) -> Decimal {
+        let result = self.net_points + open;
+        match basis {
+            LossBasis::Net => (-result).max(Decimal::ZERO),
+            LossBasis::Gross => self.gross_loss_points + (-open).max(Decimal::ZERO),
+            LossBasis::Peak => self.best_points.max(result) - result,
+        }
+    }
+
+    /// What stands against any entry now: the auto-flatten, the day's
+    /// limit, then a pause.
     pub(super) fn day_breach(&self, rules: &LockRules, now_ms: i64) -> Option<LockRefusal> {
+        if let Some(flattened) = &self.flattened {
+            return Some(LockRefusal {
+                rule: LockRule::AutoFlatten,
+                sentence: flatten_sentence(rules, flattened.loss_points),
+            });
+        }
         if let Some(sentence) = &self.locked {
             return Some(LockRefusal {
                 rule: LockRule::DailyLoss,
@@ -139,6 +173,22 @@ impl RouteDay {
             .map(|until| until - now_ms)
             .filter(|left| *left > 0)
     }
+}
+
+/// The auto-flatten's sentence, e.g. `day loss -1104 with open positions
+/// passed your limit of -1000 by more than 100 pts - the lock flattened ...`.
+/// Warn mode flattens nothing and says so.
+pub(super) fn flatten_sentence(rules: &LockRules, loss: Decimal) -> String {
+    let done = match rules.mode {
+        LockMode::Refuse => "the lock flattened the account; no entries until the next session",
+        LockMode::Warn => "warn mode: nothing was flattened",
+    };
+    format!(
+        "day loss -{} with open positions passed your limit of -{} by {} pts or more - {done}",
+        fmt(loss),
+        fmt(rules.daily_loss.limit_points),
+        fmt(rules.auto_flatten.overshoot_points),
+    )
 }
 
 /// The daily limit's sentence, e.g. `day loss -1240 passed your limit of

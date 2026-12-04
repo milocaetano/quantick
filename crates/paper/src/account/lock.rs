@@ -5,13 +5,17 @@
 //! strategy's entry and the reprice of a working entry — on whatever route
 //! the account trades; every close is counted as it is journaled. An order
 //! that only reduces the position, a close, a cancel and a protective-leg
-//! edit never ask.
+//! edit never ask. An entry over the size the lock allows goes at that size
+//! ([`Admit`]); a working order's reprice cannot change its size, so it is
+//! refused instead. The account tells the lock its open result through its
+//! seat before every judgement and on every print and poll (`auto_flatten.rs`).
 
 use quantick_engine::Side;
 use quantick_trading::{Bracket, ClosedTrade, OrderId, TradeMode};
 use rust_decimal::Decimal;
 
 use super::{PaperAccount, RiskRefusal};
+use crate::format::fmt_decimal;
 use crate::route::Route;
 use crate::trading_lock::{
     Entry, LockHandle, LockMarks, LockRefusal, MarkBasis, MarkDisplay, Verdict,
@@ -39,28 +43,75 @@ impl EntryRefusal {
     }
 }
 
-/// The lock's word on an order about to go: `Ok` with the warning to say,
-/// if any, or the refusal.
-pub(super) type LockGate = Result<Option<LockRefusal>, LockRefusal>;
+/// The lock's word on an order about to go: `Ok` with the quantity to send
+/// and what to say, or the refusal.
+pub(super) type LockGate = Result<Admit, LockRefusal>;
+
+/// An order the lock lets go: at `quantity`, the one asked unless trimmed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Admit {
+    pub quantity: Decimal,
+    /// A trim to say, or a warn-mode breach.
+    note: Option<LockRefusal>,
+    trimmed: bool,
+}
+
+impl Admit {
+    fn whole(quantity: Decimal) -> Self {
+        Self {
+            quantity,
+            note: None,
+            trimmed: false,
+        }
+    }
+}
 
 impl PaperAccount {
     /// Judge this account's entries by `lock` and count its closes there —
     /// the host's one lock, shared by every tab.
+    /// Handing the same lock again keeps the account's seat at it.
     pub fn set_trading_lock(&mut self, lock: LockHandle) {
-        self.lock = Some(lock);
+        if !(self.lock.as_ref()).is_some_and(|seat| seat.handle().same(&lock)) {
+            self.lock = Some(lock.seat());
+            let _ = self.told_lock();
+        }
     }
 
     /// The lock this account answers to, once the host handed one.
     #[must_use]
     pub fn trading_lock(&self) -> Option<&LockHandle> {
-        self.lock.as_ref()
+        self.lock
+            .as_ref()
+            .map(crate::trading_lock::LockSeat::handle)
+    }
+
+    /// The open position's result at the last price, in points times
+    /// contracts; `None` while flat or unpriced.
+    /// `0` while a position is held unpriced, or while the broker shown
+    /// cannot say (no link, reconnecting): `None` only while known flat.
+    pub(super) fn open_points(&self) -> Option<Decimal> {
+        let venue = self.venue();
+        match venue.position() {
+            Some(position) => {
+                Some((venue.mark_price()).map_or(Decimal::ZERO, |mark| position.open_points(mark)))
+            }
+            None => self.cannot_write().then_some(Decimal::ZERO),
+        }
+    }
+
+    /// Tell the lock this account's open result on its route now, and hand
+    /// back the lock to judge by.
+    pub(super) fn told_lock(&self) -> Option<&LockHandle> {
+        let seat = self.lock.as_ref()?;
+        seat.tell_open(self.route_kind(), self.open_points());
+        Some(seat.handle())
     }
 
     /// What the lock's day rules hold against any entry on this account's
     /// route now, before an order is in view: what the entry buttons show.
     #[must_use]
     pub fn lock_standing(&self) -> Verdict {
-        (self.lock.as_ref()).map_or(Verdict::Pass, |lock| lock.judge(self.route_kind(), None))
+        (self.told_lock()).map_or(Verdict::Pass, |lock| lock.judge(self.route_kind(), None))
     }
 
     /// Where the lock's price-axis marks stand on this account's route
@@ -69,7 +120,7 @@ impl PaperAccount {
     /// with the daily-loss rule off, or flat with no price or quantity yet.
     #[must_use]
     pub fn lock_marks(&self, ticket_quantity: Option<Decimal>) -> Option<LockMarks> {
-        let lock = self.lock.as_ref()?;
+        let lock = self.trading_lock()?;
         let basis = match self.venue().position() {
             Some(open) => MarkBasis::Position {
                 long: open.side == Side::Buy,
@@ -132,14 +183,28 @@ impl PaperAccount {
 
     /// The lock's word on moving working order `id` to `price`: judged as
     /// the entry it becomes there, its stop measured from the new price,
-    /// when it would grow exposure.
+    /// when it would grow exposure. A working order keeps its size, so one
+    /// the lock would trim is refused.
     pub(super) fn lock_reprice(&self, id: OrderId, price: Decimal) -> LockGate {
         let orders = self.venue().working_orders();
         let Some(order) = orders.iter().find(|order| order.id == id) else {
-            return Ok(None);
+            // Gone already: nothing to judge, and a reprice sends no quantity.
+            return Ok(Admit::whole(Decimal::ZERO));
         };
         let stop = stop_points(&order.bracket, price);
-        self.judge_entry(order.side, order.quantity, Some(id), stop)
+        let admit = self.judge_entry(order.side, order.quantity, Some(id), stop)?;
+        match admit.note {
+            Some(note) if admit.trimmed => Err(LockRefusal {
+                rule: note.rule,
+                sentence: format!(
+                    "a working order of {} is not trimmed - cancel it and place the size \
+                     allowed ({})",
+                    fmt_decimal(order.quantity),
+                    note.sentence,
+                ),
+            }),
+            _ => Ok(admit),
+        }
     }
 
     fn judge_entry(
@@ -149,22 +214,34 @@ impl PaperAccount {
         except: Option<OrderId>,
         stop_points: Option<Decimal>,
     ) -> LockGate {
-        let Some(lock) = &self.lock else {
-            return Ok(None);
+        let Some(lock) = self.told_lock() else {
+            return Ok(Admit::whole(quantity));
         };
         if !self.grows_exposure(side, Some(quantity), except) {
-            return Ok(None);
+            return Ok(Admit::whole(quantity));
         }
+        let open = self.venue().position();
+        let held = open
+            .filter(|open| open.side == side)
+            .map_or(Decimal::ZERO, |open| open.quantity);
+        let reducing = open
+            .filter(|open| open.side != side)
+            .map_or(Decimal::ZERO, |open| {
+                (open.quantity - self.pending(side, except)).clamp(Decimal::ZERO, quantity)
+            });
         let entry = Entry {
+            quantity,
+            reducing,
+            held,
             exposure: self.exposure_after(side, quantity, except),
             stop_points,
         };
-        gate(lock.judge(self.route_kind(), Some(&entry)))
+        gate(quantity, lock.judge(self.route_kind(), Some(&entry)))
     }
 
     /// Count a journaled close on the route it closed on.
     pub(super) fn count_close(&self, trade: &ClosedTrade, broker_account: Option<TradeMode>) {
-        if let Some(lock) = &self.lock {
+        if let Some(lock) = self.trading_lock() {
             lock.record_close(broker_account.map_or(Route::Sim, Route::of_mode), trade);
         }
     }
@@ -175,12 +252,13 @@ impl PaperAccount {
         self.set_toast(format!("{word}: {}", refusal.sentence));
     }
 
-    /// Post a warn-mode breach after the order went, over its fill toast:
-    /// the one slot shows the newest, and the breach is the news.
-    pub(super) fn say_lock_warning(&mut self, warning: Option<LockRefusal>) {
-        if let Some(warning) = warning {
+    /// Post a trim or a warn-mode breach after the order went, over its fill
+    /// toast: the one slot shows the newest, and the lock's word is the news.
+    pub(super) fn say_lock_note(&mut self, admit: &Admit) {
+        if let Some(note) = &admit.note {
             let word = self.route_kind().word();
-            self.set_toast(format!("{word}: lock warning - {}", warning.sentence));
+            let lead = if admit.trimmed { "" } else { "lock warning - " };
+            self.set_toast(format!("{word}: {lead}{}", note.sentence));
         }
     }
 
@@ -212,10 +290,18 @@ impl PaperAccount {
     }
 }
 
-fn gate(verdict: Verdict) -> LockGate {
+fn gate(quantity: Decimal, verdict: Verdict) -> LockGate {
     match verdict {
-        Verdict::Pass => Ok(None),
-        Verdict::Warn(warning) => Ok(Some(warning)),
+        Verdict::Pass => Ok(Admit::whole(quantity)),
+        Verdict::Trim { to, note } => Ok(Admit {
+            quantity: to,
+            note: Some(note),
+            trimmed: true,
+        }),
+        Verdict::Warn(warning) => Ok(Admit {
+            note: Some(warning),
+            ..Admit::whole(quantity)
+        }),
         Verdict::Refuse(refusal) => Err(refusal),
     }
 }

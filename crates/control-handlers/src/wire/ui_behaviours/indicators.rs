@@ -1,0 +1,110 @@
+//! Indicators and the scripts behind them.
+//!
+//! Read [`super`] first: it says why the rows are written, how they are
+//! joined, and what the drift guard does with them.
+
+use super::{ExclusionClass, Mapping, Source, UiBehaviour};
+
+/// Every row this family owns.
+pub const ROWS: &[UiBehaviour] = &[
+    UiBehaviour {
+        id: "appearance.configuration",
+        title: "Apply a complete appearance configuration",
+        reach: "⋮ › Settings › Display › Theme › Dark/Light; versioned TOML or builtin choice through the local control plane",
+        keys: &[(Source::MenuEntry, "Theme")],
+        mapping: capability!("appearance.apply"),
+    },
+    UiBehaviour {
+        id: "indicator.picker.open",
+        title: "Open and search the indicator library",
+        reach: "the ƒx glyph on each pane header, searchable centered modal",
+        keys: &[(
+            Source::Authored,
+            "the glyph is a pane header widget, not an entry in the toolbar's action enum",
+        )],
+        mapping: capability!("indicator.picker.set"),
+    },
+    UiBehaviour {
+        id: "appearance.dialog.toggle",
+        title: "Open the chart settings on the Candles tab — candles, canvas, grid",
+        reach: "Settings window, a double click on a candle",
+        keys: &[(Source::MenuEntry, "Appearance…")],
+        mapping: capability!("chart.settings.set"),
+    },
+    UiBehaviour {
+        id: "appearance.candle_presets",
+        title: "Apply, save, delete or reset a candle preset",
+        reach: "the chart settings window's Candles tab",
+        keys: &[(
+            Source::Authored,
+            "the Candles tab's preset row, save field and Reset are widgets, not registry entries",
+        )],
+        mapping: capability!("chart.settings.set"),
+    },
+    UiBehaviour {
+        id: "indicator.hidden.toggle",
+        title: "Hide an indicator's drawing without removing it",
+        reach: "the eye on the legend row, and the indicator picker",
+        keys: &[(Source::ToolbarAction, "ToggleIndicatorHidden")],
+        mapping: excluded!(
+            PendingCapability,
+            "`indicator.native.edit` hides a native slot; a script slot has no hide \
+             capability. Tracked in issue 401"
+        ),
+    },
+    UiBehaviour {
+        id: "indicator.legend.collapse",
+        title: "Fold the focused chart's indicator legend to its count",
+        reach: "the legend's own chevron, window menu, Ctrl+L",
+        keys: &[(Source::Hotkey, "LEGEND_SHORTCUT")],
+        mapping: capability!("indicator.legend.collapse"),
+    },
+    UiBehaviour {
+        id: "indicator.mouse_vertical_line.toggle",
+        title: "Mirror price hover into one non-price indicator pane",
+        reach: "right-click menu on an indicator pane",
+        keys: &[(
+            Source::Authored,
+            "the indicator pane's Mouse vertical line checkbox",
+        )],
+        mapping: capability!("indicator.mouse_vertical_line.set"),
+    },
+    UiBehaviour {
+        id: "indicator.native.add",
+        title: "Add a native indicator from the catalog",
+        reach: "toolbar indicator picker",
+        keys: &[(Source::ToolbarAction, "AddNative")],
+        mapping: capability!("indicator.native.edit"),
+    },
+    UiBehaviour {
+        id: "indicator.native.remove",
+        title: "Remove a native indicator",
+        reach: "the legend row's close, and the indicator picker",
+        keys: &[(
+            Source::Authored,
+            "the legend row close, which the toolbar enum sees only as `RemoveIndicator`",
+        )],
+        mapping: capability!("indicator.native.edit"),
+    },
+    UiBehaviour {
+        id: "indicator.script.add",
+        title: "Load a Pine script from the library",
+        reach: "toolbar indicator picker",
+        keys: &[(Source::ToolbarAction, "AddScriptIndicator")],
+        mapping: capability!("indicator.script.attach"),
+    },
+    UiBehaviour {
+        id: "indicator.script.remove",
+        title: "Remove a script indicator",
+        reach: "the legend row's close, and the indicator picker",
+        keys: &[(Source::ToolbarAction, "RemoveIndicator")],
+        mapping: capability!("indicator.script.detach"),
+    },
+    UiBehaviour {
+        id: "indicator.settings.open",
+        title: "Open an indicator's settings",
+        reach: "the legend row's gear, and the indicator picker",
+        keys: &[(Source::ToolbarAction, "OpenIndicatorSettings")],
+        mapping: capability!("indicator.settings.open"),
+    },
+];

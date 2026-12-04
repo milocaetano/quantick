@@ -214,19 +214,13 @@ impl RailPaint<'_, '_> {
         #[cfg(test)]
         self.view.flyout_star_rects.push((member, star_zone));
         if ui.is_rect_visible(rect) {
+            let painter = ui.painter();
+            let round = egui::Rounding::same(FLYOUT_ROW_RADIUS_PX);
             let armed = self.tool == Tool::Drawing(member);
             if armed {
-                ui.painter().rect_filled(
-                    rect,
-                    egui::Rounding::same(FLYOUT_ROW_RADIUS_PX),
-                    theme::active_tint(palette.accent()),
-                );
+                painter.rect_filled(rect, round, theme::active_tint(palette.accent()));
             } else if response.hovered() {
-                ui.painter().rect_filled(
-                    rect,
-                    egui::Rounding::same(FLYOUT_ROW_RADIUS_PX),
-                    palette.hover_fill(),
-                );
+                painter.rect_filled(rect, round, palette.hover_fill());
             }
             let glyph_color = if armed {
                 palette.accent()
@@ -235,7 +229,7 @@ impl RailPaint<'_, '_> {
             };
             let glyph_center = egui::pos2(rect.left() + FLYOUT_GLYPH_CENTER_X_PX, rect.center().y);
             if member.icon_strokes().is_empty() {
-                ui.painter().text(
+                painter.text(
                     glyph_center,
                     egui::Align2::CENTER_CENTER,
                     member.icon(),
@@ -244,7 +238,7 @@ impl RailPaint<'_, '_> {
                 );
             } else {
                 paint_vector_icon(
-                    ui.painter(),
+                    painter,
                     egui::Rect::from_center_size(
                         glyph_center,
                         egui::Vec2::splat(FLYOUT_ICON_BOX_PX),
@@ -263,7 +257,7 @@ impl RailPaint<'_, '_> {
                 } else {
                     palette.text_faint()
                 };
-                ui.painter().text(
+                painter.text(
                     star_center,
                     egui::Align2::CENTER_CENTER,
                     icons::STAR,
@@ -271,7 +265,7 @@ impl RailPaint<'_, '_> {
                     star_color,
                 );
             }
-            ui.painter().text(
+            painter.text(
                 egui::pos2(rect.left() + FLYOUT_NAME_X_PX, rect.center().y),
                 egui::Align2::LEFT_CENTER,
                 member.name(),
@@ -279,7 +273,7 @@ impl RailPaint<'_, '_> {
                 palette.text_primary(),
             );
             if let Some(shortcut) = Tool::Drawing(member).shortcut_label() {
-                ui.painter().text(
+                painter.text(
                     egui::pos2(
                         rect.right() - FLYOUT_STAR_SLOT_PX - FLYOUT_SHORTCUT_INSET_PX,
                         rect.center().y,

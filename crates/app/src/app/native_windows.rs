@@ -300,19 +300,11 @@ fn observe_strip(app: &mut QuantickApp, ctx: &egui::Context, window: WindowId) {
     let origin = ctx
         .input(|input| input.viewport().inner_rect.map(|rect| rect.min))
         .unwrap_or_default();
-    let physical = |point: egui::Pos2| {
-        Point::physical(
-            Point {
-                x: origin.x,
-                y: origin.y,
-            },
-            Point {
-                x: point.x,
-                y: point.y,
-            },
-            scale,
-        )
+    let at = |point: egui::Pos2| Point {
+        x: point.x,
+        y: point.y,
     };
+    let physical = |point: egui::Pos2| Point::physical(at(origin), at(point), scale);
     let rect = |rect: egui::Rect| tab_drag::Rect {
         min: physical(rect.min),
         max: physical(rect.max),
@@ -396,17 +388,17 @@ fn observe_strip(app: &mut QuantickApp, ctx: &egui::Context, window: WindowId) {
         {
             let x = x / scale - origin.x;
             if let Some(bounds) = app.chrome.title_bar.strip.bounds {
-                ctx.layer_painter(egui::LayerId::new(
-                    egui::Order::Foreground,
-                    egui::Id::new("tab_insertion"),
-                ))
-                .line_segment(
-                    [egui::pos2(x, bounds.top()), egui::pos2(x, bounds.bottom())],
-                    egui::Stroke::new(3.0_f32, palette.amber()),
-                );
+                paint_insertion(ctx, bounds, x, palette.amber());
             }
         }
     }
+}
+
+fn paint_insertion(ctx: &egui::Context, bounds: egui::Rect, x: f32, ink: egui::Color32) {
+    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("tab_insertion"));
+    let line = [egui::pos2(x, bounds.top()), egui::pos2(x, bounds.bottom())];
+    ctx.layer_painter(layer)
+        .line_segment(line, egui::Stroke::new(3.0_f32, ink));
 }
 
 fn finish_drag(native: &mut NativeWindows, tabs: &mut ArrangementHost, ctx: &egui::Context) {

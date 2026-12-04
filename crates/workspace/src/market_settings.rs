@@ -15,7 +15,7 @@ pub use pane_marks::PaneWrite;
 pub const MARKET_SETTINGS_FILE: &str = "market-settings.toml";
 
 /// Bumped on breaking format changes; unknown versions are refused whole.
-const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 2;
 
 const ROLE_FLOW: &str = "flow";
 const ROLE_CONTEXT: &str = "context:";

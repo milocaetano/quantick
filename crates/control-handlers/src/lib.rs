@@ -8,7 +8,7 @@
 //! the chart model in `quantick-chart`, the history vocabulary in
 //! `quantick-sources`, the marks in `quantick-drawings`, or a plain struct
 //! of its own. The application keeps one adapter per port that reads its
-//! panes and tabs into those types. The manifest in `quantick-control` lists each family.
+//! panes and tabs into those types. The manifest in `manifest.rs` lists each family.
 //!
 //! Register functions are generic over the host and the access type, the
 //! registries in `quantick-control-host` already are, so the window docks a
@@ -25,7 +25,9 @@ macro_rules! handler_modules {
     };
 }
 
-quantick_control::control_families!(handler_modules);
+mod manifest;
+
+crate::control_families!(handler_modules);
 
 pub mod call;
 pub mod lend;

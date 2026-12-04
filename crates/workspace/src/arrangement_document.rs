@@ -260,21 +260,6 @@ pub struct SavedChrome {
     pub rail_dock: SavedRailDock,
     /// Whether the status bar showed fps/frame time.
     pub perf_readings: bool,
-    /// Where starred tools used to live, kept only to read files that still
-    /// hold them there.
-    ///
-    /// Favorites were part of the arrangement once, which meant a bookmark
-    /// saved before the trader starred anything wiped the rail on open and a
-    /// dirty exit lost the stars outright. They are a standing choice, so they
-    /// moved up to `Workspace::favorite_tools`; `load` lifts what an older
-    /// file kept here and empties this, and an empty list writes no key — so a
-    /// file migrates once and never carries two answers.
-    #[serde(
-        default,
-        rename = "favorite_tools",
-        skip_serializing_if = "Vec::is_empty"
-    )]
-    pub legacy_favorite_tools: Vec<String>,
     /// Whether venue candle history was fetched in slices, newest first.
     ///
     /// Defaults to on rather than to `false`, which is what a missing field
@@ -415,7 +400,6 @@ perf_readings = false
         assert_eq!(chrome.rail_dock, SavedRailDock::Right);
         assert!(chrome.progressive_history);
         assert!(!chrome.venue_lead_in);
-        assert!(chrome.legacy_favorite_tools.is_empty());
         assert_eq!(chrome.inspector_position, None);
         assert_eq!(chrome.record_deals, None);
     }

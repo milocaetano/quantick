@@ -15,7 +15,7 @@
 //! each frame (`orderflow_worker.rs`), the pane's lay-out, price fit and
 //! projection request (`pane/draw_chart.rs`, `frame_layout.rs`,
 //! `frame_stages.rs`), the replay clock (`tab/tape_clock.rs`) and the painter's
-//! tape frame (`orderflow_render/bubbles.rs`, `pane/render_registry/axes.rs`).
+//! tape frame (`chart/src/flow_scene/bubbles.rs`, `pane/render_registry/axes.rs`).
 //! Each mode is drawn through both tape paths and compared with the one
 //! golden: the path the app draws, which keeps the published tape and lays
 //! the accepted prints beside it (`with_pending_overlay`,

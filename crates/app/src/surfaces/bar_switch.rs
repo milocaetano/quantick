@@ -24,28 +24,10 @@ impl super::View<Model> for View {
             return;
         };
         let ctx = target.context();
-        let palette = theme::get(ctx);
         let id = self.id();
         let query_id = egui::Id::new(id).with("query");
-        let text: String = if session.state().open().is_none()
-            && !ctx.memory(|memory| memory.focused().is_some())
-        {
-            ctx.input(|input| {
-                input
-                    .events
-                    .iter()
-                    .filter_map(|event| {
-                        if let egui::Event::Text(text) = event {
-                            Some(text.as_str())
-                        } else {
-                            None
-                        }
-                    })
-                    .collect()
-            })
-        } else {
-            String::new()
-        };
+        let idle = session.state().open().is_none() && !ctx.memory(|m| m.focused().is_some());
+        let text = if idle { typed_text(ctx) } else { String::new() };
         let address_changed = session
             .state()
             .open()
@@ -56,9 +38,7 @@ impl super::View<Model> for View {
                 side: env.focused_side,
                 text,
                 widget_focused: ctx.memory(|memory| memory.focused().is_some()),
-                modified: ctx.input(|input| {
-                    input.modifiers.ctrl || input.modifiers.command || input.modifiers.alt
-                }),
+                modified: ctx.input(|i| i.modifiers.ctrl || i.modifiers.command || i.modifiers.alt),
             });
         }
         if session.state().open().is_none() {
@@ -76,7 +56,6 @@ impl super::View<Model> for View {
                 typing && input.key_pressed(egui::Key::ArrowUp),
             )
         });
-        let mut clicked = None;
         let mut window = egui::Window::new("Bars")
             .id(egui::Id::new(id))
             .title_bar(false)
@@ -91,56 +70,8 @@ impl super::View<Model> for View {
             None => window.anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 96.0)),
         };
 
-        let shown = window.show(ctx, |ui| {
-            let open = session.state().open().expect("open switch");
-            let mut query = open.query.clone();
-            let focus_pending = open.focus_pending;
-            let edit = ui.add(
-                egui::TextEdit::singleline(&mut query)
-                    .id(query_id)
-                    .hint_text("bar size")
-                    .desired_width(f32::INFINITY),
-            );
-            if focus_pending {
-                edit.request_focus();
-                if let Some(mut state) = egui::TextEdit::load_state(ctx, edit.id) {
-                    let end = egui::text::CCursor::new(query.chars().count());
-                    state
-                        .cursor
-                        .set_char_range(Some(egui::text::CCursorRange::one(end)));
-                    state.store(ctx, edit.id);
-                }
-            }
-            // Up and Down walk the list; left to egui they would move focus
-            // onto a row, and Enter would then press that row instead. egui
-            // honours the filter from the frame after focus arrives.
-            ui.memory_mut(|memory| {
-                memory.set_focus_lock_filter(
-                    edit.id,
-                    egui::EventFilter {
-                        vertical_arrows: true,
-                        ..Default::default()
-                    },
-                );
-            });
-            if query != open.query || down || up {
-                session.update(Intent::Edit { query, down, up });
-            }
-            if focus_pending {
-                session.update(Intent::FocusRequested);
-            }
-            let open = session.state().open().expect("editing keeps switch open");
-            let candidates = &open.candidates;
-            if candidates.is_empty() {
-                ui.label(egui::RichText::new("no bar at this size").color(palette.text_support()));
-            }
-            for (index, config) in candidates.iter().enumerate() {
-                let row = ui.selectable_label(index == open.selected, config.quick_label());
-                if row.clicked() {
-                    clicked = Some(index);
-                }
-            }
-        });
+        let shown = window.show(ctx, |ui| switch_body(ui, session, query_id, (down, up)));
+        let clicked = shown.as_ref().and_then(|shown| shown.inner).flatten();
         let over_list = shown.is_some_and(|shown| shown.response.contains_pointer());
         let open = session.state().open().expect("painting keeps switch open");
         let abandoned =
@@ -168,6 +99,77 @@ impl super::View<Model> for View {
                 follows_focus: true,
             })
     }
+}
+
+/// The text typed this frame, which opens the switch when nothing else is listening.
+fn typed_text(ctx: &egui::Context) -> String {
+    ctx.input(|input| {
+        let typed = input.events.iter().filter_map(|event| match event {
+            egui::Event::Text(text) => Some(text.as_str()),
+            _ => None,
+        });
+        typed.collect()
+    })
+}
+
+/// The query box and the candidate rows under it; the row picked, if any.
+fn switch_body(
+    ui: &mut egui::Ui,
+    session: &mut quantick_ui_model::UpdateSession<'_, Model>,
+    query_id: egui::Id,
+    (down, up): (bool, bool),
+) -> Option<usize> {
+    let (ctx, palette) = (ui.ctx().clone(), theme::get(ui.ctx()));
+    let open = session.state().open().expect("open switch");
+    let mut query = open.query.clone();
+    let focus_pending = open.focus_pending;
+    let edit = ui.add(
+        egui::TextEdit::singleline(&mut query)
+            .id(query_id)
+            .hint_text("bar size")
+            .desired_width(f32::INFINITY),
+    );
+    if focus_pending {
+        edit.request_focus();
+        if let Some(mut state) = egui::TextEdit::load_state(&ctx, edit.id) {
+            let end = egui::text::CCursor::new(query.chars().count());
+            state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::one(end)));
+            state.store(&ctx, edit.id);
+        }
+    }
+    // Up and Down walk the list; left to egui they would move focus
+    // onto a row, and Enter would then press that row instead. egui
+    // honours the filter from the frame after focus arrives.
+    ui.memory_mut(|memory| {
+        memory.set_focus_lock_filter(
+            edit.id,
+            egui::EventFilter {
+                vertical_arrows: true,
+                ..Default::default()
+            },
+        );
+    });
+    if query != open.query || down || up {
+        session.update(Intent::Edit { query, down, up });
+    }
+    if focus_pending {
+        session.update(Intent::FocusRequested);
+    }
+    let open = session.state().open().expect("editing keeps switch open");
+    let candidates = &open.candidates;
+    if candidates.is_empty() {
+        ui.label(egui::RichText::new("no bar at this size").color(palette.text_support()));
+    }
+    let mut clicked = None;
+    for (index, config) in candidates.iter().enumerate() {
+        let row = ui.selectable_label(index == open.selected, config.quick_label());
+        if row.clicked() {
+            clicked = Some(index);
+        }
+    }
+    clicked
 }
 
 pub(crate) fn effects(request: Option<BarSwitchRequest>) -> SurfaceResponse {

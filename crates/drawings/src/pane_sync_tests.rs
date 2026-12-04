@@ -17,7 +17,7 @@ fn tool(id: &str) -> DrawingTool {
 }
 
 /// A dated level, turned on all timeframes.
-fn level_at(drawings: &mut Drawings<DrawingTool>, bar: f32, price: f64) {
+pub(crate) fn level_at(drawings: &mut Drawings<DrawingTool>, bar: f32, price: f64) {
     let time = Some(T0 + i64::from(bar as i32) * 60_000);
     assert!(drawings.place(
         tool("horizontal-line"),
@@ -26,7 +26,7 @@ fn level_at(drawings: &mut Drawings<DrawingTool>, bar: f32, price: f64) {
     drawings.selected_mut().expect("just placed").scope = DrawingScope::AllCharts;
 }
 
-fn prices(drawings: &Drawings<DrawingTool>) -> Vec<f64> {
+pub(crate) fn prices(drawings: &Drawings<DrawingTool>) -> Vec<f64> {
     drawings.items().iter().map(|d| d.points[0].price).collect()
 }
 
@@ -77,7 +77,7 @@ impl Pane {
     }
 }
 
-fn flow() -> DrawingKey {
+pub(crate) fn flow() -> DrawingKey {
     DrawingKey::of_pane("binance", "BTCUSDT".to_owned(), None)
 }
 
@@ -389,25 +389,30 @@ fn this_charts_move_and_delete_still_undo_after_another_chart_writes() {
     assert_eq!(shown, [100.0, 200.0, 300.0], "written for every chart");
 }
 
-fn tick(bars: u32) -> String {
+pub(crate) fn tick(bars: u32) -> String {
     format!("tick:{bars}")
 }
 
 /// One chart as the app drives it: its marks, its layout bookkeeping and the
 /// bars it is cut to.
-struct Chart {
-    drawings: Drawings<DrawingTool>,
-    layout: PaneLayout<u32>,
-    now: u32,
+pub(crate) struct Chart {
+    pub(crate) drawings: Drawings<DrawingTool>,
+    pub(crate) layout: PaneLayout<u32>,
+    pub(crate) now: u32,
 }
 
 impl Chart {
-    fn open(settings: &MarketSettings, key: DrawingKey, now: u32) -> Self {
-        let mut chart = Self {
+    /// A chart cut to `now` holding no key yet.
+    pub(crate) fn unkeyed(now: u32) -> Self {
+        Self {
             drawings: Drawings::default(),
             layout: PaneLayout::default(),
             now,
-        };
+        }
+    }
+
+    fn open(settings: &MarketSettings, key: DrawingKey, now: u32) -> Self {
+        let mut chart = Self::unkeyed(now);
         chart.layout.drawings_key = Some(key.clone());
         chart.layout.drawings_spec = Some(now);
         chart.marks().sync(PaneSync::Adopt, settings, &key);
@@ -415,7 +420,7 @@ impl Chart {
         chart
     }
 
-    fn marks(&mut self) -> PaneMarks<'_, u32> {
+    pub(crate) fn marks(&mut self) -> PaneMarks<'_, u32> {
         PaneMarks {
             drawings: &mut self.drawings,
             layout: &mut self.layout,

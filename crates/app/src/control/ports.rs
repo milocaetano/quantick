@@ -1,17 +1,18 @@
 //! The app's owners answering `quantick_control_handlers`' owner traits: the
-//! tab's paper desk, a chart pane's analysis, and the control access's
-//! journal.
+//! report half of the tab's paper desk, a chart pane's analysis, and the
+//! control access's journal.
 
-use quantick_control_handlers::{JournalAccess, analysis::AnalysisPane, trade::TradeDesk};
+use quantick_control_handlers::{JournalAccess, analysis::AnalysisPane, trade::DeskReport};
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
-use quantick_session::paper::{TradeCommand, TradeOutcome};
 
 use crate::control::ControlAccess;
 use crate::pane::ChartPane;
 use crate::paper_trading::PaperTrading;
 
-// `**self` is the tab's paper (`quantick_session::paper`), never this trait.
-impl TradeDesk for PaperTrading {
+// The report and the ledger are this host's window state (`paper_report`'s
+// egui adapter), so only they are answered here; every trade call is
+// `TradeDesk`'s own impl over the tab's paper this dereferences to.
+impl DeskReport for PaperTrading {
     fn report_change(
         &mut self,
         change: Option<quantick_paper::report::snapshot::ReportChange>,
@@ -32,38 +33,11 @@ impl TradeDesk for PaperTrading {
                 report,
             )));
     }
-    fn account(&self) -> &quantick_paper::PaperAccount {
-        (**self).account()
-    }
-    fn account_mut(&mut self) -> &mut quantick_paper::PaperAccount {
-        (**self).account_mut()
-    }
-    fn ruler_ticks(&self) -> u32 {
-        (**self).ruler_ticks()
-    }
-    fn set_ruler_ticks(&mut self, ticks: u32) {
-        (**self).set_ruler_ticks(ticks);
-    }
-    fn execute(&mut self, command: TradeCommand) -> TradeOutcome {
-        (**self).execute(command)
-    }
-    fn working_orders(&self) -> &[quantick_trading::Order] {
-        (**self).working_orders()
-    }
-    fn risk_report(&self) -> (quantick_paper::risk_sizing::RiskState, bool) {
-        (**self).risk_report()
-    }
-    fn position_summary(&self) -> Option<quantick_paper::format::PositionSummary> {
-        (**self).position_summary()
-    }
     fn selected_trade_index(&self) -> Option<usize> {
         (**self).account().selected_trade_index()
     }
     fn ledger_view(&mut self, change: &LedgerViewChange) -> (LedgerView, bool) {
         (**self).account_mut().report_parts().0.ledger_view(change)
-    }
-    fn lock_marks(&self) -> Option<quantick_paper::trading_lock::LockMarks> {
-        (**self).lock_marks()
     }
 }
 

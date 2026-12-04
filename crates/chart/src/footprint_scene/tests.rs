@@ -11,10 +11,7 @@ use quantick_engine::Side;
 const AA: f32 = 4.5;
 
 fn side_color(theme: &ResolvedTheme, side: Side) -> PremultipliedRgba {
-    theme.color(match side {
-        Side::Buy => Token::Buy,
-        Side::Sell => Token::Sell,
-    })
+    theme.color(super::sink::side_token(side))
 }
 
 /// The plate is what makes the ladder's contrast a constant. Proven
