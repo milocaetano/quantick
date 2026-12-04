@@ -58,26 +58,7 @@ impl IndicatorState {
     }
 }
 
-/// Layout persistence owed by an already applied indicator edit.
-pub(super) enum IndicatorEdit {
-    Attached(IndicatorAttachment),
-    Hidden(TabSlot),
-    Remove(TabSlot),
-    Inputs(TabSlot, Vec<quantick_indicators::InputValue>),
-    Style(TabSlot),
-}
-
-impl IndicatorEdit {
-    pub(super) fn target(&self) -> TabSlot {
-        match self {
-            Self::Attached(attachment) => attachment.target,
-            Self::Hidden(target)
-            | Self::Remove(target)
-            | Self::Inputs(target, _)
-            | Self::Style(target) => *target,
-        }
-    }
-}
+pub(super) use quantick_ui_model::indicator_layout::IndicatorEdit;
 
 /// The settings owner distinguishes a worker preview from a persisted edit.
 pub(super) enum SettingsChange {
@@ -182,11 +163,6 @@ impl IndicatorState {
 
     pub(super) fn operator_target(&mut self, slot: u64) -> Result<Option<TabSlot>, ()> {
         self.registry.operator_target(slot).map_err(|_| ())
-    }
-
-    /// Called only after the layout mirror has read this slot's position.
-    pub(super) fn remove(&mut self, pane: Option<&mut impl IndicatorHost>, target: TabSlot) {
-        self.registry.remove(pane, target);
     }
 
     pub(super) fn open_settings(

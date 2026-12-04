@@ -102,7 +102,7 @@ impl NativePort for IndicatorWiring<'_> {
         &mut self,
         target: &wire::Target,
     ) -> Result<Vec<(u64, SavedIndicator, bool)>, IndicatorRefusal> {
-        self.layout().native_saved(target)
+        self.layout().indicator_layout().native_saved(target)
     }
     fn settings_open(&self) -> bool {
         self.surfaces
@@ -117,7 +117,7 @@ impl NativePort for IndicatorWiring<'_> {
         slot: Option<u64>,
         edit: wire::Prepared,
     ) -> Result<u64, IndicatorRefusal> {
-        self.layout().native_apply(target, slot, edit)
+        (self.layout().indicator_layout()).native_apply(target, slot, edit)
     }
 }
 

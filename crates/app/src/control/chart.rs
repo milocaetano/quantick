@@ -2,11 +2,10 @@
 //! window's last frame laid a pane out, which tab and side it sits on, and
 //! what its feed provides under the config the window lends.
 
+use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::style::ChartStyle;
 pub(crate) use quantick_control_handlers::chart::chart_window_prevalidated;
-use quantick_control_handlers::chart::{
-    ChartPaneEntry, ChartPaneSource, ChartPort, MissingPane, PaneFraming,
-};
+use quantick_control_handlers::chart::{ChartPaneSource, ChartPort, ChartTab, ChartTabPane};
 use quantick_control_handlers::chart_layer::{LayerBlocked, LayerRead};
 pub(crate) use quantick_control_handlers::wire::chart::*;
 use quantick_control_handlers::wire::layers::LayerSnapshot;
@@ -14,41 +13,11 @@ use quantick_layers::ChartLayer;
 
 use quantick_engine::Bar;
 
-use crate::{
-    app::control_host::WorkspaceRuntime,
-    config::AppConfig,
-    pane::{ChartPane, PaneSide},
-    state::ChartState,
-    tab::Tab,
-};
+use crate::{app::control_host::WorkspaceRuntime, config::AppConfig, pane::ChartPane, tab::Tab};
 
 use super::types::{DecimalRange, canonical_f32, canonical_f64, wire_usize};
 
 impl ChartPort for WorkspaceRuntime {
-    fn visit_chart_panes(
-        &self,
-        config: &AppConfig,
-        visit: &mut dyn FnMut(ChartPaneEntry<'_>, PaneFraming),
-    ) {
-        let tabs = self.tabs();
-        let active = tabs.active_index();
-        for (tab_index, tab) in tabs.iter().enumerate() {
-            let tab_id = tabs.id_at(tab_index);
-            let focused = tab.focused_side();
-            let drawn = tab.drawn_panes();
-            for (pane, side) in tab.panes() {
-                let visible = drawn.shows(side);
-                let framing = PaneFraming {
-                    visible: tab_index == active && visible,
-                    focused: tab_index == active && focused == side,
-                };
-                let read = PaneRead { tab, pane, config };
-                let on_screen = tab_index == active;
-                visit(entry(tab_id, tab, side, &read, on_screen), framing);
-            }
-        }
-    }
-
     fn price_tag_progress(&self, tab_id: u64) -> bool {
         self.layout_state().bar_progress_on(tab_id)
     }
@@ -56,42 +25,30 @@ impl ChartPort for WorkspaceRuntime {
     fn chart_style(&self) -> &ChartStyle {
         &self.style
     }
-
-    fn visit_chart_pane(
-        &self,
-        config: &AppConfig,
-        tab_id: u64,
-        pane_id: u64,
-        visit: &mut dyn FnMut(ChartPaneEntry<'_>),
-    ) -> Result<(), MissingPane> {
-        let tabs = self.tabs();
-        let tab = tabs.by_id(tab_id).ok_or(MissingPane::Tab)?;
-        let on_screen = tabs.id_at(tabs.active_index()) == tab_id;
-        let (pane, side) = tab
-            .panes()
-            .find(|(pane, _)| pane.id == pane_id)
-            .ok_or(MissingPane::Pane)?;
-        let read = PaneRead { tab, pane, config };
-        visit(entry(tab_id, tab, side, &read, on_screen));
-        Ok(())
-    }
 }
 
-fn entry<'a>(
-    tab_id: u64,
-    tab: &'a Tab,
-    side: PaneSide,
-    read: &'a PaneRead<'a>,
-    on_screen: bool,
-) -> ChartPaneEntry<'a> {
-    ChartPaneEntry {
-        tab_id,
-        side: crate::control::pane_side_dto(side),
-        pane_index: side.index(),
-        feed_id: &tab.feed_id,
-        symbol: &tab.symbol,
-        pane: read,
-        market_clock_ms: on_screen.then(|| tab.tape().market_now_ms()).flatten(),
+impl ChartTab for Tab {
+    fn chart_market(&self) -> (&str, &str) {
+        (&self.feed_id, &self.symbol)
+    }
+    fn market_clock_ms(&self) -> Option<i64> {
+        self.tape().market_now_ms()
+    }
+    fn visit_chart_panes(&self, config: &AppConfig, visit: &mut dyn FnMut(ChartTabPane<'_>)) {
+        let (focused, drawn) = (self.focused_side(), self.drawn_panes());
+        for (pane, side) in self.panes() {
+            visit(ChartTabPane {
+                side: crate::control::pane_side_dto(side),
+                pane_index: side.index(),
+                drawn: drawn.shows(side),
+                focused: focused == side,
+                pane: &PaneRead {
+                    tab: self,
+                    pane,
+                    config,
+                },
+            });
+        }
     }
 }
 
@@ -106,26 +63,11 @@ impl ChartPaneSource for PaneRead<'_> {
     fn pane_id(&self) -> u64 {
         self.pane.id
     }
-    fn state(&self) -> &ChartState {
-        &self.pane.series.state
+    fn series(&self) -> PaneSeriesRead<'_> {
+        self.pane.series_read()
     }
     fn pagination_revision(&self) -> u64 {
         self.pane.pagination_revision()
-    }
-    fn closed_slots(&self) -> usize {
-        self.pane.closed_slots()
-    }
-    fn seam_slot(&self) -> usize {
-        self.pane.seam_slot()
-    }
-    fn closed_bar(&self, slot: usize) -> Option<&Bar> {
-        self.pane.closed_bar(slot)
-    }
-    fn venue_prefix(&self) -> &[Bar] {
-        &self.pane.series.history_prefix
-    }
-    fn slot_open_time(&self, slot: usize) -> Option<i64> {
-        self.pane.slot_open_time(slot)
     }
     fn visible_slots(&self) -> Option<(usize, usize)> {
         self.pane.visible_slots()

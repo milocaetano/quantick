@@ -9,7 +9,7 @@ use crate::wire::bubble_preset::{ListInput, ListResult};
 use crate::wire::chart::ViewportSnapshot;
 use crate::wire::layers::LayerSnapshot;
 use crate::wire::tape_view::TapeViewSnapshot;
-use quantick_chart::state::ChartState;
+use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_control::wire::{CanonicalDecimal, WireU64};
 use quantick_drawings::{DrawingTool, Drawings};
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
@@ -24,6 +24,8 @@ use rust_decimal::Decimal;
 pub(crate) struct FakePane {
     pub id: u64,
     pub state: ChartState,
+    /// The bar rule the series reads beside `state`.
+    pub spec: SpecSelector,
     pub prefix: Vec<Bar>,
     pub pagination_revision: u64,
     pub visible_slots: Option<(usize, usize)>,
@@ -80,6 +82,7 @@ impl FakePane {
         Self {
             id,
             state,
+            spec: SpecSelector::new(BarSpec::Tick(ticks)),
             prefix: Vec::new(),
             pagination_revision: 0,
             visible_slots: None,
