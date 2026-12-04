@@ -53,16 +53,37 @@ impl<'a> DrawingReadAccess<'a> {
             .sum()
     }
 }
-pub(super) struct ChromeFacts {
+/// The drawing pane's facts the chrome reads, lent by value each frame.
+///
+/// A new pane fact is a field here and a line in [`DrawingReadAccess::chrome_facts`];
+/// readers take it from `DrawingEnv::facts` and tests start from `Default`.
+#[derive(Default)]
+pub(crate) struct ChromeFacts {
+    /// The **stable id** of the tab on screen. An inline edit outlives a tab
+    /// switch and must not write into whatever now sits at its index.
     pub tab: u64,
     pub side: PaneSide,
     pub pane_id: u64,
+    /// The drawing pane's chart rectangle, `None` before it has been laid out.
     pub chart_area: Option<eframe::egui::Rect>,
+    /// The *focused* pane's rectangle, which is not always the one above: a
+    /// shared mark can be selected from the chart it is mirrored on. The
+    /// object manager opens beside the toolbox button that opened it, and that
+    /// button is on the focused pane.
     pub focused_chart_area: Option<eframe::egui::Rect>,
+    /// Where the live lane begins. Every popup keeps clear of it: that strip
+    /// is where the price the trader is reading is being formed.
     pub candles_right: Option<f32>,
+    /// Measured footprint of the stacked flow and indicator legends.
     pub legends: Option<eframe::egui::Rect>,
+    /// The visible price range, which is what makes a coordinate drag move at
+    /// the same speed on a two-dollar symbol and a hundred-thousand one.
     pub auto_range: Option<(f64, f64)>,
+    /// What the pane's Pointer gesture picked for the press in flight:
+    /// `Some(None)` is empty canvas, `None` a press the chart never saw.
     pub press_pick: Option<Option<usize>>,
+    /// Text spacing on the selected object's band, from the pane's bands.
+    pub text_spacing: TextSpacing,
 }
 impl DrawingReadAccess<'_> {
     pub(super) fn drawings(&self) -> &drawings::Drawings {
@@ -99,6 +120,7 @@ impl DrawingReadAccess<'_> {
     }
     pub(super) fn chrome_facts(&self) -> ChromeFacts {
         let pane = self.pane();
+        let store = &pane.drawings;
         ChromeFacts {
             tab: self.tabs.active_id(),
             side: self.tabs[self.tabs.active_index()].drawing_side(),
@@ -114,6 +136,7 @@ impl DrawingReadAccess<'_> {
                 .reduce(|a, b| a.union(b)),
             auto_range: pane.frame.auto_range,
             press_pick: pane.gestures.press_pick,
+            text_spacing: self.text_spacing(store.selected().and_then(|i| store.items().get(i))),
         }
     }
 }

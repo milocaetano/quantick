@@ -44,7 +44,7 @@ pub(super) fn body(
     actions.delete |= intent.delete;
 
     show_object_notes(ui, edited);
-    actions.merge(ScopeToggle(&mut *edited, env.selected_all_windows).show(ui));
+    actions.merge(ScopeToggle(&mut *edited, env.selected_all_windows()).show(ui));
     if chrome.shared.delete_confirm && locked {
         actions.merge(DeleteConfirm.show(ui));
     }
@@ -73,7 +73,7 @@ pub(super) fn body(
             .show(ui),
         ),
         InspectorTab::Coordinates => {
-            let price_speed = env.auto_range.map_or(1.0, |(lo, hi)| {
+            let price_speed = env.facts.auto_range.map_or(1.0, |(lo, hi)| {
                 ((hi - lo) / PRICE_DRAG_STEPS).abs().max(1e-9)
             });
             actions.edited |= CoordinatesTab {

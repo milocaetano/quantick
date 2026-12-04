@@ -2,9 +2,7 @@
 #![cfg(test)]
 use super::*;
 use crate::drawings::{ChartPoint, DrawingTool, Drawings, StyleColor32};
-use crate::pane::PaneSide;
 use crate::surfaces::drawing_chrome::SelectedDrawing;
-use crate::toolrail::ToolboxDock;
 use quantick_drawings::{FontFamily, NullPresetHost, TextPayload, text::MAX_WRAP_PX};
 use quantick_ui_model::drawing_chrome::InspectorTab;
 
@@ -49,33 +47,13 @@ fn inspect_long_text(pinned: bool) {
                 drawing.payload = Box::new(payload);
                 let color = egui::Color32::from_rgb(170, 80, 140);
                 drawing.style.set_color32(color);
-                let env = DrawingEnv {
-                    linked_alerts: 0,
-                    pane_id: 1,
-                    text_spacing: quantick_drawings::TextSpacing::horizontal(10.0),
-                    note_display: &Default::default(),
-                    selected: Some(SelectedDrawing { index: 0, drawing }),
-                    selected_all_windows: false,
-                    chart_area: Some(screen),
-                    automatic_bar_area: None,
-                    focused_chart_area: Some(screen),
-                    candles_right: None,
-                    legends: None,
-                    auto_range: None,
-                    selected_bbox: None,
-                    press_pick: None,
-                    selected_band: None,
-                    tab: 1,
-                    side: PaneSide::Flow,
-                    armed_tool: crate::toolrail::Tool::Pointer,
-                    toolbox_dock: ToolboxDock::default(),
-                    authored_objects: 0,
-                    manager_rows: &[],
-                    presets: crate::drawings::PresetContext::new(
-                        &NullPresetHost,
-                        quantick_appearance::ChartSurface::Flow.into(),
-                    ),
-                };
+                let mut env = DrawingEnv::fixture(&drawings, &NullPresetHost);
+                env.selected = Some(SelectedDrawing {
+                    index: 0,
+                    drawing: &drawings.items()[0],
+                });
+                (env.facts.pane_id, env.facts.tab) = (1, 1);
+                (env.facts.chart_area, env.facts.focused_chart_area) = (Some(screen), Some(screen));
                 let mut owner = crate::surfaces::drawing_chrome::new_owner();
                 let mut chrome = crate::surfaces::drawing_chrome::borrow(&mut owner);
                 chrome.set_inspector_open(true);
@@ -125,7 +103,7 @@ fn inspect_long_text(pinned: bool) {
                     assert_eq!(section.color, color);
                 }
                 assert_eq!(
-                    drawing
+                    drawings.items()[0]
                         .payload
                         .as_any()
                         .downcast_ref::<TextPayload>()

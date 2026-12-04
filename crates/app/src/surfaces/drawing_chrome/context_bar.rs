@@ -56,7 +56,7 @@ pub(crate) fn draw(
     // Decided once per press, before the dismissal drops the rect it reads.
     let bar = &mut chrome.view.bar.bar;
     let on_bar = bar.owns_press(input.origin, input.layer)
-        || (input.layer).is_some_and(|layer| layer.id == alert_area(env.pane_id));
+        || (input.layer).is_some_and(|layer| layer.id == alert_area(env.facts.pane_id));
     // Dismissed by a press elsewhere or a lost focus, until the object is
     // pressed again or another is selected.
     let dismissed = input.dismisses(&mut chrome.view.bar.bar, env, on_bar);
@@ -69,7 +69,7 @@ pub(crate) fn draw(
     {
         let painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
-            egui::Id::new(("drawing_alert_marker", env.pane_id)),
+            egui::Id::new(("drawing_alert_marker", env.facts.pane_id)),
         ));
         painter.text(
             bounds.right_top(),
@@ -100,9 +100,9 @@ pub(crate) fn draw(
         return ask;
     }
     let chart_area = if chrome.view.bar.bar.state.manual().is_none() {
-        env.automatic_bar_area.or(env.chart_area)
+        env.automatic_bar_area.or(env.facts.chart_area)
     } else {
-        env.chart_area
+        env.facts.chart_area
     };
     let (Some(mut chart), Some(bbox)) = (chart_area, env.selected_bbox) else {
         return ask;
@@ -187,6 +187,7 @@ pub(crate) fn draw(
             if chart.contains_rect(compact_rect)
                 && inspector.is_none_or(|rect| !rect.intersects(compact_rect))
                 && env
+                    .facts
                     .legends
                     .is_none_or(|rect| !rect.intersects(compact_rect))
             {
@@ -261,7 +262,7 @@ fn alert_action(
     drawing_id: u64,
     ask: &mut DrawingChromeAsk,
 ) {
-    egui::Area::new(alert_area(env.pane_id))
+    egui::Area::new(alert_area(env.facts.pane_id))
         .fixed_pos(position)
         .show(ctx, |ui| {
             if env.linked_alerts > 0 {
@@ -281,8 +282,8 @@ fn alert_action(
             {
                 let readbacks = ask.readbacks.get_or_insert_with(Default::default);
                 readbacks.alert_target = Some(quantick_control_handlers::wire::alerts::DrawingSelector {
-                    tab_id: env.tab,
-                    pane_id: env.pane_id,
+                    tab_id: env.facts.tab,
+                    pane_id: env.facts.pane_id,
                     drawing_id,
                 });
             }
@@ -360,8 +361,8 @@ impl GestureInput {
         on_bar: bool,
     ) -> bool {
         let target = (env.selected.as_ref()).map(|selected| BarTarget {
-            tab_id: env.tab,
-            pane_id: env.pane_id,
+            tab_id: env.facts.tab,
+            pane_id: env.facts.pane_id,
             drawing_id: selected.drawing.id.0,
         });
         let press = self
@@ -371,11 +372,11 @@ impl GestureInput {
                 let in_bounds = self
                     .layer
                     .is_some_and(|layer| layer.order == egui::Order::Background)
-                    && env.chart_area.is_some_and(|chart| chart.contains(origin))
+                    && env.facts.chart_area.is_some_and(|chart| chart.contains(origin))
                     && env.selected_bbox.is_some_and(|bbox| bbox.contains(origin));
                 Press {
                     started,
-                    on: PressOn::classify(on_bar, env.press_pick, selected, in_bounds),
+                    on: PressOn::classify(on_bar, env.facts.press_pick, selected, in_bounds),
                 }
             });
         bar.step_dismissal(target, self.focused, press)
@@ -422,7 +423,7 @@ impl Placement {
         // formed, and `place` has kept clear of it since it was written. A
         // parked bar is placed by a different rule, not held to a different
         // one.
-        let right_limit = env.candles_right.unwrap_or(chart.right());
+        let right_limit = env.facts.candles_right.unwrap_or(chart.right());
         let reachable = bounds(chart, right_limit, size);
         let position = match bar.state.manual().map(pos) {
             // Repair for drawing, never overwrite — the rule the properties
@@ -452,7 +453,7 @@ impl Placement {
         // Automatic legend repair must keep the entire action footprint off
         // the drawing too; a manually parked bar keeps the trader's choice.
         let object = bar.state.manual().is_none().then_some(bbox);
-        let position = avoid_panels(position, size, reachable, [env.legends, inspector], object);
+        let position = avoid_panels(position, size, reachable, [env.facts.legends, inspector], object);
         // What the popovers are clamped into: the same rectangle *without*
         // the bar's width floor, but never narrower than the bar that was
         // actually drawn.
