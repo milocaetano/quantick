@@ -13,6 +13,7 @@ pub mod bbo_lines;
 pub mod bubble;
 pub mod bubbles;
 pub mod context;
+pub mod execution;
 pub mod heatmap;
 pub mod lane;
 pub mod legend;
@@ -27,6 +28,8 @@ mod bubble_tests;
 mod bubbles_tape_tests;
 #[cfg(test)]
 mod bubbles_tests;
+#[cfg(test)]
+mod execution_tests;
 #[cfg(test)]
 mod heatmap_tests;
 #[cfg(test)]

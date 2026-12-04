@@ -8,7 +8,7 @@ use quantick_orderflow::{
 use crate::bubble_presets::{BubblePreset, PresetSource, embedded};
 use crate::chart::PriceScale;
 use crate::live_strip;
-use crate::orderflow_render::ProjectedLayout;
+use quantick_chart::flow_geometry::ProjectedLayout;
 
 impl OrderflowView {
     pub(crate) fn published_capture_grouping_for_test(&self) -> Decimal {
@@ -575,7 +575,7 @@ fn semantic_pointer_resolves_the_same_heat_cell_the_renderer_projects() {
     let chart = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1_000.0, 600.0));
     let viewport = Viewport::new();
     let layout = ProjectedLayout::new(
-        crate::orderflow_render::flow_rect(chart),
+        crate::scene_painter::flow_rect(chart),
         &viewport,
         1,
         frame.first_bar_index,
@@ -646,7 +646,7 @@ fn forward_current_book_preview_pointer_keeps_exact_quantity_and_orientation() {
         viewport.pan_pixels(-160.0, 1);
         for inverted in [false, true] {
             let layout = ProjectedLayout::new(
-                crate::orderflow_render::flow_rect(chart),
+                crate::scene_painter::flow_rect(chart),
                 &viewport,
                 1,
                 frame.first_bar_index,
@@ -708,7 +708,7 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
                 .find(|cell| cell.current_book)
                 .expect("a current row");
             let layout = ProjectedLayout::new(
-                crate::orderflow_render::flow_rect(chart),
+                crate::scene_painter::flow_rect(chart),
                 &viewport,
                 1,
                 frame.first_bar_index,
@@ -1261,7 +1261,7 @@ fn the_legend_draws_on_its_own_pass_and_the_trader_can_silence_it() {
                         &frame,
                         egui::Color32::BLACK,
                         0.0,
-                        crate::orderflow_render::LEGEND_HEADER_CLEARANCE_PX,
+                        quantick_orderflow::config::theme::LEGEND_HEADER_CLEARANCE_PX,
                         None,
                     );
                 } else {

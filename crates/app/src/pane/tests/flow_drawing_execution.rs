@@ -1,4 +1,6 @@
 use super::*;
+use quantick_orderflow::HeatmapConfig;
+use rust_decimal::Decimal;
 
 /// FLOW volume uses its own palette, distinct from candle direction and native Tape.
 const FLOW_BUY: egui::Color32 = egui::Color32::from_rgb(112, 185, 244);
@@ -109,7 +111,7 @@ fn regional_circles_preserve_side_areas_without_cutoffs_or_inherited_dressing() 
             crate::theme::CANVAS.to_array(),
             frame.ordinary_region_opacity(&frame.dots[0]),
         )
-        .map(super::super::premultiplied);
+        .map(super::premultiplied);
         let radius = frame.dots[0].radius;
         let mut areas = [0.0_f32; 2];
         for triangle in mesh.indices.as_chunks::<3>().0 {
@@ -230,7 +232,7 @@ fn common_offset_preserves_vectors_and_radii() {
     let paint = |frame: &FlowTapeFrame| {
         let ctx = egui::Context::default();
         ctx.run(egui::RawInput::default(), |ctx| {
-            super::super::flow_perimeter::draw_flow_perimeters(
+            super::draw_flow_perimeters(
                 &ctx.layer_painter(egui::LayerId::background()),
                 history,
                 frame,
@@ -274,7 +276,7 @@ fn oversized_opening_value_stays_inside_the_pane_even_when_its_perimeter_is_clip
     for center in [history.min, history.center(), history.max] {
         let ctx = egui::Context::default();
         let output = ctx.run(egui::RawInput::default(), |ctx| {
-            super::super::flow_perimeter::draw_flow_perimeters(
+            super::draw_flow_perimeters(
                 &ctx.layer_painter(egui::LayerId::background()),
                 history,
                 &frame,
@@ -692,7 +694,12 @@ fn the_cached_drawing_paints_what_the_per_frame_path_painted() {
     };
     let (old_labels, new_labels) = (labels(false), labels(true));
     assert!(!new_labels.is_empty(), "the fixture places labels");
-    assert_eq!(old_labels, new_labels, "the same labels in the same places");
+    let new_labels = new_labels;
+    assert_eq!(
+        triangles(old_labels),
+        triangles(new_labels),
+        "the same labels in the same places"
+    );
 }
 
 /// The quantity labels as every frame used to place and paint them, kept as

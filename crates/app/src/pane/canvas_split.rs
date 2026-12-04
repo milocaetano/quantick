@@ -9,7 +9,7 @@
 use eframe::egui;
 use quantick_chart::flow_band::flow_pane_layout_scaled;
 
-use crate::orderflow_render::EguiRect;
+use crate::scene_painter::EguiRect;
 
 pub use quantick_chart_interaction::pane::PaneSide;
 pub use quantick_workspace::canvas_layout::{DEFAULT_PANE_FRACTION, clamp_pane_fraction};

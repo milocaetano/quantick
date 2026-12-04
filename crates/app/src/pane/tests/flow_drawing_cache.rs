@@ -452,7 +452,7 @@ fn sector_mesh_uses_only_white_uv_and_survives_font_atlas_growth() {
     let meshes = entry.mesh.get().unwrap().meshes();
     let mesh = &meshes[1];
     assert!(!mesh.vertices.is_empty());
-    let texels = super::super::flow_execution::flow_texels(&ctx);
+    let texels = super::flow_texels(&ctx);
     assert!(before_shapes.iter().all(|clipped| matches!(
         &clipped.shape,
         egui::Shape::Mesh(painted) if texels.contains(&painted.texture_id)
@@ -479,7 +479,7 @@ fn sector_mesh_uses_only_white_uv_and_survives_font_atlas_growth() {
 
 #[test]
 fn direct_mesh_separates_peaks_without_changing_sector_geometry_or_colours() {
-    use super::super::flow_execution::flow_mesh;
+    use super::flow_mesh;
     use crate::scene_painter::{egui_mesh, premultiplied};
     use quantick_appearance::scene::Mesh;
     use quantick_chart::flow_scene::bubble::{SphereShading, add_sector};
@@ -581,7 +581,7 @@ fn direct_mesh_separates_peaks_without_changing_sector_geometry_or_colours() {
 
 #[test]
 fn precomposed_colours_match_gamma_premultiplied_gpu_blending_over_footprint() {
-    use super::super::flow_execution::flow_colors;
+    use super::flow_colors;
 
     let opaque = egui::Color32::from_rgb(19, 23, 34);
     let colours = flow_colors(Some(opaque), false);
