@@ -19,7 +19,9 @@ use rust_decimal::prelude::ToPrimitive as _;
 use crate::footprint_style::{CANDLE_LANE_PX, FootprintConfig, FootprintStyle, StylePlate};
 
 use super::heat::{HEAT_INK_FLIP_STEP, HeatScale, heat_fill, heat_ink, heat_step};
-use super::lod::{CENTER_GUTTER_PX, CLUSTER_BOX_PAD_PX, CLUSTER_GUTTER_PX, cluster_column_px_from};
+use super::memory::{
+    CENTER_GUTTER_PX, CLUSTER_BOX_PAD_PX, CLUSTER_GUTTER_PX, cluster_column_px_from,
+};
 use super::sink::{rect, side_ink, side_token};
 use super::{DetailLevel, LayerFrame, ZoneMark, fmt_delta, fmt_qty, poc_of};
 
