@@ -101,6 +101,12 @@ impl IndicatorWiring<'_> {
         }
     }
 
+    pub(super) fn open_settings(&mut self, slot: u64) -> bool {
+        let at = self.runtime.target_slot(SlotId(slot));
+        self.apply_indicator_legend_action(at.tab, at.side, LegendAction::OpenSettings(at.slot));
+        self.surfaces.indicator_settings.model_state.target() == Some(at)
+    }
+
     /// Existing hook and pane requests are resolved at their original frame
     /// phase. Answers the guide switches asked for, as control-action inputs
     /// and the hook's first: the window carries them out through its gateway.

@@ -14,9 +14,9 @@ pub use resolved::{
 };
 
 pub use chrome::apply;
-pub use ink::{active_tint, press_tint, with_opacity};
 #[cfg(test)]
-pub use ink::{ink, side_color};
+pub use ink::side_color;
+pub use ink::{active_tint, press_tint, with_opacity};
 // The contrast arithmetic is read back by the tests that pin every number a
 // layer draws against its background; production code asks `ink_on` instead.
 #[cfg(test)]
@@ -27,6 +27,7 @@ pub use palette::{
     ACCENT, AMBER, BORDER, BUY, CANVAS, CASING, CHIP_INK, CHROME, CONTROL, DRAW_CYAN, FLOW_SURFACE,
     POC, SELL, TEXT_MUTED, TEXT_PRIMARY, WARN,
 };
+#[cfg(test)]
 pub use quantick_appearance::palette::CASING_EXTRA_PX;
 
 /// The toolbar's market button: bare at rest (border and fill on hover) when

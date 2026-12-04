@@ -31,7 +31,7 @@
 //! (`ChartPane::control_pointer_hit`), so a client and a trader are never told
 //! two different bars.
 //!
-//! [`ChartLayer`]: crate::chart_layers::ChartLayer
+//! [`ChartLayer`]: quantick_layers::ChartLayer
 
 use eframe::egui;
 use smallvec::SmallVec;

@@ -196,7 +196,7 @@ fn layer_visibility_survives_a_restart() {
     // Switched through the pane's own door rather than the menu: the save must
     // follow the state, not the widget that moved it.
     app.active_tab_mut().flow_pane.set_layer_visible(
-        crate::chart_layers::ChartLayer::Heatmap,
+        quantick_layers::ChartLayer::Heatmap,
         true,
         &mut Default::default(),
     );
@@ -1019,14 +1019,14 @@ fn hiding_the_heatmap_never_stops_the_recorder() {
     let gaps_before = app.active_tab_mut().tape_mut().health().gaps;
 
     app.active_tab_mut().flow_pane.set_layer_visible(
-        crate::chart_layers::ChartLayer::Heatmap,
+        quantick_layers::ChartLayer::Heatmap,
         true,
         &mut Default::default(),
     );
     assert!(app.active_tab().tape().depth_visible());
 
     app.active_tab_mut().flow_pane.set_layer_visible(
-        crate::chart_layers::ChartLayer::Heatmap,
+        quantick_layers::ChartLayer::Heatmap,
         false,
         &mut Default::default(),
     );
@@ -1044,7 +1044,7 @@ fn hiding_the_heatmap_never_stops_the_recorder() {
     );
 
     app.active_tab_mut().flow_pane.set_layer_visible(
-        crate::chart_layers::ChartLayer::Heatmap,
+        quantick_layers::ChartLayer::Heatmap,
         true,
         &mut Default::default(),
     );
@@ -1065,17 +1065,17 @@ fn the_time_pane_has_no_tape_and_no_flow_layers() {
     let (mut app, _commands) = split_app(&ctx, 200);
 
     app.active_tab_mut().flow_pane.set_layer_visible(
-        crate::chart_layers::ChartLayer::LiveStrip,
+        quantick_layers::ChartLayer::LiveStrip,
         true,
         &mut Default::default(),
     );
     app.active_tab_mut().flow_pane.set_layer_visible(
-        crate::chart_layers::ChartLayer::Heatmap,
+        quantick_layers::ChartLayer::Heatmap,
         true,
         &mut Default::default(),
     );
     app.active_tab_mut().flow_pane.set_layer_visible(
-        crate::chart_layers::ChartLayer::Bubbles,
+        quantick_layers::ChartLayer::Bubbles,
         true,
         &mut Default::default(),
     );

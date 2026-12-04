@@ -4,18 +4,19 @@
 //! The same door a remote client comes through, minus the socket: the same
 //! registered handler, the same schemas, the same `ObserverContract::prepare`
 //! for a read. What this file adds is what only the inside knows -- the
-//! trusted actor the window vouches for, and the control trace a replaying
-//! tab records the intent and the result to, before and after the handler
-//! runs. It decides nothing about permission: an action's grant is the
-//! caller's, and a read's is the scopes the trader configured.
+//! trusted actor the window vouches for, and the recording the active tab
+//! replays; what is refused and traced around an action's handler is
+//! `quantick_control_handlers::local_invoke`'s. It decides nothing about
+//! permission: an action's grant is the caller's, and a read's is the scopes
+//! the trader configured.
 //!
 //! Rate class: per request. An action is a human gesture; opening the trace
 //! sidecar is rare and off the frame path.
 
 use quantick_control::{
-    error::{ControlError, codes},
+    error::ControlError,
     id::RequestId,
-    wire::{ActorContext, ActorKind, WireU64},
+    wire::{ActorContext, ActorKind},
 };
 use serde_json::Value;
 
@@ -23,18 +24,18 @@ use crate::{app::ControlWindow, metrics};
 
 #[cfg(any(feature = "control-harness", test))]
 use super::super::contract::{PreparedDispatch, UiReadContext};
-use super::super::{
-    trace::{ControlTrace, NoTrace, ReplayTraceFile, TRACE_VERSION, TraceEntry, result_digest},
-    types::known_error,
-};
+#[cfg(any(feature = "control-harness", test))]
+use super::super::types::known_error;
 #[cfg(any(feature = "control-harness", feature = "scenario-harness", test))]
 use super::HOOK_ACTOR_CLIENT_NAME;
-use super::{ActionOrigin, ControlAccess, RecordedActor, UI_ACTOR_CLIENT_NAME};
+use super::{ActionOrigin, ControlAccess, ProcessIdentity, RecordedActor, UI_ACTOR_CLIENT_NAME};
 #[cfg(any(feature = "control-harness", test))]
 use quantick_control::{
+    error::codes,
     handshake::{CURRENT_PROTOCOL_VERSION, ProtocolLimits},
     wire::RequestEnvelope,
 };
+use quantick_control_handlers::local_invoke::{self, LocalCall};
 
 impl ControlAccess {
     /// Each frame: every recording a tab is playing with a control trace
@@ -75,9 +76,9 @@ impl ControlAccess {
 
     /// Invoke one registered action from inside the application — the hotkey,
     /// the `QUANTICK_CONTROL_MARK` hook, a test, or a replayed trace entry.
-    /// Validates the input and the result against the action's schemas, and
-    /// during a replay appends the intent and the result to the session's
-    /// control trace before and after the handler runs (contract §11).
+    /// What is refused, validated and traced around the handler is
+    /// [`local_invoke`]'s; the window supplies the active tab's replay and
+    /// its own actor, runs the handler, and logs a result the trace missed.
     pub(crate) fn invoke_local_action(
         &mut self,
         app: &mut ControlWindow,
@@ -86,118 +87,34 @@ impl ControlAccess {
         input: Value,
         origin: ActionOrigin,
     ) -> Result<Value, ControlError> {
-        let actor_kind = origin.actor_kind();
-        if self.identity.is_none() {
-            return Err(known_error(
-                codes::CAPABILITY_UNAVAILABLE,
-                "local actions need a process identity, which failed to generate",
-                false,
-            ));
-        }
-        let action = self
-            .actions
-            .lookup(capability_id, capability_version)
-            .ok_or_else(|| {
-                known_error(
-                    codes::CAPABILITY_UNKNOWN,
-                    "capability ID or version is not a registered action",
-                    false,
-                )
-            })?;
-        let descriptor = &action.descriptor;
-        let hook = matches!(origin, ActionOrigin::LaunchHook(_));
-        let traced = action.traced(origin.is_trace_replay())? && !hook;
-        let actor = match &origin {
-            // A remote caller's actor is what the connection proved at the
-            // handshake, so an agent cannot sign an action as the trader.
-            ActionOrigin::Remote(actor) | ActionOrigin::LaunchHook(actor) => (**actor).clone(),
-            ActionOrigin::Human => self.local_actor(actor_kind, None),
-            ActionOrigin::TraceReplay(_) => self.local_actor(
-                actor_kind,
-                Some("replayed from the control trace".to_owned()),
-            ),
-        };
-        // What the caller asked becomes what will happen, before the intent
-        // line is written: a trace entry names the bar that was marked, not
-        // "wherever the pointer is". A replayed entry is already resolved and
-        // is validated against that same shape instead.
-        let input = if origin.is_trace_replay() {
-            action
-                .canonical
-                .validate(&input)
-                .map_err(|error| ControlError::invalid_request(error.to_string()))?;
-            input
-        } else {
-            action
-                .input
-                .validate(&input)
-                .map_err(|error| ControlError::invalid_request(error.to_string()))?;
-            let resolved = (action.resolve)(app, &actor, input)?;
-            action.canonical.validate(&resolved).map_err(|error| {
-                known_error(
-                    codes::CAPABILITY_UNAVAILABLE,
-                    format!("the action resolved an input it cannot record: {error}"),
-                    false,
-                )
-            })?;
-            resolved
-        };
-
-        // The trace: a replaying tab records the action at its logical time;
-        // a live tab, or an action outside every replay, records nothing.
-        // Opening the sidecar is rare and off the hot path (a human gesture).
         let replaying = {
             let tabs = app.tab_reads().tabs();
-            let active = &tabs[app
+            let active = app
                 .tab_reads()
                 .active_tab_index()
-                .min(tabs.len().saturating_sub(1))];
-            active
-                .link
-                .replay
-                .as_ref()
-                .filter(|_| traced)
+                .min(tabs.len().saturating_sub(1));
+            tabs.get(active)
+                .and_then(|tab| tab.link.replay.as_ref())
                 .map(|link| (link.session.path.clone(), link.status.elapsed_ms()))
         };
-        // A replayed entry is the trace speaking; recording it again would
-        // double the sidecar on every run.
-        let mut trace: Box<dyn ControlTrace> = match &replaying {
-            Some(_) if origin.is_trace_replay() => Box::new(NoTrace),
-            Some((session_path, _)) => {
-                Box::new(ReplayTraceFile::open(session_path).map_err(|error| {
-                    known_error(
-                        codes::CAPABILITY_UNAVAILABLE,
-                        format!("the replay's control trace cannot be written: {error}"),
-                        true,
-                    )
-                })?)
-            }
-            None => Box::new(NoTrace),
+        let next_ui_request = &mut self.next_ui_request;
+        let local_actor = self.identity.as_ref().map(|identity| {
+            move |kind, reason| local_actor_of(identity, next_ui_request, kind, reason)
+        });
+        let call = LocalCall {
+            capability_id,
+            capability_version,
+            input,
+            origin,
         };
-        let replay_elapsed_ms = replaying.as_ref().map_or(0, |(_, elapsed)| *elapsed);
-        let trace_sequence = WireU64::new(self.next_trace_sequence);
-        self.next_trace_sequence = self.next_trace_sequence.saturating_add(1);
-        let mut entry = TraceEntry {
-            trace_version: TRACE_VERSION,
-            replay_elapsed_ms,
-            sequence: trace_sequence,
-            actor_kind,
-            client_name: actor.client_name.clone(),
-            capability_id: descriptor.id.clone(),
-            capability_version: descriptor.version,
-            canonical_input: input.clone(),
-            expected_revisions: Vec::new(),
-            result_code: None,
-            result_digest: None,
-        };
-        trace.append_intent(&entry).map_err(|error| {
-            known_error(
-                codes::CAPABILITY_UNAVAILABLE,
-                format!("the action could not be recorded before it ran: {error}"),
-                true,
-            )
-        })?;
-
+        let prepared = local_invoke::prepare(
+            &self.actions,
+            &*app,
+            call,
+            replaying,
+            &mut self.next_trace_sequence,
+            local_actor,
+        )?;
         // A rerun attributes what it produces to the operator the recorded
         // run named, so a replayed session carries the same authorship the
         // original did. Set here rather than earlier, and cleared immediately
@@ -205,47 +122,20 @@ impl ControlAccess {
         // stale author left behind would sign the *next* action's object with
         // the recorded run's operator — or, when that operator was the trader,
         // leave an agent's object carrying no author at all.
-        self.replayed_author = match &origin {
-            ActionOrigin::TraceReplay(recorded) => Some((**recorded).clone()),
-            ActionOrigin::Human | ActionOrigin::Remote(_) | ActionOrigin::LaunchHook(_) => None,
-        };
-        let outcome = (action.handler)(app, self, &actor, &input).and_then(|result| {
-            action
-                .output
-                .validate(&result)
-                .map(|()| result)
-                .map_err(|error| ControlError::invalid_request(error.to_string()))
-        });
+        self.replayed_author = prepared.replayed_author();
+        let outcome = (prepared.action.handler)(app, self, &prepared.actor, &prepared.input);
         self.replayed_author = None;
         // A setting an action changed is the asset's before the next read.
         app.tabs_mut().file_asset_bubbles();
-        entry.result_code = Some(match &outcome {
-            Ok(_) => quantick_control::id::ErrorCode::new("control.ok")
-                .expect("static result code is valid"),
-            Err(error) => error.code.clone(),
-        });
-        entry.result_digest = outcome.as_ref().ok().and_then(result_digest);
-        match trace.append_result(&entry) {
-            Err(error) => tracing::warn!(
+        let (outcome, recorded) =
+            local_invoke::finish(prepared, outcome, &mut self.trace_reinjection);
+        if let Err(error) = recorded {
+            tracing::warn!(
                 target: "quantick::control",
                 event_code = "CONTROL_TRACE_RESULT_FAILED",
                 error = %error,
                 "the control trace did not record an action's result"
-            ),
-            // Recorded: the walk of this recording learns the action now, so
-            // an in-session restart replays it like a fresh process would.
-            Ok(()) => {
-                // Whoever acted, the entry is on disk and belongs to this
-                // pass: an in-session restart must replay exactly what a
-                // fresh process would. Only the trace's own re-injection is
-                // excluded, and it never reaches here.
-                if let Some((session_path, _)) = &replaying
-                    && !origin.is_trace_replay()
-                    && let Some(state) = self.trace_reinjection.get_mut(session_path)
-                {
-                    state.record_this_pass(entry);
-                }
-            }
+            );
         }
         outcome
     }
@@ -385,17 +275,29 @@ impl ControlAccess {
             .identity
             .as_ref()
             .expect("local actions need the process identity");
-        let request_id = RequestId::new(format!("ui-{}", self.next_ui_request))
-            .expect("generated request ID is valid");
-        self.next_ui_request = self.next_ui_request.saturating_add(1);
-        ActorContext {
-            actor_kind,
-            principal_id: identity.ui_actor.principal_id.clone(),
-            client_name: UI_ACTOR_CLIENT_NAME.to_owned(),
-            connection_id: identity.ui_actor.connection_id.clone(),
-            request_id,
-            reason,
-            requested_at_unix_ms: metrics::wall_clock_ms(),
-        }
+        local_actor_of(identity, &mut self.next_ui_request, actor_kind, reason)
+    }
+}
+
+/// The window's own actor, minted from the process identity with the next
+/// UI request id; split from [`ControlAccess::local_actor`] so the action
+/// door can lend it while the registry and trace sequence stay borrowed.
+fn local_actor_of(
+    identity: &ProcessIdentity,
+    next_ui_request: &mut u64,
+    actor_kind: ActorKind,
+    reason: Option<String>,
+) -> ActorContext {
+    let request_id =
+        RequestId::new(format!("ui-{next_ui_request}")).expect("generated request ID is valid");
+    *next_ui_request = next_ui_request.saturating_add(1);
+    ActorContext {
+        actor_kind,
+        principal_id: identity.ui_actor.principal_id.clone(),
+        client_name: UI_ACTOR_CLIENT_NAME.to_owned(),
+        connection_id: identity.ui_actor.connection_id.clone(),
+        request_id,
+        reason,
+        requested_at_unix_ms: metrics::wall_clock_ms(),
     }
 }

@@ -3,7 +3,7 @@
 //! Read [`super`] first: it says why the rows are written, how they are
 //! joined, and what the drift guard does with them.
 
-use super::{ExclusionClass, Mapping, PENDING_SURFACE, Source, UiBehaviour};
+use super::{ExclusionClass, Mapping, Source, UiBehaviour};
 
 /// Every row this family owns.
 pub const ROWS: &[UiBehaviour] = &[
@@ -105,6 +105,6 @@ pub const ROWS: &[UiBehaviour] = &[
         title: "Open an indicator's settings",
         reach: "the legend row's gear, and the indicator picker",
         keys: &[(Source::ToolbarAction, "OpenIndicatorSettings")],
-        mapping: PENDING_SURFACE,
+        mapping: capability!("indicator.settings.open"),
     },
 ];

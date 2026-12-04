@@ -40,7 +40,6 @@ fn light_controls_use_resolved_ink_and_keep_explicit_accents() {
     let active = icon_paint(&palette, true, false, true, false, explicit);
     assert_eq!(active.glyph, explicit);
     assert_eq!(active.fill, Some(theme::active_tint(explicit)));
-    assert_eq!(palette.ink(quantick_engine::Side::Buy), palette.buy_ink());
     assert_eq!(palette.drawing_swatches()[0], palette.accent());
 }
 

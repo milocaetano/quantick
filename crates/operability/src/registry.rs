@@ -40,13 +40,6 @@ macro_rules! excluded {
     };
 }
 
-/// A window or panel that opens, with no capability that opens it.
-const PENDING_SURFACE: Mapping = Mapping::Excluded {
-    class: ExclusionClass::PendingCapability,
-    reason: "no capability opens or closes this surface; an operator can read what is on screen \
-             and not change it. Tracked in issue 401",
-};
-
 pub mod chart;
 pub mod control;
 pub mod drawings;

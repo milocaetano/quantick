@@ -115,6 +115,7 @@ capability that cannot change application state.
 | `indicator.picker.set` | 1 | `indicator` | no | `cockpit`, `cockpit.layout`, `observe.user_text` |
 | `indicator.script.attach` | 1 | `indicator` | no | `annotate`, `annotate.script` |
 | `indicator.script.detach` | 1 | `indicator` | no | `annotate`, `annotate.script` |
+| `indicator.settings.open` | 1 | `indicator` | no | `cockpit`, `cockpit.layout` |
 | `layers.visibility.set` | 1 | `layers` | no | `cockpit`, `cockpit.layout` |
 | `layout.flow.collapse` | 1 | `layout` | no | `cockpit`, `cockpit.layout` |
 | `layout.flow.collapse` | 2 | `layout` | no | `cockpit`, `cockpit.layout` |
