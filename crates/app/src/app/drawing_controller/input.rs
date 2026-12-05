@@ -181,9 +181,19 @@ fn nudge_selected(host: &mut DrawingAccess<'_>, bars: f32, px: f32) {
     host.drawings_mut().commit_gesture();
 }
 
-use crate::drawings;
-use quantick_drawings::{DrawingEffect, DrawingIntent};
-pub(crate) const DUPLICATE_OFFSET_BARS: f32 = 2.0;
+use quantick_drawings::DrawingIntent;
+use quantick_ui_model::drawing_chrome::execute::{self, DUPLICATE_OFFSET_BARS};
+impl DrawingEffects {
+    /// Stamp the executor's notices with `now`, keeping their order.
+    fn absorb(&mut self, outcome: execute::DrawingOutcome, now: Instant) {
+        for notice in outcome.notices {
+            self.push(notice.text, now, notice.undo);
+        }
+        self.arm = self.arm.or(outcome.arm);
+        self.own_magnet = outcome.own_magnet.or(self.own_magnet);
+        self.inspector_moved |= outcome.inspector_moved;
+    }
+}
 impl DrawingControllerAccess<'_> {
     pub(crate) fn request_delete_selected(
         &mut self,
@@ -191,26 +201,13 @@ impl DrawingControllerAccess<'_> {
         effects: &mut DrawingEffects,
         now: Instant,
     ) {
-        // The toast names what went (their name, else the tool's): an undo is
-        // useless to a trader who cannot tell what it would bring back.
-        for effect in host.update(DrawingIntent::DeleteSelected { force: false }) {
-            match effect {
-                DrawingEffect::Deleted { id, label } => {
-                    self.chrome.set_delete_confirm(false);
-                    // The instance dies with its drawing, not on a closed bar
-                    // a quiet tape may never bring.
-                    host.remove_strategy(id);
-                    effects.note_with_undo(format!("{label} deleted."), now);
-                }
-                DrawingEffect::ConfirmDelete => self.chrome.set_delete_confirm(true),
-                DrawingEffect::HistoryReplaced
-                | DrawingEffect::Placed { .. }
-                | DrawingEffect::NotPlaced { .. }
-                | DrawingEffect::Removed { .. }
-                | DrawingEffect::RemovalRefused { .. } => {}
-            }
-        }
+        effects.absorb(
+            execute::request_delete(&mut self.chrome.model_state, host),
+            now,
+        );
     }
+    /// The quick-range conversion runs first and the harness's text note
+    /// last: both need placement rules only the window holds.
     pub(crate) fn apply_drawing_chrome(
         &mut self,
         ask: crate::surfaces::drawing_chrome::DrawingChromeAsk,
@@ -218,220 +215,30 @@ impl DrawingControllerAccess<'_> {
         alerts: &mut dyn crate::audio::AlertSink,
         now: Instant,
     ) -> DrawingEffects {
-        let mut output = DrawingEffects::default();
-        let effects = &mut output;
+        let mut effects = DrawingEffects::default();
         let mut ask = ask;
-        self.apply_pending_placement(&mut ask, host, effects, now);
-        self.apply_selection_edit(&mut ask, host, effects, now);
-        self.apply_preferences_and_copy(&mut ask, host, effects, alerts, now);
-        self.apply_clear(&mut ask, host, effects, now);
-        self.apply_manager_rows(&mut ask, host, effects, now);
-        self.apply_editor_completion(&mut ask, host, effects);
-        output
-    }
-    fn apply_selection_edit(
-        &mut self,
-        ask: &mut crate::surfaces::drawing_chrome::DrawingChromeAsk,
-        host: &mut DrawingAccess<'_>,
-        effects: &mut DrawingEffects,
-        now: Instant,
-    ) {
-        if let Some(edited) = ask.edited.take() {
-            // Through the selection, never `items_mut`: that hatch is
-            // documented for derived-state refresh only, and a style or a
-            // note's words take part in payload equality — writing them through
-            // it would let an unrelated in-flight gesture swallow this edit.
-            let drawings = host.drawings_mut();
-            if let Some(index) = drawings.selected() {
-                if drawings.items()[index].magnet != edited.magnet {
-                    effects.own_magnet = Some((edited.id, edited.magnet));
-                }
-                drawings.replace_edited(index, *edited);
-            }
-        }
-        if let Some(edit) = ask.commit_edit_gesture.take() {
-            if let Some(after) = host.drawing_at(edit.tab, edit.side, edit.index) {
-                host.presets_of(edit.tab, edit.side)
-                    .on(&mut *self.presets)
-                    .remember_last_style(&edit.before, after);
-            }
-            host.record(edit.tab, edit.side, edit.index, edit.before);
-        }
-        for intent in ask.toggle_selected.intents() {
-            host.update(intent);
-        }
-        if ask.request_delete {
-            self.request_delete_selected(host, effects, now);
-        }
-        if ask.cancel_delete {
-            // After the request, never before: a frame carrying both must end
-            // with the prompt gone, and a delete on a locked object raises it.
-            self.chrome.set_delete_confirm(false);
-        }
-        if ask.force_delete {
-            for effect in host.update(DrawingIntent::DeleteSelected { force: true }) {
-                if let DrawingEffect::Deleted { id, .. } = effect {
-                    host.remove_strategy(id);
-                    effects.note_with_undo("Drawing deleted.", now);
-                }
-            }
-        }
-    }
-    fn apply_preferences_and_copy(
-        &mut self,
-        ask: &mut crate::surfaces::drawing_chrome::DrawingChromeAsk,
-        host: &mut DrawingAccess<'_>,
-        effects: &mut DrawingEffects,
-        alerts: &mut dyn crate::audio::AlertSink,
-        now: Instant,
-    ) {
-        if ask.duplicate {
-            self.duplicate_selected_drawing(host, effects, alerts);
-        }
-        let (tab, side) = host.target();
-        let pane = host.presets_of(tab, side);
-        if ask.draw_again.is_some()
-            && let Some(drawing) = host.drawings_mut().selected_mut()
-        {
-            pane.on(&mut *self.presets).prepare_repeat(drawing);
-        }
-        effects.arm = effects.arm.or(ask.draw_again);
-        if let Some(saved) = ask.saved_default {
-            // Nothing to undo: this changed a preference, not the chart.
-            effects.note(saved.message(), now);
-        }
-        for write in ask.presets.drain(..) {
-            write.apply_to(self.presets);
-        }
-        if ask.sweep_authored {
-            let removed = host.remove_authored();
-            if removed > 0 {
-                effects.note_with_undo(format!("{removed} object(s) placed for you removed."), now);
-            }
-        }
-    }
-    fn apply_clear(
-        &mut self,
-        ask: &mut crate::surfaces::drawing_chrome::DrawingChromeAsk,
-        host: &mut DrawingAccess<'_>,
-        effects: &mut DrawingEffects,
-        now: Instant,
-    ) {
-        if ask.delete_all {
-            let deleted = host.delete_all_drawings();
-            // Every armed instance just lost its drawing at once; sweep them
-            // now so no resting bot order outlives its badge.
-            if deleted > 0 {
-                // Logged, so a toast nobody remembers asking for has a time
-                // to line up against the rest of the session.
-                tracing::info!(target: "quantick::app", event_code = "DRAWINGS_DELETED_ALL", deleted, "all drawings deleted");
-                effects.note_with_undo("All drawings deleted.", now);
-            }
-        }
-    }
-    fn apply_manager_rows(
-        &mut self,
-        ask: &mut crate::surfaces::drawing_chrome::DrawingChromeAsk,
-        host: &mut DrawingAccess<'_>,
-        effects: &mut DrawingEffects,
-        now: Instant,
-    ) {
-        if let Some(index) = ask
-            .manager_select
-            .filter(|index| *index < host.drawings().items().len())
-        {
-            host.drawings_mut().select(Some(index));
-            host.center_on_drawing(index);
-        }
-        // Through `get`, never `[]`: the rows were snapshotted before any of
-        // the four pieces drew, and a destructive ask applied above — delete
-        // all, the assistant sweep, a confirmed delete — can have shortened
-        // the list under an index that was valid when the row was clicked. The
-        // store's own setters are already bounds-safe; these two reads were
-        // the only raw ones left.
-        if let Some(hidden) = ask
-            .manager_toggle_hidden
-            .and_then(|index| Some((index, host.drawings().items().get(index)?.hidden)))
-        {
-            host.drawings_mut().set_hidden_at(hidden.0, !hidden.1);
-        }
-        if let Some(locked) = ask
-            .manager_toggle_locked
-            .and_then(|index| Some((index, host.drawings().items().get(index)?.locked)))
-        {
-            host.drawings_mut().set_locked_at(locked.0, !locked.1);
-        }
-        if let Some(index) = ask.manager_bring_to_front {
-            host.drawings_mut().bring_to_front(index);
-        }
-        if let Some(index) = ask.manager_delete {
-            // The exact same command path as the inspector button and the
-            // keyboard: select, then request. Locked rows raise the same
-            // confirmation in the inspector.
-            host.drawings_mut().select(Some(index));
-            self.request_delete_selected(host, effects, now);
-        }
-    }
-    fn apply_editor_completion(
-        &mut self,
-        ask: &mut crate::surfaces::drawing_chrome::DrawingChromeAsk,
-        host: &mut DrawingAccess<'_>,
-        effects: &mut DrawingEffects,
-    ) {
-        if ask.show_all {
-            host.drawings_mut().set_all_hidden(false);
-        }
-        if ask.unlock_all {
-            host.drawings_mut().set_all_locked(false);
-        }
+        self.apply_pending_placement(&mut ask, host, &mut effects, now);
         #[cfg(any(feature = "drawing-harness", test))]
-        if ask.place_text_note && self.place_text_note(host) {
-            self.chrome.note_text_note_placed();
-        }
-        if let Some(edit) = ask.record_inline_edit.take() {
-            host.record(edit.tab, edit.side, edit.index, edit.before);
-        }
-        if ask.content_editing_changed {
+        let place_text_note = ask.place_text_note;
+        let state = &mut self.chrome.model_state;
+        let outcome = execute::execute(ask, state, self.presets, host, alerts);
+        if outcome.sync_inline {
             host.sync_inline(self.chrome);
         }
-        if self.chrome.take_inspector_position_dirty() {
-            effects.inspector_moved = true;
+        #[cfg(any(feature = "drawing-harness", test))]
+        if place_text_note && self.place_text_note(host) {
+            self.chrome.note_text_note_placed();
         }
+        effects.absorb(outcome, now);
+        effects
     }
-
     pub(crate) fn duplicate_selected_drawing(
         &mut self,
         host: &mut DrawingAccess<'_>,
         effects: &mut DrawingEffects,
         alerts: &mut dyn crate::audio::AlertSink,
     ) {
-        let side = host.target().1;
-        let Some(duplicated) = host
-            .drawings_mut()
-            .duplicate_selected(DUPLICATE_OFFSET_BARS)
-        else {
-            return;
-        };
-        self.carry_strategy_to_duplicate(host, effects, alerts, side, duplicated);
-    }
-    fn carry_strategy_to_duplicate(
-        &mut self,
-        host: &mut DrawingAccess<'_>,
-        effects: &mut DrawingEffects,
-        alerts: &mut dyn crate::audio::AlertSink,
-        side: crate::pane::PaneSide,
-        duplicated: drawings::Duplicated,
-    ) {
-        for (spec, label) in host.watching_strategies(duplicated.source) {
-            if let Err(reason) = host.arm_copy(side, duplicated.copy, &spec, label, alerts) {
-                effects.note(
-                    format!("the copy carries no strategy: {reason}"),
-                    Instant::now(),
-                );
-                // The refusal is the copy's, not one bot's: say it once.
-                break;
-            }
-        }
+        effects.absorb(execute::duplicate(host, alerts), Instant::now());
     }
 }
 

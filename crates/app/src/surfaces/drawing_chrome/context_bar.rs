@@ -14,7 +14,8 @@ use quantick_drawings::bar_placement as placement;
 use quantick_drawings::context_bar::{BarFacts, BarPress, capabilities};
 use quantick_drawings::position_edit::PositionAsk;
 use quantick_ui_model::drawing_chrome::ask_position_default;
-use quantick_ui_model::drawing_chrome::bar_dismissal::{BarTarget, Press, PressOn};
+use quantick_ui_model::drawing_chrome::bar_dismissal::BarTarget;
+use quantick_ui_model::drawing_chrome::bar_frame::{BarFrame, BarScene, BarSelection, PressLayer};
 
 /// The bar's own state: the widget's, plus the rectangle a test reads back.
 #[derive(Default)]
@@ -59,17 +60,12 @@ pub(crate) fn draw(
     env: &DrawingEnv<'_>,
 ) -> DrawingChromeAsk {
     let mut ask = DrawingChromeAsk::default();
-    let selection = env.selected_index();
-    let changed = chrome.view.bar.bar.note_selection(selection);
-    chrome.emit(super::Intent::SelectionChanged { changed });
-    let input = GestureInput::read(ctx);
-    // Decided once per press, before the dismissal drops the rect it reads.
-    let bar = &mut chrome.view.bar.bar;
-    let on_bar = bar.owns_press(input.origin, input.layer)
-        || (input.layer).is_some_and(|layer| layer.id == alert_area(env.facts.pane_id));
-    // Dismissed by a press elsewhere or a lost focus, until the object is
-    // pressed again or another is selected.
-    let dismissed = input.dismisses(&mut chrome.view.bar.bar, env, on_bar);
+    let frame = read_frame(ctx, &chrome.view.bar.bar, env.facts.pane_id);
+    let scene = scene(env, chrome.manager_open() || chrome.surface_over);
+    let show = chrome.view.bar.bar.state.step_frame(&frame, &scene);
+    chrome.emit(super::Intent::SelectionChanged {
+        changed: show.selection_changed,
+    });
     let Some(selected) = env.selected.as_ref() else {
         return ask;
     };
@@ -89,24 +85,7 @@ pub(crate) fn draw(
             ctx.style().visuals.selection.stroke.color,
         );
     }
-    // Stepped even while dismissed, so a reopened bar sees settled state.
-    let suppressed = input.suppresses(&mut chrome.view.bar.bar, on_bar);
-    if dismissed {
-        return ask;
-    }
-    // An armed tool means the trader is drawing, not editing: the opaque bar
-    // would eat the click that places the next object. A stroke's bar under
-    // the pencil stays, clear of the stroke ([`Tool::clears_context_bar`]).
-    // The manager (or an open Alerts surface) owns the pointer until it closes;
-    // the bar keeps its parked position.
-    let clears = env.armed_tool.clears_context_bar(selected.drawing.tool);
-    if clears || chrome.manager_open() || chrome.surface_over {
-        return ask;
-    }
-    // Suppressed means suppressed: nothing below this line runs, so the bar
-    // cannot measure a world the gesture that suppressed it is still moving.
-    // That is the rule the drag gestures already learned.
-    if suppressed {
+    if show.hidden.is_some() {
         return ask;
     }
     let chart_area = if chrome.view.bar.bar.state.manual().is_none() {
@@ -274,114 +253,67 @@ fn alert_area(pane_id: u64) -> egui::Id {
     egui::Id::new(("drawing_alert", pane_id))
 }
 
-/// The raw input that decides whether the bar stands down this frame.
-///
-/// Which gestures hide the bar is decided here, once, from the raw input —
-/// not at each of the six call sites that could move the world. A *click*
-/// never suppresses: it is how the trader reaches the bar. Only a decided
-/// drag does, and only when it began outside the bar, so dragging the grip
-/// does not hide what is being dragged.
-///
-/// Note what is deliberately absent: the market moving. A drawing carried
-/// along by the auto-scroll carries the bar with it, smoothly — suppressing
-/// that would blink the bar all session on a live tape.
-struct GestureInput {
-    now_ms: u64,
-    dragging: bool,
-    /// Where and when the current press began — or a press released in the
-    /// same frame, which leaves egui's press origin empty.
-    origin: Option<(egui::Pos2, f64)>,
-    /// The layer the press landed on — the chart's own notion of chrome.
-    layer: Option<egui::LayerId>,
-    zoomed: bool,
-    screen: egui::Rect,
-    focused: bool,
+/// This frame's raw input, read from egui for [`BarFrame`].
+fn read_frame(
+    ctx: &egui::Context,
+    bar: &drawings::context_bar::ContextBar,
+    pane_id: u64,
+) -> BarFrame {
+    let now_ms = (ctx.input(|input| input.time) * 1000.0) as u64;
+    let (dragging, origin, zoomed, screen, focused) = ctx.input(|input| {
+        (
+            input.pointer.is_decidedly_dragging(),
+            (input.pointer.press_origin())
+                .zip(input.pointer.press_start_time())
+                .or_else(|| {
+                    input.events.iter().find_map(|event| match event {
+                        egui::Event::PointerButton {
+                            pos, pressed: true, ..
+                        } => Some((*pos, input.time)),
+                        _ => None,
+                    })
+                }),
+            input.raw_scroll_delta.y.abs() > f32::EPSILON
+                || (input.zoom_delta() - 1.0).abs() > f32::EPSILON,
+            input.screen_rect,
+            input.focused,
+        )
+    });
+    let layer = origin.and_then(|(origin, _)| ctx.layer_id_at(origin));
+    let press_layer = match layer {
+        Some(layer) if Some(layer.id) == bar.popover_layer() => PressLayer::Popover,
+        Some(layer) if layer.id == alert_area(pane_id) => PressLayer::AlertAction,
+        Some(layer) if layer.order == egui::Order::Background => PressLayer::Background,
+        _ => PressLayer::Other,
+    };
+    BarFrame {
+        now_ms,
+        dragging,
+        press: origin.map(|(origin, started)| (px(origin), started)),
+        press_layer,
+        zoomed,
+        screen: px_rect(screen),
+        focused,
+    }
 }
 
-impl GestureInput {
-    fn read(ctx: &egui::Context) -> Self {
-        let now_ms = (ctx.input(|input| input.time) * 1000.0) as u64;
-        let (dragging, origin, zoomed, screen, focused) = ctx.input(|input| {
-            (
-                input.pointer.is_decidedly_dragging(),
-                (input.pointer.press_origin())
-                    .zip(input.pointer.press_start_time())
-                    .or_else(|| {
-                        input.events.iter().find_map(|event| match event {
-                            egui::Event::PointerButton {
-                                pos, pressed: true, ..
-                            } => Some((*pos, input.time)),
-                            _ => None,
-                        })
-                    }),
-                input.raw_scroll_delta.y.abs() > f32::EPSILON
-                    || (input.zoom_delta() - 1.0).abs() > f32::EPSILON,
-                input.screen_rect,
-                input.focused,
-            )
-        });
-        Self {
-            now_ms,
-            dragging,
-            origin,
-            layer: origin.and_then(|(origin, _)| ctx.layer_id_at(origin)),
-            zoomed,
-            screen,
-            focused,
-        }
-    }
-
-    /// Step the bar's dismissal with this frame's press and focus, answering
-    /// whether it stands dismissed.
-    fn dismisses(
-        &self,
-        bar: &mut drawings::context_bar::ContextBar,
-        env: &DrawingEnv<'_>,
-        on_bar: bool,
-    ) -> bool {
-        let target = (env.selected.as_ref()).map(|selected| BarTarget {
-            tab_id: env.facts.tab,
-            pane_id: env.facts.pane_id,
-            drawing_id: selected.drawing.id.0,
-        });
-        let press = self
-            .origin
-            .zip(env.selected_index())
-            .map(|((origin, started), selected)| {
-                let in_bounds = self
-                    .layer
-                    .is_some_and(|layer| layer.order == egui::Order::Background)
-                    && env
-                        .facts
-                        .chart_area
-                        .is_some_and(|chart| chart.contains(origin))
-                    && env.selected_bbox.is_some_and(|bbox| bbox.contains(origin));
-                Press {
-                    started,
-                    on: PressOn::classify(on_bar, env.facts.press_pick, selected, in_bounds),
-                }
-            });
-        bar.step_dismissal(target, self.focused, press)
-    }
-
-    /// Step the bar's suppression state with this frame's input, and answer
-    /// whether the bar is suppressed now.
-    ///
-    /// `on_bar` is [`drawings::context_bar::ContextBar::owns_press`], decided
-    /// once per press, not against this frame's rect — a grip drag moves the
-    /// bar, and the moved rect would leave the origin behind and suppress the
-    /// very gesture moving it.
-    fn suppresses(&self, bar: &mut drawings::context_bar::ContextBar, on_bar: bool) -> bool {
-        if self.dragging && !on_bar {
-            bar.suppress_gesture();
-        } else if !self.dragging {
-            bar.state.release_gesture();
-        }
-        if self.zoomed {
-            bar.suppress_transient(self.now_ms);
-        }
-        bar.note_screen(self.screen, self.now_ms);
-        bar.state.suppressed(self.now_ms)
+/// What the chart says about the selection, for [`BarFrame`]'s step.
+fn scene(env: &DrawingEnv<'_>, covered: bool) -> BarScene {
+    BarScene {
+        selection: (env.selected.as_ref()).map(|selected| BarSelection {
+            index: selected.index,
+            tool: selected.drawing.tool,
+            target: BarTarget {
+                tab_id: env.facts.tab,
+                pane_id: env.facts.pane_id,
+                drawing_id: selected.drawing.id.0,
+            },
+        }),
+        press_pick: env.facts.press_pick,
+        chart_area: env.facts.chart_area.map(px_rect),
+        selected_bounds: env.selected_bbox.map(px_rect),
+        armed: env.armed_tool,
+        covered,
     }
 }
 

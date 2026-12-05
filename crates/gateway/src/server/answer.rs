@@ -13,16 +13,16 @@ use quantick_control::wire::{ResponseEnvelope, ResponseOutcome};
 
 use super::ConnectionSlots;
 
-/// Test build only: called on the answering thread once an answer that
+/// Test support only: called on the answering thread once an answer that
 /// released a request ID is written, with that ID and whether it was still
 /// in flight just before the frame was written (it never should be). A test
 /// holds the thread here, which is where a preempted thread used to sit with
 /// the ID still in flight after its client had read the answer (#425).
-#[cfg(test)]
-pub(crate) type AnswerWritten = Arc<dyn Fn(&RequestId, bool) + Send + Sync>;
+#[cfg(feature = "test-support")]
+pub type AnswerWritten = Arc<dyn Fn(&RequestId, bool) + Send + Sync>;
 
-#[cfg(test)]
-pub(crate) use test_gate::AnswerBeforeWrite;
+#[cfg(feature = "test-support")]
+pub use test_gate::AnswerBeforeWrite;
 
 /// A request ID this connection holds in flight (contract §5.2): a duplicate
 /// is refused for as long as this lives. The one way to release it with an
@@ -71,13 +71,13 @@ pub(super) fn answer_and_release(
     response: ResponseEnvelope,
     in_flight: Option<InFlightId>,
 ) {
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     let observed = in_flight
         .as_ref()
         .map(|held| (Arc::clone(&held.slots), held.request_id.clone()));
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     let mut in_flight_when_written = false;
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     test_gate::before_write(in_flight.as_ref());
     write_answer(
         writer,
@@ -85,13 +85,13 @@ pub(super) fn answer_and_release(
         response,
         move || drop(in_flight),
         || {
-            #[cfg(test)]
+            #[cfg(feature = "test-support")]
             if let Some((slots, request_id)) = &observed {
                 in_flight_when_written = slots.is_in_flight(request_id);
             }
         },
     );
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     if let Some((slots, request_id)) = &observed
         && let Some(written) = &slots.answer_written
     {
@@ -114,7 +114,7 @@ fn write_answer(
             response.capture_revision = None;
             response.module_revisions.clear();
             response.outcome = ResponseOutcome::Failure {
-                error: super::super::encode_refusal::unencodable(&error),
+                error: quantick_control_host::refusal::unencodable(&error),
             };
             codec.encode(FrameRole::Response, &response).ok()
         }
@@ -137,12 +137,12 @@ fn write_answer(
     }
 }
 
-#[cfg(test)]
+#[cfg(feature = "test-support")]
 mod test_gate {
     use super::{Arc, InFlightId, RequestId};
 
     /// A bounded per-instance gate before the writer lock or response bytes.
-    pub(crate) type AnswerBeforeWrite = Arc<dyn Fn(&RequestId) + Send + Sync>;
+    pub type AnswerBeforeWrite = Arc<dyn Fn(&RequestId) + Send + Sync>;
 
     pub(super) fn before_write(in_flight: Option<&InFlightId>) {
         if let Some(held) = in_flight

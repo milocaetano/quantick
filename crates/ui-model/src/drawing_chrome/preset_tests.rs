@@ -165,3 +165,130 @@ fn the_fold_keeps_flags_and_the_first_value() {
         "preset writes are a sequence, not an answer to one question: both land, in order"
     );
 }
+
+/// A placed Fib retracement, opened as a fresh pane would open one.
+fn fib() -> Drawing {
+    use quantick_drawings::{ChartPoint, DrawingBand, DrawingIntent, Drawings, Placement};
+    let tool = quantick_drawings::DrawingTool::by_id("fib-retracement").unwrap();
+    let bank = quantick_drawings::NullPresetHost;
+    let opening =
+        quantick_drawings::PresetContext::new(&bank, Default::default()).new_drawing(tool);
+    let mut drawings = Drawings::default();
+    quantick_drawings::update(
+        &mut drawings,
+        DrawingIntent::Place(Placement {
+            tool,
+            points: vec![
+                ChartPoint::at_time(1.0, 100.0, None),
+                ChartPoint::at_time(9.0, 95.0, None),
+            ],
+            band: DrawingBand::Price,
+            opening,
+            author: None,
+            name: None,
+            text: None,
+        }),
+    );
+    drawings.items()[0].clone()
+}
+
+/// Each tab's row exactly as it painted before the row moved here: caption,
+/// layout, button size, labels, hints and the ground every press speaks for.
+#[test]
+fn each_tab_keeps_its_own_defaults_row() {
+    const FIB_SAVE: &str = "New objects of this tool open with these levels, colours and labels";
+    const FIB_RESET: &str = "New objects on charts of this ground go back to the built-in \
+                             levels and colours; saved presets and the default preset are kept";
+    let tool = fib().tool;
+    for ground in [Ground::Light, Ground::Dark] {
+        for has_saved in [false, true] {
+            let style = defaults_row(tool, ground, has_saved, RowKind::Style);
+            let fib = defaults_row(tool, ground, has_saved, RowKind::FibLevels);
+            let row = format!("{ground:?} has_saved={has_saved}");
+            assert_eq!(
+                (style.caption, style.inline_caption),
+                ("Default for new drawings", false),
+                "{row}"
+            );
+            assert_eq!(
+                (fib.caption, fib.inline_caption),
+                ("New objects", true),
+                "{row}"
+            );
+            let mut want_style = vec![
+                ("Save as default", SavedDefault::OneTool(ground)),
+                ("Colour on all tools", SavedDefault::EveryTool(ground)),
+            ];
+            let mut want_fib = vec![("Save as default", FIB_SAVE, SavedDefault::OneTool(ground))];
+            if has_saved {
+                want_style.push(("Reset to factory", SavedDefault::Forgotten(ground)));
+                want_fib.push((
+                    "Reset to factory",
+                    FIB_RESET,
+                    SavedDefault::Forgotten(ground),
+                ));
+            }
+            let got: Vec<_> = style.buttons.iter().map(|b| (b.label, b.saved)).collect();
+            assert_eq!(got, want_style, "{row}: Style labels");
+            for button in &style.buttons {
+                assert!(!button.small, "{row}: Style paints full-size buttons");
+                assert_eq!(button.hint, button.saved.hint("fib retracement"), "{row}");
+            }
+            let got: Vec<_> = fib
+                .buttons
+                .iter()
+                .map(|b| (b.label, b.hint.as_str(), b.saved))
+                .collect();
+            assert_eq!(got, want_fib, "{row}: Fib labels and hints");
+            assert!(
+                fib.buttons.iter().all(|b| b.small),
+                "{row}: Fib paints small buttons"
+            );
+        }
+    }
+}
+
+/// A press writes its preset through the pane's context; only the Style row
+/// answers a notice, so the Fib tab still shows none.
+#[test]
+fn a_press_writes_its_preset_and_only_the_style_row_raises_a_notice() {
+    let drawing = fib();
+    let tool_id = drawing.tool.id();
+    for kind in [RowKind::Style, RowKind::FibLevels] {
+        for button in defaults_row(drawing.tool, Ground::Light, true, kind).buttons {
+            let bank = quantick_drawings::NullPresetHost;
+            let mut recorder = RecordingPresetHost::new(&bank);
+            let mut presets =
+                quantick_drawings::PresetContext::new(&mut recorder, Default::default());
+            let ground = presets.ground();
+            let notice = button.apply(&drawing, &mut presets);
+            let row = format!("{kind:?} {}", button.label);
+            let want_notice = (kind == RowKind::Style).then_some(button.saved);
+            assert_eq!(notice, want_notice, "{row}: notice");
+            let style_write = |tool_id: &str, style| PresetWrite::SetDefaultStyle {
+                tool_id: tool_id.into(),
+                ground,
+                style,
+            };
+            let config_write = |value| PresetWrite::SetDefaultConfig {
+                tool_id: tool_id.into(),
+                ground,
+                value,
+            };
+            let want = match button.saved {
+                SavedDefault::OneTool(_) => vec![
+                    style_write(tool_id, Some(drawing.style)),
+                    config_write(drawing.payload.export_preset()),
+                ],
+                SavedDefault::EveryTool(_) => quantick_drawings::DRAWING_TOOLS
+                    .iter()
+                    .map(|tool| style_write(tool.id(), Some(drawing.style)))
+                    .collect(),
+                SavedDefault::Forgotten(_) => {
+                    vec![style_write(tool_id, None), config_write(None)]
+                }
+            };
+            assert_eq!(recorder.into_writes(), want, "{row}: writes");
+        }
+    }
+}
