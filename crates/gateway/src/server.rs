@@ -449,9 +449,6 @@ fn accept_loop(
     let rejecting = Arc::new(AtomicUsize::new(0));
     while !shutdown && !authority.cancellation.load(Ordering::Acquire) {
         loop {
-            // Socket events first, before each command: a connection is
-            // identified before its `Connected` status is sent, so a revoke
-            // for it always finds its socket tracked.
             track_sockets(&socket_events, &mut sockets);
             match commands.try_recv() {
                 Ok(GatewayCommand::Shutdown) => {
@@ -459,6 +456,11 @@ fn accept_loop(
                     break;
                 }
                 Ok(GatewayCommand::Revoke(connection_id)) => {
+                    // Drained after the revoke arrived: a connection is
+                    // identified before its `Connected` status is sent, and
+                    // the application revokes only what it saw connect, so
+                    // this drain always finds the revoked socket tracked.
+                    track_sockets(&socket_events, &mut sockets);
                     for socket in sockets.values() {
                         if socket.connection_id.as_ref() == Some(&connection_id) {
                             let _ = socket.stream.shutdown(Shutdown::Both);
