@@ -183,6 +183,14 @@ fn mt5_gap_reports_its_missing_ticks_and_only_ordered_bounds() {
             to_ms: 100
         })
     );
+    assert_eq!(
+        from_mt5(SeqAnomaly::NotMonotonic { last: 6, got: 3 }, 100, 120),
+        FeedContinuity {
+            gap: None,
+            missing_messages: Some(0),
+            non_monotonic: true,
+        }
+    );
 }
 
 #[test]
