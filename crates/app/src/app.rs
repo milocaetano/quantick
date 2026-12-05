@@ -531,7 +531,9 @@ impl eframe::App for QuantickApp {
         };
         // The divider is published by the draw, so the first frame has none:
         // wait for it rather than guess where the tape is.
-        let Some(position) = pane.scripted_position(&self.active_tab().flow_pane) else {
+        let Some(position) =
+            replay_and_history::scripted_context_menu_position(pane, &self.active_tab().flow_pane)
+        else {
             return;
         };
         self.chrome.harness.context_menu_pressed(position);

@@ -77,3 +77,40 @@ fn catalog_and_names_join_every_owner() {
         ["QUANTICK_A", "QUANTICK_B", "QUANTICK_C"]
     );
 }
+
+/// A budget of two frames waits twice and gives up on the third spend, once;
+/// spending an unarmed hook reports nothing.
+#[test]
+fn a_budgeted_hook_gives_up_on_the_frame_after_its_last() {
+    let mut hook = Some(Budgeted { owed: 2, frames: 2 });
+    assert!(!spend(&mut hook).gave_up, "one frame left");
+    assert_eq!(hook, Some(Budgeted { owed: 2, frames: 1 }));
+    assert!(!spend(&mut hook).gave_up, "the last frame");
+    assert_eq!(hook, Some(Budgeted { owed: 2, frames: 0 }));
+    assert!(spend(&mut hook).gave_up, "the budget is finite");
+    assert_eq!(hook, None, "and it disarmed");
+    assert_eq!(
+        spend(&mut hook),
+        HookFrame::default(),
+        "an unarmed hook never gave up, because it never waited"
+    );
+}
+
+/// A switch hook is on for exactly `1`, untrimmed.
+#[test]
+fn a_flag_is_on_for_exactly_one() {
+    for (value, on) in [
+        ("1", true),
+        ("0", false),
+        (" 1", false),
+        ("true", false),
+        ("", false),
+    ] {
+        let inputs = CapturedInputs::from_pairs(OWNERS, &[("QUANTICK_C", value)]);
+        assert_eq!(flag(&inputs, "QUANTICK_C"), on, "{value:?}");
+    }
+    assert!(
+        !flag(&CapturedInputs::from_pairs(OWNERS, &[]), "QUANTICK_C"),
+        "unset"
+    );
+}

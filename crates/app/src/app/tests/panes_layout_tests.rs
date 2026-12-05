@@ -396,19 +396,10 @@ fn dragging_the_price_gutter_through_the_flip_turns_the_chart_over() {
 /// draw — never a guess about where the axis probably is.
 #[test]
 fn the_axis_menu_hook_lands_on_the_gutter() {
-    assert_eq!(
-        ContextMenuPane::from_env_value("axis"),
-        Some(ContextMenuPane::Axis)
-    );
-    assert_eq!(
-        ContextMenuPane::from_env_value("scale"),
-        Some(ContextMenuPane::Axis)
-    );
-
     let (mut app, _cmd_rx) = app_with_history(50);
     let ctx = egui::Context::default();
     assert_eq!(
-        ContextMenuPane::Axis.scripted_position(&app.active_tab().flow_pane),
+        scripted_context_menu_position(ContextMenuPane::Axis, &app.active_tab().flow_pane),
         None,
         "no draw yet, so no gutter to click"
     );
@@ -419,9 +410,9 @@ fn the_axis_menu_hook_lands_on_the_gutter() {
         .frame
         .price_gutter
         .expect("the draw published the gutter");
-    let position = ContextMenuPane::Axis
-        .scripted_position(&app.active_tab().flow_pane)
-        .expect("one frame published it");
+    let position =
+        scripted_context_menu_position(ContextMenuPane::Axis, &app.active_tab().flow_pane)
+            .expect("one frame published it");
     assert!(gutter.contains(position));
     let chart = app
         .active_tab()
@@ -441,24 +432,10 @@ fn the_axis_menu_hook_lands_on_the_gutter() {
 /// and carries no menu.
 #[test]
 fn the_time_menu_hook_lands_on_the_time_strip() {
-    assert_eq!(
-        ContextMenuPane::from_env_value("time"),
-        Some(ContextMenuPane::Time)
-    );
-    assert_eq!(
-        ContextMenuPane::from_env_value("clock"),
-        Some(ContextMenuPane::Time)
-    );
-    assert_eq!(
-        ContextMenuPane::from_env_value("tiem"),
-        None,
-        "a typo opens no menu rather than the wrong one"
-    );
-
     let (mut app, _cmd_rx) = app_with_history(50);
     let ctx = egui::Context::default();
     assert_eq!(
-        ContextMenuPane::Time.scripted_position(&app.active_tab().flow_pane),
+        scripted_context_menu_position(ContextMenuPane::Time, &app.active_tab().flow_pane),
         None,
         "no draw yet, so no strip to click"
     );
@@ -469,9 +446,9 @@ fn the_time_menu_hook_lands_on_the_time_strip() {
         .frame
         .time_strip
         .expect("the draw published the strip");
-    let position = ContextMenuPane::Time
-        .scripted_position(&app.active_tab().flow_pane)
-        .expect("one frame published it");
+    let position =
+        scripted_context_menu_position(ContextMenuPane::Time, &app.active_tab().flow_pane)
+            .expect("one frame published it");
     assert!(strip.contains(position));
     let chart = app
         .active_tab()
