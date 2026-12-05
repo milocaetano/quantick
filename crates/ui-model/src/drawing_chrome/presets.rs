@@ -1,5 +1,9 @@
+use std::ops::DerefMut;
+
 use quantick_appearance::Ground;
-use quantick_drawings::{DrawingStyle, PresetHost};
+use quantick_drawings::{DrawingStyle, DrawingTool, PresetContext, PresetHost};
+
+use super::{Drawing, SavedDefault};
 
 /// One write to the preset bank, recorded rather than performed.
 ///
@@ -244,5 +248,127 @@ impl PresetHost for RecordingPresetHost<'_> {
 
     fn has_default_config(&self, tool_id: &str, ground: Ground) -> bool {
         self.bank.has_default_config(tool_id, ground)
+    }
+}
+
+/// Which tab paints the "defaults for new drawings" row. Both tabs offer the
+/// same writes; each keeps the look and words it has always had.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowKind {
+    /// The inspector's Style tab: a caption above full-size buttons, the
+    /// colour-on-every-tool button, and a notice for every press.
+    Style,
+    /// The Fib Levels tab: small buttons behind an inline caption, no
+    /// every-tool button and no notice.
+    FibLevels,
+}
+
+/// The defaults row for new drawings, decided once for both tabs.
+///
+/// New objects only: a default that repainted the marks already on the chart
+/// would be a bulk edit nobody asked for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DefaultsRow {
+    /// The small caption naming the row.
+    pub caption: &'static str,
+    /// The caption sits in front of the buttons on one unwrapped line (Fib
+    /// Levels) rather than above a wrapping row (Style).
+    pub inline_caption: bool,
+    pub buttons: Vec<DefaultButton>,
+}
+
+/// One button of a [`DefaultsRow`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct DefaultButton {
+    pub label: &'static str,
+    pub hint: String,
+    /// Painted as a small button.
+    pub small: bool,
+    /// The write a press makes; also the notice it raises when the row has one.
+    pub saved: SavedDefault,
+    notice: bool,
+}
+
+impl DefaultButton {
+    /// Perform the press on `presets`' ground. Answers the notice to show, if
+    /// this row raises one.
+    pub fn apply<H>(
+        &self,
+        drawing: &Drawing,
+        presets: &mut PresetContext<H>,
+    ) -> Option<SavedDefault>
+    where
+        H: DerefMut,
+        H::Target: PresetHost,
+    {
+        match self.saved {
+            SavedDefault::OneTool(_) => presets.save_tool_default(drawing),
+            SavedDefault::EveryTool(_) => presets.save_style_on_every_tool(drawing.style),
+            SavedDefault::Forgotten(_) => presets.reset_tool_default(drawing.tool),
+        }
+        self.notice.then_some(self.saved)
+    }
+}
+
+/// The defaults row `kind` shows for `tool` on a pane of `ground`;
+/// `has_saved` offers "Reset to factory", which otherwise has nothing to
+/// forget.
+pub fn defaults_row(
+    tool: DrawingTool,
+    ground: Ground,
+    has_saved: bool,
+    kind: RowKind,
+) -> DefaultsRow {
+    let name = tool.name().to_lowercase();
+    let style = kind == RowKind::Style;
+    let button = |label, saved: SavedDefault, fib_hint: &str| DefaultButton {
+        label,
+        hint: if style {
+            saved.hint(&name)
+        } else {
+            fib_hint.to_owned()
+        },
+        small: !style,
+        saved,
+        notice: style,
+    };
+    let mut buttons = vec![button(
+        "Save as default",
+        SavedDefault::OneTool(ground),
+        "New objects of this tool open with these levels, colours and labels",
+    )];
+    // Style only, and that is not a shortcut: a Fib's level list means
+    // nothing to a rectangle, so the one property every tool shares is the
+    // only one this can carry.
+    if style {
+        buttons.push(button(
+            "Colour on all tools",
+            SavedDefault::EveryTool(ground),
+            "",
+        ));
+    }
+    if has_saved {
+        buttons.push(button(
+            "Reset to factory",
+            SavedDefault::Forgotten(ground),
+            concat!(
+                "New objects on charts of this ground go back to the built-in ",
+                "levels and colours; saved presets and the default preset are kept"
+            ),
+        ));
+    }
+    DefaultsRow {
+        // The Fib caption is named because "Set as default" sits four rows up
+        // and means the neighbouring thing: that one promotes a preset the
+        // trader *named*, this one takes the setup in front of them as it
+        // stands. Without the words in front, two buttons a thumb apart read
+        // as the same button.
+        caption: if style {
+            "Default for new drawings"
+        } else {
+            "New objects"
+        },
+        inline_caption: !style,
+        buttons,
     }
 }

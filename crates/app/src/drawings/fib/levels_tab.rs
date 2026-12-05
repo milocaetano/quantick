@@ -13,6 +13,8 @@ use quantick_drawings::{
     MAX_LEVEL_LABEL_LEN, RATIO_DUPLICATE_TOLERANCE, builtin_presets, parse_ratio,
 };
 
+use quantick_ui_model::drawing_chrome::{RowKind, SavedDefault, defaults_row};
+
 use super::super::tool_tabs::preset_picker;
 use super::super::{Drawing, PresetHost};
 use crate::drawings::DrawingPayload;
@@ -68,8 +70,9 @@ pub(in crate::drawings) fn draw_levels_tab(
     // levels and colours is standing exactly where "and from now on" is worth
     // asking; sending them to another tab for it is how this ended up being
     // redone every single session.
+    // This row raises no notice, as before.
     ui.separator();
-    NewObjectDefaults { drawing, presets }.show(ui);
+    paint_defaults_row(ui, RowKind::FibLevels, drawing, presets);
 
     edited
 }
@@ -468,44 +471,41 @@ impl DisplayOptions<'_> {
     }
 }
 
-/// "Save as default" / "Reset to factory" for the tool's new objects.
-struct NewObjectDefaults<'a, 'p> {
-    drawing: &'a Drawing,
-    presets: &'a mut crate::drawings::PresetContext<&'p mut dyn PresetHost>,
-}
-
-impl NewObjectDefaults<'_, '_> {
-    fn show(self, ui: &mut egui::Ui) {
-        let Self { drawing, presets } = self;
+/// Paint `kind`'s defaults row for new objects of `drawing`'s tool and
+/// perform a press; answers the notice the press raises, if any. Shared by
+/// this tab and the inspector's Style tab.
+pub(crate) fn paint_defaults_row(
+    ui: &mut egui::Ui,
+    kind: RowKind,
+    drawing: &Drawing,
+    presets: &mut crate::drawings::PresetContext<&mut dyn PresetHost>,
+) -> Option<SavedDefault> {
+    let has_saved = presets.has_saved_default(drawing.tool);
+    let row = defaults_row(drawing.tool, presets.ground(), has_saved, kind);
+    let caption = egui::RichText::new(row.caption).small();
+    let mut notice = None;
+    let mut buttons = |ui: &mut egui::Ui| {
+        for button in &row.buttons {
+            let response = if button.small {
+                ui.small_button(button.label)
+            } else {
+                ui.button(button.label)
+            };
+            if response.on_hover_text(button.hint.as_str()).clicked() {
+                notice = button.apply(drawing, presets).or(notice);
+            }
+        }
+    };
+    if row.inline_caption {
         ui.horizontal(|ui| {
-            // Named, because "Set as default" sits four rows up and means the
-            // neighbouring thing: that one promotes a preset the trader
-            // *named*, this one takes the setup in front of them as it
-            // stands. Without the words in front, two buttons a thumb apart
-            // read as the same button.
-            ui.label(egui::RichText::new("New objects").small());
-            if ui
-                .small_button("Save as default")
-                .on_hover_text(
-                    "New objects of this tool open with these levels, colours and labels",
-                )
-                .clicked()
-            {
-                presets.save_tool_default(drawing);
-            }
-            if presets.has_saved_default(drawing.tool)
-                && ui
-                    .small_button("Reset to factory")
-                    .on_hover_text(concat!(
-                        "New objects on charts of this ground go back to the built-in ",
-                        "levels and colours; saved presets and the default preset are kept"
-                    ))
-                    .clicked()
-            {
-                presets.reset_tool_default(drawing.tool);
-            }
+            ui.label(caption);
+            buttons(ui);
         });
+    } else {
+        ui.label(caption);
+        ui.horizontal_wrapped(buttons);
     }
+    notice
 }
 
 /// The colour the current drawing paints with, for the per-level colour

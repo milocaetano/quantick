@@ -3,6 +3,7 @@
 
 mod levels_tab;
 
+pub(crate) use levels_tab::paint_defaults_row;
 pub(super) use levels_tab::{draw_levels_tab, remember_drawing_color};
 
 #[cfg(test)]
