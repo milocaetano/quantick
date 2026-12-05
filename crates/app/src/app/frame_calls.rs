@@ -198,12 +198,7 @@ pub(super) trait FrameCalls: GatewayPort {
         #[cfg(test)]
         paper_panel_steps::record("strategy-editor");
         let runtime = self.workspace_calls().bound().runtime;
-        if runtime.active_tab_mut().paper.draw_strategy_editor(ctx) {
-            let runtime = self.workspace_calls().runtime;
-            runtime
-                .paper_settings()
-                .persist(super::paper_wiring::PaperSettingsChange::OrderStrategies);
-        }
+        runtime.active_tab_mut().paper.draw_strategy_editor(ctx);
         #[cfg(test)]
         paper_panel_steps::record("strategy-editor-settled");
         let calls = self.workspace_calls();

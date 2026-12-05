@@ -150,18 +150,6 @@ pub enum TradingTabAction {
     /// app-wide (every tab journals there) and remembered, so the app
     /// owns the dialog and the fan-out.
     PickTradesDir,
-    /// Cmd-trading settings changed — app-wide like the trades dir: the
-    /// app persists them and fans them out to every tab.
-    CmdTradingChanged,
-    /// The named exit strategies, or which one the ticket is set to,
-    /// changed. App-wide for the same reason: a trader who builds a ladder
-    /// in one tab means it everywhere.
-    OrderStrategiesChanged,
-    /// The risk per trade, the declared capital or an instrument's money
-    /// changed. App-wide like the rest of the ticket's settings: a ceiling
-    /// set in one tab is meant in all of them, and what a point of an
-    /// instrument is worth does not change because a second tab is looking.
-    RiskSettingsChanged,
 }
 
 /// Everything `handle_chart_input` needs from the frame, gathered by the

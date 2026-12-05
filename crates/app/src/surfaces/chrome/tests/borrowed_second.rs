@@ -86,8 +86,6 @@ impl crate::surfaces::View<Model> for View {
             }),
             open_replay_browser: true,
             pick_trades_dir: true,
-            order_strategies_changed: true,
-            risk_settings_changed: true,
             ..Default::default()
         }));
         response

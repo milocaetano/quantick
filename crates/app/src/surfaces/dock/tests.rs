@@ -414,7 +414,7 @@ mod cases {
     }
 
     #[test]
-    fn hidden_dock_drains_a_real_chart_pnl_flip_once() {
+    fn a_real_chart_pnl_flip_is_queued_as_a_shared_setting_once() {
         let mut paper = PaperTrading::new();
         let print = |agg_id: u64| quantick_engine::Trade {
             agg_id,
@@ -452,27 +452,8 @@ mod cases {
             before,
             "the real chart gesture flipped the unit"
         );
-        let ctx = egui::Context::default();
-        let mut registry = Surfaces::default();
-        registry.dock.restore(false, Some(DockTab::Trading));
-        for expected in [true, false] {
-            let (response, _) = panel_frame(
-                &mut registry,
-                &mut paper,
-                &ctx,
-                egui::ViewportId::ROOT,
-                vec![],
-            );
-            assert_eq!(
-                response
-                    .paper_panel()
-                    .unwrap_or_default()
-                    .risk_settings_changed,
-                expected
-            );
-            assert_eq!(registry.dock.tab(), Some(DockTab::Trading));
-            assert!(!registry.dock.visible());
-        }
+        assert_eq!(paper.take_shared().len(), 1, "queued for every tab");
+        assert!(paper.take_shared().is_empty(), "once");
     }
 }
 
