@@ -398,7 +398,7 @@ pub(crate) fn registered() -> Vec<Registered> {
     for preset in crate::canvas_layout::LAYOUT_PRESETS {
         entries.push(Registered::new(Source::LayoutPreset, preset.id));
     }
-    for (token, _) in crate::harness::ScriptedMenu::ALL {
+    for (token, _) in quantick_chart_interaction::scripted_menu::ScriptedMenu::ALL {
         entries.push(Registered::new(Source::ScriptedMenu, token));
     }
 

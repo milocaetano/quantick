@@ -130,10 +130,6 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
         quantick_ui_model::launch_scenario::HOOKS,
     ),
     (
-        "crates/app/src/deal_recording.rs",
-        crate::deal_recording::HOOKS,
-    ),
-    (
         "crates/feed/src/metatrader.rs",
         quantick_feed::metatrader::HOOKS,
     ),
@@ -164,6 +160,10 @@ const SCENARIO_OWNERS: &[(&str, &[HookSpec])] = &[
         crate::strategy_desk::window::HOOKS,
     ),
     ("crates/app/src/harness.rs", crate::harness::HOOKS),
+    (
+        "crates/ui-model/src/harness.rs",
+        quantick_ui_model::harness::HOOKS,
+    ),
     ("crates/app/src/store_home.rs", crate::store_home::HOOKS),
     (
         "crates/app/src/launch/window.rs",

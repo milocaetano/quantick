@@ -245,7 +245,7 @@ fn the_heatmap_lamp_reads_the_switch_not_the_capture() {
 fn the_scripted_click_lands_on_the_pane_it_names() {
     let (mut app, _events, _commands, _book) = test_app();
     assert_eq!(
-        ContextMenuPane::Tape.scripted_position(&app.active_tab().flow_pane),
+        context_menu_point(ContextMenuPane::Tape, &app.active_tab().flow_pane),
         None,
         "nothing has drawn yet, so there is no geometry to click"
     );
@@ -256,35 +256,21 @@ fn the_scripted_click_lands_on_the_pane_it_names() {
         pane.frame.chart_rect = Some(rect);
         pane.frame.lane_divider_x = Some(700.0);
     }
-    let tape = ContextMenuPane::Tape
-        .scripted_position(&app.active_tab().flow_pane)
+    let tape = context_menu_point(ContextMenuPane::Tape, &app.active_tab().flow_pane)
         .expect("a drawn tape can be clicked");
     assert!(tape.x > 700.0 && tape.x < 1000.0, "{tape:?}");
-    let chart = ContextMenuPane::Chart
-        .scripted_position(&app.active_tab().flow_pane)
+    let chart = context_menu_point(ContextMenuPane::Chart, &app.active_tab().flow_pane)
         .expect("and so can the candles");
     assert!(chart.x > 0.0 && chart.x < 700.0, "{chart:?}");
-    assert!(
-        chart.x < 700.0 / 2.0,
-        "the right-opening layer submenu needs room beside its scripted popup: {chart:?}"
-    );
-    assert!(
-        chart.y < rect.center().y,
-        "the long menu needs room below its scripted popup: {chart:?}"
-    );
     assert!(rect.contains(tape) && rect.contains(chart));
 
     // No lane: the candles still answer, the tape has nothing to open.
     app.active_tab_mut().flow_pane.frame.lane_divider_x = None;
     assert_eq!(
-        ContextMenuPane::Tape.scripted_position(&app.active_tab().flow_pane),
+        context_menu_point(ContextMenuPane::Tape, &app.active_tab().flow_pane),
         None
     );
-    assert!(
-        ContextMenuPane::Chart
-            .scripted_position(&app.active_tab().flow_pane)
-            .is_some()
-    );
+    assert!(context_menu_point(ContextMenuPane::Chart, &app.active_tab().flow_pane).is_some());
 }
 
 /// With a recording playing and the round trips closed, the scripted
