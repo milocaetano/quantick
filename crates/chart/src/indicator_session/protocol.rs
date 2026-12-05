@@ -73,6 +73,22 @@ pub enum IndicatorCommand {
     Remove(SlotId),
 }
 
+impl IndicatorCommand {
+    /// A hot reload of `slot`: with the slot's saved inputs when it has any,
+    /// else from the source's defaults.
+    #[must_use]
+    pub fn reload(slot: SlotId, source: IndicatorSource, saved: Option<Vec<InputValue>>) -> Self {
+        match saved {
+            Some(values) => Self::ReloadWithInputs {
+                slot,
+                source,
+                values,
+            },
+            None => Self::Reload { slot, source },
+        }
+    }
+}
+
 /// Delta events back to the UI. Bounded cost per event: only [`Rebuilt`]
 /// carries bulk data, and only when history really was recomputed.
 ///

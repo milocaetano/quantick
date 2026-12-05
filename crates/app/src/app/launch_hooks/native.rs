@@ -84,10 +84,7 @@ impl<D: GatewayPort> launch_scenario::Desk for Desk<'_, D> {
                 });
             }
             Op::CollapseLegend => {
-                crate::app::indicator_manager::IndicatorState::set_legend_collapsed(
-                    tab.focused_pane_mut(),
-                    true,
-                );
+                tab.focused_pane_mut().legend_collapsed = true;
             }
             Op::Call((id, input)) => {
                 desk.run_hook_action(id, input, crate::control::ActionOrigin::LaunchHook);

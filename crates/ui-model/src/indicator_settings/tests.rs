@@ -440,4 +440,41 @@ mod cases {
         );
         assert_eq!(split_section("Length"), ("", "Length"));
     }
+
+    #[test]
+    fn a_change_persists_only_a_commit_and_reaches_the_worker_only_with_inputs() {
+        use crate::indicator_layout::IndicatorEdit;
+        use quantick_chart::indicator_session::IndicatorCommand;
+        let values = vec![InputValue::Int(37)];
+        let inputs = |commit| Change::Inputs {
+            target: target(),
+            values: values.clone(),
+            commit,
+        };
+        let rows = [
+            (inputs(false), "preview", false, true),
+            (inputs(true), "commit", true, true),
+            (Change::Style(target()), "style", true, false),
+        ];
+        for (change, row, persists, sends) in rows {
+            let (edit, command) = change.route();
+            assert_eq!(edit.is_some(), persists, "{row}: persists");
+            match edit {
+                Some(IndicatorEdit::Inputs(at, saved)) => {
+                    assert_eq!((at, saved), (target(), values.clone()), "{row}");
+                }
+                Some(IndicatorEdit::Style(at)) => assert_eq!(at, target(), "{row}"),
+                Some(_) => panic!("{row}: unexpected edit"),
+                None => {}
+            }
+            assert_eq!(command.is_some(), sends, "{row}: reaches the worker");
+            if let Some(command) = command {
+                assert!(
+                    matches!(command, IndicatorCommand::SetInputs { slot, values: sent }
+                        if slot == target().slot && sent == values),
+                    "{row}: the slot's worker hears the values"
+                );
+            }
+        }
+    }
 }
