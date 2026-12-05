@@ -48,6 +48,7 @@ macro_rules! control_families {
             families { wire: none, handlers: [families], actions: [] }
             feed_source { wire: [handler_catalog_readbacks: feed_source], handlers: [pub feed_source], actions: [register] }
             feed_status { wire: none, handlers: [pub feed_status], actions: [] }
+            flow_door { wire: none, handlers: [pub flow_door], actions: [] }
             health { wire: [], handlers: [pub health], actions: [] }
             history { wire: [readbacks], handlers: [pub history], actions: [register] }
             home_tab { wire: [readbacks], handlers: [pub home_tab], actions: [register] }
