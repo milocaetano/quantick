@@ -1,7 +1,7 @@
 //! Drawing launch state and synchronous phase plans. Hosts supply all facts.
 #[cfg(any(feature = "drawing-harness", test))]
-#[path = "scenario/capture.rs"]
-pub mod capture;
+#[path = "scenario/launch_env.rs"]
+pub mod launch_env;
 #[path = "scenario/plan.rs"]
 mod plan;
 #[path = "scenario/profile.rs"]

@@ -99,7 +99,7 @@ pub(crate) fn run() -> eframe::Result {
         crate::surfaces::drawing_chrome::QuickRangeLaunch::capture(|name| std::env::var_os(name));
     #[cfg(feature = "drawing-harness")]
     let drawing_chrome =
-        quantick_ui_model::drawing_chrome::scenario::capture::DrawingChromeLaunch::capture(
+        quantick_ui_model::drawing_chrome::scenario::launch_env::DrawingChromeLaunch::capture(
             |name| std::env::var_os(name),
         );
     // `QUANTICK_LOG_FORMAT=json` asks for one JSON object per line.

@@ -235,7 +235,8 @@ pub(crate) struct AppLaunch {
     #[cfg(any(feature = "quick-range-harness", test))]
     pub quick_range: crate::surfaces::drawing_chrome::QuickRangeLaunch,
     #[cfg(any(feature = "drawing-harness", test))]
-    pub drawing_chrome: quantick_ui_model::drawing_chrome::scenario::capture::DrawingChromeLaunch,
+    pub drawing_chrome:
+        quantick_ui_model::drawing_chrome::scenario::launch_env::DrawingChromeLaunch,
 }
 
 impl QuantickApp {

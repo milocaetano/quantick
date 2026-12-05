@@ -4,7 +4,7 @@
 
 use super::Chrome;
 use quantick_ui_model::drawing_chrome::scenario;
-use scenario::capture::DrawingChromeLaunch;
+use scenario::launch_env::DrawingChromeLaunch;
 
 impl Chrome<'_> {
     pub fn queue_launch(&mut self, input: DrawingChromeLaunch) {

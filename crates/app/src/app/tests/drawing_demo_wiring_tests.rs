@@ -74,7 +74,7 @@ const CASES: &[(&str, Env)] = &[
 fn stress_without_a_flow_anchor_retries_then_uses_the_real_delivery_path() {
     let launch = AppLaunch {
         drawing_chrome:
-            quantick_ui_model::drawing_chrome::scenario::capture::DrawingChromeLaunch::capture(
+            quantick_ui_model::drawing_chrome::scenario::launch_env::DrawingChromeLaunch::capture(
                 |name| (name == "QUANTICK_FRVP_DEMO").then(|| "stress".into()),
             ),
         ..Default::default()
@@ -147,7 +147,7 @@ fn demo_case(case: &str, env: Env) {
     };
     let launch = AppLaunch {
         drawing_chrome:
-            quantick_ui_model::drawing_chrome::scenario::capture::DrawingChromeLaunch::capture(
+            quantick_ui_model::drawing_chrome::scenario::launch_env::DrawingChromeLaunch::capture(
                 fixed_env(env),
             ),
         ..Default::default()

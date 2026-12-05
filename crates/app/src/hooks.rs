@@ -220,8 +220,8 @@ const CONTROL_OWNERS: &[(&str, &[HookSpec])] = &[(
 const DRAWING_OWNERS: &[(&str, &[HookSpec])] = &[
     ("crates/app/src/toolrail/mod.rs", crate::toolrail::HOOKS),
     (
-        "crates/ui-model/src/drawing_chrome/scenario/capture.rs",
-        quantick_ui_model::drawing_chrome::scenario::capture::HOOKS,
+        "crates/ui-model/src/drawing_chrome/scenario/launch_env.rs",
+        quantick_ui_model::drawing_chrome::scenario::launch_env::HOOKS,
     ),
 ];
 
