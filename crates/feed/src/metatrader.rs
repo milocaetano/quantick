@@ -603,7 +603,7 @@ impl Mt5Feed {
                 from_ms,
                 to_ms,
             } => {
-                let event = crate::FeedContinuity::mt5(anomaly, from_ms, to_ms);
+                let event = crate::continuity::from_mt5(anomaly, from_ms, to_ms);
                 self.live_event(FeedEvent::Continuity(event)).await
             }
             // Ahead of the prints it stamps, in the same channel, so the
