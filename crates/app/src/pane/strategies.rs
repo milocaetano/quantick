@@ -16,65 +16,9 @@ use eframe::egui;
 use crate::drawings::Drawing;
 use crate::theme;
 
-use super::region_pause;
-
+use quantick_ui_model::pane_strategies::badge_text;
 pub use quantick_ui_model::pane_strategies::drawing_region;
 
-pub(crate) use quantick_drawings::alert_geometry::region_can_fire;
-
-pub(super) fn badge_text_for(
-    (instance, riders): (&crate::strategy_anchors::AnchoredInstance, usize),
-    drawing: &Drawing,
-    all_hidden: bool,
-    closed_slots: usize,
-) -> String {
-    let mut text = crate::strategy_anchors::badge_text(instance, riders);
-    // The region's own state first, and *instead of* the kernel's
-    // reason rather than beside it. A paused or expired region makes
-    // `PaneStrategies::region` refuse, which the kernel records as "region
-    // not active on this bar" — true of the span, and a lie about a band
-    // that is merely hidden. Two vocabularies for one fact leave the
-    // trader deciding which clause to believe; the specific one wins,
-    // and it is the only one carrying a way out.
-    let armed = matches!(instance.armed.state(), quantick_strategy::ArmedState::Armed);
-    if let Some(pause) = region_pause(drawing, all_hidden) {
-        text.push_str(" · ");
-        text.push_str(pause);
-        return text;
-    }
-    if armed && !region_can_fire(drawing, closed_slots) {
-        text.push_str(" · region ended — stretch it right");
-        return text;
-    }
-    // Otherwise the gate that actually decided, in the words that fit a
-    // corner — and never present-tense about a bar it is not about.
-    // This is the whole point of the badge and it was reaching only the
-    // right-click menu: the trader watches the chart, and "why did
-    // nothing happen" is answerable only where they are already looking.
-    let held = instance.armed.hold_reason();
-    // A gate that refused *this* bar is the whole answer, and it stands
-    // alone.
-    if let Some(held) = held.filter(|held| held.fresh) {
-        text.push_str(" · ");
-        text.push_str(held.reason);
-        return text;
-    }
-    // Otherwise the ruler is what decided this bar, and its reading is
-    // the only sentence here about the candle in front of the trader.
-    // `status_line` has always led with it and the right-click menu
-    // prints it; this badge did not, so a bar the ruler held showed an
-    // older bar's refusal and nothing about its own — the divergence
-    // `region_pause` above exists to end, found again the same way.
-    if armed {
-        text.push_str(" · ");
-        text.push_str(&instance.armed.trigger().status());
-    }
-    if let Some(held) = held {
-        text.push_str(" · last held: ");
-        text.push_str(held.reason);
-    }
-    text
-}
 pub(super) fn paint_strategy_badge(
     painter: &egui::Painter,
     (instance, riders): (&crate::strategy_anchors::AnchoredInstance, usize),
@@ -108,7 +52,7 @@ pub(super) fn paint_strategy_badge(
     const BADGE_CORNER_PX: f32 = 3.0;
     /// Ground opacity: readable over candles, still a whisper.
     const BADGE_GROUND_ALPHA: f32 = 0.85;
-    let text = badge_text_for((instance, riders), drawing, all_hidden, closed_slots);
+    let text = badge_text(instance, riders, drawing, all_hidden, closed_slots);
     let position = anchor + egui::vec2(BADGE_PAD_X_PX - 1.0, -BADGE_LIFT_PX);
     // A whisper of ground behind the label so it stays readable over
     // candles; galley first, box after, text last.
@@ -142,8 +86,9 @@ pub(crate) fn strategy_badge_text(
     let Some(index) = drawings.index_of(id) else {
         return String::new();
     };
-    badge_text_for(
-        (instance, anchors.on_drawing(id).count()),
+    badge_text(
+        instance,
+        anchors.on_drawing(id).count(),
         &drawings.items()[index],
         drawings.all_hidden(),
         closed_slots,
