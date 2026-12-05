@@ -60,6 +60,15 @@ fn the_tool_glyphs_are_the_icon_font_s() {
         (icons::TEXT_T, phosphor::TEXT_T),
         (icons::TREND_UP, phosphor::TREND_UP),
         (icons::TRIANGLE, phosphor::TRIANGLE),
+        (icons::COPY_SIMPLE, phosphor::COPY_SIMPLE),
+        (icons::EYE, phosphor::EYE),
+        (icons::EYE_SLASH, phosphor::EYE_SLASH),
+        (icons::GEAR, phosphor::GEAR),
+        (icons::GRID_FOUR, phosphor::GRID_FOUR),
+        (icons::LOCK_SIMPLE, phosphor::LOCK_SIMPLE),
+        (icons::LOCK_SIMPLE_OPEN, phosphor::LOCK_SIMPLE_OPEN),
+        (icons::MAGNET, phosphor::MAGNET),
+        (icons::ROBOT, phosphor::ROBOT),
     ] {
         assert_eq!(mark, font);
     }
