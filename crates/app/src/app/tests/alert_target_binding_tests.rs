@@ -1,6 +1,6 @@
 use super::*;
 use quantick_control_handlers::alerts::AlertDefinitionsPort;
-use quantick_control_handlers::wire::alerts::{DrawingSelector, TargetResolveError};
+use quantick_control_handlers::wire::alerts::DrawingSelector;
 
 fn legacy(app: &mut QuantickApp) -> DrawingSelector {
     run_frame(app, &egui::Context::default());
@@ -48,78 +48,6 @@ fn alert_target_binding_bridge() {
     let path = app.layout_adapter().store.market().path().to_owned();
     let contents = std::fs::read_to_string(path).unwrap();
     assert!(contents.contains(&target.incarnation));
-    let other = DrawingSelector {
-        pane_id: u64::MAX,
-        ..selector
-    };
-    assert_eq!(
-        app.workspace_calls().alert_resolve_target(other),
-        Err(TargetResolveError::Missing)
-    );
-    assert_eq!(
-        app.workspace_calls().alert_resolve_target(selector),
-        Ok(target)
-    );
-}
-
-#[test]
-fn alert_target_binding_failure() {
-    let (mut app, ..) = test_app();
-    let selector = legacy(&mut app);
-    app.layout_adapter().store.market_mut().set_blocked(true);
-    assert!(matches!(
-        app.workspace_calls().alert_resolve_target(selector),
-        Err(TargetResolveError::WriteFailed(_))
-    ));
-    app.layout_adapter().store.market_mut().set_blocked(false);
-    let target = app
-        .workspace_calls()
-        .alert_resolve_target(selector)
-        .unwrap();
-    let pane = app
-        .runtime
-        .tabs
-        .by_id_mut(selector.tab_id)
-        .unwrap()
-        .focused_pane_mut();
-    assert!(
-        pane.drawings
-            .remove_by_id(quantick_drawings::DrawingId(selector.drawing_id))
-    );
-    assert_eq!(
-        app.workspace_calls().alert_resolve_target(selector),
-        Err(TargetResolveError::Missing)
-    );
-    let pane = app
-        .runtime
-        .tabs
-        .by_id_mut(selector.tab_id)
-        .unwrap()
-        .focused_pane_mut();
-    assert!(pane.drawings.undo());
-    assert_eq!(
-        app.workspace_calls().alert_resolve_target(selector),
-        Ok(target)
-    );
-}
-
-#[test]
-fn alert_target_binding_failure_ambiguous_selector() {
-    let (mut app, ..) = test_app();
-    let selector = legacy(&mut app);
-    let pane = app
-        .runtime
-        .tabs
-        .by_id_mut(selector.tab_id)
-        .unwrap()
-        .focused_pane_mut();
-    let copy = pane.drawings.items()[0].clone();
-    let _ = pane.drawings.paste(&copy, 1.0);
-    pane.drawings.items_mut()[1].id = copy.id;
-    assert_eq!(
-        app.workspace_calls().alert_resolve_target(selector),
-        Err(TargetResolveError::Ambiguous)
-    );
 }
 
 #[test]

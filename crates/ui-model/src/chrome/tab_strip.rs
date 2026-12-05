@@ -1,10 +1,13 @@
-//! Cached tab identities and intent validation, and what a chip paints from:
-//! its face's source, its feed's mark and its corner's words. The arrangement
-//! remains authoritative.
+//! Cached tab identities and intent validation, what a chip paints from (its
+//! face's source, its feed's mark and its corner's words) and what a strip
+//! action or a tab shortcut leaves the window to do. The arrangement remains
+//! authoritative.
 use quantick_appearance::tab_strip::FeedMark;
 use quantick_session::tab_chip::{CloseTarget, FaceCache, FaceLayout, FaceSource, Squeeze};
 use quantick_session::tab_quote::{TabIcon, TabQuote};
-use quantick_workspace::arrangement::strip::{StripSurface, TabFeed, chip_parts};
+use quantick_workspace::arrangement::strip::{
+    MarketShown, StripSurface, TabFeed, TabKeys, chip_parts,
+};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TabAction {
     Activate(usize),
@@ -13,6 +16,65 @@ pub enum TabAction {
     Home,
 }
 pub use TabAction as Action;
+
+/// What the window still does for a strip action once [`step`] has moved the
+/// surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Select the tab at this index; the market is already back on screen.
+    Select(usize),
+    /// Close the tab at this index, then, when `back_home`, bring Home over
+    /// whichever market is active after it.
+    Close {
+        index: usize,
+        back_home: bool,
+    },
+    OpenPalette,
+    /// Nothing left to do.
+    Stay,
+}
+
+/// Decide a strip `action` over `len` tabs; `market` names the active one,
+/// read only when Home comes up. An `Activate` past the last tab is ignored;
+/// closing a chip from Home stays on Home, whichever market went.
+pub fn step<'a>(
+    action: TabAction,
+    len: usize,
+    market: impl FnOnce() -> MarketShown<'a>,
+    surface: &mut StripSurface,
+) -> Step {
+    match action {
+        TabAction::Activate(index) if index < len => {
+            surface.show_market();
+            Step::Select(index)
+        }
+        TabAction::Activate(_) => Step::Stay,
+        TabAction::Close(index) => Step::Close {
+            index,
+            back_home: surface.is_home(),
+        },
+        TabAction::New => Step::OpenPalette,
+        TabAction::Home => {
+            surface.show_home(market());
+            Step::Stay
+        }
+    }
+}
+
+/// Decide the tab shortcuts pressed this frame and answer the ones left for
+/// the window (cycle, new tab); `market` names the active one, read only when
+/// Home comes up. Home comes up first, so a cycle pressed with it only brings
+/// the market back.
+pub fn key_step<'a>(
+    keys: TabKeys,
+    market: impl FnOnce() -> MarketShown<'a>,
+    surface: &mut StripSurface,
+) -> TabKeys {
+    if keys.home {
+        surface.show_home(market());
+    }
+    surface.settle_keys(keys)
+}
 
 /// One tab as the strip paints it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -427,5 +489,107 @@ mod tests {
             Model::update(&mut state, Intent::Action(Action::Close(0))),
             Effects(Some(Action::Close(0)))
         );
+    }
+
+    fn market() -> MarketShown<'static> {
+        MarketShown {
+            tab_id: 7,
+            label: "BTCUSDT",
+            replaying: false,
+        }
+    }
+
+    /// Home up, or the market on screen.
+    const HOME: bool = true;
+    const MARKET: bool = false;
+
+    fn surface(home: bool) -> StripSurface {
+        let mut surface = StripSurface::default();
+        if home {
+            surface.show_home(market());
+        }
+        surface
+    }
+
+    fn close(index: usize, back_home: bool) -> Step {
+        Step::Close { index, back_home }
+    }
+
+    /// Each strip action over two tabs, from the market and from Home: what
+    /// the window still does, and which surface is up after.
+    #[test]
+    fn a_strip_action_moves_the_surface_and_names_what_is_left() {
+        use {Step as S, TabAction as A};
+        let rows = [
+            ("activate", A::Activate(1), MARKET, S::Select(1), MARKET),
+            (
+                "activate from Home",
+                A::Activate(0),
+                HOME,
+                S::Select(0),
+                MARKET,
+            ),
+            (
+                "activate past the end",
+                A::Activate(2),
+                MARKET,
+                S::Stay,
+                MARKET,
+            ),
+            (
+                "activate past the end on Home",
+                A::Activate(2),
+                HOME,
+                S::Stay,
+                HOME,
+            ),
+            ("close", A::Close(1), MARKET, close(1, false), MARKET),
+            ("close from Home", A::Close(0), HOME, close(0, true), HOME),
+            ("new", A::New, MARKET, S::OpenPalette, MARKET),
+            ("new on Home", A::New, HOME, S::OpenPalette, HOME),
+            ("home", A::Home, MARKET, S::Stay, HOME),
+            ("home on Home", A::Home, HOME, S::Stay, HOME),
+        ];
+        for (row, action, home, expected, home_after) in rows {
+            let mut surface = surface(home);
+            assert_eq!(step(action, 2, market, &mut surface), expected, "{row}");
+            assert_eq!(surface.is_home(), home_after, "{row}: Home after");
+        }
+    }
+
+    /// The shortcuts named in a spec, e.g. `"home next"`.
+    fn keys(pressed: &str) -> TabKeys {
+        TabKeys {
+            home: pressed.contains("home"),
+            new_tab: pressed.contains("new"),
+            close_tab: false,
+            next: pressed.contains("next"),
+            previous: pressed.contains("previous"),
+        }
+    }
+
+    /// The tab shortcuts `pressed`, from the market and from Home: the ones
+    /// left to the window, and the surface after.
+    #[test]
+    fn the_tab_shortcuts_move_the_surface_and_name_what_is_left() {
+        let rows = [
+            ("", MARKET, "", MARKET),
+            ("next", MARKET, "next", MARKET),
+            ("previous", MARKET, "previous", MARKET),
+            ("next previous", MARKET, "next previous", MARKET),
+            ("new", MARKET, "new", MARKET),
+            ("home", MARKET, "", HOME),
+            ("home new", MARKET, "new", HOME),
+            ("home next", MARKET, "", MARKET),
+            ("next", HOME, "", MARKET),
+            ("new", HOME, "new", HOME),
+        ];
+        for (pressed, home, left, home_after) in rows {
+            let mut surface = surface(home);
+            let settled = key_step(keys(pressed), market, &mut surface);
+            let row = format!("{pressed:?} from Home {home}");
+            assert_eq!(settled, keys(left), "{row}");
+            assert_eq!(surface.is_home(), home_after, "{row}: Home after");
+        }
     }
 }
