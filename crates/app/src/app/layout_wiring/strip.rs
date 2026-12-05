@@ -9,7 +9,7 @@ use crate::pane::PaneSide;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_stores::market_settings;
 use quantick_ui_model::layout_dialogs::{Effects, Intent};
-use quantick_ui_model::layout_ops::LayoutPanes as _;
+use quantick_ui_model::layout_ops::{LayoutPanes as _, panes_on_count};
 use smallvec::SmallVec;
 use std::time::Instant;
 
@@ -73,7 +73,7 @@ impl LayoutAdapter<'_> {
         self.store.set_book(book);
         self.store.set_blocked(blocked || market_kept_back);
         self.dialogs.update(Intent::Reload);
-        self.seed_new_panes();
+        self.ops().seed_new();
         // Last, after the seeding, and `LayoutStore::settle` says why.
         self.store
             .settle(migrate_imported_indicators, Instant::now());
@@ -155,7 +155,7 @@ impl LayoutAdapter<'_> {
         let name = layout.name.clone();
         // Counted, not collected: the window repaints continuously and only
         // the number is read.
-        let showing = self.panes_on_count(id);
+        let showing = panes_on_count(self, id);
         let prompt = quantick_session::prompt::Prompt::layout_delete(&name, showing);
         let answer = self
             .dialogs

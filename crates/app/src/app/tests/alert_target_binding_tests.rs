@@ -4,7 +4,7 @@ use quantick_control_handlers::wire::alerts::{DrawingSelector, TargetResolveErro
 
 fn legacy(app: &mut QuantickApp) -> DrawingSelector {
     run_frame(app, &egui::Context::default());
-    app.layout_adapter().seed_new_panes();
+    app.layout_adapter().ops().seed_new();
     let tab_id = app.runtime.tabs.active_id();
     let pane = app
         .runtime
