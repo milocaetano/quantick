@@ -52,7 +52,7 @@ pub(crate) fn bar(open: i64, close: i64) -> Bar {
     }
 }
 
-pub(crate) fn instance(drawing: DrawingId) -> AnchoredInstance<DrawingId> {
+pub(crate) fn instance<D>(drawing: D) -> AnchoredInstance<D> {
     AnchoredInstance {
         drawing,
         preset: "test".to_owned(),
@@ -83,7 +83,7 @@ pub(crate) fn instance(drawing: DrawingId) -> AnchoredInstance<DrawingId> {
 
 /// An instance whose 3-bar ruler fired on its third bar and whose entry,
 /// order 11, is resting.
-fn resting(drawing: DrawingId) -> AnchoredInstance<DrawingId> {
+pub(crate) fn resting<D>(drawing: D) -> AnchoredInstance<D> {
     let mut riding = instance(drawing);
     let region = Region::new(Decimal::from(100), Decimal::from(110));
     let _ = riding
