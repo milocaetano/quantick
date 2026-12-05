@@ -9,10 +9,10 @@
 use eframe::egui;
 
 use super::{Chrome, DrawingChromeAsk, DrawingEnv, InspectorActions};
-use crate::drawings::{egui_rect, pos, px, px_rect};
-use crate::drawings::{self, DrawingAuthor};
+use crate::drawings::{self, egui_rect, pos, px, px_rect};
 use quantick_drawings::bar_placement as placement;
-use quantick_drawings::position_edit::{PositionAsk, edited_position};
+use quantick_drawings::context_bar::{BarFacts, BarPress, capabilities};
+use quantick_drawings::position_edit::PositionAsk;
 use quantick_ui_model::drawing_chrome::ask_position_default;
 use quantick_ui_model::drawing_chrome::bar_dismissal::{BarTarget, Press, PressOn};
 
@@ -26,7 +26,11 @@ pub(crate) struct ContextBarState {
 
 /// [`placement::bounds`], in egui's types.
 pub(crate) fn bounds(chart: egui::Rect, right_limit: f32, size: egui::Vec2) -> egui::Rect {
-    egui_rect(placement::bounds(px_rect(chart), right_limit, px(size.to_pos2())))
+    egui_rect(placement::bounds(
+        px_rect(chart),
+        right_limit,
+        px(size.to_pos2()),
+    ))
 }
 
 /// [`placement::avoid_panels`], in egui's types.
@@ -39,7 +43,13 @@ fn avoid_panels(
 ) -> egui::Pos2 {
     let (size, reachable) = (px(size.to_pos2()), px_rect(reachable));
     let panels = panels.map(|panel| panel.map(px_rect));
-    pos(placement::avoid_panels(px(position), size, reachable, panels, object.map(px_rect)))
+    pos(placement::avoid_panels(
+        px(position),
+        size,
+        reachable,
+        panels,
+        object.map(px_rect),
+    ))
 }
 
 /// Draw this frame.
@@ -107,42 +117,19 @@ pub(crate) fn draw(
     let (Some(mut chart), Some(bbox)) = (chart_area, env.selected_bbox) else {
         return ask;
     };
-    // Read the object, never clone it, on the way in. This runs every frame
-    // something is selected, and a `Drawing` carries a `Vec` of anchors plus a
-    // boxed payload — a pencil stroke is 512 of them. The copy the undo
+    // Read the object, never clone it, on the way in: the copy the undo
     // baseline needs is taken in `apply_actions`, only on the frame an edit
-    // actually opens a gesture; idle frames clone nothing.
+    // actually opens a gesture.
     let drawing = selected.drawing;
     let tool = drawing.tool;
-    let locked = drawing.locked;
-    let mut style = drawing.style;
-    // One line, only for an object the trader did not place. Formatting it
-    // costs an allocation on the frames a selected annotation is on screen —
-    // never on the tape's path, and never for the objects the trader drew.
-    let author = drawing.author.as_ref().map(DrawingAuthor::label);
-    let mut object = drawings::context_bar::BarObject {
-        style: &mut style,
-        glyph_size: tool.glyph_size(drawing),
-        author: author.as_deref(),
-        locked,
-        // A tool that snaps by its own rule has no magnet to switch.
-        magnet: drawing.takes_magnet().then_some(drawing.magnet),
-        hidden: drawing.hidden,
-        shared: drawing.all_timeframes(),
-        shareable: drawing.shareable(),
-        supports_fill: tool.supports_fill(),
-        // Pinned, the full panel is already on screen: a gear leading where
-        // the eye already is would be the dead slot the bar's own contract
-        // forbids.
-        settings_available: !chrome.shared.pinned,
-        confirming_delete: chrome.shared.delete_confirm && locked,
-        tool_name: tool.name(),
-        position: quantick_drawings::position_edit::position_face(drawing),
-        draw_again: env.armed_tool.draw_again(tool),
-    };
-    let size = drawings::context_bar::bar_size(&drawings::context_bar::slots(
-        drawings::context_bar::capabilities(&object),
-    ));
+    let mut object = BarFacts::of(
+        drawing,
+        env.armed_tool.draw_again(tool),
+        chrome.shared.pinned,
+        chrome.shared.delete_confirm,
+    );
+    let size =
+        drawings::context_bar::bar_size(&drawings::context_bar::slots(capabilities(&object)));
     let mut occupied = size;
     if drawing.supports_alert_target() {
         occupied.y += ctx.style().spacing.interact_size.y;
@@ -190,7 +177,7 @@ pub(crate) fn draw(
         }
         return ask;
     }
-    let intent = drawings::context_bar::show(
+    let bar_ask = drawings::context_bar::show(
         &mut chrome.view.bar.bar,
         ctx,
         placement.position,
@@ -206,42 +193,39 @@ pub(crate) fn draw(
             &mut ask,
         );
     }
-    let glyph_after = object.glyph_size;
     #[cfg(test)]
     {
         chrome.view.bar.last_drawn_rect = chrome.view.bar.bar.last_rect();
     }
 
-    if intent.reset_position {
+    if bar_ask.reset_position {
         chrome.view.bar.bar.state.clear_manual();
-    } else if intent.drag_delta != egui::Vec2::ZERO {
-        let parked = px(placement.position + intent.drag_delta);
+    } else if bar_ask.drag_delta != quantick_drawings::Px::default() {
+        let parked = px(placement.position + pos(bar_ask.drag_delta).to_vec2());
         chrome.view.bar.bar.state.set_manual(parked);
     }
-    let actions = actions_of(&intent);
+    let actions = InspectorActions::from(&bar_ask);
     if actions.edited {
         // The copy the trader is editing, handed back rather than written
         // through a `&mut` into the pane: the host owns every object every
         // renderer reads.
-        let edit = BarEdit {
-            style,
-            toggle_shared: intent.toggle_shared,
-            toggle_magnet: intent.toggle_magnet,
-            glyph_px: glyph_after.map(|size| size.px),
-            position: intent.position,
-        };
-        ask.edited = Some(Box::new(edit.applied_to(drawing)));
+        let glyph_px = object.glyph_size.map(|size| size.px);
+        ask.edited = Some(Box::new(bar_ask.applied_to(
+            drawing,
+            object.style,
+            glyph_px,
+        )));
     }
-    if intent.open_settings {
+    if bar_ask.pressed(BarPress::OpenSettings) {
         chrome.emit(super::Intent::OpenSettings);
         // Place against the object the way a fresh selection would.
         chrome.emit(super::Intent::SelectionChanged { changed: false });
     }
-    if let Some(PositionAsk::Default(action)) = intent.position {
+    if let Some(PositionAsk::Default(action)) = bar_ask.position {
         ask_position_default(&mut ask, env.presets, drawing, action);
     }
-    ask.duplicate |= intent.duplicate;
-    if intent.draw_again {
+    ask.duplicate |= bar_ask.pressed(BarPress::Duplicate);
+    if bar_ask.pressed(BarPress::DrawAgain) {
         ask.draw_again = Some(tool);
         ask.merge(chrome.emit(super::Intent::RepeatEndsInline));
     }
@@ -275,11 +259,12 @@ fn alert_action(
                 .clicked()
             {
                 let readbacks = ask.readbacks.get_or_insert_with(Default::default);
-                readbacks.alert_target = Some(quantick_control_handlers::wire::alerts::DrawingSelector {
-                    tab_id: env.facts.tab,
-                    pane_id: env.facts.pane_id,
-                    drawing_id,
-                });
+                readbacks.alert_target =
+                    Some(quantick_control_handlers::wire::alerts::DrawingSelector {
+                        tab_id: env.facts.tab,
+                        pane_id: env.facts.pane_id,
+                        drawing_id,
+                    });
             }
         });
 }
@@ -366,7 +351,10 @@ impl GestureInput {
                 let in_bounds = self
                     .layer
                     .is_some_and(|layer| layer.order == egui::Order::Background)
-                    && env.facts.chart_area.is_some_and(|chart| chart.contains(origin))
+                    && env
+                        .facts
+                        .chart_area
+                        .is_some_and(|chart| chart.contains(origin))
                     && env.selected_bbox.is_some_and(|bbox| bbox.contains(origin));
                 Press {
                     started,
@@ -447,7 +435,13 @@ impl Placement {
         // Automatic legend repair must keep the entire action footprint off
         // the drawing too; a manually parked bar keeps the trader's choice.
         let object = bar.state.manual().is_none().then_some(bbox);
-        let position = avoid_panels(position, size, reachable, [env.facts.legends, inspector], object);
+        let position = avoid_panels(
+            position,
+            size,
+            reachable,
+            [env.facts.legends, inspector],
+            object,
+        );
         // What the popovers are clamped into: the same rectangle *without*
         // the bar's width floor, but never narrower than the bar that was
         // actually drawn.
@@ -470,51 +464,5 @@ impl Placement {
             position,
             popover_bounds,
         }
-    }
-}
-
-/// The bar's intent in the one shape the shared applier executes.
-fn actions_of(intent: &drawings::context_bar::ContextBarIntent) -> InspectorActions {
-    InspectorActions {
-        toggle_hidden: intent.toggle_hidden,
-        toggle_lock: intent.actions.toggle_lock,
-        delete: intent.actions.delete,
-        force_delete: intent.force_delete,
-        cancel_delete: intent.cancel_delete,
-        edited: intent.edited
-            || intent.toggle_shared
-            || intent.toggle_magnet
-            || matches!(intent.position, Some(PositionAsk::Edit(_))),
-        ..InspectorActions::default()
-    }
-}
-
-/// The property edits the bar made this frame, applied to a copy of the
-/// object — never through a `&mut` into the pane.
-struct BarEdit {
-    style: drawings::DrawingStyle,
-    toggle_shared: bool,
-    toggle_magnet: bool,
-    /// The glyph size the bar left, for a tool drawn as a glyph.
-    glyph_px: Option<f32>,
-    position: Option<PositionAsk>,
-}
-
-impl BarEdit {
-    fn applied_to(self, drawing: &drawings::Drawing) -> drawings::Drawing {
-        let mut edited = drawing.clone();
-        edited.style = self.style;
-        if self.toggle_shared {
-            edited.set_all_timeframes(!edited.all_timeframes());
-        }
-        edited.magnet ^= self.toggle_magnet;
-        if let Some(px) = self.glyph_px {
-            drawing.tool.set_glyph_size(&mut edited, px);
-        }
-        // A refused edit (a locked plan's ratio) leaves the copy as it was.
-        if let Some(PositionAsk::Edit(edit)) = self.position {
-            edited = edited_position(&edited, edit).unwrap_or(edited);
-        }
-        edited
     }
 }
