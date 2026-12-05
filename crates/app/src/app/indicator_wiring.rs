@@ -1,11 +1,12 @@
 //! The indicator owner's worker, layout and control recipients at the frame boundary.
-use super::indicator_manager::{IndicatorEdit, IndicatorState, deliver};
+use super::indicator_manager::{IndicatorEdit, draw_legend};
 use super::{layout_wiring::LayoutAdapter, workspace_runtime::WorkspaceRuntime};
 use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::indicator_legend::LegendAction;
 use crate::indicator_worker::SlotId;
 use crate::pane::PaneSide;
 use eframe::egui;
+use quantick_ui_model::indicator_manager::LegendOutcome;
 use quantick_ui_model::indicator_settings::Change;
 use smallvec::SmallVec;
 
@@ -26,10 +27,10 @@ impl IndicatorWiring<'_> {
     /// Attach library script `index` to the focused pane, its legend open:
     /// the toolbar's pick and `indicator.script_editor.set`'s add share it.
     pub(super) fn add_library_script_at(&mut self, index: usize) {
-        IndicatorState::set_legend_collapsed(
-            self.runtime.active_tab_mut().focused_pane_mut(),
-            false,
-        );
+        self.runtime
+            .active_tab_mut()
+            .focused_pane_mut()
+            .legend_collapsed = false;
         let target = (
             self.runtime.tabs.active_id(),
             self.runtime.active_tab().focused_side(),
@@ -77,7 +78,11 @@ impl IndicatorWiring<'_> {
                 .by_id(target.tab)
                 .map(|tab| &tab.pane(target.side).indicator_worker)
         });
-        if let Some(edit) = deliver(change, worker) {
+        let (edit, command) = change.route();
+        if let (Some(worker), Some(command)) = (worker, command) {
+            worker.send(command);
+        }
+        if let Some(edit) = edit {
             self.apply_indicator_edit(edit);
         }
     }
@@ -92,13 +97,20 @@ impl IndicatorWiring<'_> {
         let Some(tab) = self.runtime.tabs.by_id_mut(tab_id) else {
             return;
         };
-        if let Some(edit) = self.runtime.indicators.legend_action(
-            &mut self.surfaces.indicator_settings,
-            tab.pane_mut(side),
-            (tab_id, side),
-            action,
-        ) {
-            self.apply_indicator_edit(edit);
+        let pane = tab.pane_mut(side);
+        let pane_id = pane.id;
+        let views = &mut pane.core.indicators;
+        let collapsed = &mut pane.legend_collapsed;
+        match self
+            .runtime
+            .indicators
+            .legend(action, views, collapsed, (tab_id, side), pane_id)
+        {
+            LegendOutcome::None => {}
+            LegendOutcome::Settings(intent) => {
+                self.surfaces.indicator_settings.update(intent);
+            }
+            LegendOutcome::Edit(edit) => self.apply_indicator_edit(edit),
         }
     }
 
@@ -116,8 +128,7 @@ impl IndicatorWiring<'_> {
         {
             let tab_id = self.runtime.tabs.active_id();
             let tab = &self.runtime.tabs[self.runtime.tabs.active_index()];
-            if self.runtime.indicators.open_autostart(
-                &mut self.surfaces.indicator_settings,
+            if let Some(intents) = self.runtime.indicators.autostart(
                 tab_id,
                 (
                     tab.focused_side(),
@@ -127,6 +138,9 @@ impl IndicatorWiring<'_> {
                 (tab.flow_pane.id, tab.flow_pane.indicators.all()),
                 self.harness.settings_autostart(),
             ) {
+                for intent in intents {
+                    self.surfaces.indicator_settings.update(intent);
+                }
                 self.harness.settings_autostart_opened();
             }
         }
@@ -151,12 +165,17 @@ impl IndicatorWiring<'_> {
         #[cfg(any(feature = "scenario-harness", test))]
         {
             let tab = &self.runtime.tabs[self.runtime.tabs.active_index()];
-            if self.runtime.indicators.open_first_editable(
-                &mut self.surfaces.indicator_settings,
+            if let Some(intent) = self.runtime.indicators.first_editable(
                 self.runtime.tabs.active_id(),
                 (tab.flow_pane.id, tab.flow_pane.indicators.all()),
                 self.harness.wants_indicator_settings_dialog(),
+                self.surfaces
+                    .indicator_settings
+                    .model_state
+                    .dialog()
+                    .is_some(),
             ) {
+                self.surfaces.indicator_settings.update(intent);
                 self.harness.indicator_settings_dialog_opened();
             }
         }
@@ -206,7 +225,7 @@ impl IndicatorWiring<'_> {
                 && tab.paper.position_summary().is_some();
             let tabs = &mut self.runtime.tabs;
             let pane = tabs.runtime_mut(tabs.active_index()).pane_mut(side);
-            for action in self.runtime.indicators.draw_legend(
+            for action in draw_legend(
                 &self.surfaces.indicator_settings.model_state,
                 ctx,
                 pane,
