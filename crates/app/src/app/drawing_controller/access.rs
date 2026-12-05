@@ -92,31 +92,23 @@ impl DrawingReadAccess<'_> {
     pub(super) fn chart_area(&self) -> Option<eframe::egui::Rect> {
         self.pane().frame.chart_area
     }
-    pub(super) fn slots(&self) -> usize {
-        self.pane().slots()
-    }
-    pub(super) fn history_right(&self, chart: eframe::egui::Rect) -> f32 {
-        self.pane().frame.candles_right.unwrap_or(chart.right())
+    /// What `drawing` paints on `chart`, grown by the anchor radius.
+    pub(super) fn painted_bounds(
+        &self,
+        drawing: &drawings::Drawing,
+        chart: eframe::egui::Rect,
+    ) -> Option<quantick_drawings::PxRect> {
+        let pane = self.pane();
+        let history_right = pane.frame.candles_right.unwrap_or(chart.right());
+        let bands = pane.frame.cached_bands();
+        pane.drawing_projection()
+            .painted_bounds(drawing, bands, history_right, pane.slots())
     }
     pub(super) fn band(&self, drawing: &drawings::Drawing) -> Option<&crate::bands::Band> {
         crate::bands::band_of(self.pane().frame.cached_bands(), drawing)
     }
     pub(super) fn band_label(&self, drawing: &drawings::Drawing) -> crate::bands::BandLabel {
         crate::bands::label_for(&self.pane().indicators, drawing)
-    }
-    pub(super) fn projected_points(
-        &self,
-        drawing: &drawings::Drawing,
-        right: f32,
-        total: usize,
-        scale: &crate::chart::PriceScale,
-    ) -> smallvec::SmallVec<[eframe::egui::Pos2; 4]> {
-        self.pane()
-            .drawing_projection()
-            .projected_drawing_points(drawing, right, total, scale)
-            .into_iter()
-            .map(drawings::pos)
-            .collect()
     }
     pub(super) fn chrome_facts(&self) -> ChromeFacts {
         let pane = self.pane();

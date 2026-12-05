@@ -14,6 +14,8 @@ mod shared;
 
 #[cfg(test)]
 mod marks_tests;
+#[cfg(test)]
+mod painted_bounds_tests;
 
 pub use band::{
     ABSENT_BAND_REFUSAL, Band, Bands, COLLAPSED_BAND_REFUSAL, MAX_BANDS, asked_band, band_at,

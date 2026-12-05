@@ -380,6 +380,36 @@ impl DrawingProjection<'_> {
             .collect()
     }
 
+    /// The rectangle `drawing` paints on screen, grown by the anchor radius:
+    /// what every popup keeping clear of an object reads. It asks the tool,
+    /// not the anchors alone: a fixed-range profile anchors at one price and
+    /// covers the axis, a note's words reach past its anchor and scale with
+    /// the time axis and its band's value axis. `None` when the drawing's
+    /// band is not laid out, has no scale yet, or the drawing has no points.
+    #[must_use]
+    pub fn painted_bounds(
+        &self,
+        drawing: &Mark,
+        bands: &[Band],
+        history_right: f32,
+        total: usize,
+    ) -> Option<PxRect> {
+        let band = band::band_of(bands, drawing)?;
+        let scale = band.scale.as_ref()?;
+        let points = self.projected_drawing_points(drawing, history_right, total, scale);
+        if points.is_empty() {
+            return None;
+        }
+        let spacing = crate::TextSpacing::at(self.viewport.px_per_bar(), Some(scale));
+        let bounds = drawing.tool.content_bounds(
+            drawing.payload.as_ref(),
+            PxRect::from_points(&points),
+            band.rect,
+            spacing,
+        );
+        Some(bounds.expand(DRAWING_ANCHOR_RADIUS_PX))
+    }
+
     /// What a double click at `pos` lands on in the candles' price `band`, left
     /// of `history_right`: a candle opens the chart settings, open canvas
     /// (also a band with no price scale yet) returns to live. `None` on a
