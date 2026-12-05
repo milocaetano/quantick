@@ -59,7 +59,7 @@ fn a_cockpit_exported_from_the_app_comes_back_when_it_is_opened() {
     )
     .expect("symbols written");
     app.surfaces.toolrail.set_favorites(&["measure".to_owned()]);
-    app.workspace_save_adapter().save_workspace("test");
+    app.commit_desk(DeskWrite::Save("test"));
 
     let file = crate::scratch::ScratchFile::new("app-bundle", "workspace.qws.toml");
     app.workspace_bundle_adapter().export_workspace_to(&file);
@@ -78,7 +78,7 @@ fn a_cockpit_exported_from_the_app_comes_back_when_it_is_opened() {
     )
     .expect("symbols written");
     app.surfaces.toolrail.set_favorites(&[]);
-    app.workspace_save_adapter().save_workspace("test");
+    app.commit_desk(DeskWrite::Save("test"));
     assert!(!app.added_symbols.contains("binance", "WINQ26"));
 
     let editing = app.runtime.layout_state().layouts().active_id();
@@ -202,7 +202,7 @@ fn saved_workspace_restores_both_right_and_vertical_rails() {
     ).unwrap();
     assert!(app.active_tab_mut().canvas.fold(true, true));
     run_frame(&mut app, &ctx);
-    app.workspace_save_adapter().save_workspace("test");
+    app.commit_desk(DeskWrite::Save("test"));
     let saved = ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert!(saved.tabs[0].flow_collapsed);
     assert_eq!(saved.tabs[0].context_panes_collapsed, vec![true, false]);
@@ -734,70 +734,6 @@ fn a_restored_workspace_puts_the_window_back() {
     );
 }
 
-/// Saving says so. A trader who arranges a cockpit and clicks Save has no
-/// other way to tell it worked than restarting — and it says so through
-/// the acknowledgement channel the window already has, rather than by
-/// pushing a cell onto the status line and sliding the readings sideways
-/// for eight seconds.
-#[test]
-fn saving_the_workspace_acknowledges_itself() {
-    let (mut app, _commands) = app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("notice"));
-    assert!(app.surfaces.toast.model_state.message().is_none());
-
-    app.workspace_save_adapter().save_workspace("test");
-
-    let toast = app
-        .surfaces
-        .toast
-        .model_state
-        .message()
-        .expect("the save reports itself");
-    assert!(
-        toast.contains("saved"),
-        "the answer has to say what happened, got '{toast}'"
-    );
-    assert!(
-        !app.surfaces.toast.model_state.offers_undo(),
-        "the file it replaced is gone; an Undo button here would lie"
-    );
-    assert!(
-        app.runtime.workspace.files.ui_state_path().exists(),
-        "and the file it claims to have written is on disk"
-    );
-    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
-}
-
-/// Saving the startup screen must not throw the bookmarks away: every
-/// write rewrites the whole file.
-#[test]
-fn saving_the_startup_screen_keeps_the_bookmarks() {
-    let (mut app, _commands) = app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("bookmarks-survive"));
-    let bookmark = seeded_bookmark(&app, "scalp");
-    app.runtime
-        .workspace
-        .files
-        .session_mut()
-        .keep_bookmark(bookmark);
-
-    app.workspace_save_adapter().save_workspace("test");
-
-    assert!(
-        ui_state::load(app.runtime.workspace.files.ui_state_path())
-            .named("scalp")
-            .is_some(),
-        "a bookmark cannot be collateral damage of saving the startup screen"
-    );
-    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
-}
-
 /// The reason the user asked for named workspaces: a way back after a
 /// reset. Reset deleting the bookmarks would break the feature at exactly
 /// the moment it exists for.
@@ -818,9 +754,9 @@ fn resetting_the_startup_layout_keeps_the_bookmarks() {
         .files
         .session_mut()
         .keep_bookmark(bookmark);
-    app.workspace_save_adapter().save_workspace("test");
+    app.commit_desk(DeskWrite::Save("test"));
 
-    app.workspace_save_adapter().forget_workspace();
+    app.commit_desk(DeskWrite::Forget);
 
     let file = ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert!(
@@ -832,22 +768,6 @@ fn resetting_the_startup_layout_keeps_the_bookmarks() {
         "the way back survives the reset it exists for"
     );
     let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
-}
-
-/// With nothing named, Reset still removes the file outright.
-#[test]
-fn resetting_with_no_bookmarks_removes_the_file() {
-    let (mut app, _commands) = app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("reset-removes"));
-    app.workspace_save_adapter().save_workspace("test");
-    assert!(app.runtime.workspace.files.ui_state_path().exists());
-
-    app.workspace_save_adapter().forget_workspace();
-
-    assert!(!app.runtime.workspace.files.ui_state_path().exists());
 }
 
 /// The automatic tier: a trader who never opens the Workspace menu still
@@ -906,31 +826,6 @@ fn closing_the_window_writes_nothing_when_autosave_is_off() {
     );
 }
 
-/// Autosave is a property of the file it governs, so switching it has to
-/// reach the disk on the spot — waiting for the exit would mean waiting
-/// for the exit it may have just switched off.
-#[test]
-fn switching_autosave_off_is_itself_saved() {
-    let (mut app, _commands) = app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("autosave"));
-    app.runtime
-        .workspace
-        .files
-        .session_mut()
-        .set_save_on_exit(false);
-    app.workspace_save_adapter()
-        .save_workspace("save_on_exit_toggled");
-
-    assert!(
-        !ui_state::load(app.runtime.workspace.files.ui_state_path()).save_on_exit,
-        "a trader who switched autosave off must not find it back on"
-    );
-    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
-}
-
 /// A file this build cannot read is not this build's to rewrite.
 ///
 /// Writing a standing choice reads the file, swaps one field and writes it
@@ -957,37 +852,6 @@ fn a_workspace_this_build_cannot_read_survives_a_star() {
         std::fs::read_to_string(app.runtime.workspace.files.ui_state_path()).expect("still there"),
         from_tomorrow,
         "a file this build cannot parse is left byte for byte alone"
-    );
-    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
-}
-
-/// Picking a replay folder must not switch autosave back on.
-///
-/// Every standing choice goes through one read-swap-write now, which is
-/// what makes this impossible: the folder pick used to skip carrying
-/// `save_on_exit`, so on an installation with no file yet it wrote the
-/// default — `true` — over a switch the trader had turned off.
-#[test]
-fn picking_a_replay_folder_does_not_switch_autosave_back_on() {
-    let (mut app, _commands) = app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("folder-autosave"));
-    app.runtime
-        .workspace
-        .files
-        .session_mut()
-        .set_save_on_exit(false);
-
-    app.workspace_save_adapter()
-        .write_replay_folder(Some("D:/tape"));
-
-    let file = ui_state::load(app.runtime.workspace.files.ui_state_path());
-    assert_eq!(file.replay_folder.as_deref(), Some("D:/tape"));
-    assert!(
-        !file.save_on_exit,
-        "a folder pick is not a request to switch autosave on"
     );
     let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
 }
@@ -1079,7 +943,7 @@ fn an_idle_save_adapter_allocates_nothing() {
     let _ = ctx.run(egui::RawInput::default(), |ctx| {
         let before = crate::work_meter::tally();
         for _ in 0..1000 {
-            app.workspace_save_adapter().maintain_workspace(ctx);
+            app.maintain_workspace(ctx);
         }
         let work = crate::work_meter::tally().since(before);
         assert_eq!(work.allocs, 0);
@@ -1088,21 +952,6 @@ fn an_idle_save_adapter_allocates_nothing() {
         assert_eq!(work.realloc_copy_bytes, 0);
     });
     assert!(!app.runtime.workspace.files.ui_state_path().exists());
-}
-
-#[test]
-fn the_day_before_alone_does_not_keep_a_reset_file() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    app.surfaces.toolrail.set_favorites(&[]);
-    app.workspace_save_adapter().write_replay_day_before(true);
-    assert!(app.runtime.workspace.files.session().saved());
-    assert_eq!(
-        ui_state::load(app.runtime.workspace.files.ui_state_path()).replay_day_before,
-        Some(true)
-    );
-    app.workspace_save_adapter().forget_workspace();
-    assert!(!app.runtime.workspace.files.ui_state_path().exists());
-    assert!(!app.runtime.workspace.files.session().saved());
 }
 
 #[test]

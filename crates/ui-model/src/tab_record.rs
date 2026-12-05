@@ -176,7 +176,6 @@ pub struct ArrangementRead<'a, T> {
     pub record_deals: Option<bool>,
     pub history: &'a HistorySettings,
     pub inspector: &'a crate::drawing_chrome::inspector::State,
-    pub workspace_book: &'a WorkspaceBook,
 }
 impl<T> Clone for ArrangementRead<'_, T> {
     fn clone(&self) -> Self {
@@ -186,12 +185,13 @@ impl<T> Clone for ArrangementRead<'_, T> {
 impl<T> Copy for ArrangementRead<'_, T> {}
 
 impl<T: TabRecordRead> ArrangementRead<'_, T> {
-    /// The presented tabs, each stamped with its workspace book fields, and
-    /// the chrome as they stand.
-    pub fn capture_arrangement(&self) -> (Vec<SavedTab>, SavedChrome) {
+    /// The presented tabs, each stamped with its fields in `book`, and the
+    /// chrome as they stand. The book is an argument, not a field: it lives
+    /// in the workspace files, which the desk write borrows to commit.
+    pub fn capture_arrangement(&self, book: &WorkspaceBook) -> (Vec<SavedTab>, SavedChrome) {
         let saved = |id| {
             let mut saved = saved_tab_of(self.tabs.by_id(id)?);
-            self.workspace_book.stamp_saved_tab(id, &mut saved);
+            book.stamp_saved_tab(id, &mut saved);
             Some(saved)
         };
         let tabs = self.tabs.iter_presented_ids().filter_map(saved).collect();

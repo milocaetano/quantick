@@ -1,10 +1,32 @@
 use super::*;
 use quantick_layers::OrderflowSwitch;
 
+/// The live window and its workspace files, read as a desk write reads them.
+pub(crate) struct WorkspaceState<'a> {
+    live: quantick_ui_model::live_desk::LiveView<'a, crate::tab::Tab>,
+    files: &'a quantick_stores::workspace_files::WorkspaceFiles,
+}
+
+impl WorkspaceState<'_> {
+    pub(crate) fn capture_arrangement(&self) -> (Vec<ui_state::SavedTab>, ui_state::SavedChrome) {
+        self.live
+            .arrangement
+            .capture_arrangement(self.files.book().book())
+    }
+    pub(crate) fn capture_workspace(&self) -> ui_state::Workspace {
+        self.files
+            .session()
+            .document(&self.live, self.files.book().book())
+    }
+    pub(crate) fn starred_tool_ids(&self) -> Vec<String> {
+        quantick_workspace::workspace_commit::LiveDesk::starred_tools(&self.live)
+    }
+}
+
 /// The window's test doors: its entry point and its read views.
 impl QuantickApp {
-    pub(crate) fn arrangement_state(&self) -> arrangement_adapter::ArrangementRead<'_> {
-        arrangement_adapter::ArrangementRead {
+    pub(crate) fn arrangement_state(&self) -> WorkspaceState<'_> {
+        let arrangement = arrangement_adapter::ArrangementRead {
             tabs: &self.runtime.tabs,
             config: &self.config,
             toolrail: &self.surfaces.toolrail.model_state,
@@ -14,16 +36,20 @@ impl QuantickApp {
             record_deals: self.chrome.record_deals,
             history: &self.runtime.history,
             inspector: &self.surfaces.drawing_chrome.model_state.inspector,
-            workspace_book: self.runtime.workspace.files.book().book(),
+        };
+        let replay = &self.surfaces.replay_browser.model_state;
+        let live = quantick_ui_model::live_desk::LiveView {
+            arrangement,
+            replay,
+        };
+        WorkspaceState {
+            live,
+            files: &self.runtime.workspace.files,
         }
     }
 
-    pub(crate) fn workspace_state(&self) -> workspace_save_adapter::WorkspaceRead<'_> {
-        workspace_save_adapter::WorkspaceRead {
-            arrangement: self.arrangement_state(),
-            session: self.runtime.workspace.files.session(),
-            replay_view: &self.surfaces.replay_browser,
-        }
+    pub(crate) fn workspace_state(&self) -> WorkspaceState<'_> {
+        self.arrangement_state()
     }
 
     /// Create the app on `config`, opening one tab on `feed_id`/`symbol`
@@ -390,7 +416,7 @@ pub(super) fn with_a_saved_workspace(app: &mut QuantickApp, ctx: &egui::Context,
         .session_mut()
         .set_save_on_exit(true);
     run_frame(app, ctx);
-    app.workspace_save_adapter().save_workspace("test");
+    app.commit_desk(DeskWrite::Save("test"));
     app.surfaces.toast.model_state = Default::default();
     assert!(
         app.runtime.workspace.files.ui_state_path().exists(),

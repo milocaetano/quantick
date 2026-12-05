@@ -1,6 +1,11 @@
 //! Workspace persistence model. Inputs describe user commands and admitted documents;
 //! the caller owns file reads, diagnostics, writes, and immediate result delivery.
-use crate::arrangement_document::SavedTab;
+//!
+//! Contract: [`DeskWrite`] is every write the window asks of its workspace
+//! file, [`LiveDesk`] the live window a write reads, and the note texts the
+//! answers it gives; `quantick_stores::desk_commit` executes them.
+use crate::arrangement_document::{SavedChrome, SavedTab};
+use crate::workspace_book::WorkspaceBook;
 use crate::workspace_document::{NamedArrangement, Workspace};
 
 pub(crate) const MAX_RECENT: usize = 10;
@@ -38,6 +43,116 @@ pub enum DocumentEdit {
     ClearStartup {
         favorites: Vec<String>,
     },
+}
+
+/// One write the window asks of its workspace file.
+#[derive(Clone, Debug)]
+pub enum DeskWrite {
+    /// Capture the window and adopt it as the startup screen; the reason is logged.
+    Save(&'static str),
+    /// Clear the startup arrangement, keeping every standing choice.
+    Forget,
+    /// [`Self::Forget`], only when the file on disk holds a desk: a file of
+    /// standing choices alone has none to forget.
+    ForgetSavedDesk,
+    /// The reopen choice, written alone; a failed write takes it back.
+    SetReopen(bool),
+    /// The desk's `auto_save`, written alone.
+    AutoSave(bool),
+    /// The replay folder the trader pointed the browser at.
+    ReplayFolder(Option<String>),
+    /// Whether recordings open with the day before.
+    ReplayDayBefore(bool),
+    /// The rail's starred tools as the live window holds them.
+    Favorites,
+    /// The frame's facts; writes only on the frame that owes a save.
+    Frame(FrameFacts),
+}
+
+/// The live window a desk write reads. Asked only by a write that needs it,
+/// so an idle [`DeskWrite::Frame`] reads none of it and allocates nothing.
+pub trait LiveDesk {
+    /// The active tab's index, the presented tabs stamped with `book`'s
+    /// fields, and the chrome, as they stand.
+    fn arrangement(&self, book: &WorkspaceBook) -> (usize, Vec<SavedTab>, SavedChrome);
+    /// The rail's pinned tools as ids, in star order.
+    fn starred_tools(&self) -> Vec<String>;
+    /// The replay folder the trader picked, never the one a launch hook set.
+    fn replay_pick(&self) -> Option<&str>;
+    fn replay_day_before(&self) -> Option<bool>;
+    fn inspector_position(&self) -> Option<[f32; 2]>;
+}
+
+/// A live window held still, the fixture every desk-write test reads.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Clone, Debug, Default)]
+pub struct StillDesk {
+    pub tabs: Vec<SavedTab>,
+    pub stars: Vec<String>,
+    pub replay_pick: Option<String>,
+    pub replay_day_before: Option<bool>,
+    pub inspector_position: Option<[f32; 2]>,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl LiveDesk for StillDesk {
+    fn arrangement(&self, _book: &WorkspaceBook) -> (usize, Vec<SavedTab>, SavedChrome) {
+        let chrome = SavedChrome::new(
+            0,
+            false,
+            true,
+            crate::arrangement_document::SavedRailDock::Left,
+            false,
+        );
+        (0, self.tabs.clone(), chrome)
+    }
+    fn starred_tools(&self) -> Vec<String> {
+        self.stars.clone()
+    }
+    fn replay_pick(&self) -> Option<&str> {
+        self.replay_pick.as_deref()
+    }
+    fn replay_day_before(&self) -> Option<bool> {
+        self.replay_day_before
+    }
+    fn inspector_position(&self) -> Option<[f32; 2]> {
+        self.inspector_position
+    }
+}
+
+/// What a desk write answers on the status bar when the file cannot be read.
+pub const UNREADABLE_NOTE: &str =
+    "The workspace file could not be read, so it was left alone; see the log";
+
+/// The answer to a deliberate Save: what reopens, or that nothing was kept.
+#[must_use]
+pub fn saved_note(tabs: usize, saved: bool) -> String {
+    if !saved {
+        return "Workspace could not be saved — see the log".to_owned();
+    }
+    let noun = if tabs == 1 { "chart tab" } else { "chart tabs" };
+    format!("Workspace saved — quantick opens on {tabs} {noun}")
+}
+
+/// The answer to a reset, naming what survived it: a trader told nothing
+/// else assumes nothing else was kept.
+#[must_use]
+pub fn reset_note(forgotten: bool, bookmarks: usize, stars_kept: bool) -> String {
+    if !forgotten {
+        return "Workspace could not be reset — see the log".to_owned();
+    }
+    let workspaces = if bookmarks == 1 {
+        "workspace"
+    } else {
+        "workspaces"
+    };
+    let survivors = match (bookmarks > 0, stars_kept) {
+        (true, true) => format!(" {bookmarks} saved {workspaces} and the starred tools kept."),
+        (true, false) => format!(" {bookmarks} saved {workspaces} kept."),
+        (false, true) => " The starred tools are kept.".to_owned(),
+        (false, false) => String::new(),
+    };
+    format!("Startup layout reset — the next launch opens on the configured default.{survivors}")
 }
 
 /// Private authoritative session state; no collection or flag has a mutable view.
@@ -149,6 +264,32 @@ impl WorkspaceCommitSession {
         ) {
             self.saved |= written;
         }
+    }
+    /// The window as it stands, in the form the workspace file records.
+    ///
+    /// Read off the live window rather than accumulated as it changes: a
+    /// second copy kept by every control would be a dozen chances to forget.
+    /// Every write rewrites the whole file, so the standing choices ride
+    /// along — bookmarks, parked tabs, recent files, the replay pick (the
+    /// trader's, never a launch hook's) and the starred tools — or saving
+    /// the startup screen would silently delete them.
+    #[must_use]
+    pub fn document(&self, live: &dyn LiveDesk, book: &WorkspaceBook) -> Workspace {
+        let (active, tabs, chrome) = live.arrangement(book);
+        Workspace::new(
+            self.save_on_exit,
+            self.window_size,
+            active,
+            tabs,
+            Some(chrome),
+        )
+        .with_saved(self.bookmarks.clone())
+        .with_parked(self.parked.clone())
+        .with_auto_save(book.autosave())
+        .with_recent(self.recent.clone())
+        .with_replay_folder(live.replay_pick().map(str::to_owned))
+        .with_replay_day_before(live.replay_day_before())
+        .with_favorites(live.starred_tools())
     }
     /// Reset removes an otherwise empty file. Enabled save preferences must
     /// remain explicit because a missing file defaults both choices to false.
@@ -291,6 +432,90 @@ mod tests {
         assert_eq!(session.parked(), [tab()], "a failed reset keeps them");
         session.finish_reset(true, true);
         assert!(session.parked().is_empty());
+    }
+
+    /// The document carries every standing choice beside the live window.
+    #[test]
+    fn the_document_carries_the_standing_choices_beside_the_window() {
+        let tab = SavedTab::new(
+            "mt5",
+            "WINZ26",
+            crate::arrangement_document::DeclaredLayout::Flow,
+            "tick:50",
+        );
+        let live = StillDesk {
+            tabs: vec![tab.clone()],
+            stars: vec!["ray".into()],
+            replay_pick: Some("D:/tape".into()),
+            replay_day_before: Some(true),
+            inspector_position: None,
+        };
+        let mut session = WorkspaceCommitSession::default();
+        session.adopt(
+            true,
+            Vec::new(),
+            vec![tab.clone()],
+            vec!["D:/a.qws.toml".into()],
+        );
+        session.frame(FrameFacts {
+            size: Some([800.0, 600.0]),
+            closing: false,
+        });
+        let mut book = WorkspaceBook::default();
+        book.set_autosave(true);
+        let file = session.document(&live, &book);
+        assert_eq!(
+            (file.tabs.clone(), file.parked.clone()),
+            (vec![tab.clone()], vec![tab])
+        );
+        assert!(file.save_on_exit && file.auto_save && file.chrome.is_some());
+        assert_eq!(file.window, Some([800.0, 600.0]));
+        assert_eq!(file.recent_workspaces, ["D:/a.qws.toml"]);
+        assert_eq!(file.replay_folder.as_deref(), Some("D:/tape"));
+        assert_eq!(file.replay_day_before, Some(true));
+        assert_eq!(file.favorite_tools, ["ray"]);
+    }
+
+    /// Each row: what the note says after a save or a reset.
+    #[test]
+    fn the_notes_say_what_was_kept() {
+        let rows = [
+            (
+                saved_note(1, true),
+                "Workspace saved — quantick opens on 1 chart tab",
+            ),
+            (
+                saved_note(3, true),
+                "Workspace saved — quantick opens on 3 chart tabs",
+            ),
+            (
+                saved_note(3, false),
+                "Workspace could not be saved — see the log",
+            ),
+            (
+                reset_note(false, 2, true),
+                "Workspace could not be reset — see the log",
+            ),
+            (
+                reset_note(true, 0, false),
+                "Startup layout reset — the next launch opens on the configured default.",
+            ),
+            (
+                reset_note(true, 1, true),
+                "Startup layout reset — the next launch opens on the configured default. 1 saved workspace and the starred tools kept.",
+            ),
+            (
+                reset_note(true, 2, false),
+                "Startup layout reset — the next launch opens on the configured default. 2 saved workspaces kept.",
+            ),
+            (
+                reset_note(true, 0, true),
+                "Startup layout reset — the next launch opens on the configured default. The starred tools are kept.",
+            ),
+        ];
+        for (row, (note, expected)) in rows.iter().enumerate() {
+            assert_eq!(note, expected, "row {row}");
+        }
     }
 
     #[test]

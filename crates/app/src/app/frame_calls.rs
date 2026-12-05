@@ -4,7 +4,6 @@ use super::drawing_controller::{DrawingAccess, DrawingReadAccess};
 #[cfg(test)]
 use super::paper_wiring::panel_effects::paper_panel_steps;
 use super::paper_wiring::panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
-use super::workspace_save_adapter::WorkspaceSaveAdapter;
 use super::{GatewayPort, QuantickApp, resolve_drawing_response, workspace_calls::WorkspaceCalls};
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::{SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
@@ -14,12 +13,14 @@ use quantick_control_handlers::notify::AttentionHost as _;
 use quantick_control_handlers::{alerts::AlertDefinitionsPort, script_alarms::journal};
 use quantick_ui_model::{late_effects::LateEffects, strategy_popup::Intent::SettleArm};
 use quantick_workspace::market_list::PaletteIntent;
+use quantick_workspace::workspace_commit::DeskWrite;
 use std::time::Instant;
 
 pub(super) trait FrameCalls: GatewayPort {
     /// One toolbar side effect, which only the window carries out.
     fn toolbar_action(&mut self, action: ToolbarAction);
-    fn save_adapter(&mut self) -> WorkspaceSaveAdapter<'_>;
+    /// Run one desk write over the live window; `true` once it reached the disk.
+    fn commit_desk(&mut self, write: DeskWrite) -> bool;
 
     fn expire_history_notes(&mut self, now: Instant) {
         for tab in self.workspace_calls().runtime.tabs.iter_mut() {
@@ -67,7 +68,12 @@ pub(super) trait FrameCalls: GatewayPort {
     }
     fn window_housekeeping(&mut self, now: Instant, ctx: &egui::Context) {
         self.emit_summary(now, ctx);
-        self.save_adapter().maintain_workspace(ctx);
+        self.maintain_workspace(ctx);
+    }
+    /// Keep the window size, flush a popup the trader just re-parked, and
+    /// take the exit save on the closing frame; scalar work unless one is due.
+    fn maintain_workspace(&mut self, ctx: &egui::Context) {
+        self.commit_desk(DeskWrite::Frame(super::live_desk::frame_facts(ctx)));
     }
     /// Rail shortcuts (Esc, 1, 2) and the drawing keys.
     fn handle_market_keys(&mut self, ctx: &egui::Context, now: Instant) {
@@ -151,11 +157,11 @@ pub(super) trait FrameCalls: GatewayPort {
         }
         let browser = &mut self.workspace_calls().surfaces.replay_browser;
         if let Some(pick) = browser.take_folder_change() {
-            self.save_adapter().write_replay_folder(pick.as_deref());
+            self.commit_desk(DeskWrite::ReplayFolder(pick));
         }
         let browser = &mut self.workspace_calls().surfaces.replay_browser;
         if let Some(enabled) = browser.take_day_before_change() {
-            self.save_adapter().write_replay_day_before(enabled);
+            self.commit_desk(DeskWrite::ReplayDayBefore(enabled));
         }
     }
     /// What the drawing rail asked for. A star clicked this frame is on disk
@@ -165,7 +171,7 @@ pub(super) trait FrameCalls: GatewayPort {
     fn settle_drawing_rail(&mut self) {
         let toolrail = &mut self.workspace_calls().surfaces.toolrail;
         if toolrail.take_favorites_change() {
-            self.save_adapter().write_favorites();
+            self.commit_desk(DeskWrite::Favorites);
         }
         let toolrail = &mut self.workspace_calls().surfaces.toolrail;
         if let Some(on) = toolrail.take_magnet_request() {
@@ -297,8 +303,8 @@ impl FrameCalls for QuantickApp {
     fn toolbar_action(&mut self, action: ToolbarAction) {
         self.apply_toolbar_action(action);
     }
-    fn save_adapter(&mut self) -> WorkspaceSaveAdapter<'_> {
-        self.workspace_save_adapter()
+    fn commit_desk(&mut self, write: DeskWrite) -> bool {
+        QuantickApp::commit_desk(self, write)
     }
 }
 

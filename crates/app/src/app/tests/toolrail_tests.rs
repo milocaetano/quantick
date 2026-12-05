@@ -114,11 +114,11 @@ fn resetting_the_startup_layout_keeps_the_starred_tools() {
         .workspace
         .files
         .set_ui_state_path(scratch_ui_state("reset-stars"));
-    app.workspace_save_adapter().save_workspace("test");
+    app.commit_desk(DeskWrite::Save("test"));
     app.surfaces.toolrail.toggle_favorite(starrable_tool());
     run_frame(&mut app, &ctx);
 
-    app.workspace_save_adapter().forget_workspace();
+    app.commit_desk(DeskWrite::Forget);
 
     let file = ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert_eq!(
@@ -136,7 +136,7 @@ fn resetting_the_startup_layout_keeps_the_starred_tools() {
 /// reach a state that would otherwise take clicks. Since a star now
 /// reaches the disk the moment it is clicked, a run that toggles one would
 /// write the harness's list into the trader's own workspace — the failure
-/// `replay_view.stored_pick()` already guards for `QUANTICK_REPLAY_DIR`.
+/// the replay browser's stored pick already guards for `QUANTICK_REPLAY_DIR`.
 #[test]
 fn a_staged_rail_is_never_written_down() {
     let ctx = egui::Context::default();

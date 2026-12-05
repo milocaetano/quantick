@@ -569,7 +569,7 @@ fn no_bubble_edit_on_win_reaches_btc_or_a_file_every_market_reads() {
             btc(&mut app, &shipped) == btc_declared(&shipped),
             "{at}: BTC opens declared"
         );
-        app.workspace_save_adapter().save_workspace("audit");
+        app.commit_desk(DeskWrite::Save("audit"));
         let read = |path: &Path| std::fs::read(path).unwrap_or_default();
         let (layers, cockpit) = (
             read(&layers_path),
@@ -583,7 +583,7 @@ fn no_bubble_edit_on_win_reaches_btc_or_a_file_every_market_reads() {
 
         assert_eq!(win(&app) != shown, edit.moves_win, "{at}: WIN on screen");
         assert_eq!(read(&layers_path), layers, "{at}: chart-layers.toml moved");
-        app.workspace_save_adapter().save_workspace("audit");
+        app.commit_desk(DeskWrite::Save("audit"));
         assert!(
             read(app.runtime.workspace.files.ui_state_path()) == cockpit,
             "{at}: the cockpit file moved"

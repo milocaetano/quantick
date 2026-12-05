@@ -18,6 +18,7 @@ use quantick_engine::bar_registry::BarConfiguration;
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_workspace::book_upkeep;
+use quantick_workspace::workspace_commit::DeskWrite;
 
 use crate::drawings::{DrawingTool, NewDrawing};
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
@@ -109,8 +110,9 @@ impl<'a> WorkspaceCalls<'a> {
         })
     }
 
-    fn save_adapter(&mut self) -> super::workspace_save_adapter::WorkspaceSaveAdapter<'_> {
-        arrangement_adapter!(self).into_save(&self.surfaces.replay_browser)
+    /// Run one desk write over the live window; `true` once it reached the disk.
+    fn commit_desk(&mut self, write: DeskWrite) -> bool {
+        arrangement_adapter!(self).commit_desk(&self.surfaces.replay_browser, write)
     }
 
     /// What the frame owes the book, once its panes are built and seeded; with
@@ -196,13 +198,8 @@ impl DeskOwner for WorkspaceCalls<'_> {
                 super::chrome::settings::open(menu, settings, viewport, section);
                 true
             }
-            DeskAct::Save(reason) => self.save_adapter().save_workspace(reason),
-            // A file holding only standing choices has no desk to forget: the
-            // call says nothing changed rather than claiming a write.
-            DeskAct::Forget => {
-                let saved = crate::ui_state::load(self.runtime.workspace.files.ui_state_path());
-                !saved.tabs.is_empty() && self.save_adapter().forget_workspace()
-            }
+            DeskAct::Save(reason) => self.commit_desk(DeskWrite::Save(reason)),
+            DeskAct::Forget => self.commit_desk(DeskWrite::ForgetSavedDesk),
             DeskAct::PickExport => {
                 let free = !self.runtime.workspace.picker_mut().is_open();
                 self.runtime.open_export();
@@ -215,7 +212,7 @@ impl DeskOwner for WorkspaceCalls<'_> {
                 free
             }
             DeskAct::ReadReopen => self.runtime.workspace.files.session().save_on_exit(),
-            DeskAct::SetReopen(reopen) => self.save_adapter().write_reopen(reopen),
+            DeskAct::SetReopen(reopen) => self.commit_desk(DeskWrite::SetReopen(reopen)),
         }
     }
 }
@@ -243,7 +240,7 @@ impl WindowOwner for WorkspaceCalls<'_> {
                 pane.legend_collapsed = !pane.legend_collapsed;
             }
             WindowAct::OpenIndicatorSettings(slot) => return self.wiring().open_settings(slot),
-            WindowAct::ResetStartupDesk => return self.save_adapter().forget_workspace(),
+            WindowAct::ResetStartupDesk => return self.commit_desk(DeskWrite::Forget),
             WindowAct::OpenRecentDesk(path) => bundle_adapter!(self).import_workspace_from(&path),
             WindowAct::RevealDesk => bundle_adapter!(self).reveal_cockpit_home(),
             WindowAct::OpenDiscipline => {
@@ -286,7 +283,9 @@ impl WorkspaceOwner for WorkspaceCalls<'_> {
         self.layout().follow_market_changes();
     }
     fn persist_workspace_autosave(&mut self, on: bool) -> Result<(), String> {
-        self.save_adapter().write_auto_save(on)
+        (self.commit_desk(DeskWrite::AutoSave(on)))
+            .then_some(())
+            .ok_or_else(|| "the desk file was not written".to_owned())
     }
     fn close_market_tab(&mut self, tab: u64, close: bool) -> bool {
         let index = self.runtime.tabs.position(tab);
