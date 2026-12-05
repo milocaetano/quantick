@@ -13,7 +13,7 @@
 pub mod action_bar;
 pub mod context_bar;
 
-mod fib;
+pub(crate) mod fib;
 mod geometry;
 mod style;
 pub(crate) mod text;
@@ -23,7 +23,6 @@ mod tool_tabs;
 #[cfg(test)]
 mod headless_pin_tests;
 
-pub(crate) use fib::paint_defaults_row;
 pub(crate) use geometry::{distance_to_segment, egui_rect, pos, px, px_rect};
 #[cfg(any(feature = "drawing-harness", test))]
 pub(crate) use quantick_drawings::FrvpPayload;

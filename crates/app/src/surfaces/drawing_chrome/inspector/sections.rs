@@ -250,7 +250,7 @@ impl StyleTab<'_, '_> {
         // ever existed on the Fib tab, which left fifteen tools with no way
         // to remember anything.
         ui.separator();
-        actions.saved_default = drawings::paint_defaults_row(ui, RowKind::Style, edited, presets);
+        actions.saved_default = drawings::fib::levels_tab::paint_defaults_row(ui, RowKind::Style, edited, presets);
         actions
     }
 }
