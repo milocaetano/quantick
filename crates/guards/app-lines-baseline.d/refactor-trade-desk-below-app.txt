@@ -1,5 +1,0 @@
-# TradeDesk's trade half is one impl in quantick-control-handlers over the
-# tab's paper; app keeps only the report half. This branch's own fall
-# against the merge base (80025 -> 79999).
-crates/app -26
-!budget -26

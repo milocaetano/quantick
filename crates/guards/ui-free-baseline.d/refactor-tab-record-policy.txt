@@ -1,3 +1,0 @@
-# Tab record policy moved to quantick_ui_model::tab_record: these shrank.
-crates/app -169
-!budget -169

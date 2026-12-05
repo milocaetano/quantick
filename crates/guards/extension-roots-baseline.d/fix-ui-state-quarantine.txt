@@ -1,4 +1,0 @@
-# The launch toast for a workspace file set aside as unreadable, beside the
-# rescue toast in the constructor. Signed growth against the merge base.
-QuantickApp +3
-!budget +3
