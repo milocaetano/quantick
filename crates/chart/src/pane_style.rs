@@ -32,7 +32,6 @@ impl<'a> StyleSurface<'a> {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct PaneStyle {
     authored: Option<ChartStyle>,
-    requested: bool,
     revision: u64,
     context: u64,
     /// The time grid the theme this pane paints with asks for
@@ -43,17 +42,10 @@ impl PaneStyle {
     pub fn new(style: Option<ChartStyle>) -> Self {
         Self {
             authored: style,
-            requested: false,
             revision: 0,
             context: 0,
             theme_time_grid: false,
         }
-    }
-    pub fn request_editor(&mut self) {
-        self.requested = true;
-    }
-    pub fn take_editor_request(&mut self) -> bool {
-        std::mem::take(&mut self.requested)
     }
     pub fn authored(&self) -> Option<ChartStyle> {
         self.authored
@@ -64,7 +56,6 @@ impl PaneStyle {
     /// Appearance stays pane-owned, but an editor sitting cannot cross sources.
     pub fn market_changed(&mut self) {
         self.context = self.context.saturating_add(1);
-        self.requested = false;
     }
     pub fn resolve(&self, legacy: &ChartStyle, theme: &ResolvedTheme) -> ChartStyle {
         let mut style = self.authored.unwrap_or(*legacy);

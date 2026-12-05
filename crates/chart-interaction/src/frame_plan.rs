@@ -132,7 +132,8 @@ macro_rules! frame_stages {
                 /// The health summary and workspace upkeep. After the drain: the
                 /// summary reports the trades it counted.
                 WindowHousekeeping after [DrainSources],
-                /// Hook and pane requests that open or replace an indicator dialog.
+                /// Hook requests that open or replace an indicator dialog. A
+                /// pane's are asks the canvas takes after it draws.
                 IndicatorSurfaces after [],
                 /// Pane requests to arm a strategy, handed to the arming dialog.
                 StrategyPopupRequests after [],
@@ -162,7 +163,7 @@ macro_rules! frame_stages {
                 Toolbar after [MenuBar, HomeToolbar],
                 /// The indicator dialogs, after the requests that open or
                 /// replace them. A pane's double click is read by the canvas, so
-                /// its request is serviced on the next tick.
+                /// the dialog it opens draws on the next tick.
                 IndicatorDialogs after [IndicatorSurfaces],
                 /// The registered surfaces and what they asked for. After the
                 /// toolbar that toggles them, after the indicator dialog that sets

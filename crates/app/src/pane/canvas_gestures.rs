@@ -23,9 +23,9 @@ pub(super) struct CanvasInput<'r> {
 }
 
 impl ChartPane {
-    /// Pan, zoom and the double click. Answers whether a double click landed
-    /// on a candle, which asks the window for the chart settings.
-    pub(super) fn handle_canvas_gestures(&mut self, ui: &egui::Ui, input: CanvasInput<'_>) -> bool {
+    /// Pan, zoom and the double click; a double click on a candle asks the
+    /// window for the chart settings through the pane model.
+    pub(super) fn handle_canvas_gestures(&mut self, ui: &egui::Ui, input: CanvasInput<'_>) {
         let CanvasInput {
             chart,
             area,
@@ -97,7 +97,6 @@ impl ChartPane {
         // the divider or a drawing live at the candles' zoom with the last price centred, and the
         // third click there zooms in too; already live, the double click zooms in itself
         // (`Model::live_centre`). The tape follows the same rule on its own side.
-        let mut open_settings = false;
         let on_canvas = chart.clicked() && primary_free;
         let repeat = CanvasRepeat::of(chart.double_clicked(), chart.triple_clicked());
         let click = WindowClick::of(any_click, on_canvas, repeat);
@@ -116,7 +115,6 @@ impl ChartPane {
             let canvas = at
                 .filter(|at| !tape && overlay.is_none() && !on_divider(*at))
                 .and_then(|at| self.hit_test().canvas_hit(at));
-            open_settings = repeat.opens_chart_settings(canvas);
             navigate(
                 self,
                 quantick_chart_interaction::pane::Intent::ReturnToLive {
@@ -146,7 +144,6 @@ impl ChartPane {
                 },
             );
         }
-        open_settings
     }
 
     /// Whether the pane has the time axis `tape` names: the candles' always,
@@ -236,7 +233,6 @@ pub(super) fn navigate(pane: &mut ChartPane, intent: quantick_chart_interaction:
                     tape.set_tape_end(TapeEnd::Live);
                 }
             }
-            Effect::OpenIndicatorSettings(slot) => pane.model.pending_settings = Some(slot),
             Effect::Scale {
                 target: ScaleTarget::Price,
                 action,
