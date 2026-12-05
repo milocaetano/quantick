@@ -129,8 +129,9 @@ fn no_test_mints_a_temporary_path_outside_its_scratch_module() {
 }
 
 /// UI-free code keeps out of the UI crate: the production lines in
-/// `crates/app` files that never name the UI library may not grow past the
-/// recorded ceiling, and a ceiling left far above them asks for `--tighten`.
+/// `crates/app` items that never name the UI library (whole files with no UI
+/// line, items of files under the density cut) may not grow past the recorded
+/// ceiling, and a ceiling left far above them asks for `--tighten`.
 #[test]
 fn app_ui_free_code_stays_within_its_ceiling() {
     assert_clean(TESTED[11]);
