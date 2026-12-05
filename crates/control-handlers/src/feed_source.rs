@@ -419,7 +419,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].active_symbol",
         "the tab reports the configured next contract; feed_generation advances by one when the call rolled and not when the tab had already rolled",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays_stateful(),
     snapshot(
         FEED_SOURCE_CAPABILITY_ID,
         Optional,
@@ -427,7 +427,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].active_symbol",
         "the tab reports the requested active_feed_id and active_symbol; feed_generation advances by one when the pair changed and not otherwise",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays_stateful(),
     snapshot(
         TAB_MARKET_SET_CAPABILITY_ID,
         Optional,
@@ -435,7 +435,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].active_symbol",
         "the tab reports the requested active_feed_id and active_symbol; feed_generation advances by one when the market changed and not otherwise",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays_stateful(),
     snapshot(
         "feed.reconnect",
         Optional,
@@ -443,7 +443,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].feed_generation",
         "the tab's generation is past the pre-call reading: it took over a new feed session (a tab with nothing to respawn answers `respawned: false` and keeps its generation)",
         &[FEED_TEST, EVERY_OPTIONAL_TEST, FEED_GENERATION_TEST],
-    ),
+    ).replays_stateful(),
     snapshot(
         "feed.reload",
         Optional,
@@ -451,7 +451,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].feed_generation",
         "the tab's generation is past the pre-call reading: it took over a new feed session (a tab with nothing to respawn answers `respawned: false` and keeps its generation)",
         &[FEED_TEST, EVERY_OPTIONAL_TEST, FEED_GENERATION_TEST],
-    ),
+    ).replays_stateful(),
     snapshot(
         "feed.deal_recording.set",
         Optional,
@@ -459,7 +459,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].deal_recording.state",
         "the tab's recorder reads the state asked for: `recording` or `stale` after `enabled: true`, `off` after `enabled: false`, and `record_by_default` the standing choice asked for; a tab whose feed carries no counter and has no recorded day lists no `deal_recording` at all, and the call changed nothing there",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays_stateful(),
 ];
 
 /// Shared factual provenance vocabulary for feed and chart snapshots.

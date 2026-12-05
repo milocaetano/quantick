@@ -904,6 +904,7 @@ pub const READBACK: Readback = Readback {
     field: "controls[].bounds",
     applied_when: "the addressed context divider's bounds reflect the applied vertical position",
     proven_by: &["every_reachable_optional_row_replays_a_dropped_answer_and_begins_once"],
+    replay: Some(crate::wire::readback::Replay::Stateful),
 };
 
 pub const LAYOUT_TEST: &str = "a_dropped_layout_answer_is_replayed_and_the_layout_is_made_once";
@@ -941,7 +942,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].panes[].focused",
         "the pane at the address asked for is the focused one, per pane since two context charts share a side; the flag is reported for the active tab only, and a collapsed column reports the flow pane, so reconcile a background or collapsed tab once it is shown",
         LAYOUT_PROOF,
-    ),
+    ).replays_stateful(),
     snapshot(
         "layout.pane.collapse",
         Optional,
@@ -949,7 +950,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].context_collapsed",
         "the tab's context column reads collapsed",
         LAYOUT_COLLAPSE_PROOF,
-    ),
+    ).replays_stateful(),
     snapshot(
         "layout.pane.expand",
         Optional,
@@ -957,7 +958,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].context_collapsed",
         "the tab's context column no longer reads collapsed",
         LAYOUT_PROOF,
-    ),
+    ).replays_stateful(),
     snapshot(
         FLOW_COLLAPSE_CAPABILITY_ID,
         Optional,
@@ -965,7 +966,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].flow_collapsed",
         "the tab's flow pane reads collapsed",
         FLOW_COLLAPSE_PROOF,
-    ),
+    ).replays_stateful(),
     snapshot(
         FLOW_EXPAND_CAPABILITY_ID,
         Optional,
@@ -973,7 +974,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].flow_collapsed",
         "the tab's flow pane no longer reads collapsed",
         FLOW_COLLAPSE_PROOF,
-    ),
+    ).replays_stateful(),
     snapshot(
         "layout.pane.move",
         Optional,
@@ -981,7 +982,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].panes[].pane_id",
         "the moved pane's `pane_id` is listed at the address asked for",
         LAYOUT_PROOF,
-    ),
+    ).replays_stateful(),
     snapshot(
         "layout.pane.resize",
         Optional,
@@ -989,7 +990,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].split_fraction",
         "the tab's split is the share asked for",
         LAYOUT_PROOF,
-    ),
+    ).replays_stateful(),
     snapshot(
         "layout.pane.set_interval",
         Optional,
@@ -997,7 +998,7 @@ pub const READBACKS: &[Readback] = &[
         "panes[].bar_spec",
         "the pane's bar spec is the interval asked for; it is the spec the bars were built with, which follows a new interval within two frames on the active tab and when a background tab is next shown, so read until it settles",
         LAYOUT_PROOF,
-    ),
+    ).replays_stateful(),
     snapshot(
         "layout.pane.set_bar_spec",
         Optional,
@@ -1005,7 +1006,7 @@ pub const READBACKS: &[Readback] = &[
         "panes[].bar_spec",
         "the pane's bar spec is the rule asked for; it is the spec the bars were built with, which follows the call once the pane is re-cut, so read until it settles",
         BAR_SPEC_PROOF,
-    ),
+    ).replays_stateful(),
     snapshot(
         "layout.preset.apply",
         Optional,
@@ -1013,7 +1014,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].layout",
         "the tab's layout is the preset asked for",
         LAYOUT_PROOF,
-    ),
+    ).replays_stateful(),
     snapshot(
         "layout.tab.create",
         Optional,
@@ -1021,7 +1022,7 @@ pub const READBACKS: &[Readback] = &[
         "layouts[].name",
         "one more layout than the pre-call reading listed",
         &[LAYOUT_TEST, EVERY_OPTIONAL_TEST, UNKNOWN_OUTCOME_TEST],
-    ),
+    ).replays_stateful(),
     snapshot(
         "layout.tab.rename",
         Optional,
@@ -1029,7 +1030,7 @@ pub const READBACKS: &[Readback] = &[
         "layouts[].name",
         "the layout carries the name asked for",
         LAYOUT_TAB_PROOF,
-    ),
+    ).replays_stateful(),
     snapshot(
         "layout.tab.switch",
         Optional,
@@ -1037,7 +1038,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].panes[].layout_id",
         "the pane the call named (the active tab's focused pane unless `tab_id`/`pane` say otherwise) carries the layout asked for",
         LAYOUT_TAB_PROOF,
-    ),
+    ).replays_stateful(),
 ];
 
 #[cfg(test)]

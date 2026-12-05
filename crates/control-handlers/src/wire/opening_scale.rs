@@ -74,6 +74,11 @@ pub const READBACKS: &[crate::wire::readback::Readback] = &[crate::wire::readbac
     "tabs[].panes[].opening_scale",
     "the addressed pane reports independent tape and candle opening-burst scaling preferences",
     &[crate::wire::readback::EVERY_OPTIONAL_TEST],
+)
+.replays(
+    1,
+    crate::wire::readback::Expect::Moves,
+    r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "ignore_opening_burst_in_scale": true}"#,
 )];
 
 /// Published schemas of the opening scale.

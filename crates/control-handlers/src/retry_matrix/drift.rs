@@ -4,7 +4,7 @@
 //! which is written. This module is the comparison between them: the
 //! generator refuses to render while any [`Drift`] stands.
 
-use crate::wire::readback::Readback;
+use crate::wire::readback::{Readback, Replay, SampleFacts};
 use crate::wire::retry_matrix::{Holder, holder};
 use quantick_control::id::PermissionId;
 use quantick_control::registry::{CapabilityDescriptor, IdempotencyPolicy};
@@ -59,6 +59,12 @@ pub enum Drift {
     /// that holds it). A readback that needs a sensitive scope the trader
     /// never ticked reconciles nothing for the client that needs it.
     ReadbackOutOfReach { capability: String, profile: String },
+    /// An `optional` row a grant reaches that says nothing on how the
+    /// transport suite replays it: neither a sample nor a stateful marker.
+    Unreplayed { capability: String },
+    /// A row's replay sample the contract would refuse on its input, so the
+    /// transport suite's call would never reach the store it is about.
+    SampleRefused { capability: String, reason: String },
 }
 
 impl fmt::Display for Drift {
@@ -107,6 +113,15 @@ impl fmt::Display for Drift {
             } => write!(
                 f,
                 "the row for `{capability}` names `{field}`, which the `{scope}` schema does not carry"
+            ),
+            Self::Unreplayed { capability } => write!(
+                f,
+                "the row for `{capability}` is optional and reachable but has no replay: append \
+                 `.replays(..)` and a sample, or `.replays_stateful()` and an app `STATEFUL` entry"
+            ),
+            Self::SampleRefused { capability, reason } => write!(
+                f,
+                "the replay sample on the row for `{capability}` is not an input it takes: {reason}"
             ),
             Self::NoCeiling { capability } => write!(
                 f,
@@ -177,8 +192,42 @@ pub fn drift<P>(rows: &[Readback], contract: &CapabilityContract<P>) -> Vec<Drif
                 }
             }
         }
+        if let Err(reason) = sample_fits(row, versions) {
+            findings.push(Drift::SampleRefused {
+                capability: row.capability.to_owned(),
+                reason,
+            });
+        }
     }
     findings
+}
+
+/// Whether `row`'s replay sample, its placeholders filled with
+/// [`probe_facts`], is an input the descriptor at its version validates.
+fn sample_fits(row: &Readback, versions: &[&CapabilityDescriptor]) -> Result<(), String> {
+    let Some(Replay::Sample { version, input, .. }) = row.replay else {
+        return Ok(());
+    };
+    let descriptor = versions
+        .iter()
+        .find(|descriptor| descriptor.version == version)
+        .ok_or_else(|| format!("no version {version} is registered"))?;
+    let payload = probe_facts().fill(input)?;
+    quantick_control::schema::validate_instance(&descriptor.input_schema, &payload)
+        .map_err(|error| error.to_string())
+}
+
+/// Facts of the shape the transport suite fills a sample with, for checking
+/// one against a schema without a window.
+fn probe_facts() -> SampleFacts {
+    SampleFacts {
+        tab_id: Value::from("1"),
+        pane_id: Value::from("1"),
+        anchors: serde_json::json!([
+            { "time_unix_ms": 60_000, "price": "100" },
+            { "time_unix_ms": 120_000, "price": "101" },
+        ]),
+    }
 }
 
 pub fn row_drift<P>(
@@ -245,13 +294,22 @@ pub fn row_drift<P>(
     }
     match holder(contract, descriptor) {
         None => findings.push(Drift::NoCeiling { capability }),
-        Some(holder) if !needed.is_subset(&readable(contract, descriptor, &holder)) => {
-            findings.push(Drift::ReadbackOutOfReach {
-                capability,
-                profile: holder.profile.to_owned(),
-            });
+        Some(holder) => {
+            if holder.grantable
+                && descriptor.idempotency == IdempotencyPolicy::Optional
+                && row.replay.is_none()
+            {
+                findings.push(Drift::Unreplayed {
+                    capability: capability.clone(),
+                });
+            }
+            if !needed.is_subset(&readable(contract, descriptor, &holder)) {
+                findings.push(Drift::ReadbackOutOfReach {
+                    capability,
+                    profile: holder.profile.to_owned(),
+                });
+            }
         }
-        Some(_) => {}
     }
     findings
 }

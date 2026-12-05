@@ -10,7 +10,7 @@
 //! permissions are not in the observer ceiling, so a remote invocation is
 //! refused before dispatch.
 
-use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Readback, journal};
+use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
 use quantick_control::registry::IdempotencyPolicy::Forbidden;
 use quantick_control_host::authority::CAPABILITY_VERSION;
 
@@ -37,4 +37,4 @@ pub const READBACKS: &[Readback] = &[journal(
     "payload.note",
     "an event after the pre-call cursor carries the call's own `note`; send a note unique to the call, since an unnoted mark (the trader's shortcut included) matches any other",
     &[MARK_TEST, EVERY_FORBIDDEN_TEST],
-)];
+).replays(1, Expect::Stays, r#"{"note": "keyed"}"#)];

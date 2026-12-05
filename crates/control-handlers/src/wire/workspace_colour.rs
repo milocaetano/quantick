@@ -11,7 +11,7 @@ use quantick_stores::workspaces::palette::{ColourWarning, Palette, Swatch};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use crate::wire::workspace::{
     BOOK_WRITE, MODULE_ID, WORKSPACE_COLOUR_SET_EVENT_KIND, WorkspaceColourDto,
 };
@@ -186,7 +186,7 @@ pub const READBACKS: &[Readback] = &[journal(
     "payload.colour",
     "an event after the pre-call cursor gives the workspace the picked colour's word; opening, closing and Custom's field change no file",
     &[EVERY_OPTIONAL_TEST],
-)];
+).replays(1, Expect::Stays, r#"{"act": "open"}"#)];
 
 #[cfg(test)]
 mod tests {

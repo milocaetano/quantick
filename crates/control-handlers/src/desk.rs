@@ -19,7 +19,7 @@ use crate::settings::{
     SETTINGS_OPEN_CAPABILITY_ID, SETTINGS_SET_CAPABILITY_ID, SettingsAct, SettingsOpenInput,
     SettingsOpenResult, SettingsOwner, SettingsResult, SettingsSetInput, offered_zone,
 };
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal, snapshot};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
 use crate::wire::settings_sections::SettingsSection;
 use quantick_control::{
     error::{ControlError, codes},
@@ -427,7 +427,7 @@ pub const READBACKS: &[Readback] = &[
         "controls[].selected",
         "the asked section's settings.section control is listed and selected",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays(1, Expect::Moves, r#"{"section": "data"}"#),
     snapshot(
         SETTINGS_SET_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
@@ -435,7 +435,7 @@ pub const READBACKS: &[Readback] = &[
         "timezone_offset_minutes, performance_readings_visible, progressive_venue_history, venue_lead_in",
         "each asked value is the one read",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays_stateful(),
     journal(
         DESK_SAVE_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
@@ -443,7 +443,7 @@ pub const READBACKS: &[Readback] = &[
         "payload.written",
         "an event after the pre-call cursor says written",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays(1, Expect::Moves, "{}"),
     journal(
         DESK_EXPORT_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
@@ -451,7 +451,7 @@ pub const READBACKS: &[Readback] = &[
         "payload.capability",
         "an event after the pre-call cursor names desk.export",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays_stateful(),
     journal(
         DESK_IMPORT_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
@@ -459,7 +459,7 @@ pub const READBACKS: &[Readback] = &[
         "payload.capability",
         "an event after the pre-call cursor names desk.import",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays_stateful(),
     journal(
         DESK_FORGET_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
@@ -467,7 +467,7 @@ pub const READBACKS: &[Readback] = &[
         "payload.written",
         "an event after the pre-call cursor says written",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays(1, Expect::Moves, "{}"),
     journal(
         DESK_REOPEN_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
@@ -475,7 +475,7 @@ pub const READBACKS: &[Readback] = &[
         "payload.reopen",
         "an event after the pre-call cursor carries the requested choice",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays(1, Expect::Moves, r#"{"reopen": true}"#),
 ];
 
 /// Published schemas of the desk and the settings opener.

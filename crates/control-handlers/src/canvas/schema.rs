@@ -9,7 +9,7 @@
 
 use crate::call::CallSpec;
 use crate::layout::REARRANGE_STALE;
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
 use crate::wire::workspace::{CanvasDimension, CanvasPaneDto};
 use quantick_control::registry::IdempotencyPolicy;
 use quantick_control::wire::CanonicalDecimal;
@@ -333,32 +333,37 @@ pub const READBACKS: &[Readback] = &[
         "controls[].selected",
         "the toolbar.window_menu control is listed and selected",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    )
+    .replays(1, Expect::Moves, "{}"),
     edit(
         PICK_LAYOUT_CAPABILITY_ID,
         "the tab's canvas names the picked preset",
-    ),
-    edit(MINIMIZE_CAPABILITY_ID, "the pane reads minimized"),
-    edit(MAXIMIZE_CAPABILITY_ID, "the pane reads maximized"),
-    edit(RESTORE_CAPABILITY_ID, "the pane reads docked"),
-    edit(REMOVE_CAPABILITY_ID, "the pane is no longer listed"),
-    edit(ADD_WIDGET_CAPABILITY_ID, "a new floating pane is listed"),
-    edit(FLOAT_CAPABILITY_ID, "the pane reads floating"),
-    edit(DOCK_CAPABILITY_ID, "the pane reads docked"),
+    )
+    .replays_stateful(),
+    edit(MINIMIZE_CAPABILITY_ID, "the pane reads minimized").replays_stateful(),
+    edit(MAXIMIZE_CAPABILITY_ID, "the pane reads maximized").replays_stateful(),
+    edit(RESTORE_CAPABILITY_ID, "the pane reads docked").replays_stateful(),
+    edit(REMOVE_CAPABILITY_ID, "the pane is no longer listed").replays_stateful(),
+    edit(ADD_WIDGET_CAPABILITY_ID, "a new floating pane is listed").replays_stateful(),
+    edit(FLOAT_CAPABILITY_ID, "the pane reads floating").replays_stateful(),
+    edit(DOCK_CAPABILITY_ID, "the pane reads docked").replays_stateful(),
     edit(
         PARK_CAPABILITY_ID,
         "the pane still reads floating; its place moved",
-    ),
-    edit(POP_OUT_CAPABILITY_ID, "the pane reads os_window"),
-    edit(RETURN_CAPABILITY_ID, "the pane reads floating"),
+    )
+    .replays_stateful(),
+    edit(POP_OUT_CAPABILITY_ID, "the pane reads os_window").replays_stateful(),
+    edit(RETURN_CAPABILITY_ID, "the pane reads floating").replays_stateful(),
     edit(
         RESIZE_CAPABILITY_ID,
         "the pane's width_share or height_share reads the applied share",
-    ),
+    )
+    .replays_stateful(),
     edit(
         SEAM_DRAG_CAPABILITY_ID,
         "the folded side reads railed, or the reopened side no longer does",
-    ),
+    )
+    .replays_stateful(),
 ];
 
 const fn edit(capability: &'static str, applied: &'static str) -> Readback {

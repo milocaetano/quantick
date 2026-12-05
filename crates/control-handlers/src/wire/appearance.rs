@@ -1,5 +1,5 @@
 //! Bounded live appearance, with a host-selected persistence destination.
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
 use quantick_control::{registry::IdempotencyPolicy, schema::generated_schema, wire::WireU64};
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
 use schemars::JsonSchema;
@@ -72,6 +72,11 @@ pub const READBACKS: &[Readback] = &[snapshot(
     "source",
     "the active source matches the candidate; durable reports the last successful load/save",
     &[EVERY_OPTIONAL_TEST],
+)
+.replays(
+    1,
+    Expect::Moves,
+    r#"{"source": "version = 1\nname = 'Retry appearance'"}"#,
 )];
 
 /// Published wire documents, owned beside their shapes.

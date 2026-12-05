@@ -10,7 +10,7 @@ use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 
 pub const PNL_DISPLAY_CAPABILITY_ID: &str = "session.pnl_display.set";
 
@@ -73,4 +73,5 @@ pub const READBACKS: &[Readback] = &[journal(
     "payload.pnl_display.primary",
     "an event after the pre-call cursor carries the requested mode as `primary`",
     &[EVERY_OPTIONAL_TEST],
-)];
+)
+.replays(1, Expect::Moves, r#"{"primary": "points_times_qty"}"#)];

@@ -121,7 +121,8 @@ pub const READBACKS: &[Readback] = &[
         "payload.target",
         "the event names the note and its resulting appearance",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    )
+    .replays_stateful(),
     journal(
         REPEAT_CAPABILITY_ID,
         IdempotencyPolicy::Required,

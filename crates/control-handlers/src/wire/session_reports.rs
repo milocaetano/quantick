@@ -197,7 +197,8 @@ pub const READBACKS: &[crate::wire::readback::Readback] = &[crate::wire::readbac
     "payload.report",
     "After a successful report open",
     &[crate::wire::readback::EVERY_OPTIONAL_TEST],
-)];
+)
+.replays_stateful()];
 
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
     vec![

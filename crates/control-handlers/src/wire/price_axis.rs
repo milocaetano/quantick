@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::wire::chart::{MODULE_ID, SCOPE_ID, ViewportSnapshot};
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
 
 pub const PRICE_AXIS_CAPABILITY_ID: &str = "chart.price_axis.set";
 
@@ -94,7 +94,7 @@ pub const READBACKS: &[Readback] = &[snapshot(
         EVERY_OPTIONAL_TEST,
         "the_price_axis_call_holds_manual_tape_framing_and_reads_it_back_without_moving_the_left_pane",
     ],
-)];
+).replays(1, Expect::Moves, r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "mode": {"kind": "manual", "low": "80", "high": "120"}}"#)];
 
 /// Published schemas of the price axis.
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {

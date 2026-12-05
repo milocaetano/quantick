@@ -1,5 +1,5 @@
 //! Bounded editor/library control contract; stable ids are separate from titles.
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use quantick_control::registry::IdempotencyPolicy;
 use quantick_control_host::authority::{
     COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID, DURABLE, Spec,
@@ -247,6 +247,11 @@ pub const READBACKS: &[Readback] = &[journal(
     "payload.script_editor",
     "the event reports the resulting editor revision; inspect reconciles source and diagnostics",
     &[EVERY_OPTIONAL_TEST],
+)
+.replays(
+    1,
+    Expect::Moves,
+    r#"{"operation": {"action": "open", "id": "ema.pine"}}"#,
 )];
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
     vec![

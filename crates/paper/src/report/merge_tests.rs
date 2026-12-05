@@ -7,7 +7,7 @@ use std::sync::Arc;
 use quantick_engine::Side;
 use quantick_engine::civil::{TzOffset, parse_iso_date};
 use quantick_sim::history;
-use quantick_trading::{ClosedTrade, ExitReason, rates::RateStore};
+use quantick_trading::{ClosedTrade, rates::RateStore};
 
 use super::*;
 use crate::instruments::InstrumentCatalog;
@@ -61,19 +61,15 @@ fn day(text: &str) -> CivilDate {
 fn row(symbol: &str, on: &str, pnl_points: &str, broker: bool) -> HistoryRow {
     let closed_ms = day(on).start_ms(UTC) + 12 * 3_600_000;
     let trade = ClosedTrade {
-        side: Side::Buy,
-        quantity: Decimal::ONE,
-        entry_price: d("100"),
-        exit_price: d("100"),
-        opened_ms: closed_ms - 1,
-        closed_ms,
         pnl_points: d(pnl_points),
-        exit_reason: ExitReason::Manual,
-        entry_agg_id: None,
-        exit_agg_id: None,
-        mae_points: None,
-        mfe_points: None,
-        fees_points: Decimal::ZERO,
+        ..ClosedTrade::new(
+            Side::Buy,
+            Decimal::ONE,
+            d("100"),
+            d("100"),
+            closed_ms - 1,
+            closed_ms,
+        )
     };
     HistoryRow {
         symbol: symbol.to_owned(),

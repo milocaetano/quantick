@@ -149,7 +149,8 @@ pub const READBACKS: &[crate::wire::readback::Readback] = &[crate::wire::readbac
     "tabs[].panes[].bubbles.tick_bubbles",
     "the addressed pane reports the selected tick sphere calibration independently of the tape",
     &[crate::wire::readback::EVERY_OPTIONAL_TEST],
-)];
+)
+.replays_stateful()];
 
 #[cfg(test)]
 mod tests {

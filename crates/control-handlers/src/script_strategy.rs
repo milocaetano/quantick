@@ -41,7 +41,7 @@ use crate::JournalAccess;
 use crate::invalid;
 use crate::market_tab::{LentTab, MarketTabHost};
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
-use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Readback, journal};
+use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
 use crate::wire::script::{SCRIPT, SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
 
 pub const ARM_CAPABILITY_ID: &str = "strategy.script.arm";
@@ -653,7 +653,7 @@ pub const READBACKS: &[Readback] = &[
         "payload.strategy.id",
         "an event after the pre-call cursor names the armed instance, its script and placement as the call asked",
         &[ARM_LIST_DISARM_TEST, EVERY_FORBIDDEN_TEST],
-    ),
+    ).replays(1, Expect::Stays, r#"{"script": "keyed.pine", "side": "buy", "placement": {"kind": "anywhere"}}"#),
     journal(
         DISARM_CAPABILITY_ID,
         IdempotencyPolicy::Forbidden,
@@ -661,7 +661,7 @@ pub const READBACKS: &[Readback] = &[
         "payload.id",
         "an event after the pre-call cursor carries the id the call named",
         &[ARM_LIST_DISARM_TEST, EVERY_FORBIDDEN_TEST],
-    ),
+    ).replays(1, Expect::Stays, r#"{"id": "1"}"#),
 ];
 
 #[cfg(test)]

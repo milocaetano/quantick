@@ -41,6 +41,7 @@ use quantick_control::{
     limits::CONTROL_DEFAULT_PAGE_ITEMS,
     wire::{ResponseEnvelope, ResponseOutcome},
 };
+use quantick_control_handlers::wire::readback::{Expect, Replay, SampleFacts};
 use quantick_control_local::client::{ConnectOptions, LocalClient};
 use serde_json::{Value, json};
 
@@ -595,17 +596,6 @@ fn a_dropped_trade_shaping_answer_is_replayed_and_the_ticket_changes_once() {
     std::fs::remove_dir_all(directory).ok();
 }
 
-/// What a row's readback must do across its call.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Readback {
-    /// The call acts and answers `Success`: the field reads differently
-    /// afterwards.
-    Moves,
-    /// The call is refused, or acts on nothing: the field reads the same
-    /// afterwards.
-    Stays,
-}
-
 /// The version the matrix's layout rows are called at: the newest, which is
 /// the one that can answer with the arrangement it made.
 const LAYOUT_V2: u32 = 2;
@@ -613,20 +603,34 @@ const LAYOUT_V2: u32 = 2;
 /// Builds a row's payload when the row runs, from what the rows before it made.
 type Payload = fn(&mut QuantickApp, &egui::Context) -> Value;
 
-/// Every reachable `optional` row, in an order where each call really acts:
-/// the preset first gives the tab two context charts for the pane calls to
-/// work on. Inputs are valid because the contract validates a payload before
-/// it looks at the key, and a call refused on its input never reaches the
-/// store this test is about.
-fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
-    use Readback::{Moves, Stays};
+/// Where a replayed call's payload comes from.
+enum Input {
+    /// The row's own sample, its placeholders filled by [`sample_facts`].
+    Sample(&'static str),
+    /// A `STATEFUL` entry, built when its turn comes.
+    Live(Payload),
+}
+
+/// The facts a row's sample names, read off the active tab.
+fn sample_facts(app: &QuantickApp) -> SampleFacts {
+    SampleFacts {
+        tab_id: json!(app.runtime.tabs.active_id().to_string()),
+        pane_id: json!(app.active_tab().flow_pane.id.to_string()),
+        anchors: Value::Array(two_anchors(app)),
+    }
+}
+
+/// Every reachable `optional` row whose row is marked
+/// `.replays_stateful()`, in an order where each call really acts: its
+/// payload needs live window state or a call before it, so it cannot be a
+/// sample on its row. Each entry says which. They run after the sampled rows,
+/// in this order: the preset first gives the tab two context charts for the
+/// pane calls to work on. Inputs are valid because the contract validates a
+/// payload before it looks at the key, and a call refused on its input never
+/// reaches the store this test is about.
+fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
+    use Expect::{Moves, Stays};
     vec![
-        (
-            "appearance.apply",
-            1,
-            Moves,
-            |_, _| json!({"source": "version = 1\nname = 'Retry appearance'"}),
-        ),
         // First, while the tab's feed still pages: the feed rows below
         // retire it. The load starts a run; the cancel ends it.
         (
@@ -636,6 +640,7 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
             |_, _| json!({ "reach": "hours:2" }),
         ),
         ("feed.history.cancel", 1, Moves, |_, _| json!({})),
+        // Live: flips the grid from what it shows now.
         ("layers.visibility.set", 1, Moves, |app, _| {
             json!({
                 "tab_id": app.runtime.tabs.active_id().to_string(),
@@ -643,77 +648,7 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
                 "layer_id": "grid", "visible": !app.runtime.style.canvas.grid_enabled,
             })
         }),
-        ("chart.price_axis.set", 1, Moves, |app, _| {
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "pane_id": app.active_tab().flow_pane.id.to_string(),
-                "mode": { "kind": "manual", "low": "80", "high": "120" },
-            })
-        }),
-        // On by default: the call turns the market's line off.
-        ("chart.price_tag.progress.set", 1, Moves, |app, _| {
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "pane_id": app.active_tab().flow_pane.id.to_string(),
-                "on": false,
-            })
-        }),
-        (
-            "chart.settings.set",
-            1,
-            Moves,
-            |_, _| json!({ "action": "open", "tab": "candles" }),
-        ),
-        ("chart.drawings.autosave.set", 1, Moves, |app, _| {
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "pane_id": app.active_tab().flow_pane.id.to_string(),
-                "on": false,
-            })
-        }),
-        (
-            "indicator.picker.set",
-            1,
-            Moves,
-            |_, _| json!({ "operation": { "action": "open" } }),
-        ),
-        (
-            "indicator.library.edit",
-            1,
-            Moves,
-            |_, _| json!({ "operation": { "action": "open", "id": "ema.pine" } }),
-        ),
-        // A listing changes nothing, so no `session.journal.changed` is
-        // journaled either side of it; the edits are proven in
-        // `quantick-paper` and `quantick-control-handlers`.
-        (
-            "session.journal.set",
-            1,
-            Stays,
-            |_, _| json!({ "action": "list" }),
-        ),
-        // A delete of a session already gone: refused with
-        // `session_not_found`, journaling nothing, the same answer twice.
-        (
-            "session.journal.delete",
-            1,
-            Stays,
-            |_, _| json!({ "session": "WINJ26/no-such-session.csv" }),
-        ),
-        // A display preference: the first set moves the stored choice and
-        // journals it; the retry under the same key never reaches the app.
-        (
-            "session.pnl_display.set",
-            1,
-            Moves,
-            |_, _| json!({ "primary": "points_times_qty" }),
-        ),
-        (
-            "session.lock_mark.set",
-            1,
-            Moves,
-            |_, _| json!({ "break_even": true }),
-        ),
+        // Live: the tape preset this row applies.
         ("chart.tape_view.set", 1, Moves, |app, _| {
             // The call moves a native tape: give the flow pane one.
             let tape = app.active_tab_mut().tape_mut();
@@ -724,6 +659,7 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
                 "window": { "kind": "fixed", "ms": 7_000 },
             })
         }),
+        // Live: the zoom this row applies.
         ("chart.time_axis.reset", 1, Moves, |app, _| {
             // A zoomed candle axis, so the reset has somewhere to go.
             let pane = &mut app.active_tab_mut().flow_pane;
@@ -734,13 +670,7 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
                 "axis": "candles",
             })
         }),
-        ("orderflow.tape.opening_scale.set", 1, Moves, |app, _| {
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "pane_id": app.active_tab().flow_pane.id.to_string(),
-                "ignore_opening_burst_in_scale": true,
-            })
-        }),
+        // Live: the lane view this row moves away from.
         ("orderflow.tape.view.set", 1, Moves, |app, _| {
             // Away from beside, so the call has somewhere to go and the
             // fold row after it still finds the tape beside the candles.
@@ -753,20 +683,7 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
                 "view": "beside",
             })
         }),
-        ("orderflow.tape.fold.set", 1, Moves, |app, _| {
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "pane_id": app.active_tab().flow_pane.id.to_string(),
-                "fold": "candles",
-            })
-        }),
-        ("orderflow.tape.market_fold.set", 1, Moves, |app, _| {
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "pane_id": app.active_tab().flow_pane.id.to_string(),
-                "enabled": false,
-            })
-        }),
+        // Live: a frame first; the two rows after need the window open.
         ("orderflow.settings.open", 1, Moves, |app, ctx| {
             run_frame(app, ctx);
             json!({
@@ -787,6 +704,7 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
             Moves,
             |app, _| json!({ "tab_id": app.runtime.tabs.active_id().to_string() }),
         ),
+        // Live: the theme this row applies.
         ("orderflow.settings.lights.set", 1, Moves, |app, _| {
             // Only a theme that authors a lit flow pane offers the lights.
             app.runtime
@@ -798,13 +716,7 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
                 "on": true,
             })
         }),
-        ("orderflow.bubbles.save_changes.set", 1, Moves, |app, _| {
-            json!({
-                "tab_id": app.runtime.tabs.active_id().to_string(),
-                "pane_id": app.active_tab().flow_pane.id.to_string(),
-                "save_changes": false,
-            })
-        }),
+        // Live: each bubble row needs the tape preset or BTC's bound bubbles.
         ("orderflow.bubbles.size.set", 1, Moves, |app, _| {
             let tape = app.active_tab_mut().tape_mut();
             assert!(tape.apply_preset("mini index regions", false));
@@ -830,6 +742,8 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
             ids
         }),
         ("orderflow.bubbles.tick.set", 1, Stays, btc_bubbles_as_worn),
+        // The layout rows below act on the panes this preset makes, each on the
+        // state the one before left.
         (
             "layout.preset.apply",
             LAYOUT_V2,
@@ -864,9 +778,11 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
         ("layout.pane.expand", LAYOUT_V2, Moves, |_, _| json!({})),
         ("layout.flow.collapse", LAYOUT_V2, Moves, |_, _| json!({})),
         ("layout.flow.expand", LAYOUT_V2, Moves, |_, _| json!({})),
-        // Each journals one `widget.changed` naming the pane's new state.
+        // The close needs the open before it; each journals one
+        // `widget.changed` naming the pane's new state.
         ("widget.open", 1, Moves, |_, _| json!({ "id": "depth" })),
         ("widget.close", 1, Moves, |_, _| json!({ "id": "depth" })),
+        // Live: the pair's pane ids.
         ("layout.pane.resize_pair", 1, Moves, |app, _| {
             json!({
                 "upper_pane_id": app.active_tab().pane_at(1).unwrap().id.to_string(),
@@ -874,8 +790,9 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
                 "fraction": "0.4"
             })
         }),
-        // Seven places cannot come back as they were sent, so v2 refuses
-        // them — and the readback stays where it was.
+        // Two calls on one row, which holds one sample. Seven places cannot
+        // come back as they were sent, so v2 refuses them — and the
+        // readback stays where it was.
         (
             "layout.pane.resize",
             LAYOUT_V2,
@@ -898,12 +815,7 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
                 "workspace": app.runtime.workspace.files.book().tab_row(app.runtime.tabs.active_id()).0,
             })
         }),
-        (
-            "market.palette.open",
-            1,
-            Moves,
-            |_, _| json!({ "query": "btc" }),
-        ),
+        // Live: a symbol added to the tab's catalog for the call to remove.
         ("catalog.remove", 1, Moves, |app, _| {
             let feed = app.active_tab().feed_id.clone();
             app.workspace_calls()
@@ -912,54 +824,20 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
                 .unwrap();
             json!({ "feed": feed, "symbol": "RETRYUSDT" })
         }),
+        // Shown here and left below: the leave needs the show.
         ("home.show", 1, Moves, |_, _| json!({})),
-        (
-            "settings.open",
-            1,
-            Moves,
-            |_, _| json!({ "section": "data" }),
-        ),
+        // Live: flips the perf readings from what they read now.
         (
             "settings.set",
             1,
             Moves,
             |app, _| json!({ "perf_readings": !app.health.show_perf }),
         ),
-        ("desk.save", 1, Moves, |_, _| json!({})),
+        // Live: a dialog held up, see `desk_dialog_up`.
         ("desk.export", 1, Stays, desk_dialog_up),
         ("desk.import", 1, Stays, desk_dialog_up),
-        ("desk.forget", 1, Moves, |_, _| json!({})),
-        (
-            "desk.reopen_on_launch.set",
-            1,
-            Moves,
-            |_, _| json!({ "reopen": true }),
-        ),
-        ("dock.toggle", 1, Moves, |_, _| json!({})),
-        ("toolrail.visible.toggle", 1, Moves, |_, _| json!({})),
-        ("replay.browser.open", 1, Moves, |_, _| json!({})),
-        ("replay.format_help.open", 1, Moves, |_, _| json!({})),
-        ("replay.close", 1, Stays, |_, _| json!({})),
-        ("indicator.legend.collapse", 1, Moves, |_, _| json!({})),
-        (
-            "dock.tab.open",
-            1,
-            Moves,
-            |_, _| json!({ "panel": "trades" }),
-        ),
-        (
-            "indicator.settings.open",
-            1,
-            Stays,
-            |_, _| json!({ "slot": "1" }),
-        ),
-        (
-            "toolrail.dock.set",
-            1,
-            Moves,
-            |_, _| json!({ "edge": "top" }),
-        ),
         ("home.leave", 1, Moves, |_, _| json!({})),
+        // Create, rename, switch: each acts on the tab the one before made.
         ("layout.tab.create", 1, Moves, |_, _| json!({})),
         (
             "layout.tab.rename",
@@ -972,10 +850,12 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
             let book = app.runtime.layout_state().layouts();
             json!({ "name": book.layouts()[0].name })
         }),
+        // After `feed.history.*`: the test retires the tab's feed for these.
         // A tab whose feed has left the feed table: the call runs, answers
         // `respawned: false`, and the generation says so by not moving.
         ("feed.reconnect", 1, Stays, |_, _| json!({})),
         ("feed.reload", 1, Stays, |_, _| json!({})),
+        // Live: the tab's own market.
         ("feed.source.set", 1, Stays, |app, _| {
             json!({
                 "tab_id": app.runtime.tabs.active_id().to_string(),
@@ -1010,6 +890,7 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
             Stays,
             |_, _| json!({ "enabled": false }),
         ),
+        // Live: the flow pane's first indicator.
         ("indicator.mouse_vertical_line.set", 1, Moves, |app, _| {
             let tab_id = app.runtime.tabs.active_id();
             let tab = app.active_tab();
@@ -1021,12 +902,6 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
                 "enabled": true,
             })
         }),
-        (
-            "annotate.magnet.set",
-            1,
-            Moves,
-            |_, _| json!({ "enabled": true }),
-        ),
         // A line placed for the call to act on.
         ("annotate.drawing_magnet.set", 1, Moves, |app, ctx| {
             // The settings window an earlier row opened would eat the click.
@@ -1048,6 +923,7 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
                 "enabled": true,
             })
         }),
+        // Live: a text drawing placed for the call to edit.
         ("annotate.text.set", 1, Moves, |app, _| {
             let pane = &mut app.active_tab_mut().flow_pane;
             pane.drawings.place(
@@ -1082,6 +958,8 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
                 "scope": "all_charts",
             })
         }),
+        // A new workspace lays the tab out afresh, one chart and no flow
+        // column: after every row that needs the flow pane.
         ("workspace.new", 1, Moves, |_, _| json!({ "name": "  " })),
         // Last: deleting a workspace lays its tab out as a new tab, and the rows
         // above work on the charts the earlier rows opened.
@@ -1091,6 +969,7 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
             Moves,
             |_, _| json!({ "name": "Retried" }),
         ),
+        // The workspace rows below act on the one the save-as bound.
         ("workspace.save_to", 1, Stays, |_, _| json!({})),
         // A clean tab has nothing to revert or undo: nothing moves.
         ("workspace.revert", 1, Stays, |_, _| json!({})),
@@ -1101,6 +980,8 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
             Moves,
             |_, _| json!({ "on": true }),
         ),
+        // Bind, rename, colour, delete, undo: each names the workspace the one
+        // before made.
         (
             "tab.workspace.set",
             1,
@@ -1132,24 +1013,10 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
             Moves,
             |_, _| json!({ "name": "Renamed" }),
         ),
-        (
-            "workspace.dialog.open",
-            1,
-            Moves,
-            |_, _| json!({ "mode": "manage" }),
-        ),
-        // Opening the colour popover journals nothing: the colour stays.
-        (
-            "workspace.colour.popover",
-            1,
-            Stays,
-            |_, _| json!({ "act": "open" }),
-        ),
         // The canvas, in an order where each call has something to do: a
         // layout, one chart folded, maximized, restored and widened, a widget added,
         // a chart floated and docked back, the widget parked, popped out,
         // returned and removed.
-        ("canvas.window_menu.open", 1, Moves, |_, _| json!({})),
         (
             "canvas.layout.pick",
             1,
@@ -1212,6 +1079,7 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
             let slot = app.active_tab().canvas.state.floating()[0].slot;
             json!({ "slot": slot, "confirm": true })
         }),
+        // Live: a recorded session written for the report to open.
         ("session.report.open", 1, Moves, |app, _| {
             let dir = crate::scratch::thread_dir("retry-report-history");
             std::fs::create_dir_all(dir.join("RETRY")).unwrap();
@@ -1226,7 +1094,6 @@ fn replay_plan() -> Vec<(&'static str, u32, Readback, Payload)> {
             app.active_tab_mut().paper.redirect_history_dir(dir);
             json!({ "action": "session", "session": "RETRY/report.csv" })
         }),
-        ("alerts.open", 1, Moves, |_, _| json!({})),
         // Last of all: it closes the active tab, edits or not.
         ("tab.close", 1, Moves, |app, ctx| {
             // A second tab, so the one closed is not the window's last.
@@ -1335,18 +1202,49 @@ fn every_reachable_optional_row_replays_a_dropped_answer_and_begins_once() {
             "cockpit.desk",
         ],
     );
-    let reachable: BTreeSet<&str> = retry_matrix::READBACKS
+    let reachable: Vec<_> = retry_matrix::READBACKS
         .iter()
         .filter(|row| row.policy == quantick_control::registry::IdempotencyPolicy::Optional)
         .filter(|row| retry_matrix::reachable_by_a_grant(row.capability))
-        .map(|row| row.capability)
         .collect();
-    let plan = replay_plan();
+    let stateful = stateful_plan();
+    assert_eq!(
+        stateful
+            .iter()
+            .map(|(capability, ..)| *capability)
+            .collect::<BTreeSet<_>>(),
+        reachable
+            .iter()
+            .filter(|row| row.replay == Some(Replay::Stateful))
+            .map(|row| row.capability)
+            .collect(),
+        "the app builds every row marked stateful, and nothing else"
+    );
+    // Sampled rows first, on the app as the setup left it; then the
+    // stateful ones, in their own order.
+    let mut plan: Vec<(&str, u32, Expect, Input)> = reachable
+        .iter()
+        .filter_map(|row| match row.replay {
+            Some(Replay::Sample {
+                version,
+                expect,
+                input,
+            }) => Some((row.capability, version, expect, Input::Sample(input))),
+            _ => None,
+        })
+        .collect();
+    plan.extend(
+        stateful
+            .into_iter()
+            .map(|(capability, version, expect, build)| {
+                (capability, version, expect, Input::Live(build))
+            }),
+    );
     assert_eq!(
         plan.iter()
             .map(|(capability, ..)| *capability)
             .collect::<BTreeSet<_>>(),
-        reachable,
+        reachable.iter().map(|row| row.capability).collect(),
         "the plan covers every reachable optional row, and nothing else"
     );
     let mut client = connect(&directory, &cockpit);
@@ -1359,12 +1257,17 @@ fn every_reachable_optional_row_replays_a_dropped_answer_and_begins_once() {
     }
     drop(client);
 
-    for (index, (capability, version, expected, payload)) in plan.into_iter().enumerate() {
+    for (index, (capability, version, expected, input)) in plan.into_iter().enumerate() {
         // A connection per row: each call's records, rate and reservations
         // are its own, so one row cannot mask another.
         let mut client = connect(&directory, &cockpit);
         let row = retry_matrix::readback(capability).expect("the matrix has a row");
-        let payload = payload(&mut app, &ctx);
+        let payload = match input {
+            Input::Sample(text) => sample_facts(&app)
+                .fill(text)
+                .unwrap_or_else(|error| panic!("{capability}: {error}")),
+            Input::Live(build) => build(&mut app, &ctx),
+        };
         let before = readback(&mut app, &ctx, &mut client, capability);
         if capability.starts_with("feed.") && !capability.starts_with("feed.history.") {
             // No venue socket from a test; see the feed test above.
@@ -1409,7 +1312,7 @@ fn every_reachable_optional_row_replays_a_dropped_answer_and_begins_once() {
         // later — so a row that should move is read until it does.
         let deadline = Instant::now() + GATEWAY_TEST_WAIT;
         let mut after = readback(&mut app, &ctx, &mut client, capability);
-        while expected == Readback::Moves && after == before && Instant::now() < deadline {
+        while expected == Expect::Moves && after == before && Instant::now() < deadline {
             run_frame(&mut app, &ctx);
             // Paced by the rate limit, so a slow rebuild cannot spend the
             // connection's burst and turn the next readback into a refusal.
@@ -1417,7 +1320,7 @@ fn every_reachable_optional_row_replays_a_dropped_answer_and_begins_once() {
             after = readback(&mut app, &ctx, &mut client, capability);
         }
         match expected {
-            Readback::Moves => {
+            Expect::Moves => {
                 assert!(
                     matches!(lost.outcome, ResponseOutcome::Success { .. }),
                     "{capability} v{version} answers through the gateway: {:?}",
@@ -1429,7 +1332,7 @@ fn every_reachable_optional_row_replays_a_dropped_answer_and_begins_once() {
                     row.field
                 );
             }
-            Readback::Stays => {
+            Expect::Stays => {
                 assert_eq!(
                     after, before,
                     "{capability}: `{}` shows it did not",
@@ -1707,8 +1610,7 @@ fn every_reachable_forbidden_row_refuses_a_key_before_the_application() {
     let mut client = connect(&directory, &options("annotator", ANNOTATE_SCOPES));
     let anchors = two_anchors(&app);
     let fib_anchors = chart_anchors(&anchors);
-    let tab = app.runtime.tabs.active_id().to_string();
-    let script = "//@version=5\nindicator(\"agent ema\")\nplot(close)\n";
+    let facts = sample_facts(&app);
     let rows: Vec<_> = retry_matrix::READBACKS
         .iter()
         .filter(|row| row.policy == quantick_control::registry::IdempotencyPolicy::Forbidden)
@@ -1717,44 +1619,31 @@ fn every_reachable_forbidden_row_refuses_a_key_before_the_application() {
     assert!(!rows.is_empty());
 
     for (index, row) in rows.iter().enumerate() {
-        let payload = match row.capability {
-            "annotate.label.create" => json!({ "anchors": [anchors[1].clone()], "text": "k" }),
-            "annotate.arrow.create"
-            | "annotate.zone.create"
-            | "annotate.fixed_range_profile.create" => json!({ "anchors": anchors }),
-            "annotate.fib_retracement.create"
-            | "annotate.fib_projection.create"
-            | "annotate.rectangle.create"
-            | "annotate.trend_line.create"
-            | "annotate.horizontal_levels.create"
-            | "annotate.long_position.create"
-            | "annotate.short_position.create" => json!({ "anchors": fib_anchors }),
-            "annotate.parallel_channel.create" => {
+        // A row's own sample first; the drawings below need their anchors
+        // shaped per tool, which no placeholder carries.
+        let payload = match (row.replay, row.capability) {
+            (Some(Replay::Sample { input, .. }), _) => facts
+                .fill(input)
+                .unwrap_or_else(|error| panic!("{}: {error}", row.capability)),
+            (_, "annotate.label.create") => {
+                json!({ "anchors": [anchors[1].clone()], "text": "k" })
+            }
+            (
+                _,
+                "annotate.fib_retracement.create"
+                | "annotate.fib_projection.create"
+                | "annotate.rectangle.create"
+                | "annotate.trend_line.create"
+                | "annotate.horizontal_levels.create"
+                | "annotate.long_position.create"
+                | "annotate.short_position.create",
+            ) => json!({ "anchors": fib_anchors }),
+            (_, "annotate.parallel_channel.create") => {
                 json!({ "anchors": [fib_anchors[0].clone(), fib_anchors[1].clone(), fib_anchors[0].clone()] })
             }
-            "annotate.remove" => json!({ "annotation_id": "1" }),
-            "attention.mark.create" => json!({ "note": "keyed" }),
-            "indicator.script.attach" => json!({ "name": "keyed", "source": script }),
-            "indicator.script.detach" => json!({ "slot_id": "1" }),
-            "notify.popup" | "notify.toast" | "notify.sound" => json!({ "message": "keyed" }),
-            "strategy.script.arm" => {
-                json!({ "script": "keyed.pine", "side": "buy", "placement": { "kind": "anywhere" } })
-            }
-            "strategy.script.disarm" => json!({ "id": "1" }),
-            "strategy.desk.pause"
-            | "strategy.desk.resume"
-            | "strategy.desk.remove"
-            | "strategy.desk.arm"
-            | "strategy.desk.duplicate" => {
-                json!({ "tab_id": tab, "instance": { "kind": "script", "id": "1" } })
-            }
-            "strategy.desk.asset.pause" | "strategy.desk.asset.resume" => {
-                json!({ "symbol": "keyed", "bar_type": "tick(1)" })
-            }
-            "strategy.desk.save_as" => {
-                json!({ "tab_id": tab, "instance": { "kind": "script", "id": "1" }, "name": "keyed.pine" })
-            }
-            other => panic!("`{other}` is a reachable forbidden row with no input here; add one"),
+            (_, other) => panic!(
+                "`{other}` is a reachable forbidden row with no input: append `.replays(..)` to its row"
+            ),
         };
         let (response, served) = keyed_call(
             &mut app,

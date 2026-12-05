@@ -9,19 +9,9 @@
 use super::*;
 
 /// Where the transport tests that prove the rows live, relative to
-/// `crates/app`. A row's proving test must be a function in one of these or
-/// in [`HANDLER_PROOFS`].
-const PROOF_SOURCES: [&str; 9] = [
-    "src/app/tests/alerts_control_tests.rs",
-    "src/app/tests/retry_readback_tests.rs",
-    "src/app/tests/drawing_text_control_tests.rs",
-    "src/app/tests/asset_bubbles_save_tests.rs",
-    "src/app/tests/price_axis_control_tests.rs",
-    "src/app/tests/native_window_control_tests.rs",
-    "src/app/tests/market_window_control_tests.rs",
-    "src/app/tests/tape_navigation_tests.rs",
-    "src/app/tests/strategy_describe_contract_tests.rs",
-];
+/// `crates/app`. A row's proving test must be a function under it or under
+/// [`HANDLER_PROOFS`].
+const PROOF_SOURCES: &str = "src/app/tests";
 
 /// The handler crate, relative to `crates/app`: a row may name a fake-host
 /// test anywhere under it, for a call whose result is decided there.
@@ -290,19 +280,49 @@ fn a_readback_beyond_the_callers_grant_is_drift() {
     );
 }
 
+/// An optional row a grant reaches says how the transport suite replays it:
+/// a row docked with no sample and no stateful marker is a call that test
+/// would never make.
+#[test]
+fn a_reachable_optional_row_with_no_replay_is_drift() {
+    let rows = with_row("indicator.settings.open", |row| row.replay = None);
+    assert_finds(
+        &rows,
+        &Drift::Unreplayed {
+            capability: "indicator.settings.open".to_owned(),
+        },
+    );
+}
+
+/// A sample the descriptor's input schema refuses would be refused on its
+/// input, before the key: the replay would prove nothing.
+#[test]
+fn a_replay_sample_the_input_schema_refuses_is_drift() {
+    use quantick_control_handlers::wire::readback::{Expect, Replay};
+    let rows = with_row("indicator.settings.open", |row| {
+        row.replay = Some(Replay::Sample {
+            version: 1,
+            expect: Expect::Stays,
+            input: r#"{"slot": 1}"#,
+        });
+    });
+    let findings = drift(&rows, contract().capabilities());
+    assert!(
+        findings.iter().any(|finding| matches!(
+            finding,
+            Drift::SampleRefused { capability, .. } if capability == "indicator.settings.open"
+        )),
+        "expected a refused sample among {findings:?}"
+    );
+}
+
 /// Every row names the tests that prove it, and every name is a function in
 /// the transport suite or the handler crate — a proof column that could name
 /// a deleted test would be a column of claims.
 #[test]
 fn every_proving_test_is_a_function_in_the_proof_sources() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut sources: String = PROOF_SOURCES
-        .iter()
-        .map(|relative| {
-            std::fs::read_to_string(manifest.join(relative))
-                .unwrap_or_else(|error| panic!("cannot read {relative}: {error}"))
-        })
-        .collect();
+    let mut sources = sources_under(&manifest.join(PROOF_SOURCES));
     sources.push_str(&sources_under(&manifest.join(HANDLER_PROOFS)));
     for row in READBACKS {
         assert!(
@@ -313,7 +333,7 @@ fn every_proving_test_is_a_function_in_the_proof_sources() {
         for test in row.proven_by {
             assert!(
                 sources.contains(&format!("fn {test}(")),
-                "the row for {} names `{test}`, which is not a test in {PROOF_SOURCES:?} or {HANDLER_PROOFS}",
+                "the row for {} names `{test}`, which is not a test under {PROOF_SOURCES} or {HANDLER_PROOFS}",
                 row.capability
             );
         }

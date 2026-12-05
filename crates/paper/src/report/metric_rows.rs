@@ -217,19 +217,15 @@ mod tests {
     #[test]
     fn the_fees_row_shows_what_the_gross_paid_to_become_the_net() {
         let trade = quantick_trading::ClosedTrade {
-            side: quantick_engine::Side::Buy,
-            quantity: Decimal::ONE,
-            entry_price: Decimal::from(100),
-            exit_price: Decimal::from(111),
-            opened_ms: 0,
-            closed_ms: 1_000,
-            pnl_points: Decimal::from(11),
-            exit_reason: quantick_trading::ExitReason::Manual,
-            entry_agg_id: None,
-            exit_agg_id: None,
-            mae_points: None,
-            mfe_points: None,
             fees_points: Decimal::from(4),
+            ..quantick_trading::ClosedTrade::new(
+                quantick_engine::Side::Buy,
+                Decimal::ONE,
+                Decimal::from(100),
+                Decimal::from(111),
+                0,
+                1_000,
+            )
         };
         let rows = metric_rows(&PerformanceReport::from_trades(&[trade]));
         let row = rows

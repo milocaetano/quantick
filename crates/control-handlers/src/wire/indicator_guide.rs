@@ -41,7 +41,7 @@ pub const READBACKS: &[Readback] = &[journal(
     "payload.indicator_guide.enabled",
     "an event after the pre-call cursor carries the requested boolean and its payload names the exact tab, pane and slot",
     &[EVERY_OPTIONAL_TEST],
-)];
+).replays_stateful()];
 
 pub const INDICATOR_GUIDE: Spec = Spec {
     id: INDICATOR_GUIDE_CAPABILITY_ID,
