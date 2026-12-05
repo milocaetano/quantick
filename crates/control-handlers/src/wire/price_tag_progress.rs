@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::wire::chart::{MODULE_ID, SCOPE_ID};
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
 
 pub const PRICE_TAG_PROGRESS_CAPABILITY_ID: &str = "chart.price_tag.progress.set";
 
@@ -73,6 +73,11 @@ pub const READBACKS: &[Readback] = &[snapshot(
         EVERY_OPTIONAL_TEST,
         "the_price_tag_progress_call_switches_the_market_and_reads_it_back",
     ],
+)
+.replays(
+    1,
+    Expect::Moves,
+    r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "on": false}"#,
 )];
 
 /// The documents this module publishes, as `(file name, schema)`.

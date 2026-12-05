@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 
 use serde_json::json;
 
-use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Readback, journal};
+use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
 use quantick_control::registry::IdempotencyPolicy::Forbidden;
 use quantick_control_host::admission::known_error;
 
@@ -210,6 +210,11 @@ pub const READBACKS: &[Readback] = &[
         "payload.script.slot_id",
         "an event after the pre-call cursor names a new `slot_id`",
         &[SCRIPT_TEST, EVERY_FORBIDDEN_TEST],
+    )
+    .replays(
+        1,
+        Expect::Stays,
+        r#"{"name": "keyed", "source": "//@version=5\nindicator(\"agent ema\")\nplot(close)\n"}"#,
     ),
     journal(
         "indicator.script.detach",
@@ -218,7 +223,8 @@ pub const READBACKS: &[Readback] = &[
         "payload.script.slot_id",
         "an event after the pre-call cursor names the `slot_id` asked for",
         &[SCRIPT_TEST, EVERY_FORBIDDEN_TEST],
-    ),
+    )
+    .replays(1, Expect::Stays, r#"{"slot_id": "1"}"#),
 ];
 
 #[cfg(test)]

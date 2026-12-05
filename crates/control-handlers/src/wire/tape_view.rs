@@ -203,7 +203,8 @@ pub const READBACKS: &[Readback] = &[snapshot(
         "the_tape_view_call_moves_the_tape_end_and_window_and_reads_them_back",
         "the_tape_window_selector_and_the_filing_call_are_one_setting",
     ],
-)];
+)
+.replays_stateful()];
 
 /// Published schemas of the tape view.
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {

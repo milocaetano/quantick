@@ -1,5 +1,5 @@
 //! Bounded, retry-safe control of the indicator library dialog.
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
 use quantick_control_host::authority::{
     COCKPIT_LAYOUT_PERMISSION_ID, COCKPIT_PERMISSION_ID, Spec, TRANSIENT,
@@ -129,7 +129,8 @@ pub const READBACKS: &[Readback] = &[journal(
     "payload.indicator_picker",
     "the event reports the picker state after the call",
     &[EVERY_OPTIONAL_TEST],
-)];
+)
+.replays(1, Expect::Moves, r#"{"operation": {"action": "open"}}"#)];
 
 /// Published schemas of the indicator picker.
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {

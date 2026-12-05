@@ -1,5 +1,5 @@
 //! The chart context menu's Save drawing preference, independent of workspace Save.
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use quantick_control::{registry::IdempotencyPolicy, wire::WireU64};
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
 use schemars::JsonSchema;
@@ -50,7 +50,7 @@ pub const READBACKS: &[Readback] = &[journal(
         EVERY_OPTIONAL_TEST,
         "drawing_autosave_call_inspects_sets_and_retries",
     ],
-)];
+).replays(1, Expect::Moves, r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "on": false}"#)];
 
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
     use quantick_control::schema::generated_schema as schema;

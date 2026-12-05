@@ -109,7 +109,8 @@ pub const READBACKS: &[Readback] = &[
         "payload.open",
         "an event after the pre-call cursor names the pane with open true",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    )
+    .replays_stateful(),
     journal(
         WIDGET_CLOSE_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
@@ -117,7 +118,8 @@ pub const READBACKS: &[Readback] = &[
         "payload.open",
         "an event after the pre-call cursor names the pane with open false",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    )
+    .replays_stateful(),
 ];
 
 /// Published schemas of the widget panes.

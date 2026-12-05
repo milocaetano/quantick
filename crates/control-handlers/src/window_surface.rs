@@ -12,7 +12,7 @@
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::window_act::{WindowAct, WindowHost};
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_control::{
     error::ControlError,
@@ -341,15 +341,15 @@ const fn readback(capability: &'static str) -> Readback {
 
 /// How a client reconciles an interrupted call.
 pub const READBACKS: &[Readback] = &[
-    readback(DOCK_TOGGLE_CAPABILITY_ID),
-    readback(TOOLRAIL_VISIBLE_TOGGLE_CAPABILITY_ID),
-    readback(REPLAY_BROWSER_OPEN_CAPABILITY_ID),
-    readback(REPLAY_FORMAT_HELP_CAPABILITY_ID),
-    readback(REPLAY_CLOSE_CAPABILITY_ID),
-    readback(LEGEND_COLLAPSE_CAPABILITY_ID),
-    readback(DOCK_TAB_OPEN_CAPABILITY_ID),
-    readback(TOOLRAIL_DOCK_SET_CAPABILITY_ID),
-    readback(INDICATOR_SETTINGS_CAPABILITY_ID),
+    readback(DOCK_TOGGLE_CAPABILITY_ID).replays(1, Expect::Moves, "{}"),
+    readback(TOOLRAIL_VISIBLE_TOGGLE_CAPABILITY_ID).replays(1, Expect::Moves, "{}"),
+    readback(REPLAY_BROWSER_OPEN_CAPABILITY_ID).replays(1, Expect::Moves, "{}"),
+    readback(REPLAY_FORMAT_HELP_CAPABILITY_ID).replays(1, Expect::Moves, "{}"),
+    readback(REPLAY_CLOSE_CAPABILITY_ID).replays(1, Expect::Stays, "{}"),
+    readback(LEGEND_COLLAPSE_CAPABILITY_ID).replays(1, Expect::Moves, "{}"),
+    readback(DOCK_TAB_OPEN_CAPABILITY_ID).replays(1, Expect::Moves, r#"{"panel": "trades"}"#),
+    readback(TOOLRAIL_DOCK_SET_CAPABILITY_ID).replays(1, Expect::Moves, r#"{"edge": "top"}"#),
+    readback(INDICATOR_SETTINGS_CAPABILITY_ID).replays(1, Expect::Stays, r#"{"slot": "1"}"#),
 ];
 
 /// Published schemas of the surface calls.

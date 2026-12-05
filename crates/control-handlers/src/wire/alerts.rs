@@ -331,7 +331,8 @@ pub const READBACKS: &[crate::wire::readback::Readback] = &[
         "controls[].selected",
         "dock.alerts is selected",
         &["alerts_right_rail_entry"],
-    ),
+    )
+    .replays(1, crate::wire::readback::Expect::Moves, "{}"),
     readback(CREATE),
     readback(EDIT),
     readback(PAUSE),

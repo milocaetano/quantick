@@ -10,7 +10,7 @@ use quantick_control_host::authority::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal, snapshot};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
 
 const RESULT_MAX_BYTES: usize = 1024;
 
@@ -142,7 +142,8 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].tab_id",
         "a tab with the answer's tab_id shows the market, active unless background",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    )
+    .replays_stateful(),
     journal(
         MARKET_PALETTE_OPEN_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
@@ -150,7 +151,8 @@ pub const READBACKS: &[Readback] = &[
         "payload.query",
         "an event after the pre-call cursor names the query and the mode",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    )
+    .replays(1, Expect::Moves, r#"{"query": "btc"}"#),
     snapshot(
         CATALOG_REMOVE_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
@@ -158,7 +160,8 @@ pub const READBACKS: &[Readback] = &[
         "sources[].symbols",
         "the feed's symbols no longer list the symbol",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    )
+    .replays_stateful(),
 ];
 
 #[cfg(test)]
