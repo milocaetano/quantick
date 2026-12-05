@@ -1,0 +1,4 @@
+# This branch moved the deal fan-out and the pane recut below app: its own
+# fall in UI-free production lines against the merge base.
+crates/app -72
+!budget -72

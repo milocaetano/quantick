@@ -2,6 +2,7 @@ use quantick_chart::state::BarSpec;
 use quantick_chart_interaction::drawing_model::ChartPoint;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::{DRAWING_TOOLS, DrawingId};
+use quantick_engine::DealSample;
 use quantick_trading::{Command, OrderId};
 
 use super::{PaneStack, PaneStackMut};
@@ -218,5 +219,100 @@ fn strategy_cleanup_sweeps_orphans_and_takes_every_pane_of_the_stack() {
     assert!(
         stack.strategy_cleanup(&mut strategies).is_empty(),
         "drained once"
+    );
+}
+
+fn reading(time_ms: i64, session_deals: u64) -> DealSample {
+    DealSample {
+        time_ms,
+        session_deals,
+    }
+}
+
+/// Every pane retains the batch; only a pane whose *applied* rule cuts by
+/// deals is named for a recut — a selector moved a frame ahead is not.
+#[test]
+fn retained_readings_reach_every_pane_and_name_the_panes_cutting_by_deals() {
+    let (mut flow, mut charts) = stack_of(2);
+    charts[0].series.state.set_spec(BarSpec::Trades(20));
+    charts[1].spec.set(BarSpec::Trades(20));
+    let batch = [reading(1_000, 100), reading(2_000, 140)];
+    let stack = PaneStackMut {
+        flow: &mut flow,
+        context: &mut charts,
+    };
+    assert_eq!(stack.retain_deals(&batch).as_slice(), &[1]);
+    let stack = PaneStack {
+        flow: &flow,
+        context: &charts,
+    };
+    for (pane, side) in stack.panes() {
+        assert_eq!(pane.series.state.deal_samples(), &batch, "{side:?}");
+    }
+    let stack = PaneStackMut {
+        flow: &mut flow,
+        context: &mut charts,
+    };
+    assert!(
+        stack.retain_deals(&[]).is_empty(),
+        "nothing retained, nothing to recut"
+    );
+}
+
+#[test]
+fn one_reading_reaches_every_pane() {
+    let (mut flow, mut charts) = stack_of(1);
+    PaneStackMut {
+        flow: &mut flow,
+        context: &mut charts,
+    }
+    .observe_deals(reading(1_000, 100));
+    assert_eq!(flow.series.state.deal_samples(), &[reading(1_000, 100)]);
+    assert_eq!(
+        charts[0].series.state.deal_samples(),
+        &[reading(1_000, 100)]
+    );
+}
+
+/// The pane's retained `trades` rule, or the registry's default where the
+/// address names no pane.
+#[test]
+fn the_trades_rule_is_the_panes_retained_one_else_the_default() {
+    let (mut flow, charts) = stack_of(1);
+    flow.spec.set(BarSpec::Trades(7));
+    flow.spec.set(BarSpec::Tick(50));
+    let stack = PaneStack {
+        flow: &flow,
+        context: &charts,
+    };
+    assert_eq!(stack.trades_spec(0), BarSpec::Trades(7));
+    let default = quantick_engine::bar_registry::BUILTIN_BARS
+        .find("trades")
+        .expect("registered trades")
+        .default_config();
+    assert_ne!(default, BarSpec::Trades(7), "the rows differ");
+    assert_eq!(stack.trades_spec(9), default);
+}
+
+/// Flow first, then the context column in its order; the first visible
+/// slot is the host's answer for each pane.
+#[test]
+fn the_session_views_list_the_flow_pane_first() {
+    let (flow, charts) = stack_of(2);
+    let stack = PaneStack {
+        flow: &flow,
+        context: &charts,
+    };
+    let views = stack.views(|pane| (pane.id != FLOW).then_some(pane.id as usize));
+    let read: Vec<_> = (views.iter())
+        .map(|view| (view.interval_ms, view.first_visible_slot))
+        .collect();
+    assert_eq!(
+        read,
+        vec![
+            (None, None),
+            (Some(MINUTE_MS), Some(200)),
+            (Some(MINUTE_MS), Some(201))
+        ]
     );
 }
