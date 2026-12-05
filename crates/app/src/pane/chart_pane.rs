@@ -115,6 +115,16 @@ impl std::ops::DerefMut for ChartPane {
         &mut self.core
     }
 }
+impl quantick_session::pane_stack::StackPane for ChartPane {
+    type Threads = OsThreads;
+    type Flow = OrderflowView;
+    fn core(&self) -> &PaneCore {
+        &self.core
+    }
+    fn core_mut(&mut self) -> &mut PaneCore {
+        &mut self.core
+    }
+}
 
 impl ChartPane {
     /// The tape's two modes, `(tape_only, native_tape)`: tape only hides the
