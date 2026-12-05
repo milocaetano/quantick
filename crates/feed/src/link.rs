@@ -7,6 +7,7 @@
 //! clock is always handed in, so the judgements below stay deterministic.
 
 use quantick_sources::recovery::AutoRoll;
+use quantick_sources::seams::TimelineSeams;
 use tokio::sync::{mpsc, watch};
 
 use crate::config::{FeedCapabilities, ProviderKind};
@@ -14,7 +15,7 @@ use crate::notice_report::{NoticeAction, RollNote};
 use crate::stall::{self, Stall, StallInput};
 use crate::sync::{self as feed_sync, Desync, LinkState, SyncInput, SyncLimits, SyncWatch};
 use crate::{
-    DepthEvent, FeedCommand, FeedConnectionState, FeedEvent, FeedGap, FeedHandle, FeedIntegrity,
+    DepthEvent, FeedCommand, FeedConnectionState, FeedEvent, FeedHandle, FeedIntegrity,
     FeedLatency, FeedNotice, ReplayLink,
 };
 
@@ -84,15 +85,6 @@ pub struct FeedLink {
     /// re-stamped the clock forever and the budget never ran out, which is the
     /// failure this whole module exists to end.
     pub connection_since_ms: i64,
-    /// After a reconnect that kept the timeline, the market time the chart had
-    /// already reached.
-    ///
-    /// Every print at or before it belongs to the window the new session
-    /// replays and is dropped rather than counted twice; the first print past
-    /// it clears the floor and decides whether a gap has to be marked. `None`
-    /// on a session that started from an empty chart, which has nothing to
-    /// overlap with. See [`crate::past_resume_floor`].
-    pub resume_floor_ms: Option<i64>,
     /// How many feed sessions this link has taken over since it opened: one
     /// more on every attach. Read by `feed.status` so a client that lost the
     /// answer to `feed.reconnect` or `feed.reload` can see whether the tab
@@ -105,16 +97,9 @@ pub struct FeedLink {
     /// session leaves it `None` and reads the real one, exactly as
     /// [`Self::forced_latency`] does.
     pub forced_stall: Option<stall::ForcedStall>,
-    /// A silence asked for by `QUANTICK_FEED_GAP`, still waiting for bars to
-    /// land it between. Taken once the chart has some, and cleared, so the
-    /// hook marks one gap rather than one per frame.
-    pub pending_demo_gap_ms: Option<i64>,
-    /// Silences in this tape that no print covers, in market time, oldest
-    /// first and bounded by [`crate::MAX_REMEMBERED_GAPS`].
-    ///
-    /// Written by reconnects that keep the timeline and source-sequence gaps.
-    /// A reload clears the timeline and its diagnostics together.
-    pub feed_gaps: Vec<FeedGap>,
+    /// The resume floor after a reconnect that kept the timeline, and the
+    /// silences no print covers; a reload clears them with the diagnostics.
+    pub seams: TimelineSeams,
     /// Cumulative source-message integrity; gaps alone are a bounded view.
     pub feed_integrity: FeedIntegrity,
     /// State reported by the live trade transport, independent from how often
@@ -183,11 +168,9 @@ impl FeedLink {
             rolled: None,
             feed_attached_ms: now_ms,
             connection_since_ms: now_ms,
-            resume_floor_ms: None,
             feed_generation: 0,
             forced_stall: stall::ForcedStall::from_env(),
-            pending_demo_gap_ms: crate::demo_gap_ms(),
-            feed_gaps: Vec::new(),
+            seams: TimelineSeams::with_demo(crate::demo_gap_ms()),
             feed_integrity: FeedIntegrity::default(),
             feed_connection: FeedConnectionState::Connecting,
             feed_capabilities: feed.capabilities,
@@ -245,9 +228,8 @@ impl FeedLink {
     /// its integrity count and its resume floor — when that timeline is
     /// thrown away by a market switch or a reload.
     pub fn forget_timeline(&mut self) {
-        self.feed_gaps.clear();
+        self.seams.forget();
         self.feed_integrity = FeedIntegrity::default();
-        self.resume_floor_ms = None;
     }
 
     /// How many feed sessions this link has taken over since it opened.

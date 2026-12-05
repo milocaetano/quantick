@@ -9,7 +9,8 @@
 //! while the chart is out of sync with it. [`ohlcv`], [`candles`] and
 //! [`candle_base`] are the venue-candle vocabulary: the bases a chart folds
 //! from, the folds themselves, and which base a chart is after. [`feed_event`]
-//! is what a feed says to the chart it serves. All are headless — no runtime,
+//! is what a feed says to the chart it serves, and [`seams`] where its tape
+//! resumes and which silences it marks. All are headless — no runtime,
 //! no thread, no clock — so the config document in `quantick-stores` and the
 //! feed host in `quantick-feed` share them without the first linking the
 //! second's network stack.
@@ -26,6 +27,7 @@ pub mod ohlcv;
 pub mod perpetual;
 pub mod reconnect;
 pub mod recovery;
+pub mod seams;
 pub mod sync;
 pub mod timing;
 pub mod trade_admission;
