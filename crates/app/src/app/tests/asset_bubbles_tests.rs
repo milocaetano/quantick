@@ -2,6 +2,7 @@
 //! dresses another market, and a market shown again comes back as it was left.
 use super::*;
 use crate::bubble_presets::BubblePreset;
+use quantick_layers::OrderflowSwitch;
 use quantick_orderflow::LaneWindow;
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore, SharedAssetBubbles};
 use quantick_stores::bubble_assets::{AssetBubbles, AssetSource};
@@ -258,7 +259,9 @@ fn the_bubbles_autostart_hook_holds_through_a_switch_and_files_nothing() {
     assert!(!filed.bubbles, "the held switch is not");
 
     // Set on purpose, the switch is the trader's again: no longer held.
-    app.active_tab_mut().tape_mut().set_bubbles_enabled(false);
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(OrderflowSwitch::Bubbles, false);
     maintain(&mut app);
     assert_eq!(stored().map(|win| win.bubbles), Some(false));
     select_market(&mut app, "binance", "BTCUSDT");

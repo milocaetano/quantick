@@ -1,4 +1,5 @@
 use super::*;
+use quantick_layers::OrderflowSwitch;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use quantick_orderflow::{
     BubbleSizeReference, BubbleStyle, ConsumptionMark, LaneView, MAX_LIVE_LANE_WINDOW_MS,
@@ -46,8 +47,8 @@ fn the_toolbar_switches_move_the_candles_and_never_the_tape() {
     assert!(view.config.lane_depth_visible() && view.lane_bubbles_enabled());
 
     // Movement 1 and 2: both layers off on the candles.
-    view.set_depth_visible(false);
-    view.set_bubbles_enabled(false);
+    view.switch_layer(OrderflowSwitch::Depth, false);
+    view.switch_layer(OrderflowSwitch::Bubbles, false);
     assert!(!view.depth_visible() && !view.bubbles_enabled());
     assert!(
         view.config.lane_depth_visible(),
@@ -62,10 +63,10 @@ fn the_toolbar_switches_move_the_candles_and_never_the_tape() {
     // Movements 3 and 4: both back on. This is the direction that used to
     // drag the tape along, because an inheriting lane had no answer of its
     // own to keep.
-    view.set_lane_depth_visible(false);
-    view.set_lane_bubbles_enabled(false);
-    view.set_depth_visible(true);
-    view.set_bubbles_enabled(true);
+    view.switch_layer(OrderflowSwitch::TapeDepth, false);
+    view.switch_layer(OrderflowSwitch::TapeBubbles, false);
+    view.switch_layer(OrderflowSwitch::Depth, true);
+    view.switch_layer(OrderflowSwitch::Bubbles, true);
     assert!(view.depth_visible() && view.bubbles_enabled());
     assert!(
         !view.config.lane_depth_visible() && !view.lane_bubbles_enabled(),
@@ -78,8 +79,8 @@ fn the_toolbar_switches_move_the_candles_and_never_the_tape() {
     fresh.config.enabled = true;
     assert!(!fresh.bubbles_enabled(), "the candles open without them");
     assert!(fresh.lane_bubbles_enabled(), "the tape opens with them");
-    fresh.set_bubbles_enabled(true);
-    fresh.set_bubbles_enabled(false);
+    fresh.switch_layer(OrderflowSwitch::Bubbles, true);
+    fresh.switch_layer(OrderflowSwitch::Bubbles, false);
     assert!(
         fresh.lane_bubbles_enabled(),
         "there and back again, and the tape never moved"
@@ -92,10 +93,10 @@ fn the_toolbar_switches_move_the_candles_and_never_the_tape() {
 fn the_tape_switch_takes_the_band_away_and_gives_it_back_unchanged() {
     let mut view = OrderflowView::new("BTCUSDT");
     view.config.enabled = true;
-    view.set_lane_depth_visible(false);
+    view.switch_layer(OrderflowSwitch::TapeDepth, false);
     assert!(view.lane_enabled() && view.lane_bubbles_enabled());
 
-    view.set_lane_enabled(false);
+    view.switch_layer(OrderflowSwitch::Tape, false);
     assert!(!view.lane_enabled());
     assert_eq!(
         view.config.live_lane.resolved_width_px(1_000.0),
@@ -111,7 +112,7 @@ fn the_tape_switch_takes_the_band_away_and_gives_it_back_unchanged() {
         "the tape's own layer switches are not touched"
     );
 
-    view.set_lane_enabled(true);
+    view.switch_layer(OrderflowSwitch::Tape, true);
     assert!(view.lane_enabled());
     assert!(
         view.lane_bubbles_enabled() && !view.config.lane_depth_visible(),
@@ -134,7 +135,7 @@ fn a_saved_tape_only_is_kept_by_a_no_op_view_and_returned_by_the_switch() {
     assert!(!view.set_lane_view(LaneView::CandlesOnly));
     assert_eq!(view.config, saved, "nothing to mark edited");
 
-    view.set_lane_enabled(true);
+    view.switch_layer(OrderflowSwitch::Tape, true);
     assert_eq!(view.config.live_lane.view(), LaneView::TapeOnly);
 }
 
@@ -152,7 +153,7 @@ fn clearing_the_candles_does_not_delete_the_tape_itself() {
 
     // Candles clear, tape keeps the map: the anchor survives, so there is
     // still a lane to draw on.
-    view.set_depth_visible(false);
+    view.switch_layer(OrderflowSwitch::Depth, false);
     assert!(!view.config.depth_visible());
     assert!(
         view.config.depth_visible_anywhere(),
@@ -163,7 +164,7 @@ fn clearing_the_candles_does_not_delete_the_tape_itself() {
     // old assertion had backwards: it demanded `None` here, which is a
     // trader switching two map layers off and watching the whole band —
     // bubbles, time axis and the menu that configures it — disappear.
-    view.set_lane_depth_visible(false);
+    view.switch_layer(OrderflowSwitch::TapeDepth, false);
     assert!(!view.config.depth_visible_anywhere());
     view.config.live_lane.show_aggressions = true;
     assert!(
@@ -947,7 +948,7 @@ fn the_live_strip_paints_on_both_of_its_paths() {
 fn the_scripted_starved_tape_ages_for_real() {
     let mut view = OrderflowView::new("BTCUSDT");
     view.set_enabled(true, 10);
-    view.set_bubbles_enabled(true);
+    view.switch_layer(OrderflowSwitch::Bubbles, true);
     view.handle_depth_event(snapshot_event(10));
     // Prints stop reaching the tape two seconds after the first one.
     view.set_starve_tape_after_ms(2_000);
@@ -997,7 +998,7 @@ fn the_scripted_starved_tape_ages_for_real() {
     // a capture run does can leak into an ordinary session.
     let mut ordinary = OrderflowView::new("BTCUSDT");
     ordinary.set_enabled(true, 10);
-    ordinary.set_bubbles_enabled(true);
+    ordinary.switch_layer(OrderflowSwitch::Bubbles, true);
     ordinary.handle_depth_event(snapshot_event(10));
     for (agg_id, timestamp_ms) in [(1, 10_000), (2, 12_000), (3, 14_000), (4, 20_000)] {
         print_at(&mut ordinary, agg_id, timestamp_ms);
@@ -1015,7 +1016,7 @@ fn the_scripted_starved_tape_ages_for_real() {
     // explain, and a warn-coloured caption there invents a problem.
     let mut depth_only = OrderflowView::new("BTCUSDT");
     depth_only.set_enabled(true, 10);
-    depth_only.set_bubbles_enabled(true);
+    depth_only.switch_layer(OrderflowSwitch::Bubbles, true);
     depth_only.handle_depth_event(snapshot_event(10));
     print_at(&mut depth_only, 1, 6_000);
     depth_only.handle_depth_event(DepthEvent::Update {
@@ -1034,8 +1035,8 @@ fn the_scripted_starved_tape_ages_for_real() {
         depth_only.tape_age().is_some(),
         "with the bubbles on the gap is worth declaring"
     );
-    depth_only.set_bubbles_enabled(false);
-    depth_only.set_lane_bubbles_enabled(false);
+    depth_only.switch_layer(OrderflowSwitch::Bubbles, false);
+    depth_only.switch_layer(OrderflowSwitch::TapeBubbles, false);
     assert_eq!(
         depth_only.tape_age(),
         None,
@@ -1051,7 +1052,7 @@ fn the_scripted_starved_tape_ages_for_real() {
 #[test]
 fn switching_symbol_restarts_the_scripted_starvation() {
     let mut view = OrderflowView::new("BTCUSDT");
-    view.set_bubbles_enabled(true);
+    view.switch_layer(OrderflowSwitch::Bubbles, true);
     view.set_starve_tape_after_ms(2_000);
     let print_at = |view: &mut OrderflowView, agg_id: u64, timestamp_ms: i64| {
         view.record_trade(&Trade {
@@ -1068,7 +1069,7 @@ fn switching_symbol_restarts_the_scripted_starvation() {
     assert_eq!(view.health().aggression_count, 1, "the cutoff bit");
 
     view.reset_for_symbol("WINV26");
-    view.set_bubbles_enabled(true);
+    view.switch_layer(OrderflowSwitch::Bubbles, true);
     // The same instants that were past the old cutoff are the new tape's
     // first seconds, and they arrive.
     print_at(&mut view, 3, 20_000);
@@ -1117,7 +1118,7 @@ fn a_hold_short_of_a_book_that_went_on_is_said() {
 #[test]
 fn bubbles_project_while_book_capture_stays_off() {
     let mut view = OrderflowView::new("BTCUSDT");
-    view.set_bubbles_enabled(true);
+    view.switch_layer(OrderflowSwitch::Bubbles, true);
     assert!(!view.enabled(), "the bubble layer must not start capture");
 
     view.record_trade(&Trade {
@@ -1181,7 +1182,7 @@ fn bubbles_project_while_book_capture_stays_off() {
     // pipeline: the tape draws them too, and it was never asked to stop.
     // This is the split's whole point — the projection now answers to both
     // panes, so it stands down only when neither is reading it.
-    view.set_bubbles_enabled(false);
+    view.switch_layer(OrderflowSwitch::Bubbles, false);
     assert!(view.lane_bubbles_enabled(), "the tape kept them");
     assert!(
         view.project_visible(
@@ -1199,7 +1200,7 @@ fn bubbles_project_while_book_capture_stays_off() {
     // Switching the tape's own copy off too, and the tape's best bid/ask
     // lines (a layer of their own), leaves nobody reading, and the
     // pipeline closes exactly as it always did.
-    view.set_lane_bubbles_enabled(false);
+    view.switch_layer(OrderflowSwitch::TapeBubbles, false);
     view.edit_config(|config| config.live_lane.bbo_lines = false);
     view.flush_for_test();
     assert!(
@@ -1296,13 +1297,13 @@ fn the_legend_draws_on_its_own_pass_and_the_trader_can_silence_it() {
         "the bubbles must not carry the legend on their back"
     );
     // …the key's own pass does, with the bubble layer off.
-    view.set_bubbles_enabled(false);
+    view.switch_layer(OrderflowSwitch::Bubbles, false);
     assert!(
         text_of(&view, true).contains("liquidity"),
         "the key stands with the bubbles hidden"
     );
     // And the right-click switch silences it outright.
-    view.set_legend_visible(false);
+    view.switch_layer(OrderflowSwitch::Legend, false);
     assert!(!view.legend_visible());
     assert!(
         text_of(&view, true).is_empty(),
@@ -1319,7 +1320,7 @@ fn the_live_strip_alone_keeps_the_aggression_pipeline_running() {
     let mut view = OrderflowView::new("BTCUSDT");
     // No depth capture, no bubbles anywhere — the tape's included, so the
     // strip really is the only surface asking.
-    view.set_lane_enabled(false);
+    view.switch_layer(OrderflowSwitch::Tape, false);
     view.set_projection_demand(true);
     assert!(!view.enabled(), "a strip must not start book capture");
     assert!(!view.bubbles_enabled(), "and it draws no bubbles");
@@ -1622,7 +1623,7 @@ fn disabling_capture_drops_the_published_frame() {
     );
 
     // With the tape off as well nobody is reading, and the frame goes.
-    view.set_lane_enabled(false);
+    view.switch_layer(OrderflowSwitch::Tape, false);
     assert!(
         view.project_visible(
             visible_timeline(&bars),

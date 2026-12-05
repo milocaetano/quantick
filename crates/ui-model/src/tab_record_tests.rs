@@ -4,7 +4,7 @@
 use super::*;
 use quantick_drawings::{DrawingTool, Drawings};
 use quantick_engine::bar_registry::BUILTIN_BARS;
-use quantick_layers::{LayerState, OrderflowSwitch};
+use quantick_layers::LayerState;
 use quantick_orderflow::HeatmapConfig;
 use quantick_stores::pane_style::PanePresentation;
 
@@ -14,8 +14,9 @@ impl FlowLayers for NoTape {
     fn config(&self) -> &HeatmapConfig {
         unreachable!("a test pane has no tape")
     }
-    fn set_switch(&mut self, _: OrderflowSwitch, _: bool) {}
-    fn restore_tape(&mut self, _: bool) {}
+    fn edit_config(&mut self, _: &mut dyn FnMut(&mut HeatmapConfig)) -> bool {
+        false
+    }
 }
 
 struct Pane {

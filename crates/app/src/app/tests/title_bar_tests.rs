@@ -467,11 +467,9 @@ fn minimized_nonzero_client_preserves_canvas_while_feeds_and_workers_progress() 
         .iter()
         .map(|tab| tab.link.commands.clone())
         .collect();
-    crate::orderflow_view::layers::set_layer_switch(
-        app.active_tab_mut().tape_mut(),
-        quantick_layers::OrderflowSwitch::TapeOnly,
-        true,
-    );
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
     for index in 1..=3 {
         first.try_send(FeedEvent::Live(trade(index))).unwrap();
         second

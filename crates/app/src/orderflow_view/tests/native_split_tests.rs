@@ -2,6 +2,7 @@
 //! drew at the same lane width, and nothing the candles do moves it.
 use super::*;
 use quantick_engine::Side;
+use quantick_layers::OrderflowSwitch;
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::projection::PaneGeometry;
 use std::sync::Arc;
@@ -300,8 +301,8 @@ fn with_the_tape_off_the_native_switch_leaves_the_tick_chart_as_it_was() {
         let before = view.config.clone();
         view.config.live_lane.native_tape = native_tape;
         view.commit_config_changes(before);
-        view.set_bubbles_enabled(true);
-        view.set_lane_enabled(false);
+        view.switch_layer(OrderflowSwitch::Bubbles, true);
+        view.switch_layer(OrderflowSwitch::Tape, false);
         assert!(!view.config.native_tape() && !view.lane_enabled());
         view
     };
@@ -337,8 +338,8 @@ fn with_the_tape_off_the_native_switch_leaves_the_tick_chart_as_it_was() {
 fn the_candle_gain_paints_only_on_tick_candles() {
     let tape_off = |candle_gain: f32| {
         let mut view = win_view(false);
-        view.set_bubbles_enabled(true);
-        view.set_lane_enabled(false);
+        view.switch_layer(OrderflowSwitch::Bubbles, true);
+        view.switch_layer(OrderflowSwitch::Tape, false);
         view.config.bubbles.display_scale.candle = candle_gain;
         view
     };
