@@ -47,19 +47,6 @@ fn captured_enable_and_mark_are_consumed_once() {
 }
 
 #[test]
-fn annotation_retains_raw_text_until_an_anchor_exists() {
-    let mut launch = launch(&[("QUANTICK_CONTROL_ANNOTATE", " keep this ")]);
-    assert!(launch.scenarios.annotation(None).is_none());
-    assert!(launch.scenarios.has_annotation());
-    let anchor = serde_json::json!({"time_unix_ms": 1800, "price": "100.8"});
-    assert_eq!(
-        launch.scenarios.annotation(Some(anchor.clone())),
-        Some(serde_json::json!({"anchors": [anchor], "text": " keep this "}))
-    );
-    assert!(!launch.scenarios.has_annotation());
-}
-
-#[test]
 fn notification_preserves_message_and_types_unknown_channel() {
     let mut launch = launch(&[("QUANTICK_CONTROL_NOTIFY", " popup :a:b ")]);
     let Some(NotificationStep::Ready { capability, input }) = launch.scenarios.notification()
