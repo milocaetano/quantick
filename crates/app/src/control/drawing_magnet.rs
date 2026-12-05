@@ -6,15 +6,9 @@
 pub(crate) use quantick_control_handlers::wire::drawing_magnet::*;
 
 use crate::app::{GatewayPort, TabsPort};
-use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
-
 use crate::drawings::DrawingId;
-
 use quantick_control::wire::WireU64;
-
-use quantick_control::annotation::ANNOTATE_MODULE_ID;
-
-use super::journal::NewEvent;
+use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
 
 /// A hand's flip of the rail's magnet is `annotate.magnet.set`, so it
 /// journals alike. Without control access it lands directly.
@@ -29,11 +23,10 @@ pub(crate) fn flip_rail_magnet<P: GatewayPort + ?Sized>(app: &mut P, on: bool) {
     }
 }
 
-/// Journal a hand's flip of the selection's own magnet as
-/// `annotate.drawing_magnet.changed`, the event the call leaves, by the
-/// trader's hand. The flip itself landed with the context bar's edited copy,
-/// one undo step with the rest of the edit, so it never enters the control
-/// trace a replay re-runs. Without control access there is no journal.
+/// Journal a hand's flip of the selection's own magnet as the call's event,
+/// by the trader's hand; the flip itself landed with the context bar's
+/// edited copy, so it never enters the control trace a replay re-runs.
+/// Without control access there is no journal.
 pub(crate) fn journal_own_magnet_flip<P>(app: &mut P, flip: Option<(DrawingId, bool)>)
 where
     P: GatewayPort + TabsPort + ?Sized,
@@ -51,18 +44,9 @@ where
         drawing_id: WireU64::new(id.0),
         enabled,
     };
-    let Some(access) = app.gateway_slot().as_mut() else {
-        return;
-    };
-    let Some(actor) = access.hand_actor() else {
-        return;
-    };
-    let payload = input.event_payload(true);
-    let event = NewEvent::by(
-        ANNOTATE_MODULE_ID,
-        OBJECT_MAGNET_EVENT_KIND,
-        &actor,
-        payload,
-    );
-    access.append_event(event);
+    if let Some(access) = app.gateway_slot().as_mut()
+        && let Some(actor) = access.hand_actor()
+    {
+        access.append_event(input.hand_event(&actor));
+    }
 }

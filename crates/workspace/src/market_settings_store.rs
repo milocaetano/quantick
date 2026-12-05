@@ -112,6 +112,13 @@ impl MarketSettingsStore {
         self.settings.bar_progress_on(&market)
     }
 
+    /// The same for the market a tab shows, `None` for a tab that is gone:
+    /// that reads the setting's default, on.
+    #[must_use]
+    pub fn bar_progress_for(&self, shown: Option<(&str, &str)>) -> bool {
+        shown.is_none_or(|(venue, symbol)| self.bar_progress_on(venue, symbol))
+    }
+
     /// Switch it, and owe the file a save when that changed anything; `true`
     /// when it did, so a repeated call is no change and no save.
     pub fn set_bar_progress(&mut self, venue: &str, symbol: &str, on: bool, now: Instant) -> bool {
