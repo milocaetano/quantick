@@ -195,7 +195,9 @@ impl LayoutAdapter<'_> {
             existing,
             |bytes| getrandom::fill(bytes).map_err(|_| ()),
         )?;
-        let identity = (self.tabs.pane_at_mut(at))
+        let identity = self
+            .tabs
+            .pane_at_mut(at)
             .ok_or(Error::Missing)?
             .drawings
             .ensure_identity(id, proposed)
