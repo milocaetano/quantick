@@ -131,6 +131,11 @@ impl PaneGestures {
             && let Some((band, point)) = read.shaped_placement(drawings, tool, position)
         {
             let band = band.key.clone();
+            if tool.freehand() {
+                // The finished stroke keeps its selection until the next
+                // press: a click then leaves the pencil's own bar.
+                drawings.select(None);
+            }
             self.begin_placement_press(drawings, tool, position);
             outcome
                 .completion

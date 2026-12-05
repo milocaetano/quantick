@@ -13,9 +13,9 @@ use crate::drawings::{self, egui_rect, pos, px, px_rect};
 use quantick_drawings::bar_placement as placement;
 use quantick_drawings::context_bar::{BarFacts, BarPress, capabilities};
 use quantick_drawings::position_edit::PositionAsk;
-use quantick_ui_model::drawing_chrome::ask_position_default;
 use quantick_ui_model::drawing_chrome::bar_dismissal::BarTarget;
 use quantick_ui_model::drawing_chrome::bar_frame::{BarFrame, BarScene, BarSelection, PressLayer};
+use quantick_ui_model::drawing_chrome::{ask_pencil_style, ask_position_default};
 
 /// The bar's own state: the widget's, plus the rectangle a test reads back.
 #[derive(Default)]
@@ -23,34 +23,6 @@ pub(crate) struct ContextBarState {
     pub bar: drawings::context_bar::ContextBar,
     #[cfg(test)]
     pub last_drawn_rect: Option<egui::Rect>,
-}
-
-/// [`placement::bounds`], in egui's types.
-pub(crate) fn bounds(chart: egui::Rect, right_limit: f32, size: egui::Vec2) -> egui::Rect {
-    egui_rect(placement::bounds(
-        px_rect(chart),
-        right_limit,
-        px(size.to_pos2()),
-    ))
-}
-
-/// [`placement::avoid_panels`], in egui's types.
-fn avoid_panels(
-    position: egui::Pos2,
-    size: egui::Vec2,
-    reachable: egui::Rect,
-    panels: [Option<egui::Rect>; 2],
-    object: Option<egui::Rect>,
-) -> egui::Pos2 {
-    let (size, reachable) = (px(size.to_pos2()), px_rect(reachable));
-    let panels = panels.map(|panel| panel.map(px_rect));
-    pos(placement::avoid_panels(
-        px(position),
-        size,
-        reachable,
-        panels,
-        object.map(px_rect),
-    ))
 }
 
 /// Draw this frame.
@@ -67,7 +39,11 @@ pub(crate) fn draw(
         changed: show.selection_changed,
     });
     let Some(selected) = env.selected.as_ref() else {
-        return ask;
+        return if show.hidden.is_none() {
+            pencil_bar(chrome, ctx, env)
+        } else {
+            ask
+        };
     };
     let index = selected.index;
     if env.linked_alerts > 0
@@ -177,12 +153,7 @@ pub(crate) fn draw(
         chrome.view.bar.last_drawn_rect = chrome.view.bar.bar.last_rect();
     }
 
-    if bar_ask.reset_position {
-        chrome.view.bar.bar.state.clear_manual();
-    } else if bar_ask.drag_delta != quantick_drawings::Px::default() {
-        let parked = px(placement.position + pos(bar_ask.drag_delta).to_vec2());
-        chrome.view.bar.bar.state.set_manual(parked);
-    }
+    (chrome.view.bar.bar.state).follow_grip(&bar_ask, px(placement.position));
     let actions = InspectorActions::from(&bar_ask);
     if actions.edited {
         // The copy the trader is editing, handed back rather than written
@@ -210,6 +181,45 @@ pub(crate) fn draw(
     }
     ask.merge(super::apply_actions(chrome, ctx, actions, index, env));
     ask
+}
+
+/// The armed pencil's own bar, with nothing selected: the colour and width
+/// its next stroke opens with, and its lit pencil to put it down.
+fn pencil_bar(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) -> DrawingChromeAsk {
+    let mut ask = DrawingChromeAsk::default();
+    let (Some(tool), Some(chart)) = (env.armed_tool.pencil_bar(), env.facts.chart_area) else {
+        return ask;
+    };
+    let before = env.presets.new_drawing(tool).style;
+    let mut object = BarFacts::preset(tool, before, env.armed_tool.draw_again(tool));
+    let size =
+        drawings::context_bar::bar_size(&drawings::context_bar::slots(capabilities(&object)));
+    let right_limit = env.facts.candles_right.unwrap_or(chart.right());
+    let state = &chrome.view.bar.bar.state;
+    let position = pos(state.pencil_position(px_rect(chart), right_limit, px(size.to_pos2())));
+    let bounds = popover_bounds(chart, right_limit, position, size);
+    let bar_ask =
+        drawings::context_bar::show(&mut chrome.view.bar.bar, ctx, position, bounds, &mut object);
+    #[cfg(test)]
+    {
+        chrome.view.bar.last_drawn_rect = chrome.view.bar.bar.last_rect();
+    }
+    (chrome.view.bar.bar.state).follow_grip(&bar_ask, px(position));
+    ask_pencil_style(&mut ask, env.presets, tool, before, object.style);
+    if bar_ask.pressed(BarPress::DrawAgain) {
+        ask.draw_again = Some(tool);
+    }
+    ask
+}
+
+/// [`placement::popover_bounds`], in egui's types.
+fn popover_bounds(chart: egui::Rect, limit: f32, at: egui::Pos2, size: egui::Vec2) -> egui::Rect {
+    egui_rect(placement::popover_bounds(
+        px_rect(chart),
+        limit,
+        px(at),
+        px(size.to_pos2()),
+    ))
 }
 
 fn alert_action(
@@ -279,6 +289,13 @@ fn read_frame(
             input.focused,
         )
     });
+    let secondary_click = ctx
+        .input(|input| (input.pointer.secondary_clicked()).then(|| input.pointer.interact_pos()))
+        .flatten()
+        .filter(|at| {
+            ctx.layer_id_at(*at)
+                .is_some_and(|layer| layer.order == egui::Order::Background)
+        });
     let layer = origin.and_then(|(origin, _)| ctx.layer_id_at(origin));
     let press_layer = match layer {
         Some(layer) if Some(layer.id) == bar.popover_layer() => PressLayer::Popover,
@@ -294,6 +311,7 @@ fn read_frame(
         zoomed,
         screen: px_rect(screen),
         focused,
+        secondary_click: secondary_click.map(px),
     }
 }
 
@@ -332,69 +350,20 @@ impl Placement {
         size: egui::Vec2,
         inspector: Option<egui::Rect>,
     ) -> Self {
-        // The live lane is off limits to the bar however it got where it is:
-        // that strip is where the price the trader is reading is being
-        // formed, and `place` has kept clear of it since it was written. A
-        // parked bar is placed by a different rule, not held to a different
-        // one.
         let right_limit = env.facts.candles_right.unwrap_or(chart.right());
-        let reachable = bounds(chart, right_limit, size);
-        let position = match bar.state.manual().map(pos) {
-            // Repair for drawing, never overwrite — the rule the properties
-            // popup already follows, for the same reason. A bar parked out
-            // near the right edge of a wide pane must stay reachable when the
-            // canvas is split and that pane is half as wide, and the repair
-            // leaves the parked point alone, so widening the pane gives it
-            // back. (A fresh drag is a fresh decision and does replace it,
-            // measured from where the bar is actually drawn — dragging from a
-            // point the window is not at would make it jump on the first
-            // pixel.)
-            //
-            // The clamp is against the pane the *selection* lives on, which
-            // is what makes a bar parked over one chart of a split come back
-            // inside the other one rather than hovering over its neighbour.
-            Some(parked) => parked,
-            None => drawings::context_bar::place(chart, right_limit, bbox, size),
-        };
-        // Both answers go through the same repair, so "clear of the live
-        // lane" is a property of the bar and not of the branch that placed
-        // it. `place` keeps clear of the lane on every path but its last one
-        // — the fallback for an object that covers the pane end to end,
-        // which clamps against the pane's own right edge — and that path is
-        // reachable with a full-height profile on a narrow split. It also
-        // keeps the popover bound below honest, which is derived from where
-        // the bar ends up.
-        // Automatic legend repair must keep the entire action footprint off
-        // the drawing too; a manually parked bar keeps the trader's choice.
-        let object = bar.state.manual().is_none().then_some(bbox);
-        let position = avoid_panels(
-            position,
-            size,
-            reachable,
-            [env.facts.legends, inspector],
-            object,
-        );
-        // What the popovers are clamped into: the same rectangle *without*
-        // the bar's width floor, but never narrower than the bar that was
-        // actually drawn.
-        //
-        // The floor exists so a history area narrower than the bar still has
-        // somewhere to put one — `place` makes the same call — and it is the
-        // bar's reason, not the palette's: a palette can be pushed left, so
-        // nothing buys it the right to sit on the forming column. But when
-        // the floor did have to push the bar into the lane, a bound that
-        // stopped short of it would leave the palette hanging off nothing,
-        // which is the failure the placement rule spends its effort on.
-        let popover_bounds = egui::Rect::from_min_max(
-            chart.min,
-            egui::pos2(
-                right_limit.min(chart.right()).max(position.x + size.x),
-                chart.bottom(),
-            ),
-        );
+        let panels = [env.facts.legends, inspector].map(|panel| panel.map(px_rect));
+        let (bbox, size_px) = (px_rect(bbox), px(size.to_pos2()));
+        let position = pos(placement::resolve(
+            bar.state.manual(),
+            px_rect(chart),
+            right_limit,
+            bbox,
+            size_px,
+            panels,
+        ));
         Self {
             position,
-            popover_bounds,
+            popover_bounds: popover_bounds(chart, right_limit, position, size),
         }
     }
 }

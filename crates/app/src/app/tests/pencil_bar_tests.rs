@@ -305,3 +305,39 @@ fn a_selected_rectangle_loses_its_bar_when_the_pencil_is_armed() {
         "the armed pencil does not keep a rectangle's bar"
     );
 }
+
+/// Arming the pencil opens its own bar with nothing selected; a click on the
+/// chart hides it, and a right-click brings it back clear of the cursor,
+/// without the chart's menu.
+#[test]
+fn the_armed_pencil_opens_its_bar_and_a_right_click_brings_it_back() {
+    let (mut app, _commands) = app_with_history(200);
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    arm_drawing_from_toolbox(&mut app, &ctx, "brush");
+    run_frame(&mut app, &ctx);
+    let chrome = |app: &QuantickApp| app.surfaces.drawing_chrome.context_bar_rect();
+    assert!(chrome(&app).is_some(), "arming the pencil opens its bar");
+    app.surfaces.drawing_chrome.forget_context_bar_rect();
+    click_chart(&mut app, &ctx, STROKE_FROM);
+    run_frame(&mut app, &ctx);
+    assert!(chrome(&app).is_none(), "a chart click hides it");
+    for pressed in [true, false] {
+        run_frame_with_events(
+            &mut app,
+            &ctx,
+            vec![
+                egui::Event::PointerMoved(STROKE_FROM),
+                super::drawings_tests::secondary_button(STROKE_FROM, pressed),
+            ],
+        );
+    }
+    let open = run_frame(&mut app, &ctx);
+    assert!(
+        painted_text_center(&open, "Anchor VWAP here").is_none(),
+        "the armed pencil's right-click opens no menu"
+    );
+    let bar = chrome(&app).expect("the right-click brought the bar back");
+    assert!(!bar.contains(STROKE_FROM), "clear of the cursor: {bar:?}");
+    assert_eq!(item_count(&app), 0, "nothing was drawn");
+}

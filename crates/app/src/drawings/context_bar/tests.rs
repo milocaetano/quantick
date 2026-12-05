@@ -8,6 +8,7 @@ const PLAIN: Capabilities = Capabilities {
     magnet: true,
     position: false,
     draw_again: false,
+    preset: false,
 };
 
 #[test]
@@ -45,6 +46,7 @@ fn the_bar_has_no_overflow_menu() {
                 settings: bits & 4 != 0,
                 magnet: bits & 16 != 0,
                 draw_again: bits & 32 != 0,
+                preset: false,
                 position: bits & 64 != 0,
             };
             slots(caps)
@@ -88,6 +90,7 @@ fn the_bar_is_one_row_of_touch_targets() {
             magnet: true,
             position: false,
             draw_again: true,
+            preset: false,
         },
     ] {
         let cells = slots(caps);

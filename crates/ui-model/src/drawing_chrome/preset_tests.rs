@@ -292,3 +292,47 @@ fn a_press_writes_its_preset_and_only_the_style_row_raises_a_notice() {
         }
     }
 }
+
+/// The armed pencil's bar restyles its preset through the ask: replayed onto
+/// the bank, the next stroke opens with it; a frame that left the look alone
+/// records nothing.
+#[test]
+fn the_pencil_bar_restyle_reaches_the_next_stroke_through_the_ask() {
+    use quantick_appearance::{ChartSurface, PaneCanvas};
+    use quantick_drawings::{DrawingTool, PresetContext};
+    let path = crate::scratch::thread_dir("pencil-preset").join("bank.toml");
+    let _ = std::fs::remove_file(&path);
+    let mut bank = quantick_drawings::presets::PresetStore::load_from(&path);
+    let canvas: PaneCanvas = ChartSurface::Paper.into();
+    let brush = DrawingTool::by_id("brush").unwrap();
+    let before = PresetContext::new(&bank, canvas).new_drawing(brush).style;
+    let mut untouched = DrawingChromeAsk::default();
+    ask_pencil_style(
+        &mut untouched,
+        PresetContext::new(&bank, canvas),
+        brush,
+        before,
+        before,
+    );
+    assert!(untouched.presets.is_empty());
+    let after = quantick_drawings::DrawingStyle {
+        width_px: before.width_px + 2.0,
+        ..before
+    };
+    let mut ask = DrawingChromeAsk::default();
+    ask_pencil_style(
+        &mut ask,
+        PresetContext::new(&bank, canvas),
+        brush,
+        before,
+        after,
+    );
+    for write in ask.presets {
+        write.apply_to(&mut bank);
+    }
+    assert_eq!(
+        PresetContext::new(&bank, canvas).new_drawing(brush).style,
+        after
+    );
+    let _ = std::fs::remove_file(&path);
+}

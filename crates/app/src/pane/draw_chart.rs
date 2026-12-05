@@ -808,8 +808,9 @@ impl ChartPane {
         // both axes stand aside where a chip is going to land, and a decision
         // made twice is a decision two surfaces can disagree about.
         let compass = {
-            let price_on =
-                self.layer_visible(quantick_layers::ChartLayer::PointerPrice, chrome.style);
+            let price_on = self
+                .layer_visible(quantick_layers::ChartLayer::PointerPrice, chrome.style)
+                || chrome.toolrail.tool().shows_pointer_price();
             let time_on =
                 self.layer_visible(quantick_layers::ChartLayer::PointerTime, chrome.style);
             let bar = if price_on || time_on {

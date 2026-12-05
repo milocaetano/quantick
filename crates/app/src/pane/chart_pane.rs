@@ -785,9 +785,12 @@ impl ChartPane {
         bands: &bands::Bands,
         chrome: &mut PaneChrome<'_>,
     ) {
+        // The armed pencil's right-click brings its own bar back instead.
+        let menu = chrome.toolrail.tool().pencil_bar().is_none();
         // The price under a right-click, remembered before the menu eats
         // the pointer: the trade section places orders at it.
-        if chart.secondary_clicked()
+        if menu
+            && chart.secondary_clicked()
             && let Some(position) = chart.interact_pointer_pos()
             && let Some(press) = ContextPress::resolve(
                 position,
@@ -807,7 +810,9 @@ impl ChartPane {
         // Right-click: what is on this canvas, and what is not. Secondary
         // button only, so it shares no gesture with the pan, the zoom or the
         // drawing tools — a pan that ends anywhere never opens it.
-        chart.context_menu(|ui| self.draw_layer_menu(ui, chrome));
+        if menu {
+            chart.context_menu(|ui| self.draw_layer_menu(ui, chrome));
+        }
         let count = self.core.drawings.owned_count();
         let clear = self.context_menu.draw_clear_objects_confirm(
             &mut self.core.model,

@@ -5,6 +5,8 @@ mod actions;
 pub mod bar_dismissal;
 #[path = "drawing_chrome/bar_frame.rs"]
 pub mod bar_frame;
+#[path = "drawing_chrome/bar_pencil.rs"]
+mod bar_pencil;
 #[path = "drawing_chrome/bar_state.rs"]
 pub mod bar_state;
 #[path = "drawing_chrome/effects.rs"]
@@ -33,7 +35,8 @@ pub use inline::InlineEditor;
 pub use paste_chord::{PasteChord, PasteKeys};
 pub use position::ask_position_default;
 pub use presets::{
-    DefaultButton, DefaultsRow, PresetWrite, RecordingPresetHost, RowKind, defaults_row,
+    DefaultButton, DefaultsRow, PresetWrite, RecordingPresetHost, RowKind, ask_pencil_style,
+    defaults_row,
 };
 pub use types::{DrawingEdit, InspectorActions, InspectorTab, SavedDefault};
 pub type Drawing = quantick_drawings::Drawing<quantick_drawings::DrawingTool>;

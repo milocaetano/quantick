@@ -60,6 +60,83 @@ pub fn place(chart: PxRect, right_limit: f32, bbox: PxRect, size: Px) -> Px {
     Px::new(x, y.clamp(chart.top(), max_y))
 }
 
+/// Where an object's bar of `size` goes this frame: where a hand parked it
+/// (`manual`), else [`place`]d against the object's `bbox`, then repaired
+/// around the measured `panels` (legends, inspector).
+#[must_use]
+pub fn resolve(
+    manual: Option<Px>,
+    chart: PxRect,
+    right_limit: f32,
+    bbox: PxRect,
+    size: Px,
+    panels: [Option<PxRect>; 2],
+) -> Px {
+    // The live lane is off limits to the bar however it got where it is:
+    // that strip is where the price the trader is reading is being formed,
+    // and `place` has kept clear of it since it was written. A parked bar is
+    // placed by a different rule, not held to a different one.
+    let reachable = bounds(chart, right_limit, size);
+    // Repair for drawing, never overwrite — the rule the properties popup
+    // already follows, for the same reason. A bar parked out near the right
+    // edge of a wide pane must stay reachable when the canvas is split and
+    // that pane is half as wide, and the repair leaves the parked point
+    // alone, so widening the pane gives it back. (A fresh drag is a fresh
+    // decision and does replace it, measured from where the bar is actually
+    // drawn — dragging from a point the window is not at would make it jump
+    // on the first pixel.)
+    //
+    // The clamp is against the pane the *selection* lives on, which is what
+    // makes a bar parked over one chart of a split come back inside the
+    // other one rather than hovering over its neighbour.
+    let position = manual.unwrap_or_else(|| place(chart, right_limit, bbox, size));
+    // Both answers go through the same repair, so "clear of the live lane"
+    // is a property of the bar and not of the branch that placed it. `place`
+    // keeps clear of the lane on every path but its last one — the fallback
+    // for an object that covers the pane end to end, which clamps against
+    // the pane's own right edge — and that path is reachable with a
+    // full-height profile on a narrow split. It also keeps the popover bound
+    // honest, which is derived from where the bar ends up.
+    // Automatic legend repair must keep the entire action footprint off the
+    // drawing too; a manually parked bar keeps the trader's choice.
+    let object = manual.is_none().then_some(bbox);
+    avoid_panels(position, size, reachable, panels, object)
+}
+
+/// What the popovers of a bar of `size` at `position` are clamped into: the
+/// pane without the bar's width floor, but never narrower than the bar.
+///
+/// The floor exists so a history area narrower than the bar still has
+/// somewhere to put one — [`place`] makes the same call — and it is the
+/// bar's reason, not the palette's: a palette can be pushed left, so nothing
+/// buys it the right to sit on the forming column. But when the floor did
+/// have to push the bar into the lane, a bound that stopped short of it would
+/// leave the palette hanging off nothing, which is the failure the placement
+/// rule spends its effort on.
+#[must_use]
+pub fn popover_bounds(chart: PxRect, right_limit: f32, position: Px, size: Px) -> PxRect {
+    let right = right_limit.min(chart.right()).max(position.x + size.x);
+    PxRect::from_min_max(chart.min, Px::new(right, chart.bottom()))
+}
+
+/// Half the side of the square a pressed cursor keeps clear around itself.
+pub const CURSOR_CLEARANCE_PX: f32 = 12.0;
+
+/// Where the armed pencil's own bar opens: by `press` (a right-click), placed
+/// as for an object the size of the cursor so it never sits under it; with
+/// no press (the pencil just armed), in the pane's top-left corner, by the
+/// rail it was armed from.
+#[must_use]
+pub fn place_at_press(chart: PxRect, right_limit: f32, press: Option<Px>, size: Px) -> Px {
+    let Some(press) = press else {
+        let corner = Px::new(chart.left() + OBJECT_GAP_PX, chart.top() + OBJECT_GAP_PX);
+        return clamp_into(corner, size, chart);
+    };
+    let side = 2.0 * CURSOR_CLEARANCE_PX;
+    let cursor = PxRect::from_center_size(press, Px::new(side, side));
+    place(chart, right_limit, cursor, size)
+}
+
 /// The rectangle the context bar may occupy, automatic or parked: the pane,
 /// with the live lane taken off its right edge. Never narrower than the bar
 /// itself (a lane wider than the history area falls back to the pane's edge).

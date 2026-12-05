@@ -16,6 +16,7 @@ fn plain_bar() -> Px {
             magnet: true,
             position: false,
             draw_again: false,
+            preset: false,
         },
     ))
 }
@@ -344,4 +345,32 @@ fn the_context_bar_bound_takes_the_live_lane_off_the_pane() {
         "a bar still has somewhere to go: {all_lane:?}"
     );
     assert!(chart.contains_rect(all_lane), "and it is inside the pane");
+}
+
+/// The armed pencil's bar opens where a right-click asked for it, clear of
+/// the cursor and inside the pane at every edge; with no press (the pencil
+/// just armed) it opens in the pane's top-left corner, by the rail.
+#[test]
+fn the_pencil_bar_opens_at_the_press_clear_of_the_cursor() {
+    let size = plain_bar();
+    let (chart, lane) = (chart(), 900.0);
+    assert_eq!(
+        place_at_press(chart, lane, None, size),
+        pos2(OBJECT_GAP_PX, OBJECT_GAP_PX)
+    );
+    for (row, press) in [
+        ("mid-pane", pos2(400.0, 300.0)),
+        ("top edge", pos2(400.0, 2.0)),
+        ("bottom-right corner", pos2(995.0, 595.0)),
+        ("left edge", pos2(1.0, 300.0)),
+    ] {
+        let at = place_at_press(chart, lane, Some(press), size);
+        let bar = PxRect::from_min_size(at, vec2(size.x, size.y));
+        let cursor = PxRect::from_center_size(
+            press,
+            vec2(2.0 * CURSOR_CLEARANCE_PX, 2.0 * CURSOR_CLEARANCE_PX),
+        );
+        assert!(!overlap(bar, cursor), "{row}: {bar:?} covers the cursor");
+        assert!(chart.contains_rect(bar), "{row}: {bar:?} leaves the pane");
+    }
 }

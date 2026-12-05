@@ -6,6 +6,9 @@
 //! only the popover's toolkit layer.
 
 use super::bar_dismissal::{BarDismissal, BarTarget, Press};
+use super::bar_pencil::{PencilBar, PencilStep};
+use quantick_drawings::bar_placement as placement;
+use quantick_drawings::context_bar::BarAsk;
 use quantick_drawings::position_edit::PositionLeg;
 use quantick_drawings::{Px, PxRect};
 
@@ -84,6 +87,8 @@ pub struct BarState {
     /// The colour popover shows the full picker inline: egui's own picker
     /// popup is a second Area, and a press inside it closed this popover.
     custom_open: bool,
+    /// The armed pencil's own bar, the target while nothing is selected.
+    pencil: PencilBar,
 }
 
 impl BarState {
@@ -179,6 +184,55 @@ impl BarState {
     /// suppression is what lets a drag reach the canvas underneath it.
     pub fn set_manual(&mut self, position: Px) {
         self.manual = Some(position);
+        self.pencil.anchor = None;
+    }
+
+    /// Follow the grip of a bar drawn at `position` this frame: a
+    /// double-click gives the placement back ([`Self::clear_manual`]), a drag
+    /// parks the bar where it was dropped ([`Self::set_manual`]).
+    pub fn follow_grip(&mut self, ask: &BarAsk, position: Px) {
+        if ask.reset_position {
+            self.clear_manual();
+        } else if ask.drag_delta != Px::default() {
+            self.set_manual(position + ask.drag_delta);
+        }
+    }
+
+    /// Step the armed pencil's own bar, answering whether it is open. Closed
+    /// with nothing selected, it drops its rect and popover as a dismissal
+    /// does, so a later press where it was is not read as one on it.
+    pub(super) fn step_pencil(&mut self, step: PencilStep) -> bool {
+        let open = self.pencil.step(step);
+        if step.right_click.is_some() && step.armed.pencil_bar().is_some() {
+            // Over a selected stroke the pencil's right-click brings back the
+            // stroke's own bar, whose restyle the next stroke takes too.
+            self.dismissal.restore();
+        }
+        if !open && self.last_selection.is_none() {
+            self.rect = None;
+            self.close_popover();
+        }
+        open
+    }
+
+    /// Where a right-click asked for the pencil's bar; `None` opens it in the
+    /// pane's corner, or where a hand parked it ([`Self::manual`]).
+    #[must_use]
+    pub fn pencil_anchor(&self) -> Option<Px> {
+        self.pencil.anchor
+    }
+
+    /// Where the pencil's bar of `size` goes on `chart`: at a right-click's
+    /// press, else where a hand parked it, else the pane's corner; clear of
+    /// the live lane at `right_limit` either way.
+    #[must_use]
+    pub fn pencil_position(&self, chart: PxRect, right_limit: f32, size: Px) -> Px {
+        match (self.pencil.anchor, self.manual) {
+            (None, Some(parked)) => {
+                placement::clamp_into(parked, size, placement::bounds(chart, right_limit, size))
+            }
+            (press, _) => placement::place_at_press(chart, right_limit, press, size),
+        }
     }
 
     /// Give the placement back to the rule, reporting whether there was
