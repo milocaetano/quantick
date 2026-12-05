@@ -32,7 +32,9 @@ pub use effects::{DrawingChromeAsk, SelectionToggles};
 pub use inline::InlineEditor;
 pub use paste_chord::{PasteChord, PasteKeys};
 pub use position::ask_position_default;
-pub use presets::{PresetWrite, RecordingPresetHost};
+pub use presets::{
+    DefaultButton, DefaultsRow, PresetWrite, RecordingPresetHost, RowKind, defaults_row,
+};
 pub use types::{DrawingEdit, InspectorActions, InspectorTab, SavedDefault};
 pub type Drawing = quantick_drawings::Drawing<quantick_drawings::DrawingTool>;
 /// The state the four pieces share, and the reason they are one surface.
