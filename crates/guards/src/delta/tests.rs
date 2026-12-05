@@ -122,8 +122,11 @@ fn the_cut_tighten_writes_passes_the_delta_check() {
     let head = tree_at(250, 600);
     assert!(!check(head.path(), base.path(), guard()).is_empty());
     app_lines::tighten(head.path()).unwrap();
-    let cut = fs::read_to_string(head.join(app_lines::POLICY.raises_dir()).join("tighten.txt"))
-        .unwrap();
+    let cut = fs::read_to_string(
+        head.join(app_lines::POLICY.raises_dir())
+            .join("tighten.txt"),
+    )
+    .unwrap();
     assert!(cut.contains("crates/app -350"), "{cut}");
     assert!(check(head.path(), base.path(), guard()).is_empty());
 }
