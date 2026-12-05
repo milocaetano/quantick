@@ -836,28 +836,6 @@ impl ControlAccess {
         self.request_enable(ctx, options);
     }
 
-    /// [`Self::enable_for_test`], with `written` called on the answering
-    /// thread each time an answer that released a request ID has been
-    /// written, before that thread moves on.
-    pub(crate) fn enable_for_test_observing_answers(
-        &mut self,
-        ctx: &eframe::egui::Context,
-        descriptor_directory: PathBuf,
-        request_queue_capacity: usize,
-        written: quantick_gateway::AnswerWritten,
-    ) {
-        let options = GatewayOptions {
-            limits: GatewayLimits {
-                request_queue_capacity,
-                ..GatewayLimits::default()
-            },
-            descriptor_directory: Some(descriptor_directory),
-            answer_written: Some(written),
-            ..GatewayOptions::default()
-        };
-        self.request_enable(ctx, options);
-    }
-
     /// One frame whose request budget was spent before the frame service ran,
     /// as a loaded machine's frame prelude spends it. Everything the frame
     /// does after that is the production path, unchanged.

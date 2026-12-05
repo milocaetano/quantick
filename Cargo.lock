@@ -3243,6 +3243,7 @@ dependencies = [
  "quantick-control-handlers",
  "quantick-control-host",
  "quantick-control-local",
+ "quantick-gateway",
  "serde_json",
  "tracing",
 ]
