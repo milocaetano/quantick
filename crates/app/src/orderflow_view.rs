@@ -8,7 +8,7 @@
 use eframe::egui;
 use quantick_chart::{connection_state::Link, state::ChartState};
 use quantick_engine::{Bar, Trade};
-use quantick_orderbook::DepthEvent;
+use quantick_feed::DepthEvent;
 pub(crate) use quantick_orderflow::FlowCellHit;
 use quantick_orderflow::engine::{BookLadder, BookPublished, CaptureStatus, OrderflowHealth};
 use quantick_orderflow::pane_tape::PaneTape;

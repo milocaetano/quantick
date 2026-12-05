@@ -332,9 +332,9 @@ impl Tab {
         self.paper
             .account_mut()
             .set_session_source(if self.link.replay.is_some() {
-                quantick_sim::history::SessionSource::Replay
+                quantick_paper::report::SessionSource::Replay
             } else {
-                quantick_sim::history::SessionSource::Live
+                quantick_paper::report::SessionSource::Live
             });
     }
 

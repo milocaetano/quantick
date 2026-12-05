@@ -108,7 +108,7 @@ const TOP_OF_THE_GRAPH: &str = "app";
 /// Shrink-only, like the size ratchet: going over is a finding, and so is
 /// sitting under it, which asks for the lower number. A crate only a test
 /// needs goes to `[dev-dependencies]`; one only a harness needs is optional.
-pub const APP_DEPENDENCY_CEILING: usize = 26;
+pub const APP_DEPENDENCY_CEILING: usize = 24;
 
 /// What a `feed-*` venue crate may reach, and nothing else. A feed produces
 /// trades; it links the vocabulary of a trade and of a book, and the source
@@ -1162,7 +1162,7 @@ mod tests {
     /// review sees.
     #[test]
     fn the_ceiling_only_shrinks() {
-        const { assert!(APP_DEPENDENCY_CEILING <= 26, "the app ceiling only falls") };
+        const { assert!(APP_DEPENDENCY_CEILING <= 24, "the app ceiling only falls") };
     }
 
     #[test]

@@ -103,24 +103,14 @@ fn logo_alpha() -> &'static (Vec<u8>, usize) {
         .get_or_init(|| decode_alpha(include_bytes!("../assets/logo-mark.png")).unwrap_or_default())
 }
 
-/// The alpha channel of a square RGBA PNG, and its side.
+/// The alpha channel of a square PNG, decoded to RGBA, and its side.
 fn decode_alpha(bytes: &[u8]) -> Option<(Vec<u8>, usize)> {
-    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
-        .read_info()
-        .ok()?;
-    let mut buffer = vec![0; reader.output_buffer_size()?];
-    let info = reader.next_frame(&mut buffer).ok()?;
-    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+    let icon = eframe::icon_data::from_png_bytes(bytes).ok()?;
+    if icon.width != icon.height {
         return None;
     }
-    let side = info.width as usize;
-    let alpha = buffer[..info.buffer_size()]
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|pixel| pixel[3])
-        .collect();
-    Some((alpha, side))
+    let alpha = icon.rgba.as_chunks::<4>().0.iter().map(|pixel| pixel[3]);
+    Some((alpha.collect(), icon.width as usize))
 }
 
 /// The tab's logo run as one mesh, asking for a frame only when it next changes.

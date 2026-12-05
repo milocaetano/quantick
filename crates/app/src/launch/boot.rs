@@ -3,42 +3,9 @@
 //! `main` is one line in `main.rs`; everything it has to read, refuse or
 //! spawn first lives here, beside the launch inputs it reads.
 
-use tracing_subscriber::EnvFilter;
-
 use quantick_feed as feed;
 
 use crate::ui_state::WorkspaceExt;
-
-/// Install the tracing subscriber. Feed and app events flow to stderr through
-/// one writer thread (`feed::log_sink`), never written by the thread that raised them; the level
-/// is controlled by `RUST_LOG` (default `quantick=info`). Set
-/// `QUANTICK_LOG_FORMAT=json` for newline-delimited JSON that an operator or an
-/// AI diagnostic tool can parse without scraping prose. Deterministic cores emit
-/// nothing, so logging can never affect replay results.
-fn init_tracing(format: quantick_stores::launch_env::LogFormat) {
-    let sink = feed::log_sink::install();
-    if format == quantick_stores::launch_env::LogFormat::Json {
-        let filter =
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("quantick=info"));
-        tracing_subscriber::fmt()
-            .with_writer(move || sink.line())
-            .json()
-            .flatten_event(true)
-            .with_current_span(true)
-            .with_span_list(true)
-            .with_env_filter(filter)
-            .with_target(true)
-            .init();
-    } else {
-        let filter =
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("quantick=info"));
-        tracing_subscriber::fmt()
-            .with_writer(move || sink.line())
-            .with_env_filter(filter)
-            .with_target(true)
-            .init();
-    }
-}
 
 /// Write a rendered dump, or fail loudly without writing a byte.
 ///
@@ -134,7 +101,10 @@ pub(crate) fn run() -> eframe::Result {
     let drawing_chrome = crate::surfaces::drawing_chrome::DrawingChromeLaunch::capture(|name| {
         std::env::var_os(name)
     });
-    init_tracing(startup.env.log_format);
+    // `QUANTICK_LOG_FORMAT=json` asks for one JSON object per line.
+    feed::log_sink::install_subscriber(
+        startup.env.log_format == quantick_stores::launch_env::LogFormat::Json,
+    );
 
     // Immediately after the subscriber exists, so a mistyped hook is the first
     // thing the run says rather than something inferred later from a surface
@@ -300,7 +270,7 @@ pub(crate) fn run() -> eframe::Result {
             );
             // The window itself, which only this closure is handed: the app
             // measures its real client area through it (see
-            // `crate::window_scale`).
+            // `quantick_platform::ClientProbe`).
             app.attach_surface(cc);
             Ok(Box::new(app))
         }),

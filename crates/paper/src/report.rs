@@ -8,7 +8,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use quantick_sim::{PerformanceReport, history};
+use quantick_sim::history;
+/// The report numbers and a session's source, as this module hands them out.
+pub use quantick_sim::{PerformanceReport, history::SessionSource};
 use quantick_trading::ClosedTrade;
 
 use quantick_engine::civil::sanitize_symbol;

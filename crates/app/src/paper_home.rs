@@ -23,6 +23,7 @@
 
 pub(crate) use quantick_paper::home::*;
 
+use quantick_platform::folders::documents_dir;
 use std::path::{Path, PathBuf};
 
 /// That shelf as a path, when the platform reports a documents folder.
@@ -32,11 +33,6 @@ use std::path::{Path, PathBuf};
 /// renaming it is one edit rather than a hunt through three modules.
 pub(crate) fn shelf_dir() -> Option<PathBuf> {
     documents_dir().map(|documents| documents.join(DOCUMENTS_SHELF))
-}
-
-/// The user's documents folder, when the platform knows one.
-pub(crate) fn documents_dir() -> Option<PathBuf> {
-    dirs::document_dir()
 }
 
 /// The journal folder for this run, without consolidation — the resolution
