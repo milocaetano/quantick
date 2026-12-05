@@ -434,19 +434,10 @@ mod tests {
                 SavedTab::new("binance", "ETHUSDT", DeclaredLayout::Flow, "dollar:500000"),
             ],
             Some(SavedChrome {
-                timezone_minutes: -180,
-                dock_visible: true,
                 dock_tab: Some(SavedDockTab::Trading),
-                rail_visible: true,
-                rail_dock: SavedRailDock::Left,
-                perf_readings: true,
                 progressive_history: false,
-                history_reach: None,
-                history_reach_span_minutes: None,
-                venue_lead_in: false,
-                record_deals: None,
                 inspector_position: Some([412.5, 640.0]),
-                orderflow_folds: Default::default(),
+                ..SavedChrome::new(-180, true, true, SavedRailDock::Left, true)
             }),
         )
         .with_replay_folder(Some("D:/tape".to_owned()))

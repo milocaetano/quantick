@@ -670,19 +670,16 @@ fn a_restored_workspace_puts_the_window_back() {
                 )
             }],
             Some(ui_state::SavedChrome {
-                timezone_minutes: 330,
-                dock_visible: false,
                 dock_tab: Some(ui_state::SavedDockTab::Trades),
-                rail_visible: false,
-                rail_dock: ui_state::SavedRailDock::Bottom,
-                perf_readings: false,
                 progressive_history: false,
-                history_reach: None,
-                history_reach_span_minutes: None,
-                venue_lead_in: false,
-                record_deals: None,
                 inspector_position: Some([260.0, 480.0]),
-                orderflow_folds: Default::default(),
+                ..ui_state::SavedChrome::new(
+                    330,
+                    false,
+                    false,
+                    ui_state::SavedRailDock::Bottom,
+                    false,
+                )
             }),
         ));
     run_frame(&mut app, &ctx);

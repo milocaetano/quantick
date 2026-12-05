@@ -1,0 +1,42 @@
+## default plain
+Line { from: Px { x: 140.000, y: 210.000 }, to: Px { x: 340.000, y: 210.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Text { at: Px { x: 343.000, y: 210.000 }, anchor: Align2([Min, Max]), text: "0.0% · 90", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([138, 180, 248, 255]), on_plate: false }
+Line { from: Px { x: 140.000, y: 181.680 }, to: Px { x: 340.000, y: 181.680 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Text { at: Px { x: 343.000, y: 181.680 }, anchor: Align2([Min, Max]), text: "23.6% · 118.32", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([138, 180, 248, 255]), on_plate: false }
+Line { from: Px { x: 140.000, y: 164.160 }, to: Px { x: 340.000, y: 164.160 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Text { at: Px { x: 343.000, y: 164.160 }, anchor: Align2([Min, Max]), text: "38.2% · 135.84", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([138, 180, 248, 255]), on_plate: false }
+Line { from: Px { x: 140.000, y: 150.000 }, to: Px { x: 340.000, y: 150.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Text { at: Px { x: 343.000, y: 150.000 }, anchor: Align2([Min, Max]), text: "50.0% · 150", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([138, 180, 248, 255]), on_plate: false }
+Line { from: Px { x: 140.000, y: 135.840 }, to: Px { x: 340.000, y: 135.840 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Text { at: Px { x: 343.000, y: 135.840 }, anchor: Align2([Min, Max]), text: "61.8% · 164.16", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([138, 180, 248, 255]), on_plate: false }
+Line { from: Px { x: 140.000, y: 115.680 }, to: Px { x: 340.000, y: 115.680 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Text { at: Px { x: 343.000, y: 115.680 }, anchor: Align2([Min, Max]), text: "78.6% · 184.32", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([138, 180, 248, 255]), on_plate: false }
+Line { from: Px { x: 140.000, y: 90.000 }, to: Px { x: 340.000, y: 90.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Text { at: Px { x: 343.000, y: 90.000 }, anchor: Align2([Min, Max]), text: "100.0% · 210", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([138, 180, 248, 255]), on_plate: false }
+## default selected
+Line { from: Px { x: 140.000, y: 210.000 }, to: Px { x: 340.000, y: 210.000 }, stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Line { from: Px { x: 140.000, y: 181.680 }, to: Px { x: 340.000, y: 181.680 }, stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Line { from: Px { x: 140.000, y: 164.160 }, to: Px { x: 340.000, y: 164.160 }, stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Line { from: Px { x: 140.000, y: 150.000 }, to: Px { x: 340.000, y: 150.000 }, stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Line { from: Px { x: 140.000, y: 135.840 }, to: Px { x: 340.000, y: 135.840 }, stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Line { from: Px { x: 140.000, y: 115.680 }, to: Px { x: 340.000, y: 115.680 }, stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Line { from: Px { x: 140.000, y: 90.000 }, to: Px { x: 340.000, y: 90.000 }, stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Line { from: Px { x: 140.000, y: 210.000 }, to: Px { x: 340.000, y: 210.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Text { at: Px { x: 343.000, y: 210.000 }, anchor: Align2([Min, Max]), text: "0.0% · 90", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([138, 180, 248, 255]), on_plate: false }
+Line { from: Px { x: 140.000, y: 181.680 }, to: Px { x: 340.000, y: 181.680 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Text { at: Px { x: 343.000, y: 181.680 }, anchor: Align2([Min, Max]), text: "23.6% · 118.32", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([138, 180, 248, 255]), on_plate: false }
+Line { from: Px { x: 140.000, y: 164.160 }, to: Px { x: 340.000, y: 164.160 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Text { at: Px { x: 343.000, y: 164.160 }, anchor: Align2([Min, Max]), text: "38.2% · 135.84", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([138, 180, 248, 255]), on_plate: false }
+Line { from: Px { x: 140.000, y: 150.000 }, to: Px { x: 340.000, y: 150.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Text { at: Px { x: 343.000, y: 150.000 }, anchor: Align2([Min, Max]), text: "50.0% · 150", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([138, 180, 248, 255]), on_plate: false }
+Line { from: Px { x: 140.000, y: 135.840 }, to: Px { x: 340.000, y: 135.840 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Text { at: Px { x: 343.000, y: 135.840 }, anchor: Align2([Min, Max]), text: "61.8% · 164.16", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([138, 180, 248, 255]), on_plate: false }
+Line { from: Px { x: 140.000, y: 115.680 }, to: Px { x: 340.000, y: 115.680 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Text { at: Px { x: 343.000, y: 115.680 }, anchor: Align2([Min, Max]), text: "78.6% · 184.32", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([138, 180, 248, 255]), on_plate: false }
+Line { from: Px { x: 140.000, y: 90.000 }, to: Px { x: 340.000, y: 90.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Text { at: Px { x: 343.000, y: 90.000 }, anchor: Align2([Min, Max]), text: "100.0% · 210", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([138, 180, 248, 255]), on_plate: false }
+DashedLine { points: [Px { x: 140.000, y: 90.000 }, Px { x: 340.000, y: 210.000 }], stroke: Stroke { width: 1.000, color: PremultipliedRgba([138, 180, 248, 255]) }, dash_px: 4.000, gap_px: 4.000 }
+Circle { center: Px { x: 140.000, y: 90.000 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 140.000, y: 90.000 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Circle { center: Px { x: 340.000, y: 210.000 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 340.000, y: 210.000 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }

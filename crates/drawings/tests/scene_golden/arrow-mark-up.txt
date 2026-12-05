@@ -1,0 +1,9 @@
+## default plain
+Path { points: [Px { x: 140.000, y: 96.000 }, Px { x: 128.000, y: 108.000 }, Px { x: 152.000, y: 108.000 }], closed: true, fill: PremultipliedRgba([138, 180, 248, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Path { points: [Px { x: 135.200, y: 102.000 }, Px { x: 135.200, y: 120.000 }, Px { x: 144.800, y: 120.000 }, Px { x: 144.800, y: 102.000 }], closed: true, fill: PremultipliedRgba([138, 180, 248, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+## default selected
+Path { points: [Px { x: 140.000, y: 96.000 }, Px { x: 128.000, y: 108.000 }, Px { x: 135.200, y: 108.000 }, Px { x: 135.200, y: 120.000 }, Px { x: 144.800, y: 120.000 }, Px { x: 144.800, y: 108.000 }, Px { x: 152.000, y: 108.000 }], closed: true, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Path { points: [Px { x: 140.000, y: 96.000 }, Px { x: 128.000, y: 108.000 }, Px { x: 152.000, y: 108.000 }], closed: true, fill: PremultipliedRgba([138, 180, 248, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Path { points: [Px { x: 135.200, y: 102.000 }, Px { x: 135.200, y: 120.000 }, Px { x: 144.800, y: 120.000 }, Px { x: 144.800, y: 102.000 }], closed: true, fill: PremultipliedRgba([138, 180, 248, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 140.000, y: 90.000 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 140.000, y: 90.000 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }

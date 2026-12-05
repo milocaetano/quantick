@@ -145,4 +145,6 @@ pub(crate) mod test_prelude {
 mod identity;
 
 #[cfg(test)]
+mod scene_golden_tests;
+#[cfg(test)]
 mod text_tests;

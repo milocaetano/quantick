@@ -1,0 +1,27 @@
+## default plain
+Rect { rect: PixelRect { left: 140.000, right: 420.000, top: -30.000, bottom: 90.000 }, rounding_px: 0.000, fill: PremultipliedRgba([0, 0, 0, 63]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Rect { rect: PixelRect { left: 140.000, right: 420.000, top: 90.000, bottom: 210.000 }, rounding_px: 0.000, fill: PremultipliedRgba([25, 73, 27, 63]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Line { from: Px { x: 140.000, y: -30.000 }, to: Px { x: 420.000, y: -30.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([0, 0, 0, 255]) } }
+Line { from: Px { x: 140.000, y: 210.000 }, to: Px { x: 420.000, y: 210.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([56, 142, 60, 255]) } }
+## default selected
+Line { from: Px { x: 140.000, y: -30.000 }, to: Px { x: 420.000, y: -30.000 }, stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Line { from: Px { x: 140.000, y: 210.000 }, to: Px { x: 420.000, y: 210.000 }, stroke: Stroke { width: 3.500, color: PremultipliedRgba([28, 28, 28, 28]) } }
+Rect { rect: PixelRect { left: 140.000, right: 420.000, top: -30.000, bottom: 90.000 }, rounding_px: 0.000, fill: PremultipliedRgba([0, 0, 0, 63]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Rect { rect: PixelRect { left: 140.000, right: 420.000, top: 90.000, bottom: 210.000 }, rounding_px: 0.000, fill: PremultipliedRgba([25, 73, 27, 63]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Line { from: Px { x: 140.000, y: -30.000 }, to: Px { x: 420.000, y: -30.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([0, 0, 0, 255]) } }
+Line { from: Px { x: 140.000, y: 210.000 }, to: Px { x: 420.000, y: 210.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([56, 142, 60, 255]) } }
+Line { from: Px { x: 140.000, y: 90.000 }, to: Px { x: 420.000, y: 90.000 }, stroke: Stroke { width: 1.000, color: PremultipliedRgba([210, 218, 226, 255]) } }
+Rect { rect: PixelRect { left: 239.000, right: 321.000, top: 214.000, bottom: 230.500 }, rounding_px: 3.000, fill: PremultipliedRgba([56, 142, 60, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Text { at: Px { x: 244.000, y: 216.000 }, anchor: Align2([Min, Min]), text: "TP 90 · +120", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([255, 255, 255, 255]), on_plate: true }
+Rect { rect: PixelRect { left: 236.000, right: 324.000, top: 0.000, bottom: 16.500 }, rounding_px: 3.000, fill: PremultipliedRgba([0, 0, 0, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Text { at: Px { x: 241.000, y: 2.000 }, anchor: Align2([Min, Min]), text: "SL 330 · -120", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([255, 255, 255, 255]), on_plate: true }
+Rect { rect: PixelRect { left: 230.000, right: 330.000, top: 81.750, bottom: 98.250 }, rounding_px: 3.000, fill: PremultipliedRgba([56, 142, 60, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Text { at: Px { x: 235.000, y: 83.750 }, anchor: Align2([Min, Min]), text: "S R/R 1:1 · 210", font: FontSpec { size_px: 10.000, family: Monospace }, color: PremultipliedRgba([255, 255, 255, 255]), on_plate: true }
+Circle { center: Px { x: 140.000, y: 90.000 }, radius_px: 3.500, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Circle { center: Px { x: 140.000, y: 90.000 }, radius_px: 3.500, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Rect { rect: PixelRect { left: 416.500, right: 423.500, top: 86.500, bottom: 93.500 }, rounding_px: 0.000, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Rect { rect: PixelRect { left: 416.500, right: 423.500, top: 86.500, bottom: 93.500 }, rounding_px: 0.000, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Rect { rect: PixelRect { left: 136.500, right: 143.500, top: -33.500, bottom: -26.500 }, rounding_px: 0.000, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Rect { rect: PixelRect { left: 136.500, right: 143.500, top: -33.500, bottom: -26.500 }, rounding_px: 0.000, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }
+Rect { rect: PixelRect { left: 136.500, right: 143.500, top: 206.500, bottom: 213.500 }, rounding_px: 0.000, fill: PremultipliedRgba([19, 23, 34, 255]), stroke: Stroke { width: 0.000, color: PremultipliedRgba([0, 0, 0, 0]) } }
+Rect { rect: PixelRect { left: 136.500, right: 143.500, top: 206.500, bottom: 213.500 }, rounding_px: 0.000, fill: PremultipliedRgba([0, 0, 0, 0]), stroke: Stroke { width: 1.250, color: PremultipliedRgba([138, 180, 248, 255]) } }
