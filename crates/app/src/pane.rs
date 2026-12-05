@@ -73,7 +73,7 @@ mod price_axis;
 
 pub use chart_pane::ChartPane;
 use chart_pane::DrawPass;
-pub(crate) use chart_pane::{SideChrome, SideRowChrome};
+pub(crate) use chart_pane::{PaneCore, SideChrome, SideRowChrome};
 pub use chrome::PaneChrome;
 use hint::paint_placement_hint;
 use painting::{

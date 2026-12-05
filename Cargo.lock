@@ -3373,6 +3373,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "smallvec",
  "tracing",
 ]
 
