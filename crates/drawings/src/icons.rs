@@ -1,5 +1,5 @@
-//! The tool rail's glyphs: Phosphor icon font codepoints, which `app` pins
-//! to the font crate's constants with a test.
+//! The tool rail's and the context bar's glyphs: Phosphor icon font
+//! codepoints, which `app` pins to the font crate's constants with a test.
 
 pub const ANCHOR_SIMPLE: &str = "\u{E5D8}";
 pub const ARROWS_HORIZONTAL: &str = "\u{EB06}";
@@ -27,3 +27,12 @@ pub const SHAPES: &str = "\u{EC5E}";
 pub const TEXT_T: &str = "\u{E48A}";
 pub const TREND_UP: &str = "\u{E4AE}";
 pub const TRIANGLE: &str = "\u{E4B0}";
+pub const COPY_SIMPLE: &str = "\u{E1CC}";
+pub const EYE: &str = "\u{E220}";
+pub const EYE_SLASH: &str = "\u{E224}";
+pub const GEAR: &str = "\u{E270}";
+pub const GRID_FOUR: &str = "\u{E296}";
+pub const LOCK_SIMPLE: &str = "\u{E308}";
+pub const LOCK_SIMPLE_OPEN: &str = "\u{E30A}";
+pub const MAGNET: &str = "\u{E680}";
+pub const ROBOT: &str = "\u{E762}";
