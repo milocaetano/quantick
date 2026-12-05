@@ -2,7 +2,8 @@
 use super::arrangement_adapter::ArrangementAdapter;
 use super::saved_context_intervals;
 use crate::tab::{CanvasLayout, LegendFold};
-use crate::ui_state::{self, SavedFocusExt};
+use crate::ui_state;
+use quantick_ui_model::tab_record::SavedFocusExt;
 use quantick_workspace::arrangement::{RestoreEffect, RestoreMode};
 
 use crate::toolrail::ToolRailExt as _;

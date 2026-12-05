@@ -9,6 +9,7 @@ pub(crate) trait DrawingChromeExt {
     fn inspector_pinned(&self) -> bool;
     fn inline_text_editing(&self) -> Option<usize>;
     fn content_editing_target(&self) -> Option<(u64, PaneSide, usize)>;
+    #[cfg(test)]
     fn remembered_inspector_position(&self) -> Option<[f32; 2]>;
     fn copy_drawing(&mut self, drawing: &Drawing);
     fn next_drawing_paste(&mut self) -> Option<(Drawing, u32)>;
@@ -112,6 +113,7 @@ impl DrawingChromeExt for Owner {
     fn content_editing_target(&self) -> Option<(u64, PaneSide, usize)> {
         self.model_state.core.inline.target()
     }
+    #[cfg(test)]
     fn remembered_inspector_position(&self) -> Option<[f32; 2]> {
         self.model_state.inspector.remembered_position()
     }

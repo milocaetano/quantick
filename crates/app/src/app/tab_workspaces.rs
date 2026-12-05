@@ -2,15 +2,16 @@
 //! putting a recipe on a tab, for [`WorkspaceCalls`]. The upkeep is
 //! `quantick_workspace::book_upkeep`'s; what a row does is
 //! `quantick_control_handlers::workspace_book`'s.
-use quantick_layers::{apply_states, recipe_layers, recipe_states};
-use quantick_stores::workspaces::{TabRecipeSync, WorkspaceBook, WorkspaceRecipe, capture_recipe};
+use quantick_layers::{apply_states, recipe_states};
+use quantick_stores::workspaces::{TabRecipeSync, WorkspaceBook, WorkspaceRecipe};
+use quantick_ui_model::tab_record::{self, saved_tab_of, shown_recipe};
 use quantick_workspace::book_upkeep::TabRecipeHost;
 use quantick_workspace::canvas_layout::lay_recipe_canvas;
 
+use super::layout_wiring::LayoutAdapter;
 use super::workspace_calls::WorkspaceCalls;
 use super::workspace_runtime::WorkspaceRuntime as Runtime;
-use super::{ArrangementHost, layout_wiring::LayoutAdapter};
-use crate::pane::{ChartPane, PaneSide};
+use crate::pane::PaneSide;
 use crate::tab::{CanvasCollapseRestore, LegendFold};
 
 impl TabRecipeHost for WorkspaceCalls<'_> {
@@ -48,36 +49,13 @@ impl TabRecipeHost for WorkspaceCalls<'_> {
         Some(layouts.layouts().get(shown)?.name.clone())
     }
     fn new_tab_recipe(&self, id: u64) -> WorkspaceRecipe {
-        let tab = self.runtime.tabs.by_id(id);
-        let feed = tab.and_then(|tab| self.config.feed(&tab.feed_id));
-        let declared = feed.and_then(|feed| feed.default_layout);
         let indicators = &self.runtime.layout_state().layouts().active().indicators;
-        WorkspaceRecipe::new_tab_arrangement(declared.unwrap_or_default(), indicators)
+        tab_record::new_tab_recipe(self.runtime.tabs.by_id(id), self.config, indicators)
     }
     fn recipe_signal(&self, id: u64) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let (runtime, mut hash) = (&*self.runtime, std::hash::DefaultHasher::new());
-        runtime.workspace.files.layouts().revision().hash(&mut hash);
-        if let Some(tab) = runtime.tabs.by_id(id) {
-            let canvas = (
-                quantick_workspace::canvas::signal(&tab.canvas.state),
-                tab.canvas.folds().0,
-                tab.canvas.folds().1,
-            );
-            (canvas, tab.canvas.split_fraction.to_bits()).hash(&mut hash);
-            tab.canvas.context_collapsed_slots().hash(&mut hash);
-            for share in tab.canvas.context_height_shares() {
-                share.to_bits().hash(&mut hash);
-            }
-            for (pane, _) in tab.panes() {
-                pane.presentation.candles.revision().hash(&mut hash);
-                let spec = pane.series.state.spec();
-                let style = pane.footprint_config(&runtime.footprint_config).style;
-                (pane.layout_id(), pane.layer_read().mask(&runtime.style)).hash(&mut hash);
-                (style.id(), spec.id(), spec.parameter(), spec.choice()).hash(&mut hash);
-            }
-        }
-        hash.finish()
+        let (runtime, tab) = (&*self.runtime, self.runtime.tabs.by_id(id));
+        let revision = runtime.workspace.files.layouts().revision();
+        tab_record::recipe_signal(tab, revision, &runtime.style, &runtime.footprint_config)
     }
     fn pin_tab_footprint(&mut self, id: u64) {
         let runtime = &mut *self.runtime;
@@ -104,24 +82,12 @@ impl TabRecipeHost for WorkspaceCalls<'_> {
 /// What the tab shows now, as a recipe.
 pub(super) fn live_recipe(runtime: &Runtime, id: u64) -> Option<WorkspaceRecipe> {
     let tab = runtime.tabs.by_id(id)?;
-    let saved = super::arrangement_adapter::saved_tab_of(tab);
-    let pane_layers = |pane: &ChartPane| recipe_layers(pane.layer_read().states(&runtime.style));
-    let context = tab.panes().filter(|(_, side)| *side != PaneSide::Flow);
-    let context_layers = context.map(|(pane, _)| pane_layers(pane)).collect();
-    let layers = (pane_layers(&tab.flow_pane), context_layers);
-    let window = &runtime.footprint_config;
-    let style = Some(tab.flow_pane.footprint_config(window).style.id().to_owned());
+    let (style, window) = (&runtime.style, &runtime.footprint_config);
     let layouts = runtime.workspace.files.layouts().book();
-    let recipe = capture_recipe(&saved, layouts, layers, style);
-    let recipe = tab.canvas.with_canvas(recipe);
+    let recipe = tab
+        .canvas
+        .with_canvas(shown_recipe(tab, style, window, layouts));
     Some(recipe.cut_to_canvas(&tab.canvas.state, &tab.canvas.seats))
-}
-
-pub(super) fn symbols_of(open: &ArrangementHost, tabs: &[u64]) -> Vec<String> {
-    tabs.iter()
-        .filter_map(|id| open.by_id(*id))
-        .map(|tab| tab.symbol.clone())
-        .collect()
 }
 
 fn apply_recipe_canvas(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecipe) {
@@ -129,7 +95,7 @@ fn apply_recipe_canvas(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecipe)
         return;
     };
     // The recipe's bar rules win where it names one; elsewhere a pane keeps its own.
-    let saved = super::arrangement_adapter::saved_tab_of(tab);
+    let saved = saved_tab_of(tab);
     let intervals =
         super::saved_context_intervals(&recipe.context_bars_over(&saved.context_bars), None);
     let legends = LegendFold {
@@ -164,20 +130,14 @@ fn apply_recipe_switches(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecip
     let Some(tab) = runtime.tabs.by_id_mut(id) else {
         return;
     };
-    let saved = super::arrangement_adapter::saved_tab_of(tab);
+    let saved = saved_tab_of(tab);
     if let Some(styles) = &recipe.candle_styles {
         tab.restore_candle_styles(styles);
     }
-    let rules = &quantick_engine::bar_registry::BUILTIN_BARS;
-    for (address, rule) in recipe.rules_over(&saved.flow_bars, &saved.context_bars) {
-        let put = (rules.parse(rule).map_err(|e| e.to_string())).and_then(|spec| {
-            tab.set_pane_bar_spec(address, spec)
-                .map_err(|e| e.to_string())
-        });
-        if let Err(error) = put {
-            tracing::warn!(target: "quantick::workspace", address, rule, %error, "WORKSPACE_BAR_RULE_REFUSED: the pane keeps its own rule");
-        }
-    }
+    tab_record::put_bar_rules(&saved, recipe, |address, spec| {
+        let set = tab.set_pane_bar_spec(address, spec);
+        set.map(drop).map_err(|error| error.to_string())
+    });
     for (pane, side) in tab.panes_with_sides_mut() {
         if recipe.reset_presentation {
             pane.presentation.footprint.config.set_own(None);

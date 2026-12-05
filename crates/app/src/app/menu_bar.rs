@@ -16,6 +16,7 @@ use eframe::egui;
 use quantick_control_handlers::wire::settings_sections::SettingsSection;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
+use quantick_ui_model::tab_record;
 use std::time::Instant;
 
 use super::{ControlWindow, QuantickApp};
@@ -171,20 +172,15 @@ pub(super) fn settle_strip(
             feed_id: tab.feed_id.clone(),
             symbol: tab.symbol.clone(),
             at: stamp.get(11..).unwrap_or_default().to_owned(),
-            price: last_price(&tab),
+            price: tab_record::last_price(&tab.flow_pane),
             bar: tab.flow_pane.series.bar_config(),
-            context_bars: super::arrangement_adapter::saved_tab_of(&tab).context_bars,
+            context_bars: tab_record::saved_tab_of(&tab).context_bars,
         };
         palette.update(PaletteIntent::Remember(closed));
     }
     if open {
         palette.update(PaletteIntent::open("", None));
     }
-}
-
-pub(super) fn last_price(tab: &crate::tab::Tab) -> Option<String> {
-    let bar = tab.flow_pane.series.state.bars().last()?;
-    Some(bar.close.to_string())
 }
 
 /// A shortcut as the chrome prints it, with the one key egui spells out.
