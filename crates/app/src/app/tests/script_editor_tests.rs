@@ -333,7 +333,12 @@ fn script_editor_manual_save_waits_for_validation() {
         },
     );
     app.runtime.indicators.last_script_poll = Instant::now() - Duration::from_secs(2);
-    assert!(app.runtime.indicators.poll_script_files().is_empty());
+    assert!(
+        app.runtime
+            .indicators
+            .poll_script_files(Instant::now())
+            .is_empty()
+    );
     assert_eq!(values(&app), good);
     editor_frame(&mut app, 1000);
     editor_frame(&mut app, 1350);

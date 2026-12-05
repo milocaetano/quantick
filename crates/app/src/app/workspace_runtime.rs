@@ -58,7 +58,9 @@ impl WorkspaceRuntime {
             ),
             indicators: super::indicator_manager::IndicatorState::new(
                 super::WORKSPACE_ID,
+                crate::indicators::library::scan(),
                 &indicator_presets_path,
+                std::time::Instant::now(),
             ),
             footprint_config: crate::footprint_config::load(&footprint_settings_path),
             style: crate::style::ChartStyle::default(),
