@@ -1,4 +1,5 @@
 use super::*;
+use crate::drawing_chrome::bar_dismissal::PressOn;
 
 #[test]
 fn a_gesture_suppresses_the_bar_until_it_is_released() {
@@ -91,7 +92,10 @@ fn a_new_selection_drops_the_geometry_of_the_old_object() {
     // the selection moves.
     let mut bar = BarState::default();
     bar.note_selection(Some(0));
-    bar.set_rect(PxRect::from_min_size(Px::new(0.0, 0.0), Px::new(100.0, 30.0)));
+    bar.set_rect(PxRect::from_min_size(
+        Px::new(0.0, 0.0),
+        Px::new(100.0, 30.0),
+    ));
     assert!(bar.note_selection(Some(1)));
     assert_eq!(
         bar.last_rect(),
@@ -121,4 +125,78 @@ fn the_same_selection_keeps_the_hand_placed_position() {
     bar.set_manual(Px::new(120.0, 40.0));
     assert!(!bar.note_selection(Some(0)));
     assert_eq!(bar.manual(), Some(Px::new(120.0, 40.0)));
+}
+
+#[test]
+fn every_transition_that_takes_the_bar_away_closes_the_popover() {
+    fn screen() -> PxRect {
+        PxRect::from_min_size(Px::new(0.0, 0.0), Px::new(1000.0, 600.0))
+    }
+    fn narrow() -> PxRect {
+        PxRect::from_min_size(Px::new(0.0, 0.0), Px::new(800.0, 600.0))
+    }
+    fn target() -> BarTarget {
+        BarTarget {
+            tab_id: 1,
+            pane_id: 10,
+            drawing_id: 100,
+        }
+    }
+    fn elsewhere() -> Press {
+        Press {
+            started: 1.0,
+            on: PressOn::Elsewhere,
+        }
+    }
+    let rows: [(&str, fn(&mut BarState), bool); 8] = [
+        ("a gesture", |bar| bar.suppress_gesture(), true),
+        ("a zoom", |bar| bar.suppress_transient(0), true),
+        ("a resize", |bar| _ = bar.note_screen(narrow(), 0), true),
+        (
+            "a new selection",
+            |bar| _ = bar.note_selection(Some(1)),
+            true,
+        ),
+        (
+            "a dismissal",
+            |bar| _ = bar.step_dismissal(Some(target()), true, Some(elsewhere())),
+            true,
+        ),
+        (
+            "the same screen",
+            |bar| _ = bar.note_screen(screen(), 0),
+            false,
+        ),
+        (
+            "the same selection",
+            |bar| _ = bar.note_selection(Some(0)),
+            false,
+        ),
+        ("a released gesture", |bar| bar.release_gesture(), false),
+    ];
+    for (name, step, closes) in rows {
+        let mut bar = BarState::default();
+        bar.note_selection(Some(0));
+        bar.note_screen(screen(), 0);
+        bar.step_dismissal(Some(target()), true, None);
+        bar.toggle_popover(Popover::Color, screen());
+        bar.set_custom_open(true);
+        step(&mut bar);
+        assert_eq!(bar.popover() == Popover::None, closes, "{name}");
+        assert_eq!(
+            bar.custom_open(),
+            !closes,
+            "{name}: the picker folds with it"
+        );
+    }
+}
+
+#[test]
+fn a_second_click_on_the_same_slot_closes_its_popover() {
+    let mut bar = BarState::default();
+    let slot = PxRect::from_min_size(Px::new(0.0, 0.0), Px::new(32.0, 32.0));
+    bar.toggle_popover(Popover::Width, slot);
+    assert_eq!(bar.open_popover(), Some((Popover::Width, slot)));
+    bar.toggle_popover(Popover::Width, slot);
+    assert_eq!(bar.open_popover(), None);
 }

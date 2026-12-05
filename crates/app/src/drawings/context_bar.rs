@@ -35,8 +35,7 @@ use quantick_drawings::context_bar::{
 use quantick_drawings::position_edit::{
     PositionAsk, PositionDefault, PositionEdit, PositionFace, PositionLeg,
 };
-use quantick_ui_model::drawing_chrome::bar_dismissal::{BarTarget, Press};
-use quantick_ui_model::drawing_chrome::bar_state::BarState;
+use quantick_ui_model::drawing_chrome::bar_state::{BarState, Popover};
 
 use super::geometry::{pos, px, px_rect};
 use super::{GlyphSize, MAX_DRAWING_FILL_ALPHA};
@@ -134,36 +133,17 @@ pub fn place(
     ))
 }
 
-/// Which popover the bar has open. Kept here rather than in egui memory so
-/// the state machine below can close it as one step of a transition.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
-enum Popover {
-    #[default]
-    None,
-    Color,
-    Width,
-    GlyphSize,
-    Leg(PositionLeg),
-    RiskReward,
-}
-
 /// The bar's own state: the headless [`BarState`] plus what egui needs.
 #[derive(Debug, Default)]
 pub struct ContextBar {
-    open: Popover,
     pub state: BarState,
-    /// Screen rect of the slot each popover hangs from.
-    anchor: Option<egui::Rect>,
     /// The delete tooltip, which names the object. Cached rather than
     /// formatted per frame: the bar is up for as long as something is
     /// selected, and this sentence only changes when the tool does.
     delete_hover: String,
     delete_hover_for: &'static str,
-    /// The open popover's Area — see [`Self::owns_press`].
+    /// The open popover's Area, which a press on is a press on the bar.
     popover_layer: Option<egui::Id>,
-    /// The colour popover shows the full picker inline: egui's own picker
-    /// popup is a second Area, and a press inside it closed this popover.
-    custom_open: bool,
     #[cfg(test)]
     probe: Probe,
 }
@@ -206,68 +186,14 @@ struct ColorProbe {
 }
 
 impl ContextBar {
-    /// [`BarState::suppress_gesture`]; a popover cannot outlive its bar.
-    pub fn suppress_gesture(&mut self) {
-        self.state.suppress_gesture();
-        self.open = Popover::None;
-    }
-
-    /// [`BarState::note_screen`]; a resize closes the popover.
-    pub fn note_screen(&mut self, screen: egui::Rect, now_ms: u64) {
-        if self.state.note_screen(px_rect(screen), now_ms) {
-            self.open = Popover::None;
-        }
-    }
-
-    /// [`BarState::suppress_transient`], closing the popover.
-    pub fn suppress_transient(&mut self, now_ms: u64) {
-        self.state.suppress_transient(now_ms);
-        self.open = Popover::None;
-    }
-
-    /// [`BarState::note_selection`]; a new object closes the popover.
-    pub fn note_selection(&mut self, selection: Option<usize>) -> bool {
-        let changed = self.state.note_selection(selection);
-        if changed {
-            self.open = Popover::None;
-        }
-        changed
-    }
-
-    /// [`BarState::step_dismissal`], answering whether the bar stands
-    /// dismissed; dismissing closes the popover.
-    pub fn step_dismissal(
-        &mut self,
-        target: Option<BarTarget>,
-        focused: bool,
-        press: Option<Press>,
-    ) -> bool {
-        if self.state.step_dismissal(target, focused, press) {
-            self.open = Popover::None;
-        }
-        self.state.dismissed()
-    }
-
-    /// [`BarState::owns_press`] against the last rect, or the open popover's
-    /// `layer`.
-    pub fn owns_press(
-        &mut self,
-        press: Option<(egui::Pos2, f64)>,
-        layer: Option<egui::LayerId>,
-    ) -> bool {
-        let popover = self.popover_layer.filter(|_| self.open != Popover::None);
-        let on_popover = layer.is_some_and(|layer| Some(layer.id) == popover);
-        (self.state).owns_press(press.map(|(at, t)| (px(at), t)), on_popover)
+    /// The Area the popover was last laid out under, if one is open.
+    #[must_use]
+    pub fn popover_layer(&self) -> Option<egui::Id> {
+        self.popover_layer
     }
 
     fn toggle(&mut self, popover: Popover, anchor: egui::Rect) {
-        self.open = if self.open == popover {
-            Popover::None
-        } else {
-            popover
-        };
-        self.custom_open = false;
-        self.anchor = Some(anchor);
+        self.state.toggle_popover(popover, px_rect(anchor));
     }
 }
 
@@ -299,7 +225,7 @@ pub fn show(
 
     // One opacity for the whole surface: near the pointer it is a tool, away
     // from it it steps back behind the price without disappearing.
-    let awake = bar.open != Popover::None
+    let awake = bar.state.popover() != Popover::None
         || ctx
             .pointer_latest_pos()
             .is_some_and(|pointer| rect.expand(WAKE_RADIUS_PX).contains(pointer));
@@ -597,12 +523,15 @@ fn hover_text(object: &BarFacts, idle: &'static str, locked: &'static str) -> &'
     if object.locked { locked } else { idle }
 }
 
-fn popover_position(anchor: egui::Rect, size: egui::Vec2, bounds: egui::Rect) -> egui::Pos2 {
-    let (anchor, bounds) = (px_rect(anchor), px_rect(bounds));
+fn popover_position(
+    anchor: quantick_drawings::PxRect,
+    size: egui::Vec2,
+    bounds: egui::Rect,
+) -> egui::Pos2 {
     pos(placement::popover_position(
         anchor,
         px(size.to_pos2()),
-        bounds,
+        px_rect(bounds),
     ))
 }
 
@@ -631,15 +560,12 @@ fn draw_popover(
     intent: &mut BarAsk,
 ) {
     let palette = theme::get(ctx);
-    let (popover, anchor) = match (bar.open, bar.anchor) {
-        (Popover::None, _) | (_, None) => {
-            bar.popover_layer = None;
-            bar.custom_open = false;
-            return;
-        }
-        (popover, Some(anchor)) => (popover, anchor),
+    let Some((popover, anchor)) = bar.state.open_popover() else {
+        bar.popover_layer = None;
+        return;
     };
-    let id = popover_id(popover, object.supports_fill, bar.custom_open);
+    let mut custom_open = bar.state.custom_open();
+    let id = popover_id(popover, object.supports_fill, custom_open);
     // The size egui measured last time this kind was open. Zero the first
     // time, which is what makes the default answer the downward one.
     let size = ctx
@@ -648,7 +574,6 @@ fn draw_popover(
     let at = popover_position(anchor, size, bounds);
     #[cfg(test)]
     let mut probe = ColorProbe::default();
-    let custom_open = &mut bar.custom_open;
     let response = egui::Area::new(id)
         .order(egui::Order::Foreground)
         .fixed_pos(at)
@@ -661,7 +586,7 @@ fn draw_popover(
                         ui,
                         object,
                         intent,
-                        custom_open,
+                        &mut custom_open,
                         #[cfg(test)]
                         &mut probe,
                     ),
@@ -674,6 +599,7 @@ fn draw_popover(
         })
         .response;
     bar.popover_layer = Some(id);
+    bar.state.set_custom_open(custom_open);
     #[cfg(test)]
     {
         bar.probe.colors = probe;
@@ -688,7 +614,7 @@ fn draw_popover(
         && !(bar.state.last_rect())
             .is_some_and(|rect| rect.contains(px(ctx.pointer_latest_pos().unwrap_or_default())))
     {
-        bar.open = Popover::None;
+        bar.state.close_popover();
     }
 }
 
@@ -1043,7 +969,7 @@ impl ContextBar {
     }
 
     pub fn popover_open(&self) -> bool {
-        self.open != Popover::None
+        self.state.popover() != Popover::None
     }
 
     #[must_use]
