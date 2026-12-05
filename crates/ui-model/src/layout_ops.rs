@@ -25,8 +25,7 @@ use std::time::Instant;
 #[path = "layout_ops_tests.rs"]
 mod layout_ops_tests;
 
-/// A pane by tab id and its place in the tab.
-pub type PaneAt = (u64, PaneSide);
+pub use quantick_drawings::desk::PaneAt;
 
 /// What the layout operations read off one pane.
 pub struct LayoutPaneRead<'a, Bars> {

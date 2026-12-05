@@ -1,5 +1,6 @@
 use super::*;
 use quantick_chart::indicator_session::IndicatorEvent;
+use quantick_chart_interaction::pane::PaneSide;
 use quantick_control::wire::WireU64;
 use quantick_indicators::IndicatorDescriptor;
 use quantick_workspace::layout_document::LayoutBook;
@@ -391,4 +392,48 @@ fn the_mouse_guide_refuses_overlays_and_mirrors_onto_born_views() {
     assert!(desk.layout().set_guide(origin, slot, true));
     assert!(desk.entries()[0].mouse_vertical_line);
     assert!(desk.view(B, mirrored).expect("born").mouse_vertical_line);
+}
+
+#[test]
+fn clearing_takes_every_view_off_every_pane_registered_or_not() {
+    let mut desk = Desk::new();
+    let slot = desk.add_native();
+    let mirrored = desk.slots(B)[0];
+    desk.born(A, slot, false);
+    desk.born(B, mirrored, false);
+    // An autostart add: on the pane, never in the registry.
+    let unregistered = desk.pane(OFF).views.allocate_slot("ema");
+    desk.born(OFF, unregistered, false);
+    let revision = desk.store.revision();
+
+    desk.layout().clear_all();
+    for (at, slot) in [(A, slot), (B, mirrored), (OFF, unregistered)] {
+        assert!(desk.pane(at).views.all().is_empty(), "{at:?} emptied");
+        assert_eq!(
+            desk.pane(at).sent.last(),
+            Some(&Sent::Remove(slot)),
+            "{at:?} worker told"
+        );
+    }
+    assert!(
+        desk.registry.slot_kinds().is_empty(),
+        "the registry emptied"
+    );
+    assert!(desk.store.revision() > revision, "the save clock starts");
+}
+
+#[test]
+fn a_pane_that_is_not_there_reads_the_default_layout_and_shows_nothing() {
+    let mut desk = Desk::new();
+    desk.add_native();
+    let active = desk.store.book().active_id();
+    let missing = (9, PaneSide::Flow);
+    let panes = Panes(&mut desk.panes);
+    assert_eq!(strip_layout(&panes, &desk.store, missing), active);
+    assert_eq!(shown_count(&panes, &desk.store, missing, active), 0);
+    assert_eq!(
+        shown_count(&panes, &desk.store, A, active),
+        1,
+        "A shows the EMA"
+    );
 }
