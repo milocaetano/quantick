@@ -2734,7 +2734,7 @@ fn an_edit_on_layout_1_survives_a_switch_to_layout_2_and_a_restart() {
     }
     run_frame(&mut app, &ctx);
     app.layout_adapter().flush_layouts();
-    let (tabs, _chrome) = app.arrangement_state().capture_arrangement();
+    let (tabs, _chrome) = app.workspace_state().capture_arrangement();
     let path = app.runtime.workspace.files.layouts().path().to_path_buf();
 
     let (mut again, _commands2) = split_app(&ctx, 200);

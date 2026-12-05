@@ -357,6 +357,8 @@ impl WorkspaceCommitSession {
         Some(file)
     }
     /// Inspector writes use the shell's default-opening reader, not standing admission.
+    /// A file with no chrome section is left alone rather than created: a
+    /// startup workspace invented out of a drag would undo a Reset.
     pub fn prepare_inspector(
         &self,
         mut file: Workspace,

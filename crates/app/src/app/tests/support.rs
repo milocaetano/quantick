@@ -25,7 +25,7 @@ impl WorkspaceState<'_> {
 
 /// The window's test doors: its entry point and its read views.
 impl QuantickApp {
-    pub(crate) fn arrangement_state(&self) -> WorkspaceState<'_> {
+    pub(crate) fn workspace_state(&self) -> WorkspaceState<'_> {
         let arrangement = arrangement_adapter::ArrangementRead {
             tabs: &self.runtime.tabs,
             config: &self.config,
@@ -46,10 +46,6 @@ impl QuantickApp {
             live,
             files: &self.runtime.workspace.files,
         }
-    }
-
-    pub(crate) fn workspace_state(&self) -> WorkspaceState<'_> {
-        self.arrangement_state()
     }
 
     /// Create the app on `config`, opening one tab on `feed_id`/`symbol`

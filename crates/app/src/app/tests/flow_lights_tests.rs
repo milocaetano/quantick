@@ -126,7 +126,7 @@ fn the_lights_survive_a_save_and_a_restart() {
     let ctx = egui::Context::default();
     let (mut app, _ends) = in_theme(&ctx, quantick_appearance::LIGHT);
     settings_call(&mut app, LIGHTS_CAPABILITY_ID, json!({ "on": true })).unwrap();
-    let (tabs, chrome) = app.arrangement_state().capture_arrangement();
+    let (tabs, chrome) = app.workspace_state().capture_arrangement();
     assert!(tabs[0].orderflow_panel.lights_on());
     let written = toml::to_string(&tabs[0]).unwrap();
     let read: ui_state::SavedTab = toml::from_str(&written).unwrap();

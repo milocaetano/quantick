@@ -937,7 +937,7 @@ fn seeded_bookmark(app: &QuantickApp, name: &str) -> ui_state::NamedArrangement 
 }
 
 #[test]
-fn an_idle_save_adapter_allocates_nothing() {
+fn an_idle_frame_commit_allocates_nothing() {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
     let _ = ctx.run(egui::RawInput::default(), |ctx| {

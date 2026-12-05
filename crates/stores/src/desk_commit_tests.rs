@@ -97,6 +97,7 @@ fn a_save_keeps_the_bookmarks_and_the_parked_tabs() {
     assert_eq!(file.saved, vec![bookmark("scalp")]);
     assert_eq!(file.parked, vec![tab()]);
     assert_eq!(file.recent_workspaces, ["D:/a.qws.toml"]);
+    assert!(!file.save_on_exit, "autosave off is written off");
 }
 
 /// Reset clears the startup tabs, keeps the way back and names it.
@@ -140,7 +141,10 @@ fn a_reset_keeps_the_bookmarks_and_names_them() {
 #[test]
 fn a_reset_with_nothing_standing_removes_the_file() {
     let (_dir, mut files) = desk("desk-reset-removes");
-    let live = on_screen();
+    let live = StillDesk {
+        replay_day_before: Some(true),
+        ..on_screen()
+    };
     assert!(
         files
             .commit(DeskWrite::ReplayDayBefore(true), &live)
