@@ -8,7 +8,7 @@
 
 use eframe::egui;
 use quantick_control_handlers::market_palette;
-use quantick_engine::Side;
+use quantick_control_handlers::window_act::WindowOwner as _;
 use quantick_paper::route::RoutePress;
 use quantick_session::paper::TradeCommand;
 
@@ -73,15 +73,7 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ctx: &egui::Context) {
         ctx.memory_mut(|memory| memory.open_popup(popup));
     }
     #[cfg(any(feature = "scenario-harness", test))]
-    match app.chrome.harness.take_discipline().as_deref() {
-        Some("card") => {
-            ctx.memory_mut(|memory| memory.open_popup(crate::toolbar::discipline_signal::card_id()))
-        }
-        Some("window") => {
-            super::discipline_window::open(&mut app.chrome.discipline, &app.runtime.lock.handle)
-        }
-        _ => {}
-    }
+    super::discipline_window::harness(app.workspace_calls().bound(), ctx);
     let scope = app.runtime.tabs.windows().presented().0;
     app.surfaces
         .retain_slot_scopes(quantick_ui_model::Slot::Toolbar, |scope| {
@@ -152,26 +144,7 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ctx: &egui::Context) {
     for action in settle(app, ctx, &capsule, capsule_rects, toolbar_door, actions) {
         app.apply_toolbar_action(action);
     }
-    if let Some(rules) = super::discipline_window::draw(&mut app.chrome.discipline, ctx) {
-        // The hand's Save is `trade.lock.set`, so it journals alike; without
-        // control access the form saves through the lock itself.
-        let id = quantick_control_handlers::trade_lock::SET_CAPABILITY_ID;
-        let (human, input) = (
-            crate::control::ActionOrigin::Human,
-            serde_json::json!({ "rules": rules }),
-        );
-        let called = app.control_action(id, 1, human, input).is_ok();
-        let lock = &app.runtime.lock.handle;
-        if called
-            || app
-                .chrome
-                .discipline
-                .as_mut()
-                .is_some_and(|form| form.save(lock))
-        {
-            app.chrome.discipline = None;
-        }
-    }
+    super::discipline_window::settle(app, ctx);
 }
 
 impl QuantickApp {
@@ -180,8 +153,19 @@ impl QuantickApp {
         self.active_tab_mut().paper.send(command);
     }
 
-    /// One toolbar side effect.
+    /// One toolbar side effect: a workspace command, a trade or a window act
+    /// runs as the menu and the control call run it.
     pub(in crate::app) fn apply_toolbar_action(&mut self, action: ToolbarAction) {
+        if let Some(command) = action.workspace_command() {
+            return self.workspace_calls().apply_workspace_command(command);
+        }
+        if let Some(command) = action.trade_command() {
+            return self.trade(command);
+        }
+        if let Some(act) = action.window_act() {
+            _ = self.workspace_calls().bound().act(act);
+            return;
+        }
         match action {
             ToolbarAction::LoadHistory(reach) => self.tabs_mut().press_active_history(reach),
             ToolbarAction::CancelHistory => _ = self.active_tab_mut().cancel_history(),
@@ -193,15 +177,6 @@ impl QuantickApp {
             }
             ToolbarAction::LoadOlderCandles => self.tabs_mut().load_older_candles(),
             ToolbarAction::SetLayout(preset) => _ = layout::pick(self.active_tab_mut(), preset),
-            // Carried out by `chrome::capsule::settle`, which knows the window.
-            ToolbarAction::ToggleWindowMenu
-            | ToolbarAction::ToggleLayoutPopover
-            | ToolbarAction::ToggleAddMenu
-            | ToolbarAction::ToggleWorkspaceMenu
-            | ToolbarAction::SaveWorkspace
-            | ToolbarAction::RevertWorkspace
-            | ToolbarAction::UndoRevertWorkspace => {}
-            ToolbarAction::ToggleDock => self.surfaces.dock.toggle_visible(),
             ToolbarAction::OpenAccountList => {
                 self.surfaces.dock.open_tab(crate::dock::DockTab::Trading);
                 self.runtime.route(&self.config).press(RoutePress::OpenList);
@@ -249,17 +224,8 @@ impl QuantickApp {
             ToolbarAction::AddScriptIndicator(index) => {
                 self.indicator_wiring().add_library_script_at(index);
             }
-            ToolbarAction::OpenIndicatorSettings(s) => _ = self.indicator_wiring().open_settings(s),
-            // The toolbar acts on the market it is showing: the active tab's
-            // simulator, whose tape the buttons' price came from.
-            ToolbarAction::PaperBuy => self.trade(TradeCommand::Market { side: Side::Buy }),
-            ToolbarAction::PaperSell => self.trade(TradeCommand::Market { side: Side::Sell }),
-            ToolbarAction::PaperClose => self.trade(TradeCommand::Close),
-            ToolbarAction::PaperReverse => self.trade(TradeCommand::Reverse),
-            ToolbarAction::OpenDiscipline => super::discipline_window::open(
-                &mut self.chrome.discipline,
-                &self.runtime.lock.handle,
-            ),
+            // Ran above, or a menu toggle the toolbar's draw carries out.
+            _ => {}
         }
     }
 }

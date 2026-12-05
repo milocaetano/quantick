@@ -16,6 +16,7 @@ use quantick_trading::{Bracket, Command};
 
 use crate::paper::{
     SharedChange, SharedSettings, TabPaper, journal_scope, record_trades_dir, rereads_journal,
+    share_pending,
 };
 use crate::scratch::{ScratchDir, ScratchFile};
 
@@ -155,6 +156,48 @@ fn a_fanned_out_setting_reaches_every_tab_and_then_the_sidecar() {
         Some("picked"),
         "the other choices stay"
     );
+}
+
+/// Two settings a tab queued in one frame both reach every tab and the
+/// sidecar at the next drain, and the drain leaves nothing queued.
+#[test]
+fn two_changes_queued_in_one_frame_both_persist() {
+    let sidecar = ScratchFile::new("session-paper-outbox", "paper-state.toml");
+    let mut source = tab();
+    source.restore_settings(&stored());
+    source.share_later(SharedChange::CmdTrading);
+    source.share_later(SharedChange::RiskSettings);
+    let mut other = tab();
+    share_pending(&mut [&mut source, &mut other], sidecar.path());
+    assert!(!other.cmd_trading().enabled, "the first change is told");
+    assert_eq!(
+        other.account().risk_settings().amount,
+        Decimal::from(250),
+        "and so is the second"
+    );
+    let written = quantick_paper::state::load(sidecar.path());
+    assert_eq!(written.cmd_trading_enabled, Some(false));
+    assert_eq!(written.risk_per_trade_amount.as_deref(), Some("250"));
+    assert!(source.take_shared().is_empty(), "drained once");
+}
+
+/// A P&L flip the desk recorded drains as the risk settings, once, even when
+/// the ticket queued the same setting in that frame.
+#[test]
+fn a_pnl_flip_drains_as_risk_settings_once() {
+    let mut paper = tab();
+    paper.desk.note_pnl_pick();
+    let taken = paper.take_shared();
+    assert!(
+        matches!(taken.as_slice(), [SharedSettings::Risk { .. }]),
+        "{taken:?}"
+    );
+    assert!(paper.take_shared().is_empty(), "taken once");
+
+    paper.share_later(SharedChange::RiskSettings);
+    paper.desk.note_pnl_pick();
+    paper.share_later(SharedChange::RiskSettings);
+    assert_eq!(paper.take_shared().len(), 1, "one setting, told once");
 }
 
 fn print(agg_id: u64, price: i64) -> Trade {

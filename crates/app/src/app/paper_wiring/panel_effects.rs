@@ -56,21 +56,11 @@ pub(in crate::app) fn finish_paper_panel_effects(
     if response.pick_trades_dir {
         settings.open_trades_dir_picker();
     }
+    // What the ticket and the strategy editor queued this frame is saved
+    // now, not at the next drain.
     #[cfg(test)]
-    paper_panel_steps::record("order-settings");
-    if response.order_strategies_changed {
-        settings.persist(crate::app::paper_wiring::PaperSettingsChange::OrderStrategies);
-    }
-    #[cfg(test)]
-    paper_panel_steps::record("command-settings");
-    if response.cmd_trading_changed {
-        settings.persist(crate::app::paper_wiring::PaperSettingsChange::CmdTrading);
-    }
-    #[cfg(test)]
-    paper_panel_steps::record("risk-settings");
-    if response.risk_settings_changed {
-        settings.persist(crate::app::paper_wiring::PaperSettingsChange::RiskSettings);
-    }
+    paper_panel_steps::record("shared-settings");
+    settings.share_pending();
 }
 
 /// Observe actual recipient checkpoints without replacing any host operation.

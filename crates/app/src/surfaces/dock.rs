@@ -44,11 +44,7 @@ fn draw(
     env: &mut PaperPanelEnv<'_>,
 ) -> PaperPanelEffects {
     let palette = theme::get(ctx);
-    // A chart-leg click flips this ticket's switch: saved and fanned out like a pick.
-    let mut response = PaperPanelEffects {
-        risk_settings_changed: env.paper.take_pnl_flip(),
-        ..PaperPanelEffects::default()
-    };
+    let mut response = PaperPanelEffects::default();
     if !dock.state().visible() {
         return response;
     }
@@ -162,21 +158,9 @@ fn draw(
                                 }
                                 env.paper.draw_trading_tab(ui)
                             });
-                        match scrolled.inner {
-                                Some(TradingTabAction::PickTradesDir) => {
-                                    response.pick_trades_dir = true;
-                                }
-                                Some(TradingTabAction::CmdTradingChanged) => {
-                                    response.cmd_trading_changed = true;
-                                }
-                                Some(TradingTabAction::OrderStrategiesChanged) => {
-                                    response.order_strategies_changed = true;
-                                }
-                                Some(TradingTabAction::RiskSettingsChanged) => {
-                                    response.risk_settings_changed = true;
-                                }
-                                None => {}
-                            }
+                        if scrolled.inner == Some(TradingTabAction::PickTradesDir) {
+                            response.pick_trades_dir = true;
+                        }
                     }
                     // The ledger manages its own scroll (a virtualised
                     // list with a pinned totals strip).

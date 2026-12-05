@@ -108,10 +108,7 @@ impl WorkspaceRuntime {
             trades += tab.link.live_trades - before;
         }
         self.alerts.end_frame();
-        let shared = self.tabs.iter_mut().find_map(|tab| tab.paper.take_shared());
-        if let Some(shared) = shared {
-            self.paper_settings().share(&shared);
-        }
+        self.paper_settings().share_pending();
         self.route(config).frame();
         self.lock.save();
         trades

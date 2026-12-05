@@ -204,7 +204,8 @@ impl Desk {
     }
 
     /// Whether a chart click or the report's switch moved the P&L figure
-    /// since the last ask, for the host to persist and fan out.
+    /// since the last ask: the tab's shared-settings outbox takes it as a
+    /// risk-settings change, which its host persists and fans out.
     pub fn take_pnl_flip(&mut self) -> bool {
         std::mem::take(&mut self.pnl_flipped)
     }
