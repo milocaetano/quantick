@@ -9,6 +9,7 @@ pub mod indicator_layout;
 pub mod late_effects;
 #[cfg(any(feature = "scenario-harness", test))]
 pub mod launch_scenario;
+pub mod layout_ops;
 pub mod layout_picker;
 pub mod manage_workspaces;
 pub mod pane;
