@@ -1,3 +1,0 @@
-# This branch shrank QuantickApp.
-QuantickApp -8
-!budget -8

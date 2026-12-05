@@ -1,3 +1,0 @@
-# This branch moved the pane's series half into quantick-session (pane_core).
-crates/app -357
-!budget -357

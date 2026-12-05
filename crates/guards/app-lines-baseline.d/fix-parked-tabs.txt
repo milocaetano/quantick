@@ -1,4 +1,0 @@
-# Parked tabs: the restore adopts and announces the parked list, and the
-# full capture carries it back to disk. Signed growth against the merge base.
-crates/app +5
-!budget +5

@@ -1,5 +1,0 @@
-# The lock's price-axis marks: the paper pass paints the tab's headless mark
-# scene, the axis menu lists its section, a pick reaches the tab, and the
-# workspace fans a queued shared setting out. Signed growth against the merge base.
-crates/app +22
-!budget +22
