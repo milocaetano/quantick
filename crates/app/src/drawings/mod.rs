@@ -34,8 +34,8 @@ pub(crate) use quantick_drawings::RectanglePayload;
 pub(crate) use quantick_drawings::ValueUnit;
 pub use quantick_drawings::{
     ChartPoint, Constrain, DEFAULT_DRAWING_COLOR, DRAWING_TOOLS, DeleteOutcome, DrawContext,
-    DrawingAuthor, DrawingBand, DrawingId, DrawingPayload, DrawingStyle, DrawingTool, Duplicated,
-    GlyphSize, IconDots, IconLetter, IconStrokes, MAX_DRAWING_FILL_ALPHA, MAX_DRAWING_WIDTH_PX,
+    DrawingAuthor, DrawingBand, DrawingId, DrawingPayload, DrawingStyle, DrawingTool, GlyphSize,
+    IconDots, IconLetter, IconStrokes, MAX_DRAWING_FILL_ALPHA, MAX_DRAWING_WIDTH_PX,
     MIN_DRAWING_WIDTH_PX, MarkScene, NewDrawing, PresetContext, PresetHost, ToolFamily,
     ToolShortcut,
 };

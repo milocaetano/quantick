@@ -9,6 +9,8 @@ pub mod bar_frame;
 pub mod bar_state;
 #[path = "drawing_chrome/effects.rs"]
 mod effects;
+#[path = "drawing_chrome/execute.rs"]
+pub mod execute;
 #[path = "drawing_chrome/inline.rs"]
 mod inline;
 #[path = "drawing_chrome/inspector.rs"]
