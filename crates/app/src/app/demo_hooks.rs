@@ -334,7 +334,7 @@ pub(super) fn apply_strategy_demo(
     }
     let Some(rectangle) = drawings::DRAWING_TOOLS
         .into_iter()
-        .find(|tool| tool.id() == drawings::RECTANGLE_TOOL_ID)
+        .find(|tool| tool.id() == quantick_drawings::RECTANGLE_TOOL_ID)
     else {
         // No rectangle in the registry: staging can never succeed, so
         // the flag is consumed rather than retried forever.

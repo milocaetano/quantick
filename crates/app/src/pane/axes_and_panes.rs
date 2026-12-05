@@ -12,7 +12,8 @@ use crate::indicators::MIN_PANE_HEIGHT_PX;
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::plot_area::{PlotAreas, split_time_strip};
 use crate::price_view::PriceView;
-use quantick_layers::ChartLayer;
+use quantick_chart_interaction::pane_menu::Entry;
+use quantick_ui_model::pane_menu::{price_axis_entries, time_axis_entries};
 
 use super::{ChartPane, PaneChrome, SCROLL_ZOOM_PX};
 use quantick_chart_interaction::pane::{Effect, Intent, Model, update};
@@ -277,9 +278,8 @@ pub(super) fn handle_axis_gestures(
     // writes is switched from that axis. This one had no menu at all until
     // the compass gave it something to say.
     time.context_menu(|ui| {
-        #[cfg(test)]
-        pane.context_menu.layer_menu_rects.clear();
-        pane.layer_menu_switch(ui, ChartLayer::PointerTime, chrome);
+        let entries = time_axis_entries(&pane.layer_read(), chrome.capabilities, chrome.style);
+        axis_menu(pane, ui, &entries, chrome);
     });
     // Jump-to-live (audit F6): panned into history, the way back is one click at the axis' live
     // end. Registered after the strip gesture so the click is the chip's, not a zoom-drag's.
@@ -335,25 +335,35 @@ pub(super) fn handle_axis_gestures(
     // this is where a trader looks for something about *this* axis, and where the mark it
     // switches appears.
     price_gutter.context_menu(|ui| {
-        #[cfg(test)]
-        pane.context_menu.layer_menu_rects.clear();
-        use quantick_chart_interaction::pane_menu::{bar_progress_entry, inverted_entry};
-        let mut entries = vec![
-            bar_progress_entry(chrome.price_tag.on),
-            inverted_entry(pane.price_view.is_inverted()),
-        ];
-        entries.extend(chrome.paper.lock_mark_menu());
-        let intents = super::menu_renderer::render(
-            ui,
-            &mut pane.context_menu,
-            &mut pane.core.model,
-            &entries,
-            None,
+        let entries = price_axis_entries(
+            &pane.layer_read(),
+            chrome.capabilities,
+            chrome.style,
+            chrome.price_tag.on,
+            pane.price_view.is_inverted(),
+            chrome.paper.lock_mark_menu(),
         );
-        pane.apply_menu_intents(intents, chrome);
-        ui.separator();
-        pane.layer_menu_switch(ui, ChartLayer::PointerPrice, chrome);
+        axis_menu(pane, ui, &entries, chrome);
     });
+}
+
+/// One axis's own menu, drawn and applied like the canvas menu's.
+fn axis_menu(
+    pane: &mut ChartPane,
+    ui: &mut egui::Ui,
+    entries: &[Entry],
+    chrome: &mut PaneChrome<'_>,
+) {
+    #[cfg(test)]
+    pane.context_menu.layer_menu_rects.clear();
+    let intents = super::menu_renderer::render(
+        ui,
+        &mut pane.context_menu,
+        &mut pane.core.model,
+        entries,
+        None,
+    );
+    pane.apply_menu_intents(intents, chrome);
 }
 
 /// The indicator panes' own handles: the gutter zoom, the body pan, the disclosure, the header,
