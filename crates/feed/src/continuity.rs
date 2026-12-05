@@ -1,4 +1,8 @@
-//! Ordered, provider-neutral evidence of incomplete feed delivery.
+//! Ordered, provider-neutral evidence of incomplete feed delivery: how each
+//! venue's own ids become the [`FeedContinuity`] the host publishes. The
+//! evidence types themselves live headless in `quantick_sources::feed_event`.
+
+pub use quantick_sources::feed_event::{FeedContinuity, FeedIntegrity};
 
 use crate::FeedGap;
 use quantick_engine::Trade;
@@ -7,79 +11,20 @@ use quantick_feed_mt5::SeqAnomaly;
 #[cfg(test)]
 mod tests;
 
-/// A source-message anomaly, never a fabricated trade or a fill estimate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FeedContinuity {
-    /// Market-time bounds when both sides are known and ordered. Equal
-    /// timestamps can still bracket missing messages.
-    pub gap: Option<FeedGap>,
-    /// Known missing source messages (Binance aggregates or MT5 wire ticks).
-    /// MT5 ticks can be quotes, so this is not a count of lost trades.
-    /// `None` means an interruption with unknown loss.
-    pub missing_messages: Option<u64>,
-    /// A repeated/backwards source ID, separate from a missing interval.
-    pub non_monotonic: bool,
-}
-
-impl FeedContinuity {
-    pub(crate) fn mt5(anomaly: SeqAnomaly, from_ms: i64, to_ms: i64) -> Self {
-        match anomaly {
-            SeqAnomaly::Gap { missing, .. } => Self {
-                gap: (to_ms >= from_ms).then_some(FeedGap { from_ms, to_ms }),
-                missing_messages: Some(missing),
-                non_monotonic: false,
-            },
-            SeqAnomaly::NotMonotonic { .. } => Self {
-                gap: None,
-                missing_messages: Some(0),
-                non_monotonic: true,
-            },
-        }
-    }
-}
-
-/// Cumulative diagnostics survive eviction from the bounded on-chart gap list.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct FeedIntegrity {
-    /// Anomalies, including unknown interruptions and non-monotonic IDs.
-    pub anomalies: u64,
-    /// Source IDs skipped on forward arrivals, not an estimate of lost trades.
-    /// A later out-of-order arrival does not erase the historical diagnostic.
-    pub missing_messages: u64,
-    /// Interruptions whose missing-message count cannot be established.
-    pub unknown_loss: u64,
-    /// Repeated or backwards source IDs.
-    pub non_monotonic: u64,
-    /// The feed's refill of its last reconnect hole, as it last reported:
-    /// whether the hole was filled or how much of it stays a gap.
-    pub last_refill: Option<crate::config::TapeBackfill>,
-}
-
-impl FeedIntegrity {
-    /// Incorporate exactly one ordered source diagnostic using bounded state.
-    pub fn observe(&mut self, event: FeedContinuity) {
-        self.anomalies = self.anomalies.saturating_add(1);
-        if let Some(missing) = event.missing_messages {
-            self.missing_messages = self.missing_messages.saturating_add(missing);
-        } else {
-            self.unknown_loss = self.unknown_loss.saturating_add(1);
-        }
-        self.non_monotonic = self
-            .non_monotonic
-            .saturating_add(u64::from(event.non_monotonic));
-    }
-
-    /// The feed was replaced by a fresh one on the same chart. A refill the
-    /// old feed was running died with it and will never report again — the
-    /// new feed refills the hole from the chart's own seam — so `filling`
-    /// would be a promise nobody keeps. A finished report stays true.
-    pub fn feed_replaced(&mut self) {
-        if self
-            .last_refill
-            .is_some_and(|refill| refill.state == crate::config::BackfillState::Filling)
-        {
-            self.last_refill = None;
-        }
+/// The continuity an MT5 sequence anomaly reports, between the last print
+/// before it and the one that revealed it.
+pub(crate) fn from_mt5(anomaly: SeqAnomaly, from_ms: i64, to_ms: i64) -> FeedContinuity {
+    match anomaly {
+        SeqAnomaly::Gap { missing, .. } => FeedContinuity {
+            gap: (to_ms >= from_ms).then_some(FeedGap { from_ms, to_ms }),
+            missing_messages: Some(missing),
+            non_monotonic: false,
+        },
+        SeqAnomaly::NotMonotonic { .. } => FeedContinuity {
+            gap: None,
+            missing_messages: Some(0),
+            non_monotonic: true,
+        },
     }
 }
 
