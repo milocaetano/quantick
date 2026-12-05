@@ -1,0 +1,4 @@
+# This branch's own fall: clearing indicators and the pane-layout reads moved to
+# ui-model's indicator_layout, and the three pane ports share one listing.
+crates/app -36
+!budget -36

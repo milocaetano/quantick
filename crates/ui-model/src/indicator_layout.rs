@@ -15,7 +15,6 @@ use quantick_chart::indicator_registry::{IndicatorHost, IndicatorRegistry, TabSl
 use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource, SlotId};
 use quantick_chart::indicator_style::{PlotOverride, StyleOverride};
 use quantick_chart::indicator_views::{IndicatorView, IndicatorViews};
-use quantick_chart_interaction::pane::PaneSide;
 use quantick_control_handlers::indicator_host::IndicatorRefusal;
 use quantick_control_handlers::wire::native_indicator as wire;
 use quantick_indicators::InputValue;
@@ -33,8 +32,7 @@ use std::time::Instant;
 #[path = "indicator_layout_tests.rs"]
 mod indicator_layout_tests;
 
-/// A pane by tab id and its place in the tab.
-pub type PaneAt = (u64, PaneSide);
+pub use quantick_drawings::desk::PaneAt;
 
 /// What the layout sync reads off one pane.
 pub struct PaneRead<'a> {
@@ -284,6 +282,28 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
             *entries = set.to_vec();
         }
         self.materialise(at, set);
+        self.mark_dirty();
+    }
+
+    /// Take every indicator off every pane, then empty the registry.
+    ///
+    /// Off each pane's own views rather than the registry's slots: those are
+    /// bookkeeping for the state file, and an indicator can be on a pane
+    /// without being in it — the autostart hooks add without registering, and
+    /// excluding one from the layout drops its entry while it stays on screen.
+    /// Walking the registry would leave those behind for the next set to
+    /// stack on top of.
+    pub fn clear_all(&mut self) {
+        for at in self.panes.addresses() {
+            let Some(pane) = self.panes.pane(at) else {
+                continue;
+            };
+            let slots: Vec<SlotId> = pane.views.all().iter().map(|view| view.slot).collect();
+            if let Some(host) = self.panes.host(at) {
+                slots.into_iter().for_each(|slot| host.remove(slot));
+            }
+        }
+        self.registry.clear();
         self.mark_dirty();
     }
 
@@ -543,6 +563,26 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
 fn own_layout(panes: &impl PaneReads, store: &LayoutStore, at: PaneAt) -> LayoutId {
     let named = panes.pane(at).and_then(|pane| pane.named);
     store.session().resolve_layout(named)
+}
+
+/// The strip layout the pane at `at` shows, as its header and the strip read
+/// it; the book's default for a pane that is not there.
+pub fn strip_layout(panes: &impl PaneReads, store: &LayoutStore, at: PaneAt) -> LayoutId {
+    let named = panes.pane(at).and_then(|pane| pane.named);
+    store.session().strip_layout_of(named)
+}
+
+/// The indicators the pane at `at` shows, or would show, on strip layout
+/// `layout`; none for a pane that is not there.
+pub fn shown_count(
+    panes: &impl PaneReads,
+    store: &LayoutStore,
+    at: PaneAt,
+    layout: LayoutId,
+) -> usize {
+    panes
+        .pane(at)
+        .map_or(0, |pane| store.session().shown_count(pane.id, layout))
 }
 
 /// The origin pane's layout and the index of the slot in it — the two
