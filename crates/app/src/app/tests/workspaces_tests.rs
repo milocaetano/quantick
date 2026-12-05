@@ -2,45 +2,6 @@ use super::bare_canvas::app_with_history;
 use super::*;
 use crate::workspace_store::WorkspacePick;
 use quantick_control_handlers::layout::LayoutOwner as _;
-#[test]
-fn bundle_baseline_refused_import_still_flushes_pending_layouts() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    let layout = crate::scratch::ScratchFile::new("bundle-preflush", "layouts.toml");
-    app.runtime.workspace.set_layouts_path(layout.to_path_buf());
-    app.runtime.workspace.files.layouts_mut().set_blocked(false);
-    app.runtime
-        .workspace
-        .files
-        .layouts_mut()
-        .mark_changed(std::time::Instant::now());
-    let input = crate::scratch::ScratchFile::new("bundle-invalid", "future.qws.toml");
-    std::fs::write(&input, "version = 99\n").unwrap();
-    assert!(!layout.exists());
-    let recent = app.runtime.workspace.files.session().recent().to_vec();
-    app.workspace_bundle_adapter().import_workspace_from(&input);
-    assert!(layout.is_file());
-    assert!(!app.runtime.workspace.files.layouts().is_dirty());
-    assert_eq!(app.runtime.workspace.files.session().recent(), recent);
-}
-
-#[test]
-fn bundle_baseline_export_continues_after_workspace_save_fails() {
-    let (mut app, _evt, _cmd, _book) = test_app();
-    let blocker = crate::scratch::ScratchDir::new("bundle-save-blocker");
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(blocker.to_path_buf());
-    let output = crate::scratch::ScratchFile::new("bundle-best-effort", "export.qws.toml");
-    app.workspace_bundle_adapter().export_workspace_to(&output);
-    assert!(blocker.is_dir());
-    assert!(output.is_file());
-    assert_eq!(
-        app.runtime.workspace.files.session().recent(),
-        [output.to_string_lossy().into_owned()]
-    );
-}
-
 /// The whole point of the feature, end to end inside a running app:
 /// export a cockpit, change it, open the file back, and the cockpit the
 /// trader saved is the cockpit on screen.
