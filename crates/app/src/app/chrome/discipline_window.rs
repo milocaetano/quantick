@@ -4,12 +4,10 @@
 //! lock's one edit (`trade.lock.set` runs the same); this file paints it.
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_control_handlers::window_act::{WindowAct, WindowOwner as _};
 use quantick_paper::trading_lock::{LockHandle, LockRules, Preset};
 use quantick_ui_model::discipline::{self, Part, RulesForm, Tone};
 
 use crate::app::GatewayPort;
-use crate::app::workspace_calls::WorkspaceCalls;
 use crate::control::ActionOrigin;
 
 /// Bring the window up on the rules the next session starts with.
@@ -20,7 +18,11 @@ pub(in crate::app) fn open(window: &mut Option<RulesForm>, lock: &LockHandle) {
 /// `QUANTICK_DISCIPLINE`: the day card, or the window as its row opens it.
 /// Runs before the toolbar draws, so the card paints this frame.
 #[cfg(any(feature = "scenario-harness", test))]
-pub(in crate::app) fn harness(mut calls: WorkspaceCalls<'_>, ctx: &egui::Context) {
+pub(in crate::app) fn harness(
+    mut calls: crate::app::workspace_calls::WorkspaceCalls<'_>,
+    ctx: &egui::Context,
+) {
+    use quantick_control_handlers::window_act::{WindowAct, WindowOwner as _};
     match calls.chrome.harness.take_discipline().as_deref() {
         Some("card") => {
             ctx.memory_mut(|memory| memory.open_popup(crate::toolbar::discipline_signal::card_id()))
