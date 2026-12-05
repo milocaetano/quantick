@@ -1,4 +1,0 @@
-# FeedLink gains one per-session flag: the closed trade channel was reported,
-# so a dead feed raises its notice once. It sits beside the book's twin flag.
-feed::FeedLink +30
-!budget +30

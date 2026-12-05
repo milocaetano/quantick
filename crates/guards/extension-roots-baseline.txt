@@ -25,6 +25,6 @@
 # `footprint_series.rs` (PR #596): ChartState measures 586, 18 of the 26
 # signed above, and QuantickApp keeps PR #596's tightened 2226.
 # #526 G5: two root drawing impl modules and shared drawing/strategy operations leave the window.
-!budget 1879
-ChartState 623
-QuantickApp 1256
+!budget 1479
+ChartState 543
+QuantickApp 936

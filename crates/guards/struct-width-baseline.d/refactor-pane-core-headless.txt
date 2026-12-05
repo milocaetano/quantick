@@ -1,3 +1,0 @@
-# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-app::ChartPane -10
-!budget -10

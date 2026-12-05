@@ -1,4 +1,0 @@
-# The trading lock: the workspace holds the one LockHandle every tab's account
-# shares, tells it the time and session date, and saves its day; two harness store overrides. Signed growth against the merge base.
-crates/app +26
-!budget +26

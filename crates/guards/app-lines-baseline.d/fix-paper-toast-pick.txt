@@ -1,4 +1,0 @@
-# Paper settlement toast choice moved to quantick_ui_model::toast::pick_settlement;
-# cuts this branch's own measured app shrink (80001 -> 79991), not pre-existing slack.
-crates/app -10
-!budget -10
