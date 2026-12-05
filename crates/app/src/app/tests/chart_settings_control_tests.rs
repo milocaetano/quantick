@@ -4,6 +4,7 @@
 use super::*;
 use crate::style::{CandlePreset, ChartStyle};
 use crate::surfaces::ChartSettingsTab;
+use quantick_layers::OrderflowSwitch;
 
 const CAPABILITY: &str = "chart.settings.set";
 
@@ -279,7 +280,9 @@ fn the_settings_call_reaches_the_window_and_the_addressed_panes_look_only() {
 fn a_double_click_on_the_lane_divider_opens_no_settings() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(200);
-    app.active_tab_mut().tape_mut().set_lane_enabled(true);
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(OrderflowSwitch::Tape, true);
     app.active_tab_mut().tape_mut().record_trade(&trade(201));
     app.active_tab_mut().tape_mut().flush_for_test();
     run_frame_at(&mut app, &ctx, TEST_WINDOW);

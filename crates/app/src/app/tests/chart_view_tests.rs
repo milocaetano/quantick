@@ -1,4 +1,5 @@
 use super::*;
+use quantick_layers::OrderflowSwitch;
 
 /// `QUANTICK_POINTER` parks the mouse over the candles, which is the only
 /// way a scripted run photographs anything that exists while a pointer is
@@ -836,7 +837,7 @@ fn squeezing_shows_more_bars_and_never_merges_any() {
     for depth_visible in [false, true] {
         app.active_tab_mut()
             .tape_mut()
-            .set_depth_visible(depth_visible);
+            .switch_layer(OrderflowSwitch::Depth, depth_visible);
         run_frame(&mut app, &ctx);
         app.active_tab_mut().tape_mut().flush_for_test();
 

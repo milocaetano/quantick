@@ -3,6 +3,7 @@ mod pane_model_tests;
 use super::*;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_feed::replay::test_support as replay_test_support;
+use quantick_layers::OrderflowSwitch;
 
 #[test]
 fn collapsed_context_canvases_are_hidden_in_both_scene_and_workspace() {
@@ -213,7 +214,7 @@ fn the_heatmap_lamp_reads_the_switch_not_the_capture() {
     let (mut app, _events, _commands, _book) = test_app();
     {
         let tape = app.active_tab_mut().tape_mut();
-        tape.set_depth_visible(true);
+        tape.switch_layer(OrderflowSwitch::Depth, true);
         // Capture not up: exactly the first seconds of every launch, and
         // permanently on a source with no book.
         tape.set_enabled(false, 0);
@@ -228,7 +229,9 @@ fn the_heatmap_lamp_reads_the_switch_not_the_capture() {
         "the lamp reads the switch, so it stays lit while capture catches up"
     );
     // And it goes dark for the one reason it should: the switch itself.
-    app.active_tab_mut().tape_mut().set_depth_visible(false);
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(OrderflowSwitch::Depth, false);
     assert!(
         !app.heatmap_lamp_on(),
         "switched off is the only way it darkens"
@@ -616,14 +619,18 @@ fn bubble_toggle_needs_no_feed_command_and_leaves_capture_alone() {
     // whichever one happens to be the opening state.
     assert!(app.active_tab().tape().bubbles_enabled());
 
-    app.active_tab_mut().tape_mut().set_bubbles_enabled(false);
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(OrderflowSwitch::Bubbles, false);
     assert!(!app.active_tab().tape().bubbles_enabled());
     assert!(
         cmd_rx.try_recv().is_err(),
         "hiding the bubbles is a display choice; no feed command is needed"
     );
 
-    app.active_tab_mut().tape_mut().set_bubbles_enabled(true);
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(OrderflowSwitch::Bubbles, true);
     assert!(app.active_tab().tape().bubbles_enabled());
     assert!(
         cmd_rx.try_recv().is_err(),

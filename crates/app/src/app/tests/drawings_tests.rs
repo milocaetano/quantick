@@ -1,5 +1,6 @@
 use crate::theme;
 use quantick_control_handlers::layout::LayoutOwner as _;
+use quantick_layers::OrderflowSwitch;
 mod pane_model_tests;
 #[path = "text_note_tests.rs"]
 mod text_note_tests;
@@ -538,7 +539,9 @@ pub(super) fn quick_range_ends(app: &QuantickApp) -> (egui::Rect, egui::Pos2, eg
 fn quick_range_never_starts_in_the_live_tape_lane() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(200);
-    app.active_tab_mut().tape_mut().set_lane_enabled(true);
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(OrderflowSwitch::Tape, true);
     app.active_tab_mut().tape_mut().record_trade(&trade(201));
     app.active_tab_mut().tape_mut().flush_for_test();
     run_frame_at(&mut app, &ctx, TEST_WINDOW);

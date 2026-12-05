@@ -3,6 +3,7 @@
 use super::asset_bubbles_tests::shipped_config;
 use super::*;
 use crate::control::ActionOrigin;
+use quantick_layers::OrderflowSwitch;
 use quantick_orderbook::{BookCoverage, BookLevel, BookSnapshot};
 use serde_json::{Value, json};
 
@@ -29,7 +30,7 @@ fn live_btc_tab() -> QuantickApp {
     );
     let level = |price: i64, size: i64| BookLevel::new(price.into(), size.into()).unwrap();
     let tape = app.active_tab_mut().tape_mut();
-    tape.set_depth_visible(true);
+    tape.switch_layer(OrderflowSwitch::Depth, true);
     tape.handle_depth_event(DepthEvent::Snapshot {
         symbol: "BTCUSDT".to_owned(),
         generation: take_capture_start(&mut cmd_rx),

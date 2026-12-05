@@ -6,11 +6,9 @@
 use super::*;
 
 fn tape_only(app: &mut QuantickApp, ctx: &egui::Context) {
-    crate::orderflow_view::layers::set_layer_switch(
-        app.active_tab_mut().tape_mut(),
-        quantick_layers::OrderflowSwitch::TapeOnly,
-        true,
-    );
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
     run_frame(app, ctx);
     run_frame(app, ctx);
     assert!(app.active_tab().tape().cached_config().tape_only());
@@ -84,11 +82,9 @@ fn trade_left_of_the_beside_window(ctx: &egui::Context) -> u64 {
 }
 
 fn leave_tape_only(app: &mut QuantickApp, ctx: &egui::Context) {
-    crate::orderflow_view::layers::set_layer_switch(
-        app.active_tab_mut().tape_mut(),
-        quantick_layers::OrderflowSwitch::TapeOnly,
-        false,
-    );
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, false);
     run_frame(app, ctx);
     run_frame(app, ctx);
 }
