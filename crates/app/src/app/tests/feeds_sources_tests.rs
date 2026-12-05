@@ -36,13 +36,14 @@ fn confirmed_feed_loss_reaches_gap_and_health_snapshots_without_changing_trades(
     app.active_tab_mut().drain_feed(tab_id);
     assert_eq!(app.active_tab().flow_pane.series.state.trades().len(), 1);
     assert_eq!(
-        app.active_tab().link.feed_gaps.len(),
+        app.active_tab().link.seams.gaps().len(),
         quantick_feed::MAX_REMEMBERED_GAPS
     );
     assert!(
         app.active_tab()
             .link
-            .feed_gaps
+            .seams
+            .gaps()
             .iter()
             .all(|observed| *observed == gap)
     );
@@ -272,7 +273,7 @@ fn a_reconnect_refill_is_charted_whole_whatever_reaches_the_tab_first() {
         app.active_tab_mut().drain_feed(tab_id);
 
         let (events, mut commands) = reconnect_onto_fresh_feed(&mut app);
-        assert_eq!(app.active_tab().link.resume_floor_ms, Some(5_000));
+        assert_eq!(app.active_tab().link.seams.floor(), Some(5_000));
         let seam = loop {
             match commands.try_recv() {
                 Ok(FeedCommand::ResumeAfter(seam)) => break seam,
@@ -328,10 +329,10 @@ fn a_reconnect_refill_is_charted_whole_whatever_reaches_the_tab_first() {
             "empty backfill first: {empty_backfill_first}"
         );
         assert!(
-            tab.link.feed_gaps.is_empty(),
+            tab.link.seams.gaps().is_empty(),
             "a refilled hole is not a gap"
         );
-        assert_eq!(tab.link.resume_floor_ms, None);
+        assert_eq!(tab.link.seams.floor(), None);
         assert_eq!((tab.core.history_trades, tab.link.live_trades), (2, 4));
         assert_eq!(
             tab.link.latest_trade_latency_ms,
@@ -746,8 +747,9 @@ fn a_recovered_feed_puts_the_popup_away() {
     assert!(app.chrome_reads().feed_drawn().chip.is_none());
 }
 
-/// The floor lives for one event. Left standing it swallowed the next
-/// *load older* answer whole, because every older print is below it.
+/// The floor lives for one event (`TimelineSeams`' own test). Left standing
+/// it swallowed the next *load older* answer whole, because every older print
+/// is below it; this is the drain's half: the page after it is prepended.
 #[test]
 fn a_resume_floor_never_outlives_the_event_it_filtered() {
     let (mut app, _notices, (events, _book)) = test_app_with_notices();
@@ -761,7 +763,7 @@ fn a_resume_floor_never_outlives_the_event_it_filtered() {
         .link
         .latest_trade_ms
         .expect("a print landed");
-    app.active_tab_mut().link.resume_floor_ms = Some(floor);
+    app.active_tab_mut().link.seams.arm(Some(floor));
 
     // A session that replays a window containing nothing new — a venue
     // that replays nothing at all sends exactly this.
@@ -770,15 +772,6 @@ fn a_resume_floor_never_outlives_the_event_it_filtered() {
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
     app.active_tab_mut().drain_feed(tab_id);
-    assert_eq!(
-        app.active_tab().link.resume_floor_ms,
-        None,
-        "the window is replayed once, at the start"
-    );
-    assert!(
-        app.active_tab().link.feed_gaps.is_empty(),
-        "nothing was missed, so nothing is marked"
-    );
 
     // And the page that follows is prepended rather than dropped.
     let older = vec![
@@ -817,18 +810,20 @@ fn a_market_switch_leaves_no_floor_and_no_seam_behind() {
         .unwrap();
     let tab_id = app.runtime.tabs.active_id();
     app.active_tab_mut().drain_feed(tab_id);
-    app.active_tab_mut().link.resume_floor_ms = app.active_tab().link.latest_trade_ms;
-    app.active_tab_mut()
-        .link
-        .feed_gaps
-        .push(quantick_feed::FeedGap {
+    let floor = app.active_tab().link.latest_trade_ms;
+    app.active_tab_mut().link.seams.arm(floor);
+    app.active_tab_mut().link.seams.retain(
+        quantick_feed::FeedGap {
             from_ms: 1,
             to_ms: 1_000_000,
-        });
+        },
+        "",
+        "",
+    );
 
     app.active_tab_mut().reset_market_state(true);
-    assert_eq!(app.active_tab().link.resume_floor_ms, None);
-    assert!(app.active_tab().link.feed_gaps.is_empty());
+    assert_eq!(app.active_tab().link.seams.floor(), None);
+    assert!(app.active_tab().link.seams.gaps().is_empty());
 }
 
 /// The budget is measured from the transport's own transition, so a

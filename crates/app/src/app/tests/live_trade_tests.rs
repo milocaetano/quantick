@@ -285,7 +285,10 @@ fn live_trade_resume_paths_seed_the_mark_without_filling_a_queued_order() {
         ingest(&mut app, &trades[..200]);
         assert!(!app.active_tab().paper.is_flat());
         assert!(position(&app).is_none());
-        app.active_tab_mut().link.resume_floor_ms = Some(trades[199].timestamp_ms);
+        app.active_tab_mut()
+            .link
+            .seams
+            .arm(Some(trades[199].timestamp_ms));
         let window = trades[199..].to_vec();
         let event = match kind {
             0 => FeedEvent::Backfilled(window),
@@ -305,7 +308,7 @@ fn live_trade_resume_paths_seed_the_mark_without_filling_a_queued_order() {
             position(&app).is_none(),
             "resume path {kind} filled against history"
         );
-        assert_eq!(app.active_tab().link.resume_floor_ms, None);
+        assert_eq!(app.active_tab().link.seams.floor(), None);
         assert_eq!(app.active_tab().link.live_trades, 200);
         assert_eq!(app.active_tab().core.history_trades, 1);
         assert_eq!(
@@ -350,7 +353,10 @@ fn live_trade_resume_does_not_evaluate_a_new_force_bar() {
             .unwrap()
             .1
     );
-    app.active_tab_mut().link.resume_floor_ms = Some(trades[149].timestamp_ms);
+    app.active_tab_mut()
+        .link
+        .seams
+        .arm(Some(trades[149].timestamp_ms));
     events
         .blocking_send(FeedEvent::Backfilled(trades[149..200].to_vec()))
         .unwrap();

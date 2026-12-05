@@ -28,10 +28,7 @@ use quantick_feed as feed;
 use quantick_feed::history_reach::HistoryReach;
 use quantick_feed::history_run::{Cancelled, Press};
 use quantick_feed::stall::Stall;
-use quantick_feed::{
-    FeedCommand, FeedEvent, FeedGap, MAX_REMEMBERED_GAPS, MIN_MARKED_GAP_MS,
-    REFILL_PRINTS_PER_DRAIN, past_resume_floor_logged,
-};
+use quantick_feed::{FeedCommand, FeedEvent, REFILL_PRINTS_PER_DRAIN};
 use quantick_layers::ChartLayer;
 use quantick_session::live_sync::LiveSync;
 use quantick_session::live_trade::{self, PaneFold};
@@ -570,7 +567,12 @@ impl Tab {
                         }
                     }
                 }
-                SourceDrainStage::LandGap => self.land_demo_gap(),
+                SourceDrainStage::LandGap => {
+                    let bars = self.flow_pane.series.state.bars();
+                    let (feed, symbol) = (&self.core.feed_id, &self.core.symbol);
+                    let open_at = |index: usize| bars[index].open_time;
+                    self.link.seams.land_demo(bars.len(), open_at, feed, symbol);
+                }
                 SourceDrainStage::SettleReanchors => {
                     // Empty panes retain debt; populated panes use this drain's bars.
                     for pane in self.panes_mut() {
@@ -603,7 +605,7 @@ impl Tab {
                     // replaying its recent window, which the chart already
                     // holds. Whatever is genuinely newer is forwarded as live,
                     // in order, exactly as the feed does inside one session.
-                    if self.link.resume_floor_ms.is_some() {
+                    if self.link.seams.armed() {
                         live |= self.ingest_resumed(&trades);
                         continue;
                     }
@@ -631,8 +633,7 @@ impl Tab {
                     // ordinary path below, judged on what it brought.
                     let oldest = self.flow_pane.series.state.trades().first();
                     let oldest_ms = oldest.map(|trade| trade.timestamp_ms);
-                    if self.link.resume_floor_ms.is_some()
-                        && !self.core.session.answers_run(&trades, oldest_ms)
+                    if self.link.seams.armed() && !self.core.session.answers_run(&trades, oldest_ms)
                     {
                         if !self.core.session.awaiting_reply() {
                             self.loading.end(LoadingTask::History);
@@ -676,7 +677,7 @@ impl Tab {
                     // that belong to a request: the loading indicator a press
                     // raised stays up, and the campaign that press started is
                     // not handed a page it did not fetch.
-                    if self.link.resume_floor_ms.is_some() {
+                    if self.link.seams.armed() {
                         live |= self.ingest_resumed(&trades);
                         continue;
                     }
@@ -692,7 +693,7 @@ impl Tab {
                     }
                 }
                 FeedEvent::Live(trade) => {
-                    if self.link.resume_floor_ms.is_some() {
+                    if self.link.seams.armed() {
                         live |= self.ingest_resumed(std::slice::from_ref(&trade));
                         continue;
                     }
@@ -702,7 +703,7 @@ impl Tab {
                 }
                 FeedEvent::LiveBatch(trades) => {
                     if !trades.is_empty() {
-                        if self.link.resume_floor_ms.is_some() {
+                        if self.link.seams.armed() {
                             live |= self.ingest_resumed(&trades);
                             continue;
                         }
@@ -716,7 +717,9 @@ impl Tab {
                 FeedEvent::Continuity(event) => {
                     self.link.feed_integrity.observe(event);
                     if let Some(gap) = event.gap {
-                        self.retain_gap(gap);
+                        self.link
+                            .seams
+                            .retain(gap, &self.core.feed_id, &self.core.symbol);
                     }
                 }
                 FeedEvent::DealCounter(sample) => self.observe_deal_counter(sample),
@@ -725,7 +728,7 @@ impl Tab {
                 FeedEvent::RefillStatus(fill) => self.link.feed_integrity.last_refill = Some(fill),
                 FeedEvent::Refilled(trades) => {
                     observer.reset(quantick_alerts::ResetReason::Hydration);
-                    self.link.resume_floor_ms = None; // the feed owns the seam
+                    self.link.seams.disarm(); // the feed owns the seam
                     live |= self.ingest_unheard(&trades, false);
                     refilled += trades.len();
                     if refilled >= REFILL_PRINTS_PER_DRAIN {
@@ -1082,7 +1085,7 @@ impl Tab {
         );
         // Taken before the handle is swapped: it is a fact about the chart, not
         // about the session, and it has to survive the attach.
-        self.link.resume_floor_ms = self.link.latest_trade_ms;
+        self.link.seams.arm(self.link.latest_trade_ms);
         let handle = spawn(provider, &self.core.symbol, &config.metatrader, shelf_dir());
         self.attach_resuming(handle);
         // A feed that refills a reconnect hole starts from where the chart ends.
@@ -1136,7 +1139,7 @@ impl Tab {
             "rebuilding the chart from a new feed session"
         );
         // A rebuild has no timeline to resume onto, so no floor and no seam.
-        self.link.resume_floor_ms = None;
+        self.link.seams.disarm();
         let handle = spawn(provider, &self.core.symbol, &config.metatrader, shelf_dir());
         self.attach(handle);
         self.reset_market_state(true);
@@ -1147,7 +1150,7 @@ impl Tab {
     }
 
     /// Take in a batch from a session that resumed onto a kept timeline,
-    /// keeping only what the chart has not already seen.
+    /// keeping only what the chart has not already seen (`TimelineSeams::resume`).
     ///
     /// The prints that survive reach the bars, the tape and the simulator's
     /// *mark*, and nothing else — no fill, no strategy, no arrival-latency
@@ -1159,24 +1162,13 @@ impl Tab {
     /// its own words — history only seeds the mark — and this is the other
     /// place history arrives.
     ///
-    /// The floor lives for exactly one event, whatever that event contained.
-    /// A session replays its window once, at the start; leaving the floor up
-    /// past that swallowed the next *load older* answer whole (every older
-    /// print is below the floor), and on a venue that replays nothing it
-    /// waited for the next natural print and called the quiet in between a
-    /// gap.
-    ///
     /// Returns whether anything was actually ingested, so the caller's live
     /// flag means the same thing on this path as on the ordinary one.
     fn ingest_resumed(&mut self, trades: &[Trade]) -> bool {
-        let Some(floor) = self.link.resume_floor_ms.take() else {
-            return false;
-        };
-        let fresh = past_resume_floor_logged(trades, floor, &self.core.feed_id, &self.core.symbol);
-        let Some(first) = fresh.first() else {
-            return false;
-        };
-        self.record_gap(floor, first.timestamp_ms);
+        let fresh = self
+            .link
+            .seams
+            .resume(trades, &self.core.feed_id, &self.core.symbol);
         self.ingest_unheard(fresh, true)
     }
 
@@ -1215,64 +1207,6 @@ impl Tab {
         }
         self.paper.seed(last);
         true
-    }
-
-    /// Land the gap `QUANTICK_FEED_GAP` asked for, once the chart has bars for
-    /// it to sit between.
-    ///
-    /// Placed at the open of the bar halfway through the series, so the seam is
-    /// on screen at the zoom a capture opens on rather than off the left edge.
-    /// It goes through [`Self::record_gap`], so a hooked run and a real
-    /// reconnect draw the same mark from the same list.
-    fn land_demo_gap(&mut self) {
-        let Some(silence_ms) = self.link.pending_demo_gap_ms else {
-            return;
-        };
-        let bars = self.flow_pane.series.state.bars();
-        // Two bars at least: a seam is a boundary, and a boundary needs a bar
-        // on each side of it.
-        if bars.len() < 2 {
-            return;
-        }
-        let to_ms = bars[bars.len() / 2].open_time;
-        self.link.pending_demo_gap_ms = None;
-        self.record_gap(to_ms - silence_ms, to_ms);
-    }
-
-    /// Record the silence a reconnect left, when it is long enough to be worth
-    /// marking.
-    ///
-    /// Short silences are the recovery path working and marking them would be
-    /// noise that teaches the trader to stop reading marks; see
-    /// [`MIN_MARKED_GAP_MS`].
-    fn record_gap(&mut self, from_ms: i64, to_ms: i64) {
-        let gap = FeedGap { from_ms, to_ms };
-        if gap.duration_ms() < MIN_MARKED_GAP_MS {
-            return;
-        }
-        self.retain_gap(gap);
-    }
-
-    /// Confirmed source loss bypasses the duration threshold used for manual
-    /// reconnect silence: even equal timestamps can bracket missing messages.
-    fn retain_gap(&mut self, gap: FeedGap) {
-        // Bounded: the newest gaps are the ones on screen, so the oldest is
-        // what falls off.
-        if self.link.feed_gaps.len() >= MAX_REMEMBERED_GAPS {
-            self.link.feed_gaps.remove(0);
-        }
-        self.link.feed_gaps.push(gap);
-        tracing::info!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "FEED_GAP_MARKED",
-            feed = %self.core.feed_id,
-            symbol = %self.core.symbol,
-            from_ms = gap.from_ms,
-            to_ms = gap.to_ms,
-            duration_ms = gap.duration_ms(),
-            "marked a stretch of market time no print covers"
-        );
     }
 }
 
@@ -1396,7 +1330,7 @@ impl Tab {
             panes: &panes,
             tape: self.flow_pane.series.state.trades(),
             history_wait: self.loading.is_active(LoadingTask::History),
-            outages: &|| self.link.feed_gaps.iter().map(|gap| gap.outage()).collect(),
+            outages: &|| self.link.seams.outages(),
             provider: judged
                 .config
                 .and_then(|config| config.provider_of(&self.core.feed_id)),

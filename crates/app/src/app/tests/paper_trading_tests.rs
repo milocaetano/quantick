@@ -163,7 +163,7 @@ fn a_recovered_print_seeds_the_mark_and_fills_nothing() {
     let live_before = app.active_tab().link.live_trades;
     let lag_before = app.active_tab().link.latest_trade_latency_ms;
 
-    app.active_tab_mut().link.resume_floor_ms = Some(floor);
+    app.active_tab_mut().link.seams.arm(Some(floor));
     let recovered = quantick_engine::Trade {
         agg_id: 2,
         timestamp_ms: floor + 4 * 60_000,
