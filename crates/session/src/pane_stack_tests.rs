@@ -204,7 +204,7 @@ fn strategy_cleanup_sweeps_orphans_and_takes_every_pane_of_the_stack() {
     let cancel = Command::CancelOrder { id: OrderId(11) };
     assert_eq!(
         stack.strategy_cleanup(&mut strategies),
-        vec![cancel.clone(), cancel],
+        vec![cancel, cancel],
         "the flow pane's disarm, then the context chart's orphan"
     );
     assert!(
