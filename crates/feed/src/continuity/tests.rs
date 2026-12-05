@@ -162,43 +162,35 @@ async fn binance_initial_attach_duplicates_and_reorders_do_not_invent_loss() {
 }
 
 #[test]
-fn missing_ticks_and_unknown_interruptions_have_distinct_saturating_counters() {
-    let mut integrity = FeedIntegrity::default();
-    integrity.observe(FeedContinuity::mt5(
-        SeqAnomaly::Gap {
-            expected: 2,
-            got: 6,
-            missing: 4,
-        },
-        100,
-        90,
-    ));
-    integrity.observe(FeedContinuity {
-        gap: None,
-        missing_messages: None,
-        non_monotonic: false,
-    });
+fn mt5_gap_reports_its_missing_ticks_and_only_ordered_bounds() {
+    let gap = SeqAnomaly::Gap {
+        expected: 2,
+        got: 6,
+        missing: 4,
+    };
     assert_eq!(
-        integrity,
-        FeedIntegrity {
-            anomalies: 2,
-            missing_messages: 4,
-            unknown_loss: 1,
-            non_monotonic: 0,
-            last_refill: None,
+        from_mt5(gap, 100, 90),
+        FeedContinuity {
+            gap: None,
+            missing_messages: Some(4),
+            non_monotonic: false,
         }
     );
-    integrity.missing_messages = u64::MAX;
-    integrity.observe(FeedContinuity::mt5(
-        SeqAnomaly::Gap {
-            expected: 2,
-            got: 6,
-            missing: 4,
-        },
-        100,
-        100,
-    ));
-    assert_eq!(integrity.missing_messages, u64::MAX);
+    assert_eq!(
+        from_mt5(gap, 100, 100).gap,
+        Some(FeedGap {
+            from_ms: 100,
+            to_ms: 100
+        })
+    );
+    assert_eq!(
+        from_mt5(SeqAnomaly::NotMonotonic { last: 6, got: 3 }, 100, 120),
+        FeedContinuity {
+            gap: None,
+            missing_messages: Some(0),
+            non_monotonic: true,
+        }
+    );
 }
 
 #[test]
