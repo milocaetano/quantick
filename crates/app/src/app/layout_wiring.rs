@@ -35,12 +35,15 @@
 
 use crate::state::BarConfiguration;
 use quantick_drawings::{PaneMarks, retarget_layout};
-use quantick_workspace::session::{LayoutEffect, PaneFacts, Selection};
+use quantick_ui_model::layout_ops::{self, LayoutOps, LayoutPaneRead, LayoutPanes, PaneAt};
+use quantick_workspace::drawing_identity::DurableDrawingRef as DurableIdentity;
+use quantick_workspace::pane_layout::PaneLayout;
 use std::time::Instant;
 
 use crate::indicator_worker::{IndicatorCommand, SlotId};
 use crate::layouts::{DrawingKey, LayoutBook, LayoutError, LayoutId};
 use crate::pane::{ChartPane, PaneSide};
+use quantick_stores::indicator_state::SavedIndicator;
 
 use super::{TabSlot, workspace_calls::WorkspaceCalls};
 use crate::control::layout::{LayoutOwner, LayoutTab};
@@ -149,7 +152,7 @@ impl LayoutAdapter<'_> {
             .tabs
             .by_id(tab)
             .and_then(|tab| tab.panes().find(|(held, _)| held.id == pane))
-            .and_then(|(_, side)| self.drawing_key(tab, side))
+            .and_then(|(_, side)| self.drawing_key((tab, side)))
             .ok_or_else(|| "the drawing scope is not available for this pane".to_owned())?;
         self.book
             .drawing_autosave(self.store, &key, on, Instant::now())
@@ -164,42 +167,9 @@ impl LayoutAdapter<'_> {
     > {
         use quantick_control_handlers::wire::alerts::TargetResolveError as Error;
         self.persist_changed_drawings();
-        let tab = self.tabs.by_id(selector.tab_id).ok_or(Error::Missing)?;
-        let (pane, side) = tab
-            .panes()
-            .find(|(pane, _)| pane.id == selector.pane_id)
-            .ok_or(Error::Missing)?;
-        let mut key = self
-            .drawing_key(selector.tab_id, side)
-            .ok_or(Error::Missing)?;
-        if pane.layout.drawings_key.as_ref() != Some(&key) || pane.layout.is_behind() {
-            return Err(Error::SourceChanged);
-        }
-        if pane.layout_facts().gesture_in_flight {
-            return Err(Error::Busy);
-        }
+        let layout_ops::AlertSource { at, key, existing } =
+            layout_ops::alert_source(self, selector)?;
         let id = quantick_drawings::DrawingId(selector.drawing_id);
-        // Ids are unique in a store; one this pane does not show is not its to name.
-        let drawing = pane.drawings.shown_by_id(id).ok_or(Error::Missing)?;
-        if drawing.all_timeframes() {
-            key = key.all_timeframes_key();
-        }
-        let existing = drawing.durable_identity.clone();
-        // Known mirrors may hold stale undo state while a gesture is active.
-        if self
-            .tabs
-            .iter()
-            .flat_map(|tab| tab.panes())
-            .any(|(pane, _)| {
-                pane.layout
-                    .drawings_key
-                    .as_ref()
-                    .is_some_and(|held| held.same_scope(&key))
-                    && pane.layout_facts().gesture_in_flight
-            })
-        {
-            return Err(Error::Busy);
-        }
         let proposed = market_settings::propose_identity(
             self.store.market().path(),
             &key,
@@ -208,7 +178,7 @@ impl LayoutAdapter<'_> {
             |bytes| getrandom::fill(bytes).map_err(|_| ()),
         )?;
         let identity = self
-            .pane_mut_at(selector.tab_id, side)
+            .pane_mut_at(at.0, at.1)
             .ok_or(Error::Missing)?
             .drawings
             .ensure_identity(id, proposed)
@@ -251,9 +221,6 @@ impl LayoutAdapter<'_> {
         self.mark_layouts_dirty();
     }
 
-    fn active_tab(&self) -> &crate::tab::Tab {
-        &self.tabs[self.active]
-    }
     fn note_workspace(&mut self, message: String) {
         crate::surfaces::toast::note(self.toast, message, Instant::now());
     }
@@ -293,126 +260,27 @@ impl LayoutAdapter<'_> {
     // Which pane shows which layout
     // ------------------------------------------------------------------
 
-    /// Every seeded pane on its workspace's copy of its strip layout; see
-    /// [`quantick_workspace::session::LayoutSession::own_copies`].
+    /// The panes lent to [`quantick_ui_model::layout_ops`] at this instant.
+    pub(super) fn ops(&mut self) -> LayoutOps<'_, Self> {
+        let now = Instant::now();
+        LayoutOps { panes: self, now }
+    }
+
+    /// See [`LayoutOps::own_copies`].
     pub(in crate::app) fn own_indicator_copies(&mut self) {
-        let (held, book) = (self.book.tab_holdings(), self.book.book());
-        (self.store.session_mut()).hold_workspaces(held, |tab| book.differs(tab));
-        let panes = self
-            .tabs
-            .iter_with_ids()
-            .flat_map(|(id, tab)| tab.panes().map(move |(pane, _)| (id, pane.id)));
-        let owned = self.store.session_mut().own_copies(panes);
-        self.show_sets(self.store.session().sets_of(owned.reshow));
-        if owned.changed {
-            self.mark_layouts_dirty();
-        }
+        self.ops().own_copies();
     }
 
-    /// Where the pane with `id` stands.
-    fn pane_address(&self, id: u64) -> Option<(u64, PaneSide)> {
-        self.tabs.iter_with_ids().find_map(|(tab_id, tab)| {
-            let mut panes = tab.panes();
-            panes.find_map(|(pane, side)| (pane.id == id).then_some((tab_id, side)))
-        })
-    }
-
-    /// Attach the core's read-only membership view to an actual pane.
-    fn register_layout_pane(&mut self, tab: u64, side: PaneSide) -> Result<u64, LayoutError> {
-        let pane = self.pane_at(tab, side).ok_or(LayoutError::Unknown)?;
-        let (id, named) = (pane.id, pane.layout_id());
-        let view = self.store.session_mut().register_in(tab, id, named);
-        if let Some(pane) = self.pane_mut_at(tab, side) {
-            pane.layout.view = view;
-            pane.layout.opening = None;
-        }
-        Ok(id)
-    }
-
-    /// The focused pane's address, for the calls that act on it.
-    fn focused_target(&self) -> (u64, PaneSide) {
-        let tab_id = self.tabs.active_id();
-        let tab = self.active_tab();
-        (tab_id, tab.focused_side())
-    }
-
-    /// How many panes show strip layout `layout`, on it or on a copy: the
-    /// panes its delete moves. Counted, not collected: read every frame.
+    /// See [`layout_ops::panes_on_count`].
     pub(in crate::app) fn panes_on_count(&self, layout: LayoutId) -> usize {
-        let session = self.store.session();
-        self.tabs
-            .iter()
-            .flat_map(|tab| tab.panes())
-            .filter(|(pane, _)| session.shows_origin(&pane.layout.view, layout))
-            .count()
-    }
-
-    /// Give a pane its strip layout's name for its header.
-    fn refresh_layout_label(&mut self, tab: u64, side: PaneSide) {
-        let name = self
-            .pane_at(tab, side)
-            .and_then(ChartPane::layout_id)
-            .and_then(|id| self.layout_book().get(self.layout_book().strip_layout(id)))
-            .map(|layout| layout.name.clone())
-            .unwrap_or_default();
-        if let Some(pane) = self.pane_mut_at(tab, side) {
-            pane.layout.label = name;
-        }
-    }
-
-    fn refresh_all_layout_labels(&mut self) {
-        for (tab, side) in self.layout_pane_targets() {
-            self.refresh_layout_label(tab, side);
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Layout operations
-    // ------------------------------------------------------------------
-
-    fn pane_facts(&self, tab: u64, side: PaneSide) -> PaneFacts {
-        self.pane_at(tab, side)
-            .map_or(PaneFacts::default(), |pane| pane.layout_facts())
-    }
-
-    /// Imperative adapter for the domain's explicit ordering, with no layout policy.
-    fn apply_layout_selection(
-        &mut self,
-        tab: u64,
-        side: PaneSide,
-        selection: Selection,
-    ) -> Result<(), LayoutError> {
-        let mut committed = None;
-        for effect in selection.effects() {
-            match effect {
-                LayoutEffect::DetachIndicators => self.remove_layout_indicators_at(tab, side),
-                LayoutEffect::CommitMembership => {
-                    committed = Some(self.store.session_mut().commit_selection(selection)?)
-                }
-                LayoutEffect::MaterializeIndicators => {
-                    let set = self
-                        .layout_book()
-                        .get(selection.to())
-                        .map(|layout| layout.indicators.clone())
-                        .unwrap_or_default();
-                    self.materialize_indicators_at(tab, side, &set);
-                }
-                LayoutEffect::RefreshLabel => self.refresh_layout_label(tab, side),
-                LayoutEffect::CommitDefault => self
-                    .store
-                    .session_mut()
-                    .finish_selection(committed.take().ok_or(LayoutError::Unknown)?)?,
-                LayoutEffect::MarkDirty => self.mark_layouts_dirty(),
-            }
-        }
-        Ok(())
+        layout_ops::panes_on_count(self, layout)
     }
 
     /// Switch the focused pane of the active tab — what the strip, the View
     /// menu and `Alt+N` do.
     pub(crate) fn switch_layout(&mut self, id: LayoutId) -> Result<bool, LayoutError> {
-        let (tab, side) = self.focused_target();
-        self.switch_pane_layout(tab, side, id)
+        let at = self.focused_at();
+        self.ops().switch(at, id)
     }
 
     /// Switch the focused pane to the layout at strip position `index`.
@@ -424,66 +292,20 @@ impl LayoutAdapter<'_> {
     /// Delete a layout. Every pane showing it moves to its left neighbour
     /// first, its marks only once it is gone: a refusal midway moves none.
     pub(crate) fn delete_layout(&mut self, id: LayoutId) -> Result<(), LayoutError> {
-        // Include unseeded panes named by an opening request without materializing them.
-        for (tab, side) in self.layout_pane_targets() {
-            self.register_layout_pane(tab, side)?;
-        }
-        let facts = self
-            .tabs
-            .iter()
-            .flat_map(|tab| tab.panes().map(|(pane, _)| (pane.id, pane.layout_facts())));
-        let selections = self.store.session().plan_delete(id, facts)?;
-        for selection in selections {
-            let (tab, side) = self
-                .pane_address(selection.pane())
-                .ok_or(LayoutError::Unknown)?;
-            self.switch_pane_layout(tab, side, selection.to())?;
-        }
-        let to = self.store.session_mut().finish_delete(id)?;
+        let to = self.ops().delete(id)?;
         let panes = self.tabs.iter_mut().flat_map(|tab| tab.panes_mut());
         let settings = self.store.market_mut().settings_mut();
         if retarget_layout(settings, id, to, panes.map(marks_of)) {
             self.store.market_mut().mark_changed(Instant::now());
         }
-        self.mark_layouts_dirty();
         Ok(())
     }
 
-    /// The `QUANTICK_PANE_LAYOUTS` hook: one name per pane address of the
-    /// active tab, comma-separated, named through
-    /// [`quantick_workspace::session::LayoutSession::hook_layout`].
+    /// See [`LayoutOps::pane_layouts_hook`], on the active tab.
     #[cfg(any(feature = "scenario-harness", test))]
     pub(super) fn apply_pane_layouts_hook(&mut self, names: &str) {
-        let tab_id = self.tabs.active_id();
-        for (index, name) in names.split(',').enumerate() {
-            let Some((id, created)) = self.store.session_mut().hook_layout(index, name) else {
-                continue;
-            };
-            if created {
-                self.mark_layouts_dirty();
-            }
-            let side = PaneSide::from_index(index);
-            // A context pane not built yet — the stack lands a frame later —
-            // is told what to open on; a built pane is switched now.
-            if !self.pane_is_real(tab_id, side) {
-                if let Some(tab) = self.tabs.by_id_mut(tab_id) {
-                    tab.canvas.set_opening_layout(side, id);
-                }
-                continue;
-            }
-            if let Err(error) = self.switch_pane_layout(tab_id, side, id) {
-                tracing::warn!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "PANE_LAYOUTS_HOOK_REFUSED",
-                    layout = %name.trim(),
-                    pane = index,
-                    %error,
-                    action = "entry_ignored",
-                    "QUANTICK_PANE_LAYOUTS could not switch the pane"
-                );
-            }
-        }
+        let tab = self.tabs.active_id();
+        self.ops().pane_layouts_hook(tab, names);
     }
 
     /// Whether `side` names a pane the tab has built — `Tab::pane` answers
@@ -496,14 +318,6 @@ impl LayoutAdapter<'_> {
     // ------------------------------------------------------------------
     // Indicators
     // ------------------------------------------------------------------
-
-    /// Every (tab, pane) there is, flow first per tab.
-    fn layout_pane_targets(&self) -> Vec<(u64, PaneSide)> {
-        self.tabs
-            .iter_with_ids()
-            .flat_map(|(tab_id, tab)| tab.sides().map(move |side| (tab_id, side)))
-            .collect()
-    }
 
     /// One pane by address, or `None` when the tab or the pane is not there.
     ///
@@ -524,42 +338,9 @@ impl LayoutAdapter<'_> {
             .and_then(|candidate| candidate.pane_at(side.index()))
     }
 
-    /// Panes that appeared since last frame — a tab opened, a split built —
-    /// take a layout: the one a restored workspace named for them, else the
-    /// focused pane's, else the book's default. Its indicators go on, and
-    /// their market's drawings under it come out.
+    /// See [`LayoutOps::seed_new`].
     pub(super) fn seed_new_panes(&mut self) {
-        let unseeded: Vec<(u64, PaneSide)> = self
-            .tabs
-            .iter_with_ids()
-            .flat_map(|(tab_id, tab)| {
-                tab.panes()
-                    .filter(|(pane, _)| !pane.layout_seeded())
-                    .map(move |(_, side)| (tab_id, side))
-            })
-            .collect();
-        if unseeded.is_empty() {
-            return;
-        }
-        let (focused_tab, focused_side) = self.focused_target();
-        for (tab, side) in unseeded {
-            let Ok(pane) = self.register_layout_pane(tab, side) else {
-                continue;
-            };
-            let flow = self.pane_at(tab, PaneSide::Flow).map(|pane| pane.id);
-            let focused = self.pane_at(focused_tab, focused_side).map(|pane| pane.id);
-            let Some(layout) = self.store.session_mut().seed(pane, flow, focused) else {
-                continue;
-            };
-            let set = self
-                .layout_book()
-                .get(layout)
-                .map(|layout| layout.indicators.clone())
-                .unwrap_or_default();
-            self.materialize_indicators_at(tab, side, &set);
-            self.bring_out_drawings(tab, side);
-            self.refresh_layout_label(tab, side);
-        }
+        self.ops().seed_new();
     }
 
     // ------------------------------------------------------------------
@@ -585,17 +366,6 @@ impl LayoutAdapter<'_> {
         (port, &mut *self.store)
     }
 
-    /// See `quantick_drawings::desk::DeskPanes::drawing_key`.
-    fn drawing_key(&self, tab: u64, side: PaneSide) -> Option<DrawingKey> {
-        desk::drawing_key(self.tabs, self.book, self.store, (tab, side))
-    }
-
-    /// See `quantick_drawings::desk::bring_out`.
-    fn bring_out_drawings(&mut self, tab: u64, side: PaneSide) {
-        let (mut panes, store) = self.desk();
-        quantick_drawings::desk::bring_out(&mut panes, store, (tab, side), Instant::now());
-    }
-
     /// See `quantick_drawings::desk::carry_roll`.
     pub(crate) fn carry_market_drawings(&mut self, feed: &str, from: &str, to: &str) -> usize {
         let (mut panes, store) = self.desk();
@@ -615,6 +385,80 @@ impl LayoutAdapter<'_> {
     }
 }
 
+/// The app's panes lent to [`quantick_ui_model::layout_ops`]: the tabs, the
+/// indicator workers, the drawing desk and the workspace book.
+impl LayoutPanes for LayoutAdapter<'_> {
+    type Bars = BarConfiguration;
+    fn layout_store(&self) -> &LayoutStore {
+        self.store
+    }
+    fn layout_store_mut(&mut self) -> &mut LayoutStore {
+        self.store
+    }
+    fn layout_targets(&self) -> impl Iterator<Item = PaneAt> + '_ {
+        let tabs = self.tabs.iter_with_ids();
+        tabs.flat_map(|(id, tab)| tab.sides().map(move |side| (id, side)))
+    }
+    fn layout_pane(&self, (tab, side): PaneAt) -> Option<LayoutPaneRead<'_, BarConfiguration>> {
+        let pane = self.pane_at(tab, side)?;
+        let (id, layout, facts) = (pane.id, &pane.layout, pane.layout_facts());
+        Some(LayoutPaneRead { id, layout, facts })
+    }
+    fn layout_mut(&mut self, (tab, side): PaneAt) -> Option<&mut PaneLayout<BarConfiguration>> {
+        Some(&mut self.pane_mut_at(tab, side)?.layout)
+    }
+    fn store_and_ids(&mut self) -> (&mut LayoutStore, impl Iterator<Item = (u64, u64)> + '_) {
+        let tabs = self.tabs.iter_with_ids();
+        let ids = tabs.flat_map(|(id, tab)| tab.panes().map(move |(pane, _)| (id, pane.id)));
+        (&mut *self.store, ids)
+    }
+    fn focused_at(&self) -> PaneAt {
+        (self.tabs.active_id(), self.tabs[self.active].focused_side())
+    }
+    fn hold_workspaces(&mut self) {
+        let (held, book) = (self.book.tab_holdings(), self.book.book());
+        self.store
+            .session_mut()
+            .hold_workspaces(held, |tab| book.differs(tab));
+    }
+    fn detach_indicators(&mut self, at: PaneAt) {
+        self.indicator_layout().remove_layout_indicators(at);
+    }
+    fn materialize(&mut self, at: PaneAt, set: &[SavedIndicator]) {
+        self.indicator_layout().materialise(at, set);
+    }
+    fn show(&mut self, at: PaneAt, set: &[SavedIndicator]) {
+        self.indicator_layout().show(at, set);
+    }
+    fn bring_out_drawings(&mut self, at: PaneAt, now: Instant) {
+        let (mut panes, store) = self.desk();
+        quantick_drawings::desk::bring_out(&mut panes, store, at, now);
+    }
+    fn follow_market_changes(&mut self, now: Instant) {
+        let (mut panes, store) = self.desk();
+        quantick_drawings::desk::follow_market_changes(&mut panes, store, now);
+    }
+    /// See `quantick_drawings::desk::DeskPanes::drawing_key`.
+    fn drawing_key(&self, at: PaneAt) -> Option<DrawingKey> {
+        desk::drawing_key(self.tabs, self.book, self.store, at)
+    }
+    fn shown_drawing(
+        &self,
+        (tab, side): PaneAt,
+        id: u64,
+    ) -> Option<(bool, Option<DurableIdentity>)> {
+        let drawings = &self.pane_at(tab, side)?.drawings;
+        let shown = drawings.shown_by_id(quantick_drawings::DrawingId(id))?;
+        Some((shown.all_timeframes(), shown.durable_identity.clone()))
+    }
+    #[cfg(any(feature = "scenario-harness", test))]
+    fn open_on(&mut self, (tab, side): PaneAt, id: LayoutId) {
+        if let Some(tab) = self.tabs.by_id_mut(tab) {
+            tab.canvas.set_opening_layout(side, id);
+        }
+    }
+}
+
 /// The owner the control plane's layout calls write through, lent by
 /// `WorkspaceCalls` to the blanket `LayoutHost`.
 impl LayoutOwner for LayoutAdapter<'_> {
@@ -627,44 +471,14 @@ impl LayoutOwner for LayoutAdapter<'_> {
     fn shown_count(&self, layout: LayoutId) -> usize {
         self.reads().shown_count(layout)
     }
-    /// Make `id` the layout one pane shows.
-    ///
-    /// Its layout slots and scoped drawings are replaced by the new layout's.
-    /// Panes on other layouts are
-    /// untouched; the book's default moves to `id`, so the next pane to open
-    /// takes what the trader last picked.
+    /// See [`LayoutOps::switch`].
     fn switch_pane_layout(
         &mut self,
         tab: u64,
         side: PaneSide,
         id: LayoutId,
     ) -> Result<bool, LayoutError> {
-        let pane = self.register_layout_pane(tab, side)?;
-        let selection = self
-            .store
-            .session()
-            .select(pane, id, self.pane_facts(tab, side))?;
-        self.apply_layout_selection(tab, side, selection)?;
-        if !selection.changed() {
-            return Ok(false);
-        }
-        // Onto the tab's copy now, so an edit before the next frame is the tab's.
-        self.own_indicator_copies();
-        self.follow_market_changes();
-        let from = selection.from();
-        tracing::info!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "LAYOUT_SWITCHED",
-            tab,
-            pane = side.index(),
-            from = from.0,
-            to = id.0,
-            name = %self.layout_book().get(id).map_or("", |layout| layout.name.as_str()),
-            action = "pane_rematerialized",
-            "a pane changed layout"
-        );
-        Ok(true)
+        self.ops().switch((tab, side), id)
     }
 
     /// Add a layout and put it on the focused pane — a new tab opens where
@@ -673,17 +487,12 @@ impl LayoutOwner for LayoutAdapter<'_> {
     /// The switch is checked before the layout is made, so a refusal leaves
     /// the strip as it was rather than with a tab nobody asked to keep.
     fn create_layout(&mut self, name: Option<&str>) -> Result<LayoutId, LayoutError> {
-        let (tab, side) = self.focused_target();
-        self.create_layout_at(tab, side, name)
+        let at = self.focused_at();
+        self.ops().create_at(at, name)
     }
 
     fn rename_layout(&mut self, id: LayoutId, name: &str) -> Result<bool, LayoutError> {
-        let changed = self.store.session_mut().rename(id, name)?;
-        if changed {
-            self.refresh_all_layout_labels();
-            self.mark_layouts_dirty();
-        }
-        Ok(changed)
+        self.ops().rename(id, name)
     }
 
     /// Move a context chart within a tab's stack, and move everything keyed
