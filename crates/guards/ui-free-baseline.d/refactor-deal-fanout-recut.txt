@@ -1,3 +1,4 @@
-# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-crates/app -261
-!budget -261
+# This branch moved the deal fan-out and the pane recut below app: its own
+# fall in UI-free production lines against the merge base.
+crates/app -72
+!budget -72
