@@ -9,33 +9,14 @@ use crate::pane::PaneSide;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_stores::market_settings;
 use quantick_ui_model::layout_dialogs::{Effects, Intent};
+use quantick_ui_model::layout_ops::LayoutPanes as _;
 use smallvec::SmallVec;
 use std::time::Instant;
 
 impl LayoutAdapter<'_> {
+    /// See [`quantick_ui_model::layout_ops::LayoutOps::workspace_starter`].
     pub(crate) fn workspace_starter(&mut self, tab: u64, apply: bool) -> Result<(), LayoutError> {
-        let sides: Vec<_> = self
-            .tabs
-            .by_id(tab)
-            .ok_or(LayoutError::Unknown)?
-            .panes()
-            .map(|(_, side)| side)
-            .collect();
-        if sides
-            .iter()
-            .any(|side| self.pane_facts(tab, *side).gesture_in_flight)
-        {
-            return Err(LayoutError::GestureInFlight);
-        }
-        self.store.book().clone().workspace_starter()?;
-        if apply {
-            let layout = self.store.session_mut().workspace_starter()?;
-            for side in sides {
-                self.switch_pane_layout(tab, side, layout)?;
-            }
-            self.mark_layouts_dirty();
-        }
-        Ok(())
+        self.ops().workspace_starter(tab, apply)
     }
     // ------------------------------------------------------------------
     // Reload, rename, strip
@@ -101,7 +82,7 @@ impl LayoutAdapter<'_> {
     /// Open the rename box on `id`, seeded with its current name.
     #[cfg(any(feature = "scenario-harness", test))]
     pub(crate) fn begin_layout_rename(&mut self, id: LayoutId) {
-        let (tab, pane) = self.focused_target();
+        let (tab, pane) = self.focused_at();
         self.begin_layout_rename_at(tab, pane, id);
     }
 
@@ -112,12 +93,7 @@ impl LayoutAdapter<'_> {
         side: PaneSide,
         name: Option<&str>,
     ) -> Result<LayoutId, LayoutError> {
-        let pane = self.register_layout_pane(tab, side)?;
-        let facts = self.pane_facts(tab, side);
-        let id = self.store.session_mut().create_for(pane, name, facts)?;
-        self.mark_layouts_dirty();
-        self.switch_pane_layout(tab, side, id)?;
-        Ok(id)
+        self.ops().create_at((tab, side), name)
     }
 
     /// Open one pane footer's rename box on `id`.
@@ -148,7 +124,7 @@ impl LayoutAdapter<'_> {
 
     /// One door for the strip, the menu and the keyboard's rename box.
     pub(crate) fn apply_strip_action(&mut self, action: crate::layout_strip::StripAction) {
-        let (tab, pane) = self.focused_target();
+        let (tab, pane) = self.focused_at();
         self.apply_strip_action_at(tab, pane, action);
     }
 
@@ -251,7 +227,7 @@ fn pane_strip_actions(
 ) -> (Vec<AddressedStripAction>, Vec<Effects>) {
     let targets: SmallVec<[PaneStripTarget; MAX_CANVAS_PANES]> = {
         let (tab_id, reads) = (app.tabs.active_id(), app.reads());
-        let tab = app.active_tab();
+        let tab = &app.tabs[app.active];
         tab.panes()
             .filter_map(|(pane, side)| {
                 pane.frame
