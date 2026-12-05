@@ -197,10 +197,10 @@ fn apply_recipe_switches(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecip
 }
 
 fn apply_recipe_indicators(mut layouts: LayoutAdapter<'_>, id: u64, recipe: &WorkspaceRecipe) {
-    layouts.own_indicator_copies();
+    layouts.ops().own_copies();
     let panes = layouts.tabs.by_id(id).map(|tab| tab.panes());
     let sets = panes.into_iter().flatten();
     let sets = sets.map(|(pane, side)| (pane.id, recipe.for_pane(side.index()).0));
     let shown = layouts.store.session_mut().landing_sets(sets);
-    layouts.show_sets(shown);
+    layouts.ops().show_sets(shown);
 }

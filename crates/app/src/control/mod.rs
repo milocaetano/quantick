@@ -34,6 +34,7 @@ mod registry;
 pub(crate) mod retry_matrix;
 mod scene;
 #[cfg(test)]
+#[path = "schema_catalog_tests.rs"]
 pub(crate) mod schema_catalog;
 mod system;
 mod trace;

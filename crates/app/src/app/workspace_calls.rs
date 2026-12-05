@@ -116,7 +116,7 @@ impl<'a> WorkspaceCalls<'a> {
     /// What the frame owes the book, once its panes are built and seeded; with
     /// autosave on, the quiet edits are written through.
     pub(super) fn maintain(&mut self) {
-        self.layout().own_indicator_copies();
+        self.layout().ops().own_copies();
         let upkeep = book_upkeep::maintain(self, Instant::now());
         self.runtime.workspace.files.book().save_upkeep(upkeep.save);
         let due = upkeep.write_through;

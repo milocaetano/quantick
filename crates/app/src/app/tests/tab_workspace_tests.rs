@@ -463,7 +463,8 @@ fn footprint_style_and_layers_stay_on_their_tab_until_save_to() {
     app.layers()
         .apply_footprint_change(crate::surfaces::FootprintChange::Applied(Box::new(change)));
     app.layout_adapter()
-        .show_pane_indicators(edited, PaneSide::Flow, &[ema()]);
+        .indicator_layout()
+        .show((edited, PaneSide::Flow), &[ema()]);
     let (layer, on) = some_layer(&app, edited, 0);
     let tab = app.runtime.tabs.by_id_mut(edited).expect("an open tab");
     quantick_layers::apply_states(
@@ -1152,7 +1153,8 @@ fn the_layout_snapshot_counts_what_the_focused_pane_shows() {
     let tab = app.runtime.tabs.active_id();
     app.active_tab_mut().focus = PaneSide::Flow;
     app.layout_adapter()
-        .show_pane_indicators(tab, PaneSide::Flow, &[ema()]);
+        .indicator_layout()
+        .show((tab, PaneSide::Flow), &[ema()]);
     let strip = app.runtime.layout_state().focused_pane_layout();
     let book = app.runtime.layout_state().layouts();
     let held = app.active_tab().flow_pane.layout_id().expect("a layout");
@@ -2725,7 +2727,8 @@ fn a_tab_put_on_a_held_workspace_shows_what_its_tab_shows() {
     app.apply_toolbar_action(ToolbarAction::AddNative("native.cvd"));
     let theirs = [ema(), native("native.volume")];
     app.layout_adapter()
-        .show_pane_indicators(b, PaneSide::Flow, &theirs);
+        .indicator_layout()
+        .show((b, PaneSide::Flow), &theirs);
     let cvd = "native.cvd".to_owned();
     let shown = frames_until(&mut app, 50, |app| {
         scope_kinds(app, a)[0].contains(&cvd) && scope_kinds(app, b)[0].len() == 2
