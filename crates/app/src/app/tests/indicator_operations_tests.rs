@@ -334,12 +334,19 @@ fn a_canvas_menu_hide_on_another_windows_tab_is_applied_in_its_frame() {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, TEST_WINDOW)),
         ..Default::default()
     };
-    input.viewports.entry(viewport).or_default().native_pixels_per_point = Some(1.0);
+    input
+        .viewports
+        .entry(viewport)
+        .or_default()
+        .native_pixels_per_point = Some(1.0);
     let now = frame_instant(&ctx);
     let _ = ctx.run(input, |ctx| {
         super::super::native_windows::paint(&mut app, ctx, child, now)
     });
     let tab = app.runtime.tabs.by_id_mut(first).expect("the moved tab");
-    assert!(tab.flow_pane.indicators.all()[0].hidden, "hidden in its window");
+    assert!(
+        tab.flow_pane.indicators.all()[0].hidden,
+        "hidden in its window"
+    );
     assert!(tab.flow_pane.model.asks.is_empty(), "taken once");
 }
