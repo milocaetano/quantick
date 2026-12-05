@@ -865,8 +865,8 @@ impl ChartPane {
     /// That is not a claim that each is a control-plane capability: several
     /// (the anchored VWAP's place; select, rename, lock, hide and delete of a
     /// drawing; the strategy seat's add, disarm, re-arm and remove — control
-    /// has only `trade.strategy.select`; an indicator's hide, the footprint
-    /// settings, clear objects) have no control capability today — a gap
+    /// has only `trade.strategy.select`; clear objects) have no control
+    /// capability today — a gap
     /// that predates this apply site. Drawing and strategy intents name the
     /// drawing by id and do nothing if it is gone.
     fn execute_menu_effect(&mut self, intent: PaneMenuIntent, chrome: &mut PaneChrome<'_>) {
