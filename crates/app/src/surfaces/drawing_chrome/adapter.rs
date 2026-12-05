@@ -86,7 +86,7 @@ pub(crate) trait DrawingChromeExt {
     #[cfg(any(feature = "drawing-harness", test))]
     fn queue_launch(
         &mut self,
-        input: quantick_ui_model::drawing_chrome::scenario::launch::DrawingChromeLaunch,
+        input: quantick_ui_model::drawing_chrome::scenario::capture::DrawingChromeLaunch,
     );
 }
 impl DrawingChromeExt for Owner {
@@ -287,7 +287,7 @@ impl DrawingChromeExt for Owner {
     #[cfg(any(feature = "drawing-harness", test))]
     fn queue_launch(
         &mut self,
-        input: quantick_ui_model::drawing_chrome::scenario::launch::DrawingChromeLaunch,
+        input: quantick_ui_model::drawing_chrome::scenario::capture::DrawingChromeLaunch,
     ) {
         borrow(self).queue_launch(input)
     }

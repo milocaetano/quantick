@@ -123,5 +123,5 @@ quantick_operability::declare_hooks![
 ];
 
 #[cfg(test)]
-#[path = "launch_tests.rs"]
+#[path = "capture_tests.rs"]
 mod tests;
