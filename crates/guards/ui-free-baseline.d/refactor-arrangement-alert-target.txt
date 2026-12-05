@@ -1,3 +1,7 @@
-# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-crates/app -215
-!budget -215
+# This branch's own UI-free shrink: the alert-target sequence, the tab close
+# fan-out and the strip steps moved to quantick-ui-model. `--tighten` first
+# wrote -215, the slack of main at the time; #1513 tightened the same slack,
+# so this fragment keeps only this branch's cut and the ceiling meets the
+# merged total.
+crates/app -26
+!budget -26
