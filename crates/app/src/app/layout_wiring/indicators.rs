@@ -95,12 +95,6 @@ impl LayoutAdapter<'_> {
         self.indicator_layout().apply(edit);
     }
 
-    /// See [`IndicatorLayout::remove_layout_indicators`].
-    pub(super) fn remove_layout_indicators_at(&mut self, tab: u64, side: PaneSide) {
-        self.indicator_layout()
-            .remove_layout_indicators((tab, side));
-    }
-
     /// See [`IndicatorLayout::materialise`].
     pub(in crate::app) fn materialize_indicators_at(
         &mut self,
@@ -121,13 +115,9 @@ impl LayoutAdapter<'_> {
         self.indicator_layout().show((tab, side), set);
     }
 
-    /// Each pane named shows its set, in whichever tab it stands.
+    /// See [`quantick_ui_model::layout_ops::LayoutOps::show_sets`].
     pub(in crate::app) fn show_sets(&mut self, sets: Vec<(u64, Vec<SavedIndicator>)>) {
-        for (pane, set) in sets {
-            if let Some((tab, side)) = self.pane_address(pane) {
-                self.show_pane_indicators(tab, side, &set);
-            }
-        }
+        self.ops().show_sets(sets);
     }
 
     /// Apply queued hide flags and styles to the views that now exist.
