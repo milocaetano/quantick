@@ -1,5 +1,6 @@
 //! Axis and indicator gestures, resolved from caller-supplied hit facts.
 use crate::pane::{Effect, Model};
+use crate::pane_ask::PaneAsk;
 
 pub const AXIS_ZOOM_DRAG_PX: f32 = 150.0;
 pub const AXIS_ZOOM_SCROLL_PX: f32 = 200.0;
@@ -221,9 +222,9 @@ pub(crate) fn axis(model: &mut Model, gesture: AxisGesture) -> Vec<Effect> {
 pub(crate) fn indicator(model: &mut Model, gesture: IndicatorGesture) -> Vec<Effect> {
     let mut out = Vec::new();
     match gesture {
-        IndicatorGesture::Settings(slot) => model.pending_settings = Some(slot),
+        IndicatorGesture::Settings(slot) => model.ask(PaneAsk::IndicatorSettings(slot)),
         IndicatorGesture::Guide { slot, enabled } => {
-            model.pending_indicator_guide = Some((slot, enabled))
+            model.ask(PaneAsk::IndicatorGuide { slot, enabled });
         }
         IndicatorGesture::Disclosure {
             slot,
@@ -233,7 +234,7 @@ pub(crate) fn indicator(model: &mut Model, gesture: IndicatorGesture) -> Vec<Eff
             minimum_height,
         } => {
             if double_clicked && model.strip_expanded == Some(slot) {
-                model.pending_settings = Some(slot);
+                model.ask(PaneAsk::IndicatorSettings(slot));
                 model.strip_expanded = None;
             } else if clicked {
                 model.strip_expanded = collapsed.then_some(slot);
@@ -302,7 +303,7 @@ mod tests {
             )
             .is_empty()
         );
-        assert_eq!(model.pending_settings.take(), Some(7));
+        assert_eq!(model.take_asks(), [PaneAsk::IndicatorSettings(7)]);
         assert_eq!(model.strip_expanded, None);
         assert_eq!(
             update(

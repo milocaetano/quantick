@@ -1,6 +1,7 @@
 //! One deterministic chart-pane interaction owner. UI adapters supply hit-test facts;
 //! the update owns navigation, selection, menu lifetime and confirmation decisions.
 use crate::drawing_model::{ChartPoint, DrawingId};
+use crate::pane_ask::PaneAsk;
 use crate::viewport::Viewport;
 use quantick_layers::ChartLayer;
 use quantick_orderflow::LaneWindow;
@@ -106,12 +107,8 @@ pub struct MenuState {
 pub struct Model {
     pub price_axis_mode: (bool, bool),
     pub strip_expanded: Option<u64>,
-    pub pending_settings: Option<u64>,
-    /// The indicator slot the canvas menu asked to show or hide; the window
-    /// applies it through the legend's path, so the layout mirrors it.
-    pub pending_hide: Option<u64>,
-    pub pending_indicator_picker: bool,
-    pub pending_indicator_guide: Option<(u64, bool)>,
+    /// What this pane asked the window for since the window last took them.
+    pub asks: Vec<PaneAsk>,
     pub history: super::pane_history::HistoryState,
     pub viewport: Viewport,
     pub selection: Selection,
@@ -129,6 +126,19 @@ pub struct Model {
 }
 
 impl Model {
+    /// Ask the window for `ask`. Asking again before the window takes them
+    /// is the same ask: a toggle asked twice in a frame toggles once.
+    pub fn ask(&mut self, ask: PaneAsk) {
+        if !self.asks.contains(&ask) {
+            self.asks.push(ask);
+        }
+    }
+
+    /// The asks since the last take, in the order asked; each is taken once.
+    pub fn take_asks(&mut self) -> Vec<PaneAsk> {
+        std::mem::take(&mut self.asks)
+    }
+
     /// Back to live at the spacing the candles have — twice it, up to
     /// [`crate::viewport::MAX_CANDLE_WIDTH`], when `zoom_in` — with the last
     /// price centred by the next frame: the canvas's double click (with
@@ -408,11 +418,22 @@ pub enum Effect {
     },
     ZoomTape(f32),
     TapeLive,
-    OpenIndicatorSettings(u64),
     Menu(MenuIntent),
 }
 
 impl MenuIntent {
+    /// The ask a menu choice stands for when all it does is ask the window.
+    #[must_use]
+    pub const fn ask(&self) -> Option<PaneAsk> {
+        Some(match self {
+            Self::OpenFootprintSettings => PaneAsk::FootprintSettings,
+            Self::OpenDiscipline => PaneAsk::Discipline,
+            Self::OpenLayerSettings(layer) => PaneAsk::LayerTab(*layer),
+            Self::ToggleIndicatorHidden(slot) => PaneAsk::HideIndicator(*slot),
+            _ => return None,
+        })
+    }
+
     /// Stable object identity addressed by this command, when it addresses one.
     #[must_use]
     pub fn drawing_id(&self) -> Option<DrawingId> {
@@ -531,12 +552,16 @@ pub fn update(model: &mut Model, intent: Intent) -> Vec<Effect> {
                     model.double_click.tape = true;
                 }
             } else if let Some(slot) = overlay {
-                model.pending_settings = Some(slot);
+                model.ask(PaneAsk::IndicatorSettings(slot));
             } else {
                 match (canvas, repeat) {
                     // The candle is what the trader means to change: the
                     // settings open over a view left where it was put.
-                    (Some(CanvasHit::Candle), _) => {}
+                    (Some(CanvasHit::Candle), _) => {
+                        if repeat.is_some_and(|repeat| repeat.opens_chart_settings(canvas)) {
+                            model.ask(PaneAsk::ChartSettings);
+                        }
+                    }
                     // Open canvas, a divider or a drawing: off live, back to
                     // live at the trader's own spacing, the price centred,
                     // and the third click may zoom in. Already live, the
@@ -622,7 +647,10 @@ pub fn update(model: &mut Model, intent: Intent) -> Vec<Effect> {
                     model.menu.rename.clear();
                 }
             }
-            effects.push(Effect::Menu(choice));
+            match choice.ask() {
+                Some(ask) => model.ask(ask),
+                None => effects.push(Effect::Menu(choice)),
+            }
         }
     }
     effects
@@ -849,7 +877,7 @@ mod tests {
             [Effect::TapeLive]
         );
         let _ = update(&mut model, double(false, Some(7), None));
-        assert_eq!(model.pending_settings, Some(7));
+        assert_eq!(model.take_asks(), [PaneAsk::IndicatorSettings(7)]);
     }
     /// Already live, the double click on open canvas is the zoom: each pair
     /// widens the candles by [`TRIPLE_CLICK_ZOOM`] up to the widest a candle

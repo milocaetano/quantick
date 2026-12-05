@@ -432,7 +432,7 @@ fn a_mouse_vertical_line_is_per_indicator_mirrored_and_saved() {
     app.active_tab_mut()
         .flow_pane
         .request_indicator_guide(cvd, true);
-    app.service_indicator_requests();
+    run_frame(&mut app, &ctx);
 
     for side in [PaneSide::Flow, PaneSide::Time(0)] {
         let views = app.active_tab().pane(side).indicators.all();
@@ -475,7 +475,7 @@ fn a_pane_gesture_opens_the_dialog_once_on_the_indicator_it_named() {
     let slot = app.active_tab().flow_pane.indicators.all()[0].slot;
 
     app.active_tab_mut().flow_pane.request_settings(slot);
-    app.service_indicator_requests();
+    run_frame(&mut app, &ctx);
     let dialog = app
         .surfaces
         .indicator_settings
@@ -496,7 +496,7 @@ fn a_pane_gesture_opens_the_dialog_once_on_the_indicator_it_named() {
         &mut app,
         quantick_ui_model::indicator_settings::Intent::Close,
     );
-    app.service_indicator_requests();
+    run_frame(&mut app, &ctx);
     assert!(
         app.surfaces
             .indicator_settings

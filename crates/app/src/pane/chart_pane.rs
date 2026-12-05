@@ -18,7 +18,6 @@ use crate::bands;
 use crate::chart::PriceScale;
 use crate::config::FeedCapabilities;
 use crate::drawings::{self, Drawings};
-use crate::indicator_worker::SlotId;
 use crate::indicators::PaneSizing;
 use crate::orderflow_view::OrderflowView;
 use crate::pane_header::draw_docked_capsule;
@@ -414,29 +413,6 @@ impl ChartPane {
             .or_else(|| quantick_drawings::gesture::band_refusal(&self.indicators, &[], band))
     }
 
-    /// The indicator a gesture on this pane asked to configure, if any, taken so a request is acted
-    /// on exactly once.
-    pub fn take_settings_request(&mut self) -> Option<SlotId> {
-        self.model.pending_settings.take().map(SlotId)
-    }
-
-    /// Ask for the indicator library on this pane; the app acts on it once.
-    pub(crate) fn request_indicator_picker(&mut self) {
-        self.model.pending_indicator_picker = true;
-    }
-
-    /// Whether this pane's header asked for the indicator library, once.
-    pub(crate) fn take_indicator_picker_request(&mut self) -> bool {
-        std::mem::take(&mut self.model.pending_indicator_picker)
-    }
-
-    pub(crate) fn take_indicator_guide_request(&mut self) -> Option<(SlotId, bool)> {
-        self.model
-            .pending_indicator_guide
-            .take()
-            .map(|(slot, enabled)| (SlotId(slot), enabled))
-    }
-
     #[cfg(any(feature = "scenario-harness", test))]
     pub(crate) fn first_indicator_pane_center(&self) -> Option<egui::Pos2> {
         self.frame
@@ -593,7 +569,7 @@ impl ChartPane {
         // middle-button pan added below keep answering. A primary drag with a tool armed is that
         // tool's second anchor, so it cannot also pan, which is why the middle button does.
         let primary_free = !tool_armed && !drawing_drag_consumes_gesture && !paper_gesture;
-        let candle_settings = self.handle_canvas_gestures(
+        self.handle_canvas_gestures(
             ui,
             super::canvas_gestures::CanvasInput {
                 chart: &chart,
@@ -603,10 +579,6 @@ impl ChartPane {
                 scroll_taken: chrome.paper.consumed_scroll(),
             },
         );
-        if candle_settings {
-            self.presentation.candles.request_editor();
-            chrome.layers.open_chart_settings = true;
-        }
 
         axes_and_panes::handle_axis_gestures(self, ui, &areas, chrome);
 
@@ -687,16 +659,25 @@ impl ChartPane {
 }
 
 #[cfg(test)]
+use crate::indicator_worker::SlotId;
+
+#[cfg(test)]
 impl ChartPane {
     pub(crate) fn request_indicator_guide(&mut self, slot: SlotId, enabled: bool) {
-        self.model.pending_indicator_guide = Some((slot.0, enabled));
+        self.model.ask(
+            quantick_chart_interaction::pane_ask::PaneAsk::IndicatorGuide {
+                slot: slot.0,
+                enabled,
+            },
+        );
     }
 
     /// Stand in for the gesture that raises a settings request, so the app's
     /// side of the wiring can be tested without driving egui through a pane
     /// layout it would have to re-derive.
     pub fn request_settings(&mut self, slot: SlotId) {
-        self.model.pending_settings = Some(slot.0);
+        let ask = quantick_chart_interaction::pane_ask::PaneAsk::IndicatorSettings(slot.0);
+        self.model.ask(ask);
     }
 }
 
@@ -884,8 +865,8 @@ impl ChartPane {
     /// That is not a claim that each is a control-plane capability: several
     /// (the anchored VWAP's place; select, rename, lock, hide and delete of a
     /// drawing; the strategy seat's add, disarm, re-arm and remove — control
-    /// has only `trade.strategy.select`; an indicator's hide, the footprint
-    /// settings, clear objects) have no control capability today — a gap
+    /// has only `trade.strategy.select`; clear objects) have no control
+    /// capability today — a gap
     /// that predates this apply site. Drawing and strategy intents name the
     /// drawing by id and do nothing if it is gone.
     fn execute_menu_effect(&mut self, intent: PaneMenuIntent, chrome: &mut PaneChrome<'_>) {
@@ -908,9 +889,11 @@ impl ChartPane {
                     owner.set_ignore_flow_opening(ignore);
                 }
             }
-            PaneMenuIntent::OpenFootprintSettings => chrome.layers.open_footprint_settings = true,
-            PaneMenuIntent::OpenDiscipline => chrome.layers.open_discipline = true,
-            PaneMenuIntent::OpenLayerSettings(layer) => chrome.layers.open_layer_tab = Some(layer),
+            // The pane model recorded these as asks of the window.
+            PaneMenuIntent::OpenFootprintSettings
+            | PaneMenuIntent::OpenDiscipline
+            | PaneMenuIntent::OpenLayerSettings(_)
+            | PaneMenuIntent::ToggleIndicatorHidden(_) => {}
             PaneMenuIntent::SetLaneWindow(window) => {
                 if let Some(orderflow) = self.core.orderflow.as_mut() {
                     orderflow.set_live_lane_window(window);
@@ -939,9 +922,6 @@ impl ChartPane {
                 if completion.begin_text_edit {
                     *chrome.begin_text_edit = true;
                 }
-            }
-            PaneMenuIntent::ToggleIndicatorHidden(slot) => {
-                self.core.model.pending_hide = Some(slot)
             }
             PaneMenuIntent::SelectDrawing(id) => {
                 if let Some(index) = self.core.drawings.index_of(id) {
@@ -1241,17 +1221,15 @@ impl ChartPane {
     /// Carry out a press on this pane's header, through the door each control
     /// shares with its key, its menu and its named call.
     pub(crate) fn apply_header_intent(&mut self, intent: HeaderIntent, actions: &mut LayerActions) {
+        if let Some(ask) = intent.ask() {
+            self.model.ask(ask);
+            return;
+        }
         match intent {
             HeaderIntent::SetLayer(toggle, on) => {
                 self.set_layer_visible(toggle.layer(), on, actions);
             }
-            HeaderIntent::OpenLayerSettings(LayerToggle::Footprint) => {
-                actions.open_footprint_settings = true;
-            }
-            HeaderIntent::OpenLayerSettings(toggle) => {
-                actions.open_layer_tab = Some(toggle.layer());
-            }
-            HeaderIntent::ToggleSettings => actions.toggle_settings = true,
+            HeaderIntent::OpenLayerSettings(_) | HeaderIntent::ToggleSettings => {}
             HeaderIntent::SetLights(on) => {
                 if let Some(owner) = self.orderflow.as_mut() {
                     owner.settings_panel.set_lights(on);

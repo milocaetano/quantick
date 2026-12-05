@@ -1,22 +1,26 @@
 //! Paint and input for the canvas; decisions are made by its lent owners.
+use super::chart_layers_wiring::LayerWiring;
+use super::indicator_wiring::guide_input;
+use super::workspace_calls::WorkspaceCalls;
 use super::{GatewayPort as _, QuantickApp};
+use crate::indicator_legend::LegendAction;
+use crate::indicator_worker::SlotId;
+use crate::surfaces::ChartSettingsTab;
 use eframe::egui;
+use quantick_chart::pane_style::StyleTarget;
+use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_control_handlers::canvas::{self, CanvasAct, CanvasHost};
+use quantick_control_handlers::window_act::{WindowAct, WindowOwner as _};
 use quantick_workspace::canvas::{WidgetSpec, add_menu, slot_seat};
 use quantick_workspace::canvas_layout::recipe_canvas;
 
-/// After the canvas drew: open the indicator library a header asked for, and
-/// carry out a ⋯ row or a strip's restore, Esc on a maximized chart, and the
-/// remove dialog's answer, each as the act its capability takes.
+/// After the canvas drew: carry out what its panes asked the window for, a
+/// ⋯ row or a strip's restore, Esc on a maximized chart, and the remove
+/// dialog's answer, each as the act its capability takes.
 pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
-    // The price axis's day-lock section asked for the Discipline window.
-    let actions = &mut app.runtime.workspace.files.layers_mut().actions;
-    if std::mem::take(&mut actions.open_discipline) {
-        let lock = &app.runtime.lock.handle;
-        super::chrome::discipline_window::open(&mut app.chrome.discipline, lock);
-    }
-    if let Some(side) = app.active_tab_mut().take_indicator_picker_request() {
-        app.indicator_wiring().open_indicator_picker_on(side);
+    for input in settle_pane_asks(app.workspace_calls().bound()) {
+        let id = crate::control::INDICATOR_GUIDE_CAPABILITY_ID;
+        let _ = app.control_action(id, 1, crate::control::ActionOrigin::Human, input);
     }
     use quantick_ui_model::remove_chart::Effects;
     let runtime = app.runtime.bound(&app.presentation.binding);
@@ -129,6 +133,71 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     if let Some(error) = act.and_then(|act| app.as_window().act_on_canvas(act).err()) {
         tracing::warn!(error = %error.message, "the chart menu's act was refused");
     }
+}
+
+/// The one drain of the active tab's pane asks, in the frame that raised
+/// them. An act that means the focused pane is taken only from that pane;
+/// every other ask keeps the side that asked. Answers the guide switches
+/// asked for, as control-action inputs the window sends through its gateway.
+pub(super) fn settle_pane_asks(mut calls: WorkspaceCalls<'_>) -> Vec<serde_json::Value> {
+    let tab_id = calls.runtime.tabs.active_id();
+    let tab = calls.runtime.active_tab_mut();
+    let focused = tab.focused_side();
+    let asks: Vec<_> = (tab.panes_with_sides_mut())
+        .flat_map(|(pane, side)| {
+            pane.model
+                .take_asks()
+                .into_iter()
+                .map(move |ask| (side, pane.id, ask))
+        })
+        .collect();
+    let mut guides = Vec::new();
+    for (side, pane_id, ask) in asks {
+        if let Some(act) = WindowAct::of_pane_ask(ask, side == focused) {
+            calls.act(act);
+            continue;
+        }
+        match ask {
+            PaneAsk::IndicatorSettings(slot) => {
+                let action = LegendAction::OpenSettings(SlotId(slot));
+                calls
+                    .wiring()
+                    .apply_indicator_legend_action(tab_id, side, action);
+            }
+            PaneAsk::HideIndicator(slot) => {
+                let action = LegendAction::ToggleHidden(SlotId(slot));
+                calls
+                    .wiring()
+                    .apply_indicator_legend_action(tab_id, side, action);
+            }
+            PaneAsk::IndicatorPicker => calls.wiring().open_indicator_picker_on(side),
+            PaneAsk::IndicatorGuide { slot, enabled } => {
+                guides.push(guide_input(tab_id, pane_id, SlotId(slot), enabled));
+            }
+            PaneAsk::FootprintSettings => {
+                layers(&mut calls).open_settings(ChartSettingsTab::Footprint)
+            }
+            PaneAsk::ChartSettings => {
+                let target = StyleTarget { tab_id, pane_id };
+                layers(&mut calls).open_target_settings(ChartSettingsTab::Candles, Some(target));
+            }
+            PaneAsk::LayerTab(_) | PaneAsk::ToggleFlowSettings => {
+                let panel = &mut calls.runtime.active_tab_mut().tape_mut().settings_panel;
+                quantick_chart::pane_header::settings_ask(panel, ask);
+            }
+            // Always an act, above.
+            PaneAsk::Discipline => {}
+        }
+    }
+    guides
+}
+
+/// The chart-layer owner, reborrowed from calls the drain keeps.
+fn layers<'a>(calls: &'a mut WorkspaceCalls<'_>) -> LayerWiring<'a> {
+    LayerWiring::of(
+        calls.runtime,
+        &mut calls.surfaces.chart_settings.model_state,
+    )
 }
 
 /// The + menu: hang it from the + with the rows the canvas can take now,

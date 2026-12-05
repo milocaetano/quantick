@@ -10,6 +10,7 @@
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use eframe::egui;
 use quantick_chart::pane_header::{CapsuleSide, PaneIdentity};
+use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::pane_focus::{DrawnPanes, PressFacts, press_focus};
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_workspace::canvas::{
@@ -404,18 +405,6 @@ impl Tab {
             .hold_tape_window(spoken, state);
     }
 
-    /// The pane whose header asked for the indicator library this frame. Taken in
-    /// the frame of the click: a tab key on the next one would strand the request
-    /// on a tab left behind.
-    pub(crate) fn take_indicator_picker_request(&mut self) -> Option<PaneSide> {
-        self.panes_with_sides_mut()
-            .fold(None, |asked, (pane, side)| {
-                pane.take_indicator_picker_request()
-                    .then_some(side)
-                    .or(asked)
-            })
-    }
-
     /// Each time pane's capsule, docked in its header, and the tape's seam, after
     /// the charts and their shared marks, so nothing strokes across them.
     fn draw_layer_capsules(
@@ -547,7 +536,7 @@ impl Tab {
             );
             let intent = crate::pane_header::resolve(chrome.surfaces, pane.id, intent);
             if indicators {
-                pane.request_indicator_picker();
+                pane.model.ask(PaneAsk::IndicatorPicker);
             }
             self.apply_flow_intent(intent, chrome);
         }
@@ -621,7 +610,7 @@ impl Tab {
             (tab_id, surfaces),
         );
         if indicators {
-            self.time_panes[slot].request_indicator_picker();
+            self.time_panes[slot].model.ask(PaneAsk::IndicatorPicker);
         }
     }
 
@@ -816,12 +805,12 @@ impl Tab {
                 .find(|(id, _)| *id == pane.id)
                 .expect("visible pane style")
                 .1;
-            let footprint_asked = chrome.layers.open_footprint_settings;
+            let asked = pane.model.asks.len();
             pane.handle_navigation(ui, rect, &mut chrome);
             pane.draw_chart(ui.painter(), rect, &mut chrome);
             // A settings window edits the focused chart, and this pane's menu
             // is the one the hand asked from.
-            if !footprint_asked && chrome.layers.open_footprint_settings {
+            if pane.model.asks[asked..].contains(&PaneAsk::FootprintSettings) {
                 *focus = PaneSide::from_index(side);
             }
             chrome.style = chart_style;

@@ -1,6 +1,6 @@
 //! The window-surface acts the `⋮` menu and its shortcuts ask for: the panels
 //! dock, the toolbox, the replay browser, the context column, the indicator
-//! legend and the desk's files.
+//! legend and the desk's files, and the pane asks that stand for one.
 //!
 //! One owner executes them, lent by the window as `DeskHost` is. The menu
 //! reaches it through `MenuCall::Window`, so a click, a shortcut and a call
@@ -8,6 +8,7 @@
 
 use crate::lend::WorkspaceLender;
 use crate::wire::window_menu::RowId;
+use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_workspace::dock::DockTab;
 use std::path::PathBuf;
@@ -69,6 +70,18 @@ impl WindowAct {
             _ => return None,
         })
     }
+
+    /// The act a pane's ask stands for, if it is one of these. The settings
+    /// act opens on the focused pane, so a slot asked from another pane
+    /// keeps its own side and maps to none.
+    #[must_use]
+    pub const fn of_pane_ask(ask: PaneAsk, focused: bool) -> Option<Self> {
+        match ask {
+            PaneAsk::Discipline => Some(Self::OpenDiscipline),
+            PaneAsk::IndicatorSettings(slot) if focused => Some(Self::OpenIndicatorSettings(slot)),
+            _ => None,
+        }
+    }
 }
 
 /// The window's surfaces, lent for one call.
@@ -126,6 +139,29 @@ mod tests {
         ];
         for (row, act) in rows {
             assert_eq!(WindowAct::of_row(row), act, "row {row:?}");
+        }
+    }
+
+    #[test]
+    fn a_pane_ask_maps_to_its_act_only_where_the_act_means_that_pane() {
+        let rows = [
+            (PaneAsk::Discipline, true, Some(WindowAct::OpenDiscipline)),
+            (PaneAsk::Discipline, false, Some(WindowAct::OpenDiscipline)),
+            (
+                PaneAsk::IndicatorSettings(7),
+                true,
+                Some(WindowAct::OpenIndicatorSettings(7)),
+            ),
+            (PaneAsk::IndicatorSettings(7), false, None),
+            (PaneAsk::HideIndicator(7), true, None),
+            (PaneAsk::FootprintSettings, true, None),
+        ];
+        for (ask, focused, act) in rows {
+            assert_eq!(
+                WindowAct::of_pane_ask(ask, focused),
+                act,
+                "{ask:?}, focused {focused}"
+            );
         }
     }
 }

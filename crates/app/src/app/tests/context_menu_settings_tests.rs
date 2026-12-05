@@ -50,7 +50,7 @@ fn click(app: &mut QuantickApp, menu: &egui::Context, label: &str) {
             pointer_button(pos, false),
         ],
     );
-    app.layers().apply_actions();
+    crate::app::canvas_wiring::settle_pane_asks(workspace_calls!(bound app));
 }
 
 #[test]
