@@ -100,7 +100,7 @@ fn manage(
     let current = book.tab_workspace(tab).to_owned();
     let moved = std::mem::take(&mut dialog.reveal);
     let held = dialog.clone();
-    let symbols = |tabs: &[u64]| crate::app::tab_workspaces::symbols_of(&app.runtime.tabs, tabs);
+    let symbols = |tabs: &[u64]| quantick_ui_model::tab_record::symbols_of(&app.runtime.tabs, tabs);
     let at = (current.as_str(), now_ms, pen.2);
     let view =
         |measure: Measure<'_>| marks::manage(book, &held, at, &symbols, measure).revealed(moved);

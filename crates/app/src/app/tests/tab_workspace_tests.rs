@@ -768,7 +768,7 @@ fn the_real_frame_adopts_a_restored_tab_on_its_saved_workspace() {
     let book = app.runtime.workspace.files.book_mut().book_mut();
     book.save_as(first, "Scalp").expect("a free name");
     let tab = app.runtime.tabs.by_id(first).expect("an open tab");
-    let mut saved = crate::app::arrangement_adapter::saved_tab_of(tab);
+    let mut saved = quantick_ui_model::tab_record::saved_tab_of(tab);
     saved.symbol = "ETHUSDT".to_owned();
     saved.split_fraction = Some(0.6);
     saved.workspace = Some("Scalp".to_owned());
@@ -1000,7 +1000,7 @@ fn a_desk_on_twin_copies_comes_back_on_the_fullest_set() {
         book.get_mut(copy).expect("just made").indicators = set;
         copy
     });
-    let mut saved = crate::app::arrangement_adapter::saved_tab_of(app.active_tab());
+    let mut saved = quantick_ui_model::tab_record::saved_tab_of(app.active_tab());
     saved.flow_layout = Some(copies[0].0);
     saved.context_layouts = vec![copies[1].0, copies[2].0];
     app.runtime.workspace.files.layouts_mut().set_book(book);
@@ -1012,7 +1012,7 @@ fn a_desk_on_twin_copies_comes_back_on_the_fullest_set() {
     assert_eq!(book.get(copies[1]).expect("held").indicators, fullest);
     assert!(book.get(copies[0]).is_none() && book.get(copies[2]).is_none());
 
-    let saved = crate::app::arrangement_adapter::saved_tab_of(app.active_tab());
+    let saved = quantick_ui_model::tab_record::saved_tab_of(app.active_tab());
     assert_eq!(
         saved.context_layouts, [copies[1].0; 2],
         "the desk names one copy"

@@ -1,6 +1,5 @@
 //! Executes workspace persistence effects over explicit arrangement/session/file ports.
 use super::arrangement_adapter::ArrangementRead;
-use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::ui_state;
 use eframe::egui;
@@ -9,7 +8,6 @@ use quantick_workspace::workspace_commit::{
 };
 use std::{path::Path, time::Instant};
 
-use crate::toolrail::ToolRailExt as _;
 pub(crate) struct WorkspaceRead<'a> {
     pub(super) arrangement: ArrangementRead<'a>,
     pub(super) session: &'a WorkspaceCommitSession,
@@ -68,7 +66,7 @@ impl WorkspaceRead<'_> {
     pub(super) fn starred_tool_ids(&self) -> Vec<String> {
         self.arrangement
             .toolrail
-            .favorites()
+            .favorites
             .iter()
             .map(|tool| tool.id().to_owned())
             .collect()
@@ -124,10 +122,7 @@ impl WorkspaceSaveAdapter<'_> {
     /// acknowledgement channel into wallpaper — but the log still names the
     /// write, so a position that went missing is answerable.
     fn write_inspector_position(&mut self) -> bool {
-        let position = self
-            .arrangement
-            .drawing_chrome
-            .remembered_inspector_position();
+        let position = self.arrangement.inspector.remembered_position();
         ui_state::write_inspector_position(self.path, self.session, position)
     }
     /// Write the desk's `auto_save` alone; `true` once it reached the disk.
@@ -339,7 +334,7 @@ impl WorkspaceSaveAdapter<'_> {
             path = %self.path.display(),
             forgotten,
             bookmarks_kept = self.session.bookmarks().len(),
-            favorites_kept = self.arrangement.toolrail.favorites().len(),
+            favorites_kept = self.arrangement.toolrail.favorites.len(),
             action = if forgotten { "open_on_config_defaults" } else { "workspace_kept" },
             "workspace reset"
         );
@@ -436,13 +431,13 @@ impl<'a> super::arrangement_adapter::ArrangementAdapter<'a> {
             arrangement: super::arrangement_adapter::ArrangementRead {
                 tabs: self.tabs,
                 config: self.config,
-                toolrail: self.toolrail,
+                toolrail: &self.toolrail.model_state,
                 tz: self.tz,
                 dock: &self.dock.model_state,
                 show_perf: *self.show_perf,
                 record_deals: *self.record_deals,
                 history: self.history,
-                drawing_chrome: self.drawing_chrome,
+                inspector: &self.drawing_chrome.model_state.inspector,
                 workspace_book,
             },
             session,

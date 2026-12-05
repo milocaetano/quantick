@@ -1,5 +1,6 @@
 //! Thin host reads and intents over the catalog-owned tool rail.
 use super::{Intent, RailControl, Tool, ToolRail, ToolboxDock};
+#[cfg(any(feature = "drawing-harness", test))]
 use crate::drawings::DrawingTool;
 use eframe::egui;
 pub(crate) trait ToolRailExt {
@@ -16,6 +17,7 @@ pub(crate) trait ToolRailExt {
     fn arm(&mut self, tool: Tool);
     fn pick(&mut self, tool: Tool);
     fn put_down(&mut self) -> bool;
+    #[cfg(test)]
     fn favorites(&self) -> &[DrawingTool];
     #[cfg(test)]
     fn is_favorite(&self, tool: DrawingTool) -> bool;
@@ -91,6 +93,7 @@ impl ToolRailExt for ToolRail {
         self.arm(tool);
         armed
     }
+    #[cfg(test)]
     fn favorites(&self) -> &[DrawingTool] {
         &self.model_state.favorites
     }

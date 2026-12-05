@@ -70,14 +70,15 @@ fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> Snapshot {
         can_save: modified || book.captures_inherited_bars(tab_id),
         symbol: tab.symbol.clone(),
         autosave: book.autosave(),
-        followers: crate::app::tab_workspaces::symbols_of(&app.runtime.tabs, &followers),
+        followers: quantick_ui_model::tab_record::symbols_of(&app.runtime.tabs, &followers),
         choices: book
             .list()
             .into_iter()
             .map(|row| {
                 (
                     row.name,
-                    crate::app::tab_workspaces::symbols_of(&app.runtime.tabs, &row.tabs).join(", "),
+                    quantick_ui_model::tab_record::symbols_of(&app.runtime.tabs, &row.tabs)
+                        .join(", "),
                 )
             })
             .collect(),

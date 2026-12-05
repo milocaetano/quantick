@@ -302,7 +302,7 @@ impl WorkspaceOwner for WorkspaceCalls<'_> {
         Some((&mut self.chrome.window_menu.tab_workspace, dark))
     }
     fn tab_symbols(&self, tabs: &[u64]) -> Vec<String> {
-        super::tab_workspaces::symbols_of(&self.runtime.tabs, tabs)
+        quantick_ui_model::tab_record::symbols_of(&self.runtime.tabs, tabs)
     }
 }
 
@@ -475,7 +475,7 @@ impl quantick_control_handlers::market_palette::MarketPaletteOwner for Workspace
         let lists = (&*self.config, &*self.added_symbols);
         let recent = &self.surfaces.market_palette.model_state.recent;
         let book = self.runtime.workspace.files.book();
-        super::arrangement_adapter::market_snapshot(&self.runtime.tabs, lists, book, recent)
+        quantick_ui_model::tab_record::market_snapshot(&self.runtime.tabs, lists, book, recent)
     }
     fn market_tabs(
         &mut self,

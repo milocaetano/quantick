@@ -5,41 +5,7 @@
 use crate::config::AppConfig;
 pub use quantick_stores::ui_state::*;
 
-// Each twin converts both ways here, beside the vocabulary it belongs to,
-// rather than in the app that happens to read it. It is the pattern
-// `DeclaredLayout` → `CanvasLayout` already set (`tab.rs`), and it is what
-// keeps adding a variant a one-file edit: the compiler then names every arm
-// that has to grow, in the module that owns the names.
-pub(crate) trait SavedFocusExt: Sized {
-    #[must_use]
-    fn from_side(side: crate::pane::PaneSide) -> (Self, usize);
-    #[must_use]
-    fn to_side(self, slot: usize) -> crate::pane::PaneSide;
-}
-impl SavedFocusExt for SavedFocus {
-    /// The file's two words plus the slot, from the side the tab holds.
-    ///
-    /// Split into a word and a number rather than a third word per slot:
-    /// `focus = "time"` is what every workspace written so far says, and a
-    /// file that says it still opens on the top context chart — which is the
-    /// only one those files could have meant.
-    fn from_side(side: crate::pane::PaneSide) -> (Self, usize) {
-        match side {
-            crate::pane::PaneSide::Flow => (Self::Flow, 0),
-            crate::pane::PaneSide::Time(slot) => (Self::Time, slot),
-        }
-    }
-
-    /// The side a saved word and slot name. See [`Self::from_side`].
-    fn to_side(self, slot: usize) -> crate::pane::PaneSide {
-        match self {
-            Self::Flow => crate::pane::PaneSide::Flow,
-            Self::Time => crate::pane::PaneSide::Time(slot),
-        }
-    }
-}
-
-pub(crate) use quantick_ui_model::tool_rail::{rail_dock, saved_rail_dock};
+pub(crate) use quantick_ui_model::tool_rail::rail_dock;
 
 /// Application configuration and persistence effects over the shared document.
 pub(crate) trait WorkspaceExt: Sized {
