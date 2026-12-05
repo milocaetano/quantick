@@ -746,9 +746,9 @@ fn a_quote_driven_feed_says_so_where_the_side_note_goes() {
     assert!(!app.active_tab().capabilities(&app.config).book_capture);
 }
 
-/// A reconnect that keeps the timeline: the bars survive, the window the
-/// new session replays is dropped rather than counted twice, and the
-/// silence in between is marked instead of stitched over.
+/// A reconnect that keeps the timeline: the bars survive and the window the
+/// new session replays is dropped rather than counted twice. Which prints
+/// are overlap and which silence is marked is `TimelineSeams`' own test.
 #[test]
 fn a_resumed_session_keeps_the_timeline_and_marks_the_hole() {
     let (mut app, _notices, (events, _book)) = test_app_with_notices();
@@ -769,7 +769,7 @@ fn a_resumed_session_keeps_the_timeline_and_marks_the_hole() {
     // What `reconnect_feed` sets before it swaps the handle. Set here
     // rather than by calling it, because respawning the feed would open a
     // real socket and this is a proof about the filter, not the transport.
-    app.active_tab_mut().link.resume_floor_ms = Some(floor);
+    app.active_tab_mut().link.seams.arm(Some(floor));
 
     // The new session opens by replaying its recent window — the same
     // prints, plus one from after the silence.
@@ -795,53 +795,6 @@ fn a_resumed_session_keeps_the_timeline_and_marks_the_hole() {
         held + 1,
         "the replayed window is overlap, not three new prints"
     );
-    assert_eq!(
-        tab.link.resume_floor_ms, None,
-        "one print past the floor is what retires it"
-    );
-    assert_eq!(
-        tab.link.feed_gaps,
-        vec![quantick_feed::FeedGap {
-            from_ms: floor,
-            to_ms: resumed.timestamp_ms,
-        }],
-        "four minutes nobody was listening is marked, not stitched over"
-    );
-}
-
-/// The short silence a working reconnect costs is not a hole worth
-/// drawing: a mark for every one of them is noise that teaches the trader
-/// to stop reading marks.
-#[test]
-fn a_reconnect_that_worked_leaves_no_mark() {
-    let (mut app, _notices, (events, _book)) = test_app_with_notices();
-    events
-        .blocking_send(FeedEvent::LiveBatch(vec![trade(1)]))
-        .unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-    let floor = app
-        .active_tab()
-        .link
-        .latest_trade_ms
-        .expect("a print landed");
-    app.active_tab_mut().link.resume_floor_ms = Some(floor);
-
-    let resumed = quantick_engine::Trade {
-        agg_id: 2,
-        timestamp_ms: floor + quantick_feed::MIN_MARKED_GAP_MS - 1,
-        ..trade(2)
-    };
-    events
-        .blocking_send(FeedEvent::LiveBatch(vec![trade(1), resumed]))
-        .unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-
-    assert!(
-        app.active_tab().link.feed_gaps.is_empty(),
-        "a recovery that took under the threshold has nothing to declare"
-    );
 }
 
 #[test]
@@ -853,13 +806,14 @@ fn short_gap_captions_stay_exact_and_clear_of_loading_and_footer_chrome() {
             app.active_tab_mut().tape_mut().set_enabled(true, 10);
             app.active_tab_mut().tape_mut().flush_for_test();
             let to_ms = trade(180).timestamp_ms;
-            app.active_tab_mut()
-                .link
-                .feed_gaps
-                .push(quantick_feed::FeedGap {
+            app.active_tab_mut().link.seams.retain(
+                quantick_feed::FeedGap {
                     from_ms: to_ms - duration_ms,
                     to_ms,
-                });
+                },
+                "",
+                "",
+            );
             run_frame_at(&mut app, &ctx, size);
             let output = run_frame_sized(&mut app, &ctx, size, Vec::new(), egui::Modifiers::NONE);
             let rect_for = |label: &str| {

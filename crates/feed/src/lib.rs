@@ -35,6 +35,7 @@ pub use quantick_sources::day_reference::{DayReference, VenueQuote};
 pub mod timing;
 pub use quantick_sources::history_reach;
 pub use quantick_sources::history_run;
+pub use quantick_sources::seams;
 pub mod hooks;
 pub mod hyperliquid;
 mod idle_timeout;
@@ -61,7 +62,6 @@ use tokio::sync::{mpsc, watch};
 
 #[cfg(doc)]
 use quantick_engine::Bar;
-use quantick_engine::Trade;
 // The provider-neutral depth type, from the crate that defines it. Three
 // feeds publish on this channel now; routing the shared type through one
 // venue's re-export is the name the next feed author would copy.
@@ -240,8 +240,8 @@ impl FeedConnectionState {
 /// back with real market time missing in between, which a scripted run cannot
 /// arrange: it would have to break a live venue mid-capture and wait. So the
 /// hook asks for one, and the tab records it through
-/// `Tab::record_gap` in the application — the same function the
-/// real path calls, at a market time taken from bars the chart really built,
+/// [`seams::TimelineSeams::mark_silence`] — the same function the real path
+/// calls, at a market time taken from bars the chart really built,
 /// so the mark lands where a real silence of that length would have put it.
 ///
 /// Unset or unparseable means no demo gap, and a value under
@@ -259,34 +259,6 @@ pub fn demo_gap_ms() -> Option<i64> {
     }
     #[cfg(not(any(test, feature = "harness")))]
     None
-}
-
-/// [`past_resume_floor`] for `feed`'s `symbol`, with what it drops logged
-/// rather than silent, like the same rule inside `quantick-feed-mt5`: a print
-/// that was dropped is a print the chart chose not to count, and that choice
-/// is reviewable.
-#[must_use]
-pub fn past_resume_floor_logged<'a>(
-    batch: &'a [Trade],
-    floor_ms: i64,
-    feed: &str,
-    symbol: &str,
-) -> &'a [Trade] {
-    let fresh = past_resume_floor(batch, floor_ms);
-    let dropped = batch.len() - fresh.len();
-    if dropped > 0 {
-        tracing::info!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "FEED_RESUME_OVERLAP_DROPPED",
-            feed = %feed,
-            symbol = %symbol,
-            dropped,
-            floor_ms,
-            "dropped the window a resumed session replayed"
-        );
-    }
-    fresh
 }
 
 /// What a feed wants the person watching the chart to know.
