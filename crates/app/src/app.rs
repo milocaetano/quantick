@@ -407,7 +407,8 @@ impl QuantickApp {
         // This line is what remains if that config is ever unreadable — a
         // layer nobody requested costing no projection. Capture is already
         // running either way, so it is a display choice and nothing else.
-        app.active_tab_mut().tape_mut().set_depth_visible(false);
+        let tape = app.active_tab_mut().tape_mut();
+        tape.edit_config(|config| config.show_depth = false);
         // What the user last had on the canvas, applied over those defaults and
         // under the autostart hooks below: an env var is an explicit request
         // for this run and must still win (see `LayerWiring::restore`).

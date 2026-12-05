@@ -30,6 +30,7 @@
 //! unknown-outcome branch reads, so "the retry did not act" is asserted on
 //! exactly the thing that decides it.
 
+use quantick_layers::OrderflowSwitch;
 use std::{
     collections::BTreeSet,
     time::{Duration, Instant},
@@ -720,7 +721,7 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
         ("orderflow.bubbles.size.set", 1, Moves, |app, _| {
             let tape = app.active_tab_mut().tape_mut();
             assert!(tape.apply_preset("mini index regions", false));
-            tape.set_bubbles_enabled(true);
+            tape.switch_layer(OrderflowSwitch::Bubbles, true);
             json!({
                 "tab_id": app.runtime.tabs.active_id().to_string(),
                 "pane_id": app.active_tab().flow_pane.id.to_string(),
