@@ -169,3 +169,29 @@ fn a_slot_that_never_loaded_is_healed_by_a_good_reload() {
         "and the healed instance caught up over the existing history"
     );
 }
+
+#[test]
+fn a_reload_carries_the_saved_inputs_only_when_there_are_some() {
+    let source = || IndicatorSource::Script {
+        name: "r.pine".to_owned(),
+        text: GOOD_V1.to_owned(),
+    };
+    let saved = vec![quantick_indicators::InputValue::Int(7)];
+    assert!(
+        matches!(
+            IndicatorCommand::reload(SlotId(3), source(), Some(saved.clone())),
+            IndicatorCommand::ReloadWithInputs { slot: SlotId(3), values, .. } if values == saved
+        ),
+        "saved inputs ride the reload"
+    );
+    assert!(
+        matches!(
+            IndicatorCommand::reload(SlotId(3), source(), None),
+            IndicatorCommand::Reload {
+                slot: SlotId(3),
+                ..
+            }
+        ),
+        "no saved inputs reloads from the source's defaults"
+    );
+}

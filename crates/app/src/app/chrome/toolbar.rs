@@ -193,17 +193,18 @@ impl QuantickApp {
             // which the workspace restore and the harness hooks also travel —
             // there it would erase the fold on every launch.
             ToolbarAction::AddNative(id) => {
-                crate::app::indicator_manager::IndicatorState::set_legend_collapsed(
-                    self.focused_pane_mut(),
-                    false,
-                );
+                self.focused_pane_mut().legend_collapsed = false;
                 let target = (
                     self.runtime.tabs.active_id(),
                     self.active_tab().focused_side(),
                 );
                 let tabs = &mut self.runtime.tabs;
                 let pane = tabs.runtime_mut(tabs.active_index()).pane_mut(target.1);
-                let attached = self.runtime.indicators.attach_native(pane, target, id);
+                let attached = self
+                    .runtime
+                    .indicators
+                    .registry
+                    .attach_native(pane, target, id);
                 self.indicator_wiring()
                     .apply_indicator_edit(IndicatorEdit::Attached(attached));
             }

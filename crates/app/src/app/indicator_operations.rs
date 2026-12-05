@@ -19,6 +19,12 @@ impl IndicatorHost for ChartPane {
     }
 }
 
+impl quantick_ui_model::indicator_manager::ScriptLibraryHost for ChartPane {
+    fn show_unloaded(&mut self, name: &str, title: String, message: String) -> SlotId {
+        self.indicators.show_unloaded_script(name, title, message)
+    }
+}
+
 pub(super) struct IndicatorViewAdapter<'a>(pub &'a mut super::ArrangementHost);
 
 impl quantick_chart::indicator_registry::IndicatorViewHost for IndicatorViewAdapter<'_> {

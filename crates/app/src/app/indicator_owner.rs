@@ -41,9 +41,11 @@ impl ScriptsPort for IndicatorWiring<'_> {
             runtime.tabs[active].focused_side(),
         );
         let pane = runtime.tabs.runtime_mut(active).pane_mut(target.1);
-        let attached = runtime
-            .indicators
-            .attach_script(pane, target, name, source, by_operator);
+        let attached =
+            runtime
+                .indicators
+                .registry
+                .attach_script(pane, target, name, source, by_operator);
         let owner = attached.target;
         self.apply_indicator_edit(IndicatorEdit::Attached(attached));
         AttachedScript {
@@ -54,8 +56,8 @@ impl ScriptsPort for IndicatorWiring<'_> {
     }
 
     fn detach_operator_script(&mut self, slot: u64) -> Result<bool, IndicatorRefusal> {
-        let operator = self.runtime.indicators.operator_target(slot);
-        let Some(target) = operator.map_err(|()| IndicatorRefusal::TradersOwn)? else {
+        let operator = self.runtime.indicators.registry.operator_target(slot);
+        let Some(target) = operator.map_err(|_| IndicatorRefusal::TradersOwn)? else {
             return Ok(false);
         };
         self.runtime
