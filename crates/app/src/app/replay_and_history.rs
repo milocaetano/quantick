@@ -13,7 +13,7 @@ use eframe::egui;
 
 use crate::config::AppConfig;
 #[cfg(any(feature = "scenario-harness", test))]
-use crate::harness::{ContextMenuPane, Harness};
+use crate::harness::Harness;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::loading::LoadingTask;
 #[cfg(any(feature = "scenario-harness", test))]
@@ -26,6 +26,11 @@ use quantick_feed::FeedCommand;
 use quantick_feed::ReplayControl;
 #[cfg(any(feature = "scenario-harness", test))]
 use quantick_feed::history_reach::ReachOutcome;
+#[cfg(any(feature = "scenario-harness", test))]
+use quantick_ui_model::harness::{
+    ContextMenuPane, HISTORY_NOTE_HOOK_FRAMES, LOAD_OLDER_CANDLES_HOOK_FRAMES,
+    LOAD_OLDER_HOOK_FRAMES,
+};
 
 #[cfg(any(feature = "scenario-harness", test))]
 use super::arrangement_host::ArrangementHost;
@@ -64,27 +69,26 @@ pub(super) fn apply_replay_action(tab: &mut Tab, config: &AppConfig, action: Rep
     }
 }
 
+/// Where a scripted right-click should land to reach `pane`'s menu on
+/// `flow`, the active tab's flow pane.
+///
+/// Uses geometry published by the draw; `None` until that geometry exists.
 #[cfg(any(feature = "scenario-harness", test))]
-impl ContextMenuPane {
-    /// Where a scripted right-click should land to reach this pane's menu on
-    /// `flow`, the active tab's flow pane.
-    ///
-    /// Uses geometry published by the draw; `None` until that geometry exists.
-    pub(crate) fn scripted_position(self, flow: &ChartPane) -> Option<egui::Pos2> {
-        if self == ContextMenuPane::Axis {
-            return Some(flow.frame.price_gutter?.center());
+pub(crate) fn context_menu_point(pane: ContextMenuPane, flow: &ChartPane) -> Option<egui::Pos2> {
+    match pane {
+        ContextMenuPane::Axis => Some(flow.frame.price_gutter?.center()),
+        ContextMenuPane::Time => Some(flow.frame.time_strip?.center()),
+        ContextMenuPane::Indicator => flow.first_indicator_pane_center(),
+        ContextMenuPane::Chart | ContextMenuPane::Tape => {
+            let rect = flow.frame.chart_rect?;
+            let [x, y] = quantick_ui_model::harness::context_menu_canvas_position(
+                pane,
+                rect.min.into(),
+                rect.size().into(),
+                flow.frame.lane_divider_x,
+            )?;
+            Some(egui::pos2(x, y))
         }
-        if self == ContextMenuPane::Time {
-            return Some(flow.frame.time_strip?.center());
-        }
-        if self == ContextMenuPane::Indicator {
-            return flow.first_indicator_pane_center();
-        }
-        crate::harness::context_menu_canvas_position(
-            self,
-            flow.frame.chart_rect?,
-            flow.frame.lane_divider_x,
-        )
     }
 }
 
@@ -101,16 +105,16 @@ impl Harness {
     /// Resolved against the *drawing* area rather than the whole chart, so a
     /// fraction means a place among the candles whatever share of the canvas
     /// the live lane has taken, and against `flow` — the active tab's flow
-    /// pane — for the same reason [`ContextMenuPane::scripted_position`]
+    /// pane — for the same reason [`context_menu_point`]
     /// does: one canvas per capture. `None` until the pane has drawn once:
     /// there is no candle area to be a fraction of before then, and guessing
     /// one would park the pointer somewhere the author did not ask for.
     pub(crate) fn scripted_pointer_pos(&self, flow: &ChartPane) -> Option<egui::Pos2> {
-        let fraction = self.pointer()?;
+        let [fx, fy] = self.pointer()?;
         let candles = crate::bands::drawing_area(flow.frame.chart_rect?, flow.frame.candles_right);
         Some(egui::pos2(
-            candles.left() + fraction.x * candles.width(),
-            candles.top() + fraction.y * candles.height(),
+            candles.left() + fx * candles.width(),
+            candles.top() + fy * candles.height(),
         ))
     }
 
@@ -197,7 +201,7 @@ impl Harness {
                     schema_version = 1_u8,
                     event_code = "LOAD_OLDER_AUTOSTART_GAVE_UP",
                     pages,
-                    frames_waited = crate::harness::LOAD_OLDER_HOOK_FRAMES,
+                    frames_waited = LOAD_OLDER_HOOK_FRAMES,
                     action = "chart_left_as_it_is",
                     "QUANTICK_LOAD_OLDER found no bars to page back from"
                 );
@@ -240,7 +244,7 @@ impl Harness {
                 schema_version = 1_u8,
                 event_code = "HISTORY_NOTE_HOOK_RELEASED",
                 ending = end.action(),
-                frames_held = crate::harness::HISTORY_NOTE_HOOK_FRAMES,
+                frames_held = HISTORY_NOTE_HOOK_FRAMES,
                 action = "note_left_to_expire",
                 "QUANTICK_HISTORY_NOTE let go of its sentence"
             );
@@ -309,7 +313,7 @@ impl Harness {
                     schema_version = 1_u8,
                     event_code = "LOAD_OLDER_CANDLES_AUTOSTART_GAVE_UP",
                     spans,
-                    frames_waited = crate::harness::LOAD_OLDER_CANDLES_HOOK_FRAMES,
+                    frames_waited = LOAD_OLDER_CANDLES_HOOK_FRAMES,
                     reason = "venue_never_answered",
                     action = "chart_left_as_it_is",
                     "QUANTICK_LOAD_OLDER_CANDLES gave up waiting for a span to arrive"
@@ -328,7 +332,7 @@ impl Harness {
                     schema_version = 1_u8,
                     event_code = "LOAD_OLDER_CANDLES_AUTOSTART_GAVE_UP",
                     spans,
-                    frames_waited = crate::harness::LOAD_OLDER_CANDLES_HOOK_FRAMES,
+                    frames_waited = LOAD_OLDER_CANDLES_HOOK_FRAMES,
                     candles_held = tab.core.session.venue_candles_held(),
                     ohlcv_history = capabilities.ohlcv_history,
                     action = "chart_left_as_it_is",
@@ -351,7 +355,7 @@ impl Harness {
                 schema_version = 1_u8,
                 event_code = "LOAD_OLDER_CANDLES_AUTOSTART_GAVE_UP",
                 spans,
-                frames_waited = crate::harness::LOAD_OLDER_CANDLES_HOOK_FRAMES,
+                frames_waited = LOAD_OLDER_CANDLES_HOOK_FRAMES,
                 reason = "request_never_queued",
                 action = "chart_left_as_it_is",
                 "QUANTICK_LOAD_OLDER_CANDLES could not get a request out"

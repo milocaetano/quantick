@@ -5,6 +5,8 @@ mod catalog;
 pub mod colour_palette;
 pub mod discipline;
 pub mod frame_settlement;
+#[cfg(any(feature = "scenario-harness", test))]
+pub mod harness;
 pub mod indicator_layout;
 pub mod indicator_manager;
 pub mod late_effects;

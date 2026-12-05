@@ -1,0 +1,787 @@
+//! The window's harness hook values — parsed once, named, and spent headlessly.
+//!
+//! A *harness hook* is an environment variable read once at launch that puts
+//! the window into a state a hand would otherwise have to click it into: a
+//! menu open, a pointer parked over the candles, a drawing half-placed
+//! between two clicks, a page of older history asked for. It is how
+//! `ui-harness` — and through it its QA pass and `trader-ux-review` — sees the
+//! application at all. None of it is state the chart trades on, so the module
+//! compiles only with `scenario-harness` (or under test).
+//!
+//! # Contract
+//!
+//! [`HookValues`] is the owner: [`HookValues::capture`] parses every hook it
+//! names from the composition root's [`CapturedInputs`], once, and the host
+//! *asks* it through named accessors and one-shot `take_*` / `*_staged` /
+//! `spend_*` calls rather than reading fields. Everything here parses strings
+//! and counts frames; positions are `[x, y]` arrays. `quantick-app`'s
+//! `harness` module wraps it with the egui input injection alone — the
+//! scripted presses and releases that need a `RawInput`.
+//!
+//! # Why the registry is a typed struct, not a map of strings
+//!
+//! A `HashMap<String, String>` of raw values would let a hook be added
+//! without being named here, which sounds stronger until the host needs the
+//! *parsed* thing — a pointer fraction, a settings tab, a campaign ending —
+//! and every reader has to re-parse it, differently, at the moment it is
+//! needed. That is precisely what this module replaced.
+//!
+//! # Adding a hook
+//!
+//! One field on [`HookValues`], one line in [`HookValues::capture`], one
+//! accessor, a name in [`HOOKS`] and a row in `docs/ui-harness/hook-prose.md`.
+//! A hook that belongs to a surface rather than to the window parses itself
+//! beside that surface instead.
+
+use quantick_chart_interaction::scripted_menu::ScriptedMenu;
+use quantick_operability::hooks::{Budgeted, CapturedInputs, HookFrame, flag, spend};
+use quantick_replay::recorder::RecordingHook;
+use quantick_sources::history_reach::CampaignEnd;
+
+use crate::indicator_settings::SettingsTab;
+
+/// Horizontal point inside the candle canvas that leaves room for a submenu.
+const CONTEXT_MENU_CHART_X_FRACTION: f32 = 1.0 / 6.0;
+/// Vertical point that leaves room below for the complete layer inventory.
+const CONTEXT_MENU_CHART_Y_FRACTION: f32 = 1.0 / 5.0;
+
+/// Frames the `QUANTICK_LOAD_OLDER` hook waits for a chart worth paging from.
+///
+/// It cannot fire at startup: paging asks for trades older than the ones on
+/// screen, and at launch there are none — the feed would refuse the request as
+/// `nothing_charted_yet`. So the hook waits for the first block to land, and
+/// gives up rather than hanging a capture run on a bridge that never connects.
+/// About ten seconds at 60 fps, which is longer than any bridge takes to say
+/// hello and shorter than a person's patience with a frozen window.
+pub const LOAD_OLDER_HOOK_FRAMES: u32 = 600;
+
+/// Frames the `QUANTICK_HISTORY_NOTE` hook holds its sentence on screen for.
+///
+/// A *hold*, not a wait — which is why it is not
+/// [`LOAD_OLDER_HOOK_FRAMES`]: that one is sized against how long a bridge
+/// takes to say hello, and retuning it for bridge latency must not silently
+/// retune how long a capture has to photograph a note.
+///
+/// Comfortably past `tab::HISTORY_NOTE_LINGER`, so a run that waits out a
+/// slow source still finds the sentence up; the note keeps its ordinary
+/// linger from the last raise once the hold ends, so even a hooked run
+/// photographs a note that expires.
+pub const HISTORY_NOTE_HOOK_FRAMES: u32 = 900;
+
+/// Frames the `QUANTICK_LOAD_OLDER_CANDLES` hook has for the *whole* run.
+///
+/// Much larger than the trade twin's, and for a reason the trade twin does
+/// not have: a page of prints is one venue round trip, while a span of
+/// candles is several slices of several pages each, and the hook is
+/// documented as reaching the old ninety-day default in thirteen of them.
+/// Every frame spent waiting for a span costs one tick here, so the budget
+/// has to cover the legitimate fetching as well as the hang it exists to
+/// bound. About a minute at 60 fps: longer than thirteen spans take against
+/// a venue that is answering, and far shorter than a capture run's patience
+/// with one that is not.
+pub const LOAD_OLDER_CANDLES_HOOK_FRAMES: u32 = 3_600;
+
+/// What `QUANTICK_STRATEGY_DEMO` stages: the armed instance itself, or the
+/// arming dialog a screenshot of the form needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StrategyDemoMode {
+    Armed,
+    Popup,
+    /// The arming dialog with the **alarm switched on** and its share gate
+    /// picked, so every alarm control is on screen at once. The section
+    /// folds itself away while the checkbox is clear — which is right for a
+    /// trader and useless for a capture — so `popup` alone can never
+    /// photograph it.
+    AlarmPopup,
+    /// The same dialog with the **sound picker dropped open** — the three
+    /// headings and the thirty-two names under them. A combo box's list
+    /// exists only while it is open, and opening it is a click no scripted
+    /// run has a hand for, so the scene asks egui to open it on the frame
+    /// the dialog appears.
+    AlarmSounds,
+    /// An armed instance whose region's drawn span no longer reaches the
+    /// next bar — the badge clause telling the trader to stretch it right.
+    /// A live tape reaches it only by walking past a hand-drawn right edge,
+    /// which is minutes of market no capture can wait for. The instance
+    /// stays armed and its alarm stays live: the region holds, it is not
+    /// disarmed, so dragging the band forward resumes it with no button.
+    EndedBadge,
+    /// An instance whose region lost its footing on the series — the badge
+    /// clause that says the bot is paused and why. Reached on a real chart
+    /// only by a re-cut that strands an anchor, which a scripted run has no
+    /// way to provoke on demand.
+    PausedBadge,
+    /// An **alarm-only** instance armed on the region, carrying a standing
+    /// preview mark: the badge that says "this places nothing" and the
+    /// provisional label, in one frame. Both are states a real tape reaches
+    /// only when a force bar happens to be half-formed, which no capture
+    /// can wait for.
+    AlarmBadge,
+}
+
+impl StrategyDemoMode {
+    /// Read one off `QUANTICK_STRATEGY_DEMO`; `None` for anything else, so a
+    /// typo stages nothing rather than the wrong scene.
+    fn from_token(token: &str) -> Option<Self> {
+        match token.trim() {
+            "1" | "armed" => Some(Self::Armed),
+            "popup" => Some(Self::Popup),
+            "alarm" => Some(Self::AlarmPopup),
+            "alarm-sounds" => Some(Self::AlarmSounds),
+            "alarm-badge" => Some(Self::AlarmBadge),
+            "ended-badge" => Some(Self::EndedBadge),
+            "paused-badge" => Some(Self::PausedBadge),
+            _ => None,
+        }
+    }
+}
+
+/// Which pane a scripted right-click should land on.
+///
+/// The two panes open different menus, so "open the context menu" is not
+/// one instruction — a capture has to say which canvas it is asking about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContextMenuPane {
+    /// The candles, left of the divider.
+    Chart,
+    /// The rolling tape, right of it.
+    Tape,
+    /// The price gutter — the axis's own menu (Inverted chart, and the
+    /// compass's price half).
+    Axis,
+    /// The bottom time strip — the time axis's own menu (the compass's time
+    /// half). The candles' segment of it: past the lane divider the strip is
+    /// the tape's window and carries no menu.
+    Time,
+    /// The first expanded non-price indicator band.
+    Indicator,
+}
+
+impl ContextMenuPane {
+    /// Read one off `QUANTICK_CONTEXT_MENU`; `None` for anything else, so a
+    /// typo opens no menu rather than the wrong one.
+    #[must_use]
+    pub fn from_env_value(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "chart" | "candles" | "chart-layers" => Some(Self::Chart),
+            "tape" | "lane" => Some(Self::Tape),
+            "axis" | "scale" => Some(Self::Axis),
+            "time" | "clock" => Some(Self::Time),
+            "indicator" | "study" => Some(Self::Indicator),
+            _ => None,
+        }
+    }
+}
+
+/// Which venue-history frame `QUANTICK_VENUE_HISTORY_DEMO` opens on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VenueHistoryDemo {
+    /// The finished prefix: the seam divider with no wait behind it.
+    Complete,
+    /// A run still arriving: prefix installed, loading indicator still up.
+    Partial,
+}
+
+impl VenueHistoryDemo {
+    fn from_token(token: &str) -> Option<Self> {
+        match token.trim() {
+            "1" => Some(Self::Complete),
+            "partial" => Some(Self::Partial),
+            _ => None,
+        }
+    }
+}
+
+/// Every window hook value, read once and named.
+///
+/// [`Default`] — every hook unset, a harness that read no environment — is
+/// **gated to test builds**: in production it is indistinguishable at the
+/// call site from [`Self::capture`], so a future edit reaching for the
+/// shorter name would disarm every hook with no compile error.
+#[derive(Debug)]
+#[cfg_attr(any(test, feature = "test-support"), derive(Default))]
+pub struct HookValues {
+    /// `QUANTICK_LAYOUT_PICKER`: a pending request to open the toolbar's
+    /// layout popover, held open: `1` as it opens, `pick=<id>` after a pick of
+    /// that layout, `focus=<id>` with the keyboard on that cell. Drained by
+    /// the frame that honours it, through the picker's own model.
+    layout_picker: Option<String>,
+    /// `QUANTICK_WINDOW_MENU=toolbar`: hang the window menu from `≡` once.
+    window_menu_toolbar: bool,
+    /// `QUANTICK_DEAL_RECORDING`: `on`/`off` override the default a tab's
+    /// deal recorder opens on; `menu` opens the REC popover once.
+    deal_recording: Option<RecordingHook>,
+    /// `QUANTICK_BARS_MENU`: open the focused pane's bars menu on the first frame,
+    /// once, for a capture of the entries a source cannot offer.
+    bars_menu: bool,
+    /// `QUANTICK_DISCIPLINE`: `card` opens the day card, `window` the
+    /// Discipline window, once.
+    discipline: Option<String>,
+    /// `QUANTICK_FOOTPRINT_AUTOSTART`, kept rather than applied and forgotten,
+    /// so tabs opened later (a replay autostart) get it too.
+    footprint: bool,
+    /// `QUANTICK_CANDLE_WIDTH`, in pixels per bar, re-applied every frame —
+    /// see the app's `apply_scripted_view` for why once at boot is not enough.
+    candle_width: Option<f32>,
+    /// `QUANTICK_PAN_PX`: a drag on the candles, in pixels, applied every
+    /// frame until it lands. Negative pushes the chart left into the
+    /// projection margin; positive walks back into history.
+    pan_px: Option<f32>,
+    /// `QUANTICK_INDICATOR_SETTINGS=1`: open the settings dialog for the first
+    /// indicator once its inputs have arrived from the worker. Armed at boot,
+    /// fired (and disarmed) by the first frame that can honour it.
+    ///
+    /// **This and [`Self::settings_autostart`] read the same variable and do
+    /// not agree about `=1`**: this one means "the first indicator", while the
+    /// index parser below reads `1` as an index and means the *second*. Both
+    /// then arm, and the later of the two writes wins, so a run that sets `=1`
+    /// with two indicators loaded photographs the second one's dialog while
+    /// this line promises the first. That is how the hook behaved before the
+    /// hooks were collected and it is left alone here, because collecting the
+    /// hooks was not licensed to change what any of them does; the move is
+    /// what makes the disagreement visible on two adjacent lines. Reconciling
+    /// it is a change to what the hook accepts, and belongs to a change that
+    /// says so.
+    indicator_settings_dialog: bool,
+    /// `QUANTICK_INDICATOR_SETTINGS=<index>[:<tab>]`: which indicator to open
+    /// the dialog on, and on which tab, once its view exists. Cleared by the
+    /// first open, so a dialog the run then closes stays closed.
+    settings_autostart: Option<(usize, SettingsTab)>,
+    /// `QUANTICK_INDICATOR_MOUSE_LINE=<index>`: enable the guide once the
+    /// named worker-created view exists.
+    indicator_mouse_line: Option<usize>,
+    /// `QUANTICK_POINTER`: where to park the mouse, as a fraction of the flow
+    /// pane's candle area. Re-delivered every frame, because a pointer is a
+    /// position the app is *told* about continuously.
+    pointer: Option<[f32; 2]>,
+    /// `QUANTICK_CONTEXT_MENU`: which pane a scripted run asked to
+    /// right-click, until the click lands.
+    context_menu: Option<ContextMenuPane>,
+    /// Whether `QUANTICK_CONTEXT_MENU=chart-layers` still owes the primary
+    /// click that expands the chart-layer submenu after the right-click lands.
+    context_menu_layers: bool,
+    /// `QUANTICK_MENU`: which menu bar button to press open.
+    menu: Option<ScriptedMenu>,
+    /// `QUANTICK_VENUE_HISTORY_DEMO`: a venue candle prefix delivered to the
+    /// focused tab through the feed's own path, so the seam divider — and,
+    /// with `=partial`, a run still arriving — can be photographed from a
+    /// fresh launch.
+    ///
+    /// The seam only exists where venue candles meet bars cut from prints,
+    /// which on a live feed means waiting on a real venue for a real quarter
+    /// of history. That is not a state a scripted capture can reach, and
+    /// "arrived halfway" is not a state it can reach *at all*: it lasts a few
+    /// seconds, once, at a moment nothing controls. Consumed once.
+    venue_history_demo: Option<VenueHistoryDemo>,
+    /// `QUANTICK_STRATEGY_DEMO`: rectangle + armed instance (`1`) or the
+    /// arming dialog over it (`popup`), for validation runs. Consumed once
+    /// the chart has bars enough, like the drawings demo.
+    strategy_demo: Option<StrategyDemoMode>,
+    /// `QUANTICK_REPLAY_RESTART_AFTER=<n>`: take the replay transport's own
+    /// Restart once the session has closed `n` round trips.
+    ///
+    /// The one state where a closed-trade mark is asked to paint against a
+    /// tape that has not reached its fill: the seek keeps the trades (they
+    /// happened) and rebuilds the bars under them. It is reached in the app
+    /// by pressing Restart mid-session, which a scripted capture cannot do,
+    /// and it is the state the marks used to pile up in. Consumed once.
+    replay_restart: Option<usize>,
+    /// `QUANTICK_LOAD_OLDER`: pages of older *trades* still owed, and the
+    /// frame budget left to wait for a chart to ask from.
+    load_older: Option<Budgeted<usize>>,
+    /// `QUANTICK_LOAD_OLDER_CANDLES`: spans of older *candles* still owed, and
+    /// the frame budget left to wait for a first reply to reach back from. The
+    /// trade twin of this is [`Self::load_older`]; they are two records with
+    /// two capabilities, so they are two hooks.
+    load_older_candles: Option<Budgeted<usize>>,
+    /// `QUANTICK_HISTORY_NOTE`: the ending whose sentence the loading lane is
+    /// asked to carry, and the frame budget left to hold it up.
+    ///
+    /// A settled reach speaks only when a real venue really refuses, which is
+    /// a market condition and not a setting: on the feeds a validation run can
+    /// arrange, the reach either lands its session or the source declares it
+    /// cannot page at all and the button never takes a press. Without this the
+    /// whole surface is invisible to anything but a bad afternoon.
+    history_note: Option<Budgeted<CampaignEnd>>,
+}
+
+impl HookValues {
+    /// Parse every hook this module owns, once, from the inputs the
+    /// composition root captured at launch.
+    ///
+    /// One read at one moment, rather than a `std::env::var` wherever a value
+    /// happens to be wanted: a hook re-read halfway through a frame is a hook
+    /// whose meaning depends on when it is asked, which is not something a
+    /// capture run can reason about.
+    ///
+    /// Everything here fails soft. A value that does not parse leaves its hook
+    /// unset rather than panicking or guessing, because a validation run that
+    /// photographed an invented state and called it a pass is worse than one
+    /// that photographed nothing. The two hooks that name something from a
+    /// registry — `QUANTICK_HISTORY_NOTE` here, `QUANTICK_HISTORY_REACH` in
+    /// the launch scenario — say so out loud in the log instead of failing
+    /// silently.
+    #[must_use]
+    pub fn capture(env: &CapturedInputs) -> Self {
+        let read = |name: &str| env.var(name);
+        let flag = |name: &str| flag(env, name);
+        Self {
+            layout_picker: read("QUANTICK_LAYOUT_PICKER")
+                .filter(|hook| !["", "0"].contains(&hook.as_str())),
+            window_menu_toolbar: read("QUANTICK_WINDOW_MENU").as_deref() == Some("toolbar"),
+            deal_recording: RecordingHook::parse(read("QUANTICK_DEAL_RECORDING").as_deref()),
+            bars_menu: flag("QUANTICK_BARS_MENU"),
+            discipline: read("QUANTICK_DISCIPLINE"),
+            footprint: flag("QUANTICK_FOOTPRINT_AUTOSTART"),
+            candle_width: read("QUANTICK_CANDLE_WIDTH")
+                .and_then(|value| value.trim().parse::<f32>().ok()),
+            pan_px: read("QUANTICK_PAN_PX")
+                .and_then(|value| value.trim().parse::<f32>().ok())
+                .filter(|px| px.is_finite()),
+            indicator_settings_dialog: read("QUANTICK_INDICATOR_SETTINGS")
+                .is_some_and(|value| value == "1"),
+            settings_autostart: read("QUANTICK_INDICATOR_SETTINGS")
+                .and_then(|value| SettingsTab::hook(&value)),
+            indicator_mouse_line: read("QUANTICK_INDICATOR_MOUSE_LINE")
+                .and_then(|value| value.trim().parse().ok()),
+            pointer: read("QUANTICK_POINTER").and_then(|value| {
+                let parsed = parse_pointer_fraction(&value);
+                if parsed.is_none() {
+                    tracing::warn!(
+                        target: "quantick",
+                        value = %value,
+                        "POINTER_HOOK_REJECTED: expected <fx>,<fy> with both in 0..=1"
+                    );
+                }
+                parsed
+            }),
+            context_menu: read("QUANTICK_CONTEXT_MENU")
+                .and_then(|value| ContextMenuPane::from_env_value(&value)),
+            context_menu_layers: read("QUANTICK_CONTEXT_MENU")
+                .is_some_and(|value| context_menu_expands_chart_layers(&value)),
+            menu: read("QUANTICK_MENU").and_then(|value| ScriptedMenu::from_token(value.trim())),
+            venue_history_demo: read("QUANTICK_VENUE_HISTORY_DEMO")
+                .and_then(|value| VenueHistoryDemo::from_token(&value)),
+            strategy_demo: read("QUANTICK_STRATEGY_DEMO")
+                .and_then(|value| StrategyDemoMode::from_token(&value)),
+            // The replay seek, scripted: restart the recording once the
+            // session has closed this many round trips. Zero is refused with
+            // everything else that does not parse — a restart before any trade
+            // closed photographs nothing this hook exists to show.
+            replay_restart: positive(read("QUANTICK_REPLAY_RESTART_AFTER")),
+            // Pages of older trades fetched at launch — the "+ older" button
+            // pressed, without a hand. The button's whole point is what it
+            // does *after* the click, and the bars it prepends are the
+            // surface: a capture that can only photograph the enabled button
+            // proves the affordance exists and nothing about whether it works.
+            load_older: positive(read("QUANTICK_LOAD_OLDER")).map(|owed| Budgeted {
+                owed,
+                frames: LOAD_OLDER_HOOK_FRAMES,
+            }),
+            // The same door onto the candle reach. A chart opens on one week
+            // and the quarter is asked for a week at a time, so "what does a
+            // deep chart look like" is a state no capture could otherwise
+            // reach without a hand on the menu.
+            load_older_candles: positive(read("QUANTICK_LOAD_OLDER_CANDLES")).map(|owed| {
+                Budgeted {
+                    owed,
+                    frames: LOAD_OLDER_CANDLES_HOOK_FRAMES,
+                }
+            }),
+            history_note: read("QUANTICK_HISTORY_NOTE").and_then(parse_history_note),
+        }
+    }
+
+    /// The layout popover's staging this frame, and never again: one shot,
+    /// so a trader's click can close it.
+    pub fn take_layout_picker(&mut self) -> Option<String> {
+        self.layout_picker.take()
+    }
+
+    /// Whether the window menu should hang from `≡` this frame, once.
+    pub fn take_window_menu_toolbar(&mut self) -> bool {
+        std::mem::take(&mut self.window_menu_toolbar)
+    }
+
+    /// The recording default the launch imposed, if it imposed one.
+    #[must_use]
+    pub fn deal_recording_default(&self) -> Option<bool> {
+        self.deal_recording
+            .and_then(RecordingHook::default_override)
+    }
+
+    /// The launch's one-shot request for the focused pane's bars menu.
+    pub fn take_bars_menu(&mut self) -> bool {
+        std::mem::take(&mut self.bars_menu)
+    }
+
+    /// The launch's one-shot request for the day card or the Discipline window.
+    pub fn take_discipline(&mut self) -> Option<String> {
+        self.discipline.take()
+    }
+
+    /// Whether the launch asked for the REC popover, once.
+    pub fn take_deal_recording_menu(&mut self) -> bool {
+        if self.deal_recording == Some(RecordingHook::Menu) {
+            self.deal_recording = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Whether every tab — including one opened later by a replay autostart —
+    /// should open with the candle footprint on.
+    #[must_use]
+    pub fn footprint(&self) -> bool {
+        self.footprint
+    }
+
+    /// The scripted zoom and pan, re-applied every frame.
+    #[must_use]
+    pub fn scripted_view(&self) -> (Option<f32>, Option<f32>) {
+        (self.candle_width, self.pan_px)
+    }
+
+    /// The scripted zoom alone, for the tab-opening path that has no pan to
+    /// apply.
+    #[must_use]
+    pub fn candle_width(&self) -> Option<f32> {
+        self.candle_width
+    }
+
+    /// Whether the boot hook's deferred half is still waiting for a slot that
+    /// can show a dialog.
+    #[must_use]
+    pub fn wants_indicator_settings_dialog(&self) -> bool {
+        self.indicator_settings_dialog
+    }
+
+    /// The dialog opened: disarm, so a dialog the run then closes stays
+    /// closed.
+    pub fn indicator_settings_dialog_opened(&mut self) {
+        self.indicator_settings_dialog = false;
+    }
+
+    /// Which indicator the settings dialog should open on, and on which tab.
+    #[must_use]
+    pub fn settings_autostart(&self) -> Option<(usize, SettingsTab)> {
+        self.settings_autostart
+    }
+
+    /// That dialog opened: disarm, for the same reason.
+    pub fn settings_autostart_opened(&mut self) {
+        self.settings_autostart = None;
+    }
+
+    #[must_use]
+    pub fn indicator_mouse_line(&self) -> Option<usize> {
+        self.indicator_mouse_line
+    }
+
+    pub fn indicator_mouse_line_opened(&mut self) {
+        self.indicator_mouse_line = None;
+    }
+
+    /// Where the pointer is parked, as a fraction of the flow pane's candle
+    /// area. Resolving that into window points needs the pane, so the host
+    /// does it.
+    #[must_use]
+    pub fn pointer(&self) -> Option<[f32; 2]> {
+        self.pointer
+    }
+
+    /// Which pane still owes a scripted right-click.
+    ///
+    /// Peeked rather than taken: the divider the click aims at is published by
+    /// the draw, so the first frames have no position to click at and the hook
+    /// has to stay armed until one appears.
+    #[must_use]
+    pub fn context_menu(&self) -> Option<ContextMenuPane> {
+        self.context_menu
+    }
+
+    /// The right-click went out: disarm the pane.
+    pub fn context_menu_pressed(&mut self) {
+        self.context_menu = None;
+    }
+
+    /// Whether the chart-layer submenu still owes its expanding click.
+    #[must_use]
+    pub fn context_menu_layers_owed(&self) -> bool {
+        self.context_menu_layers
+    }
+
+    /// The submenu's expanding press went out: disarm.
+    pub fn context_menu_layers_pressed(&mut self) {
+        self.context_menu_layers = false;
+    }
+
+    /// The scripted menu path's next target, once egui has finished placing
+    /// the popup it sits in; `None` while waiting or when no path is armed.
+    pub fn scripted_menu_ready(&mut self) -> Option<ScriptedMenu> {
+        self.menu.as_mut().and_then(ScriptedMenu::ready)
+    }
+
+    /// `step`'s press went out: advance the path to its next target.
+    pub fn scripted_menu_pressed(&mut self, step: ScriptedMenu) {
+        self.menu = step.next();
+    }
+
+    /// Which venue-history frame to stage, if one was asked for.
+    #[must_use]
+    pub fn venue_history_demo(&self) -> Option<VenueHistoryDemo> {
+        self.venue_history_demo
+    }
+
+    /// The prefix was delivered: consumed.
+    pub fn venue_history_demo_staged(&mut self) {
+        self.venue_history_demo = None;
+    }
+
+    /// Which strategy scene to stage, if one was asked for.
+    #[must_use]
+    pub fn strategy_demo(&self) -> Option<StrategyDemoMode> {
+        self.strategy_demo
+    }
+
+    /// The rectangle exists: consumed.
+    pub fn strategy_demo_staged(&mut self) {
+        self.strategy_demo = None;
+    }
+
+    /// How many closed round trips the replay restart waits for.
+    #[must_use]
+    pub fn replay_restart_after(&self) -> Option<usize> {
+        self.replay_restart
+    }
+
+    /// The transport took the Restart: consumed. Spent only once it did — a
+    /// hook that cleared itself on a dropped command would leave the capture
+    /// photographing an un-seeked timeline while the harness believed
+    /// otherwise.
+    pub fn replay_restart_taken(&mut self) {
+        self.replay_restart = None;
+    }
+
+    /// Pages of older trades still owed.
+    #[must_use]
+    pub fn load_older_pages(&self) -> Option<usize> {
+        self.load_older.map(|hook| hook.owed)
+    }
+
+    /// Wait one frame for a chart worth paging from.
+    pub fn spend_load_older_frame(&mut self) -> HookFrame {
+        spend(&mut self.load_older)
+    }
+
+    /// A page actually went out: one fewer owed, and the budget is untouched —
+    /// a page delivered is the feature working, not time spent waiting.
+    pub fn load_older_page_sent(&mut self) {
+        sent_one(&mut self.load_older);
+    }
+
+    /// Spans of older candles still owed.
+    #[must_use]
+    pub fn load_older_candle_spans(&self) -> Option<usize> {
+        self.load_older_candles.map(|hook| hook.owed)
+    }
+
+    /// Wait one frame — for a first reply to reach back from, for a span still
+    /// arriving, or for a command channel with room in it.
+    pub fn spend_load_older_candles_frame(&mut self) -> HookFrame {
+        spend(&mut self.load_older_candles)
+    }
+
+    /// A span's request actually went out: one fewer owed.
+    pub fn load_older_candles_span_sent(&mut self) {
+        sent_one(&mut self.load_older_candles);
+    }
+
+    /// The ending whose sentence is being held up, if one is.
+    #[must_use]
+    pub fn history_note_ending(&self) -> Option<CampaignEnd> {
+        self.history_note.map(|hook| hook.owed)
+    }
+
+    /// Hold the sentence for one more frame. When the budget runs out the note
+    /// keeps its ordinary linger from the last raise and leaves on its own, so
+    /// even a hooked run photographs a note that expires.
+    pub fn spend_history_note_frame(&mut self) -> HookFrame {
+        spend(&mut self.history_note)
+    }
+}
+
+/// Arming, for tests: the hooks a test drives directly rather than through the
+/// environment, because `set_var` is process-wide and the suite is threaded.
+#[cfg(any(test, feature = "test-support"))]
+impl HookValues {
+    pub fn arm_context_menu(&mut self, pane: ContextMenuPane, layers: bool) {
+        self.context_menu = Some(pane);
+        self.context_menu_layers = layers;
+    }
+
+    pub fn arm_pointer(&mut self, fraction: [f32; 2]) {
+        self.pointer = Some(fraction);
+    }
+
+    pub fn arm_candle_width(&mut self, px: f32) {
+        self.candle_width = Some(px);
+    }
+
+    pub fn arm_pan_px(&mut self, px: f32) {
+        self.pan_px = Some(px);
+    }
+
+    pub fn arm_replay_restart(&mut self, after: usize) {
+        self.replay_restart = Some(after);
+    }
+
+    pub fn arm_load_older(&mut self, pages: usize, frames: u32) {
+        self.load_older = Some(Budgeted {
+            owed: pages,
+            frames,
+        });
+    }
+
+    /// Pages still owed and frames still left, so a test can assert on the
+    /// budget.
+    #[must_use]
+    pub fn load_older_remaining(&self) -> Option<(usize, u32)> {
+        self.load_older.map(|hook| (hook.owed, hook.frames))
+    }
+
+    pub fn arm_settings_autostart(&mut self, index: usize, tab: SettingsTab) {
+        self.settings_autostart = Some((index, tab));
+    }
+
+    pub fn arm_history_note(&mut self, owed: CampaignEnd, frames: u32) {
+        self.history_note = Some(Budgeted { owed, frames });
+    }
+}
+
+/// A count hook's value: a whole number above zero. Zero is refused with
+/// everything else that does not parse — it would ask for nothing.
+fn positive(value: Option<String>) -> Option<usize> {
+    value
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|count| *count > 0)
+}
+
+/// One owed thing went out: one fewer owed on the same budget, or disarmed
+/// when it was the last.
+fn sent_one(hook: &mut Option<Budgeted<usize>>) {
+    *hook = hook.filter(|armed| armed.owed > 1).map(|armed| Budgeted {
+        owed: armed.owed - 1,
+        ..armed
+    });
+}
+
+fn context_menu_expands_chart_layers(value: &str) -> bool {
+    value.trim().eq_ignore_ascii_case("chart-layers")
+}
+
+/// A safe scripted click inside the named canvas segment, the canvas given as
+/// its `min` corner and `size`. Chart popups start high and left so their
+/// long, right-opening layer submenu fits the window. The tape has no segment
+/// without a lane `divider`.
+#[must_use]
+pub fn context_menu_canvas_position(
+    pane: ContextMenuPane,
+    min: [f32; 2],
+    size: [f32; 2],
+    divider: Option<f32>,
+) -> Option<[f32; 2]> {
+    let [left, top] = min;
+    let [width, height] = size;
+    let x = match (pane, divider) {
+        (ContextMenuPane::Tape, Some(divider)) => (divider + left + width) / 2.0,
+        (ContextMenuPane::Tape, None) => return None,
+        (_, Some(divider)) => left + (divider - left) * CONTEXT_MENU_CHART_X_FRACTION,
+        (_, None) => left + width * CONTEXT_MENU_CHART_X_FRACTION,
+    };
+    let y = if pane == ContextMenuPane::Chart {
+        top + height * CONTEXT_MENU_CHART_Y_FRACTION
+    } else {
+        top + height / 2.0
+    };
+    Some([x, y])
+}
+
+/// Read a scripted pointer position off `QUANTICK_POINTER`.
+///
+/// `<fx>,<fy>`, both fractions of the flow pane's *candle* area — `0,0` its
+/// top-left corner, `1,1` its bottom-right, `0.99,0.5` out in the projection
+/// margin past the newest bar. The flow pane and not the focused one, so this
+/// hook and `QUANTICK_CONTEXT_MENU` aim at the same canvas: a capture that
+/// opened an axis menu on one pane and parked the mouse on another would be
+/// photographing two different charts at once. Fractions rather than pixels
+/// because the thing a capture wants to point at is a candle, and the candles'
+/// pane moves with the window size, the lane divider and the indicator band: an
+/// absolute pair that framed the right bar at one window size frames a
+/// different one at the next.
+///
+/// `None` for anything else — a typo must not silently place the pointer
+/// somewhere the author did not ask for.
+fn parse_pointer_fraction(value: &str) -> Option<[f32; 2]> {
+    let (x, y) = value.trim().split_once(',')?;
+    let x: f32 = x.trim().parse().ok()?;
+    let y: f32 = y.trim().parse().ok()?;
+    ((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)).then_some([x, y])
+}
+
+/// Read the ending `QUANTICK_HISTORY_NOTE` names, and arm the hold.
+///
+/// Named by the ending's own log token (`nothing_coming_back`,
+/// `venue_exhausted`, `page_budget_spent`, …) and resolved through
+/// `CampaignEnd::from_action`, so an ending that exists is photographable by
+/// name and one that does not yields no note rather than the wrong one.
+///
+/// Refused out loud, exactly as `QUANTICK_HISTORY_REACH` refuses an unknown
+/// reach: a capture run that silently got no note reads the surface as broken,
+/// which is the conclusion this branch exists to make impossible.
+fn parse_history_note(token: String) -> Option<Budgeted<CampaignEnd>> {
+    match CampaignEnd::from_action(&token) {
+        Some(end) => Some(Budgeted {
+            owed: end,
+            frames: HISTORY_NOTE_HOOK_FRAMES,
+        }),
+        None => {
+            tracing::warn!(
+                target: "quantick::app",
+                schema_version = 1_u8,
+                event_code = "HISTORY_NOTE_HOOK_UNKNOWN",
+                token = %token,
+                accepted = %CampaignEnd::ALL.map(CampaignEnd::action).join(", "),
+                action = "no_note_raised",
+                "QUANTICK_HISTORY_NOTE names no ending this build has"
+            );
+            None
+        }
+    }
+}
+
+quantick_operability::declare_hooks![
+    "QUANTICK_BARS_MENU",
+    "QUANTICK_CANDLE_WIDTH",
+    "QUANTICK_CONTEXT_MENU",
+    "QUANTICK_DEAL_RECORDING",
+    "QUANTICK_DISCIPLINE",
+    "QUANTICK_FOOTPRINT_AUTOSTART",
+    "QUANTICK_HISTORY_NOTE",
+    "QUANTICK_INDICATOR_SETTINGS",
+    "QUANTICK_INDICATOR_MOUSE_LINE",
+    "QUANTICK_LAYOUT_PICKER",
+    "QUANTICK_LOAD_OLDER",
+    "QUANTICK_LOAD_OLDER_CANDLES",
+    "QUANTICK_MENU",
+    "QUANTICK_PAN_PX",
+    "QUANTICK_POINTER",
+    "QUANTICK_REPLAY_RESTART_AFTER",
+    "QUANTICK_STRATEGY_DEMO",
+    "QUANTICK_VENUE_HISTORY_DEMO",
+    "QUANTICK_WINDOW_MENU",
+];
+
+#[cfg(test)]
+mod tests;

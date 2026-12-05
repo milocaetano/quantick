@@ -137,5 +137,61 @@ impl CapturedInputs {
     }
 }
 
+/// The `=1` shape most switch hooks share: the value exactly, untrimmed.
+///
+/// Exactly, because that is what each of these hooks did before they were
+/// collected and the move changed no behaviour. Two of their neighbours —
+/// `QUANTICK_AVWAP_DEMO` and `QUANTICK_FRVP_DEMO_SELECT` — trim first, an
+/// inconsistency inherited rather than introduced; making them agree is a
+/// change to what the hooks accept and belongs to a change that says so.
+#[must_use]
+pub fn flag(inputs: &CapturedInputs, name: &str) -> bool {
+    inputs.var(name).is_some_and(|value| value == "1")
+}
+
+/// What one frame's tick of a budgeted hook came to.
+///
+/// A struct with defaulting fields: a budgeted hook that later needs to
+/// report a third thing gains a field here that defaults to `false`, and
+/// every existing caller keeps meaning what it meant.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct HookFrame {
+    /// This frame spent the last of the budget, and the hook has disarmed
+    /// itself. The caller logs its own give-up sentence: only it knows what
+    /// the chart was holding at the time.
+    pub gave_up: bool,
+}
+
+/// A hook that owes some number of things and has a frame budget to wait in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Budgeted<T> {
+    /// What is still owed: pages, spans, or the ending whose sentence is held.
+    pub owed: T,
+    /// Frames left to wait for the application to be ready for it.
+    pub frames: u32,
+}
+
+impl<T> Budgeted<T> {
+    /// Spend one frame of budget. `None` means the budget just ran out and the
+    /// caller should disarm.
+    #[must_use]
+    pub fn spend_frame(mut self) -> Option<Self> {
+        self.frames = self.frames.checked_sub(1)?;
+        Some(self)
+    }
+}
+
+/// Spend one frame of a budgeted hook, disarming it when the budget runs out.
+/// An unarmed hook never gave up, because it never waited.
+pub fn spend<T: Copy>(hook: &mut Option<Budgeted<T>>) -> HookFrame {
+    let Some(armed) = *hook else {
+        return HookFrame::default();
+    };
+    *hook = armed.spend_frame();
+    HookFrame {
+        gave_up: hook.is_none(),
+    }
+}
+
 #[cfg(test)]
 mod tests;
