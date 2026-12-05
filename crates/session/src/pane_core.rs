@@ -68,6 +68,19 @@ pub fn lane_rungs(lane_width_px: f32) -> usize {
     rungs.clamp(1, MAX_LANE_RUNGS)
 }
 
+/// What a recut keeps from the series it replaced: see
+/// [`PaneCore::begin_recut`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecutMark {
+    /// The market time at the view's right edge: the new series cuts the
+    /// same trades into a different number of bars, so the old right-edge
+    /// index may not exist in it at all.
+    anchor_ms: Option<i64>,
+    /// The slots the drawings are anchored to, whose bar indices mean
+    /// nothing in the new cut.
+    old_slots: usize,
+}
+
 /// One pane's headless state. `T` runs the history recut; `F` is the
 /// order-flow view a flow pane carries.
 pub struct PaneCore<T: WorkerThreads, F> {
@@ -441,6 +454,28 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         self.apply_series_effects(effects);
         self.history_worker.retire(old);
         true
+    }
+
+    /// Re-cut the series with `recut`, keeping what the view and the marks
+    /// need to find their market time again in [`Self::finish_recut`]. The
+    /// host folds its venue prefix and rebuilds the indicators in between,
+    /// so the view resolves against the series the trader will look at.
+    pub fn begin_recut(&mut self, recut: impl FnOnce(&mut Self)) -> RecutMark {
+        let mark = RecutMark {
+            anchor_ms: self.right_edge_time(),
+            old_slots: self.slots(),
+        };
+        recut(self);
+        mark
+    }
+
+    /// Put the view and the marks back on the market time `mark` kept, in
+    /// this pane's new bar space. Nothing is lost, so nothing is announced.
+    pub fn finish_recut(&mut self, mark: RecutMark) {
+        let slot = mark.anchor_ms.and_then(|ms| self.slot_at_time(ms));
+        let slots = self.slots();
+        self.model.viewport.reanchor(slot, slots);
+        self.reanchor_drawings(mark.old_slots);
     }
 
     /// See [`PaneMarksMut::reanchor`].

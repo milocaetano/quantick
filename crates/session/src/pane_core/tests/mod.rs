@@ -136,6 +136,31 @@ fn older_history_puts_an_off_series_mark_back_on_its_bar() {
     }
 }
 
+/// A recut from ticks to time keeps the view's right edge on the bar that
+/// holds the market time it showed, and the marks on their market time.
+#[test]
+fn a_recut_keeps_the_right_edge_time_and_the_marks() {
+    let mut pane = pane_of_prints(60, 1);
+    shared_mark_at(&mut pane, 30, 100.0);
+    let mark_ms = pane.slot_open_time(30);
+    let (px, slots) = (pane.model.viewport.px_per_bar(), pane.slots());
+    pane.model.viewport.pan_pixels(20.0 * px, slots);
+    let edge_ms = pane.right_edge_time().expect("scrolled off the live edge");
+
+    let mark = pane.begin_recut(|pane| pane.set_spec(BarSpec::Time(10_000)));
+    pane.finish_recut(mark);
+
+    let edge_bar = pane.slot_at_time(edge_ms).expect("the edge is on the tape");
+    assert_eq!(pane.right_edge_time(), pane.slot_open_time(edge_bar));
+    let point = pane.drawings.items()[0].points[0];
+    assert_eq!(point.time_ms, mark_ms, "the mark keeps its market time");
+    assert_eq!(
+        slot_of(point.bar),
+        3,
+        "thirty seconds in, on ten-second bars"
+    );
+}
+
 /// The slot a stored fractional anchor sits on, asked of the one owner.
 ///
 /// A test that recomputes it — `bar.floor()`, as five of these did — is a

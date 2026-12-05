@@ -10,13 +10,19 @@
 //! the account the strategy cleanup lands on.
 
 use quantick_backpressure::worker::WorkerThreads;
+use quantick_chart::state::{BarConfiguration, BarKind};
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::DrawingId;
 use quantick_drawings::gesture::PaneIndex;
+use quantick_engine::DealSample;
+use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_trading::Command;
+use quantick_workspace::canvas::MAX_CANVAS_PANES;
+use smallvec::SmallVec;
 
 use crate::pane_core::{PaneCore, PaneFlow};
 use crate::strategies::{PaneStrategies, TabStrategies};
+use crate::view::PaneView;
 
 /// A pane the stack can hold: one that reaches its headless core.
 pub trait StackPane {
@@ -149,6 +155,45 @@ impl<'a, P: StackPane> PaneStack<'a, P> {
             pane.sweep_orphans(|id| core.drawings.index_of(id).is_some());
         }
     }
+
+    /// The `trades` rule the pane at `index` switches to: the one its
+    /// selector retained, or the registry default where no pane is.
+    #[must_use]
+    pub fn trades_spec(self, index: PaneIndex) -> BarConfiguration {
+        self.pane_at(index).map_or_else(
+            || {
+                BUILTIN_BARS
+                    .find(BarKind::Trades.as_ref())
+                    .expect("registered trades")
+                    .default_config()
+            },
+            |pane| *pane.core().spec.retained(BarKind::Trades),
+        )
+    }
+
+    /// Every pane as the session reads it, flow first: the order an
+    /// `InstallPrefix` addresses. `first_visible` is the host's, which knows
+    /// what the last frame drew.
+    pub fn views(
+        self,
+        first_visible: impl Fn(&P) -> Option<usize>,
+    ) -> SmallVec<[PaneView<'a>; MAX_CANVAS_PANES]> {
+        self.panes()
+            .map(|(pane, _)| {
+                let core = pane.core();
+                let state = &core.series.state;
+                PaneView {
+                    interval_ms: state.spec().time_interval_ms(),
+                    first_print_open_ms: state.first_print_open_ms(),
+                    first_bar: state.bars().first(),
+                    partial: state.partial(),
+                    rebuild_pending: core.history_pending(),
+                    rebuild_failed: core.history_failed(),
+                    first_visible_slot: first_visible(pane),
+                }
+            })
+            .collect()
+    }
 }
 
 impl<'a, P: StackPane> PaneStackMut<'a, P> {
@@ -253,6 +298,34 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
         let pane = self.pane_mut(side);
         let strategies = strategies.pane_mut(pane.core().id);
         (pane, strategies)
+    }
+
+    /// One reading from the feed, retained by every pane so a later switch
+    /// to `trades` cuts from it.
+    pub fn observe_deals(self, sample: DealSample) {
+        for pane in self.panes_mut() {
+            pane.core_mut().series.state.observe_deals(sample);
+        }
+    }
+
+    /// Retain `samples` on every pane; the panes whose bars now need a
+    /// recut. Only a pane cutting by deals reads the readings now — the
+    /// others replay them on their next switch, and a rebuild over a day of
+    /// prints is not free. The rule read is the one the builder cuts under,
+    /// never the selector: a combo mid-flick moves it a frame ahead.
+    pub fn retain_deals(self, samples: &[DealSample]) -> SmallVec<[PaneIndex; MAX_CANVAS_PANES]> {
+        let mut recut = SmallVec::new();
+        if samples.is_empty() {
+            return recut;
+        }
+        for (index, pane) in self.panes_mut().enumerate() {
+            let state = &mut pane.core_mut().series.state;
+            state.observe_deals_batch(samples);
+            if state.spec().kind().needs_deal_counter() {
+                recut.push(index);
+            }
+        }
+        recut
     }
 }
 

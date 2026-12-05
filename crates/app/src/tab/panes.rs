@@ -10,12 +10,11 @@ use quantick_engine::DealSample;
 use super::{CanvasCollapseRestore, CanvasLayout, LegendFold, Tab};
 use crate::canvas_layout::{MAX_CANVAS_PANES, MAX_CONTEXT_PANES, PaneIdAllocator, PaneKind};
 use crate::config::AppConfig;
-use crate::deal_recording::{DealChip, DealRecordingAction, RecordingView, chip_for};
+use crate::deal_recording::{DealChip, DealEffect, DealRecordingAction, RecordingView, chip_for};
 use crate::loading::LoadingTask;
 use crate::metrics;
 use crate::orderflow_view::OrderflowView;
 use crate::pane::{ChartPane, PaneIndex, PaneSide, clamp_pane_fraction};
-use crate::state::BarKind;
 use crate::style::ChartStyle;
 use quantick_chart_interaction::pane_focus::{DrawnPanes, resolve_focus};
 use quantick_feed::{FeedConnectionState, FeedNotice};
@@ -308,9 +307,7 @@ impl Tab {
             .core
             .deal_recorder
             .observe(sample, metrics::wall_clock_ms());
-        for pane in self.panes_mut() {
-            pane.series.state.observe_deals(sample);
-        }
+        self.stack_mut().observe_deals(sample);
         // A rotation into a day whose file exists resumes it, as a start
         // does: what the file holds reaches the panes.
         self.retain_deal_samples(&resumed);
@@ -327,71 +324,32 @@ impl Tab {
         self.retain_deal_samples(&resumed);
     }
 
+    /// See [`PaneStackMut::retain_deals`]. A rewrite of the series is a
+    /// rewrite: the view, the marks, the indicators and the strategies of a
+    /// pane cutting by deals follow it the way they follow a spec switch,
+    /// disarming as a replay seek does.
     pub(crate) fn retain_deal_samples(&mut self, samples: &[DealSample]) {
-        if samples.is_empty() {
-            return;
-        }
-        for pane in self.panes_mut() {
-            pane.series.state.observe_deals_batch(samples);
-        }
-        // The retained series changed under the bars. Only a pane cutting
-        // by deals reads it now; the others replay it on their next switch,
-        // and a rebuild over a day of prints is not free. A rewrite of the
-        // series is a rewrite: the view, the marks, the indicators and the
-        // strategies follow it the way they follow a spec switch.
-        for index in 0..self.pane_count() {
-            // The rule the builder cuts under, not the selector: a combo
-            // mid-flick has moved the selector a frame ahead of the bars.
-            let cutting_deals = self
-                .pane_at(index)
-                .is_some_and(|pane| pane.series.state.spec().kind().needs_deal_counter());
-            if cutting_deals {
-                // The series was rewritten under the bars, not the rule
-                // that cuts them: what a replay seek says when it disarms.
-                self.recut_pane_with(
-                    index,
-                    quantick_strategy::DisarmReason::TimelineReset,
-                    |pane| pane.rebuild_bars(),
-                );
-            }
+        for index in self.stack_mut().retain_deals(samples) {
+            let reason = quantick_strategy::DisarmReason::TimelineReset;
+            self.recut_pane_with(index, reason, |pane| pane.rebuild_bars());
         }
     }
 
-    /// What the REC control asked for.
+    /// What the REC control asked for: [`DealRecorder::execute`], then what
+    /// it leaves the tab — `trades` through the selector's own path, on the
+    /// focused pane the popover described.
+    ///
+    /// [`DealRecorder::execute`]: crate::deal_recording::DealRecorder::execute
     pub fn apply_deal_recording(&mut self, action: DealRecordingAction) {
-        match action {
-            // Starting resumes today's file: the readings it held reach
-            // every pane, so the day's earlier prints cut as trades bars
-            // again after a restart.
-            DealRecordingAction::Start => {
-                let resumed = self.core.deal_recorder.start(metrics::wall_clock_ms());
-                self.retain_deal_samples(&resumed);
-            }
-            DealRecordingAction::Stop => self.core.deal_recorder.stop(),
-            // The selector's own path, on the pane the popover described —
-            // the focused one, like every bar control; the change is picked
-            // up a frame later by the same spec sync a toolbar click goes
-            // through.
-            DealRecordingAction::ShowAsTrades => {
+        let now_ms = metrics::wall_clock_ms();
+        match self.core.deal_recorder.execute(action, now_ms) {
+            DealEffect::Retain(samples) => self.retain_deal_samples(&samples),
+            DealEffect::ShowAsTrades => {
                 let index = self.focused_side().index();
-                let spec = self.pane_at(index).map_or_else(
-                    || {
-                        quantick_engine::bar_registry::BUILTIN_BARS
-                            .find("trades")
-                            .expect("registered trades")
-                            .default_config()
-                    },
-                    |pane| *pane.spec.retained(BarKind::Trades),
-                );
-                let _ = self.set_pane_bar_spec(index, spec);
+                let _ = self.set_pane_bar_spec(index, self.stack().trades_spec(index));
             }
-            DealRecordingAction::OpenFolder => {
-                crate::paper_trading::reveal_folder(&self.core.deal_recorder.view(None).dir);
-            }
-            DealRecordingAction::LoadDay(index) => {
-                let loaded = self.core.deal_recorder.load_day(index);
-                self.retain_deal_samples(&loaded);
-            }
+            DealEffect::Reveal(dir) => crate::paper_trading::reveal_folder(&dir),
+            DealEffect::Nothing => {}
         }
     }
 
@@ -871,80 +829,50 @@ impl Tab {
         &mut self,
         index: PaneIndex,
         reason: quantick_strategy::DisarmReason,
-        recut: impl FnOnce(&mut ChartPane),
+        recut: impl FnOnce(&mut crate::pane::PaneCore),
     ) {
-        {
-            let Some(pane) = self.pane_at_mut(index) else {
-                return;
-            };
-            // Where the user is looking, in market time — the one thing a
-            // rebuild preserves. The new series cuts the same trades into
-            // a different number of bars, so the old right-edge *index*
-            // may not exist in it at all: keeping it would leave the
-            // window past the end of the data, drawing nothing.
-            let anchor = pane.right_edge_time();
-            // The series the drawings are still anchored to, captured
-            // before it is replaced: their bar indices are meaningless in
-            // the new cut and have to be re-derived from the market time
-            // each anchor carries.
-            let old_slots = pane.slots();
-            recut(pane);
-            // The venue prefix folds to the new interval before the view
-            // is reanchored: the market time the user was looking at has
-            // to resolve against the series they will be looking at.
-            // Either pane: `bars → time` on the flow pane is exactly the
-            // spec change this refold exists for (audit S1).
-            //
-            // Installing a prefix rebuilds the indicators over the whole
-            // composed series, so the plain rebuild is only sent when the
-            // refold did not — two rebuilds of ~130k bars per settled drag
-            // frame, with no coalescing in the worker, is the cost of
-            // sending both.
-            let refolded = self.refold_history_prefix().rebuilt_panes & (1 << index) != 0;
-            if !refolded && let Some(pane) = self.pane_at_mut(index) {
-                pane.send_indicator_rebuild();
-            }
-            let Some(pane) = self.pane_at_mut(index) else {
-                return;
-            };
-            let slot = anchor.and_then(|ms| pane.slot_at_time(ms));
-            let slots = pane.slots();
-            pane.model.viewport.reanchor(slot, slots);
-            // The marks follow the view: same market time, this pane's
-            // new bar space. Nothing is lost, so there is nothing to
-            // announce.
-            pane.reanchor_drawings(old_slots);
-            // The strategies do not follow: the body average that
-            // defines a force bar means something else under another
-            // bar spec, so the instances disarm and say why. The tape
-            // itself continues, so any pending bot entry is swept here
-            // and now — through the same funnel manual orders use.
-            let id = pane.id;
-            let cleanup = self.core.market.strategies.pane_mut(id).disarm_all(reason);
-            for command in cleanup {
-                let _ = self.paper.account_mut().apply_strategy_command(command);
-            }
-            self.drop_overlay_gestures();
+        let Some(pane) = self.pane_at_mut(index) else {
+            return;
+        };
+        let mark = pane.begin_recut(recut);
+        // The venue prefix folds to the new interval before the view is
+        // reanchored: the market time the user was looking at has to
+        // resolve against the series they will be looking at. Either pane:
+        // `bars → time` on the flow pane is exactly the spec change this
+        // refold exists for (audit S1).
+        //
+        // Installing a prefix rebuilds the indicators over the whole
+        // composed series, so the plain rebuild is only sent when the
+        // refold did not — two rebuilds of ~130k bars per settled drag
+        // frame, with no coalescing in the worker, is the cost of sending
+        // both.
+        let refolded = self.refold_history_prefix().rebuilt_panes & (1 << index) != 0;
+        let Some(pane) = self.pane_at_mut(index) else {
+            return;
+        };
+        if !refolded {
+            pane.send_indicator_rebuild();
         }
+        pane.finish_recut(mark);
+        // The strategies do not follow: the body average that defines a
+        // force bar means something else under another bar spec, so the
+        // instances disarm and say why. The tape itself continues, so any
+        // pending bot entry is swept here and now — through the same funnel
+        // manual orders use.
+        let id = pane.id;
+        let cleanup = self.core.market.strategies.pane_mut(id).disarm_all(reason);
+        for command in cleanup {
+            let _ = self.paper.account_mut().apply_strategy_command(command);
+        }
+        self.drop_overlay_gestures();
     }
 }
 
-/// Every pane holding this market's bars, as the session reads them: flow
-/// first, then the context stack, the order an `InstallPrefix` addresses.
+/// See [`PaneStack::views`]; the first visible slot is the last frame's.
 pub(super) fn pane_views<'a>(
     flow: &'a ChartPane,
     context: &'a [ChartPane],
 ) -> SmallVec<[PaneView<'a>; MAX_CANVAS_PANES]> {
-    std::iter::once(flow)
-        .chain(context)
-        .map(|pane| PaneView {
-            interval_ms: pane.series.state.spec().time_interval_ms(),
-            first_print_open_ms: pane.series.state.first_print_open_ms(),
-            first_bar: pane.series.state.bars().first(),
-            partial: pane.series.state.partial(),
-            rebuild_pending: pane.history_pending(),
-            rebuild_failed: pane.history_failed(),
-            first_visible_slot: pane.visible_slots().map(|(start, _)| start),
-        })
-        .collect()
+    let first_visible = |pane: &ChartPane| pane.visible_slots().map(|(start, _)| start);
+    PaneStack { flow, context }.views(first_visible)
 }

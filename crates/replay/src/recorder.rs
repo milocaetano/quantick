@@ -38,6 +38,9 @@ use std::rc::Rc;
 use quantick_engine::DealSample;
 use quantick_engine::civil::{CivilDate, TzOffset, civil_utc};
 
+mod command;
+pub use command::DealEffect;
+
 /// How long the counter may stand still while prints keep coming before REC
 /// calls it stale: three terminal readings (~31 s apart on B3). Distinct from
 /// the engine's `READING_MAX_AGE_MS`: the interface warns long before the

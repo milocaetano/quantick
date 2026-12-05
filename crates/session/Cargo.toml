@@ -35,6 +35,8 @@ rust_decimal = { workspace = true }
 # The trade calls' inputs and result are the wire (`paper_wire`).
 schemars = { workspace = true }
 serde = { workspace = true }
+# The pane stack's per-pane lists, bounded by the canvas (`pane_stack`).
+smallvec = { workspace = true }
 tracing = { workspace = true }
 
 [features]
