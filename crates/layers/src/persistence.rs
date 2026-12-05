@@ -47,8 +47,9 @@ impl SavedLayers {
     }
 }
 
-/// Effects requested by pane-local controls and executed by the window shell.
-/// Indicator and footprint data stay with their existing authoritative owners.
+/// Layer writes requested by pane-local controls and executed by the window
+/// shell. Indicator and footprint data stay with their existing authoritative
+/// owners; a pane asking the window to open something is a `PaneAsk`.
 #[derive(Debug, Default)]
 pub struct LayerActions {
     pub grid: Option<bool>,
@@ -57,15 +58,6 @@ pub struct LayerActions {
     /// The pane whose canvas requested either grid change.
     pub grid_pane: Option<u64>,
     pub footprint_changed: bool,
-    pub open_footprint_settings: bool,
-    /// The price axis's day-lock section asked for the Discipline window.
-    pub open_discipline: bool,
-    /// A pane header's glyph asked for the panel section that configures its layer.
-    pub open_layer_tab: Option<crate::ChartLayer>,
-    /// The flow pane's gear took a left click.
-    pub toggle_settings: bool,
-    /// A double click on the candles asked for the chart settings window.
-    pub open_chart_settings: bool,
     /// The axis menu switched the forming bar's progress on the price tag,
     /// a setting of the tab's market.
     pub bar_progress: Option<bool>,

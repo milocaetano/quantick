@@ -3,6 +3,7 @@
 //! pane's own state alone, so the line reads the same wherever focus sits; the
 //! window only paints the result and hands back a [`HeaderIntent`].
 
+use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_layers::{ChartLayer, LayerBlock};
 use quantick_orderflow::{DEFAULT_BUBBLE_DISPLAY_SCALE, LaneSide, LaneView, LaneWindow};
@@ -165,6 +166,21 @@ pub enum HeaderIntent {
     SetLaneWindow(LaneWindow),
     /// The bulb's click: the flow pane's lights on or off.
     SetLights(bool),
+}
+
+impl HeaderIntent {
+    /// The ask a press stands for when all it does is open something: the
+    /// footprint glyph's settings window, another glyph's panel section, the
+    /// gear's panel.
+    #[must_use]
+    pub fn ask(self) -> Option<PaneAsk> {
+        match self {
+            Self::OpenLayerSettings(LayerToggle::Footprint) => Some(PaneAsk::FootprintSettings),
+            Self::OpenLayerSettings(toggle) => Some(PaneAsk::LayerTab(toggle.layer())),
+            Self::ToggleSettings => Some(PaneAsk::ToggleFlowSettings),
+            _ => None,
+        }
+    }
 }
 
 /// One layer glyph this frame: drawn or not, and what blocks it if anything. A
@@ -555,13 +571,16 @@ pub const fn section_layer(section: PanelSection) -> LayerToggle {
 }
 
 /// What the flow pane's gear and capsules asked its panel for: looking is not
-/// enabling, so no layer moves.
-pub fn settings_actions(panel: &mut OrderFlowPanel, actions: &quantick_layers::LayerActions) {
-    if actions.toggle_settings {
-        panel.toggle();
-    }
-    if let Some(layer) = actions.open_layer_tab {
-        panel.open_on(Some(layer_section(layer)));
+/// enabling, so no layer moves. Any other ask leaves the panel alone.
+pub fn settings_ask(panel: &mut OrderFlowPanel, ask: PaneAsk) {
+    match ask {
+        PaneAsk::ToggleFlowSettings => {
+            panel.toggle();
+        }
+        PaneAsk::LayerTab(layer) => {
+            panel.open_on(Some(layer_section(layer)));
+        }
+        _ => {}
     }
 }
 
@@ -1255,5 +1274,30 @@ mod tests {
         assert_eq!(capsule.width_px(), width);
         assert_eq!(GLYPH_SLOT_PX + SLOT_GAP_PX, 26.0, "the pitch");
         assert_eq!(capsule.width_px(), 140.0);
+    }
+
+    /// Only the presses that open something ask the window; the rest stay
+    /// the pane's own writes.
+    #[test]
+    fn a_header_press_that_only_opens_something_is_its_ask() {
+        let rows = [
+            (
+                HeaderIntent::OpenLayerSettings(LayerToggle::Footprint),
+                Some(PaneAsk::FootprintSettings),
+            ),
+            (
+                HeaderIntent::OpenLayerSettings(LayerToggle::Bubbles),
+                Some(PaneAsk::LayerTab(ChartLayer::Bubbles)),
+            ),
+            (
+                HeaderIntent::ToggleSettings,
+                Some(PaneAsk::ToggleFlowSettings),
+            ),
+            (HeaderIntent::SetLayer(LayerToggle::Bubbles, true), None),
+            (HeaderIntent::SetLights(true), None),
+        ];
+        for (intent, ask) in rows {
+            assert_eq!(intent.ask(), ask, "{intent:?}");
+        }
     }
 }

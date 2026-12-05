@@ -14,6 +14,7 @@ use crate::drawings::StyleColor32;
 use eframe::egui;
 use rust_decimal::Decimal;
 
+use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_layers::{ChartLayer, LayerActions};
 
 use crate::bands;
@@ -805,14 +806,14 @@ fn drive_navigation(
     drive_navigation_asking(pane, ctx, area, events).0
 }
 
-/// [`drive_navigation`], also answering whether the frame asked the window
-/// for the chart settings.
+/// [`drive_navigation`], also answering what else the frame asked the window
+/// and the layer writes it left.
 fn drive_navigation_asking(
     pane: &mut ChartPane,
     ctx: &egui::Context,
     area: egui::Rect,
     events: Vec<egui::Event>,
-) -> (Option<SlotId>, quantick_layers::LayerActions) {
+) -> (Option<SlotId>, Vec<PaneAsk>, LayerActions) {
     let mut toolrail = crate::toolrail::ToolRail::new_rail();
     let presets = quantick_drawings::presets::PresetStore::load_from(
         crate::scratch::thread_dir("pane-presets").join("no-such.toml"),
@@ -865,7 +866,12 @@ fn drive_navigation_asking(
             pane.handle_navigation(ui, area, &mut chrome);
         });
     });
-    (pane.take_settings_request(), layers)
+    let asks = pane.model.take_asks();
+    let settings = asks.iter().find_map(|ask| match ask {
+        PaneAsk::IndicatorSettings(slot) => Some(SlotId(*slot)),
+        _ => None,
+    });
+    (settings, asks, layers)
 }
 
 /// Build a whole `PaneChrome` with `tool` armed and hand it to `body`.
@@ -1389,7 +1395,7 @@ fn the_axis_menu_first_row_switches_the_price_tag_progress() {
     let mut asked = None;
     for pressed in [true, false] {
         let events = press_at(checkbox.center(), pressed);
-        let (_, layers) = drive_navigation_asking(&mut pane, &ctx, TEST_PLOT, events);
+        let (_, _, layers) = drive_navigation_asking(&mut pane, &ctx, TEST_PLOT, events);
         asked = layers.bar_progress.or(asked);
     }
     assert_eq!(
@@ -1421,9 +1427,9 @@ fn double_click_asking(
 ) -> (Option<SlotId>, bool) {
     let (mut request, mut chart_settings) = (None, false);
     for pressed in [true, false, true, false] {
-        let (asked, layers) = drive_navigation_asking(pane, ctx, area, press_at(pos, pressed));
+        let (asked, asks, _) = drive_navigation_asking(pane, ctx, area, press_at(pos, pressed));
         request = asked.or(request);
-        chart_settings |= layers.open_chart_settings;
+        chart_settings |= asks.contains(&PaneAsk::ChartSettings);
     }
     (request, chart_settings)
 }

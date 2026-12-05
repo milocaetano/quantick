@@ -108,13 +108,13 @@ impl IndicatorWiring<'_> {
         self.surfaces.indicator_settings.model_state.target() == Some(at)
     }
 
-    /// Existing hook and pane requests are resolved at their original frame
-    /// phase. Answers the guide switches asked for, as control-action inputs
-    /// and the hook's first: the window carries them out through its gateway.
+    /// Hook requests are resolved at their original frame phase; a pane's
+    /// are asks its canvas settles. Answers the hook's guide switch, as a
+    /// control-action input: the window carries it out through its gateway.
     pub(super) fn service_indicator_requests(&mut self) -> Vec<serde_json::Value> {
-        let tab_id = self.runtime.tabs.active_id();
         #[cfg(any(feature = "scenario-harness", test))]
         {
+            let tab_id = self.runtime.tabs.active_id();
             let tab = &self.runtime.tabs[self.runtime.tabs.active_index()];
             if self.runtime.indicators.open_autostart(
                 &mut self.surfaces.indicator_settings,
@@ -130,27 +130,6 @@ impl IndicatorWiring<'_> {
                 self.harness.settings_autostart_opened();
             }
         }
-        let requests: SmallVec<[(PaneSide, SlotId); MAX_CANVAS_PANES]> = (self.runtime)
-            .active_tab_mut()
-            .panes_with_sides_mut()
-            .filter_map(|(pane, side)| pane.take_settings_request().map(|slot| (side, slot)))
-            .collect();
-        for (side, slot) in requests {
-            self.apply_indicator_legend_action(tab_id, side, LegendAction::OpenSettings(slot));
-        }
-        // A canvas menu's hide, from the tab of any window, takes the legend's path.
-        let hides: Vec<_> = (self.runtime.tabs.iter_with_ids_mut())
-            .flat_map(|(tab, panes)| panes.panes_with_sides_mut().map(move |at| (tab, at)))
-            .filter_map(|(tab, (pane, side))| Some((tab, side, pane.model.pending_hide.take()?)))
-            .collect();
-        for (tab, side, slot) in hides {
-            self.apply_indicator_legend_action(tab, side, LegendAction::ToggleHidden(SlotId(slot)));
-        }
-        let guide = |pane_id: u64, slot: SlotId, enabled: bool| serde_json::json!({"tab_id":tab_id.to_string(),"pane_id":pane_id.to_string(),"slot_id":slot.0.to_string(),"enabled":enabled});
-        // The hook's guide goes first. Taking the pane requests before it is
-        // sent changes nothing: the guide action writes the slot's guide and
-        // the journal, never a pane's pending request.
-        let mut guides = Vec::new();
         #[cfg(any(feature = "scenario-harness", test))]
         if let Some(index) = self.harness.indicator_mouse_line() {
             let flow = &self.runtime.active_tab().flow_pane;
@@ -161,14 +140,11 @@ impl IndicatorWiring<'_> {
                 .map(|view| (flow.id, view.slot));
             if let Some((pane_id, slot)) = target {
                 self.harness.indicator_mouse_line_opened();
-                guides.push(guide(pane_id, slot, true));
+                let tab_id = self.runtime.tabs.active_id();
+                return vec![guide_input(tab_id, pane_id, slot, true)];
             }
         }
-        for (pane, _) in self.runtime.active_tab_mut().panes_with_sides_mut() {
-            let request = pane.take_indicator_guide_request();
-            guides.extend(request.map(|(slot, enabled)| guide(pane.id, slot, enabled)));
-        }
-        guides
+        Vec::new()
     }
 
     pub(super) fn draw_indicator_surfaces(&mut self, ctx: &egui::Context) {
@@ -246,4 +222,15 @@ impl IndicatorWiring<'_> {
             self.apply_indicator_legend_action(tab_id, side, action);
         }
     }
+}
+
+/// The `indicator.guide.set` input that switches `slot`'s mouse-following
+/// line on the pane `pane_id` of tab `tab_id`.
+pub(super) fn guide_input(
+    tab_id: u64,
+    pane_id: u64,
+    slot: SlotId,
+    enabled: bool,
+) -> serde_json::Value {
+    serde_json::json!({"tab_id":tab_id.to_string(),"pane_id":pane_id.to_string(),"slot_id":slot.0.to_string(),"enabled":enabled})
 }
