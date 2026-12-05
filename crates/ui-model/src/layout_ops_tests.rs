@@ -294,9 +294,15 @@ fn deleting_is_refused_whole_when_a_pane_is_mid_gesture_or_it_is_the_last() {
 
 #[test]
 fn renaming_relabels_every_pane_on_it() {
-    let (mut desk, first, _) = Desk::seeded_with_second(&[A, C]);
+    let (mut desk, first, second) = Desk::seeded_with_second(&[A, B, C]);
+    desk.ops().switch(B, second).expect("B");
     assert_eq!(desk.ops().rename(first, "Scalp"), Ok(true));
     assert_eq!((desk.label(A), desk.label(C)), ("Scalp", "Scalp"));
+    assert_eq!(
+        desk.label(B),
+        "Second",
+        "a pane on another layout keeps its name"
+    );
     assert_eq!(desk.ops().rename(first, "Scalp"), Ok(false), "same name");
 }
 
@@ -307,4 +313,42 @@ fn creating_puts_the_new_layout_on_the_pane_that_asked() {
     assert_eq!(desk.shows(B), Some(made));
     assert_eq!(desk.shows(A), Some(first));
     assert_eq!(desk.label(B), "Fresh");
+}
+
+#[test]
+fn a_new_pane_takes_its_flow_panes_layout_before_the_focused_panes() {
+    let (mut desk, first, second) = Desk::seeded_with_second(&[A, C]);
+    desk.ops().switch(A, second).expect("A");
+    desk.focused = C;
+    let d = (3, PaneSide::Flow);
+    desk.add(B, 30);
+    desk.add(d, 40);
+    desk.ops().seed_new();
+    assert_eq!(
+        desk.shows(B),
+        Some(second),
+        "its tab's flow pane, not the focused C"
+    );
+    assert_eq!(desk.shows(d), Some(first), "the focused C, not the default");
+    assert_eq!(
+        desk.store.book().active_id(),
+        second,
+        "the default was second"
+    );
+}
+
+#[test]
+fn the_hook_switches_built_panes_and_hands_back_the_unbuilt_ones() {
+    let (mut desk, first, second) = Desk::seeded_with_second(&[A]);
+    let opening = desk.ops().pane_layouts_hook(1, "Second, Layout 1");
+    assert_eq!(
+        desk.shows(A),
+        Some(second),
+        "the built flow pane switched now"
+    );
+    assert_eq!(
+        opening,
+        [(B, first)],
+        "the context pane opens on it once built"
+    );
 }

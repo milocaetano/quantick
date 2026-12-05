@@ -2251,9 +2251,11 @@ fn deleting_a_panes_layout_clears_its_old_selection_and_visible_marks() {
     );
 }
 
-/// Each pane shows its own layout: creating a layout on the focused pane
-/// changes that pane alone, an edit reaches only the panes on the same
-/// layout, and a pane that opens inherits the focused pane's layout.
+/// Wiring over the real panes: a create and a switch reach the focused
+/// pane, its registrations go with the layout it leaves, and a tab that
+/// opens is seeded on the focused pane's layout. The order and the
+/// precedence are `quantick_ui_model::layout_ops`'s tests; the mirror is
+/// `indicator_layout`'s.
 #[test]
 fn two_panes_show_two_layouts_side_by_side() {
     let ctx = egui::Context::default();
@@ -2295,34 +2297,6 @@ fn two_panes_show_two_layouts_side_by_side() {
         app.runtime.indicators.registry.slot_kinds().len(),
         1,
         "the time pane's registration went with the layout it left, and              only the flow pane's is left"
-    );
-
-    // An edit on the time pane reaches layout 2 only.
-    app.apply_toolbar_action(ToolbarAction::AddNative("native.cvd"));
-    settle_indicators(&mut app);
-    assert_eq!(
-        app.active_tab()
-            .pane(PaneSide::Time(0))
-            .indicators
-            .all()
-            .len(),
-        1
-    );
-    assert_eq!(
-        app.active_tab().flow_pane.indicators.all().len(),
-        1,
-        "the flow pane gained nothing"
-    );
-    assert_eq!(pane_set(&app, PaneSide::Time(0)).len(), 1);
-    assert_eq!(
-        pane_set(&app, PaneSide::Time(0))[0].kind,
-        quantick_stores::indicator_state::SavedKind::native("native.cvd")
-    );
-    assert_eq!(pane_set(&app, PaneSide::Flow).len(), 1);
-    assert_eq!(
-        app.runtime.indicators.registry.slot_kinds().len(),
-        2,
-        "one registration per pane, and no leak from the switch"
     );
 
     // A pane that opens takes the focused pane's layout.
@@ -2372,14 +2346,6 @@ fn two_panes_show_two_layouts_side_by_side() {
             .count(),
         1,
         "the time pane holds one registration after two switches, not two"
-    );
-    // Layout 2's set waited on the tab's own copy while the pane was away.
-    assert_eq!(app.layout_adapter().switch_layout(second), Ok(true));
-    settle_indicators(&mut app);
-    assert_eq!(
-        pane_set(&app, PaneSide::Time(0)).len(),
-        1,
-        "layout 2 kept its own set while it was away"
     );
 }
 
@@ -2828,8 +2794,9 @@ fn a_previewed_input_never_reaches_the_layout() {
     );
 }
 
-/// A pane on its tab's copy of a layout shows that layout: the delete dialog
-/// counts it, and the delete moves it to the neighbour and drops the copy.
+/// Wiring: a pane on its tab's copy of a layout is counted by the delete
+/// dialog and moved by its confirm. What happens to the copy is
+/// `quantick_workspace`'s `deleting_a_strip_layout_moves_the_panes_on_its_copies`.
 #[test]
 fn deleting_a_layout_moves_the_panes_on_its_copies_and_the_dialog_counts_them() {
     let ctx = egui::Context::default();
@@ -2865,15 +2832,6 @@ fn deleting_a_layout_moves_the_panes_on_its_copies_and_the_dialog_counts_them() 
             .pane_layout(tab, PaneSide::Time(0)),
         first,
         "moved to the neighbour"
-    );
-    assert_eq!(
-        held(&app, PaneSide::Time(0)),
-        held(&app, PaneSide::Flow),
-        "onto its tab's copy of it"
-    );
-    assert!(
-        app.runtime.layout_state().layouts().get(copy).is_none(),
-        "dropped"
     );
 }
 

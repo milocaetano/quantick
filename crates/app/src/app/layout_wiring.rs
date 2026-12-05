@@ -35,12 +35,12 @@
 
 use crate::state::BarConfiguration;
 use quantick_drawings::{PaneMarks, retarget_layout};
-use quantick_ui_model::layout_ops::{self, LayoutOps, LayoutPaneRead, LayoutPanes, PaneAt};
+use quantick_ui_model::indicator_layout::{self, PaneAt};
+use quantick_ui_model::layout_ops::{self, LayoutOps, LayoutPaneRead, LayoutPanes};
 use quantick_workspace::drawing_identity::DurableDrawingRef as DurableIdentity;
 use quantick_workspace::pane_layout::PaneLayout;
 use std::time::Instant;
 
-use crate::indicator_worker::{IndicatorCommand, SlotId};
 use crate::layouts::{DrawingKey, LayoutBook, LayoutError, LayoutId};
 use crate::pane::{ChartPane, PaneSide};
 use quantick_stores::indicator_state::SavedIndicator;
@@ -53,6 +53,7 @@ use quantick_stores::market_settings;
 mod bar_progress;
 mod desk;
 mod indicators;
+use indicators::Tabs;
 pub(super) use indicators::saved_inputs;
 pub(crate) use indicators::set_indicator_mouse_vertical_line;
 mod strip;
@@ -70,17 +71,24 @@ fn marks_of(pane: &mut ChartPane) -> PaneMarks<'_, BarConfiguration> {
     }
 }
 
-/// One pane by address, or `None` when the tab or the pane is not there.
+/// The panes by address: the one listing and lookup every port over the
+/// tabs (indicators, drawings, layouts) lends.
 ///
-/// Through `Tab::pane_at`, never `Tab::pane`: the latter answers a context
-/// slot the stack does not have with the *flow* pane, so a bad address would
-/// silently retarget an indicator, a drawing set or a layout onto the wrong
-/// chart instead of being refused.
+/// Lookup through `Tab::pane_at`, never `Tab::pane`: the latter answers a
+/// context slot the stack does not have with the *flow* pane, so a bad
+/// address would silently retarget an indicator, a drawing set or a layout
+/// onto the wrong chart instead of being refused.
 pub(crate) trait PaneByAddress {
+    /// Every pane there is, tab by tab, flow first per tab.
+    fn addresses(&self) -> impl Iterator<Item = PaneAt> + '_;
     fn pane_at(&self, at: PaneAt) -> Option<&ChartPane>;
     fn pane_at_mut(&mut self, at: PaneAt) -> Option<&mut ChartPane>;
 }
 impl PaneByAddress for crate::app::arrangement_host::ArrangementHost {
+    fn addresses(&self) -> impl Iterator<Item = PaneAt> + '_ {
+        let tabs = self.iter_with_ids();
+        tabs.flat_map(|(id, tab)| tab.panes().map(move |(_, side)| (id, side)))
+    }
     fn pane_at(&self, (tab, side): PaneAt) -> Option<&ChartPane> {
         self.by_id(tab)?.pane_at(side.index())
     }
@@ -108,20 +116,18 @@ impl<'a> LayoutRead<'a> {
         self.store.book()
     }
     pub(crate) fn pane_layout(&self, tab: u64, side: PaneSide) -> LayoutId {
-        let named = self
-            .tabs
-            .pane_at((tab, side))
-            .and_then(ChartPane::layout_id);
-        self.store.session().strip_layout_of(named)
+        indicator_layout::strip_layout(&Tabs(self.tabs), self.store, (tab, side))
+    }
+    fn focused(&self) -> PaneAt {
+        let tab = &self.tabs[self.tabs.active_index()];
+        (self.tabs.active_id(), tab.focused_side())
     }
     pub(crate) fn focused_pane_layout(&self) -> LayoutId {
-        let tab = &self.tabs[self.tabs.active_index()];
-        self.pane_layout(self.tabs.active_id(), tab.focused_side())
+        indicator_layout::strip_layout(&Tabs(self.tabs), self.store, self.focused())
     }
-    /// The indicators the focused pane shows, or would show, on strip layout `id`.
+    /// See `indicator_layout::shown_count`, on the focused pane.
     pub(crate) fn shown_count(&self, id: LayoutId) -> usize {
-        let pane = self.tabs[self.tabs.active_index()].focused_pane().id;
-        self.store.session().shown_count(pane, id)
+        indicator_layout::shown_count(&Tabs(self.tabs), self.store, self.focused(), id)
     }
 }
 
@@ -208,38 +214,6 @@ impl LayoutAdapter<'_> {
         Ok(identity)
     }
 
-    /// Take every indicator off every pane.
-    ///
-    /// Straight off each pane's own collection rather than by walking
-    /// `slot_kinds`: that list is bookkeeping for the state *file*, and an
-    /// indicator can be on a pane without being in it — the autostart hooks
-    /// add without registering, and `exclude_from_layout` removes
-    /// an entry while leaving the indicator on screen. Clearing the list
-    /// would have left those behind for the imported set to stack on top of.
-    pub(super) fn clear_indicators(&mut self) {
-        /// Empty one pane, view and worker alike.
-        fn strip(pane: &mut crate::pane::ChartPane) {
-            let slots: Vec<SlotId> = pane.indicators.all().iter().map(|view| view.slot).collect();
-            for slot in slots {
-                pane.indicators.remove(slot);
-                pane.indicator_worker.send(IndicatorCommand::Remove(slot));
-            }
-        }
-        for tab in self.tabs.iter_mut() {
-            // Every pane the tab holds, not the two it used to. `panes_mut`
-            // rather than `pane_mut(Time)`: the latter falls back to the flow
-            // pane when a tab was never split, which would strip it twice, and
-            // it stops at the *first* context chart — so the second stacked
-            // chart kept its indicators while `slot_kinds` was cleared out from
-            // under them, and the imported set stacked on top.
-            for pane in tab.panes_mut() {
-                strip(pane);
-            }
-        }
-        self.indicators.registry.clear();
-        self.mark_layouts_dirty();
-    }
-
     fn note_workspace(&mut self, message: String) {
         crate::surfaces::toast::note(self.toast, message, Instant::now());
     }
@@ -247,13 +221,6 @@ impl LayoutAdapter<'_> {
     // ------------------------------------------------------------------
     // Boot and file
     // ------------------------------------------------------------------
-
-    /// Record that the book changed. The flag and the clock are stamped
-    /// together inside [`crate::workspace_store::LayoutStore`]; here they were
-    /// two assignments a caller could half-perform.
-    fn mark_layouts_dirty(&mut self) {
-        self.store.mark_changed(Instant::now());
-    }
 
     /// Everything the frame owes the layouts: seed panes that just appeared,
     /// follow tabs that changed market, notice drawings that changed, and
@@ -381,8 +348,7 @@ impl LayoutPanes for LayoutAdapter<'_> {
         self.store
     }
     fn layout_targets(&self) -> impl Iterator<Item = PaneAt> + '_ {
-        let tabs = self.tabs.iter_with_ids();
-        tabs.flat_map(|(id, tab)| tab.sides().map(move |side| (id, side)))
+        self.tabs.addresses()
     }
     fn layout_pane(&self, at: PaneAt) -> Option<LayoutPaneRead<'_, BarConfiguration>> {
         let pane = self.tabs.pane_at(at)?;
