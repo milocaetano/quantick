@@ -309,19 +309,37 @@ fn canvas_menu_hide_mirrors_two_panes_and_records_the_layout_entry() {
     assert_one_indicator_save(&mut app);
 }
 
-/// A tab no longer active, as another window's, still has its menu hide applied.
+/// A hide asked on the tab another window shows is applied in that window's
+/// own frame, though the main window's active tab is another.
 #[test]
-fn a_canvas_menu_hide_on_a_tab_that_is_not_active_is_applied() {
+fn a_canvas_menu_hide_on_another_windows_tab_is_applied_in_its_frame() {
+    use quantick_workspace::arrangement::{TabId, windows::TransferTarget};
     let ctx = egui::Context::default();
     let (mut app, _commands) = split_app(&ctx, 40);
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
     settle_indicators(&mut app);
     let slot = app.active_tab().flow_pane.indicators.all()[0].slot;
+    let first = app.runtime.tabs.active_id();
     open_second_tab(&mut app, &ctx, "ETHUSDT");
-    assert_ne!(app.runtime.tabs.active_index(), 0);
-    app.runtime.tabs.runtime_mut(0).flow_pane.model.pending_hide = Some(slot.0);
-    app.service_indicator_requests();
-    let first = app.runtime.tabs.runtime_mut(0);
-    assert!(first.flow_pane.indicators.all()[0].hidden);
-    assert_eq!(first.flow_pane.model.pending_hide, None, "taken once");
+    let child = (app.runtime.tabs)
+        .transfer_tab(TabId(first), TransferTarget::NewWindow, 0)
+        .unwrap()
+        .destination;
+    let hide = quantick_chart_interaction::pane_ask::PaneAsk::HideIndicator(slot.0);
+    let tab = app.runtime.tabs.by_id_mut(first).expect("the moved tab");
+    tab.flow_pane.model.ask(hide);
+    let viewport = super::super::native_windows::viewport(child);
+    let mut input = egui::RawInput {
+        viewport_id: viewport,
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, TEST_WINDOW)),
+        ..Default::default()
+    };
+    input.viewports.entry(viewport).or_default().native_pixels_per_point = Some(1.0);
+    let now = frame_instant(&ctx);
+    let _ = ctx.run(input, |ctx| {
+        super::super::native_windows::paint(&mut app, ctx, child, now)
+    });
+    let tab = app.runtime.tabs.by_id_mut(first).expect("the moved tab");
+    assert!(tab.flow_pane.indicators.all()[0].hidden, "hidden in its window");
+    assert!(tab.flow_pane.model.asks.is_empty(), "taken once");
 }

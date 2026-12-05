@@ -11,7 +11,7 @@
 use crate::chart_layers;
 use crate::footprint_config::FootprintConfig;
 use crate::style::ChartStyle;
-use crate::surfaces::{ChartSettingsSurface, ChartSettingsTab, FootprintChange};
+use crate::surfaces::{ChartSettingsSurface, FootprintChange};
 use crate::tab::Tab;
 use crate::workspace_store::WorkspaceStore;
 use eframe::egui;
@@ -119,29 +119,6 @@ impl<'a> LayerWiring<'a> {
                 self.footprint_config,
             );
         }
-        if actions.open_footprint_settings {
-            self.open_settings(ChartSettingsTab::Footprint);
-        }
-        if actions.open_chart_settings {
-            let tab_id = self.tabs.active_id();
-            let tab = self.tabs.runtime_mut(self.tabs.active_index());
-            let requested = tab
-                .sides()
-                .collect::<Vec<_>>()
-                .into_iter()
-                .find_map(|side| {
-                    let pane = tab.pane_mut(side);
-                    pane.presentation.candles.take_editor_request().then_some(
-                        quantick_chart::pane_style::StyleTarget {
-                            tab_id,
-                            pane_id: pane.id,
-                        },
-                    )
-                });
-            self.open_target_settings(ChartSettingsTab::Candles, requested);
-        }
-        let tab = self.tabs.runtime_mut(self.tabs.active_index());
-        quantick_chart::pane_header::settings_actions(&mut tab.tape_mut().settings_panel, &actions);
     }
 
     /// Apply what the footprint settings window settled on.

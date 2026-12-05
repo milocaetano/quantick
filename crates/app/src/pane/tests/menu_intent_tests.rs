@@ -498,21 +498,20 @@ fn a_place_arms_the_pointer_and_opens_the_caret_as_before() {
 }
 
 #[test]
-fn chrome_intents_raise_the_hosts_flags() {
+fn chrome_intents_ask_the_window() {
+    use quantick_chart_interaction::pane_ask::PaneAsk;
     let mut pane = pane_with_indicator("rsi", vec![vec![1.0, 2.0]]);
     let slot = pane.indicators.all()[0].slot;
     with_chrome(Tool::Pointer, |chrome| {
         pane.apply_menu_intent(PaneMenuIntent::OpenFootprintSettings, chrome);
-        assert!(chrome.layers.open_footprint_settings);
-
         pane.apply_menu_intent(PaneMenuIntent::ToggleIndicatorHidden(slot.0), chrome);
         assert!(
             !pane.indicators.all()[0].hidden,
             "the window applies the hide"
         );
         assert_eq!(
-            pane.model.pending_hide.take(),
-            Some(slot.0),
+            pane.model.take_asks(),
+            [PaneAsk::FootprintSettings, PaneAsk::HideIndicator(slot.0)],
             "asked of the window"
         );
 
