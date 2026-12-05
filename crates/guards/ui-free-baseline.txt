@@ -39,5 +39,6 @@
 # Raised to 24,436 when main merged in: the branch's signed raises above
 # (115 lines) sat on 55 lines of slack that #607's lowering removed, so
 # the branch's true growth over its base is 170 lines.
-!budget 14141
-crates/app 14141
+# Folded by `--tighten --fold` at origin/main 1eff021b6 (fix/honest-tighten): effective ceiling 12,418 -> 9,863.
+!budget 9863
+crates/app 9863
