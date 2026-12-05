@@ -8,8 +8,9 @@ publish.workspace = true
 
 [features]
 default = []
-# The seams the application's gateway tests start a run through: a private
-# descriptor directory and the answer-path hooks. Off in a shipped build.
+# The seams the application's gateway tests and this crate's socket-rule tests
+# start a run through: a private descriptor directory and the answer-path
+# hooks. Off in a shipped build.
 test-support = []
 
 [dependencies]
@@ -26,6 +27,11 @@ crossbeam-channel = { workspace = true }
 getrandom = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+# The socket-rule tests start a run in a private descriptor directory and
+# hold an answer after its write, through the test seams.
+quantick-gateway = { path = ".", features = ["test-support"] }
 
 [lints]
 workspace = true
