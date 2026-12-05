@@ -1,3 +1,0 @@
-# This branch's own fall against the merge base: the strategy editor sends edits.
-crates/app -16
-!budget -16
