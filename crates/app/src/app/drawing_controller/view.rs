@@ -13,7 +13,6 @@ use crate::toolrail::ToolRailExt as _;
 use eframe::egui;
 
 use crate::drawings;
-use crate::pane::DRAWING_ANCHOR_RADIUS_PX;
 use crate::toolrail::ToolRail;
 
 #[cfg(any(feature = "drawing-harness", test))]
@@ -171,30 +170,8 @@ impl DrawingControllerAccess<'_> {
         chart: egui::Rect,
         index: usize,
     ) -> Option<egui::Rect> {
-        let store = host.drawings();
-        let total = host.slots();
-        let drawing = store.items().get(index)?;
-        let band = host.band(drawing)?;
-        let scale = band.scale?;
-        let history_right = host.history_right(chart);
-        let points = host.projected_points(drawing, history_right, total, &scale);
-        let first = points.first()?;
-        let mut bbox = egui::Rect::from_min_max(*first, *first);
-        for point in &points {
-            bbox.extend_with(*point);
-        }
-        // What the tool paints, which is not always where its anchors are: a
-        // fixed-range profile anchors at one price and covers the axis. Every
-        // popup that keeps clear of an object reads this rectangle, so asking
-        // the anchors alone is what let a panel land in the middle of a
-        // profile while believing it had walked around it.
-        let bbox = drawings::egui_rect(drawing.tool.content_bounds(
-            drawing.payload.as_ref(),
-            drawings::px_rect(bbox),
-            band.rect,
-            host.text_spacing(Some(drawing)),
-        ));
-        Some(bbox.expand(DRAWING_ANCHOR_RADIUS_PX))
+        let drawing = host.drawings().items().get(index)?;
+        host.painted_bounds(drawing, chart).map(drawings::egui_rect)
     }
     pub(crate) fn draw_drawing_chrome(
         &mut self,
