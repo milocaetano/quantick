@@ -514,13 +514,6 @@ impl Chrome<'_> {
     pub fn set_delete_confirm(&mut self, confirming: bool) {
         self.emit(Intent::ConfirmDelete(confirming));
     }
-
-    /// Whether the parked inspector position owes the workspace file a write,
-    /// taken so it is owed once.
-    pub fn take_inspector_position_dirty(&mut self) -> bool {
-        self.emit(Intent::TakePositionDirty)
-            .inspector_position_dirty
-    }
 }
 
 #[cfg(test)]
