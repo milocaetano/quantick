@@ -68,7 +68,7 @@ fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> Snapshot {
     let workspace = Workspace {
         name,
         can_save: modified || book.captures_inherited_bars(tab_id),
-        symbol: tab.symbol.clone(),
+        symbol: tab.core.symbol.clone(),
         autosave: book.autosave(),
         followers: quantick_ui_model::tab_record::symbols_of(&app.runtime.tabs, &followers),
         choices: book
@@ -89,7 +89,7 @@ fn snapshot(app: &QuantickApp, ctx: &egui::Context) -> Snapshot {
             && menu::panel_row_selected(
                 &tab.tape().settings_panel,
                 app.runtime.tabs.panel_folds(),
-                &tab.symbol,
+                &tab.core.symbol,
                 section,
             )
         {

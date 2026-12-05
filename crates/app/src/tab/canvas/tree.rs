@@ -77,7 +77,7 @@ impl Tab {
             .map(|(_, rect, ..)| *rect);
         let mut job_slot = flow_band
             .is_none()
-            .then(|| self.connection.slot(self.session.history_note()))
+            .then(|| self.core.connection.slot(self.core.session.history_note()))
             .flatten();
         let mut focus_bands: SmallVec<[egui::Rect; MAX_CANVAS_PANES]> =
             SmallVec::from_elem(egui::Rect::NOTHING, built);
@@ -378,6 +378,6 @@ impl Tab {
                 PaneHeader::of(identity, spec).bars_text
             }
         });
-        strip_label(kind, &bars.unwrap_or_default(), &self.symbol)
+        strip_label(kind, &bars.unwrap_or_default(), &self.core.symbol)
     }
 }

@@ -21,7 +21,12 @@ fn the_script_strategy_calls_reach_the_tab_s_strategies() {
         .expect("the bundled flip arms from the default library");
     let id = armed["strategy"]["id"].clone();
     assert_eq!(
-        app.active_tab().market.strategies.script_readings().len(),
+        app.active_tab()
+            .core
+            .market
+            .strategies
+            .script_readings()
+            .len(),
         1,
         "the arm landed on the tab's own strategies"
     );
@@ -43,6 +48,7 @@ fn the_script_strategy_calls_reach_the_tab_s_strategies() {
     assert_eq!(gone["disarmed"], true);
     assert!(
         app.active_tab()
+            .core
             .market
             .strategies
             .script_readings()

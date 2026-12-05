@@ -637,7 +637,7 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
         app.runtime
             .tabs
             .iter_mut()
-            .flat_map(|tab| tab.market.drain_alarms()),
+            .flat_map(|tab| tab.core.market.drain_alarms()),
     );
     assert!(
         recorder.sounds().is_empty(),
@@ -658,7 +658,7 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
         app.runtime
             .tabs
             .iter_mut()
-            .flat_map(|tab| tab.market.drain_alarms()),
+            .flat_map(|tab| tab.core.market.drain_alarms()),
     );
     assert!(
         recorder.sounds().is_empty(),
@@ -672,7 +672,7 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
         app.runtime
             .tabs
             .iter_mut()
-            .flat_map(|tab| tab.market.drain_alarms()),
+            .flat_map(|tab| tab.core.market.drain_alarms()),
     );
     assert_eq!(
         recorder.cues(),
@@ -704,7 +704,7 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
         app.runtime
             .tabs
             .iter_mut()
-            .flat_map(|tab| tab.market.drain_alarms()),
+            .flat_map(|tab| tab.core.market.drain_alarms()),
     );
     assert_eq!(
         recorder.sounds(),
@@ -2627,7 +2627,7 @@ fn an_open_report_shows_a_close_in_the_frame_that_journaled_it() {
         side: quantick_engine::Side::Buy,
     };
     {
-        let symbol = app.active_tab().symbol.clone();
+        let symbol = app.active_tab().core.symbol.clone();
         let paper = &mut app.active_tab_mut().paper;
         paper.redirect_history_dir(dir.path().to_path_buf());
         paper.set_symbol(&symbol);

@@ -169,8 +169,8 @@ pub(super) fn settle_strip(
         let now = crate::metrics::wall_clock_ms();
         let stamp = quantick_engine::civil::fmt_offset_minute(now, tz);
         let closed = quantick_workspace::market_list::ClosedMarket {
-            feed_id: tab.feed_id.clone(),
-            symbol: tab.symbol.clone(),
+            feed_id: tab.core.feed_id.clone(),
+            symbol: tab.core.symbol.clone(),
             at: stamp.get(11..).unwrap_or_default().to_owned(),
             price: tab_record::last_price(&tab.flow_pane),
             bar: tab.flow_pane.series.bar_config(),

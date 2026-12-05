@@ -29,7 +29,7 @@ impl ChartPort for WorkspaceRuntime {
 
 impl ChartTab for Tab {
     fn chart_market(&self) -> (&str, &str) {
-        (&self.feed_id, &self.symbol)
+        (&self.core.feed_id, &self.core.symbol)
     }
     fn market_clock_ms(&self) -> Option<i64> {
         self.tape().market_now_ms()
@@ -79,13 +79,16 @@ impl ChartPaneSource for PaneRead<'_> {
         self.tab.capabilities(self.config).history_paging
     }
     fn venue_record_starts_inside(&self, interval_ms: i64) -> bool {
-        self.tab.session.venue_record_starts_inside(interval_ms)
+        self.tab
+            .core
+            .session
+            .venue_record_starts_inside(interval_ms)
     }
     fn provenance(&self) -> BarProvenanceContext {
         provenance_context(self.tab, self.config)
     }
     fn venue_candles(&self) -> Option<quantick_session::SeriesStatus> {
-        (self.tab.session).candle_status(self.pane.series.state.spec().time_interval_ms())
+        (self.tab.core.session).candle_status(self.pane.series.state.spec().time_interval_ms())
     }
     fn layers(&self, style: &ChartStyle) -> Vec<LayerSnapshot> {
         let registered = self.pane.layers.registry().layers().iter();

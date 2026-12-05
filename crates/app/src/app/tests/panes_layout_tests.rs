@@ -2169,7 +2169,13 @@ fn all_windows_shows_a_mark_on_a_pane_of_another_layout() {
             let owner = tab.pane_at(owner).expect("owner");
             owner.drawings.lent_to(viewer).count()
         });
-        let stored = tab.lent_marks.source().drawings.lent_to(viewer).count();
+        let stored = tab
+            .core
+            .lent_marks
+            .source()
+            .drawings
+            .lent_to(viewer)
+            .count();
         tab.pane(side).drawings.shown_count() + lent.sum::<usize>() + stored
     };
     let painted = |app: &QuantickApp| painted_on(app, PaneSide::Flow);
@@ -3246,7 +3252,7 @@ fn a_fresh_tab_follows_the_windows_target() {
     app.runtime.history.history_reach = history_reach::HistoryReach::Sessions(3);
     app.drain_tabs();
     assert_eq!(
-        app.active_tab().session.main_history_reach(),
+        app.active_tab().core.session.main_history_reach(),
         history_reach::HistoryReach::Sessions(3),
         "a tab that never pressed follows the window"
     );
@@ -3295,7 +3301,7 @@ fn removing_a_symbol_updates_the_file_and_leaves_open_tabs_alone() {
     );
     assert_eq!(app.runtime.tabs.len(), open_tabs, "no tab was closed");
     assert_eq!(
-        app.active_tab().symbol,
+        app.active_tab().core.symbol,
         "WINQ26",
         "and the one showing that market still is"
     );
@@ -3309,7 +3315,7 @@ fn the_plus_opens_a_picker_and_its_choice_becomes_the_active_tab() {
     let ctx = egui::Context::default();
     let (mut app, _cmd_rx) = app_with_history(100);
     assert_eq!(app.runtime.tabs.len(), 1, "quantick opens on one tab");
-    assert_eq!(app.active_tab().symbol, "TESTUSDT");
+    assert_eq!(app.active_tab().core.symbol, "TESTUSDT");
 
     let _ends = open_second_tab(&mut app, &ctx, "ETHUSDT");
 
@@ -3319,7 +3325,7 @@ fn the_plus_opens_a_picker_and_its_choice_becomes_the_active_tab() {
         1,
         "the new tab is the one you land on"
     );
-    assert_eq!(app.active_tab().symbol, "ETHUSDT");
+    assert_eq!(app.active_tab().core.symbol, "ETHUSDT");
     assert_ne!(
         app.runtime.tabs.id_at(0),
         app.runtime.tabs.id_at(1),
@@ -3446,20 +3452,24 @@ fn the_source_combo_changes_only_the_active_tab() {
     let ctx = egui::Context::default();
     let (mut app, _cmd_rx) = app_with_history(50);
     let _ends = open_second_tab(&mut app, &ctx, "ETHUSDT");
-    let untouched = app.runtime.tabs[0].symbol.clone();
+    let untouched = app.runtime.tabs[0].core.symbol.clone();
 
     // What the combo does: write the selection, then let the frame switch.
-    app.active_tab_mut().symbol = "TESTUSDT".to_owned();
+    app.active_tab_mut().core.symbol = "TESTUSDT".to_owned();
     let (tab, config) = app.active_with_config();
     tab.maybe_switch_feed(config);
 
-    assert_eq!(app.active_tab().symbol, "TESTUSDT");
-    assert_eq!(app.active_tab().active.1, "TESTUSDT", "its feed followed");
+    assert_eq!(app.active_tab().core.symbol, "TESTUSDT");
     assert_eq!(
-        app.runtime.tabs[0].symbol, untouched,
+        app.active_tab().core.active.1,
+        "TESTUSDT",
+        "its feed followed"
+    );
+    assert_eq!(
+        app.runtime.tabs[0].core.symbol, untouched,
         "the other tab kept its market"
     );
-    assert_eq!(app.runtime.tabs[0].active.1, untouched);
+    assert_eq!(app.runtime.tabs[0].core.active.1, untouched);
 }
 
 /// (f) The transport speaks for one tab at a time (§11). A recording in a

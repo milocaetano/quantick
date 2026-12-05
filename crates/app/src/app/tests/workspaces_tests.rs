@@ -149,7 +149,7 @@ fn opening_a_workspace_replaces_the_tab_strip_instead_of_growing_it() {
         1,
         "the strip is the workspace's, not the workspace on top of what was there"
     );
-    assert_eq!(app.runtime.tabs[0].symbol, "TESTUSDT");
+    assert_eq!(app.runtime.tabs[0].core.symbol, "TESTUSDT");
     assert!(
         app.runtime.tabs.active_index() < app.runtime.tabs.len(),
         "and the active index points at a tab that exists"
@@ -569,8 +569,8 @@ fn switching_to_a_feed_with_a_declared_preset_applies_it_then() {
     );
 
     // The switch path runs this after installing the new feed handle.
-    app.active_tab_mut().feed_id = "mt".to_string();
-    app.active_tab_mut().symbol = "WINQ26".to_string();
+    app.active_tab_mut().core.feed_id = "mt".to_string();
+    app.active_tab_mut().core.symbol = "WINQ26".to_string();
     with_config(&mut app, |tab, config| {
         tab.apply_asset_bubbles_after_switch(config)
     });
@@ -597,7 +597,7 @@ fn a_symbol_hop_onto_a_symbol_declared_preset_applies_it() {
         "live lane pie"
     );
 
-    app.active_tab_mut().symbol = "ETHUSDT".to_string();
+    app.active_tab_mut().core.symbol = "ETHUSDT".to_string();
     with_config(&mut app, |tab, config| {
         tab.apply_asset_bubbles_after_switch(config)
     });
@@ -606,7 +606,7 @@ fn a_symbol_hop_onto_a_symbol_declared_preset_applies_it() {
         "dense tape"
     );
 
-    app.active_tab_mut().symbol = "TESTUSDT".to_string();
+    app.active_tab_mut().core.symbol = "TESTUSDT".to_string();
     with_config(&mut app, |tab, config| {
         tab.apply_asset_bubbles_after_switch(config)
     });
@@ -720,7 +720,7 @@ fn a_restored_workspace_puts_the_window_back() {
         app.runtime
             .tabs
             .iter()
-            .all(|tab| !tab.session.progressive_history()),
+            .all(|tab| !tab.core.session.progressive_history()),
         "and every tab phrases its request that way"
     );
     assert_eq!(
@@ -1118,7 +1118,7 @@ fn an_idle_or_pending_picker_allocates_nothing() {
                 let tab = &app.runtime.tabs[app.runtime.tabs.active_index()];
                 let spec = tab.flow_pane.series.state.spec();
                 let picker = app.runtime.workspace.picker_mut();
-                crate::workspace_picker::open_export(picker, &tab.symbol, spec);
+                crate::workspace_picker::open_export(picker, &tab.core.symbol, spec);
             }
         }
         let work = crate::work_meter::tally().since(before);

@@ -50,8 +50,12 @@ fn with_feed<R>(
     let tab_id = tabs.active_id();
     let tab = tabs.runtime_mut(tabs.active_index());
     let capabilities = tab.capabilities(config);
-    let market = format!("{} · {}", tab.symbol, tab.feed_display_name(config));
-    let setup = config.widget_setup(&tab.feed_id, &tab.symbol);
+    let market = format!(
+        "{} · {}",
+        tab.core.symbol,
+        tab.core.feed_display_name(config)
+    );
+    let setup = config.widget_setup(&tab.core.feed_id, &tab.core.symbol);
     let pane = tab.pane_mut(PaneSide::Flow);
     let at_ms = pane
         .orderflow

@@ -8,7 +8,8 @@ impl super::Tab {
         &self,
         side: crate::pane::PaneSide,
     ) -> &crate::strategy_anchors::StrategyAnchors {
-        (self.market.strategies.anchors(self.pane(side).id)).expect("the pane has held a strategy")
+        (self.core.market.strategies.anchors(self.pane(side).id))
+            .expect("the pane has held a strategy")
     }
 
     /// The strategies of the pane on `side`.
@@ -17,6 +18,6 @@ impl super::Tab {
         side: crate::pane::PaneSide,
     ) -> &mut crate::strategy_anchors::PaneStrategies {
         let id = self.pane(side).id;
-        self.market.strategies.pane_mut(id)
+        self.core.market.strategies.pane_mut(id)
     }
 }

@@ -159,8 +159,8 @@ fn pointer_snapshot(
         pane_id: WireU64::new(pane.id),
         pane_side: crate::control::pane_side_dto(side),
         pane_focused: tab.focused_side() == side,
-        feed_id: tab.feed_id.clone(),
-        symbol: tab.symbol.clone(),
+        feed_id: tab.core.feed_id.clone(),
+        symbol: tab.core.symbol.clone(),
         screen_x_px: canonical_f32(hit.screen_x_px, SCREEN_DECIMAL_PLACES)
             .expect("egui pointer coordinates are finite"),
         screen_y_px: canonical_f32(hit.screen_y_px, SCREEN_DECIMAL_PLACES)

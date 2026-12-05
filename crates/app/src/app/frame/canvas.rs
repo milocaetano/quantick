@@ -81,7 +81,7 @@ impl CanvasAnswers {
 /// tab was opened on.
 fn source_name<'a>(tab: &'a Tab, config: &'a crate::config::AppConfig) -> &'a str {
     if tab.capabilities(config).transport {
-        tab.feed_display_name(config)
+        tab.core.feed_display_name(config)
     } else {
         "recording"
     }
@@ -98,14 +98,15 @@ pub(super) fn settle_overlay_control(
     now: i64,
 ) {
     let fits = tab
+        .core
         .connection
         .overlay(source_name(tab, config), now)
         .zip(tab.empty_panes_rect())
         .is_some_and(|(words, rect)| {
             let label = tab.link.quick_action().label();
-            loading::reconnect_fits(ctx, rect, &tab.symbol, &words, &label)
+            loading::reconnect_fits(ctx, rect, &tab.core.symbol, &words, &label)
         });
-    tab.connection.set_overlay_control_fits(fits);
+    tab.core.connection.set_overlay_control_fits(fits);
 }
 
 /// The overlay over whatever panes have no bars, then the popup if it is open,
@@ -123,16 +124,16 @@ pub(super) fn overlays(
 ) {
     let feed_name = source_name(tab, config);
     if !answers.popup_open
-        && let Some(words) = tab.connection.overlay(feed_name, now)
+        && let Some(words) = tab.core.connection.overlay(feed_name, now)
         && let Some(rect) = tab.empty_panes_rect()
     {
         let clock = (now, answers.popup_tab);
-        let owns = tab.connection.overlay_owns_canvas();
+        let owns = tab.core.connection.overlay_owns_canvas();
         let palette = owns.then(|| tab.lead_pane().palette(ui.ctx()));
         let _palette = palette.map(|palette| crate::theme::scope(ui.ctx(), palette));
         let action = tab.link.quick_action();
         let label = action.label();
-        let (_, pressed) = loading::draw_overlay(ui, rect, &tab.symbol, &words, &label, clock);
+        let (_, pressed) = loading::draw_overlay(ui, rect, &tab.core.symbol, &words, &label, clock);
         if pressed {
             answers.notice_action = action;
         }

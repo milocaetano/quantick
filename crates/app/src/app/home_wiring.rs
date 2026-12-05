@@ -17,7 +17,7 @@ pub(super) fn market_shown(tabs: &ArrangementHost) -> MarketShown<'_> {
     let tab = &tabs[tabs.active_index()];
     MarketShown {
         tab_id: tabs.active_id(),
-        label: tab.chip_label(),
+        label: tab.core.chip_label(),
         replaying: tab.link.replay.is_some(),
     }
 }
@@ -45,7 +45,7 @@ pub(super) fn stand_in_for_toolbar(app: &mut super::QuantickApp) {
     app.chrome.window_menu.cell_rows.clear();
     app.chrome.window_menu.toolbar_door = None;
     let (tab, config) = app.active_with_config();
-    tab.settle_source(config);
+    tab.core.settle_source(config, tab.link.replay.is_some());
     // The dock stage polls these; a picker the menus opened still answers.
     app.runtime.paper_settings().poll_trades_dir_picker();
     app.workspace_bundle_adapter().poll_picker();

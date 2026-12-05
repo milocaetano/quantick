@@ -237,7 +237,7 @@ fn a_market_tabs_text_lights_whenever_its_sheet_does() {
         let event = egui::Event::PointerMoved(to);
         run_frame_sized(app, &ctx, WINDOW, vec![event], egui::Modifiers::NONE)
     };
-    let label = app.runtime.tabs[0].chip_label().to_owned();
+    let label = app.runtime.tabs[0].core.chip_label().to_owned();
     let symbol = quantick_workspace::arrangement::strip::chip_parts(&label).0;
     let ink = |output: &egui::FullOutput| painted_text(output, symbol).fallback_color;
     let palette = crate::theme::get(&ctx);
@@ -1011,12 +1011,12 @@ fn a_source_change_behind_home_still_relabels_the_chip_and_leaves_home() {
     frame(&mut app, &ctx);
     show_home(app.as_window()).unwrap();
     frame(&mut app, &ctx);
-    let before = app.active_tab().chip_label().to_owned();
+    let before = app.active_tab().core.chip_label().to_owned();
 
-    app.active_tab_mut().symbol = "ETHUSDT".to_owned();
+    app.active_tab_mut().core.symbol = "ETHUSDT".to_owned();
     frame(&mut app, &ctx);
     frame(&mut app, &ctx);
-    assert_ne!(app.active_tab().chip_label(), before);
+    assert_ne!(app.active_tab().core.chip_label(), before);
     assert!(!on_home(&app));
 }
 

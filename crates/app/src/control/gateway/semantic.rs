@@ -28,10 +28,10 @@ impl SemanticTab for TabRead<'_> {
         self.id
     }
     fn feed_id(&self) -> &str {
-        &self.tab.active.0
+        &self.tab.core.active.0
     }
     fn symbol(&self) -> &str {
-        &self.tab.active.1
+        &self.tab.core.active.1
     }
     fn connection(&self) -> &'static str {
         self.tab.link.feed_connection.word()

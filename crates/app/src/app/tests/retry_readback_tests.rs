@@ -496,7 +496,7 @@ fn a_dropped_feed_recovery_answer_is_replayed_and_the_recovery_runs_once() {
     let before = readback(&mut app, &ctx, &mut client, "feed.reconnect");
     // Retired after the frames above, which re-sync the tab's feed id, and
     // before the calls below, which the seam serves without running one.
-    app.active_tab_mut().feed_id = "retired-feed".to_owned();
+    app.active_tab_mut().core.feed_id = "retired-feed".to_owned();
 
     let (lost, first) = keyed_call(
         &mut app,
@@ -810,15 +810,15 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
         // no tab is added.
         ("market.open", 1, Stays, |app, _| {
             json!({
-                "feed": app.active_tab().feed_id,
-                "symbol": app.active_tab().symbol,
+                "feed": app.active_tab().core.feed_id,
+                "symbol": app.active_tab().core.symbol,
                 "bar": app.active_tab().flow_pane.series.state.spec().to_config_string(),
                 "workspace": app.runtime.workspace.files.book().tab_row(app.runtime.tabs.active_id()).0,
             })
         }),
         // Live: a symbol added to the tab's catalog for the call to remove.
         ("catalog.remove", 1, Moves, |app, _| {
-            let feed = app.active_tab().feed_id.clone();
+            let feed = app.active_tab().core.feed_id.clone();
             app.workspace_calls()
                 .market_catalog()
                 .add(&feed, "RETRYUSDT")
@@ -860,20 +860,20 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
         ("feed.source.set", 1, Stays, |app, _| {
             json!({
                 "tab_id": app.runtime.tabs.active_id().to_string(),
-                "feed_id": app.active_tab().active.0,
-                "symbol": app.active_tab().active.1,
+                "feed_id": app.active_tab().core.active.0,
+                "symbol": app.active_tab().core.active.1,
             })
         }),
         ("tab.market.set", 1, Stays, |app, _| {
             json!({
                 "tab": app.runtime.tabs.active_id().to_string(),
-                "feed": app.active_tab().active.0,
-                "symbol": app.active_tab().active.1,
+                "feed": app.active_tab().core.active.0,
+                "symbol": app.active_tab().core.active.1,
             })
         }),
         // A tab already on the target: the retry a dropped answer sends.
         ("feed.contract.roll", 1, Stays, |app, _| {
-            let symbol = app.active_tab().active.1.clone();
+            let symbol = app.active_tab().core.active.1.clone();
             app.config.feeds[0]
                 .contract_rolls
                 .insert("ROLLED-FROM".to_owned(), symbol);
@@ -1098,7 +1098,7 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
         // Last of all: it closes the active tab, edits or not.
         ("tab.close", 1, Moves, |app, ctx| {
             // A second tab, so the one closed is not the window's last.
-            let feed = app.active_tab().feed_id.clone();
+            let feed = app.active_tab().core.feed_id.clone();
             app.arrangement_adapter()
                 .open_tab(feed, "CLOSEUSDT".to_owned(), None);
             run_frame(app, ctx);
@@ -1272,7 +1272,7 @@ fn every_reachable_optional_row_replays_a_dropped_answer_and_begins_once() {
         let before = readback(&mut app, &ctx, &mut client, capability);
         if capability.starts_with("feed.") && !capability.starts_with("feed.history.") {
             // No venue socket from a test; see the feed test above.
-            app.active_tab_mut().feed_id = "retired-feed".to_owned();
+            app.active_tab_mut().core.feed_id = "retired-feed".to_owned();
         }
         let key = format!("replay-{index}-{capability}");
         let (lost, first) = keyed_call_at(

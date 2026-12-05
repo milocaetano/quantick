@@ -41,9 +41,9 @@ impl WorkspaceScopeTab for Tab {
     fn workspace_reading(&self) -> WorkspaceTabReading<'_> {
         let focused = self.focused_side();
         WorkspaceTabReading {
-            label: self.chip_label(),
-            feed_id: &self.feed_id,
-            symbol: &self.symbol,
+            label: self.core.chip_label(),
+            feed_id: &self.core.feed_id,
+            symbol: &self.core.symbol,
             layout: super::types::layout_dto(self.canvas.layout),
             focused_side: super::pane_side_dto(focused),
             focused_index: focused.index(),
@@ -66,6 +66,6 @@ impl WorkspaceScopeTab for Tab {
         }));
     }
     fn history_reach_running(&self) -> bool {
-        self.session.history_reach_running()
+        self.core.session.history_reach_running()
     }
 }

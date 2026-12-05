@@ -50,7 +50,7 @@ pub(super) fn deliver(
     let raised = tabs.iter_mut().flat_map(|tab| {
         let panes = tab.panes_mut();
         let alarms: Vec<_> = panes.flat_map(|p| p.indicators.drain_alarms()).collect();
-        let labels = &tab.alarm_labels;
+        let labels = &tab.core.alarm_labels;
         alarms.into_iter().filter_map(|alarm| labels.raise(alarm))
     });
     let log = &mut runtime.core.script_alarms;
@@ -59,7 +59,9 @@ pub(super) fn deliver(
     let script_cues = ring.as_ref().map(|_| Cue::default());
     ring.into_iter()
         .for_each(|it| crate::surfaces::toast::note(toast, it, std::time::Instant::now()));
-    let strategy_cues = tabs.iter_mut().flat_map(|tab| tab.market.drain_alarms());
+    let strategy_cues = tabs
+        .iter_mut()
+        .flat_map(|tab| tab.core.market.drain_alarms());
     let cues = strategy_cues.chain(script_cues);
     play(runtime, audio, toast, popup, cues);
     scripts
@@ -148,8 +150,12 @@ pub(crate) fn context(
     use quantick_alerts::MarketRef;
     crate::surfaces::alerts::Context {
         market: MarketRef {
-            source: crate::tab::Tab::alert_source(&tab.link, &tab.active).to_context(),
-            symbol: tab.active.1.clone(),
+            source: crate::strategy_anchors::TabCore::alert_source(
+                &tab.core.active,
+                crate::tab::Tab::replay_path(&tab.link),
+            )
+            .to_context(),
+            symbol: tab.core.active.1.clone(),
             aggregation: pane.series.bar_config(),
         },
         price: quantick_chart::market_fold::last_price(&pane.series.state),

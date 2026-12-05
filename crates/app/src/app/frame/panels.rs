@@ -39,7 +39,8 @@ pub(super) fn draw_replay_browser(
     // the chart behind this window is often on another venue entirely.
     let serves = surfaces.replay_browser.download_provider();
     let market = crate::replay_view::MarketMenu {
-        current: (config.provider_of(&tab.feed_id) == Some(serves)).then_some(tab.symbol.as_str()),
+        current: (config.provider_of(&tab.core.feed_id) == Some(serves))
+            .then_some(tab.core.symbol.as_str()),
         catalogue: config
             .feeds
             .iter()
@@ -200,7 +201,7 @@ pub(super) fn observe_connections(
         if index == active {
             tab.observe_connection(config, now_ms, active_stall);
             super::canvas::settle_overlay_control(ctx, tab, config, now_ms);
-        } else if tab.connection.background_due(now_ms) {
+        } else if tab.core.connection.background_due(now_ms) {
             let stall = tab.stall_at(config, now_ms);
             tab.observe_connection(config, now_ms, stall.as_ref());
         }

@@ -60,7 +60,7 @@ pub(in crate::app) fn settle(desk: &mut WorkspaceCalls, ctx: &egui::Context, act
 impl SettingsOwner for WorkspaceCalls<'_> {
     fn readings(&self) -> SettingsReadings {
         let tab = self.runtime.tabs.get(self.runtime.tabs.active_index());
-        let feed = tab.map_or(self.config.default_feed.as_str(), |tab| &tab.feed_id);
+        let feed = tab.map_or(self.config.default_feed.as_str(), |tab| &tab.core.feed_id);
         SettingsReadings {
             timezone: self.runtime.tz,
             theme: self.runtime.appearance.builtin(),

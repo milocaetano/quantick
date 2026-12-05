@@ -507,7 +507,7 @@ fn the_price_tag_progress_call_switches_the_market_and_reads_it_back() {
             "the whole market follows: {pane}"
         );
     }
-    let (venue, symbol) = app.active_tab().active.clone();
+    let (venue, symbol) = app.active_tab().core.active.clone();
     let market = app.runtime.workspace.files.layouts().market();
     assert!(
         !market.bar_progress_on(&venue, &symbol),
@@ -536,7 +536,7 @@ fn the_price_tag_progress_call_switches_the_market_and_reads_it_back() {
 fn the_axis_menu_switch_is_kept_for_that_market_only() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = split_app(&ctx, 40);
-    let (venue, symbol) = app.active_tab().active.clone();
+    let (venue, symbol) = app.active_tab().core.active.clone();
     run_frame(&mut app, &ctx);
     let layouts = app.runtime.workspace.files.layouts().revision();
     app.runtime
@@ -571,7 +571,7 @@ fn the_axis_menu_switch_is_kept_for_that_market_only() {
 fn every_drain_of_the_layer_actions_writes_the_progress_switch() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = split_app(&ctx, 40);
-    let (venue, symbol) = app.active_tab().active.clone();
+    let (venue, symbol) = app.active_tab().core.active.clone();
     app.runtime
         .workspace
         .files

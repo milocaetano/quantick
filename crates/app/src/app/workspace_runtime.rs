@@ -155,7 +155,7 @@ impl WorkspaceRuntime {
     /// Raise the export dialog, suggesting the active chart's name.
     pub(super) fn open_export(&mut self) {
         let tab = &self.tabs[self.tabs.active_index()];
-        let (symbol, spec) = (&tab.symbol, tab.flow_pane.series.state.spec());
+        let (symbol, spec) = (&tab.core.symbol, tab.flow_pane.series.state.spec());
         crate::workspace_picker::open_export(self.workspace.picker_mut(), symbol, spec);
     }
 

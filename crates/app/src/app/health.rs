@@ -101,9 +101,9 @@ impl HealthCounters {
             venue: if tab.link.replay.is_some() {
                 "recording".to_owned()
             } else {
-                tab.feed_display_name(config).to_owned()
+                tab.core.feed_display_name(config).to_owned()
             },
-            symbol: tab.symbol.clone(),
+            symbol: tab.core.symbol.clone(),
             replay: tab
                 .link
                 .replay
@@ -410,7 +410,7 @@ impl<'a> HealthSummary<'a> {
                 target: "quantick::app",
                 schema_version = 1_u8,
                 event_code = "HEATMAP_HIGH_ARRIVAL",
-                symbol = self.tab.symbol.as_str(),
+                symbol = self.tab.core.symbol.as_str(),
                 book_arrival_ms = l,
                 threshold_ms = metrics::HIGH_LAG_MS,
                 book_status = self.book.status,
@@ -431,7 +431,7 @@ impl<'a> HealthSummary<'a> {
                 target: "quantick::app",
                 schema_version = 1_u8,
                 event_code = "HEATMAP_PROJECTION_CAPPED",
-                symbol = self.tab.symbol.as_str(),
+                symbol = self.tab.core.symbol.as_str(),
                 dropped_cells = self.book.dropped_cells,
                 dropped_liquidity_events = self.book.dropped_liquidity_events,
                 // Not "group harder". Grouping is exactly what the trader is

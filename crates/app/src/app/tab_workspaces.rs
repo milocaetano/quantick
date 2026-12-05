@@ -41,7 +41,10 @@ impl TabRecipeHost for WorkspaceCalls<'_> {
         live_recipe(self.runtime, id)
     }
     fn recipe_tab_symbol(&self, id: u64) -> Option<String> {
-        self.runtime.tabs.by_id(id).map(|tab| tab.symbol.clone())
+        self.runtime
+            .tabs
+            .by_id(id)
+            .map(|tab| tab.core.symbol.clone())
     }
     fn recipe_tab_layout(&self, id: u64) -> Option<String> {
         let layouts = self.runtime.layout_state();

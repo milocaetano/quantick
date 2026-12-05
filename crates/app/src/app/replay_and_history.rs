@@ -256,7 +256,7 @@ impl Harness {
         // turning above it. That is the dishonesty this branch removes, and a
         // hook has no business manufacturing it for a capture.
         if tab.flow_pane.slots() == 0
-            || tab.session.history_note().is_some()
+            || tab.core.session.history_note().is_some()
             || tab.loading.is_active(LoadingTask::History)
         {
             return;
@@ -269,8 +269,8 @@ impl Harness {
             .trades()
             .first()
             .map(|trade| trade.timestamp_ms);
-        let outcome = ReachOutcome::ended(tab.session.main_history_reach(), end, oldest);
-        let tz = tab.session.history_frame().tz;
+        let outcome = ReachOutcome::ended(tab.core.session.main_history_reach(), end, oldest);
+        let tz = tab.core.session.history_frame().tz;
         let note = outcome.sentence(|ms| quantick_engine::civil::fmt_weekday_minute(ms, tz));
         tab.raise_history_note(note);
     }
@@ -329,7 +329,7 @@ impl Harness {
                     event_code = "LOAD_OLDER_CANDLES_AUTOSTART_GAVE_UP",
                     spans,
                     frames_waited = crate::harness::LOAD_OLDER_CANDLES_HOOK_FRAMES,
-                    candles_held = tab.session.venue_candles_held(),
+                    candles_held = tab.core.session.venue_candles_held(),
                     ohlcv_history = capabilities.ohlcv_history,
                     action = "chart_left_as_it_is",
                     "QUANTICK_LOAD_OLDER_CANDLES found nothing to reach back from"

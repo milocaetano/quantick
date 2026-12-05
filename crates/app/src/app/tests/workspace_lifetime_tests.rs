@@ -82,7 +82,7 @@ fn workspace_lifetime_native_rebind_retains_the_full_runtime_and_drains_without_
         .runtime
         .tabs
         .iter()
-        .map(|tab| tab.session.snapshot())
+        .map(|tab| tab.core.session.snapshot())
         .collect();
     let identities = |app: &QuantickApp| {
         app.runtime
@@ -128,7 +128,7 @@ fn workspace_lifetime_native_rebind_retains_the_full_runtime_and_drains_without_
         app.runtime
             .tabs
             .iter()
-            .map(|tab| tab.session.snapshot())
+            .map(|tab| tab.core.session.snapshot())
             .collect::<Vec<_>>()
     );
     assert_eq!(

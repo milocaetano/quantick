@@ -144,7 +144,7 @@ impl<'a> WorkspaceCalls<'a> {
     pub(super) fn apply_workspace_command(&mut self, command: WorkspaceCommand) {
         let tab = self.runtime.tabs.active_id();
         book_upkeep::watch_tab(self, tab, Instant::now());
-        let symbol = self.runtime.active_tab().symbol.clone();
+        let symbol = self.runtime.active_tab().core.symbol.clone();
         let mut menu = std::mem::take(&mut self.chrome.window_menu.tab_workspace);
         self.as_hand(|calls, to| {
             ops::apply_row_command(calls, to, &mut menu, tab, &symbol, command)
@@ -402,7 +402,7 @@ impl OrderflowSettingsOwner for WorkspaceCalls<'_> {
         Ok(PanelSeat {
             panel: &mut view.expect("the flow pane keeps a tape").settings_panel,
             folds,
-            asset: &tab.symbol,
+            asset: &tab.core.symbol,
             flow_shown,
             lights_offered,
         })

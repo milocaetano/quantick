@@ -332,7 +332,7 @@ fn a_reconnect_refill_is_charted_whole_whatever_reaches_the_tab_first() {
             "a refilled hole is not a gap"
         );
         assert_eq!(tab.link.resume_floor_ms, None);
-        assert_eq!((tab.history_trades, tab.link.live_trades), (2, 4));
+        assert_eq!((tab.core.history_trades, tab.link.live_trades), (2, 4));
         assert_eq!(
             tab.link.latest_trade_latency_ms,
             Some(250),
@@ -525,7 +525,7 @@ fn the_load_older_hook_waits_for_bars_then_presses_once_per_frame() {
     loop {
         app.drain_tabs();
         let tab = app.active_tab();
-        if !tab.session.history_reach_running()
+        if !tab.core.session.history_reach_running()
             && !tab.loading.is_active(LoadingTask::History)
             && !tab.loading.is_active(LoadingTask::HistoryRebuild)
         {
@@ -619,6 +619,7 @@ fn rejected_request_does_not_arm_the_loader() {
     );
     assert!(
         app.active_tab()
+            .core
             .session
             .history_note()
             .is_some_and(|note| note.contains("press again")),
@@ -975,18 +976,18 @@ fn changing_feed_falls_back_to_a_valid_symbol() {
         },
     );
 
-    app.active_tab_mut().feed_id = "b".to_string();
-    with_config(&mut app, |tab, config| tab.ensure_symbol_valid(config));
+    app.active_tab_mut().core.feed_id = "b".to_string();
+    with_config(&mut app, |tab, config| tab.core.ensure_symbol_valid(config));
     assert_eq!(
-        app.active_tab().symbol,
+        app.active_tab().core.symbol,
         "BBB",
         "symbol snaps to feed b's first symbol"
     );
 
     // A symbol already valid for the feed is left untouched.
-    app.active_tab_mut().symbol = "BBB".to_string();
-    with_config(&mut app, |tab, config| tab.ensure_symbol_valid(config));
-    assert_eq!(app.active_tab().symbol, "BBB");
+    app.active_tab_mut().core.symbol = "BBB".to_string();
+    with_config(&mut app, |tab, config| tab.core.ensure_symbol_valid(config));
+    assert_eq!(app.active_tab().core.symbol, "BBB");
 }
 
 #[test]
@@ -1008,7 +1009,7 @@ fn each_symbol_of_a_feed_keeps_its_own_panel_look() {
     );
     // ...then hops to another symbol of the same feed, which is another
     // asset: it opens on the look the feed declares for it.
-    app.active_tab_mut().symbol = "OTHERUSDT".to_string();
+    app.active_tab_mut().core.symbol = "OTHERUSDT".to_string();
     with_config(&mut app, |tab, config| {
         tab.apply_asset_bubbles_after_switch(config)
     });
@@ -1018,7 +1019,7 @@ fn each_symbol_of_a_feed_keeps_its_own_panel_look() {
     );
 
     // Coming back brings the hand-picked look back with it.
-    app.active_tab_mut().symbol = "TESTUSDT".to_string();
+    app.active_tab_mut().core.symbol = "TESTUSDT".to_string();
     with_config(&mut app, |tab, config| {
         tab.apply_asset_bubbles_after_switch(config)
     });
@@ -1057,14 +1058,14 @@ fn replay_keeps_the_recorded_symbol_out_of_the_live_feed_snap() {
             },
         )
     });
-    assert_eq!(app.active_tab().symbol, "WINJ26");
+    assert_eq!(app.active_tab().core.symbol, "WINJ26");
 
     let ctx = egui::Context::default();
     let _ = ctx.run(egui::RawInput::default(), |ctx| {
         crate::app::chrome::toolbar::draw(&mut app, ctx)
     });
     assert_eq!(
-        app.active_tab().symbol,
+        app.active_tab().core.symbol,
         "WINJ26",
         "a toolbar frame during replay must not relabel the session"
     );
@@ -1129,7 +1130,7 @@ fn asking_for_older_candles_reaches_back_past_the_oldest_held() {
         .unwrap();
     app.drain_tabs();
     let oldest = -120 * quantick_feed::OHLCV_BASE_INTERVAL_MS;
-    assert_eq!(app.active_tab().session.venue_candles_held(), 100);
+    assert_eq!(app.active_tab().core.session.venue_candles_held(), 100);
     assert!(
         app.active_tab()
             .can_load_older_candles(app.active_tab().capabilities(&app.config)),
@@ -1160,7 +1161,7 @@ fn asking_for_older_candles_reaches_back_past_the_oldest_held() {
     app.drain_tabs();
 
     assert_eq!(
-        app.active_tab().session.venue_candles_held(),
+        app.active_tab().core.session.venue_candles_held(),
         180,
         "the older span went in front of what was already held"
     );
@@ -1239,7 +1240,7 @@ fn a_reach_back_at_a_bad_interval_keeps_the_history_already_paged_in() {
         })
         .unwrap();
     app.drain_tabs();
-    let held = app.active_tab().session.venue_candles_held();
+    let held = app.active_tab().core.session.venue_candles_held();
     assert_eq!(held, 100);
 
     app.apply_toolbar_action(ToolbarAction::LoadOlderCandles);
@@ -1254,7 +1255,7 @@ fn a_reach_back_at_a_bad_interval_keeps_the_history_already_paged_in() {
     app.drain_tabs();
 
     assert_eq!(
-        app.active_tab().session.venue_candles_held(),
+        app.active_tab().core.session.venue_candles_held(),
         held,
         "the week the trader already has survives a slice it cannot fold"
     );
@@ -1602,7 +1603,7 @@ fn switching_the_feed_drops_the_prefix_and_clears_the_wait() {
     );
     // Read before any frame: the new feed's series per interval answers.
     let six_hours = 6 * 3_600_000;
-    let status = app.active_tab().session.candle_status(Some(six_hours));
+    let status = app.active_tab().core.session.candle_status(Some(six_hours));
     assert_eq!(status.map(|s| s.interval_ms), Some(2 * 3_600_000));
     run_frame(&mut app, &ctx);
 }
@@ -1705,13 +1706,13 @@ fn a_replay_installs_its_downloaded_context_without_a_press() {
     while std::time::Instant::now() < deadline {
         run_frame(&mut app, &ctx);
         app.drain_tabs();
-        if app.active_tab().session.venue_candles_held() > 0 {
+        if app.active_tab().core.session.venue_candles_held() > 0 {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert_eq!(
-        app.active_tab().session.venue_candles_held(),
+        app.active_tab().core.session.venue_candles_held(),
         3,
         "the run-up downloaded beside the recording is on the chart, unpressed"
     );
@@ -1780,9 +1781,10 @@ fn cancel_stops_paging_keeps_what_arrived_and_says_where() {
         "the next page is out"
     );
     app.apply_toolbar_action(crate::toolbar::ToolbarAction::CancelHistory);
-    assert!(!app.active_tab().session.history_reach_running());
+    assert!(!app.active_tab().core.session.history_reach_running());
     let note = app
         .active_tab()
+        .core
         .session
         .history_note()
         .expect("never silent");
@@ -1841,7 +1843,7 @@ fn a_hidden_tabs_run_pauses_and_resumes_when_shown() {
         "a hidden tab asks nothing"
     );
     assert!(matches!(
-        app.active_tab().session.history_status(),
+        app.active_tab().core.session.history_status(),
         quantick_feed::history_run::RunStatus::Paused(_)
     ));
     policy.frame.visible = true;
@@ -1922,9 +1924,10 @@ fn a_run_stops_the_moment_the_venue_says_its_record_ends() {
         drain_load_older(&mut cmd_rx).is_empty(),
         "nothing is asked of a venue that has said it has no more"
     );
-    assert!(!app.active_tab().session.history_reach_running());
+    assert!(!app.active_tab().core.session.history_reach_running());
     let note = app
         .active_tab()
+        .core
         .session
         .history_note()
         .expect("never silent");
@@ -2071,7 +2074,11 @@ fn adding_a_symbol_opens_it_and_writes_it_to_the_sidecar() {
         "adding closes the palette, because it opened the market"
     );
     assert_eq!(app.runtime.tabs.len(), tabs_before + 1);
-    assert_eq!(app.active_tab().symbol, "WINQ26", "and it is what opened");
+    assert_eq!(
+        app.active_tab().core.symbol,
+        "WINQ26",
+        "and it is what opened"
+    );
     // Both surfaces that list symbols see it, because both read the
     // catalog the app is running on.
     assert!(
@@ -2250,7 +2257,7 @@ fn a_market_without_a_bar_opens_on_the_active_tab_bar_the_footer_showed() {
         "the footer shows what opens"
     );
     press_in_palette(&mut app, &ctx, egui::Key::Enter);
-    assert_eq!(app.active_tab().symbol, "ETHUSDT");
+    assert_eq!(app.active_tab().core.symbol, "ETHUSDT");
     assert_eq!(
         app.active_tab()
             .flow_pane
@@ -2347,7 +2354,7 @@ fn a_market_opened_on_another_workspace_lands_on_it() {
     }
     let tab = app.runtime.tabs.active_id();
     assert_ne!(tab, first);
-    assert_eq!(app.active_tab().symbol, "ETHUSDT");
+    assert_eq!(app.active_tab().core.symbol, "ETHUSDT");
     let book = app.runtime.workspace.files.book().book();
     assert_eq!(
         book.tab_state(tab).map(|state| state.workspace),
@@ -2407,7 +2414,10 @@ fn the_same_market_can_be_open_twice() {
     let _ends = open_second_tab(&mut app, &ctx, "TESTUSDT");
 
     assert_eq!(app.runtime.tabs.len(), 2);
-    assert_eq!(app.runtime.tabs[0].symbol, app.runtime.tabs[1].symbol);
+    assert_eq!(
+        app.runtime.tabs[0].core.symbol,
+        app.runtime.tabs[1].core.symbol
+    );
     assert_ne!(app.runtime.tabs.id_at(0), app.runtime.tabs.id_at(1));
     assert_ne!(
         app.runtime.tabs[0].flow_pane.id,

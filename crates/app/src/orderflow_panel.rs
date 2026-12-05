@@ -43,7 +43,7 @@ pub(crate) fn draw(
     chart: egui::Rect,
     folds: &mut AssetFolds,
 ) -> egui::Rect {
-    let symbol = tab.symbol.as_str();
+    let symbol = tab.core.symbol.as_str();
     let pane = &mut tab.flow_pane;
     let id = pane.core.id;
     let tick_chart = pane.core.series.state.tick_membership().is_some();

@@ -63,7 +63,7 @@ fn title_bar_narrow_overflow_keeps_selection_plus_and_window_buttons_reachable()
     let overflow = app.chrome.title_bar.strip.overflow.unwrap().center();
     click_sized(&mut app, &ctx, egui::vec2(300.0, 760.0), overflow);
     let output = sized(&mut app, &ctx, 300.0);
-    let first_label = app.runtime.tabs[0].chip_label().to_owned();
+    let first_label = app.runtime.tabs[0].core.chip_label().to_owned();
     let target = painted_text_center(&output, &first_label).expect("overflow names hidden market");
     click_sized(&mut app, &ctx, egui::vec2(300.0, 760.0), target);
     assert_eq!(app.runtime.tabs.active_index(), 0);

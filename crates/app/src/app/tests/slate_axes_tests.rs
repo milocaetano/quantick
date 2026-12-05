@@ -288,17 +288,21 @@ fn empty_loading_words_stand_bare_on_the_chart() {
                 let past = metrics::wall_clock_ms()
                     - quantick_chart::connection_state::OVERLAY_DELAY_MS
                     - 1;
-                app.active_tab_mut().connection = Default::default();
+                app.active_tab_mut().core.connection = Default::default();
                 app.active_tab_mut().observe_connection(&config, past, None);
                 run_frame(&mut app, &ctx);
                 let output = run_frame(&mut app, &ctx);
                 let tab = app.active_tab();
                 let words = tab
+                    .core
                     .connection
-                    .overlay(tab.feed_display_name(&app.config), metrics::wall_clock_ms())
+                    .overlay(
+                        tab.core.feed_display_name(&app.config),
+                        metrics::wall_clock_ms(),
+                    )
                     .unwrap();
                 assert_eq!(words.reconnect, reconnect);
-                let title = format!("{}{}", words.verb, tab.symbol);
+                let title = format!("{}{}", words.verb, tab.core.symbol);
                 let mut text: Vec<_> = output
                     .shapes
                     .iter()

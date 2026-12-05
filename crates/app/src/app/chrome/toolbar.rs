@@ -34,7 +34,7 @@ fn toolbar_caps(
 /// out whatever it asked (§6 — the toolbar module owns grouping and the
 /// overflow rule; this method owns the side effects).
 pub(in crate::app) fn draw(app: &mut QuantickApp, ctx: &egui::Context) {
-    let chip = app.config.venue_chip(&app.active_tab().feed_id);
+    let chip = app.config.venue_chip(&app.active_tab().core.feed_id);
     let feed = &app.active_tab().link;
     let replay = feed.replay.as_ref().map(|link| toolbar::ReplaySource {
         label: link.label(),
@@ -49,13 +49,13 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ctx: &egui::Context) {
         ),
     });
     let capabilities = toolbar_caps(app.active_tab(), &app.config);
-    let candles_held = app.active_tab().session.venue_candles_held();
+    let candles_held = app.active_tab().core.session.venue_candles_held();
     let older_candles = app.active_tab().older_candles(capabilities);
     let dock_visible = app.surfaces.dock.visible();
     // The History button names this tab's target and run.
     let history = toolbar::HistoryButton {
-        main: app.active_tab().session.main_history_reach(),
-        status: app.active_tab().session.history_status(),
+        main: app.active_tab().core.session.main_history_reach(),
+        status: app.active_tab().core.session.history_status(),
         tz: app.runtime.tz,
     };
 
@@ -87,7 +87,7 @@ pub(in crate::app) fn draw(app: &mut QuantickApp, ctx: &egui::Context) {
     let tab = app.active_tab();
     let snapshot = quantick_ui_model::chrome_toolbar::Snapshot {
         capsule: capsule.clone(),
-        market: (chip, tab.chip_label().to_owned()),
+        market: (chip, tab.core.chip_label().to_owned()),
         replay,
         deal_recording,
         focused_bars: tab.focused_pane().spec.spec(),

@@ -22,6 +22,7 @@ use crate::loading::LoadingTask;
 use crate::metrics;
 use crate::pane::PaneSide;
 use crate::paper_home::shelf_dir;
+use crate::strategy_anchors::TabCore;
 use quantick_engine::Trade;
 use quantick_feed as feed;
 use quantick_feed::history_reach::HistoryReach;
@@ -35,6 +36,7 @@ use quantick_layers::ChartLayer;
 use quantick_session::live_sync::LiveSync;
 use quantick_session::live_trade::{self, PaneFold};
 use quantick_session::strategies::LiveClose;
+use quantick_session::tab_core::Selection;
 use quantick_session::{
     Act, Delivery, Effect, FeedRequest, Msg, OlderCandles, Refusal, TabView, Wait, WaitChange,
 };
@@ -191,8 +193,8 @@ impl Tab {
                 target: "quantick::app",
                 schema_version = 1_u8,
                 event_code = "HEATMAP_PROVIDER_UNSUPPORTED",
-                feed = self.feed_id.as_str(),
-                symbol = self.symbol.as_str(),
+                feed = self.core.feed_id.as_str(),
+                symbol = self.core.symbol.as_str(),
                 enabled,
                 action = "leave_capture_disabled",
                 "selected provider has no order-book pipeline"
@@ -211,7 +213,7 @@ impl Tab {
                 target: "quantick::app",
                 schema_version = 1_u8,
                 event_code = "HEATMAP_COMMAND_BACKPRESSURE",
-                symbol = self.symbol.as_str(),
+                symbol = self.core.symbol.as_str(),
                 enabled,
                 generation,
                 action = "retry_on_next_frame",
@@ -221,7 +223,7 @@ impl Tab {
                 target: "quantick::app",
                 schema_version = 1_u8,
                 event_code = "HEATMAP_COMMAND_CHANNEL_CLOSED",
-                symbol = self.symbol.as_str(),
+                symbol = self.core.symbol.as_str(),
                 enabled,
                 generation,
                 action = "keep_current_capture_state",
@@ -252,7 +254,7 @@ impl Tab {
                     target: "quantick::app",
                     schema_version = 1_u8,
                     event_code = "HEATMAP_RESTART_BACKPRESSURE",
-                    symbol = self.symbol.as_str(),
+                    symbol = self.core.symbol.as_str(),
                     generation,
                     action = "keep_existing_capture",
                     "book restart command channel is full"
@@ -265,7 +267,7 @@ impl Tab {
                     target: "quantick::app",
                     schema_version = 1_u8,
                     event_code = "HEATMAP_RESTART_CHANNEL_CLOSED",
-                    symbol = self.symbol.as_str(),
+                    symbol = self.core.symbol.as_str(),
                     generation,
                     action = "keep_existing_capture",
                     "book restart command channel is closed"
@@ -278,24 +280,13 @@ impl Tab {
     /// differs from what is currently streaming. Report a changed selection even
     /// when a missing provider restores it, so the layout follows the settled tab.
     pub fn maybe_switch_feed(&mut self, config: &AppConfig) -> bool {
-        // A replay owns the chart until it is closed. The selectors are not
-        // drawn while it plays, so nothing can diverge here — but a stale
-        // selection must not respawn a live feed underneath the recording.
-        if self.link.replay.is_some() {
-            return false;
-        }
-        if self.active == (self.feed_id.clone(), self.symbol.clone()) {
-            return false;
-        }
-        let Some(provider) = config.provider_of(&self.feed_id) else {
-            tracing::warn!(
-                target: "quantick::app",
-                feed = %self.feed_id,
-                "selected feed is not in the config; ignoring switch"
-            );
-            // Snap the selection back to what is actually running.
-            (self.feed_id, self.symbol) = self.active.clone();
-            return true;
+        let provider = match self
+            .core
+            .settle_selection(config, self.link.replay.is_some())
+        {
+            Selection::Unchanged => return false,
+            Selection::SnappedBack => return true,
+            Selection::Switch(provider) => provider,
         };
         // The recorder follows the feed, not the toggle: a market that can
         // stream depth is recorded from the moment it starts streaming. Kept
@@ -307,8 +298,8 @@ impl Tab {
             target: "quantick::app",
             schema_version = 1_u8,
             event_code = "FEED_SWITCH",
-            feed = %self.feed_id,
-            symbol = %self.symbol,
+            feed = %self.core.feed_id,
+            symbol = %self.core.symbol,
             provider = ?provider,
             resume_book_capture,
             action = "reset_market_state",
@@ -317,8 +308,8 @@ impl Tab {
 
         // Dropping the old handle stops the old feed thread. The new feed starts
         // with a fresh backfill in flight.
-        let handle = feed::spawn_live(provider, &self.symbol, &config.metatrader, shelf_dir());
-        self.link.auto_roll.switched_to(&self.symbol);
+        let handle = feed::spawn_live(provider, &self.core.symbol, &config.metatrader, shelf_dir());
+        self.link.auto_roll.switched_to(&self.core.symbol);
         self.attach(handle);
 
         // Rebuild every pane from scratch for the new stream, each keeping its
@@ -328,6 +319,7 @@ impl Tab {
             pane.reset_series();
         }
         self.drop_overlay_gestures();
+        self.core.commit_switch(config);
         // The marks stay — only the trader deletes a drawing — but they were
         // drawn on the instrument that just left. Time survives a symbol
         // switch and price does not, so without this a BTC level would paint
@@ -336,28 +328,18 @@ impl Tab {
         for pane in self.panes_mut() {
             pane.drawings.mark_market_changed();
         }
-        // The regions those instances watched belong to the market that just
-        // left; a bot must never fire on a level from another instrument.
-        // Disarmed by name, never silently dropped. Their pending entries need
-        // no sweep of ours: the paper reset a few lines down cancels every
-        // order with the honest `reset` label.
-        let _ = (self.market.strategies).disarm_all(quantick_strategy::DisarmReason::MarketChanged);
-        self.history_trades = 0;
         // The old feed's unanswered loads died with its channel; the new feed
         // opens with exactly one backfill in flight.
         self.run_session(None, Act::OpeningFill(None));
         self.loading.restart(LoadingTask::History);
         self.link.latest_trade_latency_ms = None;
-        let symbol = self.symbol.clone();
+        let symbol = self.core.symbol.clone();
         self.tape_mut().reset_for_symbol(symbol);
         // The simulated position cannot follow this tab onto another market:
         // flatten at the old symbol's last mark, labeled and journaled (the
-        // journal still targets the old symbol — it only follows `self.symbol`
+        // journal still targets the old symbol — it only follows `self.core.symbol`
         // at the top of the next drain).
         self.paper.on_timeline_reset();
-
-        self.active = (self.feed_id.clone(), self.symbol.clone());
-        self.refresh_chip_label(config);
         self.ensure_book_capture(config);
         self.apply_asset_bubbles_after_switch(config);
         true
@@ -370,7 +352,11 @@ impl Tab {
         let Some(binding) = self.tape().asset() else {
             return;
         };
-        if binding.key() == config.bubble_asset(&self.feed_id, &self.symbol).key {
+        if binding.key()
+            == config
+                .bubble_asset(&self.core.feed_id, &self.core.symbol)
+                .key
+        {
             return;
         }
         let store = binding.store().clone();
@@ -385,7 +371,7 @@ impl Tab {
             ChartLayer::CandleAggression.0.default_on,
             self.tape().bubble_presets(),
         );
-        let market = (self.feed_id.as_str(), self.symbol.as_str());
+        let market = (self.core.feed_id.as_str(), self.core.symbol.as_str());
         let (binding, settings) =
             AssetBinding::bind(store.clone(), config, market, presets, candle);
         self.set_candle_aggression(settings.candle_aggression);
@@ -418,7 +404,7 @@ impl Tab {
     /// flow pane (the decision on record in the UX audit §3).
     pub fn apply_feed_declared_layout(&mut self, config: &AppConfig) {
         let Some(declared) = config
-            .feed(&self.feed_id)
+            .feed(&self.core.feed_id)
             .and_then(|feed| feed.default_layout)
         else {
             return;
@@ -428,7 +414,7 @@ impl Tab {
         // time pane opens on; the pane's own header takes over from there.
         if layout.shows_time()
             && let Some(ms) = config
-                .startup_spec_for(&self.feed_id)
+                .startup_spec_for(&self.core.feed_id)
                 .and_then(|spec| spec.time_interval_ms())
         {
             self.canvas.time_pane_opening_interval_ms = ms;
@@ -437,7 +423,7 @@ impl Tab {
             target: "quantick::app",
             schema_version = 1_u8,
             event_code = "FEED_DECLARED_LAYOUT",
-            feed = %self.feed_id,
+            feed = %self.core.feed_id,
             layout = ?layout,
             action = "open_declared_layout",
             "feed declares an opening layout; applied"
@@ -479,9 +465,12 @@ impl Tab {
         super::alerts::observe_alert_lifecycle(self, observer);
         self.drain_frame_with_stages(tab_id, config, policy, TabDrainPlan::stages(), observer);
         super::alerts::observe_alert_lifecycle(self, observer);
-        let offline = self.connection.is_offline();
-        let (limits, now) = (config.sync_limits(&self.feed_id), metrics::wall_clock_ms());
-        let gate = self.link.sync_at(&self.symbol, offline, limits, now);
+        let offline = self.core.connection.is_offline();
+        let (limits, now) = (
+            config.sync_limits(&self.core.feed_id),
+            metrics::wall_clock_ms(),
+        );
+        let gate = self.link.sync_at(&self.core.symbol, offline, limits, now);
         self.paper.follow_feed(LiveSync::Gate(gate));
     }
 
@@ -502,9 +491,9 @@ impl Tab {
                         quantick_chart_interaction::source_drain_plan::SourceDrainPlan::stages(),
                         observer,
                     );
-                    let feed = config.feed(&self.feed_id);
-                    let tick = feed.and_then(|f| f.widget_tick(&self.symbol));
-                    let costs = config.fill_costs(&self.feed_id, &self.symbol);
+                    let feed = config.feed(&self.core.feed_id);
+                    let tick = feed.and_then(|f| f.widget_tick(&self.core.symbol));
+                    let costs = config.fill_costs(&self.core.feed_id, &self.core.symbol);
                     self.paper.follow_feed(LiveSync::Declared { tick, costs });
                 }
                 TabDrainStage::ApplyIndicatorResults => {
@@ -567,7 +556,7 @@ impl Tab {
             match stage {
                 SourceDrainStage::PrepareSymbol => {
                     // Before ingress: the first new print belongs to this market.
-                    self.paper.set_symbol(&self.symbol);
+                    self.paper.set_symbol(&self.core.symbol);
                 }
                 SourceDrainStage::ReceiveAvailable => {
                     live = self.receive_available(tab_id, &mut wall_clock_ms, observer);
@@ -605,7 +594,7 @@ impl Tab {
         let (mut received_at_ms, mut refilled) = (None, 0);
         // Venue candles landing before the first print meet it at the seam.
         let printless = self.flow_pane.series.state.trades().is_empty();
-        while let Some(event) = self.link.next_event(&self.symbol) {
+        while let Some(event) = self.link.next_event(&self.core.symbol) {
             match event {
                 FeedEvent::Backfilled(trades) => {
                     observer.reset(quantick_alerts::ResetReason::Hydration);
@@ -618,7 +607,7 @@ impl Tab {
                         live |= self.ingest_resumed(&trades);
                         continue;
                     }
-                    self.history_trades += trades.len();
+                    self.core.history_trades += trades.len();
                     // History only seeds the simulator's mark — filling
                     // against the past would be look-ahead.
                     if let Some(last) = trades.last() {
@@ -643,23 +632,23 @@ impl Tab {
                     let oldest = self.flow_pane.series.state.trades().first();
                     let oldest_ms = oldest.map(|trade| trade.timestamp_ms);
                     if self.link.resume_floor_ms.is_some()
-                        && !self.session.answers_run(&trades, oldest_ms)
+                        && !self.core.session.answers_run(&trades, oldest_ms)
                     {
-                        if !self.session.awaiting_reply() {
+                        if !self.core.session.awaiting_reply() {
                             self.loading.end(LoadingTask::History);
                         }
                         live |= self.ingest_resumed(&trades);
                         continue;
                     }
-                    self.history_trades += trades.len();
+                    self.core.history_trades += trades.len();
                     self.loading.end(LoadingTask::History);
                     // The run judges the raw page first, so its next request
                     // is out while this one is still being rebuilt; while it
                     // runs the panes hold every page and rebuild once.
                     self.run_session(None, Act::HistoryPage(&trades));
                     let trades = std::sync::Arc::new(trades);
-                    let defer =
-                        self.session.history_reach_running() || self.defer_history(trades.len());
+                    let defer = self.core.session.history_reach_running()
+                        || self.defer_history(trades.len());
                     let mut pending = false;
                     // Each pane cuts the older trades into its own bars, so
                     // each shifts its own anchors by its own count.
@@ -691,7 +680,7 @@ impl Tab {
                         live |= self.ingest_resumed(&trades);
                         continue;
                     }
-                    self.history_trades += trades.len();
+                    self.core.history_trades += trades.len();
                     let trades = std::sync::Arc::new(trades);
                     let defer = self.defer_history(trades.len());
                     let mut pending = false;
@@ -764,7 +753,7 @@ impl Tab {
         }
         if printless
             && !self.flow_pane.series.state.trades().is_empty()
-            && self.session.holds_venue_candles()
+            && self.core.session.holds_venue_candles()
         {
             self.refold_history_prefix();
         }
@@ -799,7 +788,7 @@ impl Tab {
             pending |= pane.history_pending();
         }
         // Pages held for a run in flight are not a rebuild yet.
-        let rebuilding = pending && !self.session.history_reach_running();
+        let rebuilding = pending && !self.core.session.history_reach_running();
         self.loading
             .set_active(LoadingTask::HistoryRebuild, rebuilding);
         if changed {
@@ -822,7 +811,7 @@ impl Tab {
     /// cross a chart with bars as a union, so the overlay takes the largest of them.
     #[must_use]
     pub fn empty_panes_rect(&self) -> Option<egui::Rect> {
-        if self.connection.overlay_owns_canvas() {
+        if self.core.connection.overlay_owns_canvas() {
             return Some(self.canvas.last_canvas);
         }
         let empty = || {
@@ -844,8 +833,8 @@ impl Tab {
     /// supplies the provider, its name and the tape's age.
     #[must_use]
     pub fn stall_at(&self, config: &AppConfig, now_ms: i64) -> Option<Stall> {
-        let provider = config.provider_of(&self.feed_id)?;
-        let name = self.feed_display_name(config);
+        let provider = config.provider_of(&self.core.feed_id)?;
+        let name = self.core.feed_display_name(config);
         let transport = self.capabilities(config).transport;
         let age = self.tape_age_at(now_ms);
         self.link.stall_at(provider, name, transport, age, now_ms)
@@ -890,16 +879,17 @@ impl Tab {
         // paper trading works identically on a live feed and a replay — and on
         // a tab the user is not looking at, whose position keeps marking
         // against its own tape.
-        let source = Self::alert_source(&self.link, &self.active);
+        let core = &mut self.core;
+        let source = TabCore::alert_source(&core.active, Self::replay_path(&self.link));
         let mut owners = LiveTradeOwners {
-            alarms: self.alarm_labels.on(source, &self.symbol),
+            alarms: core.alarm_labels.on(source, &core.symbol),
             paper: &mut self.paper,
             flow: &mut self.flow_pane,
             context: &mut self.time_panes,
             observer,
             received_at_ms,
         };
-        (self.market).execute_live_trade(trade, stages, &mut owners, clock);
+        (core.market).execute_live_trade(trade, stages, &mut owners, clock);
     }
 
     /// Drain a bounded number of synchronized depth events. The separate
@@ -927,7 +917,7 @@ impl Tab {
                             target: "quantick::app",
                             schema_version = 1_u8,
                             event_code = "HEATMAP_EVENT_CHANNEL_CLOSED",
-                            symbol = self.symbol.as_str(),
+                            symbol = self.core.symbol.as_str(),
                             action = "retain_last_book_and_wait_for_feed_switch",
                             "depth event channel closed"
                         );
@@ -950,7 +940,7 @@ impl Tab {
     /// ([`AppConfig::print_note`]).
     pub fn side_note(&self, config: &AppConfig) -> Option<(String, Option<String>)> {
         let traded = self.capabilities(config).traded_volume;
-        config.print_note(&self.active.0, self.link.replay_side_note(), traded)
+        config.print_note(&self.core.active.0, self.link.replay_side_note(), traded)
     }
 
     /// Make a recorded session the chart's source, replacing whatever feed is
@@ -984,9 +974,9 @@ impl Tab {
         self.attach(handle);
 
         if let Some(link) = &self.link.replay {
-            self.symbol = link.symbol().to_string();
+            self.core.symbol = link.symbol().to_string();
         }
-        self.refresh_chip_label(config);
+        self.core.refresh_chip_label(config);
         // A recording is its symbol's asset, and wears that asset's settings.
         self.apply_asset_bubbles_after_switch(config);
         // Depth is not in a recording; the toggle is disabled by capability,
@@ -996,7 +986,8 @@ impl Tab {
         // A replay is another day's prints, and the reset that clears the
         // panes for it drops the readings with the series: the live market's
         // are put aside, to come back with it.
-        self.deal_recorder
+        self.core
+            .deal_recorder
             .stash(self.flow_pane.series.state.deal_samples().to_vec());
         self.reset_market_state(false);
     }
@@ -1007,22 +998,22 @@ impl Tab {
         for pane in self.panes_mut() {
             pane.presentation.candles.market_changed();
         }
-        let (feed_id, symbol) = self.active.clone();
-        self.feed_id = feed_id;
-        self.symbol = symbol;
-        self.refresh_chip_label(config);
+        let (feed_id, symbol) = self.core.active.clone();
+        self.core.feed_id = feed_id;
+        self.core.symbol = symbol;
+        self.core.refresh_chip_label(config);
         self.apply_asset_bubbles_after_switch(config);
         tracing::info!(
             target: "quantick::app",
             schema_version = 1_u8,
             event_code = "REPLAY_CLOSED",
-            feed = %self.feed_id,
-            symbol = %self.symbol,
+            feed = %self.core.feed_id,
+            symbol = %self.core.symbol,
             action = "respawn_live_feed",
             "leaving market replay"
         );
 
-        let Some(provider) = config.provider_of(&self.feed_id) else {
+        let Some(provider) = config.provider_of(&self.core.feed_id) else {
             // The configuration changed under us; there is nothing to go back
             // to, so the chart stays as it is rather than dying.
             self.reset_market_state(false);
@@ -1033,12 +1024,12 @@ impl Tab {
         // flips the journal back to live — or a practice trade counts in
         // the real track record.
         self.paper.on_timeline_reset();
-        let handle = feed::spawn_live(provider, &self.symbol, &config.metatrader, shelf_dir());
+        let handle = feed::spawn_live(provider, &self.core.symbol, &config.metatrader, shelf_dir());
         self.attach(handle);
         self.reset_market_state(false);
         // The live market's readings return to every pane, ahead of the
         // backfill about to arrive.
-        let readings = self.deal_recorder.take_stash();
+        let readings = self.core.deal_recorder.take_stash();
         self.retain_deal_samples(&readings);
         Some(())
     }
@@ -1076,15 +1067,15 @@ impl Tab {
         if self.link.replay.is_some() {
             return false;
         }
-        let Some(provider) = config.provider_of(&self.feed_id) else {
+        let Some(provider) = config.provider_of(&self.core.feed_id) else {
             return false;
         };
         tracing::info!(
             target: "quantick::app",
             schema_version = 1_u8,
             event_code = "FEED_RECONNECTED_BY_USER",
-            feed = %self.feed_id,
-            symbol = %self.symbol,
+            feed = %self.core.feed_id,
+            symbol = %self.core.symbol,
             action = "respawn_feed_keeping_timeline",
             resume_floor_ms = self.link.latest_trade_ms,
             "reconnecting the feed and keeping the timeline"
@@ -1092,7 +1083,7 @@ impl Tab {
         // Taken before the handle is swapped: it is a fact about the chart, not
         // about the session, and it has to survive the attach.
         self.link.resume_floor_ms = self.link.latest_trade_ms;
-        let handle = spawn(provider, &self.symbol, &config.metatrader, shelf_dir());
+        let handle = spawn(provider, &self.core.symbol, &config.metatrader, shelf_dir());
         self.attach_resuming(handle);
         // A feed that refills a reconnect hole starts from where the chart ends.
         if let Some(seam) = feed::ResumeSeam::of_tape(self.flow_pane.series.state.trades()) {
@@ -1132,21 +1123,21 @@ impl Tab {
         if self.link.replay.is_some() {
             return false;
         }
-        let Some(provider) = config.provider_of(&self.feed_id) else {
+        let Some(provider) = config.provider_of(&self.core.feed_id) else {
             return false;
         };
         tracing::info!(
             target: "quantick::app",
             schema_version = 1_u8,
             event_code = "FEED_RELOADED_BY_USER",
-            feed = %self.feed_id,
-            symbol = %self.symbol,
+            feed = %self.core.feed_id,
+            symbol = %self.core.symbol,
             action = "respawn_feed",
             "rebuilding the chart from a new feed session"
         );
         // A rebuild has no timeline to resume onto, so no floor and no seam.
         self.link.resume_floor_ms = None;
-        let handle = spawn(provider, &self.symbol, &config.metatrader, shelf_dir());
+        let handle = spawn(provider, &self.core.symbol, &config.metatrader, shelf_dir());
         self.attach(handle);
         self.reset_market_state(true);
         // The live market is back and it can stream depth again; start
@@ -1181,7 +1172,7 @@ impl Tab {
         let Some(floor) = self.link.resume_floor_ms.take() else {
             return false;
         };
-        let fresh = past_resume_floor_logged(trades, floor, &self.feed_id, &self.symbol);
+        let fresh = past_resume_floor_logged(trades, floor, &self.core.feed_id, &self.core.symbol);
         let Some(first) = fresh.first() else {
             return false;
         };
@@ -1196,19 +1187,24 @@ impl Tab {
         let Some(last) = trades.last() else {
             return false;
         };
-        self.history_trades += trades.len();
+        self.core.history_trades += trades.len();
         self.link.latest_trade_ms = Some(last.timestamp_ms);
         let Self {
             flow_pane,
             time_panes,
-            market: crate::strategy_anchors::TabMarket { strategies, .. },
-            alarm_labels,
+            core:
+                TabCore {
+                    market: crate::strategy_anchors::TabMarket { strategies, .. },
+                    alarm_labels,
+                    active,
+                    symbol,
+                    ..
+                },
             link,
-            active,
-            symbol,
             ..
         } = self;
-        let mut alarms = alarm_labels.on(Self::alert_source(link, active), symbol);
+        let source = TabCore::alert_source(active, Self::replay_path(link));
+        let mut alarms = alarm_labels.on(source, symbol);
         for pane in std::iter::once(flow_pane).chain(time_panes.iter_mut()) {
             let tag = alarms.tag(*pane.series.state.spec());
             for trade in trades {
@@ -1270,8 +1266,8 @@ impl Tab {
             target: "quantick::app",
             schema_version = 1_u8,
             event_code = "FEED_GAP_MARKED",
-            feed = %self.feed_id,
-            symbol = %self.symbol,
+            feed = %self.core.feed_id,
+            symbol = %self.core.symbol,
             from_ms = gap.from_ms,
             to_ms = gap.to_ms,
             duration_ms = gap.duration_ms(),
@@ -1394,7 +1390,7 @@ impl Tab {
     ) -> Result<Vec<Effect>, Refusal> {
         let panes = pane_views(&self.flow_pane, &self.time_panes);
         let tab = TabView {
-            symbol: &self.symbol,
+            symbol: &self.core.symbol,
             capabilities: judged.capabilities,
             feed_pages: self.link.feed_capabilities.borrow().history_paging,
             panes: &panes,
@@ -1403,14 +1399,16 @@ impl Tab {
             outages: &|| self.link.feed_gaps.iter().map(|gap| gap.outage()).collect(),
             provider: judged
                 .config
-                .and_then(|config| config.provider_of(&self.feed_id)),
-            page_step: self.history_step,
+                .and_then(|config| config.provider_of(&self.core.feed_id)),
+            page_step: self.core.history_step,
             reach_bounds: judged
                 .config
                 .map(|config| config.history.reach_bounds())
                 .unwrap_or_default(),
         };
-        self.session.dispatch(Msg { act, tab: &tab }, judged.now)
+        self.core
+            .session
+            .dispatch(Msg { act, tab: &tab }, judged.now)
     }
 
     /// Send one request the session phrased, and say what the channel did.
@@ -1436,13 +1434,19 @@ impl Tab {
     /// here via `TabsMut::press_history`, the main click via `request_older_history`.
     pub fn load_history(&mut self, config: &AppConfig, reach: HistoryReach) -> Press {
         self.run_session(Some(config), Act::PressHistory(reach));
-        self.session.last_press().unwrap_or(Press::AlreadyRunning)
+        self.core
+            .session
+            .last_press()
+            .unwrap_or(Press::AlreadyRunning)
     }
 
     /// Stop the run, keep what arrived, say what stopped: toolbar, Escape, `feed.history.cancel`.
     pub fn cancel_history(&mut self) -> Cancelled {
         self.run_session(None, Act::CancelHistory);
-        self.session.last_cancel().unwrap_or(Cancelled::Nothing)
+        self.core
+            .session
+            .last_cancel()
+            .unwrap_or(Cancelled::Nothing)
     }
 
     /// Whether asking for older candles could get the trader anything, and
@@ -1450,13 +1454,13 @@ impl Tab {
     #[must_use]
     pub fn older_candles(&self, capabilities: FeedCapabilities) -> OlderCandles {
         let panes = pane_views(&self.flow_pane, &self.time_panes);
-        self.session.older_candles(capabilities, &panes)
+        self.core.session.older_candles(capabilities, &panes)
     }
 
     /// Drop the note once it has had its
     /// [`quantick_session::HISTORY_NOTE_LINGER`].
     pub fn expire_history_note(&mut self, now: Instant) {
-        if self.session.history_note().is_some() {
+        if self.core.session.history_note().is_some() {
             self.run_session_at(None, Act::ExpireNote, now);
         }
     }
@@ -1471,7 +1475,8 @@ impl Tab {
     #[cfg(any(feature = "scenario-harness", test))]
     pub fn request_older_history(&mut self, config: &AppConfig) -> Press {
         self.run_session(Some(config), Act::PressMainHistory);
-        self.session
+        self.core
+            .session
             .snapshot()
             .last_press
             .unwrap_or(Press::AlreadyRunning)

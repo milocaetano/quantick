@@ -163,7 +163,12 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
             for &(control, rect) in &pane.frame.header_controls {
                 let glyph = |toggle| pane.header_glyph(toggle, style, capabilities);
                 let panel = |control| {
-                    settings::scene_row(control, &tab.tape().settings_panel, folds, &tab.symbol)
+                    settings::scene_row(
+                        control,
+                        &tab.tape().settings_panel,
+                        folds,
+                        &tab.core.symbol,
+                    )
                 };
                 visit(HeaderRow::Control {
                     pane_id: pane.id,
@@ -255,7 +260,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
             let drawn = title.and_then(|t| t.strip.tab_ids.iter().find(|d| d.0 == tab_id));
             let row = StripRow {
                 tab_id,
-                label: tab.chip_label(),
+                label: tab.core.chip_label(),
                 rect: drawn.map(|&(_, rect, ..)| screen(rect)),
                 description: drawn.map(|&(.., stage, corner)| {
                     let (_, quote) = crate::app::title_bar::tab_face(tab, config);

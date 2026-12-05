@@ -23,19 +23,19 @@ impl DealRecorder for Tab {
         self.link.replay.is_some()
     }
     fn recorded_symbol(&self) -> &str {
-        &self.symbol
+        &self.core.symbol
     }
     fn recorder_view(&self) -> Option<RecordingView> {
         self.deal_recording_view()
     }
     fn load_recorded_day(&mut self, index: usize) -> Result<(), DealRecordingError> {
-        let loaded = self.deal_recorder.load_day_checked(index)?;
+        let loaded = self.core.deal_recorder.load_day_checked(index)?;
         self.retain_deal_samples(&loaded);
         Ok(())
     }
     fn start_recording(&mut self) -> Result<(), DealRecordingError> {
         let now = crate::metrics::wall_clock_ms();
-        let resumed = self.deal_recorder.start_checked(now)?;
+        let resumed = self.core.deal_recorder.start_checked(now)?;
         self.retain_deal_samples(&resumed);
         Ok(())
     }

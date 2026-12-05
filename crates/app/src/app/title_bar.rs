@@ -73,8 +73,13 @@ pub(super) type Market<'a> = (&'a WorkspaceRuntime, &'a AppConfig);
 
 /// A tab's icon and quote, as its chip paints them and the scene tells them.
 pub(crate) fn tab_face(tab: &crate::tab::Tab, config: &AppConfig) -> MarketFace {
-    let (state, feed) = (&tab.flow_pane.series.state, config.feed(&tab.feed_id));
-    market_face(feed, &tab.symbol, state.trades().last(), &tab.link.quote)
+    let (state, feed) = (&tab.flow_pane.series.state, config.feed(&tab.core.feed_id));
+    market_face(
+        feed,
+        &tab.core.symbol,
+        state.trades().last(),
+        &tab.link.quote,
+    )
 }
 
 /// One chip per tab of this strip: symbol, venue code, the feed's mark when
@@ -93,9 +98,9 @@ pub(super) fn chips_of(
             let (icon, quote) = tab_face(tab, config);
             crate::tabstrip::TabChip {
                 id,
-                label: tab.chip_label().to_owned(),
+                label: tab.core.chip_label().to_owned(),
                 workspace: book.tab_workspace(id).to_owned(),
-                venue_code: config.feed_code(&tab.feed_id).into_owned(),
+                venue_code: config.feed_code(&tab.core.feed_id).into_owned(),
                 symbol_ink: book.tab_colour(id).map(ink),
                 tag_fill: tab.paper.account.route_tone().rgb(),
                 icon,

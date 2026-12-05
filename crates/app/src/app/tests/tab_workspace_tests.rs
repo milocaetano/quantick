@@ -548,7 +548,7 @@ fn two_workspaces_on_one_market_wear_two_colours() {
     }
     assert_eq!(
         chips[0].venue_code,
-        app.config.feed_code(&app.runtime.tabs[0].feed_id)
+        app.config.feed_code(&app.runtime.tabs[0].core.feed_id)
     );
 }
 
@@ -779,7 +779,7 @@ fn the_real_frame_adopts_a_restored_tab_on_its_saved_workspace() {
     app.arrangement_adapter()
         .restore_workspace(desk.restore(&config));
     let restored = app.runtime.tabs.active_id();
-    assert_eq!(app.active_tab().symbol, "ETHUSDT");
+    assert_eq!(app.active_tab().core.symbol, "ETHUSDT");
     assert!(
         app.runtime
             .workspace
@@ -1986,8 +1986,8 @@ fn a_new_tab_on_a_market_opens_on_the_timeframe_it_remembers() {
         .spec()
         .to_config_string();
     let market = (
-        app.active_tab().feed_id.clone(),
-        app.active_tab().symbol.clone(),
+        app.active_tab().core.feed_id.clone(),
+        app.active_tab().core.symbol.clone(),
     );
     let snapshot = app.workspace_calls().listed_markets();
     let choice = snapshot.choice((&market.0, &market.1), None, None, false);
@@ -2024,7 +2024,14 @@ fn a_strip_close_with_held_edits_asks_and_enter_saves_then_closes() {
     );
     let queue = &app.chrome.window_menu.tab_workspace.close;
     let prompt = quantick_control_handlers::workspace_book::close_prompt(queue).expect("asks");
-    let symbol = app.runtime.tabs.by_id(first).expect("open").symbol.clone();
+    let symbol = app
+        .runtime
+        .tabs
+        .by_id(first)
+        .expect("open")
+        .core
+        .symbol
+        .clone();
     assert_eq!(prompt.title, format!("Close {symbol}"));
     assert_eq!(prompt.buttons[prompt.enter], format!("Save to {workspace}"));
 

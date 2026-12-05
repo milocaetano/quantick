@@ -33,7 +33,7 @@ fn a_switch_keeps_drawings_with_each_market() {
     let intent = switch_to(&app, "ETHUSDT");
     app.apply_palette_intent(intent);
     run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().active.1, "ETHUSDT");
+    assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
     assert!(
         drawings_on(&app, PaneSide::Flow).is_empty(),
         "B has none of A's"
@@ -42,7 +42,7 @@ fn a_switch_keeps_drawings_with_each_market() {
     let intent = switch_to(&app, "TESTUSDT");
     app.apply_palette_intent(intent);
     run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().active.1, "TESTUSDT");
+    assert_eq!(app.active_tab().core.active.1, "TESTUSDT");
     assert_eq!(
         drawings_on(&app, PaneSide::Flow),
         vec![100.0],
@@ -65,7 +65,7 @@ fn a_switch_with_a_picked_bar_puts_the_flow_pane_on_it() {
     };
     choice.bar = Some("tick:7".to_owned());
     app.apply_palette_intent(PaletteIntent::Switch(choice));
-    assert_eq!(app.active_tab().active.1, "ETHUSDT");
+    assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
     assert_eq!(
         app.active_tab().flow_pane.spec.spec().to_config_string(),
         "tick:7"
@@ -136,7 +136,11 @@ fn the_palette_roll_is_the_capability_s_act_and_refuses_with_a_position_open() {
     };
     app.apply_toolbar_action(ToolbarAction::SwitchMarket);
     app.apply_palette_intent(roll());
-    assert_eq!(app.active_tab().active.1, "TESTUSDT", "the roll refused");
+    assert_eq!(
+        app.active_tab().core.active.1,
+        "TESTUSDT",
+        "the roll refused"
+    );
     let refusal = (app.surfaces.market_palette.model_state.open.as_ref())
         .and_then(|palette| palette.refusal().map(str::to_owned));
     assert!(
@@ -151,7 +155,7 @@ fn the_palette_roll_is_the_capability_s_act_and_refuses_with_a_position_open() {
     app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
     assert!(app.active_tab().paper.is_flat(), "the position closed");
     app.apply_palette_intent(roll());
-    assert_eq!(app.active_tab().active.1, "ETHUSDT", "flat, it rolled");
+    assert_eq!(app.active_tab().core.active.1, "ETHUSDT", "flat, it rolled");
     assert!(
         !app.surfaces.market_palette.model_state.is_open(),
         "a roll closes the palette"

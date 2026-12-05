@@ -395,7 +395,7 @@ impl QuantickApp {
         // Recording is not a display choice: it starts with the feed, so
         // hiding the map later never leaves a hole in what was captured.
         let config = app.config.clone();
-        app.active_tab_mut().refresh_chip_label(&config);
+        app.active_tab_mut().core.refresh_chip_label(&config);
         app.active_tab_mut().ensure_book_capture(&config);
         let assets = open_asset_bubbles(app.runtime.workspace.files.bubble_assets(), &config);
         app.active_tab_mut().bind_asset_bubbles(&config, &assets);

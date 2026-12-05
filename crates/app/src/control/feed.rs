@@ -68,11 +68,11 @@ fn snapshot<P: TabsPort + ?Sized>(app: &P, now_ms: Option<i64>) -> FeedSnapshot 
                 let replay = tab.link.replay.is_some();
                 FeedTabSnapshot {
                     tab_id: WireU64::new(tab_id),
-                    requested_feed_id: tab.feed_id.clone(),
-                    requested_symbol: tab.symbol.clone(),
-                    active_feed_id: tab.active.0.clone(),
-                    active_symbol: tab.active.1.clone(),
-                    feed_display_name: tab.feed_display_name(config).to_owned(),
+                    requested_feed_id: tab.core.feed_id.clone(),
+                    requested_symbol: tab.core.symbol.clone(),
+                    active_feed_id: tab.core.active.0.clone(),
+                    active_symbol: tab.core.active.1.clone(),
+                    feed_display_name: tab.core.feed_display_name(config).to_owned(),
                     source_mode: if replay { "replay" } else { "live" }.to_owned(),
                     connection_state: tab.link.feed_connection.word().to_owned(),
                     notice: FeedNoticeSnapshot::from_summary(tab.link.notice.summary())
@@ -81,18 +81,19 @@ fn snapshot<P: TabsPort + ?Sized>(app: &P, now_ms: Option<i64>) -> FeedSnapshot 
                     capabilities: FeedCapabilitiesSnapshot::from(capabilities),
                     provenance: market_data_provenance(tab, config),
                     history_trade_count: WireU64::new(
-                        u64::try_from(tab.history_trades).unwrap_or(u64::MAX),
+                        u64::try_from(tab.core.history_trades).unwrap_or(u64::MAX),
                     ),
-                    history_reach_running: tab.session.history_reach_running(),
+                    history_reach_running: tab.core.session.history_reach_running(),
                     feed_generation: WireU64::new(tab.link.feed_generation()),
                     opening_slices_remaining: tab
+                        .core
                         .session
                         .opening_slices_remaining()
                         .map(WireU64::new),
-                    history_reach_note: tab.session.history_note().map(str::to_owned),
+                    history_reach_note: tab.core.session.history_note().map(str::to_owned),
                     history_load: Some(quantick_control_handlers::history::snapshot(
-                        tab.session.history_status(),
-                        tab.session.main_history_reach(),
+                        tab.core.session.history_status(),
+                        tab.core.session.main_history_reach(),
                     )),
                     live_trade_count: WireU64::new(tab.link.live_trades),
                     latest_trade_unix_ms: tab.link.latest_trade_ms,
@@ -121,7 +122,7 @@ fn snapshot<P: TabsPort + ?Sized>(app: &P, now_ms: Option<i64>) -> FeedSnapshot 
                         .as_ref()
                         .map(super::deal_recording::snapshot),
                     connection: Some(quantick_control_handlers::connection::snapshot(
-                        &tab.connection,
+                        &tab.core.connection,
                         tab.paper.trade_gate(),
                         now_ms,
                     )),

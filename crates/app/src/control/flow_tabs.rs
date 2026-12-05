@@ -15,7 +15,7 @@ impl OrderflowPort for WorkspaceRuntime {
         let (tabs, lit) = (self.tabs(), self.theme().has_lit_flow());
         for (tab_id, tab) in tabs.iter_with_ids() {
             let panel = (&tab.tape().settings_panel, lit);
-            visit(tab_id, &tab.symbol, panel, tabs.panel_folds());
+            visit(tab_id, &tab.core.symbol, panel, tabs.panel_folds());
         }
     }
 }

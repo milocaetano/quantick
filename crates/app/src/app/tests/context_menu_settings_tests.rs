@@ -80,7 +80,7 @@ fn the_l2_and_bubbles_entries_open_the_gears_panel_on_their_section() {
         let (mut app, _events, _commands, _book) = test_app();
         assert!(!app.active_tab().tape().settings_panel.is_open());
         click(&mut app, &menu, label);
-        let symbol = app.active_tab().symbol.clone();
+        let symbol = app.active_tab().core.symbol.clone();
         let mut folds = crate::ui_state::AssetFolds::default();
         let panel = &mut app.active_tab_mut().tape_mut().settings_panel;
         assert!(panel.is_open(), "{label} opens the panel");
