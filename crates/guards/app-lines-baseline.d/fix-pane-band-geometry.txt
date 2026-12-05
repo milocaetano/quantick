@@ -1,4 +1,0 @@
-# Pane band geometry moved to quantick_chart::pane_bands;
-# cuts this branch's own measured app shrink (79700 -> 79610), not pre-existing slack.
-crates/app -90
-!budget -90

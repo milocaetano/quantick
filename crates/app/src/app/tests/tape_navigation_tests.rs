@@ -306,11 +306,9 @@ fn a_double_click_in_tape_only_returns_the_tape_to_live() {
     run_frame(&mut app, &ctx);
     let held = app.active_tab().tape().tape_end();
     assert!(!held.is_live(), "the drag held the tape in the past");
-    crate::orderflow_view::layers::set_layer_switch(
-        app.active_tab_mut().tape_mut(),
-        quantick_layers::OrderflowSwitch::TapeOnly,
-        true,
-    );
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
     run_frame(&mut app, &ctx);
     assert!(app.active_tab().tape().cached_config().tape_only());
     assert_eq!(app.active_tab().tape().tape_end(), held);
@@ -491,11 +489,9 @@ fn the_tape_view_call_moves_the_tape_end_and_window_and_reads_them_back() {
 fn a_drag_in_tape_only_pans_the_price_axis_and_the_tapes_time() {
     let ctx = egui::Context::default();
     let (mut app, _, _) = split_app(&ctx);
-    crate::orderflow_view::layers::set_layer_switch(
-        app.active_tab_mut().tape_mut(),
-        quantick_layers::OrderflowSwitch::TapeOnly,
-        true,
-    );
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     assert!(app.active_tab().tape().cached_config().tape_only());
@@ -602,11 +598,9 @@ fn a_vertical_drag_that_wobbles_sideways_keeps_the_tape_live() {
 fn a_vertical_drag_that_wobbles_sideways_keeps_the_tape_live_in_tape_only() {
     let ctx = egui::Context::default();
     let (mut app, _, _) = split_app(&ctx);
-    crate::orderflow_view::layers::set_layer_switch(
-        app.active_tab_mut().tape_mut(),
-        quantick_layers::OrderflowSwitch::TapeOnly,
-        true,
-    );
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     assert!(app.active_tab().tape().cached_config().tape_only());
@@ -652,11 +646,9 @@ fn double_click_then_vertical_pan_works_on_both_sides_and_orientations() {
                     // set_tape_end; flushing the worker alone leaves it stale.
                     run_frame(&mut app, &ctx);
                     if tape_only {
-                        crate::orderflow_view::layers::set_layer_switch(
-                            app.active_tab_mut().tape_mut(),
-                            quantick_layers::OrderflowSwitch::TapeOnly,
-                            true,
-                        );
+                        app.active_tab_mut()
+                            .tape_mut()
+                            .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
                         run_frame(&mut app, &ctx);
                         run_frame(&mut app, &ctx);
                     }
@@ -888,8 +880,8 @@ fn recorded_book(ctx: &egui::Context) -> QuantickApp {
     native_split(&mut app);
     let generation = take_capture_start(&mut commands);
     let flow = app.active_tab_mut().tape_mut();
-    crate::orderflow_view::layers::set_layer_switch(flow, OrderflowSwitch::Depth, false);
-    crate::orderflow_view::layers::set_layer_switch(flow, OrderflowSwitch::TapeDepth, true);
+    flow.switch_layer(OrderflowSwitch::Depth, false);
+    flow.switch_layer(OrderflowSwitch::TapeDepth, true);
     flow.handle_depth_event(DepthEvent::Snapshot {
         symbol: "TESTUSDT".to_owned(),
         generation,
@@ -990,11 +982,9 @@ fn a_tape_panned_into_the_past_keeps_its_book() {
     let mut app = recorded_book(&ctx);
 
     let painted = |app: &mut QuantickApp, tape_depth: bool| {
-        crate::orderflow_view::layers::set_layer_switch(
-            app.active_tab_mut().tape_mut(),
-            OrderflowSwitch::TapeDepth,
-            tape_depth,
-        );
+        app.active_tab_mut()
+            .tape_mut()
+            .switch_layer(OrderflowSwitch::TapeDepth, tape_depth);
         let (output, lane) = held_at(app, &ctx, 35_000);
         lane_mesh_vertices(&output, lane)
     };

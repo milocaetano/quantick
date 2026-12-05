@@ -130,7 +130,7 @@ pub(crate) fn standard_registry() -> Result<ProjectionRegistry, ProjectionRegist
     interaction::register(&mut registry)?;
     quantick_control_handlers::orderflow::register(&mut registry)?;
     quantick_control_handlers::session::register(&mut registry)?;
-    scene::register(&mut registry)?;
+    quantick_control_handlers::scene::register::<_, scene::Lens>(&mut registry)?;
     quantick_control_handlers::layers::register_scope(&mut registry)?;
     Ok(registry)
 }

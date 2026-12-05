@@ -73,5 +73,6 @@
 # Raised by 38 lines to repair reviewed collapse boundaries: visible-pane
 # focus, stale frame geometry and short-window rail reopening. The observer
 # and pointer now share the corrected visible-pane walk.
-!budget 87406
-crates/app 87406
+# Folded by `--tighten --fold` at origin/main 1411a8063 (fix/honest-tighten): effective ceiling 79,359 -> 76,181.
+!budget 76181
+crates/app 76181

@@ -9,13 +9,14 @@ use eframe::egui;
 
 use super::super::{
     BAR_DRAG_SPEED, Chrome as DrawingChromeSurface, DrawingEnv, InspectorActions, InspectorTab,
-    PRICE_DRAG_STEPS, RecordingPresetHost, SavedDefault,
+    PRICE_DRAG_STEPS, RecordingPresetHost,
 };
 use crate::drawings::{
     self, Drawing, DrawingTool, MAX_DRAWING_FILL_ALPHA, MAX_DRAWING_WIDTH_PX, MIN_DRAWING_WIDTH_PX,
     PresetContext, PresetHost,
 };
 use crate::theme;
+use quantick_ui_model::drawing_chrome::RowKind;
 
 /// Everything the inspector shows for the selected object, shared by the
 /// floating window and the pinned dock panel. Sections are driven by the
@@ -212,8 +213,6 @@ impl StyleTab<'_, '_> {
     fn show(self, ui: &mut egui::Ui) -> InspectorActions {
         let Self { edited, presets } = self;
         let tool = edited.tool;
-        let ground = presets.ground();
-        let name = tool.name().to_lowercase();
         let mut actions = InspectorActions::default();
         ui.label("Style");
         let mut color = edited.style.color32();
@@ -250,45 +249,9 @@ impl StyleTab<'_, '_> {
         // Style tab, so every tool gets this — the named-preset editor only
         // ever existed on the Fib tab, which left fifteen tools with no way
         // to remember anything.
-        //
-        // New objects only: a default that repainted the marks already on
-        // the chart would be a bulk edit nobody asked for.
         ui.separator();
-        ui.label(egui::RichText::new("Default for new drawings").small());
-        ui.horizontal_wrapped(|ui| {
-            let style = edited.style;
-            let saved = SavedDefault::OneTool(ground);
-            if ui
-                .button("Save as default")
-                .on_hover_text(saved.hint(&name))
-                .clicked()
-            {
-                presets.save_tool_default(edited);
-                actions.saved_default = Some(saved);
-            }
-            // Style only, and that is not a shortcut: a Fib's level list
-            // means nothing to a rectangle, so the one property every tool
-            // shares is the only one this can carry.
-            let saved = SavedDefault::EveryTool(ground);
-            if ui
-                .button("Colour on all tools")
-                .on_hover_text(saved.hint(&name))
-                .clicked()
-            {
-                presets.save_style_on_every_tool(style);
-                actions.saved_default = Some(saved);
-            }
-            let saved = SavedDefault::Forgotten(ground);
-            if presets.has_saved_default(tool)
-                && ui
-                    .button("Reset to factory")
-                    .on_hover_text(saved.hint(&name))
-                    .clicked()
-            {
-                presets.reset_tool_default(tool);
-                actions.saved_default = Some(saved);
-            }
-        });
+        actions.saved_default =
+            drawings::fib::levels_tab::paint_defaults_row(ui, RowKind::Style, edited, presets);
         actions
     }
 }

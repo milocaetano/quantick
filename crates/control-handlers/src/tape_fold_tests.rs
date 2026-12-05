@@ -1,41 +1,20 @@
-//! `orderflow.tape.fold.set` through a fake pane: every word is allowed, a repeat
-//! says so, and what cannot be read keeps nothing.
+//! `orderflow.tape.fold.set` through a fake config door: every word is allowed,
+//! a repeat says so, "changed" is what `LiveLaneStyle::set_fold` answers, and
+//! what cannot be read keeps nothing.
 
 use super::*;
-use crate::wire::tape_fold::TapeFoldResult;
+use crate::test_support::{FakeDoor, FlowPane, lane_starts};
+use crate::wire::tape_fold::{TapeFold, TapeFoldResult};
 use quantick_control_host::authority::spec_descriptor;
 use serde_json::json;
 
-struct Pane {
-    refuses: bool,
-    fold: TapeFold,
-    sets: usize,
-}
+const FOLDS: [(&str, TapeFold); 3] = [
+    ("candles", TapeFold::Candles),
+    ("tape", TapeFold::Tape),
+    ("open", TapeFold::Open),
+];
 
-impl TapeFoldPort for Pane {
-    fn set_tape_fold(&mut self, fold: TapeFold) -> Result<bool, ControlError> {
-        if self.refuses {
-            return Err(ControlError::invalid_request("no order-flow view"));
-        }
-        self.sets += 1;
-        let changed = self.fold != fold;
-        self.fold = fold;
-        Ok(changed)
-    }
-    fn set_tape_market_fold(&mut self, _: bool) -> Result<bool, ControlError> {
-        Ok(false)
-    }
-}
-
-fn pane() -> Pane {
-    Pane {
-        refuses: false,
-        fold: TapeFold::Open,
-        sets: 0,
-    }
-}
-
-fn call(pane: &mut Pane, fold: Value) -> Result<Value, ControlError> {
+fn call(pane: &mut FlowPane, fold: Value) -> Result<Value, ControlError> {
     let input = json!({"tab_id": "1", "pane_id": "0", "fold": fold});
     answer(pane, serde_json::from_value(input).map_err(crate::invalid)?)
 }
@@ -43,11 +22,13 @@ fn call(pane: &mut Pane, fold: Value) -> Result<Value, ControlError> {
 /// Every word goes through from every view, and repeating one changes nothing.
 #[test]
 fn every_word_is_allowed_and_a_repeat_says_so() {
-    let mut pane = pane();
-    for word in ["candles", "tape", "open"] {
+    let mut pane = FlowPane::with(FakeDoor::default());
+    for (word, fold) in FOLDS {
         let first = call(&mut pane, json!(word)).unwrap();
         assert_eq!(first["fold"], word);
         assert_eq!(first["changed"], true, "{word}");
+        let view = pane.door_mut().config.live_lane.view();
+        assert_eq!(view, LaneFold::from(fold).view(), "{word}");
         assert_eq!(call(&mut pane, json!(word)).unwrap()["changed"], false);
     }
     assert!(
@@ -58,18 +39,38 @@ fn every_word_is_allowed_and_a_repeat_says_so() {
     );
 }
 
-/// Malformed input reaches no pane, and a missing pane's refusal is passed on.
+/// From every lane, held or not, the call's "changed" and the config it leaves
+/// are the lane's own `set_fold`, on the first call and on a repeat.
+#[test]
+fn changed_is_the_lanes_own_answer() {
+    for start in lane_starts() {
+        for (word, fold) in FOLDS {
+            let lane = &start.config.live_lane;
+            let row = format!("{:?} held {} -> {word}", lane.view(), lane.market_held());
+            let mut lane = start.config.live_lane.clone();
+            let mut pane = FlowPane::with(FakeDoor {
+                config: start.config.clone(),
+                commits: 0,
+            });
+            for round in ["first", "repeat"] {
+                let expected = lane.set_fold(fold.into());
+                let changed = call(&mut pane, json!(word)).unwrap()["changed"].clone();
+                assert_eq!(changed, expected, "{row}, {round}");
+                assert_eq!(pane.door_mut().config.live_lane, lane, "{row}, {round}");
+            }
+        }
+    }
+}
+
+/// Malformed input reaches no config, and a pane without an order-flow view is
+/// refused.
 #[test]
 fn what_is_refused_keeps_nothing() {
-    let mut good = pane();
+    let mut good = FlowPane::with(FakeDoor::default());
     for bad in [json!("left"), json!(1), Value::Null] {
         assert!(call(&mut good, bad).is_err());
     }
-    assert_eq!(good.sets, 0);
-    let mut gone = Pane {
-        refuses: true,
-        ..pane()
-    };
-    assert!(call(&mut gone, json!("open")).is_err());
-    assert_eq!(gone.sets, 0);
+    assert_eq!(good.door_mut().commits, 0);
+    let refused = call(&mut FlowPane::default(), json!("open")).unwrap_err();
+    assert_eq!(refused, crate::flow_door::no_view());
 }

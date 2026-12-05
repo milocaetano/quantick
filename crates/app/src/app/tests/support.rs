@@ -1,4 +1,5 @@
 use super::*;
+use quantick_layers::OrderflowSwitch;
 
 /// The window's test doors: its entry point and its read views.
 impl QuantickApp {
@@ -253,7 +254,9 @@ pub(super) fn enable_heatmap_with_snapshot(
     use quantick_orderbook::{BookCoverage, BookLevel, BookSnapshot};
 
     let generation = take_capture_start(commands);
-    app.active_tab_mut().tape_mut().set_depth_visible(true);
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(OrderflowSwitch::Depth, true);
     app.active_tab_mut()
         .tape_mut()
         .handle_depth_event(DepthEvent::Snapshot {

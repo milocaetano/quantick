@@ -92,31 +92,23 @@ impl DrawingReadAccess<'_> {
     pub(super) fn chart_area(&self) -> Option<eframe::egui::Rect> {
         self.pane().frame.chart_area
     }
-    pub(super) fn slots(&self) -> usize {
-        self.pane().slots()
-    }
-    pub(super) fn history_right(&self, chart: eframe::egui::Rect) -> f32 {
-        self.pane().frame.candles_right.unwrap_or(chart.right())
+    /// What `drawing` paints on `chart`, grown by the anchor radius.
+    pub(super) fn painted_bounds(
+        &self,
+        drawing: &drawings::Drawing,
+        chart: eframe::egui::Rect,
+    ) -> Option<quantick_drawings::PxRect> {
+        let pane = self.pane();
+        let history_right = pane.frame.candles_right.unwrap_or(chart.right());
+        let bands = pane.frame.cached_bands();
+        pane.drawing_projection()
+            .painted_bounds(drawing, bands, history_right, pane.slots())
     }
     pub(super) fn band(&self, drawing: &drawings::Drawing) -> Option<&crate::bands::Band> {
         crate::bands::band_of(self.pane().frame.cached_bands(), drawing)
     }
     pub(super) fn band_label(&self, drawing: &drawings::Drawing) -> crate::bands::BandLabel {
         crate::bands::label_for(&self.pane().indicators, drawing)
-    }
-    pub(super) fn projected_points(
-        &self,
-        drawing: &drawings::Drawing,
-        right: f32,
-        total: usize,
-        scale: &crate::chart::PriceScale,
-    ) -> smallvec::SmallVec<[eframe::egui::Pos2; 4]> {
-        self.pane()
-            .drawing_projection()
-            .projected_drawing_points(drawing, right, total, scale)
-            .into_iter()
-            .map(drawings::pos)
-            .collect()
     }
     pub(super) fn chrome_facts(&self) -> ChromeFacts {
         let pane = self.pane();
@@ -179,25 +171,6 @@ impl<'a> DrawingAccess<'a> {
         let active = self.tabs.active_index();
         self.tabs.runtime_mut(active).paper.cancel_interaction()
     }
-    pub(super) fn drawing_at(
-        &self,
-        tab: u64,
-        side: PaneSide,
-        index: usize,
-    ) -> Option<&drawings::Drawing> {
-        self.tabs.by_id(tab)?.pane(side).drawings.items().get(index)
-    }
-    pub(super) fn record(
-        &mut self,
-        tab: u64,
-        side: PaneSide,
-        index: usize,
-        before: drawings::Drawing,
-    ) {
-        if let Some(tab) = self.tabs.by_id_mut(tab) {
-            tab.pane_mut(side).drawings.record_edit_of(index, before);
-        }
-    }
     pub(super) fn commit_inline(
         &mut self,
         chrome: &mut crate::surfaces::drawing_chrome::DrawingChromeSurface,
@@ -223,19 +196,6 @@ impl<'a> DrawingAccess<'a> {
             pane.drawings.select(None);
         }
         let _ = tab.pane_mut(focused).drawings.paste(drawing, offset);
-    }
-    pub(super) fn arm_copy(
-        &mut self,
-        side: PaneSide,
-        copy: drawings::DrawingId,
-        spec: &quantick_strategy::presets::StoredPreset,
-        label: String,
-        alerts: &mut dyn crate::audio::AlertSink,
-    ) -> Result<(), String> {
-        let active = self.tabs.active_index();
-        self.tabs
-            .runtime_mut(active)
-            .arm_strategy_instance(alerts, side, copy, spec, label)
     }
     /// Seed a draft on one pane; refused when its tab is gone or its
     /// drawing scope is not ready.
@@ -316,24 +276,6 @@ impl DrawingAccess<'_> {
     pub(super) fn retime_selected(&mut self) {
         self.pane_mut().retime_selected();
     }
-    pub(super) fn center_on_drawing(&mut self, index: usize) {
-        let pane = self.pane_mut();
-        let slots = pane.slots();
-        if let Some(chart) = pane.frame.chart_area {
-            let points = &pane.drawings.items()[index].points;
-            if !points.is_empty() {
-                let mid = points.iter().map(|point| point.bar).sum::<f32>() / points.len() as f32;
-                pane.model.viewport.center_on_bar(mid, chart.width(), slots);
-            }
-        }
-    }
-    pub(super) fn watching_strategies(
-        &self,
-        source: drawings::DrawingId,
-    ) -> Vec<(quantick_strategy::presets::StoredPreset, String)> {
-        let tab = &self.tabs[self.tabs.active_index()];
-        (tab.market.strategies).watching_on(tab.drawing_pane().id, source)
-    }
     #[cfg(any(feature = "drawing-harness", test))]
     pub(super) fn text_note_point(
         &self,
@@ -357,5 +299,76 @@ impl DrawingAccess<'_> {
         };
         let time = pane.slot_open_time(plan.slot);
         Some(crate::surfaces::drawing_chrome::launch::NotePlacement::point(plan, time))
+    }
+}
+
+/// The executor's port; methods the window calls too stay inherent and are
+/// lent here unchanged.
+impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'_> {
+    fn drawings(&self) -> &drawings::Drawings {
+        DrawingAccess::drawings(self)
+    }
+    fn drawings_mut(&mut self) -> &mut drawings::Drawings {
+        DrawingAccess::drawings_mut(self)
+    }
+    fn target(&self) -> (u64, PaneSide) {
+        DrawingAccess::target(self)
+    }
+    fn update(
+        &mut self,
+        intent: quantick_drawings::DrawingIntent,
+    ) -> Vec<quantick_drawings::DrawingEffect> {
+        DrawingAccess::update(self, intent)
+    }
+    fn remove_strategy(&mut self, id: drawings::DrawingId) {
+        DrawingAccess::remove_strategy(self, id);
+    }
+    fn presets_of(&self, tab: u64, side: PaneSide) -> drawings::PresetContext<()> {
+        DrawingAccess::presets_of(self, tab, side)
+    }
+    fn drawing_at(&self, tab: u64, side: PaneSide, index: usize) -> Option<&drawings::Drawing> {
+        self.tabs.by_id(tab)?.pane(side).drawings.items().get(index)
+    }
+    fn record(&mut self, tab: u64, side: PaneSide, index: usize, before: drawings::Drawing) {
+        if let Some(tab) = self.tabs.by_id_mut(tab) {
+            tab.pane_mut(side).drawings.record_edit_of(index, before);
+        }
+    }
+    fn remove_authored(&mut self) -> usize {
+        DrawingAccess::remove_authored(self)
+    }
+    fn delete_all_drawings(&mut self) -> usize {
+        DrawingAccess::delete_all_drawings(self)
+    }
+    fn center_on_drawing(&mut self, index: usize) {
+        let pane = self.pane_mut();
+        let slots = pane.slots();
+        if let Some(chart) = pane.frame.chart_area {
+            let points = &pane.drawings.items()[index].points;
+            if !points.is_empty() {
+                let mid = points.iter().map(|point| point.bar).sum::<f32>() / points.len() as f32;
+                pane.model.viewport.center_on_bar(mid, chart.width(), slots);
+            }
+        }
+    }
+    fn watching_strategies(
+        &self,
+        source: drawings::DrawingId,
+    ) -> Vec<(quantick_strategy::presets::StoredPreset, String)> {
+        let tab = &self.tabs[self.tabs.active_index()];
+        (tab.market.strategies).watching_on(tab.drawing_pane().id, source)
+    }
+    fn arm_copy(
+        &mut self,
+        side: PaneSide,
+        copy: drawings::DrawingId,
+        spec: &quantick_strategy::presets::StoredPreset,
+        label: String,
+        alerts: &mut dyn crate::audio::AlertSink,
+    ) -> Result<(), String> {
+        let active = self.tabs.active_index();
+        self.tabs
+            .runtime_mut(active)
+            .arm_strategy_instance(alerts, side, copy, spec, label)
     }
 }

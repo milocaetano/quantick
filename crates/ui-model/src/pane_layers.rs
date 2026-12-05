@@ -4,9 +4,9 @@
 //! [`PaneLayerRead`] answers, [`PaneLayerWrite`] switches. The pane lends
 //! them out and keeps no layer policy of its own; the policy is
 //! [`LayerState`]'s, every switch lands on the field that already owns it.
-//! The order-flow owner is reached through [`FlowLayers`]: its reads are its
-//! config's, its writes go through the doors its toolbar and panel use.
-use quantick_chart::orderflow_layers::layer_facts;
+//! The order-flow owner is reached through [`FlowLayers`], its config door:
+//! what each switch reads and writes is `quantick_chart::orderflow_layers`'.
+use quantick_chart::orderflow_layers::{self as flow, layer_facts, switch_on, write_switch};
 use quantick_chart::pane_style::PaneStyle;
 use quantick_chart::state::ChartState;
 use quantick_chart::style::ChartStyle;
@@ -15,7 +15,6 @@ use quantick_chart_interaction::pane_menu::LayerFact;
 use quantick_drawings::{DrawingTool, Drawings};
 use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerEffect, LayerFacts};
 use quantick_layers::{LayerSource, LayerState, LayerWrites, OrderflowSwitch, VisibilityWrite};
-use quantick_orderflow::HeatmapConfig;
 use quantick_sources::config::FeedCapabilities;
 use quantick_stores::chart_layers::save;
 use quantick_stores::footprint_presentation::PaneFootprint;
@@ -25,35 +24,8 @@ use std::collections::BTreeMap;
 
 use crate::tool_rail::Tool;
 
-/// The order-flow owner as the layer policy reaches it.
-pub trait FlowLayers {
-    /// The config every switch reads.
-    fn config(&self) -> &HeatmapConfig;
-    /// Move `switch` through the door its toolbar or menu uses.
-    fn set_switch(&mut self, switch: OrderflowSwitch, on: bool);
-    /// Put the saved tape switch back, as a restore does.
-    fn restore_tape(&mut self, on: bool);
-}
-
-/// Whether `switch` stands on for `config`: the field its owner's door writes.
-fn switch_on(config: &HeatmapConfig, switch: OrderflowSwitch) -> bool {
-    match switch {
-        OrderflowSwitch::Tape => config.lane_enabled(),
-        OrderflowSwitch::TapeDepth => config.live_lane.show_depth,
-        OrderflowSwitch::TapeBubbles => config.lane_aggressions_visible(),
-        OrderflowSwitch::Depth => config.show_depth,
-        OrderflowSwitch::Bubbles => config.show_aggressions,
-        OrderflowSwitch::Marks => config.live_lane.show_marks,
-        OrderflowSwitch::Legend => config.show_legend,
-        OrderflowSwitch::Gaps => config.show_gaps,
-        OrderflowSwitch::OverlapMerge => config.volume_dots.enabled,
-        OrderflowSwitch::TapeOnly => config.live_lane.tape_only,
-        // The request: whether the pane builds the native tape is
-        // `HeatmapConfig::native_tape`, and the layer policy says why not.
-        OrderflowSwitch::NativeTape => config.live_lane.native_tape,
-        OrderflowSwitch::BboLines => config.live_lane.bbo_lines,
-    }
-}
+/// The order-flow owner as the layer policy reaches it: the config door.
+pub use quantick_orderflow::ConfigDoor as FlowLayers;
 
 /// The fields every layer answer reads, borrowed one by one so a menu can
 /// hold them beside its own state while the pane lends both out.
@@ -201,7 +173,7 @@ impl<F: FlowLayers> LayerWrites for PaneLayerWrite<'_, F> {
             LayerSource::Local => unreachable!("local transitions are applied by LayerState"),
             LayerSource::Orderflow(switch) => {
                 if let Some(owner) = self.orderflow.as_deref_mut() {
-                    owner.set_switch(switch, effect.visible);
+                    owner.edit_config(&mut |config| write_switch(config, switch, effect.visible));
                 }
             }
             LayerSource::Footprint => self.presentation.footprint.visible = effect.visible,
@@ -221,7 +193,7 @@ impl<F: FlowLayers> LayerWrites for PaneLayerWrite<'_, F> {
     }
     fn restore_tape(&mut self, on: bool) {
         if let Some(tape) = self.orderflow.as_deref_mut() {
-            tape.restore_tape(on);
+            tape.edit_config(&mut |config| flow::restore_tape(config, on));
         }
     }
 }

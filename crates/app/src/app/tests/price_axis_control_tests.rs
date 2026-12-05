@@ -327,11 +327,9 @@ fn the_live_centre_call_refuses_a_tape_only_pane() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(200);
     enable_tape(&mut app);
-    crate::orderflow_view::layers::set_layer_switch(
-        app.active_tab_mut().tape_mut(),
-        quantick_layers::OrderflowSwitch::TapeOnly,
-        true,
-    );
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
     assert!(app.active_tab().tape().cached_config().tape_only());

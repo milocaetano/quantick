@@ -9,6 +9,7 @@
 
 pub mod book_worker;
 pub mod config;
+mod config_door;
 mod constants;
 pub mod engine;
 pub mod grouping;
@@ -42,6 +43,7 @@ pub use config::{
     lane_window_label, lane_window_options, lane_window_pick, same_lane_window,
     sane_bubble_display_scale, sane_volume_dot_full_quantity, side_offset_y,
 };
+pub use config_door::ConfigDoor;
 #[allow(unused_imports)]
 pub use grouping::{
     EffectiveGrouping, GroupedLiquidity, GroupingWindow, LiquidityTransition, VisualLiquidityRun,

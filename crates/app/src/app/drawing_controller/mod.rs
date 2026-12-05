@@ -9,7 +9,7 @@ mod response;
 mod view;
 pub(crate) use access::{ChromeFacts, DrawingAccess, DrawingReadAccess};
 #[cfg(test)]
-pub(super) use input::DUPLICATE_OFFSET_BARS;
+pub(super) use quantick_ui_model::drawing_chrome::execute::DUPLICATE_OFFSET_BARS;
 pub(crate) use response::resolve_drawing_response;
 
 use crate::toolrail::ToolRailExt as _;
@@ -61,9 +61,6 @@ pub(crate) struct DrawingEffects {
 impl DrawingEffects {
     fn note(&mut self, text: impl Into<String>, now: Instant) {
         self.push(text.into(), now, false);
-    }
-    fn note_with_undo(&mut self, text: impl Into<String>, now: Instant) {
-        self.push(text.into(), now, true);
     }
     fn push(&mut self, text: String, now: Instant, undo: bool) {
         self.notices.push((text, now, undo));

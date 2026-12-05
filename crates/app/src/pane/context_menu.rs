@@ -21,6 +21,7 @@ use quantick_layers::ChartLayer;
 use super::PaneFrame;
 use super::menus::PaneMenuIntent;
 use quantick_drawings::gesture::DrawingProjection;
+use quantick_ui_model::pane_menu::drawing_fact;
 
 /// The last right-click, as the press resolved it. See the module docs.
 #[derive(Default)]
@@ -192,16 +193,5 @@ impl ContextPress {
             drawing,
             places,
         })
-    }
-}
-
-/// The adapter supplies current identity/name/lock facts; it owns no admission policy.
-pub(super) fn drawing_fact(
-    drawing: &drawings::Drawing,
-) -> quantick_chart_interaction::pane::DrawingFact {
-    quantick_chart_interaction::pane::DrawingFact {
-        id: drawing.id,
-        name: drawing.name.clone().unwrap_or_default(),
-        locked: drawing.locked,
     }
 }

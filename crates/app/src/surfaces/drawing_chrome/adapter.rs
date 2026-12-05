@@ -40,7 +40,6 @@ pub(crate) trait DrawingChromeExt {
     fn menu_target(&self) -> Option<u64>;
     fn delete_confirm(&self) -> bool;
     fn set_delete_confirm(&mut self, confirming: bool);
-    fn take_inspector_position_dirty(&mut self) -> bool;
     #[cfg(test)]
     fn set_inspector_open(&mut self, open: bool);
     #[cfg(test)]
@@ -195,9 +194,6 @@ impl DrawingChromeExt for Owner {
     }
     fn set_delete_confirm(&mut self, confirming: bool) {
         borrow(self).set_delete_confirm(confirming)
-    }
-    fn take_inspector_position_dirty(&mut self) -> bool {
-        borrow(self).take_inspector_position_dirty()
     }
     #[cfg(test)]
     fn set_inspector_open(&mut self, open: bool) {
