@@ -21,6 +21,8 @@ use quantick_strategy::DisarmReason;
 use crate::TabSession;
 use crate::market::TabMarket;
 
+pub mod drain;
+
 /// How many older trades one *load older* press pulls on a new tab.
 pub const DEFAULT_HISTORY_STEP: usize = 2000;
 

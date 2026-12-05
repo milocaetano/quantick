@@ -1,0 +1,4 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+# Cut to this branch's own share: the drain moved to quantick_session::tab_core::drain (-208).
+crates/app -208
+!budget -208

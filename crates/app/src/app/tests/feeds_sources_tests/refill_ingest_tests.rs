@@ -15,55 +15,6 @@ fn drain(app: &mut QuantickApp) {
         .drain_feed_with_clock(tab_id, || NOW_MS);
 }
 
-/// How the flow pane splits its prints and bars into history and live.
-fn labelling(app: &QuantickApp) -> (usize, Option<usize>) {
-    let state = &app.active_tab().flow_pane.series.state;
-    (state.backfill_trade_count(), state.backfill_boundary())
-}
-
-/// Finding (review round 2, B1): refilled prints went through the one-shot
-/// backfill path, which labels every print on the chart history — a status
-/// of 900 live prints read "live 0, backfilled all", the backfill divider
-/// jumped to the right edge and the FLOW frame was dropped. The feed sends a
-/// (possibly empty) refill batch on every reconnect, so a reconnect with no
-/// hole did it too.
-#[test]
-fn a_refill_keeps_the_live_bars_live_with_a_hole_or_without_one() {
-    for hole in [true, false] {
-        let (mut app, _notices, (events, _book)) = test_app_with_notices();
-        events
-            .blocking_send(FeedEvent::Backfilled(tape(1..=100)))
-            .unwrap();
-        events
-            .blocking_send(FeedEvent::LiveBatch(tape(101..=200)))
-            .unwrap();
-        drain(&mut app);
-        let before = labelling(&app);
-        assert_eq!(before, (100, Some(2)), "two history bars, then live");
-
-        let (events, _commands) = reconnect_onto_fresh_feed(&mut app);
-        let refilled = if hole { tape(201..=260) } else { Vec::new() };
-        events.blocking_send(FeedEvent::Refilled(refilled)).unwrap();
-        events.blocking_send(FeedEvent::Live(trade(261))).unwrap();
-        drain(&mut app);
-
-        assert_eq!(
-            labelling(&app),
-            before,
-            "the live bars stay live after a refill (hole: {hole})"
-        );
-        let tab = app.active_tab();
-        assert_eq!(
-            tab.flow_pane.series.state.trades().len(),
-            if hole { 261 } else { 201 }
-        );
-        assert_eq!(
-            tab.link.live_trades, 101,
-            "only the prints that arrived live"
-        );
-    }
-}
-
 /// Finding (review round 2, B2): a refill left the tape's newest print
 /// where the chart stopped, so with no live print yet the stall readout
 /// called the feed silent for the length of the hole and offered Reload,

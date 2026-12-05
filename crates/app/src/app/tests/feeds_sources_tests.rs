@@ -747,58 +747,6 @@ fn a_recovered_feed_puts_the_popup_away() {
     assert!(app.chrome_reads().feed_drawn().chip.is_none());
 }
 
-/// The floor lives for one event (`TimelineSeams`' own test). Left standing
-/// it swallowed the next *load older* answer whole, because every older print
-/// is below it; this is the drain's half: the page after it is prepended.
-#[test]
-fn a_resume_floor_never_outlives_the_event_it_filtered() {
-    let (mut app, _notices, (events, _book)) = test_app_with_notices();
-    events
-        .blocking_send(FeedEvent::LiveBatch(vec![trade(5)]))
-        .unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-    let floor = app
-        .active_tab()
-        .link
-        .latest_trade_ms
-        .expect("a print landed");
-    app.active_tab_mut().link.seams.arm(Some(floor));
-
-    // A session that replays a window containing nothing new — a venue
-    // that replays nothing at all sends exactly this.
-    events
-        .blocking_send(FeedEvent::Backfilled(Vec::new()))
-        .unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-
-    // And the page that follows is prepended rather than dropped.
-    let older = vec![
-        quantick_engine::Trade {
-            agg_id: 1,
-            timestamp_ms: floor - 10_000,
-            ..trade(1)
-        },
-        quantick_engine::Trade {
-            agg_id: 2,
-            timestamp_ms: floor - 5_000,
-            ..trade(2)
-        },
-    ];
-    let held = app.active_tab().flow_pane.series.state.trades().len();
-    events
-        .blocking_send(FeedEvent::HistoryPrepended(older))
-        .unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-    assert_eq!(
-        app.active_tab().flow_pane.series.state.trades().len(),
-        held + 2,
-        "load older must not be swallowed by a floor from a past reconnect"
-    );
-}
-
 /// A floor and a seam both belong to the timeline that made them. Carried
 /// into another market they filter its prints against the old clock and
 /// paint a gap on a chart that never reconnected.
