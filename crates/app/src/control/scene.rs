@@ -39,6 +39,13 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneLens<P> for Lens {
 /// The window's ports, read as the scene walk asks.
 struct Painted<'a, P: ?Sized>(&'a P);
 
+impl<P: TabsPort + ?Sized> Painted<'_, P> {
+    fn active(&self) -> &crate::tab::Tab {
+        let tabs = self.0.tab_reads().tabs();
+        &tabs[tabs.active_index()]
+    }
+}
+
 fn screen(rect: egui::Rect) -> ScreenRect {
     ScreenRect {
         min_x: rect.min.x,
@@ -73,8 +80,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
     }
 
     fn focused_side(&self) -> PaneSide {
-        let tabs = self.0.tab_reads().tabs();
-        tabs[tabs.active_index()].focused_side()
+        self.active().focused_side()
     }
 
     fn title_bar(&self) -> Option<TitleBar> {
@@ -103,8 +109,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
     }
 
     fn visit_panes(&self, visit: &mut dyn FnMut(PaneRow)) {
-        let tabs = self.0.tab_reads().tabs();
-        for (pane, side) in visible_panes(&tabs[tabs.active_index()]) {
+        for (pane, side) in visible_panes(self.active()) {
             visit(PaneRow {
                 pane_id: pane.id,
                 side,
@@ -115,14 +120,14 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
     }
 
     fn visit_dividers(&self, visit: &mut dyn FnMut(u64, u64, ScreenRect)) {
-        let tabs = self.0.tab_reads().tabs();
-        let tab = &tabs[tabs.active_index()];
+        let tab = self.active();
         let Some((_, bands)) = tab.canvas.context_stack_geometry(&tab.time_panes) else {
             return;
         };
         for (index, divider) in bands.dividers.iter().enumerate() {
-            let pane = |at| tab.pane_at(at).expect("a drawn context pane").id;
-            visit(pane(index + 1), pane(index + 2), screen(*divider));
+            let upper = tab.pane_at(index + 1).expect("a drawn upper context pane");
+            let lower = tab.pane_at(index + 2).expect("a drawn lower context pane");
+            visit(upper.id, lower.id, screen(*divider));
         }
     }
 
@@ -146,11 +151,10 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
 
     fn visit_pane_headers(&self, visit: &mut dyn FnMut(HeaderRow<'_>)) {
         use quantick_control_handlers::orderflow_settings as settings;
-        let tabs = self.0.tab_reads().tabs();
-        let tab = &tabs[tabs.active_index()];
+        let tab = self.active();
         let capabilities = tab.capabilities(self.0.tab_reads().config());
         let style = self.0.chrome_reads().style();
-        let folds = tabs.panel_folds();
+        let folds = self.0.tab_reads().tabs().panel_folds();
         for control in &tab.canvas.menus.drawn {
             visit(HeaderRow::Menu(drawn_row(control)));
         }
@@ -229,8 +233,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
     }
 
     fn feed_status(&self) -> FeedLend<'_> {
-        let (reads, chrome) = (self.0.tab_reads(), self.0.chrome_reads());
-        let tab = &reads.tabs()[reads.tabs().active_index()];
+        let (reads, chrome, tab) = (self.0.tab_reads(), self.0.chrome_reads(), self.active());
         // The wall clock is the window's to read; the stall it dates is lent.
         let stall = tab.stall_at(reads.config(), crate::metrics::wall_clock_ms());
         FeedLend {
