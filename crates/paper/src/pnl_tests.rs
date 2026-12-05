@@ -230,19 +230,15 @@ fn the_display_preference_round_trips_its_token() {
 
 fn closed(pnl_points: &str, quantity: &str) -> quantick_trading::ClosedTrade {
     quantick_trading::ClosedTrade {
-        side: quantick_engine::Side::Buy,
-        quantity: d(quantity),
-        entry_price: d("100"),
-        exit_price: d("100"),
-        opened_ms: 0,
-        closed_ms: 1,
         pnl_points: d(pnl_points),
-        exit_reason: quantick_trading::ExitReason::Manual,
-        entry_agg_id: None,
-        exit_agg_id: None,
-        mae_points: None,
-        mfe_points: None,
-        fees_points: Decimal::ZERO,
+        ..quantick_trading::ClosedTrade::new(
+            quantick_engine::Side::Buy,
+            d(quantity),
+            d("100"),
+            d("100"),
+            0,
+            1,
+        )
     }
 }
 

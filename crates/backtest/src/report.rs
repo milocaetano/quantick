@@ -388,19 +388,16 @@ mod tests {
     /// A finished round trip with the given signed result.
     fn trade(points: i64) -> quantick_trading::ClosedTrade {
         quantick_trading::ClosedTrade {
-            side: quantick_engine::Side::Buy,
-            quantity: Decimal::ONE,
-            entry_price: Decimal::from(100),
-            exit_price: Decimal::from(100 + points),
-            opened_ms: 0,
-            closed_ms: 60_000,
-            pnl_points: Decimal::from(points),
-            exit_reason: ExitReason::Manual,
             entry_agg_id: Some(1),
             exit_agg_id: Some(2),
-            mae_points: None,
-            mfe_points: None,
-            fees_points: Decimal::ZERO,
+            ..quantick_trading::ClosedTrade::new(
+                quantick_engine::Side::Buy,
+                Decimal::ONE,
+                Decimal::from(100),
+                Decimal::from(100 + points),
+                0,
+                60_000,
+            )
         }
     }
 
