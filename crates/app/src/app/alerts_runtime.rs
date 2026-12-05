@@ -1,7 +1,6 @@
 //! Native shell adapter for the workspace's headless alert owner.
 use super::workspace_calls::WorkspaceCalls;
 use crate::metrics::wall_clock_ms;
-use quantick_alerts::sound::Cue;
 use quantick_alerts::{AlertError, DurableDrawingRef};
 use quantick_control_handlers::wire::alerts::{DrawingSelector, TargetResolveError};
 use quantick_ui_model::alerts::requests;
@@ -37,9 +36,9 @@ impl Runtime {
     }
 }
 
-/// Frame delivery docking: the script alarms every tab labelled are recorded,
-/// and sound and toast with the strategy alarms when their ring gate lets
-/// them. Answers every script alarm delivered this frame, for the journal.
+/// Frame delivery docking: the tabs' script and strategy alarms go to the
+/// alert owner, which decides what sounds and shows. Answers every script
+/// alarm delivered this frame, for the journal.
 pub(super) fn deliver(
     owners: &mut super::workspace_runtime::WorkspaceRuntime,
     audio: &mut super::replay_and_history::AlertState,
@@ -47,24 +46,22 @@ pub(super) fn deliver(
     popup: &mut Popup,
 ) -> Vec<quantick_stores::script_alarms::ScriptAlarmEntry> {
     let (runtime, tabs) = (&mut owners.alerts, &mut owners.tabs);
-    let raised = tabs.iter_mut().flat_map(|tab| {
-        let panes = tab.panes_mut();
-        let alarms: Vec<_> = panes.flat_map(|p| p.indicators.drain_alarms()).collect();
-        let labels = &tab.core.alarm_labels;
-        alarms.into_iter().filter_map(|alarm| labels.raise(alarm))
-    });
-    let log = &mut runtime.core.script_alarms;
-    let scripts = log.record(raised, wall_clock_ms());
-    let ring = log.ring(runtime.clock_origin.elapsed().as_millis() as u64);
-    let script_cues = ring.as_ref().map(|_| Cue::default());
-    ring.into_iter()
-        .for_each(|it| crate::surfaces::toast::note(toast, it, std::time::Instant::now()));
-    let strategy_cues = tabs
-        .iter_mut()
-        .flat_map(|tab| tab.core.market.drain_alarms());
-    let cues = strategy_cues.chain(script_cues);
-    play(runtime, audio, toast, popup, cues);
-    scripts
+    let raised: Vec<_> = (tabs.iter_mut())
+        .flat_map(|tab| {
+            let panes = tab.panes_mut();
+            let alarms: Vec<_> = panes.flat_map(|p| p.indicators.drain_alarms()).collect();
+            let labels = &tab.core.alarm_labels;
+            alarms.into_iter().filter_map(|alarm| labels.raise(alarm))
+        })
+        .collect();
+    let strategy_cues: Vec<_> = (tabs.iter_mut())
+        .flat_map(|tab| tab.core.market.drain_alarms())
+        .collect();
+    let mono_ms = runtime.clock_origin.elapsed().as_millis() as u64;
+    let frame =
+        (runtime.core).deliver_frame(audio, raised, strategy_cues, wall_clock_ms(), mono_ms);
+    notify(toast, popup, frame.notices);
+    frame.scripts
 }
 
 type Popup = crate::surfaces::Adapter<
@@ -72,56 +69,28 @@ type Popup = crate::surfaces::Adapter<
     crate::surfaces::agent_popup::View,
 >;
 
-/// Child implementation: consumes the bounded events and plays `cues` (the
-/// strategy and script alarms) beside the alerts' own.
-pub(super) fn play(
-    runtime: &mut Runtime,
-    audio: &mut super::replay_and_history::AlertState,
+/// Show the owner's notices on the window's toast and popup lanes, in order.
+pub(super) fn notify(
     toast: &mut crate::surfaces::ToastSurface,
     popup: &mut Popup,
-    cues: impl IntoIterator<Item = Cue>,
+    notices: Vec<quantick_stores::alerts::Notice>,
 ) {
-    use quantick_alerts::DeliveryOutcome;
-    // Persist the firing decision before attempting an irreversible notification.
-    let persisted = runtime.core.events.is_empty() || runtime.core.flush().is_ok();
-    let events: Vec<_> = runtime.core.events.drain().collect();
-    let alert_cues = events.iter().filter(|_| persisted);
-    let alert_cues = alert_cues.filter_map(|event| event.spec.notification.cue());
-    if let Some(message) = audio.play_pending(cues.into_iter().chain(alert_cues)) {
-        crate::surfaces::toast::note(toast, message, std::time::Instant::now());
-    }
-    if events.is_empty() && runtime.core.error.is_none() {
-        return;
-    }
-    // The existing sink reports one aggregate result. A failed batch cannot
-    // identify which cue failed, so every sound-bearing event is conservative.
-    let sound_failed = audio.alert_failure.is_some();
-    for event in events {
-        let mut outcome = DeliveryOutcome::Failed;
-        if persisted {
-            let notification = &event.spec.notification;
-            outcome = DeliveryOutcome::Delivered;
-            if notification.toast {
-                crate::surfaces::toast::note(toast, event.spec.notice(), std::time::Instant::now());
+    use quantick_stores::alerts::Notice;
+    for notice in notices {
+        match notice {
+            Notice::Toast(text) => {
+                crate::surfaces::toast::note(toast, text, std::time::Instant::now())
             }
-            if notification.popup {
-                let _ = popup.update(quantick_ui_model::agent_popup::Intent::Show(
-                    crate::control::AgentPopup {
-                        title: event.spec.name.clone(),
-                        message: event.spec.message.clone(),
-                        author: "Local alert".to_owned(),
-                    },
-                ));
-            }
-            if notification.sound.is_some() && sound_failed {
-                outcome = DeliveryOutcome::Failed;
+            Notice::Popup { title, message } => {
+                let author = "Local alert".to_owned();
+                let shown = crate::control::AgentPopup {
+                    title,
+                    message,
+                    author,
+                };
+                let _ = popup.update(quantick_ui_model::agent_popup::Intent::Show(shown));
             }
         }
-        let _ = runtime.core.book.record_delivery(event.sequence, outcome);
-    }
-    if let Err(error) = runtime.core.flush() {
-        let message = format!("Alert storage: {error:?}");
-        crate::surfaces::toast::note(toast, message, std::time::Instant::now());
     }
 }
 
@@ -161,25 +130,11 @@ pub(crate) fn context(
         price: quantick_chart::market_fold::last_price(&pane.series.state),
         utc_ms: wall_clock_ms(),
         display_offset_minutes,
-        drawings: pane
-            .drawings
-            .items()
-            .iter()
-            .enumerate()
-            .filter_map(|(index, drawing)| {
-                let kind = drawing.alert_target_kind()?;
-                Some(crate::surfaces::alerts::DrawingChoice {
-                    selector: DrawingSelector {
-                        tab_id,
-                        pane_id: pane.id,
-                        drawing_id: drawing.id.0,
-                    },
-                    target: drawing.durable_identity.clone(),
-                    kind,
-                    name: drawing.display_label(index),
-                })
-            })
-            .collect(),
+        drawings: crate::surfaces::alerts::DrawingChoice::of_drawings(
+            &pane.drawings,
+            tab_id,
+            pane.id,
+        ),
     }
 }
 
