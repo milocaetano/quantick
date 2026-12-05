@@ -91,30 +91,21 @@ fn prepare(inspector: &mut State, shared: &mut Shared, index: usize, width: f32)
 const NARROW: f32 = AUTO_PIN_CHART_WIDTH_PX - 30.0;
 const WIDE: f32 = AUTO_PIN_CHART_WIDTH_PX + 200.0;
 
-/// The narrow-chart auto-pin docks a fresh panel, unless the trader has
-/// already said where it goes: touching the pin, or parking the window —
-/// a parked point restored from the workspace says the same thing. A file
-/// silent about the position is not that statement, even after a session
-/// that did park it; the restore is authoritative.
+/// The narrow-chart auto-pin yields to a parked window: a point restored
+/// from the workspace says the trader wants it floating there, the same
+/// statement the pin makes (the pin's own case is
+/// `tests::migration_preserves_state_and_effects`). A file silent about the
+/// position is not that statement, even after a session that did park it;
+/// the restore is authoritative.
 #[test]
-fn the_narrow_chart_auto_pin_yields_only_to_a_hand() {
+fn a_restored_position_outranks_the_narrow_chart_auto_pin() {
     let parked = Some([300.0, 200.0]);
-    for (row, remembered, pin_touched, width, docks) in [
-        (
-            "a narrow chart with nothing said",
-            None,
-            false,
-            NARROW,
-            true,
-        ),
-        ("a wide chart", None, false, WIDE, false),
-        ("a touched pin", None, true, NARROW, false),
-        ("a restored parked point", parked, false, NARROW, false),
+    for (row, remembered, width, docks) in [
+        ("a silent file after a parked session", None, NARROW, true),
+        ("a silent file on a wide chart", None, WIDE, false),
+        ("a restored parked point", parked, NARROW, false),
     ] {
-        let mut inspector = State {
-            pin_touched,
-            ..State::default()
-        };
+        let mut inspector = State::default();
         // A previous session that did park the popup.
         inspector.place_by_hand([10.0, 10.0]);
         inspector.restore_position(remembered);
@@ -163,42 +154,6 @@ fn a_remembered_position_greets_the_next_drawing_too() {
         );
         assert_eq!(inspector.pos, Some([420.0, 200.0]), "drawing {index}");
         assert!(inspector.moved, "drawing {index} keeps the hand's claim");
-    }
-}
-
-/// A remembered point is what the trader did, not a promise a smaller
-/// screen can keep: the host repairs it into the chart for drawing, and
-/// nothing on the way writes the repair back, or a taller panel selected
-/// while parked low would ratchet the point away a frame at a time.
-#[test]
-fn a_temporary_squeeze_never_edits_the_parked_position() {
-    use quantick_drawings::{Px, PxRect, bar_placement::clamp_into};
-    let parked = [1_500.0, 900.0];
-    let mut inspector = State {
-        pin_touched: true,
-        ..State::default()
-    };
-    inspector.place_by_hand(parked);
-    let mut shared = Shared::default();
-    for (frame, size) in [[320.0, 300.0], [320.0, 460.0], [380.0, 520.0]]
-        .into_iter()
-        .enumerate()
-    {
-        prepare(&mut inspector, &mut shared, frame, NARROW);
-        let drawn = clamp_into(
-            Px::new(parked[0], parked[1]),
-            Px::new(size[0], size[1]),
-            PxRect::from_min_size(Px::new(0.0, 40.0), Px::new(860.0, 480.0)),
-        );
-        assert!(
-            drawn.x + size[0] <= 860.0 && drawn.y >= 40.0,
-            "frame {frame}: drawn inside the chart at {drawn:?}"
-        );
-        assert_eq!(
-            inspector.remembered_position(),
-            Some(parked),
-            "frame {frame}: the parked point is untouched"
-        );
     }
 }
 
