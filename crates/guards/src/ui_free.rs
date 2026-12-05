@@ -61,7 +61,10 @@
 //! comment or a string — keeps a file off the books. No scan short of the
 //! compiler tells a use from a mention; the diff shows the line, and that is
 //! a reviewer's finding. Padding a file with toolkit names past the density
-//! cut frees it the same way, and the diff shows those lines too.
+//! cut frees it the same way, and the diff shows those lines too. A string
+//! literal spelling `egui` counts toward that density, as it always counted
+//! toward presence; and a name a toolkit `use` binds is matched bare, so a
+//! domain `engine::Event` beside `use egui::Event` reads as a UI line.
 
 use std::fs;
 use std::path::Path;
@@ -96,8 +99,8 @@ pub const SLACK: usize = 200;
 pub const DENSITY: usize = 100;
 
 /// What the guard asks for when the total is over, or far under, its ceiling.
-pub const REMEDY: &str = "Over the ceiling, the UI crate gained code that never names the UI \
-    library. Such code belongs in a headless crate below `app`, where the headless guard scans \
+pub const REMEDY: &str = "Over the ceiling, the UI crate gained code in items that never name \
+    the UI library. Such code belongs in a headless crate below `app`, where the headless guard scans \
     it and backtest and the bot can reuse it — move it there, or move as many UI-free lines out \
     of crates/app in the same change. A file only `app` can hold is exempted by one line in \
     crates/guards/ui-free-exemptions.txt with its reason; a deliberate raise is a new file in \
@@ -127,7 +130,7 @@ pub const UNMEASURED_REMEDY: &str = "The UI-free total could not be taken, so no
 /// What the guard asks for when an exemption line is malformed or stale.
 pub const EXEMPTION_REMEDY: &str = "Every line in crates/guards/ui-free-exemptions.txt is blank, a \
     `#` comment, or `<path> <reason>`: a crates/app/src file that must be UI-free and must live \
-    in `app`, and why. An exemption whose file is gone or now names the UI library permits \
+    in `app`, and why. An exemption whose file is gone or is now charged nothing permits \
     nothing — delete the line.";
 
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
@@ -160,11 +163,12 @@ pub fn names_ui(production: &[&str]) -> bool {
 
 /// The production lines this source is charged (see the module doc).
 pub fn charged(production: &[&str]) -> usize {
-    let ui = items::ui_lines(production);
+    let named = items::ui_flags(production);
+    let ui = named.iter().filter(|named| **named).count();
     if ui == 0 {
         production.len()
     } else if ui * DENSITY < production.len() {
-        items::charged_lines(production)
+        items::charged_lines(production, &named)
     } else {
         0
     }

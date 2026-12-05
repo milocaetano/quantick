@@ -5,12 +5,13 @@
 //! which is rustfmt-shaped; that shape is what this relies on.
 //!
 //! - A top-level item starts on a column-0 line that is not blank, an
-//!   attribute, a comment or a closer (`}`, `)`, `]`); the blank, attribute
+//!   attribute, a comment or a closer (`}`, `)`, `]`, `>`); the blank, attribute
 //!   and comment lines directly above it belong to it. It ends on that line
 //!   when the line ends in `;` or `}` with balanced braces; otherwise at the
 //!   next column-0 closer that ends in `;` or `}`, with column-0 `where`,
 //!   `{` and other closers (`) -> T {`) continuing it. A column-0 line of any
-//!   other kind ends it on its last line before.
+//!   other kind ends it on its last line before, which is also where a
+//!   multi-line string with column-0 text cuts an item short.
 //! - A column-0 `impl`, `trait` or inline `mod` block splits one level in:
 //!   its members are the items at exactly four spaces, by the same rule, and
 //!   its header and closing brace form one more unit. A header naming the UI
@@ -29,8 +30,8 @@ use crate::headless;
 
 /// Production lines charged when every unit is judged on its own: the lines
 /// of each unit that names no UI identifier.
-pub fn charged_lines(production: &[&str]) -> usize {
-    let named = UiNames::of(production).flags(production);
+/// `named` is [`ui_flags`] of the same lines.
+pub fn charged_lines(production: &[&str], named: &[bool]) -> usize {
     let names = |range: &Range<usize>| named[range.clone()].iter().any(|named| *named);
     units(production)
         .iter()
@@ -54,13 +55,9 @@ pub fn charged_lines(production: &[&str]) -> usize {
         .sum()
 }
 
-/// Production lines that name a UI identifier.
-pub fn ui_lines(production: &[&str]) -> usize {
-    UiNames::of(production)
-        .flags(production)
-        .into_iter()
-        .filter(|named| *named)
-        .count()
+/// One flag per production line: whether it names a UI identifier.
+pub fn ui_flags(production: &[&str]) -> Vec<bool> {
+    UiNames::of(production).flags(production)
 }
 
 /// What one file's production source calls the UI toolkit, beyond the
@@ -143,7 +140,7 @@ fn tokens(text: &str) -> Vec<&str> {
         }
         if at > start {
             out.push(&text[start..at]);
-        } else if text[at..].starts_with("::") {
+        } else if bytes[at..].starts_with(b"::") {
             out.push("::");
             at += 2;
         } else {
@@ -253,7 +250,7 @@ fn at_level<'a>(line: &'a str, indent: &str) -> Option<&'a str> {
 }
 
 fn is_closer(code: &str) -> bool {
-    code.starts_with(['}', ')', ']'])
+    code.starts_with(['}', ')', ']', '>'])
 }
 
 /// The last line of the item starting at `first`.
