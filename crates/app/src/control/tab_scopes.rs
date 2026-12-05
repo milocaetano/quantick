@@ -35,7 +35,7 @@ impl OpenTabs for dyn ControlPort {
 
 impl SessionTab for Tab {
     fn symbol(&self) -> &str {
-        &self.symbol
+        &self.core.symbol
     }
     fn desk(&self) -> &dyn TradeDesk {
         &self.paper
@@ -81,6 +81,6 @@ impl quantick_control_handlers::chart_context::ArmedTab for Tab {
         &self,
         pane_id: u64,
     ) -> Vec<quantick_session::strategy_reading::ArmedReading<crate::drawings::DrawingId>> {
-        self.market.strategies.readings(pane_id)
+        self.core.market.strategies.readings(pane_id)
     }
 }

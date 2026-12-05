@@ -69,7 +69,7 @@ impl Chart for Focused<'_> {
             workspace: tabs.owner(),
             tab: id,
             pane: pane.id,
-            market: (&tab.active.0, &tab.active.1),
+            market: (&tab.core.active.0, &tab.core.active.1),
             bars: pane.series.bar_config(),
             indicators: pane.indicators.all().iter().map(|v| &*v.label).collect(),
             drawings: &pane.drawings,
@@ -85,7 +85,7 @@ impl Chart for Focused<'_> {
             self.tabs.owner(),
             id,
             pane.id,
-            (&tab.active.0, &tab.active.1),
+            (&tab.core.active.0, &tab.core.active.1),
             &pane.series.bar_config(),
         )
     }
@@ -111,7 +111,7 @@ impl Chart for Focused<'_> {
     }
     fn strategies(&mut self, context: &Context) -> &mut TabStrategies<DrawingId> {
         let tab = self.tabs.by_id_mut(context.tab);
-        &mut tab.expect("validated pinned tab").market.strategies
+        &mut tab.expect("validated pinned tab").core.market.strategies
     }
 }
 

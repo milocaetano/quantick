@@ -13,10 +13,10 @@ use quantick_workspace::{canvas::CanvasState, orderflow_panel::OrderFlowPanel};
 
 impl TabRuntime for Tab {
     fn feed(&self) -> &str {
-        &self.feed_id
+        &self.core.feed_id
     }
     fn symbol(&self) -> &str {
-        &self.symbol
+        &self.core.symbol
     }
     fn close(&mut self) {
         Tab::close(self);

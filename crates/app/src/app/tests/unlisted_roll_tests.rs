@@ -66,7 +66,7 @@ fn the_popup_offers_the_roll_and_its_press_lands_on_the_next_contract() {
     run_frame(&mut app, &ctx);
     let output = popup_over(&mut app, &ctx, unlisted("TESTUSDT"));
     assert_eq!(
-        app.active_tab().active.1,
+        app.active_tab().core.active.1,
         "TESTUSDT",
         "a tab opened by hand waits for the press"
     );
@@ -88,7 +88,7 @@ fn the_popup_offers_the_roll_and_its_press_lands_on_the_next_contract() {
     run_frame_with_events(&mut app, &ctx, click(at));
     // The press rolls on the next frame's settle, beside the drawings.
     run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().active.1, "ETHUSDT");
+    assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
     assert_eq!(
         app.surfaces.toast.model_state.message(),
         Some("TESTUSDT is no longer listed; rolled to ETHUSDT")
@@ -265,7 +265,7 @@ fn a_restored_tab_rolls_itself_once_and_says_so() {
     assert!(app.active_tab().link.auto_roll.armed_for("TESTUSDT"));
     app.active_tab_mut().link.notice = unlisted("TESTUSDT");
     run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().active.1, "ETHUSDT");
+    assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
     assert_eq!(
         app.surfaces.toast.model_state.message(),
         Some("TESTUSDT is no longer listed; rolled to ETHUSDT")
@@ -297,7 +297,7 @@ fn the_roll_note_stands_beside_the_notice_until_the_next_switch() {
     restore_testusdt(&mut app);
     app.active_tab_mut().link.notice = unlisted("TESTUSDT");
     run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().active.1, "ETHUSDT");
+    assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
     let note = Some("TESTUSDT is no longer listed; rolled to ETHUSDT");
     for (notice, kind) in [
         (
@@ -332,9 +332,13 @@ fn the_roll_note_stands_beside_the_notice_until_the_next_switch() {
     );
 
     app.active_tab_mut().link.notice = FeedNotice::Clear;
-    app.active_tab_mut().symbol = "TESTUSDT".to_owned();
+    app.active_tab_mut().core.symbol = "TESTUSDT".to_owned();
     run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().active.1, "TESTUSDT", "a hand took it back");
+    assert_eq!(
+        app.active_tab().core.active.1,
+        "TESTUSDT",
+        "a hand took it back"
+    );
     assert_eq!(
         status_lead(&app).note,
         None,
@@ -358,7 +362,11 @@ fn an_import_does_not_license_a_tab_that_already_connected() {
     app.active_tab_mut().link.notice = unlisted("TESTUSDT");
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().active.1, "TESTUSDT", "no roll by itself");
+    assert_eq!(
+        app.active_tab().core.active.1,
+        "TESTUSDT",
+        "no roll by itself"
+    );
     assert_eq!(
         app.active_tab().link.quick_action(),
         crate::feed_notice::NoticeAction::Roll("ETHUSDT".to_owned()),
@@ -384,9 +392,9 @@ fn a_hand_switch_takes_a_restored_tab_over() {
     let (mut app, _commands) = rolling_app();
     run_frame(&mut app, &ctx);
     app.active_tab_mut().link.auto_roll.arm("TESTUSDT");
-    app.active_tab_mut().symbol = "ETHUSDT".to_owned();
+    app.active_tab_mut().core.symbol = "ETHUSDT".to_owned();
     run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().active.1, "ETHUSDT");
+    assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
     assert!(
         !app.active_tab().link.auto_roll.is_armed(),
         "the trader picked the contract; it waits for a press from here on"
@@ -419,7 +427,7 @@ fn an_agent_roll_off_an_unlisted_contract_leaves_the_notice_s_note() {
     let result = roll_by_agent(&mut app);
     assert_eq!(result["symbol"], "ETHUSDT");
     run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().active.1, "ETHUSDT");
+    assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
     assert_eq!(
         status_lead(&app).note.as_deref(),
         Some("TESTUSDT is no longer listed; rolled to ETHUSDT")

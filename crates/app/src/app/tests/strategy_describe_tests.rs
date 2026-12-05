@@ -183,6 +183,7 @@ fn menu_open_rejection_is_visible_and_inert() {
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     assert!(
         app.active_tab()
+            .core
             .market
             .strategies
             .script_readings()
@@ -249,13 +250,13 @@ fn literal_key_is_rejected_at_native_send_and_chart_capture_without_losing_the_c
     assert_eq!(app.dispatch(Intent::Command(Command::Read)).unwrap(), clean);
 
     let original = std::mem::replace(
-        &mut app.active_tab_mut().active.1,
+        &mut app.active_tab_mut().core.active.1,
         "fixture-credential".into(),
     );
     let refused = app.dispatch(Intent::Command(Command::Open)).unwrap_err();
     assert!(!format!("{refused:?}").contains("fixture-credential"));
     assert_eq!(app.surfaces.strategy_describe.model_state.status, clean);
-    app.active_tab_mut().active.1 = original;
+    app.active_tab_mut().core.active.1 = original;
     assert_eq!(app.dispatch(Intent::Command(Command::Read)).unwrap(), clean);
     assert!(fixture.requests.lock().unwrap().is_empty());
 }
@@ -436,7 +437,7 @@ fn renko_poc_flip_chat_to_alarm() {
     let saved = app.dispatch(Intent::Command(cmd.clone())).unwrap();
     assert_eq!(saved.phase, Phase::Saved, "{saved:?}");
     assert_eq!(app.dispatch(Intent::Command(cmd)).unwrap(), saved);
-    let alarms = app.active_tab().market.strategies.script_readings();
+    let alarms = app.active_tab().core.market.strategies.script_readings();
     assert_eq!(alarms.len(), 2);
     assert!(
         alarms
@@ -502,6 +503,7 @@ fn save_failure_does_not_register_alarms_or_retry_a_file_write() {
         assert_eq!(app.dispatch(Intent::Command(cmd)).unwrap(), result);
         assert!(
             app.active_tab()
+                .core
                 .market
                 .strategies
                 .script_readings()
@@ -595,6 +597,7 @@ fn named_calls_share_ui_state_and_retry_safely() {
     );
     assert!(
         app.active_tab()
+            .core
             .market
             .strategies
             .script_readings()
@@ -618,7 +621,12 @@ fn named_calls_share_ui_state_and_retry_safely() {
     );
     assert_eq!(fixture.requests.lock().unwrap().len(), 1);
     assert_eq!(
-        app.active_tab().market.strategies.script_readings().len(),
+        app.active_tab()
+            .core
+            .market
+            .strategies
+            .script_readings()
+            .len(),
         2
     );
 }

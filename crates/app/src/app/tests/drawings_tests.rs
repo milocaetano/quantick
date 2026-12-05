@@ -4859,10 +4859,10 @@ fn drawings_follow_the_market_the_tab_shows() {
     place_level(&mut app, PaneSide::Flow, 100.0);
     run_frame(&mut app, &ctx);
 
-    app.active_tab_mut().symbol = "ETHUSDT".to_owned();
+    app.active_tab_mut().core.symbol = "ETHUSDT".to_owned();
     run_frame(&mut app, &ctx);
     assert_eq!(
-        app.active_tab().active.1,
+        app.active_tab().core.active.1,
         "ETHUSDT",
         "the tab switched market"
     );
@@ -4872,7 +4872,7 @@ fn drawings_follow_the_market_the_tab_shows() {
     );
     run_frame(&mut app, &ctx);
 
-    app.active_tab_mut().symbol = "TESTUSDT".to_owned();
+    app.active_tab_mut().core.symbol = "TESTUSDT".to_owned();
     run_frame(&mut app, &ctx);
     assert_eq!(
         drawings_on(&app, PaneSide::Flow),
@@ -5102,6 +5102,7 @@ fn a_history_note_leaves_on_its_own_and_a_new_press_clears_it() {
     app.apply_toolbar_action(crate::toolbar::ToolbarAction::CancelHistory);
     assert!(
         app.active_tab()
+            .core
             .session
             .history_note()
             .is_some_and(|note| note.contains("cancelled")),
@@ -5111,7 +5112,7 @@ fn a_history_note_leaves_on_its_own_and_a_new_press_clears_it() {
     let past_its_welcome = std::time::Instant::now() + crate::tab::HISTORY_NOTE_LINGER;
     app.active_tab_mut().expire_history_note(past_its_welcome);
     assert_eq!(
-        app.active_tab().session.history_note(),
+        app.active_tab().core.session.history_note(),
         None,
         "it fades rather than waiting to be dismissed"
     );
@@ -5127,7 +5128,7 @@ fn a_history_note_leaves_on_its_own_and_a_new_press_clears_it() {
         HistoryReach::Hours(2),
     ));
     assert_eq!(
-        app.active_tab().session.history_note(),
+        app.active_tab().core.session.history_note(),
         None,
         "a press in flight has no outcome yet, so it reports none"
     );
@@ -5148,12 +5149,12 @@ fn a_run_in_flight_keeps_its_target_when_the_default_changes() {
     app.runtime.history.history_reach = HistoryReach::Hours(2);
     app.drain_tabs();
     assert!(matches!(
-        app.active_tab().session.history_status(),
+        app.active_tab().core.session.history_status(),
         quantick_feed::history_run::RunStatus::Loading(progress)
             if progress.reach == HistoryReach::Sessions(3)
     ));
     assert_eq!(
-        app.active_tab().session.main_history_reach(),
+        app.active_tab().core.session.main_history_reach(),
         HistoryReach::Sessions(3)
     );
 }

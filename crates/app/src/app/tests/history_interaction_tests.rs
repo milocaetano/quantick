@@ -113,7 +113,7 @@ fn a_held_chart_drag_survives_repeated_history_publications() {
         ))
         .unwrap();
     app.active_tab_mut().drain_feed(tab_id);
-    app.active_tab_mut().history_step = 100_000;
+    app.active_tab_mut().core.history_step = 100_000;
     app.active_tab_mut()
         .set_layout(CanvasLayout::TimeTimeAndFlow);
     for (first, side) in [

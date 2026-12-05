@@ -30,8 +30,8 @@ impl Observer for crate::app::alerts_runtime::Runtime {
 /// The feed projection: the link's connection and replay state, as facts.
 pub(crate) fn observe_alert_lifecycle(tab: &super::Tab, observer: &mut dyn Observer) {
     observer.source(Source {
-        feed: &tab.active.0,
-        symbol: &tab.active.1,
+        feed: &tab.core.active.0,
+        symbol: &tab.core.active.1,
         generation: tab.link.feed_generation(),
         connected: tab.link.feed_connection == quantick_feed::FeedConnectionState::Connected,
         hydrating: tab.loading.is_active(crate::loading::LoadingTask::History),

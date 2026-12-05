@@ -427,7 +427,7 @@ fn the_note_hook_before_the_expiry_draws_a_frame_with_an_empty_lane() {
         // The frame on which the held note has outlived its linger.
         let past_linger = Instant::now() + crate::tab::HISTORY_NOTE_LINGER;
         staged_frame_at(&mut app, &ctx, order, past_linger);
-        app.active_tab().session.history_note().is_some()
+        app.active_tab().core.session.history_note().is_some()
     };
     assert!(
         note_after_frame(&FrameStage::ORDER),
@@ -755,7 +755,7 @@ fn the_report_before_the_seek_drains_misses_the_round_trip_it_closed() {
         let dir = crate::scratch::ScratchDir::new("stage-order-seek-report");
         staged_frame(&mut app, &ctx, &FrameStage::ORDER);
         {
-            let symbol = app.active_tab().symbol.clone();
+            let symbol = app.active_tab().core.symbol.clone();
             let paper = &mut app.active_tab_mut().paper;
             paper.redirect_history_dir(dir.path().to_path_buf());
             paper.set_symbol(&symbol);

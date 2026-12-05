@@ -431,7 +431,8 @@ impl<'a> ChromeReads<'a> {
     /// The word the status bar is painting about the active tab's feed.
     pub(crate) fn feed_word(self) -> Option<&'static str> {
         let tab = &self.tabs[self.tabs.active_index()];
-        tab.connection
+        tab.core
+            .connection
             .status_word(crate::metrics::wall_clock_ms())
             .map(|word| word.word)
     }
@@ -440,7 +441,7 @@ impl<'a> ChromeReads<'a> {
     /// `quantick_control_handlers::connection::reconnect_offered`.
     pub(crate) fn feed_reconnect_offered(self) -> bool {
         let tab = &self.tabs[self.tabs.active_index()];
-        let link = tab.connection.state().link;
+        let link = tab.core.connection.state().link;
         quantick_control_handlers::connection::reconnect_offered(link, tab.paper.trade_gate())
     }
 

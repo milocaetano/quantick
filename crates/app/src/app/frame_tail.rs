@@ -180,7 +180,7 @@ fn settle_paper_panels_where(
         .filter_map(|(index, (_, tab))| {
             tab.paper.settle();
             let message = tab.paper.take_toast()?;
-            Some((index, tab.symbol.as_str(), message))
+            Some((index, tab.core.symbol.as_str(), message))
         });
     let (watched, background) = quantick_ui_model::toast::pick_settlement(active, settled);
     if let Some(message) = background {

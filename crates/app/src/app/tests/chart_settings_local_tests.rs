@@ -328,7 +328,7 @@ fn local_candles_source_retarget_invalidates_the_sitting_until_explicit_reopen()
         json!({"action":"open", "tab":"candles", "target":selected}),
     );
     // The actual feed switch reuses the pane identity, but retires its source context.
-    app.active_tab_mut().symbol = "ETHUSDT".into();
+    app.active_tab_mut().core.symbol = "ETHUSDT".into();
     let (tab, config) = app.active_with_config();
     tab.maybe_switch_feed(config);
     assert_eq!(target(&app, 0, PaneSide::Flow), selected);
@@ -502,7 +502,7 @@ fn local_candles_hooks_capture_source_before_an_immediate_retarget() {
         run_frame(&mut app, &ctx);
         crate::hooks::captured::set_on_this_thread(None);
         // No intervening frame or control call may initialize the old context.
-        app.active_tab_mut().symbol = "ETHUSDT".into();
+        app.active_tab_mut().core.symbol = "ETHUSDT".into();
         let (tab, config) = app.active_with_config();
         tab.maybe_switch_feed(config);
         assert!(

@@ -280,7 +280,7 @@ fn toolbar_row_order_matches_the_mock() {
             .x
     };
     let list = app.chrome.window_menu.toolbar_door.unwrap().center().x;
-    let symbol = at(&format!("{} \u{b7}", app.active_tab().symbol));
+    let symbol = at(&format!("{} \u{b7}", app.active_tab().core.symbol));
     let history = at(&format!(
         "{} History",
         egui_phosphor::regular::CLOCK_COUNTER_CLOCKWISE

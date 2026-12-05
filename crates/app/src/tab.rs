@@ -23,7 +23,6 @@ use crate::canvas_layout::MAX_CANVAS_PANES;
 #[cfg(test)]
 use crate::canvas_layout::PaneIdAllocator;
 use crate::config::{AppConfig, FeedCapabilities};
-use crate::deal_recording::DealRecorder;
 use crate::loading::{LoadingTask, LoadingTracker};
 use crate::metrics;
 use crate::pane::{ChartPane, PaneIndex, PaneSide, SharedPick};
@@ -113,31 +112,14 @@ pub(crate) type LiveFeedSpawn<'a> = dyn FnMut(
     + 'a;
 
 pub struct Tab {
-    // Feed & asset selection, driven by the configuration. `feed_id`/`symbol`
-    // are what the selectors show (the desired selection); `active` is what the
-    // running feed thread is actually streaming. When they diverge, the feed is
-    // respawned. Nothing here is hard-coded — it all comes from `config`.
-    pub feed_id: String,
-    pub symbol: String,
-    pub active: (String, String),
+    /// The market state: selection, records and the decisions a switch makes.
+    /// A named field, never `Deref`, so `tab.core.session` and the panes
+    /// borrow apart.
+    pub core: crate::strategy_anchors::TabCore,
 
     /// The running feed session: its channels, notices, transport state and
     /// the newest live trade. Replaced wholesale on every attach.
     pub link: FeedLink,
-    /// What every surface says about this feed; read after the frame observed.
-    pub connection: quantick_chart::connection_state::ConnectionTracker,
-    /// The venue's deal counter and its optional durable recording.
-    pub deal_recorder: DealRecorder,
-
-    // How many older trades to pull per "load older" click, and how many
-    // trades have been backfilled in total (for the readout).
-    pub history_step: usize,
-    pub history_trades: usize,
-    /// This tab's reaching back — the venue's candles folded in front of
-    /// the tape, and the trade-history run a *load older* press starts —
-    /// behind one command bus. Every press, reply and poll reaches it through
-    /// [`Self::run_session`]; see [`quantick_session`].
-    pub session: quantick_session::TabSession,
     // Every wait currently in flight in this tab, drawn by one overlay (see
     // crate::loading) while the tab is on screen.
     pub loading: LoadingTracker,
@@ -176,18 +158,6 @@ pub struct Tab {
     /// only one bar-building path. `MAX_CONTEXT_PANES` is what bounds that
     /// cost. On the heap, never inline: 8 inline panes overflowed the stack.
     pub time_panes: Vec<ChartPane>,
-    /// The "All windows" marks of layouts no pane here holds, painted on
-    /// every pane and never copied into a set.
-    pub lent_marks: quantick_drawings::LentMarks,
-    /// The strategies armed on the panes' drawings and the alarm sounds
-    /// they raised, walked through each live print; the app plays the
-    /// sounds through the [`AlertSink`](crate::audio::AlertSink) port.
-    pub market: crate::strategy_anchors::TabMarket,
-    /// The markets its bars closed on, by the tag each close carries to the
-    /// indicators and each script alarm echoes back.
-    pub alarm_labels: quantick_stores::script_alarms::AlarmLabels,
-    /// `SYMBOL · venue`, as the strip shows it — see [`Self::chip_label`].
-    chip_label: String,
     /// Which panes the canvas shows, how they are sized and folded, and what
     /// the context panes not built yet open with.
     pub canvas: layout::TabCanvas,
@@ -206,15 +176,9 @@ pub struct Tab {
 }
 
 impl Tab {
-    /// Where this tab's bars close: its live feed, or the replay it plays.
-    pub(crate) fn alert_source<'a>(
-        link: &'a FeedLink,
-        active: &'a (String, String),
-    ) -> quantick_stores::script_alarms::SourceRef<'a> {
-        use quantick_stores::script_alarms::SourceRef::{Live, Replay};
-        link.replay
-            .as_ref()
-            .map_or(Live(&active.0), |replay| Replay(&replay.session.path))
+    /// The file the tab's replay plays, while one does.
+    pub(crate) fn replay_path(link: &FeedLink) -> Option<&std::path::Path> {
+        (link.replay.as_ref()).map(|replay| replay.session.path.as_path())
     }
 
     /// A tab on `feed_id`/`symbol`, already streaming through `feed`, showing
@@ -238,26 +202,15 @@ impl Tab {
         // opens with that one load already in flight.
         loading.begin(LoadingTask::History);
         Self {
-            active: (feed_id.clone(), symbol.clone()),
-            feed_id,
             link: FeedLink::new(feed, metrics::wall_clock_ms()),
-            connection: quantick_chart::connection_state::ConnectionTracker::new(),
-            deal_recorder: DealRecorder::placeholder(symbol.clone()),
-            history_step: 2000,
-            history_trades: 0,
-            session: quantick_session::TabSession::new(),
             loading,
             paper: PaperTrading::with_trades_dir(trades_dir),
             paper_drag_pane: None,
             flow_pane: ChartPane::flow(flow_pane_id, spec, symbol.clone()),
-            chip_label: String::new(),
+            core: crate::strategy_anchors::TabCore::new(feed_id, symbol),
             time_panes: Vec::new(),
-            lent_marks: Default::default(),
-            market: Default::default(),
-            alarm_labels: Default::default(),
             canvas: layout::TabCanvas::default(),
             focus: PaneSide::Flow,
-            symbol,
             #[cfg(test)]
             canvas_divider: None,
             #[cfg(test)]
@@ -328,7 +281,7 @@ impl Tab {
         self.link.attach(handle, metrics::wall_clock_ms());
         // The journal records where a session's trades came from; the
         // attached handle is the single truth for that.
-        self.paper.account_mut().set_feed(&self.feed_id);
+        self.paper.account_mut().set_feed(&self.core.feed_id);
         self.paper
             .account_mut()
             .set_session_source(if self.link.replay.is_some() {
@@ -357,50 +310,6 @@ impl Tab {
         }
     }
 
-    /// The display name of the currently selected feed, or its id as a
-    /// fallback.
-    pub fn feed_display_name<'a>(&'a self, config: &'a AppConfig) -> &'a str {
-        config.feed_name(&self.feed_id)
-    }
-
-    /// This tab's chip label, `SYMBOL · venue`.
-    ///
-    /// Composed when the market changes rather than every frame: the strip
-    /// redraws at frame rate and the string only moves when the selection
-    /// does. [`Self::refresh_chip_label`] is what keeps the two in step.
-    #[must_use]
-    pub fn chip_label(&self) -> &str {
-        &self.chip_label
-    }
-
-    /// Recompose the chip label after a write to `feed_id` or `symbol`.
-    pub fn refresh_chip_label(&mut self, config: &AppConfig) {
-        let venue = config.feed_name(&self.feed_id);
-        self.chip_label.clear();
-        self.chip_label.push_str(&self.symbol);
-        self.chip_label.push_str(" · ");
-        self.chip_label.push_str(venue);
-    }
-
-    /// Keep `symbol` valid for the selected feed: if the feed changed and no
-    /// longer offers the current symbol, fall back to its first symbol.
-    pub fn ensure_symbol_valid(&mut self, config: &AppConfig) {
-        if let Some(symbol) = config.resolve_symbol(&self.feed_id, &self.symbol) {
-            self.symbol = symbol;
-        }
-    }
-
-    /// Settle a write to the source: a newly picked feed may not offer the
-    /// current symbol. Never during a replay: the recorded instrument belongs to
-    /// no live feed's menu, and snapping it away would relabel the whole session
-    /// — the status bar and the logs must keep naming what is actually playing.
-    pub fn settle_source(&mut self, config: &AppConfig) {
-        if self.link.replay.is_none() {
-            self.ensure_symbol_valid(config);
-            self.refresh_chip_label(config);
-        }
-    }
-
     /// What the selected feed's backend can do.
     ///
     /// A feed missing from the config can do nothing — the selection is snapped
@@ -409,7 +318,7 @@ impl Tab {
     pub fn capabilities(&self, config: &AppConfig) -> FeedCapabilities {
         // A feed missing from the config resolves to no provider, so nothing is
         // streaming and nothing may be promised.
-        if config.provider_of(&self.feed_id).is_none() && self.link.replay.is_none() {
+        if config.provider_of(&self.core.feed_id).is_none() && self.link.replay.is_none() {
             return FeedCapabilities::none();
         }
         // Otherwise the running feed answers for itself. Each source declares
@@ -449,7 +358,7 @@ impl Tab {
     /// Forget which candle generation was acted on, so the next poll treats
     /// the feed's as new — what a reconnect storing a fresh block does.
     pub fn forget_ohlcv_generation_for_test(&mut self) {
-        self.session.forget_candle_generations();
+        self.core.session.forget_candle_generations();
     }
 
     /// Swap in a feed the test drives, through the same path a respawn takes.

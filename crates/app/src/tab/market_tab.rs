@@ -10,13 +10,13 @@ use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 impl MarketTab for Tab {
     fn market(&self) -> FeedSelection {
         FeedSelection {
-            feed_id: self.active.0.clone(),
-            symbol: self.active.1.clone(),
+            feed_id: self.core.active.0.clone(),
+            symbol: self.core.active.1.clone(),
             replay: self.link.replay.is_some(),
         }
     }
     fn switch_market(&mut self, config: &AppConfig, feed_id: &str, symbol: &str) {
-        (self.feed_id, self.symbol) = (feed_id.to_owned(), symbol.to_owned());
+        self.core.select(feed_id, symbol);
         self.maybe_switch_feed(config);
     }
     fn paper_open(&self) -> bool {
@@ -34,7 +34,7 @@ impl MarketTab for Tab {
             Recovery::Reload => self.reload_feed(config),
         };
         RecoveredFeed {
-            symbol: self.symbol.clone(),
+            symbol: self.core.symbol.clone(),
             respawned,
         }
     }
@@ -48,12 +48,16 @@ impl MarketTab for Tab {
         }
     }
     fn session(&self) -> SessionSnapshot {
-        self.session.snapshot()
+        self.core.session.snapshot()
     }
     fn script_tab(&mut self) -> Option<ScriptTab<'_>> {
         let panes = std::iter::once(&self.flow_pane).chain(&self.time_panes);
         let panes = panes.map(|pane| (pane.id, pane.series_read(), &pane.drawings));
         let library = crate::launch::operator_paths().strategies_dir.as_deref();
-        Some(ScriptTab::lend(&mut self.market.strategies, library, panes))
+        Some(ScriptTab::lend(
+            &mut self.core.market.strategies,
+            library,
+            panes,
+        ))
     }
 }

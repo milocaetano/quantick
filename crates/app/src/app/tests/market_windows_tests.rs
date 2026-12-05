@@ -212,7 +212,7 @@ fn market_windows_native_paint_never_drains_or_reconstructs_runtime_owners() {
                     id,
                     std::ptr::from_ref(tab),
                     tab.flow_pane.indicator_worker.progress().instance,
-                    tab.session.snapshot(),
+                    tab.core.session.snapshot(),
                 )
             })
             .collect::<Vec<_>>()

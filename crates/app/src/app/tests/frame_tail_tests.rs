@@ -130,7 +130,7 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
         )
         .unwrap();
     {
-        let symbol = app.active_tab().symbol.clone();
+        let symbol = app.active_tab().core.symbol.clone();
         let paper = &mut app.active_tab_mut().paper;
         paper.redirect_history_dir(dir.path().to_path_buf());
         if failed {
@@ -310,7 +310,7 @@ fn frame_tail_recovery_refusals_never_spawn_or_reset_and_reconnect_keeps_the_pos
                     recording_at(&dir.join("recording")),
                 ));
         } else if refused == "missing-provider" {
-            app.active_tab_mut().feed_id = "not-configured".to_owned();
+            app.active_tab_mut().core.feed_id = "not-configured".to_owned();
         }
         let calls = std::cell::Cell::new(0);
         let mut endpoints = Vec::new();
@@ -481,7 +481,7 @@ fn frame_tail_none_settles_every_tab_and_preserves_toast_priority() {
         .tabs
         .append(opening, third.runtime.tabs.into_single_runtime());
     app.runtime.tabs.select(0);
-    app.runtime.tabs.runtime_mut(1).symbol = "BACKGROUND".to_owned();
+    app.runtime.tabs.runtime_mut(1).core.symbol = "BACKGROUND".to_owned();
     let run = |app: &mut QuantickApp| {
         let _ = ctx.run(egui::RawInput::default(), |ctx| {
             let mut drawn = Default::default();

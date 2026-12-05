@@ -312,7 +312,7 @@ fn the_overlay_stands_down_while_the_popup_is_open() {
     // Stood long enough: the overlay's delay, told to the clock it reads.
     let past = metrics::wall_clock_ms() - quantick_chart::connection_state::OVERLAY_DELAY_MS;
     let config = app.config.clone();
-    app.active_tab_mut().connection = Default::default();
+    app.active_tab_mut().core.connection = Default::default();
     app.active_tab_mut().observe_connection(&config, past, None);
     let says_it = |output: &egui::FullOutput| {
         painted_text(output)
@@ -370,7 +370,7 @@ fn an_offline_empty_tab_gives_the_overlay_the_whole_canvas() {
 
     let past = metrics::wall_clock_ms() - quantick_chart::connection_state::OVERLAY_DELAY_MS;
     let config = app.config.clone();
-    app.active_tab_mut().connection = Default::default();
+    app.active_tab_mut().core.connection = Default::default();
     app.active_tab_mut().observe_connection(&config, past, None);
     let whole = run_frame(&mut app, &ctx);
     let texts = painted_text(&whole);
@@ -444,7 +444,7 @@ fn an_offline_empty_tab_gives_the_overlay_the_whole_canvas() {
         "the takeover paints the chart's background"
     );
 
-    app.active_tab_mut().connection = Default::default();
+    app.active_tab_mut().core.connection = Default::default();
     let back = run_frame(&mut app, &ctx);
     for chrome in CHROME {
         assert!(

@@ -30,17 +30,21 @@ pub(super) fn ensure(runtime: &mut WorkspaceRuntime, chrome: &ChromeState, confi
     let tz_minutes = runtime.tz.minutes();
     for index in 0..runtime.tabs.len() {
         let tab = runtime.tabs.runtime_mut(index);
-        tab.deal_recorder.set_timezone(tz_minutes);
-        if tab.deal_recorder.is_for(&tab.active.0, &tab.active.1) {
+        tab.core.deal_recorder.set_timezone(tz_minutes);
+        if tab
+            .core
+            .deal_recorder
+            .is_for(&tab.core.active.0, &tab.core.active.1)
+        {
             continue;
         }
-        tab.deal_recorder.stop();
-        let day_cache = tab.deal_recorder.take_day_cache();
-        let market = (tab.active.0.as_str(), tab.active.1.as_str());
+        tab.core.deal_recorder.stop();
+        let day_cache = tab.core.deal_recorder.take_day_cache();
+        let market = (tab.core.active.0.as_str(), tab.core.active.1.as_str());
         let mut recorder = recorder_for(chrome, config, market, day_cache);
         recorder.set_timezone(tz_minutes);
         recorder.set_available(tab.link.feed_capabilities.borrow().deal_counter);
-        tab.deal_recorder = recorder;
+        tab.core.deal_recorder = recorder;
     }
 }
 
@@ -48,7 +52,7 @@ pub(super) fn ensure(runtime: &mut WorkspaceRuntime, chrome: &ChromeState, confi
 pub(crate) fn set_default(saved: &mut Option<bool>, tabs: &mut ArrangementHost, on: bool) {
     *saved = Some(on);
     for tab in tabs.iter_mut() {
-        tab.deal_recorder.set_default(on);
+        tab.core.deal_recorder.set_default(on);
     }
 }
 

@@ -25,8 +25,8 @@ fn candle_aggression(app: &QuantickApp) -> bool {
 /// The tab's own symbol switch, without a live feed behind it.
 pub(super) fn select_market(app: &mut QuantickApp, feed: &str, symbol: &str) {
     let tab = app.active_tab_mut();
-    tab.feed_id = feed.to_owned();
-    tab.symbol = symbol.to_owned();
+    tab.core.feed_id = feed.to_owned();
+    tab.core.symbol = symbol.to_owned();
     tab.tape_mut().reset_for_symbol(symbol);
     with_config(app, |tab, config| {
         tab.apply_asset_bubbles_after_switch(config);

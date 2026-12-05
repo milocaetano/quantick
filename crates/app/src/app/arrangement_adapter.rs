@@ -153,7 +153,7 @@ impl ArrangementAdapter<'_> {
         tab.flow_pane.request_opening_layout(inherit.layout);
         self.tabs.append(opening, tab);
         let config = self.config.clone();
-        self.active_tab_mut().refresh_chip_label(&config);
+        self.active_tab_mut().core.refresh_chip_label(&config);
         self.active_tab_mut().ensure_book_capture(&config);
         let assets = self.workspace.files.bubble_assets();
         self.tabs
@@ -205,7 +205,7 @@ impl ArrangementAdapter<'_> {
     ) -> Result<Tab, quantick_workspace::arrangement::ArrangementError> {
         let closed = self.tabs.close_planned(plan)?;
         let runtime = &closed.runtime;
-        tracing::info!(target: "quantick::app", schema_version = 1_u8, event_code = "TAB_CLOSED", tab = closed.id, feed = %runtime.feed_id, symbol = %runtime.symbol, tabs = self.tabs.len(), action = "drop_feed_and_workers", "closing a market tab");
+        tracing::info!(target: "quantick::app", schema_version = 1_u8, event_code = "TAB_CLOSED", tab = closed.id, feed = %runtime.core.feed_id, symbol = %runtime.core.symbol, tabs = self.tabs.len(), action = "drop_feed_and_workers", "closing a market tab");
         self.indicators.registry.forget_tab(closed.id);
         self.workspace.files.book_mut().forget_tab(closed.id);
         let layouts = self.workspace.files.layouts_mut().session_mut();

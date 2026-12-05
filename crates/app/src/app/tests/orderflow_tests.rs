@@ -524,7 +524,7 @@ fn a_source_without_depth_starts_no_recorder() {
     app.active_tab_mut()
         .tape_mut()
         .set_enabled(false, generation);
-    app.active_tab_mut().feed_id = "not-in-the-config".to_owned();
+    app.active_tab_mut().core.feed_id = "not-in-the-config".to_owned();
     assert!(!app.active_tab().capabilities(&app.config).book_capture);
 
     with_config(&mut app, |tab, config| tab.ensure_book_capture(config));

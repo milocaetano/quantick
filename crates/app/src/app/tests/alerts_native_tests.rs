@@ -210,7 +210,7 @@ fn alert_target_binding_end_to_end() {
         .drawings_key
         .clone()
         .unwrap();
-    let symbol = app.active_tab().active.1.clone();
+    let symbol = app.active_tab().core.active.1.clone();
     let _mirror = open_second_tab(&mut app, &ctx, &symbol);
     run_frame(&mut app, &ctx);
     let focused = app.runtime.tabs.active_id();

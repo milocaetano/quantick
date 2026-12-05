@@ -311,7 +311,7 @@ fn the_toolbar_market_button_switches_the_symbol_inside_the_same_tab() {
     let output = run_frame(&mut app, &ctx);
     click_entry(&mut app, &ctx, &output, "ETHUSDT");
     run_frame(&mut app, &ctx);
-    assert_eq!(app.active_tab().symbol, "ETHUSDT");
+    assert_eq!(app.active_tab().core.symbol, "ETHUSDT");
     assert_eq!(app.runtime.tabs.active_id(), tab, "the same tab");
     assert_eq!(app.runtime.tabs.len(), 1, "no second tab");
 }

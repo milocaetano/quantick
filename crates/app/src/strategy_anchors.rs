@@ -21,3 +21,6 @@ pub type TabStrategies = quantick_session::strategies::TabStrategies<DrawingId>;
 
 /// The tab's strategies and alarm queue, walked through each live print.
 pub type TabMarket = quantick_session::market::TabMarket<DrawingId>;
+
+/// One tab's market state, its strategies anchored to drawings.
+pub type TabCore = quantick_session::tab_core::TabCore<DrawingId>;

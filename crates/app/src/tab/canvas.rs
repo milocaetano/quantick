@@ -175,7 +175,7 @@ impl Tab {
         if ui.input(|input| input.viewport().minimized.unwrap_or(false)) {
             return;
         }
-        if self.connection.overlay_owns_canvas() {
+        if self.core.connection.overlay_owns_canvas() {
             self.canvas.last_canvas = area;
             let plot = self.lead_pane().plot_style(chrome.style, ui.ctx());
             let fill = crate::pane::background_color(&plot);
@@ -285,7 +285,7 @@ impl Tab {
             }
             // The slot's home with no flow pane: the first header standing.
             let mut job_slot = (!frame.show_flow)
-                .then(|| self.connection.slot(self.session.history_note()))
+                .then(|| self.core.connection.slot(self.core.session.history_note()))
                 .flatten();
             for (slot, band) in bands.panes.iter().enumerate().take(context_shown) {
                 if self.canvas.context_stack.heights[slot].is_collapsed() {
@@ -376,9 +376,9 @@ impl Tab {
         let capabilities = self.capabilities(config);
         let facts = ConnectionFacts {
             now_ms,
-            symbol: &self.symbol,
+            symbol: &self.core.symbol,
             attached_ms: self.link.feed_attached_ms,
-            timeline_generation: self.session.timeline_generation(),
+            timeline_generation: self.core.session.timeline_generation(),
             has_transport: capabilities.transport,
             transport: match self.link.feed_connection {
                 FeedConnectionState::Connecting => Transport::Connecting,
@@ -393,10 +393,10 @@ impl Tab {
             book: self.tape().connection_book(),
             fraction: None,
         };
-        self.connection.observe(&facts, &self.loading);
-        let feed = self.connection.state();
+        self.core.connection.observe(&facts, &self.loading);
+        let feed = self.core.connection.state();
         self.tape_mut().observe_market(feed);
-        let spoken = self.connection.spoken_link(now_ms);
+        let spoken = self.core.connection.spoken_link(now_ms);
         let (view, state) = (
             self.flow_pane.core.orderflow.as_mut(),
             &self.flow_pane.core.series.state,
@@ -415,8 +415,8 @@ impl Tab {
     ) {
         let mut focus = None;
         let now_ms = crate::metrics::wall_clock_ms();
-        let seam_words = self.connection.seam_line(&self.symbol, now_ms);
-        let link = self.connection.spoken_link(now_ms);
+        let seam_words = self.core.connection.seam_line(&self.core.symbol, now_ms);
+        let link = self.core.connection.spoken_link(now_ms);
         for (pane, side) in self.panes_with_sides_mut() {
             if !drawn(side) {
                 continue;
@@ -457,8 +457,8 @@ impl Tab {
         chrome: &mut CanvasChrome<'_>,
     ) {
         self.header_drag(ui, strip, None);
-        let chip = self.connection.chip();
-        let slot = self.connection.slot(self.session.history_note());
+        let chip = self.core.connection.chip();
+        let slot = self.core.connection.slot(self.core.session.history_note());
         let pane = &mut self.flow_pane;
         let snapshot = quantick_ui_model::pane_header::Snapshot {
             identity: PaneIdentity::OrderFlow,
@@ -521,7 +521,10 @@ impl Tab {
                 tz: chrome.tz,
                 inputs,
                 rebuilding: (self.loading).is_active(crate::loading::LoadingTask::BarRebuild),
-                link: self.connection.spoken_link(crate::metrics::wall_clock_ms()),
+                link: self
+                    .core
+                    .connection
+                    .spoken_link(crate::metrics::wall_clock_ms()),
             };
             let pane = &mut self.flow_pane;
             chrome.surfaces.pane_header.update_scoped(
@@ -671,7 +674,11 @@ impl Tab {
             flow_pane,
             time_panes,
             paper,
-            market: crate::strategy_anchors::TabMarket { strategies, .. },
+            core:
+                crate::strategy_anchors::TabCore {
+                    market: crate::strategy_anchors::TabMarket { strategies, .. },
+                    ..
+                },
             link,
             paper_drag_pane,
             focus,
@@ -951,7 +958,8 @@ impl Tab {
     pub(crate) fn follow_lent_marks(&mut self, store: &MarketSettingsStore) {
         let panes = std::iter::once(&self.flow_pane).chain(&self.time_panes);
         let keys = panes.filter_map(|pane| pane.layout.drawings_key.as_ref());
-        self.lent_marks
+        self.core
+            .lent_marks
             .follow(store, keys, &self.flow_pane.drawings);
     }
 
@@ -1021,7 +1029,7 @@ impl Tab {
             }
             if pane.layout.drawing_scope_ready() {
                 pane.hit_test()
-                    .paint_shared_from(painter, self.lent_marks.source());
+                    .paint_shared_from(painter, self.core.lent_marks.source());
             }
         }
     }

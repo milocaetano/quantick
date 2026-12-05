@@ -180,8 +180,8 @@ pub(crate) fn prepare<'a>(
     } else {
         format!(
             "{} / {} / {} {} / pane {}",
-            editor_tab.symbol,
-            editor_tab.feed_id,
+            editor_tab.core.symbol,
+            editor_tab.core.feed_id,
             if editor_pane.orderflow.is_some() {
                 "Flow"
             } else {

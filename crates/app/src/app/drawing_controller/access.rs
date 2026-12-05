@@ -244,7 +244,11 @@ impl DrawingAccess<'_> {
     pub(super) fn remove_strategy(&mut self, id: drawings::DrawingId) {
         let tab = self.tab_mut();
         let pane = tab.drawing_pane().id;
-        tab.market.strategies.pane_mut(pane).remove_for_drawing(id);
+        tab.core
+            .market
+            .strategies
+            .pane_mut(pane)
+            .remove_for_drawing(id);
     }
     // Each destructive operation keeps its original owner even if it clears
     // the selection. The next independent command resolves its owner afresh.
@@ -356,7 +360,7 @@ impl quantick_ui_model::drawing_chrome::execute::DrawingDesk for DrawingAccess<'
         source: drawings::DrawingId,
     ) -> Vec<(quantick_strategy::presets::StoredPreset, String)> {
         let tab = &self.tabs[self.tabs.active_index()];
-        (tab.market.strategies).watching_on(tab.drawing_pane().id, source)
+        (tab.core.market.strategies).watching_on(tab.drawing_pane().id, source)
     }
     fn arm_copy(
         &mut self,

@@ -189,7 +189,8 @@ fn armed_strategy_on_a_stacked_pane_reaches_paper() {
         .unwrap();
     let flow = app.active_tab().flow_pane.id;
     assert!(
-        (app.active_tab().market.strategies.anchors(flow)).is_none_or(|anchors| anchors.is_empty()),
+        (app.active_tab().core.market.strategies.anchors(flow))
+            .is_none_or(|anchors| anchors.is_empty()),
         "the strategy rides the stacked chart alone"
     );
 
@@ -306,7 +307,7 @@ fn live_trade_resume_paths_seed_the_mark_without_filling_a_queued_order() {
         );
         assert_eq!(app.active_tab().link.resume_floor_ms, None);
         assert_eq!(app.active_tab().link.live_trades, 200);
-        assert_eq!(app.active_tab().history_trades, 1);
+        assert_eq!(app.active_tab().core.history_trades, 1);
         assert_eq!(
             app.active_tab().paper.account().mark_price(),
             Some(trades[200].price)
@@ -437,7 +438,7 @@ fn a_refill_feeds_the_bars_and_the_mark_never_a_fill_a_strategy_or_the_latency()
         4,
         "the hole builds bars"
     );
-    assert_eq!((tab.link.live_trades, tab.history_trades), (150, 50));
+    assert_eq!((tab.link.live_trades, tab.core.history_trades), (150, 50));
     assert_eq!(
         tab.paper.account().mark_price(),
         Some(trades[199].price),
@@ -449,7 +450,10 @@ fn a_refill_feeds_the_bars_and_the_mark_never_a_fill_a_strategy_or_the_latency()
         tab.link.latest_trade_latency_ms, latency,
         "no arrival reading"
     );
-    assert!(tab.market.pending_alarms().is_empty(), "no alarm sounds");
+    assert!(
+        tab.core.market.pending_alarms().is_empty(),
+        "no alarm sounds"
+    );
 
     // The next live print does not evaluate the bar the hole closed, where
     // the resume path's queued evaluation would.

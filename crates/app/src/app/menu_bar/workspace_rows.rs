@@ -62,7 +62,11 @@ pub(super) fn chip_menu(
     if !menu.chip_menu_on(tab) {
         return drawn;
     }
-    let label = |id| tabs.by_id(id).map(|t| t.symbol.clone()).unwrap_or_default();
+    let label = |id| {
+        tabs.by_id(id)
+            .map(|t| t.core.symbol.clone())
+            .unwrap_or_default()
+    };
     let (live, theme) = (app.active_tab().canvas.state.tree(), crate::theme::get(ctx));
     let (book, dark) = (
         app.runtime.workspace.files.book().book(),

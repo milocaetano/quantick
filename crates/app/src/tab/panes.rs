@@ -378,7 +378,10 @@ impl Tab {
     /// One reading from the feed: written down if recording, retained by
     /// every pane either way, so a later switch to `trades` cuts from it.
     pub fn observe_deal_counter(&mut self, sample: DealSample) {
-        let resumed = self.deal_recorder.observe(sample, metrics::wall_clock_ms());
+        let resumed = self
+            .core
+            .deal_recorder
+            .observe(sample, metrics::wall_clock_ms());
         for pane in self.panes_mut() {
             pane.series.state.observe_deals(sample);
         }
@@ -391,7 +394,10 @@ impl Tab {
     /// file, so the day's earlier prints cut as trades bars again.
     pub fn tick_deal_recording(&mut self) {
         let available = self.link.feed_capabilities.borrow().deal_counter;
-        let resumed = self.deal_recorder.tick(available, metrics::wall_clock_ms());
+        let resumed = self
+            .core
+            .deal_recorder
+            .tick(available, metrics::wall_clock_ms());
         self.retain_deal_samples(&resumed);
     }
 
@@ -432,10 +438,10 @@ impl Tab {
             // every pane, so the day's earlier prints cut as trades bars
             // again after a restart.
             DealRecordingAction::Start => {
-                let resumed = self.deal_recorder.start(metrics::wall_clock_ms());
+                let resumed = self.core.deal_recorder.start(metrics::wall_clock_ms());
                 self.retain_deal_samples(&resumed);
             }
-            DealRecordingAction::Stop => self.deal_recorder.stop(),
+            DealRecordingAction::Stop => self.core.deal_recorder.stop(),
             // The selector's own path, on the pane the popover described —
             // the focused one, like every bar control; the change is picked
             // up a frame later by the same spec sync a toolbar click goes
@@ -454,10 +460,10 @@ impl Tab {
                 let _ = self.set_pane_bar_spec(index, spec);
             }
             DealRecordingAction::OpenFolder => {
-                crate::paper_trading::reveal_folder(&self.deal_recorder.view(None).dir);
+                crate::paper_trading::reveal_folder(&self.core.deal_recorder.view(None).dir);
             }
             DealRecordingAction::LoadDay(index) => {
-                let loaded = self.deal_recorder.load_day(index);
+                let loaded = self.core.deal_recorder.load_day(index);
                 self.retain_deal_samples(&loaded);
             }
         }
@@ -469,7 +475,8 @@ impl Tab {
     /// [`DealRecorder::live_view`]: crate::deal_recording::DealRecorder::live_view
     #[must_use]
     pub fn deal_recording_view(&self) -> Option<RecordingView> {
-        self.deal_recorder
+        self.core
+            .deal_recorder
             .live_view(self.link.replay.is_some(), self.link.latest_trade_ms)
     }
 
@@ -477,6 +484,7 @@ impl Tab {
     #[must_use]
     pub fn deal_chip(&self) -> Option<DealChip> {
         let view = self
+            .core
             .deal_recorder
             .chip_view(self.link.replay.is_some(), self.link.latest_trade_ms);
         let pane = &self.flow_pane;
@@ -501,7 +509,11 @@ impl Tab {
             paper,
             flow_pane,
             time_panes,
-            market: crate::strategy_anchors::TabMarket { strategies, .. },
+            core:
+                crate::strategy_anchors::TabCore {
+                    market: crate::strategy_anchors::TabMarket { strategies, .. },
+                    ..
+                },
             ..
         } = self;
         let panes: SmallVec<[&ChartPane; MAX_CANVAS_PANES]> = std::iter::once(&*flow_pane)
@@ -530,7 +542,11 @@ impl Tab {
         let Self {
             flow_pane,
             time_panes,
-            market: crate::strategy_anchors::TabMarket { strategies, .. },
+            core:
+                crate::strategy_anchors::TabCore {
+                    market: crate::strategy_anchors::TabMarket { strategies, .. },
+                    ..
+                },
             ..
         } = self;
         let pane = match side {
@@ -557,7 +573,7 @@ impl Tab {
             PaneSide::Time(slot) => self.time_panes.get(slot).unwrap_or(&self.flow_pane),
             PaneSide::Flow => &self.flow_pane,
         };
-        if let Some(strategies) = self.market.strategies.existing_mut(pane.id) {
+        if let Some(strategies) = self.core.market.strategies.existing_mut(pane.id) {
             strategies.sweep_orphans(|id| pane.drawings.index_of(id).is_some());
         }
     }
@@ -603,7 +619,7 @@ impl Tab {
     /// chart is rebuilt from the history that follows rather than patched,
     /// because bars that already closed cannot be reopened.
     pub fn reset_market_state(&mut self, keep_readings: bool) {
-        self.session.timeline_reset();
+        self.core.session.timeline_reset();
         for pane in self.panes_mut() {
             pane.reset_series_with(keep_readings);
             // Indicators follow the chart into the empty state; the refill's
@@ -617,13 +633,14 @@ impl Tab {
         // the reason on the badge. No cleanup commands come back under this
         // reason: `paper.on_timeline_reset` below sweeps every order with the
         // honest `reset` label.
-        let _ = (self.market.strategies).disarm_all(quantick_strategy::DisarmReason::TimelineReset);
+        let _ = (self.core.market.strategies)
+            .disarm_all(quantick_strategy::DisarmReason::TimelineReset);
         self.drop_overlay_gestures();
         // The timeline these describe is the one being rebuilt. A gap
         // re-anchors itself by market time, so one left behind would paint
         // itself onto the refilled series as though a reconnect had happened.
         self.link.forget_timeline();
-        self.history_trades = 0;
+        self.core.history_trades = 0;
         // A run anchored to a tape that no longer exists cannot continue, and
         // `restart` below drops the waits its outstanding request would have
         // resolved. Its verdict goes with it.
@@ -635,7 +652,7 @@ impl Tab {
         // never be answered, so the count restarts rather than accumulates.
         self.run_session(None, quantick_session::Act::OpeningFill(None));
         self.loading.restart(LoadingTask::History);
-        let symbol = self.symbol.clone();
+        let symbol = self.core.symbol.clone();
         self.tape_mut().reset_for_symbol(symbol);
         // The simulator flattens at its last mark and says so — a position
         // cannot honestly survive into a rebuilt timeline.
@@ -723,7 +740,7 @@ impl Tab {
         for page in self.flow_pane.unpublished_history() {
             pane.receive_history(page, true);
         }
-        pane.hold_history(self.session.history_reach_running());
+        pane.hold_history(self.core.session.history_reach_running());
         // The pane opens looking like the one it splits away from: a user who
         // switched the crosshair off is not asking for it back by opening a
         // second view of the same market. Orientation is part of that look —
@@ -739,7 +756,10 @@ impl Tab {
         match reseed {
             Some(seat) => {
                 // Whatever rode the chart this one replaces goes with it.
-                self.market.strategies.forget_pane(self.time_panes[seat].id);
+                self.core
+                    .market
+                    .strategies
+                    .forget_pane(self.time_panes[seat].id);
                 self.time_panes[seat] = pane;
             }
             None => self.time_panes.push(pane),
@@ -1008,7 +1028,7 @@ impl Tab {
             // itself continues, so any pending bot entry is swept here
             // and now — through the same funnel manual orders use.
             let id = pane.id;
-            let cleanup = self.market.strategies.pane_mut(id).disarm_all(reason);
+            let cleanup = self.core.market.strategies.pane_mut(id).disarm_all(reason);
             for command in cleanup {
                 let _ = self.paper.account_mut().apply_strategy_command(command);
             }

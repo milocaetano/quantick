@@ -87,7 +87,7 @@ impl DeskPanes for DeskPort<'_> {
         let (Some(tab), Some(pane)) = (self.tabs.by_id(at.0), self.tabs.pane_at(at)) else {
             return false;
         };
-        tab.market.strategies.watching(pane.id) != 0
+        tab.core.market.strategies.watching(pane.id) != 0
     }
     fn drawing_scope(&self, tab: u64, layout: LayoutId) -> Option<DrawingScope> {
         self.book.book().drawing_scope(tab, layout)

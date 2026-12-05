@@ -64,7 +64,7 @@ pub(super) fn apply_launch_phase<D: GatewayPort>(
         let owners = desk.workspace_calls().bound();
         scenario.replay(
             &mut crate::surfaces::replay_browser::LaunchReplay(&mut owners.surfaces.replay_browser),
-            &owners.runtime.active_tab().symbol,
+            &owners.runtime.active_tab().core.symbol,
         );
         scenario.after_replay(&mut native::Desk(desk));
     }

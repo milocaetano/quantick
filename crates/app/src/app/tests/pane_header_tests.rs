@@ -431,7 +431,7 @@ fn a_right_click_opens_a_layers_settings_and_switches_nothing() {
         (LayerToggle::Heatmap, PanelSection::L2),
         (LayerToggle::LiveStrip, PanelSection::L2),
     ] {
-        let symbol = app.active_tab().symbol.clone();
+        let symbol = app.active_tab().core.symbol.clone();
         app.runtime
             .tabs
             .with_panel_folds(0)
@@ -1162,7 +1162,7 @@ fn a_market_hold_reads_in_the_scene_and_never_in_the_stored_view() {
     run_frame(&mut app, &ctx);
     let quiet = quantick_chart::connection_state::ConnectionState {
         link: quantick_chart::connection_state::Link::Quiet,
-        ..app.active_tab().connection.state()
+        ..app.active_tab().core.connection.state()
     };
     let tape = app.active_tab_mut().tape_mut();
     tape.observe_market(quiet);
@@ -1198,7 +1198,7 @@ fn a_symbol_change_forgets_the_markets_hold_and_the_hands_stand_down() {
     run_frame(&mut app, &ctx);
     let quiet = quantick_chart::connection_state::ConnectionState {
         link: quantick_chart::connection_state::Link::Quiet,
-        ..app.active_tab().connection.state()
+        ..app.active_tab().core.connection.state()
     };
     let tape = app.active_tab_mut().tape_mut();
     tape.observe_market(quiet);
@@ -1229,7 +1229,7 @@ fn a_rail_click_ends_a_hold_at_the_default_and_a_switch_is_not_held_again() {
     run_frame(&mut app, &ctx);
     let quiet = quantick_chart::connection_state::ConnectionState {
         link: quantick_chart::connection_state::Link::Quiet,
-        ..app.active_tab().connection.state()
+        ..app.active_tab().core.connection.state()
     };
     let tape = app.active_tab_mut().tape_mut();
     tape.edit_config(|config| config.live_lane.width_share = 0.6);
@@ -1793,7 +1793,7 @@ fn the_panel_is_operated_by_name_and_read_back_in_the_scene() {
 fn a_fold_follows_the_asset_and_open_follows_the_tab() {
     let ctx = egui::Context::default();
     let (mut app, _ends) = flow_fixture(&ctx);
-    let symbol = app.active_tab().symbol.clone();
+    let symbol = app.active_tab().core.symbol.clone();
     settings_call(&mut app, OPEN_CAPABILITY_ID, json!({})).unwrap();
     let fold = json!({ "section": "bubbles", "open": false });
     settings_call(&mut app, SECTION_CAPABILITY_ID, fold).unwrap();
@@ -1933,7 +1933,7 @@ fn a_restored_section_stays_on_top_when_the_book_arrives_above_it() {
             generation = Some(initial_generation);
         }
     }
-    let symbol = app.active_tab().symbol.clone();
+    let symbol = app.active_tab().core.symbol.clone();
     let view = app.active_tab_mut().tape_mut();
     view.handle_depth_event(DepthEvent::Snapshot {
         symbol,
@@ -2294,7 +2294,7 @@ fn each_gear_menu_entry_opens_its_section() {
             run_frame(&mut app, &ctx);
         }
         assert!(panel_open(&app), "{section:?}");
-        let symbol = app.active_tab().symbol.clone();
+        let symbol = app.active_tab().core.symbol.clone();
         assert!(
             app.runtime
                 .tabs
@@ -2318,7 +2318,7 @@ fn a_market_hold_refuses_both_segments_and_both_keys() {
     let (mut app, _ends) = flow_fixture(&ctx);
     let quiet = quantick_chart::connection_state::ConnectionState {
         link: quantick_chart::connection_state::Link::Quiet,
-        ..app.active_tab().connection.state()
+        ..app.active_tab().core.connection.state()
     };
     app.active_tab_mut().tape_mut().observe_market(quiet);
     let held = |app: &QuantickApp| {
@@ -2720,7 +2720,7 @@ fn the_band_keys_wear_a_dot_and_no_body() {
         .set_lane_view(LaneView::Beside);
     let quiet = quantick_chart::connection_state::ConnectionState {
         link: quantick_chart::connection_state::Link::Quiet,
-        ..app.active_tab().connection.state()
+        ..app.active_tab().core.connection.state()
     };
     app.active_tab_mut().tape_mut().observe_market(quiet);
     let [_, tape, _] = looks(&mut app);
