@@ -5,10 +5,11 @@ use crate::state::BarConfiguration;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::tab::Tab;
 use crate::timezone::TzOffset;
-use crate::ui_state::{self, SavedFocusExt};
+use crate::ui_state;
 use quantick_control_handlers::market_palette::TabOpening;
 use quantick_feed::{self as feed, FeedHandle};
-use quantick_workspace::market_list::{MarketSnapshot, OpenChoice, OpenMarket, RecentMarkets};
+use quantick_ui_model::tab_record::{self, TabInheritance};
+use quantick_workspace::market_list::OpenChoice;
 
 use crate::toolrail::ToolRailExt as _;
 pub(crate) struct ArrangementAdapter<'a> {
@@ -34,19 +35,8 @@ pub(crate) struct ArrangementAdapter<'a> {
 /// What the strip asks of the window: the palette opens?, and the tab a close took.
 pub(super) type StripAsk = (bool, Option<Tab>);
 
-#[derive(Clone, Copy)]
-pub(crate) struct ArrangementRead<'a> {
-    pub(super) tabs: &'a ArrangementHost,
-    pub(super) config: &'a AppConfig,
-    pub(super) toolrail: &'a crate::toolrail::ToolRail,
-    pub(super) tz: &'a TzOffset,
-    pub(super) dock: &'a quantick_ui_model::dock::State,
-    pub(super) show_perf: bool,
-    pub(super) record_deals: Option<bool>,
-    pub(super) history: &'a quantick_session::HistorySettings,
-    pub(super) drawing_chrome: &'a crate::surfaces::DrawingChromeSurface,
-    pub(super) workspace_book: &'a quantick_stores::workspaces::WorkspaceBook,
-}
+/// The arrangement's read half over the window's tabs.
+pub(crate) type ArrangementRead<'a> = tab_record::ArrangementRead<'a, Tab>;
 
 impl ArrangementAdapter<'_> {
     /// Open `feed_id`/`symbol` in a new tab and make it active.
@@ -107,17 +97,7 @@ impl ArrangementAdapter<'_> {
         }
     }
     /// Take a market that is already streaming as a new tab, and make it the
-    /// active one.
-    ///
-    /// The bar spec is inherited from the tab you were on: opening a second
-    /// market to compare it against the first is the reason to do this, and
-    /// landing on a different aggregation would defeat that. A feed that
-    /// declares its own `default_bars`/`default_layout` overrides the
-    /// inheritance — the declaration exists because that market reads
-    /// differently, which is exactly when inheriting would mislead.
-    /// `spec` overrides both, and exists for the one caller that already knows
-    /// the answer: a workspace restoring the bar rule this market was last
-    /// read on. Inheriting there would quietly discard what the user saved.
+    /// active one, on what [`TabInheritance`] plans off the tab you were on.
     pub(super) fn adopt_tab(
         &mut self,
         feed_id: String,
@@ -154,45 +134,23 @@ impl ArrangementAdapter<'_> {
             action = "activate_new_tab",
             "opening a market in a new tab"
         );
-        let spec = spec.unwrap_or_else(|| {
-            self.config
-                .startup_spec_for(&feed_id)
-                .unwrap_or_else(|| *self.active_tab().flow_pane.series.state.spec())
-        });
+        let declared = || self.config.startup_spec_for(&feed_id);
+        let layouts = (!self.tabs.is_empty()).then(|| self.workspace.files.layouts().session());
+        let inherit = TabInheritance::plan(self.active_tab(), spec, declared, self.style, layouts);
         let trades_dir = self.workspace.files.trades_dir().to_path_buf();
-        // Orientation travels with the working state the new tab inherits —
-        // a market opened to compare against the active one is only
-        // comparable the same way up. Per pane; a pane the source tab does
-        // not have follows its flow chart.
-        // The layers the active tab is *actually showing*, read before the new
-        // tab is pushed. This used to be `self.layer_defaults` — the map read
-        // off the file at startup — which was only harmless while that map was
-        // whatever partial thing the trader's file happened to hold. Now that a
-        // file's silence resolves to the shipped answer (`quantick_stores::chart_layers::load`),
-        // that map speaks for every layer, and applying it here would undo the
-        // switches of the session mid-flight. Reading the live state is also
-        // what the comment below has always promised.
-        let inherited_layers = self.active_tab().flow_pane.layer_read().states(self.style);
-        let flow_inverted = self.active_tab().flow_pane.price_view.is_inverted();
-        let time_inverted = self
-            .active_tab()
-            .time_pane()
-            .map_or(flow_inverted, |pane| pane.price_view.is_inverted());
-        // The layout the trader is looking at is the one the new chart
-        // opens on — read before the new tab takes the focus.
-        let inherited_layout = (!self.tabs.is_empty()).then(|| {
-            self.workspace
-                .files
-                .layouts()
-                .session()
-                .resolve_layout(self.active_tab().focused_pane().layout_id())
-        });
         let flow_pane_id = self.pane_ids.alloc();
-        let mut tab = Tab::new(flow_pane_id, feed_id, symbol, spec, feed, trades_dir);
+        let mut tab = Tab::new(
+            flow_pane_id,
+            feed_id,
+            symbol,
+            inherit.spec,
+            feed,
+            trades_dir,
+        );
         // The ticket settings are app-wide (`SharedSettings`): the new tab
         // starts with the ones the tab beside it carries.
         tab.paper.inherit_shared(&self.active_tab().paper);
-        tab.flow_pane.request_opening_layout(inherited_layout);
+        tab.flow_pane.request_opening_layout(inherit.layout);
         self.tabs.append(opening, tab);
         let config = self.config.clone();
         self.active_tab_mut().refresh_chip_label(&config);
@@ -202,11 +160,8 @@ impl ArrangementAdapter<'_> {
             .runtime_mut(self.tabs.active_index())
             .bind_asset_bubbles(&config, assets);
         self.active_tab_mut().apply_feed_declared_layout(&config);
-        // The new tab opens on the layers the user left showing, over the
-        // preset it just put on: opening a second market is not a request to
-        // bring back the chrome they switched off.
         let mut flow = self.active_tab_mut().flow_pane.layer_write();
-        quantick_layers::apply_states(&mut flow, &inherited_layers);
+        quantick_layers::apply_states(&mut flow, &inherit.layers);
         // The scripted footprint/zoom hooks reach tabs opened later too: the
         // replay tab a validation run autostarts is the tab the run means,
         // and it does not exist yet when the boot hooks fire.
@@ -230,9 +185,9 @@ impl ArrangementAdapter<'_> {
         // After the declared layout ran: that is what decides whether the
         // new tab has a time pane to orient at all.
         let tab = self.active_tab_mut();
-        tab.flow_pane.price_view.set_inverted(flow_inverted);
+        tab.flow_pane.price_view.set_inverted(inherit.flow_inverted);
         for time_pane in tab.time_panes.iter_mut() {
-            time_pane.price_view.set_inverted(time_inverted);
+            time_pane.price_view.set_inverted(inherit.time_inverted);
         }
     }
     /// Close the tab at `index`, activating a neighbour, and answer the tab
@@ -351,43 +306,6 @@ impl ArrangementAdapter<'_> {
     }
 }
 
-impl ArrangementRead<'_> {
-    /// The tabs and the chrome as they stand — the part a startup workspace
-    /// and a named one describe identically, so both capture through here.
-    pub(super) fn capture_arrangement(&self) -> (Vec<ui_state::SavedTab>, ui_state::SavedChrome) {
-        let tabs = self
-            .tabs
-            .iter_presented_ids()
-            .filter_map(|id| {
-                let mut saved = saved_tab_of(self.tabs.by_id(id)?);
-                self.workspace_book.stamp_saved_tab(id, &mut saved);
-                Some(saved)
-            })
-            .collect();
-        let seeded_span = self.config.history.reach_span_minutes;
-        let (history_reach_span_minutes, history_reach) = self.history.saved_reach(seeded_span);
-        let chrome = ui_state::SavedChrome {
-            timezone_minutes: self.tz.minutes(),
-            dock_visible: self.dock.visible(),
-            dock_tab: self.dock.tab().map(Into::into),
-            rail_visible: self.toolrail.visible(),
-            rail_dock: crate::ui_state::saved_rail_dock(self.toolrail.dock()),
-            perf_readings: self.show_perf,
-            // Never written any more: the stars are a standing choice and live
-            // at the top of the file. An arrangement that carried a copy would
-            // be an arrangement that could overwrite them on open.
-            record_deals: self.record_deals,
-            progressive_history: self.history.progressive_history,
-            history_reach_span_minutes,
-            history_reach,
-            venue_lead_in: self.history.venue_lead_in,
-            inspector_position: self.drawing_chrome.remembered_inspector_position(),
-            orderflow_folds: self.tabs.panel_folds().clone(),
-        };
-        (tabs, chrome)
-    }
-}
-
 impl quantick_control_handlers::market_palette::MarketTabs for ArrangementAdapter<'_> {
     fn focus_tab(&mut self, index: usize) {
         self.tabs.select(index);
@@ -411,87 +329,5 @@ impl quantick_control_handlers::market_palette::MarketTabs for ArrangementAdapte
         let tab = self.tabs.by_id_mut(tab).ok_or("The tab has closed")?;
         let set = tab.set_pane_bar_spec(0, bar);
         set.map(drop).map_err(|e| e.to_string())
-    }
-}
-
-/// What "Open a market" lists: the config's markets and the open tabs.
-pub(super) fn market_snapshot(
-    tabs: &ArrangementHost,
-    (config, added): (&AppConfig, &quantick_stores::symbols_file::AddedSymbols),
-    book: &quantick_stores::workspaces::WorkspaceBookStore,
-    recent: &RecentMarkets,
-) -> MarketSnapshot {
-    let (venues, markets) = config.market_catalog(added);
-    let open = (tabs.iter().enumerate())
-        .map(|(index, tab)| OpenMarket {
-            tab_id: tabs.id_at(index),
-            position: index + 1,
-            feed_id: tab.feed_id.clone(),
-            symbol: tab.symbol.clone(),
-            asset: config.market_asset(&tab.feed_id, &tab.symbol),
-            workspace: book.tab_row(tabs.id_at(index)).0,
-            bar: tab.flow_pane.series.bar_config(),
-            context_bars: saved_tab_of(tab).context_bars,
-            replay: tab.link.replay.is_some(),
-            streaming: tab.link.latest_trade_ms.is_some(),
-            price: super::menu_bar::last_price(tab),
-            trades_per_s: None,
-        })
-        .collect();
-    MarketSnapshot {
-        venues,
-        markets,
-        open,
-        recent: recent.clone(),
-        starter_feed: config.default_feed.clone(),
-        workspaces: book.book().list().into_iter().map(|row| row.name).collect(),
-        inherited_bar: Some(tabs[tabs.active_index()].flow_pane.series.bar_config()),
-    }
-}
-
-/// One tab as the desk records it, apart from the workspace book's two fields.
-pub(super) fn saved_tab_of(tab: &Tab) -> ui_state::SavedTab {
-    ui_state::SavedTab {
-        candle_styles: tab.candle_styles(),
-        feed: tab.feed_id.clone(),
-        symbol: tab.symbol.clone(),
-        layout: tab.canvas.layout.into(),
-        split_fraction: Some(tab.canvas.split_fraction),
-        context_collapsed: tab.canvas.folds().0,
-        flow_collapsed: tab.canvas.folds().1,
-        context_heights: tab.canvas.context_height_shares(),
-        context_panes_collapsed: tab.canvas.context_collapsed_slots(),
-        focus: Some(ui_state::SavedFocus::from_side(tab.focused_side()).0),
-        focus_slot: ui_state::SavedFocus::from_side(tab.focused_side()).1,
-        flow_bars: tab.flow_pane.series.bar_config(),
-        // Only a pane that exists has an interval worth recording; a
-        // tab that never showed the split restores on the default,
-        // which is what it had.
-        time_bars: tab.time_pane().map(|pane| pane.series.bar_config()),
-        context_bars: tab
-            .time_panes
-            .iter()
-            .map(|pane| pane.series.bar_config())
-            .collect(),
-        flow_layout: tab.flow_pane.layout_id().map(|layout| layout.0),
-        context_layouts: tab
-            .time_panes
-            .iter()
-            .map(|pane| {
-                pane.layout_id()
-                    .map_or(crate::ui_state::LAYOUT_UNRECORDED, |layout| layout.0)
-            })
-            .collect(),
-        flow_legend_collapsed: tab.flow_pane.legend_collapsed,
-        // A tab with no time pane has no second legend, and `false`
-        // is what it will restore into when one is opened: a pane
-        // that never existed cannot have been folded.
-        time_legend_collapsed: tab.time_pane().is_some_and(|pane| pane.legend_collapsed),
-        workspace: None,
-        protected_default: false,
-        workspace_parked: Default::default(),
-        workspace_copy: None,
-        workspace_settled: None,
-        orderflow_panel: tab.tape().settings_panel.clone(),
     }
 }

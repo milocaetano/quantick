@@ -25,6 +25,7 @@ pub mod script_reload;
 pub mod store_home;
 pub mod strategy_describe_contract;
 pub mod strategy_desk;
+pub mod tab_record;
 pub mod workspace_menu;
 
 /// A deterministic transition over cached presentation state.

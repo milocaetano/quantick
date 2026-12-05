@@ -6,13 +6,13 @@ impl QuantickApp {
         arrangement_adapter::ArrangementRead {
             tabs: &self.runtime.tabs,
             config: &self.config,
-            toolrail: &self.surfaces.toolrail,
+            toolrail: &self.surfaces.toolrail.model_state,
             tz: &self.runtime.tz,
             dock: &self.surfaces.dock.model_state,
             show_perf: self.health.show_perf,
             record_deals: self.chrome.record_deals,
             history: &self.runtime.history,
-            drawing_chrome: &self.surfaces.drawing_chrome,
+            inspector: &self.surfaces.drawing_chrome.model_state.inspector,
             workspace_book: self.runtime.workspace.files.book().book(),
         }
     }
