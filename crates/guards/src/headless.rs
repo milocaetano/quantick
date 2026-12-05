@@ -474,7 +474,7 @@ pub fn forbidden_on(line: &str) -> Vec<&'static Forbidden> {
 /// comment state across lines, which is a parser, in the crate that is allowed
 /// no dependencies. If one ever appears, the finding says which line and the
 /// fix is to reword it or to sign it.
-fn without_comments(line: &str) -> &str {
+pub(crate) fn without_comments(line: &str) -> &str {
     let bytes = line.as_bytes();
     let mut in_string = false;
     let mut index = 0;
