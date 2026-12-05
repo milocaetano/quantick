@@ -175,7 +175,7 @@ impl WorkspaceFiles {
                 schema_version = 1_u8,
                 event_code = "TOOL_FAVORITES_NOT_WRITTEN",
                 action = "staged_by_hook",
-                "a run under QUANTICK_TOOL_FAVORITES does not write the rail down"
+                "a rail a launch hook staged is not written down"
             );
             return DeskWritten::default();
         }
