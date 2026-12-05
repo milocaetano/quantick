@@ -1,38 +1,14 @@
-//! `orderflow.tape.view.set` through a fake pane: from any view, and a refused
-//! call keeps nothing.
+//! `orderflow.tape.view.set` through a fake config door: from any view,
+//! "changed" is what `LiveLaneStyle::set_view` answers, and a refused call
+//! keeps nothing.
 
 use super::*;
-use crate::wire::tape_view_set::TapeViewSetResult;
+use crate::test_support::{FakeDoor, FlowPane, lane_starts};
+use crate::wire::tape_view_set::{TapeView, TapeViewSetResult};
 use quantick_control_host::authority::spec_descriptor;
 use serde_json::json;
 
-struct Pane {
-    refuse: Option<ControlError>,
-    view: TapeView,
-    sets: usize,
-}
-
-impl TapeViewPort for Pane {
-    fn set_tape_view(&mut self, view: TapeView) -> Result<bool, ControlError> {
-        if let Some(error) = self.refuse.clone() {
-            return Err(error);
-        }
-        self.sets += 1;
-        let changed = self.view != view;
-        self.view = view;
-        Ok(changed)
-    }
-}
-
-fn pane(view: TapeView) -> Pane {
-    Pane {
-        refuse: None,
-        view,
-        sets: 0,
-    }
-}
-
-fn call(pane: &mut Pane, view: Value) -> Result<Value, ControlError> {
+fn call(pane: &mut FlowPane, view: Value) -> Result<Value, ControlError> {
     let input = json!({"tab_id": "1", "pane_id": "0", "view": view});
     answer(pane, serde_json::from_value(input).map_err(crate::invalid)?)
 }
@@ -43,18 +19,28 @@ const VIEWS: [(&str, TapeView); 3] = [
     ("tape", TapeView::Tape),
 ];
 
-/// Every view is reachable from every view, and repeating one changes nothing.
+/// Every view is reachable from every lane, held or not, and the call's
+/// "changed" and the config it leaves are the lane's own `set_view`, on the
+/// first call and on a repeat.
 #[test]
-fn a_view_is_allowed_from_any_view_and_idempotent() {
-    for (_, from) in VIEWS {
+fn a_view_is_allowed_from_any_view_and_changed_is_the_lanes_answer() {
+    for start in lane_starts() {
         for (word, to) in VIEWS {
-            let mut on = pane(from);
-            let answer = call(&mut on, json!(word)).unwrap();
-            assert_eq!(answer["view"], word);
-            assert_eq!(answer["changed"], from != to, "{from:?} to {to:?}");
-            assert_eq!(on.view, to);
-            let again = call(&mut on, json!(word)).unwrap();
-            assert_eq!(again["changed"], false);
+            let lane = &start.config.live_lane;
+            let row = format!("{:?} held {} -> {word}", lane.view(), lane.market_held());
+            let mut lane = lane.clone();
+            let mut pane = FlowPane::with(FakeDoor {
+                config: start.config.clone(),
+                commits: 0,
+            });
+            for round in ["first", "repeat"] {
+                let expected = lane.set_view(to.into());
+                let answer = call(&mut pane, json!(word)).unwrap();
+                assert_eq!(answer["view"], word, "{row}");
+                assert_eq!(answer["changed"], expected, "{row}, {round}");
+                assert_eq!(pane.door_mut().config.live_lane, lane, "{row}, {round}");
+            }
+            assert_eq!(lane.view(), LaneView::from(to), "{row}");
         }
     }
     assert!(
@@ -64,15 +50,15 @@ fn a_view_is_allowed_from_any_view_and_idempotent() {
     );
 }
 
-/// Malformed input and a pane without a view are refused and keep nothing.
+/// Malformed input reaches no config, and a pane without an order-flow view is
+/// refused.
 #[test]
 fn what_cannot_be_applied_is_refused() {
-    let mut on = pane(TapeView::Beside);
+    let mut on = FlowPane::with(FakeDoor::default());
     for bad in [json!("left"), json!("open"), json!(1), Value::Null] {
         assert!(call(&mut on, bad).is_err());
     }
-    assert_eq!(on.sets, 0);
-    on.refuse = Some(ControlError::invalid_request("no order-flow view"));
-    assert!(call(&mut on, json!("tape")).is_err());
-    assert_eq!(on.sets, 0, "every refusal came before any set");
+    assert_eq!(on.door_mut().commits, 0);
+    let refused = call(&mut FlowPane::default(), json!("tape")).unwrap_err();
+    assert_eq!(refused, crate::flow_door::no_view());
 }
