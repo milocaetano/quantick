@@ -231,3 +231,65 @@ pub(super) fn fake_viewport(pane: &FakePane) -> ViewportSnapshot {
         tape: pane.tape.as_ref().and_then(|tape| tape.frame.clone()),
     }
 }
+
+/// A fake order-flow view's config door: a real config, and how many edits
+/// changed it. "Changed" is whole-config equality, as the app's view answers.
+#[derive(Default)]
+pub(crate) struct FakeDoor {
+    pub config: HeatmapConfig,
+    pub commits: usize,
+}
+
+impl quantick_orderflow::ConfigDoor for FakeDoor {
+    fn config(&self) -> &HeatmapConfig {
+        &self.config
+    }
+    fn edit_config(&mut self, edit: &mut dyn FnMut(&mut HeatmapConfig)) -> bool {
+        let before = self.config.clone();
+        edit(&mut self.config);
+        let changed = self.config != before;
+        self.commits += usize::from(changed);
+        changed
+    }
+}
+
+/// A pane as the tape calls reach it: with an order-flow view, or without.
+#[derive(Default)]
+pub(crate) struct FlowPane(Option<FakeDoor>);
+
+impl FlowPane {
+    pub fn with(door: FakeDoor) -> Self {
+        Self(Some(door))
+    }
+    /// The view's door; the pane must have one.
+    pub fn door_mut(&mut self) -> &mut FakeDoor {
+        self.0.as_mut().expect("the pane has an order-flow view")
+    }
+}
+
+impl crate::flow_door::FlowConfigPane for FlowPane {
+    fn flow_door(&mut self) -> Option<&mut dyn quantick_orderflow::ConfigDoor> {
+        self.0
+            .as_mut()
+            .map(|door| door as &mut dyn quantick_orderflow::ConfigDoor)
+    }
+}
+
+/// Every lane a tape call can start from: each view, and beside held by the
+/// closed market.
+pub(crate) fn lane_starts() -> Vec<FakeDoor> {
+    use quantick_orderflow::LaneView;
+    let at = |view: LaneView, held: bool| {
+        let mut door = FakeDoor::default();
+        let lane = &mut door.config.live_lane;
+        lane.set_view(view);
+        lane.market_hold.held = held;
+        door
+    };
+    vec![
+        at(LaneView::Beside, false),
+        at(LaneView::Beside, true),
+        at(LaneView::CandlesOnly, false),
+        at(LaneView::TapeOnly, false),
+    ]
+}

@@ -1,20 +1,16 @@
 //! A chart pane serves its own tape calls: the size rule's facts from its
-//! bars and its view, and the gain, fold, view and opening scale its view keeps.
+//! bars and its view, the gain and opening scale its view keeps, and its view
+//! as the config door the fold and view calls write through.
 use super::ChartPane;
 use crate::orderflow_view::OrderflowView;
 use quantick_control::error::ControlError;
 use quantick_control_handlers::bubble_scale::{BubbleScalePane, BubbleScalePort};
-use quantick_control_handlers::tape_fold::TapeFoldPort;
+use quantick_control_handlers::flow_door::{FlowConfigPane, no_view};
+use quantick_control_handlers::opening_scale::OpeningScalePort;
 use quantick_control_handlers::wire::{
     bubble_scale::BubbleScaleTarget, opening_scale::OpeningScaleTarget,
 };
-use quantick_control_handlers::wire::{tape_fold::TapeFold, tape_view_set::TapeView};
-use quantick_control_handlers::{opening_scale::OpeningScalePort, tape_view_set::TapeViewPort};
-use quantick_orderflow::HeatmapConfig;
-/// The refusal for a pane without an order-flow view.
-fn no_view() -> ControlError {
-    ControlError::invalid_request("the requested pane has no order-flow view")
-}
+use quantick_orderflow::{ConfigDoor, HeatmapConfig};
 /// The pane's order-flow view, or the refusal.
 fn tape(pane: &mut ChartPane) -> Result<&mut OrderflowView, ControlError> {
     pane.orderflow.as_mut().ok_or_else(no_view)
@@ -35,17 +31,9 @@ impl BubbleScalePort for ChartPane {
         ))
     }
 }
-impl TapeFoldPort for ChartPane {
-    fn set_tape_fold(&mut self, fold: TapeFold) -> Result<bool, ControlError> {
-        Ok(tape(self)?.set_lane_fold(fold.into()))
-    }
-    fn set_tape_market_fold(&mut self, on: bool) -> Result<bool, ControlError> {
-        Ok(tape(self)?.edit_config(|c| c.live_lane.fold_market_closed = on))
-    }
-}
-impl TapeViewPort for ChartPane {
-    fn set_tape_view(&mut self, view: TapeView) -> Result<bool, ControlError> {
-        Ok(tape(self)?.set_lane_view(view.into()))
+impl FlowConfigPane for ChartPane {
+    fn flow_door(&mut self) -> Option<&mut dyn ConfigDoor> {
+        Some(self.orderflow.as_mut()?)
     }
 }
 impl OpeningScalePort for ChartPane {
