@@ -29,8 +29,8 @@
 //! the clock, and stamps arrival. So is `gateway`, which owns the loopback
 //! control listener, its threads and its clock for `app`. So are `app`, which
 //! owns the UI, and `backtest` and `mcp`, whose single wall-clock reads
-//! `CLAUDE.md` documents by name. Widening the scan to them would produce findings the rule does not
-//! ask for, which is how a guard gets switched off.
+//! `CLAUDE.md` documents by name. Widening the scan to them would produce
+//! findings the rule does not ask for, which is how a guard gets switched off.
 //!
 //! # Identifiers, not substrings
 //!

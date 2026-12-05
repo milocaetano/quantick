@@ -44,9 +44,10 @@ use serde_json::Value;
 
 mod server;
 
+use server::random_bytes;
 #[cfg(feature = "test-support")]
 pub use server::{AnswerBeforeWrite, AnswerWritten};
-pub use server::{drain_bounded_since, elapsed_us_since, random_bytes, runtime_id_bytes};
+pub use server::{drain_bounded_since, elapsed_us_since, runtime_id_bytes};
 
 const GATEWAY_COMMAND_CAPACITY: usize = 64;
 const GATEWAY_STATUS_CAPACITY: usize = 256;
@@ -252,9 +253,15 @@ pub enum ConnectionStatus {
     Disconnected(ConnectionId),
 }
 
+/// What the application asks of a running gateway.
 pub enum GatewayCommand {
     Shutdown,
     Revoke(ConnectionId),
+}
+
+/// What a connection thread tells the accept loop about its own socket, on a
+/// channel of its own so the application never sees or sends one.
+enum SocketEvent {
     Identified {
         socket_key: u64,
         connection_id: ConnectionId,

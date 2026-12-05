@@ -60,8 +60,8 @@ use super::{
     ACCEPT_POLL_MS, ConnectedClient, ConnectionStatus, DrainObservation, GATEWAY_COMMAND_CAPACITY,
     GATEWAY_CRITICAL_STATUS_SLOTS_PER_CONNECTION, GATEWAY_STATUS_CAPACITY, GatewayCommand,
     GatewayOptions, GatewayPublicInfo, GatewayRuntime, GatewayStart, LifecycleEvent,
-    ProcessIdentity, RemoteActor, ServedContract, TrackedSocket, UiRequest, WAITER_POLL_MS,
-    wall_clock_ms,
+    ProcessIdentity, RemoteActor, ServedContract, SocketEvent, TrackedSocket, UiRequest,
+    WAITER_POLL_MS, wall_clock_ms,
 };
 
 mod answer;
@@ -183,6 +183,7 @@ fn gateway_run(
     let (request_tx, request_rx) = bounded(start.options.limits.request_queue_capacity);
     let (status_tx, status_rx) = bounded(GATEWAY_STATUS_CAPACITY);
     let (command_tx, command_rx) = bounded(GATEWAY_COMMAND_CAPACITY);
+    let (socket_tx, socket_rx) = bounded(GATEWAY_COMMAND_CAPACITY);
     let runtime = GatewayRuntime {
         grant_generation: start.grant_generation,
         requests: request_rx,
@@ -245,7 +246,7 @@ fn gateway_run(
         contract,
         requests: request_tx,
         statuses: status_tx,
-        commands: command_tx,
+        sockets: socket_tx,
         global_in_flight: Arc::new(AtomicUsize::new(0)),
         cancellation: Arc::clone(&start.cancellation),
         wake: Arc::clone(&wake),
@@ -254,7 +255,10 @@ fn gateway_run(
         parked_waiters: Arc::new(AtomicUsize::new(0)),
         idempotency: Arc::new(IdempotencyStore::default()),
     });
-    accept_loop(listener, command_rx, Arc::clone(&authority));
+    // Held for the run so that dropping the runtime alone never reads as a
+    // shutdown; cancellation and `Shutdown` do.
+    let _command_sender = command_tx;
+    accept_loop(listener, command_rx, socket_rx, Arc::clone(&authority));
 
     if let Err(error) = published.remove() {
         tracing::warn!(
@@ -418,7 +422,7 @@ struct ConnectionAuthority {
     contract: Arc<dyn ServedContract>,
     requests: Sender<UiRequest>,
     statuses: Sender<ConnectionStatus>,
-    commands: Sender<GatewayCommand>,
+    sockets: Sender<SocketEvent>,
     global_in_flight: Arc<AtomicUsize>,
     cancellation: Arc<AtomicBool>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -434,6 +438,7 @@ struct ConnectionAuthority {
 fn accept_loop(
     listener: TcpListener,
     commands: Receiver<GatewayCommand>,
+    socket_events: Receiver<SocketEvent>,
     authority: Arc<ConnectionAuthority>,
 ) {
     let mut sockets = BTreeMap::<u64, TrackedSocket>::new();
@@ -444,6 +449,10 @@ fn accept_loop(
     let rejecting = Arc::new(AtomicUsize::new(0));
     while !shutdown && !authority.cancellation.load(Ordering::Acquire) {
         loop {
+            // Socket events first, before each command: a connection is
+            // identified before its `Connected` status is sent, so a revoke
+            // for it always finds its socket tracked.
+            track_sockets(&socket_events, &mut sockets);
             match commands.try_recv() {
                 Ok(GatewayCommand::Shutdown) => {
                     shutdown = true;
@@ -455,17 +464,6 @@ fn accept_loop(
                             let _ = socket.stream.shutdown(Shutdown::Both);
                         }
                     }
-                }
-                Ok(GatewayCommand::Identified {
-                    socket_key,
-                    connection_id,
-                }) => {
-                    if let Some(socket) = sockets.get_mut(&socket_key) {
-                        socket.connection_id = Some(connection_id);
-                    }
-                }
-                Ok(GatewayCommand::Finished { socket_key }) => {
-                    sockets.remove(&socket_key);
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
@@ -618,6 +616,25 @@ fn reject_connection_capacity(mut stream: TcpStream, options: &GatewayOptions) {
     let _ = stream.shutdown(Shutdown::Both);
 }
 
+/// Apply every socket event already queued to the tracked sockets.
+fn track_sockets(events: &Receiver<SocketEvent>, sockets: &mut BTreeMap<u64, TrackedSocket>) {
+    while let Ok(event) = events.try_recv() {
+        match event {
+            SocketEvent::Identified {
+                socket_key,
+                connection_id,
+            } => {
+                if let Some(socket) = sockets.get_mut(&socket_key) {
+                    socket.connection_id = Some(connection_id);
+                }
+            }
+            SocketEvent::Finished { socket_key } => {
+                sockets.remove(&socket_key);
+            }
+        }
+    }
+}
+
 fn connection_main(socket_key: u64, mut stream: TcpStream, authority: Arc<ConnectionAuthority>) {
     let result = connection_session(&mut stream, socket_key, &authority);
     if let Err(error_code) = result {
@@ -630,8 +647,8 @@ fn connection_main(socket_key: u64, mut stream: TcpStream, authority: Arc<Connec
     }
     let _ = stream.shutdown(Shutdown::Both);
     let _ = authority
-        .commands
-        .try_send(GatewayCommand::Finished { socket_key });
+        .sockets
+        .try_send(SocketEvent::Finished { socket_key });
 }
 
 fn connection_session(
@@ -820,8 +837,8 @@ fn accept_client(
         )
     };
     if authority
-        .commands
-        .try_send(GatewayCommand::Identified {
+        .sockets
+        .try_send(SocketEvent::Identified {
             socket_key,
             connection_id: connection_id.clone(),
         })
@@ -1323,7 +1340,7 @@ fn send_handshake_rejection(stream: &mut TcpStream, codec: &BoundedCodec, error:
     let _ = stream.shutdown(Shutdown::Both);
 }
 
-pub fn random_bytes<const N: usize>() -> Result<[u8; N], String> {
+pub(crate) fn random_bytes<const N: usize>() -> Result<[u8; N], String> {
     let mut bytes = [0u8; N];
     getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
     Ok(bytes)

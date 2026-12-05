@@ -120,7 +120,8 @@ const FEEDS_MAY_REACH: &[&str] = &["engine", "orderbook", "sources"];
 /// The crates only the named crates may link, in any dependency table. Ranks
 /// order the graph but let any higher crate reach any lower one; this keeps
 /// the leaves unlinked and the window's, the feed host's and the control
-/// gateway's exceptions where `CLAUDE.md` puts them. A name ending in `*` covers every crate it prefixes.
+/// gateway's exceptions where `CLAUDE.md` puts them. A name ending in `*`
+/// covers every crate it prefixes.
 const CONSUMED_ONLY_BY: &[(&str, &[&str])] = &[
     ("app", &[]),
     ("backtest", &[]),
