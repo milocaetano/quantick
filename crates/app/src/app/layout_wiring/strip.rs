@@ -36,7 +36,7 @@ impl LayoutAdapter<'_> {
     pub(in crate::app) fn reload_layouts(&mut self, imported: &[&str]) {
         // An import that brings no market store lands on this one, edits included.
         self.persist_changed_drawings();
-        self.clear_indicators();
+        self.indicator_layout().clear_all();
         for tab in self.tabs.iter_mut() {
             for pane in tab.panes_mut() {
                 pane.drawings.take_all();

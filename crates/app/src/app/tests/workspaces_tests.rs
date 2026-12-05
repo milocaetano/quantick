@@ -992,14 +992,10 @@ fn picking_a_replay_folder_does_not_switch_autosave_back_on() {
     let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
 }
 
-/// The layouts are one shared library, whatever each pane is showing:
-/// renaming one renames it on every pane that shows it — and on the strip
-/// every pane reads — while a pane on another layout keeps its own name.
-///
-/// The trader's way of putting it: rename `Layout 1` and it is renamed in
-/// every window. The name lives in the book; a pane carries a copy only
-/// for its own header, and this is what keeps that copy from becoming a
-/// second source of truth.
+/// Wiring: a rename through the adapter reaches the header of every real
+/// pane showing the layout. The trader's way of putting it: rename
+/// `Layout 1` and it is renamed in every window. Which panes relabel is
+/// `quantick_ui_model::layout_ops`'s `renaming_relabels_every_pane_on_it`.
 #[test]
 fn renaming_a_layout_renames_it_on_every_pane_that_shows_it() {
     let ctx = egui::Context::default();
@@ -1024,39 +1020,6 @@ fn renaming_a_layout_renames_it_on_every_pane_that_shows_it() {
             "the rename reached {side:?}"
         );
     }
-
-    // Put the context pane on a second layout, and rename that one.
-    let point = pane_point(&app, PaneSide::Time(0));
-    click_chart(&mut app, &ctx, point);
-    let second = app
-        .layout_adapter()
-        .create_layout(Some("levels"))
-        .expect("second");
-    assert_eq!(
-        app.layout_adapter()
-            .rename_layout(second, "levels revisited"),
-        Ok(true)
-    );
-    assert_eq!(
-        app.active_tab().pane(PaneSide::Time(0)).layout.label,
-        "levels revisited"
-    );
-    assert_eq!(
-        app.active_tab().flow_pane.layout.label,
-        "opening",
-        "the pane on the other layout kept its own name"
-    );
-
-    // The strip both panes read lists both layouts, under the new names.
-    let names: Vec<&str> = app
-        .runtime
-        .layout_state()
-        .layouts()
-        .layouts()
-        .iter()
-        .map(|layout| layout.name.as_str())
-        .collect();
-    assert_eq!(names, vec!["opening", "levels revisited"]);
 }
 
 /// A bookmark the session holds, as one read from an older build's file would be.
