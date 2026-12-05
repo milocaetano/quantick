@@ -8,22 +8,32 @@
 //! largest crate in the workspace. Nothing stopped that code from
 //! accumulating: `--report` measured it and enforced nothing.
 //!
-//! This guard caps it. The quantity is the production lines of every
-//! `crates/app/src` file whose production source never names `egui` or
-//! `eframe` in code, summed, minus the files [`EXEMPTIONS_FILE`] signs for.
-//! It is recorded once, as the `crates/app` entry of [`BASELINE_FILE`], on the
-//! same [`Policy`] the size and cycle ratchets run on: over the ceiling fails,
-//! more than [`SLACK`] below it asks for `--tighten`, and a raise is two
-//! signed edits a reviewer can argue with.
+//! This guard caps it. The quantity is the production lines `crates/app/src`
+//! charges as UI-free (below), summed, minus the files [`EXEMPTIONS_FILE`]
+//! signs for. It is recorded once, as the `crates/app` entry of
+//! [`BASELINE_FILE`], on the same [`Policy`] the size and cycle ratchets run
+//! on: over the ceiling fails, more than [`SLACK`] below it asks for
+//! `--tighten`, and a raise is two signed edits a reviewer can argue with.
 //!
-//! # Why a file is charged whole
+//! # What is charged
 //!
-//! The question is whether a module could leave `app`, and that is a
-//! property of the file: a single `ui.label` keeps the file's other lines
-//! next to the painter that calls them. Counting lines without the name
-//! instead scored 97% of `app` as portable — `ui.label(...)` does not spell
-//! the library — which would have capped the size of the UI crate rather than
-//! the logic hiding in it.
+//! Per file, by how densely its production lines name the UI library:
+//!
+//! - no line names it: the whole file;
+//! - fewer than one line in [`DENSITY`] names it: the lines of every item
+//!   (and every `impl`/`trait`/`mod` member) that names no UI identifier, as
+//!   [`items`] splits them;
+//! - otherwise: nothing.
+//!
+//! The dense case is a UI module with helpers: its helpers sit next to the
+//! painter that calls them, and counting lines that merely do not spell the
+//! library — `ui.label(...)` does not — scored 97% of `app` as portable.
+//! Charging per item everywhere is wrong for the same reason: it scores 46k
+//! of 77k lines, because it counts the fields, calls and input `app` is
+//! supposed to keep. Below the cut the file is logic with a UI seam: the one
+//! item that takes an `egui::Rect` is UI, the rest is the seam's logic, and
+//! charging the file whole used to let one signature take a thousand lines
+//! off the books.
 //!
 //! # What counts as naming the library
 //!
@@ -38,6 +48,10 @@
 //! The test is over [`size::production_source`], so a UI name only a test
 //! module carries does not make a file UI code either.
 //!
+//! A name a `use` rooted at the library binds (`use eframe::egui::{self,
+//! Rect}` binds `egui` and `Rect`) is a UI name too, so a file painting with a
+//! bare `Rect` reads as UI code; [`items`] owns that list.
+//!
 //! The rule errs toward charging: a UI file that reaches the library only
 //! through a re-export (`use crate::prelude::Ui`) is counted as UI-free. That
 //! is the direction a ratchet may err in, and the fix is to name the import.
@@ -46,7 +60,11 @@
 //! not a use — an unused `use eframe::egui as _;`, the name inside a block
 //! comment or a string — keeps a file off the books. No scan short of the
 //! compiler tells a use from a mention; the diff shows the line, and that is
-//! a reviewer's finding.
+//! a reviewer's finding. Padding a file with toolkit names past the density
+//! cut frees it the same way, and the diff shows those lines too. A string
+//! literal spelling `egui` counts toward that density, as it always counted
+//! toward presence; and a name a toolkit `use` binds is matched bare, so a
+//! domain `engine::Event` beside `use egui::Event` reads as a UI line.
 
 use std::fs;
 use std::path::Path;
@@ -55,6 +73,8 @@ use crate::Finding;
 use crate::exemption::{self, Exemption};
 use crate::ratchet::{Baseline, Policy, Unmeasured};
 use crate::{headless, size};
+
+pub mod items;
 
 /// The recorded ceiling and its budget.
 pub const BASELINE_FILE: &str = "crates/guards/ui-free-baseline.txt";
@@ -74,9 +94,13 @@ const SOURCE: &str = "crates/app/src/";
 /// every unrelated change into a baseline conflict.
 pub const SLACK: usize = 200;
 
+/// The density cut: a file with a UI line is charged per item while
+/// `ui_lines * DENSITY < production_lines`, and nothing at or above it.
+pub const DENSITY: usize = 100;
+
 /// What the guard asks for when the total is over, or far under, its ceiling.
-pub const REMEDY: &str = "Over the ceiling, the UI crate gained code that never names the UI \
-    library. Such code belongs in a headless crate below `app`, where the headless guard scans \
+pub const REMEDY: &str = "Over the ceiling, the UI crate gained code in items that never name \
+    the UI library. Such code belongs in a headless crate below `app`, where the headless guard scans \
     it and backtest and the bot can reuse it — move it there, or move as many UI-free lines out \
     of crates/app in the same change. A file only `app` can hold is exempted by one line in \
     crates/guards/ui-free-exemptions.txt with its reason; a deliberate raise is a new file in \
@@ -106,7 +130,7 @@ pub const UNMEASURED_REMEDY: &str = "The UI-free total could not be taken, so no
 /// What the guard asks for when an exemption line is malformed or stale.
 pub const EXEMPTION_REMEDY: &str = "Every line in crates/guards/ui-free-exemptions.txt is blank, a \
     `#` comment, or `<path> <reason>`: a crates/app/src file that must be UI-free and must live \
-    in `app`, and why. An exemption whose file is gone or now names the UI library permits \
+    in `app`, and why. An exemption whose file is gone or is now charged nothing permits \
     nothing — delete the line.";
 
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
@@ -137,6 +161,19 @@ pub fn names_ui(production: &[&str]) -> bool {
     })
 }
 
+/// The production lines this source is charged (see the module doc).
+pub fn charged(production: &[&str]) -> usize {
+    let named = items::ui_flags(production);
+    let ui = named.iter().filter(|named| **named).count();
+    if ui == 0 {
+        production.len()
+    } else if ui * DENSITY < production.len() {
+        items::charged_lines(production, &named)
+    } else {
+        0
+    }
+}
+
 /// Read the exemptions. A malformed line is a finding and no exemption, so a
 /// typo can never widen the list.
 fn exemptions(root: &Path) -> Result<(Vec<Exemption>, Vec<Finding>), String> {
@@ -146,21 +183,21 @@ fn exemptions(root: &Path) -> Result<(Vec<Exemption>, Vec<Finding>), String> {
     })
 }
 
-/// Every production file under [`SOURCE`], with whether it names the UI
-/// library and its production lines, sorted by path.
+/// Every production file under [`SOURCE`] with its charged lines, sorted by
+/// path.
 ///
 /// The walk and the definition of production are the size guard's, so the
 /// two ratchets can never disagree about which lines ship. An error rather
 /// than a smaller list when anything under `crates/app` could not be read:
 /// a partial walk is the flattering number.
-fn files(root: &Path) -> Result<Vec<(String, bool, usize)>, Unmeasured> {
+fn files(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
     let mut missed = Vec::new();
     let mut files = Vec::new();
-    for (path, lines) in size::measure_under(root, SOURCE)? {
+    for (path, _) in size::measure_under(root, SOURCE)? {
         match fs::read_to_string(root.join(&path)) {
             Ok(source) => {
-                let names_ui = names_ui(&size::production_source(&source));
-                files.push((path, names_ui, lines));
+                let charged = charged(&size::production_source(&source));
+                files.push((path, charged));
             }
             Err(e) => missed.push(format!("  {path}: could not be read: {e}")),
         }
@@ -172,13 +209,13 @@ fn files(root: &Path) -> Result<Vec<(String, bool, usize)>, Unmeasured> {
     }
 }
 
-/// The total the ratchet rations: UI-free production lines under
+/// The total the ratchet rations: charged production lines under
 /// [`SOURCE`], less the exempt files.
-fn total(files: &[(String, bool, usize)], exempt: &[Exemption]) -> usize {
+fn total(files: &[(String, usize)], exempt: &[Exemption]) -> usize {
     files
         .iter()
-        .filter(|(path, names_ui, _)| !names_ui && !exempt.iter().any(|e| &e.key == path))
-        .map(|(_, _, lines)| lines)
+        .filter(|(path, ..)| !exempt.iter().any(|e| &e.key == path))
+        .map(|(_, charged)| charged)
         .sum()
 }
 
@@ -213,7 +250,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
     for exemption in &exempt {
         let stale = match files.iter().find(|(path, ..)| path == &exemption.key) {
             None => Some("is not a production file under crates/app/src"),
-            Some((_, true, _)) => Some("names the UI library"),
+            Some((_, 0)) => Some("is charged nothing"),
             Some(_) => None,
         };
         if let Some(stale) = stale {
