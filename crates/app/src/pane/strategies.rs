@@ -13,32 +13,12 @@
 
 use eframe::egui;
 
-use crate::drawings::{self, Drawing, Drawings};
-use crate::state::dec_from_f64;
+use crate::drawings::Drawing;
 use crate::theme;
 
 use super::region_pause;
 
-/// Resolve the drawing an instance is anchored to into the kernel's
-/// terms, for the bar that closed at `slot`: the price band between the
-/// rectangle's anchors, and whether that slot falls inside its span of
-/// the tape. `None` when the drawing is gone, marks another market, or
-/// lost its footing on this series — a region that cannot honestly be
-/// tested holds fire.
-///
-/// The one name both the closed-bar and the forming-bar paths resolve by.
-#[must_use]
-pub fn drawing_region(
-    drawings: &Drawings,
-    id: drawings::DrawingId,
-    slot: usize,
-) -> Option<(quantick_strategy::Region, bool)> {
-    let (a, b, active) = quantick_drawings::alert_geometry::region_at(drawings, id, slot)?;
-    Some((
-        quantick_strategy::Region::new(dec_from_f64(a), dec_from_f64(b)),
-        active,
-    ))
-}
+pub use quantick_ui_model::pane_strategies::drawing_region;
 
 pub(crate) use quantick_drawings::alert_geometry::region_can_fire;
 
@@ -152,8 +132,8 @@ pub(super) fn paint_strategy_badge(
 #[cfg(test)]
 pub(crate) fn strategy_badge_text(
     anchors: &crate::strategy_anchors::StrategyAnchors,
-    drawings: &Drawings,
-    id: drawings::DrawingId,
+    drawings: &crate::drawings::Drawings,
+    id: crate::drawings::DrawingId,
     closed_slots: usize,
 ) -> String {
     let Some(instance) = anchors.for_drawing(id) else {

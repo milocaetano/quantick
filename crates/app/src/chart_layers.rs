@@ -37,4 +37,4 @@
 
 mod session;
 pub(crate) mod shortcuts;
-pub(crate) use session::{maintain, restore};
+pub(crate) use session::restore;

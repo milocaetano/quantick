@@ -187,7 +187,7 @@ impl<'a> LayerWiring<'a> {
     pub(crate) fn maintain(&mut self, ctx: &egui::Context) {
         let tab_id = self.tabs.id_at(self.tabs.active_index());
         let tab = self.tabs.runtime_mut(self.tabs.active_index());
-        chart_layers::maintain(self.workspace, tab_id, &tab.flow_pane, self.style);
+        (tab.flow_pane.layer_read()).maintain(&mut self.workspace.files, tab_id, self.style);
         if tab.tape_mut().settle_old_tape_fold() {
             let states = tab.flow_pane.layer_read().states(self.style);
             quantick_stores::chart_layers::save(self.workspace.files.chart_layers_path(), &states);

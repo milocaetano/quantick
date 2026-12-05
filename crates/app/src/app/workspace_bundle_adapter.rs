@@ -42,11 +42,11 @@ impl WorkspaceBundleAdapter<'_> {
         )
     }
     fn maintain_chart_layers(&mut self) {
-        let active = self.arrangement.tabs.active_index();
-        crate::chart_layers::maintain(
-            self.arrangement.workspace,
-            self.arrangement.tabs.id_at(active),
-            &self.arrangement.tabs[active].flow_pane,
+        let (tabs, active) = (&self.arrangement.tabs, self.arrangement.tabs.active_index());
+        let read = tabs[active].flow_pane.layer_read();
+        read.maintain(
+            &mut self.arrangement.workspace.files,
+            tabs.id_at(active),
             self.arrangement.style,
         );
     }

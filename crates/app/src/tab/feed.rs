@@ -92,8 +92,8 @@ impl live_trade::LiveTradeOwners for LiveTradeOwners<'_> {
         strategies: &mut crate::strategy_anchors::TabStrategies,
         now_ms: u64,
     ) -> Vec<Cue> {
-        let panes = (&*self.flow, &*self.context);
-        super::strategies::evaluate(self.paper, strategies, panes, now_ms)
+        let panes = std::iter::once(&self.flow.core).chain(self.context.iter().map(|p| &p.core));
+        quantick_ui_model::pane_strategies::evaluate(self.paper, strategies, panes, now_ms)
     }
 }
 

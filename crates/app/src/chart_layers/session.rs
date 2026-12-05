@@ -1,38 +1,8 @@
-//! Filesystem and window effects around the headless layer session.
-use crate::{pane::ChartPane, style::ChartStyle, tab::Tab, workspace_store::WorkspaceStore};
+//! Restoring the saved layer states onto every pane; filing a moved switch
+//! is [`quantick_ui_model::pane_layers::PaneLayerRead::maintain`].
+use crate::{style::ChartStyle, tab::Tab, workspace_store::WorkspaceStore};
 use quantick_layers::LayerSource;
-use quantick_stores::chart_layers::{load, save};
-
-pub(crate) fn maintain(
-    workspace: &mut WorkspaceStore,
-    tab: u64,
-    pane: &ChartPane,
-    style: &ChartStyle,
-) {
-    let mask = pane.layer_read().mask(style);
-    let Some(flipped) = workspace.files.layers_mut().observe(tab, mask) else {
-        return;
-    };
-    for (slot, layer) in pane
-        .layers
-        .registry()
-        .layers()
-        .iter()
-        .enumerate()
-        .filter(|(slot, _)| flipped & (1 << slot) != 0)
-    {
-        tracing::info!(target: "quantick::app", schema_version = 1_u8,
-            event_code = "CHART_LAYER_SWITCHED", layer = layer.id(),
-            on = mask & (1 << slot) != 0, action = "persist_switch",
-            "a chart layer switch moved; recording it as the trader's choice");
-    }
-    save(
-        workspace.files.chart_layers_path(),
-        &pane.layer_read().states(style),
-    );
-    // Preserve the existing best-effort save contract; retries are a separate policy change.
-    workspace.files.layers_mut().record(mask);
-}
+use quantick_stores::chart_layers::load;
 
 pub(crate) fn restore(
     workspace: &mut WorkspaceStore,

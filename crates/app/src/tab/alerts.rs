@@ -1,32 +1,12 @@
-//! Borrowed observation docking. No queue, history scan, or rule decisions.
-pub(crate) use quantick_stores::alerts::{Observation, PaneFacts, Source};
-pub(crate) type Facts<'a> = PaneFacts<'a, quantick_drawings::alerts::Facts<'a>>;
+//! The window's alert observer, and the feed link's lifecycle as facts
+//! ([`quantick_ui_model::pane_alerts`] is the port).
+pub(crate) use quantick_stores::alerts::{Observation, Source};
+pub(crate) use quantick_ui_model::pane_alerts::{Facts, Observer};
 
-/// Pane facts at the boundary; the cache that reads them lives in `stores`.
-/// A function, not `From`: a trait impl on the public `PaneFacts` would make
-/// `ChartPane` effectively public and trip `private_interfaces`.
+/// The pane's facts, its marks scoped by its layout.
 pub(crate) fn facts(pane: &crate::pane::ChartPane) -> Facts<'_> {
-    PaneFacts {
-        id: pane.id,
-        series: &pane.series.state,
-        drawing_revision: pane.drawings.revision(),
-        drawings: pane.drawings.alert_facts(pane.layout.drawings_key.as_ref()),
-        prefix_slots: pane.seam_slot(),
-        hydrating: pane.history_pending(),
-    }
-}
-
-pub(crate) trait Observer {
-    fn reset(&mut self, reason: quantick_alerts::ResetReason);
-    fn source(&mut self, source: Source<'_>);
-    /// `None` refreshes lifecycle availability without evaluating a price.
-    fn pane(&mut self, facts: Facts<'_>, observation: Option<Observation<'_>>);
-}
-
-impl Observer for () {
-    fn reset(&mut self, _: quantick_alerts::ResetReason) {}
-    fn source(&mut self, _: Source<'_>) {}
-    fn pane(&mut self, _: Facts<'_>, _: Option<Observation<'_>>) {}
+    let key = pane.layout.drawings_key.as_ref();
+    quantick_ui_model::pane_alerts::facts(&pane.core, key)
 }
 
 impl Observer for crate::app::alerts_runtime::Runtime {

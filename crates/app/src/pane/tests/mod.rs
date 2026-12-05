@@ -1009,7 +1009,8 @@ fn the_armed_crosshair_keeps_the_price_tag_to_itself() {
     // rule the code did not deliver.
     pane.set_layer_visible(ChartLayer::Crosshair, false, &mut discarded);
     with_chrome(Tool::Crosshair, |chrome| {
-        pane.layer_write().unhide_for_tool(chrome);
+        let tool = chrome.toolrail.tool();
+        (pane.layer_write()).unhide_for_tool(tool, chrome.style, chrome.layers);
     });
     assert!(
         pane.layer_visible(ChartLayer::Crosshair, &crate::style::ChartStyle::default()),
