@@ -138,8 +138,8 @@ fn a_new_ui_free_file_fails_until_as_many_lines_leave_another() {
     assert_eq!(check(&root), Vec::new());
 }
 
-/// The rule charges a file whole: the day its last UI line goes, every line
-/// in it is portable, and the total says so.
+/// A file with no UI line is charged whole: the day its last UI line goes,
+/// every line in it is portable, and the total says so.
 #[test]
 fn a_file_that_drops_its_last_ui_line_is_charged_whole() {
     let root = tree(&[("chart.rs", UI_FILE.to_owned())], 0, "");
@@ -243,14 +243,116 @@ fn an_exemption_for_a_file_that_is_gone_is_stale() {
 }
 
 #[test]
-fn an_exemption_for_a_file_that_names_the_ui_library_is_stale() {
+fn an_exemption_for_a_file_charged_nothing_is_stale() {
     let root = tree(
         &[("chart.rs", UI_FILE.to_owned())],
         0,
         "crates/app/src/chart.rs wiring\n",
     );
     let found = lines(&check(&root));
-    assert!(found.contains("names the UI library"), "{found}");
+    assert!(found.contains("is charged nothing"), "{found}");
+}
+
+/// What `source` followed by `padding` UI-free one-line functions is charged.
+fn charged_with(source: &str, padding: usize) -> usize {
+    let text = format!("{source}{}", ui_free(padding));
+    charged(&text.lines().collect::<Vec<_>>())
+}
+
+/// One signature taking a toolkit type no longer takes the rest of the file
+/// off the books: below the density cut only that item is UI.
+#[test]
+fn a_file_naming_the_toolkit_once_in_three_hundred_lines_is_charged_for_its_other_items() {
+    let rect = "fn rect() -> egui::Rect {\n    unreachable!()\n}\n";
+    let root = tree(&[("seam.rs", format!("{rect}{}", ui_free(297)))], 297, "");
+    assert_eq!(measured(&root), Ok(297));
+    assert_eq!(check(&root), Vec::new());
+}
+
+/// `ui_lines * DENSITY < production_lines` is charged per item; at the cut,
+/// nothing.
+#[test]
+fn the_density_cut_is_one_ui_line_per_hundred() {
+    let one = "fn paint(ui: &mut egui::Ui) {}\n";
+    assert_eq!(DENSITY, 100);
+    assert_eq!(charged_with(one, DENSITY - 1), 0);
+    assert_eq!(charged_with(one, DENSITY), DENSITY);
+}
+
+#[test]
+fn a_name_imported_from_the_toolkit_is_a_ui_name() {
+    for (import, name) in [
+        ("use eframe::egui::{self, Rect};\n", "Rect"),
+        ("use eframe::egui::{\n    self,\n    Rect as R,\n};\n", "R"),
+    ] {
+        let users = format!("fn f(r: {name}) {{}}\n").repeat(200);
+        assert_eq!(charged_with(&format!("{import}{users}"), 0), 0, "{import}");
+    }
+    // `_` binds nothing, so the file is charged for all but the import.
+    let unnamed = format!("use egui::Rect as _;\n{}", "fn f(r: Rect) {}\n".repeat(200));
+    assert_eq!(charged_with(&unnamed, 0), 200);
+}
+
+/// An inherent impl's header and closing brace are one unit and each member
+/// another, so the one painting method is UI and the other four are not.
+#[test]
+fn an_impl_member_is_its_own_unit() {
+    let block = "impl Plain {\n    fn a() {}\n\n    /// Paints.\n    fn paint(\n        ui: &mut egui::Ui,\n    ) {\n        ui.label(\"x\");\n    }\n    fn b() {}\n    fn c() {\n        let _ = 1;\n    }\n    fn d() {}\n}\n";
+    // 15 block lines; the painting member is its blank, doc and 5 own lines.
+    assert_eq!(charged_with(block, 300), 300 + 15 - 7);
+}
+
+/// Where one UI unit starts and ends: each row is a source, the UI-free
+/// one-line functions after it, and what the whole is charged.
+#[test]
+fn a_unit_naming_the_ui_is_charged_nothing_and_the_rest_in_full() {
+    let rows: &[(&str, &str, usize, usize)] = &[
+        (
+            "a_ui_dense_file_costs_nothing",
+            &"fn paint(ui: &mut egui::Ui) {}\n".repeat(5),
+            45,
+            0,
+        ),
+        (
+            "a_glob_import_makes_every_line_ui",
+            "use egui::*;\n",
+            500,
+            0,
+        ),
+        (
+            "an_impl_whose_header_names_the_toolkit_is_ui_whole",
+            "impl egui::Widget for Plain {\n    fn ui(self) {}\n\n    fn other() {}\n}\n",
+            600,
+            600,
+        ),
+        (
+            "doc_comments_and_attributes_belong_to_the_item_below",
+            "/// Paints.\n#[inline]\n// why\nfn paint(ui: &mut egui::Ui) {}\n",
+            400,
+            400,
+        ),
+        (
+            "a_where_clause_at_column_zero_continues_the_item",
+            "fn paint<T>(\n    ui: &mut egui::Ui,\n    t: T,\n) -> T\nwhere\n    T: Copy,\n{\n    t\n}\n",
+            400,
+            400,
+        ),
+        (
+            "a_column_zero_generic_closer_continues_the_item",
+            "fn paint<\n    T: Copy,\n>(\n    ui: &mut egui::Ui,\n    t: T,\n) -> T {\n    t\n}\n",
+            400,
+            400,
+        ),
+        (
+            "a_use_like_string_line_with_non_ascii_text_is_not_a_use",
+            "const HELP: &str = \"Press X to\nuse the \u{2014} tool\";\n",
+            0,
+            2,
+        ),
+    ];
+    for (name, source, padding, expected) in rows {
+        assert_eq!(charged_with(source, *padding), *expected, "{name}");
+    }
 }
 
 #[test]
