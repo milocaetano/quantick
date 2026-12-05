@@ -80,3 +80,102 @@ fn a_nonsense_remembered_position_is_refused() {
     inspector.restore_position(Some([12.0, 34.0]));
     assert_eq!(inspector.remembered_position(), Some([12.0, 34.0]));
 }
+
+/// The floating host's frame: an open panel asked to prepare `index` on a
+/// chart `width` wide.
+fn prepare(inspector: &mut State, shared: &mut Shared, index: usize, width: f32) -> Option<bool> {
+    shared.open = true;
+    inspector.prepare_floating(shared, index, Some(width))
+}
+
+const NARROW: f32 = AUTO_PIN_CHART_WIDTH_PX - 30.0;
+const WIDE: f32 = AUTO_PIN_CHART_WIDTH_PX + 200.0;
+
+/// The narrow-chart auto-pin yields to a parked window: a point restored
+/// from the workspace says the trader wants it floating there, the same
+/// statement the pin makes (the pin's own case is
+/// `tests::migration_preserves_state_and_effects`). A file silent about the
+/// position is not that statement, even after a session that did park it;
+/// the restore is authoritative.
+#[test]
+fn a_restored_position_outranks_the_narrow_chart_auto_pin() {
+    let parked = Some([300.0, 200.0]);
+    for (row, remembered, width, docks) in [
+        ("a silent file after a parked session", None, NARROW, true),
+        ("a silent file on a wide chart", None, WIDE, false),
+        ("a restored parked point", parked, NARROW, false),
+    ] {
+        let mut inspector = State::default();
+        // A previous session that did park the popup.
+        inspector.place_by_hand([10.0, 10.0]);
+        inspector.restore_position(remembered);
+        let mut shared = Shared::default();
+        let prepared = prepare(&mut inspector, &mut shared, 0, width);
+        assert_eq!(shared.pinned, docks, "{row}: docked");
+        assert_eq!(
+            prepared,
+            (!docks).then_some(true),
+            "{row}: a docking frame defers to the pinned host"
+        );
+        assert_eq!(
+            shared.last_selection,
+            (!docks).then_some(0),
+            "{row}: only a floating frame claims the selection"
+        );
+    }
+}
+
+/// The auto-pin fires on a selection change, never on a selection the
+/// floating panel already holds.
+#[test]
+fn the_auto_pin_waits_for_a_new_selection() {
+    let mut inspector = State::default();
+    let mut shared = Shared::default();
+    assert_eq!(prepare(&mut inspector, &mut shared, 0, WIDE), Some(true));
+    assert_eq!(prepare(&mut inspector, &mut shared, 0, NARROW), Some(false));
+    assert!(!shared.pinned, "the held selection floats on");
+    assert_eq!(prepare(&mut inspector, &mut shared, 1, NARROW), None);
+    assert!(shared.pinned, "the next one docks");
+}
+
+/// One window, every tool: a position remembered from a previous session
+/// greets whichever drawing is selected next, not only the one that was
+/// selected when the hand let go.
+#[test]
+fn a_remembered_position_greets_the_next_drawing_too() {
+    let mut inspector = State::default();
+    inspector.restore_position(Some([420.0, 200.0]));
+    let mut shared = Shared::default();
+    for index in [3, 7] {
+        assert_eq!(
+            prepare(&mut inspector, &mut shared, index, WIDE),
+            Some(true),
+            "drawing {index} is a new selection"
+        );
+        assert_eq!(inspector.pos, Some([420.0, 200.0]), "drawing {index}");
+        assert!(inspector.moved, "drawing {index} keeps the hand's claim");
+    }
+}
+
+/// Double-clicking the title bar hands the popup back to automatic
+/// placement, and that is a decision the file has to hear: the next launch
+/// must not return the position the trader just gave up.
+#[test]
+fn giving_the_placement_back_forgets_the_point_and_owes_one_write() {
+    let mut inspector = State::default();
+    inspector.place_by_hand([120.0, 90.0]);
+    inspector.reset_automatic(Some([40.0, 60.0]));
+    assert!(!inspector.moved, "automatic placement is back in charge");
+    assert_eq!(
+        inspector.pos,
+        Some([40.0, 60.0]),
+        "drawn where the rule puts it"
+    );
+    assert_eq!(
+        inspector.remembered_position(),
+        None,
+        "and the file forgets the discarded point"
+    );
+    assert!(inspector.take_position_dirty(), "the write is owed");
+    assert!(!inspector.take_position_dirty(), "exactly once");
+}

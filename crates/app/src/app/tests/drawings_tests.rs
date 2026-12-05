@@ -2550,52 +2550,14 @@ fn pinning_the_inspector_docks_it_and_frees_the_canvas() {
     );
 }
 
-#[test]
-fn double_clicking_the_title_bar_returns_to_automatic_placement() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    run_frame(&mut app, &ctx);
-    open_inspector(&mut app, &ctx);
-
-    let inspector = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
-        .expect("the inspector is open");
-    let bar = egui::pos2(inspector.left() + 60.0, inspector.top() + 14.0);
-    drag_chart(&mut app, &ctx, bar, bar + egui::vec2(120.0, 90.0));
-    assert!(app.surfaces.drawing_chrome.inspector_moved());
-
-    let inspector = ctx
-        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
-        .expect("still open");
-    let bar = egui::pos2(inspector.left() + 60.0, inspector.top() + 14.0);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
-            egui::Event::PointerMoved(bar),
-            pointer_button(bar, true),
-            pointer_button(bar, false),
-            pointer_button(bar, true),
-            pointer_button(bar, false),
-        ],
-    );
-    assert!(
-        !app.surfaces.drawing_chrome.inspector_moved(),
-        "double-click on the title bar re-arms automatic placement"
-    );
-}
-
 /// The bar a *click* raises — the row of icons beside the object, the
 /// first surface a trader meets and the one they drag aside when it
 /// covers the price action they are reading.
 ///
 /// It used to snap back to the next object, which handed the covered
 /// chart straight back, once per click, with no way to answer it once.
+/// The rule is `bar_state`'s; this proves a real grip drag, a real second
+/// selection and the grip's double-click reach it.
 #[test]
 fn a_parked_context_bar_greets_the_next_drawing_too() {
     let ctx = egui::Context::default();
@@ -2623,14 +2585,6 @@ fn a_parked_context_bar_greets_the_next_drawing_too() {
     let grip = egui::pos2(bar.left() + 8.0, bar.center().y);
     drag_chart(&mut app, &ctx, grip, grip + egui::vec2(-180.0, 200.0));
     run_frame(&mut app, &ctx);
-    assert!(
-        app.surfaces
-            .drawing_chrome
-            .context_bar()
-            .manual_position()
-            .is_some(),
-        "the grip drag records a hand-placed position"
-    );
     let parked = app
         .surfaces
         .drawing_chrome
@@ -2700,47 +2654,6 @@ fn a_parked_context_bar_greets_the_next_drawing_too() {
         app.surfaces.drawing_chrome.context_bar().manual_position(),
         None,
         "the double-click hands placement back to the rule"
-    );
-
-    // And the bar is drawn where that rule wants it, not merely somewhere
-    // that is no longer the parked point. This is the only door out of the
-    // parked state, and a door that clears the flag while leaving the bar
-    // in a third place would be no door at all.
-    let placed = app
-        .surfaces
-        .drawing_chrome
-        .context_bar_rect()
-        .expect("the bar is still up");
-    let chart = app
-        .active_tab()
-        .drawing_pane()
-        .frame
-        .chart_area
-        .expect("the pane drew");
-    let expected = drawings::context_bar::place(
-        chart,
-        app.active_tab()
-            .drawing_pane()
-            .frame
-            .candles_right
-            .unwrap_or(chart.right()),
-        app.drawings
-            .with(&mut app.surfaces.drawing_chrome)
-            .drawing_bbox_on_screen(
-                &crate::app::drawing_controller::DrawingReadAccess::new(&app.runtime.tabs),
-                chart,
-                profile,
-            )
-            .expect("the object projects"),
-        placed.size(),
-    );
-    assert_ne!(
-        expected, parked,
-        "the setup has to park it somewhere the rule would not have chosen"
-    );
-    assert_eq!(
-        placed.min, expected,
-        "the double-click puts it back beside the object it belongs to"
     );
 }
 
@@ -2911,25 +2824,118 @@ fn a_narrow_chart_opens_the_inspector_pinned_until_the_pin_is_touched() {
         !floating.intersects(bbox),
         "the reopened window sits beside the selected object: {floating:?}"
     );
+}
 
-    // Deselect, reselect: same width, but the touched pin wins now.
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        narrow,
-        vec![egui::Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-    );
-    click_sized(&mut app, &ctx, narrow, egui::pos2(500.0, 300.0));
-    run_sized_frame(&mut app, &ctx, narrow, Vec::new());
+#[test]
+fn a_moved_inspector_keeps_its_position_across_selection_changes() {
+    let (mut app, _commands) = app_with_history(200);
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    for price_y in [250.0, 400.0] {
+        app.surfaces
+            .toolrail
+            .arm(Tool::Drawing(drawing_tool("horizontal-line")));
+        click_chart(&mut app, &ctx, egui::pos2(700.0, price_y));
+    }
+    click_chart(&mut app, &ctx, egui::pos2(400.0, 250.0));
+    run_frame(&mut app, &ctx);
+    open_inspector(&mut app, &ctx);
+
+    let inspector = ctx
+        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .expect("the inspector is open");
+    // Drag by the title bar (left of the trailing icons).
+    let bar = egui::pos2(inspector.left() + 60.0, inspector.top() + 14.0);
+    drag_chart(&mut app, &ctx, bar, bar + egui::vec2(150.0, 120.0));
     assert!(
-        !app.surfaces.drawing_chrome.inspector_pinned(),
-        "once touched, the auto-pin width rule stops firing"
+        app.surfaces.drawing_chrome.inspector_moved(),
+        "a title-bar drag records the manual move"
+    );
+    let held = app
+        .surfaces
+        .drawing_chrome
+        .inspector_pos()
+        .expect("the manual position is recorded");
+
+    // Selecting the other line must not snap the window back. The panel
+    // closes with the selection now — the context bar is what the next
+    // object raises — so this re-opens it and proves the *position* is
+    // what survives, which is what the rule was ever about.
+    click_chart(&mut app, &ctx, egui::pos2(400.0, 400.0));
+    run_frame(&mut app, &ctx);
+    open_inspector(&mut app, &ctx);
+    assert_eq!(
+        app.surfaces.drawing_chrome.inspector_pos(),
+        Some(held),
+        "the manual position survives a selection change"
+    );
+    assert!(
+        app.surfaces.drawing_chrome.inspector_moved(),
+        "the manual flag is never auto-cleared"
+    );
+}
+
+/// A remembered position is what the trader did, not a promise the screen
+/// can still keep. Restored onto a window too small for it — the laptop
+/// after the desk monitor — the popup is repaired into the chart rather
+/// than obeyed off the side of it.
+///
+/// Through the file, because that is the path the claim is about, and
+/// because the second half of it can only be checked there: the repair is
+/// for *drawing*. The point the trader parked survives it, so plugging the
+/// big monitor back in brings the popup back to where they left it instead
+/// of to wherever the small screen could fit it.
+#[test]
+fn a_position_that_no_longer_fits_is_repaired_for_drawing_and_kept_in_the_file() {
+    let ctx = egui::Context::default();
+    let (mut app, _commands) = app_with_history(200);
+    app.runtime
+        .workspace
+        .files
+        .set_ui_state_path(scratch_ui_state("popup-clamp"));
+    // The auto-pin owns a chart this narrow until the trader touches the
+    // pin; this test is about the floating window, so say they have.
+    app.surfaces.drawing_chrome.set_inspector_pin_touched(true);
+    run_sized_frame(&mut app, &ctx, MIN_WINDOW, Vec::new());
+    app.surfaces
+        .toolrail
+        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
+    click_sized(&mut app, &ctx, MIN_WINDOW, egui::pos2(500.0, 300.0));
+    run_sized_frame(&mut app, &ctx, MIN_WINDOW, Vec::new());
+
+    // A workspace written on a much larger monitor.
+    let parked = [2_400.0, 1_500.0];
+    app.arrangement_adapter()
+        .restore_workspace(ui_state::Workspace::new(
+            true,
+            None,
+            0,
+            Vec::new(),
+            Some(chrome_with_popup_at(Some(parked))),
+        ));
+    app.surfaces.drawing_chrome.set_inspector_open(true);
+    run_sized_frame(&mut app, &ctx, MIN_WINDOW, Vec::new());
+    run_sized_frame(&mut app, &ctx, MIN_WINDOW, Vec::new());
+
+    let chart = app
+        .active_tab()
+        .drawing_pane()
+        .frame
+        .chart_area
+        .expect("the pane has been laid out");
+    let popup = ctx
+        .memory(|memory| memory.area_rect(egui::Id::new("drawing_inspector")))
+        .expect("the properties popup is open");
+    assert!(
+        chart.contains(popup.min),
+        "the popup draws inside the chart, not at yesterday's monitor: \
+             {popup:?} against {chart:?}"
+    );
+    assert_eq!(
+        app.surfaces.drawing_chrome.remembered_inspector_position(),
+        Some(parked),
+        "and the point the trader parked is not eaten by the repair — the \
+             desk monitor gets it back"
     );
 }
 
