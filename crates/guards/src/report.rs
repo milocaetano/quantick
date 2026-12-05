@@ -118,9 +118,10 @@ pub fn render(root: &Path) -> Rendered {
     sites_section(&mut out, &scanned);
     // The number the `app-ui-free` ratchet rations, under the label it had
     // before it was rationed. It used to count *lines* not spelling the
-    // library, which scored 97% of `app` as portable; the guard's file-level
-    // measurement is the one definition now. A failure prints `failed` and
-    // is counted once, by the ratchet's own row above.
+    // library, which scored 97% of `app` as portable; the guard's measurement
+    // (whole files, or items in files under its UI density cut) is the one
+    // definition now. A failure prints `failed` and is counted once, by the
+    // ratchet's own row above.
     let portable = ui_free::measured(root).map_or_else(|_| "failed".to_owned(), |n| n.to_string());
     row(
         &mut out,
