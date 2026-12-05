@@ -34,7 +34,7 @@
 //! [`desk`] lends it the panes.
 
 use crate::state::BarConfiguration;
-use quantick_drawings::{PaneMarks, retarget_layout};
+use quantick_drawings::{DrawingTool as Tool, PaneMarks, retarget_layout};
 use quantick_ui_model::indicator_layout::{self, PaneAt};
 use quantick_ui_model::layout_ops::{self, LayoutOps, LayoutPaneRead, LayoutPanes};
 use quantick_workspace::drawing_identity::DurableDrawingRef as DurableIdentity;
@@ -181,37 +181,14 @@ impl LayoutAdapter<'_> {
         self.book
             .drawing_autosave(self.store, &key, on, Instant::now())
     }
-    /// Promote exactly the selected live object, then verify its committed copy.
+    /// See [`layout_ops::resolve_alert_target`]; the OS lends the entropy.
     pub(crate) fn resolve_alert_target(
         &mut self,
         selector: quantick_control_handlers::wire::alerts::DrawingSelector,
-    ) -> Result<
-        quantick_alerts::DurableDrawingRef,
-        quantick_control_handlers::wire::alerts::TargetResolveError,
-    > {
-        use quantick_control_handlers::wire::alerts::TargetResolveError as Error;
-        self.persist_changed_drawings();
-        let layout_ops::AlertSource { at, key, existing } =
-            layout_ops::alert_source(self, selector)?;
-        let id = quantick_drawings::DrawingId(selector.drawing_id);
-        let proposed = market_settings::propose_identity(
-            self.store.market().path(),
-            &key,
-            id.0,
-            existing,
-            |bytes| getrandom::fill(bytes).map_err(|_| ()),
-        )?;
-        let identity = self
-            .tabs
-            .pane_at_mut(at)
-            .ok_or(Error::Missing)?
-            .drawings
-            .ensure_identity(id, proposed)
-            .map_err(|_| Error::Ambiguous)?;
-        self.persist_changed_drawings();
-        self.book
-            .commit_drawing_identity(self.store, &key, &identity, Instant::now())?;
-        Ok(identity)
+    ) -> Result<DurableIdentity, quantick_control_handlers::wire::alerts::TargetResolveError> {
+        let entropy = |bytes: &mut [u8]| getrandom::fill(bytes).map_err(|_| ());
+        let book = self.book;
+        layout_ops::resolve_alert_target(self, book, selector, entropy, Instant::now())
     }
 
     fn note_workspace(&mut self, message: String) {
@@ -353,7 +330,13 @@ impl LayoutPanes for LayoutAdapter<'_> {
     fn layout_pane(&self, at: PaneAt) -> Option<LayoutPaneRead<'_, BarConfiguration>> {
         let pane = self.tabs.pane_at(at)?;
         let (id, layout, facts) = (pane.id, &pane.layout, pane.layout_facts());
-        Some(LayoutPaneRead { id, layout, facts })
+        let drawings = &pane.drawings;
+        Some(LayoutPaneRead {
+            id,
+            layout,
+            facts,
+            drawings,
+        })
     }
     fn layout_mut(&mut self, at: PaneAt) -> Option<&mut PaneLayout<BarConfiguration>> {
         Some(&mut self.tabs.pane_at_mut(at)?.layout)
@@ -393,10 +376,12 @@ impl LayoutPanes for LayoutAdapter<'_> {
     fn drawing_key(&self, at: PaneAt) -> Option<DrawingKey> {
         desk::drawing_key(self.tabs, self.book, self.store, at)
     }
-    fn shown_drawing(&self, at: PaneAt, id: u64) -> Option<(bool, Option<DurableIdentity>)> {
-        let drawings = &self.tabs.pane_at(at)?.drawings;
-        let shown = drawings.shown_by_id(quantick_drawings::DrawingId(id))?;
-        Some((shown.all_timeframes(), shown.durable_identity.clone()))
+    fn drawings_mut(&mut self, at: PaneAt) -> Option<&mut quantick_drawings::Drawings<Tool>> {
+        Some(&mut self.tabs.pane_at_mut(at)?.drawings)
+    }
+    fn persist_changed_drawings(&mut self, now: Instant) {
+        let (mut panes, store) = self.desk();
+        quantick_drawings::desk::persist_changed(&mut panes, store, now);
     }
 }
 

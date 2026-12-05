@@ -9,9 +9,15 @@
 //! over `quantick_workspace::session`'s plans; the host owns the panes, their
 //! workers, the drawing desk and the clock, and tells the time (`now`), which
 //! stamps the layout store's change.
+//!
+//! It also promotes a selected drawing to a durable alert target
+//! ([`resolve_alert_target`]): the refusals, the identity proposal and the
+//! order the pane, its marks and the workspace book commit in.
 
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_control_handlers::wire::alerts::{DrawingSelector, TargetResolveError};
+use quantick_drawings::{DrawingId, DrawingTool, Drawings};
+use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_workspace::drawing_identity::DurableDrawingRef;
 use quantick_workspace::indicator_document::SavedIndicator;
 use quantick_workspace::layout_document::{LayoutError, LayoutId};
@@ -33,6 +39,7 @@ pub struct LayoutPaneRead<'a, Bars> {
     pub id: u64,
     pub layout: &'a PaneLayout<Bars>,
     pub facts: PaneFacts,
+    pub drawings: &'a Drawings<DrawingTool>,
 }
 
 /// The panes of the bound workspace and the layout store, as the layout
@@ -68,23 +75,56 @@ pub trait LayoutPanes {
     fn follow_market_changes(&mut self, now: Instant);
     /// The market and role the pane's drawings belong to right now.
     fn drawing_key(&self, at: PaneAt) -> Option<DrawingKey>;
-    /// Whether the pane shows drawing `id` on every timeframe, and its
-    /// durable identity; `None` when the pane does not show it.
-    fn shown_drawing(&self, at: PaneAt, id: u64) -> Option<(bool, Option<DurableDrawingRef>)>;
+    fn drawings_mut(&mut self, at: PaneAt) -> Option<&mut Drawings<DrawingTool>>;
+    /// Write every pane's changed drawings to the market store
+    /// (`quantick_drawings::desk::persist_changed`).
+    fn persist_changed_drawings(&mut self, now: Instant);
 }
 
 /// The drawing an alert is about to bind to, checked and keyed.
-pub struct AlertSource {
-    pub at: PaneAt,
+struct AlertSource {
+    at: PaneAt,
     /// The key its committed copy is stored under.
-    pub key: DrawingKey,
-    pub existing: Option<DurableDrawingRef>,
+    key: DrawingKey,
+    existing: Option<DurableDrawingRef>,
+}
+
+/// Promote exactly the selected live drawing to an alert target, then verify
+/// its committed copy: the panes' edits are written first, so the check reads
+/// what the trader sees; the identity, proposed from the store's path and
+/// `entropy` unless the drawing already carries one, is stamped on the pane
+/// and written before the book commits it.
+///
+/// # Errors
+/// A refusal of [`alert_source`]; a carried identity from another source, no
+/// entropy, a selector naming two drawings, or a failed commit.
+pub fn resolve_alert_target<P: LayoutPanes>(
+    panes: &mut P,
+    book: &WorkspaceBookStore,
+    selector: DrawingSelector,
+    entropy: impl FnOnce(&mut [u8]) -> Result<(), ()>,
+    now: Instant,
+) -> Result<DurableDrawingRef, TargetResolveError> {
+    panes.persist_changed_drawings(now);
+    let AlertSource { at, key, existing } = alert_source(panes, selector)?;
+    let path = panes.layout_store().market().path();
+    let id = selector.drawing_id;
+    let proposed =
+        quantick_stores::market_settings::propose_identity(path, &key, id, existing, entropy)?;
+    let identity = panes
+        .drawings_mut(at)
+        .ok_or(TargetResolveError::Missing)?
+        .ensure_identity(DrawingId(id), proposed)
+        .map_err(|_| TargetResolveError::Ambiguous)?;
+    panes.persist_changed_drawings(now);
+    book.commit_drawing_identity(panes.layout_store_mut(), &key, &identity, now)?;
+    Ok(identity)
 }
 
 /// Check that the selected drawing can be promoted to an alert target now:
 /// the pane is on its current source, no gesture on it or on a pane holding
 /// the same marks may hold stale undo state.
-pub fn alert_source<P: LayoutPanes>(
+fn alert_source<P: LayoutPanes>(
     panes: &P,
     selector: DrawingSelector,
 ) -> Result<AlertSource, TargetResolveError> {
@@ -106,12 +146,12 @@ pub fn alert_source<P: LayoutPanes>(
         return Err(Error::Busy);
     }
     // Ids are unique in a store; one this pane does not show is not its to name.
-    let (all_timeframes, existing) = panes
-        .shown_drawing(at, selector.drawing_id)
-        .ok_or(Error::Missing)?;
-    if all_timeframes {
+    let shown = pane.drawings.shown_by_id(DrawingId(selector.drawing_id));
+    let shown = shown.ok_or(Error::Missing)?;
+    if shown.all_timeframes() {
         key = key.all_timeframes_key();
     }
+    let existing = shown.durable_identity.clone();
     // Known mirrors may hold stale undo state while a gesture is active.
     let mut shown = panes
         .layout_targets()
