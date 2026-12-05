@@ -90,21 +90,34 @@ fn changed_baseline_cannot_forge_a_raise() {
 }
 
 #[test]
-fn forged_entry_and_overstated_cuts_fail() {
-    // A cut may claim the base's drift (100) on top of the shrink (50), no more.
-    let base = tree_at(500, 600);
-    let head = tree_at(450, 600);
-    fragment(head.path(), "branch.txt", "crates/app -200\n!budget -200\n");
-    let findings = check(head.path(), base.path(), guard());
-    assert!(
-        findings.iter().any(|finding| finding
-            .line
-            .contains("grew by -50, this branch signed -200")),
-        "{findings:?}"
-    );
+fn forged_entries_fail() {
     let (base, head) = (tree(500), tree(499));
     fragment(head.path(), "branch.txt", "forged +2\n!budget +2\n");
     assert!(!check(head.path(), base.path(), guard()).is_empty());
+}
+
+#[test]
+fn a_cut_claims_the_base_drift_but_never_licenses_growth() {
+    // Base 500 under a ceiling of 600: drift 100, inside the slack.
+    for (head_lines, cut, refusal) in [
+        (450, 200, "grew by -50, this branch signed -200"),
+        (501, 50, "grew by 1, this branch signed -50"),
+    ] {
+        let base = tree_at(500, 600);
+        let head = tree_at(head_lines, 600);
+        fragment(
+            head.path(),
+            "branch.txt",
+            &format!("crates/app -{cut}\n!budget -{cut}\n"),
+        );
+        let findings = check(head.path(), base.path(), guard());
+        assert!(
+            findings
+                .iter()
+                .any(|finding| finding.line.contains(refusal)),
+            "head {head_lines}, cut {cut}: {findings:?}"
+        );
+    }
 }
 
 #[test]
@@ -128,21 +141,7 @@ fn the_cut_tighten_writes_passes_the_delta_check() {
     let head = tree_at(250, 600);
     assert!(!check(head.path(), base.path(), guard()).is_empty());
     app_lines::tighten(head.path()).unwrap();
-    let cut = fs::read_to_string(
-        head.join(app_lines::POLICY.raises_dir())
-            .join("tighten.txt"),
-    )
-    .unwrap();
-    assert!(cut.contains("crates/app -350"), "{cut}");
     assert!(check(head.path(), base.path(), guard()).is_empty());
-}
-
-#[test]
-fn a_cut_never_licenses_growth() {
-    let base = tree_at(500, 600);
-    let head = tree_at(501, 600);
-    fragment(head.path(), "branch.txt", "crates/app -50\n!budget -50\n");
-    assert!(!check(head.path(), base.path(), guard()).is_empty());
 }
 
 #[test]

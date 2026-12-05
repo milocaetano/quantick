@@ -13,7 +13,8 @@ const REMEDY: &str = "Compare with the checked-out merge base and add this branc
     growth to a new baseline fragment. Existing fragments and base data must remain intact; \
     use --tighten --fold for a downward-only consolidation.";
 
-/// Only these six aggregate guards replace cleanup findings with a delta check.
+/// Only these six aggregate guards add a delta check, and drop cleanup
+/// findings when the base was already loose.
 pub fn selected(name: &str) -> bool {
     matches!(
         name,
@@ -58,12 +59,15 @@ pub fn check(root: &Path, base: &Path, guard: &Guard) -> Vec<Finding> {
     if !selected(guard.name) {
         return findings;
     }
-    if findings.iter().any(|finding| finding.cleanup)
+    // Compared first, so the base is a valid separate checkout before it is scanned.
+    let compared = compare(root, base, guard);
+    if compared.is_ok()
+        && findings.iter().any(|finding| finding.cleanup)
         && (guard.check)(base).iter().any(|finding| finding.cleanup)
     {
         findings.retain(|finding| !finding.cleanup);
     }
-    if let Err(error) = compare(root, base, guard) {
+    if let Err(error) = compared {
         findings.push(Finding::new(error, REMEDY));
     }
     findings
