@@ -74,6 +74,16 @@ pub fn tab_control_id(tab_id: u64) -> String {
     format!("{TAB_STRIP_OWNER_ID}.tab.{tab_id}")
 }
 
+/// The identifier of one pane's chart canvas.
+///
+/// The cursor answers with it too: the control the pointer resolves to and
+/// the control the scene lists are the same string, produced here once, so
+/// the two can never disagree.
+#[must_use]
+pub fn pane_canvas_control_id(pane_id: u64) -> String {
+    format!("pane.{pane_id}.canvas")
+}
+
 /// The drawing tool rail.
 pub const TOOL_RAIL_OWNER_ID: &str = "tool_rail";
 
