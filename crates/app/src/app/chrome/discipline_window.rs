@@ -4,20 +4,52 @@
 //! lock's one edit (`trade.lock.set` runs the same); this file paints it.
 use eframe::egui;
 use egui_phosphor::regular as icons;
+use quantick_control_handlers::window_act::{WindowAct, WindowOwner as _};
 use quantick_paper::trading_lock::{LockHandle, LockRules, Preset};
 use quantick_ui_model::discipline::{self, Part, RulesForm, Tone};
+
+use crate::app::GatewayPort;
+use crate::app::workspace_calls::WorkspaceCalls;
+use crate::control::ActionOrigin;
 
 /// Bring the window up on the rules the next session starts with.
 pub(in crate::app) fn open(window: &mut Option<RulesForm>, lock: &LockHandle) {
     *window = Some(RulesForm::open(lock));
 }
 
+/// `QUANTICK_DISCIPLINE`: the day card, or the window as its row opens it.
+/// Runs before the toolbar draws, so the card paints this frame.
+#[cfg(any(feature = "scenario-harness", test))]
+pub(in crate::app) fn harness(mut calls: WorkspaceCalls<'_>, ctx: &egui::Context) {
+    match calls.chrome.harness.take_discipline().as_deref() {
+        Some("card") => {
+            ctx.memory_mut(|memory| memory.open_popup(crate::toolbar::discipline_signal::card_id()))
+        }
+        Some("window") => _ = calls.act(WindowAct::OpenDiscipline),
+        _ => {}
+    }
+}
+
+/// Paint the window and keep what its Save asked for. The hand's Save is
+/// `trade.lock.set`, so it journals alike; without control access the form
+/// saves through the lock itself.
+pub(in crate::app) fn settle(window: &mut impl GatewayPort, ctx: &egui::Context) {
+    let Some(rules) = draw(&mut window.workspace_calls().chrome.discipline, ctx) else {
+        return;
+    };
+    let id = quantick_control_handlers::trade_lock::SET_CAPABILITY_ID;
+    let (human, input) = (ActionOrigin::Human, serde_json::json!({ "rules": rules }));
+    let called = window.control_action(id, 1, human, input).is_ok();
+    let calls = window.workspace_calls();
+    let (form, lock) = (&mut calls.chrome.discipline, &calls.runtime.lock.handle);
+    if called || form.as_mut().is_some_and(|form| form.save(lock)) {
+        *form = None;
+    }
+}
+
 /// Paint the window while `window` holds its draft; the rules a Save asks
 /// for, once they read, for the caller to keep.
-pub(in crate::app) fn draw(
-    window: &mut Option<RulesForm>,
-    ctx: &egui::Context,
-) -> Option<LockRules> {
+fn draw(window: &mut Option<RulesForm>, ctx: &egui::Context) -> Option<LockRules> {
     let form = window.as_mut()?;
     let (mut open, mut save) = (true, false);
     egui::Window::new("Discipline")
