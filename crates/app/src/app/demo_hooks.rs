@@ -27,9 +27,9 @@ use crate::toolrail::ToolRailExt as _;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::drawings;
 #[cfg(any(feature = "scenario-harness", test))]
-use crate::harness::{StrategyDemoMode, VenueHistoryDemo};
-#[cfg(any(feature = "scenario-harness", test))]
 use crate::pane;
+#[cfg(any(feature = "scenario-harness", test))]
+use quantick_ui_model::harness::{StrategyDemoMode, VenueHistoryDemo};
 
 #[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
 use super::workspace_calls::WorkspaceCalls;

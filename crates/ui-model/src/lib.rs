@@ -5,6 +5,8 @@ mod catalog;
 pub mod colour_palette;
 pub mod discipline;
 pub mod frame_settlement;
+#[cfg(any(feature = "scenario-harness", test))]
+pub mod harness;
 pub mod indicator_layout;
 pub mod late_effects;
 #[cfg(any(feature = "scenario-harness", test))]
@@ -27,6 +29,7 @@ pub mod script_reload;
 pub mod store_home;
 pub mod strategy_describe_contract;
 pub mod strategy_desk;
+pub mod tab_lifetime;
 pub mod tab_record;
 pub mod workspace_menu;
 

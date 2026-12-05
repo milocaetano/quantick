@@ -8,6 +8,7 @@ use crate::timezone::TzOffset;
 use crate::ui_state;
 use quantick_control_handlers::market_palette::TabOpening;
 use quantick_feed::{self as feed, FeedHandle};
+use quantick_ui_model::chrome_tab_strip::{self as tab_strip, Step};
 use quantick_ui_model::tab_record::{self, TabInheritance};
 use quantick_workspace::market_list::OpenChoice;
 
@@ -206,47 +207,36 @@ impl ArrangementAdapter<'_> {
         let closed = self.tabs.close_planned(plan)?;
         let runtime = &closed.runtime;
         tracing::info!(target: "quantick::app", schema_version = 1_u8, event_code = "TAB_CLOSED", tab = closed.id, feed = %runtime.core.feed_id, symbol = %runtime.core.symbol, tabs = self.tabs.len(), action = "drop_feed_and_workers", "closing a market tab");
-        self.indicators.registry.forget_tab(closed.id);
-        self.workspace.files.book_mut().forget_tab(closed.id);
-        let layouts = self.workspace.files.layouts_mut().session_mut();
-        for (pane, _) in closed.runtime.panes() {
-            layouts.remove_pane(pane.id);
-        }
+        let (registry, files) = (&mut self.indicators.registry, &mut self.workspace.files);
+        let panes = closed.runtime.panes().map(|(pane, _)| pane.id);
+        quantick_ui_model::tab_lifetime::forget_tab(registry, files, closed.id, panes);
         Ok(closed.runtime)
     }
-    /// Carry out what the tab strip asked for; see [`StripAsk`].
+    /// Carry out what the tab strip asked for ([`tab_strip::step`]); see [`StripAsk`].
     pub(super) fn apply_tab_action(&mut self, action: crate::tabstrip::TabAction) -> StripAsk {
-        use crate::tabstrip::TabAction;
-        let mut closed = None;
-        match action {
-            TabAction::Activate(index) => {
-                if index < self.tabs.len() {
-                    self.tabs.select(index);
-                    self.surface.show_market();
-                }
-            }
-            // Closing a chip from Home stays on Home, whichever market went.
-            TabAction::Close(index) => {
-                let home = self.surface.is_home();
-                closed = self.close_tab(index);
-                if home {
+        let market = || super::home_wiring::market_shown(self.tabs);
+        match tab_strip::step(action, self.tabs.len(), market, self.surface) {
+            Step::Select(index) => self.tabs.select(index),
+            Step::Close { index, back_home } => {
+                let closed = self.close_tab(index);
+                if back_home {
                     super::home_wiring::show_home(self.tabs, self.surface);
                 }
+                return (false, closed);
             }
-            TabAction::New => return (true, None),
-            TabAction::Home => super::home_wiring::show_home(self.tabs, self.surface),
+            Step::OpenPalette => return (true, None),
+            Step::Stay => {}
         }
-        (false, closed)
+        (false, None)
     }
-    /// Carry out the tab shortcuts. Answers as [`Self::apply_tab_action`] does.
+    /// Carry out the tab shortcuts ([`tab_strip::key_step`]). Answers as
+    /// [`Self::apply_tab_action`] does.
     pub(super) fn apply_tab_keys(
         &mut self,
         keys: quantick_workspace::arrangement::strip::TabKeys,
     ) -> StripAsk {
-        if keys.home {
-            super::home_wiring::show_home(self.tabs, self.surface);
-        }
-        let keys = self.surface.settle_keys(keys);
+        let market = || super::home_wiring::market_shown(self.tabs);
+        let keys = tab_strip::key_step(keys, market, self.surface);
         if keys.next {
             self.cycle_tab(1);
         }

@@ -3,6 +3,9 @@ use quantick_workspace::indicator_document::SavedKind;
 use quantick_workspace::layout_document::LayoutBook;
 use std::path::PathBuf;
 
+#[path = "layout_ops_alert_tests.rs"]
+mod alert;
+
 const A: PaneAt = (1, PaneSide::Flow);
 const B: PaneAt = (1, PaneSide::Time(0));
 const C: PaneAt = (2, PaneSide::Flow);
@@ -16,6 +19,7 @@ enum Call {
     Show(PaneAt, usize),
     BringOut(PaneAt),
     Follow,
+    Persist,
 }
 
 struct FakePane {
@@ -23,6 +27,9 @@ struct FakePane {
     id: u64,
     layout: PaneLayout,
     facts: PaneFacts,
+    drawings: Drawings<DrawingTool>,
+    /// What [`LayoutPanes::drawing_key`] answers for it.
+    key: Option<DrawingKey>,
 }
 
 struct Desk {
@@ -66,6 +73,8 @@ impl Desk {
             id,
             layout,
             facts,
+            drawings: Drawings::default(),
+            key: None,
         });
     }
 
@@ -100,6 +109,11 @@ impl Desk {
         self.panes.iter().find(|pane| pane.at == at).expect("pane")
     }
 
+    fn pane_mut(&mut self, at: PaneAt) -> &mut FakePane {
+        let pane = self.panes.iter_mut().find(|pane| pane.at == at);
+        pane.expect("pane")
+    }
+
     fn shows(&self, at: PaneAt) -> Option<LayoutId> {
         let session = self.store.session();
         let view = &self.pane(at).layout.view;
@@ -125,7 +139,13 @@ impl LayoutPanes for Desk {
     fn layout_pane(&self, at: PaneAt) -> Option<LayoutPaneRead<'_, ()>> {
         let pane = self.panes.iter().find(|pane| pane.at == at)?;
         let (id, layout, facts) = (pane.id, &pane.layout, pane.facts);
-        Some(LayoutPaneRead { id, layout, facts })
+        let drawings = &pane.drawings;
+        Some(LayoutPaneRead {
+            id,
+            layout,
+            facts,
+            drawings,
+        })
     }
     fn layout_mut(&mut self, at: PaneAt) -> Option<&mut PaneLayout> {
         let pane = self.panes.iter_mut().find(|pane| pane.at == at)?;
@@ -158,11 +178,15 @@ impl LayoutPanes for Desk {
     fn follow_market_changes(&mut self, _now: Instant) {
         self.calls.push(Call::Follow);
     }
-    fn drawing_key(&self, _at: PaneAt) -> Option<DrawingKey> {
-        None
+    fn drawing_key(&self, at: PaneAt) -> Option<DrawingKey> {
+        self.pane(at).key.clone()
     }
-    fn shown_drawing(&self, _at: PaneAt, _id: u64) -> Option<(bool, Option<DurableDrawingRef>)> {
-        None
+    fn drawings_mut(&mut self, at: PaneAt) -> Option<&mut Drawings<DrawingTool>> {
+        let pane = self.panes.iter_mut().find(|pane| pane.at == at)?;
+        Some(&mut pane.drawings)
+    }
+    fn persist_changed_drawings(&mut self, _now: Instant) {
+        self.calls.push(Call::Persist);
     }
 }
 
