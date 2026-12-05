@@ -650,19 +650,20 @@ mod tests {
 
     fn sample(side: Side, pnl: i64, reason: ExitReason) -> ClosedTrade {
         ClosedTrade {
-            side,
-            quantity: Decimal::from(2),
-            entry_price: Decimal::new(10050, 2),
-            exit_price: Decimal::new(10325, 2),
-            opened_ms: 1_700_000_000_000,
-            closed_ms: 1_700_000_060_000,
             pnl_points: Decimal::from(pnl),
             exit_reason: reason,
             entry_agg_id: Some(41),
             exit_agg_id: Some(57),
             mae_points: Some(Decimal::new(15, 1)),
             mfe_points: Some(Decimal::from(6)),
-            fees_points: Decimal::ZERO,
+            ..ClosedTrade::new(
+                side,
+                Decimal::from(2),
+                Decimal::new(10050, 2),
+                Decimal::new(10325, 2),
+                1_700_000_000_000,
+                1_700_000_060_000,
+            )
         }
     }
 

@@ -786,19 +786,18 @@ fn the_ledger_cache_excludes_the_live_session_file() {
 
     // An earlier session's file, written by hand beside the live one.
     let trade = ClosedTrade {
-        side: Side::Sell,
-        quantity: Decimal::ONE,
-        entry_price: Decimal::from(200),
-        exit_price: Decimal::from(195),
-        opened_ms: 10,
-        closed_ms: 20,
-        pnl_points: Decimal::from(5),
-        exit_reason: quantick_trading::ExitReason::Manual,
         entry_agg_id: Some(1),
         exit_agg_id: Some(2),
         mae_points: Some(Decimal::ZERO),
         mfe_points: Some(Decimal::from(5)),
-        fees_points: Decimal::ZERO,
+        ..ClosedTrade::new(
+            Side::Sell,
+            Decimal::ONE,
+            Decimal::from(200),
+            Decimal::from(195),
+            10,
+            20,
+        )
     };
     let mut text = history::write_header("LEDGX", history::SessionSource::Live);
     text.push_str(&history::write_trade(&trade));

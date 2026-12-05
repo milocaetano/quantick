@@ -10,19 +10,19 @@ use crate::trade_scene::{TradeAxes, TradeFrame, trade_scene};
 
 fn trade(open_s: i64, close_s: i64, pnl: i64) -> ClosedTrade {
     ClosedTrade {
-        side: Side::Buy,
-        quantity: Decimal::ONE,
-        entry_price: Decimal::from(100),
-        exit_price: Decimal::from(100 + pnl),
-        opened_ms: open_s * 1000,
-        closed_ms: close_s * 1000,
-        pnl_points: Decimal::from(pnl),
         exit_reason: ExitReason::TakeProfit,
         entry_agg_id: Some(1),
         exit_agg_id: Some(2),
         mae_points: Some(Decimal::ZERO),
         mfe_points: Some(Decimal::from(pnl.max(0))),
-        fees_points: Decimal::ZERO,
+        ..ClosedTrade::new(
+            Side::Buy,
+            Decimal::ONE,
+            Decimal::from(100),
+            Decimal::from(100 + pnl),
+            open_s * 1000,
+            close_s * 1000,
+        )
     }
 }
 

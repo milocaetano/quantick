@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use quantick_engine::Side;
 use quantick_engine::civil::{CivilDate, DateRange, TzOffset};
 use quantick_sim::history::SessionSource;
-use quantick_trading::{ClosedTrade, ExitReason};
+use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 
 use super::*;
@@ -22,21 +22,14 @@ fn key(file: &str) -> SessionKey {
 }
 
 fn trade(closed_ms: i64) -> ClosedTrade {
-    ClosedTrade {
-        side: Side::Buy,
-        quantity: Decimal::ONE,
-        entry_price: Decimal::from(100),
-        exit_price: Decimal::from(101),
-        opened_ms: closed_ms - 1000,
+    ClosedTrade::new(
+        Side::Buy,
+        Decimal::ONE,
+        Decimal::from(100),
+        Decimal::from(101),
+        closed_ms - 1000,
         closed_ms,
-        pnl_points: Decimal::ONE,
-        exit_reason: ExitReason::Manual,
-        entry_agg_id: None,
-        exit_agg_id: None,
-        mae_points: None,
-        mfe_points: None,
-        fees_points: Decimal::ZERO,
-    }
+    )
 }
 
 fn at(trade: &ClosedTrade) -> TradeRef {

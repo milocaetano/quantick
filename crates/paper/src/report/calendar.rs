@@ -479,21 +479,14 @@ mod tests {
     }
 
     fn trade(closed_ms: i64, pnl: i64) -> ClosedTrade {
-        ClosedTrade {
-            side: quantick_engine::Side::Buy,
-            quantity: Decimal::ONE,
-            entry_price: Decimal::from(100),
-            exit_price: Decimal::from(100) + Decimal::from(pnl),
-            opened_ms: closed_ms - 1_000,
+        ClosedTrade::new(
+            quantick_engine::Side::Buy,
+            Decimal::ONE,
+            Decimal::from(100),
+            Decimal::from(100) + Decimal::from(pnl),
+            closed_ms - 1_000,
             closed_ms,
-            pnl_points: Decimal::from(pnl),
-            exit_reason: quantick_trading::ExitReason::Manual,
-            entry_agg_id: None,
-            exit_agg_id: None,
-            mae_points: None,
-            mfe_points: None,
-            fees_points: Decimal::ZERO,
-        }
+        )
     }
 
     #[test]

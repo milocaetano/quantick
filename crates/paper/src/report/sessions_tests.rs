@@ -6,7 +6,7 @@ use std::path::Path;
 use quantick_engine::Side;
 use quantick_engine::civil::{CivilDate, DateRange, TzOffset};
 use quantick_sim::history::{self, SessionSource};
-use quantick_trading::{ClosedTrade, ExitReason};
+use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 
 use super::*;
@@ -26,21 +26,14 @@ fn plain() -> SymbolPnl<'static> {
 const DAY_START: i64 = 1_773_666_000_000;
 
 fn trade_at(closed_ms: i64, pnl: i64) -> ClosedTrade {
-    ClosedTrade {
-        side: Side::Buy,
-        quantity: Decimal::ONE,
-        entry_price: Decimal::from(100),
-        exit_price: Decimal::from(100 + pnl),
-        opened_ms: closed_ms - 1000,
+    ClosedTrade::new(
+        Side::Buy,
+        Decimal::ONE,
+        Decimal::from(100),
+        Decimal::from(100 + pnl),
+        closed_ms - 1000,
         closed_ms,
-        pnl_points: Decimal::from(pnl),
-        exit_reason: ExitReason::Manual,
-        entry_agg_id: None,
-        exit_agg_id: None,
-        mae_points: None,
-        mfe_points: None,
-        fees_points: Decimal::ZERO,
-    }
+    )
 }
 
 /// The first (here the only) trade of its file with `trade`'s times.
