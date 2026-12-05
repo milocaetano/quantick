@@ -5,7 +5,7 @@ use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec, TRANS
 use schemars::JsonSchema;
 
 use crate::wire::analysis::DRAWINGS_SCOPE_ID;
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal, snapshot};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal, snapshot};
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
 use quantick_control::error::ControlError;
 use quantick_control::registry::IdempotencyPolicy::Optional;
@@ -156,7 +156,7 @@ pub const READBACKS: &[Readback] = &[
         "payload.drawing_magnet.enabled",
         "an event after the pre-call cursor carries the requested boolean",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays(1, Expect::Moves, r#"{"enabled": true}"#),
     snapshot(
         OBJECT_MAGNET_CAPABILITY_ID,
         Optional,
@@ -164,5 +164,5 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].panes[].drawings[].magnet",
         "the row under the named `tab_id` and `pane_id` whose `drawing_id` was named carries the requested boolean",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays_stateful(),
 ];

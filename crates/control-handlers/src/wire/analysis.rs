@@ -39,7 +39,7 @@ use quantick_indicators::{InputSpec, InputValue, PlotSpec, PlotStyle, Rgba8, Sou
 
 use schemars::JsonSchema;
 
-use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Readback, snapshot};
+use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, snapshot};
 use quantick_control::registry::IdempotencyPolicy::Forbidden;
 use serde::{Deserialize, Serialize};
 
@@ -432,7 +432,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].panes[].drawings[].author.client_name",
         CREATED_BY_CALLER,
         &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
+    ).replays(1, Expect::Stays, r#"{"anchors": {anchors}}"#),
     snapshot(
         "annotate.fixed_range_profile.create",
         Forbidden,
@@ -440,7 +440,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].panes[].drawings[].author.client_name",
         CREATED_BY_CALLER,
         &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
+    ).replays(1, Expect::Stays, r#"{"anchors": {anchors}}"#),
     snapshot(
         "annotate.fib_projection.create",
         Forbidden,
@@ -504,7 +504,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].panes[].drawings[].drawing_id",
         "the named `annotation_id` is no longer listed; when the pane's `drawings_truncated` is set an unlisted id proves nothing, so read `events.read` `annotate.object.removed` from the pre-call cursor, which is journaled only for a removal that happened",
         &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
+    ).replays(1, Expect::Stays, r#"{"annotation_id": "1"}"#),
     snapshot(
         "annotate.short_position.create",
         Forbidden,
@@ -528,5 +528,5 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].panes[].drawings[].author.client_name",
         CREATED_BY_CALLER,
         &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
+    ).replays(1, Expect::Stays, r#"{"anchors": {anchors}}"#),
 ];

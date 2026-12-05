@@ -20,7 +20,7 @@ use quantick_control::registry::{EffectPersistence, IdempotencyPolicy};
 
 use schemars::JsonSchema;
 
-use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Readback, journal};
+use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
 use quantick_control::registry::IdempotencyPolicy::Forbidden;
 use serde::{Deserialize, Serialize};
 
@@ -159,7 +159,7 @@ pub const READBACKS: &[Readback] = &[
         "payload.message",
         "an event after the pre-call cursor carries the call's own `message`; send one unique to the call",
         &[NOTIFY_TEST, EVERY_FORBIDDEN_TEST],
-    ),
+    ).replays(1, Expect::Stays, r#"{"message": "keyed"}"#),
     journal(
         "notify.sound",
         Forbidden,
@@ -167,7 +167,7 @@ pub const READBACKS: &[Readback] = &[
         "payload.message",
         "an event after the pre-call cursor carries the call's own `message`; send one unique to the call",
         &[NOTIFY_TEST, EVERY_FORBIDDEN_TEST],
-    ),
+    ).replays(1, Expect::Stays, r#"{"message": "keyed"}"#),
     journal(
         "notify.toast",
         Forbidden,
@@ -175,5 +175,5 @@ pub const READBACKS: &[Readback] = &[
         "payload.message",
         "an event after the pre-call cursor carries the call's own `message`; send one unique to the call",
         &[NOTIFY_TEST, EVERY_FORBIDDEN_TEST],
-    ),
+    ).replays(1, Expect::Stays, r#"{"message": "keyed"}"#),
 ];

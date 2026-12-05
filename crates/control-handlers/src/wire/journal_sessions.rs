@@ -30,7 +30,7 @@ use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Posture, Sp
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 
 pub const JOURNAL_SESSIONS_CAPABILITY_ID: &str = "session.journal.set";
 
@@ -284,7 +284,7 @@ pub const READBACKS: &[Readback] = &[
         "payload.journal_session",
         "an event after the pre-call cursor names the session and the name or tags, or the ledger view, the call asked for",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays(1, Expect::Stays, r#"{"action": "list"}"#),
     journal(
         JOURNAL_DELETE_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
@@ -292,7 +292,7 @@ pub const READBACKS: &[Readback] = &[
         "payload.journal_session",
         "an event after the pre-call cursor names the deleted session and where its file moved",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays(1, Expect::Stays, r#"{"session": "WINJ26/no-such-session.csv"}"#),
 ];
 
 /// Published schemas of the session journal.

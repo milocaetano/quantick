@@ -37,7 +37,9 @@ use serde_json::{Value, json};
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::trade::{PaperHost, TRADE, TradeDesk, no_chart_open};
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, TRADE_UNREACHABLE_TEST, journal};
+use crate::wire::readback::{
+    EVERY_OPTIONAL_TEST, Expect, Readback, TRADE_UNREACHABLE_TEST, journal,
+};
 
 pub const READ_CAPABILITY_ID: &str = "trade.lock.read";
 pub const SET_CAPABILITY_ID: &str = "trade.lock.set";
@@ -320,7 +322,7 @@ pub const READBACKS: &[Readback] = &[
         "payload.display.lock_dashed, payload.display.break_even, payload.display.break_even_dashed",
         "an event after the pre-call cursor carries the display asked for",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays(1, Expect::Moves, r#"{"break_even": true}"#),
 ];
 
 /// Dock the reads and the display set beside the trade calls.

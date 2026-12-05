@@ -3,7 +3,7 @@
 //! both modes, a mid-day rule change, partial exits and a restart.
 
 use quantick_engine::Side;
-use quantick_trading::{ClosedTrade, ExitReason};
+use quantick_trading::ClosedTrade;
 
 use super::*;
 use crate::scratch::ScratchDir;
@@ -93,19 +93,15 @@ fn at(minutes: i64) -> i64 {
 
 fn closed(opened_ms: i64, lots: i64, pnl: i64) -> ClosedTrade {
     ClosedTrade {
-        side: Side::Buy,
-        quantity: Decimal::from(lots),
-        entry_price: Decimal::from(100),
-        exit_price: Decimal::from(100),
-        opened_ms,
-        closed_ms: opened_ms + 5 * MINUTE,
         pnl_points: Decimal::from(pnl),
-        exit_reason: ExitReason::Manual,
-        entry_agg_id: None,
-        exit_agg_id: None,
-        mae_points: None,
-        mfe_points: None,
-        fees_points: Decimal::ZERO,
+        ..ClosedTrade::new(
+            Side::Buy,
+            Decimal::from(lots),
+            Decimal::from(100),
+            Decimal::from(100),
+            opened_ms,
+            opened_ms + 5 * MINUTE,
+        )
     }
 }
 

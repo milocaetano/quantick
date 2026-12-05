@@ -178,4 +178,4 @@ pub const READBACKS: &[Readback] = &[snapshot(
     "tabs[].panes[].drawings[].scope",
     "the row under the named `tab_id` and `pane_id` whose `drawing_id` was named carries the requested scope",
     &[EVERY_OPTIONAL_TEST],
-)];
+).replays_stateful()];

@@ -618,65 +618,76 @@ pub const READBACKS: &[Readback] = &[
         TAB_WORKSPACE_SET_EVENT_KIND,
         "payload.workspace",
         "an event after the pre-call cursor names the requested workspace",
-    ),
+    )
+    .replays_stateful(),
     optional(
         WORKSPACE_SAVE_TO_CAPABILITY_ID,
         WORKSPACE_SAVED_EVENT_KIND,
         "payload.workspace",
         "an event after the pre-call cursor names the tab's workspace",
-    ),
+    )
+    .replays_stateful(),
     optional(
         WORKSPACE_REVERT_CAPABILITY_ID,
         WORKSPACE_REVERTED_EVENT_KIND,
         "payload.workspace",
         "an event after the pre-call cursor names the tab's workspace",
-    ),
+    )
+    .replays_stateful(),
     optional(
         WORKSPACE_REVERT_UNDO_CAPABILITY_ID,
         WORKSPACE_REVERT_UNDONE_EVENT_KIND,
         "payload.workspace",
         "an event after the pre-call cursor names the tab's workspace",
-    ),
+    )
+    .replays_stateful(),
     optional(
         WORKSPACE_SAVE_AS_CAPABILITY_ID,
         WORKSPACE_SAVED_EVENT_KIND,
         "payload.workspace",
         "an event after the pre-call cursor names the new workspace",
-    ),
+    )
+    .replays_stateful(),
     optional(
         WORKSPACE_NEW_CAPABILITY_ID,
         WORKSPACE_CREATED_EVENT_KIND,
         "payload.workspace",
         "an event after the pre-call cursor names the new workspace",
-    ),
+    )
+    .replays_stateful(),
     optional(
         WORKSPACE_AUTOSAVE_SET_CAPABILITY_ID,
         WORKSPACE_AUTOSAVE_SET_EVENT_KIND,
         "payload.auto_save",
         "an event after the pre-call cursor carries the requested state",
-    ),
+    )
+    .replays_stateful(),
     optional(
         WORKSPACE_RENAME_CAPABILITY_ID,
         WORKSPACE_RENAMED_EVENT_KIND,
         "payload.workspace",
         "an event after the pre-call cursor carries the new name",
-    ),
+    )
+    .replays_stateful(),
     optional(
         WORKSPACE_COLOUR_SET_CAPABILITY_ID,
         WORKSPACE_COLOUR_SET_EVENT_KIND,
         "payload.colour",
         "an event after the pre-call cursor gives the workspace the requested colour's word",
-    ),
+    )
+    .replays_stateful(),
     optional(
         TAB_CLOSE_CAPABILITY_ID,
         TAB_CLOSED_EVENT_KIND,
         "payload.tab_id",
         "an event after the pre-call cursor names the closed tab",
-    ),
+    )
+    .replays_stateful(),
     optional(
         WORKSPACE_DELETE_CAPABILITY_ID,
         WORKSPACE_DELETED_EVENT_KIND,
         "payload.workspace",
         "an event after the pre-call cursor names the deleted workspace",
-    ),
+    )
+    .replays_stateful(),
 ];

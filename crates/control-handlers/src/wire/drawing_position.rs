@@ -151,7 +151,8 @@ pub const READBACKS: &[Readback] = &[
         "payload.position",
         "an event after the pre-call cursor names the drawing with the requested look",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    )
+    .replays_stateful(),
     journal(
         DEFAULT_CAPABILITY_ID,
         Optional,
@@ -159,5 +160,6 @@ pub const READBACKS: &[Readback] = &[
         "payload.position_default",
         "an event after the pre-call cursor carries the tool's resulting opening look",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    )
+    .replays_stateful(),
 ];

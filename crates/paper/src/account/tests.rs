@@ -420,19 +420,18 @@ fn utc_compact_matches_known_timestamps() {
 #[test]
 fn the_export_csv_carries_readable_stamps_and_running_equity() {
     let trade = |closed_ms: i64, pnl: i64, mae: Option<i64>| ClosedTrade {
-        side: Side::Buy,
-        quantity: Decimal::ONE,
-        entry_price: Decimal::from(100),
-        exit_price: Decimal::from(100 + pnl),
-        opened_ms: closed_ms - 60_000,
-        closed_ms,
-        pnl_points: Decimal::from(pnl),
-        exit_reason: quantick_trading::ExitReason::Manual,
         entry_agg_id: mae.map(|_| 1),
         exit_agg_id: mae.map(|_| 2),
         mae_points: mae.map(Decimal::from),
         mfe_points: mae.map(Decimal::from),
-        fees_points: Decimal::ZERO,
+        ..ClosedTrade::new(
+            Side::Buy,
+            Decimal::ONE,
+            Decimal::from(100),
+            Decimal::from(100 + pnl),
+            closed_ms - 60_000,
+            closed_ms,
+        )
     };
     let rows = vec![
         HistoryRow {
@@ -498,19 +497,15 @@ fn the_export_csv_carries_readable_stamps_and_running_equity() {
 #[test]
 fn the_export_csv_adds_per_contract_points_and_money() {
     let trade = |pnl: i64, quantity: i64| ClosedTrade {
-        side: Side::Buy,
-        quantity: Decimal::from(quantity),
-        entry_price: Decimal::from(100),
-        exit_price: Decimal::from(100 + pnl / quantity),
-        opened_ms: 1_773_666_000_000,
-        closed_ms: 1_773_666_060_000,
         pnl_points: Decimal::from(pnl),
-        exit_reason: quantick_trading::ExitReason::Manual,
-        entry_agg_id: None,
-        exit_agg_id: None,
-        mae_points: None,
-        mfe_points: None,
-        fees_points: Decimal::ZERO,
+        ..ClosedTrade::new(
+            Side::Buy,
+            Decimal::from(quantity),
+            Decimal::from(100),
+            Decimal::from(100 + pnl / quantity),
+            1_773_666_000_000,
+            1_773_666_060_000,
+        )
     };
     let row = |symbol: &str, trade: ClosedTrade| HistoryRow {
         symbol: symbol.to_owned(),
@@ -1095,19 +1090,15 @@ fn same_time_closes_are_journaled_as_distinct_trades_of_their_file() {
 /// One take-profit close at fixed venue times.
 fn take_profit_close() -> quantick_trading::ClosedTrade {
     quantick_trading::ClosedTrade {
-        side: Side::Buy,
-        quantity: Decimal::ONE,
-        entry_price: Decimal::from(100),
-        exit_price: Decimal::from(103),
-        opened_ms: 1_773_666_000_000,
-        closed_ms: 1_773_666_060_000,
-        pnl_points: Decimal::from(3),
         exit_reason: quantick_trading::ExitReason::TakeProfit,
-        entry_agg_id: None,
-        exit_agg_id: None,
-        mae_points: None,
-        mfe_points: None,
-        fees_points: Decimal::ZERO,
+        ..quantick_trading::ClosedTrade::new(
+            Side::Buy,
+            Decimal::ONE,
+            Decimal::from(100),
+            Decimal::from(103),
+            1_773_666_000_000,
+            1_773_666_060_000,
+        )
     }
 }
 
@@ -1310,21 +1301,14 @@ fn a_saved_trade_prices_identically_from_any_tab() {
     let dir = ScratchDir::new("catalog-any-tab");
     let mut account = account(&dir, "BTCUSDT");
     account.set_pnl_settings(shipped_settings());
-    let trade = ClosedTrade {
-        side: Side::Buy,
-        quantity: Decimal::from(2),
-        entry_price: Decimal::from(100),
-        exit_price: Decimal::from(300),
-        opened_ms: 1_773_666_000_000,
-        closed_ms: 1_773_666_060_000,
-        pnl_points: Decimal::from(400),
-        exit_reason: quantick_trading::ExitReason::Manual,
-        entry_agg_id: None,
-        exit_agg_id: None,
-        mae_points: None,
-        mfe_points: None,
-        fees_points: Decimal::ZERO,
-    };
+    let trade = ClosedTrade::new(
+        Side::Buy,
+        Decimal::from(2),
+        Decimal::from(100),
+        Decimal::from(300),
+        1_773_666_000_000,
+        1_773_666_060_000,
+    );
     let rows = vec![HistoryRow {
         symbol: "WINV26".to_owned(),
         source: None,

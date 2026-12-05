@@ -8,7 +8,6 @@ use std::sync::Arc;
 use quantick_engine::Side;
 use quantick_engine::civil::TzOffset;
 use quantick_sim::history;
-use quantick_trading::ExitReason;
 
 use super::*;
 use crate::instruments::InstrumentCatalog;
@@ -40,19 +39,15 @@ fn d(text: &str) -> Decimal {
 
 fn row(symbol: &str, closed_ms: i64, pnl_points: &str, quantity: &str) -> HistoryRow {
     let trade = ClosedTrade {
-        side: Side::Buy,
-        quantity: d(quantity),
-        entry_price: d("100"),
-        exit_price: d("100"),
-        opened_ms: closed_ms - 1,
-        closed_ms,
         pnl_points: d(pnl_points),
-        exit_reason: ExitReason::Manual,
-        entry_agg_id: None,
-        exit_agg_id: None,
-        mae_points: None,
-        mfe_points: None,
-        fees_points: Decimal::ZERO,
+        ..ClosedTrade::new(
+            Side::Buy,
+            d(quantity),
+            d("100"),
+            d("100"),
+            closed_ms - 1,
+            closed_ms,
+        )
     };
     HistoryRow {
         symbol: symbol.to_owned(),

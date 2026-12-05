@@ -98,4 +98,9 @@ pub const READBACKS: &[crate::wire::readback::Readback] = &[crate::wire::readbac
         "save_changes_is_the_assets_permission_checked_retry_safe_and_read_back",
         crate::wire::readback::EVERY_OPTIONAL_TEST,
     ],
+)
+.replays(
+    1,
+    crate::wire::readback::Expect::Moves,
+    r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "save_changes": false}"#,
 )];

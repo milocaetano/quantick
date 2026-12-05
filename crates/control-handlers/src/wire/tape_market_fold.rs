@@ -6,7 +6,7 @@ use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
 
 pub const TAPE_MARKET_FOLD_CAPABILITY_ID: &str = "orderflow.tape.market_fold.set";
 
@@ -59,6 +59,11 @@ pub const READBACKS: &[Readback] = &[snapshot(
     "tabs[].panes[].bubbles.fold_market_closed",
     "the addressed pane reports whether its tape folds while the market is closed",
     &[EVERY_OPTIONAL_TEST],
+)
+.replays(
+    1,
+    Expect::Moves,
+    r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "enabled": false}"#,
 )];
 
 #[cfg(test)]

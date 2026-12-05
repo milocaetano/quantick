@@ -128,9 +128,45 @@ pub struct ClosedTrade {
 }
 
 impl ClosedTrade {
+    /// A free manual round trip of `quantity` from `entry_price` to
+    /// `exit_price`: `pnl_points` is [`signed_points`] of those, no tape ids,
+    /// no excursions, no fees. Every later field defaults here, so a builder
+    /// that varies a few fields writes `ClosedTrade { .., ..ClosedTrade::new(..) }`.
+    /// The simulator, the broker and the history parser still spell every
+    /// field: a new one is a decision each real producer must make.
+    #[must_use]
+    pub fn new(
+        side: Side,
+        quantity: Decimal,
+        entry_price: Decimal,
+        exit_price: Decimal,
+        opened_ms: i64,
+        closed_ms: i64,
+    ) -> Self {
+        Self {
+            side,
+            quantity,
+            entry_price,
+            exit_price,
+            opened_ms,
+            closed_ms,
+            pnl_points: signed_points(side, entry_price, exit_price, quantity),
+            exit_reason: ExitReason::Manual,
+            entry_agg_id: None,
+            exit_agg_id: None,
+            mae_points: None,
+            mfe_points: None,
+            fees_points: Decimal::ZERO,
+        }
+    }
+
     /// The trade's points after its fees: what the account kept.
     #[must_use]
     pub fn net_points(&self) -> Decimal {
         self.pnl_points.saturating_sub(self.fees_points)
     }
 }
+
+#[cfg(test)]
+#[path = "position_tests.rs"]
+mod tests;

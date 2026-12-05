@@ -128,4 +128,4 @@ pub const READBACKS: &[Readback] = &[journal(
     "payload.result",
     "an event after the pre-call cursor matches connection_id and request_id, stable tab/pane IDs, layer ID and requested boolean; emitted even for a no-op, including panes omitted from the bounded snapshot; a retention gap leaves the outcome unknown",
     &[EVERY_OPTIONAL_TEST],
-)];
+).replays_stateful()];
