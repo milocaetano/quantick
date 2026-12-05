@@ -1,3 +1,4 @@
-# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-crates/app -264
-!budget -264
+# This branch's own fall: the pane menu facts moved to ui-model. The first --tighten
+# also counted base drift that #1497's fragment already took, so it is cut to the branch's share.
+crates/app -183
+!budget -183
