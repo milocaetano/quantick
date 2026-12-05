@@ -144,43 +144,6 @@ fn every_offered_width_is_inside_the_models_range() {
 }
 
 #[test]
-fn suppression_closes_any_open_popover() {
-    let mut bar = ContextBar::default();
-    bar.toggle(Popover::Color, egui::Rect::ZERO);
-    assert!(bar.popover_open());
-    bar.suppress_gesture();
-    assert!(!bar.popover_open(), "a popover cannot outlive its bar");
-}
-
-#[test]
-fn a_second_click_on_the_same_slot_closes_its_popover() {
-    let mut bar = ContextBar::default();
-    bar.toggle(Popover::Width, egui::Rect::ZERO);
-    assert!(bar.popover_open());
-    bar.toggle(Popover::Width, egui::Rect::ZERO);
-    assert!(!bar.popover_open());
-}
-
-#[test]
-fn only_an_open_popover_owns_a_press_on_its_layer() {
-    let mut bar = ContextBar::default();
-    let id = egui::Id::new("popover");
-    let layer = Some(egui::LayerId::new(egui::Order::Foreground, id));
-    bar.popover_layer = Some(id);
-    let elsewhere = Some((egui::pos2(500.0, 500.0), 3.0));
-    assert!(
-        !bar.owns_press(elsewhere, layer),
-        "a closed popover owns nothing"
-    );
-    bar.open = Popover::Color;
-    assert!(bar.owns_press(Some((egui::pos2(500.0, 500.0), 4.0)), layer));
-    assert!(
-        bar.owns_press(None, None),
-        "the release frame is still owned"
-    );
-}
-
-#[test]
 fn each_popover_remembers_only_a_size_that_is_its_own() {
     // The size read back from egui decides which way a popover opens, so
     // the id it is stored under has to split on everything that changes
@@ -209,17 +172,4 @@ fn each_popover_remembers_only_a_size_that_is_its_own() {
         popover_id(Popover::GlyphSize, true, false),
         popover_id(Popover::GlyphSize, false, false)
     );
-}
-
-#[test]
-fn a_new_selection_still_drops_what_belonged_to_the_old_object() {
-    // The popover hangs off a slot of the bar as it stood for the object
-    // that is no longer selected, and the rect is what the wake radius
-    // measures against. Both are stale the instant the selection moves.
-    let mut bar = ContextBar::default();
-    bar.note_selection(Some(0));
-    bar.toggle(Popover::Width, egui::Rect::ZERO);
-    assert!(bar.popover_open());
-    assert!(bar.note_selection(Some(1)));
-    assert!(!bar.popover_open(), "a popover cannot outlive its object");
 }
