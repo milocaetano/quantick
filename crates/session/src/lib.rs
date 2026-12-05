@@ -34,6 +34,7 @@ pub mod market;
 mod native;
 mod paging;
 pub mod pane_core;
+pub mod pane_stack;
 pub mod paper;
 pub mod prompt;
 pub mod script_draft;
