@@ -231,7 +231,7 @@ pub fn test_path(file: &str) -> PathBuf {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn scratch(name: &str) -> crate::scratch::ScratchDir {
@@ -248,7 +248,7 @@ mod tests {
 
     /// Two stores with the window's own file names, so the mechanism is
     /// proven here and the window's table only has to be well formed.
-    const STORES: &[CockpitStore] = &[
+    pub(crate) const STORES: &[CockpitStore] = &[
         CockpitStore {
             key: "ui_state",
             file: "ui-state.toml",

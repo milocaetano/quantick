@@ -3,35 +3,8 @@ use std::path::{Path, PathBuf};
 use crate::bundle;
 use crate::bundle_desk::{CockpitDesk, RELOAD_ORDER, ReloadStep, export, import};
 use crate::home::CockpitStore;
+use crate::home::tests::STORES;
 use crate::scratch::ScratchDir;
-
-fn no_path(_: &str) -> PathBuf {
-    PathBuf::new()
-}
-
-fn any_text(_: &str) -> Result<(), String> {
-    Ok(())
-}
-
-/// Two stores, enough for a bundle to carry and an import to install.
-const STORES: &[CockpitStore] = &[
-    CockpitStore {
-        key: "ui_state",
-        file: "ui-state.toml",
-        path: no_path,
-        validate: any_text,
-        in_bundle: true,
-        local_keys: &[],
-    },
-    CockpitStore {
-        key: "chart_layers",
-        file: "chart-layers.toml",
-        path: no_path,
-        validate: any_text,
-        in_bundle: true,
-        local_keys: &[],
-    },
-];
 
 /// A desk that records every call the sequence makes, in order.
 #[derive(Default)]

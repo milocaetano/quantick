@@ -81,7 +81,8 @@ pub fn export(
     // Here rather than before the dialog: these writes are how the bundle
     // comes to describe the screen instead of the last flush, and doing them
     // up front meant a trader who pressed Cancel had still silently redefined
-    // what the app opens on. The layouts are written debounced, off the frame
+    // what the app opens on. It also keeps the harness hook on exactly the
+    // menu's path. The layouts are written debounced, off the frame
     // path; an export is the one moment worth paying that immediately.
     desk.save_workspace("export");
     desk.flush_layouts();
