@@ -11,7 +11,6 @@ use quantick_paper::report::session_edit::{
     JournalEdit, JournalEditOutcome, JournalScope, SessionEditError, apply_journal_edit, edit_toast,
 };
 use quantick_platform::dialog::{DialogAnswer, DialogKind, DialogRequest};
-use quantick_session::paper::SharedSettings;
 
 use super::arrangement_host::ArrangementHost;
 use crate::paper_trading::PaperTrading;
@@ -72,19 +71,19 @@ impl PaperSettingsAdapter<'_> {
         }
     }
 
-    /// Persist the active tab's copy of one shared setting and fan it out —
-    /// one gesture, one meaning, every tab (the trades-dir rule). The same
-    /// call whether a click or a capability changed it, so a named call
-    /// leaves the durable trace a click does.
+    /// Fan out and save the active tab's copy of one shared setting now, through
+    /// the queue a click uses: a named call leaves the trace a click does.
     pub(crate) fn persist(&mut self, change: PaperSettingsChange) {
-        self.share(&SharedSettings::of(&**self.active(), change));
+        let active = self.tabs.active_index();
+        self.tabs.runtime_mut(active).paper.share_later(change);
+        self.share_pending();
     }
 
-    /// Tell every tab `shared` and record it in the sidecar.
-    pub(crate) fn share(&mut self, shared: &SharedSettings) {
-        let tabs = self.tabs.iter_mut().map(|tab| &mut *tab.paper);
-        shared.fan_out(
-            tabs,
+    /// Fan out and save every shared setting any tab queued; none, no write.
+    pub(crate) fn share_pending(&mut self) {
+        let mut tabs: Vec<_> = self.tabs.iter_mut().map(|tab| &mut *tab.paper).collect();
+        quantick_session::paper::share_pending(
+            &mut tabs,
             &crate::store_home::path(quantick_paper::state::STATE_FILE),
         );
     }

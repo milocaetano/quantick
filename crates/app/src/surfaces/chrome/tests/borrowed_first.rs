@@ -63,7 +63,6 @@ impl crate::surfaces::View<Model> for View {
                     .unwrap(),
             }),
             close_replay: true,
-            cmd_trading_changed: true,
             ..Default::default()
         }));
         response

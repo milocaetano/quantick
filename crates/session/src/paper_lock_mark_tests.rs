@@ -15,12 +15,12 @@ use quantick_drawings::{FontSpec, MarkScene, MarkShape, Px, PxRect, TextMetrics}
 use quantick_engine::civil::CivilDate;
 use quantick_engine::{Side, Trade};
 use quantick_paper::PaperAccount;
-use quantick_paper::state::PaperState;
 use quantick_paper::trading_lock::{LockDay, LockHandle, MarkDisplay, TradingLock};
 use rust_decimal::Decimal;
 use serde_json::json;
 
-use crate::paper::{MarkFrame, SharedSettings, TabPaper};
+use crate::paper::{MarkFrame, TabPaper, share_pending};
+use crate::scratch::ScratchFile;
 
 const ENTRY: i64 = 172_400;
 /// The candles' plot and the price axis beside it.
@@ -262,22 +262,20 @@ fn the_axis_menu_heads_the_section_and_a_pick_reaches_every_tab_once() {
         matches!(&last.kind, Kind::Button { event, .. } if *event == rules),
         "the section ends with the way to the rules: {last:?}"
     );
-    assert!(paper.take_shared().is_none());
+    assert!(paper.take_shared().is_empty());
 
     paper.pick_lock_mark(LockMarkPick::BreakEven(true));
     assert_eq!(
         labels(&paper)[1],
         "BREAK-EVEN \u{b7} 172570 \u{b7} 170 pts away with 2"
     );
-    let shared = paper.take_shared().expect("queued for the host");
-    assert!(paper.take_shared().is_none(), "taken once");
+    let sidecar = ScratchFile::new("session-lock-mark-share", "paper-state.toml");
     let mut other = tab(0);
-    shared.apply(&mut other);
+    share_pending(&mut [&mut paper, &mut other], sidecar.path());
     assert!(other.account().lock_mark().break_even, "every tab is told");
-    let mut written = PaperState::default();
-    shared.record(&mut written);
+    assert!(paper.take_shared().is_empty(), "drained once");
     let mut restored = tab(0);
-    restored.restore_settings(&written);
+    restored.restore_settings(&quantick_paper::state::load(sidecar.path()));
     assert_eq!(
         restored.account().lock_mark(),
         MarkDisplay {
@@ -286,7 +284,6 @@ fn the_axis_menu_heads_the_section_and_a_pick_reaches_every_tab_once() {
         },
         "and the sidecar remembers it"
     );
-    assert!(matches!(shared, SharedSettings::LockMark(_)));
 }
 
 #[test]

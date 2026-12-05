@@ -887,9 +887,7 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
             "close-replay",
             "navigation",
             "trades-picker-open",
-            "order-settings",
-            "command-settings",
-            "risk-settings",
+            "shared-settings",
             "trades-picker-poll",
             "bundle-picker-poll",
         ],
@@ -919,9 +917,7 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
             "close-replay",
             "navigation",
             "trades-picker-open",
-            "order-settings",
-            "command-settings",
-            "risk-settings",
+            "shared-settings",
         ],
         "the real tail recipient has the same prefix/suffix and no editor or extra polling"
     );
@@ -931,4 +927,25 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
     );
     assert!(app.runtime.workspace.trades_dir_picker().is_open());
     assert!(app.runtime.workspace.picker_open());
+}
+
+/// The axis menu's lock-mark pick lands after the dock has settled, on a
+/// frame with no dock response: the next drain still tells every tab.
+#[test]
+fn a_lock_mark_pick_reaches_every_tab_at_the_next_drain() {
+    use quantick_chart_interaction::pane::LockMarkPick;
+    let ctx = egui::Context::default();
+    let (mut app, _events, _commands, _book) = test_app();
+    let _other = open_second_tab(&mut app, &ctx, "ETHUSDT");
+    let paper = &mut app.active_tab_mut().paper;
+    paper.pick_lock_mark(LockMarkPick::BreakEven(true));
+    app.drain_tabs();
+    for tab in app.runtime.tabs.iter() {
+        assert!(
+            tab.paper.account().lock_mark().break_even,
+            "every tab is told"
+        );
+    }
+    let paper = &mut app.active_tab_mut().paper;
+    assert!(paper.take_shared().is_empty(), "drained once");
 }
