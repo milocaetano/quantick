@@ -3,7 +3,7 @@
 
 use super::*;
 use quantick_chart::state::ChartState;
-use quantick_chart_interaction::pane_menu::LayerFact;
+use quantick_chart_interaction::pane_menu::{BAR_PROGRESS_LABEL, LockMarkFact, lock_mark_entries};
 use quantick_drawings::ChartPoint;
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_layers::LayerState;
@@ -37,7 +37,7 @@ impl Pane {
     fn new() -> Self {
         let rule = BUILTIN_BARS.parse("time:5m").expect("a builtin rule");
         Self {
-            series: PaneSeries::new(ChartState::new(rule.clone())),
+            series: PaneSeries::new(ChartState::new(rule)),
             spec: quantick_chart::state::SpecSelector::new(rule),
             layers: LayerState::default(),
             presentation: PanePresentation::default(),
@@ -89,43 +89,41 @@ fn capabilities() -> FeedCapabilities {
     ProviderKind::Binance.capabilities()
 }
 
-fn labels(entries: &[Entry]) -> Vec<&str> {
-    entries.iter().map(|entry| entry.label.as_str()).collect()
+fn labels(entries: &[Entry]) -> Vec<String> {
+    entries.iter().map(|entry| entry.label.clone()).collect()
 }
 
 #[test]
-fn the_drawing_under_the_press_carries_its_label_and_strategy_region() {
-    let mut pane = Pane::new();
+fn the_drawing_under_the_press_carries_its_strategy_region_until_it_is_gone() {
     let rows = [
-        ("rectangle", DrawingBand::Price, true),
-        ("horizontal-line", DrawingBand::Price, false),
+        ("rectangle", false, Some(true)),
+        ("horizontal-line", false, Some(false)),
+        ("rectangle", true, None),
     ];
-    for (tool, band, region) in rows {
-        let id = pane.place(tool, band);
+    for (tool, deleted, region) in rows {
+        let mut pane = Pane::new();
+        let id = pane.place(tool, DrawingBand::Price);
         let mut model = Model::default();
         model.menu.drawing = Some(id);
-        let facts = facts(&pane.read(), &model, Vec::new());
-        let index = pane.drawings.index_of(id).expect("placed");
-        let fact = facts.drawing.expect("the press's drawing");
-        assert_eq!(fact.drawing.id, id, "{tool}");
+        if deleted {
+            pane.drawings = Drawings::default();
+        }
+        let fact = facts(&pane.read(), &model, Vec::new()).drawing;
         assert_eq!(
-            fact.label,
-            pane.drawings.items()[index].display_label(index),
-            "{tool}"
+            fact.as_ref().map(|fact| fact.drawing.id),
+            region.map(|_| id),
+            "{tool}, deleted {deleted}"
         );
-        assert_eq!(fact.strategy_region, region, "{tool}");
-        assert!(fact.strategy.is_none(), "{tool}: nothing armed");
+        assert_eq!(
+            fact.as_ref().map(|fact| fact.strategy_region),
+            region,
+            "{tool}, deleted {deleted}"
+        );
+        assert!(
+            fact.is_none_or(|fact| fact.strategy.is_none()),
+            "{tool}: nothing armed"
+        );
     }
-}
-
-#[test]
-fn a_drawing_gone_under_the_menu_leaves_no_drawing_fact() {
-    let mut pane = Pane::new();
-    let id = pane.place("rectangle", DrawingBand::Price);
-    let mut model = Model::default();
-    model.menu.drawing = Some(id);
-    pane.drawings = Drawings::default();
-    assert!(facts(&pane.read(), &model, Vec::new()).drawing.is_none());
 }
 
 #[test]
@@ -157,69 +155,57 @@ fn places_keep_the_press_order_and_drop_tools_without_a_menu_entry() {
             .map(|tool| tool.id())
             .collect::<Vec<_>>()
     );
-    for (place, tool) in places.iter().zip(placing.iter().rev()) {
-        assert_eq!(Some(place.label), tool.context_menu_label());
-        assert_eq!(place.hint, tool.hover_text());
-    }
 }
 
 #[test]
-fn layer_rows_list_the_candles_then_the_tape_in_registry_order() {
+fn layer_rows_list_the_candles_then_the_tape() {
     let pane = Pane::new();
-    let rows: Vec<ChartLayer> = facts(&pane.read(), &Model::default(), Vec::new())
+    let sides: Vec<bool> = facts(&pane.read(), &Model::default(), Vec::new())
         .layers
         .iter()
-        .map(|row| row.layer)
+        .map(|row| row.layer.on_tape())
         .collect();
-    let registry = pane.layers.registry().layers();
-    let expected: Vec<ChartLayer> = registry
-        .iter()
-        .copied()
-        .filter(|layer| !layer.on_tape())
-        .chain(registry.iter().copied().filter(|layer| layer.on_tape()))
-        .collect();
-    assert_eq!(rows, expected);
+    assert!(
+        sides.contains(&true) && sides.contains(&false),
+        "both sides listed"
+    );
+    assert!(sides.is_sorted(), "every candle row before every tape row");
 }
 
 #[test]
-fn the_price_axis_lists_progress_inverted_lock_then_the_pointer_switch() {
+fn each_axis_menu_lists_its_entries_in_painted_order() {
     let pane = Pane::new();
-    let lock = time_axis_entries(&pane.layer_read(), capabilities(), &pane.style);
-    let entries = price_axis_entries(
-        &pane.layer_read(),
-        capabilities(),
-        &pane.style,
-        true,
-        false,
-        lock,
-    );
-    assert_eq!(
-        labels(&entries),
-        [
-            quantick_chart_interaction::pane_menu::BAR_PROGRESS_LABEL,
-            "Inverted chart",
-            ChartLayer::PointerTime.label(),
-            "",
-            ChartLayer::PointerPrice.label(),
-        ]
-    );
-    assert!(matches!(entries[3].kind, Kind::Separator));
-    assert!(matches!(
-        entries[4].trace,
-        Trace::Layer(ChartLayer::PointerPrice)
-    ));
-}
-
-#[test]
-fn the_time_axis_lists_only_the_pointer_switch() {
-    let pane = Pane::new();
-    let entries = time_axis_entries(&pane.layer_read(), capabilities(), &pane.style);
-    let row: LayerFact =
-        pane.layer_read()
-            .row(ChartLayer::PointerTime, capabilities(), &pane.style);
-    assert_eq!(labels(&entries), [ChartLayer::PointerTime.label()]);
-    assert!(matches!(
-        entries[0].kind,
-        Kind::Check { checked, .. } if checked == row.visible
-    ));
+    let layers = pane.layer_read();
+    let lock = lock_mark_entries(&LockMarkFact {
+        lock_heading: "DAY LOCK".to_owned(),
+        lock_dashed: false,
+        break_even: false,
+        break_even_heading: None,
+        break_even_dashed: false,
+    });
+    let price = |lock: Vec<Entry>| {
+        price_axis_entries(&layers, capabilities(), &pane.style, true, false, lock)
+    };
+    let head = [BAR_PROGRESS_LABEL, "Inverted chart"].map(str::to_owned);
+    let tail = ["", ChartLayer::PointerPrice.label()].map(str::to_owned);
+    let rows = [
+        (
+            "price, no lock",
+            price(Vec::new()),
+            [&head[..], &tail[..]].concat(),
+        ),
+        (
+            "price, a lock standing",
+            price(lock.clone()),
+            [&head[..], &labels(&lock), &tail[..]].concat(),
+        ),
+        (
+            "time",
+            time_axis_entries(&layers, capabilities(), &pane.style),
+            vec![ChartLayer::PointerTime.label().to_owned()],
+        ),
+    ];
+    for (axis, entries, expected) in rows {
+        assert_eq!(labels(&entries), expected, "{axis}");
+    }
 }

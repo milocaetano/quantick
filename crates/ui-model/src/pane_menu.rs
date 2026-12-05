@@ -32,6 +32,7 @@ pub struct PaneMenuRead<'a, F> {
     pub indicators: &'a IndicatorViews,
     pub strategies: Option<&'a PaneStrategies<DrawingId>>,
     pub series: PaneSeriesRead<'a>,
+    /// The pane layer policy the layer rows are projected from.
     pub layers: PaneLayerRead<'a, F>,
     pub capabilities: FeedCapabilities,
     pub style: &'a ChartStyle,
@@ -126,6 +127,7 @@ fn drawing_menu_fact<F>(read: &PaneMenuRead<'_, F>, index: usize) -> DrawingMenu
 }
 
 /// A drawing's current identity, name and lock, as the menu model holds it.
+/// It reports facts only; it owns no admission policy.
 pub fn drawing_fact(drawing: &Drawing<DrawingTool>) -> DrawingFact {
     DrawingFact {
         id: drawing.id,
