@@ -97,7 +97,8 @@ pub const READBACKS: &[Readback] = &[snapshot(
         "the_tape_view_is_named_retry_safe_refused_without_a_lane_and_read_back",
         EVERY_OPTIONAL_TEST,
     ],
-)];
+)
+.replays_stateful()];
 
 #[cfg(test)]
 mod tests {

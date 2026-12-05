@@ -45,12 +45,111 @@ pub struct Readback {
     /// The tests that exercise this row: transport tests through the real
     /// local gateway, or a `control-handlers` test through a fake host.
     pub proven_by: &'static [&'static str],
+    /// How [`EVERY_OPTIONAL_TEST`] replays this row's call with its answer
+    /// dropped, or [`EVERY_FORBIDDEN_TEST`] sends it keyed. Not rendered: it is the transport suite's input, kept on the
+    /// row so a new call docks its sample here and touches no app test.
+    pub replay: Option<Replay>,
 }
 
 impl Readback {
     /// Each path [`Self::field`] names, in order.
     pub fn paths(&self) -> impl Iterator<Item = &'static str> {
         self.field.split(", ")
+    }
+
+    /// This row, replayed by sending `input` at `version`.
+    pub const fn replays(self, version: u32, expect: Expect, input: &'static str) -> Self {
+        Readback {
+            replay: Some(Replay::Sample {
+                version,
+                expect,
+                input,
+            }),
+            ..self
+        }
+    }
+
+    /// This row, replayed from live window state by the app harness's
+    /// `STATEFUL` list.
+    pub const fn replays_stateful(self) -> Self {
+        Readback {
+            replay: Some(Replay::Stateful),
+            ..self
+        }
+    }
+}
+
+/// How the transport suite builds a row's call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Replay {
+    /// `input` is JSON text sent as written once its placeholders are filled:
+    /// [`PLACEHOLDERS`] and nothing else. A `forbidden` row's sample is sent
+    /// once, keyed, to be refused before the application: it `Stays`.
+    Sample {
+        version: u32,
+        expect: Expect,
+        input: &'static str,
+    },
+    /// The payload needs live window state (a placed drawing, an applied
+    /// theme, a slot id) or a predecessor call, so the app harness builds it.
+    Stateful,
+}
+
+/// What a row's readback must do across its call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Expect {
+    /// The call acts and answers `Success`: the field reads differently
+    /// afterwards.
+    Moves,
+    /// The call is refused, or acts on nothing: the field reads the same
+    /// afterwards.
+    Stays,
+}
+
+/// The facts a sample may name, each standing for one JSON value:
+/// the active tab's id, its flow pane's id, and two chart anchors.
+pub const PLACEHOLDERS: [&str; 3] = ["{tab_id}", "{pane_id}", "{anchors}"];
+
+/// The values [`PLACEHOLDERS`] stand for, as JSON.
+#[derive(Clone, Debug)]
+pub struct SampleFacts {
+    pub tab_id: serde_json::Value,
+    pub pane_id: serde_json::Value,
+    pub anchors: serde_json::Value,
+}
+
+impl SampleFacts {
+    /// `input` with each placeholder replaced by its fact, parsed. Refuses a
+    /// placeholder outside [`PLACEHOLDERS`]: a `{` opening a name rather than
+    /// a JSON object.
+    pub fn fill(&self, input: &str) -> Result<serde_json::Value, String> {
+        let facts = [&self.tab_id, &self.pane_id, &self.anchors];
+        let mut text = String::with_capacity(input.len());
+        let mut rest = input;
+        while let Some(open) = rest.find('{') {
+            text.push_str(&rest[..open]);
+            rest = &rest[open..];
+            let names_something = rest[1..]
+                .chars()
+                .next()
+                .is_some_and(|next| next.is_ascii_alphabetic() || next == '_');
+            if !names_something {
+                text.push('{');
+                rest = &rest[1..];
+                continue;
+            }
+            let Some(index) = PLACEHOLDERS.iter().position(|name| rest.starts_with(name)) else {
+                let end = rest.find('}').map_or(rest.len(), |close| close + 1);
+                return Err(format!(
+                    "`{}` is not a sample placeholder; use one of {PLACEHOLDERS:?}",
+                    &rest[..end]
+                ));
+            };
+            text.push_str(&facts[index].to_string());
+            rest = &rest[PLACEHOLDERS[index].len()..];
+        }
+        text.push_str(rest);
+        serde_json::from_str(&text).map_err(|error| format!("`{input}` is not JSON: {error}"))
     }
 }
 
@@ -83,6 +182,7 @@ pub const fn snapshot(
         field,
         applied_when,
         proven_by,
+        replay: None,
     }
 }
 
@@ -104,6 +204,7 @@ pub const fn journal(
         field,
         applied_when,
         proven_by,
+        replay: None,
     }
 }
 

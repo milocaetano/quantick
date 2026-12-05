@@ -14,7 +14,7 @@ use quantick_control_host::authority::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 use crate::wire::workspace::{BOOK_WRITE, MODULE_ID, WorkspaceColourDto};
 
 pub const WORKSPACE_DIALOG_OPEN_CAPABILITY_ID: &str = "workspace.dialog.open";
@@ -144,7 +144,8 @@ pub const READBACKS: &[Readback] = &[
         "payload.dialog",
         "an event after the pre-call cursor names the requested dialog",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    )
+    .replays(1, Expect::Moves, r#"{"mode": "manage"}"#),
     journal(
         WORKSPACE_DELETE_UNDO_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
@@ -152,7 +153,8 @@ pub const READBACKS: &[Readback] = &[
         "payload.workspace",
         "an event after the pre-call cursor names the restored workspace",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    )
+    .replays_stateful(),
 ];
 
 #[cfg(test)]

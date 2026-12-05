@@ -466,22 +466,26 @@ pub const READBACKS: &[Readback] = &[
         OPEN_CAPABILITY_ID,
         "tabs[].open",
         "the tab's row reads open, and the section asked for reads open too",
-    ),
+    )
+    .replays_stateful(),
     readback(
         CLOSE_CAPABILITY_ID,
         "tabs[].open",
         "the tab's row no longer reads open",
-    ),
+    )
+    .replays_stateful(),
     readback(
         LIGHTS_CAPABILITY_ID,
         "tabs[].lights_on",
         "the tab's row reads the value asked for",
-    ),
+    )
+    .replays_stateful(),
     readback(
         SECTION_CAPABILITY_ID,
         "tabs[].l2_open",
         "the tab's row reads the value asked for in l2_open or bubbles_open",
-    ),
+    )
+    .replays_stateful(),
 ];
 
 #[cfg(test)]

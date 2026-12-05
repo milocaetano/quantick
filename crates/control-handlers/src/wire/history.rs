@@ -128,7 +128,7 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].history_load.state",
         "the tab's run reads `loading` or `queued` for the target asked for (a target already on the chart answers `finished` and the state stays `idle`, with the note saying so)",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays_stateful(),
     snapshot(
         CANCEL_CAPABILITY_ID,
         Optional,
@@ -136,5 +136,5 @@ pub const READBACKS: &[Readback] = &[
         "tabs[].history_load.state",
         "the tab's run reads `idle`: nothing pages and nothing is queued",
         &[EVERY_OPTIONAL_TEST],
-    ),
+    ).replays_stateful(),
 ];

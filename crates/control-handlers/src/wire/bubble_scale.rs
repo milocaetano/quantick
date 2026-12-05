@@ -114,7 +114,8 @@ pub const READBACKS: &[crate::wire::readback::Readback] = &[crate::wire::readbac
     "tabs[].panes[].bubbles.display_scale",
     "the addressed pane reports independent tape and candle bubble radius multipliers",
     &[crate::wire::readback::EVERY_OPTIONAL_TEST],
-)];
+)
+.replays_stateful()];
 
 /// Published schemas of the bubble scale.
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {

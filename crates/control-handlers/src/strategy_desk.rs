@@ -49,7 +49,9 @@ use crate::script_strategy::{
 };
 use crate::session::SessionTab;
 use crate::tabs::{tab_closed, tab_index};
-use crate::wire::readback::{EVERY_FORBIDDEN_TEST, Readback, TRADE_UNREACHABLE_TEST, journal};
+use crate::wire::readback::{
+    EVERY_FORBIDDEN_TEST, Expect, Readback, TRADE_UNREACHABLE_TEST, journal,
+};
 use crate::wire::script::{SCRIPT_PERMISSIONS, STRATEGY_NAME_MAX_BYTES};
 
 pub const LIST_CAPABILITY_ID: &str = "strategy.desk.list";
@@ -940,16 +942,24 @@ fn row(row: &desk::DeskRow<DrawingId>) -> DeskRow {
     }
 }
 
+/// The transport suite's keyed inputs: one script instance, one asset.
+const INSTANCE_SAMPLE: &str = r#"{"tab_id": {tab_id}, "instance": {"kind": "script", "id": "1"}}"#;
+const ASSET_SAMPLE: &str = r#"{"symbol": "keyed", "bar_type": "tick(1)"}"#;
+
 /// How a client reconciles a desk command whose answer it lost.
 pub const READBACKS: &[Readback] = &[
-    changed(PAUSE_CAPABILITY_ID),
-    changed(RESUME_CAPABILITY_ID),
-    changed(REMOVE_CAPABILITY_ID),
-    changed(ASSET_PAUSE_CAPABILITY_ID),
-    changed(ASSET_RESUME_CAPABILITY_ID),
-    changed(ARM_CAPABILITY_ID),
-    changed(SAVE_AS_CAPABILITY_ID),
-    changed(DUPLICATE_CAPABILITY_ID),
+    changed(PAUSE_CAPABILITY_ID).replays(1, Expect::Stays, INSTANCE_SAMPLE),
+    changed(RESUME_CAPABILITY_ID).replays(1, Expect::Stays, INSTANCE_SAMPLE),
+    changed(REMOVE_CAPABILITY_ID).replays(1, Expect::Stays, INSTANCE_SAMPLE),
+    changed(ASSET_PAUSE_CAPABILITY_ID).replays(1, Expect::Stays, ASSET_SAMPLE),
+    changed(ASSET_RESUME_CAPABILITY_ID).replays(1, Expect::Stays, ASSET_SAMPLE),
+    changed(ARM_CAPABILITY_ID).replays(1, Expect::Stays, INSTANCE_SAMPLE),
+    changed(SAVE_AS_CAPABILITY_ID).replays(
+        1,
+        Expect::Stays,
+        r#"{"tab_id": {tab_id}, "instance": {"kind": "script", "id": "1"}, "name": "keyed.pine"}"#,
+    ),
+    changed(DUPLICATE_CAPABILITY_ID).replays(1, Expect::Stays, INSTANCE_SAMPLE),
     journal(
         ACTION_SET_CAPABILITY_ID,
         IdempotencyPolicy::Optional,

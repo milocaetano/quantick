@@ -115,4 +115,4 @@ pub const READBACKS: &[Readback] = &[snapshot(
         "the_live_overview_call_returns_the_candles_to_a_live_overview",
         "the_live_centre_calls_match_the_canvas_double_and_triple_click",
     ],
-)];
+).replays_stateful()];

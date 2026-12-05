@@ -209,7 +209,7 @@ pub const READBACKS: &[crate::wire::readback::Readback] = &[
         "tabs[].panes[].bubbles.preset",
         "the addressed pane reports the selected whole look and effective tape policy after application",
         &[crate::wire::readback::EVERY_OPTIONAL_TEST],
-    ),
+    ).replays_stateful(),
     crate::wire::readback::snapshot(
         BUBBLE_RESET_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
@@ -217,7 +217,7 @@ pub const READBACKS: &[crate::wire::readback::Readback] = &[
         "tabs[].panes[].bubbles.preset",
         "the addressed pane reports the factory look it wears after the reset, or an empty preset on the code defaults",
         &[crate::wire::readback::EVERY_OPTIONAL_TEST],
-    ),
+    ).replays_stateful(),
 ];
 
 /// Published schemas for the bubble configuration family, generated canonically.

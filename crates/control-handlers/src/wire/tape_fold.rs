@@ -8,7 +8,7 @@ use quantick_orderflow::LaneFold;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
 
 pub const TAPE_FOLD_CAPABILITY_ID: &str = "orderflow.tape.fold.set";
 
@@ -97,6 +97,11 @@ pub const READBACKS: &[Readback] = &[snapshot(
         "the_tape_fold_is_an_alias_over_the_view_retry_safe_and_read_back",
         EVERY_OPTIONAL_TEST,
     ],
+)
+.replays(
+    1,
+    Expect::Moves,
+    r#"{"tab_id": {tab_id}, "pane_id": {pane_id}, "fold": "candles"}"#,
 )];
 
 #[cfg(test)]

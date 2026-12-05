@@ -7,7 +7,7 @@ use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, Spec};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, journal};
+use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, journal};
 
 mod style_schema;
 pub mod style_wire;
@@ -149,7 +149,8 @@ pub const READBACKS: &[Readback] = &[journal(
     "payload.chart_settings",
     "an event after the pre-call cursor carries the window and presets the call left",
     &[EVERY_OPTIONAL_TEST],
-)];
+)
+.replays(1, Expect::Moves, r#"{"action": "open", "tab": "candles"}"#)];
 
 /// Published schemas of the chart settings.
 pub fn documents() -> Vec<(&'static str, serde_json::Value)> {

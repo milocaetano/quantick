@@ -73,7 +73,8 @@ pub const READBACKS: &[crate::wire::readback::Readback] = &[
         "active_surface",
         "active_surface is home, and the tab_strip.home control is selected",
         &[crate::wire::readback::EVERY_OPTIONAL_TEST],
-    ),
+    )
+    .replays_stateful(),
     crate::wire::readback::snapshot(
         HOME_LEAVE_CAPABILITY_ID,
         IdempotencyPolicy::Optional,
@@ -81,7 +82,8 @@ pub const READBACKS: &[crate::wire::readback::Readback] = &[
         "active_surface",
         "active_surface is market, and the active market's panes are listed",
         &[crate::wire::readback::EVERY_OPTIONAL_TEST],
-    ),
+    )
+    .replays_stateful(),
 ];
 
 #[cfg(test)]
