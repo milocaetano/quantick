@@ -1,24 +1,17 @@
-//! `orderflow.tape.fold.set` over the pane owner's narrow port: the view by the
-//! side it closes. No rule of its own: every word is allowed from every view, and
-//! repeating one changes nothing.
+//! `orderflow.tape.fold.set` through the pane's order-flow config door: the
+//! view by the side it closes, written by `LiveLaneStyle::set_fold`. Every word
+//! is allowed from every view, and repeating one changes nothing.
 use crate::addressed_pane::AddressedPanePort;
 use crate::call::parse;
-use crate::wire::tape_fold::{TAPE_FOLD, TapeFold, TapeFoldInput, TapeFoldResult};
+use crate::flow_door::{self, FlowConfigPane};
+use crate::wire::tape_fold::{TAPE_FOLD, TapeFoldInput, TapeFoldResult};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
+use quantick_orderflow::LaneFold;
 use serde_json::Value;
 
-/// The fold capability's narrow port on the pane.
-pub trait TapeFoldPort {
-    /// Show the view `fold` names, refusing a pane without an order-flow
-    /// view; answers whether it changed.
-    fn set_tape_fold(&mut self, fold: TapeFold) -> Result<bool, ControlError>;
-    /// Keep the asset's market-closed setting; answers whether it changed.
-    fn set_tape_market_fold(&mut self, enabled: bool) -> Result<bool, ControlError>;
-}
-
-pub fn register<H: AddressedPanePort<Pane: TapeFoldPort> + ?Sized, A>(
+pub fn register<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     registry.register(
@@ -28,7 +21,7 @@ pub fn register<H: AddressedPanePort<Pane: TapeFoldPort> + ?Sized, A>(
     crate::tape_market_fold::register(registry)
 }
 
-fn set<H: AddressedPanePort<Pane: TapeFoldPort> + ?Sized, A>(
+fn set<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A>(
     host: &mut H,
     _access: &mut A,
     _actor: &ActorContext,
@@ -38,11 +31,14 @@ fn set<H: AddressedPanePort<Pane: TapeFoldPort> + ?Sized, A>(
     answer(host.addressed_pane(input.tab_id, input.pane_id)?, input)
 }
 
-fn answer<P: TapeFoldPort + ?Sized>(
+fn answer<P: FlowConfigPane + ?Sized>(
     pane: &mut P,
     input: TapeFoldInput,
 ) -> Result<Value, ControlError> {
-    let changed = pane.set_tape_fold(input.fold)?;
+    let fold = LaneFold::from(input.fold);
+    let changed = flow_door::edit(pane, |config| {
+        config.live_lane.set_fold(fold);
+    })?;
     crate::call::answer(&input.result(changed))
 }
 
