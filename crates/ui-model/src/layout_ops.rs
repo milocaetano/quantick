@@ -72,9 +72,6 @@ pub trait LayoutPanes {
     /// Whether the pane shows drawing `id` on every timeframe, and its
     /// durable identity; `None` when the pane does not show it.
     fn shown_drawing(&self, at: PaneAt, id: u64) -> Option<(bool, Option<DurableDrawingRef>)>;
-    /// Tell a context pane not built yet which layout to open on.
-    #[cfg(feature = "scenario-harness")]
-    fn open_on(&mut self, at: PaneAt, id: LayoutId);
 }
 
 /// The drawing an alert is about to bind to, checked and keyed.
@@ -132,7 +129,8 @@ pub fn alert_source<P: LayoutPanes>(
 /// The panes lent with the time the operation happens at.
 pub struct LayoutOps<'a, P> {
     pub panes: &'a mut P,
-    /// When this operation happens: it starts the layout store's save clock.
+    /// When this operation happens, read once for all of it: it starts the
+    /// layout store's save clock and the drawings' follow-up.
     pub now: Instant,
 }
 
@@ -379,9 +377,11 @@ impl<P: LayoutPanes> LayoutOps<'_, P> {
 
     /// The `QUANTICK_PANE_LAYOUTS` hook: one name per pane address of `tab`,
     /// comma-separated, named through
-    /// `quantick_workspace::session::LayoutSession::hook_layout`.
-    #[cfg(feature = "scenario-harness")]
-    pub fn pane_layouts_hook(&mut self, tab: u64, names: &str) {
+    /// `quantick_workspace::session::LayoutSession::hook_layout`. Returns the
+    /// context panes not built yet — the stack lands a frame later — with the
+    /// layout the host tells each to open on; a built pane is switched now.
+    pub fn pane_layouts_hook(&mut self, tab: u64, names: &str) -> Vec<(PaneAt, LayoutId)> {
+        let mut opening = Vec::new();
         for (index, name) in names.split(',').enumerate() {
             let session = self.panes.layout_store_mut().session_mut();
             let Some((id, created)) = session.hook_layout(index, name) else {
@@ -391,10 +391,8 @@ impl<P: LayoutPanes> LayoutOps<'_, P> {
                 self.mark_dirty();
             }
             let at = (tab, PaneSide::from_index(index));
-            // A context pane not built yet — the stack lands a frame later —
-            // is told what to open on; a built pane is switched now.
             if self.panes.layout_pane(at).is_none() {
-                self.panes.open_on(at, id);
+                opening.push((at, id));
                 continue;
             }
             if let Err(error) = self.switch(at, id) {
@@ -410,6 +408,7 @@ impl<P: LayoutPanes> LayoutOps<'_, P> {
                 );
             }
         }
+        opening
     }
 
     /// Panes that appeared since last frame — a tab opened, a split built —

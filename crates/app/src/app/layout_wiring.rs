@@ -305,7 +305,11 @@ impl LayoutAdapter<'_> {
     #[cfg(any(feature = "scenario-harness", test))]
     pub(super) fn apply_pane_layouts_hook(&mut self, names: &str) {
         let tab = self.tabs.active_id();
-        self.ops().pane_layouts_hook(tab, names);
+        for ((tab, side), id) in self.ops().pane_layouts_hook(tab, names) {
+            if let Some(tab) = self.tabs.by_id_mut(tab) {
+                tab.canvas.set_opening_layout(side, id);
+            }
+        }
     }
 
     /// Whether `side` names a pane the tab has built — `Tab::pane` answers
@@ -424,11 +428,11 @@ impl LayoutPanes for LayoutAdapter<'_> {
     fn detach_indicators(&mut self, at: PaneAt) {
         self.indicator_layout().remove_layout_indicators(at);
     }
-    fn materialize(&mut self, at: PaneAt, set: &[SavedIndicator]) {
-        self.indicator_layout().materialise(at, set);
+    fn materialize(&mut self, (tab, side): PaneAt, set: &[SavedIndicator]) {
+        self.materialize_indicators_at(tab, side, set);
     }
-    fn show(&mut self, at: PaneAt, set: &[SavedIndicator]) {
-        self.indicator_layout().show(at, set);
+    fn show(&mut self, (tab, side): PaneAt, set: &[SavedIndicator]) {
+        self.show_pane_indicators(tab, side, set);
     }
     fn bring_out_drawings(&mut self, at: PaneAt, now: Instant) {
         let (mut panes, store) = self.desk();
@@ -450,12 +454,6 @@ impl LayoutPanes for LayoutAdapter<'_> {
         let drawings = &self.pane_at(tab, side)?.drawings;
         let shown = drawings.shown_by_id(quantick_drawings::DrawingId(id))?;
         Some((shown.all_timeframes(), shown.durable_identity.clone()))
-    }
-    #[cfg(any(feature = "scenario-harness", test))]
-    fn open_on(&mut self, (tab, side): PaneAt, id: LayoutId) {
-        if let Some(tab) = self.tabs.by_id_mut(tab) {
-            tab.canvas.set_opening_layout(side, id);
-        }
     }
 }
 

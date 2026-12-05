@@ -47,20 +47,26 @@ impl Desk {
     fn new(at: &[PaneAt]) -> Self {
         let book = LayoutBook::starter(vec![indicator("vwap")]);
         let store = LayoutStore::new(book, PathBuf::from("unused"), true);
-        let panes = at.iter().zip(1..).map(|(&at, n)| FakePane {
-            at,
-            id: n * 10,
-            layout: PaneLayout::default(),
-            facts: PaneFacts::default(),
-        });
-        let panes = panes.collect();
         let focused = at[0];
-        Self {
-            panes,
+        let mut desk = Self {
+            panes: Vec::new(),
             store,
             focused,
             calls: Vec::new(),
-        }
+        };
+        at.iter().zip(1..).for_each(|(&at, n)| desk.add(at, n * 10));
+        desk
+    }
+
+    /// One more unseeded pane, built after the others.
+    fn add(&mut self, at: PaneAt, id: u64) {
+        let (layout, facts) = (PaneLayout::default(), PaneFacts::default());
+        self.panes.push(FakePane {
+            at,
+            id,
+            layout,
+            facts,
+        });
     }
 
     fn ops(&mut self) -> LayoutOps<'_, Self> {
@@ -158,10 +164,6 @@ impl LayoutPanes for Desk {
     fn shown_drawing(&self, _at: PaneAt, _id: u64) -> Option<(bool, Option<DurableDrawingRef>)> {
         None
     }
-    #[cfg(feature = "scenario-harness")]
-    fn open_on(&mut self, at: PaneAt, id: LayoutId) {
-        let _ = (at, id);
-    }
 }
 
 fn kinds(set: &[&str]) -> Vec<String> {
@@ -195,12 +197,7 @@ fn seeding_puts_the_default_set_and_drawings_on_each_new_pane_once() {
 #[test]
 fn seeding_honours_the_layout_a_pane_was_told_to_open_on() {
     let (mut desk, _, second) = Desk::seeded_with_second(&[A]);
-    desk.panes.push(FakePane {
-        at: C,
-        id: 99,
-        layout: PaneLayout::default(),
-        facts: PaneFacts::default(),
-    });
+    desk.add(C, 99);
     desk.layout_mut(C).expect("C").request_opening(Some(second));
     desk.ops().seed_new();
     assert_eq!(desk.shows(C), Some(second), "the named layout");
