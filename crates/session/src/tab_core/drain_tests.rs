@@ -84,6 +84,17 @@ impl Owners {
         (live, reads)
     }
 
+    /// A charted tab whose *load older* press is out, then reconnected
+    /// onto a floor at [`FLOOR`].
+    fn pressed_under_floor() -> Self {
+        let mut owners = Self::holding(&charted());
+        let mut shell = Shell::new(&[None]);
+        let press = Act::PressHistory(quantick_sources::history_reach::HistoryReach::Sessions(1));
+        shell.dispatch(&mut owners.core.session, press, Instant::now());
+        owners.seams.arm(Some(FLOOR));
+        owners
+    }
+
     fn lives(&self) -> Vec<i64> {
         let lives = self.calls.iter().filter_map(|call| match call {
             Call::Live(ms, _) => Some(*ms),
@@ -310,11 +321,7 @@ fn history_seeds_the_mark_and_live_prints_share_one_clock_read() {
 /// brought — not the recovery window — and the floor waits for that window.
 #[test]
 fn the_runs_reply_under_a_floor_is_paged_not_filtered() {
-    let mut owners = Owners::holding(&charted());
-    let mut shell = Shell::new(&[None]);
-    let press = Act::PressHistory(quantick_sources::history_reach::HistoryReach::Sessions(1));
-    shell.dispatch(&mut owners.core.session, press, Instant::now());
-    owners.seams.arm(Some(FLOOR));
+    let mut owners = Owners::pressed_under_floor();
     let (live, _) = owners.receive([FeedEvent::HistoryPrepended(prints(&[10, 20]))]);
     assert!(!live);
     assert!(
@@ -357,7 +364,12 @@ fn a_refill_disarms_the_floor_and_waits_past_its_budget() {
 #[test]
 fn each_rebuild_tells_the_observer_why() {
     use DrainReset::{Hydration, ReplaySeek};
-    let rows: [(&str, FeedEvent, &[Call]); 4] = [
+    let rows: [(&str, FeedEvent, &[Call]); 5] = [
+        (
+            "history page",
+            FeedEvent::HistoryPrepended(Vec::new()),
+            &[Call::Reset(Hydration), Call::EndLoading],
+        ),
         (
             "backfill",
             FeedEvent::Backfilled(Vec::new()),
@@ -463,11 +475,7 @@ fn the_source_drain_walks_its_stages_as_given() {
 /// is, and ends the history wait.
 #[test]
 fn the_recovery_window_is_not_taken_for_the_runs_reply() {
-    let mut owners = Owners::holding(&charted());
-    let mut shell = Shell::new(&[None]);
-    let press = Act::PressHistory(quantick_sources::history_reach::HistoryReach::Sessions(1));
-    shell.dispatch(&mut owners.core.session, press, Instant::now());
-    owners.seams.arm(Some(FLOOR));
+    let mut owners = Owners::pressed_under_floor();
     owners.receive([FeedEvent::HistoryPrepended(prints(&[FLOOR, FLOOR + 1_000]))]);
     assert!(!owners.seams.armed(), "the floor was spent");
     assert_eq!(owners.acts("HistoryPage"), 0, "not judged");

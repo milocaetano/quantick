@@ -140,7 +140,7 @@ pub fn drain_source<O: DrainOwners>(
 
 /// Route every waiting event; answers whether a print reached the panes, so
 /// the caller publishes one final partial. The clock is read at most once.
-pub fn receive_available<O: DrainOwners>(
+fn receive_available<O: DrainOwners>(
     owners: &mut O,
     tab_id: u64,
     mut clock: impl FnMut() -> i64,
@@ -162,17 +162,16 @@ pub fn receive_available<O: DrainOwners>(
                     live |= ingest_resumed(owners, &trades);
                     continue;
                 }
-                let parts = owners.parts();
-                parts.core.history_trades += trades.len();
-                // One tape, every pane: the split multiplies views of the
-                // market, never the stream behind them.
-                for pane in parts.stack.panes_mut() {
-                    pane.core_mut().ingest_backfill(&trades);
-                }
+                owners.parts().core.history_trades += trades.len();
                 // History only seeds the simulator's mark — filling
                 // against the past would be look-ahead.
                 if let Some(last) = trades.last() {
                     owners.paper_seed(last);
+                }
+                // One tape, every pane: the split multiplies views of the
+                // market, never the stream behind them.
+                for pane in owners.parts().stack.panes_mut() {
+                    pane.core_mut().ingest_backfill(&trades);
                 }
             }
             FeedEvent::HistoryPrepended(trades) => {
@@ -208,7 +207,9 @@ pub fn receive_available<O: DrainOwners>(
                 owners.hydration_reset(DrainReset::Hydration);
                 // What is left of the fill, so the chart and an operator
                 // reading the control plane can both say how much of the
-                // session is still arriving. Cleared at zero.
+                // session is still arriving. Cleared at zero: the field
+                // means "a fill is running", and a stale count would keep
+                // saying so after the last slice landed.
                 owners.act(Act::OpeningFill(remaining));
                 // The rest of the opening session, drawn but not counted:
                 // the loading indicator a press raised stays up, and the
@@ -332,10 +333,12 @@ fn prepend_history<O: DrainOwners>(owners: &mut O, trades: Vec<Trade>, defer: bo
 /// listening. Run through the live path they would fill a resting limit at a
 /// price the trader could never have been filled at, fire a strategy on a bar
 /// that is already over, and report the outage as this feed's delay.
+/// `Backfilled` states the same rule in its own words — history only seeds
+/// the mark — and this is the other place history arrives.
 ///
 /// Returns whether anything was ingested, so the caller's live flag means the
 /// same thing on this path as on the ordinary one.
-pub fn ingest_resumed<O: DrainOwners>(owners: &mut O, trades: &[Trade]) -> bool {
+fn ingest_resumed<O: DrainOwners>(owners: &mut O, trades: &[Trade]) -> bool {
     let DrainParts { core, seams, .. } = owners.parts();
     let fresh = seams.resume(trades, &core.feed_id, &core.symbol);
     ingest_unheard(owners, fresh, true)
@@ -345,11 +348,7 @@ pub fn ingest_resumed<O: DrainOwners>(owners: &mut O, trades: &[Trade]) -> bool 
 /// the live path's bars, tape and indicators, and the paper mark only (see
 /// [`ingest_resumed`]). Without `to_strategies` the bars they close only warm
 /// script strategies.
-pub fn ingest_unheard<O: DrainOwners>(
-    owners: &mut O,
-    trades: &[Trade],
-    to_strategies: bool,
-) -> bool {
+fn ingest_unheard<O: DrainOwners>(owners: &mut O, trades: &[Trade], to_strategies: bool) -> bool {
     let Some(last) = trades.last() else {
         return false;
     };
