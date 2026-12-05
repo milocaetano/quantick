@@ -755,7 +755,7 @@ impl Tab {
             paper_hud_here: false,
             shared_pick: None,
             shared: SharedInteraction::default(),
-            feed_gaps: &link.feed_gaps[..],
+            feed_gaps: link.seams.gaps(),
             capabilities: chrome.capabilities,
             side_inferred: chrome.side_inferred,
             price_tag: quantick_chart::bar_progress::TagProgress {

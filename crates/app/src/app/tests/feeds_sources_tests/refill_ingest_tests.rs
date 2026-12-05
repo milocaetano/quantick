@@ -89,7 +89,7 @@ fn a_refill_moves_the_tape_to_its_last_print() {
 
     let _feed = reconnect_onto_fresh_feed(&mut app);
     assert_eq!(
-        app.active_tab().link.resume_floor_ms,
+        app.active_tab().link.seams.floor(),
         Some(last_ms),
         "the next reconnect resumes after the refilled prints"
     );

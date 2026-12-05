@@ -108,7 +108,8 @@ fn snapshot<P: TabsPort + ?Sized>(app: &P, now_ms: Option<i64>) -> FeedSnapshot 
                         }),
                     tape_gaps: tab
                         .link
-                        .feed_gaps
+                        .seams
+                        .gaps()
                         .iter()
                         .map(|gap| FeedGapSnapshot {
                             from_unix_ms: gap.from_ms,
