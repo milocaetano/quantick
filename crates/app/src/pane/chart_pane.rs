@@ -18,7 +18,6 @@ use crate::bands;
 use crate::chart::PriceScale;
 use crate::config::FeedCapabilities;
 use crate::drawings::{self, Drawings};
-use crate::indicator_worker::SlotId;
 use crate::indicators::PaneSizing;
 use crate::orderflow_view::OrderflowView;
 use crate::pane_header::draw_docked_capsule;
@@ -658,6 +657,9 @@ impl ChartPane {
         self.paper_hud_anchor
     }
 }
+
+#[cfg(test)]
+use crate::indicator_worker::SlotId;
 
 #[cfg(test)]
 impl ChartPane {
