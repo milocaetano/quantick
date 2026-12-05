@@ -349,32 +349,6 @@ fn a_cut_with_the_retest_preset_rests_a_limit_and_cancels_at_the_target() {
     assert_eq!(instance.armed.status_line(), "target hit before retest");
 }
 
-/// The two panes open different menus, so the scripted right-click has to
-/// name one — and refuse anything it does not recognise, since opening the
-/// wrong pane's menu photographs a defect that is not there.
-#[test]
-fn the_context_menu_hook_names_a_pane_or_opens_nothing() {
-    assert_eq!(
-        ContextMenuPane::from_env_value("tape"),
-        Some(ContextMenuPane::Tape)
-    );
-    assert_eq!(
-        ContextMenuPane::from_env_value(" LANE "),
-        Some(ContextMenuPane::Tape)
-    );
-    assert_eq!(
-        ContextMenuPane::from_env_value("chart"),
-        Some(ContextMenuPane::Chart)
-    );
-    assert_eq!(
-        ContextMenuPane::from_env_value("candles"),
-        Some(ContextMenuPane::Chart)
-    );
-    for refused in ["", "1", "true", "both", "pane"] {
-        assert_eq!(ContextMenuPane::from_env_value(refused), None, "{refused}");
-    }
-}
-
 /// The gesture the trader asked for: drag the properties popup somewhere
 /// useful, take the hand off it, and the cockpit has kept it — with no trip
 /// through the Workspace menu, because nobody arranging a chart mid-session

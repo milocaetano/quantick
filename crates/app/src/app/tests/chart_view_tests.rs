@@ -13,7 +13,7 @@ fn the_pointer_hook_parks_the_mouse_among_the_candles() {
     // the trunk's half — where a fraction lands on the pane that drew.
     let (mut app, _cmd_rx) = app_with_history(50);
     let ctx = egui::Context::default();
-    app.chrome.harness.arm_pointer(egui::vec2(0.5, 0.5));
+    app.chrome.harness.arm_pointer([0.5, 0.5]);
     assert_eq!(
         app.chrome
             .harness
@@ -67,7 +67,7 @@ fn the_context_menu_hook_expands_chart_layers_without_a_mouse() {
     let ctx = egui::Context::default();
     app.chrome
         .harness
-        .arm_context_menu(crate::harness::ContextMenuPane::Chart, true);
+        .arm_context_menu(ContextMenuPane::Chart, true);
     run_frame(&mut app, &ctx);
 
     for _ in 0..5 {

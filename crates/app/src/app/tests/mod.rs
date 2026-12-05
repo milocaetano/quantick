@@ -8,6 +8,7 @@ use super::menu_bar::{
     PAPER_BUY_SHORTCUT, PAPER_CANCEL_SHORTCUT, PAPER_FLATTEN_SHORTCUT, PAPER_REVERSE_SHORTCUT,
     PAPER_SELL_SHORTCUT,
 };
+use super::replay_and_history::context_menu_point;
 use super::*;
 use crate::canvas_layout::CANVAS_DIVIDER_PX;
 use crate::chart::PriceScale;
@@ -16,7 +17,6 @@ use crate::dock::DockTab;
 use crate::drawings;
 use crate::drawings::{ChartPoint, MAX_DRAWING_WIDTH_PX, PresetHost};
 use crate::feed_notice;
-use crate::harness::ContextMenuPane;
 use crate::indicator_worker::SlotId;
 use crate::loading::LoadingTask;
 use crate::metrics;
@@ -51,6 +51,7 @@ use quantick_feed::{self as feed, FeedCommand, ReplayControl};
 use quantick_feed::{FeedConnectionState, FeedEvent, FeedNotice};
 use quantick_feed_binance::depth::DepthEvent;
 use quantick_layers::ChartLayer;
+use quantick_ui_model::harness::ContextMenuPane;
 use rust_decimal::Decimal;
 use settled_frame::{frame_instant, pin_frame_clock, settle_workers, settled_frame};
 use tokio::sync::mpsc;
