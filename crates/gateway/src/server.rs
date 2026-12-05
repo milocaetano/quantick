@@ -39,49 +39,45 @@ use quantick_control::limits::{
 use quantick_control::wire::{
     ModuleRevision, RequestEnvelope, ResponseEnvelope, ResponseOutcome, WireU64,
 };
-use quantick_control_host::dispatch::{failure_response, try_reserve_in_flight};
+use quantick_control_handlers::observer::{
+    EventsReadInvocation, ParkedWait, PreparedDispatch, PreparedRequest, UiReadExecution,
+};
+use quantick_control_host::admission::known_error;
+use quantick_control_host::dispatch::{DispatchState, failure_response, try_reserve_in_flight};
+use quantick_control_host::events::EventsReadInput;
+use quantick_control_host::idempotency::{self, IdempotencyStore, IdempotencyTicket};
+use quantick_control_host::journal::JournalSignal;
 use quantick_control_host::rate::TokenBucket;
 use quantick_control_local::discovery::publish_descriptor;
-#[cfg(test)]
+#[cfg(feature = "test-support")]
 use quantick_control_local::discovery::publish_descriptor_in;
 
-use crate::metrics;
-
-use super::super::contract::{
-    EventsReadInvocation, ObserverContract, ParkedWait, PreparedDispatch, PreparedRequest,
-    UiReadExecution,
-};
-use super::super::events::EventsReadInput;
-use super::super::journal::JournalSignal;
-use super::super::types::known_error;
-
-// Everything the gateway thread borrows from the UI-thread host, named rather
-// than globbed. The list is the seam in one place: sixteen items, none of them
-// a window, a painter or a piece of application state -- the options it was
-// started with, the channels and counters it reports through, and the request
-// it hands across.
-use super::idempotency::{self, IdempotencyStore, IdempotencyTicket};
+// Everything the gateway thread shares with the UI-thread host, named rather
+// than globbed: the options it was started with, the channels and counters it
+// reports through, and the request it hands across. None of them is a
+// window, a painter or a piece of application state.
 use super::{
     ACCEPT_POLL_MS, ConnectedClient, ConnectionStatus, DrainObservation, GATEWAY_COMMAND_CAPACITY,
     GATEWAY_CRITICAL_STATUS_SLOTS_PER_CONNECTION, GATEWAY_STATUS_CAPACITY, GatewayCommand,
     GatewayOptions, GatewayPublicInfo, GatewayRuntime, GatewayStart, LifecycleEvent,
-    ProcessIdentity, RemoteActor, TrackedSocket, UiRequest, WAITER_POLL_MS,
+    ProcessIdentity, RemoteActor, ServedContract, SocketEvent, TrackedSocket, UiRequest,
+    WAITER_POLL_MS, wall_clock_ms,
 };
 
 mod answer;
-#[cfg(test)]
-pub(super) use answer::{AnswerBeforeWrite, AnswerWritten};
+#[cfg(feature = "test-support")]
+pub use answer::{AnswerBeforeWrite, AnswerWritten};
 use answer::{InFlightId, answer_and_release};
 
 /// Microseconds spent since `started`, saturating.
 ///
 /// One reading for everything that shares the frame budget, so the drain and
 /// the captures that run before it are measuring the same thing.
-pub(super) fn elapsed_us_since(started: Instant) -> u64 {
+pub fn elapsed_us_since(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX)
 }
 
-pub(super) fn drain_bounded_since<T>(
+pub fn drain_bounded_since<T>(
     receiver: &Receiver<T>,
     started: Instant,
     already_processed: usize,
@@ -119,9 +115,9 @@ pub(super) fn drain_bounded_since<T>(
     }
 }
 
-pub(super) fn gateway_main(
+pub(crate) fn gateway_main(
     start: GatewayStart,
-    contract: Arc<ObserverContract>,
+    contract: Arc<dyn ServedContract>,
     lifecycle: Sender<LifecycleEvent>,
     wake: impl Fn() + Send + Sync + 'static,
 ) {
@@ -136,7 +132,7 @@ pub(super) fn gateway_main(
 
 fn gateway_run(
     start: GatewayStart,
-    contract: Arc<ObserverContract>,
+    contract: Arc<dyn ServedContract>,
     lifecycle: &Sender<LifecycleEvent>,
     wake: Arc<dyn Fn() + Send + Sync>,
 ) -> Result<(), String> {
@@ -153,15 +149,15 @@ fn gateway_run(
     if address.ip() != Ipv4Addr::LOCALHOST || address.port() == 0 {
         return Err("Gateway did not bind literal IPv4 loopback; access remains off.".to_owned());
     }
-    let published_at_unix_ms = metrics::wall_clock_ms();
+    let published_at_unix_ms = wall_clock_ms();
     let descriptor = InstanceDescriptor {
         descriptor_version: INSTANCE_DESCRIPTOR_VERSION,
         instance_id: start.identity.instance_id.clone(),
         process_nonce: start.identity.process_nonce.clone(),
         process_id: std::process::id(),
         process_started_at_unix_ms: start.identity.process_started_at_unix_ms,
-        application_version: env!("CARGO_PKG_VERSION").to_owned(),
-        application_commit: crate::launch::GIT_COMMIT.unwrap_or("unknown").to_owned(),
+        application_version: start.build.application_version.to_owned(),
+        application_commit: start.build.git_commit.unwrap_or("unknown").to_owned(),
         protocol_versions: ProtocolVersionRange::new(
             CURRENT_PROTOCOL_VERSION,
             CURRENT_PROTOCOL_VERSION,
@@ -173,12 +169,12 @@ fn gateway_run(
         bearer_token: token.clone(),
         published_at_unix_ms,
     };
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     let published = match &start.options.descriptor_directory {
         Some(directory) => publish_descriptor_in(directory, &descriptor),
         None => publish_descriptor(&descriptor),
     };
-    #[cfg(not(test))]
+    #[cfg(not(feature = "test-support"))]
     let published = publish_descriptor(&descriptor);
     let published = published.map_err(|error| {
         format!("Could not publish private gateway discovery; access remains off: {error}")
@@ -187,6 +183,7 @@ fn gateway_run(
     let (request_tx, request_rx) = bounded(start.options.limits.request_queue_capacity);
     let (status_tx, status_rx) = bounded(GATEWAY_STATUS_CAPACITY);
     let (command_tx, command_rx) = bounded(GATEWAY_COMMAND_CAPACITY);
+    let (socket_tx, socket_rx) = bounded(GATEWAY_COMMAND_CAPACITY);
     let runtime = GatewayRuntime {
         grant_generation: start.grant_generation,
         requests: request_rx,
@@ -240,6 +237,7 @@ fn gateway_run(
     }
     let authority = Arc::new(ConnectionAuthority {
         identity: start.identity.clone(),
+        build: start.build,
         bearer_token: token,
         profile_ceiling: start.profile_ceiling.clone(),
         granted_scopes: start.granted_scopes.clone(),
@@ -248,7 +246,7 @@ fn gateway_run(
         contract,
         requests: request_tx,
         statuses: status_tx,
-        commands: command_tx,
+        sockets: socket_tx,
         global_in_flight: Arc::new(AtomicUsize::new(0)),
         cancellation: Arc::clone(&start.cancellation),
         wake: Arc::clone(&wake),
@@ -257,7 +255,10 @@ fn gateway_run(
         parked_waiters: Arc::new(AtomicUsize::new(0)),
         idempotency: Arc::new(IdempotencyStore::default()),
     });
-    accept_loop(listener, command_rx, Arc::clone(&authority));
+    // Held for the run so that dropping the runtime alone never reads as a
+    // shutdown; cancellation and `Shutdown` do.
+    let _command_sender = command_tx;
+    accept_loop(listener, command_rx, socket_rx, Arc::clone(&authority));
 
     if let Err(error) = published.remove() {
         tracing::warn!(
@@ -307,22 +308,25 @@ struct ConnectionSlots {
     in_flight_ids: Mutex<BTreeSet<quantick_control::id::RequestId>>,
     parked: AtomicUsize,
     closed: AtomicBool,
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     answer_written: Option<AnswerWritten>,
-    #[cfg(test)]
+    #[cfg(feature = "test-support")]
     answer_before_write: Option<AnswerBeforeWrite>,
 }
 
 impl ConnectionSlots {
-    fn new(#[cfg_attr(not(test), allow(unused_variables))] options: &GatewayOptions) -> Arc<Self> {
+    fn new(
+        #[cfg_attr(not(feature = "test-support"), allow(unused_variables))]
+        options: &GatewayOptions,
+    ) -> Arc<Self> {
         Arc::new(Self {
             in_flight: AtomicUsize::new(0),
             in_flight_ids: Mutex::new(BTreeSet::new()),
             parked: AtomicUsize::new(0),
             closed: AtomicBool::new(false),
-            #[cfg(test)]
+            #[cfg(feature = "test-support")]
             answer_written: options.answer_written.clone(),
-            #[cfg(test)]
+            #[cfg(feature = "test-support")]
             answer_before_write: options.answer_before_write.clone(),
         })
     }
@@ -409,15 +413,16 @@ fn waiter_manager(
 
 struct ConnectionAuthority {
     identity: ProcessIdentity,
+    build: quantick_control_host::system::BuildIdentity,
     bearer_token: BearerToken,
     profile_ceiling: ProfileId,
     granted_scopes: BTreeSet<PermissionId>,
     grant_generation: u64,
     options: GatewayOptions,
-    contract: Arc<ObserverContract>,
+    contract: Arc<dyn ServedContract>,
     requests: Sender<UiRequest>,
     statuses: Sender<ConnectionStatus>,
-    commands: Sender<GatewayCommand>,
+    sockets: Sender<SocketEvent>,
     global_in_flight: Arc<AtomicUsize>,
     cancellation: Arc<AtomicBool>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -433,6 +438,7 @@ struct ConnectionAuthority {
 fn accept_loop(
     listener: TcpListener,
     commands: Receiver<GatewayCommand>,
+    socket_events: Receiver<SocketEvent>,
     authority: Arc<ConnectionAuthority>,
 ) {
     let mut sockets = BTreeMap::<u64, TrackedSocket>::new();
@@ -443,28 +449,23 @@ fn accept_loop(
     let rejecting = Arc::new(AtomicUsize::new(0));
     while !shutdown && !authority.cancellation.load(Ordering::Acquire) {
         loop {
+            track_sockets(&socket_events, &mut sockets);
             match commands.try_recv() {
                 Ok(GatewayCommand::Shutdown) => {
                     shutdown = true;
                     break;
                 }
                 Ok(GatewayCommand::Revoke(connection_id)) => {
+                    // Drained after the revoke arrived: a connection is
+                    // identified before its `Connected` status is sent, and
+                    // the application revokes only what it saw connect, so
+                    // this drain always finds the revoked socket tracked.
+                    track_sockets(&socket_events, &mut sockets);
                     for socket in sockets.values() {
                         if socket.connection_id.as_ref() == Some(&connection_id) {
                             let _ = socket.stream.shutdown(Shutdown::Both);
                         }
                     }
-                }
-                Ok(GatewayCommand::Identified {
-                    socket_key,
-                    connection_id,
-                }) => {
-                    if let Some(socket) = sockets.get_mut(&socket_key) {
-                        socket.connection_id = Some(connection_id);
-                    }
-                }
-                Ok(GatewayCommand::Finished { socket_key }) => {
-                    sockets.remove(&socket_key);
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
@@ -617,6 +618,25 @@ fn reject_connection_capacity(mut stream: TcpStream, options: &GatewayOptions) {
     let _ = stream.shutdown(Shutdown::Both);
 }
 
+/// Apply every socket event already queued to the tracked sockets.
+fn track_sockets(events: &Receiver<SocketEvent>, sockets: &mut BTreeMap<u64, TrackedSocket>) {
+    while let Ok(event) = events.try_recv() {
+        match event {
+            SocketEvent::Identified {
+                socket_key,
+                connection_id,
+            } => {
+                if let Some(socket) = sockets.get_mut(&socket_key) {
+                    socket.connection_id = Some(connection_id);
+                }
+            }
+            SocketEvent::Finished { socket_key } => {
+                sockets.remove(&socket_key);
+            }
+        }
+    }
+}
+
 fn connection_main(socket_key: u64, mut stream: TcpStream, authority: Arc<ConnectionAuthority>) {
     let result = connection_session(&mut stream, socket_key, &authority);
     if let Err(error_code) = result {
@@ -629,8 +649,8 @@ fn connection_main(socket_key: u64, mut stream: TcpStream, authority: Arc<Connec
     }
     let _ = stream.shutdown(Shutdown::Both);
     let _ = authority
-        .commands
-        .try_send(GatewayCommand::Finished { socket_key });
+        .sockets
+        .try_send(SocketEvent::Finished { socket_key });
 }
 
 fn connection_session(
@@ -801,7 +821,7 @@ fn accept_client(
     // Admission before acceptance: a client told "accepted" and then dropped
     // for a saturated channel would learn of it only on its first request,
     // as `control.instance_gone`. Refused here, it hears backpressure.
-    let connected_at_unix_ms = metrics::wall_clock_ms();
+    let connected_at_unix_ms = wall_clock_ms();
     let client = ConnectedClient {
         connection_id: connection_id.clone(),
         client_name: handshake.client_name.clone(),
@@ -819,8 +839,8 @@ fn accept_client(
         )
     };
     if authority
-        .commands
-        .try_send(GatewayCommand::Identified {
+        .sockets
+        .try_send(SocketEvent::Identified {
             socket_key,
             connection_id: connection_id.clone(),
         })
@@ -873,8 +893,8 @@ fn handshake_grant(
         bearer_token: authority.bearer_token.clone(),
         connection_id,
         principal_id,
-        application_version: env!("CARGO_PKG_VERSION").to_owned(),
-        application_commit: crate::launch::GIT_COMMIT.unwrap_or("unknown").to_owned(),
+        application_version: authority.build.application_version.to_owned(),
+        application_commit: authority.build.git_commit.unwrap_or("unknown").to_owned(),
         profile_ceiling: authority.profile_ceiling.clone(),
         granted_scopes: authority.granted_scopes.clone(),
         // Advertise the timeout this gateway actually applies, so a client's
@@ -930,7 +950,7 @@ fn serve_requests(stream: &mut TcpStream, conn: &Arc<Connection>) {
                 .statuses
                 .try_send(ConnectionStatus::Requested {
                     connection_id: connection_id.clone(),
-                    at_unix_ms: metrics::wall_clock_ms(),
+                    at_unix_ms: wall_clock_ms(),
                 })
                 .is_ok()
         {
@@ -961,7 +981,7 @@ fn serve_requests(stream: &mut TcpStream, conn: &Arc<Connection>) {
             &authority.identity.instance_id,
             &conn.actor.principal_id,
             &prepared.envelope,
-            metrics::wall_clock_ms(),
+            wall_clock_ms(),
         ) {
             Ok(ticket) => ticket,
             Err(answered) => {
@@ -973,7 +993,7 @@ fn serve_requests(stream: &mut TcpStream, conn: &Arc<Connection>) {
     }
 }
 
-pub(super) fn activity_status_high_watermark(max_connections: usize) -> usize {
+pub(crate) fn activity_status_high_watermark(max_connections: usize) -> usize {
     GATEWAY_STATUS_CAPACITY.saturating_sub(
         max_connections.saturating_mul(GATEWAY_CRITICAL_STATUS_SLOTS_PER_CONNECTION),
     )
@@ -1008,13 +1028,13 @@ fn dispatch_prepared(
         &handshake.effective_profile,
         &handshake.effective_scopes,
         &handshake.effective_limits,
-        metrics::wall_clock_ms(),
+        wall_clock_ms(),
     ) {
-        let response = serialize_worker_result(&authority.contract, &prepared.envelope, result);
+        let response = serialize_worker_result(&*authority.contract, &prepared.envelope, result);
         if let Some(ticket) = ticket.as_ref() {
             authority
                 .idempotency
-                .record(ticket, &response, metrics::wall_clock_ms());
+                .record(ticket, &response, wall_clock_ms());
         }
         conn.answer(response, in_flight);
         authority.global_in_flight.fetch_sub(1, Ordering::AcqRel);
@@ -1047,7 +1067,7 @@ fn dispatch_prepared(
     let response_ticket = ticket.clone();
     let response_idempotency = Arc::clone(&authority.idempotency);
     let settle_window = authority.options.limits.request_timeout;
-    let started = Arc::new(super::DispatchState::default());
+    let started = Arc::new(DispatchState::default());
     let request_started = Arc::clone(&started);
     let wait_envelope = envelope.clone();
     let read_only = contract
@@ -1061,7 +1081,7 @@ fn dispatch_prepared(
             let settled = response_rx.recv_timeout(remaining);
             let timed_out = matches!(settled, Err(crossbeam_channel::RecvTimeoutError::Timeout));
             let response = match settled {
-                Ok(result) => serialize_ui_result(&contract, &wait_envelope, result),
+                Ok(result) => serialize_ui_result(&*contract, &wait_envelope, result),
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => failure_response(
                     &wait_envelope,
                     started.interrupted(codes::TIMEOUT, read_only),
@@ -1072,7 +1092,7 @@ fn dispatch_prepared(
                 ),
             };
             if !timed_out && let Some(ticket) = response_ticket.as_ref() {
-                response_idempotency.record(ticket, &response, metrics::wall_clock_ms());
+                response_idempotency.record(ticket, &response, wall_clock_ms());
             }
             let in_flight = InFlightId::take(&worker_in_flight);
             answer_and_release(&response_writer, &response_codec, response, in_flight);
@@ -1082,9 +1102,9 @@ fn dispatch_prepared(
                 let settled = response_rx
                     .recv_timeout(settle_window)
                     .ok()
-                    .map(|result| serialize_ui_result(&contract, &wait_envelope, result));
+                    .map(|result| serialize_ui_result(&*contract, &wait_envelope, result));
                 let acted = started.has_started();
-                let at = metrics::wall_clock_ms();
+                let at = wall_clock_ms();
                 response_idempotency.settle(ticket, &wait_envelope, settled.as_ref(), acted, at);
             }
             response_slots.in_flight.fetch_sub(1, Ordering::AcqRel);
@@ -1250,7 +1270,7 @@ fn dispatch_parked_wait(prepared: PreparedRequest, wait: ParkedWait, conn: &Arc<
 }
 
 fn serialize_worker_result(
-    contract: &ObserverContract,
+    contract: &dyn ServedContract,
     request: &RequestEnvelope,
     result: Result<serde_json::Value, ControlError>,
 ) -> ResponseEnvelope {
@@ -1261,7 +1281,7 @@ fn serialize_worker_result(
 }
 
 fn serialize_ui_result(
-    contract: &ObserverContract,
+    contract: &dyn ServedContract,
     request: &RequestEnvelope,
     execution: Result<UiReadExecution, ControlError>,
 ) -> ResponseEnvelope {
@@ -1286,7 +1306,7 @@ fn serialize_ui_result(
 }
 
 fn validated_success(
-    contract: &ObserverContract,
+    contract: &dyn ServedContract,
     request: &RequestEnvelope,
     capture_revision: Option<WireU64>,
     module_revisions: Vec<ModuleRevision>,
@@ -1322,7 +1342,7 @@ fn send_handshake_rejection(stream: &mut TcpStream, codec: &BoundedCodec, error:
     let _ = stream.shutdown(Shutdown::Both);
 }
 
-pub(super) fn random_bytes<const N: usize>() -> Result<[u8; N], String> {
+pub(crate) fn random_bytes<const N: usize>() -> Result<[u8; N], String> {
     let mut bytes = [0u8; N];
     getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
     Ok(bytes)
@@ -1334,7 +1354,7 @@ pub(super) fn random_bytes<const N: usize>() -> Result<[u8; N], String> {
 /// The evidence reads mint identifiers of their own, and an operating system
 /// that cannot supply entropy has to refuse the request in the vocabulary the
 /// client already handles — never with a guessable identifier.
-pub(crate) fn runtime_id_bytes() -> Result<[u8; CONTROL_RUNTIME_ID_BYTES], ControlError> {
+pub fn runtime_id_bytes() -> Result<[u8; CONTROL_RUNTIME_ID_BYTES], ControlError> {
     random_bytes::<CONTROL_RUNTIME_ID_BYTES>().map_err(|error| {
         known_error(
             codes::CAPABILITY_UNAVAILABLE,

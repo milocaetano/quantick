@@ -1,0 +1,5 @@
+# The loopback listener, its threads and the answer path left app for the
+# new quantick-gateway crate. This branch's own fall against the merge base
+# (9863 -> 8377).
+crates/app -1486
+!budget -1486

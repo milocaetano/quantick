@@ -1,69 +1,61 @@
-//! Explicitly enabled authenticated loopback gateway and UI-thread dispatcher.
+//! The UI-thread host of `quantick-gateway`: access state, the grant and the frame drain.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    net::TcpStream,
-    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    thread,
     time::{Duration, Instant},
 };
 
 use crossbeam_channel::{Receiver, Sender, bounded};
 use quantick_control::{
     error::{ControlError, codes},
-    id::{ConnectionId, InstanceId, PermissionId, PrincipalId, ProcessNonce, ProfileId},
-    limits::{CONTROL_RUNTIME_ID_BYTES, CONTROL_UI_BUDGET_US, CONTROL_UI_MAX_REQUESTS_PER_FRAME},
-    wire::{ActorContext, ActorKind, RequestEnvelope, WireU64},
+    id::{ConnectionId, PermissionId, ProfileId},
+    limits::{CONTROL_UI_BUDGET_US, CONTROL_UI_MAX_REQUESTS_PER_FRAME},
+    wire::{ActorContext, WireU64},
 };
+use quantick_gateway::{
+    ACCEPT_POLL_MS, ConnectedClient, ConnectionStatus, DrainObservation, GatewayOptions,
+    GatewayRuntime, GatewayStart, LifecycleEvent, ProcessIdentity, UiRequest, drain_bounded_since,
+};
+#[cfg(test)]
+use quantick_gateway::{GatewayCommand, GatewayPublicInfo};
 
 use crate::{app::ControlWindow, metrics};
 
 use super::{
     actions::{ActionRegistry, actions_for_strategy_describe},
     contract::{
-        DeferredActionResult, ObserverContract, PreparedDispatch, PreparedRequest, UiReadContext,
-        UiReadExecution,
+        DeferredActionResult, ObserverContract, PreparedDispatch, UiReadContext, UiReadExecution,
     },
     evidence,
-    evidence::{EvidenceStore, RawScreenshot, SessionIdentity},
-    journal::{EventJournal, JournalSignal, NewEvent},
+    evidence::{EvidenceStore, RawScreenshot},
+    journal::{EventJournal, NewEvent},
     registry::ProjectionRegistry,
     types::known_error,
 };
-use quantick_control_host::{gateway_limits::GatewayLimits, grant};
+#[cfg(test)]
+use quantick_control_host::gateway_limits::GatewayLimits;
+use quantick_control_host::grant;
+#[cfg(test)]
+use std::path::PathBuf;
 
-mod encode_refusal;
-// Moved to `quantick-control-host`; named here so `super::idempotency` resolves.
-use quantick_control_host::dispatch::DispatchState;
-use quantick_control_host::idempotency;
 use quantick_control_host::rate::TokenBucket;
 mod local_action;
 mod panel;
 mod screenshot;
 mod semantic;
-mod server;
 mod trace_replay;
 
 use semantic::SemanticBaseline;
 use trace_replay::TraceWalks;
 // `runtime_id_bytes` is re-exported: `control/mod.rs` reaches it by path.
-pub(crate) use server::runtime_id_bytes;
-use server::{drain_bounded_since, gateway_main, random_bytes};
+pub(crate) use quantick_gateway::runtime_id_bytes;
 
-const GATEWAY_COMMAND_CAPACITY: usize = 64;
-const GATEWAY_STATUS_CAPACITY: usize = 256;
 const GATEWAY_LIFECYCLE_CAPACITY: usize = 8;
-const GATEWAY_CRITICAL_STATUS_SLOTS_PER_CONNECTION: usize = 2;
 const CONTROL_UI_MAX_STATUS_UPDATES_PER_FRAME: usize = 32;
-const ACCEPT_POLL_MS: u64 = 5;
-/// How often the waiter manager re-checks deadlines and the cancellation
-/// flag when no tick arrives; a parked wait never waits longer than this past
-/// its own timeout.
-const WAITER_POLL_MS: u64 = 250;
 /// What the launch hooks call themselves. A name, never a disguise: the
 /// object they place says an assistant put it there.
 #[cfg(any(feature = "control-harness", feature = "scenario-harness", test))]
@@ -95,154 +87,13 @@ const SCREENSHOT_NOTICE: &str = "Your assistant captured a picture of this windo
 /// capture costs, and small next to the five-second request timeout.
 const CONTROL_SCREENSHOT_GRACE_MS: u64 = 250;
 
-use quantick_control_handlers::local_invoke::UiActor;
 pub(crate) use quantick_control_handlers::local_invoke::{ActionOrigin, RecordedActor};
-
-#[derive(Clone)]
-struct ProcessIdentity {
-    instance_id: InstanceId,
-    process_nonce: ProcessNonce,
-    process_started_at_unix_ms: i64,
-    ui_actor: UiActor,
-}
-
-impl ProcessIdentity {
-    fn generate() -> Result<Self, String> {
-        let ui_actor = UiActor {
-            principal_id: PrincipalId::from_bytes(random_bytes::<CONTROL_RUNTIME_ID_BYTES>()?),
-            connection_id: ConnectionId::from_bytes(random_bytes::<CONTROL_RUNTIME_ID_BYTES>()?),
-        };
-        Ok(Self {
-            ui_actor,
-            instance_id: InstanceId::from_bytes(random_bytes::<CONTROL_RUNTIME_ID_BYTES>()?),
-            process_nonce: ProcessNonce::from_bytes(random_bytes::<CONTROL_RUNTIME_ID_BYTES>()?),
-            process_started_at_unix_ms: metrics::wall_clock_ms(),
-        })
-    }
-
-    /// What names this run of the process, for the reads that record it. The
-    /// instance identifier travels on every envelope already; this is the
-    /// other half — which *session* of that instance answered.
-    fn session(&self) -> SessionIdentity {
-        SessionIdentity {
-            session_id: self.process_nonce.clone(),
-            process_started_at_unix_ms: self.process_started_at_unix_ms,
-        }
-    }
-}
-
-#[derive(Clone, Default)]
-struct GatewayOptions {
-    limits: GatewayLimits,
-    #[cfg(test)]
-    descriptor_directory: Option<PathBuf>,
-    /// Test build only: see [`server::AnswerWritten`].
-    #[cfg(test)]
-    answer_written: Option<server::AnswerWritten>,
-    #[cfg(test)]
-    answer_before_write: Option<server::AnswerBeforeWrite>,
-}
-
-#[derive(Clone)]
-struct GatewayStart {
-    identity: ProcessIdentity,
-    /// The highest profile any connection of this run may hold — what the
-    /// human granted in the panel, never what a client asks for.
-    profile_ceiling: ProfileId,
-    granted_scopes: BTreeSet<PermissionId>,
-    grant_generation: u64,
-    options: GatewayOptions,
-    cancellation: Arc<AtomicBool>,
-    journal_signal: Arc<JournalSignal>,
-    journal_ticks: Receiver<()>,
-}
-
-struct GatewayRuntime {
-    grant_generation: u64,
-    requests: Receiver<UiRequest>,
-    statuses: Receiver<ConnectionStatus>,
-    commands: Sender<GatewayCommand>,
-    cancellation: Arc<AtomicBool>,
-    public: GatewayPublicInfo,
-}
-
-impl GatewayRuntime {
-    fn request_shutdown(&self) {
-        self.cancellation.store(true, Ordering::Release);
-        let _ = self.commands.try_send(GatewayCommand::Shutdown);
-    }
-
-    fn revoke(&self, connection_id: ConnectionId) {
-        let _ = self
-            .commands
-            .try_send(GatewayCommand::Revoke(connection_id));
-    }
-}
-
-#[derive(Clone, Debug)]
-struct GatewayPublicInfo {
-    instance_id: InstanceId,
-    port: u16,
-    descriptor_path: PathBuf,
-    published_at_unix_ms: i64,
-}
 
 enum AccessState {
     Disabled,
     Enabling,
     Enabled(GatewayRuntime),
     Disabling(Option<GatewayRuntime>),
-}
-
-enum LifecycleEvent {
-    Started {
-        generation: u64,
-        runtime: GatewayRuntime,
-    },
-    Failed {
-        generation: u64,
-        message: String,
-    },
-    Stopped {
-        generation: u64,
-    },
-}
-
-#[derive(Clone, Debug)]
-struct ConnectedClient {
-    connection_id: ConnectionId,
-    client_name: String,
-    connected_at_unix_ms: i64,
-    requested_profile: ProfileId,
-    effective_profile: ProfileId,
-    effective_scopes: BTreeSet<PermissionId>,
-    last_request_at_unix_ms: Option<i64>,
-}
-
-enum ConnectionStatus {
-    Connected(ConnectedClient),
-    Requested {
-        connection_id: ConnectionId,
-        at_unix_ms: i64,
-    },
-    Disconnected(ConnectionId),
-}
-
-enum GatewayCommand {
-    Shutdown,
-    Revoke(ConnectionId),
-    Identified {
-        socket_key: u64,
-        connection_id: ConnectionId,
-    },
-    Finished {
-        socket_key: u64,
-    },
-}
-
-struct TrackedSocket {
-    stream: TcpStream,
-    connection_id: Option<ConnectionId>,
 }
 
 /// The tier a permission belongs to, answered beside the authority table.
@@ -253,57 +104,6 @@ pub(super) use quantick_control_host::authority::{
 /// Whether a permission belongs to the analyst tier: a private read. The
 /// answer is the published scope table's, read where the table lives.
 pub(super) use quantick_control_host::authority::is_private_read as is_analyst_permission;
-
-/// Who a connection is, as the handshake proved it. Every action that
-/// connection asks for is signed with this: the payload never names an actor.
-#[derive(Clone, Debug)]
-struct RemoteActor {
-    principal_id: PrincipalId,
-    client_name: String,
-    connection_id: ConnectionId,
-}
-
-impl RemoteActor {
-    /// The actor for one request of this connection.
-    fn context(&self, request: &RequestEnvelope) -> ActorContext {
-        ActorContext {
-            actor_kind: ActorKind::Agent,
-            principal_id: self.principal_id.clone(),
-            client_name: self.client_name.clone(),
-            connection_id: self.connection_id.clone(),
-            request_id: request.request_id.clone(),
-            reason: request.reason.clone(),
-            requested_at_unix_ms: metrics::wall_clock_ms(),
-        }
-    }
-}
-
-struct UiRequest {
-    window_id: Option<WireU64>,
-    prepared: PreparedRequest,
-    /// Present when the request is an action: the connection's proved actor.
-    actor: Option<Box<ActorContext>>,
-    connection_id: ConnectionId,
-    grant_generation: u64,
-    deadline: Instant,
-    /// Set once this request is past every pre-dispatch refusal, so the
-    /// response worker can tell "never ran" from "may have run" when it stops
-    /// hearing back. `gateway/idempotency.rs` is what needs the difference.
-    started: Arc<DispatchState>,
-    response: Sender<Result<UiReadExecution, ControlError>>,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-struct DrainObservation {
-    processed: usize,
-    elapsed_us: u64,
-    /// The drain stopped because the frame budget was spent — before any
-    /// request ran (`processed == 0`: statuses and lifecycle ate it) or by
-    /// the last capture. Not set when it stopped on the count ceiling or on
-    /// an empty queue.
-    budget_exceeded: bool,
-    queue_has_more: bool,
-}
 
 /// UI-owned access state. It never exposes the window's port to worker threads.
 pub(crate) struct ControlAccess {
@@ -649,7 +449,7 @@ impl ControlAccess {
         );
         drain.processed = drain.processed.saturating_sub(reserved);
         self.captures.served = drain.processed;
-        self.captures.service_us = server::elapsed_us_since(frame_started);
+        self.captures.service_us = quantick_gateway::elapsed_us_since(frame_started);
         self.last_drain = drain;
         // A rasterised frame is worth exactly one frame. Whatever is still
         // holding it here was not claimed by any capture this pass — the
@@ -755,6 +555,7 @@ impl ControlAccess {
         let cancellation = Arc::new(AtomicBool::new(false));
         let start = GatewayStart {
             identity,
+            build: crate::control::system::BUILD,
             profile_ceiling,
             granted_scopes: self.configured_scopes.clone(),
             grant_generation: self.grant_generation,
@@ -769,13 +570,9 @@ impl ControlAccess {
         self.active_cancellation = Some(cancellation);
         self.state = AccessState::Enabling;
         self.notice = Some("Creating a new private token and loopback endpoint…".to_owned());
-        let spawn = thread::Builder::new()
-            .name("quantick-control-gateway".to_owned())
-            .spawn(move || {
-                gateway_main(start, contract, lifecycle, move || {
-                    repaint.request_repaint()
-                })
-            });
+        let spawn = quantick_gateway::spawn(start, contract, lifecycle, move || {
+            repaint.request_repaint()
+        });
         if let Err(error) = spawn {
             self.active_cancellation = None;
             self.state = AccessState::Disabled;
@@ -1047,7 +844,7 @@ impl ControlAccess {
         ctx: &eframe::egui::Context,
         descriptor_directory: PathBuf,
         request_queue_capacity: usize,
-        written: server::AnswerWritten,
+        written: quantick_gateway::AnswerWritten,
     ) {
         let options = GatewayOptions {
             limits: GatewayLimits {

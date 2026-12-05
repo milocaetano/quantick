@@ -179,7 +179,7 @@ impl ControlAccess {
         &mut self,
         ctx: &eframe::egui::Context,
         descriptor_directory: PathBuf,
-        before_write: super::server::AnswerBeforeWrite,
+        before_write: quantick_gateway::AnswerBeforeWrite,
     ) {
         let options = GatewayOptions {
             limits: GatewayLimits {
