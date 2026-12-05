@@ -4,11 +4,12 @@
 //! It serves an [`ObserverContract`] whose only snapshot module is the
 //! system scope, over a host that holds nothing, with an empty action
 //! registry. The test thread plays the application thread: [`TestGateway::frame`]
-//! drains the request queue the way `app`'s frame drain does — deadline and
-//! start arbitration, then [`PreparedDispatch::execute_ui`] against a port
-//! that reads only the system scope and the event journal — and nothing is
-//! served between frames, so a test can leave a request queued, late or
-//! unanswered at will.
+//! drains the request queue with only the deadline and start arbitration of
+//! `app`'s frame drain — not its grant, scope, revocation or instance
+//! re-checks, which are the application's to prove — then runs
+//! [`PreparedDispatch::execute_ui`] against a port that reads only the system
+//! scope and the event journal. Nothing is served between frames, so a test
+//! can leave a request queued, late or unanswered at will.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -398,7 +399,8 @@ impl TestGateway {
 
     /// Run frames until `client` has a reply to read, and read it.
     pub fn serve_until_reply(&mut self, client: &mut LocalClient) -> Option<ResponseEnvelope> {
-        for _ in 0..400 {
+        let deadline = Instant::now() + GATEWAY_TEST_WAIT;
+        while Instant::now() < deadline {
             self.frame();
             if client.reply_pending(Duration::from_millis(5)) {
                 return Some(client.read().unwrap());
