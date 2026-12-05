@@ -79,7 +79,7 @@ macro_rules! control_families {
             readback { wire: [], handlers: [], actions: [] }
             recovery { wire: [], handlers: [pub recovery], actions: [register] }
             retry_matrix { wire: [], handlers: [pub retry_matrix], actions: [] }
-            scene { wire: [catalog], handlers: [], actions: [] }
+            scene { wire: [catalog], handlers: [pub scene], actions: [] }
             schema_documents { wire: none, handlers: [pub schema_documents], actions: [] }
             script { wire: [readbacks], handlers: [pub script], actions: [register] }
             script_alarms { wire: [catalog], handlers: [pub script_alarms], actions: [register] }

@@ -20,7 +20,8 @@
 //!
 //! ## What is on screen, and only that
 //!
-//! A control that is not painted is not listed. A rail folded away to its
+//! A control that is not painted is not listed, bar an open order-flow panel's
+//! sections, named with no rectangle when scrolled out. A rail folded away to its
 //! narrow stage contributes only the buttons that stage draws; a hidden dock
 //! contributes no tabs. Availability is a separate question from presence:
 //! the L2 heatmap toggle is on screen and disabled on a source that captures
@@ -43,7 +44,8 @@
 //! for its benefit but the rail's stage — one enum store per frame, which is
 //! what lets the rail be reported honestly instead of guessed at. The
 //! projection then reads state the frame already keeps: no rectangle is
-//! recorded beyond a pane header's painted controls, no hit test is run, no
+//! recorded beyond the painted controls the title strip and pane headers
+//! publish, no hit test is run, no
 //! layout is measured. Note that a capture
 //! builds the list *twice* — once for the module revision and once for the
 //! scope — because module revisions are capture-derived across every module
@@ -72,6 +74,16 @@ pub const TAB_STRIP_OWNER_ID: &str = "tab_strip";
 #[must_use]
 pub fn tab_control_id(tab_id: u64) -> String {
     format!("{TAB_STRIP_OWNER_ID}.tab.{tab_id}")
+}
+
+/// The identifier of one pane's chart canvas.
+///
+/// The cursor answers with it too: the control the pointer resolves to and
+/// the control the scene lists are the same string, produced here once, so
+/// the two can never disagree.
+#[must_use]
+pub fn pane_canvas_control_id(pane_id: u64) -> String {
+    format!("pane.{pane_id}.canvas")
 }
 
 /// The drawing tool rail.
