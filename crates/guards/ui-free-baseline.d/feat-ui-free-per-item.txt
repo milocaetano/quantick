@@ -1,6 +1,6 @@
 # Definition change, no code moved: files under one egui line per 100
 # production lines are now charged per item (see ui_free.rs). Same tree,
-# honest count. Measured at origin/main b0f15e446: 9,833 -> 17,679 against
-# the folded ceiling 9,863.
-crates/app +7816
-!budget +7816
+# honest count. Measured at origin/main 398ce21ce: 17,189 against the folded
+# ceiling 9,863.
+crates/app +7326
+!budget +7326
