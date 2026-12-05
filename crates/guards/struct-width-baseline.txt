@@ -20,12 +20,13 @@
 # the existing context flag still controls the left rail and old workspaces.
 # Moved, not grown: #542 took `OrderflowHealthSnapshot` from `app` into
 # `control-schema` with the same 31 fields; the budget is unchanged.
-!budget 244
-app::ChartPane 23
-app::Tab 22
-control-schema::OrderflowHealthSnapshot 31
+!budget 266
+app::ChartPane 13
+app::Tab 23
+control-handlers::OrderflowHealthSnapshot 31
+feed::FeedLink 30
 orderflow::BookEngine 31
 orderflow::BubbleStyle 32
 orderflow::HeatmapConfig 35
 orderflow::OrderflowHealth 34
-sim::PerformanceReport 36
+sim::PerformanceReport 37

@@ -1,3 +1,0 @@
-# The footprint layer is built headlessly in chart and painted by the one scene painter; this branch's real fall against the merge base.
-crates/app -1651
-!budget -1651

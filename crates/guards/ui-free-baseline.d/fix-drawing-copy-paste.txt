@@ -1,4 +1,0 @@
-# The drawing paste chord: the controller holds the headless PasteChord, and
-# PasteKeys is filled from egui input. Signed growth against the merge base.
-crates/app +4
-!budget +4

@@ -13,7 +13,8 @@ const REMEDY: &str = "Compare with the checked-out merge base and add this branc
     growth to a new baseline fragment. Existing fragments and base data must remain intact; \
     use --tighten --fold for a downward-only consolidation.";
 
-/// Only these six aggregate guards replace cleanup findings with a delta check.
+/// Only these six aggregate guards add a delta check, and drop cleanup
+/// findings when the base was already loose.
 pub fn selected(name: &str) -> bool {
     matches!(
         name,
@@ -48,15 +49,25 @@ fn counts(root: &Path, name: &str) -> Result<BTreeMap<String, usize>, String> {
     }
 }
 
-/// Existing absolute and structural checks remain authoritative. Cleanup alone
-/// does not make an otherwise valid shrinking aggregate branch fail.
+/// Existing absolute and structural checks remain authoritative. A cleanup
+/// finding is this branch's to pay only when the base was clean: once a
+/// branch's shrink takes a guard more than its slack below the ceiling, it
+/// is asked for `--tighten`. Drift a loose base already carried is legacy,
+/// so its cleanup findings are dropped as before.
 pub fn check(root: &Path, base: &Path, guard: &Guard) -> Vec<Finding> {
     let mut findings = (guard.check)(root);
     if !selected(guard.name) {
         return findings;
     }
-    findings.retain(|finding| !finding.cleanup);
-    if let Err(error) = compare(root, base, guard) {
+    // Compared first, so the base is a valid separate checkout before it is scanned.
+    let compared = compare(root, base, guard);
+    if compared.is_ok()
+        && findings.iter().any(|finding| finding.cleanup)
+        && (guard.check)(base).iter().any(|finding| finding.cleanup)
+    {
+        findings.retain(|finding| !finding.cleanup);
+    }
+    if let Err(error) = compared {
         findings.push(Finding::new(error, REMEDY));
     }
     findings
@@ -111,7 +122,17 @@ fn compare(root: &Path, base: &Path, guard: &Guard) -> Result<(), String> {
         } else {
             ceiling(&after, key) - ceiling(&before, key)
         };
-        if growth > permission {
+        // A cut is judged by the absolute ceiling, a raise by the delta:
+        // `--tighten` cuts the branch's shrink plus the drift the base
+        // inherited, so a cut may overstate the growth by up to that drift.
+        // The allowance caps at zero, so a cut never licenses growth.
+        let allowance = if permission < 0 {
+            let drift = (ceiling(&before, key) - old as i128).max(0);
+            permission + (-permission).min(drift)
+        } else {
+            permission
+        };
+        if growth > allowance {
             problems.push(format!(
                 "{}: {key} grew by {growth}, this branch signed {permission}",
                 guard.name

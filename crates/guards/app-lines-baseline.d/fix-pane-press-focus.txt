@@ -1,3 +1,0 @@
-# This branch moved pane press focus and the paper press gates out of crates/app (34 lines).
-crates/app -34
-!budget -34
