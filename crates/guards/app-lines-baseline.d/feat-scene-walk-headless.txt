@@ -1,3 +1,3 @@
-# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-crates/app -3430
-!budget -3430
+# The scene.controls walk moved to quantick-control-handlers::scene.
+crates/app -550
+!budget -550
