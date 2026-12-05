@@ -9,7 +9,7 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_engine::Side;
-use quantick_session::paper::TradeCommand;
+use quantick_session::paper::{SharedChange, TradeCommand};
 use quantick_trading::EntryKind;
 use rust_decimal::Decimal;
 
@@ -120,21 +120,16 @@ impl PaperTrading {
         ui.separator();
         self.draw_pending_orders(ui);
         ui.separator();
-        let action = self.draw_session_summary(ui);
-        if action.is_none() {
-            // Same-frame collision with another action is a picker click;
-            // the settings change persists on its next touch.
-            if changed.strategies {
-                return Some(TradingTabAction::OrderStrategiesChanged);
-            }
-            if changed.cmd_trading {
-                return Some(TradingTabAction::CmdTradingChanged);
-            }
-            if changed.risk || pnl_mode_changed {
-                return Some(TradingTabAction::RiskSettingsChanged);
+        for (queued, change) in [
+            (changed.strategies, SharedChange::OrderStrategies),
+            (changed.cmd_trading, SharedChange::CmdTrading),
+            (changed.risk || pnl_mode_changed, SharedChange::RiskSettings),
+        ] {
+            if queued {
+                self.paper.share_later(change);
             }
         }
-        action
+        self.draw_session_summary(ui)
     }
 
     /// The position block, drawn by [`PositionCard`] from a snapshot; its
@@ -548,14 +543,15 @@ impl PaperTrading {
 
     /// The strategy editor window, drawn from the app's own frame - a
     /// window that lives inside a dock tab disappears the moment the trader
-    /// looks at another panel. Returns true when anything changed, so the
-    /// app can persist it.
-    pub(crate) fn draw_strategy_editor(&mut self, ctx: &egui::Context) -> bool {
-        strategies::draw_strategy_editor(
+    /// looks at another panel. A change is queued as a shared setting.
+    pub(crate) fn draw_strategy_editor(&mut self, ctx: &egui::Context) {
+        if strategies::draw_strategy_editor(
             ctx,
             &mut self.paper.account,
             &mut self.paper.desk.strategy_editor,
-        )
+        ) {
+            self.paper.share_later(SharedChange::OrderStrategies);
+        }
     }
 
     /// The trades ledger tab. Returns what the ledger asked of the host.

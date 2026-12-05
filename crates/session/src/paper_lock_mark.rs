@@ -30,7 +30,7 @@ use quantick_paper::trading_lock::{LockMarks, MarkDisplay};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
-use super::{SharedChange, SharedSettings, TabPaper};
+use super::{SharedChange, TabPaper};
 
 /// The lock mark's red, on a light and on a dark chart. Never gold or orange:
 /// the lock is a loss.
@@ -145,13 +145,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             LockMarkPick::BreakEvenDashed(on) => display.break_even_dashed = on,
         }
         self.core_mut().set_lock_mark(display);
-        self.shared = Some(SharedSettings::of(self, SharedChange::LockMark));
-    }
-
-    /// A shared setting this tab changed and its host has not yet fanned out
-    /// and saved; taken once.
-    pub fn take_shared(&mut self) -> Option<SharedSettings> {
-        self.shared.take()
+        self.share_later(SharedChange::LockMark);
     }
 }
 
