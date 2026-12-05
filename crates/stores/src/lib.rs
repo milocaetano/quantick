@@ -15,6 +15,9 @@ pub mod bubble_assets;
 pub mod bubble_look;
 pub mod bubble_presets;
 pub mod bundle;
+pub mod bundle_desk;
+#[cfg(test)]
+mod bundle_desk_tests;
 pub mod candle_presets;
 pub mod candle_settings;
 pub mod chart_footprint;

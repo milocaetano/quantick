@@ -1,5 +1,8 @@
 //! One addressed indicator editor. The host retains descriptor, preset and worker authority.
+use crate::indicator_layout::IndicatorEdit;
 use quantick_chart::indicator_registry::{TabSlot, remap_side};
+use quantick_chart::indicator_session::IndicatorCommand;
+use quantick_chart::indicator_views::IndicatorView;
 use quantick_indicators::{InputSpec, InputValue};
 
 #[path = "indicator_settings/preset.rs"]
@@ -128,6 +131,18 @@ pub enum Intent {
     },
 }
 
+impl Intent {
+    /// Open the dialog on `target` with `view`'s label and bound values.
+    #[must_use]
+    pub fn open_on(target: TabSlot, view: &IndicatorView) -> Self {
+        Self::Open {
+            target,
+            title: view.label().to_owned(),
+            values: view.input_values.clone(),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Change {
     Inputs {
@@ -153,6 +168,26 @@ impl Change {
         match self {
             Self::Inputs { target, .. } => Some(*target),
             Self::Style(_) => None,
+        }
+    }
+
+    /// Split the change into the persisted edit and the worker command: only
+    /// a committed input change persists, a preview stays with the worker.
+    #[must_use]
+    pub fn route(self) -> (Option<IndicatorEdit>, Option<IndicatorCommand>) {
+        match self {
+            Self::Style(target) => (Some(IndicatorEdit::Style(target)), None),
+            Self::Inputs {
+                target,
+                values,
+                commit,
+            } => (
+                commit.then(|| IndicatorEdit::Inputs(target, values.clone())),
+                Some(IndicatorCommand::SetInputs {
+                    slot: target.slot,
+                    values,
+                }),
+            ),
         }
     }
 }

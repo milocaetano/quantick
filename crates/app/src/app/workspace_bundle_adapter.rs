@@ -1,8 +1,10 @@
-//! Workspace bundle file actions: ordered runtime effects.
-//! The headless bundle transaction owns capture/install policy; this owner
-//! executes effects over explicit app ports.
+//! Workspace bundle file actions: the window's side of
+//! [`bundle_desk`]. The headless sequence owns the order of every save,
+//! flush, reload and note; this adapter executes each step over the app's
+//! stores and ports.
 use crate::ui_state;
 use crate::ui_state::WorkspaceExt;
+use quantick_stores::bundle_desk::{self, CockpitDesk, ReloadStep};
 use quantick_stores::symbols_file;
 
 pub(super) fn report_picker_lost(toast: &mut crate::surfaces::ToastSurface) {
@@ -28,12 +30,6 @@ pub(crate) struct WorkspaceBundleAdapter<'a> {
 }
 
 impl WorkspaceBundleAdapter<'_> {
-    fn save_desk(&mut self, reason: &'static str) -> bool {
-        let save = quantick_workspace::workspace_commit::DeskWrite::Save(reason);
-        self.arrangement
-            .reborrow()
-            .commit_desk(self.replay_view, save)
-    }
     fn layout_adapter(&mut self) -> super::layout_wiring::LayoutAdapter<'_> {
         layout_adapter!(
             self.arrangement,
@@ -61,9 +57,6 @@ impl WorkspaceBundleAdapter<'_> {
             self.arrangement.style,
         );
     }
-    fn note_workspace(&mut self, message: String) {
-        crate::surfaces::toast::note(self.arrangement.toast, message, std::time::Instant::now());
-    }
     /// Route the file dialog's answer: a chosen path runs the intent the
     /// dialog was opened for, a lost dialog is reported once.
     pub(crate) fn poll_picker(&mut self) {
@@ -84,14 +77,52 @@ impl WorkspaceBundleAdapter<'_> {
             crate::workspace_picker::WorkspacePick::Import => self.import_workspace_from(path),
         }
     }
-    /// Write every store that is still only in memory, so a bundle captured
-    /// next describes the screen rather than the last flush. Returns what the
-    /// bundle still leaves out of the per-asset bubble settings, if anything.
-    fn flush_cockpit_stores(&mut self) -> String {
-        // The layouts file is written debounced, off the frame path. An
-        // export is the one moment worth paying it immediately, or the
-        // bundle would carry the layouts as they stood a second ago.
+    /// Export the whole cockpit to one file; [`bundle_desk::export`] owns
+    /// the order.
+    pub(super) fn export_workspace_to(&mut self, path: &std::path::Path) {
+        let stores = crate::store_home::COCKPIT_STORES;
+        bundle_desk::export(self, path, stores, &crate::workspace_bundle::live_paths);
+    }
+
+    /// Open a workspace file over the live cockpit; [`bundle_desk::import`]
+    /// owns the order.
+    pub(super) fn import_workspace_from(&mut self, path: &std::path::Path) {
+        let stores = crate::store_home::COCKPIT_STORES;
+        bundle_desk::import(self, path, stores, &crate::workspace_bundle::live_paths);
+    }
+
+    /// Show the trader where the cockpit is kept, and open it.
+    ///
+    /// The answer to "where does this thing save my setup?" — which, before
+    /// the durable home, had no single answer at all.
+    pub(super) fn reveal_cockpit_home(&mut self) {
+        let home = crate::store_home::home();
+        let note = crate::workspace_bundle::cockpit_home_note(home.as_deref());
+        self.note(note);
+        let Some(home) = home else { return };
+        // The journal panel's opener, not a second copy of the platform
+        // table: two of them means the next fix lands on one and misses the
+        // other. Best effort — the path is on the status line either way, so
+        // a system with no file manager still answers the question.
+        crate::paper_trading::reveal_folder(&home);
+    }
+}
+
+/// Each step executed with the loader or writer the window already had, so an
+/// imported cockpit is restored by exactly the code that restores one at
+/// startup — a second, import-only restore path is how the two would drift.
+impl CockpitDesk for WorkspaceBundleAdapter<'_> {
+    fn save_workspace(&mut self, reason: &'static str) {
+        let save = quantick_workspace::workspace_commit::DeskWrite::Save(reason);
+        let _ = self
+            .arrangement
+            .reborrow()
+            .commit_desk(self.replay_view, save);
+    }
+    fn flush_layouts(&mut self) {
         self.layout_adapter().flush_layouts();
+    }
+    fn flush_stores(&mut self) -> String {
         let _ = self.alerts.flush();
         self.maintain_chart_layers();
         let tabs = self.arrangement.tabs.iter_mut();
@@ -102,181 +133,52 @@ impl WorkspaceBundleAdapter<'_> {
         let views = tabs.filter_map(|tab| tab.tape().asset());
         quantick_stores::bubble_asset_store::export_caveat(unsaved, views)
     }
-
-    /// Export the whole cockpit to one file, and say what happened.
-    pub(super) fn export_workspace_to(&mut self, path: &std::path::Path) {
-        // Here rather than before the dialog: these two writes are how the
-        // bundle comes to describe the screen instead of the last flush, and
-        // doing them up front meant a trader who pressed Cancel had still
-        // silently redefined what the app opens on. It also keeps the harness
-        // hook on exactly the menu's path.
-        self.save_desk("export");
-        let caveat = self.flush_cockpit_stores();
-        let name = crate::workspace_bundle::recent_label(path);
-        let outcome = crate::workspace_bundle::capture(
-            &name,
-            crate::store_home::COCKPIT_STORES,
-            &crate::workspace_bundle::live_paths,
-        )
-        .and_then(|bundle| crate::workspace_bundle::write(path, &bundle).map(|()| bundle.len()));
-        match outcome {
-            Ok(stores) => {
-                self.arrangement
-                    .workspace
-                    .files
-                    .session_mut()
-                    .visit(path.to_string_lossy().into_owned());
-                self.arrangement.refresh_recent_workspaces();
-                self.save_desk("export_recent");
-                tracing::info!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "WORKSPACE_EXPORTED",
-                    path = %path.display(),
-                    stores,
-                    left_out = caveat.as_str(),
-                    action = "workspace_written",
-                    "workspace exported"
-                );
-                let note = crate::workspace_bundle::exported_note(path, stores, &caveat);
-                self.note_workspace(note);
+    fn reload(&mut self, step: ReloadStep, imported: &[&str]) {
+        let files = &mut self.arrangement.workspace.files;
+        match step {
+            ReloadStep::Alerts => {
+                let _ = self.alerts.reload(crate::metrics::wall_clock_ms());
             }
-            Err(error) => {
-                tracing::warn!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "WORKSPACE_EXPORT_FAILED",
-                    path = %path.display(),
-                    %error,
-                    action = "workspace_not_written",
-                    "could not export the workspace"
-                );
-                self.note_workspace(crate::workspace_bundle::not_exported_note(&error));
+            ReloadStep::Symbols => *self.added_symbols = symbols_file::load(files.symbols_path()),
+            ReloadStep::DrawingPresets => {
+                let file = crate::store_home::path(quantick_drawings::presets::PRESETS_FILE);
+                *self.drawing_presets = quantick_drawings::presets::PresetStore::load_from(file);
             }
+            ReloadStep::Footprint => {
+                let file = files.footprint_settings_path();
+                *self.footprint_config = crate::footprint_config::load(file);
+            }
+            ReloadStep::ChartSettings => super::chart_settings_wiring::reload(self.chart_settings),
+            ReloadStep::IndicatorPresets => {
+                let file = files.indicator_presets_path();
+                self.arrangement.indicators.indicator_presets =
+                    quantick_stores::indicator_presets::PresetStore::load(file);
+            }
+            ReloadStep::Book => files.book_mut().reload(),
+            ReloadStep::Tabs => {
+                let workspace = ui_state::load(files.ui_state_path())
+                    .restore(&(*self.arrangement.config).clone());
+                self.arrangement.restore_workspace(workspace);
+            }
+            ReloadStep::ChartLayers => self.restore_chart_layers(),
+            // Every open tab wears the imported settings of its asset, so its
+            // next edit files over them rather than over what it showed before.
+            ReloadStep::BubbleAssets => {
+                let assets = files.bubble_assets();
+                assets.borrow_mut().reload(self.arrangement.config);
+                let tabs = self.arrangement.tabs.iter_mut();
+                tabs.for_each(crate::tab::Tab::sync_asset_bubbles);
+            }
+            ReloadStep::Layouts => self.layout_adapter().reload_layouts(imported),
         }
     }
-
-    /// Open a workspace file over the live cockpit.
-    ///
-    /// Refused whole or applied whole: [`crate::workspace_bundle::apply`] checks
-    /// every section before writing any, so a bad file leaves the screen
-    /// exactly as it was and says why. What reaches the disk is then read
-    /// back into the running app, because a cockpit that only changed on disk
-    /// would be overwritten by this session's own save on exit.
-    pub(super) fn import_workspace_from(&mut self, path: &std::path::Path) {
-        // What the debounce still holds is written first, or a bundle with no
-        // layouts section would reload a file a second behind the screen.
-        self.layout_adapter().flush_layouts();
-        let outcome = crate::workspace_bundle::read(path).and_then(|bundle| {
-            crate::workspace_bundle::apply(
-                &bundle,
-                crate::store_home::COCKPIT_STORES,
-                &crate::workspace_bundle::live_paths,
-            )
-        });
-        match outcome {
-            Ok(written) => {
-                let stores = written.len();
-                self.reload_cockpit_stores(&written);
-                self.arrangement
-                    .workspace
-                    .files
-                    .session_mut()
-                    .visit(path.to_string_lossy().into_owned());
-                self.arrangement.refresh_recent_workspaces();
-                // The recent list lives in the workspace file the import just
-                // replaced, so it has to be written back after the reload —
-                // otherwise opening a file would forget that it was opened.
-                self.save_desk("import_recent");
-                tracing::info!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "WORKSPACE_IMPORTED",
-                    path = %path.display(),
-                    stores,
-                    action = "cockpit_replaced",
-                    "workspace imported"
-                );
-                self.note_workspace(crate::workspace_bundle::imported_note(path, stores));
-            }
-            Err(error) => {
-                tracing::warn!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "WORKSPACE_IMPORT_REFUSED",
-                    path = %path.display(),
-                    %error,
-                    action = "cockpit_unchanged",
-                    "workspace refused"
-                );
-                self.note_workspace(crate::workspace_bundle::not_opened_note(&error));
-            }
-        }
+    fn visit_recent(&mut self, path: &std::path::Path) {
+        let session = self.arrangement.workspace.files.session_mut();
+        session.visit(path.to_string_lossy().into_owned());
+        self.arrangement.refresh_recent_workspaces();
     }
-
-    /// Read every cockpit store back into the running app.
-    ///
-    /// Called after an import wrote them. Each store goes through the loader
-    /// it already had, so an imported cockpit is restored by exactly the code
-    /// that restores one at startup — a second, import-only restore path is
-    /// how the two would drift.
-    fn reload_cockpit_stores(&mut self, imported: &[&str]) {
-        let _ = self.alerts.reload(crate::metrics::wall_clock_ms());
-        *self.added_symbols = symbols_file::load(self.arrangement.workspace.files.symbols_path());
-        *self.drawing_presets = quantick_drawings::presets::PresetStore::load_from(
-            crate::store_home::path(quantick_drawings::presets::PRESETS_FILE),
-        );
-        *self.footprint_config = crate::footprint_config::load(
-            self.arrangement.workspace.files.footprint_settings_path(),
-        );
-        super::chart_settings_wiring::reload(self.chart_settings);
-        self.arrangement.indicators.indicator_presets =
-            quantick_stores::indicator_presets::PresetStore::load(
-                self.arrangement.workspace.files.indicator_presets_path(),
-            );
-
-        self.arrangement.workspace.files.book_mut().reload();
-        // The tab strip first, and *before* the indicators: the restore adds
-        // each indicator to whatever pane is focused right now, so the tabs
-        // have to be the imported ones — and the focus on the pane the file
-        // describes — before a single indicator is added. Getting this order
-        // wrong puts a trader's imported indicators on the tab they happened
-        // to be looking at, or on its time pane.
-        let workspace = ui_state::load(self.arrangement.workspace.files.ui_state_path())
-            .restore(&(*self.arrangement.config).clone());
-        self.arrangement.restore_workspace(workspace);
-        self.restore_chart_layers();
-        // Every open tab wears the imported settings of its asset, so its
-        // next edit files over them rather than over what it showed before.
-        self.arrangement
-            .workspace
-            .files
-            .bubble_assets()
-            .borrow_mut()
-            .reload(self.arrangement.config);
-        self.arrangement
-            .tabs
-            .iter_mut()
-            .for_each(crate::tab::Tab::sync_asset_bubbles);
-
-        // The layouts come last, once the tabs are the imported ones: every
-        // pane is stripped and re-seeded from the imported file.
-        self.layout_adapter().reload_layouts(imported);
-    }
-
-    /// Show the trader where the cockpit is kept, and open it.
-    ///
-    /// The answer to "where does this thing save my setup?" — which, before
-    /// the durable home, had no single answer at all.
-    pub(super) fn reveal_cockpit_home(&mut self) {
-        let home = crate::store_home::home();
-        self.note_workspace(crate::workspace_bundle::cockpit_home_note(home.as_deref()));
-        let Some(home) = home else { return };
-        // The journal panel's opener, not a second copy of the platform
-        // table: two of them means the next fix lands on one and misses the
-        // other. Best effort — the path is on the status line either way, so
-        // a system with no file manager still answers the question.
-        crate::paper_trading::reveal_folder(&home);
+    fn note(&mut self, message: String) {
+        crate::surfaces::toast::note(self.arrangement.toast, message, std::time::Instant::now());
     }
 }
 

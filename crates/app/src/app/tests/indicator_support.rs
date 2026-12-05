@@ -196,7 +196,7 @@ pub(super) fn attach_script_for_test(
         app.runtime.tabs.active_id(),
         app.active_tab().focused_side(),
     );
-    let attached = app.runtime.indicators.attach_script(
+    let attached = app.runtime.indicators.registry.attach_script(
         app.runtime
             .tabs
             .runtime_mut(app.runtime.tabs.active_index())
