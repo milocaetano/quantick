@@ -10,9 +10,11 @@ use quantick_control::{
     id::{InstanceId, PermissionId, SnapshotScopeId},
     wire::WireU64,
 };
+#[cfg(test)]
+use quantick_control_handlers::observer::PreparedRequest;
 use quantick_control_handlers::observer::UiReadPort;
 pub(crate) use quantick_control_handlers::observer::{
-    DeferredActionResult, ParkedWait, PreparedDispatch, PreparedRequest, UiReadExecution,
+    DeferredActionResult, PreparedDispatch, UiReadExecution,
 };
 use quantick_control_handlers::wire::{
     chart::{ChartWindowInput, ChartWindowPage},
@@ -90,7 +92,6 @@ impl UiReadPort for UiReadContext<'_> {
     }
 }
 
-pub(crate) use quantick_control_handlers::observer::EventsReadInvocation;
 #[cfg(test)]
 #[path = "contract/tests/preparation.rs"]
 mod preparation;

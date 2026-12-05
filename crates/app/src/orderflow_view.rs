@@ -451,14 +451,14 @@ impl OrderflowView {
         changed
     }
 
-    /// Show `view`, from any view, through the one write every door shares
-    /// (the header's switches, their keys, the named call). Answers whether it changed.
+    /// Show `view`, from any view, through the one write the header's switches
+    /// and their keys share. Answers whether it changed.
     pub fn set_lane_view(&mut self, view: quantick_orderflow::LaneView) -> bool {
         self.edit_lane(|lane| lane.set_view(view))
     }
 
     /// The view by the side it closes, with the market's hold standing down: the
-    /// rail's click and `orderflow.tape.fold.set`. Answers whether it changed.
+    /// rail's click. Answers whether it changed.
     pub fn set_lane_fold(&mut self, fold: quantick_orderflow::LaneFold) -> bool {
         self.edit_lane(|lane| lane.set_fold(fold))
     }

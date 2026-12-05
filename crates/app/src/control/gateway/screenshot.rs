@@ -4,7 +4,6 @@
 //! 0.29. A child target captures only its requested final paint, using the
 //! same renderer readback as the root Screenshot path. No callbacks or GPU
 //! reads run idle.
-use super::server::elapsed_us_since;
 use super::{
     CONTROL_MAX_SCREENSHOT_WAITERS, CONTROL_SCREENSHOT_GRACE_MS, ControlAccess, RawScreenshot,
     SCREENSHOT_NOTICE, UiRequest,
@@ -19,6 +18,7 @@ use quantick_control::{
 };
 use quantick_control_handlers::wire::scene::SceneSnapshot;
 use quantick_control_host::window_capture::CaptureTicket;
+use quantick_gateway::elapsed_us_since;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

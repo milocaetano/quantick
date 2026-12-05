@@ -88,9 +88,9 @@ const INSPECTOR_AREA_ID: &str = "drawing_inspector";
 /// egui remembers.
 const MANAGER_AREA_ID: &str = "drawing_manager";
 
-pub(crate) use quantick_ui_model::drawing_chrome::{
-    DrawingEdit, InspectorActions, InspectorTab, SavedDefault,
-};
+#[cfg(test)]
+pub(crate) use quantick_ui_model::drawing_chrome::SavedDefault;
+pub(crate) use quantick_ui_model::drawing_chrome::{DrawingEdit, InspectorActions, InspectorTab};
 
 /// The selected object, as the chrome reads it: borrowed, never cloned on the
 /// way in.
@@ -513,13 +513,6 @@ impl Chrome<'_> {
     /// Raise or drop that question.
     pub fn set_delete_confirm(&mut self, confirming: bool) {
         self.emit(Intent::ConfirmDelete(confirming));
-    }
-
-    /// Whether the parked inspector position owes the workspace file a write,
-    /// taken so it is owed once.
-    pub fn take_inspector_position_dirty(&mut self) -> bool {
-        self.emit(Intent::TakePositionDirty)
-            .inspector_position_dirty
     }
 }
 

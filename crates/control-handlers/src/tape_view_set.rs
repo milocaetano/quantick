@@ -1,22 +1,17 @@
-//! The flow pane's view over the pane owner's narrow port: allowed from any view.
-//! Beside stands the market's hold down at the default width, as
-//! `orderflow.tape.fold.set` open does.
+//! The flow pane's view through its order-flow config door, written by
+//! `LiveLaneStyle::set_view`: allowed from any view. Beside stands the market's
+//! hold down at the default width, as `orderflow.tape.fold.set` open does.
 use crate::addressed_pane::AddressedPanePort;
 use crate::call::parse;
-use crate::wire::tape_view_set::{TAPE_VIEW_SET, TapeView, TapeViewSetInput, TapeViewSetResult};
+use crate::flow_door::{self, FlowConfigPane};
+use crate::wire::tape_view_set::{TAPE_VIEW_SET, TapeViewSetInput, TapeViewSetResult};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
+use quantick_orderflow::LaneView;
 use serde_json::Value;
 
-/// The view capability's narrow port on the pane.
-pub trait TapeViewPort {
-    /// Show `view`, from any view; answers whether it changed. Refuses a
-    /// pane without an order-flow view.
-    fn set_tape_view(&mut self, view: TapeView) -> Result<bool, ControlError>;
-}
-
-pub fn register<H: AddressedPanePort<Pane: TapeViewPort> + ?Sized, A>(
+pub fn register<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
     registry.register(
@@ -25,7 +20,7 @@ pub fn register<H: AddressedPanePort<Pane: TapeViewPort> + ?Sized, A>(
     )
 }
 
-fn set<H: AddressedPanePort<Pane: TapeViewPort> + ?Sized, A>(
+fn set<H: AddressedPanePort<Pane: FlowConfigPane> + ?Sized, A>(
     host: &mut H,
     _access: &mut A,
     _actor: &ActorContext,
@@ -35,11 +30,14 @@ fn set<H: AddressedPanePort<Pane: TapeViewPort> + ?Sized, A>(
     answer(host.addressed_pane(input.tab_id, input.pane_id)?, input)
 }
 
-fn answer<P: TapeViewPort + ?Sized>(
+fn answer<P: FlowConfigPane + ?Sized>(
     pane: &mut P,
     input: TapeViewSetInput,
 ) -> Result<Value, ControlError> {
-    let changed = pane.set_tape_view(input.view)?;
+    let view = LaneView::from(input.view);
+    let changed = flow_door::edit(pane, |config| {
+        config.live_lane.set_view(view);
+    })?;
     crate::call::answer(&input.result(changed))
 }
 

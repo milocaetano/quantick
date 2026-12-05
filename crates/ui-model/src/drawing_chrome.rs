@@ -3,10 +3,14 @@
 mod actions;
 #[path = "drawing_chrome/bar_dismissal.rs"]
 pub mod bar_dismissal;
+#[path = "drawing_chrome/bar_frame.rs"]
+pub mod bar_frame;
 #[path = "drawing_chrome/bar_state.rs"]
 pub mod bar_state;
 #[path = "drawing_chrome/effects.rs"]
 mod effects;
+#[path = "drawing_chrome/execute.rs"]
+pub mod execute;
 #[path = "drawing_chrome/inline.rs"]
 mod inline;
 #[path = "drawing_chrome/inspector.rs"]
@@ -28,7 +32,9 @@ pub use effects::{DrawingChromeAsk, SelectionToggles};
 pub use inline::InlineEditor;
 pub use paste_chord::{PasteChord, PasteKeys};
 pub use position::ask_position_default;
-pub use presets::{PresetWrite, RecordingPresetHost};
+pub use presets::{
+    DefaultButton, DefaultsRow, PresetWrite, RecordingPresetHost, RowKind, defaults_row,
+};
 pub use types::{DrawingEdit, InspectorActions, InspectorTab, SavedDefault};
 pub type Drawing = quantick_drawings::Drawing<quantick_drawings::DrawingTool>;
 /// The state the four pieces share, and the reason they are one surface.

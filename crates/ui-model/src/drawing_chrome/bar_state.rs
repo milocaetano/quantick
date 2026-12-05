@@ -1,10 +1,12 @@
 //! What the drawing context bar remembers between frames, apart from how it
 //! is drawn: whether a gesture holds it down, whether a press dismissed it,
-//! where a hand parked it, the rect it was last drawn at and who owns the
-//! press in flight. The host keeps only what its toolkit needs (the open
-//! popover and its layer) and closes that popover when a step here says so.
+//! where a hand parked it, the rect it was last drawn at, who owns the press
+//! in flight and which popover hangs open from which slot. Every transition
+//! here that takes the bar away closes that popover itself; the host keeps
+//! only the popover's toolkit layer.
 
 use super::bar_dismissal::{BarDismissal, BarTarget, Press};
+use quantick_drawings::position_edit::PositionLeg;
 use quantick_drawings::{Px, PxRect};
 
 /// How long a gesture with no release event — wheel zoom, window resize —
@@ -25,6 +27,19 @@ struct Suppression {
     gesture: bool,
     /// A gesture with no release — wheel zoom, window resize — expires.
     until_ms: Option<u64>,
+}
+
+/// Which popover the bar has open, so a transition can close it as one of
+/// its own steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub enum Popover {
+    #[default]
+    None,
+    Color,
+    Width,
+    GlyphSize,
+    Leg(PositionLeg),
+    RiskReward,
 }
 
 /// The bar's state: everything that must outlive a frame.
@@ -63,12 +78,20 @@ pub struct BarState {
     rect: Option<PxRect>,
     /// What [`Self::owns_press`] decided, keyed by the press's start time.
     press_owned: Option<(f64, bool)>,
+    popover: Popover,
+    /// Screen rect of the slot the popover hangs from.
+    anchor: Option<PxRect>,
+    /// The colour popover shows the full picker inline: egui's own picker
+    /// popup is a second Area, and a press inside it closed this popover.
+    custom_open: bool,
 }
 
 impl BarState {
-    /// A gesture that has a release event starts here.
+    /// A gesture that has a release event starts here; a popover cannot
+    /// outlive its bar.
     pub fn suppress_gesture(&mut self) {
         self.suppression.gesture = true;
+        self.close_popover();
     }
 
     /// …and ends here. The bar comes back on the next frame, measuring the
@@ -79,7 +102,7 @@ impl BarState {
 
     /// Watch the window for a resize, which is a gesture with no release of
     /// its own — the pointer is on a border the OS owns. Answers whether
-    /// this was one.
+    /// this was one; a resize closes the popover.
     pub fn note_screen(&mut self, screen: PxRect, now_ms: u64) -> bool {
         let resized = self.last_screen.is_some_and(|last| last != screen);
         if resized {
@@ -89,9 +112,11 @@ impl BarState {
         resized
     }
 
-    /// A gesture with no release — wheel zoom, resize — renews a deadline.
+    /// A gesture with no release — wheel zoom, resize — renews a deadline,
+    /// closing the popover.
     pub fn suppress_transient(&mut self, now_ms: u64) {
         self.suppression.until_ms = Some(now_ms + TRANSIENT_SUPPRESS_MS);
+        self.close_popover();
     }
 
     #[must_use]
@@ -105,7 +130,7 @@ impl BarState {
     ///
     /// What a new object drops is what belongs to the *old* one: an open
     /// popover (a colour palette hanging off a bar that is about to move is
-    /// pointing at nothing — the host closes it on `true`) and the last rect
+    /// pointing at nothing) and the last rect
     /// (the wake radius must not measure against geometry from the previous
     /// object). A hand-placed position is not one of those — see
     /// [`Self::manual`].
@@ -115,11 +140,12 @@ impl BarState {
         }
         self.last_selection = selection;
         self.rect = None;
+        self.close_popover();
         true
     }
 
     /// Step [`BarDismissal`] with this frame, answering whether this step
-    /// dismissed the bar. Dismissing drops the rect (and the host's popover),
+    /// dismissed the bar. Dismissing drops the rect and closes the popover,
     /// so a later press where the bar was is not read as one on it.
     pub fn step_dismissal(
         &mut self,
@@ -130,6 +156,7 @@ impl BarState {
         let dismissed = self.dismissal.step(target, focused, press);
         if dismissed {
             self.rect = None;
+            self.close_popover();
         }
         dismissed
     }
@@ -184,11 +211,7 @@ impl BarState {
     /// drag moves the bar, and egui calls the release a drag. Keyed by start
     /// time, so a release this never saw cannot hand its answer to the next
     /// press.
-    pub fn owns_press(
-        &mut self,
-        press: Option<(Px, f64)>,
-        on_popover: bool,
-    ) -> bool {
+    pub fn owns_press(&mut self, press: Option<(Px, f64)>, on_popover: bool) -> bool {
         let Some((origin, started)) = press else {
             return self.press_owned.take().is_some_and(|(_, owned)| owned);
         };
@@ -200,6 +223,49 @@ impl BarState {
         let owned = on_popover || self.rect.is_some_and(|rect| rect.contains(origin));
         self.press_owned = Some((started, owned));
         owned
+    }
+
+    #[must_use]
+    pub fn popover(&self) -> Popover {
+        self.popover
+    }
+
+    /// The open popover and the slot rect it hangs from.
+    #[must_use]
+    pub fn open_popover(&self) -> Option<(Popover, PxRect)> {
+        (self.popover != Popover::None)
+            .then_some(self.popover)
+            .zip(self.anchor)
+    }
+
+    /// A slot was clicked: open its popover hanging from `anchor`, or close
+    /// it when it is the one already open. Either way the inline picker
+    /// folds.
+    pub fn toggle_popover(&mut self, popover: Popover, anchor: PxRect) {
+        self.popover = if self.popover == popover {
+            Popover::None
+        } else {
+            popover
+        };
+        self.custom_open = false;
+        self.anchor = Some(anchor);
+    }
+
+    /// Close the popover, folding its inline picker with it: a click
+    /// elsewhere, or a transition that takes the bar away.
+    pub fn close_popover(&mut self) {
+        self.popover = Popover::None;
+        self.custom_open = false;
+    }
+
+    #[must_use]
+    pub fn custom_open(&self) -> bool {
+        self.custom_open
+    }
+
+    /// The colour popover's "Custom" row unfolded or folded the picker.
+    pub fn set_custom_open(&mut self, open: bool) {
+        self.custom_open = open;
     }
 }
 
