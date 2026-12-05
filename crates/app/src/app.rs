@@ -185,6 +185,8 @@ use crate::tab::Tab;
 use crate::ui_state::{self, set_aside_notice};
 use quantick_feed::FeedHandle;
 use quantick_stores::symbols_file::{self, AddedSymbols};
+#[cfg(any(feature = "scenario-harness", test))]
+use replay_and_history::context_menu_point;
 
 use quantick_stores::bubble_asset_store::open_asset_bubbles;
 
@@ -531,7 +533,7 @@ impl eframe::App for QuantickApp {
         };
         // The divider is published by the draw, so the first frame has none:
         // wait for it rather than guess where the tape is.
-        let Some(position) = pane.scripted_position(&self.active_tab().flow_pane) else {
+        let Some(position) = context_menu_point(pane, &self.active_tab().flow_pane) else {
             return;
         };
         self.chrome.harness.context_menu_pressed(position);
