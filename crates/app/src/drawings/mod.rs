@@ -13,7 +13,7 @@
 pub mod action_bar;
 pub mod context_bar;
 
-mod fib;
+pub(crate) mod fib;
 mod geometry;
 mod style;
 pub(crate) mod text;
