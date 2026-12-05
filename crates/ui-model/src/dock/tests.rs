@@ -58,7 +58,7 @@ fn paper_passes_merge_flags_and_keep_the_first_value() {
     first.merge(PaperPanelEffects {
         close_replay: true,
         navigate_to_trade: Some((3, 4)),
-        risk_settings_changed: true,
+        pick_trades_dir: true,
         ..PaperPanelEffects::default()
     });
     assert_eq!(
@@ -67,7 +67,7 @@ fn paper_passes_merge_flags_and_keep_the_first_value() {
             open_alerts: true,
             close_replay: true,
             navigate_to_trade: Some((1, 2)),
-            risk_settings_changed: true,
+            pick_trades_dir: true,
             ..PaperPanelEffects::default()
         }
     );

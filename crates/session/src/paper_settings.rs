@@ -7,6 +7,12 @@
 //! decided here, and so is the fan-out over every tab and the sidecar write
 //! that follows it. The host resolves the sidecar's path and hands it in, and
 //! hands over its tabs; this never resolves a path of its own.
+//!
+//! A tab's own surfaces (the ticket, the strategy editor, the axis menu, a
+//! chart click on the P&L figure) never fan a change out themselves: they
+//! queue it on the tab ([`TabPaper::share_later`]), and the host drains every
+//! tab once a frame ([`share_pending`]). Every change queued in one frame is
+//! kept, in order, each once.
 
 use std::borrow::BorrowMut;
 use std::collections::BTreeMap;
@@ -202,6 +208,28 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         }
     }
 
+    /// Queue `change` for every tab and the sidecar: the host fans it out at
+    /// its next drain ([`share_pending`]). A change already queued keeps its
+    /// place, so it is told once.
+    pub fn share_later(&mut self, change: SharedChange) {
+        if !self.shared.contains(&change) {
+            self.shared.push(change);
+        }
+    }
+
+    /// Every shared setting this tab changed since the last take, as it holds
+    /// it now, oldest first; taken once. A P&L flip the desk recorded (a
+    /// chart click or the report's switch) is a risk-settings change.
+    pub fn take_shared(&mut self) -> Vec<SharedSettings> {
+        if self.desk.take_pnl_flip() {
+            self.share_later(SharedChange::RiskSettings);
+        }
+        std::mem::take(&mut self.shared)
+            .into_iter()
+            .map(|change| SharedSettings::of(self, change))
+            .collect()
+    }
+
     /// Open with the ticket settings the sidecar remembers: cmd trading, the
     /// named ladders and the one the ticket was set to, the wheel's steps,
     /// how the trading lock's marks draw, and the risk per trade with its
@@ -235,6 +263,19 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             ));
             account.set_capital(capital_from_records(&state.paper_capital));
         }
+    }
+}
+
+/// Drain every tab's queued shared settings and fan each out to every tab and
+/// the sidecar at `sidecar`, in tab order and then queue order. A frame with
+/// nothing queued writes nothing, so the host calls this every frame.
+pub fn share_pending<A: BorrowMut<PaperAccount>>(tabs: &mut [&mut TabPaper<A>], sidecar: &Path) {
+    let pending: Vec<SharedSettings> = tabs
+        .iter_mut()
+        .flat_map(|paper| paper.take_shared())
+        .collect();
+    for shared in &pending {
+        shared.fan_out(tabs.iter_mut().map(|paper| &mut **paper), sidecar);
     }
 }
 

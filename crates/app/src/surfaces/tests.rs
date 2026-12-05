@@ -141,8 +141,7 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
             })
         );
         assert!(paper_output.close_replay && paper_output.open_replay_browser);
-        assert!(paper_output.pick_trades_dir && paper_output.cmd_trading_changed);
-        assert!(paper_output.order_strategies_changed && paper_output.risk_settings_changed);
+        assert!(paper_output.pick_trades_dir);
         let dock_body = egui::containers::panel::PanelState::load(
             &ctx,
             egui::Id::new((ctx.viewport_id(), "dock_body", 0usize)),
