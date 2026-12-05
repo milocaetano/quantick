@@ -2,6 +2,11 @@ use super::*;
 use crate::scratch_dir::ScratchDir;
 
 fn tree(lines: usize) -> ScratchDir {
+    tree_at(lines, 1000)
+}
+
+/// A tree whose app crate measures `lines` against a recorded `ceiling`.
+fn tree_at(lines: usize, ceiling: usize) -> ScratchDir {
     let root = ScratchDir::new("delta");
     fs::create_dir_all(root.join("crates/app/src")).unwrap();
     fs::create_dir_all(root.join("crates/guards")).unwrap();
@@ -12,7 +17,7 @@ fn tree(lines: usize) -> ScratchDir {
     .unwrap();
     fs::write(
         root.join(app_lines::BASELINE_FILE),
-        "!budget 1000\ncrates/app 1000\n",
+        format!("!budget {ceiling}\ncrates/app {ceiling}\n"),
     )
     .unwrap();
     root
@@ -86,11 +91,48 @@ fn changed_baseline_cannot_forge_a_raise() {
 
 #[test]
 fn forged_entry_and_overstated_cuts_fail() {
-    let base = tree(500);
-    let head = tree(499);
+    // A base at its ceiling has no drift, so a cut past the shrink is overstated.
+    let base = tree_at(500, 500);
+    let head = tree_at(499, 500);
     fragment(head.path(), "branch.txt", "crates/app -2\n!budget -2\n");
     assert!(!check(head.path(), base.path(), guard()).is_empty());
+    let (base, head) = (tree(500), tree(499));
     fragment(head.path(), "branch.txt", "forged +2\n!budget +2\n");
+    assert!(!check(head.path(), base.path(), guard()).is_empty());
+}
+
+#[test]
+fn a_branch_that_shrinks_a_clean_base_past_the_slack_is_asked_to_tighten() {
+    let base = tree_at(500, 500);
+    let head = tree_at(250, 500);
+    let findings = check(head.path(), base.path(), guard());
+    assert!(!findings.is_empty());
+    assert!(
+        findings
+            .iter()
+            .all(|finding| finding.cleanup && finding.line.contains("tighten")),
+        "{findings:?}"
+    );
+}
+
+#[test]
+fn the_cut_tighten_writes_passes_the_delta_check() {
+    // Drift 100 sits inside the slack, so the base is clean.
+    let base = tree_at(500, 600);
+    let head = tree_at(250, 600);
+    assert!(!check(head.path(), base.path(), guard()).is_empty());
+    app_lines::tighten(head.path()).unwrap();
+    let cut = fs::read_to_string(head.join(app_lines::POLICY.raises_dir()).join("tighten.txt"))
+        .unwrap();
+    assert!(cut.contains("crates/app -350"), "{cut}");
+    assert!(check(head.path(), base.path(), guard()).is_empty());
+}
+
+#[test]
+fn a_cut_never_licenses_growth() {
+    let base = tree_at(500, 600);
+    let head = tree_at(501, 600);
+    fragment(head.path(), "branch.txt", "crates/app -50\n!budget -50\n");
     assert!(!check(head.path(), base.path(), guard()).is_empty());
 }
 
