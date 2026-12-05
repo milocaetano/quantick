@@ -2718,9 +2718,10 @@ fn giving_the_placement_back_is_saved_as_well() {
 #[test]
 fn the_inspector_hook_survives_the_demo_that_runs_before_it() {
     let ctx = egui::Context::default();
-    let input = crate::surfaces::drawing_chrome::DrawingChromeLaunch::capture(|name| {
-        (name == "QUANTICK_DRAWING_INSPECTOR").then(|| "1".into())
-    });
+    let input =
+        quantick_ui_model::drawing_chrome::scenario::launch_env::DrawingChromeLaunch::capture(
+            |name| (name == "QUANTICK_DRAWING_INSPECTOR").then(|| "1".into()),
+        );
     let (mut app, _commands) = app_with_history_and_launch(
         500,
         AppLaunch {

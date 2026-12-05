@@ -1,94 +1,12 @@
 use super::*;
 use crate::drawings::{ChartPoint, DrawingBand};
 
-fn launch(values: &[(&str, &str)]) -> DrawingDemoLaunch {
-    DrawingDemoLaunch::capture(|name| {
-        values
-            .iter()
-            .find(|(key, _)| *key == name)
-            .map(|(_, value)| value.into())
-    })
-}
 fn facts() -> SeriesFacts {
     SeriesFacts {
         slots: 200,
         last_close: Some(100.0),
         auto_range: Some((90.0, 110.0)),
     }
-}
-
-#[test]
-fn capture_retains_conditional_reads_and_exact_grammars() {
-    for absent in [None, Some(""), Some("0"), Some("bad")] {
-        let mut reads = Vec::new();
-        let input = DrawingDemoLaunch::capture(|name| {
-            reads.push(name.to_owned());
-            absent.map(Into::into)
-        });
-        assert!(input.gallery.is_none() && input.profile.is_none() && input.draft.is_none());
-        assert!(!input.avwap && !input.recut);
-        assert_eq!(
-            reads,
-            [
-                "QUANTICK_DRAWINGS_DEMO",
-                "QUANTICK_DRAWINGS_DEMO_RECUT",
-                "QUANTICK_FRVP_DEMO",
-                "QUANTICK_AVWAP_DEMO",
-                "QUANTICK_DRAWING_DRAFT"
-            ]
-        );
-    }
-    let input = launch(&[
-        ("QUANTICK_DRAWINGS_DEMO", "bands"),
-        ("QUANTICK_DRAWINGS_DEMO_SHARED", " 1 "),
-        ("QUANTICK_DRAWINGS_DEMO_SELECT", " trend-line "),
-        ("QUANTICK_DRAWINGS_DEMO_RECUT", "1"),
-        ("QUANTICK_FRVP_DEMO", " compare "),
-        ("QUANTICK_FRVP_DEMO_SELECT", " 1 "),
-        ("QUANTICK_AVWAP_DEMO", " 1 "),
-        ("QUANTICK_DRAWING_DRAFT", " 2 "),
-        ("QUANTICK_DRAWING_CONSTRAIN", " 1 "),
-    ]);
-    let gallery = input.gallery.unwrap();
-    assert!(gallery.bands && gallery.shared.is_none());
-    assert_eq!(gallery.select_tool.as_deref(), Some(" trend-line "));
-    assert!(input.recut && input.avwap);
-    assert_eq!(
-        input.profile,
-        Some(FrvpDemo {
-            compare: true,
-            stress: false,
-            select: true
-        })
-    );
-    assert_eq!(
-        input.draft,
-        Some(DrawingDraft {
-            anchors: 2,
-            constrain: false
-        })
-    );
-    assert!(
-        launch(&[("QUANTICK_DRAWINGS_DEMO", " 1 ")])
-            .gallery
-            .is_none()
-    );
-    assert!(launch(&[("QUANTICK_DRAWING_DRAFT", "0")]).draft.is_none());
-}
-
-#[cfg(windows)]
-#[test]
-fn non_unicode_inputs_are_absent_without_subordinate_reads() {
-    use std::ffi::OsString;
-    use std::os::windows::ffi::OsStringExt;
-    let mut reads = Vec::new();
-    let input = DrawingDemoLaunch::capture(|name| {
-        reads.push(name.to_owned());
-        Some(OsString::from_wide(&[0xd800]))
-    });
-    assert_eq!(reads.len(), 5);
-    assert!(input.gallery.is_none() && input.profile.is_none() && input.draft.is_none());
-    assert!(!input.recut && !input.avwap);
 }
 
 #[derive(Default)]

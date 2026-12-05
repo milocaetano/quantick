@@ -9,6 +9,8 @@
 
 use std::collections::BTreeSet;
 
+use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
 use serde_json::{Value, json};
 
 /// The same bounded wait as the original harness: wait attempts 1..=120, then
@@ -98,6 +100,41 @@ pub enum EvidenceStep {
     },
 }
 
+/// What a captured evidence manifest covered, counted for the capture log.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct EvidenceSummary {
+    pub evidence_id: String,
+    pub content_digest: String,
+    pub encoded_bytes: String,
+    pub chunk_count: u64,
+    pub captured_scopes: usize,
+    pub omitted_scopes: usize,
+    pub not_captured: usize,
+    pub unavailable_fields: usize,
+    pub screenshot: bool,
+}
+
+impl EvidenceSummary {
+    /// Read `evidence.capture`'s manifest; a field it lacks counts as empty.
+    #[must_use]
+    pub fn from_manifest(manifest: &Value) -> Self {
+        let text = |key: &str| manifest[key].as_str().unwrap_or_default().to_owned();
+        let count = |value: &Value| value.as_array().map_or(0, Vec::len);
+        let coverage = &manifest["coverage"];
+        Self {
+            evidence_id: text("evidence_id"),
+            content_digest: text("content_digest"),
+            encoded_bytes: text("encoded_bytes"),
+            chunk_count: manifest["chunk_count"].as_u64().unwrap_or_default(),
+            captured_scopes: count(&manifest["source_scopes"]),
+            omitted_scopes: count(&coverage["omitted_scopes"]),
+            not_captured: count(&coverage["not_captured"]),
+            unavailable_fields: count(&coverage["unavailable_fields"]),
+            screenshot: !manifest["screenshot"].is_null(),
+        }
+    }
+}
+
 /// A notification request resolved to the capability that carries it, or
 /// refused because it names no channel.
 #[derive(Debug)]
@@ -154,11 +191,14 @@ impl LaunchScenarios {
         self.pending_control_evidence.is_some()
     }
 
-    /// The annotation's input once the chart has an anchor to hang it on;
-    /// until then the text stays pending.
-    pub fn annotation(&mut self, anchor: Option<Value>) -> Option<Value> {
-        let anchor = anchor?;
+    /// The annotation's input once the chart has an anchor to hang it on —
+    /// the newest bar's open time and close; until then the text stays
+    /// pending.
+    pub fn annotation_at(&mut self, anchor: Option<(i64, Decimal)>) -> Option<Value> {
+        let (time_unix_ms, close) = anchor?;
         let text = self.pending_control_annotation.take()?;
+        let price = close.to_f64().unwrap_or(1.0).to_string();
+        let anchor = json!({ "time_unix_ms": time_unix_ms, "price": price });
         Some(json!({ "anchors": [anchor], "text": text }))
     }
 
