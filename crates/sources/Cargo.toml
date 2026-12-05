@@ -13,6 +13,8 @@ quantick-engine = { path = "../engine" }
 serde = { workspace = true }
 # A venue's day reference is an exact price.
 rust_decimal = { workspace = true }
+# Marked gaps and dropped resume overlap are logged as reviewable events.
+tracing = { workspace = true }
 
 [lints]
 workspace = true

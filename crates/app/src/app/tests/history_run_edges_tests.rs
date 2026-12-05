@@ -136,7 +136,8 @@ fn a_press_after_a_reconnect_on_a_quiet_market_begins_at_once() {
     let ctx = egui::Context::default();
     let (mut app, events, mut commands) = history_app(&ctx);
     drain_load_older(&mut commands);
-    app.active_tab_mut().link.resume_floor_ms = Some(live_edge_ms(&app));
+    let edge = live_edge_ms(&app);
+    app.active_tab_mut().link.seams.arm(Some(edge));
 
     let config = app.config.clone();
     let press = app
@@ -167,7 +168,7 @@ fn a_press_after_a_reconnect_on_a_quiet_market_begins_at_once() {
         "and the run asked again"
     );
     assert!(
-        app.active_tab().link.resume_floor_ms.is_some(),
+        app.active_tab().link.seams.floor().is_some(),
         "an older page is not the session's recovery window"
     );
 }
@@ -181,7 +182,8 @@ fn a_reply_during_the_resume_floor_is_judged_on_its_own_prints() {
     drain_load_older(&mut commands);
     app.apply_toolbar_action(ToolbarAction::LoadHistory(HistoryReach::Hours(2)));
     assert_eq!(drain_load_older(&mut commands).len(), 1);
-    app.active_tab_mut().link.resume_floor_ms = Some(live_edge_ms(&app));
+    let edge = live_edge_ms(&app);
+    app.active_tab_mut().link.seams.arm(Some(edge));
 
     events
         .try_send(FeedEvent::HistoryPrepended(
@@ -207,7 +209,8 @@ fn the_recovery_window_is_not_taken_for_a_runs_reply() {
     let ctx = egui::Context::default();
     let (mut app, events, mut commands) = history_app(&ctx);
     drain_load_older(&mut commands);
-    app.active_tab_mut().link.resume_floor_ms = Some(live_edge_ms(&app));
+    let edge = live_edge_ms(&app);
+    app.active_tab_mut().link.seams.arm(Some(edge));
     app.apply_toolbar_action(ToolbarAction::LoadHistory(HistoryReach::Hours(2)));
     assert_eq!(drain_load_older(&mut commands).len(), 1);
 
@@ -218,7 +221,7 @@ fn the_recovery_window_is_not_taken_for_a_runs_reply() {
         .unwrap();
     app.drain_tabs();
     assert_eq!(
-        app.active_tab().link.resume_floor_ms,
+        app.active_tab().link.seams.floor(),
         None,
         "the floor was spent"
     );
