@@ -4,7 +4,7 @@
 //! the actions a trader takes with their eye on the chart never cost a trip
 //! to a panel.
 //!
-//! It is the second host of [`ActionBarIntent`] — the first being the
+//! It is the second host of [`super::action_bar::ActionBarIntent`] — the first being the
 //! inspector's textual bar — so lock and delete keep exactly one set of
 //! rules. What differs is the *form*, and that difference is the contract
 //! this module adds:
@@ -23,12 +23,14 @@
 use crate::drawings::StyleColor32;
 use eframe::egui;
 use egui_phosphor::regular as icons;
-pub use quantick_drawings::context_bar::{
-    BAR_HEIGHT_PX, Capabilities, Slot, UNSHAREABLE_REASON, slots,
-};
+pub use quantick_drawings::context_bar::{BAR_HEIGHT_PX, Slot, slots};
 use quantick_drawings::context_bar::{
-    BAR_PAD_X_PX, BAR_PAD_Y_PX, GRIP_WIDTH_PX, ITEM_GAP_PX, RISK_REWARD_WIDTH_PX,
-    SEPARATOR_WIDTH_PX,
+    BAR_PAD_X_PX, BAR_PAD_Y_PX, BarAsk, BarButton, BarFacts, BarPress, GRIP_WIDTH_PX, ITEM_GAP_PX,
+    RISK_REWARD_WIDTH_PX, SEPARATOR_WIDTH_PX, button,
+};
+#[cfg(test)]
+use quantick_drawings::context_bar::{
+    Capabilities, DUPLICATE_HOVER_TEXT, SHARING_HOVER, magnet_control,
 };
 use quantick_drawings::position_edit::{
     PositionAsk, PositionDefault, PositionEdit, PositionFace, PositionLeg,
@@ -36,16 +38,12 @@ use quantick_drawings::position_edit::{
 use quantick_ui_model::drawing_chrome::bar_dismissal::{BarTarget, Press};
 use quantick_ui_model::drawing_chrome::bar_state::BarState;
 
-use super::action_bar::ActionBarIntent;
 use super::geometry::{pos, px, px_rect};
-use super::{DrawingStyle, GlyphSize, MAX_DRAWING_FILL_ALPHA};
+use super::{GlyphSize, MAX_DRAWING_FILL_ALPHA};
 use crate::theme;
 use crate::widgets::{IconButton, TOOLRAIL_ICON};
 use quantick_drawings::bar_placement as placement;
 
-const DUPLICATE_HOVER_TEXT: &str = "Duplicate (Ctrl+D) · Copy and paste (Ctrl+C, Ctrl+V)";
-/// The sharing slot's hover, while kept to this chart and while shared.
-const SHARING_HOVER: [&str; 2] = ["Show on all timeframes", "Show only on this chart"];
 /// How far the hairline stops short of the bar's edges.
 const SEPARATOR_INSET_Y_PX: f32 = 8.0;
 const GRIP_GLYPH_PX: f32 = 14.0;
@@ -183,6 +181,20 @@ struct Probe {
     colors: ColorProbe,
 }
 
+#[cfg(test)]
+impl Probe {
+    /// Where an icon button the tests press landed.
+    fn note(&mut self, slot: Slot, rect: egui::Rect) {
+        match slot {
+            Slot::DrawAgain => self.draw_again = Some(rect),
+            Slot::Magnet => self.magnet = Some(rect),
+            Slot::Sharing => self.sharing = Some(rect),
+            Slot::Settings => self.gear = Some(rect),
+            _ => {}
+        }
+    }
+}
+
 /// Where the colour popover's controls landed.
 #[cfg(test)]
 #[derive(Debug, Default)]
@@ -259,105 +271,20 @@ impl ContextBar {
     }
 }
 
-/// What the bar asked for this frame.
-#[derive(Debug, Default, Clone, Copy, PartialEq)]
-pub struct ContextBarIntent {
-    /// Lock and delete, in the one shape every host reports them in.
-    pub actions: ActionBarIntent,
-    pub toggle_hidden: bool,
-    pub toggle_shared: bool,
-    pub toggle_magnet: bool,
-    pub duplicate: bool,
-    /// Arm this object's tool again: the pencil after a finished stroke.
-    pub draw_again: bool,
-    pub open_settings: bool,
-    /// The second step of a protected delete was taken.
-    pub force_delete: bool,
-    /// …or abandoned.
-    pub cancel_delete: bool,
-    /// A position's colour, opacity, ratio or default, from its own menus.
-    pub position: Option<PositionAsk>,
-    /// The style or glyph size changed this frame — the caller folds it into
-    /// its undo coalescing, exactly as it does for the inspector.
-    pub edited: bool,
-    /// How far the grip was dragged this frame.
-    pub drag_delta: egui::Vec2,
-    /// The grip was double-clicked: back to automatic placement.
-    pub reset_position: bool,
-}
-
-/// Everything the bar needs to know about the object it is editing.
-pub struct BarObject<'a> {
-    pub style: &'a mut DrawingStyle,
-    /// `Some` for a tool drawn as a glyph; the bar offers type size instead
-    /// of stroke width, and writes the chosen size back here.
-    pub glyph_size: Option<GlyphSize>,
-    pub locked: bool,
-    /// This object's own magnet; `None` for a tool the magnet does not move.
-    pub magnet: Option<bool>,
-    pub hidden: bool,
-    pub shared: bool,
-    pub shareable: bool,
-    pub supports_fill: bool,
-    /// Whether the gear earns a slot — false while the inspector is pinned.
-    pub settings_available: bool,
-    /// A delete was asked for on a protected object and is waiting for the
-    /// second step. This is the one state where the bar speaks in words: a
-    /// locked object is one the trader declared important, and condition (c)
-    /// of this module's contract is what buys the bare glyph everywhere else.
-    pub confirming_delete: bool,
-    /// Who placed this object, when it was not the trader — "Claude Code
-    /// (agent)". `None` is the trader's own hand and shows nothing: the
-    /// chip exists to break the tie, not to decorate every object.
-    pub author: Option<&'a str>,
-    /// Name of the tool, for the delete tooltip: a trader who cannot tell
-    /// *what* was deleted cannot use undo to get it back. `'static` because
-    /// the registry's names are, which is what lets the tooltip be cached
-    /// instead of formatted every frame.
-    pub tool_name: &'static str,
-    /// The tool that drew this object, offered again on the bar as its own
-    /// rail glyph and hover text; `None` for a tool drawn once at a time.
-    pub draw_again: Option<quantick_drawings::arming::DrawAgain>,
-    /// A long or short position's colours and risk/reward menu.
-    pub position: Option<PositionFace>,
-}
-
-/// Which controls this object earns a slot for.
-///
-/// One derivation, not two. The host has to know the bar's width before it can
-/// repair a parked position into the pane — and a second `Capabilities` literal
-/// written beside this one would agree today and drift on the PR that adds a
-/// capability to one of them, leaving the bar drawn wider than the rectangle it
-/// was repaired into, out over the live lane, with nothing failing.
-#[must_use]
-pub fn capabilities(object: &BarObject<'_>) -> Capabilities {
-    Capabilities {
-        // A glyph object has type size, not stroke width: a width control on
-        // a text note moves nothing.
-        stroke_width: object.glyph_size.is_none(),
-        glyph_size: object.glyph_size.is_some(),
-        authored: object.author.is_some(),
-        settings: object.settings_available,
-        magnet: object.magnet.is_some(),
-        draw_again: object.draw_again.is_some(),
-        position: object.position.is_some(),
-    }
-}
-
 /// Draw the bar at `position` and report what was asked of it.
 ///
-/// The caller owns every mutation except the style and glyph size, which are
-/// `Copy` values edited in place and written back as one undo entry.
+/// The caller owns every mutation except the style and glyph size, which the
+/// popovers edit in the facts' working copy, written back as one undo entry.
 pub fn show(
     bar: &mut ContextBar,
     ctx: &egui::Context,
     position: egui::Pos2,
     popover_bounds: egui::Rect,
-    object: &mut BarObject<'_>,
-) -> ContextBarIntent {
+    object: &mut BarFacts,
+) -> BarAsk {
     let palette = theme::get(ctx);
-    let mut intent = ContextBarIntent::default();
-    let cells = slots(capabilities(object));
+    let mut intent = BarAsk::default();
+    let cells = slots(quantick_drawings::context_bar::capabilities(object));
     let size = bar_size(&cells);
     let rect = egui::Rect::from_min_size(position, size);
     bar.state.set_rect(px_rect(rect));
@@ -407,124 +334,19 @@ fn draw_slot(
     ui: &mut egui::Ui,
     bar: &mut ContextBar,
     slot: Slot,
-    object: &mut BarObject<'_>,
-    intent: &mut ContextBarIntent,
+    object: &mut BarFacts,
+    intent: &mut BarAsk,
 ) {
     let palette = theme::get(ui.ctx());
     match slot {
         Slot::Grip => draw_grip(ui, intent),
-        Slot::Author => {
-            // An indicator, not a control: the glyph says an operator placed
-            // this, the tooltip says which one, and the inspector and the
-            // object manager spell it out in words.
-            let author = object.author.unwrap_or_default();
-            IconButton::new(icons::ROBOT, TOOLRAIL_ICON)
-                .accent(palette.text_support())
-                .hover_text(&format!("Placed by {author}, not by you"))
-                .show(ui);
-        }
         Slot::Separator => draw_separator(ui),
-        Slot::DrawAgain => {
-            // `slots` offers this cell only when the object names its tool.
-            let Some(face) = object.draw_again else {
-                return;
-            };
-            let pencil = (IconButton::new(face.glyph, TOOLRAIL_ICON).active(face.active))
-                .hover_text(face.hover)
-                .show(ui);
-            #[cfg(test)]
-            {
-                bar.probe.draw_again = Some(pencil.rect);
-            }
-            intent.draw_again |= pencil.clicked();
-        }
         Slot::Color => draw_color_slot(ui, bar, object),
         Slot::TargetColor => leg_slot(ui, bar, object, PositionLeg::Target, "Target colour"),
         Slot::StopColor => leg_slot(ui, bar, object, PositionLeg::Stop, "Stop colour"),
         Slot::RiskReward => draw_ratio_slot(ui, bar, object),
         Slot::Width => draw_width_slot(ui, bar, object),
         Slot::GlyphSize => draw_glyph_size_slot(ui, bar),
-        Slot::Duplicate => {
-            if IconButton::new(icons::COPY_SIMPLE, TOOLRAIL_ICON)
-                .hover_text(DUPLICATE_HOVER_TEXT)
-                .show(ui)
-                .clicked()
-            {
-                intent.duplicate = true;
-            }
-        }
-        Slot::Lock => {
-            let (glyph, hover) = if object.locked {
-                (icons::LOCK_SIMPLE, "Unlock drawing")
-            } else {
-                (icons::LOCK_SIMPLE_OPEN, "Lock drawing")
-            };
-            if IconButton::new(glyph, TOOLRAIL_ICON)
-                .active(object.locked)
-                .hover_text(hover)
-                .show(ui)
-                .clicked()
-            {
-                intent.actions.toggle_lock = true;
-            }
-        }
-        Slot::Magnet => {
-            let on = object.magnet.unwrap_or_default();
-            let (glyph, hover) = magnet_control(on);
-            let magnet = IconButton::new(glyph, TOOLRAIL_ICON)
-                .active(on)
-                .hover_text(hover)
-                .show(ui);
-            #[cfg(test)]
-            {
-                bar.probe.magnet = Some(magnet.rect);
-            }
-            if magnet.clicked() {
-                intent.toggle_magnet = true;
-            }
-        }
-        Slot::Hide => {
-            let (glyph, hover) = if object.hidden {
-                (icons::EYE_SLASH, "Show this drawing again")
-            } else {
-                (icons::EYE, "Hide drawing")
-            };
-            if IconButton::new(glyph, TOOLRAIL_ICON)
-                .active(object.hidden)
-                .hover_text(hover)
-                .show(ui)
-                .clicked()
-            {
-                intent.toggle_hidden = true;
-            }
-        }
-        Slot::Sharing => {
-            let sharing = IconButton::new(icons::GRID_FOUR, TOOLRAIL_ICON)
-                .active(object.shared)
-                .enabled(object.shareable)
-                .hover_text(SHARING_HOVER[usize::from(object.shared)])
-                .disabled_explanation(UNSHAREABLE_REASON)
-                .show(ui);
-            #[cfg(test)]
-            {
-                bar.probe.sharing = Some(sharing.rect);
-            }
-            if sharing.clicked() {
-                intent.toggle_shared = true;
-            }
-        }
-        Slot::Settings => {
-            let gear = IconButton::new(icons::GEAR, TOOLRAIL_ICON)
-                .hover_text("Settings - every property of this drawing")
-                .show(ui);
-            #[cfg(test)]
-            {
-                bar.probe.gear = Some(gear.rect);
-            }
-            if gear.clicked() {
-                intent.open_settings = true;
-            }
-        }
         Slot::Delete if object.confirming_delete => {
             // Words, here and only here. The bar grows for the length of the
             // question, which is a visible, deliberate transition rather
@@ -533,14 +355,14 @@ fn draw_slot(
                 .button(egui::RichText::new("Delete locked drawing?").color(palette.warn()))
                 .clicked()
             {
-                intent.force_delete = true;
+                intent.press = Some(BarPress::ForceDelete);
             }
             if IconButton::new(icons::X, TOOLRAIL_ICON)
                 .hover_text("Keep it")
                 .show(ui)
                 .clicked()
             {
-                intent.cancel_delete = true;
+                intent.press = Some(BarPress::CancelDelete);
             }
         }
         Slot::Delete => {
@@ -553,26 +375,39 @@ fn draw_slot(
                 .show(ui)
                 .clicked()
             {
-                intent.actions.delete = true;
+                intent.press = Some(BarPress::Delete);
+            }
+        }
+        _ => {
+            if let Some(spec) = button(slot, object) {
+                let response = draw_button(ui, &spec);
+                #[cfg(test)]
+                bar.probe.note(slot, response.rect);
+                if response.clicked() {
+                    intent.press = spec.press.or(intent.press);
+                }
             }
         }
     }
 }
 
-/// The rail's magnet glyph, named for this object alone: the rail's switch
-/// is a different one and stays where it is.
-fn magnet_control(on: bool) -> (&'static str, &'static str) {
-    if on {
-        (icons::MAGNET, "Stop snapping this drawing to OHLC")
-    } else {
-        (icons::MAGNET, "Snap this drawing to OHLC")
+/// One of [`button`]'s icon buttons, painted as it says.
+fn draw_button(ui: &mut egui::Ui, spec: &BarButton) -> egui::Response {
+    let mut icon = IconButton::new(spec.glyph, TOOLRAIL_ICON)
+        .active(spec.active)
+        .enabled(spec.enabled)
+        .hover_text(&spec.hover)
+        .disabled_explanation(spec.disabled_reason);
+    if spec.support_accent {
+        icon = icon.accent(theme::get(ui.ctx()).text_support());
     }
+    icon.show(ui)
 }
 
 /// The grip: the one part of the bar that is a drag surface. The slots are
 /// never draggable, so a click that lands slightly off a button can only
 /// miss — it can never smear the bar across the chart.
-fn draw_grip(ui: &mut egui::Ui, intent: &mut ContextBarIntent) {
+fn draw_grip(ui: &mut egui::Ui, intent: &mut BarAsk) {
     let palette = theme::get(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(GRIP_WIDTH_PX, TOOLRAIL_ICON.hit),
@@ -596,7 +431,7 @@ fn draw_grip(ui: &mut egui::Ui, intent: &mut ContextBarIntent) {
     if response.double_clicked() {
         intent.reset_position = true;
     } else if response.dragged() {
-        intent.drag_delta = response.drag_delta();
+        intent.drag_delta = px(response.drag_delta().to_pos2());
     }
 }
 
@@ -620,7 +455,7 @@ fn draw_separator(ui: &mut egui::Ui) {
 /// The colour slot shows the object's colour rather than a paint-can glyph:
 /// the control *is* the current value, which is what lets it answer "what
 /// colour is this?" without being clicked.
-fn draw_color_slot(ui: &mut egui::Ui, bar: &mut ContextBar, object: &BarObject<'_>) {
+fn draw_color_slot(ui: &mut egui::Ui, bar: &mut ContextBar, object: &BarFacts) {
     let hover = hover_text(
         object,
         "Colour",
@@ -664,7 +499,7 @@ fn swatch_slot(
 fn leg_slot(
     ui: &mut egui::Ui,
     bar: &mut ContextBar,
-    object: &BarObject<'_>,
+    object: &BarFacts,
     leg: PositionLeg,
     hover: &'static str,
 ) {
@@ -682,7 +517,7 @@ fn leg_color(face: &PositionFace, leg: PositionLeg) -> egui::Color32 {
 }
 
 /// `R/R 1:2` in one colour.
-fn draw_ratio_slot(ui: &mut egui::Ui, bar: &mut ContextBar, object: &BarObject<'_>) {
+fn draw_ratio_slot(ui: &mut egui::Ui, bar: &mut ContextBar, object: &BarFacts) {
     let Some(face) = object.position.as_ref() else {
         return;
     };
@@ -706,7 +541,7 @@ fn draw_ratio_slot(ui: &mut egui::Ui, bar: &mut ContextBar, object: &BarObject<'
 
 /// Same idea as the colour slot: the button is a stroke drawn at the width
 /// it sets.
-fn draw_width_slot(ui: &mut egui::Ui, bar: &mut ContextBar, object: &BarObject<'_>) {
+fn draw_width_slot(ui: &mut egui::Ui, bar: &mut ContextBar, object: &BarFacts) {
     let palette = theme::get(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(TOOLRAIL_ICON.hit, TOOLRAIL_ICON.hit),
@@ -758,7 +593,7 @@ fn draw_glyph_size_slot(ui: &mut egui::Ui, bar: &mut ContextBar) {
 /// Both strings are `'static`: this is read on every frame the bar is up,
 /// and a `format!` here would allocate sixty times a second to say a
 /// sentence that never changes.
-fn hover_text(object: &BarObject<'_>, idle: &'static str, locked: &'static str) -> &'static str {
+fn hover_text(object: &BarFacts, idle: &'static str, locked: &'static str) -> &'static str {
     if object.locked { locked } else { idle }
 }
 
@@ -792,8 +627,8 @@ fn draw_popover(
     bar: &mut ContextBar,
     ctx: &egui::Context,
     bounds: egui::Rect,
-    object: &mut BarObject<'_>,
-    intent: &mut ContextBarIntent,
+    object: &mut BarFacts,
+    intent: &mut BarAsk,
 ) {
     let palette = theme::get(ctx);
     let (popover, anchor) = match (bar.open, bar.anchor) {
@@ -859,8 +694,8 @@ fn draw_popover(
 
 fn draw_color_popover(
     ui: &mut egui::Ui,
-    object: &mut BarObject<'_>,
-    intent: &mut ContextBarIntent,
+    object: &mut BarFacts,
+    intent: &mut BarAsk,
     custom_open: &mut bool,
     #[cfg(test)] probe: &mut ColorProbe,
 ) {
@@ -873,7 +708,7 @@ fn draw_color_popover(
         &mut probe.swatches,
     ) {
         object.style.set_color32(swatch);
-        intent.edited = true;
+        intent.restyled = true;
     }
     ui.separator();
     // The full picker stays one row away rather than one panel away: sending
@@ -914,7 +749,7 @@ fn draw_color_popover(
         let color = egui::Color32::from_rgba_unmultiplied(r, g, b, before.a());
         if picker.inner && color != before {
             object.style.set_color32(color);
-            intent.edited = true;
+            intent.restyled = true;
         }
     }
     if object.supports_fill {
@@ -933,7 +768,7 @@ fn draw_color_popover(
                 probe.fill = Some(fill.rect);
             }
             if fill.changed() {
-                intent.edited = true;
+                intent.restyled = true;
             }
         });
     }
@@ -1010,12 +845,7 @@ fn draw_swatch_row(
 }
 
 /// A position zone's palette and opacity, then the tool's default.
-fn draw_leg_popover(
-    ui: &mut egui::Ui,
-    object: &BarObject<'_>,
-    leg: PositionLeg,
-    intent: &mut ContextBarIntent,
-) {
+fn draw_leg_popover(ui: &mut egui::Ui, object: &BarFacts, leg: PositionLeg, intent: &mut BarAsk) {
     let Some(face) = object.position.as_ref() else {
         return;
     };
@@ -1041,7 +871,7 @@ fn draw_leg_popover(
 
 /// The risk/reward rows: a checked, read-only custom row on top while the
 /// plan is no preset, then the presets.
-fn draw_ratio_popover(ui: &mut egui::Ui, object: &BarObject<'_>, intent: &mut ContextBarIntent) {
+fn draw_ratio_popover(ui: &mut egui::Ui, object: &BarFacts, intent: &mut BarAsk) {
     let Some(face) = object.position.as_ref() else {
         return;
     };
@@ -1059,7 +889,7 @@ fn draw_ratio_popover(ui: &mut egui::Ui, object: &BarObject<'_>, intent: &mut Co
     draw_default_rows(ui, intent);
 }
 
-fn draw_default_rows(ui: &mut egui::Ui, intent: &mut ContextBarIntent) {
+fn draw_default_rows(ui: &mut egui::Ui, intent: &mut BarAsk) {
     ui.separator();
     for (label, hover, action) in [
         (
@@ -1079,11 +909,7 @@ fn draw_default_rows(ui: &mut egui::Ui, intent: &mut ContextBarIntent) {
     }
 }
 
-fn draw_width_popover(
-    ui: &mut egui::Ui,
-    object: &mut BarObject<'_>,
-    intent: &mut ContextBarIntent,
-) {
+fn draw_width_popover(ui: &mut egui::Ui, object: &mut BarFacts, intent: &mut BarAsk) {
     for step in WIDTH_STEPS_PX {
         let active = (object.style.width_px - step).abs() < f32::EPSILON;
         if draw_preview_row(
@@ -1104,16 +930,12 @@ fn draw_width_popover(
             },
         ) {
             object.style.width_px = step;
-            intent.edited = true;
+            intent.restyled = true;
         }
     }
 }
 
-fn draw_glyph_size_popover(
-    ui: &mut egui::Ui,
-    object: &mut BarObject<'_>,
-    intent: &mut ContextBarIntent,
-) {
+fn draw_glyph_size_popover(ui: &mut egui::Ui, object: &mut BarFacts, intent: &mut BarAsk) {
     let Some(size) = object.glyph_size else {
         return;
     };
@@ -1127,7 +949,7 @@ fn draw_glyph_size_popover(
         .changed()
     {
         object.glyph_size = Some(GlyphSize { px, ..size });
-        intent.edited = true;
+        intent.restyled = true;
     }
 }
 

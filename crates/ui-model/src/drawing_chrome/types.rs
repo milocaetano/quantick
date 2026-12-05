@@ -1,6 +1,7 @@
 use super::Drawing;
 use quantick_appearance::Ground;
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_drawings::context_bar::{BarAsk, BarPress};
 
 /// Which inspector tab is open. Tabs exist per capability: every tool gets
 /// Style and Coordinates; a tool that brings its own tab (the Fib level
@@ -104,6 +105,22 @@ impl InspectorActions {
         self.close |= other.close;
         self.edited |= other.edited;
         self.saved_default = self.saved_default.or(other.saved_default);
+    }
+}
+
+/// The context bar's asks in the one shape the shared applier executes, so
+/// lock, delete, hide and the undo coalescing keep one rule set.
+impl From<&BarAsk> for InspectorActions {
+    fn from(ask: &BarAsk) -> Self {
+        Self {
+            toggle_hidden: ask.pressed(BarPress::ToggleHidden),
+            toggle_lock: ask.pressed(BarPress::ToggleLock),
+            delete: ask.pressed(BarPress::Delete),
+            force_delete: ask.pressed(BarPress::ForceDelete),
+            cancel_delete: ask.pressed(BarPress::CancelDelete),
+            edited: ask.edited(),
+            ..Self::default()
+        }
     }
 }
 
