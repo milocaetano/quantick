@@ -8,8 +8,9 @@
 //! - The simulator taps the exact per-trade ingestion point the bar engine
 //!   uses, so live feeds and replay behave identically.
 //! - Closed trades are journaled to the history folder the moment they
-//!   close, one self-contained CSV row per trade (`quantick_sim::history`);
-//!   nothing else survives a session, and every surface says "SIM".
+//!   close, one self-contained CSV row per trade (`quantick_paper::report`
+//!   reads them back); nothing else survives a session, and every surface
+//!   says "SIM".
 //!
 //! What this host decides is nothing. The ticket's text, the ruler, the cmd
 //! aim and which line or ✕ a press lands on are `quantick_paper::desk`'s

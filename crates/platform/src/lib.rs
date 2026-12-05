@@ -2,6 +2,8 @@
 //! does not supply, behind safe functions. A native file or folder dialog is
 //! such a window; [`dialog`] shows each on its own thread. The sound device
 //! is the other native surface `app` needs: [`sound`] beeps and plays clips.
+//! [`ClientProbe`] reads the root window's client area and [`folders`] names
+//! the user's well-known folders.
 //!
 //! `CLAUDE.md` keeps native APIs out of every crate below `app`; this crate is
 //! the one place they are bound for it, the way `feed` is the one place that
@@ -11,19 +13,25 @@
 //! show on every target. All `unsafe` stays in
 //! here, beside its SAFETY note, so the caller holds none.
 
+mod client_area;
 pub mod dialog;
 #[cfg(windows)]
 mod dpi;
 mod exposed;
+pub mod folders;
 mod monitors;
 mod motion;
 mod pump;
 pub mod sound;
 
+pub use client_area::ClientProbe;
 pub use exposed::{window_at, window_title};
 pub use monitors::{monitor_at, monitors};
 pub use motion::system_reduced_motion;
 pub use pump::HiddenRootPump;
+/// The bound `ClientProbe::new` and `HiddenRootPump::attach` take, so a caller
+/// names the surface handle without a dependency of its own.
+pub use raw_window_handle::HasWindowHandle;
 
 /// Give one market child window the Windows 11 DPI-transition rectangle fix.
 ///

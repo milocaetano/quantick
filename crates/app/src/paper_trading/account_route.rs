@@ -70,9 +70,7 @@ impl RouteHost for RouteTabs<'_> {
         let magic = self.1.broker.metatrader.magic;
         let values = [route.as_deref(), list.as_deref(), hold.as_deref()];
         quantick_paper::route::Scene::stage(values, mark, |demo, entry| {
-            Box::new(quantick_broker_mt5::fake::StagedConnector::new(
-                demo, magic, entry,
-            ))
+            quantick_feed::hooks::staged_broker(demo, magic, entry)
         })
     }
 }

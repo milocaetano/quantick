@@ -92,7 +92,6 @@ use surfaces::toolrail;
 mod ui_state;
 mod widget_surfaces;
 mod widgets;
-mod window_scale;
 mod worker_progress;
 mod workspace_bundle;
 mod workspace_picker;

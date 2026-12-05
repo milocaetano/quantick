@@ -8,8 +8,6 @@
 
 use eframe::egui;
 
-use crate::window_scale;
-
 /// The window chrome's transient state: where a control was last drawn,
 /// which picker is open, and what the frame has not told the workspace yet.
 ///
@@ -60,9 +58,9 @@ pub(super) struct ChromeState {
 
     /// The window this app is drawing into, kept so the health summary can
     /// report the client area the platform believes it has — see
-    /// [`crate::window_scale`] for why that number is worth logging, and for
+    /// [`quantick_platform::ClientProbe`] for why that number is worth logging, and for
     /// the defect it was measured chasing.
-    pub(super) surface: Option<window_scale::SurfaceProbe>,
+    pub(super) surface: Option<quantick_platform::ClientProbe>,
 }
 
 pub(in crate::app) mod capsule;

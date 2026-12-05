@@ -14,9 +14,9 @@ use crate::metrics;
 use crate::metrics::FrameStats;
 use crate::statusbar;
 use crate::style::CandlePreset;
-use crate::window_scale;
 use quantick_layers::ChartLayer;
 use quantick_orderflow::engine::OrderflowHealth;
+use quantick_platform::ClientProbe;
 
 use super::workspace_runtime::WorkspaceRuntime;
 
@@ -65,7 +65,7 @@ impl HealthCounters {
         now: Instant,
         ctx: &egui::Context,
         runtime: &mut WorkspaceRuntime,
-        surface: Option<&window_scale::SurfaceProbe>,
+        surface: Option<&ClientProbe>,
     ) {
         let elapsed = now - self.last_summary;
         if !worker_diagnostics::emit_if_due(&runtime.tabs, elapsed) {
@@ -154,11 +154,11 @@ struct WindowGeometry {
 }
 
 impl WindowGeometry {
-    fn read(ctx: &egui::Context, surface: Option<&window_scale::SurfaceProbe>) -> Self {
+    fn read(ctx: &egui::Context, surface: Option<&ClientProbe>) -> Self {
         // Read outside the `input` closure: egui holds one lock for the whole
         // of it, and reaching back into the context from inside deadlocks.
         let zoom = ctx.zoom_factor();
-        let client = surface.and_then(window_scale::SurfaceProbe::client_size_px);
+        let client = (surface.and_then(ClientProbe::client_size_px)).map(|[w, h]| egui::vec2(w, h));
         let (screen, scale, native_scale) = ctx.input(|input| {
             (
                 input.screen_rect.size(),

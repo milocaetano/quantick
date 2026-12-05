@@ -9,6 +9,11 @@
 #[cfg(any(test, feature = "harness"))]
 pub mod captured;
 pub mod registry;
+#[cfg(any(test, feature = "harness"))]
+mod staged_broker;
+
+#[cfg(any(test, feature = "harness"))]
+pub use staged_broker::staged_broker;
 
 pub use quantick_operability::declare_hooks;
 pub use quantick_operability::hooks::{CapturedInputs, HookSpec, catalog, names};
