@@ -296,3 +296,39 @@ fn settle_command_runs_on_the_owner_and_reports_its_outcome() {
     assert_eq!(state.error(), None);
     assert!(state.draft().is_none(), "success closes the draft");
 }
+
+/// Only a drawing an alert can watch is offered, named as the lists name it
+/// and addressed by its tab, pane and drawing id.
+#[test]
+fn of_drawings_offers_only_targetable_drawings() {
+    use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, Drawings, RECTANGLE_TOOL_ID};
+    let tool = |pick: fn(&quantick_drawings::DrawingTool) -> bool| {
+        DRAWING_TOOLS
+            .into_iter()
+            .find(pick)
+            .expect("a registered tool")
+    };
+    let mut drawings = Drawings::default();
+    let note = tool(|tool| tool.holds_text());
+    drawings.place_on(
+        note,
+        &DrawingBand::Price,
+        ChartPoint::at_time(1.0, 10.0, None),
+    );
+    let rectangle = tool(|tool| tool.id() == RECTANGLE_TOOL_ID);
+    drawings.place(rectangle, ChartPoint::at_time(0.0, 100.0, None));
+    drawings.place(rectangle, ChartPoint::at_time(30.0, 110.0, None));
+    let placed = &drawings.items()[1];
+    let choices = super::super::DrawingChoice::of_drawings(&drawings, 4, 9);
+    let expected = super::super::DrawingChoice {
+        selector: DrawingSelector {
+            tab_id: 4,
+            pane_id: 9,
+            drawing_id: placed.id.0,
+        },
+        target: placed.durable_identity.clone(),
+        kind: TargetKind::Rectangle,
+        name: placed.display_label(1),
+    };
+    assert_eq!(choices, vec![expected], "the note is skipped");
+}

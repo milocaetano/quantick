@@ -84,7 +84,6 @@ use painting::{
 pub use painting::{background_color, grid_color};
 use price_axis::PriceAxisClaims;
 pub(crate) use price_axis::PriceAxisLevel;
-use quantick_drawings::alert_geometry::region_pause;
 pub use quantick_drawings::gesture::DRAWING_ANCHOR_RADIUS_PX;
 #[cfg(any(feature = "drawing-harness", test))]
 pub use quantick_drawings::gesture::ParkedHand;
