@@ -28,9 +28,11 @@ pub(crate) struct WorkspaceBundleAdapter<'a> {
 }
 
 impl WorkspaceBundleAdapter<'_> {
-    fn save_adapter(&mut self) -> super::workspace_save_adapter::WorkspaceSaveAdapter<'_> {
-        let replay_view = self.replay_view;
-        self.arrangement.reborrow().into_save(replay_view)
+    fn save_desk(&mut self, reason: &'static str) -> bool {
+        let save = quantick_workspace::workspace_commit::DeskWrite::Save(reason);
+        self.arrangement
+            .reborrow()
+            .commit_desk(self.replay_view, save)
     }
     fn layout_adapter(&mut self) -> super::layout_wiring::LayoutAdapter<'_> {
         layout_adapter!(
@@ -108,7 +110,7 @@ impl WorkspaceBundleAdapter<'_> {
         // doing them up front meant a trader who pressed Cancel had still
         // silently redefined what the app opens on. It also keeps the harness
         // hook on exactly the menu's path.
-        self.save_adapter().save_workspace("export");
+        self.save_desk("export");
         let caveat = self.flush_cockpit_stores();
         let name = crate::workspace_bundle::recent_label(path);
         let outcome = crate::workspace_bundle::capture(
@@ -125,7 +127,7 @@ impl WorkspaceBundleAdapter<'_> {
                     .session_mut()
                     .visit(path.to_string_lossy().into_owned());
                 self.arrangement.refresh_recent_workspaces();
-                self.save_adapter().save_workspace("export_recent");
+                self.save_desk("export_recent");
                 tracing::info!(
                     target: "quantick::app",
                     schema_version = 1_u8,
@@ -185,7 +187,7 @@ impl WorkspaceBundleAdapter<'_> {
                 // The recent list lives in the workspace file the import just
                 // replaced, so it has to be written back after the reload —
                 // otherwise opening a file would forget that it was opened.
-                self.save_adapter().save_workspace("import_recent");
+                self.save_desk("import_recent");
                 tracing::info!(
                     target: "quantick::app",
                     schema_version = 1_u8,

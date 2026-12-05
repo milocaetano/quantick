@@ -1833,7 +1833,7 @@ fn an_old_l2_or_bubbles_dock_tab_restores_to_the_panel() {
     ] {
         let ctx = egui::Context::default();
         let (mut app, _ends) = flow_fixture(&ctx);
-        let (mut tabs, mut chrome) = app.arrangement_state().capture_arrangement();
+        let (mut tabs, mut chrome) = app.workspace_state().capture_arrangement();
         chrome.dock_tab = Some(old);
         let symbol = tabs[0].symbol.clone();
         chrome.orderflow_folds.set(&symbol, section, false);
@@ -1855,7 +1855,7 @@ fn an_old_l2_or_bubbles_dock_tab_restores_to_the_panel() {
             Some(true),
             "{old:?} opens expanded on its section"
         );
-        let (saved, chrome) = app.arrangement_state().capture_arrangement();
+        let (saved, chrome) = app.workspace_state().capture_arrangement();
         assert_eq!(chrome.dock_tab, None);
         assert!(saved[0].orderflow_panel.is_open(), "written the new way");
     }
@@ -1871,7 +1871,7 @@ fn restored_on_bubbles(
     for _ in 0..2 {
         run_frame(&mut app, ctx);
     }
-    let (mut tabs, mut chrome) = app.arrangement_state().capture_arrangement();
+    let (mut tabs, mut chrome) = app.workspace_state().capture_arrangement();
     chrome.dock_tab = Some(ui_state::SavedDockTab::Bubbles);
     tabs[0].orderflow_panel = Default::default();
     app.arrangement_adapter()
@@ -2026,7 +2026,7 @@ fn the_settings_scope_reads_the_panel_without_a_paint() {
 fn an_old_dock_tab_that_was_not_showing_opens_no_panel() {
     let ctx = egui::Context::default();
     let (mut app, _ends) = flow_fixture(&ctx);
-    let (mut tabs, mut chrome) = app.arrangement_state().capture_arrangement();
+    let (mut tabs, mut chrome) = app.workspace_state().capture_arrangement();
     chrome.dock_tab = Some(ui_state::SavedDockTab::L2);
     chrome.dock_visible = false;
     tabs[0].orderflow_panel = Default::default();
@@ -2059,7 +2059,7 @@ fn the_panel_survives_a_save_and_a_restore() {
     settings_call(&mut app, OPEN_CAPABILITY_ID, json!({})).unwrap();
     let fold = |open| json!({ "section": "l2", "open": open });
     settings_call(&mut app, SECTION_CAPABILITY_ID, fold(false)).unwrap();
-    let (tabs, chrome) = app.arrangement_state().capture_arrangement();
+    let (tabs, chrome) = app.workspace_state().capture_arrangement();
     let symbol = tabs[0].symbol.clone();
     assert!(
         !chrome

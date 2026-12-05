@@ -230,8 +230,6 @@ pub(crate) trait ReplayBrowserExt {
     fn open_browser(&mut self);
     fn open_format_help(&mut self);
     fn day_before(&self) -> bool;
-    fn stored_day_before(&self) -> Option<bool>;
-    fn stored_pick(&self) -> Option<&str>;
     fn is_loading(&self) -> bool;
     fn download_provider(&self) -> crate::config::ProviderKind;
     fn take_folder_change(&mut self) -> Option<Option<String>>;
@@ -287,12 +285,6 @@ impl ReplayBrowserExt for ReplayBrowser {
     }
     fn day_before(&self) -> bool {
         self.model_state.day_before
-    }
-    fn stored_day_before(&self) -> Option<bool> {
-        self.model_state.day_before_stored
-    }
-    fn stored_pick(&self) -> Option<&str> {
-        self.model_state.stored.as_deref()
     }
     fn is_loading(&self) -> bool {
         self.model_state.loading.is_some()

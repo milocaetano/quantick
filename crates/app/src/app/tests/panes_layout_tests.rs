@@ -1485,10 +1485,10 @@ fn resetting_the_startup_layout_leaves_this_session_alone() {
         .set_ui_state_path(scratch_ui_state("reset"));
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
     run_frame(&mut app, &ctx);
-    app.workspace_save_adapter().save_workspace("test");
+    app.commit_desk(DeskWrite::Save("test"));
     assert!(app.runtime.workspace.files.ui_state_path().exists());
 
-    app.workspace_save_adapter().forget_workspace();
+    app.commit_desk(DeskWrite::Forget);
 
     assert!(
         !app.runtime.workspace.files.ui_state_path().exists(),
@@ -1570,9 +1570,9 @@ fn resetting_the_startup_layout_keeps_the_other_standing_choices() {
         .files
         .session_mut()
         .adopt_recent(vec!["D:/desk/scalp.qws.toml".to_owned()]);
-    app.workspace_save_adapter().save_workspace("test");
+    app.commit_desk(DeskWrite::Save("test"));
 
-    app.workspace_save_adapter().forget_workspace();
+    app.commit_desk(DeskWrite::Forget);
 
     let file = ui_state::load(app.runtime.workspace.files.ui_state_path());
     assert_eq!(
@@ -2706,7 +2706,7 @@ fn an_edit_on_layout_1_survives_a_switch_to_layout_2_and_a_restart() {
     }
     run_frame(&mut app, &ctx);
     app.layout_adapter().flush_layouts();
-    let (tabs, _chrome) = app.arrangement_state().capture_arrangement();
+    let (tabs, _chrome) = app.workspace_state().capture_arrangement();
     let path = app.runtime.workspace.files.layouts().path().to_path_buf();
 
     let (mut again, _commands2) = split_app(&ctx, 200);
