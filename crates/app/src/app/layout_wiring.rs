@@ -309,8 +309,7 @@ impl LayoutAdapter<'_> {
 
     /// See `quantick_drawings::desk::persist_changed`.
     pub(super) fn persist_changed_drawings(&mut self) {
-        let (mut panes, store) = self.desk();
-        quantick_drawings::desk::persist_changed(&mut panes, store, Instant::now());
+        LayoutPanes::persist_changed_drawings(self, Instant::now());
     }
 }
 

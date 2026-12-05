@@ -75,9 +75,9 @@ pub trait LayoutPanes {
     fn follow_market_changes(&mut self, now: Instant);
     /// The market and role the pane's drawings belong to right now.
     fn drawing_key(&self, at: PaneAt) -> Option<DrawingKey>;
+    /// The pane's live drawings; `None` when the pane is not there.
     fn drawings_mut(&mut self, at: PaneAt) -> Option<&mut Drawings<DrawingTool>>;
-    /// Write every pane's changed drawings to the market store
-    /// (`quantick_drawings::desk::persist_changed`).
+    /// See `quantick_drawings::desk::persist_changed`.
     fn persist_changed_drawings(&mut self, now: Instant);
 }
 

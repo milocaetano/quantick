@@ -34,13 +34,13 @@ pub enum Step {
     Stay,
 }
 
-/// Decide a strip `action` over `len` tabs, with `market` the active one.
-/// An `Activate` past the last tab is ignored; closing a chip from Home stays
-/// on Home, whichever market went.
-pub fn step(
+/// Decide a strip `action` over `len` tabs; `market` names the active one,
+/// read only when Home comes up. An `Activate` past the last tab is ignored;
+/// closing a chip from Home stays on Home, whichever market went.
+pub fn step<'a>(
     action: TabAction,
     len: usize,
-    market: MarketShown<'_>,
+    market: impl FnOnce() -> MarketShown<'a>,
     surface: &mut StripSurface,
 ) -> Step {
     match action {
@@ -55,32 +55,25 @@ pub fn step(
         },
         TabAction::New => Step::OpenPalette,
         TabAction::Home => {
-            surface.show_home(market);
+            surface.show_home(market());
             Step::Stay
         }
     }
 }
 
-/// What the window still does for the tab shortcuts once [`key_step`] has
-/// moved the surface.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct KeyStep {
-    /// Tabs to move along the strip; `0` stays.
-    pub cycle: isize,
-    pub new_tab: bool,
-}
-
-/// Decide the tab shortcuts pressed this frame, with `market` the active one.
-/// Home comes up first, so a cycle pressed with it only brings the market back.
-pub fn key_step(keys: TabKeys, market: MarketShown<'_>, surface: &mut StripSurface) -> KeyStep {
+/// Decide the tab shortcuts pressed this frame and answer the ones left for
+/// the window (cycle, new tab); `market` names the active one, read only when
+/// Home comes up. Home comes up first, so a cycle pressed with it only brings
+/// the market back.
+pub fn key_step<'a>(
+    keys: TabKeys,
+    market: impl FnOnce() -> MarketShown<'a>,
+    surface: &mut StripSurface,
+) -> TabKeys {
     if keys.home {
-        surface.show_home(market);
+        surface.show_home(market());
     }
-    let keys = surface.settle_keys(keys);
-    KeyStep {
-        cycle: isize::from(keys.next) - isize::from(keys.previous),
-        new_tab: keys.new_tab,
-    }
+    surface.settle_keys(keys)
 }
 
 /// One tab as the strip paints it.
@@ -559,39 +552,43 @@ mod tests {
         ];
         for (row, action, home, expected, home_after) in rows {
             let mut surface = surface(home);
-            assert_eq!(step(action, 2, market(), &mut surface), expected, "{row}");
+            assert_eq!(step(action, 2, market, &mut surface), expected, "{row}");
             assert_eq!(surface.is_home(), home_after, "{row}: Home after");
         }
     }
 
-    /// The tab shortcuts named in `pressed`, from the market and from Home:
-    /// the cycle and the palette left to the window, and the surface after.
+    /// The shortcuts named in a spec, e.g. `"home next"`.
+    fn keys(pressed: &str) -> TabKeys {
+        TabKeys {
+            home: pressed.contains("home"),
+            new_tab: pressed.contains("new"),
+            close_tab: false,
+            next: pressed.contains("next"),
+            previous: pressed.contains("previous"),
+        }
+    }
+
+    /// The tab shortcuts `pressed`, from the market and from Home: the ones
+    /// left to the window, and the surface after.
     #[test]
     fn the_tab_shortcuts_move_the_surface_and_name_what_is_left() {
         let rows = [
-            ("", MARKET, 0, false, MARKET),
-            ("next", MARKET, 1, false, MARKET),
-            ("previous", MARKET, -1, false, MARKET),
-            ("next previous", MARKET, 0, false, MARKET),
-            ("new", MARKET, 0, true, MARKET),
-            ("home", MARKET, 0, false, HOME),
-            ("home new", MARKET, 0, true, HOME),
-            ("home next", MARKET, 0, false, MARKET),
-            ("next", HOME, 0, false, MARKET),
-            ("new", HOME, 0, true, HOME),
+            ("", MARKET, "", MARKET),
+            ("next", MARKET, "next", MARKET),
+            ("previous", MARKET, "previous", MARKET),
+            ("next previous", MARKET, "next previous", MARKET),
+            ("new", MARKET, "new", MARKET),
+            ("home", MARKET, "", HOME),
+            ("home new", MARKET, "new", HOME),
+            ("home next", MARKET, "", MARKET),
+            ("next", HOME, "", MARKET),
+            ("new", HOME, "new", HOME),
         ];
-        for (pressed, home, cycle, new_tab, home_after) in rows {
-            let keys = TabKeys {
-                home: pressed.contains("home"),
-                new_tab: pressed.contains("new"),
-                close_tab: false,
-                next: pressed.contains("next"),
-                previous: pressed.contains("previous"),
-            };
+        for (pressed, home, left, home_after) in rows {
             let mut surface = surface(home);
-            let step = key_step(keys, market(), &mut surface);
+            let settled = key_step(keys(pressed), market, &mut surface);
             let row = format!("{pressed:?} from Home {home}");
-            assert_eq!(step, KeyStep { cycle, new_tab }, "{row}");
+            assert_eq!(settled, keys(left), "{row}");
             assert_eq!(surface.is_home(), home_after, "{row}: Home after");
         }
     }

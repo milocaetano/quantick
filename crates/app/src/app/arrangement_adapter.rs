@@ -214,7 +214,7 @@ impl ArrangementAdapter<'_> {
     }
     /// Carry out what the tab strip asked for ([`tab_strip::step`]); see [`StripAsk`].
     pub(super) fn apply_tab_action(&mut self, action: crate::tabstrip::TabAction) -> StripAsk {
-        let market = super::home_wiring::market_shown(self.tabs);
+        let market = || super::home_wiring::market_shown(self.tabs);
         match tab_strip::step(action, self.tabs.len(), market, self.surface) {
             Step::Select(index) => self.tabs.select(index),
             Step::Close { index, back_home } => {
@@ -235,12 +235,15 @@ impl ArrangementAdapter<'_> {
         &mut self,
         keys: quantick_workspace::arrangement::strip::TabKeys,
     ) -> StripAsk {
-        let market = super::home_wiring::market_shown(self.tabs);
-        let step = tab_strip::key_step(keys, market, self.surface);
-        if step.cycle != 0 {
-            self.cycle_tab(step.cycle);
+        let market = || super::home_wiring::market_shown(self.tabs);
+        let keys = tab_strip::key_step(keys, market, self.surface);
+        if keys.next {
+            self.cycle_tab(1);
         }
-        (step.new_tab, None)
+        if keys.previous {
+            self.cycle_tab(-1);
+        }
+        (keys.new_tab, None)
     }
     /// Move tabs along the strip with the core's existing positional wrap.
     pub(super) fn cycle_tab(&mut self, delta: isize) {

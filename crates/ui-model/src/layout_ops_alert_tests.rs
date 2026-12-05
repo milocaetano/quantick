@@ -107,6 +107,18 @@ fn no_entropy(_: &mut [u8]) -> Result<(), ()> {
     Err(())
 }
 
+fn fixed_entropy(bytes: &mut [u8]) -> Result<(), ()> {
+    bytes.fill(7);
+    Ok(())
+}
+
+/// A workspace book over a fresh scratch directory.
+fn book(label: &str) -> (ScratchDir, WorkspaceBookStore) {
+    let dir = ScratchDir::new(label);
+    let book = WorkspaceBookStore::open_at(dir.join("workspaces.toml"));
+    (dir, book)
+}
+
 /// What the identity step refuses, before anything is stamped or committed.
 #[test]
 fn an_identity_that_cannot_be_issued_or_named_once_is_refused() {
@@ -123,8 +135,7 @@ fn an_identity_that_cannot_be_issued_or_named_once_is_refused() {
             TargetResolveError::SourceChanged,
         ),
     ];
-    let dir = ScratchDir::new("alert-target-refusals");
-    let book = WorkspaceBookStore::open_at(dir.join("workspaces.toml"));
+    let (_dir, book) = book("alert-target-refusals");
     for (row, edit, expected) in rows {
         let (mut desk, selector) = alert_desk();
         edit(&mut desk);
@@ -145,13 +156,8 @@ fn a_selector_naming_two_drawings_is_ambiguous() {
     let copy = drawings.items()[0].clone();
     let _ = drawings.paste(&copy, 1.0);
     drawings.items_mut()[1].id = copy.id;
-    let dir = ScratchDir::new("alert-target-ambiguous");
-    let book = WorkspaceBookStore::open_at(dir.join("workspaces.toml"));
-    let entropy = |bytes: &mut [u8]| {
-        bytes.fill(7);
-        Ok(())
-    };
-    let resolved = resolve_alert_target(&mut desk, &book, selector, entropy, Instant::now());
+    let (_dir, book) = book("alert-target-ambiguous");
+    let resolved = resolve_alert_target(&mut desk, &book, selector, fixed_entropy, Instant::now());
     assert_eq!(resolved, Err(TargetResolveError::Ambiguous));
 }
 
@@ -161,13 +167,8 @@ fn a_selector_naming_two_drawings_is_ambiguous() {
 fn the_identity_is_stamped_between_two_writes_before_the_commit() {
     let (mut desk, selector) = alert_desk();
     desk.store.market_mut().set_blocked(true);
-    let dir = ScratchDir::new("alert-target-commit");
-    let book = WorkspaceBookStore::open_at(dir.join("workspaces.toml"));
-    let entropy = |bytes: &mut [u8]| {
-        bytes.fill(7);
-        Ok(())
-    };
-    let resolved = resolve_alert_target(&mut desk, &book, selector, entropy, Instant::now());
+    let (_dir, book) = book("alert-target-commit");
+    let resolved = resolve_alert_target(&mut desk, &book, selector, fixed_entropy, Instant::now());
     assert!(
         matches!(resolved, Err(TargetResolveError::WriteFailed(_))),
         "{resolved:?}"
