@@ -1,4 +1,7 @@
 //! Toolbar state and availability, independent of painting and host effects.
+use quantick_control_handlers::window_act::WindowAct;
+use quantick_engine::Side;
+use quantick_session::paper::TradeCommand;
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_sources::candles::OlderCandles;
 use quantick_sources::config::FeedCapabilities;
@@ -84,6 +87,31 @@ impl ToolbarAction {
             Self::SaveWorkspace => Some(WorkspaceCommand::SaveTo),
             Self::RevertWorkspace => Some(WorkspaceCommand::Revert),
             Self::UndoRevertWorkspace => Some(WorkspaceCommand::UndoRevert),
+            _ => None,
+        }
+    }
+
+    /// The trade a paper button stands for, sent to the active tab's desk as
+    /// every surface sends it.
+    #[must_use]
+    pub fn trade_command(self) -> Option<TradeCommand> {
+        match self {
+            Self::PaperBuy => Some(TradeCommand::Market { side: Side::Buy }),
+            Self::PaperSell => Some(TradeCommand::Market { side: Side::Sell }),
+            Self::PaperClose => Some(TradeCommand::Close),
+            Self::PaperReverse => Some(TradeCommand::Reverse),
+            _ => None,
+        }
+    }
+
+    /// The window act a button stands for: the window runs it through the
+    /// same owner the menu row and the pane ask reach.
+    #[must_use]
+    pub fn window_act(self) -> Option<WindowAct> {
+        match self {
+            Self::ToggleDock => Some(WindowAct::ToggleDock),
+            Self::OpenIndicatorSettings(slot) => Some(WindowAct::OpenIndicatorSettings(slot)),
+            Self::OpenDiscipline => Some(WindowAct::OpenDiscipline),
             _ => None,
         }
     }
@@ -357,6 +385,33 @@ mod tests {
             assert_eq!(action.workspace_command(), Some(command));
         }
         assert_eq!(ToolbarAction::ToggleDock.workspace_command(), None);
+    }
+
+    #[test]
+    fn each_trade_and_window_button_names_its_command_and_no_other_action_does() {
+        use ToolbarAction as A;
+        let market = |side| Some(TradeCommand::Market { side });
+        let rows = [
+            (A::PaperBuy, market(Side::Buy), None),
+            (A::PaperSell, market(Side::Sell), None),
+            (A::PaperClose, Some(TradeCommand::Close), None),
+            (A::PaperReverse, Some(TradeCommand::Reverse), None),
+            (A::ToggleDock, None, Some(WindowAct::ToggleDock)),
+            (
+                A::OpenIndicatorSettings(7),
+                None,
+                Some(WindowAct::OpenIndicatorSettings(7)),
+            ),
+            (A::OpenDiscipline, None, Some(WindowAct::OpenDiscipline)),
+            // Opens the Trading tab and presses the route list: its own arm.
+            (A::OpenAccountList, None, None),
+            (A::SaveWorkspace, None, None),
+            (A::AddNative("native.ema"), None, None),
+        ];
+        for (action, trade, act) in rows {
+            assert_eq!(action.trade_command(), trade, "{action:?} trade");
+            assert_eq!(action.window_act(), act, "{action:?} window act");
+        }
     }
 
     #[test]
