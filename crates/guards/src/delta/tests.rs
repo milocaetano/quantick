@@ -91,11 +91,17 @@ fn changed_baseline_cannot_forge_a_raise() {
 
 #[test]
 fn forged_entry_and_overstated_cuts_fail() {
-    // A base at its ceiling has no drift, so a cut past the shrink is overstated.
-    let base = tree_at(500, 500);
-    let head = tree_at(499, 500);
-    fragment(head.path(), "branch.txt", "crates/app -2\n!budget -2\n");
-    assert!(!check(head.path(), base.path(), guard()).is_empty());
+    // A cut may claim the base's drift (100) on top of the shrink (50), no more.
+    let base = tree_at(500, 600);
+    let head = tree_at(450, 600);
+    fragment(head.path(), "branch.txt", "crates/app -200\n!budget -200\n");
+    let findings = check(head.path(), base.path(), guard());
+    assert!(
+        findings.iter().any(|finding| finding
+            .line
+            .contains("grew by -50, this branch signed -200")),
+        "{findings:?}"
+    );
     let (base, head) = (tree(500), tree(499));
     fragment(head.path(), "branch.txt", "forged +2\n!budget +2\n");
     assert!(!check(head.path(), base.path(), guard()).is_empty());

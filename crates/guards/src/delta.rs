@@ -58,7 +58,9 @@ pub fn check(root: &Path, base: &Path, guard: &Guard) -> Vec<Finding> {
     if !selected(guard.name) {
         return findings;
     }
-    if (guard.check)(base).iter().any(|finding| finding.cleanup) {
+    if findings.iter().any(|finding| finding.cleanup)
+        && (guard.check)(base).iter().any(|finding| finding.cleanup)
+    {
         findings.retain(|finding| !finding.cleanup);
     }
     if let Err(error) = compare(root, base, guard) {
