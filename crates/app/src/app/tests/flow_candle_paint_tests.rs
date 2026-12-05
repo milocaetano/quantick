@@ -2,6 +2,7 @@
 use super::*;
 use crate::indicator_worker::IndicatorEvent;
 use quantick_indicators::{IndicatorDescriptor, PreviewFrame, Rgba8};
+use quantick_layers::OrderflowSwitch;
 
 fn painted_bodies(output: &egui::FullOutput, colour: egui::Color32) -> Vec<(usize, egui::Rect)> {
     output
@@ -462,9 +463,13 @@ fn flow_legend_puts_no_key_on_the_tape_and_preserves_depth_and_hide_switches() {
             .iter()
             .any(|(label, pos)| label == "liquidity" && pos.x < divider)
     );
-    app.active_tab_mut().tape_mut().set_legend_visible(false);
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(OrderflowSwitch::Legend, false);
     assert!(keys(&settled_flow_frame(&mut app, &ctx)).is_empty());
-    app.active_tab_mut().tape_mut().set_legend_visible(true);
+    app.active_tab_mut()
+        .tape_mut()
+        .switch_layer(OrderflowSwitch::Legend, true);
     app.active_tab_mut().flow_pane.set_layer_visible(
         ChartLayer::TapeChart,
         false,

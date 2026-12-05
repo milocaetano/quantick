@@ -3,6 +3,7 @@ use crate::pane::ChartPane;
 use crate::scene_painter::{EguiRect as _, flow_rect};
 use crate::state::BarSpec;
 use eframe::egui;
+use quantick_layers::OrderflowSwitch;
 
 #[test]
 fn the_requested_tape_boundary_survives_missing_book_and_clock() {
@@ -12,7 +13,7 @@ fn the_requested_tape_boundary_survives_missing_book_and_clock() {
         .orderflow
         .as_mut()
         .expect("the flow pane owns its tape");
-    flow.set_lane_enabled(true);
+    flow.switch_layer(OrderflowSwitch::Tape, true);
     let width = flow.lane_width_px(chart.width());
     assert!(width > 0.0);
     assert!(pane.lay_out_lane(chart).is_none());
@@ -25,7 +26,10 @@ fn the_requested_tape_boundary_survives_missing_book_and_clock() {
     assert!(pane.lay_out_lane(narrow).is_none());
     assert_eq!(pane.frame.lane_divider_x, Some(narrow.right() - width));
 
-    pane.orderflow.as_mut().unwrap().set_lane_enabled(false);
+    pane.orderflow
+        .as_mut()
+        .unwrap()
+        .switch_layer(OrderflowSwitch::Tape, false);
     pane.lay_out_lane(narrow);
     // Only the rail's band is left for the candles to keep clear of, and no lane:
     // the time strip and a click on the rail are the candles'.
@@ -41,7 +45,7 @@ fn the_requested_tape_boundary_survives_missing_book_and_clock() {
         "and the rail still takes the pointer"
     );
     let flow = pane.orderflow.as_mut().unwrap();
-    flow.set_lane_enabled(true);
+    flow.switch_layer(OrderflowSwitch::Tape, true);
     let width = flow.lane_width_px(narrow.width());
     pane.lay_out_lane(narrow);
     assert_eq!(pane.frame.lane_divider_x, Some(narrow.right() - width));
@@ -53,7 +57,10 @@ fn the_requested_tape_boundary_survives_missing_book_and_clock() {
 #[test]
 fn the_divider_grab_stops_at_the_carved_side_row() {
     let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "WINV26".to_owned());
-    pane.orderflow.as_mut().unwrap().set_lane_enabled(true);
+    pane.orderflow
+        .as_mut()
+        .unwrap()
+        .switch_layer(OrderflowSwitch::Tape, true);
     for height in [40.0, 60.0, 600.0] {
         let body = egui::Rect::from_min_size(egui::pos2(20.0, 30.0), egui::vec2(1000.0, height));
         let areas = quantick_chart::pane_bands::split_flow_pane(flow_rect(body), 1.0);
