@@ -43,29 +43,28 @@
 //! and `emilk/egui#7095`. The jump from the 0.29 we build against is 262
 //! compile errors for a release that still has it.
 //!
-//! So what ships here is the *reading*, wired into the health summary beside
-//! `screen_pt` and `scale`. Those three numbers together are what turned this
-//! from "the buttons are gone" into a measurement, and they are what the next
-//! diagnosis will start from.
+//! So what ships here is the *reading*, which `app` wires into its health
+//! summary beside `screen_pt` and `scale`. Those three numbers together are
+//! what turned this from "the buttons are gone" into a measurement, and they
+//! are what the next diagnosis will start from.
 
-use eframe::egui;
+use raw_window_handle::HasWindowHandle;
 
 /// A handle to the window, kept so the client area can be read back from the
 /// platform on any frame.
 ///
-/// Taken once at startup from the [`eframe::CreationContext`], because that is
-/// where eframe hands out the window handle; `App::raw_input_hook`, where the
-/// correction is applied, has no window of its own.
-pub(crate) struct SurfaceProbe {
+/// Taken once at startup, because that is where eframe hands out the window
+/// handle; the frame hooks that read it have no window of their own.
+pub struct ClientProbe {
     #[cfg(windows)]
     hwnd: isize,
 }
 
-impl SurfaceProbe {
+impl ClientProbe {
     /// Take the platform handle, or `None` on a platform (or a windowing
     /// backend) that does not offer the one this reads.
     #[must_use]
-    pub(crate) fn new(_handle: &impl raw_window_handle::HasWindowHandle) -> Option<Self> {
+    pub fn new(_handle: &impl HasWindowHandle) -> Option<Self> {
         #[cfg(windows)]
         {
             let handle = _handle.window_handle().ok()?;
@@ -82,13 +81,14 @@ impl SurfaceProbe {
         }
     }
 
-    /// The window's client area in physical pixels, straight from the platform.
+    /// The window's client area as `[width, height]` in physical pixels,
+    /// straight from the platform.
     ///
     /// This is the reading the whole module exists for: the one number egui's
     /// own input cannot be wrong about, because it never passes through the
     /// scale factor that is in doubt.
     #[must_use]
-    pub(crate) fn client_size_px(&self) -> Option<egui::Vec2> {
+    pub fn client_size_px(&self) -> Option<[f32; 2]> {
         #[cfg(windows)]
         {
             use windows_sys::Win32::Foundation::{HWND, RECT};
@@ -110,7 +110,7 @@ impl SurfaceProbe {
             }
             let width = (rect.right - rect.left) as f32;
             let height = (rect.bottom - rect.top) as f32;
-            (width > 0.0 && height > 0.0).then_some(egui::vec2(width, height))
+            (width > 0.0 && height > 0.0).then_some([width, height])
         }
         #[cfg(not(windows))]
         {
@@ -132,7 +132,7 @@ mod tests {
         // Nothing to construct: `new` is the only constructor and it returns
         // `None` on every non-Windows target, so no probe can exist to ask.
         assert!(
-            size_of::<SurfaceProbe>() == 0,
+            size_of::<ClientProbe>() == 0,
             "the probe carries no handle here"
         );
     }
@@ -142,7 +142,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_dead_window_reports_no_client_size() {
-        let probe = SurfaceProbe { hwnd: 0 };
+        let probe = ClientProbe { hwnd: 0 };
         assert_eq!(
             probe.client_size_px(),
             None,

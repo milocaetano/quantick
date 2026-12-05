@@ -9,7 +9,7 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_paper::report::metric_rows::{metric_rows, side_rows};
-use quantick_sim::{PerformanceReport, history};
+use quantick_paper::report::{PerformanceReport, SessionSource};
 
 use super::rows::text_width;
 use super::{HEADLINE_FONT_PX, REPORT_LIST_MAX_H_PX, ReportView, TILE_GUTTER_PX};
@@ -363,11 +363,11 @@ fn trade_cells(
         ),
         (view.equity.text(index), points_color(palette, equity)),
         match row.source {
-            Some(source @ history::SessionSource::Broker(_)) => {
+            Some(source @ SessionSource::Broker(_)) => {
                 (format!("Broker {}", source.account_label()), palette.warn())
             }
-            Some(history::SessionSource::Live) => ("Sim live".to_owned(), palette.text_faint()),
-            Some(history::SessionSource::Replay) => ("Sim replay".to_owned(), palette.warn()),
+            Some(SessionSource::Live) => ("Sim live".to_owned(), palette.text_faint()),
+            Some(SessionSource::Replay) => ("Sim replay".to_owned(), palette.warn()),
             None => ("Sim (feed unknown)".to_owned(), palette.text_faint()),
         },
     ]

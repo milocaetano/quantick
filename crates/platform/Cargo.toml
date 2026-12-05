@@ -11,8 +11,12 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
-# The root surface handle eframe offers `main`, read for its HWND alone.
+# The root surface handle eframe offers `main`, read for its HWND alone (the
+# paint pump and the client-area probe).
 raw-window-handle = { workspace = true }
+# The user's documents and home folders (Known Folders on Windows, XDG on
+# Linux): path lookup only, never an invented path.
+dirs = { workspace = true }
 # The native file and folder dialogs, each shown on its own thread.
 rfd = { workspace = true }
 tracing = { workspace = true }

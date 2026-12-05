@@ -2,7 +2,7 @@
 //!
 //! What period is being reported on, which sessions and symbols are in it,
 //! and how the answer is laid out. The numbers themselves come from
-//! `quantick_sim`; the tiles, curve and grids that show them are in
+//! `quantick_paper::report`; the tiles, curve and grids that show them are in
 //! [`super::tables`] and [`super::curve`].
 
 use eframe::egui;

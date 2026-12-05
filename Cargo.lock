@@ -2933,7 +2933,6 @@ name = "quantick-app"
 version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
- "dirs",
  "eframe",
  "egui-phosphor",
  "getrandom 0.3.4",
@@ -2941,7 +2940,6 @@ dependencies = [
  "quantick-alerts",
  "quantick-appearance",
  "quantick-backpressure",
- "quantick-broker-mt5",
  "quantick-chart",
  "quantick-chart-interaction",
  "quantick-control",
@@ -2970,17 +2968,14 @@ dependencies = [
  "quantick-trading",
  "quantick-ui-model",
  "quantick-workspace",
- "raw-window-handle",
  "reqwest",
  "rust_decimal",
- "serde",
  "serde_json",
  "smallvec",
  "tokio",
  "toml 0.8.20",
  "tracing",
  "tracing-subscriber",
- "windows-sys 0.61.2",
  "winresource",
 ]
 
@@ -3339,6 +3334,7 @@ dependencies = [
 name = "quantick-platform"
 version = "0.1.0"
 dependencies = [
+ "dirs",
  "raw-window-handle",
  "rfd",
  "rodio",

@@ -20,7 +20,6 @@ control-harness = []
 scenario-harness = [
     "quantick-feed/harness",
     "quantick-ui-model/scenario-harness",
-    "dep:quantick-broker-mt5",
 ]
 
 [dependencies]
@@ -49,18 +48,15 @@ quantick-engine = { path = "../engine" }
 # it, and the feed-shaped config types this crate re-exports.
 quantick-feed = { path = "../feed" }
 quantick-indicators = { path = "../indicators" }
-quantick-orderbook = { path = "../orderbook" }
 quantick-orderflow = { path = "../orderflow" }
 # The paper account: orders, sizing, the journal and the report numbers. This
 # crate keeps the ticket that draws it and the host wiring around it.
 quantick-paper = { path = "../paper" }
-# The MetaTrader broker venue's staged fake, for the account-route scenarios.
-quantick-broker-mt5 = { path = "../broker-mt5", optional = true }
 # The OS exception: the DPI adapter, the hidden-root paint pump, the
-# exposed-window lookup and the sound device, behind safe calls.
+# client-area probe, the exposed-window lookup, the user's folders and the
+# sound device, behind safe calls.
 quantick-platform = { path = "../platform" }
 quantick-replay = { path = "../replay" }
-quantick-sim = { path = "../sim" }
 quantick-trading = { path = "../trading" }
 # The cockpit stores: every document the chart remembers between launches.
 # `test-support` on the normal edge, not dev: production modules resolve their
@@ -68,15 +64,10 @@ quantick-trading = { path = "../trading" }
 quantick-stores = { path = "../stores", features = ["test-support"] }
 quantick-strategy = { path = "../strategy" }
 rust_decimal = { workspace = true }
-# The user's documents folder (Known Folders on Windows, XDG on Linux) —
-# the paper-trading journal's durable default home. Path lookup only; no
-# path is ever invented when the platform reports none.
-dirs = { workspace = true }
 # Bounded non-blocking queues between gateway workers and the application thread.
 crossbeam-channel = { workspace = true }
 # Operating-system entropy for the layout's fresh identifiers.
 getrandom = { workspace = true }
-serde = { workspace = true }
 # The replay exporter reports progress as NDJSON, the same shape the MT5
 # bridge already speaks — read with the same parser rather than a second,
 # hand-rolled one.
@@ -85,22 +76,8 @@ smallvec = { workspace = true }
 tokio = { workspace = true }
 reqwest = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 eframe = { workspace = true }
 egui-phosphor = { workspace = true }
-# The window handle eframe hands out at startup, so `window_scale` can ask the
-# platform for the client area it actually has. Already in the tree as eframe's
-# own dependency; named here because this crate calls it directly.
-raw-window-handle = { workspace = true }
-# PNG encoding for the optional evidence screenshot. Already compiled as part
-# of this crate's tree (eframe -> image -> png); named here because the
-# control plane calls it directly, and because a raster no viewer accepts
-# would make an evidence image useless to the human reading the bundle.
-png = { workspace = true }
-
-[target.'cfg(windows)'.dependencies]
-# The client-rect read `window_scale.rs` makes on the root window.
-windows-sys = { workspace = true }
 
 [dev-dependencies]
 # The descriptor directory and answer-path seams the gateway tests start a run
@@ -109,13 +86,21 @@ quantick-gateway = { path = "../gateway", features = ["test-support"] }
 quantick-control-local = { path = "../control-local" }
 # Tests write and read the documents the app persists through `quantick-stores`.
 toml = { workspace = true }
+# The evidence and window-capture tests decode the PNGs the control plane
+# encodes (the encoder is control-handlers' `wire/evidence/image.rs`).
+png = { workspace = true }
+# The book types the order-flow tests build depth from.
+quantick-orderbook = { path = "../orderbook" }
+# The journal format and report numbers the paper tests write and read back.
+quantick-sim = { path = "../sim" }
+# The tests that record `tracing` events install their own subscribers.
+tracing-subscriber = { workspace = true }
 # Test-only reach: the operability drift tests, the venue types the feed and
-# status-bar tests build, and the staged broker the account-route tests use.
+# status-bar tests build.
 quantick-operability = { path = "../operability" }
 quantick-feed-binance = { path = "../feed-binance" }
 quantick-feed-hyperliquid = { path = "../feed-hyperliquid" }
 quantick-feed-mt5 = { path = "../feed-mt5" }
-quantick-broker-mt5 = { path = "../broker-mt5" }
 quantick-paper = { path = "../paper", features = ["test-support"] }
 quantick-ui-model = { path = "../ui-model", features = ["test-support", "scenario-harness"] }
 # The gate clock the worker tests park a real worker on, and the ledger

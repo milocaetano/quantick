@@ -10,6 +10,7 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_appearance::paper::{RowKind, RowLook, SESSION_HEAD_PAD, SIDE_GAP_PX, ledger_row};
+use quantick_paper::report::SessionSource;
 use quantick_paper::report::fit::fit_session_head;
 use quantick_paper::report::ledger_state::{
     LedgerEdit, LedgerViewChange, SessionPress, complete_tag, tag_suggestions,
@@ -17,7 +18,6 @@ use quantick_paper::report::ledger_state::{
 use quantick_paper::report::scope::ReportRequest;
 use quantick_paper::report::session_edit::JournalEdit;
 use quantick_paper::report::sessions::{SessionKey, TradeRef, title_span};
-use quantick_sim::history::SessionSource;
 
 use super::rows::{Bold, draw_header};
 use super::{LEDGER_ROW_HEIGHT_PX, Paint, SourceFilter};

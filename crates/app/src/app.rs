@@ -183,7 +183,6 @@ use crate::harness::Harness;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::tab::Tab;
 use crate::ui_state::{self, set_aside_notice};
-use crate::window_scale;
 use quantick_feed::FeedHandle;
 use quantick_stores::symbols_file::{self, AddedSymbols};
 
@@ -465,8 +464,8 @@ impl QuantickApp {
     /// registration line rather than a constructor argument, because every
     /// other construction path — every test — wants the `None` this defaults
     /// to, which is also what every non-Windows target gets.
-    pub fn attach_surface(&mut self, handle: &impl raw_window_handle::HasWindowHandle) {
-        self.chrome.surface = window_scale::SurfaceProbe::new(handle);
+    pub fn attach_surface(&mut self, handle: &impl quantick_platform::HasWindowHandle) {
+        self.chrome.surface = quantick_platform::ClientProbe::new(handle);
         self.presentation.native.pump.attach(handle);
     }
 }
