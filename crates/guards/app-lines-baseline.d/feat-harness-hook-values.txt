@@ -1,3 +1,4 @@
-# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-crates/app -859
-!budget -859
+# This branch's own fall: harness hook values moved to ui-model::harness and operability::hooks.
+# Set so the ceiling meets the merged total; the first --tighten also counted drift other fragments took.
+crates/app -752
+!budget -752
