@@ -616,4 +616,4 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

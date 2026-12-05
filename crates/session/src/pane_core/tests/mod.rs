@@ -17,16 +17,16 @@ mod lane_transport_tests;
 mod renko_tests;
 
 /// A pane on the test host's threads, hearing no order flow.
-type ChartPane = PaneCore<TestThreads, ()>;
+pub(crate) type ChartPane = PaneCore<TestThreads, ()>;
 
 impl ChartPane {
     /// The flow pane on `spec`; the symbol names no book here.
-    fn flow(id: u64, spec: impl Into<BarConfiguration>, _symbol: String) -> Self {
+    pub(crate) fn flow(id: u64, spec: impl Into<BarConfiguration>, _symbol: String) -> Self {
         Self::new(id, spec.into(), Some(()), indicators(), Drawings::default())
     }
 
     /// The time pane: time bars of `interval_ms`.
-    fn time(id: u64, interval_ms: i64) -> Self {
+    pub(crate) fn time(id: u64, interval_ms: i64) -> Self {
         let spec = BarSpec::Time(interval_ms.max(1)).into();
         Self::new(id, spec, None, indicators(), Drawings::default())
     }
@@ -53,7 +53,7 @@ fn print_at(index: u64) -> quantick_engine::Trade {
 }
 
 /// A pane holding `count` of those prints, `per_bar` of them to a bar.
-fn pane_of_prints(count: u64, per_bar: u64) -> ChartPane {
+pub(crate) fn pane_of_prints(count: u64, per_bar: u64) -> ChartPane {
     let mut pane = ChartPane::flow(1, BarSpec::Tick(per_bar), "TESTUSDT".to_owned());
     let trades: Vec<_> = (0..count).map(print_at).collect();
     pane.ingest_backfill(&trades);
@@ -61,7 +61,7 @@ fn pane_of_prints(count: u64, per_bar: u64) -> ChartPane {
 }
 
 /// A mark placed on the bar at `slot`, shared with the tab's other panes.
-fn shared_mark_at(pane: &mut ChartPane, slot: usize, price: f64) {
+pub(crate) fn shared_mark_at(pane: &mut ChartPane, slot: usize, price: f64) {
     let time = pane.slot_open_time(slot).expect("the slot holds a bar");
     #[allow(clippy::cast_precision_loss)]
     let point = ChartPoint::at_time(slot as f32 + 0.5, price, Some(time));

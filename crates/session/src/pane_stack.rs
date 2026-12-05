@@ -1,0 +1,261 @@
+//! A tab's panes as one stack: the flow pane at address `0`, the context
+//! charts after it in the order they draw. Addressing, the drawing aim and
+//! the strategy sweep over the stack are decided here once, for any pane
+//! that wraps a [`PaneCore`].
+//!
+//! Contract: the host keeps its flow pane and its context column as two
+//! fields and lends them as a [`PaneStack`] or a [`PaneStackMut`]; its pane
+//! type implements [`StackPane`] to reach the headless core. The host keeps
+//! what the stack cannot see: focus, the canvas model's stack, logging and
+//! the account the strategy cleanup lands on.
+
+use quantick_backpressure::worker::WorkerThreads;
+use quantick_chart_interaction::pane::PaneSide;
+use quantick_drawings::DrawingId;
+use quantick_drawings::gesture::PaneIndex;
+use quantick_trading::Command;
+
+use crate::pane_core::{PaneCore, PaneFlow};
+use crate::strategies::{PaneStrategies, TabStrategies};
+
+/// A pane the stack can hold: one that reaches its headless core.
+pub trait StackPane {
+    type Threads: WorkerThreads;
+    type Flow: PaneFlow;
+    fn core(&self) -> &PaneCore<Self::Threads, Self::Flow>;
+    fn core_mut(&mut self) -> &mut PaneCore<Self::Threads, Self::Flow>;
+}
+
+impl<T: WorkerThreads, F: PaneFlow> StackPane for PaneCore<T, F> {
+    type Threads = T;
+    type Flow = F;
+    fn core(&self) -> &Self {
+        self
+    }
+    fn core_mut(&mut self) -> &mut Self {
+        self
+    }
+}
+
+/// The stack, read.
+pub struct PaneStack<'a, P> {
+    pub flow: &'a P,
+    pub context: &'a [P],
+}
+
+impl<P> Clone for PaneStack<'_, P> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<P> Copy for PaneStack<'_, P> {}
+
+/// The stack, to act on.
+pub struct PaneStackMut<'a, P> {
+    pub flow: &'a mut P,
+    pub context: &'a mut Vec<P>,
+}
+
+impl<'a, P: StackPane> PaneStack<'a, P> {
+    /// How many panes the stack holds, drawn or not.
+    #[must_use]
+    pub fn pane_count(self) -> PaneIndex {
+        1 + self.context.len()
+    }
+
+    /// The pane at `index`: `0` is the flow pane, `1..` the context stack.
+    #[must_use]
+    pub fn pane_at(self, index: PaneIndex) -> Option<&'a P> {
+        match index {
+            0 => Some(self.flow),
+            other => self.context.get(other - 1),
+        }
+    }
+
+    /// The pane on `side`, falling back to the flow pane when that context
+    /// slot has never been opened.
+    #[must_use]
+    pub fn pane(self, side: PaneSide) -> &'a P {
+        match side {
+            PaneSide::Time(slot) => self.context.get(slot).unwrap_or(self.flow),
+            PaneSide::Flow => self.flow,
+        }
+    }
+
+    /// Every side the stack can address, flow first — the order
+    /// [`Self::panes`] walks. The one place "which panes exist" is spelled
+    /// out, so a surface that asks each pane a question walks the stack
+    /// rather than the two sides the split used to have.
+    pub fn sides(self) -> impl Iterator<Item = PaneSide> {
+        (0..self.pane_count()).map(PaneSide::from_index)
+    }
+
+    /// Every pane holding this market's bars, on screen or not, each beside
+    /// the side it answers to — flow first, so a walk of one tab is stable and
+    /// a capture stays diffable against the one before it.
+    ///
+    /// An iterator and not a `Vec`: this is walked per frame by the control
+    /// plane's journal comparison, which must not touch the allocator on a
+    /// quiet frame.
+    pub fn panes(self) -> impl Iterator<Item = (&'a P, PaneSide)> {
+        std::iter::once((self.flow, PaneSide::Flow)).chain(
+            (self.context.iter().enumerate()).map(|(slot, pane)| (pane, PaneSide::Time(slot))),
+        )
+    }
+
+    /// The side holding pane `id`, if any does.
+    #[must_use]
+    pub fn side_of(self, id: u64) -> Option<PaneSide> {
+        self.panes()
+            .find(|(pane, _)| pane.core().id == id)
+            .map(|(_, side)| side)
+    }
+
+    /// The pane holding the drawing selection, `focused` first:
+    /// `quantick_drawings::gesture::selection_side`.
+    #[must_use]
+    pub fn drawing_side(self, focused: PaneSide) -> PaneSide {
+        let holds = |side| self.pane(side).core().drawings.selected().is_some();
+        quantick_drawings::gesture::selection_side(focused, self.sides(), holds)
+    }
+
+    /// Sweep the armed instances whose drawing no pane holds any more and
+    /// take the cleanup every pane queued, in stack order.
+    ///
+    /// A drawing a control call removed is swept here, on the frame of the
+    /// call: the pane that lost it cannot reach the strategies. Free while
+    /// nothing is armed, and allocation-free while nothing is queued.
+    pub fn strategy_cleanup(self, strategies: &mut TabStrategies<DrawingId>) -> Vec<Command> {
+        if strategies.any_armed() {
+            strategies.sweep_orphans(|id, drawing| {
+                self.panes().any(|(pane, _)| {
+                    let core = pane.core();
+                    core.id == id && core.drawings.index_of(drawing).is_some()
+                })
+            });
+        }
+        let mut cleanup = Vec::new();
+        for (pane, _) in self.panes() {
+            cleanup.append(&mut strategies.take_cleanup(&[pane.core().id]));
+        }
+        cleanup
+    }
+
+    /// Sweep the instances on `side` whose drawing is gone — delete-all,
+    /// undo, redo — queueing what they owe for the same-frame cleanup.
+    pub fn sweep_strategy_orphans(self, side: PaneSide, strategies: &mut TabStrategies<DrawingId>) {
+        let core = self.pane(side).core();
+        if let Some(pane) = strategies.existing_mut(core.id) {
+            pane.sweep_orphans(|id| core.drawings.index_of(id).is_some());
+        }
+    }
+}
+
+impl<'a, P: StackPane> PaneStackMut<'a, P> {
+    /// The stack, read.
+    #[must_use]
+    pub fn read(&self) -> PaneStack<'_, P> {
+        PaneStack {
+            flow: self.flow,
+            context: self.context,
+        }
+    }
+
+    /// Move the context pane at `from` to `to`, keeping the rest in order.
+    ///
+    /// **The one reposition path.** The View menu, the keyboard and the
+    /// control plane all arrive here, so none of them can grow its own idea of
+    /// what moving a pane does; a drag gesture, when it lands, is sugar over
+    /// this call rather than a second implementation of it.
+    ///
+    /// Addresses are [`PaneIndex`]es, so `0` names the flow pane. The flow
+    /// pane does not move: it is the protagonist and its column is the one
+    /// thing every preset agrees on. Refused rather than clamped — a caller
+    /// that asked to move the heatmap meant something this cannot do, and
+    /// quietly moving a different pane would be worse than saying no.
+    ///
+    /// The context slots moved between, or `None` when nothing moved.
+    pub fn move_context_pane(self, from: PaneIndex, to: PaneIndex) -> Option<(usize, usize)> {
+        let (from_slot, to_slot) = (from.checked_sub(1)?, to.checked_sub(1)?);
+        let len = self.context.len();
+        if from_slot >= len || to_slot >= len || from_slot == to_slot {
+            return None;
+        }
+        let pane = self.context.remove(from_slot);
+        self.context.insert(to_slot, pane);
+        Some((from_slot, to_slot))
+    }
+
+    /// The pane at `index`, mutably — see [`PaneStack::pane_at`].
+    pub fn pane_at_mut(self, index: PaneIndex) -> Option<&'a mut P> {
+        match index {
+            0 => Some(self.flow),
+            other => self.context.get_mut(other - 1),
+        }
+    }
+
+    /// The pane on `side`, mutably — see [`PaneStack::pane`].
+    pub fn pane_mut(self, side: PaneSide) -> &'a mut P {
+        match side {
+            PaneSide::Time(slot) => self.context.get_mut(slot).unwrap_or(self.flow),
+            PaneSide::Flow => self.flow,
+        }
+    }
+
+    /// Every pane holding this market's bars, on screen or not, beside its
+    /// side. One tape, and however many charts the layout has ever shown
+    /// read off it.
+    pub fn panes_with_sides_mut(self) -> impl Iterator<Item = (&'a mut P, PaneSide)> {
+        std::iter::once((self.flow, PaneSide::Flow)).chain(
+            (self.context.iter_mut().enumerate()).map(|(slot, pane)| (pane, PaneSide::Time(slot))),
+        )
+    }
+
+    /// See [`Self::panes_with_sides_mut`], without the addresses.
+    pub fn panes_mut(self) -> impl Iterator<Item = &'a mut P> {
+        std::iter::once(self.flow).chain(self.context.iter_mut())
+    }
+
+    /// Point exactly one pane at the object whose content is being typed
+    /// off-canvas, and clear every other.
+    ///
+    /// Every pane is written every time on purpose: the flag suppresses an
+    /// object's own painting, so a pane left holding a stale index keeps a
+    /// note invisible for the rest of the session.
+    pub fn set_content_editing(self, target: Option<(PaneSide, usize)>) {
+        for (pane, side) in self.panes_with_sides_mut() {
+            pane.core_mut().gestures.content_editing =
+                target.filter(|(at, _)| *at == side).map(|(_, index)| index);
+        }
+    }
+
+    /// Aim the drawing chrome at the pane with id `pane`: drop every other
+    /// pane's selection, so [`PaneStack::drawing_side`] answers it once the
+    /// host focuses the side this returns. The chart menu's object entries
+    /// act through the drawing chrome on the chart they were opened on, and
+    /// the Ctrl+Z after them must land there too. `None` if no pane has it.
+    pub fn aim_drawing_at(self, pane: u64) -> Option<PaneSide> {
+        let side = self.read().side_of(pane)?;
+        for (other, at) in self.panes_with_sides_mut() {
+            if at != side {
+                other.core_mut().drawings.select(None);
+            }
+        }
+        Some(side)
+    }
+
+    /// The pane on `side` beside its strategies, borrowed apart.
+    pub fn pane_with_strategies<'s, D: Copy + PartialEq>(
+        self,
+        side: PaneSide,
+        strategies: &'s mut TabStrategies<D>,
+    ) -> (&'a mut P, &'s mut PaneStrategies<D>) {
+        let pane = self.pane_mut(side);
+        let strategies = strategies.pane_mut(pane.core().id);
+        (pane, strategies)
+    }
+}
+
+#[cfg(test)]
+#[path = "pane_stack_tests.rs"]
+mod tests;
