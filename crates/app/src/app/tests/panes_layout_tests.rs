@@ -399,7 +399,7 @@ fn the_axis_menu_hook_lands_on_the_gutter() {
     let (mut app, _cmd_rx) = app_with_history(50);
     let ctx = egui::Context::default();
     assert_eq!(
-        scripted_context_menu_position(ContextMenuPane::Axis, &app.active_tab().flow_pane),
+        context_menu_point(ContextMenuPane::Axis, &app.active_tab().flow_pane),
         None,
         "no draw yet, so no gutter to click"
     );
@@ -410,9 +410,8 @@ fn the_axis_menu_hook_lands_on_the_gutter() {
         .frame
         .price_gutter
         .expect("the draw published the gutter");
-    let position =
-        scripted_context_menu_position(ContextMenuPane::Axis, &app.active_tab().flow_pane)
-            .expect("one frame published it");
+    let position = context_menu_point(ContextMenuPane::Axis, &app.active_tab().flow_pane)
+        .expect("one frame published it");
     assert!(gutter.contains(position));
     let chart = app
         .active_tab()
@@ -435,7 +434,7 @@ fn the_time_menu_hook_lands_on_the_time_strip() {
     let (mut app, _cmd_rx) = app_with_history(50);
     let ctx = egui::Context::default();
     assert_eq!(
-        scripted_context_menu_position(ContextMenuPane::Time, &app.active_tab().flow_pane),
+        context_menu_point(ContextMenuPane::Time, &app.active_tab().flow_pane),
         None,
         "no draw yet, so no strip to click"
     );
@@ -446,9 +445,8 @@ fn the_time_menu_hook_lands_on_the_time_strip() {
         .frame
         .time_strip
         .expect("the draw published the strip");
-    let position =
-        scripted_context_menu_position(ContextMenuPane::Time, &app.active_tab().flow_pane)
-            .expect("one frame published it");
+    let position = context_menu_point(ContextMenuPane::Time, &app.active_tab().flow_pane)
+        .expect("one frame published it");
     assert!(strip.contains(position));
     let chart = app
         .active_tab()

@@ -8,7 +8,7 @@ use super::menu_bar::{
     PAPER_BUY_SHORTCUT, PAPER_CANCEL_SHORTCUT, PAPER_FLATTEN_SHORTCUT, PAPER_REVERSE_SHORTCUT,
     PAPER_SELL_SHORTCUT,
 };
-use super::replay_and_history::scripted_context_menu_position;
+use super::replay_and_history::context_menu_point;
 use super::*;
 use crate::canvas_layout::CANVAS_DIVIDER_PX;
 use crate::chart::PriceScale;
