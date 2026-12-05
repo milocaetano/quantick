@@ -122,7 +122,8 @@ fn reopen_serialized_indicators(
     let tab = reopened.runtime.tabs.active_id();
     reopened
         .layout_adapter()
-        .materialize_indicators_at(tab, PaneSide::Flow, &restored);
+        .indicator_layout()
+        .materialise((tab, PaneSide::Flow), &restored);
     settle_indicators(&mut reopened);
     reopened
 }
@@ -188,7 +189,8 @@ fn script_titles_preserve_identity() {
     let tab = reopened.runtime.tabs.active_id();
     reopened
         .layout_adapter()
-        .materialize_indicators_at(tab, PaneSide::Flow, &saved);
+        .indicator_layout()
+        .materialise((tab, PaneSide::Flow), &saved);
     settle_indicators(&mut reopened);
     assert_eq!(
         reopened.active_tab().flow_pane.indicators.all()[0].label(),

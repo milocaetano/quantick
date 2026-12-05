@@ -11,14 +11,16 @@ use quantick_ui_model::script_editor::{Effect, Intent};
 use quantick_ui_model::script_editor_host::{self as host, EditorHost};
 use std::time::Instant;
 
-fn attached_target(wiring: &IndicatorWiring<'_>, id: &str) -> Option<super::TabSlot> {
-    let runtime = &*wiring.runtime;
-    let (tab, side) = (
-        runtime.tabs.active_id(),
-        runtime.active_tab().focused_side(),
-    );
-    let mut owners = runtime.indicators.registry.script_slots(id);
-    owners.find(|owner| owner.workspace == runtime.id() && owner.tab == tab && owner.side == side)
+/// The slot script `id` holds on the active tab's focused pane.
+fn attached_target(
+    indicators: &IndicatorState,
+    tabs: &ArrangementHost,
+    id: &str,
+) -> Option<super::TabSlot> {
+    let pane = tabs[tabs.active_index()].focused_pane().id;
+    let (workspace, tab) = (tabs.owner(), tabs.active_id());
+    let mut owners = indicators.registry.script_slots(id);
+    owners.find(|owner| owner.workspace == workspace && owner.tab == tab && owner.pane == pane)
 }
 
 pub(super) fn set_numeric_input(
@@ -28,7 +30,7 @@ pub(super) fn set_numeric_input(
     value: NumericValue,
 ) -> Result<(), IndicatorRefusal> {
     let editor = wiring.surfaces.script_editor.model_state.editor();
-    let target = attached_target(wiring, id);
+    let target = attached_target(&wiring.runtime.indicators, &wiring.runtime.tabs, id);
     let pane = wiring.runtime.active_tab().focused_pane();
     let view = target.map_or(ScriptView::NotAttached, |target| {
         let mut views = pane.indicators.all().iter();
@@ -75,7 +77,7 @@ pub(super) fn add_to_chart(
     let index = (runtime.indicators.script_library)
         .index_of(id)
         .ok_or(IndicatorRefusal::UnknownLibraryScript)?;
-    if attached_target(wiring, id).is_none() {
+    if attached_target(&wiring.runtime.indicators, &wiring.runtime.tabs, id).is_none() {
         wiring.add_library_script_at(index);
     }
     Ok(())
@@ -97,16 +99,12 @@ pub(super) fn inspect(
     );
     if let Some(document) = &result.document {
         let pane = tabs[tabs.active_index()].focused_pane();
-        let mut owners = indicators.registry.script_slots(&document.id);
-        if let Some(owner) = owners.find(|owner| {
-            owner.workspace == tabs.owner()
-                && owner.tab == tabs.active_id()
-                && owner.pane == pane.id
-        }) && let Some(view) = pane
-            .indicators
-            .all()
-            .iter()
-            .find(|view| view.slot == owner.slot)
+        if let Some(owner) = attached_target(indicators, tabs, &document.id)
+            && let Some(view) = pane
+                .indicators
+                .all()
+                .iter()
+                .find(|view| view.slot == owner.slot)
             && surfaces
                 .script_editor
                 .model_state

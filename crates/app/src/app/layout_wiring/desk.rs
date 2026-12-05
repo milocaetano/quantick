@@ -3,10 +3,10 @@
 //! state: the series a pane re-anchors on, the inline text editor, the replay
 //! link a tab shows and the strategies watching a pane.
 
-use super::{LayoutAdapter, marks_of};
+use super::{LayoutAdapter, PaneByAddress as _, marks_of};
 use crate::app::arrangement_host::ArrangementHost;
 use crate::layouts::{DrawingKey, LayoutId};
-use crate::pane::{ChartPane, PaneSide};
+use crate::pane::PaneSide;
 use crate::state::BarConfiguration;
 use crate::surfaces::DrawingChromeSurface;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
@@ -24,10 +24,6 @@ pub(super) struct DeskPort<'a> {
     pub(super) drawing_chrome: &'a mut DrawingChromeSurface,
 }
 
-fn pane_at(tabs: &ArrangementHost, (tab, side): PaneAt) -> Option<&ChartPane> {
-    tabs.by_id(tab)?.pane_at(side.index())
-}
-
 /// The market and role a pane's drawings belong to right now.
 pub(super) fn drawing_key(
     tabs: &ArrangementHost,
@@ -35,7 +31,7 @@ pub(super) fn drawing_key(
     store: &LayoutStore,
     (tab, side): PaneAt,
 ) -> Option<DrawingKey> {
-    let pane = pane_at(tabs, (tab, side))?;
+    let pane = tabs.pane_at((tab, side))?;
     let (venue, symbol) = LayoutAdapter::market_of(tabs.by_id(tab)?);
     let bars = (side != PaneSide::Flow).then(|| pane.series.bar_config());
     let asset = store.market().asset(venue, symbol);
@@ -52,12 +48,11 @@ impl DeskPanes for DeskPort<'_> {
         tabs.flat_map(|(id, tab)| tab.panes().map(move |(_, side)| (id, side)))
     }
     fn pane(&self, at: PaneAt) -> Option<PaneRead<'_, BarConfiguration>> {
-        let pane = pane_at(self.tabs, at)?;
+        let pane = self.tabs.pane_at(at)?;
         Some((&pane.drawings, &pane.layout, *pane.series.state.spec()))
     }
-    fn marks(&mut self, (tab, side): PaneAt) -> Option<PaneMarks<'_, BarConfiguration>> {
-        let pane = self.tabs.by_id_mut(tab)?.pane_at_mut(side.index())?;
-        Some(marks_of(pane))
+    fn marks(&mut self, at: PaneAt) -> Option<PaneMarks<'_, BarConfiguration>> {
+        Some(marks_of(self.tabs.pane_at_mut(at)?))
     }
     fn for_each_marks(&mut self, mut visit: impl FnMut(PaneMarks<'_, BarConfiguration>)) {
         for tab in self.tabs.iter_mut() {
@@ -65,7 +60,9 @@ impl DeskPanes for DeskPort<'_> {
         }
     }
     fn gesture_in_flight(&self, at: PaneAt) -> bool {
-        pane_at(self.tabs, at).is_some_and(|pane| pane.layout_facts().gesture_in_flight)
+        self.tabs
+            .pane_at(at)
+            .is_some_and(|pane| pane.layout_facts().gesture_in_flight)
     }
     /// The inline text editor commits to the set going out; the inspector's
     /// undo baseline is dropped.
@@ -75,12 +72,8 @@ impl DeskPanes for DeskPort<'_> {
         }
         self.drawing_chrome.drop_edit_baseline_on(tab, side);
     }
-    fn reanchor(&mut self, (tab, side): PaneAt) {
-        let Some(pane) = self
-            .tabs
-            .by_id_mut(tab)
-            .and_then(|tab| tab.pane_at_mut(side.index()))
-        else {
+    fn reanchor(&mut self, at: PaneAt) {
+        let Some(pane) = self.tabs.pane_at_mut(at) else {
             return;
         };
         match pane.slots() {
@@ -91,12 +84,11 @@ impl DeskPanes for DeskPort<'_> {
     fn shown_market(&self, tab: u64) -> Option<(&str, &str)> {
         self.tabs.by_id(tab).map(LayoutAdapter::market_of)
     }
-    fn watched_by_strategy(&self, (tab, side): PaneAt) -> bool {
-        let Some(tab) = self.tabs.by_id(tab) else {
+    fn watched_by_strategy(&self, at: PaneAt) -> bool {
+        let (Some(tab), Some(pane)) = (self.tabs.by_id(at.0), self.tabs.pane_at(at)) else {
             return false;
         };
-        let pane = tab.pane_at(side.index());
-        pane.is_some_and(|pane| tab.market.strategies.watching(pane.id) != 0)
+        tab.market.strategies.watching(pane.id) != 0
     }
     fn drawing_scope(&self, tab: u64, layout: LayoutId) -> Option<DrawingScope> {
         self.book.book().drawing_scope(tab, layout)
