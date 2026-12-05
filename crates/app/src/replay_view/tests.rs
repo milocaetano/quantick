@@ -290,5 +290,5 @@ fn a_named_day_that_is_not_there_opens_the_list_instead_of_the_wrong_one() {
 fn a_stored_pick_is_where_the_browser_opens() {
     let view = ReplayView::new_browser(Some("D:/tape"), None);
     assert_eq!(view.model_state.folder, "D:/tape");
-    assert_eq!(view.stored_pick(), Some("D:/tape"));
+    assert_eq!(view.model_state.stored.as_deref(), Some("D:/tape"));
 }

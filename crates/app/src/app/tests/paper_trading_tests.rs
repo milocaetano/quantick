@@ -2313,7 +2313,7 @@ fn a_reset_that_failed_leaves_the_entry_live() {
     app.surfaces.toolrail.set_favorites(&["measure".to_owned()]);
     app.runtime.workspace.files.session_mut().set_saved(true);
 
-    app.workspace_save_adapter().forget_workspace();
+    app.commit_desk(DeskWrite::Forget);
 
     assert!(
         app.runtime.workspace.files.session().saved(),

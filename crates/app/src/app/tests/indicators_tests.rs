@@ -349,7 +349,7 @@ fn both_panes_reopen_with_the_legend_the_trader_folded() {
 
     // The round trip closes here: what is captured next must be what was
     // restored, or the choice survives the open and dies on the save.
-    let (tabs, _chrome) = app.arrangement_state().capture_arrangement();
+    let (tabs, _chrome) = app.workspace_state().capture_arrangement();
     assert!(tabs[0].flow_legend_collapsed);
     assert!(tabs[0].time_legend_collapsed);
 }
@@ -781,7 +781,7 @@ fn the_second_context_pane_takes_focus_bars_and_indicators() {
     );
 
     // The workspace remembers which of the two it was.
-    let (tabs, _chrome) = app.arrangement_state().capture_arrangement();
+    let (tabs, _chrome) = app.workspace_state().capture_arrangement();
     assert_eq!(tabs[0].focus, Some(ui_state::SavedFocus::Time));
     assert_eq!(tabs[0].focus_slot, 1, "the slot travels with the word");
 }

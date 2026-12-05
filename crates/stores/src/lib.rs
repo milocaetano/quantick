@@ -21,6 +21,9 @@ pub mod chart_footprint;
 pub mod chart_layers;
 pub mod chart_style;
 pub mod config;
+pub mod desk_commit;
+#[cfg(test)]
+mod desk_commit_tests;
 pub mod footprint_config;
 pub mod footprint_presentation;
 pub mod footprint_presets;

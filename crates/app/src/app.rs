@@ -132,6 +132,7 @@ pub(crate) mod canvas_wiring;
 mod workspace_calls;
 mod workspace_runtime;
 use quantick_workspace::lifetime::WorkspaceId;
+use quantick_workspace::workspace_commit::DeskWrite;
 const WORKSPACE_ID: WorkspaceId = WorkspaceId(0);
 pub(crate) mod arrangement_host;
 use arrangement_host::ArrangementHost;
@@ -161,6 +162,7 @@ mod script_reload;
 mod strategy_describe_wiring;
 pub(crate) use layout_wiring::set_indicator_mouse_vertical_line;
 mod home_wiring;
+mod live_desk;
 mod menu_bar;
 pub(crate) mod native_windows;
 pub(crate) mod paper_wiring;
@@ -169,7 +171,6 @@ mod tab_workspaces;
 pub(crate) mod title_bar;
 mod workspace_bundle_adapter;
 mod workspace_restore;
-mod workspace_save_adapter;
 
 fn saved_context_intervals(bars: &[String], time_bars: Option<&str>) -> Vec<i64> {
     let default = crate::time_header::DEFAULT_INTERVAL_MS;
@@ -251,10 +252,9 @@ impl QuantickApp {
     fn indicator_wiring(&mut self) -> indicator_wiring::IndicatorWiring<'_> {
         self.workspace_calls().bound().into_wiring()
     }
-    pub(crate) fn workspace_save_adapter(
-        &mut self,
-    ) -> workspace_save_adapter::WorkspaceSaveAdapter<'_> {
-        arrangement_adapter!(self).into_save(&self.surfaces.replay_browser)
+    /// Run one desk write over the live window; `true` once it reached the disk.
+    pub(crate) fn commit_desk(&mut self, write: DeskWrite) -> bool {
+        arrangement_adapter!(self).commit_desk(&self.surfaces.replay_browser, write)
     }
 
     /// The active tab beside the config it reads.
