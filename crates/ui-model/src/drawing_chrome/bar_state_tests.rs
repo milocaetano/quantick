@@ -148,7 +148,8 @@ fn every_transition_that_takes_the_bar_away_closes_the_popover() {
             on: PressOn::Elsewhere,
         }
     }
-    let rows: [(&str, fn(&mut BarState), bool); 8] = [
+    type Step = fn(&mut BarState);
+    let rows: [(&str, Step, bool); 8] = [
         ("a gesture", |bar| bar.suppress_gesture(), true),
         ("a zoom", |bar| bar.suppress_transient(0), true),
         ("a resize", |bar| _ = bar.note_screen(narrow(), 0), true),
