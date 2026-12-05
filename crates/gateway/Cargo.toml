@@ -1,0 +1,31 @@
+[package]
+name = "quantick-gateway"
+description = "The loopback control gateway: the listener, its connection and response threads, and the clock reads that stamp them, for the desktop application alone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# The seams the application's gateway tests start a run through: a private
+# descriptor directory and the answer-path hooks. Off in a shipped build.
+test-support = []
+
+[dependencies]
+quantick-control = { path = "../control" }
+# The headless host machinery: admission, idempotency, rate limits, the journal signal.
+quantick-control-host = { path = "../control-host" }
+# The prepared requests and the observer contract this gateway serves.
+quantick-control-handlers = { path = "../control-handlers" }
+# Private descriptor publication for the local gateway (ADR 0001).
+quantick-control-local = { path = "../control-local" }
+# Bounded non-blocking queues between gateway workers and the application thread.
+crossbeam-channel = { workspace = true }
+# Operating-system entropy for per-process IDs, nonces, and ephemeral bearer tokens.
+getrandom = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

@@ -61,6 +61,7 @@ use crate::Finding;
 /// cites, because it is the copy that can fail.
 pub const RANK: &[(&str, u8)] = &[
     ("app", 8),
+    ("gateway", 7),
     ("ui-model", 7),
     ("control-handlers", 6),
     ("backtest", 5),
@@ -118,8 +119,8 @@ const FEEDS_MAY_REACH: &[&str] = &["engine", "orderbook", "sources"];
 
 /// The crates only the named crates may link, in any dependency table. Ranks
 /// order the graph but let any higher crate reach any lower one; this keeps
-/// the leaves unlinked and the window's and the feed host's exceptions where
-/// `CLAUDE.md` puts them. A name ending in `*` covers every crate it prefixes.
+/// the leaves unlinked and the window's, the feed host's and the control
+/// gateway's exceptions where `CLAUDE.md` puts them. A name ending in `*` covers every crate it prefixes.
 const CONSUMED_ONLY_BY: &[(&str, &[&str])] = &[
     ("app", &[]),
     ("backtest", &[]),
@@ -127,6 +128,7 @@ const CONSUMED_ONLY_BY: &[(&str, &[&str])] = &[
     ("mcp", &[]),
     ("platform", &["app"]),
     ("feed", &["app"]),
+    ("gateway", &["app"]),
     ("broker-mt5", &["app", "feed"]),
     ("feed-*", &["app", "feed"]),
 ];
@@ -157,8 +159,7 @@ const RULE_DIRECTION: &str = "CLAUDE.md: Architecture, dependency direction";
 const RULE_CRATE_LIST: &str = "CLAUDE.md: Architecture, the crate list";
 
 /// The rule a restricted-consumer finding cites.
-const RULE_CONSUMERS: &str =
-    "CLAUDE.md: Architecture, leaves stay leaves and the `feed` and `platform` exceptions";
+const RULE_CONSUMERS: &str = "CLAUDE.md: Architecture, leaves stay leaves and the `feed`, `gateway` and `platform` exceptions";
 
 /// Where the cap on `app` is written: the constant is the rule.
 const RULE_APP_CEILING: &str = "crates/guards/src/graph.rs: APP_DEPENDENCY_CEILING";
@@ -184,8 +185,9 @@ pub const REMEDY_FEEDS: &str = "A `feed-*` venue may link only `engine`, `orderb
 
 /// What the guard asks for when a crate links one it is not allowed to.
 pub const REMEDY_CONSUMERS: &str = "The crate this manifest links is one only named crates may link: a leaf nothing links, \
-     `platform` for the window alone, or the feed host and its venues, the one place below \
-     `app` with runtimes, threads and network. Remove the edge and reach the capability through \
+     `platform` for the window alone, the feed host and its venues, the one place below \
+     `app` with runtimes, threads and network, or `gateway`, the control listener `app` \
+     opens. Remove the edge and reach the capability through \
      a port the lower crate defines. `CONSUMED_ONLY_BY` in `crates/guards/src/graph.rs` is the \
      list.";
 
