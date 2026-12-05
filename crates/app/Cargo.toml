@@ -93,12 +93,11 @@ quantick-sim = { path = "../sim" }
 # The tests that record `tracing` events install their own subscribers.
 tracing-subscriber = { workspace = true }
 # Test-only reach: the operability drift tests, the venue types the feed and
-# status-bar tests build, and the staged broker the account-route tests use.
+# status-bar tests build.
 quantick-operability = { path = "../operability" }
 quantick-feed-binance = { path = "../feed-binance" }
 quantick-feed-hyperliquid = { path = "../feed-hyperliquid" }
 quantick-feed-mt5 = { path = "../feed-mt5" }
-quantick-broker-mt5 = { path = "../broker-mt5" }
 quantick-paper = { path = "../paper", features = ["test-support"] }
 quantick-ui-model = { path = "../ui-model", features = ["test-support", "scenario-harness"] }
 # The gate clock the worker tests park a real worker on, and the ledger
