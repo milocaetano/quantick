@@ -200,11 +200,8 @@ impl QuantickApp {
                 );
                 let tabs = &mut self.runtime.tabs;
                 let pane = tabs.runtime_mut(tabs.active_index()).pane_mut(target.1);
-                let attached = self
-                    .runtime
-                    .indicators
-                    .registry
-                    .attach_native(pane, target, id);
+                let registry = &mut self.runtime.indicators.registry;
+                let attached = registry.attach_native(pane, target, id);
                 self.indicator_wiring()
                     .apply_indicator_edit(IndicatorEdit::Attached(attached));
             }
