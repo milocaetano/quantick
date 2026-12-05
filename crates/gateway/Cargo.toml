@@ -27,5 +27,10 @@ getrandom = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 
+[dev-dependencies]
+# The socket-rule tests start a run in a private descriptor directory and
+# hold an answer after its write, through the test seams.
+quantick-gateway = { path = ".", features = ["test-support"] }
+
 [lints]
 workspace = true
