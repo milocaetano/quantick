@@ -10,7 +10,7 @@ use crate::indicator_worker::{IndicatorCommand, SlotId};
 use crate::indicators::IndicatorViews;
 use crate::pane::ChartPane;
 use quantick_ui_model::indicator_layout::{
-    self as owner, IndicatorEdit, IndicatorLayout, IndicatorPanes, PaneAt, PaneRead, PaneReads,
+    self, IndicatorEdit, IndicatorLayout, IndicatorPanes, PaneAt, PaneRead, PaneReads,
 };
 use quantick_workspace::lifetime::WorkspaceId;
 use std::ops::{Deref, DerefMut};
@@ -24,9 +24,7 @@ impl<H: Deref<Target = ArrangementHost>> PaneReads for Tabs<H> {
         self.0.owner()
     }
     fn addresses(&self) -> Vec<PaneAt> {
-        let tabs = self.0.iter_with_ids();
-        let panes = tabs.flat_map(|(id, tab)| tab.panes().map(move |(_, side)| (id, side)));
-        panes.collect()
+        self.0.addresses().collect()
     }
     fn pane(&self, at: PaneAt) -> Option<PaneRead<'_>> {
         let pane = self.0.pane_at(at)?;
@@ -61,7 +59,7 @@ pub(in crate::app) fn saved_inputs(
     store: &crate::workspace_store::LayoutStore,
     target: TabSlot,
 ) -> Option<Vec<quantick_indicators::InputValue>> {
-    owner::saved_inputs(&Tabs(tabs), &indicators.registry, store, target)
+    indicator_layout::saved_inputs(&Tabs(tabs), &indicators.registry, store, target)
 }
 
 /// Set the guide through the path shared by the pane menu and control action.
@@ -72,7 +70,8 @@ pub(crate) fn set_indicator_mouse_vertical_line(
     slot: SlotId,
     enabled: bool,
 ) -> bool {
-    (app.indicator_layout()).set_guide((tab_id, pane_id), slot, enabled)
+    app.indicator_layout()
+        .set_guide((tab_id, pane_id), slot, enabled)
 }
 
 impl LayoutAdapter<'_> {
@@ -114,6 +113,6 @@ impl LayoutAdapter<'_> {
         _tab: u64,
         _side: crate::pane::PaneSide,
     ) {
-        self.mark_layouts_dirty();
+        self.store.mark_changed(Instant::now());
     }
 }

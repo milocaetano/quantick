@@ -44,8 +44,7 @@ impl DeskPanes for DeskPort<'_> {
     type Bars = BarConfiguration;
 
     fn addresses(&self) -> impl Iterator<Item = PaneAt> + '_ {
-        let tabs = self.tabs.iter_with_ids();
-        tabs.flat_map(|(id, tab)| tab.panes().map(move |(_, side)| (id, side)))
+        self.tabs.addresses()
     }
     fn pane(&self, at: PaneAt) -> Option<PaneRead<'_, BarConfiguration>> {
         let pane = self.tabs.pane_at(at)?;
