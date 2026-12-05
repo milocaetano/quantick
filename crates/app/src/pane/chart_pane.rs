@@ -29,8 +29,10 @@ use crate::toolrail::Tool;
 use crate::worker_progress::OsThreads;
 
 use super::context_menu::ContextPress;
-use super::menus::{PaneMenuHosts, PaneMenuIntent, PaneMenuView, TapeMenuView};
+use super::menus::{PaneMenuHosts, PaneMenuIntent};
 use super::*;
+use quantick_chart_interaction::pane_menu::TapeFact;
+use quantick_ui_model::pane_menu::PaneMenuRead;
 
 #[cfg(test)]
 impl ChartPane {
@@ -695,13 +697,13 @@ impl ChartPane {
     ) -> (
         &'a mut PaneContextMenu,
         &'a mut quantick_chart_interaction::pane::Model,
-        PaneMenuView<'a>,
+        PaneMenuRead<'a, OrderflowView>,
     ) {
         let tape = self
             .orderflow
             .as_ref()
             .filter(|_| self.core.model.menu.on_tape)
-            .map(|orderflow| TapeMenuView {
+            .map(|orderflow| TapeFact {
                 window: orderflow.live_lane_window(),
                 reference_ms: self.frame.lane_reference_ms,
                 window_setting: orderflow.lane_window_setting(),
@@ -713,7 +715,7 @@ impl ChartPane {
                 self.core.series.state.tick_membership().is_some() && owner.flow_execution_active()
             })
             .map(|owner| owner.ignore_flow_opening());
-        let view = PaneMenuView {
+        let view = PaneMenuRead {
             drawing_autosave: self
                 .layout
                 .drawings_key
@@ -759,21 +761,6 @@ impl ChartPane {
             menu.draw_layer_menu(ui, &view, model, hosts)
         };
         self.apply_menu_intents(intents, chrome);
-    }
-
-    /// One layer's checkbox in an axis's own menu, applied like the layer
-    /// menu's.
-    pub(super) fn layer_menu_switch(
-        &mut self,
-        ui: &mut egui::Ui,
-        layer: ChartLayer,
-        chrome: &mut PaneChrome<'_>,
-    ) {
-        let row = self
-            .layer_read()
-            .row(layer, chrome.capabilities, chrome.style);
-        let intent = self.context_menu.layer_checkbox(ui, row);
-        self.apply_menu_intents(intent, chrome);
     }
 
     /// The secondary click on the canvas: what the press resolves (the price,
@@ -852,7 +839,7 @@ impl ChartPane {
         let id = choice.drawing_id();
         let drawing = id
             .and_then(|id| self.drawings.index_of(id))
-            .map(|index| super::context_menu::drawing_fact(&self.drawings.items()[index]));
+            .map(|index| quantick_ui_model::pane_menu::drawing_fact(&self.drawings.items()[index]));
         for effect in update(&mut self.model, Intent::Menu { choice, drawing }) {
             if let Effect::Menu(intent) = effect {
                 self.execute_menu_effect(intent, chrome);
