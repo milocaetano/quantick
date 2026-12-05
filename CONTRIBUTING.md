@@ -66,9 +66,14 @@ branch (`crates/guards/app-lines-baseline.d/<branch>.txt` holding
 baseline, so two open branches cannot conflict on it; `--tighten` writes its
 cuts there the same way. PR aggregate guards compare measured growth with the
 merge base through `python tools/ci/ratchet_delta.py --base origin/main`.
-Shrinking aggregates need no baseline edit. Existing fragments cannot be edited;
-`cargo run -p quantick-guards -- --tighten --fold` consolidates them into
-downward baselines and deletes the consumed fragments. Folding is a plain rewrite;
+A shrink that takes a clean base more than the slack below its ceiling is asked
+for `--tighten`, which writes the branch's cut, inherited drift included; a
+zero-slack guard asks on any shrink, and a stale entry is dropped by hand as
+its finding says. If a merge from main leaves your cut over its ceiling
+because another branch claimed the same drift, delete your cut file and run
+`--tighten` again. Existing fragments cannot
+be edited; `cargo run -p quantick-guards -- --tighten --fold` consolidates them
+into downward baselines and deletes the consumed fragments. Folding is a plain rewrite;
 restore affected baseline and fragment files from Git after an interrupted write.
 The per-file size ceiling and context budget remain absolute. Update a branch with
 `sh tools/merge_main.sh`: it regenerates every generated file (hook registry,

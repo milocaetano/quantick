@@ -560,11 +560,12 @@ impl Policy {
     /// decision a human signs.
     ///
     /// The cut is written as a raise file of its own, never as an edit to the
-    /// baseline. Cuts compose the way the code changes behind them do: two
-    /// branches that each take lines out of a file each write their own
-    /// delta, and the merged ceiling is the merged file. A rewritten number
-    /// would instead be two edits to one line. The file is named for the
-    /// checked-out branch, and a second run on the branch appends to it.
+    /// baseline, so two branches never conflict on one line. The file is
+    /// named for the checked-out branch, and a second run on the branch
+    /// appends to it. A cut includes the drift the branch inherited, so two
+    /// branches cut from one base can both claim it: after merging main, a
+    /// branch whose cut now overshoots deletes its own cut file and runs
+    /// `--tighten` again.
     ///
     /// Returns one line per number cut.
     pub fn tighten(

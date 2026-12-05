@@ -117,7 +117,8 @@ pub struct Finding {
     pub line: String,
     /// What to do about this one.
     pub remedy: &'static str,
-    /// A downward ratchet cleanup, deferred to folding during delta checks.
+    /// A downward ratchet cleanup; delta checks drop it only when the base was
+    /// already loose.
     pub cleanup: bool,
 }
 

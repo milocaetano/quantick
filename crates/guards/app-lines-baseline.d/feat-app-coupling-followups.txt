@@ -1,5 +1,0 @@
-# WorkspaceStore composes WorkspaceFiles explicitly instead of Deref (#1463):
-# call sites name `.files`, and rustfmt rewraps the longer chains.
-# Signed growth against the merge base.
-crates/app +10
-!budget +10
