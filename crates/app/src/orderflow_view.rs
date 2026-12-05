@@ -413,42 +413,12 @@ impl OrderflowView {
         self.config.depth_visible()
     }
 
-    /// Show or hide the depth map over the candles, without touching L2 capture. No feed command is
-    /// involved: the recorder keeps running, so turning the map back on repaints the retained past.
-    ///
-    /// **The tape is not touched, in either direction.** This is the toolbar's switch and it
-    /// governs the candles; the tape holds a value of its own ([`Self::set_lane_depth_visible`]).
-    pub fn set_depth_visible(&mut self, visible: bool) {
-        if self.config.show_depth == visible {
-            return;
-        }
-        let before = self.config.clone();
-        self.config.show_depth = visible;
-        if !self.config.depth_visible_anywhere() {
-            // Drop the local frame immediately; the worker clears its own.
-            self.published.frame = None;
-        }
-        self.commit_config_changes(before);
-    }
-
     /// Whether the aggression layer is on over the candles. Independent of the
     /// depth map: it reads the trade stream the chart already consumes.
     #[cfg(test)]
     #[must_use]
     pub fn bubbles_enabled(&self) -> bool {
         self.config.show_aggressions
-    }
-
-    /// Toggle the aggression layer over the candles, without touching L2 capture (aggregate trades
-    /// already flow for the candles). The tape is untouched in either direction, as with the depth
-    /// map.
-    pub fn set_bubbles_enabled(&mut self, enabled: bool) {
-        if self.config.show_aggressions == enabled {
-            return;
-        }
-        let before = self.config.clone();
-        self.config.show_aggressions = enabled;
-        self.commit_config_changes(before);
     }
 
     /// Squeeze the frame's bubble budget through the field the projection reads. The scripted way
@@ -469,13 +439,6 @@ impl OrderflowView {
     #[must_use]
     pub fn lane_enabled(&self) -> bool {
         self.config.lane_enabled()
-    }
-
-    /// Put the tape on the canvas, or take it off. Off, the lane reserves no width and asks for no
-    /// projection; its two layer switches stay as they were, so switching it back on returns the
-    /// same tape, beside the candles at the default width ([`quantick_orderflow::LiveLaneStyle::set_enabled`]).
-    pub fn set_lane_enabled(&mut self, enabled: bool) {
-        self.edit_lane(|lane| lane.set_enabled(enabled));
     }
 
     /// One write to the lane's switches, committed if it moved anything.
@@ -551,28 +514,11 @@ impl OrderflowView {
     /// answers "is it drawn" (renderer); this answers "did anyone ask for it" (persistence). On a
     /// source with no book the map is undrawn however the switch stands, and saving that as the
     /// trader's answer would outrank the shipped default on every market. The rule
-    /// [`Self::set_depth_visible`] uses.
+    /// [`quantick_chart::orderflow_layers::write_switch`] uses.
     #[cfg(test)]
     #[must_use]
     pub fn depth_switched_on(&self) -> bool {
         self.config.show_depth
-    }
-
-    /// Show or hide the depth map on the tape alone. Capture is untouched, and
-    /// so are the candles.
-    pub fn set_lane_depth_visible(&mut self, visible: bool) {
-        // Compared against the switch, not what capture allows through it (as in the candles'
-        // `set_depth_visible`), or a source with no book would swallow "off" and spring the layer
-        // back when one arrived.
-        if self.config.live_lane.show_depth == visible {
-            return;
-        }
-        let before = self.config.clone();
-        self.config.live_lane.show_depth = visible;
-        if !self.config.depth_visible_anywhere() {
-            self.published.frame = None;
-        }
-        self.commit_config_changes(before);
     }
 
     /// Whether aggression bubbles are switched on for the tape.
@@ -580,16 +526,6 @@ impl OrderflowView {
     #[must_use]
     pub fn lane_bubbles_enabled(&self) -> bool {
         self.config.lane_aggressions_visible()
-    }
-
-    /// Toggle the aggression bubbles on the tape alone.
-    pub fn set_lane_bubbles_enabled(&mut self, enabled: bool) {
-        if self.config.lane_aggressions_visible() == enabled {
-            return;
-        }
-        let before = self.config.clone();
-        self.config.live_lane.show_aggressions = enabled;
-        self.commit_config_changes(before);
     }
 
     /// State that a surface other than the bubbles (the live strip beside the price axis) reads the
@@ -605,46 +541,11 @@ impl OrderflowView {
         self.commit_config_changes(before);
     }
 
-    /// Show or hide those marks. The very field the dock's checkbox writes, so
-    /// the two entry points can never disagree — and, like every other lane
-    /// setting, it is saved with the order-flow preset rather than on its own.
-    pub fn set_lane_marks_visible(&mut self, visible: bool) {
-        if self.config.live_lane.show_marks == visible {
-            return;
-        }
-        let before = self.config.clone();
-        self.config.live_lane.show_marks = visible;
-        self.commit_config_changes(before);
-    }
-
     /// Whether the canvas's compact visual key is drawn.
     #[cfg(test)]
     #[must_use]
     pub fn legend_visible(&self) -> bool {
         self.config.show_legend
-    }
-
-    /// Show or hide the chart legend: the field the L2 panel's checkbox writes, so the right-click
-    /// menu and the panel never disagree. Chrome only: every layer it names keeps drawing.
-    pub fn set_legend_visible(&mut self, visible: bool) {
-        if self.config.show_legend == visible {
-            return;
-        }
-        let before = self.config.clone();
-        self.config.show_legend = visible;
-        self.commit_config_changes(before);
-    }
-
-    /// Show or hide the gap boundaries, the field behind the dock's "L2 gap" checkbox. It hides a
-    /// statement about missing data rather than data, so the menu entry warns that an unrecorded
-    /// stretch will then look recorded.
-    pub fn set_gaps_visible(&mut self, visible: bool) {
-        if self.config.show_gaps == visible {
-            return;
-        }
-        let before = self.config.clone();
-        self.config.show_gaps = visible;
-        self.commit_config_changes(before);
     }
 
     /// Latest exchange timestamp for which live book state is known, while the
@@ -995,6 +896,10 @@ impl OrderflowView {
 
     /// A setting changed: the asset on screen files it at the next frame.
     fn commit_config_changes(&mut self, before: HeatmapConfig) -> bool {
+        if quantick_chart::orderflow_layers::drops_frame(&before, &self.config) {
+            // Drop the local frame immediately; the worker clears its own.
+            self.published.frame = None;
+        }
         self.look.note_config_change(&before, &self.config);
         self.apply_config(before)
     }
@@ -1183,7 +1088,7 @@ impl OrderflowView {
     pub(crate) fn sync_asset(&mut self, candle_aggression: bool) -> Option<bool> {
         self.look.asset()?;
         if self.look.take_old_tape_fold(&self.config) {
-            self.set_lane_enabled(false);
+            self.edit_lane(|lane| lane.set_enabled(false));
         }
         if self.look.take_reloaded_presets() {
             self.follow_declared_look(false);
