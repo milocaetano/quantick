@@ -26,7 +26,7 @@
 
 feed consumed by `app` only; it is the one crate below `app` allowed runtimes, threads and the wall clock, and isolating that exception is its reason to exist. Open: `backtest` reads recorded sessions through `replay`, not through the feed host.
 gateway consumed by `app` only; the loopback control listener, its connection threads and its clock, kept out of the window crate the way `feed` keeps the venues' runtimes out of it. One consumer is the design: only the window opens the door an agent connects through, and `mcp` dials it through `control-local`, never links it.
-platform consumed by `app` only; the OS-window exception: the native window calls egui does not supply (DPI adapter, hidden-root paint pump, exposed-window lookup) behind safe functions, so `app` holds no `unsafe` for them. One consumer is the design: only the window draws native windows.
+platform consumed by `app` only; the OS-window exception: the native window calls egui does not supply (DPI adapter, hidden-root paint pump, client-area probe, exposed-window lookup) behind safe functions, so `app` holds no `unsafe` for them. One consumer is the design: only the window draws native windows.
 
 # `drawings` left the list when the annotate handlers in `control-handlers`
 # began folding through its update.
@@ -44,3 +44,6 @@ ui-model consumed by `app` only; the headless UI model contract and shared surfa
 feed-binance consumed by `feed` only; a venue adapter, as above.
 feed-hyperliquid consumed by `feed` only; a venue adapter, as above.
 feed-mt5 consumed by `feed` only; a venue adapter, as above.
+# `broker-mt5` joined when the account-route scenarios began staging its fake
+# through `quantick_feed::hooks::staged_broker`: `app` names it only in tests.
+broker-mt5 consumed by `feed` only; the MetaTrader execution venue, built behind the trading connector port beside the bridge process the feed host runs. One consumer is the design, as for the venues above.

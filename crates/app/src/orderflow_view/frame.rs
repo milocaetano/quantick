@@ -18,7 +18,6 @@ use quantick_chart::flow_scene::legend::compact_legend;
 use quantick_chart::flow_scene::liquidity_events::liquidity_events;
 use quantick_control_handlers::wire::tape_view::TapeViewSnapshot;
 use quantick_engine::BarFootprint;
-use quantick_orderbook::BookLevel;
 use quantick_orderflow::engine::{ProjectionRequest, VisibleOrderflow};
 use quantick_orderflow::projection::{PaneGeometry, normalized_area_size};
 use quantick_orderflow::tape_view::TapeEnd;
@@ -507,8 +506,8 @@ impl OrderflowView {
                     ),
                 );
             };
-            mark(ladder.best_ask.map(BookLevel::price), colors.sell);
-            mark(ladder.best_bid.map(BookLevel::price), colors.buy);
+            mark(ladder.best_ask.map(|level| level.price()), colors.sell);
+            mark(ladder.best_bid.map(|level| level.price()), colors.buy);
         }
 
         // Honest empty state: the strip is on, no data source has anything —

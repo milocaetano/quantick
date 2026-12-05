@@ -45,6 +45,8 @@ serde_json = { workspace = true }
 # Exact prices and quantities across the port; the venue crates speak it too.
 rust_decimal = { workspace = true }
 tracing = { workspace = true }
+# The process's subscriber, installed over `log_sink`'s writer thread.
+tracing-subscriber = { workspace = true }
 # Locating the bridge's own installation under the user's data folder. The
 # clock-cache directory is *not* found this way — the application hands it in.
 dirs = { workspace = true }
@@ -57,4 +59,3 @@ workspace = true
 quantick-orderflow = { path = "../orderflow" }
 futures-util = { workspace = true }
 tokio-tungstenite = { workspace = true }
-tracing-subscriber = { workspace = true }

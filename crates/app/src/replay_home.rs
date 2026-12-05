@@ -16,12 +16,12 @@ pub(crate) fn resolve(stored: Option<&str>) -> String {
         stored,
         quantick_replay::home::tape_shelf(
             crate::paper_home::DOCUMENTS_SHELF,
-            crate::paper_home::documents_dir(),
+            quantick_platform::folders::documents_dir(),
             // The sync client states its own root; quantick does not go
             // looking for one by name, which would call any folder with
             // "OneDrive" in its path synced.
             std::env::var_os(quantick_replay::home::SYNCED_ROOT_ENV).map(PathBuf::from),
-            dirs::home_dir(),
+            quantick_platform::folders::home_dir(),
         ),
     )
 }

@@ -182,6 +182,33 @@ pub fn install() -> LogSink {
     .clone()
 }
 
+/// Install the process's `tracing` subscriber over [`install`]'s sink: one
+/// writer thread carries every event to stderr, never the thread that raised
+/// it. The level is `RUST_LOG` (default `quantick=info`); `json` writes
+/// newline-delimited JSON that an operator or an AI diagnostic tool can parse
+/// without scraping prose. Deterministic cores emit nothing, so logging can
+/// never affect replay results. Once per process: a second call panics, as
+/// any second global subscriber does.
+pub fn install_subscriber(json: bool) {
+    use tracing_subscriber::EnvFilter;
+    let sink = install();
+    let filter =
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("quantick=info"));
+    let fmt = tracing_subscriber::fmt()
+        .with_writer(move || sink.line())
+        .with_env_filter(filter)
+        .with_target(true);
+    if json {
+        fmt.json()
+            .flatten_event(true)
+            .with_current_span(true)
+            .with_span_list(true)
+            .init();
+    } else {
+        fmt.init();
+    }
+}
+
 /// Before the process ends: let what was logged reach the sink.
 pub fn drain_before_exit() {
     if let Some(sink) = SINK.get() {
