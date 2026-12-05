@@ -84,8 +84,8 @@ pub struct DrawingChromeAsk {
     pub cancel_delete: bool,
     /// Copy the selection, offset so the copy is visibly a copy.
     pub duplicate: bool,
-    /// Pick this tool as the rail does: the selected stroke's own pencil,
-    /// which arms it, or puts it down when it is already in hand.
+    /// Pick this tool as the rail does: the selected stroke's own pencil
+    /// ([`quantick_drawings::arming::Tool::picked`]).
     pub draw_again: Option<quantick_drawings::DrawingTool>,
     /// Place a text note in the middle of the pane and open its editor — the
     /// `QUANTICK_TEXT_NOTE` hook, which needs the placement rules the host

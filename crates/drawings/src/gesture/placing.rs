@@ -137,14 +137,13 @@ impl PaneGestures {
                 .include(self.place_point(drawings, tool, &band, point, defaults));
         }
         let released_position = frame.released;
+        outcome.cursor = crate::arming::placement_cursor(tool, outcome.cursor, || {
+            let opening = drawings.preset_context(defaults.presets).new_drawing(tool);
+            opening.style.color
+        });
         // Capture the tool for the whole update, even when a press completes an
         // object and requests Pointer. Existing release behavior still uses it.
         if tool.freehand() {
-            // The armed pencil shows itself under the hand, in the colour it draws.
-            if outcome.cursor == Some(GestureCursor::Crosshair) {
-                let opening = drawings.preset_context(defaults.presets).new_drawing(tool);
-                outcome.cursor = Some(GestureCursor::Pencil(opening.style.color));
-            }
             outcome
                 .completion
                 .include(self.advance_freehand(drawings, &read, &frame, tool, defaults));

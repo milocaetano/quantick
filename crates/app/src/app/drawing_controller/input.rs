@@ -3,8 +3,8 @@
 //! and geometry assembly remain separate; neither input path owns a pane.
 use super::{DrawingAccess, DrawingControllerAccess, DrawingEffects};
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
+use crate::toolrail::ToolRail;
 use crate::toolrail::ToolRailExt as _;
-use crate::toolrail::{Tool, ToolRail};
 use eframe::egui;
 use quantick_chart_interaction::drawing_commands::{DrawingKeyPress, KeyAct};
 use quantick_ui_model::drawing_chrome::{PasteChord, PasteKeys};
@@ -133,7 +133,7 @@ impl DrawingControllerAccess<'_> {
                 let drafting = host.drawings().draft().is_some();
                 if drafting {
                     host.drawings_mut().cancel_draft();
-                    tools.arm(Tool::Pointer);
+                    tools.put_down();
                 }
                 drafting
             }
@@ -144,11 +144,7 @@ impl DrawingControllerAccess<'_> {
                 }
                 selected
             }
-            EscapeLayer::Pointer => {
-                let armed = tools.tool() != Tool::Pointer;
-                tools.arm(Tool::Pointer);
-                armed
-            }
+            EscapeLayer::Pointer => tools.put_down(),
             EscapeLayer::HistoryRun => host.cancel_history(),
         });
     }
