@@ -3,13 +3,12 @@
 //! edit, a saved set or a recipe does to every pane showing a layout. Here
 //! only what reaches app-owned state: the tabs, the worker threads, the clock.
 
-use super::LayoutAdapter;
 use super::TabSlot;
+use super::{LayoutAdapter, PaneByAddress as _};
 use crate::app::arrangement_host::ArrangementHost;
 use crate::indicator_worker::{IndicatorCommand, SlotId};
 use crate::indicators::IndicatorViews;
-use crate::pane::{ChartPane, PaneSide};
-use quantick_stores::indicator_state::SavedIndicator;
+use crate::pane::ChartPane;
 use quantick_ui_model::indicator_layout::{
     self as owner, IndicatorEdit, IndicatorLayout, IndicatorPanes, PaneAt, PaneRead, PaneReads,
 };
@@ -29,8 +28,8 @@ impl<H: Deref<Target = ArrangementHost>> PaneReads for Tabs<H> {
         let panes = tabs.flat_map(|(id, tab)| tab.panes().map(move |(_, side)| (id, side)));
         panes.collect()
     }
-    fn pane(&self, (tab, side): PaneAt) -> Option<PaneRead<'_>> {
-        let pane = self.0.by_id(tab)?.pane_at(side.index())?;
+    fn pane(&self, at: PaneAt) -> Option<PaneRead<'_>> {
+        let pane = self.0.pane_at(at)?;
         Some(PaneRead {
             id: pane.id,
             shows: pane.layout.view.layout(),
@@ -42,8 +41,8 @@ impl<H: Deref<Target = ArrangementHost>> PaneReads for Tabs<H> {
 
 impl<H: DerefMut<Target = ArrangementHost>> IndicatorPanes for Tabs<H> {
     type Pane = ChartPane;
-    fn host(&mut self, (tab, side): PaneAt) -> Option<&mut ChartPane> {
-        self.0.by_id_mut(tab)?.pane_at_mut(side.index())
+    fn host(&mut self, at: PaneAt) -> Option<&mut ChartPane> {
+        self.0.pane_at_mut(at)
     }
     fn views_mut(&mut self, at: PaneAt) -> Option<&mut IndicatorViews> {
         self.host(at).map(|pane| &mut pane.indicators)
@@ -95,31 +94,6 @@ impl LayoutAdapter<'_> {
         self.indicator_layout().apply(edit);
     }
 
-    /// See [`IndicatorLayout::materialise`].
-    pub(in crate::app) fn materialize_indicators_at(
-        &mut self,
-        tab: u64,
-        side: PaneSide,
-        set: &[SavedIndicator],
-    ) {
-        self.indicator_layout().materialise((tab, side), set);
-    }
-
-    /// See [`IndicatorLayout::show`].
-    pub(in crate::app) fn show_pane_indicators(
-        &mut self,
-        tab: u64,
-        side: PaneSide,
-        set: &[SavedIndicator],
-    ) {
-        self.indicator_layout().show((tab, side), set);
-    }
-
-    /// See [`quantick_ui_model::layout_ops::LayoutOps::show_sets`].
-    pub(in crate::app) fn show_sets(&mut self, sets: Vec<(u64, Vec<SavedIndicator>)>) {
-        self.ops().show_sets(sets);
-    }
-
     /// Apply queued hide flags and styles to the views that now exist.
     ///
     /// A queued hide means "hide this once it is born": views are born
@@ -135,7 +109,11 @@ impl LayoutAdapter<'_> {
     /// already written the layout; this starts the save clock for edits
     /// that reach the layout by no other path.
     #[cfg(test)]
-    pub(in crate::app) fn note_indicator_edit_at(&mut self, _tab: u64, _side: PaneSide) {
+    pub(in crate::app) fn note_indicator_edit_at(
+        &mut self,
+        _tab: u64,
+        _side: crate::pane::PaneSide,
+    ) {
         self.mark_layouts_dirty();
     }
 }

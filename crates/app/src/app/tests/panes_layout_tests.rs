@@ -2843,7 +2843,11 @@ fn deleting_a_layout_moves_the_panes_on_its_copies_and_the_dialog_counts_them() 
         app.runtime.layout_state().layouts().is_private(copy),
         "a copy"
     );
-    assert_eq!(app.layout_adapter().panes_on_count(second), 1, "counted");
+    assert_eq!(
+        quantick_ui_model::layout_ops::panes_on_count(&app.layout_adapter(), second),
+        1,
+        "counted"
+    );
 
     app.layout_adapter()
         .apply_strip_action(crate::layout_strip::StripAction::Delete(second));
