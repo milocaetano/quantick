@@ -124,7 +124,7 @@ impl WorkspaceBundleAdapter<'_> {
                     .files
                     .session_mut()
                     .visit(path.to_string_lossy().into_owned());
-                self.refresh_recent_workspaces();
+                self.arrangement.refresh_recent_workspaces();
                 self.save_adapter().save_workspace("export_recent");
                 tracing::info!(
                     target: "quantick::app",
@@ -181,7 +181,7 @@ impl WorkspaceBundleAdapter<'_> {
                     .files
                     .session_mut()
                     .visit(path.to_string_lossy().into_owned());
-                self.refresh_recent_workspaces();
+                self.arrangement.refresh_recent_workspaces();
                 // The recent list lives in the workspace file the import just
                 // replaced, so it has to be written back after the reload —
                 // otherwise opening a file would forget that it was opened.
@@ -260,22 +260,6 @@ impl WorkspaceBundleAdapter<'_> {
         // The layouts come last, once the tabs are the imported ones: every
         // pane is stripped and re-seeded from the imported file.
         self.layout_adapter().reload_layouts(imported);
-    }
-
-    /// Work out which remembered workspace files are still there.
-    ///
-    /// Called when the list changes, never from the menu body — see
-    /// [`Self::recent_on_disk`]. The stored list keeps every entry: a file on
-    /// a drive that is merely unplugged today comes back when it is plugged
-    /// in, and only the menu is filtered.
-    pub(super) fn refresh_recent_workspaces(&mut self) {
-        let existing = crate::workspace_bundle::existing_recent(
-            self.arrangement.workspace.files.session().recent(),
-        );
-        self.arrangement
-            .workspace
-            .files
-            .set_recent_on_disk(existing);
     }
 
     /// Show the trader where the cockpit is kept, and open it.

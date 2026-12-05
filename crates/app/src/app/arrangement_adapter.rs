@@ -299,6 +299,12 @@ impl ArrangementAdapter<'_> {
     pub(super) fn active_tab_mut(&mut self) -> &mut Tab {
         self.tabs.runtime_mut(self.tabs.active_index())
     }
+    /// Work out which remembered workspace files are still there.
+    ///
+    /// Called when the list changes, never from the menu body — see
+    /// `WorkspaceFiles::recent_on_disk`. The stored list keeps every entry: a file on
+    /// a drive that is merely unplugged today comes back when it is plugged
+    /// in, and only the menu is filtered.
     pub(super) fn refresh_recent_workspaces(&mut self) {
         let existing =
             crate::workspace_bundle::existing_recent(self.workspace.files.session().recent());

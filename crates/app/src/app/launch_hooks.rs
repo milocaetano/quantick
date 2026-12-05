@@ -57,7 +57,7 @@ pub(super) fn apply_launch_phase<D: GatewayPort>(
     }
     // Put the active layout on the first tab's panes before any autostart
     // hook: the file is what the user actually had open.
-    desk.workspace_calls().bound().layout().seed_new_panes();
+    desk.workspace_calls().bound().layout().ops().seed_new();
     #[cfg(any(feature = "scenario-harness", test))]
     {
         scenario.layout(&mut native::Desk(desk));

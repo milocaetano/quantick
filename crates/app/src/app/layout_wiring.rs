@@ -70,6 +70,25 @@ fn marks_of(pane: &mut ChartPane) -> PaneMarks<'_, BarConfiguration> {
     }
 }
 
+/// One pane by address, or `None` when the tab or the pane is not there.
+///
+/// Through `Tab::pane_at`, never `Tab::pane`: the latter answers a context
+/// slot the stack does not have with the *flow* pane, so a bad address would
+/// silently retarget an indicator, a drawing set or a layout onto the wrong
+/// chart instead of being refused.
+pub(crate) trait PaneByAddress {
+    fn pane_at(&self, at: PaneAt) -> Option<&ChartPane>;
+    fn pane_at_mut(&mut self, at: PaneAt) -> Option<&mut ChartPane>;
+}
+impl PaneByAddress for crate::app::arrangement_host::ArrangementHost {
+    fn pane_at(&self, (tab, side): PaneAt) -> Option<&ChartPane> {
+        self.by_id(tab)?.pane_at(side.index())
+    }
+    fn pane_at_mut(&mut self, (tab, side): PaneAt) -> Option<&mut ChartPane> {
+        self.by_id_mut(tab)?.pane_at_mut(side.index())
+    }
+}
+
 /// Read-only layout projection over the actual session and current pane topology.
 pub(crate) struct LayoutRead<'a> {
     pub(super) tabs: &'a crate::app::arrangement_host::ArrangementHost,
@@ -91,8 +110,7 @@ impl<'a> LayoutRead<'a> {
     pub(crate) fn pane_layout(&self, tab: u64, side: PaneSide) -> LayoutId {
         let named = self
             .tabs
-            .by_id(tab)
-            .and_then(|tab| tab.pane_at(side.index()))
+            .pane_at((tab, side))
             .and_then(ChartPane::layout_id);
         self.store.session().strip_layout_of(named)
     }
@@ -178,7 +196,8 @@ impl LayoutAdapter<'_> {
             |bytes| getrandom::fill(bytes).map_err(|_| ()),
         )?;
         let identity = self
-            .pane_mut_at(at.0, at.1)
+            .tabs
+            .pane_at_mut(at)
             .ok_or(Error::Missing)?
             .drawings
             .ensure_identity(id, proposed)
@@ -242,7 +261,7 @@ impl LayoutAdapter<'_> {
     pub(super) fn maintain_layouts(&mut self) {
         // First, so a twin brought to a claimed or left set has no edit to lose.
         self.persist_changed_drawings();
-        self.seed_new_panes();
+        self.ops().seed_new();
         self.follow_market_changes();
         self.persist_changed_drawings();
         self.book
@@ -264,16 +283,6 @@ impl LayoutAdapter<'_> {
     pub(super) fn ops(&mut self) -> LayoutOps<'_, Self> {
         let now = Instant::now();
         LayoutOps { panes: self, now }
-    }
-
-    /// See [`LayoutOps::own_copies`].
-    pub(in crate::app) fn own_indicator_copies(&mut self) {
-        self.ops().own_copies();
-    }
-
-    /// See [`layout_ops::panes_on_count`].
-    pub(in crate::app) fn panes_on_count(&self, layout: LayoutId) -> usize {
-        layout_ops::panes_on_count(self, layout)
     }
 
     /// Switch the focused pane of the active tab — what the strip, the View
@@ -316,35 +325,7 @@ impl LayoutAdapter<'_> {
     /// with the flow pane for a context slot that does not exist yet, which
     /// a caller about to switch a pane must not mistake for the flow pane.
     fn pane_is_real(&self, tab: u64, side: PaneSide) -> bool {
-        self.pane_at(tab, side).is_some()
-    }
-
-    // ------------------------------------------------------------------
-    // Indicators
-    // ------------------------------------------------------------------
-
-    /// One pane by address, or `None` when the tab or the pane is not there.
-    ///
-    /// Through `Tab::pane_at`, never `Tab::pane`: the latter answers a
-    /// context slot the stack does not have with the *flow* pane, so a bad
-    /// address would silently retarget an indicator, a drawing set or a
-    /// layout onto the wrong chart instead of being refused.
-    fn pane_mut_at(&mut self, tab: u64, side: PaneSide) -> Option<&mut ChartPane> {
-        self.tabs
-            .by_id_mut(tab)
-            .and_then(|candidate| candidate.pane_at_mut(side.index()))
-    }
-
-    /// See [`Self::pane_mut_at`].
-    fn pane_at(&self, tab: u64, side: PaneSide) -> Option<&ChartPane> {
-        self.tabs
-            .by_id(tab)
-            .and_then(|candidate| candidate.pane_at(side.index()))
-    }
-
-    /// See [`LayoutOps::seed_new`].
-    pub(super) fn seed_new_panes(&mut self) {
-        self.ops().seed_new();
+        self.tabs.pane_at((tab, side)).is_some()
     }
 
     // ------------------------------------------------------------------
@@ -403,13 +384,13 @@ impl LayoutPanes for LayoutAdapter<'_> {
         let tabs = self.tabs.iter_with_ids();
         tabs.flat_map(|(id, tab)| tab.sides().map(move |side| (id, side)))
     }
-    fn layout_pane(&self, (tab, side): PaneAt) -> Option<LayoutPaneRead<'_, BarConfiguration>> {
-        let pane = self.pane_at(tab, side)?;
+    fn layout_pane(&self, at: PaneAt) -> Option<LayoutPaneRead<'_, BarConfiguration>> {
+        let pane = self.tabs.pane_at(at)?;
         let (id, layout, facts) = (pane.id, &pane.layout, pane.layout_facts());
         Some(LayoutPaneRead { id, layout, facts })
     }
-    fn layout_mut(&mut self, (tab, side): PaneAt) -> Option<&mut PaneLayout<BarConfiguration>> {
-        Some(&mut self.pane_mut_at(tab, side)?.layout)
+    fn layout_mut(&mut self, at: PaneAt) -> Option<&mut PaneLayout<BarConfiguration>> {
+        Some(&mut self.tabs.pane_at_mut(at)?.layout)
     }
     fn store_and_ids(&mut self) -> (&mut LayoutStore, impl Iterator<Item = (u64, u64)> + '_) {
         let tabs = self.tabs.iter_with_ids();
@@ -428,11 +409,11 @@ impl LayoutPanes for LayoutAdapter<'_> {
     fn detach_indicators(&mut self, at: PaneAt) {
         self.indicator_layout().remove_layout_indicators(at);
     }
-    fn materialize(&mut self, (tab, side): PaneAt, set: &[SavedIndicator]) {
-        self.materialize_indicators_at(tab, side, set);
+    fn materialize(&mut self, at: PaneAt, set: &[SavedIndicator]) {
+        self.indicator_layout().materialise(at, set);
     }
-    fn show(&mut self, (tab, side): PaneAt, set: &[SavedIndicator]) {
-        self.show_pane_indicators(tab, side, set);
+    fn show(&mut self, at: PaneAt, set: &[SavedIndicator]) {
+        self.indicator_layout().show(at, set);
     }
     fn bring_out_drawings(&mut self, at: PaneAt, now: Instant) {
         let (mut panes, store) = self.desk();
@@ -446,12 +427,8 @@ impl LayoutPanes for LayoutAdapter<'_> {
     fn drawing_key(&self, at: PaneAt) -> Option<DrawingKey> {
         desk::drawing_key(self.tabs, self.book, self.store, at)
     }
-    fn shown_drawing(
-        &self,
-        (tab, side): PaneAt,
-        id: u64,
-    ) -> Option<(bool, Option<DurableIdentity>)> {
-        let drawings = &self.pane_at(tab, side)?.drawings;
+    fn shown_drawing(&self, at: PaneAt, id: u64) -> Option<(bool, Option<DurableIdentity>)> {
+        let drawings = &self.tabs.pane_at(at)?.drawings;
         let shown = drawings.shown_by_id(quantick_drawings::DrawingId(id))?;
         Some((shown.all_timeframes(), shown.durable_identity.clone()))
     }
