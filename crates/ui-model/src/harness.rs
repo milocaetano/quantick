@@ -6,7 +6,8 @@
 //! between two clicks, a page of older history asked for. It is how
 //! `ui-harness` — and through it its QA pass and `trader-ux-review` — sees the
 //! application at all. None of it is state the chart trades on, so the module
-//! compiles only with `scenario-harness` (or under test).
+//! compiles only with `scenario-harness` (or under test); `drawing-harness`
+//! builds it for the [`demo`] prefix its stagers share.
 //!
 //! # Contract
 //!
@@ -39,6 +40,10 @@ use quantick_replay::recorder::RecordingHook;
 use quantick_sources::history_reach::CampaignEnd;
 
 use crate::indicator_settings::SettingsTab;
+
+pub mod demo;
+#[cfg(any(feature = "scenario-harness", test))]
+pub mod strategy_demo;
 
 /// Horizontal point inside the candle canvas that leaves room for a submenu.
 const CONTEXT_MENU_CHART_X_FRACTION: f32 = 1.0 / 6.0;

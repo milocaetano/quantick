@@ -152,3 +152,62 @@ fn the_evidence_hook_waits_its_budget_and_then_stops() {
         "the window never delivered a frame to rasterise"
     );
 }
+
+#[test]
+fn annotation_retains_raw_text_until_an_anchor_exists() {
+    let mut launch = captured(&[("QUANTICK_CONTROL_ANNOTATE", " keep this ")]);
+    assert!(launch.scenarios.annotation_at(None).is_none());
+    assert!(launch.scenarios.has_annotation());
+    let close = rust_decimal::Decimal::new(1008, 1);
+    assert_eq!(
+        launch.scenarios.annotation_at(Some((1800, close))),
+        Some(json!({
+            "anchors": [{"time_unix_ms": 1800, "price": "100.8"}],
+            "text": " keep this ",
+        }))
+    );
+    assert!(!launch.scenarios.has_annotation());
+    assert!(
+        launch
+            .scenarios
+            .annotation_at(Some((1800, close)))
+            .is_none(),
+        "the annotation is consumed once"
+    );
+}
+
+#[test]
+fn an_evidence_summary_counts_what_the_manifest_covered() {
+    let manifest = json!({
+        "evidence_id": "ev-1",
+        "content_digest": "sha256:ab",
+        "encoded_bytes": "512",
+        "chunk_count": 2,
+        "source_scopes": ["observe.chart", "observe.feed", "observe.layout"],
+        "coverage": {
+            "omitted_scopes": ["observe.orders"],
+            "not_captured": [],
+            "unavailable_fields": ["a", "b"],
+        },
+        "screenshot": {"format": "png"},
+    });
+    assert_eq!(
+        EvidenceSummary::from_manifest(&manifest),
+        EvidenceSummary {
+            evidence_id: "ev-1".to_owned(),
+            content_digest: "sha256:ab".to_owned(),
+            encoded_bytes: "512".to_owned(),
+            chunk_count: 2,
+            captured_scopes: 3,
+            omitted_scopes: 1,
+            not_captured: 0,
+            unavailable_fields: 2,
+            screenshot: true,
+        }
+    );
+    assert_eq!(
+        EvidenceSummary::from_manifest(&json!({ "screenshot": null })),
+        EvidenceSummary::default(),
+        "a bare manifest counts as empty"
+    );
+}

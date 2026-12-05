@@ -471,9 +471,10 @@ fn draft_uses_the_tool_selected_during_construction() {
     ];
     let launch = AppLaunch {
         toolrail: crate::toolrail::ToolRailLaunch::capture(fixed_env(ENV)),
-        drawing_chrome: crate::surfaces::drawing_chrome::DrawingChromeLaunch::capture(fixed_env(
-            ENV,
-        )),
+        drawing_chrome:
+            quantick_ui_model::drawing_chrome::scenario::launch::DrawingChromeLaunch::capture(
+                fixed_env(ENV),
+            ),
         ..Default::default()
     };
     let (mut app, _commands) = app_with_history_and_launch(200, launch);

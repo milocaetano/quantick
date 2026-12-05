@@ -284,3 +284,43 @@ fn configuration_alone_keeps_saving_on() {
     assert_eq!(app.status_model().saves_off, None);
     assert_eq!(health_saves_off(&app), serde_json::Value::Null);
 }
+
+/// `QUANTICK_STRATEGY_DEMO=alarm-badge` stages through the app's own drawing
+/// and arming paths, once; the scene is `quantick_ui_model::harness::strategy_demo`'s.
+#[test]
+fn the_alarm_badge_demo_places_its_region_and_arms_an_alarm_only_instance() {
+    let launch = AppLaunch {
+        scenario: crate::hooks::scenario_pairs(&[("QUANTICK_STRATEGY_DEMO", "alarm-badge")]),
+        ..AppLaunch::default()
+    };
+    let (mut app, _commands) = app_with_history_and_launch(60, launch);
+    assert!(app.active_tab().flow_pane.drawings.items().is_empty());
+    let stage = |app: &mut QuantickApp| {
+        let o = crate::app::GatewayPort::workspace_calls(app).bound();
+        let alerts = &mut *o.audio.alerts;
+        super::super::demo_hooks::apply_strategy_demo(
+            o.runtime,
+            o.surfaces,
+            &mut o.chrome.harness,
+            alerts,
+        );
+    };
+    stage(&mut app);
+    stage(&mut app);
+    let (pane, strategies) = app
+        .active_tab_mut()
+        .pane_with_strategies(crate::pane::PaneSide::Flow);
+    let [region] = pane.drawings.items() else {
+        panic!("the hook stages one region, once");
+    };
+    assert_eq!(region.name.as_deref(), Some("demo region"));
+    let instance = strategies
+        .anchors
+        .for_drawing(region.id)
+        .expect("an instance is armed on the region");
+    assert!(instance.alarm_only());
+    assert_eq!(
+        instance.mark,
+        quantick_strategy::anchors::AlarmMark::Preview
+    );
+}

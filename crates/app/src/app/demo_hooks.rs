@@ -8,9 +8,9 @@
 //! with any of them — so a default build has no demo stage at all. The
 //! gated drawing owner captures its requests at executable startup and chooses geometry and consumption; its adapters
 //! below project chosen slot times and invoke normal drawing, canvas and
-//! history operations. The venue-history and strategy scenarios read the
-//! launch-captured [`crate::harness`], and evidence capture is configured by
-//! the control host. The frame keeps each existing phase in order, including
+//! history operations. The venue-history and strategy scenarios are decided
+//! by `quantick_ui_model::harness` and only applied here; evidence and
+//! annotation are decided by the control host. The frame keeps each existing phase in order, including
 //! the history phases between drawing scenarios.
 #![cfg(any(
     feature = "control-harness",
@@ -29,7 +29,7 @@ use crate::drawings;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::pane;
 #[cfg(any(feature = "scenario-harness", test))]
-use quantick_ui_model::harness::{StrategyDemoMode, VenueHistoryDemo};
+use quantick_ui_model::harness::strategy_demo::{self, DEMO_REGION, Finish};
 
 #[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
 use super::workspace_calls::WorkspaceCalls;
@@ -127,19 +127,21 @@ where
         serde_json::json!({ "scopes": scopes, "screenshot": wants_screenshot }),
     );
     *desk.gateway_slot() = Some(access);
-    match outcome {
-        Ok(manifest) => tracing::info!(
+    match outcome
+        .map(|manifest| quantick_control_host::launch::EvidenceSummary::from_manifest(&manifest))
+    {
+        Ok(summary) => tracing::info!(
             target: "quantick::control",
             event_code = "CONTROL_EVIDENCE_CAPTURED",
-            evidence_id = %manifest["evidence_id"].as_str().unwrap_or_default(),
-            content_digest = %manifest["content_digest"].as_str().unwrap_or_default(),
-            encoded_bytes = %manifest["encoded_bytes"].as_str().unwrap_or_default(),
-            chunk_count = manifest["chunk_count"].as_u64().unwrap_or_default(),
-            captured_scopes = manifest["source_scopes"].as_array().map_or(0, Vec::len),
-            omitted_scopes = manifest["coverage"]["omitted_scopes"].as_array().map_or(0, Vec::len),
-            not_captured = manifest["coverage"]["not_captured"].as_array().map_or(0, Vec::len),
-            unavailable_fields = manifest["coverage"]["unavailable_fields"].as_array().map_or(0, Vec::len),
-            screenshot = !manifest["screenshot"].is_null(),
+            evidence_id = %summary.evidence_id,
+            content_digest = %summary.content_digest,
+            encoded_bytes = %summary.encoded_bytes,
+            chunk_count = summary.chunk_count,
+            captured_scopes = summary.captured_scopes,
+            omitted_scopes = summary.omitted_scopes,
+            not_captured = summary.not_captured,
+            unavailable_fields = summary.unavailable_fields,
+            screenshot = summary.screenshot,
             "an evidence bundle was captured through the control plane"
         ),
         Err(error) => tracing::warn!(
@@ -161,14 +163,11 @@ pub(super) fn apply_control_annotate_hooks<D: super::GatewayPort>(desk: &mut D) 
     if owners.control.scenarios.has_annotation() {
         let pane = owners.runtime.active_tab().drawing_pane();
         let slot = pane.slots().saturating_sub(1);
-        let anchor = match (pane.slot_open_time(slot), pane.closed_bar(slot)) {
-            (Some(time), Some(bar)) => Some(serde_json::json!({
-                "time_unix_ms": time,
-                "price": rust_decimal::prelude::ToPrimitive::to_f64(&bar.close).unwrap_or(1.0).to_string(),
-            })),
-            _ => None,
-        }.filter(|_| pane.layout.drawing_scope_ready());
-        if let Some(input) = owners.control.scenarios.annotation(anchor) {
+        let anchor = pane
+            .slot_open_time(slot)
+            .zip(pane.closed_bar(slot).map(|bar| bar.close));
+        let anchor = anchor.filter(|_| pane.layout.drawing_scope_ready());
+        if let Some(input) = owners.control.scenarios.annotation_at(anchor) {
             desk.run_hook_action("annotate.label.create", input, remote);
         }
     }
@@ -240,42 +239,24 @@ pub(super) fn apply_scenario_hooks(owners: WorkspaceCalls<'_>) {
 /// of the bars cut from prints, delivered through the very path a feed's
 /// reply takes, so what is photographed is the real seam and the real
 /// loading state rather than a picture of them.
-///
-/// `partial` stops one slice short: the prefix is installed and the run is
-/// left open, which is the mid-load frame progressive delivery exists to
-/// produce and the one no capture could otherwise catch.
 #[cfg(any(feature = "scenario-harness", test))]
 pub(super) fn apply_venue_history_demo(
     harness: &mut crate::harness::Harness,
     runtime: &mut WorkspaceRuntime,
 ) {
-    /// Candles the venue-history scene installs: enough for the seam and
-    /// the divider to read, few enough to stay one screenful of context.
-    const DEMO_PREFIX_CANDLES: i64 = 90;
-    let Some(demo) = harness.venue_history_demo() else {
+    let bars = runtime.active_tab().flow_pane.series.state.bars().len();
+    let Some((candles, slice)) = harness
+        .venue_history_demo()
+        .and_then(|demo| demo.stage(bars))
+    else {
         return;
     };
-    // Wait for bars to sit the prefix in front of: a seam needs both sides.
-    if runtime.active_tab().flow_pane.series.state.bars().len() < 12 {
-        return;
-    }
     harness.venue_history_demo_staged();
-    let slice = match demo {
-        VenueHistoryDemo::Complete => quantick_feed::OhlcvSlice::Last { complete: true },
-        VenueHistoryDemo::Partial => quantick_feed::OhlcvSlice::More,
-    };
-    deliver_synthetic_prefix(runtime, DEMO_PREFIX_CANDLES, slice);
+    deliver_synthetic_prefix(runtime, candles, slice);
 }
 
-/// Deliver `candles` synthetic venue candles for the minutes immediately
-/// before the first engine bar, so the prefix meets the tape without
-/// overlapping it.
-///
-/// The wiggle is a fixed function of the minute — the capture has to be
-/// the same picture every run, or a visual diff means nothing. One
-/// generator, shared by every hook that needs a prefix: a second one would
-/// be a second history to keep honest.
-/// Returns whether the candles were delivered: without a bar to sit them
+/// Deliver `candles` of [`quantick_ui_model::harness::demo::synthetic_prefix`]
+/// before the first engine bar. Returns whether the candles were delivered: without a bar to sit them
 /// in front of there is no seam to anchor on, and a caller that promised a
 /// long history in its caption had better wait rather than photograph a
 /// short one.
@@ -291,7 +272,8 @@ pub(super) fn deliver_synthetic_prefix(
         return false;
     };
     let interval = quantick_feed::OHLCV_BASE_INTERVAL_MS;
-    let bars = synthetic_prefix(first.open_time, first.open, candles);
+    let bars =
+        quantick_ui_model::harness::demo::synthetic_prefix(first.open_time, first.open, candles);
     tab.deliver_ohlcv_slice(tab_id, interval, bars, slice);
     true
 }
@@ -314,24 +296,13 @@ pub(super) fn apply_strategy_demo(
     let Some(mode) = harness.strategy_demo() else {
         return;
     };
-    /// Fewest bars before the demo stages: enough for the shipped
-    /// 20-body window to be warm and the rectangle to have tape to span.
-    const DEMO_STRATEGY_MIN_SLOTS: usize = 25;
-    /// How far back of the newest bar the rectangle's left edge sits.
-    const DEMO_STRATEGY_LOOKBACK_BARS: usize = 40;
-    /// How far past the newest bar its right edge reaches, keeping the
-    /// region alive into the future like a stretched hand-drawn one.
-    const DEMO_STRATEGY_AHEAD_BARS: f32 = 6.0;
-    /// Half-height of the region, as a fraction of the newest close.
-    const DEMO_STRATEGY_BAND_FRACTION: f64 = 0.03;
-    // The newest *closed* bar anchors the demo: `slots()` counts the
-    // forming partial too, whose `closed_bar` is `None` on almost every
-    // frame — bailing on it must keep the flag armed for the next
-    // frame, or the hook silently stages nothing.
-    let closed = runtime.active_tab_mut().flow_pane.closed_slots();
-    if closed < DEMO_STRATEGY_MIN_SLOTS {
+    let pane = &mut runtime.active_tab_mut().flow_pane;
+    let closed = pane.closed_slots();
+    let newest = closed.checked_sub(1).and_then(|slot| pane.closed_bar(slot));
+    let close = newest.and_then(|bar| rust_decimal::prelude::ToPrimitive::to_f64(&bar.close));
+    let Some(plan) = strategy_demo::plan(mode, closed, close) else {
         return;
-    }
+    };
     let Some(rectangle) = drawings::DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == quantick_drawings::RECTANGLE_TOOL_ID)
@@ -341,182 +312,75 @@ pub(super) fn apply_strategy_demo(
         harness.strategy_demo_staged();
         return;
     };
-    let drawing_id = {
-        let pane = &mut runtime.active_tab_mut().flow_pane;
-        let newest = closed - 1;
-        let Some(close) = pane
-            .closed_bar(newest)
-            .and_then(|bar| rust_decimal::prelude::ToPrimitive::to_f64(&bar.close))
-        else {
-            return;
-        };
-        let start = newest.saturating_sub(DEMO_STRATEGY_LOOKBACK_BARS);
-        #[allow(clippy::cast_precision_loss)]
-        let anchors = [
-            drawings::ChartPoint::at_time(
-                start as f32,
-                close * (1.0 - DEMO_STRATEGY_BAND_FRACTION),
-                pane.slot_open_time(start),
-            ),
-            // Past the newest bar no market time exists to name; the
-            // anchor carries none, like a hand-dropped one would.
-            drawings::ChartPoint::at_time(
-                newest as f32 + DEMO_STRATEGY_AHEAD_BARS,
-                close * (1.0 + DEMO_STRATEGY_BAND_FRACTION),
-                None,
-            ),
-        ];
-        for point in anchors {
-            pane.drawings
-                .place_with(rectangle, &drawings::DrawingBand::Price, point, |tool| {
-                    drawings::NewDrawing::explicit(Default::default(), tool.default_payload())
-                });
-        }
-        let index = pane.drawings.items().len().saturating_sub(1);
-        pane.drawings.rename_at(index, "demo região");
-        pane.drawings.items()[index].id
-    };
+    for point in plan.points(|slot| pane.slot_open_time(slot)) {
+        pane.drawings
+            .place_with(rectangle, &drawings::DrawingBand::Price, point, |tool| {
+                drawings::NewDrawing::explicit(Default::default(), tool.default_payload())
+            });
+    }
+    let index = pane.drawings.items().len().saturating_sub(1);
+    pane.drawings.rename_at(index, DEMO_REGION);
+    let drawing_id = pane.drawings.items()[index].id;
     // Staged: the rectangle exists, so the hook is consumed.
     harness.strategy_demo_staged();
-    let mut form =
-        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
-    // The alarm scenes tick the checkbox the trader would tick, and the
-    // share gate under it, so the section is unfolded with every control
-    // it owns on screen.
-    if matches!(
-        mode,
-        StrategyDemoMode::AlarmPopup | StrategyDemoMode::AlarmSounds | StrategyDemoMode::AlarmBadge
-    ) {
-        form.alarm = true;
-        form.alarm_when = "share".to_owned();
-        form.alarm_repeat = "cooldown".to_owned();
-        // A library clip with a cut, so the row that exists only for a
-        // clip is on screen too. The first standard clip, whatever it
-        // is called: a name here would go stale the day a clip is
-        // renamed, and the scene would silently photograph the
-        // system-sound caveat instead.
-        let clip = crate::audio::AlertSound::in_category(crate::audio::SoundCategory::Standard)
-            .next()
-            .expect("the shipped library has a standard clip");
-        form.alarm_sound = clip.token().to_owned();
-        form.alarm_play_secs = Some(quantick_strategy::presets::DEFAULT_ALARM_PLAY_SECS);
-    }
-    if mode == StrategyDemoMode::AlarmBadge {
-        form.alarm_only = true;
-    }
-    let armed_as = match mode {
-        StrategyDemoMode::AlarmBadge => Some("demo alarm"),
-        StrategyDemoMode::Armed | StrategyDemoMode::EndedBadge | StrategyDemoMode::PausedBadge => {
-            Some("demo BF")
-        }
-        StrategyDemoMode::Popup | StrategyDemoMode::AlarmPopup | StrategyDemoMode::AlarmSounds => {
-            None
-        }
-    };
-    if let Some(name) = armed_as {
+    if let Some(name) = plan.armed_as {
         let index = runtime.tabs.active_index();
         let _ = runtime.tabs.runtime_mut(index).arm_strategy_instance(
             alerts,
             pane::PaneSide::Flow,
             drawing_id,
-            &form,
+            &plan.form,
             name.to_owned(),
         );
     }
-    match mode {
-        StrategyDemoMode::Armed => {}
-        StrategyDemoMode::AlarmBadge => {
-            // Stand a provisional judgement on the badge. The mark is
-            // the surface under test, and the tape reaches it only when
-            // a force bar happens to be half-formed — so the scene
-            // stages the mark itself rather than waiting for a market
-            // that may not oblige before the shutter.
-            let (pane, strategies) =
-                (runtime.active_tab_mut()).pane_with_strategies(pane::PaneSide::Flow);
+    let (pane, strategies) = runtime
+        .active_tab_mut()
+        .pane_with_strategies(pane::PaneSide::Flow);
+    let drawing = pane.drawings.index_of(drawing_id);
+    match plan.finish {
+        Finish::Armed => {}
+        Finish::PreviewBadge => {
             if let Some(instance) = strategies.anchors.for_drawing_mut(drawing_id) {
                 instance.mark = quantick_strategy::anchors::AlarmMark::Preview;
             }
-            // Placing a drawing selects it, and a selected drawing raises
-            // the context bar across its own top edge — which is where
-            // the badge this scene exists to photograph sits. Drop the
-            // selection so the badge is the thing on screen.
-            pane.drawings.select(None);
         }
-        StrategyDemoMode::EndedBadge | StrategyDemoMode::PausedBadge => {
-            let pane = runtime.active_tab_mut().pane_mut(pane::PaneSide::Flow);
-            if mode == StrategyDemoMode::EndedBadge {
-                // End the span the way the trader does — by moving the
-                // rectangle — rather than by stamping a state on. The
-                // shared demo band reaches `DEMO_STRATEGY_AHEAD_BARS`
-                // past the newest bar, which is why arming accepted it;
-                // pulling both anchors behind the tape is the drag that
-                // ends a region. Faking the state instead would
-                // photograph the words over a band that can still fire,
-                // and a reviewer would sign off on a scene the
-                // application cannot produce.
-                if let Some(index) = pane.drawings.index_of(drawing_id) {
-                    #[allow(clippy::cast_precision_loss)]
-                    let behind = closed.saturating_sub(2) as f32;
-                    for point in &mut pane.drawings.items_mut()[index].points {
-                        point.bar = point.bar.min(behind);
-                    }
+        Finish::EndAt { behind_bar } => {
+            if let Some(index) = drawing {
+                for point in &mut pane.drawings.items_mut()[index].points {
+                    point.bar = point.bar.min(behind_bar);
                 }
-            } else if let Some(index) = pane.drawings.index_of(drawing_id) {
-                // A re-cut stranding an anchor is what sets this on a
-                // real chart; nothing scripted can provoke one on cue.
+            }
+        }
+        Finish::OffSeries => {
+            if let Some(index) = drawing {
                 pane.drawings.items_mut()[index].off_series = true;
             }
-            // As with the alarm badge: a selected drawing raises the
-            // context bar across the very edge the badge sits on.
-            pane.drawings.select(None);
         }
-        StrategyDemoMode::Popup | StrategyDemoMode::AlarmPopup | StrategyDemoMode::AlarmSounds => {
+        Finish::Popup { sound_picker } => {
             let popup = &mut surfaces.strategy_popup;
-            if mode == StrategyDemoMode::AlarmSounds {
+            if sound_picker {
                 popup.update(quantick_ui_model::strategy_popup::Intent::StageSoundPicker);
             }
-            let tab = runtime.tabs.active_id();
             popup.update(quantick_ui_model::strategy_popup::Intent::Open {
-                tab,
+                tab: runtime.tabs.active_id(),
                 side: pane::PaneSide::Flow,
                 drawing: drawing_id,
-                form: Box::new(form),
+                form: Box::new(plan.form),
             });
         }
+    }
+    if !matches!(plan.finish, Finish::Armed | Finish::Popup { .. }) {
+        // Placing a drawing selects it, and a selected drawing raises the
+        // context bar across its own top edge, which is where the badge
+        // this scene exists to photograph sits.
+        let pane = runtime.active_tab_mut().pane_mut(pane::PaneSide::Flow);
+        pane.drawings.select(None);
     }
     // This demo places its rectangle, which selects it, which closes a
     // panel the launch may have asked for: keep a
     // `QUANTICK_DRAWING_INSPECTOR=1` request alive across it, as every
     // placing demo does.
     surfaces.drawing_chrome.carry_across_selection();
-}
-
-/// One deterministic prefix generator, shared with the legacy venue scenario.
-#[cfg(any(feature = "drawing-harness", feature = "scenario-harness", test))]
-fn synthetic_prefix(
-    first_open: i64,
-    anchor: rust_decimal::Decimal,
-    candles: i64,
-) -> Vec<quantick_engine::Bar> {
-    let interval = quantick_feed::OHLCV_BASE_INTERVAL_MS;
-    (-candles..0)
-        .map(|minute| {
-            let open_time = first_open + minute * interval;
-            let drift = rust_decimal::Decimal::from(minute.rem_euclid(7) - 3);
-            let open = anchor + drift;
-            quantick_engine::Bar {
-                open_time,
-                close_time: open_time + interval - 1,
-                open,
-                high: open + rust_decimal::Decimal::from(2),
-                low: open - rust_decimal::Decimal::from(2),
-                close: open + rust_decimal::Decimal::from(minute.rem_euclid(3) - 1),
-                buy_volume: rust_decimal::Decimal::from(2),
-                sell_volume: rust_decimal::Decimal::from(3),
-                trade_count: 7,
-            }
-        })
-        .collect()
 }
 
 #[cfg(any(feature = "drawing-harness", test))]

@@ -9,6 +9,8 @@ publish.workspace = true
 [features]
 test-support = []
 scenario-harness = []
+# The drawing demos' launch capture and the shared synthetic venue prefix.
+drawing-harness = []
 
 [dependencies]
 tracing.workspace = true

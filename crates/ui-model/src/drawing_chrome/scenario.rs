@@ -1,4 +1,7 @@
 //! Drawing launch state and synchronous phase plans. Hosts supply all facts.
+#[cfg(any(feature = "drawing-harness", test))]
+#[path = "scenario/launch.rs"]
+pub mod launch;
 #[path = "scenario/plan.rs"]
 mod plan;
 #[path = "scenario/profile.rs"]
@@ -238,7 +241,12 @@ pub(super) fn update(state: &mut super::State, intent: Intent) -> super::Drawing
             mut tools,
             samples,
         } => {
-            if let Some(only) = scenario.input.gallery.as_ref().and_then(|g| g.only.as_ref()) {
+            if let Some(only) = scenario
+                .input
+                .gallery
+                .as_ref()
+                .and_then(|g| g.only.as_ref())
+            {
                 tools.retain(|tool| only.iter().any(|id| id == tool.id()));
             }
             if !scenario.gallery_ready(series.slots, tools.len()) {

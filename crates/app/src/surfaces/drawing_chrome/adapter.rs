@@ -84,7 +84,10 @@ pub(crate) trait DrawingChromeExt {
         intent: quantick_ui_model::drawing_chrome::scenario::Intent,
     ) -> Option<quantick_ui_model::drawing_chrome::scenario::Effect>;
     #[cfg(any(feature = "drawing-harness", test))]
-    fn queue_launch(&mut self, input: DrawingChromeLaunch);
+    fn queue_launch(
+        &mut self,
+        input: quantick_ui_model::drawing_chrome::scenario::launch::DrawingChromeLaunch,
+    );
 }
 impl DrawingChromeExt for Owner {
     fn quick_range_read(&self) -> quick_range::Read<'_> {
@@ -282,7 +285,10 @@ impl DrawingChromeExt for Owner {
         borrow(self).emit(Intent::Scenario(intent)).take_scenario()
     }
     #[cfg(any(feature = "drawing-harness", test))]
-    fn queue_launch(&mut self, input: DrawingChromeLaunch) {
+    fn queue_launch(
+        &mut self,
+        input: quantick_ui_model::drawing_chrome::scenario::launch::DrawingChromeLaunch,
+    ) {
         borrow(self).queue_launch(input)
     }
 }

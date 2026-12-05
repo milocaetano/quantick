@@ -4,7 +4,6 @@ mod gallery;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use super::launch::DrawingDemoLaunch;
 #[cfg(test)]
 use crate::drawings::{DRAWING_TOOLS, DrawingTool};
 #[cfg(test)]

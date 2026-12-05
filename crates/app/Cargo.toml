@@ -13,7 +13,10 @@ default = []
 # `harness` is the whole set, which is what capture workflows build with.
 harness = ["quick-range-harness", "drawing-harness", "control-harness", "scenario-harness"]
 quick-range-harness = []
-drawing-harness = ["quantick-drawings/drawing-harness"]
+drawing-harness = [
+    "quantick-drawings/drawing-harness",
+    "quantick-ui-model/drawing-harness",
+]
 control-harness = []
 # Launch scenarios, scripted menus and pointers, demo stagers, store isolation
 # for captures, and the feed's fault injection.
@@ -102,7 +105,7 @@ quantick-feed-binance = { path = "../feed-binance" }
 quantick-feed-hyperliquid = { path = "../feed-hyperliquid" }
 quantick-feed-mt5 = { path = "../feed-mt5" }
 quantick-paper = { path = "../paper", features = ["test-support"] }
-quantick-ui-model = { path = "../ui-model", features = ["test-support", "scenario-harness"] }
+quantick-ui-model = { path = "../ui-model", features = ["test-support", "scenario-harness", "drawing-harness"] }
 # The gate clock the worker tests park a real worker on, and the ledger
 # schedules; the same fixture the crate proves itself with.
 quantick-backpressure = { path = "../backpressure", features = ["test-support"] }
