@@ -94,13 +94,9 @@ fn alert_end_to_end() {
         alerts: Box::new(Sounds(sounds.clone())),
         alert_failure: None,
     };
-    super::super::alerts_runtime::play(
-        &mut app.runtime.alerts,
-        &mut audio,
-        &mut app.surfaces.toast,
-        &mut app.surfaces.agent_popup,
-        std::iter::empty(),
-    );
+    let notices = app.runtime.alerts.core.deliver(&mut audio, []);
+    let (toast, popup) = (&mut app.surfaces.toast, &mut app.surfaces.agent_popup);
+    super::super::alerts_runtime::notify(toast, popup, notices);
     assert!(
         !sounds.borrow().is_empty(),
         "existing sound sink receives the requested cue"
@@ -325,76 +321,6 @@ fn alert_native_dense_tape_no_fire() {
         spent.allocs,
         spent.alloc_bytes
     );
-}
-
-#[test]
-fn alert_shared_sound_batch_and_failure() {
-    use quantick_alerts::delivery::{AlertSink, AlertState};
-    use quantick_alerts::sound::{AlertSound, Cue};
-    use std::{cell::RefCell, rc::Rc};
-    struct Sounds {
-        batches: Rc<RefCell<Vec<Vec<Cue>>>>,
-        fail: bool,
-    }
-    impl AlertSink for Sounds {
-        fn play(&mut self, cues: &[Cue]) -> Result<(), &'static str> {
-            self.batches.borrow_mut().push(cues.to_vec());
-            if self.fail {
-                Err("test device refusal")
-            } else {
-                Ok(())
-            }
-        }
-    }
-    for fail in [false, true] {
-        let (mut app, events, ..) = test_app();
-        ready(&mut app);
-        events
-            .try_send(FeedEvent::Backfilled(vec![trade(1)]))
-            .unwrap();
-        app.drain_tabs();
-        let rule = spec(&app);
-        command(&mut app, AlertCommand::Create(rule.clone())).unwrap();
-        let mut silent = rule;
-        silent.notification.sound = None;
-        command(&mut app, AlertCommand::Create(silent)).unwrap();
-        for id in 2..=4 {
-            let mut print = trade(id);
-            print.price = Decimal::from(102);
-            events.try_send(FeedEvent::Live(print)).unwrap();
-        }
-        app.drain_tabs();
-        let batches = Rc::new(RefCell::new(Vec::new()));
-        let mut audio = AlertState {
-            alerts: Box::new(Sounds {
-                batches: batches.clone(),
-                fail,
-            }),
-            alert_failure: None,
-        };
-        let strategy = Cue::new(AlertSound::Question, None);
-        super::super::alerts_runtime::play(
-            &mut app.runtime.alerts,
-            &mut audio,
-            &mut app.surfaces.toast,
-            &mut app.surfaces.agent_popup,
-            [strategy, strategy],
-        );
-        assert_eq!(
-            *batches.borrow(),
-            vec![vec![strategy, Cue::new(AlertSound::Beep, None)]]
-        );
-        let history = app.runtime.alerts.core.book.history(0, 10).unwrap();
-        assert_eq!(history.len(), 6);
-        for event in history {
-            let expected = if fail && event.spec.notification.sound.is_some() {
-                DeliveryOutcome::Failed
-            } else {
-                DeliveryOutcome::Delivered
-            };
-            assert_eq!(event.delivery, expected);
-        }
-    }
 }
 
 #[test]

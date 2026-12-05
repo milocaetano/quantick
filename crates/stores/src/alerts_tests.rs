@@ -168,3 +168,193 @@ fn replay_source_ignores_a_live_disconnect() {
         AlertStatus::Suspended(Unavailable::ReplayPaused)
     );
 }
+
+mod delivery {
+    use super::*;
+    use crate::script_alarms::{FiredAlert, Raised, ScriptAlarm};
+    use quantick_alerts::delivery::{AlertSink, AlertState};
+    use quantick_alerts::sound::{AlertSound, Cue};
+    use std::{cell::RefCell, rc::Rc};
+
+    type Batches = Rc<RefCell<Vec<Vec<Cue>>>>;
+
+    struct Sounds {
+        batches: Batches,
+        fail: bool,
+    }
+    impl AlertSink for Sounds {
+        fn play(&mut self, cues: &[Cue]) -> Result<(), &'static str> {
+            self.batches.borrow_mut().push(cues.to_vec());
+            if self.fail {
+                Err("test device refusal")
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    fn audio(fail: bool) -> (AlertState, Batches) {
+        let batches = Batches::default();
+        let sink = Sounds {
+            batches: batches.clone(),
+            fail,
+        };
+        let state = AlertState {
+            alerts: Box::new(sink),
+            alert_failure: None,
+        };
+        (state, batches)
+    }
+
+    /// A runtime whose `rules` each fired once on one committed close.
+    fn fired(dir: &crate::scratch::ScratchDir, rules: Vec<AlertSpec>) -> AlertRuntime {
+        let mut runtime = AlertRuntime::open(dir.join(ALERTS_FILE), 0);
+        for mut rule in rules {
+            rule.conditions[0].operator = Operator::GreaterThan;
+            runtime.command(AlertCommand::Create(rule), 1).unwrap();
+        }
+        let market = spec(TargetRef::Value(1.0)).market;
+        let input = AlertInput {
+            market: &market,
+            utc_ms: 2,
+            session_ms: 2,
+            bar: BarIdentity {
+                epoch: 1,
+                sequence: 0,
+            },
+            kind: ObservationKind::CommittedClose,
+            coordinate: 0.0,
+            price: 10.0,
+            availability: Ok(()),
+            drawings: &[],
+        };
+        runtime.book.evaluate(&input, &mut runtime.events);
+        runtime
+    }
+
+    fn rule(toast: bool, popup: bool, sound: Option<&str>) -> AlertSpec {
+        let mut rule = spec(TargetRef::Value(1.0));
+        rule.notification = Notification {
+            popup,
+            toast,
+            sound: sound.map(str::to_owned),
+            sound_seconds: None,
+        };
+        rule
+    }
+
+    fn outcomes(runtime: &AlertRuntime) -> Vec<(bool, DeliveryOutcome)> {
+        let history = runtime.book.history(0, 10).unwrap();
+        (history.iter())
+            .map(|event| (event.spec.notification.sound.is_some(), event.delivery))
+            .collect()
+    }
+
+    /// One batch per frame, strategy cues first and deduplicated. A refused
+    /// batch fails only the events that carried a sound.
+    #[test]
+    fn a_shared_sound_batch_fails_only_the_sound_bearing_events() {
+        for fail in [false, true] {
+            let dir = crate::scratch::ScratchDir::new("alerts-delivery-batch");
+            let rules = vec![rule(false, false, Some("beep")), rule(false, false, None)];
+            let mut runtime = fired(&dir, rules);
+            let (mut audio, batches) = audio(fail);
+            let strategy = Cue::new(AlertSound::Question, None);
+            let notices = runtime.deliver(&mut audio, [strategy, strategy]);
+            let beep = Cue::new(AlertSound::Beep, None);
+            assert_eq!(*batches.borrow(), vec![vec![strategy, beep]], "fail={fail}");
+            let failed = if fail {
+                DeliveryOutcome::Failed
+            } else {
+                DeliveryOutcome::Delivered
+            };
+            let expected = vec![(true, failed), (false, DeliveryOutcome::Delivered)];
+            assert_eq!(outcomes(&runtime), expected, "fail={fail}");
+            let refusal = "no alarm sound was played: test device refusal";
+            let expected: Vec<_> = (fail.then(|| Notice::Toast(refusal.to_owned())))
+                .into_iter()
+                .collect();
+            assert_eq!(notices, expected, "fail={fail}");
+        }
+    }
+
+    /// A firing that cannot be persisted notifies nobody; the storage error
+    /// is the one notice.
+    #[test]
+    fn an_unpersisted_firing_fails_every_event_and_notifies_nothing() {
+        let dir = crate::scratch::ScratchDir::new("alerts-delivery-unpersisted");
+        let mut runtime = fired(
+            &dir,
+            vec![rule(true, true, Some("beep")), rule(true, false, None)],
+        );
+        runtime.store.path = dir.join("absent").join(ALERTS_FILE);
+        let (mut audio, batches) = audio(false);
+        let notices = runtime.deliver(&mut audio, []);
+        assert!(batches.borrow().is_empty(), "no alert sound plays");
+        let failed = DeliveryOutcome::Failed;
+        assert_eq!(outcomes(&runtime), vec![(true, failed), (false, failed)]);
+        let [Notice::Toast(storage)] = notices.as_slice() else {
+            panic!("only the storage error: {notices:?}");
+        };
+        assert!(storage.starts_with("Alert storage: "), "{storage}");
+    }
+
+    #[test]
+    fn toast_and_popup_flags_become_notices_in_event_order() {
+        let dir = crate::scratch::ScratchDir::new("alerts-delivery-notices");
+        let rules = vec![
+            rule(true, true, None),
+            rule(false, true, None),
+            rule(false, false, None),
+        ];
+        let mut runtime = fired(&dir, rules);
+        let (mut audio, _) = audio(false);
+        let notices = runtime.deliver(&mut audio, []);
+        let popup = Notice::Popup {
+            title: "Price alert".to_owned(),
+            message: "Crossed".to_owned(),
+        };
+        let toast = Notice::Toast("Price alert: Crossed".to_owned());
+        assert_eq!(notices, vec![toast, popup.clone(), popup]);
+    }
+
+    /// A script alarm is recorded for the journal; its ring sounds one default
+    /// cue after the strategy cues and its toast leads.
+    #[test]
+    fn a_script_ring_sounds_one_default_cue_and_toasts_first() {
+        let dir = crate::scratch::ScratchDir::new("alerts-delivery-script");
+        let mut runtime = fired(&dir, vec![rule(true, false, None)]);
+        let raised = |title: &str| Raised {
+            source: SourceContext::Live {
+                feed: "fixture".into(),
+            },
+            symbol: "TEST".into(),
+            chart: "1m".into(),
+            alarm: ScriptAlarm {
+                tag: 1,
+                indicator: "Script".into(),
+                bar_close_ms: 1,
+                alert: FiredAlert {
+                    title: title.into(),
+                    message: title.into(),
+                },
+            },
+        };
+        let (mut audio, batches) = audio(false);
+        let strategy = Cue::new(AlertSound::Question, None);
+        let frame = runtime.deliver_frame(&mut audio, [raised("a"), raised("b")], [strategy], 7, 0);
+        let sequences: Vec<_> = frame
+            .scripts
+            .iter()
+            .map(|entry| (entry.sequence, entry.utc_ms))
+            .collect();
+        assert_eq!(sequences, vec![(1, 7), (2, 7)]);
+        assert_eq!(*batches.borrow(), vec![vec![strategy, Cue::default()]]);
+        let ring = Notice::Toast("TEST 1m · Script: b (+1)".to_owned());
+        let alert = Notice::Toast("Price alert: Crossed".to_owned());
+        assert_eq!(frame.notices, vec![ring, alert]);
+        let quiet = runtime.deliver_frame(&mut audio, [raised("c")], [], 8, 1);
+        assert_eq!(quiet.notices, vec![], "inside the ring gap nothing sounds");
+        assert_eq!(batches.borrow().len(), 1);
+    }
+}

@@ -48,6 +48,32 @@ impl ShownDrawing {
     }
 }
 
+impl super::DrawingChoice {
+    /// The drawings of pane `pane_id` on tab `tab_id` that can be an alert
+    /// target, named as the lists name them.
+    pub fn of_drawings(
+        drawings: &quantick_drawings::Drawings<quantick_drawings::DrawingTool>,
+        tab_id: u64,
+        pane_id: u64,
+    ) -> Vec<Self> {
+        let items = drawings.items().iter().enumerate();
+        items
+            .filter_map(|(index, drawing)| {
+                Some(Self {
+                    kind: drawing.alert_target_kind()?,
+                    selector: DrawingSelector {
+                        tab_id,
+                        pane_id,
+                        drawing_id: drawing.id.0,
+                    },
+                    target: drawing.durable_identity.clone(),
+                    name: drawing.display_label(index),
+                })
+            })
+            .collect()
+    }
+}
+
 /// The copy of a drawing the window is asked to select.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DrawingCopy {
