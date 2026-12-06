@@ -1,7 +1,5 @@
 //! Binds the headless launch scenario to the window between restoration and its first frame.
 use super::GatewayPort;
-#[cfg(any(feature = "drawing-harness", test))]
-use crate::toolrail::ToolRailExt as _;
 #[cfg(any(feature = "scenario-harness", test))]
 mod native;
 
@@ -10,7 +8,8 @@ pub(super) fn apply_launch_phase<D: GatewayPort>(
     #[cfg(any(feature = "scenario-harness", test))] env: &crate::hooks::ScenarioInputs,
     #[cfg(any(feature = "control-harness", test))]
     control_launch: super::control_host::ControlLaunch,
-    #[cfg(any(feature = "drawing-harness", test))] rail_launch: crate::toolrail::ToolRailLaunch,
+    #[cfg(any(feature = "drawing-harness", test))]
+    rail_launch: quantick_ui_model::tool_rail::launch_env::RailLaunch,
 ) {
     #[cfg(any(feature = "scenario-harness", test))]
     let lookup = |name: &str| env.var(name);
@@ -24,18 +23,9 @@ pub(super) fn apply_launch_phase<D: GatewayPort>(
     #[cfg(any(feature = "drawing-harness", test))]
     {
         let owners = desk.workspace_calls().bound();
-        if owners
-            .surfaces
-            .toolrail
-            .apply_launch(rail_launch)
-            .favorites_staged
-        {
-            owners
-                .runtime
-                .workspace
-                .files
-                .session_mut()
-                .stage_favorites();
+        let files = &mut owners.runtime.workspace.files;
+        if (owners.surfaces.toolrail.model_state).apply_launch(rail_launch) {
+            files.session_mut().stage_favorites();
         }
     }
     #[cfg(any(feature = "scenario-harness", test))]

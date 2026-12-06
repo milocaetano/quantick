@@ -229,7 +229,7 @@ pub(crate) struct AppLaunch {
     #[cfg(any(feature = "scenario-harness", test))]
     pub window: crate::launch::window::WindowStartupState,
     #[cfg(any(feature = "drawing-harness", test))]
-    pub toolrail: crate::toolrail::ToolRailLaunch,
+    pub toolrail: quantick_ui_model::tool_rail::launch_env::RailLaunch,
     #[cfg(any(feature = "quick-range-harness", test))]
     pub quick_range: crate::surfaces::drawing_chrome::QuickRangeLaunch,
     #[cfg(any(feature = "drawing-harness", test))]
