@@ -1,0 +1,4 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+# Cut to this branch's own share: the source commands moved to quantick_session::tab_core::source (-103).
+crates/app -103
+!budget -103
