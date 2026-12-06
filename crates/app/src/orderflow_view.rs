@@ -10,6 +10,7 @@ use quantick_chart::{connection_state::Link, state::ChartState};
 use quantick_engine::{Bar, Trade};
 use quantick_feed::DepthEvent;
 pub(crate) use quantick_orderflow::FlowCellHit;
+use quantick_orderflow::book_worker::commit::{CaptureGrouping, ConfigCommit, GroupingStep};
 use quantick_orderflow::engine::{BookLadder, BookPublished, CaptureStatus, OrderflowHealth};
 use quantick_orderflow::pane_tape::PaneTape;
 use quantick_orderflow::projection::GapPrimitive;
@@ -22,18 +23,15 @@ use quantick_stores::bubble_assets::AssetBubbles;
 use quantick_stores::bubble_look::{BubbleLook, LoadedPresets};
 use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive as _;
 
 use crate::bubble_presets;
-use crate::scene_painter::EguiRect;
 /// A pane's tape rebuilds, run on its own thread.
 type PaneTapeRebuilds = quantick_orderflow::projection::TapeRebuilds<
     quantick_orderflow::projection::RebuildThread<crate::worker_progress::OsThreads>,
 >;
 use crate::orderflow_worker::{BookCommand, BookWorker};
 use crate::viewport::Viewport;
-use quantick_chart::flow_scene::context::RenderContext;
-use quantick_orderflow::config::theme::OrderflowRenderStyle;
+use quantick_chart::flow_scene::cell_hit::{CellProbe, flow_cell_at};
 
 #[cfg(test)]
 #[path = "orderflow_view/tests/asset_look_tests.rs"]
@@ -105,14 +103,13 @@ pub struct OrderflowView {
     /// The book thread: commands in, publications out.
     worker: BookWorker,
     published: BookPublished,
-    /// Engine bucket last adopted into the mirror, to detect auto-base moves.
-    last_seen_base: Decimal,
+    /// The capture bucket the engine chose last, a change staged until the feed answers, and
+    /// the panel's draft of it.
+    capture_grouping: CaptureGrouping,
     /// The `(step, reference_price)` pair last sent to the engine, so the per-trade path sends one
     /// command per change. Both halves are in the key: keying on the step alone would swallow the
     /// first magnitude a chart learns whenever the grid settled first.
     last_tape_price_grid: Option<(Decimal, Option<Decimal>)>,
-    capture_grouping_draft: f64,
-    pending_capture_grouping_previous: Option<Decimal>,
     /// The bubble look on screen: its presets, the asset it is kept for and
     /// what launch hooks hold over it.
     look: BubbleLook,
@@ -158,10 +155,8 @@ impl OrderflowView {
             config,
             settings_panel: Default::default(),
             published: BookPublished::initial(),
-            last_seen_base: base_grouping,
+            capture_grouping: CaptureGrouping::new(base_grouping),
             last_tape_price_grid: None,
-            capture_grouping_draft: base_grouping.to_f64().unwrap_or(0.01),
-            pending_capture_grouping_previous: None,
             look,
             starve_tape_after_ms: None,
             first_print_ms: None,
@@ -212,9 +207,8 @@ impl OrderflowView {
     /// with no lane has no edge to report.
     #[must_use]
     pub(crate) fn cached_live_end_ms(&self) -> Option<i64> {
-        let cap = self.pane_tape.window_cap_ms().unwrap_or(i64::MAX);
-        self.lane_now_ms()
-            .or(self.published.live_end_ms.map(|end| end.min(cap)))
+        self.pane_tape
+            .live_end_ms(self.config.native_tape(), self.published.live_end_ms)
     }
 
     /// Snapshot only published tape state; capturing never wakes the worker.
@@ -242,37 +236,20 @@ impl OrderflowView {
     /// Where the last published tape traded, `(low, high)`.
     #[must_use]
     pub(crate) fn tape_price_range(&self) -> Option<(f64, f64)> {
-        if let (Some(_), Some(past)) = (self.tape_end.past_ms(), &self.published.past_tape) {
-            return past.price_range();
-        }
-        if self.config.immediate_tape() {
-            let window_ms = self
-                .config
-                .lane_window_ms(quantick_orderflow::engine::PENDING_LANE_REFERENCE_MS);
-            let retained = self.lane_now_ms().and_then(|now| {
+        let held_past = self
+            .tape_end
+            .past_ms()
+            .and(self.published.past_tape.as_deref());
+        self.pane_tape.price_range(
+            &self.config,
+            held_past,
+            self.published.frame.as_deref(),
+            |now_ms, window_ms| {
                 self.tape_rebuilds
                     .borrow()
-                    .price_range(&self.tape_dots.borrow(), now, window_ms)
-            });
-            return self
-                .pane_tape
-                .pending()
-                .price_range(
-                    self.published
-                        .frame
-                        .as_ref()
-                        .map(|frame| frame.projection.as_ref()),
-                    self.lane_now_ms(),
-                    window_ms,
-                )
-                .into_iter()
-                .chain(retained)
-                .reduce(|(low, high), (next_low, next_high)| {
-                    (low.min(next_low), high.max(next_high))
-                });
-        }
-        let frame = self.published.frame.as_deref()?;
-        quantick_orderflow::projection::tape_price_range(&frame.projection.aggressions)
+                    .price_range(&self.tape_dots.borrow(), now_ms, window_ms)
+            },
+        )
     }
 
     /// The heatmap setup this chart is drawing with, for a control capture.
@@ -298,95 +275,22 @@ impl OrderflowView {
         let frame = &**self.pane_tape.drawn(self.published.frame.as_ref())?;
         let lane_px = (chart_rect.right() - history_right - self.trail_strip_px).max(0.0);
         let layout = self.projected((chart_rect, viewport, total_bars), frame, lane_px);
-        let layout = layout.with_inverted(inverted);
-        let in_lane = layout
-            .lane_left_x()
-            .is_some_and(|divider| position.x >= divider);
-        let layer_visible = if in_lane {
-            self.config.lane_depth_drawn()
-        } else {
-            self.config.depth_visible()
+        let probe = CellProbe {
+            layout: layout.with_inverted(inverted),
+            position: (position.x, position.y),
         };
-        if !layer_visible || !chart_rect.contains(position) {
-            return None;
-        }
-
-        let style =
-            OrderflowRenderStyle::from_config(&self.config, egui::Color32::TRANSPARENT.to_array());
-        // Over a held tape the cursor reads the book painted there.
-        let held = if in_lane { self.held_heat(frame) } else { None };
-        let (projection, layout) = match &held {
-            Some(heat) => (heat, layout.with_lane_only()),
-            None => (&frame.projection, layout),
-        };
-        let layout = RenderContext::new(projection, layout, &style).layout;
-        let preview = |cell: &quantick_orderflow::HeatmapCell| {
-            quantick_orderflow::projection::current_book_preview(
-                cell,
-                quantick_orderflow::projection::forward_book_preview(
-                    &self.config.live_lane,
-                    frame.current_book_live,
-                ),
-            ) && layout
-                .current_book_preview_rect(cell.y0, cell.y1)
-                .egui()
-                .contains(position)
-        };
-        let cell = projection.cells.iter().rev().find(|cell| {
-            layout
-                .heat_cell_rect(cell, style.min_cell_height, frame.current_book_live)
-                .egui()
-                .contains(position)
-                || preview(cell)
-        })?;
-
-        FlowCellHit::from_cell(
-            cell,
-            projection.effective_grouping.bucket_width,
-            quantick_orderflow::projection::CellHitContext {
-                first_bar_index: frame.first_bar_index,
-                slot_count: frame.slot_count,
-                has_lane: frame.projection.live_now_x.is_some(),
-                held_tape_end_ms: held.as_ref().and(self.tape_end.past_ms()),
-                held: held.is_some(),
-                current_book_preview: preview(cell),
-                current_book_source: projection.current_book,
-            },
-        )
+        flow_cell_at(probe, &self.config, frame, || {
+            self.held_heat(frame)
+                .map(|heat| (heat, self.tape_end.past_ms()))
+        })
     }
 
     /// Pull the newest worker snapshot into this frame's mirror. Cheap: one
     /// mutex lock and a small clone (frames are shared through `Arc`).
     fn sync_published(&mut self) {
-        let mut publication = self.worker.publication();
-        if let Some(receipt) = publication.tape_receipt
-            && receipt.epoch == self.pane_tape.pending().epoch()
-        {
-            self.pane_tape
-                .pending_mut()
-                .acknowledge(receipt.through_ordinal);
-        } else {
-            publication.book.frame = None;
-            publication.book.past_tape = None;
-        }
-        self.published = publication.book;
+        self.published = self.pane_tape.admit(self.worker.publication());
         let base = self.published.base_price_grouping;
-        self.adopt_base(base);
-    }
-
-    /// Take an engine-chosen capture bucket into the UI mirror. Split out of
-    /// [`Self::sync_published`] because the footprint's row width needs the bucket without the rest
-    /// of the published state.
-    fn adopt_base(&mut self, base: Decimal) {
-        if base != self.last_seen_base {
-            self.last_seen_base = base;
-            // The engine auto-sized the capture bucket from live data; adopt
-            // it unless the user has a competing change staged.
-            if self.pending_capture_grouping_previous.is_none() {
-                self.config.price_grouping = base;
-                self.capture_grouping_draft = base.to_f64().unwrap_or(self.capture_grouping_draft);
-            }
-        }
+        self.capture_grouping.adopt(base, &mut self.config);
     }
 
     /// The capture bucket, taking whatever the engine has published since the last look.
@@ -396,7 +300,7 @@ impl OrderflowView {
         let base = self.worker.published_base_grouping();
         // The mirror adopts the same base as every drawing consumer.
         self.published.base_price_grouping = base;
-        self.adopt_base(base);
+        self.capture_grouping.adopt(base, &mut self.config);
         base
     }
 
@@ -683,7 +587,7 @@ impl OrderflowView {
         let before = self.config.clone();
         self.config.live_lane.market_hold = Default::default();
         self.apply_config(before);
-        self.pending_capture_grouping_previous = None;
+        self.capture_grouping.forget_staged();
         // The send-once cache is keyed on what was sent, so a new market printing on the same grid
         // would be suppressed, and a grid the engine refused after a manual bucket would never be
         // re-offered.
@@ -726,14 +630,11 @@ impl OrderflowView {
     /// restart command. Until this point the old history and capture remain
     /// fully usable.
     pub fn accept_capture_grouping_restart(&mut self, generation_floor: u64) {
-        match self.pending_capture_grouping_previous.take() {
-            Some(_previous) => {
-                self.last_seen_base = self.config.price_grouping;
-                self.worker.send(BookCommand::AcceptGroupingRestart {
-                    grouping: self.config.price_grouping,
-                    generation_floor,
-                });
-            }
+        match self.capture_grouping.accept(&self.config) {
+            Some(grouping) => self.worker.send(BookCommand::AcceptGroupingRestart {
+                grouping,
+                generation_floor,
+            }),
             None => self.prepare_restart(generation_floor, "configuration_restart"),
         }
     }
@@ -741,12 +642,9 @@ impl OrderflowView {
     /// Roll back a staged base-grouping change when the feed command could not
     /// be queued. The engine never saw the change, so only the mirror moves.
     pub fn reject_capture_grouping_restart(&mut self, reason: &'static str) {
-        let Some(previous) = self.pending_capture_grouping_previous.take() else {
+        let Some((previous, requested)) = self.capture_grouping.reject(&mut self.config) else {
             return;
         };
-        let requested = self.config.price_grouping;
-        self.config.price_grouping = previous;
-        self.capture_grouping_draft = previous.to_f64().unwrap_or(self.capture_grouping_draft);
         tracing::warn!(
             target: "quantick::app",
             schema_version = 1_u8,
@@ -901,45 +799,26 @@ impl OrderflowView {
     /// The same without a setting: a gesture, or an asset's settings worn.
     fn apply_config(&mut self, before: HeatmapConfig) -> bool {
         self.config.sanitize();
-        if self.config == before {
+        let Some(commit) = ConfigCommit::between(&before, &self.config) else {
             return false;
-        }
-        // Explicit display changes begin a new epoch; advancing the clock,
-        // changing book generations, following prices or resizing the lane
-        // never clears it.
-        if !self.config.same_tape_grouping(&before) {
+        };
+        if commit.regroups_tape {
             self.tape_rebuilds
                 .get_mut()
                 .start_over(self.tape_dots.get_mut());
             self.past_dots.get_mut().clear();
         }
-        if self.config.native_tape() != before.native_tape()
-            || self.config.volume_dots.enabled != before.volume_dots.enabled
-        {
+        if commit.restarts_tape {
             self.reset_pending_tape();
         }
-        let capture_grouping_changed = self.config.price_grouping != before.price_grouping;
-        let restart_required = capture_grouping_changed && self.config.enabled;
-        if restart_required {
-            // Stage the bucket: visual changes apply now, the destructive
-            // grouping reset only after the feed accepts the restart command.
-            self.pending_capture_grouping_previous = Some(before.price_grouping);
-            self.worker.send(BookCommand::ApplyVisualConfig(Box::new(
-                self.config.clone(),
-            )));
-        } else if capture_grouping_changed {
-            self.last_seen_base = self.config.price_grouping;
-            self.worker.send(BookCommand::ApplyVisualConfig(Box::new(
-                self.config.clone(),
-            )));
-            self.worker
-                .send(BookCommand::ApplyGroupingNow(self.config.price_grouping));
-        } else {
-            self.worker.send(BookCommand::ApplyVisualConfig(Box::new(
-                self.config.clone(),
-            )));
+        self.capture_grouping.take(commit.grouping);
+        self.worker.send(BookCommand::ApplyVisualConfig(Box::new(
+            self.config.clone(),
+        )));
+        if let GroupingStep::Now(grouping) = commit.grouping {
+            self.worker.send(BookCommand::ApplyGroupingNow(grouping));
         }
-        restart_required
+        matches!(commit.grouping, GroupingStep::Staged { .. })
     }
 
     /// The lane's market clock: only the independent tape advances between
@@ -1144,7 +1023,7 @@ impl OrderflowView {
     pub(crate) fn stage_capture_grouping_for_test(&mut self, grouping: Decimal) -> bool {
         let before = self.config.clone();
         self.config.price_grouping = grouping;
-        self.capture_grouping_draft = grouping.to_f64().unwrap_or(self.capture_grouping_draft);
+        self.capture_grouping.follow(grouping);
         self.commit_config_changes(before)
     }
 

@@ -23,6 +23,8 @@ use rust_decimal::Decimal;
 use crate::HeatmapConfig;
 use crate::engine::{BookEngine, BookPublished, ProjectionRequest};
 
+pub mod commit;
+
 /// Commands mirror the [`BookEngine`] mutation surface one-to-one.
 pub enum BookCommand {
     Depth {
@@ -308,6 +310,9 @@ fn run(
         }
     }
 }
+
+#[cfg(test)]
+mod commit_tests;
 
 #[cfg(test)]
 mod fold_tests;
