@@ -8,14 +8,14 @@
 
 use eframe::egui;
 
-use super::{Chrome, DrawingChromeAsk, DrawingEnv, InspectorActions, gesture_settled};
+use super::{Chrome, DrawingChromeAsk, DrawingEnv, gesture_settled};
 use crate::drawings::{self, egui_rect, pos, px, px_rect};
 use quantick_drawings::bar_placement as placement;
 use quantick_drawings::context_bar::{BarFacts, BarPress, capabilities};
-use quantick_drawings::position_edit::PositionAsk;
 use quantick_ui_model::drawing_chrome::bar_dismissal::BarTarget;
 use quantick_ui_model::drawing_chrome::bar_frame::{BarFrame, BarScene, BarSelection, PressLayer};
-use quantick_ui_model::drawing_chrome::{ask_pencil_flush, ask_pencil_style, ask_position_default};
+use quantick_ui_model::drawing_chrome::bar_press::BarPressed;
+use quantick_ui_model::drawing_chrome::{ask_pencil_flush, ask_pencil_style};
 
 /// The bar's own state: the widget's, plus the rectangle a test reads back.
 #[derive(Default)]
@@ -76,10 +76,9 @@ pub(crate) fn draw(
     // baseline needs is taken in `apply_actions`, only on the frame an edit
     // actually opens a gesture.
     let drawing = selected.drawing;
-    let tool = drawing.tool;
     let mut object = BarFacts::of(
         drawing,
-        env.armed_tool.draw_again(tool),
+        env.armed_tool.draw_again(drawing.tool),
         chrome.shared.pinned,
         chrome.shared.delete_confirm,
     );
@@ -151,33 +150,18 @@ pub(crate) fn draw(
         chrome.view.bar.last_drawn_rect = chrome.view.bar.bar.last_rect();
     }
 
-    (chrome.view.bar.bar.state).follow_grip(&bar_ask, px(placement.position));
-    let actions = InspectorActions::from(&bar_ask);
-    if actions.edited {
-        // The copy the trader is editing, handed back rather than written
-        // through a `&mut` into the pane: the host owns every object every
-        // renderer reads.
-        let glyph_px = object.glyph_size.map(|size| size.px);
-        ask.edited = Some(Box::new(bar_ask.applied_to(
-            drawing,
-            object.style,
-            glyph_px,
-        )));
+    let fold = chrome.view.bar.bar.state.fold_press(BarPressed {
+        ask: &bar_ask,
+        drawing,
+        facts: &object,
+        placed_at: px(placement.position),
+        presets: env.presets,
+    });
+    ask.merge(fold.ask);
+    for intent in fold.intents {
+        ask.merge(chrome.emit(intent));
     }
-    if bar_ask.pressed(BarPress::OpenSettings) {
-        chrome.emit(super::Intent::OpenSettings);
-        // Place against the object the way a fresh selection would.
-        chrome.emit(super::Intent::SelectionChanged { changed: false });
-    }
-    if let Some(PositionAsk::Default(action)) = bar_ask.position {
-        ask_position_default(&mut ask, env.presets, drawing, action);
-    }
-    ask.duplicate |= bar_ask.pressed(BarPress::Duplicate);
-    if bar_ask.pressed(BarPress::DrawAgain) {
-        ask.draw_again = Some(tool);
-        ask.merge(chrome.emit(super::Intent::RepeatEndsInline));
-    }
-    ask.merge(super::apply_actions(chrome, ctx, actions, index, env));
+    ask.merge(super::apply_actions(chrome, ctx, fold.actions, index, env));
     ask
 }
 
