@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use quantick_engine::DealSample;
 
-use super::{DealRecorder, DealRecordingAction};
+use super::{DealRecorder, DealRecordingAction, DealRecordingError};
 
 /// What an executed action leaves the host to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +35,23 @@ impl DealRecorder {
             DealRecordingAction::ShowAsTrades => DealEffect::ShowAsTrades,
             DealRecordingAction::OpenFolder => DealEffect::Reveal(self.dir.clone()),
             DealRecordingAction::LoadDay(index) => DealEffect::Retain(self.load_day(index)),
+        }
+    }
+
+    /// [`Self::execute`] for a caller that reads refusals as values: a start
+    /// or a day load the recorder refuses is an error, not a line on the
+    /// recorder's view. Every other action is [`Self::execute`]'s.
+    pub fn try_execute(
+        &mut self,
+        action: DealRecordingAction,
+        now_ms: i64,
+    ) -> Result<DealEffect, DealRecordingError> {
+        match action {
+            DealRecordingAction::Start => self.start_checked(now_ms).map(DealEffect::Retain),
+            DealRecordingAction::LoadDay(index) => {
+                self.load_day_checked(index).map(DealEffect::Retain)
+            }
+            other => Ok(self.execute(other, now_ms)),
         }
     }
 }

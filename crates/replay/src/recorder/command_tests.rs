@@ -1,5 +1,7 @@
 use super::*;
 
+use std::path::PathBuf;
+
 use crate::recorder::{RecState, Recording};
 use crate::scratch::ScratchDir;
 
@@ -37,14 +39,19 @@ fn start_retains_the_resumed_day() {
     assert_eq!(second.state(None), RecState::Recording);
 }
 
-#[test]
-fn load_day_retains_the_days_readings() {
-    let dir = ScratchDir::new("deals-execute-load");
+/// A folder holding one recorded day before [`MORNING_MS`]'s: 2026-09-02.
+fn with_an_earlier_day(label: &str) -> ScratchDir {
+    let dir = ScratchDir::new(label);
     let (mut earlier, _) =
         Recording::open(&dir.path().join("WINV26"), "WINV26", "2026-09-02", -180).unwrap();
     earlier.append(sample(1_788_350_400_000, 10), 0).unwrap();
     earlier.flush().unwrap();
-    drop(earlier);
+    dir
+}
+
+#[test]
+fn load_day_retains_the_days_readings() {
+    let dir = with_an_earlier_day("deals-execute-load");
     let mut rec = recorder(&dir);
     assert_eq!(
         rec.execute(DealRecordingAction::LoadDay(0), MORNING_MS),
@@ -73,4 +80,111 @@ fn the_other_actions_retain_nothing() {
     rec.start(MORNING_MS);
     rec.execute(DealRecordingAction::Stop, MORNING_MS);
     assert_ne!(rec.state(None), RecState::Recording, "a stop stops");
+}
+
+/// The control plane's start reads the refusal as a value; the recorder's
+/// own line stays for what the button did, which here is nothing.
+#[test]
+fn try_execute_refuses_an_unconfigured_start_without_writing_the_error_line() {
+    let mut rec = DealRecorder::placeholder("WINV26");
+    assert_eq!(
+        rec.try_execute(DealRecordingAction::Start, MORNING_MS),
+        Err(DealRecordingError::NotConfigured)
+    );
+    assert_eq!(rec.view(None).error, None);
+}
+
+#[test]
+fn try_execute_refuses_the_active_day() {
+    let dir = ScratchDir::new("deals-try-active");
+    let mut first = recorder(&dir);
+    first.start(MORNING_MS);
+    first.observe(sample(MORNING_MS, 1_990), MORNING_MS);
+    first.stop();
+    let mut rec = recorder(&dir);
+    rec.start(MORNING_MS + 60_000);
+    let view = rec.view(None);
+    let today = view
+        .days
+        .iter()
+        .position(|day| day.day == "2026-09-03")
+        .expect("the day being recorded is listed");
+    assert_eq!(
+        rec.try_execute(DealRecordingAction::LoadDay(today), MORNING_MS),
+        Err(DealRecordingError::ActiveDay("2026-09-03".to_owned()))
+    );
+    assert_eq!(rec.view(None).error, None);
+    assert_eq!(rec.state(None), RecState::Recording, "still recording");
+}
+
+/// Every action the recorder accepts leaves the host the same effect by
+/// either path. Each side runs on its own folder, so a folder reveal names
+/// the side's own.
+#[test]
+fn try_execute_and_execute_agree_on_every_accepted_action() {
+    for action in [
+        DealRecordingAction::Start,
+        DealRecordingAction::Stop,
+        DealRecordingAction::ShowAsTrades,
+        DealRecordingAction::OpenFolder,
+        DealRecordingAction::LoadDay(0),
+    ] {
+        let (left, right) = (
+            with_an_earlier_day("deals-agree-execute"),
+            with_an_earlier_day("deals-agree-try"),
+        );
+        let own_folder = |effect, dir: &ScratchDir| match effect {
+            DealEffect::Reveal(path) if path == dir.path() => DealEffect::Reveal(PathBuf::new()),
+            other => other,
+        };
+        let executed = recorder(&left).execute(action, MORNING_MS);
+        let tried = recorder(&right)
+            .try_execute(action, MORNING_MS)
+            .unwrap_or_else(|error| panic!("{action:?} is accepted: {error}"));
+        assert_eq!(
+            own_folder(tried, &right),
+            own_folder(executed, &left),
+            "{action:?}"
+        );
+    }
+}
+
+#[test]
+fn retarget_keeps_a_recorder_already_on_the_market() {
+    let dir = ScratchDir::new("deals-retarget-keep");
+    let mut rec = recorder(&dir).for_feed("b3");
+    rec.start(MORNING_MS);
+    rec.retarget(("b3", "WINV26"), 60, false, |_| {
+        panic!("a recorder on the market is kept")
+    });
+    assert_eq!(rec.state(None), RecState::Recording);
+    assert_eq!(rec.view(None).tz_minutes, 60, "the timezone still moves");
+}
+
+/// A feed switch under one symbol: the old file is closed with what it
+/// wrote, and the new recorder starts from the scan the old one made.
+#[test]
+fn retarget_stops_the_old_recorder_and_carries_its_day_cache() {
+    let dir = with_an_earlier_day("deals-retarget-switch");
+    let mut rec = recorder(&dir).for_feed("b3");
+    rec.start(MORNING_MS);
+    rec.observe(sample(MORNING_MS, 1_990), MORNING_MS);
+    let mut carried = 0;
+    rec.retarget(("mt5", "WINV26"), 60, true, |cache| {
+        carried = cache.len();
+        DealRecorder::with_cache("WINV26", dir.path().to_path_buf(), true, cache).for_feed("mt5")
+    });
+    assert!(carried > 0, "the scan cache travels");
+    assert!(rec.is_for("mt5", "WINV26"));
+    assert_eq!(rec.view(None).tz_minutes, 60);
+    assert!(rec.auto_start_due(), "told the feed counts deals");
+    let today = dir.path().join("WINV26");
+    let mut resumed = recorder(&dir);
+    resumed.set_timezone(-180);
+    assert_eq!(
+        resumed.start(MORNING_MS + 60_000),
+        vec![sample(MORNING_MS, 1_990)],
+        "the old recorder flushed {} before it went",
+        today.display()
+    );
 }

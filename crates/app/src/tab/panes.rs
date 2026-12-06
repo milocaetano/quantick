@@ -8,7 +8,7 @@ use quantick_engine::DealSample;
 use super::{CanvasCollapseRestore, CanvasLayout, LegendFold, Tab};
 use crate::canvas_layout::{MAX_CONTEXT_PANES, PaneIdAllocator, PaneKind};
 use crate::config::AppConfig;
-use crate::deal_recording::{DealChip, DealEffect, DealRecordingAction, RecordingView, chip_for};
+use crate::deal_recording::{DealChip, DealRecordingAction, RecordingView};
 use crate::loading::LoadingTask;
 use crate::metrics;
 use crate::orderflow_view::OrderflowView;
@@ -17,6 +17,7 @@ use crate::style::ChartStyle;
 use quantick_chart_interaction::pane_focus::{DrawnPanes, resolve_focus};
 use quantick_feed::{FeedConnectionState, FeedNotice};
 use quantick_session::pane_stack::{PaneStack, PaneStackMut};
+use quantick_session::tab_core::deals::{self, DealOutcome, DealRecut, TabDeals};
 use quantick_workspace::canvas::seat_drawn;
 
 impl Tab {
@@ -294,60 +295,67 @@ impl Tab {
 }
 
 /// The deal readings every pane retains: what the feed counts, what the REC
-/// control asks for, and the views the chrome reads. What the recorder
-/// decides alone is [`DealRecorder`](crate::deal_recording::DealRecorder)'s.
+/// control asks for, and the views the chrome reads. What they decide is
+/// [`TabDeals`]'s; the tab recuts the panes and reveals the folder.
 impl Tab {
-    /// One reading from the feed: written down if recording, retained by
-    /// every pane either way, so a later switch to `trades` cuts from it.
-    pub fn observe_deal_counter(&mut self, sample: DealSample) {
-        let resumed = self
-            .core
-            .deal_recorder
-            .observe(sample, metrics::wall_clock_ms());
-        self.stack_mut().observe_deals(sample);
-        // A rotation into a day whose file exists resumes it, as a start
-        // does: what the file holds reaches the panes.
-        self.retain_deal_samples(&resumed);
+    /// The recorder beside the pane stack, borrowed apart.
+    pub(crate) fn deals(&mut self) -> TabDeals<'_, ChartPane> {
+        let stack = PaneStackMut {
+            flow: &mut self.flow_pane,
+            context: &mut self.time_panes,
+        };
+        TabDeals::new(&mut self.core.deal_recorder, stack)
     }
 
-    /// Per drain: the recorder's schedule. A start it makes resumes today's
-    /// file, so the day's earlier prints cut as trades bars again.
-    pub fn tick_deal_recording(&mut self) {
-        let available = self.link.feed_capabilities.borrow().deal_counter;
-        let resumed = self
-            .core
-            .deal_recorder
-            .tick(available, metrics::wall_clock_ms());
-        self.retain_deal_samples(&resumed);
-    }
-
-    /// See [`PaneStackMut::retain_deals`]. A rewrite of the series is a
-    /// rewrite: the view, the marks, the indicators and the strategies of a
-    /// pane cutting by deals follow it the way they follow a spec switch,
-    /// disarming as a replay seek does.
-    pub(crate) fn retain_deal_samples(&mut self, samples: &[DealSample]) {
-        for index in self.stack_mut().retain_deals(samples) {
+    /// A rewrite of the series is a rewrite: the view, the marks, the
+    /// indicators and the strategies of a pane cutting by deals follow it the
+    /// way they follow a spec switch, disarming as a replay seek does.
+    fn recut_deals(&mut self, recut: DealRecut) {
+        for index in recut {
             let reason = quantick_strategy::DisarmReason::TimelineReset;
             self.recut_pane_with(index, reason, |pane| pane.rebuild_bars());
         }
     }
 
-    /// What the REC control asked for: [`DealRecorder::execute`], then what
-    /// it leaves the tab — `trades` through the selector's own path, on the
-    /// focused pane the popover described.
-    ///
-    /// [`DealRecorder::execute`]: crate::deal_recording::DealRecorder::execute
-    pub fn apply_deal_recording(&mut self, action: DealRecordingAction) {
-        let now_ms = metrics::wall_clock_ms();
-        match self.core.deal_recorder.execute(action, now_ms) {
-            DealEffect::Retain(samples) => self.retain_deal_samples(&samples),
-            DealEffect::ShowAsTrades => {
-                let index = self.focused_side().index();
-                let _ = self.set_pane_bar_spec(index, self.stack().trades_spec(index));
+    /// What a REC action left the tab: `trades` through the selector's own
+    /// path, on the focused pane the popover described.
+    pub(crate) fn carry_out_deal(&mut self, outcome: DealOutcome) {
+        match outcome {
+            DealOutcome::Recut(recut) => self.recut_deals(recut),
+            DealOutcome::ShowAsTrades { index, spec } => {
+                let _ = self.set_pane_bar_spec(index, spec);
             }
-            DealEffect::Reveal(dir) => crate::paper_trading::reveal_folder(&dir),
-            DealEffect::Nothing => {}
+            DealOutcome::Reveal(dir) => crate::paper_trading::reveal_folder(&dir),
+            DealOutcome::Nothing => {}
         }
+    }
+
+    /// See [`TabDeals::observe`].
+    pub fn observe_deal_counter(&mut self, sample: DealSample) {
+        let recut = self.deals().observe(sample, metrics::wall_clock_ms());
+        self.recut_deals(recut);
+    }
+
+    /// See [`TabDeals::tick`].
+    pub fn tick_deal_recording(&mut self) {
+        let available = self.link.feed_capabilities.borrow().deal_counter;
+        let recut = self.deals().tick(available, metrics::wall_clock_ms());
+        self.recut_deals(recut);
+    }
+
+    /// See [`TabDeals::retain`].
+    pub(crate) fn retain_deal_samples(&mut self, samples: &[DealSample]) {
+        let recut = self.deals().retain(samples);
+        self.recut_deals(recut);
+    }
+
+    /// See [`TabDeals::execute`].
+    pub fn apply_deal_recording(&mut self, action: DealRecordingAction) {
+        let focused = self.focused_side().index();
+        let outcome = self
+            .deals()
+            .execute(action, metrics::wall_clock_ms(), focused);
+        self.carry_out_deal(outcome);
     }
 
     /// The recorder as the chrome sees it now ([`DealRecorder::live_view`]),
@@ -361,19 +369,16 @@ impl Tab {
             .live_view(self.link.replay.is_some(), self.link.latest_trade_ms)
     }
 
-    /// The chart-corner chip for the flow pane, when it has something to say.
+    /// See [`deals::chip`].
     #[must_use]
     pub fn deal_chip(&self) -> Option<DealChip> {
-        let view = self
-            .core
-            .deal_recorder
-            .chip_view(self.link.replay.is_some(), self.link.latest_trade_ms);
-        let pane = &self.flow_pane;
-        chip_for(
-            &view,
-            pane.spec.spec().definition(),
-            pane.series.state.deal_samples().last().is_some(),
-            pane.series.state.uncounted_trades(),
+        let replaying = self.link.replay.is_some();
+        let recorder = &self.core.deal_recorder;
+        deals::chip(
+            recorder,
+            &self.flow_pane,
+            replaying,
+            self.link.latest_trade_ms,
         )
     }
 }
@@ -754,26 +759,13 @@ impl Tab {
         self.loading.set_active(LoadingTask::BarRebuild, rebuilding);
     }
 
-    /// Apply one pane's bar-type/parameter change, a frame after its selectors
-    /// settle.
-    ///
-    /// Switching the spec replays every retained trade synchronously, which
-    /// can hold this thread long enough to notice on a deep history. Deferring
-    /// the rebuild by one frame lets the frame that carries the change paint
-    /// the loading overlay first, so the wait reads as the chart working
-    /// rather than the app hanging. A selector still moving (a dragged
-    /// parameter) keeps pushing the pending spec forward, which also debounces
-    /// the rebuild to one per gesture.
+    /// Apply one pane's bar-type/parameter change once its selector settles
+    /// ([`PaneStackMut::settle_spec`]).
     ///
     /// The panes run this independently: each pane's own header governs that
     /// pane (§11), so a change to one must not rebuild the chart beside it.
     fn apply_spec_change_at(&mut self, index: PaneIndex) {
-        let Some(pane) = self.pane_at_mut(index) else {
-            return;
-        };
-        if let quantick_engine::bar_selection::SelectionEffect::Rebuild(desired) =
-            pane.core.spec.settle(*pane.core.series.state.spec())
-        {
+        if let Some(desired) = self.stack_mut().settle_spec(index) {
             self.recut_pane_with(
                 index,
                 quantick_strategy::DisarmReason::BarSpecChanged,
@@ -782,34 +774,21 @@ impl Tab {
         }
     }
 
-    /// Apply one complete rule through the shared selector-and-recut path.
-    /// The toolbar, REC popover, and control plane all land here.
+    /// Apply one complete rule through the shared selector-and-recut path
+    /// ([`PaneStackMut::select_bar_spec`]). The toolbar, REC popover, and
+    /// control plane all land here.
     pub(crate) fn set_pane_bar_spec(
         &mut self,
         index: usize,
         spec: impl Into<crate::state::BarConfiguration>,
     ) -> Result<bool, quantick_engine::bar_selection::SelectionError> {
-        let spec = spec.into();
-        let Some(pane) = self.pane_at(index) else {
-            return Ok(false);
-        };
         let capabilities = *self.link.feed_capabilities.borrow();
-        let inputs = quantick_engine::bar_selection::BarInputAvailability {
-            traded_volume: capabilities.traded_volume,
-            deal_counter: capabilities.deal_counter,
-            deal_count: !pane.series.state.deal_samples().is_empty(),
-        };
-        let pane = self.pane_at_mut(index).expect("pane checked above");
-        let effect = pane.spec.update(
-            quantick_engine::bar_selection::SelectionCommand::Replace(spec),
-            inputs,
-        )?;
-        let spec = pane.spec.spec();
-        if effect == quantick_engine::bar_selection::SelectionEffect::Unchanged
-            && pane.series.state.spec() == &spec
-        {
+        let selected = self
+            .stack_mut()
+            .select_bar_spec(index, spec.into(), capabilities)?;
+        let Some(spec) = selected else {
             return Ok(false);
-        }
+        };
         self.recut_pane_with(
             index,
             quantick_strategy::DisarmReason::BarSpecChanged,

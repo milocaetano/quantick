@@ -323,6 +323,28 @@ impl DealRecorder {
         self
     }
 
+    /// Keep this recorder on `market` (feed id, symbol) in `tz_minutes`. One
+    /// already for it only takes the timezone; otherwise it stops, and the
+    /// recorder `make` builds over its day cache replaces it, told the
+    /// timezone and whether the feed counts deals.
+    pub fn retarget(
+        &mut self,
+        (feed_id, symbol): (&str, &str),
+        tz_minutes: i32,
+        available: bool,
+        make: impl FnOnce(DayCache) -> Self,
+    ) {
+        self.set_timezone(tz_minutes);
+        if self.is_for(feed_id, symbol) {
+            return;
+        }
+        self.stop();
+        let mut next = make(self.take_day_cache());
+        next.set_timezone(tz_minutes);
+        next.set_available(available);
+        *self = next;
+    }
+
     pub fn set_timezone(&mut self, tz_minutes: i32) {
         self.tz_minutes = tz_minutes;
     }

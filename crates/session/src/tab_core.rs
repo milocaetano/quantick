@@ -24,6 +24,7 @@ use crate::market::TabMarket;
 
 pub mod book;
 pub mod bus;
+pub mod deals;
 pub mod drain;
 pub mod source;
 
