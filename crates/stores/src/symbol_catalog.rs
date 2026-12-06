@@ -83,3 +83,7 @@ impl SymbolCatalog<'_> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "symbol_catalog_tests.rs"]
+mod tests;

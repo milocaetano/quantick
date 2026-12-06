@@ -23,6 +23,7 @@ Owner keys (other paths appear in full):
 | env | `crates/ui-model/src/drawing_chrome/scenario/launch_env.rs` |
 | harness | `crates/ui-model/src/harness.rs` |
 | scenario | `crates/ui-model/src/launch_scenario.rs` |
+| launch_env | `crates/ui-model/src/tool_rail/launch_env.rs` |
 | launch | `launch.rs` |
 | window | `launch/window.rs` |
 | loading | `loading.rs` |
@@ -32,7 +33,6 @@ Owner keys (other paths appear in full):
 | home | `store_home.rs` |
 | settings | `surfaces/chart_settings/mod.rs` |
 | toast | `surfaces/toast.rs` |
-| toolrail | `toolrail/mod.rs` |
 
 | Hook | Owner | Reaches |
 | --- | --- | --- |
@@ -120,12 +120,12 @@ Owner keys (other paths appear in full):
 | `QUANTICK_PAPER_REPORT_AUTOSTART=1` | scenario | Trading performance; also `session:<key>` or `day:<YYYY-MM-DD>:<key>` via `session.report.open`. |
 | `QUANTICK_PAPER_DEMO=1` | account | scripted deterministic trade sequence — real journaled trades for every paper surface; pair with `QUANTICK_TRADES_DIR` at scratch |
 
-| `QUANTICK_DRAWING_TOOL=<tool id>` | toolrail | `drawing-harness` opt-in. opens with that tool armed — any id in `DRAWING_TOOLS` (`trend-line`, `ray`, `measure`, `text`, …) |
-| `QUANTICK_DRAWING_MAGNET=1` | toolrail | `drawing-harness` opt-in. the magnet on (anchors snap to the bar's OHLC) |
-| `QUANTICK_TOOL_FAVORITES=<tool ids>` | toolrail | `drawing-harness` opt-in. comma-separated tool ids pinned as rail favorites — the starred section at the tool end of the rail, one button per id in the given order (`parallel-channel,fib-retracement`). Same restore path as the workspace file, and restoring writes nothing back — but a star *clicked* during the run is written to `QUANTICK_UI_STATE` on that frame, so point that at a scratchpad before driving the flyout |
-| `QUANTICK_TOOLBOX_DOCK=<left\|top\|bottom>` | toolrail | `drawing-harness` opt-in. docks the rail against that edge, so the horizontal band and its left/right chevrons are reachable without editing the workspace file |
-| `QUANTICK_TOOLBAR_SCROLL=<px\|end>` | toolrail | `drawing-harness` opt-in. parks the scrolling tool band at that offset (`end` = the far end). Only mid-travel shows both chevrons live at once, and a screenshot cannot click an arrow to get there. Pair with a short `QUANTICK_WINDOW_SIZE` — the band only exists between 489 and 633 px of rail extent (`docs/drawing-toolbar-ux.md` §2.8) — and with `QUANTICK_TOOL_FAVORITES` to reach the state where pins spill into the band |
-| `QUANTICK_TOOLBOX_FLYOUT=<family id>` | toolrail | `drawing-harness` opt-in. that family's flyout open on the first frame (`lines`, `fib`, `marks`, `brush`, `shapes`, `measure`) — the rows with their favorite stars, the surface where pinning and unpinning happen |
+| `QUANTICK_DRAWING_TOOL=<tool id>` | launch_env | `drawing-harness` opt-in. opens with that tool armed — any id in `DRAWING_TOOLS` (`trend-line`, `ray`, `measure`, `text`, …) |
+| `QUANTICK_DRAWING_MAGNET=1` | launch_env | `drawing-harness` opt-in. the magnet on (anchors snap to the bar's OHLC) |
+| `QUANTICK_TOOL_FAVORITES=<tool ids>` | launch_env | `drawing-harness` opt-in. comma-separated tool ids pinned as rail favorites — the starred section at the tool end of the rail, one button per id in the given order (`parallel-channel,fib-retracement`). Same restore path as the workspace file, and restoring writes nothing back — but a star *clicked* during the run is written to `QUANTICK_UI_STATE` on that frame, so point that at a scratchpad before driving the flyout |
+| `QUANTICK_TOOLBOX_DOCK=<left\|top\|bottom>` | launch_env | `drawing-harness` opt-in. docks the rail against that edge, so the horizontal band and its left/right chevrons are reachable without editing the workspace file |
+| `QUANTICK_TOOLBAR_SCROLL=<px\|end>` | launch_env | `drawing-harness` opt-in. parks the scrolling tool band at that offset (`end` = the far end). Only mid-travel shows both chevrons live at once, and a screenshot cannot click an arrow to get there. Pair with a short `QUANTICK_WINDOW_SIZE` — the band only exists between 489 and 633 px of rail extent (`docs/drawing-toolbar-ux.md` §2.8) — and with `QUANTICK_TOOL_FAVORITES` to reach the state where pins spill into the band |
+| `QUANTICK_TOOLBOX_FLYOUT=<family id>` | launch_env | `drawing-harness` opt-in. that family's flyout open on the first frame (`lines`, `fib`, `marks`, `brush`, `shapes`, `measure`) — the rows with their favorite stars, the surface where pinning and unpinning happen |
 | `QUANTICK_DRAWINGS_DEMO=1` | env | `drawing-harness` opt-in. one of every registered drawing placed on the flow pane once it has bars, the last one selected so the inspector is on screen too |
 | `QUANTICK_DRAWINGS_DEMO=bands` | env | `drawing-harness` opt-in. the same set, plus a level on each indicator pane's own value and a diagonal across it — the band projection under test. Pair with `QUANTICK_INDICATORS_AUTOSTART=1` |
 | `QUANTICK_DRAWINGS_DEMO_SHARED=<1\|0>` | env | `drawing-harness` opt-in. demo objects show on all timeframes by default; `1` also splits the canvas so the other chart shows them, `0` keeps every demo object to its chart (the "Show only on this chart" state) |
