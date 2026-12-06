@@ -166,6 +166,50 @@ impl CmdTradingSettings {
         }
     }
 
+    /// What the settings block says under itself while the gesture is on: where
+    /// a stated kind may aim, and the keys - or why they do nothing. Said there,
+    /// not in a tooltip a newcomer never hovers.
+    #[must_use]
+    pub fn guidance(&self) -> Vec<CmdGuidance> {
+        let mut lines = Vec::new();
+        if !self.enabled {
+            return lines;
+        }
+        if self.kind != CmdEntryKind::Auto {
+            // A stated kind rests on one side of the market only, so the aim is
+            // silent on the other half of the chart.
+            lines.push(CmdGuidance {
+                text: format!(
+                    "the aim shows only where a {} can rest: {} the market",
+                    self.kind.label(),
+                    if self.kind == CmdEntryKind::Limit {
+                        "below it to buy, above it to sell"
+                    } else {
+                        "above it to buy, below it to sell"
+                    },
+                ),
+                warn: false,
+            });
+        }
+        lines.push(if self.buy == self.sell {
+            CmdGuidance {
+                text: "buy and sell share a key - the gesture stays hidden until they differ"
+                    .to_owned(),
+                warn: true,
+            }
+        } else {
+            CmdGuidance {
+                text: format!(
+                    "hold {} over the chart to buy, {} to sell - the dashed line shows                      where, and the click places it. Roll the wheel while holding to walk                      a stop and target out from the aim; roll back to zero, or press the                      wheel, to leave the aim as it was",
+                    self.buy.label(),
+                    self.sell.label(),
+                ),
+                warn: false,
+            }
+        });
+        lines
+    }
+
     /// The side the held keys aim; `None` when neither or both bindings are held.
     #[must_use]
     pub fn aimed_side(&self, keys: HeldKeys) -> Option<Side> {
@@ -176,6 +220,14 @@ impl CmdTradingSettings {
         }
     }
 }
+/// One line the cmd-trading block says; `warn` marks a setting that leaves the
+/// gesture dead.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CmdGuidance {
+    pub text: String,
+    pub warn: bool,
+}
+
 impl Default for CmdTradingSettings {
     fn default() -> Self {
         Self {

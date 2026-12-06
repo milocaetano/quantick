@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use quantick_engine::{Side, Trade};
 use quantick_sim::{Simulator, history};
 use quantick_trading::{
-    Bracket, CloseAmount, ClosedTrade, Command, OrderIntent, TradingVenue, VenueEvent,
+    Bracket, CloseAmount, ClosedTrade, Command, OrderIntent, OrderRole, TradingVenue, VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -140,6 +140,15 @@ impl Leg {
         match self {
             Self::StopLoss => "SL",
             Self::TakeProfit => "TP",
+        }
+    }
+
+    /// The working-order role this leg rests as once it arms.
+    #[must_use]
+    pub fn role(self) -> OrderRole {
+        match self {
+            Self::StopLoss => OrderRole::StopLoss,
+            Self::TakeProfit => OrderRole::TakeProfit,
         }
     }
 

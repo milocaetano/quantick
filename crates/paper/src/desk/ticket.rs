@@ -6,11 +6,11 @@
 //! ticket reads it one way.
 
 use quantick_engine::Side;
-use quantick_trading::{Bracket, EntryKind, Position};
+use quantick_trading::{Bracket, EntryKind, Position, RejectReason};
 use rust_decimal::Decimal;
 
 use crate::account::{TicketForm, side_word};
-use crate::format::{fmt_decimal, side_word_upper};
+use crate::format::{fmt_decimal, kind_word, side_word_upper};
 
 /// The order-entry form, as typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,6 +104,26 @@ impl Ticket {
             offsets: Some((stop_offset, profit_offset)),
         };
         Ok(form.bracket(side, reference))
+    }
+
+    /// The two protective offsets as typed, a box that does not parse reading
+    /// as none: what the position card measures its suggestions from.
+    #[must_use]
+    pub fn offsets(&self) -> (Option<Decimal>, Option<Decimal>) {
+        let read = |text: &str| parse_offset(text).ok().flatten();
+        (read(&self.stop_offset_text), read(&self.profit_offset_text))
+    }
+
+    /// The risk per trade decided the size: write it into the quantity box the
+    /// whole form already reads, rather than a second number beside it, so the
+    /// one quantity on screen is the one that will be sent.
+    pub fn follow_derived(&mut self, derived: Option<Decimal>) {
+        if let Some(quantity) = derived {
+            let text = crate::format::fmt_exact(quantity);
+            if self.qty_text != text {
+                self.qty_text = text;
+            }
+        }
     }
 
     /// Walk the typed quantity by `notches` of `unit`, never below `floor`.
@@ -218,6 +238,53 @@ pub fn entry_label(side: Side, quantity: Option<Decimal>, position: Option<&Posi
             fmt_decimal(qty.saturating_sub(position.quantity)),
         ),
     }
+}
+
+/// One resting entry the chart's context menu offers at a clicked price.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextEntry {
+    pub side: Side,
+    pub kind: EntryKind,
+    /// The button's words: `BUY 2 limit @ 95`, `?` while the size does not parse.
+    pub label: String,
+    /// Why this entry cannot rest at the price, in the sim core's own
+    /// rejection words; `None` when it can.
+    pub refusal: Option<String>,
+}
+
+/// The four resting entries at `price` against `mark`: buy and sell, limit and
+/// stop. Each that cannot rest there stays listed with its refusal, so the
+/// menu teaches the same curriculum the toasts do.
+#[must_use]
+pub fn context_entries(
+    quantity: Option<Decimal>,
+    price: Decimal,
+    mark: Decimal,
+) -> [ContextEntry; 4] {
+    let quantity = quantity.map_or_else(|| "?".to_owned(), fmt_decimal);
+    [
+        (Side::Buy, EntryKind::Limit, price < mark),
+        (Side::Buy, EntryKind::Stop, price > mark),
+        (Side::Sell, EntryKind::Limit, price > mark),
+        (Side::Sell, EntryKind::Stop, price < mark),
+    ]
+    .map(|(side, kind, valid)| ContextEntry {
+        side,
+        kind,
+        label: format!(
+            "{} {quantity} {} @ {}",
+            side_word_upper(side),
+            kind_word(kind),
+            fmt_decimal(price),
+        ),
+        refusal: (!valid).then(|| {
+            match kind {
+                EntryKind::Limit => RejectReason::LimitOnWrongSide(side),
+                _ => RejectReason::StopOnWrongSide(side),
+            }
+            .to_string()
+        }),
+    })
 }
 
 /// Empty means "none"; otherwise a strictly positive decimal.
