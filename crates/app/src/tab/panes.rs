@@ -3,12 +3,10 @@
 //! layout switch builds and a bar spec change re-cuts — and the panes as the
 //! session reads them and installs a prefix into.
 
-use smallvec::SmallVec;
-
 use quantick_engine::DealSample;
 
 use super::{CanvasCollapseRestore, CanvasLayout, LegendFold, Tab};
-use crate::canvas_layout::{MAX_CANVAS_PANES, MAX_CONTEXT_PANES, PaneIdAllocator, PaneKind};
+use crate::canvas_layout::{MAX_CONTEXT_PANES, PaneIdAllocator, PaneKind};
 use crate::config::AppConfig;
 use crate::deal_recording::{DealChip, DealEffect, DealRecordingAction, RecordingView, chip_for};
 use crate::loading::LoadingTask;
@@ -18,7 +16,6 @@ use crate::pane::{ChartPane, PaneIndex, PaneSide, clamp_pane_fraction};
 use crate::style::ChartStyle;
 use quantick_chart_interaction::pane_focus::{DrawnPanes, resolve_focus};
 use quantick_feed::{FeedConnectionState, FeedNotice};
-use quantick_session::PaneView;
 use quantick_session::pane_stack::{PaneStack, PaneStackMut};
 use quantick_workspace::canvas::seat_drawn;
 
@@ -864,13 +861,4 @@ impl Tab {
         }
         self.drop_overlay_gestures();
     }
-}
-
-/// See [`PaneStack::views`]; the first visible slot is the last frame's.
-pub(super) fn pane_views<'a>(
-    flow: &'a ChartPane,
-    context: &'a [ChartPane],
-) -> SmallVec<[PaneView<'a>; MAX_CANVAS_PANES]> {
-    let first_visible = |pane: &ChartPane| pane.visible_slots().map(|(start, _)| start);
-    PaneStack { flow, context }.views(first_visible)
 }

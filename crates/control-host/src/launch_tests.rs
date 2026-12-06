@@ -189,6 +189,26 @@ fn annotation_retains_raw_text_until_an_anchor_exists() {
 }
 
 #[test]
+fn an_annotation_anchors_on_the_exact_canonical_close() {
+    let rows = [
+        ("plain", "128450.25", "128450.25"),
+        ("trailing zeros", "100.80", "100.8"),
+        ("whole after scale", "128450.00", "128450"),
+        ("beyond f64", "12345678901234.56789", "12345678901234.56789"),
+        ("negative zero", "-0.00", "0"),
+    ];
+    for (row, close, expected) in rows {
+        let mut launch = captured(&[("QUANTICK_CONTROL_ANNOTATE", "note")]);
+        let close: Decimal = close.parse().expect(row);
+        let input = launch.scenarios.annotation_at(Some((1800, close)));
+        let price = input
+            .as_ref()
+            .and_then(|input| input["anchors"][0]["price"].as_str());
+        assert_eq!(price, Some(expected), "{row}");
+    }
+}
+
+#[test]
 fn an_evidence_summary_counts_what_the_manifest_covered() {
     let manifest = json!({
         "evidence_id": "ev-1",
