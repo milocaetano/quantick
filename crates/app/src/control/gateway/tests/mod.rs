@@ -16,10 +16,10 @@
 // sibling has to step around; the suffix is the convention `app/tests/` settled
 // on for the same reason.
 
-use std::sync::atomic::AtomicUsize;
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
-use quantick_control::id::InstanceId;
 
 mod gateway_tests {
     use super::*;
@@ -60,54 +60,28 @@ mod gateway_tests {
         assert!(!directory.exists());
     }
 
+    /// Every seat transition lands in `settle_door`; which ones close the door
+    /// is `quantick-gateway`'s seat tests. A closed door bumps the evidence
+    /// epoch, drops the held capture and forgets the semantic baseline.
     #[test]
-    fn exit_with_access_disabled_costs_nothing() {
-        // The default state: no gateway thread exists, none will report, and
-        // the application's exit must not wait for one.
+    fn a_closed_door_drops_what_came_through_it() {
         let mut access = ControlAccess::new();
-        let started = Instant::now();
-        access.shutdown_for_exit();
-        assert!(
-            started.elapsed() < Duration::from_millis(EXIT_SHUTDOWN_TIMEOUT_MS / 4),
-            "a disabled gateway returned at once, not after the exit timeout"
+        let epoch = access.evidence.epoch();
+        access.captures.local_window = Some(WireU64::new(0));
+        access.settle_door(Door::Open);
+        assert_eq!(
+            access.evidence.epoch(),
+            epoch,
+            "an open door keeps the evidence"
         );
-    }
-
-    #[test]
-    fn a_revoked_connection_stays_revoked_when_its_socket_closes() {
-        // Revoking closes the socket, so the disconnect it causes lands on the
-        // same frame as any request the revoked client had already queued.
-        // `poll_statuses` runs before `drain_bounded_since`, so lifting the
-        // revocation here would hand that request a clean bill of health and
-        // let it act. Connection IDs are random per connection, so keeping the
-        // id costs nothing: no later client can inherit it.
-        let mut access = ControlAccess::new();
-        let (_requests_tx, requests) = bounded(1);
-        let (statuses_tx, statuses) = bounded(1);
-        let (commands, _commands_rx) = bounded(1);
-        let connection_id = ConnectionId::from_bytes([7; 16]);
-        access.state = AccessState::Enabled(GatewayRuntime {
-            grant_generation: 0,
-            requests,
-            statuses,
-            commands,
-            cancellation: Arc::new(AtomicBool::new(false)),
-            public: GatewayPublicInfo {
-                instance_id: InstanceId::from_bytes([1; 16]),
-                port: 0,
-                descriptor_path: PathBuf::new(),
-                published_at_unix_ms: 0,
-            },
-        });
-        access.revoked_connections.insert(connection_id.clone());
-        statuses_tx
-            .try_send(ConnectionStatus::Disconnected(connection_id.clone()))
-            .unwrap();
-        access.poll_statuses(Instant::now());
+        assert!(access.captures.local_window.is_some());
+        access.settle_door(Door::Closed);
         assert!(
-            access.revoked_connections.contains(&connection_id),
-            "the revocation outlives the disconnect it caused"
+            access.evidence.epoch() > epoch,
+            "retained bundles are forgotten"
         );
+        assert!(access.captures.local_window.is_none());
+        assert!(access.semantic_baseline.is_none());
     }
 }
 
@@ -117,7 +91,8 @@ mod cockpit_tier_tests {
     /// out — exists in the test build only. Its module is declared under
     /// `#[cfg(test)]`, and nowhere else, so a release binary cannot hand that
     /// ceiling out by calling it; `quantick_control_host::grant`'s tests prove
-    /// no grant can either.
+    /// no grant can either. The seat's own entry under a named ceiling has the
+    /// same proof beside it in `quantick-gateway`.
     #[test]
     fn the_named_ceiling_seam_is_compiled_for_tests_alone() {
         let source = include_str!("../../gateway.rs");

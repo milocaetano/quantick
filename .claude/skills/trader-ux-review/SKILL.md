@@ -1,6 +1,6 @@
 ---
 name: trader-ux-review
-description: Review a feature or flow through the eyes of the traders who use quantick — fixed personas, order-flow-specific heuristics, and trader-severity ratings. Answers "can a trader actually operate with this?", not "does it render?" (that is ui-harness's QA pass). Use for any change a trader touches mid-session — panels, popups, hotkeys, trading actions, chart interactions — or when the user asks for a UX review.
+description: Review a feature or flow as quantick traders would, with personas, heuristics, severity. Use for trader-facing changes or a UX review.
 ---
 
 # Trader UX review — the user is watching a live tape, not your feature
