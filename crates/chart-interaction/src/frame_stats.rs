@@ -75,6 +75,24 @@ impl FrameStats {
     }
 }
 
+/// The status bar's frame readout (`  60 fps ·  16.7 ms · cpu  4.2 ms`). A
+/// figure with no frame measured yet reads `—`, never a zero no frame ran.
+#[must_use]
+pub fn perf_readout(fps: Option<f32>, frame_ms: Option<f32>, cpu_ms: Option<f32>) -> String {
+    let figure = |value: Option<f32>, width: usize, decimals: usize| {
+        value.map_or_else(
+            || format!("{:>width$}", "—"),
+            |value| format!("{value:>width$.decimals$}"),
+        )
+    };
+    format!(
+        "{} fps · {} ms · cpu {} ms",
+        figure(fps, 4, 0),
+        figure(frame_ms, 5, 1),
+        figure(cpu_ms, 4, 1)
+    )
+}
+
 #[cfg(test)]
 mod frame_stats_tests {
     use super::*;
@@ -114,6 +132,33 @@ mod frame_stats_tests {
             (s.avg_ms().unwrap() - 10.0).abs() < 0.001,
             "a clock step back records zero"
         );
+    }
+
+    #[test]
+    fn the_readout_marks_an_unmeasured_figure_instead_of_a_zero() {
+        for (row, figures, expected) in [
+            (
+                "measured",
+                (Some(60.0), Some(16.66), Some(4.2)),
+                "  60 fps ·  16.7 ms · cpu  4.2 ms",
+            ),
+            (
+                "no frame yet",
+                (None, None, None),
+                "   — fps ·     — ms · cpu    — ms",
+            ),
+            (
+                "cpu not yet sampled",
+                (Some(60.0), Some(16.66), None),
+                "  60 fps ·  16.7 ms · cpu    — ms",
+            ),
+        ] {
+            assert_eq!(
+                perf_readout(figures.0, figures.1, figures.2),
+                expected,
+                "{row}"
+            );
+        }
     }
 
     #[test]

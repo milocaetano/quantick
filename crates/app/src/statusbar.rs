@@ -432,11 +432,10 @@ fn draw_machinery(ui: &mut egui::Ui, model: &StatusModel, tz: TzOffset) -> bool 
     // a real incident needed exactly this split to tell "we are slow" from
     // "we are waiting for the display".
     ui.label(
-        egui::RichText::new(format!(
-            "{:>4.0} fps · {:>5.1} ms · cpu {:>4.1} ms",
-            model.fps.unwrap_or(0.0),
-            model.frame_avg_ms.unwrap_or(0.0),
-            model.frame_cpu_ms.unwrap_or(0.0)
+        egui::RichText::new(quantick_chart_interaction::frame_stats::perf_readout(
+            model.fps,
+            model.frame_avg_ms,
+            model.frame_cpu_ms,
         ))
         .monospace()
         .color(fps_color),

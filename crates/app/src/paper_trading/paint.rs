@@ -10,12 +10,12 @@
 use eframe::egui;
 use quantick_appearance::paper::{LevelState, outlined_tag};
 use quantick_engine::Side;
-use quantick_trading::{Bracket, BracketTarget, OrderRole, signed_points};
+use quantick_trading::{Bracket, BracketTarget, OrderRole};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
 use quantick_paper::desk::geometry::TAG_HOVER_SLACK_PX;
-use quantick_paper::desk::leg_tag::{AimLeg, LegPaint, aim_leg_text, leg_tag_text};
+use quantick_paper::desk::leg_tag::{AimLeg, LegPaint, aim_leg_text, leg_tag_text, rung_tag_text};
 use quantick_paper::desk::{AimPaint, CmdPreview, PaperDrag, TagKey};
 use quantick_paper::format::aim_label;
 
@@ -291,6 +291,7 @@ impl PaperTrading {
         side: Side,
         reference: Decimal,
         bracket: Bracket,
+        whole: Decimal,
     ) {
         let palette = &ctx.palette;
         let order = match owner {
@@ -331,24 +332,12 @@ impl PaperTrading {
                 let hovered = ctx.hovers_line(y);
                 ctx.level_line(y, color, true, LINE_WIDTH_PX, hovered, dragging);
                 ctx.gutter_chip(y, color, &fmt_decimal(shown));
-                let share = part.quantity.unwrap_or(Decimal::ONE);
-                let points = signed_points(side, reference, shown, share);
+                let pnl = self.paper.account.symbol_pnl();
+                let text = rung_tag_text(leg, side, reference, shown, part.quantity, whole, pnl);
                 // The cross only where a press would take it: a rung of a
                 // resting entry. A position's rungs are working orders by
                 // then and carry their own.
-                ctx.chip_tag(
-                    y,
-                    color,
-                    &format!(
-                        "{} {} · {} · {}",
-                        leg.word(),
-                        fmt_decimal(shown),
-                        fmt_decimal(share),
-                        self.paper.account.pnl_compact(points, share),
-                    ),
-                    order.is_some() && !dragging,
-                    false,
-                );
+                ctx.chip_tag(y, color, &text, order.is_some() && !dragging, false);
             }
         }
     }
@@ -380,7 +369,7 @@ impl PaperTrading {
         // naked — and then this function stops, so no handle is offered that
         // would replace the whole ladder with one level.
         if bracket.is_laddered() {
-            self.draw_ladder_rungs(ctx, owner, side, reference, bracket);
+            self.draw_ladder_rungs(ctx, owner, side, reference, bracket, quantity);
             return;
         }
         for leg in [Leg::StopLoss, Leg::TakeProfit] {
