@@ -38,6 +38,33 @@ fn two_metatrader_feeds() -> AppConfig {
     }
 }
 
+/// The catalogue's three borrows, owned by the test.
+struct Fixture {
+    config: AppConfig,
+    added: symbols_file::AddedSymbols,
+    file: ScratchFile,
+}
+
+impl Fixture {
+    fn new(name: &str) -> Self {
+        let config = two_metatrader_feeds();
+        config.validate().expect("the fixture is valid as written");
+        Self {
+            config,
+            added: symbols_file::AddedSymbols::default(),
+            file: ScratchFile::new("symbol-catalog", name),
+        }
+    }
+
+    fn catalog(&mut self) -> SymbolCatalog<'_> {
+        SymbolCatalog {
+            config: &mut self.config,
+            added: &mut self.added,
+            path: &self.file,
+        }
+    }
+}
+
 fn offers(config: &AppConfig, feed_id: &str, symbol: &str) -> bool {
     config
         .feed(feed_id)
@@ -53,44 +80,32 @@ fn offers(config: &AppConfig, feed_id: &str, symbol: &str) -> bool {
 /// the file that broke.
 #[test]
 fn an_addition_the_whole_config_rejects_is_refused_and_writes_nothing() {
-    let mut config = two_metatrader_feeds();
-    config.validate().expect("the fixture is valid as written");
-    let mut added = symbols_file::AddedSymbols::default();
-    let file = ScratchFile::new("symbol-catalog", "refused.toml");
-    let mut catalog = SymbolCatalog {
-        config: &mut config,
-        added: &mut added,
-        path: &file,
-    };
-
-    let reason = catalog
+    let mut fx = Fixture::new("refused.toml");
+    let reason = fx
+        .catalog()
         .add("b3", "US500")
         .expect_err("two metatrader feeds cannot offer one mapped symbol");
 
     assert!(reason.contains("US500"), "the reason names it: {reason}");
-    assert!(!offers(&config, "b3", "US500"), "the catalog is untouched");
-    assert!(!added.contains("b3", "US500"), "nothing is remembered");
-    assert!(!file.exists(), "and nothing is persisted");
+    assert!(
+        !offers(&fx.config, "b3", "US500"),
+        "the catalog is untouched"
+    );
+    assert!(!fx.added.contains("b3", "US500"), "nothing is remembered");
+    assert!(!fx.file.exists(), "and nothing is persisted");
 }
 
 #[test]
 fn an_accepted_addition_joins_the_catalog_and_the_sidecar() {
-    let mut config = two_metatrader_feeds();
-    let mut added = symbols_file::AddedSymbols::default();
-    let file = ScratchFile::new("symbol-catalog", "accepted.toml");
-    let mut catalog = SymbolCatalog {
-        config: &mut config,
-        added: &mut added,
-        path: &file,
-    };
+    let mut fx = Fixture::new("accepted.toml");
 
-    catalog
+    fx.catalog()
         .add("tickmill", "WINQ26")
         .expect("a symbol no other feed maps is accepted");
 
-    assert!(offers(&config, "tickmill", "WINQ26"));
-    assert!(added.contains("tickmill", "WINQ26"));
-    let written = std::fs::read_to_string(&file).expect("the sidecar was written");
+    assert!(offers(&fx.config, "tickmill", "WINQ26"));
+    assert!(fx.added.contains("tickmill", "WINQ26"));
+    let written = std::fs::read_to_string(&fx.file).expect("the sidecar was written");
     assert!(
         written.contains("WINQ26"),
         "it records the symbol: {written}"
@@ -100,28 +115,21 @@ fn an_accepted_addition_joins_the_catalog_and_the_sidecar() {
         "and says the config file is left alone: {written}"
     );
     assert!(
-        symbols_file::load(&file).contains("tickmill", "WINQ26"),
+        symbols_file::load(&fx.file).contains("tickmill", "WINQ26"),
         "the next launch reads it back"
     );
 }
 
 #[test]
 fn a_symbol_the_feed_already_offers_is_refused_by_name() {
-    let mut config = two_metatrader_feeds();
-    let mut added = symbols_file::AddedSymbols::default();
-    let file = ScratchFile::new("symbol-catalog", "duplicate.toml");
-    let mut catalog = SymbolCatalog {
-        config: &mut config,
-        added: &mut added,
-        path: &file,
-    };
+    let mut fx = Fixture::new("duplicate.toml");
 
     assert_eq!(
-        catalog.add("b3", "WIN$N"),
+        fx.catalog().add("b3", "WIN$N"),
         Err("MetaTrader 5 — B3 already offers WIN$N".to_owned())
     );
-    assert!(!added.contains("b3", "WIN$N"));
-    assert!(!file.exists(), "a refusal writes nothing");
+    assert!(!fx.added.contains("b3", "WIN$N"));
+    assert!(!fx.file.exists(), "a refusal writes nothing");
 }
 
 /// The catalogue refuses a symbol the feed does not list and the feed's last
@@ -129,23 +137,16 @@ fn a_symbol_the_feed_already_offers_is_refused_by_name() {
 /// may go at all is the palette's rule (`market_list::removal_refusal`).
 #[test]
 fn a_removal_the_feed_cannot_take_is_refused_and_writes_nothing() {
-    let mut config = two_metatrader_feeds();
-    let mut added = symbols_file::AddedSymbols::default();
-    let file = ScratchFile::new("symbol-catalog", "removal.toml");
-    let mut catalog = SymbolCatalog {
-        config: &mut config,
-        added: &mut added,
-        path: &file,
-    };
+    let mut fx = Fixture::new("removal.toml");
 
     assert_eq!(
-        catalog.remove("b3", "NOPE"),
+        fx.catalog().remove("b3", "NOPE"),
         Err("MetaTrader 5 — B3 does not list NOPE".to_owned())
     );
     assert!(
-        catalog.remove("b3", "WIN$N").is_err(),
+        fx.catalog().remove("b3", "WIN$N").is_err(),
         "the last symbol stays"
     );
-    assert!(offers(&config, "b3", "WIN$N"));
-    assert!(!file.exists(), "a refusal writes nothing");
+    assert!(offers(&fx.config, "b3", "WIN$N"));
+    assert!(!fx.file.exists(), "a refusal writes nothing");
 }

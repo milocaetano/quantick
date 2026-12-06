@@ -533,40 +533,6 @@ pub(super) fn symbols_scratch(name: &str) -> std::path::PathBuf {
     crate::scratch::thread_dir("symbols-app").join(format!("{name}.toml"))
 }
 
-/// A config with two MetaTrader feeds, one of them mapping a port — the
-/// shape where adding the wrong symbol used to write a file that killed
-/// the next launch.
-pub(super) fn two_metatrader_feeds() -> AppConfig {
-    let mut ports = std::collections::BTreeMap::new();
-    ports.insert("US500".to_string(), 9102_u16);
-    AppConfig {
-        default_feed: "tickmill".to_string(),
-        default_symbol: "US500".to_string(),
-        feeds: vec![
-            FeedConfig::new(
-                "tickmill",
-                "MetaTrader 5 — Tickmill",
-                ProviderKind::MetaTrader,
-                &["US500"],
-            ),
-            FeedConfig::new(
-                "b3",
-                "MetaTrader 5 — B3",
-                ProviderKind::MetaTrader,
-                &["WIN$N"],
-            ),
-        ],
-        broker: Default::default(),
-        metatrader: crate::config::MetaTraderSettings {
-            ports,
-            ..Default::default()
-        },
-        paper: Default::default(),
-        deals: Default::default(),
-        history: Default::default(),
-    }
-}
-
 /// Leave the desk picker pending on `pick`, as an open dialog would, and hand
 /// back the dialog's side of the channel.
 pub(super) fn pending_picker(
