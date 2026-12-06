@@ -543,7 +543,7 @@ pub struct FeedSourceResult {
     pub changed: bool,
     pub timeline_kept: bool,
     /// Why the tab's source owner left the tab where it was; absent when it
-    /// switched or the pair already showed.
+    /// switched, and when the call found the pair on screen and asked nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<SourceSwitchRefusal>,
 }
@@ -651,7 +651,6 @@ pub fn set_source<H: MarketTabHost + ?Sized>(
     let (index, current) = check_source(host, tab_id, feed_id, Some(symbol))?;
     let asked = current.feed_id != feed_id || current.symbol != symbol;
     let (from_feed_id, from_symbol) = (current.feed_id.clone(), current.symbol.clone());
-    // `changed` is the owner's answer, never the request's difference.
     let (changed, refusal, selected) = if asked {
         let outcome = switch_market(host, index, feed_id, symbol).ok_or_else(tab_closed)?;
         let selected = market(host, index).ok_or_else(tab_closed)?;

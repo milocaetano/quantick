@@ -147,7 +147,9 @@ fn resolve<H: MarketTabHost + ?Sized>(
 
 /// Roll the tab at `index` to `next`, which [`target`] answered. How many
 /// drawings the new contract gained, or `None` when the tab is gone or its
-/// source owner did not apply the switch.
+/// source owner did not apply the switch. The copy runs first, as the switch
+/// looks the marks up under `next`, and is not undone on a refusal: a second
+/// copy adds nothing, so a retry duplicates no drawing.
 pub fn apply<H: MarketTabHost + ?Sized>(host: &mut H, index: usize, next: &str) -> Option<usize> {
     let current = market(host, index)?;
     let carried = host.carry_market_drawings(&current.feed_id, &current.symbol, next);
@@ -240,7 +242,6 @@ fn roll<H: MarketTabHost + ?Sized, A: NotifyAccess>(
         journal(access, actor, payload);
         return Ok(result);
     }
-    // The tab answered `market` above, so a `None` is the owner's refusal.
     let carried = apply(host, index, &next)
         .ok_or_else(|| ControlError::invalid_request(switch_failed_toast(&next)))?;
     let selected = market(host, index).ok_or_else(tab_closed)?;

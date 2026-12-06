@@ -60,7 +60,7 @@
           "type": "null"
         }
       ],
-      "description": "Why the tab's source owner left the tab where it was; absent when it\nswitched or the pair already showed."
+      "description": "Why the tab's source owner left the tab where it was; absent when it\nswitched, and when the call found the pair on screen and asked nothing."
     },
     "symbol": {
       "type": "string"

@@ -327,6 +327,21 @@ fn a_switch_the_source_owner_does_not_apply_says_why_and_claims_nothing() {
             SourceOutcome::Refused(SourceRefusal::RecordingOwnsSource),
             "recording_owns_source",
         ),
+        (
+            "refused as already streaming",
+            SourceOutcome::Refused(SourceRefusal::Unchanged),
+            "unchanged",
+        ),
+        (
+            "refused without transport",
+            SourceOutcome::Refused(SourceRefusal::NoTransport),
+            "no_transport",
+        ),
+        (
+            "refused on an unknown feed",
+            SourceOutcome::Refused(SourceRefusal::UnknownFeed),
+            "unknown_feed",
+        ),
     ];
     for (row, answer, reason) in rows {
         let mut window = Window::on("spot", "BTCUSDT");
