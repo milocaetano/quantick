@@ -38,7 +38,6 @@ struct Owners {
     core: TabCore<DrawingId>,
     seams: TimelineSeams,
     auto_roll: AutoRoll,
-    attached: bool,
     calls: Vec<Call>,
 }
 
@@ -48,7 +47,6 @@ impl Owners {
             core: TabCore::new("alpha".to_owned(), "AAA".to_owned()),
             seams: TimelineSeams::default(),
             auto_roll: AutoRoll::default(),
-            attached: false,
             calls: Vec::new(),
         }
     }
@@ -83,13 +81,11 @@ impl SourceOwners for Owners {
             .push(Call::SpawnLive(provider, keep_timeline, floor));
     }
     fn spawn_recording(&mut self, recording: &'static str) -> Option<String> {
-        self.attached = true;
         self.calls.push(Call::SpawnRecording);
         Some(recording.to_owned())
     }
-    fn detach_recording(&mut self) -> bool {
+    fn detach_recording(&mut self) {
         self.calls.push(Call::Detach);
-        std::mem::take(&mut self.attached)
     }
     fn flatten_paper(&mut self) {
         self.calls.push(Call::Flatten);
@@ -169,18 +165,21 @@ fn every_refusal_spawns_nothing_and_resets_nothing() {
             SourceRefusal::RecordingOwnsSource,
         ),
         (
-            "reconnect a recording",
+            "reconnect a recording that claims a transport",
             SourceCommand::Reconnect,
-            RECORDING,
+            SourceFacts {
+                transport: true,
+                ..RECORDING
+            },
             none,
-            SourceRefusal::NoTransport,
+            SourceRefusal::RecordingOwnsSource,
         ),
         (
             "reload a recording",
             SourceCommand::Reload,
             RECORDING,
             none,
-            SourceRefusal::NoTransport,
+            SourceRefusal::RecordingOwnsSource,
         ),
         (
             "reconnect without transport",

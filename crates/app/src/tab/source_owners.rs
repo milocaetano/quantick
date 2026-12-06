@@ -68,8 +68,8 @@ impl SourceOwners for TabSource<'_, '_> {
         self.tab.attach_with(handle, false);
         (self.tab.link.replay.as_ref()).map(|link| link.symbol().to_owned())
     }
-    fn detach_recording(&mut self) -> bool {
-        self.tab.link.replay.take().is_some()
+    fn detach_recording(&mut self) {
+        self.tab.link.replay = None;
     }
     fn flatten_paper(&mut self) {
         self.tab.paper.on_timeline_reset();

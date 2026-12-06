@@ -111,8 +111,8 @@ pub trait SourceOwners {
     fn spawn_live(&mut self, provider: ProviderKind, keep_timeline: bool);
     /// Spawn `recording` and attach it; the symbol it plays, if it says.
     fn spawn_recording(&mut self, recording: Self::Recording) -> Option<String>;
-    /// Drop the attached recording; whether one was attached.
-    fn detach_recording(&mut self) -> bool;
+    /// Drop the attached recording.
+    fn detach_recording(&mut self);
     /// Close the paper position at its last mark, labeled and journaled.
     fn flatten_paper(&mut self);
     /// Every pane's candles belong to another market now.
@@ -255,9 +255,10 @@ fn close_recording<O: SourceOwners>(
     facts: SourceFacts,
     owners: &mut O,
 ) -> SourceOutcome {
-    if !facts.recording_attached || !owners.detach_recording() {
+    if !facts.recording_attached {
         return SourceOutcome::Refused(SourceRefusal::Unchanged);
     }
+    owners.detach_recording();
     owners.candles_market_changed();
     let core = owners.parts().core;
     (core.feed_id, core.symbol) = core.active.clone();
@@ -298,6 +299,10 @@ fn recover<O: SourceOwners>(
     reconnect: bool,
     owners: &mut O,
 ) -> SourceOutcome {
+    // A recording owns the chart while it plays, whatever its handle claims.
+    if facts.recording_attached {
+        return SourceOutcome::Refused(SourceRefusal::RecordingOwnsSource);
+    }
     let parts = owners.parts();
     let Some(provider) = config.provider_of(&parts.core.feed_id) else {
         return SourceOutcome::Refused(SourceRefusal::UnknownFeed);
@@ -316,8 +321,12 @@ fn recover<O: SourceOwners>(
             resume_floor_ms = facts.latest_trade_ms,
             "reconnecting the feed and keeping the timeline"
         );
-        // A fact about the chart, not the session: taken before the handle
-        // is swapped so it survives the attach.
+        // The new session replays its own recent window: prints at or before
+        // the floor are overlap and dropped, and the first print past it
+        // decides whether the silence was a marked gap
+        // ([`quantick_sources::feed_event::past_resume_floor`]). A fact about
+        // the chart, not the session: taken before the handle is swapped so
+        // it survives the attach.
         parts.seams.arm(facts.latest_trade_ms);
         owners.spawn_live(provider, true);
         owners.send_resume_seam();
