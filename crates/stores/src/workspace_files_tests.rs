@@ -37,7 +37,13 @@ fn adopting_saved_settings_takes_autosave_the_on_disk_flag_and_the_parked_notice
     let rows = [
         ("nothing saved", false, false, Vec::new(), None),
         ("a saved file with autosave", true, true, Vec::new(), None),
-        ("a parked tab", true, false, vec![parked], Some("1 tab waiting for mt5")),
+        (
+            "a parked tab",
+            true,
+            false,
+            vec![parked],
+            Some("1 tab waiting for mt5"),
+        ),
     ];
     for (row, on_disk, auto_save, parked, notice) in rows {
         let (_dir, mut files) = scratch_files("workspace-files-adopt");

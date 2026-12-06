@@ -1,16 +1,73 @@
-//! Reconcile one explicitly requested launch market with a remembered cockpit.
+//! What the window opens on: the saved cockpit filtered against the config,
+//! an explicitly requested launch market reconciled with it, and the market
+//! and bar spec the first tab streams before the window exists.
 use super::{SavedTab, Workspace};
-use crate::config::{AppConfig, DeclaredLayout};
+use crate::config::{AppConfig, DeclaredLayout, ProviderKind};
+use quantick_chart::state::BarConfiguration;
+
+/// The market and spec the window's first feed is spawned on, beside the
+/// workspace the window then restores.
+#[derive(Debug)]
+pub struct Opening {
+    pub workspace: Workspace,
+    pub feed: String,
+    pub symbol: String,
+    pub provider: ProviderKind,
+    pub spec: BarConfiguration,
+}
+
+/// Decide the opening from the `saved` workspace: an env-named market
+/// (`env_chose_market`, already applied to `config`) wins, else the saved first
+/// tab's market, which `config` then names too. The spec is the first tab's
+/// own rule, else the feed's `default_bars`, else the factory spec: the
+/// workspace is the user's own answer, `default_bars` only a suggestion.
+///
+/// # Panics
+/// When `config`'s default feed is unknown; config validation refuses that.
+#[must_use]
+pub fn plan_opening(
+    saved: Workspace,
+    config: &mut AppConfig,
+    env_chose_market: bool,
+    clamp_split: fn(f32) -> f32,
+) -> Opening {
+    let restored = super::restore(saved, config, clamp_split);
+    let workspace = reconcile_startup(restored, config, env_chose_market);
+    if !env_chose_market && let Some((feed, symbol)) = workspace.first_market() {
+        config.default_feed = feed.to_owned();
+        config.default_symbol = symbol.to_owned();
+    }
+    let feed = config.default_feed.clone();
+    let provider = config
+        .provider_of(&feed)
+        .expect("default_feed validated to exist");
+    let spec = workspace
+        .tabs
+        .first()
+        .and_then(flow_spec)
+        .unwrap_or_else(|| config.opening_spec_for(&feed));
+    Opening {
+        symbol: config.default_symbol.clone(),
+        feed,
+        provider,
+        spec,
+        workspace,
+    }
+}
+
+/// The bar rule a saved tab's flow pane was last read on, if it still parses.
+#[must_use]
+pub fn flow_spec(saved: &SavedTab) -> Option<BarConfiguration> {
+    quantick_engine::bar_registry::BUILTIN_BARS
+        .parse(&saved.flow_bars)
+        .ok()
+}
 
 /// The first document is adopted by the already-streaming startup tab. Move a
 /// matching saved tab there intact, or add the new market with feed defaults.
 /// Other tabs and installation settings survive; implicit startup is unchanged.
 #[must_use]
-pub fn reconcile_startup(
-    mut workspace: Workspace,
-    config: &AppConfig,
-    explicit: bool,
-) -> Workspace {
+fn reconcile_startup(mut workspace: Workspace, config: &AppConfig, explicit: bool) -> Workspace {
     if !explicit {
         return workspace;
     }
@@ -103,12 +160,54 @@ mod tests {
         // (row, env named the market, saved first tab, every feed's
         // default_bars, opening market, opening spec)
         let rows = [
-            ("the saved first tab decides", false, ethusdt, Some("tick:77"), ("binance", "ETHUSDT"), bars("tick:123")),
-            ("an env market beats the saved one", true, ethusdt, Some("tick:77"), configured, bars("tick:77")),
-            ("an env market keeps its saved spec", true, Some(("binance-futures", "BTCUSDT.p", "tick:123")), Some("tick:77"), configured, bars("tick:123")),
-            ("no saved tab opens the feed default", false, None, Some("tick:77"), configured, bars("tick:77")),
-            ("an unreadable saved tab is dropped", false, Some(("binance", "ETHUSDT", "no-such-bars")), Some("tick:77"), configured, bars("tick:77")),
-            ("a feed with no default opens the factory spec", false, None, None, configured, crate::config::factory_flow_spec()),
+            (
+                "the saved first tab decides",
+                false,
+                ethusdt,
+                Some("tick:77"),
+                ("binance", "ETHUSDT"),
+                bars("tick:123"),
+            ),
+            (
+                "an env market beats the saved one",
+                true,
+                ethusdt,
+                Some("tick:77"),
+                configured,
+                bars("tick:77"),
+            ),
+            (
+                "an env market keeps its saved spec",
+                true,
+                Some(("binance-futures", "BTCUSDT.p", "tick:123")),
+                Some("tick:77"),
+                configured,
+                bars("tick:123"),
+            ),
+            (
+                "no saved tab opens the feed default",
+                false,
+                None,
+                Some("tick:77"),
+                configured,
+                bars("tick:77"),
+            ),
+            (
+                "an unreadable saved tab is dropped",
+                false,
+                Some(("binance", "ETHUSDT", "no-such-bars")),
+                Some("tick:77"),
+                configured,
+                bars("tick:77"),
+            ),
+            (
+                "a feed with no default opens the factory spec",
+                false,
+                None,
+                None,
+                configured,
+                crate::config::factory_flow_spec(),
+            ),
         ];
         for (row, explicit, saved, feed_default, market, spec) in rows {
             let mut config = config();
@@ -125,7 +224,11 @@ mod tests {
             assert_eq!(opened, market, "{row}: market");
             let default = (config.default_feed.as_str(), config.default_symbol.as_str());
             assert_eq!(default, market, "{row}: the config follows the opening");
-            assert_eq!(Some(opening.provider), config.provider_of(market.0), "{row}: provider");
+            assert_eq!(
+                Some(opening.provider),
+                config.provider_of(market.0),
+                "{row}: provider"
+            );
             assert_eq!(opening.spec, spec, "{row}: spec");
         }
     }
