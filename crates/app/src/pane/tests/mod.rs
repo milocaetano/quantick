@@ -1685,7 +1685,10 @@ fn g6_characterization_hidden_badges_and_actual_stage_order() {
         let object = output.shapes.iter().position(|shape| matches!(&shape.shape, egui::epaint::Shape::Rect(rect) if rect.stroke.color == egui::Color32::from_rgb(11, 77, 143)));
         let draft = output.shapes.iter().position(|shape| matches!(&shape.shape, egui::epaint::Shape::Rect(rect) if rect.stroke.color == egui::Color32::from_rgb(227, 91, 17)));
         if !hidden && !all_hidden {
-            assert!(object.unwrap() < badges[0].0 && badges[0].0 < draft.unwrap());
+            assert!(object.unwrap() < badges[0].0);
+        }
+        if !all_hidden {
+            assert!(badges[0].0 < draft.unwrap());
         }
     }
 }
