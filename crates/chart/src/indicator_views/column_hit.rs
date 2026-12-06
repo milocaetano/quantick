@@ -109,7 +109,11 @@ impl IndicatorViews {
                 // wide zoom a fast series climbs further between two bars than
                 // any point tolerance would forgive, and a line you can only
                 // grab directly over a bar is a line that ignores most clicks.
+                // A window scrolled past this plot's rows holds none of it.
                 let stop = end.min(column.len());
+                if start >= stop {
+                    continue;
+                }
                 let mut previous: Option<(f32, f32)> = None;
                 for (row, value) in column[start..stop].iter().copied().enumerate() {
                     let row = row + start;
