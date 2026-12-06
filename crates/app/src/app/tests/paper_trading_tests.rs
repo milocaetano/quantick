@@ -28,10 +28,7 @@ fn bar(app: &mut QuantickApp, id: &mut u64, open: &str, close: &str) {
 
 /// A rectangle from `lo` to `hi` on `side`'s pane, across bars 0 to 30.
 fn region(app: &mut QuantickApp, side: pane::PaneSide, lo: f64, hi: f64) -> drawings::DrawingId {
-    let rectangle = drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == drawings::RECTANGLE_TOOL_ID)
-        .expect("the rectangle tool is registered");
+    let rectangle = drawing_tool(drawings::RECTANGLE_TOOL_ID);
     let set = &mut app.active_tab_mut().pane_mut(side).drawings;
     set.place(rectangle, drawings::ChartPoint::at(0.0, lo));
     set.place(rectangle, drawings::ChartPoint::at(30.0, hi));

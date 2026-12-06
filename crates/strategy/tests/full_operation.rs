@@ -155,6 +155,15 @@ fn the_same_tape_produces_the_same_run_twice() {
 /// (1+1+4)/3 = 2, force 2×, closing below the 105 edge. That bar's range is
 /// 4 (high 108, low 104): SL 108, TP 100, entry edge 105, cancel-at 100.
 fn run_retest(after_cut: &[&str]) -> RunOutcome {
+    run_retest_with(after_cut, |_, _| {}).0
+}
+
+/// [`run_retest`] with `hand` acting on the account before each print meets
+/// it, as a trader's own orders do; answers the account it left too.
+fn run_retest_with(
+    after_cut: &[&str],
+    mut hand: impl FnMut(&Trade, &mut Simulator),
+) -> (RunOutcome, Simulator) {
     let region = Region::new(dec("105"), dec("115"));
     let mut instance = ArmedStrategy::new(
         StrategyParams {
@@ -185,6 +194,7 @@ fn run_retest(after_cut: &[&str]) -> RunOutcome {
         .map(|(i, price)| trade(i as u64, price))
         .collect();
     for print in prints {
+        hand(&print, &mut sim);
         let events = sim.on_trade(&print);
         let _ = instance.on_sim_events(&events);
         if let Some(bar) = builder.push(&print) {
@@ -197,12 +207,13 @@ fn run_retest(after_cut: &[&str]) -> RunOutcome {
         }
     }
 
-    RunOutcome {
+    let outcome = RunOutcome {
         commands,
         closed: sim.closed_trades().to_vec(),
         final_state: instance.state().clone(),
         status: instance.status_line(),
-    }
+    };
+    (outcome, sim)
 }
 
 #[test]
@@ -251,6 +262,50 @@ fn the_target_first_removes_the_order_and_no_trade_happens() {
         }
     );
     assert_eq!(outcome.status, "target hit before retest");
+}
+
+/// The resting retest limit never trades against a hand: the trader buys
+/// at market while it rests, and when the tape returns to the edge the
+/// flat-only order stands down — the trader's long and its empty bracket
+/// survive, and the instance names why it declined.
+#[test]
+fn a_resting_retest_limit_stands_down_over_a_manual_position() {
+    // The trader's market buy goes in before the first print after the cut
+    // (104, under the 105 edge, so the bot's limit does not fill there).
+    let (outcome, sim) = run_retest_with(&["104", "105"], |print, sim| {
+        if print.agg_id == 6 {
+            let _ = sim.apply(Command::PlaceMarket {
+                side: Side::Buy,
+                quantity: Decimal::ONE,
+                bracket: quantick_trading::Bracket::none(),
+            });
+        }
+    });
+
+    assert!(
+        matches!(
+            outcome.commands.as_slice(),
+            [Command::PlaceLimit {
+                flat_only: true,
+                ..
+            }]
+        ),
+        "the bot's only order was the flat-only retest limit: {:?}",
+        outcome.commands
+    );
+    let position = sim.position().expect("the trader's long survives");
+    assert_eq!(position.side, Side::Buy);
+    assert_eq!(position.quantity, Decimal::ONE);
+    assert_eq!(position.stop_loss, None, "the bot's bracket never landed");
+    assert!(sim.orders().is_empty(), "the bot's order stood down");
+    assert!(outcome.closed.is_empty(), "nothing netted the long closed");
+    assert_eq!(
+        outcome.final_state,
+        ArmedState::Disarmed {
+            reason: quantick_strategy::DisarmReason::AccountOccupied
+        }
+    );
+    assert_eq!(outcome.status, "stood down — account busy");
 }
 
 #[test]
