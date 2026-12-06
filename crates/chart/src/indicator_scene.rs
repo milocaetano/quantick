@@ -17,7 +17,7 @@ use quantick_appearance::scene::ScenePrim;
 use quantick_chart_interaction::viewport::Viewport;
 
 pub use objects::objects_scene;
-pub use pane::{LaneFrame, PaneFrame, pane_scene};
+pub use pane::{LaneFrame, LaneWindow, PaneFrame, pane_scene};
 pub use plots::overlays_scene;
 
 use crate::flow_geometry::FlowRect;

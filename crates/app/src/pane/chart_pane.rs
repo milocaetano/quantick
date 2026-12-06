@@ -31,8 +31,10 @@ use crate::worker_progress::OsThreads;
 use super::context_menu::ContextPress;
 use super::menus::{PaneMenuHosts, PaneMenuIntent};
 use super::*;
-use quantick_chart_interaction::pane_menu::TapeFact;
 use quantick_ui_model::pane_menu::PaneMenuRead;
+use quantick_ui_model::pane_menu_apply::{
+    MenuPane, MenuWindow, PaneMenuFlow as _, PaneMenuWrite, apply_header, apply_menu, menu_read,
+};
 
 #[cfg(test)]
 impl ChartPane {
@@ -203,13 +205,23 @@ impl ChartPane {
     }
     /// The layer switches — see [`layers::PaneLayerWrite`].
     pub(crate) fn layer_write(&mut self) -> layers::PaneLayerWrite<'_> {
-        layers::PaneLayerWrite {
-            pane: self.core.id,
-            layers: &mut self.layers,
-            orderflow: self.core.orderflow.as_mut(),
-            state: &self.core.series.state,
-            presentation: &mut self.presentation,
-            drawings: &mut self.core.drawings,
+        self.menu_write().layer
+    }
+    pub(crate) fn menu_write(&mut self) -> PaneMenuWrite<'_, OrderflowView> {
+        PaneMenuWrite {
+            layer: layers::PaneLayerWrite {
+                pane: self.core.id,
+                layers: &mut self.layers,
+                orderflow: self.core.orderflow.as_mut(),
+                state: &self.core.series.state,
+                presentation: &mut self.presentation,
+                drawings: &mut self.core.drawings,
+            },
+            model: &mut self.core.model,
+            gestures: &mut self.core.gestures,
+            price_view: &mut self.price_view,
+            series: self.core.series.read(&self.core.spec),
+            drawings_key: self.layout.drawings_key.as_ref(),
         }
     }
     // The hot layer calls, each one line onto the view that owns its rule.
@@ -698,7 +710,7 @@ impl ChartPane {
 }
 
 /// The menus' door into the pane: the read-only view they draw from, and the
-/// one place every [`PaneMenuIntent`] they answer with is applied.
+/// hand-off of every [`PaneMenuIntent`] they answer with to its owner.
 impl ChartPane {
     /// The menu component beside the read-only view it draws from, borrowed
     /// apart so the menu can own its state while it reads the pane's.
@@ -713,32 +725,7 @@ impl ChartPane {
         &'a mut quantick_chart_interaction::pane::Model,
         PaneMenuRead<'a, OrderflowView>,
     ) {
-        let tape = self
-            .orderflow
-            .as_ref()
-            .filter(|_| self.core.model.menu.on_tape)
-            .map(|orderflow| TapeFact {
-                window: orderflow.live_lane_window(),
-                reference_ms: self.frame.lane_reference_ms,
-                window_setting: orderflow.lane_window_setting(),
-            });
-        let flow_opening = self
-            .orderflow
-            .as_ref()
-            .filter(|owner| {
-                self.core.series.state.tick_membership().is_some() && owner.flow_execution_active()
-            })
-            .map(|owner| owner.ignore_flow_opening());
-        let view = PaneMenuRead {
-            drawing_autosave: self
-                .layout
-                .drawings_key
-                .as_ref()
-                .is_none_or(|key| market.drawing_autosave(key)),
-            drawings: &self.core.drawings,
-            indicators: &self.core.indicators,
-            strategies,
-            series: self.core.series.read(&self.core.spec),
+        let pane = MenuPane {
             layers: layers::PaneLayerRead {
                 layers: &self.layers,
                 orderflow: self.core.orderflow.as_ref(),
@@ -747,12 +734,13 @@ impl ChartPane {
                 style: &self.presentation.candles,
                 drawings: &self.core.drawings,
             },
-            capabilities,
-            style,
-            flow_opening,
-            flow_settings: self.core.orderflow.is_some(),
-            tape,
+            indicators: &self.core.indicators,
+            series: self.core.series.read(&self.core.spec),
+            on_tape: self.core.model.menu.on_tape,
+            lane_reference_ms: self.frame.lane_reference_ms,
+            drawings_key: self.layout.drawings_key.as_ref(),
         };
+        let view = menu_read(pane, market, strategies, capabilities, style);
         (&mut self.context_menu, &mut self.core.model, view)
     }
 
@@ -855,169 +843,31 @@ impl ChartPane {
         }
     }
 
+    /// One menu choice, applied by its owner ([`apply_menu`]); what it asks of
+    /// the tool rail, the caret and the drawing chrome is carried out here.
     pub(crate) fn apply_menu_intent(
         &mut self,
         choice: PaneMenuIntent,
         chrome: &mut PaneChrome<'_>,
     ) {
-        use quantick_chart_interaction::pane::{Effect, Intent, update};
-        let id = choice.drawing_id();
-        let drawing = id
-            .and_then(|id| self.drawings.index_of(id))
-            .map(|index| quantick_ui_model::pane_menu::drawing_fact(&self.drawings.items()[index]));
-        for effect in update(&mut self.model, Intent::Menu { choice, drawing }) {
-            if let Effect::Menu(intent) = effect {
-                self.execute_menu_effect(intent, chrome);
-            }
+        let window = MenuWindow {
+            layer_actions: chrome.layers,
+            market: chrome.market,
+            strategies: chrome.strategies,
+            paper: &mut **chrome.paper,
+            presets: chrome.presets,
+            repeat: chrome.toolrail.repeat(),
+            now: std::time::Instant::now(),
+        };
+        let outcome = apply_menu(self.menu_write(), window, choice);
+        if outcome.arm_pointer {
+            chrome.toolrail.arm(Tool::Pointer);
         }
-    }
-
-    /// The one place a menu's ask writes the pane. Each arm calls the same
-    /// pane operation the click called before menus answered with intents.
-    /// That is not a claim that each is a control-plane capability: several
-    /// (the anchored VWAP's place; select, rename, lock, hide and delete of a
-    /// drawing; the strategy seat's add, disarm, re-arm and remove — control
-    /// has only `trade.strategy.select`; clear objects) have no control
-    /// capability today — a gap
-    /// that predates this apply site. Drawing and strategy intents name the
-    /// drawing by id and do nothing if it is gone.
-    fn execute_menu_effect(&mut self, intent: PaneMenuIntent, chrome: &mut PaneChrome<'_>) {
-        match intent {
-            PaneMenuIntent::SetLayerVisible { layer, visible } => {
-                self.set_layer_visible(layer, visible, chrome.layers);
-            }
-            PaneMenuIntent::SetPriceInverted(inverted) => self.price_view.set_inverted(inverted),
-            PaneMenuIntent::SetBarProgress(on) => chrome.layers.bar_progress = Some(on),
-            PaneMenuIntent::LockMark(pick) => chrome.paper.pick_lock_mark(pick),
-            PaneMenuIntent::SetDrawingAutosave(on) => {
-                if let Some(key) = &self.layout.drawings_key {
-                    chrome
-                        .market
-                        .set_drawing_autosave(key, on, std::time::Instant::now());
-                }
-            }
-            PaneMenuIntent::SetIgnoreFlowOpening(ignore) => {
-                if let Some(owner) = self.core.orderflow.as_mut() {
-                    owner.set_ignore_flow_opening(ignore);
-                }
-            }
-            // The pane model recorded these as asks of the window.
-            PaneMenuIntent::OpenFootprintSettings
-            | PaneMenuIntent::OpenDiscipline
-            | PaneMenuIntent::OpenLayerSettings(_)
-            | PaneMenuIntent::ToggleIndicatorHidden(_) => {}
-            PaneMenuIntent::SetLaneWindow(window) => {
-                if let Some(orderflow) = self.core.orderflow.as_mut() {
-                    orderflow.set_live_lane_window(window);
-                }
-            }
-            PaneMenuIntent::Place { tool, point } => {
-                let Some(tool) = drawings::DRAWING_TOOLS
-                    .into_iter()
-                    .find(|entry| entry.id() == tool)
-                else {
-                    return;
-                };
-                let completion = self.core.gestures.place_point(
-                    &mut self.core.drawings,
-                    tool,
-                    &drawings::DrawingBand::Price,
-                    point,
-                    gesture::PlacementDefaults {
-                        presets: chrome.presets,
-                        repeat: chrome.toolrail.repeat(),
-                    },
-                );
-                if completion.arm_pointer {
-                    chrome.toolrail.arm(Tool::Pointer);
-                }
-                if completion.begin_text_edit {
-                    *chrome.begin_text_edit = true;
-                }
-            }
-            PaneMenuIntent::SelectDrawing(id) => {
-                if let Some(index) = self.core.drawings.index_of(id) {
-                    self.core.drawings.select(Some(index));
-                }
-            }
-            PaneMenuIntent::RenameDrawing { id, name } => {
-                if let Some(index) = self.core.drawings.index_of(id) {
-                    self.core.drawings.rename_at(index, &name);
-                }
-            }
-            PaneMenuIntent::SetDrawingLocked { id, locked } => {
-                if let Some(index) = self.core.drawings.index_of(id) {
-                    self.core.drawings.set_locked_at(index, locked);
-                }
-            }
-            PaneMenuIntent::SetDrawingHidden { id, hidden } => {
-                if let Some(index) = self.core.drawings.index_of(id) {
-                    self.core.drawings.set_hidden_at(index, hidden);
-                }
-            }
-            PaneMenuIntent::DeleteDrawing(id) => {
-                let Some(index) = self.core.drawings.index_of(id) else {
-                    return;
-                };
-                self.core.drawings.select(Some(index));
-                if self.core.drawings.delete_selected(false) == drawings::DeleteOutcome::Deleted {
-                    // The instance dies with its drawing, immediately — not
-                    // on the next closed bar, which a quiet tape may never
-                    // bring.
-                    chrome
-                        .strategies
-                        .pane_mut(self.core.id)
-                        .remove_for_drawing(id);
-                }
-            }
-            PaneMenuIntent::StrategyAdd(id) => {
-                if self.core.drawings.index_of(id).is_some() {
-                    chrome.strategies.pane_mut(self.core.id).request_popup(id);
-                }
-            }
-            // The drawing went without its strategy being swept yet: the
-            // seat that asked is gone, so nothing is done in its name.
-            PaneMenuIntent::StrategyDisarm(id)
-            | PaneMenuIntent::StrategyRearm(id)
-            | PaneMenuIntent::StrategyRemove(id)
-                if self.core.drawings.index_of(id).is_none() => {}
-            PaneMenuIntent::StrategyDisarm(id) => {
-                chrome.strategies.pane_mut(self.core.id).disarm(id)
-            }
-            PaneMenuIntent::StrategyRearm(id) => {
-                let series = self.series_read();
-                (chrome.strategies.pane_mut(self.core.id))
-                    .rearm(id, |depth| series.warmup_bars(depth));
-            }
-            PaneMenuIntent::StrategyRemove(id) => {
-                chrome
-                    .strategies
-                    .pane_mut(self.core.id)
-                    .remove_for_drawing(id);
-            }
-            PaneMenuIntent::ObjectsAsk(action) => {
-                use quantick_chart_interaction::pane::ObjectAction;
-                let mut ask = crate::surfaces::drawing_chrome::DrawingChromeAsk::default();
-                match action {
-                    ObjectAction::Select(id) => {
-                        ask.manager_select = self.core.drawings.index_of(id)
-                    }
-                    ObjectAction::ToggleHidden(id) => {
-                        ask.manager_toggle_hidden = self.core.drawings.index_of(id)
-                    }
-                    ObjectAction::ToggleLocked(id) => {
-                        ask.manager_toggle_locked = self.core.drawings.index_of(id)
-                    }
-                    ObjectAction::BringToFront(id) => {
-                        ask.manager_bring_to_front = self.core.drawings.index_of(id)
-                    }
-                    ObjectAction::Delete(id) => {
-                        ask.manager_delete = self.core.drawings.index_of(id)
-                    }
-                    ObjectAction::DeleteAll => ask.delete_all = true,
-                }
-                chrome.drawing_chrome.ask_from_menu(self.core.id, ask);
-            }
+        if outcome.begin_text_edit {
+            *chrome.begin_text_edit = true;
+        }
+        if let Some(ask) = outcome.objects {
+            chrome.drawing_chrome.ask_from_menu(self.core.id, ask);
         }
     }
 }
@@ -1230,38 +1080,8 @@ impl ChartPane {
         ))
     }
 
-    /// Carry out a press on this pane's header, through the door each control
-    /// shares with its key, its menu and its named call.
+    /// A press on this pane's header, applied by its owner ([`apply_header`]).
     pub(crate) fn apply_header_intent(&mut self, intent: HeaderIntent, actions: &mut LayerActions) {
-        if let Some(ask) = intent.ask() {
-            self.model.ask(ask);
-            return;
-        }
-        match intent {
-            HeaderIntent::SetLayer(toggle, on) => {
-                self.set_layer_visible(toggle.layer(), on, actions);
-            }
-            HeaderIntent::OpenLayerSettings(_) | HeaderIntent::ToggleSettings => {}
-            HeaderIntent::SetLights(on) => {
-                if let Some(owner) = self.orderflow.as_mut() {
-                    owner.settings_panel.set_lights(on);
-                }
-            }
-            HeaderIntent::SetLaneWindow(window) => {
-                if let Some(owner) = self.orderflow.as_mut() {
-                    owner.set_live_lane_window(window);
-                }
-            }
-            HeaderIntent::SetView(view) => {
-                if let Some(owner) = self.orderflow.as_mut() {
-                    owner.set_lane_view(view);
-                }
-            }
-            HeaderIntent::SetSample(sample, scale) => {
-                if let Some(owner) = self.orderflow.as_mut() {
-                    owner.set_bubble_display_scale(target(sample).into(), scale);
-                }
-            }
-        }
+        apply_header(self.menu_write(), actions, intent);
     }
 }

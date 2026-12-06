@@ -119,4 +119,4 @@ pub fn badge_text<T>(
 
 #[cfg(test)]
 #[path = "pane_strategies_tests.rs"]
-mod tests;
+pub(crate) mod tests;

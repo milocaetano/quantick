@@ -3,7 +3,7 @@ use quantick_appearance::{FontRole, PremultipliedRgba};
 use quantick_chart_interaction::viewport::Viewport;
 use quantick_indicators::PlotStyle;
 
-use super::pane::LaneFrame;
+use super::pane::{LaneFrame, LaneWindow};
 use super::*;
 use crate::flow_geometry::FlowRect;
 use crate::indicator_session::LaneSample;
@@ -217,4 +217,76 @@ fn a_collapsed_pane_writes_its_name_and_value_but_no_curve() {
             .clone()
             .all(|prim| !matches!(prim, ScenePrim::Line(..)))
     );
+}
+
+/// One print's bar, closed at `ms`: the engine's own fold.
+fn bar_closing_at(ms: i64) -> quantick_engine::Bar {
+    quantick_engine::Bar::opened_by(&quantick_engine::Trade {
+        agg_id: ms as u64,
+        timestamp_ms: ms,
+        price: rust_decimal::Decimal::ONE,
+        quantity: rust_decimal::Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    })
+}
+
+/// A stalled or unreported window still spans a millisecond, so the lane's
+/// time mapping always has a width to divide by.
+#[test]
+fn lane_window_never_spans_less_than_a_millisecond() {
+    for (window_ms, row) in [(0, "an empty window"), (-5, "a negative window")] {
+        let lane = LaneWindow::new(150.0, 2_000, window_ms);
+        assert_eq!((lane.start_ms, lane.end_ms), (1_999, 2_000), "{row}");
+    }
+    assert_eq!(LaneWindow::new(150.0, 2_000, 500).start_ms, 1_500);
+}
+
+#[test]
+fn lane_window_start_saturates_instead_of_wrapping() {
+    let lane = LaneWindow::new(150.0, i64::MIN + 10, 1_000);
+    assert_eq!(lane.start_ms, i64::MIN);
+}
+
+/// Steps are global slots: the closed bars start after a two-bar prefix.
+#[test]
+fn lane_steps_are_the_closes_inside_the_window_oldest_first_offset_by_the_prefix() {
+    let closed: Vec<_> = [500, 1_000, 1_400, 1_800]
+        .into_iter()
+        .map(bar_closing_at)
+        .collect();
+    type Row = (i64, &'static [(i64, usize)], &'static str);
+    let rows: [Row; 3] = [
+        (
+            1_100,
+            &[(1_400, 4), (1_800, 5)],
+            "the closes inside the window",
+        ),
+        (
+            1_000,
+            &[(1_000, 3), (1_400, 4), (1_800, 5)],
+            "a close exactly on the start",
+        ),
+        (1_900, &[], "no bar closed inside the window"),
+    ];
+    for (start_ms, steps, row) in rows {
+        let lane = LaneWindow::new(150.0, 2_000, 2_000 - start_ms);
+        assert_eq!(lane.steps(&closed, 2), steps, "{row}");
+    }
+}
+
+#[test]
+fn lane_frame_spans_the_divider_to_the_chart_right_at_the_pane_height() {
+    let steps = [(1_400, 4)];
+    let frame = LaneWindow::new(150.0, 2_000, 1_000).frame(10.0, 60.0, 400.0, &steps);
+    assert_eq!(
+        frame.rect,
+        FlowRect {
+            left: 150.0,
+            top: 10.0,
+            right: 400.0,
+            bottom: 60.0,
+        },
+    );
+    assert_eq!((frame.start_ms, frame.end_ms), (1_000, 2_000));
+    assert_eq!(frame.steps, &steps);
 }
