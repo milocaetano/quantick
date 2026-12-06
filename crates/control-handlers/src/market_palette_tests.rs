@@ -802,7 +802,10 @@ fn a_refused_switch_takes_its_addition_back() {
     assert!(!host.added.contains("binance", "SOLUSDT"), "taken back");
     let offered = &host.config.feed("binance").unwrap().symbols;
     assert!(!offered.contains(&"SOLUSDT".to_owned()));
-    assert!(!host.catalog_path.exists(), "the add made no sidecar to keep");
+    assert!(
+        !host.catalog_path.exists(),
+        "the add made no sidecar to keep"
+    );
 }
 
 /// A take-back the palette's removal rule refuses is said, not hidden: the
@@ -819,10 +822,8 @@ fn a_refused_take_back_is_said_and_the_market_stays_listed() {
         ..switch_to("SOLUSDT")
     };
     let reason = settle(&mut host, PaletteIntent::Switch(add)).unwrap_err();
-    let toast = crate::contract_roll::refused_switch_toast(
-        "SOLUSDT",
-        SourceSwitchRefusal::SnappedBack,
-    );
+    let toast =
+        crate::contract_roll::refused_switch_toast("SOLUSDT", SourceSwitchRefusal::SnappedBack);
     assert_eq!(
         reason,
         format!("{toast}; SOLUSDT stays listed: A tab is showing SOLUSDT \u{2014} close it first")
