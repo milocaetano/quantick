@@ -397,7 +397,7 @@ fn each_switch_refusal_names_its_own_reason() {
         ),
         (
             SourceSwitchRefusal::SnappedBack,
-            "that feed is not in the config, so the tab kept its market",
+            "the tab's selection went back to the market it streams",
         ),
     ];
     for (refusal, reason) in rows {

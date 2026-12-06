@@ -312,8 +312,18 @@ fn an_unlisted_contract_offers_its_configured_roll_and_the_click_lands_there() {
     assert_eq!(window.tab.switches, 1);
 }
 
+/// What a stuck tab's roll to AAAG27 answers: the switch it could not make,
+/// and the source owner's reason.
+fn snapped_back_toast() -> String {
+    refused_switch_toast(
+        "AAAG27",
+        crate::feed_source::SourceSwitchRefusal::SnappedBack,
+    )
+}
+
 /// A switch that snaps back rolled nothing: the press and the restored tab
-/// both say so, and the roll memory is as it was before the attempt.
+/// both say so, naming the owner's reason, and the roll memory is as it was
+/// before the attempt.
 #[test]
 fn a_switch_that_does_not_land_says_so_and_decides_nothing() {
     let mut window = unlisted_on("AAAZ26", &[]);
@@ -322,7 +332,7 @@ fn a_switch_that_does_not_land_says_so_and_decides_nothing() {
     let before = window.tab.auto.clone();
     window.tab.auto.press("AAAG27");
     let settled = settle_auto_rolls(&mut window);
-    assert_eq!(settled.notes, ["Could not switch to AAAG27"]);
+    assert_eq!(settled.notes, [snapped_back_toast()]);
     assert!(settled.rolls.is_empty(), "nothing is journaled");
     assert_eq!(window.tab.auto, before, "nothing decided, the offer kept");
     assert_eq!(window.tab.auto.take_rolled(), None, "no attach explains it");
@@ -331,7 +341,7 @@ fn a_switch_that_does_not_land_says_so_and_decides_nothing() {
     window.tab.stuck = true;
     window.tab.auto.arm("AAAZ26");
     let settled = settle_auto_rolls(&mut window);
-    assert_eq!(settled.notes, ["Could not switch to AAAG27"]);
+    assert_eq!(settled.notes, [snapped_back_toast()]);
     assert!(settled.rolls.is_empty());
     assert!(!window.tab.auto.is_armed(), "it does not retry every frame");
     assert_eq!(
@@ -576,9 +586,7 @@ fn a_capability_roll_the_source_owner_does_not_apply_claims_nothing() {
     let mut window = Window::on("AAAZ26");
     window.tab.stuck = true;
     let (result, access) = call_journaled(&mut window, "AAAZ26");
-    let refusal = crate::feed_source::SourceSwitchRefusal::SnappedBack;
-    let toast = refused_switch_toast("AAAG27", refusal);
-    assert_eq!(result.unwrap_err().message, toast);
+    assert_eq!(result.unwrap_err().message, snapped_back_toast());
     assert_eq!(window.tab.symbol, "AAAZ26");
     assert_eq!(window.tab.switches, 1);
     assert!(access.events.is_empty(), "nothing is journaled");
@@ -630,7 +638,7 @@ fn a_capability_roll_off_an_unlisted_contract_leaves_the_notices_note() {
     stuck.tab.stuck = true;
     let before = stuck.tab.auto.clone();
     let (result, access) = call_journaled(&mut stuck, "AAAZ26");
-    assert_eq!(result.unwrap_err().message, "Could not switch to AAAG27");
+    assert_eq!(result.unwrap_err().message, snapped_back_toast());
     assert!(access.events.is_empty(), "nothing is journaled");
     assert_eq!(stuck.tab.auto, before, "nothing decided");
 }

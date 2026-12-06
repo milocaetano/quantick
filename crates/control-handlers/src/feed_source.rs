@@ -588,7 +588,7 @@ impl SourceSwitchRefusal {
             Self::RecordingOwnsSource => "a recording plays in the tab; close it to go live",
             Self::NoTransport => "the tab's source has no transport to switch",
             Self::UnknownFeed => "the tab's feed is not in the config",
-            Self::SnappedBack => "that feed is not in the config, so the tab kept its market",
+            Self::SnappedBack => "the tab's selection went back to the market it streams",
         }
     }
 }

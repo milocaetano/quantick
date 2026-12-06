@@ -152,8 +152,8 @@ fn resolve<H: MarketTabHost + ?Sized>(
 /// copy adds nothing, so a retry duplicates no drawing.
 ///
 /// # Errors
-/// The toast for a switch that did not land: the source owner's reason, or
-/// none when the tab is gone.
+/// The toast for a switch that did not land: [`refused_switch_toast`] with
+/// the source owner's reason, or [`switch_failed_toast`] when the tab is gone.
 pub fn apply<H: MarketTabHost + ?Sized>(
     host: &mut H,
     index: usize,
@@ -249,7 +249,7 @@ fn roll<H: MarketTabHost + ?Sized, A: NotifyAccess>(
         == Some(current.symbol.as_str())
     {
         let payload = unlisted::roll_off(host, index, &current.symbol, &next, CAPABILITY_TRIGGER)
-            .ok_or_else(|| ControlError::invalid_request(switch_failed_toast(&next)))?;
+            .map_err(ControlError::invalid_request)?;
         let result = payload["contract_roll"].clone();
         journal(access, actor, payload);
         return Ok(result);

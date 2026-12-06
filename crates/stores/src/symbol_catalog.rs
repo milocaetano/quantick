@@ -90,7 +90,9 @@ impl SymbolCatalog<'_> {
     }
 
     /// Take a user-added `symbol` back out of feed `feed_id`'s catalog,
-    /// unless [`Self::check_remove`] refuses.
+    /// unless [`Self::check_remove`] refuses. The last addition gone, the
+    /// sidecar goes too ([`symbols_file::clear`]), so an addition taken back
+    /// on a fresh install leaves no file behind.
     /// A catalog edit only: open tabs keep streaming it (the palette refuses
     /// this for a market a tab is on).
     ///
@@ -102,7 +104,12 @@ impl SymbolCatalog<'_> {
             return Err(refusal_message(self.config, refusal, feed_id, symbol));
         }
         self.added.remove(feed_id, symbol);
-        if let Err(error) = symbols_file::save(self.path, self.added) {
+        let written = if self.added.entries().next().is_none() {
+            symbols_file::clear(self.path)
+        } else {
+            symbols_file::save(self.path, self.added)
+        };
+        if let Err(error) = written {
             tracing::warn!(
                 target: "quantick::app",
                 schema_version = 1_u8,

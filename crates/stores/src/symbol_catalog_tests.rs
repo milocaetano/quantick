@@ -255,30 +255,35 @@ fn a_removed_addition_leaves_the_catalog_and_stays_gone_after_a_reload() {
 }
 
 /// An addition taken straight back, as a refused add-and-switch takes its
-/// own, leaves the catalog, the record and the sidecar's bytes as they were.
+/// own, leaves the catalog, the record and the sidecar as they were: the
+/// same bytes over an earlier addition, still no file on a fresh install.
 #[test]
 fn an_addition_taken_back_leaves_catalog_and_sidecar_as_they_were() {
-    let mut fx = Fixture::new("taken-back.toml");
-    fx.catalog()
-        .add("tickmill", "WINQ26")
-        .expect("an earlier addition writes the sidecar");
-    let (config, added) = (fx.config.clone(), fx.added.clone());
-    let sidecar = std::fs::read(&fx.file).expect("the sidecar exists");
+    for earlier in [Some("WINQ26"), None] {
+        let mut fx = Fixture::new(&format!("taken-back-{}.toml", earlier.is_some()));
+        if let Some(symbol) = earlier {
+            fx.catalog()
+                .add("tickmill", symbol)
+                .expect("an earlier addition writes the sidecar");
+        }
+        let (config, added) = (fx.config.clone(), fx.added.clone());
+        let sidecar = std::fs::read(&fx.file).ok();
 
-    fx.catalog()
-        .add("tickmill", "WDOZ25")
-        .expect("a new symbol is accepted");
-    fx.catalog()
-        .remove("tickmill", "WDOZ25")
-        .expect("a symbol the trader just added can go");
+        fx.catalog()
+            .add("tickmill", "WDOZ25")
+            .expect("a new symbol is accepted");
+        fx.catalog()
+            .remove("tickmill", "WDOZ25")
+            .expect("a symbol the trader just added can go");
 
-    assert_eq!(fx.config, config, "the catalog is as it was");
-    assert_eq!(fx.added, added, "so is the record");
-    assert_eq!(
-        std::fs::read(&fx.file).expect("the sidecar exists"),
-        sidecar,
-        "and the sidecar, byte for byte"
-    );
+        assert_eq!(fx.config, config, "{earlier:?}: the catalog is as it was");
+        assert_eq!(fx.added, added, "{earlier:?}: so is the record");
+        assert_eq!(
+            std::fs::read(&fx.file).ok(),
+            sidecar,
+            "{earlier:?}: and the sidecar, byte for byte or still absent"
+        );
+    }
 }
 
 /// A feed the config does not have is named as unknown on both edits, not
