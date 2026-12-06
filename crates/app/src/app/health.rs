@@ -13,7 +13,8 @@ use eframe::egui;
 use crate::metrics;
 use crate::metrics::FrameStats;
 use crate::statusbar;
-use crate::style::CandlePreset;
+pub(super) use quantick_chart::health_summary::emit_style_changed;
+use quantick_chart::health_summary::{HealthReading, ReplayFigures, WindowGeometry};
 use quantick_layers::ChartLayer;
 use quantick_orderflow::engine::OrderflowHealth;
 use quantick_platform::ClientProbe;
@@ -59,7 +60,7 @@ impl HealthCounters {
     /// Periodically log a perf summary and warn on threshold breaches.
     ///
     /// The clock and the context are read here; what the line says is
-    /// [`HealthSummary`]'s, built from those readings and the counters.
+    /// [`HealthReading`]'s, built from those readings and the counters.
     pub(super) fn maybe_emit_summary(
         &mut self,
         now: Instant,
@@ -71,9 +72,9 @@ impl HealthCounters {
         if !worker_diagnostics::emit_if_due(&runtime.tabs, elapsed) {
             return;
         }
-        let geometry = WindowGeometry::read(ctx, surface);
+        let geometry = read_geometry(ctx, surface);
         let book = runtime.active_tab_mut().tape_mut().health();
-        let summary = HealthSummary::build(self, runtime, elapsed.as_secs_f64(), geometry, book);
+        let summary = reading(self, runtime, elapsed.as_secs_f64(), geometry, book);
         summary.log();
         summary.warn_breaches();
         let envelope = summary.envelope;
@@ -134,347 +135,83 @@ impl HealthCounters {
     }
 }
 
-/// The window's own geometry, because a chart that lays out wider than the
-/// surface it is painted on loses its right edge — the toolbar's layer
-/// group, the price axis, the live strip and the dock all live there — and
-/// nothing else in the summary would say so.
-///
-/// `client` is the platform's *own* answer, not `screen * scale`: that
-/// product is algebraically the same number as `screen` beside it and could
-/// never contradict anything, which would make the whole block decoration.
-/// Two independent readings, so the line can be read for whether they agree
-/// — and by the time it is written a correction may already have restored
-/// that agreement, which `WINDOW_SCALE_CORRECTED` is the record of.
-struct WindowGeometry {
-    screen: egui::Vec2,
-    client: Option<egui::Vec2>,
-    scale: f32,
-    native_scale: Option<f32>,
-    zoom: f32,
-}
-
-impl WindowGeometry {
-    fn read(ctx: &egui::Context, surface: Option<&ClientProbe>) -> Self {
-        // Read outside the `input` closure: egui holds one lock for the whole
-        // of it, and reaching back into the context from inside deadlocks.
-        let zoom = ctx.zoom_factor();
-        let client = (surface.and_then(ClientProbe::client_size_px)).map(|[w, h]| egui::vec2(w, h));
-        let (screen, scale, native_scale) = ctx.input(|input| {
-            (
-                input.screen_rect.size(),
-                input.pixels_per_point(),
-                input.viewport().native_pixels_per_point,
-            )
-        });
-        Self {
-            screen,
-            client,
-            scale,
-            native_scale,
-            zoom,
-        }
+/// The window's geometry, from egui and from the platform's own answer.
+fn read_geometry(ctx: &egui::Context, surface: Option<&ClientProbe>) -> WindowGeometry {
+    // Read outside the `input` closure: egui holds one lock for the whole
+    // of it, and reaching back into the context from inside deadlocks.
+    let zoom = ctx.zoom_factor();
+    let client = surface.and_then(ClientProbe::client_size_px);
+    let (screen, scale, native_scale) = ctx.input(|input| {
+        let size = input.screen_rect.size();
+        let native_scale = input.viewport().native_pixels_per_point;
+        ([size.x, size.y], input.pixels_per_point(), native_scale)
+    });
+    WindowGeometry {
+        screen,
+        client,
+        scale,
+        native_scale,
+        zoom,
     }
 }
 
-/// One `APP_HEALTH_SUMMARY`, and the warnings its figures call for.
-///
-/// Frames and the trade rate are the window's; every market figure is the
-/// *active* tab's, which is what is on screen.
-struct HealthSummary<'a> {
-    tab_count: usize,
-    tab_id: u64,
-    tab: &'a crate::tab::Tab,
+/// What one summary reports, read off the window over the `seconds` since
+/// the last. Frames and the trade rate are the window's; every market figure
+/// is the *active* tab's, which is what is on screen.
+fn reading<'a>(
     health: &'a HealthCounters,
-    style: &'a crate::style::ChartStyle,
-    style_revision: u64,
-    candle_preset: &'static str,
-    pane: &'a crate::pane::ChartPane,
+    runtime: &'a WorkspaceRuntime,
+    seconds: f64,
     geometry: WindowGeometry,
     book: OrderflowHealth,
-    envelope: envelope::EnvelopeReading,
-    /// Live trades per second across every tab since the last summary.
-    trades_per_s: f64,
-    /// Depth updates per second on the active tab since the last summary.
-    book_updates_per_s: f64,
-    frame_avg_ms: f32,
-    feed_arrival_ms: Option<i64>,
-}
-
-impl<'a> HealthSummary<'a> {
-    /// Everything the line reports, read off the window over the `seconds`
-    /// since the last summary.
-    fn build(
-        health: &'a HealthCounters,
-        runtime: &'a WorkspaceRuntime,
-        seconds: f64,
-        geometry: WindowGeometry,
-        book: OrderflowHealth,
-    ) -> Self {
-        let trades_per_s = health.trades_since_summary as f64 / seconds;
-        let book_updates_per_s = book.depth_updates_since_summary as f64 / seconds;
-        let tab = runtime.active_tab();
-        Self {
-            tab_count: runtime.tabs.len(),
-            tab_id: runtime.tabs.active_id(),
-            tab,
-            health,
-            style: &runtime.style,
-            style_revision: runtime.style_revision,
-            candle_preset: CandlePreset::detect(&runtime.style.candles)
-                .map_or("custom", CandlePreset::log_value),
-            pane: tab.focused_pane(),
-            geometry,
-            envelope: envelope::observe(&runtime.tabs, trades_per_s, book_updates_per_s),
-            book,
-            trades_per_s,
-            book_updates_per_s,
-            frame_avg_ms: health.frames.avg_ms().unwrap_or(0.0),
-            feed_arrival_ms: tab.link.trade_arrival_ms(),
-        }
-    }
-
-    /// The `APP_HEALTH_SUMMARY` line itself.
-    fn log(&self) {
-        tracing::info!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "APP_HEALTH_SUMMARY",
-            // Frames and the trade rate are the window's; every market figure
-            // below is the *active* tab's, which is what is on screen.
-            tabs = self.tab_count,
-            tab = self.tab_id,
-            fps = self.health.frames.fps().unwrap_or(0.0) as i64,
-            frame_avg_ms = self.frame_avg_ms,
-            frame_cpu_ms = self.health.cpu_frames.avg_ms().unwrap_or(0.0),
-            frame_worst_ms = self.health.frames.worst_ms().unwrap_or(0.0),
-            feed_arrival_ms = self.feed_arrival_ms,
-            trades_per_s = self.trades_per_s,
-            live_trades = self.tab.link.live_trades,
-            worker_backlog = self.envelope.backlog,
-            worker_parked = self.envelope.parked,
-            worker_deferred = self.envelope.deferred,
-            worker_coalesced = self.envelope.coalesced,
-            worker_output_blocked = self.envelope.output_blocked,
-            retained_trades = self.envelope.retained_trades,
-            live_rate = self.envelope.live_rate,
-            bar_spec = self.tab.flow_pane.series.state.spec().summary(),
-            // Both facts the tape states about its own prices — the grid they
-            // land on and the magnitude they land at — and the row width the
-            // ladder ended up drawing from them. A validation run reads all
-            // three: the first two are the sizing rule's whole input, so
-            // without them a run can see that rows are 1.00 and not why, and
-            // cannot tell "the chart has not been told a tick yet" from "the
-            // chart is drawing rows finer than the instrument can trade at".
-            tape_price_step = self
-                .tab
-                .flow_pane
-                .series.state
-                .tape_price_step()
-                .map_or_else(|| "unknown".to_owned(), |step| step.to_string()),
-            tape_reference_price = self
-                .tab
-                .flow_pane
-                .series.state
-                .tape_reference_price()
-                .map_or_else(|| "unknown".to_owned(), |price| price.to_string()),
-            footprint_rows = %self.tab.flow_pane.series.state.footprint_group(),
-            canvas_layout = ?self.tab.canvas.layout,
-            screen_pt_w = self.geometry.screen.x,
-            screen_pt_h = self.geometry.screen.y,
-            client_px_w = self.geometry.client.map(|size| size.x),
-            client_px_h = self.geometry.client.map(|size| size.y),
-            scale = self.geometry.scale,
-            native_scale = self.geometry.native_scale,
-            zoom_factor = self.geometry.zoom,
-            time_pane_spec = self.tab.time_pane().map(|pane| pane.series.state.spec().summary()),
-            time_pane_count = self.tab.time_panes.len(),
-            // Drawings are a per-frame, O(objects) paint cost, and the shared
-            // ones are additionally reprojected on every other pane of the
-            // tab. Counting them here is what lets a frame-cost reading be
-            // attributed instead of guessed — and it is the only way a
-            // headless run can prove the drawing overlay is populated at all.
-            drawings = self
-                .tab
-                .panes()
-                .map(|(pane, _)| pane.drawings.shown_count())
-                .sum::<usize>(),
-            shared_drawings = self
-                .tab
-                .panes()
-                .map(|(pane, _)| pane.drawings.shared_count())
-                .sum::<usize>(),
-            book_enabled = self.book.enabled,
-            book_status = self.book.status,
-            book_generation = self.book.generation,
-            book_last_update_id = self.book.last_update_id,
-            book_last_event_ms = self.book.last_event_ms,
-            book_snapshot_observed_ms = self.book.last_snapshot_observed_ms,
-            book_arrival_ms = self.book.arrival_latency_ms,
-            // How far the newest print sits behind the instant the lane calls
-            // now. It is the pixel gap between the last bubble and the tape's
-            // right edge, in milliseconds: a number, so "the bubbles are
-            // trailing" can be measured rather than argued about.
-            //
-            // A distance between two *venue* clocks, not staleness against
-            // this machine's. A dead session stops both, so this figure
-            // freezes rather than growing — `feed_arrival_ms` above is the one
-            // that answers "is anything still arriving".
-            tape_age_ms = self.book.tape_age.map(|age| match age {
-                quantick_orderflow::TapeAge::Behind(ms) | quantick_orderflow::TapeAge::NothingYet(ms) => ms,
-            }),
-            tape_age_kind = self.book.tape_age.map(|age| match age {
-                quantick_orderflow::TapeAge::Behind(_) => "behind",
-                quantick_orderflow::TapeAge::NothingYet(_) => "nothing_yet",
-            }),
-            book_updates_per_s = self.book_updates_per_s,
-            book_updates_total = self.book.depth_updates,
-            book_queue_len = self.tab.link.book_events.len(),
-            book_channel_closed = self.tab.link.book.channel_closed_reported,
-            book_bid_levels = self.book.bid_levels,
-            book_ask_levels = self.book.ask_levels,
-            heatmap_active_levels = self.book.active_levels,
-            heatmap_archived_runs = self.book.archived_runs,
-            aggression_count = self.book.aggression_count,
-            heatmap_history_bytes = self.book.history_bytes,
-            heatmap_cells = self.book.projection_cells,
-            heatmap_aggressions = self.book.projection_aggressions,
-            heatmap_liquidity_events = self.book.projection_liquidity_events,
-            heatmap_effective_grouping = %self.book.effective_grouping,
-            heatmap_effective_grouping_multiple = self.book.effective_grouping_multiple,
-            heatmap_dropped_cells = self.book.dropped_cells,
-            heatmap_folded_aggressions = self.book.folded_aggressions,
-            heatmap_dropped_liquidity_events = self.book.dropped_liquidity_events,
-            heatmap_projection_ms = self.book.projection_ms,
-            heatmap_live_ms = self.book.live_ms,
-            heatmap_projection_builds = self.book.projection_builds,
-            heatmap_projection_cache_hits = self.book.projection_cache_hits,
-            heatmap_config_revision = self.book.config_revision,
-            heatmap_snapshots = self.book.snapshots,
-            heatmap_gaps = self.book.gaps,
-            heatmap_aggressions_evicted = self.book.aggressions_evicted,
-            heatmap_runs_evicted = self.book.runs_evicted,
-            candle_style_revision = self.style_revision,
-            candle_preset = self.candle_preset,
-            candle_body_mode = ?self.style.candles.body_mode,
-            candle_fill_opacity = self.style.candles.fill_opacity,
-            candle_outline_opacity = self.style.candles.outline_opacity,
-            candle_outline_width_px = self.style.candles.outline_width,
-            chart_background_enabled = self.style.canvas.background_enabled,
-            chart_grid_enabled = self.pane.layer_switched_on(ChartLayer::Grid, self.style),
-            chart_time_grid_enabled = self.pane.layer_switched_on(ChartLayer::TimeGrid, self.style),
-            replay_active = self.tab.link.replay.is_some(),
-            replay_speed = self.tab.link.replay.as_ref().map(|r| r.status.speed()),
-            replay_playing = self.tab.link.replay.as_ref().map(|r| r.status.is_playing()),
-            replay_progress = self.tab.link.replay.as_ref().map(|r| r.status.progress()),
-            replay_played = self.tab.link.replay.as_ref().map(|r| r.status.played()),
-            replay_total = self.tab.link.replay.as_ref().map(|r| r.status.total()),
-            action = "observe",
-            "application health summary"
-        );
-    }
-
-    /// The warnings the figures call for, each only past its threshold.
-    fn warn_breaches(&self) {
-        if self.frame_avg_ms > metrics::SLOW_FRAME_MS {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "APP_SLOW_FRAMES",
-                frame_avg_ms = self.frame_avg_ms,
-                threshold_ms = metrics::SLOW_FRAME_MS,
-                heatmap_enabled = self.book.enabled,
-                heatmap_projection_ms = self.book.projection_ms,
-                heatmap_cells = self.book.projection_cells,
-                action = "inspect_render_budget",
-                "slow frames: the chart is not keeping up"
-            );
-        }
-        if let Some(l) = self.feed_arrival_ms
-            && l > metrics::HIGH_LAG_MS
-        {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "APP_HIGH_TRADE_LAG",
-                feed_lag_ms = l,
-                threshold_ms = metrics::HIGH_LAG_MS,
-                action = "inspect_trade_connection",
-                "high feed lag: trades are arriving well behind their timestamps"
-            );
-        }
-        if let Some(l) = self.book.arrival_latency_ms
-            && self.book.enabled
-            && l > metrics::HIGH_LAG_MS
-        {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "HEATMAP_HIGH_ARRIVAL",
-                symbol = self.tab.core.symbol.as_str(),
-                book_arrival_ms = l,
-                threshold_ms = metrics::HIGH_LAG_MS,
-                book_status = self.book.status,
-                action = "inspect_depth_connection",
-                // Arrival, not age: this is how late the newest accepted
-                // depth event was when it reached us, an observation frozen
-                // at that moment. A book that stops updating keeps its last
-                // figure — the tape-age readout is what catches that.
-                "order-book events are arriving late"
-            );
-        }
-        // Losses only. Folding is the expected steady state on a busy tape and
-        // loses nothing — warning about it would tell an operator (and the
-        // planned assistant reading these events) to go fix something that is
-        // not broken. The fold count still rides in the info summary above.
-        if self.book.dropped_cells > 0 || self.book.dropped_liquidity_events > 0 {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "HEATMAP_PROJECTION_CAPPED",
-                symbol = self.tab.core.symbol.as_str(),
-                dropped_cells = self.book.dropped_cells,
-                dropped_liquidity_events = self.book.dropped_liquidity_events,
-                // Not "group harder". Grouping is exactly what the trader is
-                // complaining about when marks read as one blob, and the
-                // aggression budget no longer discards anything to begin with —
-                // it folds, and says how much it folded. What is worth widening
-                // is the budget or the pane, so that is what this names.
-                action = "increase_grouping_or_reduce_retention",
-                "heatmap depth primitive cap dropped items"
-            );
-        }
+) -> HealthReading<'a> {
+    let trades_per_s = health.trades_since_summary as f64 / seconds;
+    let book_updates_per_s = book.depth_updates_since_summary as f64 / seconds;
+    let tab = runtime.active_tab();
+    let pane = tab.focused_pane();
+    let replay = tab.link.replay.as_ref().map(|link| ReplayFigures {
+        speed: link.status.speed(),
+        playing: link.status.is_playing(),
+        progress: link.status.progress(),
+        played: link.status.played(),
+        total: link.status.total(),
+    });
+    HealthReading {
+        tab_count: runtime.tabs.len(),
+        tab_id: runtime.tabs.active_id(),
+        frames: &health.frames,
+        cpu_frames: &health.cpu_frames,
+        feed_arrival_ms: tab.link.trade_arrival_ms(),
+        trades_per_s,
+        live_trades: tab.link.live_trades,
+        envelope: envelope::observe(&runtime.tabs, trades_per_s, book_updates_per_s),
+        flow: &tab.flow_pane.series.state,
+        canvas_layout: tab.canvas.layout,
+        geometry,
+        time_pane: tab.time_pane().map(|pane| &pane.series.state),
+        time_pane_count: tab.time_panes.len(),
+        drawings: tab
+            .panes()
+            .map(|(pane, _)| pane.drawings.shown_count())
+            .sum(),
+        shared_drawings: tab
+            .panes()
+            .map(|(pane, _)| pane.drawings.shared_count())
+            .sum(),
+        book,
+        book_updates_per_s,
+        book_queue_len: tab.link.book_events.len(),
+        book_channel_closed: tab.link.book.channel_closed_reported,
+        style: &runtime.style,
+        style_revision: runtime.style_revision,
+        grid_enabled: pane.layer_switched_on(ChartLayer::Grid, &runtime.style),
+        time_grid_enabled: pane.layer_switched_on(ChartLayer::TimeGrid, &runtime.style),
+        replay,
+        symbol: tab.core.symbol.as_str(),
+        slow_frame_ms: metrics::SLOW_FRAME_MS,
+        high_lag_ms: metrics::HIGH_LAG_MS,
     }
 }
 
 mod envelope;
 mod worker_diagnostics;
-
-pub(super) fn emit_style_changed(
-    style: &crate::style::ChartStyle,
-    revision: u64,
-    applied_preset: Option<CandlePreset>,
-) {
-    let candles = &style.candles;
-    let preset = applied_preset
-        .or_else(|| CandlePreset::detect(candles))
-        .map_or("custom", CandlePreset::log_value);
-    tracing::info!(
-        target: "quantick::app",
-        schema_version = 1_u8,
-        event_code = "CANDLE_STYLE_CHANGED",
-        revision = revision,
-        preset,
-        body_mode = ?candles.body_mode,
-        fill_opacity = candles.fill_opacity,
-        outline_opacity = candles.outline_opacity,
-        outline_width_px = candles.outline_width,
-        body_width_fraction = candles.body_width_frac,
-        wick_mode = ?candles.wick_color_mode,
-        wick_width_px = candles.wick_width,
-        chart_background_enabled = style.canvas.background_enabled,
-        chart_grid_enabled = style.canvas.grid_enabled,
-        chart_time_grid_enabled = style.canvas.time_grid_enabled,
-        action = "redraw_only",
-        "candle appearance changed"
-    );
-}
