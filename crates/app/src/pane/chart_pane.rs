@@ -207,7 +207,6 @@ impl ChartPane {
     pub(crate) fn layer_write(&mut self) -> layers::PaneLayerWrite<'_> {
         self.menu_write().layer
     }
-    /// The fields a menu or header choice writes, borrowed one by one.
     pub(crate) fn menu_write(&mut self) -> PaneMenuWrite<'_, OrderflowView> {
         PaneMenuWrite {
             layer: layers::PaneLayerWrite {
@@ -1081,8 +1080,7 @@ impl ChartPane {
         ))
     }
 
-    /// Carry out a press on this pane's header, through the door each control
-    /// shares with its key, its menu and its named call.
+    /// A press on this pane's header, applied by its owner ([`apply_header`]).
     pub(crate) fn apply_header_intent(&mut self, intent: HeaderIntent, actions: &mut LayerActions) {
         apply_header(self.menu_write(), actions, intent);
     }

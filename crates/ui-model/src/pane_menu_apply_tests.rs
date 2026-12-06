@@ -461,7 +461,7 @@ fn lane_window_and_flow_opening_land_on_the_flow_door() {
 
     // A pane without a tape has no door: the choices land nowhere, quietly.
     let mut bare = Pane::on("time:5m", None);
-    apply(
+    let outcome = apply(
         &mut bare,
         &mut window,
         [
@@ -469,6 +469,9 @@ fn lane_window_and_flow_opening_land_on_the_flow_door() {
             MenuIntent::SetIgnoreFlowOpening(true),
         ],
     );
+    assert!(bare.flow.is_none(), "no door is made up");
+    assert!(!outcome.arm_pointer && !outcome.begin_text_edit && outcome.objects.is_none());
+    assert_eq!(window.actions.bar_progress, None);
 }
 
 #[test]
@@ -622,10 +625,7 @@ fn header_lights_view_sample_and_window_land_on_the_flow_door() {
     let flow = pane.flow.as_ref().expect("still a flow pane");
     assert!(flow.panel.lights_on());
     assert_eq!(flow.view, Some(LaneView::TapeOnly));
-    assert_eq!(
-        flow.scales,
-        [(sample_target(BubbleSample::Tape).into(), 1.5)]
-    );
+    assert_eq!(flow.scales, [(BubbleScaleTarget::Tape, 1.5)]);
     assert_eq!(flow.window, lane);
     assert_eq!(
         pane.model.take_asks(),

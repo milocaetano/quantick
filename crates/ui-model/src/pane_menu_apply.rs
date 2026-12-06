@@ -114,11 +114,14 @@ pub fn apply_menu<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
     outcome
 }
 
-/// The one place a menu's choice writes. Several of these (the anchored
+/// The one place a menu's choice writes. Each arm calls the same pane
+/// operation the click called before menus answered with intents. That is not
+/// a claim that each is a control-plane capability: several (the anchored
 /// VWAP's place; select, rename, lock, hide and delete of a drawing; the
-/// strategy seat's add, disarm, re-arm and remove; clear objects) have no
-/// control capability today, a gap that predates this apply site. Drawing and
-/// strategy choices name the drawing by id and do nothing if it is gone.
+/// strategy seat's add, disarm, re-arm and remove, where control has only
+/// `trade.strategy.select`; clear objects) have no control capability today,
+/// a gap that predates this apply site. Drawing and strategy choices name the
+/// drawing by id and do nothing if it is gone.
 fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
     pane: &mut PaneMenuWrite<'_, F>,
     window: &mut MenuWindow<'_, A>,
