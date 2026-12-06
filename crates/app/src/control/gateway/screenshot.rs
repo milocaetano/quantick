@@ -81,11 +81,12 @@ impl ControlAccess {
     }
     #[cfg(any(feature = "control-harness", test))]
     pub(crate) fn readable_scopes(&self) -> Vec<quantick_control::id::SnapshotScopeId> {
-        self.contract.readable_scopes(&self.configured_scopes)
+        self.contract.readable_scopes(self.seat.scopes())
     }
     #[cfg(any(feature = "control-harness", test))]
     pub(crate) fn grants_screenshot(&self) -> bool {
-        self.configured_scopes
+        self.seat
+            .scopes()
             .iter()
             .any(|permission| permission.as_str() == super::evidence::SCREENSHOT_PERMISSION_ID)
     }
@@ -156,14 +157,6 @@ impl ControlAccess {
                 .show_toast(SCREENSHOT_NOTICE.to_owned());
         }
     }
-    fn request_authorized(&self, request: &UiRequest, generation: u64) -> bool {
-        request.grant_generation == generation
-            && !self.revoked_connections.contains(&request.connection_id)
-            && request
-                .prepared
-                .required_permissions
-                .is_subset(&self.configured_scopes)
-    }
     fn give_up_at(request: &UiRequest) -> Instant {
         request
             .deadline
@@ -174,14 +167,13 @@ impl ControlAccess {
     pub(super) fn serve_awaiting_screenshot(
         &mut self,
         app: &mut ControlWindow,
-        generation: u64,
         _ctx: &egui::Context,
         frame_started: Instant,
     ) -> usize {
         let mut served = 0;
         let mut waiting = std::mem::take(&mut self.captures.awaiting);
         while let Some(request) = waiting.pop_front() {
-            let invalid = !self.request_authorized(&request, generation)
+            let invalid = self.seat.admit(&request).is_err()
                 || request.deadline <= Instant::now()
                 || request
                     .window_id
@@ -199,7 +191,7 @@ impl ControlAccess {
                 self.captures.awaiting.push_back(request);
                 continue;
             }
-            let result = self.execute_on_ui(app, generation, &request);
+            let result = self.execute_on_ui(app, &request);
             let _ = request.response.try_send(result);
             served += 1;
         }
@@ -209,7 +201,7 @@ impl ControlAccess {
         if self.captures.awaiting.iter().any(|request| {
             request.window_id == Some(root)
                 && request.prepared.dispatch.needs_screenshot()
-                && self.request_authorized(request, generation)
+                && self.seat.admit(request).is_ok()
         }) && !self.captures.frames.has_image(root)
             && self.captures.frames.rearm(root)
         {
@@ -240,10 +232,9 @@ impl ControlAccess {
     /// admitted reads against the same count and service-time budget.
     pub(crate) fn finish_window_frame(&mut self, app: &mut ControlWindow, ctx: &egui::Context) {
         let window = WireU64::new(app.tab_reads().tabs().windows().presented().0);
-        let generation = match &self.state {
-            super::AccessState::Enabled(runtime) => runtime.grant_generation,
-            _ => return,
-        };
+        if !self.seat.is_enabled() {
+            return;
+        }
         let started = Instant::now();
         let mut waiting = std::mem::take(&mut self.captures.awaiting);
         while let Some(request) = waiting.pop_front() {
@@ -263,7 +254,7 @@ impl ControlAccess {
                 self.captures.awaiting.push_back(request);
                 continue;
             }
-            let result = self.execute_on_ui(app, generation, &request);
+            let result = self.execute_on_ui(app, &request);
             let _ = request.response.try_send(result);
             self.captures.served += 1;
             #[cfg(test)]
@@ -276,7 +267,7 @@ impl ControlAccess {
         let needs_image = self.captures.awaiting.iter().any(|request| {
             request.window_id == Some(window)
                 && request.prepared.dispatch.needs_screenshot()
-                && self.request_authorized(request, generation)
+                && self.seat.admit(request).is_ok()
         });
         if needs_image && !self.captures.frames.has_image(window) {
             self.arm_screenshot(app, ctx, window);
@@ -307,9 +298,7 @@ impl ControlAccess {
     }
     pub(super) fn prune_frames(&mut self) {
         let waiting = &self.captures.awaiting;
-        let revoked = &self.revoked_connections;
-        let scopes = &self.configured_scopes;
-        let generation = self.grant_generation;
+        let seat = &self.seat;
         #[cfg(any(feature = "control-harness", test))]
         let local = self.captures.local_window;
         self.captures.frames.retain(|window| {
@@ -317,12 +306,9 @@ impl ControlAccess {
             if local == Some(window) {
                 return true;
             }
-            waiting.iter().any(|request| {
-                request.window_id == Some(window)
-                    && request.grant_generation == generation
-                    && !revoked.contains(&request.connection_id)
-                    && request.prepared.required_permissions.is_subset(scopes)
-            })
+            waiting
+                .iter()
+                .any(|request| request.window_id == Some(window) && seat.admit(request).is_ok())
         });
     }
 
