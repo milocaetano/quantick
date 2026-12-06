@@ -10,7 +10,6 @@
 use std::collections::BTreeSet;
 
 use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive;
 use serde_json::{Value, json};
 
 /// The same bounded wait as the original harness: wait attempts 1..=120, then
@@ -193,11 +192,12 @@ impl LaunchScenarios {
 
     /// The annotation's input once the chart has an anchor to hang it on —
     /// the newest bar's open time and close; until then the text stays
-    /// pending.
+    /// pending. The close goes on the wire through
+    /// [`crate::wire::canonical_decimal`], never through `f64`.
     pub fn annotation_at(&mut self, anchor: Option<(i64, Decimal)>) -> Option<Value> {
         let (time_unix_ms, close) = anchor?;
         let text = self.pending_control_annotation.take()?;
-        let price = close.to_f64().unwrap_or(1.0).to_string();
+        let price = crate::wire::canonical_decimal(close);
         let anchor = json!({ "time_unix_ms": time_unix_ms, "price": price });
         Some(json!({ "anchors": [anchor], "text": text }))
     }
