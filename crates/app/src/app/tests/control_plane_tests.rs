@@ -577,8 +577,7 @@ fn capture_starts_with_the_feed() {
     let (app, _evt_tx, mut cmd_rx, _book_tx) = test_app();
 
     // Construction already asked the feed to record: capture follows the
-    // market, not the toolbar. What a refused command keeps is
-    // `quantick_session::tab_core::book`'s to test.
+    // market, not the toolbar.
     assert_eq!(take_capture_start(&mut cmd_rx), BOOK_GENERATION_STRIDE);
     assert!(app.active_tab().tape().enabled());
 }

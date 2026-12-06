@@ -66,7 +66,9 @@ pub trait BookOwners {
 /// what lets a hidden heatmap come back with its history intact.
 ///
 /// Recording with nobody watching stays inside the retention budget the
-/// heatmap already had, so the ceiling is the same one an open map pays for.
+/// heatmap already had — `retention_ms` (30 min by default) bounded by
+/// `max_history_runs` / `max_history_bytes` — so the ceiling is the same
+/// one an open map pays for, not a new one.
 ///
 /// Idempotent, so the frame loop can call it as a heartbeat: already
 /// recording sends nothing and burns no generation.
