@@ -12,7 +12,7 @@ mod bottom_scale;
 mod column_hit;
 pub mod legend;
 pub use bottom_scale::BottomScale;
-pub use column_hit::{COLUMNS_WIDTH_FRAC, ColumnPick};
+pub use column_hit::{COLUMNS_WIDTH_FRAC, ColumnPick, PLOT_PICK_TOLERANCE_PX};
 mod pane_layout;
 mod pane_sizing;
 mod pane_values;

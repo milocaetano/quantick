@@ -8,7 +8,6 @@ use quantick_orderflow::{FoldRail, LaneFold, LaneSide, LiveLaneStyle};
 
 use super::{ChartPane, LANE_HANDLE_HALF_WIDTH_PX};
 use crate::canvas_layout as canvas;
-use crate::plot_area::split_time_strip;
 use crate::scene_painter::{EguiRect as _, flow_rect};
 use crate::theme;
 use quantick_workspace::canvas::RailLook;
@@ -25,7 +24,7 @@ fn span(chart: egui::Rect, offsets: (f32, f32)) -> egui::Rect {
     lane_span(flow_rect(chart), offsets).egui()
 }
 
-fn lane(pane: &ChartPane) -> Option<&LiveLaneStyle> {
+pub(super) fn lane(pane: &ChartPane) -> Option<&LiveLaneStyle> {
     Some(&pane.orderflow.as_ref()?.cached_config().live_lane)
 }
 
@@ -43,11 +42,10 @@ pub(crate) fn painted_rail(pane: &ChartPane) -> Option<(LaneSide, egui::Rect)> {
     ))
 }
 
-/// The jump-to-live chip at the candles' end of the time strip: `None`
+/// The jump-to-live chip at the candles' end of their time strip: `None`
 /// while following live.
-pub(super) fn live_chip(pane: &ChartPane, strip: egui::Rect) -> Option<egui::Rect> {
+pub(super) fn live_chip(pane: &ChartPane, history_strip: egui::Rect) -> Option<egui::Rect> {
     let away = !pane.model.viewport.follows_live();
-    let (history_strip, _) = split_time_strip(strip, pane.frame.lane_divider_x);
     away.then(|| live_chip_rect(flow_rect(history_strip)).egui())
 }
 

@@ -34,7 +34,7 @@ pub fn drawing_region(
 ) -> Option<(quantick_strategy::Region, bool)> {
     let (a, b, active) = quantick_drawings::alert_geometry::region_at(drawings, id, slot)?;
     Some((
-        quantick_strategy::Region::new(dec_from_f64(a), dec_from_f64(b)),
+        quantick_strategy::Region::new(dec_from_f64(a)?, dec_from_f64(b)?),
         active,
     ))
 }

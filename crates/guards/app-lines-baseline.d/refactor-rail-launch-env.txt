@@ -1,0 +1,5 @@
+# This branch's own fall: the drawing rail's launch hooks moved to ui-model's
+# tool_rail/launch_env.rs (merge base 70165 -> 70057). --tighten also counted
+# drift no other fragment has taken, so it is cut to the branch's share.
+crates/app -108
+!budget -108

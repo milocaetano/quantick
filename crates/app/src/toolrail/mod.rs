@@ -25,8 +25,6 @@ mod favorites_popup;
 mod flyout;
 mod state;
 pub(crate) use state::ToolRailExt;
-#[cfg(any(feature = "drawing-harness", test))]
-pub(crate) use state::ToolRailLaunch;
 
 /// Inset of a separator hairline from each rail edge, so the rule floats.
 const TOOLBOX_SEPARATOR_INSET_PX: f32 = 8.0;
@@ -723,16 +721,6 @@ fn paint_badge(ui: &egui::Ui, button: egui::Rect, text: &str, color: egui::Color
 
 #[cfg(test)]
 pub(crate) mod tests;
-
-#[cfg(any(feature = "drawing-harness", test))]
-crate::hooks::declare_hooks![
-    "QUANTICK_DRAWING_TOOL",
-    "QUANTICK_DRAWING_MAGNET",
-    "QUANTICK_TOOL_FAVORITES",
-    "QUANTICK_TOOLBOX_DOCK",
-    "QUANTICK_TOOLBAR_SCROLL",
-    "QUANTICK_TOOLBOX_FLYOUT",
-];
 
 pub(crate) type ToolRail = crate::surfaces::Adapter<quantick_ui_model::tool_rail::Model, View>;
 use quantick_ui_model::UpdateSession;

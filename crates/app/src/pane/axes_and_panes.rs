@@ -10,7 +10,7 @@ use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 
 use crate::indicators::MIN_PANE_HEIGHT_PX;
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
-use crate::plot_area::{PlotAreas, split_time_strip};
+use crate::plot_area::PlotAreas;
 use crate::price_view::PriceView;
 use quantick_chart_interaction::pane_menu::Entry;
 use quantick_ui_model::pane_menu::{price_axis_entries, time_axis_entries};
@@ -266,7 +266,7 @@ pub(super) fn handle_axis_gestures(
     // Bottom time strip: drag or scroll to zoom. The segment under the
     // lane zooms the lane's window, the rest zooms the candle spacing —
     // each pane's own time axis, under the pane it belongs to.
-    let (history_strip, lane_strip) = split_time_strip(areas.time_strip, pane.frame.lane_divider_x);
+    let (history_strip, lane_strip) = pane.split_time_strips(areas);
     let time = time_strip(
         pane,
         ui,
@@ -283,7 +283,7 @@ pub(super) fn handle_axis_gestures(
     });
     // Jump-to-live (audit F6): panned into history, the way back is one click at the axis' live
     // end. Registered after the strip gesture so the click is the chip's, not a zoom-drag's.
-    if let Some(chip) = pane.shown_live_chip(areas.time_strip) {
+    if let Some(chip) = pane.shown_live_chip() {
         let chip = ui.interact(
             chip,
             pane.interaction_id("jump_to_live"),

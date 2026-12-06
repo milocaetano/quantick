@@ -10,7 +10,6 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_control_handlers::bubble_pane::TickSpherePane;
-use rust_decimal::prelude::ToPrimitive as _;
 
 use crate::bubble_presets;
 use crate::panel_chrome;
@@ -198,7 +197,7 @@ impl OrderflowView {
         .show(ui);
         ScaleHistorySection {
             config: &mut self.config,
-            capture_grouping_draft: &mut self.capture_grouping_draft,
+            capture_grouping_draft: self.capture_grouping.draft_mut(),
         }
         .show(ui);
         panel_chrome::block_footer(ui, |ui| {
@@ -208,11 +207,7 @@ impl OrderflowView {
             .show(ui);
             if ui.button("reset L2 visuals").clicked() {
                 self.config.reset_l2_visuals();
-                self.capture_grouping_draft = self
-                    .config
-                    .price_grouping
-                    .to_f64()
-                    .unwrap_or(self.capture_grouping_draft);
+                self.capture_grouping.follow(self.config.price_grouping);
             }
         });
         self.commit_config_changes(before)

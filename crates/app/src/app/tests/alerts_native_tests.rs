@@ -323,45 +323,48 @@ fn alert_native_dense_tape_no_fire() {
     );
 }
 
+/// Wiring: a volume series' post-close trade reaches the observer as the
+/// committed bar (`quantick_alerts` owns the budget across cadences).
 #[test]
 fn alert_post_close_trade_preserves_bar_budget() {
-    for aggregation in [BarSpec::Tick(1), BarSpec::Volume(Decimal::ONE)] {
-        for frequency in [Frequency::PerBar, Frequency::PerBarClose] {
-            let (mut app, events, ..) = test_app();
-            ready(&mut app);
-            app.active_tab_mut().flow_pane.spec.retain(aggregation);
-            app.active_tab_mut().apply_spec_changes();
-            app.active_tab_mut().apply_spec_changes();
-            events
-                .try_send(FeedEvent::Backfilled(vec![trade(1)]))
-                .unwrap();
-            app.drain_tabs();
-            let mut rule = spec(&app);
-            rule.frequency = frequency;
-            command(&mut app, AlertCommand::Create(rule)).unwrap();
-            for id in 2..=4 {
-                let mut print = trade(id);
-                print.price = Decimal::from(102);
-                events.try_send(FeedEvent::Live(print)).unwrap();
-            }
-            app.drain_tabs();
-            let history = app.runtime.alerts.core.book.history(0, 10).unwrap();
-            assert_eq!(
-                history.len(),
-                3,
-                "{aggregation:?} {frequency:?}: post-close trades share the committed budget"
-            );
-            assert!(
-                history
-                    .windows(2)
-                    .all(|pair| pair[0].bar_sequence + 1 == pair[1].bar_sequence)
-            );
-        }
+    let (mut app, events, ..) = test_app();
+    ready(&mut app);
+    app.active_tab_mut()
+        .flow_pane
+        .spec
+        .retain(BarSpec::Volume(Decimal::ONE));
+    app.active_tab_mut().apply_spec_changes();
+    app.active_tab_mut().apply_spec_changes();
+    events
+        .try_send(FeedEvent::Backfilled(vec![trade(1)]))
+        .unwrap();
+    app.drain_tabs();
+    let mut rule = spec(&app);
+    rule.frequency = Frequency::PerBar;
+    command(&mut app, AlertCommand::Create(rule)).unwrap();
+    for id in 2..=4 {
+        let mut print = trade(id);
+        print.price = Decimal::from(102);
+        events.try_send(FeedEvent::Live(print)).unwrap();
     }
+    app.drain_tabs();
+    let history = app.runtime.alerts.core.book.history(0, 10).unwrap();
+    assert_eq!(
+        history.len(),
+        3,
+        "post-close trades share the committed budget"
+    );
+    assert!(
+        history
+            .windows(2)
+            .all(|pair| pair[0].bar_sequence + 1 == pair[1].bar_sequence)
+    );
 }
 
+/// Wiring: the feed link's connection state reaches the observer as a source
+/// fact (`quantick_alerts` owns suspension, reset and hydration silence).
 #[test]
-fn alert_native_lifecycle_reset_and_hydration_are_silent() {
+fn a_reconnecting_feed_suspends_its_alerts() {
     let (mut app, events, ..) = test_app();
     ready(&mut app);
     events
@@ -375,44 +378,6 @@ fn alert_native_lifecycle_reset_and_hydration_are_silent() {
     assert_eq!(
         app.runtime.alerts.core.book.views().unwrap()[0].status,
         quantick_alerts::AlertStatus::Suspended(quantick_alerts::Unavailable::SourceInactive)
-    );
-    app.active_tab_mut().link.feed_connection = quantick_feed::FeedConnectionState::Connected;
-    events.try_send(FeedEvent::Reset).unwrap();
-    events
-        .try_send(FeedEvent::Backfilled((1..=20).map(trade).collect()))
-        .unwrap();
-    app.drain_tabs();
-    assert!(
-        app.runtime
-            .alerts
-            .core
-            .book
-            .history(0, 10)
-            .unwrap()
-            .is_empty(),
-        "reconnect/seek hydration never replays historical notifications"
-    );
-    let mut print = trade(21);
-    print.price = Decimal::from(102);
-    events.try_send(FeedEvent::Live(print)).unwrap();
-    app.drain_tabs();
-    assert!(
-        app.runtime
-            .alerts
-            .core
-            .book
-            .history(0, 10)
-            .unwrap()
-            .is_empty(),
-        "the first live close reseeds after reset; lifecycle cannot consume that baseline"
-    );
-    let mut print = trade(22);
-    print.price = Decimal::from(102);
-    events.try_send(FeedEvent::Live(print)).unwrap();
-    app.drain_tabs();
-    assert_eq!(
-        app.runtime.alerts.core.book.history(0, 10).unwrap().len(),
-        1
     );
 }
 
@@ -585,7 +550,7 @@ fn tab_keeps_the_focused_control_visible_in_a_short_alert_editor() {
 fn alerts_parity_integration() {
     alert_end_to_end();
     alert_post_close_trade_preserves_bar_budget();
-    alert_native_lifecycle_reset_and_hydration_are_silent();
+    a_reconnecting_feed_suspends_its_alerts();
 }
 
 #[test]
