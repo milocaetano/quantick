@@ -156,13 +156,13 @@ impl ChartPane {
         Some(view.visible_range(width.max(0.0), self.slots()))
     }
 
-    /// The jump-to-live chip this pane offers on `strip`. On a tape-only pane
-    /// the stored view waits unseen, so there is no way back to offer.
-    pub(super) fn shown_live_chip(&self, strip: egui::Rect) -> Option<egui::Rect> {
+    /// The jump-to-live chip this pane offers on the candles' published time strip. On a
+    /// tape-only pane the stored view waits unseen, so there is no way back to offer.
+    pub(super) fn shown_live_chip(&self) -> Option<egui::Rect> {
         if self.tape_modes().0 {
             return None;
         }
-        super::lane_rail::live_chip(self, strip)
+        super::lane_rail::live_chip(self, self.frame.time_strip?)
     }
 
     /// What the bubble size rule reads about this pane, the facts its size

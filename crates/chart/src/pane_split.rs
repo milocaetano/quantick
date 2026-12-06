@@ -43,10 +43,8 @@ pub fn resolve(
     lane: Option<&LiveLaneStyle>,
     live_strip_px: f32,
 ) -> PaneSplit {
-    let width = chart.width();
-    let lane_px = lane.map_or(0.0, |lane| lane.resolved_width_px(width));
-    let clear_px = lane.map_or(0.0, |lane| lane.candles_clear_px(width));
-    let divider = lane_divider_x(chart, lane_px);
+    let clear_px = lane.map_or(0.0, |lane| lane.candles_clear_px(chart.width()));
+    let divider = divider(chart, lane);
     let mut candles_right = lane_divider_x(chart, clear_px);
     let trail = trail_strip(lane.map(plot_lane_view), chart.left, divider, live_strip_px);
     let live_strip = trail.map(|(left, right)| {
@@ -64,6 +62,15 @@ pub fn resolve(
         live_strip,
         history: chart.with_right(candles_right.unwrap_or(chart.right)),
     }
+}
+
+/// Where the tape's divider stands on `chart` for `lane`; `None` without a tape.
+#[must_use]
+pub fn divider(chart: FlowRect, lane: Option<&LiveLaneStyle>) -> Option<f32> {
+    lane_divider_x(
+        chart,
+        lane.map_or(0.0, |lane| lane.resolved_width_px(chart.width())),
+    )
 }
 
 /// The width the candles' price axis fits: tape only fits the candles the

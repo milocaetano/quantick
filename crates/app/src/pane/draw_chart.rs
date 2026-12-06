@@ -32,7 +32,7 @@ use crate::bands::{Band, Bands};
 use crate::chart::PriceScale;
 use crate::config::FeedCapabilities;
 use crate::orderflow_view::{LiveLane, OrderflowView};
-use crate::plot_area::split_time_strip;
+use crate::plot_area::{PlotAreas, split_time_strip};
 use crate::pointer_compass;
 use crate::scene_painter::{EguiRect, flow_rect};
 use crate::theme;
@@ -408,7 +408,11 @@ impl ChartPane {
     /// The frame's geometry: the plot split, the live lane, the history
     /// pane beside it and the clamped viewport's visible slots. `None` for an
     /// empty series: the connection overlay speaks for an empty pane.
-    fn lay_out(&mut self, area: egui::Rect, capabilities: FeedCapabilities) -> Option<FrameLayout> {
+    pub(super) fn lay_out(
+        &mut self,
+        area: egui::Rect,
+        capabilities: FeedCapabilities,
+    ) -> Option<FrameLayout> {
         self.sync_price_axis_mode();
         let closed_total = self.series.history_prefix.len() + self.series.state.bars().len();
         let total = closed_total + usize::from(self.series.state.partial().is_some());
@@ -430,9 +434,7 @@ impl ChartPane {
         let strip_px = self.live_strip_width(capabilities);
         let split = self.split_panes(chart_rect, areas.time_strip.top(), strip_px);
         areas.live_strip = split.live_strip.map(EguiRect::egui).or(areas.live_strip);
-        let (history_strip, lane_strip) = split_time_strip(areas.time_strip, split.lane_divider_x);
-        self.frame.time_strip = Some(history_strip);
-        self.frame.lane_time_strip = lane_strip;
+        self.split_time_strips(&areas);
         if total == 0 {
             return None;
         }
@@ -528,6 +530,20 @@ impl ChartPane {
         self.frame.lane_divider_x = split.lane_divider_x;
         self.frame.candles_right = split.candles_right;
         split
+    }
+
+    /// The time strip split at the divider the lane stands at now, published. Input splits it
+    /// after the divider's drag and paint after the lane's layout, so input hit-tests the
+    /// strips the same frame paints.
+    pub(super) fn split_time_strips(
+        &mut self,
+        areas: &PlotAreas,
+    ) -> (egui::Rect, Option<egui::Rect>) {
+        let divider = pane_split::divider(flow_rect(areas.chart), super::lane_rail::lane(self));
+        let (history_strip, lane_strip) = split_time_strip(areas.time_strip, divider);
+        self.frame.time_strip = Some(history_strip);
+        self.frame.lane_time_strip = lane_strip;
+        (history_strip, lane_strip)
     }
 
     /// The live lane's window as the indicator panes draw it, `None`
@@ -1084,7 +1100,7 @@ impl ChartPane {
         } = frame;
         // The way back from history (audit F6), painted over the strip's
         // labels on the same geometry the input path registered.
-        if let Some(chip) = self.shown_live_chip(areas.time_strip) {
+        if let Some(chip) = self.shown_live_chip() {
             draw_live_chip(painter, chip);
         }
         // Panned off the data (or a rebuild re-cut the series under the
