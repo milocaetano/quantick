@@ -1,0 +1,10 @@
+# retiring signed exemptions: these lines were always non-UI and are now
+# counted instead of exempted. ui-free-exemptions.txt held nine files (671
+# lines at origin/main df2b4f481); the decisions three of them held moved to
+# ui-model (paper panel effect order), control-handlers (the magnet hand
+# event) and workspace (bar progress for a gone tab), and what stays in app
+# is bindings and facades. Counted plus exempt is unchanged: 14,282 + 671 =
+# 14,953 before, 14,953 counted and 0 exempt after. The raise is the 671
+# lines counted since the merge base, as the aggregate delta measures it.
+crates/app +671
+!budget +671

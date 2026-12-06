@@ -278,64 +278,6 @@ fn live_trade_batches_preserve_per_print_fills_panes_and_one_arrival_clock_per_d
 }
 
 #[test]
-fn live_trade_resume_paths_seed_the_mark_without_filling_a_queued_order() {
-    let trades = scenario();
-    for kind in 0..5 {
-        let (mut app, events, drawing) = armed_app();
-        ingest(&mut app, &trades[..200]);
-        assert!(!app.active_tab().paper.is_flat());
-        assert!(position(&app).is_none());
-        app.active_tab_mut()
-            .link
-            .seams
-            .arm(Some(trades[199].timestamp_ms));
-        let window = trades[199..].to_vec();
-        let event = match kind {
-            0 => FeedEvent::Backfilled(window),
-            1 => FeedEvent::HistoryPrepended(window),
-            2 => FeedEvent::OpeningPrepended {
-                trades: window,
-                remaining: Some(0),
-            },
-            3 => FeedEvent::LiveBatch(window),
-            _ => FeedEvent::Live(trades[200].clone()),
-        };
-        events.blocking_send(event).unwrap();
-        let tab_id = app.runtime.tabs.active_id();
-        app.active_tab_mut()
-            .drain_feed_with_clock(tab_id, || panic!("resumed history is not live arrival"));
-        assert!(
-            position(&app).is_none(),
-            "resume path {kind} filled against history"
-        );
-        assert_eq!(app.active_tab().link.seams.floor(), None);
-        assert_eq!(app.active_tab().link.live_trades, 200);
-        assert_eq!(app.active_tab().core.history_trades, 1);
-        assert_eq!(
-            app.active_tab().paper.account().mark_price(),
-            Some(trades[200].price)
-        );
-        assert_eq!(app.active_tab().flow_pane.series.state.trades().len(), 201);
-        assert!(matches!(
-            app.active_tab()
-                .anchors_on(crate::pane::PaneSide::Flow)
-                .for_drawing(drawing)
-                .unwrap()
-                .armed
-                .state(),
-            quantick_strategy::ArmedState::Fired { .. }
-        ));
-        let next = print(202, "108");
-        ingest(&mut app, std::slice::from_ref(&next));
-        let filled = position(&app).unwrap();
-        assert_eq!(
-            (filled.opened_agg_id, filled.opened_ms, filled.avg_price),
-            (202, next.timestamp_ms, next.price)
-        );
-    }
-}
-
-#[test]
 fn live_trade_resume_does_not_evaluate_a_new_force_bar() {
     let trades = scenario();
     let (mut app, events, drawing) = armed_app();

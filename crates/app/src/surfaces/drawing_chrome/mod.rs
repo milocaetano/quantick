@@ -18,8 +18,6 @@ pub(crate) mod launch;
 pub(crate) mod manager;
 pub(crate) mod object_row;
 mod quick_range;
-#[cfg(any(feature = "drawing-harness", test))]
-pub(crate) use launch::DrawingChromeLaunch;
 #[cfg(any(feature = "quick-range-harness", test))]
 pub(crate) use quick_range::{QUICK_RANGE_HOOKS, QuickRangeLaunch};
 
@@ -33,8 +31,8 @@ pub(crate) use quick_range::{
 use eframe::egui;
 use quantick_ui_model::drawing_chrome::Intent;
 
-use crate::bands::BandLabel;
 use crate::app::drawing_controller::ChromeFacts;
+use crate::bands::BandLabel;
 use crate::drawings::{Drawing, Drawings, PresetContext, PresetHost};
 use crate::pane::PaneSide;
 use crate::toolrail::{Tool, ToolboxDock};
@@ -646,28 +644,12 @@ pub(crate) fn clamp_into_chart(
 ) -> egui::Pos2 {
     use crate::drawings::{pos, px, px_rect};
     let size = px(size.to_pos2());
-    pos(quantick_drawings::bar_placement::clamp_into(px(position), size, px_rect(chart)))
+    pos(quantick_drawings::bar_placement::clamp_into(
+        px(position),
+        size,
+        px_rect(chart),
+    ))
 }
-
-#[cfg(any(feature = "drawing-harness", test))]
-crate::hooks::declare_hooks![
-    "QUANTICK_AVWAP_DEMO",
-    "QUANTICK_DRAWINGS_DEMO",
-    "QUANTICK_DRAWINGS_DEMO_RECUT",
-    "QUANTICK_DRAWINGS_DEMO_SELECT",
-    "QUANTICK_DRAWINGS_DEMO_ONLY",
-    "QUANTICK_DRAWINGS_DEMO_SHARED",
-    "QUANTICK_DRAWING_CONSTRAIN",
-    "QUANTICK_DRAWING_DRAFT",
-    "QUANTICK_FRVP_DEMO",
-    "QUANTICK_FRVP_DEMO_SELECT",
-    "QUANTICK_CONTEXT_BAR_POS",
-    "QUANTICK_DRAWINGS_MANAGER",
-    "QUANTICK_DRAWING_INSPECTOR",
-    "QUANTICK_DRAWING_INSPECTOR_POS",
-    "QUANTICK_DRAWING_INSPECTOR_TAB",
-    "QUANTICK_TEXT_NOTE"
-];
 
 #[cfg(test)]
 pub(crate) fn new_owner() -> Owner {

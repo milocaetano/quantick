@@ -4,10 +4,10 @@ use super::{LayoutAdapter, LayoutRead};
 
 impl LayoutRead<'_> {
     /// Whether tab `tab`'s market prints the forming bar's progress on its
-    /// last-price tag; on for a tab that is gone, the setting's default.
+    /// last-price tag.
     pub(crate) fn bar_progress_on(&self, tab: u64) -> bool {
-        let tab = self.tabs.by_id(tab).map(LayoutAdapter::market_of);
-        tab.is_none_or(|(venue, symbol)| self.store.market().bar_progress_on(venue, symbol))
+        let shown = self.tabs.by_id(tab).map(LayoutAdapter::market_of);
+        self.store.market().bar_progress_for(shown)
     }
 }
 
