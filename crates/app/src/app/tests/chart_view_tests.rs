@@ -954,7 +954,7 @@ fn candle_appearance_change_is_render_only() {
 
     app.runtime.style.apply_preset(CandlePreset::OutlineOnly);
     app.runtime.style_revision = app.runtime.style_revision.saturating_add(1);
-    crate::app::health::emit_style_changed(
+    quantick_chart::health_summary::emit_style_changed(
         &app.runtime.style,
         app.runtime.style_revision,
         Some(CandlePreset::OutlineOnly),
