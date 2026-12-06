@@ -725,10 +725,10 @@ impl ChartPane {
         // painted ✕ and its press agree about where it is.
         let candles = crate::bands::drawing_area(chart_rect, self.frame.candles_right);
         let tag_right = crate::paper_trading::paint_ctx::tag_band(candles, chart_rect).right();
-        // Hover affordances paint only on the pane whose pointer feeds the
-        // paper input; the others keep display-only tags. Every pane still
-        // paints the lines themselves — an order is a fact about the account,
-        // true on whichever chart you are looking at.
+        // Hover affordances paint only on the pane whose pointer feeds the paper input, and
+        // not under an armed drawing tool (its press draws); others keep display-only tags.
+        // Every pane paints the lines: an order is a fact about the account, on any chart.
+        let drawing = chrome.toolrail.tool().drawing_tool().is_some();
         self.layer_renderers.paper(&mut PaperPass {
             paper: chrome.paper,
             painter: frame.painter,
@@ -737,7 +737,7 @@ impl ChartPane {
             gutter,
             scale: frame.scale,
             reserved_chip_y,
-            pointer: self.hover_pos,
+            pointer: self.hover_pos.filter(|_| !drawing),
             takes_input: chrome.paper_takes_input,
             hud_here: chrome.paper_hud_here,
             hud_anchor: &mut hud_anchor,
@@ -808,8 +808,9 @@ impl ChartPane {
         // both axes stand aside where a chip is going to land, and a decision
         // made twice is a decision two surfaces can disagree about.
         let compass = {
-            let price_on =
-                self.layer_visible(quantick_layers::ChartLayer::PointerPrice, chrome.style);
+            let price_on = self
+                .layer_visible(quantick_layers::ChartLayer::PointerPrice, chrome.style)
+                || chrome.toolrail.tool().shows_pointer_price();
             let time_on =
                 self.layer_visible(quantick_layers::ChartLayer::PointerTime, chrome.style);
             let bar = if price_on || time_on {

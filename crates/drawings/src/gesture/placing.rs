@@ -130,6 +130,23 @@ impl PaneGestures {
             .filter(|position| surface.contains(*position) && !(frame.over_chrome)(*position))
             && let Some((band, point)) = read.shaped_placement(drawings, tool, position)
         {
+            // The finished stroke keeps its selection until the next press
+            // outside it: a click there leaves the pencil's own bar.
+            let total = read.projection.series.slots();
+            let off_selected = tool.freehand()
+                && drawings.selected().is_some_and(|at| {
+                    let hit = read.projection.drawing_at(
+                        drawings,
+                        position,
+                        band,
+                        read.history_right,
+                        total,
+                    );
+                    hit != Some(at)
+                });
+            if off_selected {
+                drawings.select(None);
+            }
             let band = band.key.clone();
             self.begin_placement_press(drawings, tool, position);
             outcome

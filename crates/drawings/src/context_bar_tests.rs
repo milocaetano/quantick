@@ -10,6 +10,7 @@ const PLAIN: Capabilities = Capabilities {
     magnet: true,
     position: false,
     draw_again: false,
+    preset: false,
 };
 
 #[test]
@@ -32,6 +33,7 @@ fn an_unsupported_property_is_absent_not_disabled() {
         magnet: true,
         position: false,
         draw_again: false,
+        preset: false,
     });
     assert!(!glyph_tool.contains(&Slot::Width));
     assert!(glyph_tool.contains(&Slot::GlyphSize));
@@ -390,4 +392,31 @@ fn a_refused_position_edit_leaves_the_copy() {
     };
     let edited = ratio.applied_to(&plan, plan.style, None);
     assert_eq!(edited.points, plan.points);
+}
+
+/// The armed pencil's own bar edits its preset, not an object: its pencil
+/// (lit, the way to put it down), colour and width, and nothing that acts on
+/// a placed object.
+#[test]
+fn the_pencil_preset_bar_offers_its_pencil_colour_and_width_only() {
+    let brush = DrawingTool::by_id("brush").unwrap();
+    let style = brush.default_style();
+    let facts = BarFacts::preset(
+        brush,
+        style,
+        crate::arming::Tool::Drawing(brush).draw_again(brush),
+    );
+    assert_eq!((facts.style, facts.tool_name), (style, brush.name()));
+    assert_eq!(
+        slots(capabilities(&facts)).as_slice(),
+        &[
+            Slot::Grip,
+            Slot::DrawAgain,
+            Slot::Separator,
+            Slot::Color,
+            Slot::Width
+        ]
+    );
+    let pencil = button(Slot::DrawAgain, &facts).expect("the pencil is offered");
+    assert!(pencil.active, "lit: its click puts the pencil down");
 }

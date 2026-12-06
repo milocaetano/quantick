@@ -16,6 +16,7 @@ fn plain_bar() -> Px {
             magnet: true,
             position: false,
             draw_again: false,
+            preset: false,
         },
     ))
 }
@@ -344,4 +345,46 @@ fn the_context_bar_bound_takes_the_live_lane_off_the_pane() {
         "a bar still has somewhere to go: {all_lane:?}"
     );
     assert!(chart.contains_rect(all_lane), "and it is inside the pane");
+}
+
+/// The armed pencil's bar opens where a right-click asked for it, clear of
+/// the cursor and inside the pane at every edge; with no press (the pencil
+/// just armed) it opens in the pane's top-left corner, by the rail. A legend
+/// measured where it would land pushes it off, as it does an object's bar.
+#[test]
+fn the_pencil_bar_opens_at_the_press_clear_of_the_cursor_and_the_legend() {
+    let size = plain_bar();
+    let (chart, lane) = (chart(), 900.0);
+    let legend = PxRect::from_min_size(chart.min + vec2(6.0, 6.0), vec2(300.0, 60.0));
+    let clear = [None, None];
+    assert_eq!(
+        place_at_press(chart, lane, None, size, clear),
+        pos2(OBJECT_GAP_PX, OBJECT_GAP_PX)
+    );
+    for (row, press, panels) in [
+        ("mid-pane", Some(pos2(400.0, 300.0)), clear),
+        ("top edge", Some(pos2(400.0, 2.0)), clear),
+        ("bottom-right corner", Some(pos2(995.0, 595.0)), clear),
+        ("left edge", Some(pos2(1.0, 300.0)), clear),
+        ("corner under a legend", None, [Some(legend), None]),
+        (
+            "press by a legend",
+            Some(pos2(100.0, 100.0)),
+            [Some(legend), None],
+        ),
+    ] {
+        let at = place_at_press(chart, lane, press, size, panels);
+        let bar = PxRect::from_min_size(at, vec2(size.x, size.y));
+        let side = 2.0 * CURSOR_CLEARANCE_PX;
+        let cursor = press.map(|press| PxRect::from_center_size(press, vec2(side, side)));
+        assert!(
+            cursor.is_none_or(|cursor| !overlap(bar, cursor)),
+            "{row}: {bar:?} covers the cursor"
+        );
+        assert!(
+            panels[0].is_none_or(|legend| !overlap(bar, legend)),
+            "{row}: {bar:?} covers the legend"
+        );
+        assert!(chart.contains_rect(bar), "{row}: {bar:?} leaves the pane");
+    }
 }
