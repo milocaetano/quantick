@@ -1171,7 +1171,7 @@ fn the_ledger_load_excludes_the_session_journal_paths() {
         "the file loads when nothing excludes it"
     );
     assert_eq!(
-        ledger_rows(&[live.clone()]),
+        ledger_rows(std::slice::from_ref(&live)),
         0,
         "the session's own file is left out"
     );
