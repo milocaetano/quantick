@@ -38,11 +38,8 @@ impl Tab {
 
     /// The pane stack and the tab's core, borrowed apart.
     fn stack_beside_core(&mut self) -> (&mut TabCore, PaneStackMut<'_, ChartPane>) {
-        let stack = PaneStackMut {
-            flow: &mut self.flow_pane,
-            context: &mut self.time_panes,
-        };
-        (&mut self.core, stack)
+        let (flow, context) = (&mut self.flow_pane, &mut self.time_panes);
+        (&mut self.core, PaneStackMut { flow, context })
     }
 
     /// See [`PaneStackMut::move_context_pane`]; focus follows the moved pane,
@@ -376,14 +373,8 @@ impl Tab {
     /// See [`deals::chip`].
     #[must_use]
     pub fn deal_chip(&self) -> Option<DealChip> {
-        let replaying = self.link.replay.is_some();
-        let recorder = &self.core.deal_recorder;
-        deals::chip(
-            recorder,
-            &self.flow_pane,
-            replaying,
-            self.link.latest_trade_ms,
-        )
+        let (replaying, latest) = (self.link.replay.is_some(), self.link.latest_trade_ms);
+        deals::chip(&self.core.deal_recorder, &self.flow_pane, replaying, latest)
     }
 }
 

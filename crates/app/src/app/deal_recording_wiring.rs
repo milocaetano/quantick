@@ -48,6 +48,16 @@ pub(crate) fn set_default(saved: &mut Option<bool>, tabs: &mut ArrangementHost, 
     }
 }
 
+impl WorkspaceCalls<'_> {
+    /// The REC popover's act on the active tab; a refusal reaches the toast.
+    pub(super) fn apply_deal_recording(&mut self, action: deal_recording::DealRecordingAction) {
+        if let Err(refusal) = self.runtime.active_tab_mut().apply_deal_recording(action) {
+            let now = std::time::Instant::now();
+            crate::surfaces::toast::note(&mut self.surfaces.toast, refusal.to_string(), now);
+        }
+    }
+}
+
 /// `feed.deal_recording.set` reaches each tab's own recorder.
 impl DealRecordingPort for WorkspaceCalls<'_> {
     fn deal_recorder(
