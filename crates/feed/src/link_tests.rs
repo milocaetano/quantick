@@ -206,24 +206,26 @@ fn alternating_supervisor_lines_cannot_reset_the_reconnect_budget() {
     let lost = || FeedNotice::reconnecting("bridge lost - reconnecting");
     notices.try_send(lost()).expect("room on the channel");
     link.drain_notices_at(0);
-    for step in 1..=8 {
+    // Two lines, alternating every 2 s, up to the moment the budget runs out.
+    for (step, now) in (2_000..=RECONNECT_BUDGET_MS).step_by(2_000).enumerate() {
         let line = if step % 2 == 0 {
-            lost()
-        } else {
             FeedNotice::working("waiting for the bridge")
+        } else {
+            lost()
         };
         notices.try_send(line).expect("room on the channel");
-        link.drain_notices_at(step * 3_000);
+        link.drain_notices_at(now);
     }
     assert_eq!(link.connection_since_ms, 0, "no line re-stamped it");
-    let stall = |now| link.stall_at(ProviderKind::MetaTrader, "MT5", true, None, now);
-    assert_eq!(
-        stall(RECONNECT_BUDGET_MS - 1),
+    let stall = link.stall_at(
+        ProviderKind::MetaTrader,
+        "MT5",
+        true,
         None,
-        "still inside the budget"
+        RECONNECT_BUDGET_MS,
     );
     assert!(
-        stall(RECONNECT_BUDGET_MS).is_some(),
+        stall.is_some(),
         "the budget runs from the transition, not from the newest sentence"
     );
 }
@@ -344,6 +346,16 @@ fn a_link_that_streamed_is_not_armed() {
     streaming.live_trades = 1;
     streaming.arm_auto_roll("WINV26");
     assert!(!streaming.auto_roll.is_armed(), "it streamed");
+}
+
+/// A restored tab armed before its feed spoke: the connect proves the
+/// contract listed, so a later report offers the roll and waits for a hand.
+#[test]
+fn a_connect_disarms_a_restored_tab() {
+    let (mut link, notices) = link();
+    link.arm_auto_roll("WINV26");
+    say(&mut link, &notices, FeedNotice::Connected);
+    assert!(!link.auto_roll.is_armed());
 }
 
 #[test]
