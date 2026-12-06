@@ -66,12 +66,16 @@ pub fn switch<H: SwitchHost + ?Sized>(
     let tab = WireU64::new(choice.tab_id);
     let listed = (!choice.add).then_some(choice.symbol.as_str());
     check_source(&*app, tab, &choice.feed_id, listed).map_err(|error| error.message)?;
-    if choice.add {
-        (app.market_palette())
-            .ok_or(UNAVAILABLE)?
-            .market_catalog()
-            .add(&choice.feed_id, &choice.symbol)?;
-    }
+    // Whether the sidecar stood before the add: a take-back leaves the same.
+    let added = if choice.add {
+        let mut palette = app.market_palette().ok_or(UNAVAILABLE)?;
+        let mut catalog = palette.market_catalog();
+        let sidecar_existed = catalog.sidecar_exists();
+        catalog.add(&choice.feed_id, &choice.symbol)?;
+        Some(sidecar_existed)
+    } else {
+        None
+    };
     let landed = (set_source(app, tab, &choice.feed_id, &choice.symbol))
         .map_err(|error| error.message)
         .and_then(|switched| match switched.refusal {
@@ -79,10 +83,9 @@ pub fn switch<H: SwitchHost + ?Sized>(
             None => Ok(()),
         });
     if let Err(toast) = landed {
-        return Err(if choice.add {
-            take_back(app, choice, toast)
-        } else {
-            toast
+        return Err(match added {
+            Some(sidecar_existed) => take_back(app, choice, sidecar_existed, toast),
+            None => toast,
         });
     }
     // The door lent the book before anything moved: none of this can refuse
@@ -103,11 +106,22 @@ pub fn switch<H: SwitchHost + ?Sized>(
 
 /// An add-and-switch whose switch did not land takes its addition back
 /// through the palette's own removal, so the catalog and its sidecar end as
-/// they were. Answers `toast`, and says so when the take-back is refused: the
-/// market then stays listed, never silently.
-fn take_back<H: SwitchHost + ?Sized>(app: &mut H, choice: &SwitchChoice, toast: String) -> String {
+/// they were: absent again when the add created it. Answers `toast`, and
+/// says so when the take-back is refused: the market then stays listed,
+/// never silently.
+fn take_back<H: SwitchHost + ?Sized>(
+    app: &mut H,
+    choice: &SwitchChoice,
+    sidecar_existed: bool,
+    toast: String,
+) -> String {
     match crate::market_palette::remove(app, &choice.feed_id, &choice.symbol) {
-        Ok(()) => toast,
+        Ok(()) => {
+            if !sidecar_existed && let Some(mut palette) = app.market_palette() {
+                palette.market_catalog().restore_absent_sidecar();
+            }
+            toast
+        }
         Err(refusal) => format!("{toast}; {} stays listed: {refusal}", choice.symbol),
     }
 }

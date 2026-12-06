@@ -257,6 +257,7 @@ fn a_removed_addition_leaves_the_catalog_and_stays_gone_after_a_reload() {
 /// An addition taken straight back, as a refused add-and-switch takes its
 /// own, leaves the catalog, the record and the sidecar as they were: the
 /// same bytes over an earlier addition, still no file on a fresh install.
+/// The removal alone keeps the emptied file, which an export carries.
 #[test]
 fn an_addition_taken_back_leaves_catalog_and_sidecar_as_they_were() {
     for earlier in [Some("WINQ26"), None] {
@@ -268,6 +269,7 @@ fn an_addition_taken_back_leaves_catalog_and_sidecar_as_they_were() {
         }
         let (config, added) = (fx.config.clone(), fx.added.clone());
         let sidecar = std::fs::read(&fx.file).ok();
+        let existed = fx.catalog().sidecar_exists();
 
         fx.catalog()
             .add("tickmill", "WDOZ25")
@@ -275,6 +277,10 @@ fn an_addition_taken_back_leaves_catalog_and_sidecar_as_they_were() {
         fx.catalog()
             .remove("tickmill", "WDOZ25")
             .expect("a symbol the trader just added can go");
+        assert!(fx.file.exists(), "{earlier:?}: the removal writes the file");
+        if !existed {
+            fx.catalog().restore_absent_sidecar();
+        }
 
         assert_eq!(fx.config, config, "{earlier:?}: the catalog is as it was");
         assert_eq!(fx.added, added, "{earlier:?}: so is the record");

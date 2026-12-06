@@ -212,8 +212,9 @@ fn settle_tab<H: MarketTabHost + ?Sized>(
 /// explanation, and answer the journal payload: `feed.contract.roll`'s result
 /// and what asked for it. The toast [`apply`] answers when the switch did not
 /// land, and then the roll memory is as it was: nothing decided, no licence
-/// moved, the offer kept. The caller resolved `to` first, so the feed offers it and the carry
-/// [`apply`] makes before the switch runs only where the switch can land.
+/// moved, the offer kept. The caller resolved `to` first, so the feed
+/// offers it and the carry [`apply`] makes before the switch runs only where
+/// the switch can land.
 pub(super) fn roll_off<H: MarketTabHost + ?Sized>(
     host: &mut H,
     index: usize,

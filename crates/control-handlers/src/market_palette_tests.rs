@@ -782,8 +782,9 @@ fn an_add_and_switch_adds_first_and_a_refused_add_switches_nothing() {
 }
 
 /// An add-and-switch whose switch the source owner refuses takes its
-/// addition back through the catalog's removal, and the toast names the
-/// owner's reason; the catalog's own tests hold the sidecar's bytes.
+/// addition back through the catalog's removal, the sidecar it created
+/// included, and the toast names the owner's reason; the catalog's own tests
+/// hold the sidecar's bytes.
 #[test]
 fn a_refused_switch_takes_its_addition_back() {
     let mut host = Host::new();
@@ -801,6 +802,7 @@ fn a_refused_switch_takes_its_addition_back() {
     assert!(!host.added.contains("binance", "SOLUSDT"), "taken back");
     let offered = &host.config.feed("binance").unwrap().symbols;
     assert!(!offered.contains(&"SOLUSDT".to_owned()));
+    assert!(!host.catalog_path.exists(), "the add made no sidecar to keep");
 }
 
 /// A take-back the palette's removal rule refuses is said, not hidden: the

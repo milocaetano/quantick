@@ -90,9 +90,8 @@ impl SymbolCatalog<'_> {
     }
 
     /// Take a user-added `symbol` back out of feed `feed_id`'s catalog,
-    /// unless [`Self::check_remove`] refuses. The last addition gone, the
-    /// sidecar goes too ([`symbols_file::clear`]), so an addition taken back
-    /// on a fresh install leaves no file behind.
+    /// unless [`Self::check_remove`] refuses. The sidecar is written even
+    /// empty: an exported desk then says it has no additions.
     /// A catalog edit only: open tabs keep streaming it (the palette refuses
     /// this for a market a tab is on).
     ///
@@ -104,12 +103,7 @@ impl SymbolCatalog<'_> {
             return Err(refusal_message(self.config, refusal, feed_id, symbol));
         }
         self.added.remove(feed_id, symbol);
-        let written = if self.added.entries().next().is_none() {
-            symbols_file::clear(self.path)
-        } else {
-            symbols_file::save(self.path, self.added)
-        };
-        if let Err(error) = written {
+        if let Err(error) = symbols_file::save(self.path, self.added) {
             tracing::warn!(
                 target: "quantick::app",
                 schema_version = 1_u8,
@@ -131,6 +125,31 @@ impl SymbolCatalog<'_> {
             "a user-added symbol left the catalog"
         );
         Ok(())
+    }
+
+    /// Whether the sidecar is on disk: asked before an addition that may be
+    /// taken back, as one that created the file leaves none
+    /// ([`Self::restore_absent_sidecar`]).
+    #[must_use]
+    pub fn sidecar_exists(&self) -> bool {
+        self.path.exists()
+    }
+
+    /// Leave no sidecar, as before an addition that created it: the end of
+    /// that addition's take-back, never of a plain removal, whose emptied
+    /// file an export carries. A refused delete is logged and leaves the file.
+    pub fn restore_absent_sidecar(&mut self) {
+        if let Err(error) = symbols_file::clear(self.path) {
+            tracing::warn!(
+                target: "quantick::app",
+                schema_version = 1_u8,
+                event_code = "SYMBOL_CATALOG_WRITE_FAILED",
+                path = %self.path.display(),
+                error = %error,
+                action = "sidecar_kept",
+                "cannot delete the added-symbols file"
+            );
+        }
     }
 }
 
