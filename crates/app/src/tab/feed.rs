@@ -658,6 +658,66 @@ impl Tab {
     ) -> bool {
         (super::source_owners::execute(self, config, SourceCommand::Reload, spawn)).applied()
     }
+
+    /// Tell this tab's connection state what the frame found.
+    pub(crate) fn observe_connection(
+        &mut self,
+        config: &AppConfig,
+        now_ms: i64,
+        stall: Option<&Stall>,
+    ) {
+        use quantick_chart::connection_state::{ConnectionFacts, Transport, Verdict};
+        use quantick_feed::{FeedConnectionState, FeedNotice};
+        let report = crate::feed_notice::report(&self.link.notice, stall)
+            .filter(crate::feed_notice::Report::is_offline);
+        let verdict = match (&self.link.notice, report) {
+            (_, None) => Verdict::None,
+            (FeedNotice::Attention { headline, .. }, Some(_)) => Verdict::Failed {
+                provider_says: Some(headline),
+            },
+            (_, Some(report)) if report.needs_user => Verdict::Failed {
+                provider_says: None,
+            },
+            (_, Some(_)) => Verdict::Quiet,
+        };
+        let mut empty_pane = false;
+        let mut any_bars = false;
+        for (pane, _) in self.panes() {
+            let slots = pane.slots();
+            any_bars |= slots > 0;
+            empty_pane |= slots == 0 && pane.frame.area.is_some();
+        }
+        let capabilities = self.capabilities(config);
+        let facts = ConnectionFacts {
+            now_ms,
+            symbol: &self.core.symbol,
+            attached_ms: self.link.feed_attached_ms,
+            timeline_generation: self.core.session.timeline_generation(),
+            has_transport: capabilities.transport,
+            transport: match self.link.feed_connection {
+                FeedConnectionState::Connecting => Transport::Connecting,
+                FeedConnectionState::Reconnecting => Transport::Reconnecting,
+                FeedConnectionState::Connected => Transport::Connected,
+            },
+            verdict,
+            live_trades: self.link.live_trades,
+            empty_pane,
+            any_bars,
+            flow_bars: self.flow_pane.slots() > 0,
+            book: self.tape().connection_book(),
+            fraction: None,
+        };
+        self.core.connection.observe(&facts, &self.loading);
+        let feed = self.core.connection.state();
+        self.tape_mut().observe_market(feed);
+        let spoken = self.core.connection.spoken_link(now_ms);
+        let (view, state) = (
+            self.flow_pane.core.orderflow.as_mut(),
+            &self.flow_pane.core.series.state,
+        );
+        view.expect("the flow pane keeps a tape")
+            .hold_tape_window(spoken, state);
+    }
 }
 
 struct TabBus<'a> {
