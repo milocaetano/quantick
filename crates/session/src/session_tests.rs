@@ -7,12 +7,12 @@ use quantick_sources::candles::OlderCandles;
 use quantick_sources::history_reach::{Outage, ReachBounds};
 use rust_decimal::Decimal;
 
-const MINUTE: i64 = 60 * 1_000;
-const HOUR: i64 = 60 * MINUTE;
-const DAY: i64 = 24 * HOUR;
-const TAB: u64 = 7;
+pub(crate) const MINUTE: i64 = 60 * 1_000;
+pub(crate) const HOUR: i64 = 60 * MINUTE;
+pub(crate) const DAY: i64 = 24 * HOUR;
+pub(crate) const TAB: u64 = 7;
 
-fn trade(ms: i64) -> Trade {
+pub(crate) fn trade(ms: i64) -> Trade {
     Trade {
         agg_id: ms as u64,
         timestamp_ms: ms,
@@ -22,7 +22,7 @@ fn trade(ms: i64) -> Trade {
     }
 }
 
-fn candle(open_time: i64) -> Bar {
+pub(crate) fn candle(open_time: i64) -> Bar {
     Bar {
         open_time,
         close_time: open_time + MINUTE - 1,
@@ -46,7 +46,7 @@ fn session(day: i64) -> Vec<Trade> {
 /// The window's half of the bus: the tab facts it hands in, and what it
 /// does with each effect — a feed that takes every request, panes that hold
 /// what they were told.
-struct Shell {
+pub(crate) struct Shell {
     tape: quantick_engine::trade_tape::TradeTape,
     intervals: Vec<Option<i64>>,
     capabilities: FeedCapabilities,
@@ -59,7 +59,7 @@ struct Shell {
 }
 
 impl Shell {
-    fn new(intervals: &[Option<i64>]) -> Self {
+    pub(crate) fn new(intervals: &[Option<i64>]) -> Self {
         let mut capabilities = FeedCapabilities::none();
         capabilities.history_paging = true;
         capabilities.ohlcv_history = true;
@@ -76,7 +76,7 @@ impl Shell {
         }
     }
 
-    fn dispatch(&mut self, session: &mut TabSession, act: Act<'_>, now: Instant) {
+    pub(crate) fn dispatch(&mut self, session: &mut TabSession, act: Act<'_>, now: Instant) {
         let first_bar = candle(20 * DAY + 9 * HOUR);
         let panes: Vec<PaneView<'_>> = self
             .intervals
