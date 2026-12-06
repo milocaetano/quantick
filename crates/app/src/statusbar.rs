@@ -13,6 +13,7 @@ use crate::metrics;
 use crate::theme;
 use crate::timezone::TzOffset;
 use quantick_chart::connection_state::StatusWord;
+use quantick_chart_interaction::frame_stats::perf_readout;
 use quantick_feed::FeedLatency;
 use quantick_orderflow as orderflow;
 
@@ -432,7 +433,7 @@ fn draw_machinery(ui: &mut egui::Ui, model: &StatusModel, tz: TzOffset) -> bool 
     // a real incident needed exactly this split to tell "we are slow" from
     // "we are waiting for the display".
     ui.label(
-        egui::RichText::new(quantick_chart_interaction::frame_stats::perf_readout(
+        egui::RichText::new(perf_readout(
             model.fps,
             model.frame_avg_ms,
             model.frame_cpu_ms,
