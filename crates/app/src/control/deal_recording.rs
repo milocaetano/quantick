@@ -29,17 +29,23 @@ impl DealRecorder for Tab {
         self.deal_recording_view()
     }
     fn load_recorded_day(&mut self, index: usize) -> Result<(), DealRecordingError> {
-        let loaded = self.core.deal_recorder.load_day_checked(index)?;
-        self.retain_deal_samples(&loaded);
-        Ok(())
+        try_execute(self, DealRecordingAction::LoadDay(index))
     }
     fn start_recording(&mut self) -> Result<(), DealRecordingError> {
-        let now = crate::metrics::wall_clock_ms();
-        let resumed = self.core.deal_recorder.start_checked(now)?;
-        self.retain_deal_samples(&resumed);
-        Ok(())
+        try_execute(self, DealRecordingAction::Start)
     }
     fn stop_recording(&mut self) {
         self.apply_deal_recording(DealRecordingAction::Stop);
     }
+}
+
+/// The control plane's path through [`quantick_session::tab_core::deals::TabDeals::try_execute`]:
+/// refusals reported rather than drawn, the outcome carried out as the
+/// button's is.
+fn try_execute(tab: &mut Tab, action: DealRecordingAction) -> Result<(), DealRecordingError> {
+    let focused = tab.focused_side().index();
+    let now = crate::metrics::wall_clock_ms();
+    let outcome = tab.deals().try_execute(action, now, focused)?;
+    tab.carry_out_deal(outcome);
+    Ok(())
 }

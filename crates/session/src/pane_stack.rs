@@ -16,6 +16,10 @@ use quantick_drawings::DrawingId;
 use quantick_drawings::gesture::PaneIndex;
 use quantick_engine::DealSample;
 use quantick_engine::bar_registry::BUILTIN_BARS;
+use quantick_engine::bar_selection::{
+    BarInputAvailability, SelectionCommand, SelectionEffect, SelectionError,
+};
+use quantick_sources::config::FeedCapabilities;
 use quantick_strategy::presets::StoredPreset;
 use quantick_strategy::sound::Cue;
 use quantick_trading::Command;
@@ -351,6 +355,54 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
             }
         }
         recut
+    }
+
+    /// Let the selector of the pane at `index` settle against the rule its
+    /// series cuts under: the rule to rebuild on, once the selector held it
+    /// for a second frame. `None` while it is pending, unchanged, or no pane
+    /// is there.
+    ///
+    /// The frame between lets the frame carrying the change paint the
+    /// loading overlay before a rebuild replays the tape, and a selector
+    /// still moving (a dragged parameter) keeps deferring it, which
+    /// debounces the rebuild to one per gesture.
+    pub fn settle_spec(self, index: PaneIndex) -> Option<BarConfiguration> {
+        let core = self.pane_at_mut(index)?.core_mut();
+        match core.spec.settle(*core.series.state.spec()) {
+            SelectionEffect::Rebuild(desired) => Some(desired),
+            _ => None,
+        }
+    }
+
+    /// Select `spec` on the pane at `index` against what the feed offers and
+    /// what the pane's readings hold: the rule to recut on, or `None` when no
+    /// pane is there or the series already cuts by it. The toolbar, the REC
+    /// popover and the control plane all select through here.
+    ///
+    /// # Errors
+    /// The selector's refusal: a rule that does not configure, or one whose
+    /// input this feed or pane lacks.
+    pub fn select_bar_spec(
+        self,
+        index: PaneIndex,
+        spec: BarConfiguration,
+        capabilities: FeedCapabilities,
+    ) -> Result<Option<BarConfiguration>, SelectionError> {
+        let Some(pane) = self.pane_at_mut(index) else {
+            return Ok(None);
+        };
+        let core = pane.core_mut();
+        let inputs = BarInputAvailability {
+            traded_volume: capabilities.traded_volume,
+            deal_counter: capabilities.deal_counter,
+            deal_count: !core.series.state.deal_samples().is_empty(),
+        };
+        let effect = core.spec.update(SelectionCommand::Replace(spec), inputs)?;
+        let spec = core.spec.spec();
+        if effect == SelectionEffect::Unchanged && core.series.state.spec() == &spec {
+            return Ok(None);
+        }
+        Ok(Some(spec))
     }
 }
 

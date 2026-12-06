@@ -3,6 +3,8 @@ use quantick_chart_interaction::drawing_model::ChartPoint;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::{DRAWING_TOOLS, DrawingId};
 use quantick_engine::DealSample;
+use quantick_engine::bar_selection::{BarUnavailable, SelectionError};
+use quantick_sources::config::FeedCapabilities;
 use quantick_strategy::presets::StoredPreset;
 use quantick_trading::{Command, OrderId};
 
@@ -414,4 +416,83 @@ fn an_arm_on_a_context_pane_keys_the_instance_by_that_panes_id() {
         |id| (strategies.anchors(id)).is_some_and(|pane| pane.for_drawing(drawing).is_some());
     assert!(armed(201), "the instance rides the chart it was armed on");
     assert!(!armed(FLOW) && !armed(200), "and no other pane");
+}
+
+/// A feed with traded volume and a deal counter.
+fn counting() -> FeedCapabilities {
+    FeedCapabilities {
+        traded_volume: true,
+        deal_counter: true,
+        ..FeedCapabilities::none()
+    }
+}
+
+#[test]
+fn a_spec_already_cut_is_unchanged() {
+    let (mut flow, mut charts) = stack_of(0);
+    let stack = PaneStackMut {
+        flow: &mut flow,
+        context: &mut charts,
+    };
+    assert_eq!(
+        stack.select_bar_spec(0, BarSpec::Tick(50).into(), counting()),
+        Ok(None)
+    );
+}
+
+/// `trades` asks for readings the pane holds, not only a feed that counts.
+#[test]
+fn deal_count_input_follows_the_panes_readings() {
+    let (mut flow, mut charts) = stack_of(0);
+    let trades = BarSpec::Trades(20).into();
+    let refused = PaneStackMut {
+        flow: &mut flow,
+        context: &mut charts,
+    }
+    .select_bar_spec(0, trades, counting());
+    assert_eq!(
+        refused,
+        Err(SelectionError::Unavailable(BarUnavailable::DealCount))
+    );
+    flow.series.state.observe_deals(reading(1_000, 100));
+    let selected = PaneStackMut {
+        flow: &mut flow,
+        context: &mut charts,
+    }
+    .select_bar_spec(0, trades, counting());
+    assert_eq!(selected, Ok(Some(trades)));
+}
+
+#[test]
+fn a_missing_pane_selects_nothing() {
+    let (mut flow, mut charts) = stack_of(1);
+    let selected = PaneStackMut {
+        flow: &mut flow,
+        context: &mut charts,
+    }
+    .select_bar_spec(2, BarSpec::Tick(9).into(), counting());
+    assert_eq!(selected, Ok(None));
+    let settled = PaneStackMut {
+        flow: &mut flow,
+        context: &mut charts,
+    }
+    .settle_spec(2);
+    assert_eq!(settled, None);
+}
+
+/// The selector defers a frame, then names the rule to rebuild on once.
+#[test]
+fn a_settled_selector_names_the_rebuild() {
+    let (mut flow, mut charts) = stack_of(1);
+    charts[0].spec.set(BarSpec::Time(2 * MINUTE_MS));
+    let mut settle = |index| {
+        PaneStackMut {
+            flow: &mut flow,
+            context: &mut charts,
+        }
+        .settle_spec(index)
+    };
+    assert_eq!(settle(0), None, "the flow pane cuts what it selects");
+    assert_eq!(settle(1), None, "pending: this frame paints the overlay");
+    assert_eq!(settle(1), Some(BarSpec::Time(2 * MINUTE_MS).into()));
 }

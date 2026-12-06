@@ -30,21 +30,13 @@ pub(super) fn ensure(runtime: &mut WorkspaceRuntime, chrome: &ChromeState, confi
     let tz_minutes = runtime.tz.minutes();
     for index in 0..runtime.tabs.len() {
         let tab = runtime.tabs.runtime_mut(index);
-        tab.core.deal_recorder.set_timezone(tz_minutes);
-        if tab
-            .core
-            .deal_recorder
-            .is_for(&tab.core.active.0, &tab.core.active.1)
-        {
-            continue;
-        }
-        tab.core.deal_recorder.stop();
-        let day_cache = tab.core.deal_recorder.take_day_cache();
         let market = (tab.core.active.0.as_str(), tab.core.active.1.as_str());
-        let mut recorder = recorder_for(chrome, config, market, day_cache);
-        recorder.set_timezone(tz_minutes);
-        recorder.set_available(tab.link.feed_capabilities.borrow().deal_counter);
-        tab.core.deal_recorder = recorder;
+        let available = tab.link.feed_capabilities.borrow().deal_counter;
+        tab.core
+            .deal_recorder
+            .retarget(market, tz_minutes, available, |day_cache| {
+                recorder_for(chrome, config, market, day_cache)
+            });
     }
 }
 

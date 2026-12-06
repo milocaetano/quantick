@@ -23,6 +23,7 @@ use crate::live_sync::LiveSync;
 use crate::market::TabMarket;
 
 pub mod bus;
+pub mod deals;
 pub mod drain;
 pub mod source;
 
