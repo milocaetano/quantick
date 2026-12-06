@@ -1,6 +1,6 @@
 ---
 name: issue
-description: File or start a GitHub issue. `/issue <idea>` turns an idea into a well-formed issue with context, scope, acceptance criteria, labels, milestone and board placement; `/issue start <N>` picks one up — reads it, names the branch, moves the board card to In Progress, and hands over to /implement. Use when the user types /issue or /new-task, or asks to create, file, start or pick up an issue.
+description: File or start a GitHub issue with /issue <idea> or /issue start <N>. Use for /issue, /new-task, create, file, pick up an issue.
 ---
 
 # Issues

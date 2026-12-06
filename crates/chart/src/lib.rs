@@ -23,6 +23,7 @@ pub mod footprint_scene;
 pub mod footprint_series;
 pub mod footprint_style;
 pub mod geometry;
+pub mod health_summary;
 pub mod history_publication;
 pub mod indicator_registry;
 pub mod indicator_scene;
