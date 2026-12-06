@@ -45,14 +45,35 @@ const PLACEMENT: PhysicalPlacement = PhysicalPlacement {
 fn each_window_refusal_names_its_market_window_code() {
     for (error, code) in [
         (WindowError::MissingTab.into(), "market_window.missing_tab"),
-        (WindowError::MissingWindow.into(), "market_window.missing_window"),
-        (WindowError::InvalidPosition.into(), "market_window.invalid_position"),
+        (
+            WindowError::MissingWindow.into(),
+            "market_window.missing_window",
+        ),
+        (
+            WindowError::InvalidPosition.into(),
+            "market_window.invalid_position",
+        ),
         (WindowError::StaleDrag.into(), "market_window.stale_drag"),
-        (WindowError::IdentityExhausted.into(), "market_window.identity_exhausted"),
-        (WindowCommandError::DragPending, "market_window.drag_pending"),
-        (WindowCommandError::OtherDragPending, "market_window.other_drag_pending"),
-        (WindowCommandError::TabNotOwned, "market_window.tab_not_owned_by_window"),
-        (WindowCommandError::FinalWindow, "market_window.final_window_exit_forbidden"),
+        (
+            WindowError::IdentityExhausted.into(),
+            "market_window.identity_exhausted",
+        ),
+        (
+            WindowCommandError::DragPending,
+            "market_window.drag_pending",
+        ),
+        (
+            WindowCommandError::OtherDragPending,
+            "market_window.other_drag_pending",
+        ),
+        (
+            WindowCommandError::TabNotOwned,
+            "market_window.tab_not_owned_by_window",
+        ),
+        (
+            WindowCommandError::FinalWindow,
+            "market_window.final_window_exit_forbidden",
+        ),
     ] {
         assert_eq!(command_error(error), refused(code), "{error:?}");
     }
@@ -73,7 +94,8 @@ fn the_snapshot_counts_windows_and_tabs_past_its_bounds() {
     let mut tabs = tabs(MAX_WINDOWS + MAX_TABS_PER_WINDOW + 1);
     for index in 0..MAX_WINDOWS {
         let tab = TabId(tabs.id_at(index));
-        tabs.transfer_tab(tab, TransferTarget::NewWindow, 0).unwrap();
+        tabs.transfer_tab(tab, TransferTarget::NewWindow, 0)
+            .unwrap();
     }
     let observation = NativeObservation {
         source: "native_viewport".to_owned(),
@@ -94,7 +116,11 @@ fn the_snapshot_counts_windows_and_tabs_past_its_bounds() {
     assert_eq!(root.observed, Some(observation));
     assert_eq!(snapshot.windows[1].omitted_tabs, WireU64::new(0));
     assert_eq!(snapshot.windows[1].observed, None);
-    assert_eq!(snapshot.focused_window_id, Some(WireU64::new(0)));
+    // The newest detached window takes focus, though the snapshot omits it.
+    assert_eq!(
+        snapshot.focused_window_id,
+        Some(WireU64::new(MAX_WINDOWS as u64))
+    );
     assert_eq!(snapshot.drag, DragSnapshot::default());
     let targeting = if cfg!(windows) {
         "exposed_same_process_window"
@@ -167,8 +193,12 @@ fn select_asks_for_its_window_to_be_presented_and_nothing_else_does() {
     assert_eq!(begun.drag, staged);
     assert_eq!(drag_snapshot(&gesture), staged);
     assert_eq!(
-        operate_tabs(&mut tabs, &mut gesture, TabOperation::BeginDrag(TabInput { tab_id: second }))
-            .unwrap_err(),
+        operate_tabs(
+            &mut tabs,
+            &mut gesture,
+            TabOperation::BeginDrag(TabInput { tab_id: second })
+        )
+        .unwrap_err(),
         refused("market_window.drag_pending")
     );
 }
@@ -199,8 +229,7 @@ fn physical_placement_and_tab_inputs_are_strict_and_bounded() {
         .is_err()
     );
     assert!(
-        serde_json::from_value::<TabInput>(serde_json::json!({"tab_id":"1","extra":true}))
-            .is_err()
+        serde_json::from_value::<TabInput>(serde_json::json!({"tab_id":"1","extra":true})).is_err()
     );
     assert!(
         serde_json::from_value::<AttachInput>(
