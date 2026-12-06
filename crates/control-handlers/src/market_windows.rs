@@ -518,42 +518,5 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn physical_placement_and_tab_inputs_are_strict_and_bounded() {
-        let placement = PhysicalPlacement {
-            x_px: -1920,
-            y_px: 104,
-            width_px: 900,
-            height_px: 600,
-        };
-        assert!(placement.validate().is_ok());
-        assert!(
-            PhysicalPlacement {
-                x_px: i32::MIN,
-                ..placement
-            }
-            .validate()
-            .is_err()
-        );
-        assert!(
-            PhysicalPlacement {
-                width_px: 0,
-                ..placement
-            }
-            .validate()
-            .is_err()
-        );
-        assert!(
-            serde_json::from_value::<TabInput>(serde_json::json!({"tab_id":"1","extra":true}))
-                .is_err()
-        );
-        assert!(
-            serde_json::from_value::<AttachInput>(
-                serde_json::json!({"tab_id":"1","window_id":"0","position":"18446744073709551616"})
-            )
-            .is_err()
-        );
-    }
-}
+#[path = "market_windows_tests.rs"]
+mod tests;
