@@ -3,7 +3,8 @@ use std::ops::DerefMut;
 use quantick_appearance::Ground;
 use quantick_drawings::{DrawingStyle, DrawingTool, PresetContext, PresetHost};
 
-use super::{Drawing, SavedDefault};
+use super::bar_state::BarState;
+use super::{Drawing, DrawingChromeAsk, SavedDefault};
 
 /// One write to the preset bank, recorded rather than performed.
 ///
@@ -307,6 +308,58 @@ impl DefaultButton {
             SavedDefault::Forgotten(_) => presets.reset_tool_default(drawing.tool),
         }
         self.notice.then_some(self.saved)
+    }
+}
+
+/// Record the armed pencil's bar restyling the preset of `tool` to `after`
+/// into `ask`, so its next stroke opens with it: held on `bar` until the
+/// gesture has `settled`, then asked once
+/// ([`BarState::settle_pencil_style`]). A look left alone asks nothing.
+pub fn ask_pencil_style(
+    ask: &mut DrawingChromeAsk,
+    bar: &mut BarState,
+    presets: PresetContext<&dyn PresetHost>,
+    tool: DrawingTool,
+    after: DrawingStyle,
+    settled: bool,
+) {
+    let before = presets.new_drawing(tool).style;
+    if let Some(after) = bar.settle_pencil_style(tool, before, after, settled) {
+        remember_pencil_style(ask, presets, tool, before, after);
+    }
+}
+
+/// Ask the write an edit owes when the pencil's bar closed, or the pencil
+/// went down, before its gesture settled ([`BarState::step_frame`]), so the
+/// next stroke still opens with it. Dropped when the preset it was made over
+/// changed underneath. Called every frame after the step; asks at most once.
+pub fn ask_pencil_flush(
+    ask: &mut DrawingChromeAsk,
+    bar: &mut BarState,
+    presets: PresetContext<&dyn PresetHost>,
+) {
+    let Some(edit) = bar.take_closed_pencil_edit() else {
+        return;
+    };
+    if presets.new_drawing(edit.tool).style == edit.over {
+        remember_pencil_style(ask, presets, edit.tool, edit.over, edit.look);
+    }
+}
+
+/// Record the preset of `tool` going from `before` to `after` into `ask`.
+fn remember_pencil_style(
+    ask: &mut DrawingChromeAsk,
+    presets: PresetContext<&dyn PresetHost>,
+    tool: DrawingTool,
+    before: DrawingStyle,
+    after: DrawingStyle,
+) {
+    let mut recorder = RecordingPresetHost::new(presets.host());
+    if presets
+        .on(&mut recorder)
+        .remember_style(tool, before, after)
+    {
+        ask.presets.extend(recorder.into_writes());
     }
 }
 

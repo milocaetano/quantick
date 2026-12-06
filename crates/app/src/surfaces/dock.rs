@@ -61,7 +61,7 @@ fn draw(
             ui.spacing_mut().item_spacing.y = 6.0;
             response.open_alerts = IconButton::new(icons::BELL, RAIL_ICON)
                 .strong()
-                .active(env.alerts_open)
+                .active(env.facts.alerts_open)
                 .hover_text("Alerts")
                 .show(ui)
                 .clicked();
@@ -127,7 +127,7 @@ fn draw(
             })
             .show(ctx, |ui| {
                 let mut export = false;
-                let title = env.route.filter(|_| tab == DockTab::Trading);
+                let title = env.facts.route.filter(|_| tab == DockTab::Trading);
                 draw_tab_header(ui, (tab, title), &mut collapse, |ui| {
                     if tab == DockTab::Trades
                         && ui
@@ -142,18 +142,15 @@ fn draw(
                     env.paper.account_mut().start_export();
                 }
                 match tab {
-                    DockTab::Session => {
-                        draw_session_tab(ui, env, &mut response);
-                    }
+                    DockTab::Session => draw_session_tab(ui, env, &mut response),
                     DockTab::Trading => {
-                        // This body scrolls (audit paper m3): a stack of
-                        // pending orders used to
-                        // clip the session summary and the report button
-                        // with no way to reach them.
+                        // This body scrolls (audit paper m3): a stack of pending
+                        // orders used to clip the session summary and the report
+                        // button with no way to reach them.
                         let scrolled = egui::ScrollArea::vertical()
                             .auto_shrink([false, true])
                             .show(ui, |ui| {
-                                if let Some(sheet) = env.route {
+                                if let Some(sheet) = env.facts.route {
                                     response.route = account_route::draw_route_block(ui, sheet);
                                 }
                                 env.paper.draw_trading_tab(ui)
@@ -164,7 +161,7 @@ fn draw(
                     }
                     // The ledger manages its own scroll (a virtualised
                     // list with a pinned totals strip).
-                    DockTab::Trades => match env.paper.draw_trades_tab(ui, env.timezone, env.live_journals) {
+                    DockTab::Trades => match env.paper.draw_trades_tab(ui, env.timezone, env.facts.live_journals) {
                         Some(LedgerAction::Navigate(opened, closed)) => {
                             response.navigate_to_trade = Some((opened, closed));
                         }
@@ -173,7 +170,7 @@ fn draw(
                         None => {}
                     },
                     // Picked on the strip this frame: the rail is read on the next.
-                    DockTab::Strategies => match env.strategies {
+                    DockTab::Strategies => match env.facts.strategies {
                         Some(rail) => rail.show(ui),
                         None => ui.ctx().request_repaint(),
                     },

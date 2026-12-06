@@ -12,8 +12,12 @@
 //! dragged. Deliberately absent: the market moving. A drawing carried along
 //! by the auto-scroll carries the bar with it — suppressing that would blink
 //! the bar all session on a live tape.
+//!
+//! With nothing selected the armed pencil's own bar is the target
+//! ([`super::bar_pencil`]); it hides through the same cover and suppression.
 
 use super::bar_dismissal::{BarTarget, Press, PressOn};
+use super::bar_pencil::PencilStep;
 use super::bar_state::{BarState, Popover};
 use quantick_drawings::arming::Tool;
 use quantick_drawings::{DrawingTool, Px, PxRect};
@@ -48,6 +52,9 @@ pub struct BarFrame {
     pub screen: PxRect,
     /// The window has OS focus.
     pub focused: bool,
+    /// Where a right-click (a secondary press released unmoved) landed on
+    /// the chart's background layer this frame.
+    pub secondary_click: Option<Px>,
 }
 
 /// The selected object, as the bar sees it.
@@ -72,11 +79,14 @@ pub struct BarScene {
     pub armed: Tool,
     /// The drawing manager or a surface over the chart owns the pointer.
     pub covered: bool,
+    /// The pane the bar is drawn on.
+    pub pane: u64,
 }
 
 /// Why the bar is not drawn this frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BarHidden {
+    /// Nothing selected, and the armed pencil's own bar is not open.
     NoSelection,
     /// A press elsewhere or a lost focus, until the object is pressed again
     /// or another is selected.
@@ -98,8 +108,12 @@ pub enum BarHidden {
 pub struct BarShow {
     /// The selection moved this frame.
     pub selection_changed: bool,
-    /// `None`: draw the bar.
+    /// `None`: draw the bar — the selection's, or the armed pencil's own.
     pub hidden: Option<BarHidden>,
+    /// The bar is the armed pencil's own
+    /// ([`quantick_drawings::arming::Tool::pencil_bar`]), standing in for a
+    /// selection that has none to show.
+    pub pencil: bool,
 }
 
 impl BarState {
@@ -115,18 +129,36 @@ impl BarState {
             frame.press_layer == PressLayer::Popover && self.popover() != Popover::None;
         let on_bar = self.owns_press(frame.press, on_popover)
             || frame.press_layer == PressLayer::AlertAction;
-        let dismissed = self.step_frame_dismissal(frame, scene, on_bar);
+        self.step_frame_dismissal(frame, scene, on_bar);
+        let on_chart = |at: Px| scene.chart_area.is_some_and(|chart| chart.contains(at));
+        let selection = scene.selection;
+        let cleared =
+            selection.is_some_and(|selected| scene.armed.clears_context_bar(selected.tool));
+        let pencil_open = self.step_pencil(PencilStep {
+            armed: scene.armed,
+            pane: scene.pane,
+            selection_bar: selection.is_some() && !cleared,
+            chart_press: (frame.press)
+                .filter(|(origin, _)| {
+                    !on_bar && frame.press_layer == PressLayer::Background && on_chart(*origin)
+                })
+                .map(|(_, started)| started),
+            right_click: frame.secondary_click.filter(|at| on_chart(*at)),
+        });
+        // The pencil's own bar stands in for a selection with none to show.
+        let pencil = pencil_open && (selection.is_none() || cleared);
         let show = |hidden| BarShow {
             selection_changed,
             hidden,
+            pencil,
         };
-        let Some(selection) = scene.selection else {
+        if selection.is_none() && !pencil_open {
             return show(Some(BarHidden::NoSelection));
-        };
+        }
         let suppressed = self.step_frame_suppression(frame, on_bar);
-        let hidden = if dismissed {
+        let hidden = if self.dismissed() && !pencil {
             Some(BarHidden::Dismissed)
-        } else if scene.armed.clears_context_bar(selection.tool) {
+        } else if cleared && !pencil {
             Some(BarHidden::ArmedTool)
         } else if scene.covered {
             Some(BarHidden::Covered)
@@ -138,9 +170,8 @@ impl BarState {
         show(hidden)
     }
 
-    /// Step the dismissal with this frame's press and focus, answering
-    /// whether the bar stands dismissed.
-    fn step_frame_dismissal(&mut self, frame: &BarFrame, scene: &BarScene, on_bar: bool) -> bool {
+    /// Step the dismissal with this frame's press and focus.
+    fn step_frame_dismissal(&mut self, frame: &BarFrame, scene: &BarScene, on_bar: bool) {
         let selection = scene.selection;
         let press = frame
             .press
@@ -161,7 +192,6 @@ impl BarState {
             frame.focused,
             press,
         );
-        self.dismissed()
     }
 
     /// Step the suppression with this frame's input, answering whether the

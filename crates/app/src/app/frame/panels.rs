@@ -12,7 +12,7 @@ use crate::loading::LoadingTask;
 use crate::replay_view::ReplayAction;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
-use crate::surfaces::{BorrowedSurfaceEnv, PaperPanelEnv, SurfaceResponse};
+use crate::surfaces::{BorrowedSurfaceEnv, DockFacts, PaperPanelEnv, SurfaceResponse};
 use crate::surfaces::{HostEffect, Surfaces, ViewContext};
 use crate::tab::Tab;
 use quantick_ui_model::tool_rail::{Effect, Facts, Intent};
@@ -111,7 +111,6 @@ pub(super) fn draw_dock(
     runtime: &mut crate::app::workspace_runtime::WorkspaceRuntime,
     strategies: Option<&crate::strategy_desk::Rail>,
 ) -> SurfaceResponse {
-    let alerts_open = surfaces.alerts.is_open();
     let (tabs, route) = (&mut runtime.tabs, runtime.broker.sheet());
     crate::app::paper_wiring::follow_journals(tabs);
     let live = if surfaces.dock.model_state.tab() == Some(quantick_workspace::dock::DockTab::Trades)
@@ -122,13 +121,15 @@ pub(super) fn draw_dock(
     };
     let Tab { link, paper, .. } = tabs.runtime_mut(tabs.active_index());
     let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv {
-        live_journals: &live,
-        alerts_open,
         replay: link.replay.as_ref(),
         paper,
         timezone: runtime.tz,
-        route,
-        strategies,
+        facts: DockFacts {
+            live_journals: &live,
+            alerts_open: surfaces.alerts.is_open(),
+            route,
+            strategies,
+        },
     });
     surfaces.draw_slot_unscoped_with_env(
         quantick_ui_model::Slot::LateEdgePanels,
