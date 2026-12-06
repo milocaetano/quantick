@@ -15,7 +15,7 @@ pub const TAPE_CLOCK_FORMAT: TimeLabelFormat = TimeLabelFormat::Full;
 
 /// Where the lane axis puts its two captions on one strip: left edges,
 /// because the painter places a measured galley by its corner.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
 pub struct LaneAxisLayout {
     left: f32,
     right: f32,
