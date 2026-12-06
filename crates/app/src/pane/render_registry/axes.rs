@@ -16,7 +16,10 @@ use eframe::egui;
 use quantick_appearance::Token;
 use quantick_chart::bar_progress::BarProgressReading;
 use quantick_chart::candle_pixels::crisp_or_point as crisp;
-use quantick_chart::time_marks::{self, BarAt, TimeMark};
+use quantick_chart::time_marks::{
+    self, BarAt, TimeMark,
+    lane_axis::{self, LaneAxisLayout},
+};
 use rust_decimal::prelude::ToPrimitive as _;
 pub(super) const PACKAGE: Package = Package {
     layers: &[
@@ -440,79 +443,35 @@ impl LaneTimeAxisPass<'_> {
         let painter = &painter.with_clip_rect(strip);
         let font = palette.axis_font(super::super::LANE_AXIS_FONT_PX);
         // The warning is its own text, pinned to the right end of the strip,
-        // and the window keeps the centre it has always had. One label growing
+        // and the window keeps the centre it has always had: one label growing
         // a suffix would re-centre itself every time a quiet stretch started
-        // and ended — a caption sliding under a tape being read for flow. The
-        // right end is also where it belongs: directly under the edge the
-        // missing marks should have reached.
+        // and ended.
         let warning = quantick_orderflow::lane_lag_label(window_ms, tape_age)
             .map(|lag| painter.layout_no_wrap(lag, font.clone(), palette.warn()));
-        // Room the warning denies the window label. Doubled, because the window
-        // keeps the strip's own centre: a centred label grows by half its
-        // width towards each end, so it reaches the warning after only half
-        // the distance, and subtracting the warning once would let a
-        // mid-width lane pass this check and draw the two on top of each
-        // other. Two gaps rather than one for the same reason — one holds the
-        // warning off the strip's edge, and the other is the space between
-        // the two labels, which is what the constant is for. Reserving a
-        // single gap left them legal at zero pixels apart.
-        let taken = warning.as_ref().map_or(0.0, |galley| {
-            2.0 * (galley.size().x + 2.0 * super::super::LANE_AXIS_GAP_PX)
-        });
         let window_label = format!("tape · {}", quantick_orderflow::format_window_ms(window_ms));
-        let window_galley = painter.layout_no_wrap(window_label, font, axis_ink(&palette));
-        // A strip too narrow keeps the urgent label and drops this one. The
-        // window is a setting the trader chose and can read from the tape's
-        // own menu; how old the newest mark is exists nowhere else.
-        //
-        // It applies with no warning up too, so a lane narrower than this
-        // label draws no axis at all rather than a clipped one. Half a word
-        // under a tape is not a shorter way of saying the same thing.
-        let mut labelled = Vec::new();
-        if window_galley.size().x + taken <= strip.width() {
-            let rect =
-                egui::Align2::CENTER_CENTER.align_size_within_rect(window_galley.size(), strip);
-            labelled.push(rect);
-            painter.galley(rect.min, window_galley, axis_ink(&palette));
+        let ink = axis_ink(&palette);
+        let window_galley = painter.layout_no_wrap(window_label, font, ink);
+        let layout = LaneAxisLayout::resolve(
+            (strip.left(), strip.right()),
+            window_galley.size().x,
+            warning.as_ref().map(|galley| galley.size().x),
+            super::super::LANE_AXIS_GAP_PX,
+        );
+        let at = |x: f32, size: egui::Vec2| egui::pos2(x, strip.center().y - size.y / 2.0);
+        if let Some(x) = layout.window_x {
+            painter.galley(at(x, window_galley.size()), window_galley, ink);
         }
         if let Some((end_ms, tz, geometry)) = clock {
-            if let Some(galley) = warning.as_ref() {
-                let right = strip.right() - super::super::LANE_AXIS_GAP_PX;
-                labelled.push(egui::Rect::from_min_max(
-                    egui::pos2(right - galley.size().x, strip.top()),
-                    egui::pos2(right, strip.bottom()),
-                ));
+            let font = palette.axis_font(crate::chart::TIME_LABEL_FONT_PX);
+            let sample = lane_axis::TAPE_CLOCK_FORMAT.sample().to_owned();
+            let label_w = painter.layout_no_wrap(sample, font.clone(), ink).size().x;
+            for (x, text) in layout.tape_clock_marks(end_ms, window_ms, tz, geometry, label_w) {
+                let centre = egui::pos2(x, strip.center().y);
+                painter.text(centre, egui::Align2::CENTER_CENTER, text, font.clone(), ink);
             }
-            paint_tape_clock(painter, strip, end_ms, window_ms, tz, &labelled, geometry);
         }
-        if let Some(galley) = warning {
-            // Right, under the edge the missing marks should have reached —
-            // unless it does not fit, and then hard left instead.
-            //
-            // The clip decides *which end* gets cut, and for this label that
-            // is the difference between a shortened sentence and a wrong
-            // number. Right-aligned, a 40 px strip cuts the head off
-            // "no print for 1 min 30 s" and leaves "30 s" sitting in warn
-            // colour: a ninety-second hole read as three. Left-aligned the cut
-            // lands on the tail, where a clipped word is visibly a clipped
-            // word. A caption that runs out of room may say less; it may not
-            // say something else.
-            let fits = galley.size().x + 2.0 * super::super::LANE_AXIS_GAP_PX <= strip.width();
-            let align = if fits {
-                egui::Align2::RIGHT_CENTER
-            } else {
-                egui::Align2::LEFT_CENTER
-            };
-            painter.galley(
-                align
-                    .align_size_within_rect(
-                        galley.size(),
-                        strip.shrink2(egui::vec2(super::super::LANE_AXIS_GAP_PX, 0.0)),
-                    )
-                    .min,
-                galley,
-                palette.warn(),
-            );
+        if let (Some(galley), Some(x)) = (warning, layout.warning_x) {
+            painter.galley(at(x, galley.size()), galley, palette.warn());
         }
     }
 }
@@ -576,59 +535,5 @@ impl AxisMarksPass<'_> {
                 ink,
             );
         }
-    }
-}
-
-/// The tape's own clock under a tape-only pane: round instants of its window
-/// at their place on the strip, newest at the right edge, none over a label
-/// already drawn there.
-fn paint_tape_clock(
-    painter: &egui::Painter,
-    strip: egui::Rect,
-    end_ms: i64,
-    window_ms: i64,
-    tz: crate::timezone::TzOffset,
-    labelled: &[egui::Rect],
-    geometry: quantick_orderflow::projection::TapeHorizontalGeometry,
-) {
-    let palette = theme::axes(painter.ctx());
-    let format = crate::chart::TimeLabelFormat::Full;
-    let font = palette.axis_font(crate::chart::TIME_LABEL_FONT_PX);
-    let label_width = painter
-        .layout_no_wrap(format.sample().to_owned(), font.clone(), axis_ink(&palette))
-        .size()
-        .x;
-    let slot = label_width + 2.0 * super::super::LANE_AXIS_GAP_PX;
-    let room = (geometry.span_px / slot).floor();
-    if window_ms <= 0 || !room.is_finite() || room < 1.0 {
-        return;
-    }
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let max_labels = room as usize;
-    let start_ms = end_ms.saturating_sub(window_ms);
-    #[allow(clippy::cast_precision_loss)]
-    let x_of =
-        |instant: i64| strip.left() + geometry.x((instant - start_ms) as f64 / window_ms as f64);
-    // Fed only the labels painted: the first in a new day names it, seeded
-    // by the window's start so the turn is named once the old day scrolls off.
-    let mut ticks = quantick_chart::day_turn::TickLabels::new(tz, format, Some(start_ms));
-    for instant in quantick_orderflow::lane_time_ticks(end_ms, window_ms, max_labels) {
-        let x = x_of(instant);
-        let rect = egui::Rect::from_center_size(
-            egui::pos2(x, strip.center().y),
-            egui::vec2(label_width, strip.height()),
-        );
-        if !crate::chart::label_fits(x, label_width, strip.left(), strip.right())
-            || labelled.iter().any(|taken| taken.intersects(rect))
-        {
-            continue;
-        }
-        painter.text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            ticks.label_at(instant),
-            font.clone(),
-            axis_ink(&palette),
-        );
     }
 }
