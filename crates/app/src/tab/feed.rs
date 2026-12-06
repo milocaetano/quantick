@@ -21,7 +21,6 @@ use crate::config::{AppConfig, FeedCapabilities};
 use crate::loading::LoadingTask;
 use crate::metrics;
 use crate::pane::PaneSide;
-use crate::paper_home::shelf_dir;
 use crate::strategy_anchors::TabCore;
 use quantick_engine::Trade;
 use quantick_feed as feed;
@@ -33,8 +32,8 @@ use quantick_layers::ChartLayer;
 use quantick_session::live_sync::LiveSync;
 use quantick_session::live_trade::{self, PaneFold};
 use quantick_session::strategies::LiveClose;
-use quantick_session::tab_core::Selection;
 use quantick_session::tab_core::drain::{self, DepthPull, DrainOwners, DrainParts, DrainReset};
+use quantick_session::tab_core::source::SourceCommand;
 use quantick_session::{
     Act, Delivery, Effect, FeedRequest, Msg, OlderCandles, Refusal, TabView, Wait, WaitChange,
 };
@@ -362,73 +361,13 @@ impl Tab {
         }
     }
 
-    /// Respawn the feed and reset the chart when the selected feed or symbol
-    /// differs from what is currently streaming. Report a changed selection even
-    /// when a missing provider restores it, so the layout follows the settled tab.
+    /// Stream the selection when it differs from what runs
+    /// ([`SourceCommand::Switch`]). Reports a changed selection even when a
+    /// missing provider restores it, so the layout follows the settled tab.
     pub fn maybe_switch_feed(&mut self, config: &AppConfig) -> bool {
-        let provider = match self
-            .core
-            .settle_selection(config, self.link.replay.is_some())
-        {
-            Selection::Unchanged => return false,
-            Selection::SnappedBack => return true,
-            Selection::Switch(provider) => provider,
-        };
-        // The recorder follows the feed, not the toggle: a market that can
-        // stream depth is recorded from the moment it starts streaming. Kept
-        // for the log line below; the start itself goes through
-        // [`Self::ensure_book_capture`], the one place that decides it.
-        let resume_book_capture = provider.capabilities().book_capture;
-
-        tracing::info!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "FEED_SWITCH",
-            feed = %self.core.feed_id,
-            symbol = %self.core.symbol,
-            provider = ?provider,
-            resume_book_capture,
-            action = "reset_market_state",
-            "switching feed/symbol; resetting chart"
-        );
-
-        // Dropping the old handle stops the old feed thread. The new feed starts
-        // with a fresh backfill in flight.
-        let handle = feed::spawn_live(provider, &self.core.symbol, &config.metatrader, shelf_dir());
-        self.link.auto_roll.switched_to(&self.core.symbol);
-        self.attach(handle);
-
-        // Rebuild every pane from scratch for the new stream, each keeping its
-        // own bar spec. Retained trades from the old symbol must not leak in.
-        for pane in self.panes_mut() {
-            pane.presentation.candles.market_changed();
-            pane.reset_series();
-        }
-        self.drop_overlay_gestures();
-        self.core.commit_switch(config);
-        // The marks stay — only the trader deletes a drawing — but they were
-        // drawn on the instrument that just left. Time survives a symbol
-        // switch and price does not, so without this a BTC level would paint
-        // at full strength over an index chart, at a number that means
-        // nothing there (§D7b).
-        for pane in self.panes_mut() {
-            pane.drawings.mark_market_changed();
-        }
-        // The old feed's unanswered loads died with its channel; the new feed
-        // opens with exactly one backfill in flight.
-        self.run_session(None, Act::OpeningFill(None));
-        self.loading.restart(LoadingTask::History);
-        self.link.latest_trade_latency_ms = None;
-        let symbol = self.core.symbol.clone();
-        self.tape_mut().reset_for_symbol(symbol);
-        // The simulated position cannot follow this tab onto another market:
-        // flatten at the old symbol's last mark, labeled and journaled (the
-        // journal still targets the old symbol — it only follows `self.core.symbol`
-        // at the top of the next drain).
-        self.paper.on_timeline_reset();
-        self.ensure_book_capture(config);
-        self.apply_asset_bubbles_after_switch(config);
-        true
+        let switch = SourceCommand::Switch;
+        (super::source_owners::execute(self, config, switch, &mut feed::spawn_live))
+            .selection_changed()
     }
 
     /// Bring the arrived-at asset's own bubble settings on screen, filing the
@@ -798,118 +737,24 @@ impl Tab {
         config.print_note(&self.core.active.0, self.link.replay_side_note(), traded)
     }
 
-    /// Make a recorded session the chart's source, replacing whatever feed is
-    /// running. The live selection is untouched, so closing the replay comes
-    /// back to exactly the feed and symbol that were streaming before.
+    /// Make a recorded session the chart's source
+    /// ([`SourceCommand::OpenRecording`]); the live selection is untouched.
     pub fn open_replay(&mut self, config: &AppConfig, request: quantick_feed::ReplayRequest) {
-        for pane in self.panes_mut() {
-            pane.presentation.candles.market_changed();
-        }
-        tracing::info!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "REPLAY_OPENED",
-            session = %request.session.label(),
-            file = %request.session.path.display(),
-            trades = request.session.trades.len(),
-            speed = request.options.speed,
-            action = "replace_feed_source",
-            "opening a recorded session"
-        );
-
-        // A position on the tape belongs to the session that is ending:
-        // flatten it while the journal still carries that session's
-        // source. attach() flips the source to the new feed's, and a
-        // flatten after it would file the old session's trade under the
-        // new session's name — a live trade laundered into the practice
-        // record. (reset_market_state below flattens again: a no-op.)
-        self.paper.on_timeline_reset();
-        let source = feed::FeedSource::Replay(Box::new(request));
-        let handle = feed::spawn(source, &config.metatrader, shelf_dir());
-        self.attach(handle);
-
-        if let Some(link) = &self.link.replay {
-            self.core.symbol = link.symbol().to_string();
-        }
-        self.core.refresh_chip_label(config);
-        // A recording is its symbol's asset, and wears that asset's settings.
-        self.apply_asset_bubbles_after_switch(config);
-        // Depth is not in a recording; the toggle is disabled by capability,
-        // and the view must not keep drawing a book from the live feed.
-        let generation = self.next_book_generation();
-        self.tape_mut().set_enabled(false, generation);
-        // A replay is another day's prints, and the reset that clears the
-        // panes for it drops the readings with the series: the live market's
-        // are put aside, to come back with it.
-        self.core
-            .deal_recorder
-            .stash(self.flow_pane.series.state.deal_samples().to_vec());
-        self.reset_market_state(false);
+        let open = SourceCommand::OpenRecording(request);
+        let _ = super::source_owners::execute(self, config, open, &mut feed::spawn_live);
     }
 
     /// Leave replay and put the live feed back; `None` when none was playing.
     pub fn close_replay(&mut self, config: &AppConfig) -> Option<()> {
-        self.link.replay.take()?;
-        for pane in self.panes_mut() {
-            pane.presentation.candles.market_changed();
-        }
-        let (feed_id, symbol) = self.core.active.clone();
-        self.core.feed_id = feed_id;
-        self.core.symbol = symbol;
-        self.core.refresh_chip_label(config);
-        self.apply_asset_bubbles_after_switch(config);
-        tracing::info!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "REPLAY_CLOSED",
-            feed = %self.core.feed_id,
-            symbol = %self.core.symbol,
-            action = "respawn_live_feed",
-            "leaving market replay"
-        );
-
-        let Some(provider) = config.provider_of(&self.core.feed_id) else {
-            // The configuration changed under us; there is nothing to go back
-            // to, so the chart stays as it is rather than dying.
-            self.reset_market_state(false);
-            return Some(());
-        };
-        // Same ordering rule as open_replay: the flatten of a replay
-        // position must journal under the replay source, before attach()
-        // flips the journal back to live — or a practice trade counts in
-        // the real track record.
-        self.paper.on_timeline_reset();
-        let handle = feed::spawn_live(provider, &self.core.symbol, &config.metatrader, shelf_dir());
-        self.attach(handle);
-        self.reset_market_state(false);
-        // The live market's readings return to every pane, ahead of the
-        // backfill about to arrive.
-        let readings = self.core.deal_recorder.take_stash();
-        self.retain_deal_samples(&readings);
-        Some(())
+        let close = SourceCommand::CloseRecording;
+        (super::source_owners::execute(self, config, close, &mut feed::spawn_live).applied())
+            .then_some(())
     }
 
-    /// Respawn the transport and keep everything the chart has built:
-    /// bars, drawings, indicators, armed strategies, the open paper position.
-    ///
-    /// The cheap half of recovery, and the one a trader reaches for when the
-    /// feed hiccuped: nothing on screen moves. Before it existed the only
-    /// button the feed's notice offered said "Try again" and quietly ran
-    /// [`Self::reload_feed`] — which flattens the position and disarms every
-    /// strategy. A control that costs a trader their position without saying so
-    /// is not a recovery control.
-    ///
-    /// The new session replays its own recent window, so the market time the
-    /// chart had already reached becomes a floor
-    /// ([`quantick_feed::past_resume_floor`]): everything at or before it is
-    /// overlap and is dropped, and the first print past it decides whether the
-    /// silence was long enough to be a marked gap. A replay owns the chart
-    /// while it plays and has no transport to recover.
-    /// Returns whether the feed was really respawned. `false` means there was
-    /// nothing to respawn — a recorded session owns the chart, or the tab's
-    /// feed id is no longer in the feed table — and a caller told `true` when
-    /// nothing happened is exactly the inferred-versus-observed lie the
-    /// honesty rule forbids.
+    /// Respawn the transport and keep everything the chart has built
+    /// ([`SourceCommand::Reconnect`]). Returns whether the feed was really
+    /// respawned: a caller told `true` when nothing happened is the
+    /// inferred-versus-observed lie the honesty rule forbids.
     pub fn reconnect_feed(&mut self, config: &AppConfig) -> bool {
         self.reconnect_feed_with_spawn(config, &mut feed::spawn_live)
     }
@@ -919,53 +764,13 @@ impl Tab {
         config: &AppConfig,
         spawn: &mut super::LiveFeedSpawn<'_>,
     ) -> bool {
-        if self.link.replay.is_some() {
-            return false;
-        }
-        let Some(provider) = config.provider_of(&self.core.feed_id) else {
-            return false;
-        };
-        tracing::info!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "FEED_RECONNECTED_BY_USER",
-            feed = %self.core.feed_id,
-            symbol = %self.core.symbol,
-            action = "respawn_feed_keeping_timeline",
-            resume_floor_ms = self.link.latest_trade_ms,
-            "reconnecting the feed and keeping the timeline"
-        );
-        // Taken before the handle is swapped: it is a fact about the chart, not
-        // about the session, and it has to survive the attach.
-        self.link.seams.arm(self.link.latest_trade_ms);
-        let handle = spawn(provider, &self.core.symbol, &config.metatrader, shelf_dir());
-        self.attach_resuming(handle);
-        // A feed that refills a reconnect hole starts from where the chart ends.
-        if let Some(seam) = feed::ResumeSeam::of_tape(self.flow_pane.series.state.trades()) {
-            let _ = self.link.commands.try_send(FeedCommand::ResumeAfter(seam));
-        }
-        // The book from the dropped socket is gone with it. Nothing is reset
-        // here on purpose: the new session opens with a complete snapshot, and
-        // a snapshot is exactly what replaces a book wholesale.
-        self.ensure_book_capture(config);
-        true
+        (super::source_owners::execute(self, config, SourceCommand::Reconnect, spawn)).applied()
     }
 
-    /// Throw the timeline away and rebuild it from zero.
-    ///
-    /// The expensive half, for the case the trader described: MetaTrader itself
-    /// froze, so the bars on screen are not merely behind, they are wrong.
-    /// Reconnecting a socket that is already open fixes nothing there; what
-    /// they did by hand was close quantick and open it again, and this is that
-    /// act without the restart.
-    ///
-    /// It costs what a restart costs, which is why the card says so before it
-    /// is pressed: [`Self::reset_market_state`] disarms every strategy and
-    /// [`PaperTrading::on_timeline_reset`] closes and journals an open
-    /// position. A position cannot honestly survive into a rebuilt timeline.
-    /// Returns whether the chart was really rebuilt; see
-    /// [`Self::reconnect_feed`] for why the answer is reported rather than
-    /// assumed.
+    /// Throw the timeline away and rebuild it from zero
+    /// ([`SourceCommand::Reload`]): what a restart costs, a flattened
+    /// position and disarmed strategies included. Returns whether the chart
+    /// was really rebuilt.
     pub fn reload_feed(&mut self, config: &AppConfig) -> bool {
         self.reload_feed_with_spawn(config, &mut feed::spawn_live)
     }
@@ -975,30 +780,7 @@ impl Tab {
         config: &AppConfig,
         spawn: &mut super::LiveFeedSpawn<'_>,
     ) -> bool {
-        if self.link.replay.is_some() {
-            return false;
-        }
-        let Some(provider) = config.provider_of(&self.core.feed_id) else {
-            return false;
-        };
-        tracing::info!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "FEED_RELOADED_BY_USER",
-            feed = %self.core.feed_id,
-            symbol = %self.core.symbol,
-            action = "respawn_feed",
-            "rebuilding the chart from a new feed session"
-        );
-        // A rebuild has no timeline to resume onto, so no floor and no seam.
-        self.link.seams.disarm();
-        let handle = spawn(provider, &self.core.symbol, &config.metatrader, shelf_dir());
-        self.attach(handle);
-        self.reset_market_state(true);
-        // The live market is back and it can stream depth again; start
-        // recording immediately rather than waiting for the map to be opened.
-        self.ensure_book_capture(config);
-        true
+        (super::source_owners::execute(self, config, SourceCommand::Reload, spawn)).applied()
     }
 }
 

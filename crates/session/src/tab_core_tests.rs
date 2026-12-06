@@ -11,7 +11,7 @@ use crate::strategies_tests::{DrawingId, instance};
 use crate::tab_core::{DEFAULT_HISTORY_STEP, Selection, TabCore};
 
 /// `alpha` (`AAA`, `BBB`) on Binance and `beta` (`CCC`) on Hyperliquid.
-fn config() -> AppConfig {
+pub(crate) fn config() -> AppConfig {
     let missing = Path::new("no-added-symbols.toml");
     let mut config = quantick_stores::config::parse_config_source(
         EMBEDDED_DEFAULT,
