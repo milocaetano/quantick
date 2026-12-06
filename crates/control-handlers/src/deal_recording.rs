@@ -26,6 +26,7 @@ use quantick_replay::recorder::{DealRecordingError, RecState, RecordingView};
 
 use serde_json::Value;
 
+use crate::deal_recorder::DealRefusal;
 use crate::desk::{DeskHost, unavailable};
 use crate::settings::SettingsAct;
 use crate::tabs::{TabDirectory, tab_closed, tab_index};
@@ -68,7 +69,7 @@ fn set<H: DeskHost + TabDirectory + ?Sized, A>(
     }
     match input.enabled {
         Some(true) => tab.start_recording().map_err(recording_error)?,
-        Some(false) => tab.stop_recording(),
+        Some(false) => tab.stop_recording().map_err(recording_error)?,
         None => {}
     }
     if let Some(on) = input.record_by_default {
@@ -154,9 +155,10 @@ pub fn recorded_day(
         .ok_or_else(unknown)
 }
 
-/// A recorder refusal, on the wire. Only storage can succeed on a retry.
-pub fn recording_error(error: DealRecordingError) -> ControlError {
-    let retryable = matches!(error, DealRecordingError::Storage(_));
+/// A recorder or selector refusal, on the wire. Only storage can succeed on
+/// a retry.
+pub fn recording_error(error: DealRefusal) -> ControlError {
+    let retryable = matches!(error, DealRefusal::Recorder(DealRecordingError::Storage(_)));
     ControlError::new(
         ErrorCode::new(codes::CAPABILITY_UNAVAILABLE)
             .expect("the control error code is registered"),
