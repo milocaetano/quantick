@@ -2,7 +2,7 @@ use super::*;
 use crate::TabDirectory;
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
-use crate::market_tab::{LentTab, MarketTab, MarketTabHost};
+use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
 use crate::test_support::{FAKE_DEFAULT_REACH, FakeAccess, FakeWindow, fake_config};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::history_reach::HistoryReach;
@@ -78,10 +78,10 @@ impl MarketTab for Contract {
             replay: self.replay,
         }
     }
-    fn switch_market(&mut self, _config: &AppConfig, _feed_id: &str, symbol: &str) {
+    fn switch_market(&mut self, _config: &AppConfig, _feed_id: &str, symbol: &str) -> SourceOutcome {
         self.switches += 1;
         if self.stuck {
-            return;
+            return SourceOutcome::SnappedBack;
         }
         self.symbol = symbol.into();
         // The tab's switch, then the link's attach and drain: the licence
@@ -92,6 +92,7 @@ impl MarketTab for Contract {
         if !self.delisted.contains(&self.symbol) {
             self.auto.disarm();
         }
+        SourceOutcome::Applied
     }
     fn paper_open(&self) -> bool {
         self.paper_open
@@ -560,6 +561,20 @@ fn call_journaled(window: &mut Window, from: &str) -> (Result<Value, ControlErro
         &json!({ "tab_id": "7", "from_symbol": from }),
     );
     (result, access)
+}
+
+/// A capability roll whose switch the source owner does not apply claims no
+/// roll: the call fails naming the contract it could not reach, the tab stays
+/// where it was, and nothing is journaled.
+#[test]
+fn a_capability_roll_the_source_owner_does_not_apply_claims_nothing() {
+    let mut window = Window::on("AAAZ26");
+    window.tab.stuck = true;
+    let (result, access) = call_journaled(&mut window, "AAAZ26");
+    assert_eq!(result.unwrap_err().message, "Could not switch to AAAG27");
+    assert_eq!(window.tab.symbol, "AAAZ26");
+    assert_eq!(window.tab.switches, 1);
+    assert!(access.events.is_empty(), "nothing is journaled");
 }
 
 /// An agent's roll off the contract the feed reports unlisted is the

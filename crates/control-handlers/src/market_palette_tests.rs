@@ -2,7 +2,7 @@ use super::*;
 use crate::contract_roll::AutoRoll;
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
-use crate::market_tab::{LentTab, MarketTab, MarketTabHost};
+use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
 use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::recovery::Recovery;
@@ -213,9 +213,10 @@ impl MarketTab for PaletteTab {
             replay: false,
         }
     }
-    fn switch_market(&mut self, _config: &AppConfig, feed_id: &str, symbol: &str) {
+    fn switch_market(&mut self, _config: &AppConfig, feed_id: &str, symbol: &str) -> SourceOutcome {
         self.market = (feed_id.to_owned(), symbol.to_owned());
         self.switches.push(self.market.clone());
+        SourceOutcome::Applied
     }
     fn paper_open(&self) -> bool {
         self.paper_open
