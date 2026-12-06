@@ -216,6 +216,30 @@ fn the_pick_honours_hidden_indicators_and_nan_gaps() {
     );
 }
 
+/// A window scrolled past an overlay's last row picks nothing on that overlay
+/// and does not stop a longer overlay from being picked.
+#[test]
+fn a_window_past_an_overlays_rows_picks_nothing_on_it() {
+    let views = overlays(&[&[50.0; 4], &[20.0; 10]]);
+    let long = views.all()[1].slot;
+    let pick = |pointer| ColumnPick {
+        visible: 6..10,
+        partial_slot: None,
+        candle_width: 10.0,
+        pointer,
+    };
+    let past_the_short = (row_x(7), price_y(50.0));
+    assert_eq!(
+        views.overlay_plot_at(&pick(past_the_short), row_x, price_y, (0.0, 400.0)),
+        None
+    );
+    let on_the_long = (row_x(7), price_y(20.0));
+    assert_eq!(
+        views.overlay_plot_at(&pick(on_the_long), row_x, price_y, (0.0, 400.0)),
+        Some(long)
+    );
+}
+
 /// Two overlays inside one tolerance: the nearer line wins, measured to the
 /// segment the renderer joins rather than to the bars at its ends.
 #[test]
