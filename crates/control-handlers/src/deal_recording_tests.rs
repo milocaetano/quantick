@@ -1,9 +1,11 @@
 use std::path::PathBuf;
 
 use quantick_engine::DealSample;
+use quantick_engine::bar_selection::{BarUnavailable, SelectionError};
 use quantick_replay::recorder::RecordedDay;
 
 use super::*;
+use crate::deal_recorder::DealRefusal;
 
 fn view(state: RecState) -> RecordingView {
     RecordingView {
@@ -132,7 +134,7 @@ fn a_refusal_leaves_the_recorder_and_the_default_untouched() {
         format!("{error:?}").contains("no recorded day '2026-01-01' for WINV26"),
         "{error:?}"
     );
-    window.tabs[0].recorder_refusal = Some(DealRecordingError::CounterUnavailable);
+    window.tabs[0].recorder_refusal = Some(DealRecordingError::CounterUnavailable.into());
     let start = serde_json::json!({"enabled": true, "record_by_default": true});
     let error = call(&mut window, start).unwrap_err();
     assert_eq!(error.code.as_str(), codes::CAPABILITY_UNAVAILABLE);
@@ -142,6 +144,26 @@ fn a_refusal_leaves_the_recorder_and_the_default_untouched() {
         format!("{error:?}").contains("tab 1 is replaying"),
         "{error:?}"
     );
+    assert!(window.tabs[0].recorder_acts.is_empty());
+    assert_eq!(window.record_by_default, None);
+}
+
+/// The focused pane's selector refusing the `trades` rule an act asked it to
+/// show is the call's answer, in the selector's words, and nothing lands: no
+/// act, no default. No act reaches the selector today (start, load and stop
+/// never ask to show as trades); this pins the answer for the first that does.
+#[test]
+fn a_selector_refusal_is_the_calls_answer_not_a_silent_success() {
+    let mut window = window();
+    let refusal = SelectionError::Unavailable(BarUnavailable::DealCount);
+    window.tabs[0].recorder_refusal = Some(DealRefusal::Selector(refusal.clone()));
+    for enabled in [true, false] {
+        let input = serde_json::json!({"enabled": enabled, "record_by_default": true});
+        let error = call(&mut window, input).unwrap_err();
+        assert_eq!(error.code.as_str(), codes::CAPABILITY_UNAVAILABLE);
+        assert_eq!(error.message, refusal.to_string());
+        assert!(!error.retryable);
+    }
     assert!(window.tabs[0].recorder_acts.is_empty());
     assert_eq!(window.record_by_default, None);
 }
