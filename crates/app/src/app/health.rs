@@ -10,8 +10,7 @@ use std::time::Instant;
 
 use eframe::egui;
 
-use crate::metrics;
-use crate::metrics::FrameStats;
+use crate::metrics::{self, FrameStats};
 use crate::statusbar;
 pub(super) use quantick_chart::health_summary::emit_style_changed;
 use quantick_chart::health_summary::{HealthReading, ReplayFigures, WindowGeometry};

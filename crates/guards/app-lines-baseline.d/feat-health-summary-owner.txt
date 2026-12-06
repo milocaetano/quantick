@@ -1,6 +1,6 @@
 # The health summary line, its breach warnings and CANDLE_STYLE_CHANGED
 # left app for quantick_chart::health_summary. This branch's own fall,
-# measured at origin/main 8acd78c79 (69470 -> 69207); the rest of the slack
+# measured at origin/main 8acd78c79 (69470 -> 69206); the rest of the slack
 # is main's, left for whoever tightens main.
-crates/app -263
-!budget -263
+crates/app -264
+!budget -264

@@ -370,7 +370,7 @@ pub fn emit_style_changed(style: &ChartStyle, revision: u64, applied_preset: Opt
 }
 
 #[cfg(test)]
-#[path = "health_summary_fixture.rs"]
+#[path = "health_summary_fixture_tests.rs"]
 mod fixture;
 
 #[cfg(test)]

@@ -20,7 +20,7 @@ use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Level, Metadata, Subscriber};
 
-#[path = "../src/health_summary_fixture.rs"]
+#[path = "../src/health_summary_fixture_tests.rs"]
 mod fixture;
 
 /// One captured line: its level, target, `event_code` and declared fields.
