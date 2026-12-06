@@ -10,6 +10,10 @@ use crate::bubble_presets::{BubblePreset, PresetSource, embedded};
 use crate::chart::PriceScale;
 use crate::live_strip;
 use quantick_chart::flow_geometry::ProjectedLayout;
+use quantick_orderflow::config::theme::OrderflowRenderStyle;
+use rust_decimal::prelude::ToPrimitive as _;
+
+use crate::scene_painter::EguiRect as _;
 
 impl OrderflowView {
     pub(crate) fn published_capture_grouping_for_test(&self) -> Decimal {
@@ -1660,7 +1664,7 @@ fn auto_base_from_live_data_is_adopted_by_the_ui_mirror() {
     });
     view.flush_for_test();
     assert_eq!(view.config.price_grouping, Decimal::from(1));
-    assert_eq!(view.capture_grouping_draft, 1.0);
+    assert_eq!(view.capture_grouping.draft(), 1.0);
 }
 
 #[test]
