@@ -1,0 +1,418 @@
+//! One frame's drain of a tab's feed: each event that reached the tab routed
+//! to the owner that takes it, then a bounded share of the depth events.
+//!
+//! Contract: the window lends its tab as [`DrainOwners`] — the headless state
+//! as disjoint borrows ([`DrainParts`]) plus one method per effect only the
+//! window can carry out: the alert observer, the loading overlay, the session
+//! bus, the paper account and the ordinary live-print path. Every routing
+//! decision is made here, once: a resumed session's window through the
+//! timeline seams, the run's own reply passing under the floor, history
+//! seeding the paper mark and never filling, the refill budget per frame and
+//! one clock read per drain. Told the time by the clock it is handed.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use quantick_chart::history_publication::HISTORY_WORKER_TRADES;
+use quantick_chart_interaction::source_drain_plan::SourceDrainStage;
+use quantick_engine::{DealSample, Trade};
+use quantick_sources::day_reference::VenueQuote;
+use quantick_sources::feed_event::{FeedEvent, FeedIntegrity, REFILL_PRINTS_PER_DRAIN};
+use quantick_sources::seams::TimelineSeams;
+
+use super::TabCore;
+use crate::Act;
+use crate::pane_stack::{PaneStackMut, StackPane};
+
+/// Why the drain tells the alert observer its readings start over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DrainReset {
+    /// History arrived and the bars are being rebuilt from it.
+    Hydration,
+    /// The source rewound (a replay seek): the chart restarts empty.
+    ReplaySeek,
+}
+
+/// What one pull from the depth channel found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DepthPull<E> {
+    /// A depth event, in channel order.
+    Event(E),
+    /// Nothing waiting this frame.
+    Empty,
+    /// The channel is closed: the feed that fed it is gone.
+    Closed,
+}
+
+/// The tab's headless state for one step, as disjoint borrows.
+pub struct DrainParts<'a, P, D> {
+    pub core: &'a mut TabCore<D>,
+    /// The resume floor and the remembered gaps.
+    pub seams: &'a mut TimelineSeams,
+    pub integrity: &'a mut FeedIntegrity,
+    pub quote: &'a mut VenueQuote,
+    /// Market time of the newest print the chart holds.
+    pub latest_trade_ms: &'a mut Option<i64>,
+    /// The file a replay plays, while one does; names the alarms' source.
+    pub replay: Option<&'a Path>,
+    pub stack: PaneStackMut<'a, P>,
+}
+
+/// The tab the drain walks: reads and effects only, no decisions.
+pub trait DrainOwners {
+    type Pane: StackPane;
+    /// The drawing key the tab's strategies ride.
+    type Drawing: Copy + PartialEq;
+    /// One depth event, as the window's book takes it.
+    type Depth;
+    /// The headless state, lent for one step.
+    fn parts(&mut self) -> DrainParts<'_, Self::Pane, Self::Drawing>;
+    /// The next feed event for the tab's market, if one is waiting.
+    fn next_event(&mut self) -> Option<FeedEvent>;
+    /// Tell the alert observer its readings start over.
+    fn hydration_reset(&mut self, reset: DrainReset);
+    /// One pending older-history load was answered.
+    fn end_history_loading(&mut self);
+    /// Hand the session bus `act` and carry out what it decides.
+    fn act(&mut self, act: Act<'_>);
+    /// The ordinary live path for one print, observed at `received_at_ms`.
+    fn live_trade(&mut self, trade: &Trade, received_at_ms: i64);
+    /// Point the paper account at the tab's market before any print lands.
+    fn paper_set_symbol(&mut self);
+    /// Move the paper mark to `trade` without filling against it.
+    fn paper_seed(&mut self, trade: &Trade);
+    fn observe_deal_counter(&mut self, sample: DealSample);
+    fn tick_deal_recording(&mut self);
+    /// Rebuild from an empty chart, as a source rewind asks.
+    fn reset_market_state(&mut self);
+    /// Install whatever history rebuild finished since the last frame.
+    fn poll_history_publication(&mut self);
+    fn next_depth(&mut self) -> DepthPull<Self::Depth>;
+    fn apply_depth(&mut self, event: Self::Depth, received_at_ms: i64);
+    /// Whether the book is being recorded.
+    fn capturing_depth(&self) -> bool;
+    /// Whether a closed depth channel was already reported.
+    fn depth_closed_reported(&mut self) -> &mut bool;
+}
+
+/// Walk one frame's source drain in `stages` order. Production passes the
+/// validated plan; a test may pass another order to expose what it breaks.
+pub fn drain_source<O: DrainOwners>(
+    owners: &mut O,
+    tab_id: u64,
+    stages: impl IntoIterator<Item = SourceDrainStage>,
+    mut clock: impl FnMut() -> i64,
+) {
+    let mut live = false;
+    for stage in stages {
+        match stage {
+            // Before ingress: the first new print belongs to this market.
+            SourceDrainStage::PrepareSymbol => owners.paper_set_symbol(),
+            SourceDrainStage::ReceiveAvailable => {
+                live = receive_available(owners, tab_id, &mut clock);
+                owners.poll_history_publication();
+            }
+            // Additional final publication; event handlers retain their own sends.
+            SourceDrainStage::PublishLatestPartial if live => {
+                for pane in owners.parts().stack.panes_mut() {
+                    pane.core_mut().publish_partial();
+                }
+            }
+            SourceDrainStage::PublishLatestPartial => {}
+            SourceDrainStage::LandGap => {
+                let DrainParts {
+                    core, seams, stack, ..
+                } = owners.parts();
+                let bars = stack.flow.core().series.state.bars();
+                let open_at = |index: usize| bars[index].open_time;
+                seams.land_demo(bars.len(), open_at, &core.feed_id, &core.symbol);
+            }
+            // Empty panes retain debt; populated panes use this drain's bars.
+            SourceDrainStage::SettleReanchors => {
+                for pane in owners.parts().stack.panes_mut() {
+                    pane.core_mut().settle_pending_reanchor();
+                }
+            }
+            SourceDrainStage::TickDealRecording => owners.tick_deal_recording(),
+        }
+    }
+}
+
+/// Route every waiting event; answers whether a print reached the panes, so
+/// the caller publishes one final partial. The clock is read at most once.
+fn receive_available<O: DrainOwners>(
+    owners: &mut O,
+    tab_id: u64,
+    mut clock: impl FnMut() -> i64,
+) -> bool {
+    let mut live = false;
+    let (mut received_at_ms, mut refilled) = (None, 0);
+    // Venue candles landing before the first print meet it at the seam.
+    let printless = oldest_print_ms(owners).is_none();
+    while let Some(event) = owners.next_event() {
+        match event {
+            FeedEvent::Backfilled(trades) => {
+                owners.hydration_reset(DrainReset::Hydration);
+                owners.end_history_loading();
+                // A session that resumed onto a kept timeline opens by
+                // replaying its recent window, which the chart already
+                // holds. Whatever is genuinely newer is forwarded as live,
+                // in order, exactly as the feed does inside one session.
+                if owners.parts().seams.armed() {
+                    live |= ingest_resumed(owners, &trades);
+                    continue;
+                }
+                owners.parts().core.history_trades += trades.len();
+                // History only seeds the simulator's mark — filling
+                // against the past would be look-ahead.
+                if let Some(last) = trades.last() {
+                    owners.paper_seed(last);
+                }
+                // One tape, every pane: the split multiplies views of the
+                // market, never the stream behind them.
+                for pane in owners.parts().stack.panes_mut() {
+                    pane.core_mut().ingest_backfill(&trades);
+                }
+            }
+            FeedEvent::HistoryPrepended(trades) => {
+                owners.hydration_reset(DrainReset::Hydration);
+                // The reply — even an empty one — answers exactly one
+                // pending load; the indicator survives until the last one.
+                // The MetaTrader bridge delivers its recovery window on
+                // this event rather than as backfill, so a resumed session
+                // is filtered here too. Prepending it would put a block the
+                // chart already holds in front of the bars it duplicates.
+                // The run's own reply is not that window: it takes the
+                // ordinary path below, judged on what it brought.
+                let oldest_ms = oldest_print_ms(owners);
+                let parts = owners.parts();
+                if parts.seams.armed() && !parts.core.session.answers_run(&trades, oldest_ms) {
+                    if !parts.core.session.awaiting_reply() {
+                        owners.end_history_loading();
+                    }
+                    live |= ingest_resumed(owners, &trades);
+                    continue;
+                }
+                parts.core.history_trades += trades.len();
+                owners.end_history_loading();
+                // The run judges the raw page first, so its next request
+                // is out while this one is still being rebuilt; while it
+                // runs the panes hold every page and rebuild once.
+                owners.act(Act::HistoryPage(&trades));
+                let running = owners.parts().core.session.history_reach_running();
+                let defer = running || defer_history(owners, trades.len());
+                prepend_history(owners, trades, defer);
+            }
+            FeedEvent::OpeningPrepended { trades, remaining } => {
+                owners.hydration_reset(DrainReset::Hydration);
+                // What is left of the fill, so the chart and an operator
+                // reading the control plane can both say how much of the
+                // session is still arriving. Cleared at zero: the field
+                // means "a fill is running", and a stale count would keep
+                // saying so after the last slice landed.
+                owners.act(Act::OpeningFill(remaining));
+                // The rest of the opening session, drawn but not counted:
+                // the loading indicator a press raised stays up, and the
+                // campaign that press started is not handed a page it did
+                // not fetch.
+                if owners.parts().seams.armed() {
+                    live |= ingest_resumed(owners, &trades);
+                    continue;
+                }
+                owners.parts().core.history_trades += trades.len();
+                let defer = defer_history(owners, trades.len());
+                prepend_history(owners, trades, defer);
+            }
+            FeedEvent::Live(trade) => {
+                if owners.parts().seams.armed() {
+                    live |= ingest_resumed(owners, std::slice::from_ref(&trade));
+                    continue;
+                }
+                let received_at_ms = *received_at_ms.get_or_insert_with(&mut clock);
+                owners.live_trade(&trade, received_at_ms);
+                live = true;
+            }
+            FeedEvent::LiveBatch(trades) if !trades.is_empty() => {
+                if owners.parts().seams.armed() {
+                    live |= ingest_resumed(owners, &trades);
+                    continue;
+                }
+                let received_at_ms = *received_at_ms.get_or_insert_with(&mut clock);
+                for trade in &trades {
+                    owners.live_trade(trade, received_at_ms);
+                }
+                live = true;
+            }
+            FeedEvent::LiveBatch(_) => {}
+            FeedEvent::Continuity(event) => {
+                let parts = owners.parts();
+                parts.integrity.observe(event);
+                if let Some(gap) = event.gap {
+                    (parts.seams).retain(gap, &parts.core.feed_id, &parts.core.symbol);
+                }
+            }
+            FeedEvent::DealCounter(sample) => owners.observe_deal_counter(sample),
+            FeedEvent::DayReference(day) => owners.parts().quote.hold_day(day),
+            FeedEvent::PriceDecimals(digits) => owners.parts().quote.decimals = Some(digits),
+            FeedEvent::RefillStatus(fill) => owners.parts().integrity.last_refill = Some(fill),
+            FeedEvent::Refilled(trades) => {
+                owners.hydration_reset(DrainReset::Hydration);
+                owners.parts().seams.disarm(); // the feed owns the seam
+                live |= ingest_unheard(owners, &trades, false);
+                refilled += trades.len();
+                if refilled >= REFILL_PRINTS_PER_DRAIN {
+                    break; // the rest waits, in order, for the next frame
+                }
+            }
+            FeedEvent::Reset => {
+                owners.hydration_reset(DrainReset::ReplaySeek);
+                owners.reset_market_state();
+            }
+            FeedEvent::OhlcvHistory {
+                interval_ms,
+                bars,
+                slice,
+            } => owners.act(Act::CandleReply {
+                tab_id,
+                interval_ms,
+                bars,
+                slice,
+            }),
+        }
+    }
+    if printless
+        && oldest_print_ms(owners).is_some()
+        && owners.parts().core.session.holds_venue_candles()
+    {
+        owners.act(Act::Refold);
+    }
+    live
+}
+
+/// Market time of the oldest print on the flow pane's tape; `None` while
+/// the tape is empty.
+fn oldest_print_ms<O: DrainOwners>(owners: &mut O) -> Option<i64> {
+    let parts = owners.parts();
+    let first = parts.stack.flow.core().series.state.trades().first();
+    first.map(|trade| trade.timestamp_ms)
+}
+
+/// Whether a history page waits for the worker rather than recutting now.
+fn defer_history<O: DrainOwners>(owners: &mut O, count: usize) -> bool {
+    let parts = owners.parts();
+    parts.stack.read().panes().any(|(pane, _)| {
+        let pane = pane.core();
+        pane.history_pending() || pane.series.state.trades().len() + count > HISTORY_WORKER_TRADES
+    })
+}
+
+/// Hand older `trades` to every pane; refold the venue prefix at once unless
+/// a pane holds them for a rebuild.
+fn prepend_history<O: DrainOwners>(owners: &mut O, trades: Vec<Trade>, defer: bool) {
+    let trades = Arc::new(trades);
+    let mut pending = false;
+    // Each pane cuts the older trades into its own bars, so each shifts its
+    // own anchors by its own count.
+    for pane in owners.parts().stack.panes_mut() {
+        pending |= pane.core_mut().receive_history(Arc::clone(&trades), defer);
+    }
+    // The first engine bar just moved backwards in time, and the prefix was
+    // trimmed against where it used to be: a venue candle now covering a
+    // re-cut minute has to go.
+    if !pending {
+        owners.act(Act::Refold);
+    }
+}
+
+/// Take in a batch from a session that resumed onto a kept timeline, keeping
+/// only what the chart has not already seen ([`TimelineSeams::resume`]).
+///
+/// The prints that survive reach the bars, the tape and the simulator's
+/// *mark*, and nothing else — no fill, no strategy, no arrival-latency
+/// reading. They are history: the market made them while nobody was
+/// listening. Run through the live path they would fill a resting limit at a
+/// price the trader could never have been filled at, fire a strategy on a bar
+/// that is already over, and report the outage as this feed's delay.
+/// `Backfilled` states the same rule in its own words — history only seeds
+/// the mark — and this is the other place history arrives.
+///
+/// Returns whether anything was ingested, so the caller's live flag means the
+/// same thing on this path as on the ordinary one.
+fn ingest_resumed<O: DrainOwners>(owners: &mut O, trades: &[Trade]) -> bool {
+    let DrainParts { core, seams, .. } = owners.parts();
+    let fresh = seams.resume(trades, &core.feed_id, &core.symbol);
+    ingest_unheard(owners, fresh, true)
+}
+
+/// Prints made while nobody listened, a resumed window or a refilled hole:
+/// the live path's bars, tape and indicators, and the paper mark only (see
+/// [`ingest_resumed`]). Without `to_strategies` the bars they close only warm
+/// script strategies.
+fn ingest_unheard<O: DrainOwners>(owners: &mut O, trades: &[Trade], to_strategies: bool) -> bool {
+    let Some(last) = trades.last() else {
+        return false;
+    };
+    let DrainParts {
+        core,
+        latest_trade_ms,
+        replay,
+        stack,
+        ..
+    } = owners.parts();
+    core.history_trades += trades.len();
+    *latest_trade_ms = Some(last.timestamp_ms);
+    let TabCore {
+        market,
+        alarm_labels,
+        active,
+        symbol,
+        ..
+    } = core;
+    let mut alarms = alarm_labels.on(TabCore::<O::Drawing>::alert_source(active, replay), symbol);
+    let strategies = &mut market.strategies;
+    for pane in stack.panes_mut() {
+        let pane = pane.core_mut();
+        let tag = alarms.tag(*pane.series.state.spec());
+        for trade in trades {
+            pane.ingest_live_trade_observed(trade, tag, &mut |pane, closed, slot| {
+                strategies.queue_closed(pane.id, &closed.bar, closed.poc, slot, to_strategies);
+            });
+        }
+    }
+    owners.paper_seed(last);
+    true
+}
+
+/// Drain at most `budget` depth events. One frame's burst shares one
+/// observation time, and a closed channel is reported once while recording.
+pub fn drain_book<O: DrainOwners>(owners: &mut O, budget: usize, mut clock: impl FnMut() -> i64) {
+    let mut received_at_ms = None;
+    for _ in 0..budget {
+        match owners.next_depth() {
+            DepthPull::Event(event) => {
+                let received_at_ms = *received_at_ms.get_or_insert_with(&mut clock);
+                owners.apply_depth(event, received_at_ms);
+            }
+            DepthPull::Empty => break,
+            DepthPull::Closed => {
+                if owners.capturing_depth()
+                    && !std::mem::replace(owners.depth_closed_reported(), true)
+                {
+                    tracing::warn!(
+                        target: "quantick::app",
+                        schema_version = 1_u8,
+                        event_code = "HEATMAP_EVENT_CHANNEL_CLOSED",
+                        symbol = owners.parts().core.symbol.as_str(),
+                        action = "retain_last_book_and_wait_for_feed_switch",
+                        "depth event channel closed"
+                    );
+                }
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "drain_tests.rs"]
+mod tests;
