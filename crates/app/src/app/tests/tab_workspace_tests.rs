@@ -2099,32 +2099,37 @@ fn an_exit_with_held_edits_asks_and_esc_keeps_the_app() {
 
 /// A workspace saved before rails carried its column fold as a flag, with
 /// no canvas or beside a maximized, floated or minimized flow chart: applied
-/// to a tab it lands as the fold the save reads (`workspace_recipe` owns that
-/// read), and the tab reads clean and stays clean.
+/// to a tab it lands as the fold the save reads (owned by
+/// `canvas::state_tests`), under a maximized flow where the save kept one,
+/// and the tab reads clean and stays clean.
 #[test]
 fn an_old_folded_recipe_lands_and_reads_clean() {
     use quantick_workspace::canvas::{CanvasRect, CanvasState};
     use quantick_workspace::workspace_recipe::WorkspaceRecipe;
     type Shape = fn(&mut CanvasState) -> Result<bool, quantick_workspace::canvas::CanvasRefusal>;
-    let rows: [(&str, Option<Shape>, _); 4] = [
-        ("no canvas", None, (true, false)),
+    // Case, the save's canvas move, the landed folds, the landed maximized pane.
+    let rows: [(&str, Option<Shape>, _, Option<u32>); 4] = [
+        ("no canvas", None, (true, false), None),
         (
             "maximized",
             Some(|c: &mut CanvasState| c.maximize(1)),
             (true, false),
+            Some(1),
         ),
         (
             "floated",
             Some(|c: &mut CanvasState| c.float(1, CanvasRect::new(100.0, 100.0, 400.0, 300.0))),
             (false, false),
+            None,
         ),
         (
             "minimized",
             Some(|c: &mut CanvasState| c.minimize(1)),
             (false, false),
+            None,
         ),
     ];
-    for (case, shape, folds) in rows {
+    for (case, shape, folds, maximized) in rows {
         let file = format!("workspace-old-fold-{}", case.replace(' ', "-"));
         let layouts = crate::scratch::ScratchFile::new(&file, "layouts.toml");
         let (mut app, first, second) = two_tabs(&layouts);
@@ -2152,6 +2157,7 @@ fn an_old_folded_recipe_lands_and_reads_clean() {
         frames(&mut app, 5);
         let tab = app.runtime.tabs.by_id(second).expect("an open tab");
         assert_eq!(tab.canvas.folds(), folds, "{case}");
+        assert_eq!(tab.canvas.state.maximized(), maximized, "{case}");
         if shape.is_none() {
             assert!(
                 tab.canvas.column_painted(),

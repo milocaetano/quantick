@@ -656,7 +656,3 @@ fn fit_open<T: Clone>(read: &mut Vec<T>, mine: &[T], open: impl Fn(&T) -> bool) 
         read.extend_from_slice(&mine[held..]);
     }
 }
-
-#[cfg(test)]
-#[path = "workspace_recipe_tests.rs"]
-mod tests;
