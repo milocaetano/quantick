@@ -15,7 +15,6 @@ use quantick_chart_interaction::live_trade_plan::{LiveTradePlan, LiveTradeStage}
 use quantick_chart_interaction::tab_drain_plan::{TabDrainPlan, TabDrainStage};
 use tokio::sync::mpsc;
 
-use super::panes::pane_views;
 use super::{BOOK_DRAIN_BUDGET, BOOK_GENERATION_STRIDE, CanvasLayout, HistoryPolicy, Tab};
 use crate::config::{AppConfig, FeedCapabilities};
 use crate::loading::LoadingTask;
@@ -31,11 +30,10 @@ use quantick_feed::{FeedCommand, FeedEvent};
 use quantick_layers::ChartLayer;
 use quantick_session::live_sync::LiveSync;
 use quantick_session::pane_stack::PaneStackMut;
+use quantick_session::tab_core::bus::{self, BusOwners, BusParts, Judged, SessionRun};
 use quantick_session::tab_core::drain::{self, DepthPull, DrainOwners, DrainParts, DrainReset};
 use quantick_session::tab_core::source::SourceCommand;
-use quantick_session::{
-    Act, Delivery, Effect, FeedRequest, Msg, OlderCandles, Refusal, TabView, Wait, WaitChange,
-};
+use quantick_session::{Act, Delivery, FeedRequest, OlderCandles, Wait, WaitChange};
 use quantick_stores::bubble_asset_store::{AssetBinding, SharedAssetBubbles};
 use quantick_ui_model::pane_live_trade::StackPrint;
 
@@ -105,8 +103,14 @@ impl DrainOwners for TabDrain<'_> {
     fn reset_market_state(&mut self) {
         self.tab.reset_market_state(true);
     }
-    fn poll_history_publication(&mut self) {
-        self.tab.poll_history_publication();
+    fn history_rebuild_failed(&mut self) {
+        self.tab
+            .loading
+            .set_active(LoadingTask::HistoryRebuild, false);
+        self.tab.loading.set_active(LoadingTask::History, false);
+    }
+    fn history_rebuilding(&mut self, rebuilding: bool) {
+        (self.tab.loading).set_active(LoadingTask::HistoryRebuild, rebuilding);
     }
     fn next_depth(&mut self) -> DepthPull<Self::Depth> {
         match self.tab.link.book_events.try_recv() {
@@ -159,14 +163,9 @@ impl Tab {
         tab_id: u64,
         capabilities: FeedCapabilities,
     ) -> bool {
-        let judged = Judged {
-            config: None,
-            capabilities,
-            now: Instant::now(),
-        };
-        let mut run = SessionRun::default();
-        self.carry_out_session(judged, Act::LoadOlderCandles { tab_id }, &mut run);
-        run.sent
+        let judged = Judged::new(None, &self.core.feed_id, capabilities, Instant::now());
+        let act = Act::LoadOlderCandles { tab_id };
+        bus::carry_out(&mut TabBus { tab: self }, judged, act).sent
     }
     /// Shorthand for a test that only needs the yes/no.
     pub fn can_load_older_candles(&self, capabilities: FeedCapabilities) -> bool {
@@ -522,34 +521,6 @@ impl Tab {
         drain::drain_source(&mut owners, tab_id, stages, wall_clock_ms);
     }
 
-    fn poll_history_publication(&mut self) {
-        let mut ready = true;
-        for pane in self.panes_mut() {
-            ready &= pane.prepare_history();
-        }
-        if self.panes().any(|(pane, _)| pane.history_failed()) {
-            self.loading.set_active(LoadingTask::HistoryRebuild, false);
-            self.loading.set_active(LoadingTask::History, false);
-            self.run_session(None, Act::RebuildFailed);
-            return;
-        }
-        let mut changed = false;
-        let mut pending = false;
-        for pane in self.panes_mut() {
-            if ready {
-                changed |= pane.install_history();
-            }
-            pending |= pane.history_pending();
-        }
-        // Pages held for a run in flight are not a rebuild yet.
-        let rebuilding = pending && !self.core.session.history_reach_running();
-        self.loading
-            .set_active(LoadingTask::HistoryRebuild, rebuilding);
-        if changed {
-            self.refold_history_prefix();
-        }
-    }
-
     /// Take the newest feed notice, if the feed sent any this frame.
     ///
     /// Level-triggered rather than queued: only the latest state matters, and
@@ -727,30 +698,76 @@ impl Tab {
     }
 }
 
-/// What carrying out one session act did to the tab.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct SessionRun {
-    /// One bit per pane address whose prefix changed. An installed prefix
-    /// rebuilds that pane's indicators, and only that pane's: a caller may skip
-    /// a second rebuild of a pane it finds here, never of the pane beside it.
-    pub rebuilt_panes: u32,
-    /// Whether a request reached the feed.
-    pub sent: bool,
-    /// Why the act changed nothing, when it did not.
-    pub refused: Option<Refusal>,
+/// The tab as the session bus's owners.
+struct TabBus<'a> {
+    tab: &'a mut Tab,
 }
 
-/// What one run is judged on, fixed across its acknowledgements and resumes.
-#[derive(Clone, Copy)]
-struct Judged<'c> {
-    config: Option<&'c AppConfig>,
-    capabilities: FeedCapabilities,
-    now: Instant,
+/// The shell half of the session bus: what only the window can read or do.
+impl BusOwners for TabBus<'_> {
+    type Pane = crate::pane::ChartPane;
+    type Drawing = crate::drawings::DrawingId;
+    fn parts(&mut self) -> BusParts<'_, Self::Pane, Self::Drawing> {
+        let Tab {
+            core,
+            link,
+            flow_pane,
+            time_panes,
+            ..
+        } = &mut *self.tab;
+        BusParts {
+            core,
+            stack: PaneStackMut {
+                flow: flow_pane,
+                context: time_panes,
+            },
+            seams: &link.seams,
+            first_visible,
+        }
+    }
+    fn feed_pages(&self) -> bool {
+        self.tab.link.feed_capabilities.borrow().history_paging
+    }
+    fn history_wait(&self) -> bool {
+        self.tab.loading.is_active(LoadingTask::History)
+    }
+    fn deliver(&mut self, request: FeedRequest) -> Delivery {
+        let command = match request {
+            FeedRequest::Candles { ask, .. } => FeedCommand::FetchOhlcv {
+                interval_ms: ask.interval_ms,
+                span_ms: ask.span_ms,
+                slice_ms: ask.slice_ms,
+                before_ms: ask.before_ms,
+            },
+            FeedRequest::OlderTrades { count } => FeedCommand::LoadOlder { count },
+        };
+        match self.tab.link.commands.try_send(command) {
+            Ok(()) => Delivery::Sent,
+            Err(mpsc::error::TrySendError::Full(_)) => Delivery::Busy,
+            Err(mpsc::error::TrySendError::Closed(_)) => Delivery::Gone,
+        }
+    }
+    fn wait(&mut self, wait: Wait, change: WaitChange) {
+        let task = match wait {
+            Wait::VenueCandles => LoadingTask::VenueHistory,
+            Wait::OlderTrades => LoadingTask::History,
+        };
+        match change {
+            WaitChange::Begin => self.tab.loading.begin(task),
+            WaitChange::End => self.tab.loading.end(task),
+            WaitChange::Clear => self.tab.loading.set_active(task, false),
+        }
+    }
 }
 
-/// The shell half of the session bus: every entry into reaching back — the
-/// History press and cancel of every surface, the drain, a hook — is one
-/// [`Tab::run_session`], and this carries out what the session decides.
+/// The first slot the last frame drew on `pane`.
+fn first_visible(pane: &crate::pane::ChartPane) -> Option<usize> {
+    pane.visible_slots().map(|(start, _)| start)
+}
+
+/// Every entry into reaching back — the History press and cancel of every
+/// surface, the drain, a hook — is one [`Tab::run_session`], carried out by
+/// [`bus::carry_out`].
 impl Tab {
     /// Hand the session `act` now, and carry out what it decides.
     pub fn run_session(&mut self, config: Option<&AppConfig>, act: Act<'_>) -> SessionRun {
@@ -769,115 +786,8 @@ impl Tab {
     ) -> SessionRun {
         let feed = *self.link.feed_capabilities.borrow();
         let capabilities = config.map_or(feed, |config| self.capabilities(config));
-        let mut run = SessionRun::default();
-        let judged = Judged {
-            config,
-            capabilities,
-            now,
-        };
-        self.carry_out_session(judged, act, &mut run);
-        run
-    }
-
-    /// Dispatch `act`, then carry out each effect in order: a feed request's
-    /// acknowledgement, with its own effects, before the ones behind it, and
-    /// a resumed act judged against the tab the effects ahead of it left.
-    fn carry_out_session(&mut self, judged: Judged<'_>, act: Act<'_>, run: &mut SessionRun) {
-        let effects = match self.dispatch_session(judged, act) {
-            Ok(effects) => effects,
-            Err(refusal) => {
-                run.refused = Some(refusal);
-                return;
-            }
-        };
-        for effect in effects {
-            match effect {
-                Effect::Feed(request) => {
-                    let delivery = self.deliver(request);
-                    run.sent |= delivery == Delivery::Sent;
-                    self.carry_out_session(judged, Act::FeedAck { request, delivery }, run);
-                }
-                Effect::Resume(resume) => self.carry_out_session(judged, Act::Resume(resume), run),
-                Effect::InstallPrefix {
-                    pane,
-                    bars,
-                    lead,
-                    covers_seam,
-                    seam,
-                } => {
-                    let changed = self.pane_at_mut(pane).is_some_and(|target| {
-                        target.install_venue_history(bars, lead, covers_seam, seam)
-                    });
-                    run.rebuilt_panes |= u32::from(changed) << pane;
-                }
-                Effect::HoldPages(held) => {
-                    self.panes_mut().for_each(|pane| pane.hold_history(held))
-                }
-                Effect::RetryRebuilds => {
-                    for pane in self.panes_mut() {
-                        pane.retry_history();
-                    }
-                }
-                Effect::Wait(wait, change) => {
-                    let task = match wait {
-                        Wait::VenueCandles => LoadingTask::VenueHistory,
-                        Wait::OlderTrades => LoadingTask::History,
-                    };
-                    match change {
-                        WaitChange::Begin => self.loading.begin(task),
-                        WaitChange::End => self.loading.end(task),
-                        WaitChange::Clear => self.loading.set_active(task, false),
-                    }
-                }
-            }
-        }
-    }
-
-    /// One dispatch, judged against the tab as it stands.
-    fn dispatch_session(
-        &mut self,
-        judged: Judged<'_>,
-        act: Act<'_>,
-    ) -> Result<Vec<Effect>, Refusal> {
-        let panes = pane_views(&self.flow_pane, &self.time_panes);
-        let tab = TabView {
-            symbol: &self.core.symbol,
-            capabilities: judged.capabilities,
-            feed_pages: self.link.feed_capabilities.borrow().history_paging,
-            panes: &panes,
-            tape: self.flow_pane.series.state.trades(),
-            history_wait: self.loading.is_active(LoadingTask::History),
-            outages: &|| self.link.seams.outages(),
-            provider: judged
-                .config
-                .and_then(|config| config.provider_of(&self.core.feed_id)),
-            page_step: self.core.history_step,
-            reach_bounds: judged
-                .config
-                .map(|config| config.history.reach_bounds())
-                .unwrap_or_default(),
-        };
-        self.core
-            .session
-            .dispatch(Msg { act, tab: &tab }, judged.now)
-    }
-
-    /// Send one request the session phrased, and say what the channel did.
-    fn deliver(&mut self, request: FeedRequest) -> Delivery {
-        let command = match request {
-            FeedRequest::Candles { ask, .. } => FeedCommand::FetchOhlcv {
-                interval_ms: ask.interval_ms,
-                span_ms: ask.span_ms,
-                slice_ms: ask.slice_ms,
-                before_ms: ask.before_ms,
-            },
-            FeedRequest::OlderTrades { count } => FeedCommand::LoadOlder { count },
-        };
-        match self.link.commands.try_send(command) {
-            Ok(()) => Delivery::Sent,
-            Err(mpsc::error::TrySendError::Full(_)) => Delivery::Busy,
-            Err(mpsc::error::TrySendError::Closed(_)) => Delivery::Gone,
-        }
+        let judged = Judged::new(config, &self.core.feed_id, capabilities, now);
+        bus::carry_out(&mut TabBus { tab: self }, judged, act)
     }
 
     /// Load back to `reach` (begin now, or queue behind the opening fill) and
@@ -904,7 +814,7 @@ impl Tab {
     /// when it could not, which of the reasons it is.
     #[must_use]
     pub fn older_candles(&self, capabilities: FeedCapabilities) -> OlderCandles {
-        let panes = pane_views(&self.flow_pane, &self.time_panes);
+        let panes = self.stack().views(first_visible);
         self.core.session.older_candles(capabilities, &panes)
     }
 
