@@ -230,3 +230,37 @@ fn a_triple_click_on_empty_canvas_also_zooms_the_candles_in() {
     assert_eq!(pane.model.viewport.px_per_bar(), 40.0, "the triple doubles");
     assert!(pane.model.take_live_centre(), "and centres again");
 }
+
+/// Two surfaces that must agree: the time strips input hit-tests and the ones
+/// paint draws. A lane resized ahead of the strips' input, as the divider's
+/// drag does, splits both at the new divider in that same frame.
+#[test]
+fn input_and_paint_split_the_time_strip_at_one_divider_on_a_resize() {
+    let ctx = egui::Context::default();
+    let capabilities = crate::config::FeedCapabilities::none();
+    let mut pane = pane_with_timed_bars(200);
+    (pane.orderflow.as_mut().expect("a flow pane"))
+        .switch_layer(quantick_layers::OrderflowSwitch::Tape, true);
+    let _ = drive_navigation(&mut pane, &ctx, TEST_PLOT, Vec::new());
+    let _ = pane.lay_out(TEST_PLOT, capabilities);
+    let before = pane.frame.lane_divider_x;
+    let width = pane.frame.chart_rect.expect("laid out").width();
+    pane.orderflow
+        .as_mut()
+        .unwrap()
+        .resize_live_lane(-40.0, width);
+
+    // A fresh context: after a pass egui reads the pass before the last first.
+    let ctx = egui::Context::default();
+    let _ = drive_navigation(&mut pane, &ctx, TEST_PLOT, Vec::new());
+    let hit = |id| ctx.read_response(id).expect("registered").rect;
+    let history_hit = hit(pane.interaction_id("time_nav"));
+    let lane_hit = hit(egui::Id::new(("lane_time_nav", pane.id)));
+    let _ = pane.lay_out(TEST_PLOT, capabilities);
+    assert_ne!(
+        pane.frame.lane_divider_x, before,
+        "the resize moved the divider"
+    );
+    assert_eq!(Some(history_hit), pane.frame.time_strip);
+    assert_eq!(Some(lane_hit), pane.frame.lane_time_strip);
+}
