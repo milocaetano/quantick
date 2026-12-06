@@ -13,15 +13,14 @@ use quantick_session::paper::{SharedChange, TradeCommand};
 use quantick_trading::EntryKind;
 use rust_decimal::Decimal;
 
-use quantick_paper::desk::ticket::parse_offset;
+use quantick_paper::desk::ticket::context_entries;
+use quantick_paper::format::order_row_text;
 
 use super::{
-    ArmedPlacement, PaperTrading, TradingTabAction, cmd, kind_short, kind_word, reveal_folder,
-    side_word_upper, strategies,
+    ArmedPlacement, PaperTrading, TradingTabAction, cmd, kind_word, reveal_folder, side_word_upper,
+    strategies,
 };
-use crate::paper_chrome::{
-    caption, financial_text, fmt_decimal, pill_toggle, pnl_mode_switch, points_color,
-};
+use crate::paper_chrome::{caption, financial_text, pill_toggle, pnl_mode_switch, points_color};
 use crate::paper_report::LedgerAction;
 use crate::theme;
 use crate::timezone::TzOffset;
@@ -55,35 +54,14 @@ impl PaperTrading {
             );
             return;
         };
-        let quantity = self
-            .paper
-            .desk
-            .ticket
-            .quantity_preview()
-            .map_or_else(|| "?".to_owned(), fmt_decimal);
+        let quantity = self.paper.desk.ticket.quantity_preview();
         let price = self.paper.account.snap(raw_price);
-        let entries = [
-            (Side::Buy, EntryKind::Limit, price < mark),
-            (Side::Buy, EntryKind::Stop, price > mark),
-            (Side::Sell, EntryKind::Limit, price > mark),
-            (Side::Sell, EntryKind::Stop, price < mark),
-        ];
-        for (side, kind, valid) in entries {
-            let label = format!(
-                "{} {quantity} {} @ {}",
-                side_word_upper(side),
-                kind_word(kind),
-                fmt_decimal(price),
-            );
-            let reason = match kind {
-                EntryKind::Limit => quantick_trading::RejectReason::LimitOnWrongSide(side),
-                _ => quantick_trading::RejectReason::StopOnWrongSide(side),
-            };
+        for entry in context_entries(quantity, price, mark) {
             let response = ui
-                .add_enabled(valid, egui::Button::new(label))
-                .on_disabled_hover_text(reason.to_string());
+                .add_enabled(entry.refusal.is_none(), egui::Button::new(entry.label))
+                .on_disabled_hover_text(entry.refusal.unwrap_or_default());
             if response.clicked() {
-                self.place_resting(side, kind, raw_price);
+                self.place_resting(entry.side, entry.kind, raw_price);
                 ui.close_menu();
             }
         }
@@ -137,6 +115,7 @@ impl PaperTrading {
     fn draw_position_card(&mut self, ui: &mut egui::Ui) {
         let venue = self.paper.account.venue();
         let position = venue.position().cloned();
+        let (stop_offset, profit_offset) = self.paper.desk.ticket.offsets();
         let card = PositionCard {
             chip: self.paper.account.position_chip().unwrap_or_default(),
             position: position.as_ref(),
@@ -146,12 +125,8 @@ impl PaperTrading {
             open_text: self.paper.account.open_pnl_text(),
             brackets: self.paper.account.bracket_pnl(),
             has_working_orders: !venue.working_orders().is_empty(),
-            stop_offset: parse_offset(&self.paper.desk.ticket.stop_offset_text)
-                .ok()
-                .flatten(),
-            profit_offset: parse_offset(&self.paper.desk.ticket.profit_offset_text)
-                .ok()
-                .flatten(),
+            stop_offset,
+            profit_offset,
             actions: self.paper.position_actions(),
         };
         if let Some(command) = card.show(ui) {
@@ -174,15 +149,7 @@ impl PaperTrading {
         let risk_state = self.risk_state(Side::Buy, risk_reference);
         let derived_quantity = risk_state.derived_quantity();
         let risk_blocks = risk_state.blocks_entry(self.paper.account.risk_settings().lock);
-        if let Some(quantity) = derived_quantity {
-            // The mode writes into the field the whole form already reads,
-            // rather than adding a second number beside it: one quantity on
-            // screen is the quantity that will be sent.
-            let derived = crate::paper_chrome::fmt_exact(quantity);
-            if self.paper.desk.ticket.qty_text != derived {
-                self.paper.desk.ticket.qty_text = derived;
-            }
-        }
+        self.paper.desk.ticket.follow_derived(derived_quantity);
         self.draw_quantity_row(ui, derived_quantity.is_none());
         // The discreet line: what the number means, or why there is none.
         // Supporting body text keeps the size explanation readable.
@@ -238,16 +205,7 @@ impl PaperTrading {
                 });
             }
         }
-        ui.label(
-            egui::RichText::new(if self.paper.desk.armed.is_some() {
-                "Click the chart at your price. Esc cancels."
-            } else if self.paper.desk.ticket.order_type == EntryKind::Market {
-                "Market orders fill at the next print."
-            } else {
-                "The button arms a click; the next chart click rests the order there."
-            })
-            .color(palette.text_support()),
-        );
+        ui.label(egui::RichText::new(self.paper.desk.entry_hint()).color(palette.text_support()));
         OrderEntryChanges {
             cmd_trading: cmd::draw_cmd_trading_settings(
                 ui,
@@ -415,19 +373,8 @@ impl PaperTrading {
                         .monospace()
                         .color(palette.side_color(order.side)),
                 );
-                let mut line = format!(
-                    "{} {} @ {}",
-                    kind_short(order.kind),
-                    fmt_decimal(order.quantity),
-                    order.price.map_or_else(String::new, fmt_decimal),
-                );
-                // The self-cancel level rides the row — an order that can
-                // vanish on its own never does so unannounced.
-                if let Some(cancel) = order.cancel_at {
-                    line.push_str(&format!(" · cancels @ {}", fmt_decimal(cancel)));
-                }
                 ui.label(
-                    egui::RichText::new(line)
+                    egui::RichText::new(order_row_text(&order))
                         .monospace()
                         .color(palette.text_primary()),
                 );

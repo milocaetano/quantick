@@ -85,6 +85,71 @@ pub fn order_line_name(order: &quantick_trading::Order) -> String {
     }
 }
 
+/// A working order's in-plot tag. Resting, the pill says what waits there
+/// (`BUY LMT 1`): the price is the gutter chip's, and the plate's number only
+/// matters once the trader means to act on it, so both wait for the open form
+/// (`#1 BUY LMT 1 @ 95`), which also says where the order cancels itself.
+#[must_use]
+pub fn order_tag_text(
+    order: &quantick_trading::Order,
+    plate: u64,
+    shown: Decimal,
+    expanded: bool,
+) -> String {
+    let name = order_line_name(order);
+    if !expanded {
+        return format!("{name} {}", fmt_decimal(order.quantity));
+    }
+    format!(
+        "#{plate} {name} {} @ {}{}",
+        fmt_decimal(order.quantity),
+        fmt_decimal(shown),
+        cancels(order),
+    )
+}
+
+/// A working order's row in the dock: kind, size and price (`LMT 1 @ 95`).
+#[must_use]
+pub fn order_row_text(order: &quantick_trading::Order) -> String {
+    format!(
+        "{} {} @ {}{}",
+        kind_short(order.kind),
+        fmt_decimal(order.quantity),
+        order.price.map_or_else(String::new, fmt_decimal),
+        cancels(order),
+    )
+}
+
+/// The self-cancel level an order carries (` · cancels @ 105`), empty without
+/// one: an order that can vanish on its own never does so unannounced.
+fn cancels(order: &quantick_trading::Order) -> String {
+    order.cancel_at.map_or_else(String::new, |cancel| {
+        format!(" · cancels @ {}", fmt_decimal(cancel))
+    })
+}
+
+/// One ladder rung's tag: the leg, its level, the slice it closes and that
+/// slice's worth at the level, measured from `reference` for a `side` trade
+/// (`TP 99 · 1 · +4 pts × 1`).
+#[must_use]
+pub fn rung_tag_text(
+    leg: crate::account::Leg,
+    side: Side,
+    reference: Decimal,
+    shown: Decimal,
+    share: Decimal,
+    pnl: crate::pnl::SymbolPnl<'_>,
+) -> String {
+    let points = quantick_trading::signed_points(side, reference, shown, share);
+    format!(
+        "{} {} · {} · {}",
+        leg.word(),
+        fmt_decimal(shown),
+        fmt_decimal(share),
+        pnl.reader.compact(pnl.symbol, points, share),
+    )
+}
+
 /// A value for display: at most two places, trailing zeros stripped —
 /// prices and quantities on every paper surface, so an average price of
 /// `1.3333333333` reads `1.33`.
