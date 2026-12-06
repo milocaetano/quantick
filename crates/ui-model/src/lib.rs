@@ -21,6 +21,7 @@ pub mod pane_alerts;
 pub mod pane_layers;
 pub mod pane_live_trade;
 pub mod pane_menu;
+pub mod pane_menu_apply;
 pub mod pane_strategies;
 pub mod paper_report;
 #[cfg(test)]

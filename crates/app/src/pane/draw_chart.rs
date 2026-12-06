@@ -41,6 +41,7 @@ use quantick_chart::price_axis_fit::{beside_candles_right, tape_only_candles_px}
 use quantick_layers::ChartLayer;
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use quantick_orderflow::{LaneView, reserved_span_ms};
+use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 
 use super::draw_frame::{AxisChips, DrawFrame};
 use super::frame_layout::{
