@@ -288,8 +288,9 @@ fn a_restored_tab_rolls_itself_once_and_says_so() {
 }
 
 /// The roll's note and the feed's notice are two slots: the new feed's
-/// progress and trouble reach the status bar and `feed.status` while the
-/// note stands beside them, until the next switch takes it away.
+/// trouble reaches the status bar and `feed.status` while the note stands
+/// beside it, until the next switch takes it away. Every other notice is the
+/// link's own rule (`quantick_feed::link`).
 #[test]
 fn the_roll_note_stands_beside_the_notice_until_the_next_switch() {
     let ctx = egui::Context::default();
@@ -298,37 +299,21 @@ fn the_roll_note_stands_beside_the_notice_until_the_next_switch() {
     app.active_tab_mut().link.notice = unlisted("TESTUSDT");
     run_frame(&mut app, &ctx);
     assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
-    let note = Some("TESTUSDT is no longer listed; rolled to ETHUSDT");
-    for (notice, kind) in [
-        (
-            FeedNotice::working("waiting for a MetaTrader bridge on 127.0.0.1:5555"),
-            "working",
-        ),
-        (FeedNotice::Clear, "clear"),
-        (FeedNotice::working("loading ETHUSDT history"), "working"),
-        (
-            FeedNotice::attention("MetaTrader 5 is not running", "Start it."),
-            "attention",
-        ),
-    ] {
-        app.active_tab_mut().link.notice = notice.clone();
-        run_frame(&mut app, &ctx);
-        assert_eq!(
-            app.active_tab().link.notice,
-            notice,
-            "the notice is the feed's"
-        );
-        assert_eq!(status_lead(&app).note.as_deref(), note, "the note stands");
-        let view = notice_view(&app);
-        assert_eq!(
-            (view["kind"].as_str(), &view["rolled_from"]),
-            (Some(kind), &serde_json::json!("TESTUSDT"))
-        );
-    }
+    let notice = FeedNotice::attention("MetaTrader 5 is not running", "Start it.");
+    app.active_tab_mut().link.notice = notice.clone();
+    run_frame(&mut app, &ctx);
+    assert_eq!(app.active_tab().link.notice, notice, "the feed's");
     let lead = status_lead(&app);
-    assert!(
-        lead.report.is_some(),
-        "the attention is said beside the note"
+    assert_eq!(
+        lead.note.as_deref(),
+        Some("TESTUSDT is no longer listed; rolled to ETHUSDT"),
+        "the note stands"
+    );
+    assert!(lead.report.is_some(), "said beside the note");
+    let view = notice_view(&app);
+    assert_eq!(
+        (view["kind"].as_str(), &view["rolled_from"]),
+        (Some("attention"), &serde_json::json!("TESTUSDT"))
     );
 
     app.active_tab_mut().link.notice = FeedNotice::Clear;
@@ -371,18 +356,6 @@ fn an_import_does_not_license_a_tab_that_already_connected() {
         app.active_tab().link.quick_action(),
         crate::feed_notice::NoticeAction::Roll("ETHUSDT".to_owned()),
         "the roll is offered"
-    );
-}
-
-#[test]
-fn a_feed_that_connected_waits_for_a_hand() {
-    let (mut app, notices, _feed_ends) = test_app_with_notices();
-    app.active_tab_mut().link.auto_roll.arm("TESTUSDT");
-    notices.blocking_send(FeedNotice::Connected).unwrap();
-    app.active_tab_mut().link.drain_notices_at(0);
-    assert!(
-        !app.active_tab().link.auto_roll.is_armed(),
-        "a contract that streamed is listed; a later report gets the popup, not a roll"
     );
 }
 

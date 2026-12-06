@@ -85,8 +85,10 @@ pub trait DrainOwners {
     fn tick_deal_recording(&mut self);
     /// Rebuild from an empty chart, as a source rewind asks.
     fn reset_market_state(&mut self);
-    /// Install whatever history rebuild finished since the last frame.
-    fn poll_history_publication(&mut self);
+    /// A pane's history rebuild failed: both history waits come down.
+    fn history_rebuild_failed(&mut self);
+    /// Whether a history rebuild is in progress, as the loading overlay shows it.
+    fn history_rebuilding(&mut self, rebuilding: bool);
     fn next_depth(&mut self) -> DepthPull<Self::Depth>;
     fn apply_depth(&mut self, event: Self::Depth, received_at_ms: i64);
     /// Whether the book is being recorded.
@@ -110,7 +112,7 @@ pub fn drain_source<O: DrainOwners>(
             SourceDrainStage::PrepareSymbol => owners.paper_set_symbol(),
             SourceDrainStage::ReceiveAvailable => {
                 live = receive_available(owners, tab_id, &mut clock);
-                owners.poll_history_publication();
+                publish_history(owners);
             }
             // Additional final publication; event handlers retain their own sends.
             SourceDrainStage::PublishLatestPartial if live => {
@@ -287,6 +289,38 @@ fn receive_available<O: DrainOwners>(
         owners.act(Act::Refold);
     }
     live
+}
+
+/// Install whatever history rebuild finished since the last frame: every
+/// pane prepared first; a failure tells the window and the session and
+/// installs nothing; otherwise each pane installs only once every pane is
+/// ready, and the venue prefix refolds once if anything changed.
+fn publish_history<O: DrainOwners>(owners: &mut O) {
+    let mut ready = true;
+    for pane in owners.parts().stack.panes_mut() {
+        ready &= pane.core_mut().prepare_history();
+    }
+    let stack = owners.parts().stack;
+    if (stack.read().panes()).any(|(pane, _)| pane.core().history_failed()) {
+        owners.history_rebuild_failed();
+        owners.act(Act::RebuildFailed);
+        return;
+    }
+    let (mut changed, mut pending) = (false, false);
+    let parts = owners.parts();
+    for pane in parts.stack.panes_mut() {
+        let pane = pane.core_mut();
+        if ready {
+            changed |= pane.install_history();
+        }
+        pending |= pane.history_pending();
+    }
+    // Pages held for a run in flight are not a rebuild yet.
+    let running = parts.core.session.history_reach_running();
+    owners.history_rebuilding(pending && !running);
+    if changed {
+        owners.act(Act::Refold);
+    }
 }
 
 /// Market time of the oldest print on the flow pane's tape; `None` while

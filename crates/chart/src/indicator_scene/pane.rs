@@ -4,6 +4,7 @@
 
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, PremultipliedRgba, Token};
+use quantick_engine::Bar;
 use quantick_indicators::PlotStyle;
 
 use super::plots::{flush_segment, view_plots};
@@ -61,6 +62,76 @@ impl LaneFrame<'_> {
         let span = (self.end_ms - self.start_ms).max(1) as f64;
         let fraction = ((ms - self.start_ms) as f64 / span).clamp(0.0, 1.0) as f32;
         self.rect.left + fraction * self.rect.width()
+    }
+}
+
+/// The live lane's window of tape time as the indicator panes draw it: where
+/// the lane starts on screen and the tape instants at its two edges.
+///
+/// Resolved once per frame rather than per pane, since it is the same for
+/// every pane, and from the tape's own numbers, so a pane's curve lands under
+/// the prints it was computed from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LaneWindow {
+    /// Screen x where the lane begins.
+    pub divider: f32,
+    /// Tape instant at the lane's left edge.
+    pub start_ms: i64,
+    /// Tape instant at the lane's right edge: the live edge.
+    pub end_ms: i64,
+}
+
+impl LaneWindow {
+    /// The lane ending at `end_ms` and spanning `window_ms` of tape time, at
+    /// least a millisecond of it.
+    #[must_use]
+    pub fn new(divider: f32, end_ms: i64, window_ms: i64) -> Self {
+        Self {
+            divider,
+            start_ms: end_ms.saturating_sub(window_ms.max(1)),
+            end_ms,
+        }
+    }
+
+    /// `(close time, global slot)` of every `closed` bar that closed inside
+    /// the window, oldest first; `first_slot` is the global slot of `closed[0]`.
+    #[must_use]
+    pub fn steps(&self, closed: &[Bar], first_slot: usize) -> Vec<(i64, usize)> {
+        // Walked back from the newest close and reversed in place: the
+        // window holds a handful of bars, and building it front to back
+        // would mean scanning every closed bar the chart has ever seen.
+        let mut steps: Vec<(i64, usize)> = closed
+            .iter()
+            .enumerate()
+            .rev()
+            .take_while(|(_, bar)| bar.close_time >= self.start_ms)
+            .map(|(index, bar)| (bar.close_time, first_slot + index))
+            .collect();
+        steps.reverse();
+        steps
+    }
+
+    /// The lane's band in a pane spanning `top..bottom`: from the divider to
+    /// the chart's right edge.
+    #[must_use]
+    pub fn frame<'a>(
+        &self,
+        top: f32,
+        bottom: f32,
+        chart_right: f32,
+        steps: &'a [(i64, usize)],
+    ) -> LaneFrame<'a> {
+        LaneFrame {
+            rect: FlowRect {
+                left: self.divider,
+                top,
+                right: chart_right,
+                bottom,
+            },
+            start_ms: self.start_ms,
+            end_ms: self.end_ms,
+            steps,
+        }
     }
 }
 

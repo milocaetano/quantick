@@ -27,7 +27,10 @@ enum Call {
     Seed(i64),
     Tick,
     ResetMarket,
-    Poll,
+    /// A pane's rebuild failed: both history waits came down.
+    RebuildFailed,
+    /// The rebuild wait was set to this.
+    Rebuilding(bool),
     /// A depth event applied, observed at this time.
     Depth(u32, i64),
 }
@@ -160,8 +163,11 @@ impl DrainOwners for Owners {
     fn reset_market_state(&mut self) {
         self.calls.push(Call::ResetMarket);
     }
-    fn poll_history_publication(&mut self) {
-        self.calls.push(Call::Poll);
+    fn history_rebuild_failed(&mut self) {
+        self.calls.push(Call::RebuildFailed);
+    }
+    fn history_rebuilding(&mut self, rebuilding: bool) {
+        self.calls.push(Call::Rebuilding(rebuilding));
     }
     fn next_depth(&mut self) -> DepthPull<u32> {
         self.depth.pop_front().unwrap_or(DepthPull::Empty)
@@ -467,7 +473,10 @@ fn the_source_drain_walks_its_stages_as_given() {
         SourceDrainStage::PrepareSymbol,
     ];
     drain_source(&mut owners, TAB, stages, || NOW);
-    assert_eq!(owners.calls, [Call::Tick, Call::Poll, Call::SetSymbol]);
+    assert_eq!(
+        owners.calls,
+        [Call::Tick, Call::Rebuilding(false), Call::SetSymbol]
+    );
 }
 
 /// The new session's recovery window, landing while a page request is out,
@@ -486,4 +495,77 @@ fn the_recovery_window_is_not_taken_for_the_runs_reply() {
     owners.receive([FeedEvent::HistoryPrepended(prints(&[10, 20]))]);
     assert_eq!(owners.acts("HistoryPage"), 1);
     assert!(owners.calls.contains(&Call::EndLoading));
+}
+
+/// One frame's publication walk, with nothing new on the feed.
+fn publish(owners: &mut Owners) {
+    drain_source(owners, TAB, [SourceDrainStage::ReceiveAvailable], || NOW);
+}
+
+/// A failed rebuild brings both waits down and tells the session, and no
+/// pane installs what the others prepared.
+#[test]
+fn a_failed_rebuild_clears_both_waits_and_tells_the_session_before_any_install() {
+    let mut owners = Owners::holding(&charted());
+    for pane in std::iter::once(&mut owners.flow).chain(&mut owners.context) {
+        pane.receive_history(Arc::new(prints(&[10, 20])), true);
+    }
+    owners.context[0].fail_history_publication();
+    publish(&mut owners);
+    let rebuild_failed = Call::Act("RebuildFailed".to_owned());
+    assert_eq!(owners.calls, [Call::RebuildFailed, rebuild_failed]);
+    assert!(
+        owners.flow.history_pending(),
+        "the flow pane installed nothing"
+    );
+}
+
+/// Once every pane's rebuild is ready, each installs it and the prefix
+/// refolds once for all of them.
+#[test]
+fn a_ready_publication_installs_every_pane_and_refolds_once() {
+    let mut owners = Owners::holding(&charted());
+    for pane in std::iter::once(&mut owners.flow).chain(&mut owners.context) {
+        pane.receive_history(Arc::new(prints(&[10, 20])), true);
+    }
+    let deadline = Instant::now() + std::time::Duration::from_secs(10);
+    while owners.flow.history_pending() || owners.context[0].history_pending() {
+        assert!(Instant::now() < deadline, "the recut never finished");
+        owners.calls.clear();
+        publish(&mut owners);
+        std::thread::yield_now();
+    }
+    assert_eq!(
+        owners.calls,
+        [Call::Rebuilding(false), Call::Act("Refold".to_owned())]
+    );
+    for pane in std::iter::once(&owners.flow).chain(&owners.context) {
+        assert_eq!(
+            pane.series.state.trades().first().map(|t| t.timestamp_ms),
+            Some(10)
+        );
+    }
+}
+
+/// Pages held for a run in flight wait for the run, not for a rebuild: the
+/// rebuild wait stays down until the run ends.
+#[test]
+fn pages_held_for_a_running_run_are_not_a_rebuild() {
+    let mut owners = Owners::pressed_under_floor();
+    owners.seams.disarm();
+    for pane in std::iter::once(&mut owners.flow).chain(&mut owners.context) {
+        pane.hold_history(true);
+        pane.receive_history(Arc::new(prints(&[10, 20])), true);
+    }
+    assert!(owners.core.session.history_reach_running());
+    publish(&mut owners);
+    assert_eq!(owners.calls, [Call::Rebuilding(false)]);
+    owners.core.session = crate::TabSession::new();
+    owners.calls.clear();
+    publish(&mut owners);
+    assert_eq!(
+        owners.calls,
+        [Call::Rebuilding(true)],
+        "the same pages, no run"
+    );
 }
