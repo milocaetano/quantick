@@ -38,6 +38,7 @@ mod feed;
 pub(crate) mod layout;
 mod market_tab;
 mod panes;
+mod source_owners;
 mod strategies;
 
 pub use canvas::CanvasChrome;
@@ -237,25 +238,12 @@ impl Tab {
     /// receivers drop. The old feed's trouble is not the new feed's, so the
     /// notice and the transport state start clean — switching away from a
     /// blocked source must not leave its instruction on screen.
-    fn attach(&mut self, handle: FeedHandle) {
-        self.attach_with(handle, false);
-    }
-
-    /// Take over a freshly spawned feed for the *same* market, keeping every
-    /// record built from the old session: candles, history prefixes and how far
-    /// back this tab has already reached.
     ///
-    /// This is the half of a reconnect that makes it worth having beside a
-    /// reload. Switching markets must forget all of it — the old market's
-    /// candles describe the old market — but a socket that dropped and came
-    /// back is still the same instrument, and refetching a week of history
-    /// because a bridge hiccuped is the wait the trader was trying to escape.
-    fn attach_resuming(&mut self, handle: FeedHandle) {
-        self.attach_with(handle, true);
-    }
-
-    /// The shared body. `keep_timeline` decides only what is *forgotten*;
-    /// everything tied to the handle itself is replaced either way, because an
+    /// `keep_timeline` (a reconnect to the *same* market) decides only what is
+    /// *forgotten*: it keeps every record built from the old session —
+    /// candles, history prefixes, how far back the tab reached — because a
+    /// socket that dropped and came back is still the same instrument.
+    /// Everything tied to the handle itself is replaced either way, because an
     /// in-flight reply belongs to a channel that is about to be dropped.
     fn attach_with(&mut self, handle: FeedHandle, keep_timeline: bool) {
         // The old market's candles, and how far back it reached, describe the
@@ -363,7 +351,7 @@ impl Tab {
 
     /// Swap in a feed the test drives, through the same path a respawn takes.
     pub fn attach_for_test(&mut self, handle: FeedHandle) {
-        self.attach(handle);
+        self.attach_with(handle, false);
     }
 
     /// Publish a latency reading as the attached feed would, for a test that
