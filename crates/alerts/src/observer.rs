@@ -547,3 +547,6 @@ mod tests {
         assert!(observer.panes.is_empty());
     }
 }
+#[cfg(test)]
+#[path = "observer_tests.rs"]
+mod observer_tests;
