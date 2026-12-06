@@ -15,7 +15,7 @@ use quantick_drawings::context_bar::{BarFacts, BarPress, capabilities};
 use quantick_drawings::position_edit::PositionAsk;
 use quantick_ui_model::drawing_chrome::bar_dismissal::BarTarget;
 use quantick_ui_model::drawing_chrome::bar_frame::{BarFrame, BarScene, BarSelection, PressLayer};
-use quantick_ui_model::drawing_chrome::{ask_pencil_style, ask_position_default};
+use quantick_ui_model::drawing_chrome::{ask_pencil_flush, ask_pencil_style, ask_position_default};
 
 /// The bar's own state: the widget's, plus the rectangle a test reads back.
 #[derive(Default)]
@@ -35,15 +35,15 @@ pub(crate) fn draw(
     let frame = read_frame(ctx, &chrome.view.bar.bar, env.facts.pane_id);
     let scene = scene(env, chrome.manager_open() || chrome.surface_over);
     let show = chrome.view.bar.bar.state.step_frame(&frame, &scene);
+    ask_pencil_flush(&mut ask, &mut chrome.view.bar.bar.state, env.presets);
     chrome.emit(super::Intent::SelectionChanged {
         changed: show.selection_changed,
     });
     let Some(selected) = env.selected.as_ref().filter(|_| !show.pencil) else {
-        return if show.hidden.is_none() {
-            pencil_bar(chrome, ctx, env)
-        } else {
-            ask
-        };
+        if show.hidden.is_none() {
+            ask.merge(pencil_bar(chrome, ctx, env));
+        }
+        return ask;
     };
     let index = selected.index;
     if env.linked_alerts > 0

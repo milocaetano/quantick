@@ -350,18 +350,6 @@ fn right_click(app: &mut QuantickApp, ctx: &egui::Context, at: egui::Pos2) -> eg
 
 /// Texts painted on the price axis of the flow pane within a pixel of `y`.
 fn axis_texts_at(app: &QuantickApp, output: &egui::FullOutput, y: f32) -> Vec<String> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<(String, egui::Pos2)>) {
-        match shape {
-            egui::Shape::Text(text) => {
-                found.push((
-                    text.galley.text().to_owned(),
-                    text.visual_bounding_rect().center(),
-                ));
-            }
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| walk(shape, found)),
-            _ => {}
-        }
-    }
     let axis = app
         .active_tab()
         .flow_pane
@@ -369,12 +357,7 @@ fn axis_texts_at(app: &QuantickApp, output: &egui::FullOutput, y: f32) -> Vec<St
         .chart_rect
         .expect("laid out")
         .right();
-    let mut found = Vec::new();
-    output
-        .shapes
-        .iter()
-        .for_each(|clipped| walk(&clipped.shape, &mut found));
-    (found.into_iter())
+    (painted_texts_at(output).into_iter())
         .filter(|(_, at)| at.x > axis && (at.y - y).abs() < 1.0)
         .map(|(text, _)| text)
         .collect()
@@ -437,4 +420,37 @@ fn arming_the_pencil_closes_an_open_layer_menu() {
         "the armed pencil closed it"
     );
     assert_eq!(app.active_tab().flow_pane.hover_pos, Some(STROKE_TO));
+}
+
+/// The armed pencil's press draws, so hovering a paper order's line under it
+/// lights none of the order's drag handles; the pointer tool's hover does.
+#[test]
+fn the_armed_pencil_hovering_a_paper_order_lights_no_drag_handle() {
+    for (row, tool, lit) in [("pointer", Tool::Pointer, true), ("pencil", brush(), false)] {
+        let ctx = egui::Context::default();
+        let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
+        let trades = [2, 6, 10, 14, 18].map(trade).to_vec();
+        evt_tx.try_send(FeedEvent::Backfilled(trades)).unwrap();
+        let tab_id = app.runtime.tabs.active_id();
+        app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+        let price = Decimal::new(1005, 1);
+        let paper = &mut app.active_tab_mut().paper;
+        paper.apply_sim_command_for_tests(quantick_trading::Command::PlaceLimit {
+            side: quantick_engine::Side::Buy,
+            quantity: Decimal::ONE,
+            price,
+            bracket: quantick_trading::Bracket::none(),
+            cancel_at: None,
+            flat_only: false,
+        });
+        run_frame(&mut app, &ctx);
+        app.surfaces.toolrail.arm(tool);
+        let chart = app.active_tab().flow_pane.frame.chart_area;
+        let chart = chart.expect("the pane laid out");
+        let y = price_y(&app, PaneSide::Flow, 100.5);
+        hover(&mut app, &ctx, egui::pos2(chart.center().x, y));
+        let output = run_frame(&mut app, &ctx);
+        let handles = painted_text(&output).contains(&"TP".to_owned());
+        assert_eq!(handles, lit, "{row}");
+    }
 }

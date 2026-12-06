@@ -6,11 +6,11 @@
 //! only the popover's toolkit layer.
 
 use super::bar_dismissal::{BarDismissal, BarTarget, Press};
-use super::bar_pencil::{PencilBar, PencilStep};
+use super::bar_pencil::{HeldEdit, PencilBar, PencilStep};
 use quantick_drawings::bar_placement as placement;
 use quantick_drawings::context_bar::BarAsk;
 use quantick_drawings::position_edit::PositionLeg;
-use quantick_drawings::{DrawingStyle, Px, PxRect};
+use quantick_drawings::{DrawingStyle, DrawingTool, Px, PxRect};
 
 /// How long a gesture with no release event — wheel zoom, window resize —
 /// keeps the bar suppressed after its last event.
@@ -219,22 +219,37 @@ impl BarState {
     /// ([`Self::settle_pencil_style`]), else the preset itself.
     #[must_use]
     pub fn pencil_style(&self, preset: DrawingStyle) -> DrawingStyle {
-        self.pencil.edit.unwrap_or(preset)
+        self.pencil.edit.map_or(preset, |edit| edit.look)
     }
 
-    /// The pencil's bar left the look `after` this frame over its `preset`:
-    /// held while the gesture making it runs, and answered once when it has
-    /// `settled` (no button down, no field focused) — the look to remember.
+    /// The pencil's bar left the look `after` this frame over the `preset` of
+    /// `tool`: held while the gesture making it runs, and answered once when
+    /// it has `settled` (no button down, no field focused) — the look to
+    /// remember.
     pub fn settle_pencil_style(
         &mut self,
+        tool: DrawingTool,
         preset: DrawingStyle,
         after: DrawingStyle,
         settled: bool,
     ) -> Option<DrawingStyle> {
         if after != self.pencil_style(preset) {
-            self.pencil.edit = Some(after);
+            self.pencil.edit = Some(HeldEdit {
+                tool,
+                over: preset,
+                look: after,
+            });
         }
-        settled.then(|| self.pencil.edit.take()).flatten()
+        settled
+            .then(|| self.pencil.edit.take())
+            .flatten()
+            .map(|edit| edit.look)
+    }
+
+    /// The edit the pencil's bar was holding when it closed or the pencil
+    /// went down, taken once.
+    pub(super) fn take_closed_pencil_edit(&mut self) -> Option<HeldEdit> {
+        self.pencil.closed_on.take()
     }
 
     /// Where a right-click asked for the pencil's bar; `None` opens it in the

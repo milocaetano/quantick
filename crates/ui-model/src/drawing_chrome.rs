@@ -35,8 +35,8 @@ pub use inline::InlineEditor;
 pub use paste_chord::{PasteChord, PasteKeys};
 pub use position::ask_position_default;
 pub use presets::{
-    DefaultButton, DefaultsRow, PresetWrite, RecordingPresetHost, RowKind, ask_pencil_style,
-    defaults_row,
+    DefaultButton, DefaultsRow, PresetWrite, RecordingPresetHost, RowKind, ask_pencil_flush,
+    ask_pencil_style, defaults_row,
 };
 pub use types::{DrawingEdit, InspectorActions, InspectorTab, SavedDefault};
 pub type Drawing = quantick_drawings::Drawing<quantick_drawings::DrawingTool>;
