@@ -6,9 +6,10 @@
 //! feed-to-paper rule is one more [`LiveSync`] field decided here. The fixed
 //! order in a frame:
 //!
-//! 1. after `ReceiveSource`, [`LiveSync::Declared`]: the price tick, then
-//!    the fill costs, both for the market the drain left the tab on — a
-//!    symbol switch inside the drain forgets the old tick;
+//! 1. after `ReceiveSource`, [`LiveSync::Declared`] as
+//!    [`TabCore::declared_sync`] reads it: the price tick, then the fill
+//!    costs, both for the market the drain left the tab on — a symbol switch
+//!    inside the drain forgets the old tick;
 //! 2. after the whole frame, history policy included, [`LiveSync::Gate`]:
 //!    the feed's sync judgement, which then stands for every door an order
 //!    comes through until the next frame.
@@ -17,6 +18,7 @@
 //! each edge of a pause); this crate may not name the feed.
 //!
 //! [`TabDrainPlan`]: quantick_chart_interaction::tab_drain_plan::TabDrainPlan
+//! [`TabCore::declared_sync`]: crate::tab_core::TabCore::declared_sync
 
 use std::borrow::BorrowMut;
 
