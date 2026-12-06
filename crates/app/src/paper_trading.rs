@@ -28,7 +28,7 @@ use quantick_paper::desk::CmdPreviewForce;
 use quantick_paper::desk::ruler::RULER_MAX_NOTCHES;
 use quantick_session::paper::TabPaper;
 // The words every order surface speaks, decided beside the account.
-use quantick_paper::format::{kind_short, kind_word, side_word_upper};
+use quantick_paper::format::{kind_word, side_word_upper};
 
 use crate::chart::PriceScale;
 // One date law for every trade surface - see `paper_calendar`.
@@ -206,19 +206,6 @@ impl std::ops::DerefMut for PaperTrading {
 impl Default for PaperTrading {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-/// The leg's colour: a stop is an exit at a loss, a target an exit at a gain,
-/// whatever side the trade is.
-///
-/// A free function here rather than a method on `Leg`, because `Leg` moved to
-/// the account and a colour is a pixel. The account decides which leg a
-/// gesture is about; this decides what that leg looks like.
-fn leg_color(palette: &crate::theme::Palette, leg: Leg) -> egui::Color32 {
-    match leg {
-        Leg::StopLoss => palette.sell(),
-        Leg::TakeProfit => palette.buy(),
     }
 }
 

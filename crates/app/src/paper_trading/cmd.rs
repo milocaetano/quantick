@@ -8,7 +8,6 @@
 use eframe::egui;
 use quantick_paper::PaperAccount as Core;
 use quantick_paper::desk::Ruler;
-use rust_decimal::Decimal;
 
 use super::{CmdEntryKind, CmdModifier, CmdTradingSettings};
 use crate::paper_chrome::{caption, fmt_decimal, pill_toggle};
@@ -98,13 +97,7 @@ pub(super) fn draw_cmd_trading_settings(
                 .hint_text(fmt_decimal(derived)),
         );
         if response.changed() {
-            let typed = ruler.step_text.trim();
-            let step = if typed.is_empty() {
-                None
-            } else {
-                typed.parse::<Decimal>().ok()
-            };
-            ruler.set_step(account.symbol(), step);
+            ruler.set_step_text(account.symbol());
             changed = true;
         }
         response.on_hover_text(format!(
@@ -120,47 +113,13 @@ pub(super) fn draw_cmd_trading_settings(
                 .small(),
         );
     });
-    if settings.enabled && settings.kind != CmdEntryKind::Auto {
-        // A stated kind is valid on one side of the market only, so the
-        // aim is silent on the other half of the chart. Said here, or a
-        // trader spends a minute wondering why the gesture died.
-        ui.label(
-            egui::RichText::new(format!(
-                "the aim shows only where a {} can rest: {} the market",
-                settings.kind.label(),
-                if settings.kind == CmdEntryKind::Limit {
-                    "below it to buy, above it to sell"
-                } else {
-                    "above it to buy, below it to sell"
-                },
-            ))
-            .color(palette.text_support()),
-        );
-    }
-    if settings.enabled && settings.buy == settings.sell {
-        // A shared key is ambiguous, so the gesture shows nothing —
-        // said here rather than discovered over the chart.
-        ui.label(
-            egui::RichText::new(
-                "buy and sell share a key - the gesture stays hidden until they differ",
-            )
-            .color(palette.amber()),
-        );
-    } else if settings.enabled {
-        // The gesture is invisible until a key is held; its one line
-        // of instructions lives where the toggle does, not in a
-        // tooltip a newcomer never hovers.
-        ui.label(
-            egui::RichText::new(format!(
-                "hold {} over the chart to buy, {} to sell - the dashed line shows \
-                 where, and the click places it. Roll the wheel while holding to walk \
-                 a stop and target out from the aim; roll back to zero, or press the \
-                 wheel, to leave the aim as it was",
-                settings.buy.label(),
-                settings.sell.label(),
-            ))
-            .color(palette.text_support()),
-        );
+    for line in settings.guidance() {
+        let colour = if line.warn {
+            palette.amber()
+        } else {
+            palette.text_support()
+        };
+        ui.label(egui::RichText::new(line.text).color(colour));
     }
     changed
 }
