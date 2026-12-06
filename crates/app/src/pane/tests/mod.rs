@@ -151,7 +151,7 @@ fn a_range_profile_drawing_wants_the_footprint_ladders() {
 
     assert_eq!(
         pane.drawings.delete_selected(false),
-        crate::drawings::DeleteOutcome::Deleted
+        quantick_drawings::DeleteOutcome::Deleted
     );
     assert!(
         !pane.wants_range_profile(),

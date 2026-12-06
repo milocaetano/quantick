@@ -1,0 +1,716 @@
+//! The pane menus' and header's write side over a fake pane: each choice lands
+//! on the owner it names, a choice naming a gone drawing writes nothing, and
+//! what only the app can carry out comes back in the outcome.
+
+use std::path::PathBuf;
+
+use super::*;
+use quantick_chart::pane_header::{BubbleSample, LayerToggle};
+use quantick_chart::state::{ChartState, SpecSelector};
+use quantick_chart_interaction::pane::LockMarkPick;
+use quantick_chart_interaction::pane_ask::PaneAsk;
+use quantick_drawings::{ChartPoint, DrawingTool, Drawings, NullPresetHost};
+use quantick_engine::bar_registry::BUILTIN_BARS;
+use quantick_layers::{ChartLayer, LayerState};
+use quantick_orderflow::HeatmapConfig;
+use quantick_session::series::PaneSeries;
+use quantick_sources::config::ProviderKind;
+use quantick_stores::pane_style::PanePresentation;
+use quantick_strategy::ArmedState;
+use quantick_workspace::market_settings::MarketSettings;
+
+/// The order-flow door, recording what reached it.
+#[derive(Default)]
+struct Flow {
+    config: HeatmapConfig,
+    execution_active: bool,
+    ignore_opening: bool,
+    window: LaneWindow,
+    window_setting: LaneWindow,
+    view: Option<LaneView>,
+    scales: Vec<(BubbleScaleTarget, f32)>,
+    panel: OrderFlowPanel,
+}
+
+impl FlowLayers for Flow {
+    fn config(&self) -> &HeatmapConfig {
+        &self.config
+    }
+    fn edit_config(&mut self, edit: &mut dyn FnMut(&mut HeatmapConfig)) -> bool {
+        edit(&mut self.config);
+        true
+    }
+}
+
+impl PaneMenuFlow for Flow {
+    fn flow_execution_active(&self) -> bool {
+        self.execution_active
+    }
+    fn ignore_flow_opening(&self) -> bool {
+        self.ignore_opening
+    }
+    fn set_ignore_flow_opening(&mut self, ignore: bool) -> bool {
+        std::mem::replace(&mut self.ignore_opening, ignore) != ignore
+    }
+    fn live_lane_window(&self) -> LaneWindow {
+        self.window
+    }
+    fn lane_window_setting(&self) -> LaneWindow {
+        self.window_setting
+    }
+    fn set_live_lane_window(&mut self, window: LaneWindow) {
+        self.window = window;
+    }
+    fn set_lane_view(&mut self, view: LaneView) -> bool {
+        self.view.replace(view) != Some(view)
+    }
+    fn set_bubble_display_scale(&mut self, target: BubbleScaleTarget, value: f32) -> bool {
+        self.scales.push((target, value));
+        true
+    }
+    fn settings_panel_mut(&mut self) -> &mut OrderFlowPanel {
+        &mut self.panel
+    }
+}
+
+/// The pane's fields, owned here so the tests lend them the way the pane does.
+struct Pane {
+    id: u64,
+    layers: LayerState,
+    flow: Option<Flow>,
+    series: PaneSeries,
+    spec: SpecSelector,
+    presentation: PanePresentation,
+    drawings: Drawings<DrawingTool>,
+    indicators: IndicatorViews,
+    model: Model,
+    gestures: PaneGestures,
+    price_view: PriceView,
+    drawings_key: Option<DrawingKey>,
+}
+
+impl Pane {
+    fn on(bars: &str, flow: Option<Flow>) -> Self {
+        let rule = BUILTIN_BARS.parse(bars).expect("a builtin rule");
+        Self {
+            id: 7,
+            layers: LayerState::default(),
+            flow,
+            series: PaneSeries::new(ChartState::new(rule)),
+            spec: SpecSelector::new(rule),
+            presentation: PanePresentation::default(),
+            drawings: Drawings::default(),
+            indicators: IndicatorViews::new(),
+            model: Model::default(),
+            gestures: PaneGestures::default(),
+            price_view: PriceView::default(),
+            drawings_key: None,
+        }
+    }
+
+    /// A tick pane with a tape, and the strategy fixture's rectangle on it.
+    fn with_rectangle() -> (Self, DrawingId, AnchoredRectangle) {
+        let (drawings, instance) = crate::pane_strategies::tests::armed_rectangle();
+        let mut pane = Self::on("tick:50", Some(Flow::default()));
+        pane.drawings = drawings;
+        let id = pane.drawings.items()[0].id;
+        (pane, id, AnchoredRectangle(Some(instance)))
+    }
+
+    fn write(&mut self) -> PaneMenuWrite<'_, Flow> {
+        PaneMenuWrite {
+            layer: PaneLayerWrite {
+                pane: self.id,
+                layers: &mut self.layers,
+                orderflow: self.flow.as_mut(),
+                state: &self.series.state,
+                presentation: &mut self.presentation,
+                drawings: &mut self.drawings,
+            },
+            model: &mut self.model,
+            gestures: &mut self.gestures,
+            price_view: &mut self.price_view,
+            series: self.series.read(&self.spec),
+            drawings_key: self.drawings_key.as_ref(),
+        }
+    }
+
+    fn layer_read(&self) -> PaneLayerRead<'_, Flow> {
+        PaneLayerRead {
+            layers: &self.layers,
+            orderflow: self.flow.as_ref(),
+            state: &self.series.state,
+            footprint: &self.presentation.footprint,
+            style: &self.presentation.candles,
+            drawings: &self.drawings,
+        }
+    }
+
+    /// The canvas menu's read, opened on the tape or not.
+    fn read<'a>(
+        &'a self,
+        on_tape: bool,
+        market: &MarketSettingsStore,
+        style: &'a ChartStyle,
+    ) -> PaneMenuRead<'a, Flow> {
+        let pane = MenuPane {
+            layers: self.layer_read(),
+            indicators: &self.indicators,
+            series: self.series.read(&self.spec),
+            on_tape,
+            lane_reference_ms: Some(20_000),
+            drawings_key: self.drawings_key.as_ref(),
+        };
+        menu_read(
+            pane,
+            market,
+            None,
+            ProviderKind::Binance.capabilities(),
+            style,
+        )
+    }
+
+    fn drawing(&self) -> &quantick_drawings::Drawing<DrawingTool> {
+        &self.drawings.items()[0]
+    }
+}
+
+/// The armed strategy the fixture rectangle carries, until it is armed.
+struct AnchoredRectangle(Option<quantick_strategy::anchors::AnchoredInstance<DrawingId>>);
+
+/// The window's hosts, owned here.
+struct Window {
+    actions: LayerActions,
+    market: MarketSettingsStore,
+    strategies: TabStrategies<DrawingId>,
+    paper: TabPaper,
+}
+
+impl Window {
+    fn new() -> Self {
+        Self {
+            actions: LayerActions::default(),
+            market: MarketSettingsStore::new(MarketSettings::default(), PathBuf::new(), false),
+            strategies: TabStrategies::default(),
+            paper: TabPaper::new(PaperAccount::with_trades_dir(PathBuf::new())),
+        }
+    }
+
+    fn hosts(&mut self) -> MenuWindow<'_, PaperAccount> {
+        MenuWindow {
+            layer_actions: &mut self.actions,
+            market: &mut self.market,
+            strategies: &mut self.strategies,
+            paper: &mut self.paper,
+            presets: &NullPresetHost,
+            repeat: false,
+            now: Instant::now(),
+        }
+    }
+
+    fn arm(&mut self, pane: u64, rectangle: &mut AnchoredRectangle) {
+        let instance = rectangle.0.take().expect("armed once");
+        self.strategies.pane_mut(pane).anchors.arm(instance);
+    }
+
+    fn strategy(&self, pane: u64, drawing: DrawingId) -> Option<ArmedState> {
+        (self.strategies.anchors(pane))
+            .and_then(|anchors| anchors.for_drawing(drawing))
+            .map(|instance| instance.armed.state().clone())
+    }
+}
+
+/// Apply `choices` in order, answering the outcomes folded.
+fn apply(
+    pane: &mut Pane,
+    window: &mut Window,
+    choices: impl IntoIterator<Item = MenuIntent>,
+) -> MenuOutcome {
+    let mut folded = MenuOutcome::default();
+    for choice in choices {
+        let outcome = apply_menu(pane.write(), window.hosts(), choice);
+        folded.arm_pointer |= outcome.arm_pointer;
+        folded.begin_text_edit |= outcome.begin_text_edit;
+        folded.objects = outcome.objects.or(folded.objects);
+    }
+    folded
+}
+
+#[test]
+fn drawing_intents_select_rename_hide_lock_by_id() {
+    let (mut pane, id, _) = Pane::with_rectangle();
+    let mut window = Window::new();
+    apply(
+        &mut pane,
+        &mut window,
+        [
+            MenuIntent::SelectDrawing(id),
+            MenuIntent::RenameDrawing {
+                id,
+                name: "range high".to_owned(),
+            },
+            MenuIntent::SetDrawingHidden { id, hidden: true },
+            MenuIntent::SetDrawingLocked { id, locked: true },
+        ],
+    );
+    assert_eq!(pane.drawings.selected(), Some(0));
+    assert_eq!(pane.model.selection.get(), Some(id));
+    assert_eq!(pane.drawing().name.as_deref(), Some("range high"));
+    assert!(pane.drawing().hidden);
+    assert!(pane.drawing().locked);
+}
+
+#[test]
+fn delete_removes_the_drawing_and_the_strategy_riding_it() {
+    let (mut pane, id, mut rectangle) = Pane::with_rectangle();
+    let mut window = Window::new();
+    window.arm(pane.id, &mut rectangle);
+    apply(&mut pane, &mut window, [MenuIntent::DeleteDrawing(id)]);
+    assert!(pane.drawings.items().is_empty());
+    assert_eq!(
+        window.strategy(pane.id, id),
+        None,
+        "the strategy dies with its drawing"
+    );
+}
+
+#[test]
+fn delete_spares_a_locked_drawing() {
+    let (mut pane, id, mut rectangle) = Pane::with_rectangle();
+    let mut window = Window::new();
+    window.arm(pane.id, &mut rectangle);
+    apply(
+        &mut pane,
+        &mut window,
+        [
+            MenuIntent::SetDrawingLocked { id, locked: true },
+            MenuIntent::DeleteDrawing(id),
+        ],
+    );
+    assert_eq!(
+        pane.drawings.items().len(),
+        1,
+        "a locked object never deletes by accident"
+    );
+    assert!(window.strategy(pane.id, id).is_some());
+}
+
+#[test]
+fn intents_naming_a_gone_drawing_change_nothing() {
+    let (mut pane, id, _) = Pane::with_rectangle();
+    let mut window = Window::new();
+    assert!(pane.drawings.remove_by_id(id));
+    let outcome = apply(
+        &mut pane,
+        &mut window,
+        [
+            MenuIntent::SelectDrawing(id),
+            MenuIntent::RenameDrawing {
+                id,
+                name: "ghost".to_owned(),
+            },
+            MenuIntent::SetDrawingLocked { id, locked: true },
+            MenuIntent::SetDrawingHidden { id, hidden: true },
+            MenuIntent::DeleteDrawing(id),
+            MenuIntent::StrategyAdd(id),
+            MenuIntent::StrategyDisarm(id),
+            MenuIntent::StrategyRearm(id),
+            MenuIntent::StrategyRemove(id),
+            MenuIntent::ObjectsAsk(ObjectAction::Delete(id)),
+        ],
+    );
+    assert!(pane.drawings.items().is_empty());
+    assert_eq!(pane.drawings.selected(), None);
+    assert!(
+        window.strategies.pane(pane.id).is_none(),
+        "no strategies entry is opened for a ghost"
+    );
+    assert_eq!(outcome.objects, None);
+}
+
+/// Past the model's admission, the owner's own guard: a strategy whose
+/// drawing went before the orphan sweep is left alone, not driven.
+#[test]
+fn strategy_disarm_rearm_remove_skip_a_gone_drawing() {
+    let (mut pane, id, mut rectangle) = Pane::with_rectangle();
+    let mut window = Window::new();
+    window.arm(pane.id, &mut rectangle);
+    assert!(pane.drawings.remove_by_id(id));
+    for choice in [
+        MenuIntent::StrategyDisarm(id),
+        MenuIntent::StrategyRearm(id),
+        MenuIntent::StrategyRemove(id),
+    ] {
+        let mut outcome = MenuOutcome::default();
+        execute(&mut pane.write(), &mut window.hosts(), choice, &mut outcome);
+    }
+    assert!(matches!(
+        window.strategy(pane.id, id),
+        Some(ArmedState::Armed)
+    ));
+}
+
+#[test]
+fn strategy_add_requests_the_popup() {
+    let (mut pane, id, _) = Pane::with_rectangle();
+    let mut window = Window::new();
+    apply(&mut pane, &mut window, [MenuIntent::StrategyAdd(id)]);
+    let strategies = window.strategies.pane(pane.id).expect("the add opened it");
+    assert_eq!(strategies.popup_request(), Some(id));
+}
+
+#[test]
+fn strategy_disarm_rearm_remove_drive_the_instance_on_the_drawing() {
+    let (mut pane, id, mut rectangle) = Pane::with_rectangle();
+    let mut window = Window::new();
+    window.arm(pane.id, &mut rectangle);
+    apply(&mut pane, &mut window, [MenuIntent::StrategyDisarm(id)]);
+    assert!(matches!(
+        window.strategy(pane.id, id),
+        Some(ArmedState::Disarmed { .. })
+    ));
+    apply(&mut pane, &mut window, [MenuIntent::StrategyRearm(id)]);
+    assert!(matches!(
+        window.strategy(pane.id, id),
+        Some(ArmedState::Armed)
+    ));
+    apply(&mut pane, &mut window, [MenuIntent::StrategyRemove(id)]);
+    assert_eq!(window.strategy(pane.id, id), None);
+}
+
+#[test]
+fn layer_intent_is_the_layer_switch() {
+    let mut pane = Pane::on("tick:50", Some(Flow::default()));
+    let mut window = Window::new();
+    let (layer, style) = (ChartLayer::PointerPrice, ChartStyle::default());
+    let before = pane.layer_read().visible(layer, &style);
+    apply(
+        &mut pane,
+        &mut window,
+        [MenuIntent::SetLayerVisible {
+            layer,
+            visible: !before,
+        }],
+    );
+    assert_eq!(pane.layer_read().visible(layer, &style), !before);
+}
+
+#[test]
+fn price_inverted_intent_flips_the_price_view() {
+    let mut pane = Pane::on("time:5m", None);
+    let mut window = Window::new();
+    apply(&mut pane, &mut window, [MenuIntent::SetPriceInverted(true)]);
+    assert!(pane.price_view.is_inverted());
+    apply(
+        &mut pane,
+        &mut window,
+        [MenuIntent::SetPriceInverted(false)],
+    );
+    assert!(!pane.price_view.is_inverted());
+}
+
+#[test]
+fn bar_progress_intent_lands_on_layer_actions() {
+    let mut pane = Pane::on("time:5m", None);
+    let mut window = Window::new();
+    apply(&mut pane, &mut window, [MenuIntent::SetBarProgress(false)]);
+    assert_eq!(window.actions.bar_progress, Some(false));
+}
+
+#[test]
+fn autosave_intent_writes_only_with_a_drawings_key() {
+    let key = DrawingKey::of_pane("binance", "TESTUSDT".to_owned(), None);
+    let mut pane = Pane::on("time:5m", None);
+    let mut window = Window::new();
+    apply(
+        &mut pane,
+        &mut window,
+        [MenuIntent::SetDrawingAutosave(false)],
+    );
+    assert!(
+        window.market.drawing_autosave(&key),
+        "a pane with no key has nowhere to write"
+    );
+    assert!(!window.market.owes_write());
+
+    pane.drawings_key = Some(key.clone());
+    apply(
+        &mut pane,
+        &mut window,
+        [MenuIntent::SetDrawingAutosave(false)],
+    );
+    assert!(!window.market.drawing_autosave(&key));
+}
+
+#[test]
+fn lane_window_and_flow_opening_land_on_the_flow_door() {
+    let mut pane = Pane::on("tick:50", Some(Flow::default()));
+    let mut window = Window::new();
+    let lane = LaneWindow::Fixed { ms: 60_000 };
+    apply(
+        &mut pane,
+        &mut window,
+        [
+            MenuIntent::SetLaneWindow(lane),
+            MenuIntent::SetIgnoreFlowOpening(true),
+        ],
+    );
+    let flow = pane.flow.as_ref().expect("still a flow pane");
+    assert_eq!(flow.window, lane);
+    assert!(flow.ignore_opening);
+
+    // A pane without a tape has no door: the choices land nowhere, quietly.
+    let mut bare = Pane::on("time:5m", None);
+    apply(
+        &mut bare,
+        &mut window,
+        [
+            MenuIntent::SetLaneWindow(lane),
+            MenuIntent::SetIgnoreFlowOpening(true),
+        ],
+    );
+}
+
+#[test]
+fn lock_mark_pick_reaches_the_tab_paper() {
+    let mut pane = Pane::on("time:5m", None);
+    let mut window = Window::new();
+    let before = window.paper.account.lock_mark().lock_dashed;
+    apply(
+        &mut pane,
+        &mut window,
+        [MenuIntent::LockMark(LockMarkPick::LockDashed(!before))],
+    );
+    assert_eq!(window.paper.account.lock_mark().lock_dashed, !before);
+}
+
+#[test]
+fn place_reports_arm_pointer_and_caret() {
+    let mut pane = Pane::on("time:5m", None);
+    let mut window = Window::new();
+    let text = DrawingTool::by_id("text").expect("the text tool is registered");
+    let outcome = apply(
+        &mut pane,
+        &mut window,
+        [MenuIntent::Place {
+            tool: text.id(),
+            point: ChartPoint::at_time(3.0, 100.0, None),
+        }],
+    );
+    assert_eq!(pane.drawings.items().len(), 1);
+    assert!(outcome.arm_pointer, "one-shot placing");
+    assert!(outcome.begin_text_edit, "a text object wants the caret");
+
+    let unknown = apply(
+        &mut pane,
+        &mut window,
+        [MenuIntent::Place {
+            tool: "no-such-tool",
+            point: ChartPoint::at_time(3.0, 100.0, None),
+        }],
+    );
+    assert_eq!(
+        pane.drawings.items().len(),
+        1,
+        "an unknown tool places nothing"
+    );
+    assert!(!unknown.arm_pointer && !unknown.begin_text_edit);
+}
+
+#[test]
+fn objects_ask_resolves_ids_to_indices_and_delete_all() {
+    let (mut pane, id, _) = Pane::with_rectangle();
+    let mut window = Window::new();
+    let at = |ask: &DrawingChromeAsk| {
+        [
+            ask.manager_select,
+            ask.manager_toggle_hidden,
+            ask.manager_toggle_locked,
+            ask.manager_bring_to_front,
+            ask.manager_delete,
+        ]
+    };
+    let rows: [(&str, ObjectAction, [Option<usize>; 5]); 5] = [
+        (
+            "select",
+            ObjectAction::Select(id),
+            [Some(0), None, None, None, None],
+        ),
+        (
+            "hide",
+            ObjectAction::ToggleHidden(id),
+            [None, Some(0), None, None, None],
+        ),
+        (
+            "lock",
+            ObjectAction::ToggleLocked(id),
+            [None, None, Some(0), None, None],
+        ),
+        (
+            "front",
+            ObjectAction::BringToFront(id),
+            [None, None, None, Some(0), None],
+        ),
+        (
+            "delete",
+            ObjectAction::Delete(id),
+            [None, None, None, None, Some(0)],
+        ),
+    ];
+    for (name, action, expected) in rows {
+        let outcome = apply(&mut pane, &mut window, [MenuIntent::ObjectsAsk(action)]);
+        let ask = outcome.objects.unwrap_or_else(|| panic!("{name}: asked"));
+        assert_eq!(at(&ask), expected, "{name}");
+        assert!(!ask.delete_all, "{name}");
+    }
+    assert_eq!(
+        pane.drawings.items().len(),
+        1,
+        "the ask deletes nothing itself"
+    );
+
+    let outcome = apply(
+        &mut pane,
+        &mut window,
+        [MenuIntent::ObjectsAsk(ObjectAction::DeleteAll)],
+    );
+    assert!(outcome.objects.expect("asked").delete_all);
+}
+
+#[test]
+fn ask_type_intents_write_nothing_and_queue_the_ask() {
+    let mut pane = Pane::on("tick:50", Some(Flow::default()));
+    let mut window = Window::new();
+    let layer = ChartLayer::PointerPrice;
+    let outcome = apply(
+        &mut pane,
+        &mut window,
+        [
+            MenuIntent::OpenFootprintSettings,
+            MenuIntent::OpenDiscipline,
+            MenuIntent::OpenLayerSettings(layer),
+            MenuIntent::ToggleIndicatorHidden(3),
+        ],
+    );
+    assert_eq!(
+        pane.model.take_asks(),
+        [
+            PaneAsk::FootprintSettings,
+            PaneAsk::Discipline,
+            PaneAsk::LayerTab(layer),
+            PaneAsk::HideIndicator(3),
+        ]
+    );
+    assert!(!outcome.arm_pointer && !outcome.begin_text_edit && outcome.objects.is_none());
+    assert_eq!(window.actions.bar_progress, None, "no layer action");
+}
+
+#[test]
+fn header_lights_view_sample_and_window_land_on_the_flow_door() {
+    let mut pane = Pane::on("tick:50", Some(Flow::default()));
+    let mut actions = LayerActions::default();
+    let lane = LaneWindow::Fixed { ms: 30_000 };
+    for intent in [
+        HeaderIntent::SetLights(true),
+        HeaderIntent::SetView(LaneView::TapeOnly),
+        HeaderIntent::SetSample(BubbleSample::Tape, 1.5),
+        HeaderIntent::SetLaneWindow(lane),
+        HeaderIntent::ToggleSettings,
+    ] {
+        apply_header(pane.write(), &mut actions, intent);
+    }
+    let flow = pane.flow.as_ref().expect("still a flow pane");
+    assert!(flow.panel.lights_on());
+    assert_eq!(flow.view, Some(LaneView::TapeOnly));
+    assert_eq!(
+        flow.scales,
+        [(sample_target(BubbleSample::Tape).into(), 1.5)]
+    );
+    assert_eq!(flow.window, lane);
+    assert_eq!(
+        pane.model.take_asks(),
+        [PaneAsk::ToggleFlowSettings],
+        "the gear is asked of the window"
+    );
+}
+
+#[test]
+fn header_layer_toggle_is_the_layer_switch() {
+    let mut pane = Pane::on("tick:50", Some(Flow::default()));
+    let mut actions = LayerActions::default();
+    let (toggle, style) = (LayerToggle::Footprint, ChartStyle::default());
+    let before = pane.layer_read().switched_on(toggle.layer(), &style);
+    apply_header(
+        pane.write(),
+        &mut actions,
+        HeaderIntent::SetLayer(toggle, !before),
+    );
+    assert_eq!(
+        pane.layer_read().switched_on(toggle.layer(), &style),
+        !before
+    );
+}
+
+#[test]
+fn menu_read_offers_flow_opening_only_on_a_tick_chart_with_active_flow_execution() {
+    let market = MarketSettingsStore::new(MarketSettings::default(), PathBuf::new(), false);
+    let style = ChartStyle::default();
+    let flow = |active| {
+        Some(Flow {
+            execution_active: active,
+            ignore_opening: true,
+            ..Flow::default()
+        })
+    };
+    let rows = [
+        ("tick, active", Pane::on("tick:50", flow(true)), Some(true)),
+        ("tick, idle", Pane::on("tick:50", flow(false)), None),
+        ("time, active", Pane::on("time:5m", flow(true)), None),
+        ("tick, no tape", Pane::on("tick:50", None), None),
+    ];
+    for (name, pane, expected) in rows {
+        let read = pane.read(false, &market, &style);
+        assert_eq!(read.flow_opening, expected, "{name}");
+        assert_eq!(read.flow_settings, pane.flow.is_some(), "{name}");
+    }
+}
+
+#[test]
+fn menu_read_autosave_defaults_on_without_a_key() {
+    let mut market = MarketSettingsStore::new(MarketSettings::default(), PathBuf::new(), false);
+    let style = ChartStyle::default();
+    let key = DrawingKey::of_pane("binance", "TESTUSDT".to_owned(), None);
+    assert!(market.set_drawing_autosave(&key, false, Instant::now()));
+    let mut pane = Pane::on("time:5m", None);
+    assert!(pane.read(false, &market, &style).drawing_autosave);
+    pane.drawings_key = Some(key);
+    assert!(!pane.read(false, &market, &style).drawing_autosave);
+}
+
+#[test]
+fn menu_read_tape_fact_only_when_opened_on_the_tape() {
+    let market = MarketSettingsStore::new(MarketSettings::default(), PathBuf::new(), false);
+    let style = ChartStyle::default();
+    let pane = Pane::on(
+        "tick:50",
+        Some(Flow {
+            window: LaneWindow::Fixed { ms: 10_000 },
+            window_setting: LaneWindow::Fixed { ms: 60_000 },
+            ..Flow::default()
+        }),
+    );
+    assert!(pane.read(false, &market, &style).tape.is_none());
+    let tape = pane
+        .read(true, &market, &style)
+        .tape
+        .expect("opened on the tape");
+    assert_eq!(tape.window, LaneWindow::Fixed { ms: 10_000 });
+    assert_eq!(tape.window_setting, LaneWindow::Fixed { ms: 60_000 });
+    assert_eq!(tape.reference_ms, Some(20_000));
+
+    let bare = Pane::on("time:5m", None);
+    assert!(
+        bare.read(true, &market, &style).tape.is_none(),
+        "no tape to read"
+    );
+}
