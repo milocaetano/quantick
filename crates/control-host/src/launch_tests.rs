@@ -78,6 +78,7 @@ fn each_notification_channel_names_its_capability() {
         ("toast:hi", "notify.toast", "hi"),
         ("popup:hi", "notify.popup", "hi"),
         ("sound: hi", "notify.sound", " hi"),
+        (" popup :a:b ", "notify.popup", "a:b "),
     ] {
         let mut launch = LaunchScenarios::default();
         launch.queue_notification(request.to_owned());
@@ -92,6 +93,17 @@ fn each_notification_channel_names_its_capability() {
         assert_eq!(input["message"], message, "{request}");
         assert_eq!(input["title"], "From your assistant", "{request}");
     }
+}
+
+#[test]
+fn an_unknown_notification_channel_is_a_typed_refusal() {
+    let mut launch = LaunchScenarios::default();
+    launch.queue_notification(" unknown :message".to_owned());
+    let Some(NotificationStep::Refused { channel }) = launch.notification() else {
+        panic!("an unknown channel must be a typed refusal");
+    };
+    assert_eq!(channel, "unknown");
+    assert!(launch.notification().is_none());
 }
 
 #[test]
