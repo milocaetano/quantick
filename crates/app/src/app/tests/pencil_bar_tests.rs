@@ -279,9 +279,10 @@ fn the_armed_pencil_hides_the_os_cursor_and_other_tools_keep_the_crosshair() {
     );
 }
 
-/// A selected rectangle's bar stays hidden once the pencil is armed.
+/// A selected rectangle, whose bar the armed pencil clears, hands the bar to
+/// the pencil's own, which is narrower.
 #[test]
-fn a_selected_rectangle_loses_its_bar_when_the_pencil_is_armed() {
+fn a_selected_rectangle_hands_its_bar_to_the_armed_pencils() {
     let (mut app, _commands) = app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
@@ -292,16 +293,164 @@ fn a_selected_rectangle_loses_its_bar_when_the_pencil_is_armed() {
     click_chart(&mut app, &ctx, egui::pos2(700.0, 350.0));
     run_frame(&mut app, &ctx);
     assert_eq!(app.active_tab().flow_pane.drawings.selected(), Some(0));
-    assert!(
-        app.surfaces.drawing_chrome.context_bar_rect().is_some(),
-        "the finished rectangle has its bar"
-    );
+    let rectangle = app.surfaces.drawing_chrome.context_bar_rect();
+    let rectangle = rectangle.expect("the finished rectangle has its bar");
 
     app.surfaces.drawing_chrome.forget_context_bar_rect();
     app.surfaces.toolrail.arm(brush());
     run_frame(&mut app, &ctx);
+    let pencil = app.surfaces.drawing_chrome.context_bar_rect();
+    let pencil = pencil.expect("the armed pencil shows its own bar");
     assert!(
-        app.surfaces.drawing_chrome.context_bar_rect().is_none(),
-        "the armed pencil does not keep a rectangle's bar"
+        pencil.width() < rectangle.width(),
+        "{pencil:?} / {rectangle:?}"
     );
+}
+
+/// Arming the pencil opens its own bar with nothing selected; a click on the
+/// chart hides it, and a right-click brings it back clear of the cursor,
+/// without the chart's menu.
+#[test]
+fn the_armed_pencil_opens_its_bar_and_a_right_click_brings_it_back() {
+    let (mut app, _commands) = app_with_history(200);
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    arm_drawing_from_toolbox(&mut app, &ctx, "brush");
+    run_frame(&mut app, &ctx);
+    let chrome = |app: &QuantickApp| app.surfaces.drawing_chrome.context_bar_rect();
+    assert!(chrome(&app).is_some(), "arming the pencil opens its bar");
+    app.surfaces.drawing_chrome.forget_context_bar_rect();
+    click_chart(&mut app, &ctx, STROKE_FROM);
+    run_frame(&mut app, &ctx);
+    assert!(chrome(&app).is_none(), "a chart click hides it");
+    let open = right_click(&mut app, &ctx, STROKE_FROM);
+    assert!(
+        painted_text_center(&open, "Anchor VWAP here").is_none(),
+        "the armed pencil's right-click opens no menu"
+    );
+    let bar = chrome(&app).expect("the right-click brought the bar back");
+    assert!(!bar.contains(STROKE_FROM), "clear of the cursor: {bar:?}");
+    assert_eq!(item_count(&app), 0, "nothing was drawn");
+}
+
+/// A right-click: pointer there, secondary press and release.
+fn right_click(app: &mut QuantickApp, ctx: &egui::Context, at: egui::Pos2) -> egui::FullOutput {
+    for pressed in [true, false] {
+        run_frame_with_events(
+            app,
+            ctx,
+            vec![
+                egui::Event::PointerMoved(at),
+                super::drawings_tests::secondary_button(at, pressed),
+            ],
+        );
+    }
+    run_frame(app, ctx)
+}
+
+/// Texts painted on the price axis of the flow pane within a pixel of `y`.
+fn axis_texts_at(app: &QuantickApp, output: &egui::FullOutput, y: f32) -> Vec<String> {
+    let axis = app
+        .active_tab()
+        .flow_pane
+        .frame
+        .chart_rect
+        .expect("laid out")
+        .right();
+    (painted_texts_at(output).into_iter())
+        .filter(|(_, at)| at.x > axis && (at.y - y).abs() < 1.0)
+        .map(|(text, _)| text)
+        .collect()
+}
+
+/// The armed pencil writes the pointer's price on the right axis with the
+/// pointer-price layer off; the pointer tool, with it off, does not.
+#[test]
+fn the_armed_pencil_writes_the_pointer_price_with_its_layer_off() {
+    for (row, tool, written) in [("pencil", brush(), true), ("pointer", Tool::Pointer, false)] {
+        let (mut app, _commands) = app_with_history(200);
+        let ctx = egui::Context::default();
+        run_frame(&mut app, &ctx);
+        let layer = quantick_layers::ChartLayer::PointerPrice;
+        let mut actions = quantick_layers::LayerActions::default();
+        (app.active_tab_mut().flow_pane).set_layer_visible(layer, false, &mut actions);
+        app.surfaces.toolrail.arm(tool);
+        hover(&mut app, &ctx, STROKE_FROM);
+        let output = run_frame(&mut app, &ctx);
+        let texts = axis_texts_at(&app, &output, STROKE_FROM.y);
+        assert_eq!(!texts.is_empty(), written, "{row}: {texts:?}");
+    }
+}
+
+/// With the pencil armed on the flow chart, a right-click on the context
+/// chart opens the pencil's bar there.
+#[test]
+fn the_armed_pencils_right_click_opens_its_bar_on_the_chart_it_lands_on() {
+    let ctx = egui::Context::default();
+    let (mut app, _commands) = split_app(&ctx, 200);
+    app.active_tab_mut().focus = PaneSide::Flow;
+    app.surfaces.toolrail.arm(brush());
+    run_frame(&mut app, &ctx);
+    let other = app.active_tab().pane(PaneSide::Time(0)).frame.chart_area;
+    let other = other.expect("the context chart laid out");
+    right_click(&mut app, &ctx, other.center());
+    let bar = app.surfaces.drawing_chrome.context_bar_rect();
+    let bar = bar.expect("the right-click opened the pencil's bar");
+    assert!(other.contains_rect(bar), "{bar:?} on {other:?}");
+}
+
+/// A layer menu open when the pencil is armed closes, and the chart reads
+/// the pointer again.
+#[test]
+fn arming_the_pencil_closes_an_open_layer_menu() {
+    let (mut app, _commands) = app_with_history(200);
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    let open = right_click(&mut app, &ctx, STROKE_FROM);
+    assert!(
+        painted_text_center(&open, "Anchor VWAP here").is_some(),
+        "the menu opened"
+    );
+    app.surfaces.toolrail.arm(brush());
+    run_frame(&mut app, &ctx);
+    hover(&mut app, &ctx, STROKE_TO);
+    let closed = run_frame(&mut app, &ctx);
+    assert!(
+        painted_text_center(&closed, "Anchor VWAP here").is_none(),
+        "the armed pencil closed it"
+    );
+    assert_eq!(app.active_tab().flow_pane.hover_pos, Some(STROKE_TO));
+}
+
+/// The armed pencil's press draws, so hovering a paper order's line under it
+/// lights none of the order's drag handles; the pointer tool's hover does.
+#[test]
+fn the_armed_pencil_hovering_a_paper_order_lights_no_drag_handle() {
+    for (row, tool, lit) in [("pointer", Tool::Pointer, true), ("pencil", brush(), false)] {
+        let ctx = egui::Context::default();
+        let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
+        let trades = [2, 6, 10, 14, 18].map(trade).to_vec();
+        evt_tx.try_send(FeedEvent::Backfilled(trades)).unwrap();
+        let tab_id = app.runtime.tabs.active_id();
+        app.active_tab_mut().drain_feed_with_clock(tab_id, || 0);
+        let price = Decimal::new(1005, 1);
+        let paper = &mut app.active_tab_mut().paper;
+        paper.apply_sim_command_for_tests(quantick_trading::Command::PlaceLimit {
+            side: quantick_engine::Side::Buy,
+            quantity: Decimal::ONE,
+            price,
+            bracket: quantick_trading::Bracket::none(),
+            cancel_at: None,
+            flat_only: false,
+        });
+        run_frame(&mut app, &ctx);
+        app.surfaces.toolrail.arm(tool);
+        let chart = app.active_tab().flow_pane.frame.chart_area;
+        let chart = chart.expect("the pane laid out");
+        let y = price_y(&app, PaneSide::Flow, 100.5);
+        hover(&mut app, &ctx, egui::pos2(chart.center().x, y));
+        let output = run_frame(&mut app, &ctx);
+        let handles = painted_text(&output).contains(&"TP".to_owned());
+        assert_eq!(handles, lit, "{row}");
+    }
 }

@@ -292,3 +292,145 @@ fn a_press_writes_its_preset_and_only_the_style_row_raises_a_notice() {
         }
     }
 }
+
+/// The armed pencil's bar restyles its preset through the ask, once per
+/// gesture: a slider dragged over several frames shows each look and asks
+/// nothing until it settles, then asks one write; replayed onto the bank, the
+/// next stroke opens with the last look. A look left alone asks nothing.
+#[test]
+fn the_pencil_bar_restyle_reaches_the_next_stroke_once_per_gesture() {
+    use quantick_appearance::{ChartSurface, PaneCanvas};
+    use quantick_drawings::{DrawingTool, PresetContext};
+    let path = crate::scratch::thread_dir("pencil-preset").join("bank.toml");
+    let _ = std::fs::remove_file(&path);
+    let mut bank = quantick_drawings::presets::PresetStore::load_from(&path);
+    let canvas: PaneCanvas = ChartSurface::Paper.into();
+    let brush = DrawingTool::by_id("brush").unwrap();
+    let before = PresetContext::new(&bank, canvas).new_drawing(brush).style;
+    let mut bar = super::bar_state::BarState::default();
+    let wider = |by: f32| quantick_drawings::DrawingStyle {
+        width_px: before.width_px + by,
+        ..before
+    };
+    let mut writes = 0;
+    for (after, settled) in [
+        (before, true),
+        (wider(1.0), false),
+        (wider(2.0), false),
+        (wider(2.0), true),
+        (wider(2.0), true),
+    ] {
+        let mut ask = DrawingChromeAsk::default();
+        let presets = PresetContext::new(&bank as &dyn PresetHost, canvas);
+        ask_pencil_style(&mut ask, &mut bar, presets, brush, after, settled);
+        if !settled {
+            assert_eq!(bar.pencil_style(before), after, "the bar shows the drag");
+            assert!(ask.presets.is_empty(), "nothing written mid-drag");
+        }
+        // The host replays the ask onto the bank before the next frame.
+        for write in ask.presets {
+            write.apply_to(&mut bank);
+            writes += 1;
+        }
+    }
+    assert_eq!(writes, 1, "one write for the whole drag");
+    assert_eq!(
+        PresetContext::new(&bank, canvas).new_drawing(brush).style,
+        wider(2.0)
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+/// An edit still held when the pencil's bar closes — a chart press hides it
+/// that frame, or the pencil goes down — is asked once by the flush, and the
+/// next stroke opens with it. One made over a preset that changed underneath
+/// is dropped.
+#[test]
+fn a_held_pencil_edit_reaches_the_next_stroke_when_the_bar_closes() {
+    use crate::drawing_chrome::bar_pencil::PencilStep;
+    use crate::drawing_chrome::bar_state::BarState;
+    use quantick_appearance::{ChartSurface, PaneCanvas};
+    use quantick_drawings::arming::Tool;
+    use quantick_drawings::presets::PresetStore;
+    use quantick_drawings::{DrawingStyle, DrawingTool, PresetContext};
+    let canvas: PaneCanvas = ChartSurface::Paper.into();
+    let brush = DrawingTool::by_id("brush").unwrap();
+    let style = |bank: &PresetStore| PresetContext::new(bank, canvas).new_drawing(brush).style;
+    let armed = PencilStep {
+        armed: Tool::Drawing(brush),
+        pane: 10,
+        selection_bar: false,
+        chart_press: None,
+        right_click: None,
+    };
+    let press = PencilStep {
+        chart_press: Some(1.0),
+        ..armed
+    };
+    let down = PencilStep {
+        armed: Tool::Pointer,
+        ..armed
+    };
+    for (row, closing, moved_underneath) in [
+        ("chart press", press, false),
+        ("disarm", down, false),
+        ("preset moved", press, true),
+    ] {
+        let path = crate::scratch::thread_dir("pencil-flush").join(format!("{row}.toml"));
+        let _ = std::fs::remove_file(&path);
+        let mut bank = PresetStore::load_from(&path);
+        let before = style(&bank);
+        let edited = DrawingStyle {
+            width_px: before.width_px + 2.0,
+            ..before
+        };
+        let mut bar = BarState::default();
+        assert!(bar.step_pencil(armed), "{row}: arming opens the bar");
+        let mut ask = DrawingChromeAsk::default();
+        let presets = PresetContext::new(&bank as &dyn PresetHost, canvas);
+        ask_pencil_style(&mut ask, &mut bar, presets, brush, edited, false);
+        assert!(
+            ask.presets.is_empty(),
+            "{row}: held while a field is focused"
+        );
+        let moved = DrawingStyle {
+            width_px: before.width_px + 5.0,
+            ..before
+        };
+        if moved_underneath {
+            let mut other = DrawingChromeAsk::default();
+            let presets = PresetContext::new(&bank as &dyn PresetHost, canvas);
+            ask_pencil_style(
+                &mut other,
+                &mut BarState::default(),
+                presets,
+                brush,
+                moved,
+                true,
+            );
+            other
+                .presets
+                .into_iter()
+                .for_each(|write| write.apply_to(&mut bank));
+        }
+        let mut writes = 0;
+        for frame in 0..2 {
+            assert!(!bar.step_pencil(closing), "{row}: frame {frame} closed");
+            let mut ask = DrawingChromeAsk::default();
+            let presets = PresetContext::new(&bank as &dyn PresetHost, canvas);
+            ask_pencil_flush(&mut ask, &mut bar, presets);
+            for write in ask.presets {
+                write.apply_to(&mut bank);
+                writes += 1;
+            }
+        }
+        let (want_writes, want) = if moved_underneath {
+            (0, moved)
+        } else {
+            (1, edited)
+        };
+        assert_eq!(writes, want_writes, "{row}: writes");
+        assert_eq!(style(&bank), want, "{row}: the next stroke's look");
+        let _ = std::fs::remove_file(&path);
+    }
+}

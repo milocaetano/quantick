@@ -98,3 +98,25 @@ fn a_strokes_bar_offers_its_pencil_lit_while_armed() {
         }
     }
 }
+
+/// The armed pencil, and only it, owns a settings bar of its own preset with
+/// nothing selected, and tracks the pointer's price on the axis whatever the
+/// layer says: a stroke is aimed at a price.
+#[test]
+fn only_the_armed_pencil_owns_a_bar_and_tracks_the_pointer_price() {
+    let (brush, rectangle) = (tool("brush"), tool("rectangle"));
+    for (row, armed, bar, price) in [
+        ("pointer", Tool::Pointer, None, false),
+        ("crosshair", Tool::Crosshair, None, false),
+        ("pencil", Tool::Drawing(brush), Some(brush), true),
+        (
+            "another drawing tool",
+            Tool::Drawing(rectangle),
+            None,
+            false,
+        ),
+    ] {
+        assert_eq!(armed.pencil_bar(), bar, "{row}");
+        assert_eq!(armed.shows_pointer_price(), price, "{row}");
+    }
+}

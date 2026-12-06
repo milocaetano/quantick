@@ -93,15 +93,7 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
         let mut settings = paper.cmd_trading();
         settings.enabled = initial;
         paper.set_cmd_trading(settings);
-        let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv {
-            live_journals: &[],
-            alerts_open: false,
-            paper: &mut paper,
-            replay: None,
-            timezone: Default::default(),
-            route: None,
-            strategies: None,
-        });
+        let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv::quiet(&mut paper));
         let (response, canvas) = pass(&mut registry, &ctx, Slot::LateEdgePanels, Some(&mut env));
         assert_eq!(
             paper.cmd_trading().enabled,
@@ -172,15 +164,7 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
     let mut wrong = BorrowedSurfaceEnv::Drawings(&drawings);
     for env in [None, Some(&mut wrong)] {
         // Seed stale observations independently before each absent/wrong facet.
-        let mut paper_env = BorrowedSurfaceEnv::Paper(PaperPanelEnv {
-            live_journals: &[],
-            alerts_open: false,
-            paper: &mut paper,
-            replay: None,
-            timezone: Default::default(),
-            route: None,
-            strategies: None,
-        });
+        let mut paper_env = BorrowedSurfaceEnv::Paper(PaperPanelEnv::quiet(&mut paper));
         pass(
             &mut registry,
             &ctx,
@@ -233,15 +217,7 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
         );
     }
     let before = paper.cmd_trading();
-    let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv {
-        live_journals: &[],
-        alerts_open: false,
-        paper: &mut paper,
-        replay: None,
-        timezone: Default::default(),
-        route: None,
-        strategies: None,
-    });
+    let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv::quiet(&mut paper));
     let (response, canvas) = pass(&mut registry, &ctx, Slot::StatusLine, Some(&mut env));
     assert_eq!(response, SurfaceResponse::default());
     assert_eq!(paper.cmd_trading(), before);
