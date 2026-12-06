@@ -10,7 +10,7 @@
 use eframe::egui;
 use quantick_appearance::paper::{LevelState, outlined_tag};
 use quantick_engine::Side;
-use quantick_trading::{Bracket, BracketTarget, OrderRole, signed_points};
+use quantick_trading::{BracketTarget, ExitPart, OrderRole, signed_points};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -290,17 +290,14 @@ impl PaperTrading {
         owner: BracketTarget,
         side: Side,
         reference: Decimal,
-        bracket: Bracket,
-        whole: Decimal,
+        rungs: Vec<ExitPart>,
     ) {
         let palette = &ctx.palette;
         let order = match owner {
             BracketTarget::Order(id) => Some(id),
             BracketTarget::Position => None,
         };
-        // A ladder never holds an empty part, so the indices are the ones
-        // `amend_rung` takes.
-        for (index, part) in owner.rung_parts(&bracket, whole).into_iter().enumerate() {
+        for (index, part) in rungs.into_iter().enumerate() {
             for (level, leg) in [
                 (part.stop_loss, Leg::StopLoss),
                 (part.take_profit, Leg::TakeProfit),
@@ -373,8 +370,7 @@ impl PaperTrading {
         reveal: bool,
     ) {
         let palette = &ctx.palette;
-        let Some((side, reference, bracket, quantity)) = self.paper.account.bracket_owner(owner)
-        else {
+        let Some((side, reference, bracket, size)) = self.paper.account.bracket_owner(owner) else {
             return;
         };
         // A ladder's rungs are several prices and none of them is amendable
@@ -383,7 +379,8 @@ impl PaperTrading {
         // naked — and then this function stops, so no handle is offered that
         // would replace the whole ladder with one level.
         if bracket.is_laddered() {
-            self.draw_ladder_rungs(ctx, owner, side, reference, bracket, quantity);
+            let rungs = owner.rung_parts(&bracket, size);
+            self.draw_ladder_rungs(ctx, owner, side, reference, rungs);
             return;
         }
         for leg in [Leg::StopLoss, Leg::TakeProfit] {
@@ -395,7 +392,7 @@ impl PaperTrading {
                     leg,
                     side,
                     reference,
-                    quantity,
+                    quantity: size,
                     level: leg.level(bracket),
                     other_level: leg.other(bracket),
                     pending,

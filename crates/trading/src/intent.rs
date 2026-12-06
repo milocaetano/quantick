@@ -128,7 +128,8 @@ impl BracketTarget {
     /// rest" reads the slice it will cover. The position's ladder is its
     /// working legs, each already carrying its real size, and is never
     /// refitted: legs are not resized when the position grows or shrinks,
-    /// so fitting them would show protection that is not there.
+    /// so fitting them would show protection that is not there. A ladder
+    /// never holds an empty part, so the indices are `bracket.parts()`'s.
     #[must_use]
     pub fn rung_parts(self, bracket: &Bracket, quantity: Decimal) -> Vec<ExitPart> {
         match self {
