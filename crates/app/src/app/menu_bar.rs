@@ -16,6 +16,7 @@ use eframe::egui;
 use quantick_control_handlers::wire::settings_sections::SettingsSection;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
+use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 use quantick_ui_model::tab_record;
 use std::time::Instant;
 
