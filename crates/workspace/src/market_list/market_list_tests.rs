@@ -720,23 +720,13 @@ fn recent_markets_keep_the_newest_close_once_and_stop_at_the_limit() {
 }
 
 #[test]
-fn removal_takes_only_a_market_the_trader_added_and_no_tab_shows() {
+fn removal_waits_until_no_live_tab_shows_the_market() {
     let mut fixture = Fixture::new();
+    fixture.open = vec![open(5, 1, "binance", "BTCUSDT")];
+    assert_eq!(tab_refusal(&fixture.open, "binance", "PEPEUSDT"), None);
+    fixture.open.push(open(6, 2, "binance", "PEPEUSDT"));
     assert_eq!(
-        removal_refusal(&fixture.world(), "binance", "PEPEUSDT"),
-        None
-    );
-    assert_eq!(
-        removal_refusal(&fixture.world(), "binance", "BTCUSDT").as_deref(),
-        Some("BTCUSDT comes from the config file; only a market you added can be removed")
-    );
-    assert_eq!(
-        removal_refusal(&fixture.world(), "binance", "NOPE").as_deref(),
-        Some("NOPE is not in this venue's list")
-    );
-    fixture.open = vec![open(5, 1, "binance", "PEPEUSDT")];
-    assert_eq!(
-        removal_refusal(&fixture.world(), "binance", "PEPEUSDT").as_deref(),
+        tab_refusal(&fixture.open, "binance", "PEPEUSDT").as_deref(),
         Some("A tab is showing PEPEUSDT \u{2014} close it first")
     );
 }

@@ -2,7 +2,7 @@
 //! memory or on disk; an accepted one reaches both.
 
 use super::*;
-use crate::config::{FeedConfig, MetaTraderSettings, ProviderKind};
+use crate::config::{ConfigSource, EMBEDDED_DEFAULT, FeedConfig, MetaTraderSettings, ProviderKind};
 use crate::scratch::ScratchFile;
 
 /// Two MetaTrader feeds, each offering its own symbol, with `US500` mapped
@@ -53,6 +53,25 @@ impl Fixture {
             config,
             added: symbols_file::AddedSymbols::default(),
             file: ScratchFile::new("symbol-catalog", name),
+        }
+    }
+
+    /// The shipped config loaded the way a launch loads it, over a sidecar
+    /// that records `records`.
+    fn loaded(name: &str, records: &[(&str, &str)]) -> Self {
+        let file = ScratchFile::new("symbol-catalog", name);
+        let mut added = symbols_file::AddedSymbols::default();
+        for (feed_id, symbol) in records {
+            added.add(feed_id, symbol);
+        }
+        symbols_file::save(&file, &added).expect("the sidecar is written");
+        let config =
+            crate::config::parse_config_source(EMBEDDED_DEFAULT, &ConfigSource::Embedded, &file)
+                .expect("the shipped config loads with its sidecar");
+        Self {
+            config,
+            added: symbols_file::load(&file),
+            file,
         }
     }
 
@@ -133,11 +152,13 @@ fn a_symbol_the_feed_already_offers_is_refused_by_name() {
 }
 
 /// The catalogue refuses a symbol the feed does not list and the feed's last
-/// symbol, since a feed with none fails validation. The last one here was
-/// also recorded as an addition, so its config origin does not decide first.
+/// symbol, since a feed with none fails validation. The B3 feed here is one
+/// the file ships empty, its one symbol added by the trader, so its config
+/// origin does not decide first.
 #[test]
 fn a_removal_the_feed_cannot_take_is_refused_and_writes_nothing() {
     let mut fx = Fixture::new("removal.toml");
+    fx.config.feeds[1].shipped_symbols.clear();
     fx.added.add("b3", "WIN$N");
 
     assert_eq!(
@@ -168,15 +189,46 @@ fn a_symbol_the_config_ships_is_refused_and_nothing_changes() {
     let config = fx.config.clone();
     let sidecar = std::fs::read_to_string(&fx.file).expect("the addition was written");
 
+    let refusal =
+        Err("US500 comes from the config file; only a market you added can be removed".to_owned());
+
     assert_eq!(
-        fx.catalog().remove("tickmill", "US500"),
-        Err("US500 comes from the config file; only a market you added can be removed".to_owned())
+        fx.catalog().check_remove("tickmill", "US500"),
+        refusal,
+        "asked first, it says why"
     );
+    assert_eq!(fx.catalog().remove("tickmill", "US500"), refusal);
     assert_eq!(fx.config, config, "the catalog is untouched");
     assert_eq!(
         std::fs::read_to_string(&fx.file).expect("the sidecar stays"),
         sidecar,
         "and so is the sidecar"
+    );
+}
+
+/// The trader added a symbol before a release shipped it: the sidecar
+/// records it and the file lists it. It still comes from the config file,
+/// since the load keeps the file's own list apart from the sidecar's.
+#[test]
+fn a_shipped_symbol_the_sidecar_also_records_is_refused_and_nothing_changes() {
+    let mut fx = Fixture::loaded("shipped-and-added.toml", &[("binance", "ETHUSDT")]);
+    let config = fx.config.clone();
+    let sidecar = std::fs::read_to_string(&fx.file).expect("the sidecar was written");
+    let refusal = Err(
+        "ETHUSDT comes from the config file; only a market you added can be removed".to_owned(),
+    );
+
+    assert_eq!(fx.catalog().check_remove("binance", "ETHUSDT"), refusal);
+    assert_eq!(fx.catalog().remove("binance", "ETHUSDT"), refusal);
+    assert_eq!(fx.config, config, "the catalog is untouched");
+    assert!(
+        fx.added.contains("binance", "ETHUSDT"),
+        "the sidecar keeps its record"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&fx.file).expect("the sidecar stays"),
+        sidecar,
+        "and so does its file"
     );
 }
 
@@ -187,6 +239,7 @@ fn a_removed_addition_leaves_the_catalog_and_stays_gone_after_a_reload() {
         .add("tickmill", "WINQ26")
         .expect("a symbol no other feed maps is accepted");
 
+    assert_eq!(fx.catalog().check_remove("tickmill", "WINQ26"), Ok(()));
     fx.catalog()
         .remove("tickmill", "WINQ26")
         .expect("a symbol the trader added can go");

@@ -18,7 +18,7 @@ use quantick_control_host::journal::NewEvent;
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
 use quantick_stores::market_list::{
     MarketSnapshot, OpenChoice, PaletteIntent, SwitchTarget, focus_target, focus_toast, open_toast,
-    removal_refusal,
+    tab_refusal,
 };
 use quantick_stores::symbol_catalog::SymbolCatalog;
 use serde_json::Value;
@@ -178,8 +178,8 @@ fn focus<H: MarketPaletteHost + ?Sized>(
     Ok(focus_toast(symbol, tab.position))
 }
 
-/// Take a symbol the trader added out of its feed's list, unless the market
-/// list refuses: a symbol the config declares, or one a tab is showing.
+/// Take a symbol the trader added out of its feed's list, unless the catalog
+/// refuses (its rule, asked first) or a tab is showing it.
 ///
 /// # Errors
 /// The refusal.
@@ -188,13 +188,12 @@ pub fn remove<H: MarketPaletteHost + ?Sized>(
     feed: &str,
     symbol: &str,
 ) -> Result<(), String> {
-    if let Some(reason) = removal_refusal(&app.listed_markets().world(), feed, symbol) {
+    let mut palette = app.market_palette().ok_or(UNAVAILABLE)?;
+    palette.market_catalog().check_remove(feed, symbol)?;
+    if let Some(reason) = tab_refusal(&palette.listed_markets().open, feed, symbol) {
         return Err(reason);
     }
-    (app.market_palette())
-        .ok_or(UNAVAILABLE)?
-        .market_catalog()
-        .remove(feed, symbol)
+    palette.market_catalog().remove(feed, symbol)
 }
 
 /// Do what the palette asked: `Some(toast)` when it opened something and
