@@ -9,7 +9,6 @@ mod cases {
     use crate::dock::holds_pointer;
     use crate::paper_trading::PaperTrading;
     use crate::surfaces::Surfaces;
-    use crate::timezone::TzOffset;
 
     /// Lay the whole dock out for real, off-screen, on every tab — a broken
     /// nested layout, a duplicated panel id or a body that panics fails here
@@ -24,19 +23,8 @@ mod cases {
             dock.dock.open_tab(tab);
             for _ in 0..2 {
                 let _ = ctx.run(egui::RawInput::default(), |ctx| {
-                    let response = draw_registered(
-                        &mut dock,
-                        ctx,
-                        &mut PaperPanelEnv {
-                            live_journals: &[],
-                            alerts_open: false,
-                            replay: None,
-                            paper: &mut paper,
-                            timezone: TzOffset::default(),
-                            route: None,
-                            strategies: None,
-                        },
-                    );
+                    let response =
+                        draw_registered(&mut dock, ctx, PaperPanelEnv::quiet(&mut paper));
                     assert!(!response.close_replay);
                 });
             }
@@ -44,21 +32,25 @@ mod cases {
         // Hidden dock: drawing is a no-op that asks nothing of the app.
         dock.dock.toggle_visible();
         let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            let response = draw_registered(
-                &mut dock,
-                ctx,
-                &mut PaperPanelEnv {
-                    live_journals: &[],
-                    alerts_open: false,
-                    replay: None,
-                    paper: &mut paper,
-                    timezone: TzOffset::default(),
-                    route: None,
-                    strategies: None,
-                },
-            );
+            let response = draw_registered(&mut dock, ctx, PaperPanelEnv::quiet(&mut paper));
             assert!(!response.close_replay);
         });
+    }
+
+    /// A frame that fills no dock facts — the frame tail's report pass — still
+    /// lays out every tab and asks the app for nothing.
+    #[test]
+    fn a_dock_with_default_facts_draws_every_tab_and_asks_nothing() {
+        let ctx = egui::Context::default();
+        let mut dock = Surfaces::default();
+        let mut paper = PaperTrading::new();
+        for tab in DockTab::ALL {
+            dock.dock.open_tab(tab);
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                let effects = draw_registered(&mut dock, ctx, PaperPanelEnv::quiet(&mut paper));
+                assert_eq!(effects, PaperPanelEffects::default(), "{tab:?}");
+            });
+        }
     }
 
     /// The strip wears a badge exactly while a position is open — the one
@@ -74,19 +66,7 @@ mod cases {
             for _ in 0..2 {
                 count = 0;
                 let output = ctx.run(egui::RawInput::default(), |ctx| {
-                    let _ = draw_registered(
-                        dock,
-                        ctx,
-                        &mut PaperPanelEnv {
-                            live_journals: &[],
-                            alerts_open: false,
-                            replay: None,
-                            paper,
-                            timezone: TzOffset::default(),
-                            route: None,
-                            strategies: None,
-                        },
-                    );
+                    let _ = draw_registered(dock, ctx, PaperPanelEnv::quiet(paper));
                 });
                 for shape in output.shapes {
                     if matches!(shape.shape, egui::epaint::Shape::Circle(_)) {
@@ -119,17 +99,9 @@ mod cases {
     fn draw_registered(
         registry: &mut Surfaces,
         ctx: &egui::Context,
-        env: &mut PaperPanelEnv<'_>,
+        env: PaperPanelEnv<'_>,
     ) -> PaperPanelEffects {
-        let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv {
-            live_journals: env.live_journals,
-            alerts_open: false,
-            paper: env.paper,
-            replay: env.replay,
-            timezone: env.timezone,
-            route: None,
-            strategies: None,
-        });
+        let mut env = BorrowedSurfaceEnv::Paper(env);
         registry
             .draw_slot_unscoped_with_env(
                 Slot::LateEdgePanels,
@@ -149,15 +121,7 @@ mod cases {
     ) -> (SurfaceResponse, egui::FullOutput) {
         let mut response = SurfaceResponse::default();
         let output = ctx.run(panel_input(viewport, events), |ctx| {
-            let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv {
-                live_journals: &[],
-                alerts_open: false,
-                paper,
-                replay: None,
-                timezone: Default::default(),
-                route: None,
-                strategies: None,
-            });
+            let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv::quiet(paper));
             response = registry.draw_slot_unscoped_with_env(
                 Slot::LateEdgePanels,
                 &mut ViewContext { ctx, ui: None },
@@ -352,15 +316,7 @@ mod cases {
                 let mut input = panel_input(egui::ViewportId::ROOT, events);
                 input.screen_rect = Some(screen);
                 let output = ctx.run(input, |ctx| {
-                    let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv {
-                        live_journals: &[],
-                        alerts_open: false,
-                        paper: &mut paper,
-                        replay: None,
-                        timezone: Default::default(),
-                        route: None,
-                        strategies: None,
-                    });
+                    let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv::quiet(&mut paper));
                     effects = registry
                         .draw_slot_unscoped_with_env(
                             Slot::LateEdgePanels,
@@ -492,15 +448,7 @@ fn paper_report_composition_preserves_account_lifetime_and_tail_registration() {
     registry.dock.restore(false, None);
     for paper in [&mut first, &mut second] {
         let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv {
-                live_journals: &[],
-                alerts_open: false,
-                paper,
-                replay: None,
-                timezone: Default::default(),
-                route: None,
-                strategies: None,
-            });
+            let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv::quiet(paper));
             assert_eq!(
                 registry.draw_slot_unscoped_with_env(
                     Slot::FrameTailPaperPanels,
@@ -543,15 +491,7 @@ fn paper_report_composition_preserves_account_lifetime_and_tail_registration() {
             ),
             SurfaceResponse::default()
         );
-        let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv {
-            live_journals: &[],
-            alerts_open: false,
-            paper: &mut first,
-            replay: None,
-            timezone: Default::default(),
-            route: None,
-            strategies: None,
-        });
+        let mut env = BorrowedSurfaceEnv::Paper(PaperPanelEnv::quiet(&mut first));
         let response = registry.draw_slot_unscoped_with_env(
             Slot::FrameTailPaperPanels,
             &mut ViewContext { ctx, ui: None },
