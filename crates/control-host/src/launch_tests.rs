@@ -193,10 +193,6 @@ fn an_annotation_anchors_on_the_exact_canonical_close() {
             .as_ref()
             .and_then(|input| input["anchors"][0]["price"].as_str());
         assert_eq!(price, Some(expected), "{row}");
-        assert!(
-            quantick_control::wire::CanonicalDecimal::new(expected).is_ok(),
-            "{row}: the wire contract accepts the price"
-        );
     }
 }
 

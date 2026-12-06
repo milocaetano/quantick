@@ -192,12 +192,12 @@ impl LaunchScenarios {
 
     /// The annotation's input once the chart has an anchor to hang it on —
     /// the newest bar's open time and close; until then the text stays
-    /// pending. The close goes on the wire as its exact canonical decimal
-    /// string (no trailing zeros), never through `f64`.
+    /// pending. The close goes on the wire through
+    /// [`crate::wire::canonical_decimal`], never through `f64`.
     pub fn annotation_at(&mut self, anchor: Option<(i64, Decimal)>) -> Option<Value> {
         let (time_unix_ms, close) = anchor?;
         let text = self.pending_control_annotation.take()?;
-        let price = close.normalize().to_string();
+        let price = crate::wire::canonical_decimal(close);
         let anchor = json!({ "time_unix_ms": time_unix_ms, "price": price });
         Some(json!({ "anchors": [anchor], "text": text }))
     }
