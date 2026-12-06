@@ -7,7 +7,6 @@ pub(crate) use quantick_chart::orderflow_layers::{
 };
 use quantick_orderflow::{BubbleScaleTarget, ConfigDoor, HeatmapConfig, LaneView, LaneWindow};
 use quantick_ui_model::pane_menu_apply::PaneMenuFlow;
-use quantick_workspace::orderflow_panel::OrderFlowPanel;
 impl ConfigDoor for V {
     fn config(&self) -> &HeatmapConfig {
         self.cached_config()
@@ -18,30 +17,35 @@ impl ConfigDoor for V {
 }
 impl PaneMenuFlow for V {
     fn flow_execution_active(&self) -> bool {
-        V::flow_execution_active(self)
+        super::flow_execution::FlowExecutionView::active(&self.config)
     }
     fn ignore_flow_opening(&self) -> bool {
-        V::ignore_flow_opening(self)
+        self.flow_execution.ignore_opening()
     }
     fn set_ignore_flow_opening(&mut self, ignore: bool) -> bool {
-        V::set_ignore_flow_opening(self, ignore)
+        let changed = self.flow_execution.set_ignore_opening(ignore);
+        if changed {
+            self.look.note_edit();
+        }
+        changed
     }
     fn live_lane_window(&self) -> LaneWindow {
-        V::live_lane_window(self)
+        self.config.live_lane.window
     }
     fn lane_window_setting(&self) -> LaneWindow {
-        V::lane_window_setting(self)
+        self.look.lane_window_setting()
     }
     fn set_live_lane_window(&mut self, window: LaneWindow) {
-        V::set_live_lane_window(self, window);
+        self.navigate_live_lane_window(window);
+        self.look.note_lane_set(&self.config);
     }
     fn set_lane_view(&mut self, view: LaneView) -> bool {
-        V::set_lane_view(self, view)
+        self.edit_lane(|lane| lane.set_view(view))
     }
     fn set_bubble_display_scale(&mut self, target: BubbleScaleTarget, value: f32) -> bool {
-        V::set_bubble_display_scale(self, target, value)
+        V::edit_config(self, |c| _ = c.bubbles.display_scale.try_set(target, value))
     }
-    fn settings_panel_mut(&mut self) -> &mut OrderFlowPanel {
+    fn settings_panel_mut(&mut self) -> &mut quantick_workspace::orderflow_panel::OrderFlowPanel {
         &mut self.settings_panel
     }
 }

@@ -47,12 +47,20 @@ pub trait PaneMenuFlow: FlowLayers {
     fn flow_execution_active(&self) -> bool;
     fn ignore_flow_opening(&self) -> bool;
     fn set_ignore_flow_opening(&mut self, ignore: bool) -> bool;
-    /// How much market time the tape shows now.
+    /// How much market time the tape shows, and in which language it was
+    /// asked for.
     fn live_lane_window(&self) -> LaneWindow;
     /// The tape's window as the asset files it.
     fn lane_window_setting(&self) -> LaneWindow;
+    /// Choose how the tape's window is decided: a preset, a custom duration,
+    /// or back to following the bars. A setting of the asset on screen, even
+    /// when the wheel already shows that window.
     fn set_live_lane_window(&mut self, window: LaneWindow);
+    /// Show `view`, from any view, through the one write the header's
+    /// switches and their keys share. Answers whether it changed.
     fn set_lane_view(&mut self, view: LaneView) -> bool;
+    /// Answers whether the gain changed; a refused gain changes nothing, so
+    /// it never marks the asset dirty.
     fn set_bubble_display_scale(&mut self, target: BubbleScaleTarget, value: f32) -> bool;
     fn settings_panel_mut(&mut self) -> &mut OrderFlowPanel;
 }
