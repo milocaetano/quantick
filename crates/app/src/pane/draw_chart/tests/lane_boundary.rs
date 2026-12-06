@@ -1,54 +1,71 @@
 //! Requested tape layout does not depend on market data arriving.
+use crate::config::FeedCapabilities;
 use crate::pane::ChartPane;
 use crate::scene_painter::{EguiRect as _, flow_rect};
 use crate::state::BarSpec;
 use eframe::egui;
 use quantick_layers::OrderflowSwitch;
 
-#[test]
-fn the_requested_tape_boundary_survives_missing_book_and_clock() {
+const AREA: egui::Rect = egui::Rect {
+    min: egui::pos2(20.0, 30.0),
+    max: egui::pos2(1020.0, 630.0),
+};
+
+/// A flow pane with its tape switched on and no market data.
+fn tape_pane() -> ChartPane {
     let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "WINV26".to_owned());
-    let chart = egui::Rect::from_min_size(egui::pos2(20.0, 30.0), egui::vec2(1000.0, 600.0));
-    let flow = pane
-        .orderflow
-        .as_mut()
-        .expect("the flow pane owns its tape");
-    flow.switch_layer(OrderflowSwitch::Tape, true);
-    let width = flow.lane_width_px(chart.width());
-    assert!(width > 0.0);
-    assert!(pane.lay_out_lane(chart).is_none());
-    assert_eq!(pane.frame.lane_divider_x, Some(chart.right() - width));
-
-    let narrow = chart.with_max_x(600.0);
-    let flow = pane.orderflow.as_mut().unwrap();
-    flow.resize_live_lane(-20.0, narrow.width());
-    let width = flow.lane_width_px(narrow.width());
-    assert!(pane.lay_out_lane(narrow).is_none());
-    assert_eq!(pane.frame.lane_divider_x, Some(narrow.right() - width));
-
     pane.orderflow
         .as_mut()
-        .unwrap()
-        .switch_layer(OrderflowSwitch::Tape, false);
-    pane.lay_out_lane(narrow);
-    // Only the rail's band is left for the candles to keep clear of, and no lane:
-    // the time strip and a click on the rail are the candles'.
-    let rail = quantick_orderflow::LANE_FOLD_RAIL_PX;
-    assert_eq!(pane.frame.lane_divider_x, None);
-    assert_eq!(pane.frame.candles_right, Some(narrow.right() - rail));
-    assert!(!pane.frame.click_on_tape(narrow.right() - 1.0));
-    let (candles_strip, tape_strip) =
-        crate::plot_area::split_time_strip(narrow, pane.frame.lane_divider_x);
-    assert_eq!((candles_strip, tape_strip), (narrow, None));
+        .expect("the flow pane owns its tape")
+        .switch_layer(OrderflowSwitch::Tape, true);
+    pane
+}
+
+/// The frame publishes the split the chart crate resolves, book and clock
+/// missing: the tape asked for stands before a print arrives.
+#[test]
+fn the_requested_tape_boundary_survives_missing_book_and_clock() {
+    let mut pane = tape_pane();
+    let capabilities = FeedCapabilities::none();
     assert!(
-        crate::pane::lane_rail::lane_handle(&pane, narrow).is_some(),
-        "and the rail still takes the pointer"
+        pane.lay_out(AREA, capabilities).is_none(),
+        "no bars, no frame"
     );
+    let chart = pane.frame.chart_rect.expect("the lane publishes its chart");
+    assert!(pane.lay_out_lane(chart).is_none(), "no book, no live lane");
+    let strip_top = pane.frame.time_strip.expect("the time strip").top();
+    let lane = &pane.orderflow.as_ref().unwrap().cached_config().live_lane;
+    let strip_px = pane.live_strip_width(capabilities);
+    let split =
+        quantick_chart::pane_split::resolve(flow_rect(chart), strip_top, Some(lane), strip_px);
+    assert!(
+        split.lane_divider_x.is_some(),
+        "the tape asked for has a divider"
+    );
+    assert_eq!(pane.frame.lane_divider_x, split.lane_divider_x);
+    assert_eq!(pane.frame.candles_right, split.candles_right);
+}
+
+/// A resized lane splits the time strip at its new divider in the frame that
+/// resized it, not one frame late.
+#[test]
+fn a_lane_resize_splits_the_time_strip_in_the_same_frame() {
+    let mut pane = tape_pane();
+    let capabilities = FeedCapabilities::none();
+    pane.lay_out(AREA, capabilities);
+    let before = pane.frame.lane_divider_x;
+    let chart = pane.frame.chart_rect.expect("the lane publishes its chart");
     let flow = pane.orderflow.as_mut().unwrap();
-    flow.switch_layer(OrderflowSwitch::Tape, true);
-    let width = flow.lane_width_px(narrow.width());
-    pane.lay_out_lane(narrow);
-    assert_eq!(pane.frame.lane_divider_x, Some(narrow.right() - width));
+    flow.resize_live_lane(-20.0, chart.width());
+    pane.lay_out(AREA, capabilities);
+    let divider = pane.frame.lane_divider_x.expect("the tape keeps a divider");
+    assert_ne!(Some(divider), before, "the resize moved the divider");
+    let lane_strip = pane.frame.lane_time_strip.expect("the tape's time strip");
+    assert_eq!(lane_strip.left(), divider);
+    assert_eq!(
+        pane.frame.time_strip.map(|strip| strip.right()),
+        Some(divider)
+    );
 }
 
 /// A pane too short for its chrome clamps the side row under the band; the
@@ -56,11 +73,7 @@ fn the_requested_tape_boundary_survives_missing_book_and_clock() {
 /// band above it. Without a carved row it stays on the chart.
 #[test]
 fn the_divider_grab_stops_at_the_carved_side_row() {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "WINV26".to_owned());
-    pane.orderflow
-        .as_mut()
-        .unwrap()
-        .switch_layer(OrderflowSwitch::Tape, true);
+    let mut pane = tape_pane();
     for height in [40.0, 60.0, 600.0] {
         let body = egui::Rect::from_min_size(egui::pos2(20.0, 30.0), egui::vec2(1000.0, height));
         let areas = quantick_chart::pane_bands::split_flow_pane(flow_rect(body), 1.0);
@@ -68,7 +81,7 @@ fn the_divider_grab_stops_at_the_carved_side_row() {
             (areas.chart.egui(), areas.side_row.egui(), areas.band.egui());
         pane.frame.area = Some(chart);
         pane.frame.side_row = None;
-        pane.lay_out_lane(chart);
+        pane.split_panes(chart, chart.bottom(), 0.0);
         let handle = crate::pane::lane_rail::lane_handle(&pane, chart).unwrap();
         assert_eq!(handle.top(), chart.top(), "{height}: no row, no reach");
         pane.frame.side_row = Some(side_row);

@@ -903,6 +903,8 @@ pub fn utc_compact(timestamp_ms: i64) -> String {
 }
 
 #[cfg(test)]
+mod home_tests;
+#[cfg(test)]
 mod lock_tests;
 #[cfg(test)]
 mod tests;

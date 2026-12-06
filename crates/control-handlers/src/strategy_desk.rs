@@ -341,7 +341,7 @@ fn region(
     slot: usize,
 ) -> Option<(Decimal, Decimal, bool)> {
     let (a, b, active) = quantick_drawings::alert_geometry::region_at(drawings, drawing, slot)?;
-    Some((dec_from_f64(a), dec_from_f64(b), active))
+    Some((dec_from_f64(a)?, dec_from_f64(b)?, active))
 }
 
 impl<H: StrategyDeskHost + ?Sized> Call<H> for ListInput {

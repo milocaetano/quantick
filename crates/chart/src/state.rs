@@ -21,23 +21,22 @@ mod history_rebuild;
 pub use history_rebuild::HistoryRebuild;
 mod venue_lead;
 
-/// Any UI `f64` as a positive [`Decimal`].
+/// A drawing's anchor price as a positive [`Decimal`], or `None` when the
+/// `f64` has no `Decimal` (NaN, infinite, out of range): a region with no
+/// honest bound holds fire rather than being tested at a made-up price.
 ///
-/// Serves both a bar rule's threshold and (via `pane::strategy_region`) a
-/// drawing's anchor *prices*, so its floor is its own constant, not the
-/// engine's bar-parameter floor
+/// Serves a drawing's anchor *prices* (via `pane::strategy_region`), so its
+/// floor is its own constant, not the engine's bar-parameter floor
 /// ([`DECIMAL_PARAM_FLOOR`](quantick_engine::DECIMAL_PARAM_FLOOR)). For prices
 /// the floor is a wart rather than a guard: a region drawn on a negative-valued
 /// band (a CVD) has both bounds collapsed onto it.
 #[must_use]
-pub fn dec_from_f64(x: f64) -> Decimal {
+pub fn dec_from_f64(x: f64) -> Option<Decimal> {
     use rust_decimal::prelude::FromPrimitive as _;
     /// The smallest positive `Decimal` this conversion produces. It happens to
     /// equal the engine's floor but answers to different callers.
     const POSITIVE_FLOOR: Decimal = Decimal::from_parts(1, 0, 0, false, 8);
-    Decimal::from_f64(x)
-        .unwrap_or(Decimal::ONE)
-        .max(POSITIVE_FLOOR)
+    Decimal::from_f64(x).map(|value| value.max(POSITIVE_FLOOR))
 }
 
 pub use quantick_engine::bar_registry::BarConfiguration;
@@ -561,6 +560,21 @@ mod tests {
             price: dec("100"),
             quantity: dec("1.0"),
             side: Side::Buy,
+        }
+    }
+
+    /// An anchor price converts with its floor; one with no `Decimal` is
+    /// `None`, so the region holds fire instead of resting at a made-up 1.
+    #[test]
+    fn an_anchor_price_converts_or_reports_none_never_a_made_up_price() {
+        for (row, x, expected) in [
+            ("a price", 101.25, Some(dec("101.25"))),
+            ("below the floor", -3.0, Some(dec("0.00000001"))),
+            ("not a number", f64::NAN, None),
+            ("infinite", f64::INFINITY, None),
+            ("past Decimal's range", 1e30, None),
+        ] {
+            assert_eq!(dec_from_f64(x), expected, "{row}");
         }
     }
 
