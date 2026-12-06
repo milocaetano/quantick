@@ -7,6 +7,8 @@
 
 use quantick_engine::civil::{CivilDate, DAY_MS, TzOffset, month_abbr};
 
+pub mod lane_axis;
+
 /// Least distance between two neighbouring time labels' centres, in pixels.
 /// TradingView's light chart, sampled at 15-minute bars, steps three hours at
 /// 117 px and refuses two hours at 78 px: its floor sits between the two.

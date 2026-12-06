@@ -3,12 +3,24 @@
 //!
 //! Buys grow rightward from the strip's centre, sells leftward, on the bubbles'
 //! square-root area rule, normalized by the forming bar's own biggest bucket.
-//! Pure math only; painting lives in `OrderflowView::draw_live_strip`.
+//! The rows and the strip's whole look are decided here, as a scene
+//! ([`strip_scene`]); the window only paints it.
 
 use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive as _;
 
+use quantick_appearance::color::{PremultipliedRgba, RgbaExt as _};
+use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextRun};
+use quantick_appearance::{FontRole, Token};
 use quantick_engine::BarFootprint;
-use quantick_orderflow::projection::{AggressionPrimitive, HeatmapProjection};
+use quantick_orderflow::config::theme::ThemeBubbleRgb;
+use quantick_orderflow::projection::{
+    AggressionPrimitive, HeatmapProjection, normalized_area_size,
+};
+
+use crate::flow_geometry::FlowRect;
+use crate::geometry::PriceScale;
+use crate::indicator_scene::SceneLayer;
 
 pub use crate::constants::{
     HISTOGRAM_ALPHA, HISTOGRAM_MAX_HALF_FRAC, LIVE_STRIP_WIDTH_PX, STRIP_BORDER_ALPHA,
@@ -159,6 +171,167 @@ pub fn histogram_reference(rows: &[HistogramRow]) -> Decimal {
         .max()
         .unwrap_or(Decimal::ZERO)
 }
+
+/// The published book's touch the strip marks; a side with no price draws
+/// no line.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Touch {
+    pub best_bid: Option<Decimal>,
+    pub best_ask: Option<Decimal>,
+}
+
+/// Everything one strip is laid out from, read before the build.
+pub struct StripInputs<'a> {
+    pub strip: FlowRect,
+    /// The chart's own price scale, so the rows line up 1:1 with the chart.
+    pub scale: &'a PriceScale,
+    pub background: PremultipliedRgba,
+    /// The bubbles' buy and sell colours.
+    pub colors: ThemeBubbleRgb,
+    /// The forming bar's rows ([`forming_rows`]); empty hides the histogram.
+    pub rows: &'a [HistogramRow],
+    /// Row height for a row that declares no span (older projections).
+    pub bucket_width: Decimal,
+    /// `None` when no book is published.
+    pub book: Option<Touch>,
+}
+
+/// The live strip as a scene: the forming bar's aggression histogram, buys
+/// growing rightward from the centre and sells leftward, on the bubbles'
+/// square-root area rule normalized by the bar itself, so it resets on bar
+/// close. The book contributes only the best bid/ask touch lines (the real
+/// spread). With neither a book nor rows the strip says "no book" rather than
+/// show an empty column that reads as "no liquidity".
+///
+/// Two layers: the frame (background, left border, the empty caption) under
+/// the painter's own clip, so the border's left half is not cut away, then
+/// the rows and touch lines cut at the strip.
+#[must_use]
+pub fn strip_scene(inputs: &StripInputs<'_>) -> [SceneLayer; 2] {
+    let strip = inputs.strip;
+    let mut frame = vec![
+        ScenePrim::Rect(
+            [strip.left, strip.top, strip.right, strip.bottom],
+            0.0,
+            Ink::Rgba(inputs.background),
+        ),
+        ScenePrim::Segment(
+            [[strip.left, strip.top], [strip.left, strip.bottom]],
+            Stroke {
+                width: 1.0,
+                ink: Ink::Token(Token::TextMuted, STRIP_BORDER_ALPHA),
+            },
+        ),
+    ];
+    if inputs.book.is_none() && inputs.rows.is_empty() {
+        frame.push(ScenePrim::Text(TextRun {
+            at: [f32::midpoint(strip.left, strip.right), strip.top + 10.0],
+            text: "no book".to_owned(),
+            ink: Ink::Token(Token::TextMuted, 1.0),
+            align: Align::Centre,
+            font: FontRole::ChartLabel,
+            size: 10.0,
+        }));
+    }
+    let mut rows = histogram_rects(inputs);
+    // Touch markers last, readable over the rows.
+    if let Some(book) = inputs.book {
+        let rows_left = strip.left + STRIP_ROW_INSET_PX;
+        for (price, [r, g, b]) in [
+            (book.best_ask, inputs.colors.sell),
+            (book.best_bid, inputs.colors.buy),
+        ] {
+            let Some(price) = price.and_then(|price| price.to_f64()) else {
+                continue;
+            };
+            let y = inputs.scale.y(price);
+            if y.is_finite() {
+                rows.push(ScenePrim::Segment(
+                    [[rows_left, y], [strip.right, y]],
+                    Stroke {
+                        width: TOUCH_MARKER_STROKE_PX,
+                        ink: Ink::Rgba(PremultipliedRgba::from_rgb(r, g, b)),
+                    },
+                ));
+            }
+        }
+    }
+    [
+        SceneLayer {
+            clip: None,
+            axes: false,
+            prims: frame,
+        },
+        SceneLayer {
+            clip: Some(strip),
+            axes: false,
+            prims: rows,
+        },
+    ]
+}
+
+/// The mirrored histogram's boxes, each cut to the strip.
+fn histogram_rects(inputs: &StripInputs<'_>) -> Vec<ScenePrim> {
+    let strip = inputs.strip;
+    let rows_left = strip.left + STRIP_ROW_INSET_PX;
+    let reference = histogram_reference(inputs.rows);
+    let centre_x = f32::midpoint(rows_left, strip.right);
+    let half_width = (strip.right - rows_left) / 2.0 * HISTOGRAM_MAX_HALF_FRAC;
+    let fill = |[r, g, b]: [u8; 3]| {
+        Ink::Rgba(PremultipliedRgba::from_rgb(r, g, b).gamma_multiply(HISTOGRAM_ALPHA))
+    };
+    let (buy_fill, sell_fill) = (fill(inputs.colors.buy), fill(inputs.colors.sell));
+    let mut prims = Vec::new();
+    let mut push = |left: f32, top: f32, right: f32, bottom: f32, ink: Ink| {
+        let rect = FlowRect {
+            left,
+            top,
+            right,
+            bottom,
+        }
+        .intersect(strip);
+        if rect.is_positive() {
+            prims.push(ScenePrim::Rect(
+                [rect.left, rect.top, rect.right, rect.bottom],
+                0.0,
+                ink,
+            ));
+        }
+    };
+    for row in inputs.rows {
+        // A plain row is one bucket tall; a regional mark declares the
+        // whole region it covers. Zero-span marks fall back to the bucket.
+        let row_span = if row.price_span > Decimal::ZERO {
+            row.price_span
+        } else {
+            inputs.bucket_width
+        };
+        // Ordered on screen, not by price: on an inverted scale the row's
+        // higher edge is the lower pixel.
+        let price_y = |price: Decimal| inputs.scale.y(price.to_f64().unwrap_or(f64::NAN));
+        let (a, b) = (
+            price_y(row.price_bucket + row_span),
+            price_y(row.price_bucket),
+        );
+        if !a.is_finite() || !b.is_finite() {
+            continue;
+        }
+        let (top, bottom) = (a.min(b), a.max(b));
+        let buy_extent = normalized_area_size(row.buy, reference) * half_width;
+        if buy_extent > 0.0 {
+            push(centre_x, top, centre_x + buy_extent, bottom, buy_fill);
+        }
+        let sell_extent = normalized_area_size(row.sell, reference) * half_width;
+        if sell_extent > 0.0 {
+            push(centre_x - sell_extent, top, centre_x, bottom, sell_fill);
+        }
+    }
+    prims
+}
+
+#[cfg(test)]
+#[path = "live_strip_tests.rs"]
+mod live_strip_tests;
 
 #[cfg(test)]
 mod tests {

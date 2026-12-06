@@ -902,42 +902,34 @@ fn prices_of(levels: &[BookLevel]) -> Vec<Decimal> {
     levels.iter().map(|level| level.price()).collect()
 }
 
-/// Paint the strip for real, off-screen, on both of its paths: with a
-/// published ladder (depth rows + spread gap) and without one (the honest
-/// "no book" state). A panicking painter or a broken price mapping fails
-/// here instead of on the chart.
+/// Wiring: the strip `strip_scene` lays out paints into its own rect, and a
+/// published book reaches it (no "no book" caption). The look is pinned by
+/// `quantick_chart::live_strip`'s own tests.
 #[test]
-fn the_live_strip_paints_on_both_of_its_paths() {
+fn the_live_strip_paints_into_its_rect() {
     let ctx = egui::Context::default();
     let mut view = OrderflowView::new("BTCUSDT");
-    let strip = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(84.0, 400.0));
-    let scale = PriceScale::from_range(95.0, 105.0, strip.top(), strip.bottom());
-
-    let paint = |view: &mut OrderflowView| {
-        ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                view.draw_live_strip(
-                    ui.painter(),
-                    strip,
-                    &scale,
-                    egui::Color32::BLACK,
-                    Some(0),
-                    None,
-                );
-            });
-        })
-    };
-
-    // Capture off: no ladder, the strip must say so rather than draw an
-    // empty column that could be mistaken for "no liquidity".
-    let empty = paint(&mut view);
-    assert!(!empty.shapes.is_empty());
-
     view.set_enabled(true, 10);
     view.handle_depth_event(snapshot_event(10));
     view.flush_for_test();
-    let live = paint(&mut view);
-    assert!(!live.shapes.is_empty());
+    let strip = egui::Rect::from_min_max(egui::pos2(300.0, 20.0), egui::pos2(384.0, 420.0));
+    let scale = PriceScale::from_range(95.0, 105.0, strip.top(), strip.bottom());
+    // A bare painter, so every shape out is one the strip painted.
+    let output = ctx.run(egui::RawInput::default(), |ctx| {
+        let painter = egui::Painter::new(ctx.clone(), egui::LayerId::background(), strip);
+        let background = egui::Color32::BLACK;
+        view.draw_live_strip(&painter, strip, &scale, background, Some(0), None);
+    });
+    let shapes: Vec<_> = output.shapes.iter().map(|clipped| &clipped.shape).collect();
+    assert!(!shapes.is_empty());
+    for shape in shapes {
+        assert!(
+            !matches!(shape, egui::Shape::Text(_)),
+            "a book is published"
+        );
+        let bounds = shape.visual_bounding_rect();
+        assert!(strip.expand(1.0).contains_rect(bounds), "{bounds:?}");
+    }
 }
 
 /// The scripted starved tape produces the real thing, not a caption.
