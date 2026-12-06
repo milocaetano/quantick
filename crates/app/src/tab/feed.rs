@@ -698,7 +698,6 @@ impl Tab {
     }
 }
 
-/// The tab as the session bus's owners.
 struct TabBus<'a> {
     tab: &'a mut Tab,
 }
@@ -765,9 +764,7 @@ fn first_visible(pane: &crate::pane::ChartPane) -> Option<usize> {
     pane.visible_slots().map(|(start, _)| start)
 }
 
-/// Every entry into reaching back — the History press and cancel of every
-/// surface, the drain, a hook — is one [`Tab::run_session`], carried out by
-/// [`bus::carry_out`].
+/// See [`bus`] for the contract.
 impl Tab {
     /// Hand the session `act` now, and carry out what it decides.
     pub fn run_session(&mut self, config: Option<&AppConfig>, act: Act<'_>) -> SessionRun {
