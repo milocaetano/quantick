@@ -146,7 +146,10 @@ fn a_row_is_cut_to_the_strip_and_an_empty_side_draws_nothing() {
     assert_eq!(drawn.len(), 1, "only the buy side traded");
     assert_eq!(drawn[0].0[1], 0.0, "104..106 is cut at the strip's top");
     let past = scene(&scale(), &[row(110, 3, 3)], None);
-    assert!(rects(&past[1]).is_empty(), "a row off the scale is cut away");
+    assert!(
+        rects(&past[1]).is_empty(),
+        "a row off the scale is cut away"
+    );
 }
 
 /// A row with no declared span is one bucket tall.
@@ -219,7 +222,10 @@ fn an_empty_strip_says_no_book() {
     assert_eq!(run.ink, Ink::Token(Token::TextMuted, 1.0));
 
     let quiet_book = scene(&scale(), &[], Some(Touch::default()));
-    assert!(texts(&quiet_book).is_empty(), "a book with no touch is a book");
+    assert!(
+        texts(&quiet_book).is_empty(),
+        "a book with no touch is a book"
+    );
     let rows_only = scene(&scale(), &[row(100, 1, 0)], None);
     assert!(texts(&rows_only).is_empty(), "rows are data");
 }
