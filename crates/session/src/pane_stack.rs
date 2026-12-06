@@ -1,7 +1,8 @@
 //! A tab's panes as one stack: the flow pane at address `0`, the context
-//! charts after it in the order they draw. Addressing, the drawing aim and
-//! the strategy sweep over the stack are decided here once, for any pane
-//! that wraps a [`PaneCore`].
+//! charts after it in the order they draw. Addressing, the drawing aim, the
+//! shared marks one pane edits on another's store, the footprint grid the
+//! context charts follow and the strategy sweep over the stack are decided
+//! here once, for any pane that wraps a [`PaneCore`].
 //!
 //! Contract: the host keeps its flow pane and its context column as two
 //! fields and lends them as a [`PaneStack`] or a [`PaneStackMut`]; its pane
@@ -13,7 +14,7 @@ use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::state::{BarConfiguration, BarKind};
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::DrawingId;
-use quantick_drawings::gesture::PaneIndex;
+use quantick_drawings::gesture::{PaneIndex, SharedEdit, SharedInteraction};
 use quantick_engine::DealSample;
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_engine::bar_selection::{
@@ -24,6 +25,7 @@ use quantick_strategy::presets::StoredPreset;
 use quantick_strategy::sound::Cue;
 use quantick_trading::Command;
 use quantick_workspace::canvas::MAX_CANVAS_PANES;
+use rust_decimal::Decimal;
 use smallvec::SmallVec;
 
 use crate::pane_core::{PaneCore, PaneFlow};
@@ -293,6 +295,67 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
             }
         }
         Some(side)
+    }
+
+    /// Land what each actor pane did to another pane's shared marks on the
+    /// store that holds them.
+    ///
+    /// The gesture brackets travel with the edits so a whole drag started on
+    /// a mirror lands as one undo entry on the owning store — the same
+    /// coalescing the object gets on its own chart. A selection taken on a
+    /// mirror is dropped on the pane that took it, so the tab never holds
+    /// two. An interaction naming no owner, or a pane that has since gone,
+    /// lands nowhere: landing it on a neighbour chosen by arithmetic would
+    /// move an object onto a chart the trader was not working on.
+    pub fn apply_shared_interactions(&mut self, edits: &[(PaneIndex, SharedInteraction)]) {
+        for &(actor, interaction) in edits {
+            let Some(owner) = interaction
+                .owner
+                .filter(|at| self.read().pane_at(*at).is_some())
+            else {
+                continue;
+            };
+            if interaction.begin_gesture {
+                self.owner_core(owner).drawings.begin_gesture();
+            }
+            if let Some(edit) = interaction.edit {
+                if matches!(edit, SharedEdit::Select(_))
+                    && let Some(pane) = self.reborrow().pane_at_mut(actor)
+                {
+                    pane.core_mut().drawings.select(None);
+                }
+                self.owner_core(owner).shared_marks_mut().apply_edit(edit);
+            }
+            if interaction.commit_gesture {
+                self.owner_core(owner).drawings.commit_gesture();
+            }
+        }
+    }
+
+    /// Every context chart captures its footprints at the flow pane's row
+    /// width `group`, collapsed panes and hidden footprint layers included:
+    /// fixed-range profiles read the same ladders. No refold while the grid
+    /// is unchanged.
+    pub fn follow_footprint_group(self, group: Decimal) {
+        for pane in self.context.iter_mut() {
+            let core = pane.core_mut();
+            let replay = core.series.set_footprint_group(group);
+            core.apply_series_effects(replay);
+        }
+    }
+
+    /// The core of the pane at `owner`, which the caller checked is there.
+    fn owner_core(&mut self, owner: PaneIndex) -> &mut PaneCore<P::Threads, P::Flow> {
+        let pane = self.reborrow().pane_at_mut(owner);
+        pane.expect("owner checked above").core_mut()
+    }
+
+    /// The stack, lent again for a call that consumes it.
+    fn reborrow(&mut self) -> PaneStackMut<'_, P> {
+        PaneStackMut {
+            flow: &mut *self.flow,
+            context: &mut *self.context,
+        }
     }
 
     /// The pane on `side` beside its strategies, borrowed apart.
