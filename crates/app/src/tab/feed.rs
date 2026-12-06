@@ -30,71 +30,14 @@ use quantick_feed::stall::Stall;
 use quantick_feed::{FeedCommand, FeedEvent};
 use quantick_layers::ChartLayer;
 use quantick_session::live_sync::LiveSync;
-use quantick_session::live_trade::{self, PaneFold};
-use quantick_session::strategies::LiveClose;
+use quantick_session::pane_stack::PaneStackMut;
 use quantick_session::tab_core::drain::{self, DepthPull, DrainOwners, DrainParts, DrainReset};
 use quantick_session::tab_core::source::SourceCommand;
 use quantick_session::{
     Act, Delivery, Effect, FeedRequest, Msg, OlderCandles, Refusal, TabView, Wait, WaitChange,
 };
 use quantick_stores::bubble_asset_store::{AssetBinding, SharedAssetBubbles};
-use quantick_strategy::sound::Cue;
-
-/// The actual effect owners for one print; no app, transport or layout access.
-struct LiveTradeOwners<'a> {
-    paper: &'a mut crate::paper_trading::PaperTrading,
-    flow: &'a mut crate::pane::ChartPane,
-    context: &'a mut [crate::pane::ChartPane],
-    observer: &'a mut dyn super::alerts::Observer,
-    received_at_ms: i64,
-    /// Tags each pane's closes with this print's market and that pane's bars.
-    alarms: quantick_stores::script_alarms::Tagger<'a>,
-}
-
-/// The effect sink for [`quantick_session::market::TabMarket::execute_live_trade`].
-impl live_trade::LiveTradeOwners for LiveTradeOwners<'_> {
-    type Drawing = crate::drawings::DrawingId;
-    fn paper_trade(&mut self, trade: &Trade) {
-        self.paper.on_trade(trade);
-    }
-    fn pane_count(&self) -> usize {
-        1 + self.context.len()
-    }
-    fn fold_pane(&mut self, pane: usize, trade: &Trade) -> PaneFold {
-        let pane = match pane.checked_sub(1) {
-            None => &mut *self.flow,
-            Some(at) => &mut self.context[at],
-        };
-        let mut fold = PaneFold::new(pane.id);
-        let tag = self.alarms.tag(*pane.series.state.spec());
-        pane.ingest_live_trade_observed(trade, tag, &mut |_, closed, slot| {
-            fold.close(&closed.bar, closed.poc, slot);
-        });
-        fold
-    }
-    fn observe_alert(&mut self, pane: usize, trade: &Trade, close: Option<&LiveClose>) {
-        let pane = pane
-            .checked_sub(1)
-            .map_or(&*self.flow, |at| &self.context[at]);
-        let close = close.map(|close| (&close.bar, close.slot));
-        let received_at_ms = self.received_at_ms;
-        let observation = super::alerts::Observation {
-            trade,
-            received_at_ms,
-            close,
-        };
-        self.observer
-            .pane(super::alerts::facts(pane), Some(observation));
-    }
-    fn evaluate_strategies(
-        &mut self,
-        strategies: &mut crate::strategy_anchors::TabStrategies,
-        now_ms: u64,
-    ) -> Vec<Cue> {
-        let panes = std::iter::once(&self.flow.core).chain(self.context.iter().map(|p| &p.core));
-        quantick_ui_model::pane_strategies::evaluate(self.paper, strategies, panes, now_ms)
-    }
-}
+use quantick_ui_model::pane_live_trade::StackPrint;
 
 /// The tab as the feed drain's owners, with the alert observer the frame lends.
 struct TabDrain<'a> {
@@ -516,10 +459,7 @@ impl Tab {
                         quantick_chart_interaction::source_drain_plan::SourceDrainPlan::stages(),
                         observer,
                     );
-                    let feed = config.feed(&self.core.feed_id);
-                    let tick = feed.and_then(|f| f.widget_tick(&self.core.symbol));
-                    let costs = config.fill_costs(&self.core.feed_id, &self.core.symbol);
-                    self.paper.follow_feed(LiveSync::Declared { tick, costs });
+                    self.paper.follow_feed(self.core.declared_sync(config));
                 }
                 TabDrainStage::ApplyIndicatorResults => {
                     for pane in self.panes_mut() {
@@ -695,13 +635,16 @@ impl Tab {
         // against its own tape.
         let core = &mut self.core;
         let source = TabCore::alert_source(&core.active, Self::replay_path(&self.link));
-        let mut owners = LiveTradeOwners {
+        let mut owners = StackPrint {
             alarms: core.alarm_labels.on(source, &core.symbol),
             paper: &mut self.paper,
-            flow: &mut self.flow_pane,
-            context: &mut self.time_panes,
+            stack: PaneStackMut {
+                flow: &mut self.flow_pane,
+                context: &mut self.time_panes,
+            },
             observer,
             received_at_ms,
+            drawings_key: |pane| pane.layout.drawings_key.as_ref(),
         };
         (core.market).execute_live_trade(trade, stages, &mut owners, clock);
     }
