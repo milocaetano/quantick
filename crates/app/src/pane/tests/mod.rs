@@ -240,243 +240,38 @@ fn painted(draw: impl Fn(&egui::Painter)) -> String {
     format!("{:?}", output.shapes)
 }
 
-/// Width one of the axis labels takes, measured the way the axis measures
-/// it. The collision cases below are derived from these rather than from
-/// literals: a font bump would move every number, and a test that failed
-/// for that reason would read as a geometry regression on a branch that
-/// changed nothing.
-fn axis_label_width(text: &str) -> f32 {
-    let ctx = egui::Context::default();
-    let mut width = 0.0;
-    let _ = ctx.run(egui::RawInput::default(), |ctx| {
-        width = ctx
-            .layer_painter(egui::LayerId::background())
-            .layout_no_wrap(
-                text.to_owned(),
-                egui::FontId::monospace(LANE_AXIS_FONT_PX),
-                theme::TEXT_MUTED,
-            )
-            .size()
-            .x;
-    });
-    width
-}
-
-/// Clip rect of each shape the paint call emitted.
-///
-/// Read off the shapes rather than matched against egui's `Debug` string:
-/// an upstream bump that renders a `Rect` differently would otherwise turn
-/// this red on a branch that changed nothing, which is the failure this
-/// test was already rewritten once to avoid.
-fn painted_clips(painted: &str) -> Vec<egui::Rect> {
-    painted
-        .split("ClippedShape { clip_rect: [[")
-        .skip(1)
-        .filter_map(|rest| {
-            let head = rest.split("]]").next()?;
-            let numbers: Vec<f32> = head
-                .replace("] - [", " ")
-                .split_whitespace()
-                .filter_map(|value| value.parse().ok())
-                .collect();
-            match numbers[..] {
-                [left, top, right, bottom] => Some(egui::Rect::from_min_max(
-                    egui::pos2(left, top),
-                    egui::pos2(right, bottom),
-                )),
-                _ => None,
-            }
-        })
-        .collect()
-}
-
-/// Left edge of each text shape, from the paint call's own output.
-///
-/// Anchored on `TextShape` rather than on `pos:` alone: a galley's debug
-/// output carries a `pos` for every glyph inside it, so the looser split
-/// returns dozens of offsets relative to the text instead of the handful
-/// of placements on the canvas.
-fn painted_positions(painted: &str) -> Vec<f32> {
-    painted
-        .split("TextShape { pos: [")
-        .skip(1)
-        .filter_map(|rest| rest.split_whitespace().next()?.parse().ok())
-        .collect()
-}
-
-/// The axis under the tape speaks only when the tape has fallen behind,
-/// and the window label does not move when it does.
-///
-/// The caption is what stops an empty tape from reading as a still market,
-/// so a regression here is silent by construction: the canvas would look
-/// exactly like the defect this branch exists to end. The placement is
-/// pinned for its own reason — a caption sliding under a tape being read
-/// for flow is a cost the reading pays.
+/// Wiring only; the fit, the yield and the warning's end are
+/// `quantick_chart::time_marks::lane_axis`'s. The axis paints inside the
+/// tape's own strip and nowhere else, and no lane means no axis.
 #[test]
-fn the_tape_axis_speaks_only_when_the_tape_is_behind() {
-    // Wide enough for the longest pair, derived rather than guessed: the
-    // fit rule reserves the warning twice over plus two gaps on each side,
-    // so a strip picked by eye lands inside the yield band and the test
-    // starts asserting on the wrong branch.
-    let widest = axis_label_width("last print 6 s back");
-    let roomy_px = axis_label_width("tape · 30 s") + 2.0 * widest + 4.0 * LANE_AXIS_GAP_PX;
-    let strip = egui::Rect::from_min_max(
-        egui::pos2(600.0, 980.0),
-        egui::pos2(600.0 + roomy_px + 1.0, 1000.0),
-    );
-    let axis = |age: Option<quantick_orderflow::TapeAge>| {
-        painted(|painter| {
+fn the_tape_axis_clips_to_its_strip_and_needs_a_lane() {
+    let strip = egui::Rect::from_min_max(egui::pos2(600.0, 980.0), egui::pos2(640.0, 1000.0));
+    let clips = |lane_strip| {
+        let ctx = egui::Context::default();
+        let output = ctx.run(egui::RawInput::default(), |ctx| {
             crate::pane::render_registry::LaneTimeAxisPass {
-                painter,
-                lane_strip: Some(strip),
+                painter: &ctx.layer_painter(egui::LayerId::background()),
+                lane_strip,
                 window_ms: 30_000,
-                tape_age: age,
+                tape_age: Some(quantick_orderflow::TapeAge::NothingYet(90_000)),
                 clock: None,
             }
-            .paint()
-        })
+            .paint();
+        });
+        output
+            .shapes
+            .iter()
+            .map(|shape| shape.clip_rect)
+            .collect::<Vec<_>>()
     };
-
-    let late_by = |ms| Some(quantick_orderflow::TapeAge::Behind(ms));
-    let current = axis(None);
+    let painted = clips(Some(strip));
     assert!(
-        current.contains("tape") && !current.contains("print"),
-        "a current tape says what it is showing and nothing else"
+        !painted.is_empty(),
+        "a lagging tape's warning was not painted"
     );
-    // Under the threshold: an ordinary lull, and the axis is *identical*
-    // to a tape that never paused. Identical rather than merely similar —
-    // a caption that flickered on every quiet moment is one the trader
-    // learns to stop reading.
-    assert_eq!(axis(late_by(3_000)), current);
-
-    let behind = axis(late_by(6_000));
+    assert!(painted.iter().all(|clip| *clip == strip), "{painted:?}");
     assert!(
-        behind.contains("last print 6 s back"),
-        "a tape 6 s behind has to say so: {behind}"
-    );
-    assert!(
-        behind.contains("tape"),
-        "and it keeps saying what it is showing: {behind}"
-    );
-    // Past the window nothing is left on the tape to point at, so the
-    // wording stops describing a mark the reader would go looking for.
-    let starved = axis(late_by(41_000));
-    assert!(
-        starved.contains("no print for 41 s"),
-        "an empty tape must say why it is empty: {starved}"
-    );
-
-    // Three widths, each naming a way the fit rule can be wrong, all
-    // derived from the labels' real widths so a font bump recalibrates
-    // them instead of turning this red.
-    //
-    // The window keeps the *centre*, so it grows by half its width towards
-    // the warning and meets it after only half the room. Subtracting the
-    // warning once (`naive`) overlaps them outright; subtracting it twice
-    // but counting the edge inset as the only gap (`touching`) leaves them
-    // legal at zero pixels apart. Both are wrong, and neither shows up at
-    // a comfortable window size.
-    let warning_px = axis_label_width("no print for 41 s");
-    let window_px = axis_label_width("tape · 30 s");
-    let naive = window_px + warning_px + LANE_AXIS_GAP_PX;
-    let touching = window_px + 2.0 * warning_px + 2.0 * LANE_AXIS_GAP_PX;
-    let honest = window_px + 2.0 * warning_px + 4.0 * LANE_AXIS_GAP_PX;
-    assert!(
-        naive < touching && touching < honest,
-        "the bands must exist"
-    );
-
-    let axis_at = |width: f32| {
-        let strip =
-            egui::Rect::from_min_max(egui::pos2(600.0, 980.0), egui::pos2(600.0 + width, 1000.0));
-        painted(|painter| {
-            crate::pane::render_registry::LaneTimeAxisPass {
-                painter,
-                lane_strip: Some(strip),
-                window_ms: 30_000,
-                tape_age: late_by(41_000),
-                clock: None,
-            }
-            .paint()
-        })
-    };
-    for (width, what) in [
-        (
-            (naive + touching) / 2.0,
-            "the labels would overlap outright",
-        ),
-        (
-            (touching + honest) / 2.0,
-            "the labels would touch with no gap",
-        ),
-    ] {
-        let colliding = axis_at(width);
-        assert!(colliding.contains("no print for 41 s"), "{colliding}");
-        assert!(
-            !colliding.contains("tape ·"),
-            "at {width} px {what}, so the window label has to yield: {colliding}"
-        );
-    }
-
-    // Past the last band both are drawn, with the gap the constant exists
-    // to provide genuinely between them.
-    let both = axis_at(honest + 1.0);
-    assert!(both.contains("no print for 41 s"), "{both}");
-    assert!(both.contains("tape ·"), "{both}");
-    let placed = painted_positions(&both);
-    assert_eq!(placed.len(), 2, "two labels, two placements: {both}");
-    let (window_x, warning_x) = (placed[0], placed[1]);
-    assert!(
-        warning_x - (window_x + window_px) >= LANE_AXIS_GAP_PX,
-        "the two labels are {} px apart, closer than the gap they reserve",
-        warning_x - (window_x + window_px)
-    );
-
-    // A lane too narrow for the warning: the label is right-aligned when
-    // it fits and hard left when it does not, because the clip decides
-    // *which end* gets cut and for this label that is the difference
-    // between a shortened sentence and a wrong number. Right-aligned, a
-    // 40 px strip cuts the head off "no print for 1 min 30 s" and leaves
-    // "30 s" in warn colour — ninety seconds of silence read as three.
-    let hair = egui::Rect::from_min_max(egui::pos2(600.0, 980.0), egui::pos2(640.0, 1000.0));
-    let squeezed = painted(|painter| {
-        crate::pane::render_registry::LaneTimeAxisPass {
-            painter,
-            lane_strip: Some(hair),
-            window_ms: 30_000,
-            tape_age: Some(quantick_orderflow::TapeAge::NothingYet(90_000)),
-            clock: None,
-        }
-        .paint()
-    });
-    for x in painted_positions(&squeezed) {
-        assert!(
-            x >= hair.left(),
-            "the caption starts at {x}, left of a strip beginning at {} —                  clipped there it would read as a smaller number, not as a                  shorter sentence",
-            hair.left()
-        );
-    }
-    // And it is still clipped, because left-aligned it now overflows the
-    // other way: running out of room is allowed, spilling into the pane
-    // next door is not.
-    let clips = painted_clips(&squeezed);
-    assert!(!clips.is_empty(), "nothing was painted at all: {squeezed}");
-    assert!(
-        clips.iter().all(|clip| *clip == hair),
-        "every shape must be clipped to the tape's own strip: {clips:?}"
-    );
-
-    // No lane, no axis.
-    assert_eq!(
-        painted(|painter| crate::pane::render_registry::LaneTimeAxisPass {
-            painter,
-            lane_strip: None,
-            window_ms: 30_000,
-            tape_age: late_by(41_000),
-            clock: None,
-        }
-        .paint()),
-        painted(|_| {}),
+        clips(None).is_empty(),
         "a chart with no tape drew a tape axis"
     );
 }
