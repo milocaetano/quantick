@@ -3,6 +3,7 @@ use quantick_chart_interaction::drawing_model::ChartPoint;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::{DRAWING_TOOLS, DrawingId};
 use quantick_engine::DealSample;
+use quantick_strategy::presets::StoredPreset;
 use quantick_trading::{Command, OrderId};
 
 use super::{PaneStack, PaneStackMut};
@@ -315,4 +316,103 @@ fn the_session_views_list_the_flow_pane_first() {
             (Some(MINUTE_MS), Some(201))
         ]
     );
+}
+
+/// A rectangle on `pane` over bars `from..=to` around a hundred; its id.
+fn rectangle(pane: &mut ChartPane, from: f32, to: f32) -> DrawingId {
+    let tool = DRAWING_TOOLS
+        .into_iter()
+        .find(|tool| tool.id() == quantick_drawings::RECTANGLE_TOOL_ID)
+        .expect("the rectangle tool is registered");
+    pane.drawings
+        .place(tool, ChartPoint::at_time(from, 99.0, None));
+    pane.drawings
+        .place(tool, ChartPoint::at_time(to, 101.0, None));
+    pane.drawings.items().last().expect("placed").id
+}
+
+/// `bars` closed bars of fifty flat prints each on `pane`.
+fn close_bars(pane: &mut ChartPane, bars: u64) {
+    for id in 1..=bars * 50 {
+        pane.ingest_live_trade(&quantick_engine::Trade {
+            agg_id: id,
+            timestamp_ms: 1_700_000_000_000 + id as i64 * 100,
+            price: rust_decimal::Decimal::from(100),
+            quantity: rust_decimal::Decimal::ONE,
+            side: quantick_engine::Side::Buy,
+        });
+    }
+}
+
+/// Arming a region whose drawn span already ended is refused with the
+/// fix in hand — "armed" over a structurally dead region is the silent
+/// halt the named disarms exist to prevent.
+#[test]
+fn arming_a_region_that_already_ended_is_refused() {
+    let (mut flow, mut charts) = stack_of(0);
+    // Sixteen closed Tick(50) bars, so "the newest bar" is slot 15.
+    close_bars(&mut flow, 16);
+    let dead = rectangle(&mut flow, 0.0, 4.0);
+    // The boundary the guard once let through: a right anchor exactly on
+    // the newest *closed* bar still cannot cover the next bar to close.
+    let edge = rectangle(&mut flow, 0.0, 15.0);
+    let alive = rectangle(&mut flow, 0.0, 16.0);
+    let form = StoredPreset::starting_point(quantick_engine::Side::Buy);
+    let mut strategies = TabStrategies::default();
+    let mut arm = |flow: &mut ChartPane, drawing, label: &str| {
+        let stack = PaneStackMut {
+            flow,
+            context: &mut charts,
+        };
+        let label = label.to_owned();
+        stack.arm_strategy(PaneSide::Flow, &mut strategies, drawing, &form, label)
+    };
+    for (row, drawing) in [
+        ("ended before the next bar", dead),
+        ("ends on the newest closed bar", edge),
+    ] {
+        let refused = arm(&mut flow, drawing, row).expect_err(row);
+        assert!(
+            refused.contains("extend right"),
+            "{row}: the refusal hands over the fix: {refused}"
+        );
+    }
+    arm(&mut flow, alive, "ok").expect("a span covering the next slot arms");
+
+    let index = flow.drawings.index_of(dead).expect("drawing lives");
+    flow.drawings.items_mut()[index]
+        .payload
+        .as_any_mut()
+        .downcast_mut::<quantick_drawings::RectanglePayload>()
+        .expect("a rectangle carries a rectangle payload")
+        .extend_right = true;
+    arm(&mut flow, dead, "live").expect("extend right keeps the region alive, so arming is honest");
+}
+
+/// An arm on a context chart lands on that chart's strategies, keyed by
+/// its pane id, never on the flow pane's.
+#[test]
+fn an_arm_on_a_context_pane_keys_the_instance_by_that_panes_id() {
+    let (mut flow, mut charts) = stack_of(2);
+    close_bars(&mut charts[1], 2);
+    let drawing = rectangle(&mut charts[1], 0.0, 10.0);
+    let form = StoredPreset::starting_point(quantick_engine::Side::Sell);
+    let mut strategies = TabStrategies::default();
+    let stack = PaneStackMut {
+        flow: &mut flow,
+        context: &mut charts,
+    };
+    stack
+        .arm_strategy(
+            PaneSide::Time(1),
+            &mut strategies,
+            drawing,
+            &form,
+            "ctx".to_owned(),
+        )
+        .expect("a live region arms");
+    let armed =
+        |id| (strategies.anchors(id)).is_some_and(|pane| pane.for_drawing(drawing).is_some());
+    assert!(armed(201), "the instance rides the chart it was armed on");
+    assert!(!armed(FLOW) && !armed(200), "and no other pane");
 }

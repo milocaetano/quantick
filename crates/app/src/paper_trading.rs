@@ -317,6 +317,16 @@ impl PaperTrading {
     }
 }
 
+impl quantick_ui_model::pane_live_trade::PrintPaper for PaperTrading {
+    type Account = crate::paper_account::PaperAccount;
+    fn on_print(&mut self, trade: &Trade) {
+        self.on_trade(trade);
+    }
+    fn tab_paper(&mut self) -> &mut TabPaper<Self::Account> {
+        &mut self.paper
+    }
+}
+
 /// Open `path` in the platform's file manager — created first, so the
 /// reveal never points at nothing on a fresh install.
 pub(crate) fn reveal_folder(path: &Path) {
