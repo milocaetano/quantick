@@ -1,0 +1,4 @@
+# This branch's own fall: the context bar's press fold moved to ui-model's
+# BarState::fold_press. Within --tighten's slack, so recorded by hand.
+crates/app -16
+!budget -16

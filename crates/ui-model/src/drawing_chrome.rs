@@ -7,6 +7,8 @@ pub mod bar_dismissal;
 pub mod bar_frame;
 #[path = "drawing_chrome/bar_pencil.rs"]
 mod bar_pencil;
+#[path = "drawing_chrome/bar_press.rs"]
+pub mod bar_press;
 #[path = "drawing_chrome/bar_state.rs"]
 pub mod bar_state;
 #[path = "drawing_chrome/effects.rs"]
