@@ -625,7 +625,10 @@ fn a_switch_the_source_owner_does_not_apply_moves_no_bar_or_workspace() {
         ..switch_to("PEPEUSDT")
     };
     let reason = settle(&mut host, PaletteIntent::Switch(picked)).unwrap_err();
-    assert_eq!(reason, crate::contract_roll::switch_failed_toast("PEPEUSDT"));
+    assert_eq!(
+        reason,
+        crate::contract_roll::switch_failed_toast("PEPEUSDT")
+    );
     assert_eq!(host.tab.market.1, "BTCUSDT", "the tab stays where it was");
     assert!(host.flow_bars.is_empty(), "the bar stays");
     assert_eq!(host.book.tab_state(5).unwrap().workspace, "Default");
