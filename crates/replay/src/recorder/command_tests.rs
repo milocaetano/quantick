@@ -117,6 +117,64 @@ fn try_execute_refuses_the_active_day() {
     assert_eq!(rec.state(None), RecState::Recording, "still recording");
 }
 
+/// A day loaded and a recording started in one act: the day's readings
+/// reach the panes and the recorder writes today's file.
+#[test]
+fn load_day_and_start_loads_the_day_and_records() {
+    let dir = with_an_earlier_day("deals-load-start");
+    let mut rec = recorder(&dir);
+    assert_eq!(
+        rec.try_execute(DealRecordingAction::LoadDayAndStart(0), MORNING_MS),
+        Ok(DealEffect::Retain(vec![sample(1_788_350_400_000, 10)]))
+    );
+    assert_eq!(rec.view(None).loaded_days, ["2026-09-02"]);
+    assert_eq!(rec.state(None), RecState::Recording);
+}
+
+/// A start the recorder refuses takes the load with it: no day loaded, no
+/// recording, and the start's refusal is the answer. Each row names how the
+/// start is refused: before it opens a file, or by the file it cannot open.
+#[test]
+fn a_refused_start_leaves_no_day_loaded() {
+    type Refuse = fn(&mut DealRecorder, &ScratchDir);
+    type Expected = fn(&DealRecordingError) -> bool;
+    let rows: [(&str, Refuse, Expected); 3] = [
+        (
+            "not configured",
+            |rec, _| rec.configured = false,
+            |refusal| *refusal == DealRecordingError::NotConfigured,
+        ),
+        (
+            "no counter",
+            |rec, _| rec.set_available(false),
+            |refusal| *refusal == DealRecordingError::CounterUnavailable,
+        ),
+        (
+            "today's file cannot be opened",
+            // A folder where today's file goes: the open fails.
+            |_, dir| std::fs::create_dir(dir.path().join("WINV26/2026-09-03.deals")).unwrap(),
+            |refusal| matches!(refusal, DealRecordingError::Storage(_)),
+        ),
+    ];
+    for (row, refuse, expected) in rows {
+        let dir = with_an_earlier_day("deals-load-start-refused");
+        let mut rec = recorder(&dir);
+        refuse(&mut rec, &dir);
+        let answer = rec.try_execute(DealRecordingAction::LoadDayAndStart(0), MORNING_MS);
+        assert!(
+            answer.as_ref().is_err_and(expected),
+            "{row}: the start's refusal is the answer, got {answer:?}"
+        );
+        let view = rec.view(None);
+        assert!(view.loaded_days.is_empty(), "{row}: {:?}", view.loaded_days);
+        let state = rec.state(None);
+        assert!(
+            !matches!(state, RecState::Recording | RecState::Recorded),
+            "{row}: neither recording nor recorded, got {state:?}"
+        );
+    }
+}
+
 /// Every action the recorder accepts leaves the host the same effect by
 /// either path. Each side runs on its own folder, so a folder reveal names
 /// the side's own.
@@ -128,6 +186,7 @@ fn try_execute_and_execute_agree_on_every_accepted_action() {
         DealRecordingAction::ShowAsTrades,
         DealRecordingAction::OpenFolder,
         DealRecordingAction::LoadDay(0),
+        DealRecordingAction::LoadDayAndStart(0),
     ] {
         let (left, right) = (
             with_an_earlier_day("deals-agree-execute"),

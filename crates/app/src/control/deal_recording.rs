@@ -28,24 +28,13 @@ impl DealRecorder for Tab {
     fn recorder_view(&self) -> Option<RecordingView> {
         self.deal_recording_view()
     }
-    fn load_recorded_day(&mut self, index: usize) -> Result<(), DealRefusal> {
-        try_execute(self, DealRecordingAction::LoadDay(index))
+    /// Through [`quantick_session::tab_core::deals::TabDeals::try_execute`]:
+    /// the outcome carried out as the button's is.
+    fn act_on_recorder(&mut self, action: DealRecordingAction) -> Result<(), DealRefusal> {
+        let focused = self.focused_side().index();
+        let caps = *self.link.feed_capabilities.borrow();
+        let now = crate::metrics::wall_clock_ms();
+        let outcome = self.deals().try_execute(action, now, focused, caps)?;
+        Ok(self.carry_out_deal(outcome)?)
     }
-    fn start_recording(&mut self) -> Result<(), DealRefusal> {
-        try_execute(self, DealRecordingAction::Start)
-    }
-    fn stop_recording(&mut self) -> Result<(), DealRefusal> {
-        Ok(self.apply_deal_recording(DealRecordingAction::Stop)?)
-    }
-}
-
-/// The control plane's path through [`quantick_session::tab_core::deals::TabDeals::try_execute`]:
-/// the recorder's and the selector's refusals reported rather than drawn,
-/// the outcome carried out as the button's is.
-fn try_execute(tab: &mut Tab, action: DealRecordingAction) -> Result<(), DealRefusal> {
-    let focused = tab.focused_side().index();
-    let caps = *tab.link.feed_capabilities.borrow();
-    let now = crate::metrics::wall_clock_ms();
-    let outcome = tab.deals().try_execute(action, now, focused, caps)?;
-    Ok(tab.carry_out_deal(outcome)?)
 }

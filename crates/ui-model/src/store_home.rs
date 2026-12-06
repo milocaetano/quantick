@@ -304,6 +304,7 @@ impl StoreHome {
 
     /// Rescue copies missing files only. A completed rescue is marked in the
     /// durable home, so changing the launch directory cannot replace a copy.
+    /// Call it before the first store read, so a rescued cockpit is the one read.
     pub fn consolidate_once(
         &self,
         skip: bool,
@@ -323,6 +324,16 @@ impl StoreHome {
                 || (file == quantick_stores::appearance::THEME_FILE && theme_overridden())
         })?;
         let _ = self.notice.set(rescue_toast(&summary, &home));
+        if summary.copied > 0 {
+            tracing::info!(
+                target: "quantick::app",
+                schema_version = 1_u8,
+                event_code = "COCKPIT_HOME_READY",
+                copied = summary.copied,
+                action = "opened_on_rescued_cockpit",
+                "brought the cockpit into its durable home"
+            );
+        }
         Some(summary)
     }
 

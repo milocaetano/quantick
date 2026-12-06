@@ -56,9 +56,7 @@ impl ArrangementAdapter<'_> {
                 }
                 RestoreEffect::OpenSaved { index, adopt } => {
                     let saved = &documents[index];
-                    let flow = quantick_engine::bar_registry::BUILTIN_BARS
-                        .parse(&saved.flow_bars)
-                        .ok();
+                    let flow = ui_state::flow_spec(saved);
                     if let Some(id) = adopt {
                         if let Some(spec) = flow {
                             self.tabs
@@ -109,17 +107,7 @@ impl ArrangementAdapter<'_> {
                     tab.link.arm_auto_roll(&tab.core.symbol);
                     let showing = index == active && crate::orderflow_panel::flow_pane_shown(tab);
                     tab.tape_mut().settings_panel = saved.restored_panel(chrome, showing);
-                    let workspace = self
-                        .workspace
-                        .files
-                        .book_mut()
-                        .book_mut()
-                        .restore_saved_workspace(target.0, saved);
-                    self.workspace.files.book_mut().sync_mut().arrive(
-                        target.0,
-                        workspace,
-                        saved.workspace_copy.clone(),
-                    );
+                    self.workspace.files.arrive_saved(target.0, saved);
                 }
                 RestoreEffect::CloseStale { .. } => {
                     if let Some(plan) = self.tabs.plan_restore(&step) {
@@ -142,33 +130,14 @@ impl ArrangementAdapter<'_> {
                 break;
             }
         }
-        let named = documents.iter().flat_map(ui_state::SavedTab::layout_ids);
-        self.workspace
-            .files
-            .layouts_mut()
-            .prune_private(named, std::time::Instant::now());
+        let now = std::time::Instant::now();
+        self.workspace.files.prune_after_restore(documents, now);
     }
     fn adopt_workspace_settings(&mut self, workspace: &ui_state::Workspace) {
-        self.workspace
-            .files
-            .book_mut()
-            .set_autosave(workspace.auto_save);
-        self.workspace.files.session_mut().adopt(
-            workspace.save_on_exit,
-            workspace.saved.clone(),
-            workspace.parked.clone(),
-            workspace.recent_workspaces.clone(),
-        );
-        if let Some(note) = ui_state::parked_notice(workspace) {
+        if let Some(note) = self.workspace.files.adopt_saved_settings(workspace) {
             crate::surfaces::toast::note(self.toast, note, std::time::Instant::now());
         }
         self.refresh_recent_workspaces();
-        // One stat at boot, so the Reset entry can gate on a field instead of
-        // the filesystem for the rest of the session. A file with no tabs
-        // still counts: it carries the autosave setting, and Reset is how the
-        // trader gets rid of it.
-        let on_disk = self.workspace.files.ui_state_path().exists();
-        self.workspace.files.session_mut().set_saved(on_disk);
         // Outside the chrome block deliberately: the stars belong to the file,
         // not to the arrangement, so a workspace with nothing else in it still
         // hands the rail back its pinned section.

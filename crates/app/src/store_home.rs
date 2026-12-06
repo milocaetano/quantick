@@ -48,14 +48,14 @@ fn scratch(file: &str) -> PathBuf {
     }
     test_path(file)
 }
-pub(crate) fn consolidate_once() -> Option<RescueSummary> {
+pub(crate) fn consolidate_once() {
     HOME.consolidate_once(
         cfg!(test),
         crate::paper_home::shelf_dir,
         COCKPIT_STORES,
         captured,
         || crate::launch::operator_paths().theme.is_some(),
-    )
+    );
 }
 pub(crate) fn rescue_notice() -> Option<String> {
     HOME.rescue_notice()
