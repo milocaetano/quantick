@@ -19,7 +19,8 @@ use quantick_orderflow::config::painting::{
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 
 use crate::flow_execution::{
-    FLOW_CHROME_MAX_WIDTH_PX, FlowRegionVisual, flow_chrome_layout, place_flow_chrome,
+    FLOW_CHROME_MAX_WIDTH_PX, FlowPresentation, FlowRegionVisual, flow_chrome_layout,
+    place_flow_chrome,
 };
 use crate::flow_geometry::FlowRect;
 
@@ -33,6 +34,18 @@ type Palette = quantick_orderflow::config::theme::Palette<PremultipliedRgba>;
 pub struct LegendScene {
     pub prims: Vec<ScenePrim>,
     pub footprint: FlowRect,
+}
+
+/// The tick chart's regions [`compact_legend`] keeps clear of: only where FLOW
+/// replaces the history and tick bubbles are on, and empty rather than absent
+/// until the first regional `plan` is cached.
+#[must_use]
+pub fn legend_tick_regions(
+    replaces_history: bool,
+    tick_bubbles: bool,
+    plan: Option<&FlowPresentation>,
+) -> Option<&[FlowRegionVisual]> {
+    (replaces_history && tick_bubbles).then(|| plan.map_or(&[][..], |plan| plan.regions.as_slice()))
 }
 
 /// The canvas key over `chart_rect`, moved clear of the tick chart's

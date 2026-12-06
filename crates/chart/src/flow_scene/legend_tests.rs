@@ -6,8 +6,8 @@ use quantick_orderflow::config::painting::{
 };
 use quantick_orderflow::config::theme::{LEGEND_HEADER_CLEARANCE_PX, OrderflowRenderStyle};
 
-use super::legend::{LegendScene, compact_legend};
-use crate::flow_execution::{FlowDisc, FlowRegionRole, FlowRegionVisual};
+use super::legend::{LegendScene, compact_legend, legend_tick_regions};
+use crate::flow_execution::{FlowDisc, FlowPresentation, FlowRegionRole, FlowRegionVisual};
 use crate::flow_geometry::FlowRect;
 
 /// Glyphs of a fixed advance, so placement does not depend on a font.
@@ -156,4 +156,33 @@ fn the_tape_alone_wears_no_key() {
     let style = OrderflowRenderStyle::from_config(&config, [0, 0, 0, 255]);
     let area = FlowRect::from_corners((30.0, 50.0), (311.0, 350.0));
     assert_eq!(key(&style, area, None), None, "no key on the tape");
+}
+
+#[test]
+fn tick_regions_reach_the_legend_only_when_flow_replaces_a_tick_bubble_history() {
+    let plan = FlowPresentation {
+        regions: peak([40.0, 40.0]).to_vec(),
+    };
+    let rows = [
+        (true, true, true, "FLOW over tick bubbles"),
+        (true, false, false, "tick bubbles off"),
+        (false, true, false, "FLOW beside the history"),
+        (false, false, false, "neither"),
+    ];
+    for (replaces_history, tick_bubbles, reaches, row) in rows {
+        let regions = legend_tick_regions(replaces_history, tick_bubbles, Some(&plan));
+        assert_eq!(regions.is_some(), reaches, "{row}");
+        if let Some(regions) = regions {
+            assert_eq!(regions, plan.regions.as_slice(), "{row}");
+        }
+    }
+}
+
+/// Before the first regional plan is cached the key still knows it is on a
+/// tick chart: it has nothing to keep clear of yet, which is not the same as
+/// not being asked to.
+#[test]
+fn tick_regions_are_empty_not_absent_before_the_first_plan() {
+    assert_eq!(legend_tick_regions(true, true, None), Some(&[][..]));
+    assert_eq!(legend_tick_regions(false, true, None), None);
 }

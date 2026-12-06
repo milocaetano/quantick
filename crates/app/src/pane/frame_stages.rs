@@ -16,16 +16,17 @@ use std::sync::Arc;
 use crate::indicators::{COLLAPSED_CHEVRON, EXPANDED_CHEVRON};
 use crate::scene_painter::{flow_rect, premultiplied};
 use eframe::egui;
-use quantick_chart::indicator_scene::{LaneFrame, PaneFrame, PlotX};
+use quantick_chart::flow_geometry::{FlowWindow, FlowWindowInputs};
+use quantick_chart::flow_scene::legend::legend_tick_regions;
+use quantick_chart::indicator_scene::{LaneWindow, PaneFrame, PlotX};
 use quantick_orderflow::engine::VisibleOrderflow;
-use quantick_orderflow::{PaneGeometry, lane_bars, reserved_span_ms};
+use quantick_orderflow::reserved_span_ms;
 
 use crate::drawings::Drawings;
 use crate::indicators::IndicatorViews;
 use crate::orderflow_view::{LiveLane, OrderflowView, VisibleBarTimeline};
 use crate::style::CandleStyle;
 use crate::viewport::Viewport;
-use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::footprint_scene::{LayerFrame, Sink};
 use quantick_stores::footprint_presentation::{CandleStyles, LadderSlots};
 
@@ -109,16 +110,7 @@ impl<'a> FlowFrame<'a> {
     }
 
     /// Ask the book worker to project the visible bars and keep the newest
-    /// frame it has built.
-    ///
-    /// The projection builds a lane exactly when the layout draws one. Tied
-    /// to the lane's width rather than restated, because the two decide the
-    /// same thing: with them apart, the newest prints would be clustered and
-    /// sized as lane prints and then squeezed into a single candle slot.
-    /// Only the engine's own bars carry tape, so the timeline starts at the
-    /// first *state* bar's global slot: when the window straddles the venue
-    /// seam (a time-cutting flow pane, audit S1), that is the seam itself,
-    /// not the window's first slot.
+    /// frame it has built, over the window [`FlowWindow`] decides.
     ///
     /// `demand` says whether anything but the depth map and the bubbles
     /// consumes the projection: the live strip draws the same clusters, and
@@ -133,35 +125,39 @@ impl<'a> FlowFrame<'a> {
         state: &crate::state::ChartState,
         frame: &DrawFrame<'_>,
     ) {
+        let window = FlowWindow::new(FlowWindowInputs {
+            viewport: self.viewport,
+            total: self.total,
+            prefix_len: self.prefix_len,
+            start: frame.start,
+            end: frame.end,
+            closed_start: frame.closed_start,
+            chart: flow_rect(self.rect),
+            history: flow_rect(self.history),
+            lane_width_px: self.lane_width,
+        });
         let timeline = VisibleBarTimeline::new(
             state.timeline_revision(),
-            frame.closed_start.max(frame.prefix.len()),
+            window.first_state_slot,
             frame.visible_state,
             frame.partial_visible,
         );
         self.tick_chart = state.tick_membership().is_some();
         self.projection = orderflow.and_then(|orderflow| {
-            let slots = frame.start.saturating_sub(frame.prefix.len())
-                ..frame.end.saturating_sub(frame.prefix.len());
-            let right =
-                self.viewport.right_edge_bar(self.total) as f64 + 1.0 - self.prefix_len as f64;
-            let left = right - self.history.width() as f64 / self.viewport.px_per_bar() as f64;
+            let (width, height) = window.pixels;
             orderflow.project_flow_executions(
                 state,
-                slots.clone(),
-                egui::vec2(
-                    slots.len() as f32 * self.viewport.px_per_bar(),
-                    self.rect.height(),
-                ),
+                window.slots.clone(),
+                egui::vec2(width, height),
                 self.price_range,
-                (left, right),
+                window.clip,
             );
             if orderflow.flow_execution_progress().pending {
                 self.painter
                     .ctx()
                     .request_repaint_after(FLOW_PENDING_REPAINT);
             }
-            orderflow.trail_strip_px = self.rect.right() - self.lane_width - self.history.right();
+            orderflow.trail_strip_px = window.trail_strip_px;
             orderflow.set_projection_demand(demand);
             let window_ms = orderflow.live_lane_window_ms(frame.closed);
             // The tape's automatic window comes from the newest bars of the
@@ -169,17 +165,11 @@ impl<'a> FlowFrame<'a> {
             // not a statement about how much market time the tape shows.
             orderflow.project_visible(
                 timeline,
-                self.lane_width > 0.0,
-                frame.end == frame.total,
+                window.lane,
+                window.on_newest_bar,
                 Some(reserved_span_ms(frame.closed)),
                 frame.scale.range(),
-                Some(PaneGeometry {
-                    px_per_bar: self.viewport.px_per_bar(),
-                    lane_width_px: self.lane_width,
-                    lane_window_ms: window_ms,
-                    height_px: self.rect.height(),
-                    lane_bars: lane_bars(frame.closed, frame.partial, window_ms),
-                }),
+                Some(window.pane_geometry(frame.closed, frame.partial, window_ms)),
             )
         });
     }
@@ -306,16 +296,13 @@ impl<'a> FlowFrame<'a> {
         legend_inset: f32,
     ) -> Option<egui::Rect> {
         let mut bounds = None;
-        let tick_regions = owner
-            .filter(|owner| {
-                owner.flow_execution_replaces_history()
-                    && owner.cached_config().volume_dots.tick_bubbles.is_some()
-            })
-            .map(|_| {
-                self.regional
-                    .as_ref()
-                    .map_or(&[][..], |(_, drawing)| drawing.plan.regions.as_slice())
-            });
+        let tick_regions = owner.and_then(|owner| {
+            legend_tick_regions(
+                owner.flow_execution_replaces_history(),
+                owner.cached_config().volume_dots.tick_bubbles.is_some(),
+                self.regional.as_ref().map(|(_, drawing)| &drawing.plan),
+            )
+        });
         if let Some(owner) = owner
             && let Some(projection) = self.projection.as_deref()
         {
@@ -395,19 +382,12 @@ pub(super) fn refresh_drawing_folds(
     );
 }
 
-/// The live lane's window of tape time as the indicator panes draw it:
-/// where the lane starts on screen and the tape instants at its two edges.
+/// The frame's [`LaneWindow`], resolved only when a lane is drawn and a tape
+/// is there to ask for its window.
 #[derive(Clone, Copy)]
-pub(super) struct PaneLane {
-    divider: f32,
-    start_ms: i64,
-    end_ms: i64,
-}
+pub(super) struct PaneLane(LaneWindow);
 
 impl PaneLane {
-    /// Resolved once per frame rather than per pane — it is the same for
-    /// every pane — and from the tape's own numbers, so a pane's curve lands
-    /// under the prints it was computed from.
     pub(super) fn resolve(
         divider: Option<f32>,
         live_lane: Option<LiveLane>,
@@ -415,12 +395,8 @@ impl PaneLane {
         frame: &DrawFrame<'_>,
     ) -> Option<Self> {
         let (divider, lane) = divider.zip(live_lane)?;
-        let window = orderflow?.live_lane_window_ms(frame.visible_state).max(1);
-        Some(Self {
-            divider,
-            start_ms: lane.end_ms.saturating_sub(window),
-            end_ms: lane.end_ms,
-        })
+        let window = orderflow?.live_lane_window_ms(frame.visible_state);
+        Some(Self(LaneWindow::new(divider, lane.end_ms, window)))
     }
 }
 
@@ -491,12 +467,7 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
         let measure = crate::scene_painter::FontMeasure(frame.painter.ctx(), &palette);
         let history = frame.history_rect;
         let layer = LayerFrame {
-            chart_rect: FlowRect {
-                left: history.left(),
-                top: history.top(),
-                right: history.right(),
-                bottom: history.bottom(),
-            },
+            chart_rect: flow_rect(history),
             scale: &frame.scale,
             footprints: state.bar_footprints(),
             first_state_slot: frame.prefix.len(),
@@ -575,21 +546,8 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
     ) {
         let frame = self.frame;
         let plot_x = self.plot_x();
-        let lane_steps: Vec<(i64, usize)> = lane.map_or_else(Vec::new, |lane| {
-            let first = frame.prefix.len();
-            // Walked back from the newest close and reversed in place: the
-            // window holds a handful of bars, and building it front to back
-            // would mean scanning every closed bar the chart has ever seen.
-            let mut steps: Vec<(i64, usize)> = frame
-                .closed
-                .iter()
-                .enumerate()
-                .rev()
-                .take_while(|(_, bar)| bar.close_time >= lane.start_ms)
-                .map(|(index, bar)| (bar.close_time, first + index))
-                .collect();
-            steps.reverse();
-            steps
+        let lane_steps = lane.map_or_else(Vec::new, |lane| {
+            lane.0.steps(frame.closed, frame.prefix.len())
         });
         for ((view, pane), gutter) in indicators
             .visible_panes_mut()
@@ -602,14 +560,13 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
             );
             let pane_frame = PaneFrame {
                 rect: flow_rect(pane_rect),
-                lane: lane.map(|lane| LaneFrame {
-                    rect: flow_rect(egui::Rect::from_min_max(
-                        egui::pos2(lane.divider, pane.rect.top()),
-                        egui::pos2(frame.chart_rect.right(), pane.rect.bottom()),
-                    )),
-                    start_ms: lane.start_ms,
-                    end_ms: lane.end_ms,
-                    steps: &lane_steps,
+                lane: lane.map(|lane| {
+                    lane.0.frame(
+                        pane.rect.top(),
+                        pane.rect.bottom(),
+                        frame.chart_rect.right(),
+                        &lane_steps,
+                    )
                 }),
                 gutter: flow_rect(*gutter),
                 background: premultiplied(frame.canvas_background),
