@@ -9,15 +9,16 @@ use super::ChartPane;
 use quantick_session::pane_core::PaneFlow;
 use rust_decimal::Decimal;
 
+// `PaneCore` names this view as its flow, so it carries the core's door.
 impl PaneFlow for OrderflowView {
     fn record_trade(&mut self, trade: &quantick_engine::Trade) {
-        OrderflowView::record_trade(self, trade);
+        PaneFlow::record_trade(&mut **self, trade);
     }
     fn observe_tape_price_grid(&mut self, step: Decimal, reference: Option<Decimal>) {
-        OrderflowView::observe_tape_price_grid(self, step, reference);
+        PaneFlow::observe_tape_price_grid(&mut **self, step, reference);
     }
     fn reset_flow_executions(&mut self) {
-        OrderflowView::reset_flow_executions(self);
+        PaneFlow::reset_flow_executions(&mut **self);
     }
 }
 

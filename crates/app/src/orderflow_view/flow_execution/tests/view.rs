@@ -21,7 +21,7 @@ fn source_reset_immediately_clears_readback_without_a_valid_chart_layout() {
         owner.project_flow_executions(
             &state,
             0..1,
-            egui::vec2(100.0, 200.0),
+            (100.0, 200.0),
             (90.0, 110.0),
             (0.0, 1.0),
         );
@@ -31,7 +31,7 @@ fn source_reset_immediately_clears_readback_without_a_valid_chart_layout() {
     owner.project_flow_executions(
         &state,
         0..0,
-        egui::vec2(100.0, 200.0),
+        (100.0, 200.0),
         (90.0, 110.0),
         (0.0, 1.0),
     );
@@ -41,7 +41,7 @@ fn source_reset_immediately_clears_readback_without_a_valid_chart_layout() {
         owner.project_flow_executions(
             &state,
             0..1,
-            egui::vec2(100.0, 200.0),
+            (100.0, 200.0),
             (90.0, 110.0),
             (0.0, 1.0),
         );
@@ -56,7 +56,7 @@ fn source_reset_immediately_clears_readback_without_a_valid_chart_layout() {
     owner.project_flow_executions(
         &state,
         0..1,
-        egui::vec2(100.0, 200.0),
+        (100.0, 200.0),
         (90.0, 110.0),
         (0.0, 1.0),
     );
@@ -93,7 +93,7 @@ fn viewport_readback_uses_last_painted_frame_and_rejects_a_changed_look_or_sourc
         owner.project_flow_executions(
             &state,
             0..1,
-            egui::vec2(100.0, 200.0),
+            (100.0, 200.0),
             (90.0, 110.0),
             (0.0, 1.0),
         );

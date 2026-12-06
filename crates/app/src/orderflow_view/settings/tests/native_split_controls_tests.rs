@@ -18,7 +18,7 @@ fn check_marks(view: &mut OrderflowView, ctx: &egui::Context) -> Vec<egui::Rect>
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| view.draw_bubble_controls(ui));
+            egui::CentralPanel::default().show(ctx, |ui| _ = view.edit_panel(|panel| draw_bubble_controls(panel, ui)));
         },
     );
     output
