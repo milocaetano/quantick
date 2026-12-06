@@ -4,14 +4,14 @@ use super::{FakePane, loading};
 use crate::analysis::{AnalysisPaneEntry, AnalysisTab};
 use crate::attention::MarkTab;
 use crate::contract_roll::AutoRoll;
-use crate::deal_recorder::DealRecorder;
+use crate::deal_recorder::{DealRecorder, DealRefusal};
 use crate::market_tab::{FeedSelection, MarketTab, RecoveredFeed, SourceOutcome};
 use crate::session::{ReplayReading, SessionTab};
 use crate::trade::TradeDesk;
 use crate::wire::interaction::CursorSnapshot;
 use quantick_control::wire::WireU64;
 use quantick_control_host::wire::{PaneSideDto, unavailable};
-use quantick_replay::recorder::{DealRecordingError, RecordingView};
+use quantick_replay::recorder::RecordingView;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::history_reach::HistoryReach;
 use quantick_sources::history_run::{Cancelled, Press, RunStatus};
@@ -48,7 +48,7 @@ pub(crate) struct FakeTab {
     /// The deal recorder's view; `None` on a feed with no counter.
     pub recording: Option<RecordingView>,
     /// What the recorder refuses to start or load with, when it refuses.
-    pub recorder_refusal: Option<DealRecordingError>,
+    pub recorder_refusal: Option<DealRefusal>,
     /// Every recorder act the tab took, by name.
     pub recorder_acts: Vec<String>,
     pub auto_roll: AutoRoll,
@@ -83,7 +83,7 @@ impl FakeTab {
     }
 
     /// The recorder's act `act`, unless it refuses.
-    fn record_act(&mut self, act: String) -> Result<(), DealRecordingError> {
+    fn record_act(&mut self, act: String) -> Result<(), DealRefusal> {
         if let Some(refusal) = self.recorder_refusal.clone() {
             return Err(refusal);
         }
@@ -212,14 +212,14 @@ impl DealRecorder for FakeTab {
     fn recorder_view(&self) -> Option<RecordingView> {
         self.recording.clone()
     }
-    fn load_recorded_day(&mut self, index: usize) -> Result<(), DealRecordingError> {
+    fn load_recorded_day(&mut self, index: usize) -> Result<(), DealRefusal> {
         self.record_act(format!("load {index}"))
     }
-    fn start_recording(&mut self) -> Result<(), DealRecordingError> {
+    fn start_recording(&mut self) -> Result<(), DealRefusal> {
         self.record_act("start".to_owned())
     }
-    fn stop_recording(&mut self) {
-        self.recorder_acts.push("stop".to_owned());
+    fn stop_recording(&mut self) -> Result<(), DealRefusal> {
+        self.record_act("stop".to_owned())
     }
 }
 

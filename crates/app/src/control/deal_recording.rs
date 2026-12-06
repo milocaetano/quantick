@@ -11,9 +11,9 @@
 //! [`quantick_control_handlers::deal_recording`]'s; here is the tab's
 //! recorder as that call acts on it.
 
-use quantick_control_handlers::deal_recorder::DealRecorder;
+use quantick_control_handlers::deal_recorder::{DealRecorder, DealRefusal};
 pub(crate) use quantick_control_handlers::deal_recording::snapshot;
-use quantick_replay::recorder::{DealRecordingError, RecordingView};
+use quantick_replay::recorder::RecordingView;
 
 use crate::deal_recording::DealRecordingAction;
 use crate::tab::Tab;
@@ -28,25 +28,24 @@ impl DealRecorder for Tab {
     fn recorder_view(&self) -> Option<RecordingView> {
         self.deal_recording_view()
     }
-    fn load_recorded_day(&mut self, index: usize) -> Result<(), DealRecordingError> {
+    fn load_recorded_day(&mut self, index: usize) -> Result<(), DealRefusal> {
         try_execute(self, DealRecordingAction::LoadDay(index))
     }
-    fn start_recording(&mut self) -> Result<(), DealRecordingError> {
+    fn start_recording(&mut self) -> Result<(), DealRefusal> {
         try_execute(self, DealRecordingAction::Start)
     }
-    fn stop_recording(&mut self) {
-        _ = self.apply_deal_recording(DealRecordingAction::Stop);
+    fn stop_recording(&mut self) -> Result<(), DealRefusal> {
+        Ok(self.apply_deal_recording(DealRecordingAction::Stop)?)
     }
 }
 
 /// The control plane's path through [`quantick_session::tab_core::deals::TabDeals::try_execute`]:
-/// refusals reported rather than drawn, the outcome carried out as the
-/// button's is (`Start` and `LoadDay` never meet the selector's refusal).
-fn try_execute(tab: &mut Tab, action: DealRecordingAction) -> Result<(), DealRecordingError> {
+/// the recorder's and the selector's refusals reported rather than drawn,
+/// the outcome carried out as the button's is.
+fn try_execute(tab: &mut Tab, action: DealRecordingAction) -> Result<(), DealRefusal> {
     let focused = tab.focused_side().index();
     let caps = *tab.link.feed_capabilities.borrow();
     let now = crate::metrics::wall_clock_ms();
     let outcome = tab.deals().try_execute(action, now, focused, caps)?;
-    _ = tab.carry_out_deal(outcome);
-    Ok(())
+    Ok(tab.carry_out_deal(outcome)?)
 }
