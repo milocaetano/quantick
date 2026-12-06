@@ -15,7 +15,7 @@ use quantick_chart_interaction::live_trade_plan::{LiveTradePlan, LiveTradeStage}
 use quantick_chart_interaction::tab_drain_plan::{TabDrainPlan, TabDrainStage};
 use tokio::sync::mpsc;
 
-use super::{BOOK_DRAIN_BUDGET, BOOK_GENERATION_STRIDE, CanvasLayout, HistoryPolicy, Tab};
+use super::{BOOK_DRAIN_BUDGET, CanvasLayout, HistoryPolicy, Tab};
 use crate::config::{AppConfig, FeedCapabilities};
 use crate::loading::LoadingTask;
 use crate::metrics;
@@ -30,9 +30,10 @@ use quantick_feed::{FeedCommand, FeedEvent};
 use quantick_layers::ChartLayer;
 use quantick_session::live_sync::LiveSync;
 use quantick_session::pane_stack::PaneStackMut;
+use quantick_session::tab_core::book::{self, BookCommand, BookFacts, BookOwners};
 use quantick_session::tab_core::bus::{self, BusOwners, BusParts, Judged, SessionRun};
 use quantick_session::tab_core::drain::{self, DepthPull, DrainOwners, DrainParts, DrainReset};
-use quantick_session::tab_core::source::SourceCommand;
+use quantick_session::tab_core::source::{SourceCommand, SourceOutcome};
 use quantick_session::{Act, Delivery, FeedRequest, OlderCandles, Wait, WaitChange};
 use quantick_stores::bubble_asset_store::{AssetBinding, SharedAssetBubbles};
 use quantick_ui_model::pane_live_trade::StackPrint;
@@ -181,135 +182,96 @@ impl Tab {
     }
 }
 
-impl Tab {
-    /// Allocate a capture generation well above all reconnect generations from
-    /// the previous UI capture epoch.
-    pub fn next_book_generation(&mut self) -> u64 {
-        let book = &mut self.link.book;
-        book.capture_epoch = book.capture_epoch.saturating_add(1);
-        book.capture_epoch.saturating_mul(BOOK_GENERATION_STRIDE)
-    }
+/// The window's half of book capture ([`book::BookOwners`]): the feed's
+/// command channel and the tape.
+struct TabBook<'a> {
+    link: &'a mut feed::FeedLink,
+    tape: &'a mut crate::orderflow_view::OrderflowView,
+}
 
-    /// Keep the recorder running for any feed that can stream depth.
-    ///
-    /// Capture is a data concern: it starts with the feed and stops only when
-    /// the market itself changes (feed/symbol switch, or a replay taking the
-    /// chart over). Showing and hiding the map never reaches this far, which is
-    /// what lets a hidden heatmap come back with its history intact.
-    ///
-    /// Recording with nobody watching stays inside the retention budget the
-    /// heatmap already had — `retention_ms` (30 min by default) bounded by
-    /// `max_history_runs` / `max_history_bytes` — so the ceiling is the same
-    /// one an open map pays for, not a new one.
-    ///
-    /// Idempotent and cheap, so the frame loop can call it as a heartbeat on
-    /// top of the lifecycle calls: already recording costs one bool read, and
-    /// a replay costs one more `Option` check.
-    pub fn ensure_book_capture(&mut self, config: &AppConfig) {
-        if self.tape().enabled() || !self.capabilities(config).book_capture {
-            return;
-        }
-        self.request_book_capture(config, true);
+impl BookOwners for TabBook<'_> {
+    fn capturing(&self) -> bool {
+        self.tape.enabled()
     }
-
-    /// Start or stop the independent depth pipeline without touching aggTrades
-    /// or candle construction. UI state changes only if the command is queued.
-    pub fn request_book_capture(&mut self, config: &AppConfig, enabled: bool) {
-        if !self.capabilities(config).book_capture {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "HEATMAP_PROVIDER_UNSUPPORTED",
-                feed = self.core.feed_id.as_str(),
-                symbol = self.core.symbol.as_str(),
+    fn epoch(&mut self) -> &mut u64 {
+        &mut self.link.book.capture_epoch
+    }
+    fn send(&mut self, command: BookCommand) -> Delivery {
+        let command = match command {
+            BookCommand::SetCapture {
                 enabled,
-                action = "leave_capture_disabled",
-                "selected provider has no order-book pipeline"
-            );
-            return;
-        }
-
-        let generation = self.next_book_generation();
-        let command = FeedCommand::SetBookCapture {
-            enabled,
-            initial_generation: generation,
+                initial_generation,
+            } => FeedCommand::SetBookCapture {
+                enabled,
+                initial_generation,
+            },
+            BookCommand::Restart { initial_generation } => {
+                FeedCommand::RestartBookCapture { initial_generation }
+            }
         };
         match self.link.commands.try_send(command) {
-            Ok(()) => self.tape_mut().set_enabled(enabled, generation),
-            Err(mpsc::error::TrySendError::Full(_)) => tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "HEATMAP_COMMAND_BACKPRESSURE",
-                symbol = self.core.symbol.as_str(),
-                enabled,
-                generation,
-                action = "retry_on_next_frame",
-                "book capture command channel is full"
-            ),
-            Err(mpsc::error::TrySendError::Closed(_)) => tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "HEATMAP_COMMAND_CHANNEL_CLOSED",
-                symbol = self.core.symbol.as_str(),
-                enabled,
-                generation,
-                action = "keep_current_capture_state",
-                "book capture command channel is closed"
-            ),
+            Ok(()) => Delivery::Sent,
+            Err(mpsc::error::TrySendError::Full(_)) => Delivery::Busy,
+            Err(mpsc::error::TrySendError::Closed(_)) => Delivery::Gone,
         }
     }
+    fn set_enabled(&mut self, enabled: bool, generation: u64) {
+        self.tape.set_enabled(enabled, generation);
+    }
+    fn accept_restart(&mut self, generation: u64) {
+        self.tape.accept_capture_grouping_restart(generation);
+    }
+    fn reject_restart(&mut self, reason: &'static str) {
+        self.tape.reject_capture_grouping_restart(reason);
+    }
+}
 
-    /// Restart capture after a semantic configuration change such as base
-    /// price grouping. The view commits its staged reset only after this
-    /// command is accepted, preserving current history on backpressure.
+impl Tab {
+    /// Allocate a capture generation ([`book::next_generation`]).
+    pub fn next_book_generation(&mut self) -> u64 {
+        book::next_generation(&mut self.link.book.capture_epoch)
+    }
+
+    /// Run `judge` on this tab's [`BookFacts`]; `supported` is read only
+    /// when a config is given.
+    fn judge_book(
+        &mut self,
+        config: Option<&AppConfig>,
+        judge: impl FnOnce(BookFacts<'_>, &mut TabBook<'_>),
+    ) {
+        let supported = config.is_some_and(|config| self.capabilities(config).book_capture);
+        let Tab {
+            core,
+            link,
+            flow_pane,
+            ..
+        } = self;
+        let facts = BookFacts {
+            supported,
+            feed: &core.feed_id,
+            symbol: &core.symbol,
+        };
+        let tape = (flow_pane.orderflow.as_mut())
+            .expect("the flow pane is built with a tape and never drops it");
+        judge(facts, &mut TabBook { link, tape });
+    }
+
+    /// Keep the recorder running for any feed that can stream depth
+    /// ([`book::ensure`]).
+    pub fn ensure_book_capture(&mut self, config: &AppConfig) {
+        self.judge_book(Some(config), |facts, tab| book::ensure(facts, tab));
+    }
+
+    /// Restart capture after a grouping change ([`book::restart`]).
     pub fn restart_book_capture(&mut self) {
-        if !self.tape().enabled() {
-            return;
-        }
-        let generation = self.next_book_generation();
-        match self
-            .link
-            .commands
-            .try_send(FeedCommand::RestartBookCapture {
-                initial_generation: generation,
-            }) {
-            Ok(()) => self.tape_mut().accept_capture_grouping_restart(generation),
-            Err(mpsc::error::TrySendError::Full(_)) => {
-                self.tape_mut()
-                    .reject_capture_grouping_restart("command_channel_full");
-                tracing::warn!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "HEATMAP_RESTART_BACKPRESSURE",
-                    symbol = self.core.symbol.as_str(),
-                    generation,
-                    action = "keep_existing_capture",
-                    "book restart command channel is full"
-                );
-            }
-            Err(mpsc::error::TrySendError::Closed(_)) => {
-                self.tape_mut()
-                    .reject_capture_grouping_restart("command_channel_closed");
-                tracing::warn!(
-                    target: "quantick::app",
-                    schema_version = 1_u8,
-                    event_code = "HEATMAP_RESTART_CHANNEL_CLOSED",
-                    symbol = self.core.symbol.as_str(),
-                    generation,
-                    action = "keep_existing_capture",
-                    "book restart command channel is closed"
-                );
-            }
-        }
+        self.judge_book(None, |facts, tab| book::restart(facts, tab));
     }
 
     /// Stream the selection when it differs from what runs
-    /// ([`SourceCommand::Switch`]). Reports a changed selection even when a
-    /// missing provider restores it, so the layout follows the settled tab.
-    pub fn maybe_switch_feed(&mut self, config: &AppConfig) -> bool {
+    /// ([`SourceCommand::Switch`]), answering the source owner's outcome.
+    pub fn maybe_switch_feed(&mut self, config: &AppConfig) -> SourceOutcome {
         let switch = SourceCommand::Switch;
-        (super::source_owners::execute(self, config, switch, &mut feed::spawn_live))
-            .selection_changed()
+        super::source_owners::execute(self, config, switch, &mut feed::spawn_live)
     }
 
     /// Bring the arrived-at asset's own bubble settings on screen, filing the

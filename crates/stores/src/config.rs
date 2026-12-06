@@ -52,7 +52,29 @@ pub fn factory_flow_spec() -> quantick_chart::state::BarConfiguration {
 
 pub use quantick_workspace::arrangement_document::DeclaredLayout;
 
+/// Why [`AppConfig::add_symbol`] or [`AppConfig::remove_symbol`] changed
+/// nothing; the caller words the trader's message from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SymbolEditRefusal {
+    /// The config has no feed with that id.
+    UnknownFeed,
+    /// An add: the feed already offers the symbol.
+    AlreadyOffered,
+    /// A remove: the feed does not offer the symbol.
+    NotListed,
+    /// A remove: the symbol is the feed's only one.
+    LastSymbol,
+    /// A remove: the config file ships the symbol ([`FeedConfig::ships`]),
+    /// and the sidecar records only additions, so taking it out would undo
+    /// itself at the next launch. Only
+    /// [`crate::symbol_catalog::SymbolCatalog`] decides it.
+    ShippedByConfig,
+}
+
+/// One feed as the config declares it. `remote = "Self"` makes the derive an
+/// inherent function, so the `Deserialize` impl can keep the declared list.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(remote = "Self")]
 pub struct FeedConfig {
     /// Stable identifier, referenced by [`AppConfig::default_feed`] (unique).
     pub id: String,
@@ -136,6 +158,21 @@ pub struct FeedConfig {
     /// Absent, [`DEFAULT_IDLE_TIMEOUT_SECS`](quantick_sources::reconnect::DEFAULT_IDLE_TIMEOUT_SECS).
     #[serde(default = "default_idle_timeout_secs")]
     pub idle_timeout_secs: u64,
+    /// The symbols the config itself lists, kept apart before the sidecar's
+    /// additions merge into [`symbols`](Self::symbols): what [`Self::ships`]
+    /// answers. Never a key of the file: a declaration fills it.
+    #[serde(skip)]
+    pub shipped_symbols: Vec<String>,
+}
+
+impl<'de> Deserialize<'de> for FeedConfig {
+    /// The feed as the config declares it, its own symbol list kept as
+    /// [`FeedConfig::shipped_symbols`] before any sidecar addition merges in.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut feed = Self::deserialize(deserializer)?;
+        feed.shipped_symbols.clone_from(&feed.symbols);
+        Ok(feed)
+    }
 }
 
 fn default_idle_timeout_secs() -> u64 {
@@ -213,7 +250,15 @@ impl FeedConfig {
             short_name: None,
             sync: quantick_sources::sync::SyncLimits::default(),
             idle_timeout_secs: default_idle_timeout_secs(),
+            shipped_symbols: symbols.iter().map(|symbol| (*symbol).to_owned()).collect(),
         }
+    }
+
+    /// Whether the config itself lists `symbol`: it stays, whatever the
+    /// sidecar records, since the sidecar can only add.
+    #[must_use]
+    pub fn ships(&self, symbol: &str) -> bool {
+        self.shipped_symbols.iter().any(|shipped| shipped == symbol)
     }
 
     #[must_use]
@@ -473,30 +518,50 @@ impl AppConfig {
         }
     }
 
-    /// `false` when the feed is unknown or already offers `symbol`.
-    pub fn add_symbol(&mut self, feed_id: &str, symbol: &str) -> bool {
+    /// Put `symbol` in feed `feed_id`'s list.
+    ///
+    /// # Errors
+    /// [`SymbolEditRefusal::UnknownFeed`] or [`SymbolEditRefusal::AlreadyOffered`].
+    pub fn add_symbol(&mut self, feed_id: &str, symbol: &str) -> Result<(), SymbolEditRefusal> {
         let Some(feed) = self.feeds.iter_mut().find(|feed| feed.id == feed_id) else {
-            return false;
+            return Err(SymbolEditRefusal::UnknownFeed);
         };
         if feed.symbols.iter().any(|existing| existing == symbol) {
-            return false;
+            return Err(SymbolEditRefusal::AlreadyOffered);
         }
         feed.symbols.push(symbol.to_owned());
-        true
+        Ok(())
     }
 
-    /// `false` when the feed is unknown or does not offer `symbol`. Refuses to empty a
-    /// feed, since `validate` rejects a feed with no symbols.
-    pub fn remove_symbol(&mut self, feed_id: &str, symbol: &str) -> bool {
-        let Some(feed) = self.feeds.iter_mut().find(|feed| feed.id == feed_id) else {
-            return false;
+    /// Whether feed `feed_id`'s list could give up `symbol`: never its last
+    /// one, since `validate` rejects a feed with no symbols.
+    ///
+    /// # Errors
+    /// [`SymbolEditRefusal::UnknownFeed`], [`SymbolEditRefusal::NotListed`] or
+    /// [`SymbolEditRefusal::LastSymbol`], checked in that order.
+    pub fn symbol_removal(&self, feed_id: &str, symbol: &str) -> Result<(), SymbolEditRefusal> {
+        let Some(feed) = self.feed(feed_id) else {
+            return Err(SymbolEditRefusal::UnknownFeed);
         };
-        if feed.symbols.len() <= 1 {
-            return false;
+        if !feed.symbols.iter().any(|existing| existing == symbol) {
+            return Err(SymbolEditRefusal::NotListed);
         }
-        let before = feed.symbols.len();
-        feed.symbols.retain(|existing| existing != symbol);
-        feed.symbols.len() != before
+        if feed.symbols.iter().all(|existing| existing == symbol) {
+            return Err(SymbolEditRefusal::LastSymbol);
+        }
+        Ok(())
+    }
+
+    /// Take `symbol` out of feed `feed_id`'s list.
+    ///
+    /// # Errors
+    /// What [`Self::symbol_removal`] refuses; nothing changes then.
+    pub fn remove_symbol(&mut self, feed_id: &str, symbol: &str) -> Result<(), SymbolEditRefusal> {
+        self.symbol_removal(feed_id, symbol)?;
+        for feed in self.feeds.iter_mut().filter(|feed| feed.id == feed_id) {
+            feed.symbols.retain(|existing| existing != symbol);
+        }
+        Ok(())
     }
 
     /// `(id, label)` for every feed, for a picker; an unimplemented provider says "(soon)".
@@ -1119,6 +1184,10 @@ mod tests {
             1,
             "adding one the config already has changes nothing"
         );
+        assert_eq!(
+            config.feeds[0].shipped_symbols, shipped,
+            "the file's own list is kept apart from the additions"
+        );
     }
 
     /// A file the app wrote must never be able to stop the app starting.
@@ -1320,23 +1389,64 @@ mod tests {
         );
     }
 
-    /// A feed must keep at least one symbol: `validate` rejects an empty list,
-    /// so a catalog edit that could empty one is an edit the app could not
-    /// reload.
-    #[test]
-    fn the_last_symbol_of_a_feed_cannot_be_removed() {
-        let mut config = parse(
+    /// The shipped config, its first feed's id and that feed's first symbol.
+    fn shipped_feed() -> (AppConfig, String, String) {
+        let config = parse(
             EMBEDDED_DEFAULT,
             ConfigSource::Embedded,
             &AddedSymbols::default(),
         )
         .expect("the shipped config");
         let feed = config.feeds[0].id.clone();
-        config.feeds[0].symbols.truncate(1);
-        let only = config.feeds[0].symbols[0].clone();
+        let symbol = config.feeds[0].symbols[0].clone();
+        (config, feed, symbol)
+    }
 
-        assert!(!config.remove_symbol(&feed, &only));
-        assert_eq!(config.feeds[0].symbols, [only]);
+    /// Each refusal names its own reason and changes nothing. A feed must
+    /// keep at least one symbol (`validate` rejects an empty list), but a
+    /// one-symbol feed asked to drop a symbol it never had says it does not
+    /// list it; an unknown feed is never one that offers or lacks the symbol.
+    #[test]
+    fn each_refused_symbol_edit_names_its_reason_and_changes_nothing() {
+        use SymbolEditRefusal::{AlreadyOffered, LastSymbol, NotListed, UnknownFeed};
+        // (add?, unknown feed?, symbol: None = the feed's own, one-symbol feed?, refusal)
+        let cases = [
+            (true, true, Some("NEWUSDT"), false, UnknownFeed),
+            (false, true, None, false, UnknownFeed),
+            (true, false, None, false, AlreadyOffered),
+            (false, false, Some("NOPE"), true, NotListed),
+            (false, false, None, true, LastSymbol),
+        ];
+        for (add, unknown, symbol, one_symbol, refusal) in cases {
+            let (mut config, feed, own) = shipped_feed();
+            if one_symbol {
+                config.feeds[0].symbols.truncate(1);
+            }
+            let feed = if unknown {
+                "no-such-feed"
+            } else {
+                feed.as_str()
+            };
+            let symbol = symbol.unwrap_or(&own);
+            let before = config.feeds.clone();
+            let refused = if add {
+                config.add_symbol(feed, symbol)
+            } else {
+                config.remove_symbol(feed, symbol)
+            };
+            assert_eq!(refused, Err(refusal), "add={add} {feed} {symbol}");
+            assert_eq!(config.feeds, before, "a refusal changes nothing");
+        }
+    }
+
+    #[test]
+    fn an_accepted_edit_adds_then_removes_the_symbol() {
+        let (mut config, feed, _) = shipped_feed();
+
+        assert_eq!(config.add_symbol(&feed, "NEWUSDT"), Ok(()));
+        assert!(config.feeds[0].symbols.iter().any(|s| s == "NEWUSDT"));
+        assert_eq!(config.remove_symbol(&feed, "NEWUSDT"), Ok(()));
+        assert!(!config.feeds[0].symbols.iter().any(|s| s == "NEWUSDT"));
     }
 
     #[test]

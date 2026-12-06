@@ -378,7 +378,7 @@ fn launch_case(case: &str, env: Env, workspace: ui_state::Workspace) {
     let (mut app, _, _, _) = test_app_with_workspace_and_launch(
         workspace,
         AppLaunch {
-            toolrail: crate::toolrail::ToolRailLaunch::capture(fixed_env(env)),
+            toolrail: quantick_ui_model::tool_rail::launch_env::RailLaunch::capture(fixed_env(env)),
             ..Default::default()
         },
     );
@@ -470,7 +470,7 @@ fn draft_uses_the_tool_selected_during_construction() {
         ("QUANTICK_DRAWING_DRAFT", "2"),
     ];
     let launch = AppLaunch {
-        toolrail: crate::toolrail::ToolRailLaunch::capture(fixed_env(ENV)),
+        toolrail: quantick_ui_model::tool_rail::launch_env::RailLaunch::capture(fixed_env(ENV)),
         drawing_chrome:
             quantick_ui_model::drawing_chrome::scenario::launch_env::DrawingChromeLaunch::capture(
                 fixed_env(ENV),

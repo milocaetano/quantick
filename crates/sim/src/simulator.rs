@@ -625,7 +625,7 @@ impl Simulator {
             return;
         }
         let reducing = opposite(side);
-        for part in fitted_parts(bracket, filled_quantity) {
+        for part in bracket.fitted_parts(filled_quantity) {
             let Some(quantity) = part.quantity else {
                 continue;
             };
@@ -1077,38 +1077,6 @@ fn opened_position(
         stop_loss: bracket.stop_loss(),
         take_profit: bracket.take_profit(),
     }
-}
-
-/// The ladder's parts resized to cover `total` exactly.
-///
-/// A ladder is written against the entry that carried it, and the quantity
-/// it ends up protecting is not always that entry: averaging in enlarges the
-/// position, and a partial fill would shrink it. Parts are taken in order up
-/// to what is left, and the last one takes the remainder — the same rule the
-/// strategy's own resolution follows, and for the same reason. A ladder that
-/// summed short would leave a sliver of the position naked, which is the one
-/// outcome a protective ladder may never produce.
-fn fitted_parts(bracket: Bracket, total: Decimal) -> Vec<ExitPart> {
-    let mut parts: Vec<ExitPart> = bracket
-        .parts()
-        .copied()
-        .filter(|part| !part.is_empty())
-        .collect();
-    let Some(last) = parts.len().checked_sub(1) else {
-        return parts;
-    };
-    let mut assigned = Decimal::ZERO;
-    for (index, part) in parts.iter_mut().enumerate() {
-        let left = total.saturating_sub(assigned).max(Decimal::ZERO);
-        let share = if index == last {
-            left
-        } else {
-            part.quantity.unwrap_or(total).min(left)
-        };
-        assigned = assigned.saturating_add(share);
-        part.quantity = (share > Decimal::ZERO).then_some(share);
-    }
-    parts
 }
 
 /// True when `price` reaches a protective leg resting at `level`.

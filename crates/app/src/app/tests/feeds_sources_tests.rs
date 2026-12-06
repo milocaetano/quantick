@@ -342,106 +342,14 @@ fn a_reconnect_refill_is_charted_whole_whatever_reaches_the_tab_first() {
     }
 }
 
+/// Wiring only: the link owns which notice wins (`quantick_feed::link`).
 #[test]
-fn the_newest_notice_wins_and_clear_puts_the_chart_back() {
+fn the_tab_drains_its_feed_notices_onto_the_link() {
     let (mut app, notices, _feed_ends) = test_app_with_notices();
-    assert_eq!(
-        app.active_tab().link.notice,
-        FeedNotice::Clear,
-        "nothing to report at birth"
-    );
-
-    // A burst arriving between two frames must leave the latest state, not
-    // a queue of cards to page through.
-    notices
-        .blocking_send(FeedNotice::working("starting the MetaTrader bridge"))
-        .unwrap();
-    notices
-        .blocking_send(FeedNotice::attention(
-            "MetaTrader 5 is not running",
-            "Open the terminal and log in.",
-        ))
-        .unwrap();
+    let down = FeedNotice::attention("MetaTrader 5 is not running", "Log in.");
+    notices.blocking_send(down.clone()).unwrap();
     app.active_tab_mut().drain_notices();
-    assert!(
-        matches!(app.active_tab().link.notice, FeedNotice::Attention { .. }),
-        "the newest notice is what the user sees, got {:?}",
-        app.active_tab().link.notice
-    );
-
-    // And a feed that recovers takes its own instruction back down.
-    notices.blocking_send(FeedNotice::Clear).unwrap();
-    app.active_tab_mut().drain_notices();
-    assert_eq!(app.active_tab().link.notice, FeedNotice::Clear);
-}
-
-#[test]
-fn only_explicit_connection_notices_drive_transport_state() {
-    let (mut app, notices, _feed_ends) = test_app_with_notices();
-    app.active_tab_mut().link.latest_trade_latency_ms = Some(42);
-    assert_eq!(
-        app.active_tab().link.feed_connection,
-        FeedConnectionState::Connecting
-    );
-
-    notices.blocking_send(FeedNotice::Connected).unwrap();
-    app.active_tab_mut().drain_notices();
-    assert_eq!(
-        app.active_tab().link.feed_connection,
-        FeedConnectionState::Connected
-    );
-    assert_eq!(app.active_tab().link.notice, FeedNotice::Clear);
-
-    // The MetaTrader bridge supervisor and bridge server share this
-    // channel. Progress or attention from either can arrive after the
-    // server has reported Connected, so neither is a transport transition.
-    notices
-        .blocking_send(FeedNotice::working("late supervisor progress"))
-        .unwrap();
-    app.active_tab_mut().drain_notices();
-    assert_eq!(
-        app.active_tab().link.feed_connection,
-        FeedConnectionState::Connected
-    );
-
-    notices
-        .blocking_send(FeedNotice::attention(
-            "late supervisor warning",
-            "No transport action.",
-        ))
-        .unwrap();
-    app.active_tab_mut().drain_notices();
-    assert_eq!(
-        app.active_tab().link.feed_connection,
-        FeedConnectionState::Connected
-    );
-
-    notices
-        .blocking_send(FeedNotice::reconnecting(
-            "Hyperliquid disconnected — reconnecting",
-        ))
-        .unwrap();
-    app.active_tab_mut().drain_notices();
-    assert_eq!(
-        app.active_tab().link.feed_connection,
-        FeedConnectionState::Reconnecting
-    );
-
-    notices.blocking_send(FeedNotice::Connected).unwrap();
-    app.active_tab_mut().drain_notices();
-    assert_eq!(
-        app.active_tab().link.feed_connection,
-        FeedConnectionState::Connected
-    );
-}
-
-#[test]
-fn a_feed_with_nothing_to_report_leaves_the_chart_alone() {
-    // Binance and replay hand over a closed channel; draining it must be a
-    // no-op rather than an error the app has to special-case.
-    let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
-    app.active_tab_mut().drain_notices();
-    assert_eq!(app.active_tab().link.notice, FeedNotice::Clear);
+    assert_eq!(app.active_tab().link.notice, down);
 }
 
 #[test]
@@ -772,56 +680,6 @@ fn a_market_switch_leaves_no_floor_and_no_seam_behind() {
     app.active_tab_mut().reset_market_state(true);
     assert_eq!(app.active_tab().link.seams.floor(), None);
     assert!(app.active_tab().link.seams.gaps().is_empty());
-}
-
-/// The budget is measured from the transport's own transition, so a
-/// supervisor alternating two lines cannot keep resetting it — the failure
-/// the escalation exists to end.
-#[test]
-fn an_alternating_supervisor_cannot_hold_the_reconnect_budget_open() {
-    use quantick_feed::stall::RECONNECT_BUDGET_MS;
-    let (mut app, notices, _feed_ends) = test_app_with_notices();
-    notices
-        .blocking_send(FeedNotice::reconnecting("bridge lost — reconnecting"))
-        .unwrap();
-    app.active_tab_mut().link.drain_notices_at(0);
-
-    // Two lines, alternating, while the transport stays exactly as broken.
-    for step in 1..=8 {
-        let notice = if step % 2 == 0 {
-            FeedNotice::reconnecting("bridge lost — reconnecting")
-        } else {
-            FeedNotice::working("waiting for the bridge")
-        };
-        notices.blocking_send(notice).unwrap();
-        app.active_tab_mut().link.drain_notices_at(step * 3_000);
-    }
-
-    let config = app.tab_reads().config().clone();
-    assert!(
-        app.active_tab()
-            .stall_at(&config, RECONNECT_BUDGET_MS)
-            .is_some(),
-        "the budget runs from the transition, not from the newest sentence"
-    );
-}
-
-#[test]
-fn quiet_market_keeps_the_observed_arrival_latency_live() {
-    let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
-    app.active_tab_mut().link.feed_connection = FeedConnectionState::Connected;
-    let trade = trade(1);
-    let received_at_ms = trade.timestamp_ms + 42;
-
-    app.active_tab_mut()
-        .ingest_live_trade_at(&trade, received_at_ms);
-
-    assert_eq!(app.active_tab().link.trade_arrival_ms(), Some(42));
-    assert_eq!(
-        app.active_tab().link.trade_arrival_ms(),
-        Some(42),
-        "reading the status again without another print must not age latency"
-    );
 }
 
 #[test]
@@ -1999,7 +1857,7 @@ fn the_seam_drops_a_venue_bucket_that_overlaps_the_first_engine_bar() {
 /// it. The real driver: B3 rotates the mini index every two months, and
 /// the broker serves WINQ26 rather than the WIN$N alias.
 #[test]
-fn adding_a_symbol_opens_it_and_writes_it_to_the_sidecar() {
+fn adding_a_symbol_opens_it_and_records_it() {
     let ctx = egui::Context::default();
     let (mut app, _cmd_rx) = app_with_history(50);
     let path = symbols_scratch("added");
@@ -2045,100 +1903,6 @@ fn adding_a_symbol_opens_it_and_writes_it_to_the_sidecar() {
         Some("A tab is showing WINQ26 \u{2014} close it first")
     );
     assert!(app.added_symbols.contains("binance", "WINQ26"));
-
-    let written = std::fs::read_to_string(&path).expect("the sidecar was written");
-    assert!(
-        written.contains("WINQ26"),
-        "it records the symbol: {written}"
-    );
-    assert!(
-        written.contains("quantick.toml is never modified"),
-        "and says the config file is left alone: {written}"
-    );
-    let _ = std::fs::remove_file(&path);
-}
-
-/// An addition that the *whole* config would reject is refused where it
-/// was typed, and nothing is written.
-///
-/// Typing `US500` into the B3 feed made two MetaTrader feeds offer one
-/// mapped symbol — a configuration the app refuses to load. It used to be
-/// accepted, persisted, and then kill the next launch with an error naming
-/// the config file, which was not the file that broke.
-#[test]
-fn an_addition_the_config_would_reject_is_refused_and_not_written() {
-    let ctx = egui::Context::default();
-    let (_evt_tx, evt_rx) = mpsc::channel(8);
-    let (_book_tx, book_rx) = mpsc::channel(8);
-    let (cmd_tx, _cmd_rx) = mpsc::channel(8);
-    let mut app = QuantickApp::new(
-        two_metatrader_feeds(),
-        "b3",
-        "WIN$N",
-        BarSpec::Tick(50),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::MetaTrader.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-    );
-    let path = symbols_scratch("refused");
-    let _ = std::fs::remove_file(&path);
-    app.runtime.workspace.files.set_symbols_path(path.clone());
-    let tabs_before = app.runtime.tabs.len();
-
-    // The palette's add row on the B3 feed, asking for the Tickmill
-    // instrument.
-    type_into_palette(&mut app, &ctx, "US500");
-    let choice = quantick_workspace::market_list::OpenChoice {
-        feed_id: "b3".to_owned(),
-        symbol: "US500".to_owned(),
-        bar: "tick:50".to_owned(),
-        context_bars: Vec::new(),
-        inherit_bar: false,
-        workspace: "Default".to_owned(),
-        background: false,
-    };
-    let add = quantick_workspace::market_list::PaletteIntent::Add(choice);
-    app.apply_palette_intent(add);
-    let palette = (app.surfaces.market_palette.model_state.open.as_mut())
-        .expect("the palette stays open on a refusal");
-    assert!(
-        palette
-            .refusal()
-            .is_some_and(|reason| reason.contains("US500")),
-        "the reason is shown under the field: {:?}",
-        palette.refusal()
-    );
-    assert_eq!(
-        app.runtime.tabs.len(),
-        tabs_before,
-        "and no market was opened"
-    );
-    assert!(
-        !app.config
-            .feed("b3")
-            .expect("the feed")
-            .symbols
-            .iter()
-            .any(|symbol| symbol == "US500"),
-        "the catalog is untouched"
-    );
-    assert!(
-        !path.exists(),
-        "and nothing was persisted — the next launch is unharmed"
-    );
-    // The same symbol on the feed that *does* own it is still fine.
-    assert!(
-        app.workspace_calls()
-            .market_catalog()
-            .add("tickmill", "WINQ26")
-            .is_ok()
-    );
     let _ = std::fs::remove_file(&path);
 }
 
@@ -2305,21 +2069,6 @@ fn a_market_opened_on_another_workspace_lands_on_it() {
     );
 }
 
-/// Delete on a market the config declares is refused where the trader reads
-/// it, under the field, and the market stays.
-#[test]
-fn delete_on_a_config_market_shows_why_it_stays() {
-    let ctx = egui::Context::default();
-    let (mut app, _cmd_rx) = app_with_history(50);
-    type_into_palette(&mut app, &ctx, "ETHUSDT");
-    press_in_palette(&mut app, &ctx, egui::Key::Delete);
-    let refusal = (app.surfaces.market_palette.model_state.open.as_ref()).and_then(|p| p.refusal());
-    assert_eq!(
-        refusal,
-        Some("ETHUSDT comes from the config file; only a market you added can be removed")
-    );
-}
-
 /// Open the palette the way `+` does and put `query` in its field.
 fn type_into_palette(app: &mut QuantickApp, ctx: &egui::Context, query: &str) {
     app.apply_tab_action(TabAction::New);
@@ -2369,33 +2118,6 @@ fn the_same_market_can_be_open_twice() {
     // Separate engines: what one holds says nothing about the other.
     assert!(!app.runtime.tabs[0].flow_pane.series.state.bars().is_empty());
     assert!(app.runtime.tabs[1].flow_pane.series.state.bars().is_empty());
-}
-
-/// A market order takes no price, and saying otherwise is refused before
-/// anything reaches the venue — the input is wrong, not the market.
-#[test]
-fn a_market_action_with_a_price_is_refused_as_a_bad_request() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(40);
-    run_frame(&mut app, &ctx);
-
-    let error = app
-        .control_action(
-            quantick_control_handlers::trade::PLACE_CAPABILITY_ID,
-            quantick_control_handlers::trade::CAPABILITY_VERSION,
-            crate::control::ActionOrigin::Human,
-            serde_json::json!({
-                "side": "buy",
-                "kind": "market",
-                "quantity": "1",
-                "price": "100",
-            }),
-        )
-        .expect_err("a market order has no price of its own");
-    assert!(
-        format!("{error:?}").contains("market order has no price"),
-        "{error:?}"
-    );
 }
 
 /// The venue's day reference and the tab's print reach the scene's words for

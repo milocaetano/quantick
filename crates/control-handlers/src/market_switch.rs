@@ -47,10 +47,12 @@ const ON_ARRIVAL: BarInputAvailability = BarInputAvailability::PRINTS;
 /// Put the tab on `choice`'s market, then on the bar and workspace the
 /// trader picked, if any. Everything that could refuse (the tab, the pair,
 /// the bar against [`ON_ARRIVAL`], the workspace) is asked before the tab or
-/// the catalog changes. Answers the toast.
+/// the catalog changes, save the tab's source owner, whose refusal takes an
+/// addition back ([`take_back`]). Answers the toast.
 ///
 /// # Errors
-/// The refusal the palette shows under its field.
+/// The refusal the palette shows under its field, naming the source owner's
+/// reason when it refused the switch.
 pub fn switch<H: SwitchHost + ?Sized>(
     app: &mut H,
     choice: &SwitchChoice,
@@ -64,13 +66,28 @@ pub fn switch<H: SwitchHost + ?Sized>(
     let tab = WireU64::new(choice.tab_id);
     let listed = (!choice.add).then_some(choice.symbol.as_str());
     check_source(&*app, tab, &choice.feed_id, listed).map_err(|error| error.message)?;
-    if choice.add {
-        (app.market_palette())
-            .ok_or(UNAVAILABLE)?
-            .market_catalog()
-            .add(&choice.feed_id, &choice.symbol)?;
+    // Whether the sidecar stood before the add: a take-back leaves the same.
+    let added = if choice.add {
+        let mut palette = app.market_palette().ok_or(UNAVAILABLE)?;
+        let mut catalog = palette.market_catalog();
+        let sidecar_existed = catalog.sidecar_exists();
+        catalog.add(&choice.feed_id, &choice.symbol)?;
+        Some(sidecar_existed)
+    } else {
+        None
+    };
+    let landed = (set_source(app, tab, &choice.feed_id, &choice.symbol))
+        .map_err(|error| error.message)
+        .and_then(|switched| match switched.refusal {
+            Some(refusal) => Err(contract_roll::refused_switch_toast(&choice.symbol, refusal)),
+            None => Ok(()),
+        });
+    if let Err(toast) = landed {
+        return Err(match added {
+            Some(sidecar_existed) => take_back(app, choice, sidecar_existed, toast),
+            None => toast,
+        });
     }
-    set_source(app, tab, &choice.feed_id, &choice.symbol).map_err(|error| error.message)?;
     // The door lent the book before anything moved: none of this can refuse
     // for want of it, which would leave the tab half switched.
     if let Some(name) = &choice.workspace
@@ -85,6 +102,28 @@ pub fn switch<H: SwitchHost + ?Sized>(
             .set_flow_bar(choice.tab_id, bar)?;
     }
     Ok(switch_toast(&choice.symbol))
+}
+
+/// An add-and-switch whose switch did not land takes its addition back
+/// through the palette's own removal, so the catalog and its sidecar end as
+/// they were: absent again when the add created it. Answers `toast`, and
+/// says so when the take-back is refused: the market then stays listed,
+/// never silently.
+fn take_back<H: SwitchHost + ?Sized>(
+    app: &mut H,
+    choice: &SwitchChoice,
+    sidecar_existed: bool,
+    toast: String,
+) -> String {
+    match crate::market_palette::remove(app, &choice.feed_id, &choice.symbol) {
+        Ok(()) => {
+            if !sidecar_existed && let Some(mut palette) = app.market_palette() {
+                palette.market_catalog().restore_absent_sidecar();
+            }
+            toast
+        }
+        Err(refusal) => format!("{toast}; {} stays listed: {refusal}", choice.symbol),
+    }
 }
 
 /// `text` as a bar the pane takes on arrival.
@@ -117,7 +156,7 @@ pub fn roll<H: SwitchHost + ?Sized>(
     let next = (contract_roll::target(&*app, index))
         .ok_or(TAB_GONE)?
         .map_err(|refusal| refusal.reason().to_owned())?;
-    contract_roll::apply(app, index, &next).ok_or(TAB_GONE)?;
+    contract_roll::apply(app, index, &next)?;
     Ok(roll_toast(&next))
 }
 

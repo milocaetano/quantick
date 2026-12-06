@@ -12,6 +12,7 @@ pub use quantick_sources::recovery::{AutoRoll, RollOffer, rolled_sentence as unl
 
 use super::{RollRefusal, apply, resolve};
 use crate::JournalAccess;
+use crate::feed_source::SourceSwitchRefusal;
 use crate::market_tab::{MarketTab as _, MarketTabHost, market};
 use crate::wire::contract_roll::{CONTRACT_ROLL_EVENT_KIND, ContractRollResult};
 use crate::wire::recovery::RECOVERY_MODULE_ID;
@@ -77,6 +78,13 @@ pub fn switch_failed_toast(to: &str) -> String {
     format!("Could not switch to {to}")
 }
 
+/// What the trader reads when the tab's source owner refused the switch to
+/// `to`: [`switch_failed_toast`] and the owner's reason.
+#[must_use]
+pub fn refused_switch_toast(to: &str, refusal: SourceSwitchRefusal) -> String {
+    format!("{}: {}", switch_failed_toast(to), refusal.reason())
+}
+
 /// What one settle did: the words for the trader, and the rolls for the
 /// journal.
 #[derive(Debug, Default, PartialEq)]
@@ -130,8 +138,7 @@ pub fn roll_from_notice<H: MarketTabHost + ?Sized>(
         Some(Err(refusal)) => return Err(refusal.reason().to_owned()),
         _ => return Err(format!("{target} is no longer the roll on offer")),
     }
-    let payload = roll_off(host, index, &missing, target, PRESSED_TRIGGER)
-        .ok_or_else(|| switch_failed_toast(target))?;
+    let payload = roll_off(host, index, &missing, target, PRESSED_TRIGGER)?;
     Ok((unlisted_toast(&missing, target), payload))
 }
 
@@ -180,14 +187,14 @@ fn settle_tab<H: MarketTabHost + ?Sized>(
     }
     match roll? {
         Ok(next) => match roll_off(host, index, &missing, &next, AUTOMATIC_TRIGGER) {
-            Some(payload) => {
+            Ok(payload) => {
                 settled.notes.push(unlisted_toast(&missing, &next));
                 settled.rolls.push(payload);
             }
             // Said once: the licence ends, and the roll stays on offer.
-            None => {
+            Err(toast) => {
                 roll_memory(host, index)?.disarm();
-                settled.notes.push(switch_failed_toast(&next));
+                settled.notes.push(toast);
             }
         },
         Err(refusal) => {
@@ -203,26 +210,37 @@ fn settle_tab<H: MarketTabHost + ?Sized>(
 
 /// Roll tab `index` off `from` onto `to`, leaving the attach that follows the
 /// explanation, and answer the journal payload: `feed.contract.roll`'s result
-/// and what asked for it. `None` when the switch did not land, and then the
-/// roll memory is as it was: nothing decided, no licence moved, the offer
-/// kept. The caller resolved `to` first, so the feed offers it and the carry
-/// [`apply`] makes before the switch runs only where the switch can land.
+/// and what asked for it. The toast [`apply`] answers when the switch did not
+/// land, and then the roll memory is as it was: nothing decided, no licence
+/// moved, the offer kept. The caller resolved `to` first, so the feed
+/// offers it and the carry [`apply`] makes before the switch runs only where
+/// the switch can land.
 pub(super) fn roll_off<H: MarketTabHost + ?Sized>(
     host: &mut H,
     index: usize,
     from: &str,
     to: &str,
     trigger: &str,
-) -> Option<Value> {
+) -> Result<Value, String> {
+    let gone = || switch_failed_toast(to);
     // The attach inside the switch reads the roll, so it is staged first and
     // put back when the switch does not land.
-    let before = roll_memory(host, index)?.clone();
-    roll_memory(host, index)?.rolling(from, to, trigger == AUTOMATIC_TRIGGER);
-    let carried = apply(host, index, to);
-    let selected = market(host, index).filter(|now| now.symbol == to);
-    let (Some(carried), Some(selected)) = (carried, selected) else {
-        *roll_memory(host, index)? = before;
-        return None;
+    let before = roll_memory(host, index).ok_or_else(gone)?.clone();
+    roll_memory(host, index)
+        .ok_or_else(gone)?
+        .rolling(from, to, trigger == AUTOMATIC_TRIGGER);
+    let landed = apply(host, index, to).and_then(|carried| {
+        let now = market(host, index).filter(|now| now.symbol == to);
+        Ok((carried, now.ok_or_else(gone)?))
+    });
+    let (carried, selected) = match landed {
+        Ok(landed) => landed,
+        Err(toast) => {
+            if let Some(memory) = roll_memory(host, index) {
+                *memory = before;
+            }
+            return Err(toast);
+        }
     };
     let result = ContractRollResult {
         tab_id: WireU64::new(host.tab_id_at(index)),
@@ -232,5 +250,5 @@ pub(super) fn roll_off<H: MarketTabHost + ?Sized>(
         changed: true,
         drawings_carried: carried as u64,
     };
-    Some(json!({ "contract_roll": result, "trigger": trigger }))
+    Ok(json!({ "contract_roll": result, "trigger": trigger }))
 }

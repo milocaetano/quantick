@@ -20,7 +20,7 @@ use super::*;
 use crate::contract_roll::AutoRoll;
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
-use crate::market_tab::{LentTab, MarketTab, MarketTabHost};
+use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome, SourceRefusal};
 use crate::tabs::TabDirectory;
 use crate::test_support::{FAKE_DEFAULT_REACH, FakeAccess, FakeWindow, fake_config};
 
@@ -113,7 +113,14 @@ impl MarketTab for Live {
             replay: false,
         }
     }
-    fn switch_market(&mut self, _config: &AppConfig, _feed_id: &str, _symbol: &str) {}
+    fn switch_market(
+        &mut self,
+        _config: &AppConfig,
+        _feed_id: &str,
+        _symbol: &str,
+    ) -> SourceOutcome {
+        SourceOutcome::Refused(SourceRefusal::Unchanged)
+    }
     fn paper_open(&self) -> bool {
         false
     }

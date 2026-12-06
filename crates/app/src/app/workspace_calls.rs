@@ -319,7 +319,8 @@ impl quantick_control_handlers::TabDirectory for WorkspaceCalls<'_> {
 
 impl quantick_ui_model::frame_settlement::Host for WorkspaceCalls<'_> {
     fn switch_market(&mut self) -> bool {
-        self.runtime.active_tab_mut().maybe_switch_feed(self.config)
+        let tab = self.runtime.active_tab_mut();
+        tab.maybe_switch_feed(self.config).selection_changed()
     }
     fn apply_spec(&mut self) {
         self.runtime

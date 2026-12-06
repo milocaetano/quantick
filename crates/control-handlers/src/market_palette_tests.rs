@@ -1,8 +1,9 @@
 use super::*;
 use crate::contract_roll::AutoRoll;
+use crate::feed_source::SourceSwitchRefusal;
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
-use crate::market_tab::{LentTab, MarketTab, MarketTabHost};
+use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
 use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::recovery::Recovery;
@@ -77,9 +78,10 @@ impl Host {
         added.add("binance", "PEPEUSDT");
         let mut config = crate::test_support::fake_config(&[(
             "binance",
-            &["BTCUSDT", "PEPEUSDT"],
+            &["BTCUSDT"],
             &[("BTCUSDT", "PEPEUSDT")],
         )]);
+        config.merge_added_symbols(&added);
         config.default_feed = "binance".to_owned();
         config.default_symbol = "BTCUSDT".to_owned();
         Self {
@@ -97,6 +99,7 @@ impl Host {
                 market: ("binance".to_owned(), "BTCUSDT".to_owned()),
                 switches: Vec::new(),
                 paper_open: false,
+                answer: SourceOutcome::Applied,
             },
             config,
             flow_bars: Vec::new(),
@@ -197,11 +200,13 @@ impl crate::workspace_book::WorkspaceBookHost for Host {
     }
 }
 
-/// The market tab 5 shows, and every switch and paper state asked of it.
+/// The market tab 5 shows, every switch and paper state asked of it, and
+/// what its source owner answers a switch with; it moves only on `Applied`.
 struct PaletteTab {
     market: (String, String),
     switches: Vec<(String, String)>,
     paper_open: bool,
+    answer: SourceOutcome,
 }
 
 impl MarketTab for PaletteTab {
@@ -212,9 +217,12 @@ impl MarketTab for PaletteTab {
             replay: false,
         }
     }
-    fn switch_market(&mut self, _config: &AppConfig, feed_id: &str, symbol: &str) {
-        self.market = (feed_id.to_owned(), symbol.to_owned());
-        self.switches.push(self.market.clone());
+    fn switch_market(&mut self, _config: &AppConfig, feed_id: &str, symbol: &str) -> SourceOutcome {
+        self.switches.push((feed_id.to_owned(), symbol.to_owned()));
+        if self.answer.applied() {
+            self.market = (feed_id.to_owned(), symbol.to_owned());
+        }
+        self.answer
     }
     fn paper_open(&self) -> bool {
         self.paper_open
@@ -372,34 +380,30 @@ fn a_stranger_market_a_bad_bar_and_an_unknown_workspace_open_nothing() {
     assert!(host.opened.is_empty() && host.focused.is_empty());
 }
 
+/// The catalog decides what may leave and says why first; the palette adds
+/// only that a tab must not be showing it. BTCUSDT is both shipped and on
+/// tab 5, and the reason given is the one closing the tab would not lift.
 #[test]
-fn removal_takes_only_what_the_trader_added() {
+fn removal_asks_the_catalog_then_waits_for_no_tab_to_show_the_market() {
     let mut host = Host::new();
-    let removed = call(
-        remove_call,
-        &mut host,
-        serde_json::json!({"feed": "binance", "symbol": "PEPEUSDT"}),
-    )
-    .unwrap();
+    let remove_symbol = |host: &mut Host, symbol: &str| {
+        let input = serde_json::json!({"feed": "binance", "symbol": symbol});
+        call(remove_call, host, input)
+    };
+    let refused = remove_symbol(&mut host, "BTCUSDT").unwrap_err().message;
+    assert!(refused.contains("config file"), "{refused}");
+    let mut shown = host.snapshot.open[0].clone();
+    (shown.tab_id, shown.symbol) = (6, "PEPEUSDT".to_owned());
+    host.snapshot.open.push(shown);
+    let refused = remove_symbol(&mut host, "PEPEUSDT").unwrap_err().message;
+    assert!(refused.contains("close it first"), "{refused}");
+    assert!(host.added.contains("binance", "PEPEUSDT"), "nothing moved");
+    host.snapshot.open.pop();
+
+    let removed = remove_symbol(&mut host, "PEPEUSDT").unwrap();
+
     assert_eq!(removed["symbol"], "PEPEUSDT");
-    let refused = call(
-        remove_call,
-        &mut host,
-        serde_json::json!({"feed": "binance", "symbol": "BTCUSDT"}),
-    );
-    assert!(refused.unwrap_err().message.contains("config file"));
     assert!(!host.added.contains("binance", "PEPEUSDT"));
-    assert!(
-        !host
-            .config
-            .feed("binance")
-            .unwrap()
-            .symbols
-            .contains(&"PEPEUSDT".to_owned())
-    );
-    assert!(
-        !quantick_stores::symbols_file::load(&host.catalog_path).contains("binance", "PEPEUSDT")
-    );
 }
 
 #[test]
@@ -609,6 +613,28 @@ fn the_palette_switches_the_tab_through_the_source_switch() {
     assert!(host.added.for_feed("binance") == ["PEPEUSDT"]);
 }
 
+/// A switch the tab's source owner does not apply says so, naming the
+/// owner's reason, and the bar and workspace picked with it stay as they were.
+#[test]
+fn a_switch_the_source_owner_does_not_apply_moves_no_bar_or_workspace() {
+    let mut host = Host::new();
+    host.book.open_tab(5);
+    host.tab.answer = SourceOutcome::SnappedBack;
+    let picked = SwitchChoice {
+        bar: Some("tick:500".to_owned()),
+        workspace: Some("Swing".to_owned()),
+        ..switch_to("PEPEUSDT")
+    };
+    let reason = settle(&mut host, PaletteIntent::Switch(picked)).unwrap_err();
+    assert_eq!(
+        reason,
+        crate::contract_roll::refused_switch_toast("PEPEUSDT", SourceSwitchRefusal::SnappedBack)
+    );
+    assert_eq!(host.tab.market.1, "BTCUSDT", "the tab stays where it was");
+    assert!(host.flow_bars.is_empty(), "the bar stays");
+    assert_eq!(host.book.tab_state(5).unwrap().workspace, "Default");
+}
+
 /// A workspace picked in the palette never drops a tab's edits unasked: the
 /// switch is refused before the tab, its bar or its workspace moves.
 #[test]
@@ -755,6 +781,56 @@ fn an_add_and_switch_adds_first_and_a_refused_add_switches_nothing() {
     assert_eq!(host.tab.switches.len(), 1);
 }
 
+/// An add-and-switch whose switch the source owner refuses takes its
+/// addition back through the catalog's removal, the sidecar it created
+/// included, and the toast names the owner's reason; the catalog's own tests
+/// hold the sidecar's bytes.
+#[test]
+fn a_refused_switch_takes_its_addition_back() {
+    let mut host = Host::new();
+    let refusal = crate::market_tab::SourceRefusal::RecordingOwnsSource;
+    host.tab.answer = SourceOutcome::Refused(refusal);
+    let add = SwitchChoice {
+        add: true,
+        ..switch_to("SOLUSDT")
+    };
+    let reason = settle(&mut host, PaletteIntent::Switch(add)).unwrap_err();
+    let refusal = SourceSwitchRefusal::RecordingOwnsSource;
+    let toast = crate::contract_roll::refused_switch_toast("SOLUSDT", refusal);
+    assert_eq!(reason, toast);
+    assert_eq!(host.tab.switches.len(), 1, "the owner was asked");
+    assert!(!host.added.contains("binance", "SOLUSDT"), "taken back");
+    let offered = &host.config.feed("binance").unwrap().symbols;
+    assert!(!offered.contains(&"SOLUSDT".to_owned()));
+    assert!(
+        !host.catalog_path.exists(),
+        "the add made no sidecar to keep"
+    );
+}
+
+/// A take-back the palette's removal rule refuses is said, not hidden: the
+/// toast names both refusals, and the market stays listed.
+#[test]
+fn a_refused_take_back_is_said_and_the_market_stays_listed() {
+    let mut host = Host::new();
+    let mut other = host.snapshot.open[0].clone();
+    (other.tab_id, other.position, other.symbol) = (6, 2, "SOLUSDT".to_owned());
+    host.snapshot.open.push(other);
+    host.tab.answer = SourceOutcome::SnappedBack;
+    let add = SwitchChoice {
+        add: true,
+        ..switch_to("SOLUSDT")
+    };
+    let reason = settle(&mut host, PaletteIntent::Switch(add)).unwrap_err();
+    let toast =
+        crate::contract_roll::refused_switch_toast("SOLUSDT", SourceSwitchRefusal::SnappedBack);
+    assert_eq!(
+        reason,
+        format!("{toast}; SOLUSDT stays listed: A tab is showing SOLUSDT \u{2014} close it first")
+    );
+    assert!(host.added.contains("binance", "SOLUSDT"));
+}
+
 /// The roll row runs the roll's own rule and act: refused with a position
 /// open or once the tab moved on, rolled when flat.
 #[test]
@@ -769,6 +845,13 @@ fn the_palette_rolls_through_the_roll_rule() {
     assert!(refused.contains("paper position"), "{refused}");
     assert!(host.tab.switches.is_empty());
     host.tab.paper_open = false;
+    host.tab.answer = SourceOutcome::Refused(crate::market_tab::SourceRefusal::NoTransport);
+    let refused = settle(&mut host, roll()).unwrap_err();
+    let refusal = SourceSwitchRefusal::NoTransport;
+    let toast = crate::contract_roll::refused_switch_toast("PEPEUSDT", refusal);
+    assert_eq!(refused, toast, "a refused switch names its reason");
+    assert_eq!(host.tab.market.1, "BTCUSDT");
+    host.tab.answer = SourceOutcome::Applied;
     let toast = settle(&mut host, roll()).unwrap();
     assert_eq!(toast.as_deref(), Some(roll_toast("PEPEUSDT").as_str()));
     assert_eq!(host.tab.market.1, "PEPEUSDT");

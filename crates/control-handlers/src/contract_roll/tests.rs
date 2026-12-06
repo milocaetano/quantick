@@ -2,7 +2,7 @@ use super::*;
 use crate::TabDirectory;
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
-use crate::market_tab::{LentTab, MarketTab, MarketTabHost};
+use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
 use crate::test_support::{FAKE_DEFAULT_REACH, FakeAccess, FakeWindow, fake_config};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::history_reach::HistoryReach;
@@ -78,10 +78,15 @@ impl MarketTab for Contract {
             replay: self.replay,
         }
     }
-    fn switch_market(&mut self, _config: &AppConfig, _feed_id: &str, symbol: &str) {
+    fn switch_market(
+        &mut self,
+        _config: &AppConfig,
+        _feed_id: &str,
+        symbol: &str,
+    ) -> SourceOutcome {
         self.switches += 1;
         if self.stuck {
-            return;
+            return SourceOutcome::SnappedBack;
         }
         self.symbol = symbol.into();
         // The tab's switch, then the link's attach and drain: the licence
@@ -92,6 +97,7 @@ impl MarketTab for Contract {
         if !self.delisted.contains(&self.symbol) {
             self.auto.disarm();
         }
+        SourceOutcome::Applied
     }
     fn paper_open(&self) -> bool {
         self.paper_open
@@ -306,8 +312,18 @@ fn an_unlisted_contract_offers_its_configured_roll_and_the_click_lands_there() {
     assert_eq!(window.tab.switches, 1);
 }
 
+/// What a stuck tab's roll to AAAG27 answers: the switch it could not make,
+/// and the source owner's reason.
+fn snapped_back_toast() -> String {
+    refused_switch_toast(
+        "AAAG27",
+        crate::feed_source::SourceSwitchRefusal::SnappedBack,
+    )
+}
+
 /// A switch that snaps back rolled nothing: the press and the restored tab
-/// both say so, and the roll memory is as it was before the attempt.
+/// both say so, naming the owner's reason, and the roll memory is as it was
+/// before the attempt.
 #[test]
 fn a_switch_that_does_not_land_says_so_and_decides_nothing() {
     let mut window = unlisted_on("AAAZ26", &[]);
@@ -316,7 +332,7 @@ fn a_switch_that_does_not_land_says_so_and_decides_nothing() {
     let before = window.tab.auto.clone();
     window.tab.auto.press("AAAG27");
     let settled = settle_auto_rolls(&mut window);
-    assert_eq!(settled.notes, ["Could not switch to AAAG27"]);
+    assert_eq!(settled.notes, [snapped_back_toast()]);
     assert!(settled.rolls.is_empty(), "nothing is journaled");
     assert_eq!(window.tab.auto, before, "nothing decided, the offer kept");
     assert_eq!(window.tab.auto.take_rolled(), None, "no attach explains it");
@@ -325,7 +341,7 @@ fn a_switch_that_does_not_land_says_so_and_decides_nothing() {
     window.tab.stuck = true;
     window.tab.auto.arm("AAAZ26");
     let settled = settle_auto_rolls(&mut window);
-    assert_eq!(settled.notes, ["Could not switch to AAAG27"]);
+    assert_eq!(settled.notes, [snapped_back_toast()]);
     assert!(settled.rolls.is_empty());
     assert!(!window.tab.auto.is_armed(), "it does not retry every frame");
     assert_eq!(
@@ -562,6 +578,20 @@ fn call_journaled(window: &mut Window, from: &str) -> (Result<Value, ControlErro
     (result, access)
 }
 
+/// A capability roll whose switch the source owner does not apply claims no
+/// roll: the call fails naming the contract it could not reach and the
+/// owner's reason, the tab stays where it was, and nothing is journaled.
+#[test]
+fn a_capability_roll_the_source_owner_does_not_apply_claims_nothing() {
+    let mut window = Window::on("AAAZ26");
+    window.tab.stuck = true;
+    let (result, access) = call_journaled(&mut window, "AAAZ26");
+    assert_eq!(result.unwrap_err().message, snapped_back_toast());
+    assert_eq!(window.tab.symbol, "AAAZ26");
+    assert_eq!(window.tab.switches, 1);
+    assert!(access.events.is_empty(), "nothing is journaled");
+}
+
 /// An agent's roll off the contract the feed reports unlisted is the
 /// notice's Roll under the caller's name: the attach explains it and the
 /// journal says a call asked. A plain calendar roll explains nothing.
@@ -608,7 +638,7 @@ fn a_capability_roll_off_an_unlisted_contract_leaves_the_notices_note() {
     stuck.tab.stuck = true;
     let before = stuck.tab.auto.clone();
     let (result, access) = call_journaled(&mut stuck, "AAAZ26");
-    assert_eq!(result.unwrap_err().message, "Could not switch to AAAG27");
+    assert_eq!(result.unwrap_err().message, snapped_back_toast());
     assert!(access.events.is_empty(), "nothing is journaled");
     assert_eq!(stuck.tab.auto, before, "nothing decided");
 }

@@ -4,6 +4,7 @@
 //! the selectors, after the drawings were copied to the contract they are
 //! about to be looked up under. The next contract is only ever the config's.
 use crate::call::parse;
+use crate::feed_source::SourceSwitchRefusal;
 use crate::wire::contract_roll::{
     CONTRACT_ROLL_EVENT_KIND, ContractRollInput, ContractRollResult, FROM_SYMBOL_PRECONDITION,
     LIVE_SOURCE_PRECONDITION, NO_GESTURE_PRECONDITION, PAPER_FLAT_PRECONDITION,
@@ -26,8 +27,8 @@ use serde_json::{Value, json};
 mod unlisted;
 pub use unlisted::{
     AUTOMATIC_TRIGGER, AutoRoll, CAPABILITY_TRIGGER, PRESSED_TRIGGER, RollOffer, Settled,
-    notice_roll, roll_from_notice, settle_auto_rolls, switch_failed_toast, unlisted_roll,
-    unlisted_toast, waiting_toast,
+    notice_roll, refused_switch_toast, roll_from_notice, settle_auto_rolls, switch_failed_toast,
+    unlisted_roll, unlisted_toast, waiting_toast,
 };
 
 /// Why a tab cannot roll right now.
@@ -146,12 +147,26 @@ fn resolve<H: MarketTabHost + ?Sized>(
 }
 
 /// Roll the tab at `index` to `next`, which [`target`] answered. How many
-/// drawings the new contract gained, or `None` when the tab is gone.
-pub fn apply<H: MarketTabHost + ?Sized>(host: &mut H, index: usize, next: &str) -> Option<usize> {
-    let current = market(host, index)?;
+/// drawings the new contract gained. The copy runs first, as the switch
+/// looks the marks up under `next`, and is not undone on a refusal: a second
+/// copy adds nothing, so a retry duplicates no drawing.
+///
+/// # Errors
+/// The toast for a switch that did not land: [`refused_switch_toast`] with
+/// the source owner's reason, or [`switch_failed_toast`] when the tab is gone.
+pub fn apply<H: MarketTabHost + ?Sized>(
+    host: &mut H,
+    index: usize,
+    next: &str,
+) -> Result<usize, String> {
+    let failed = || switch_failed_toast(next);
+    let current = market(host, index).ok_or_else(failed)?;
     let carried = host.carry_market_drawings(&current.feed_id, &current.symbol, next);
-    switch_market(host, index, &current.feed_id, next)?;
-    Some(carried)
+    let outcome = switch_market(host, index, &current.feed_id, next).ok_or_else(failed)?;
+    match SourceSwitchRefusal::of(outcome) {
+        Some(refusal) => Err(refused_switch_toast(next, refusal)),
+        None => Ok(carried),
+    }
 }
 
 /// The roll the switch palette offers the active tab: the configured target,
@@ -234,12 +249,12 @@ fn roll<H: MarketTabHost + ?Sized, A: NotifyAccess>(
         == Some(current.symbol.as_str())
     {
         let payload = unlisted::roll_off(host, index, &current.symbol, &next, CAPABILITY_TRIGGER)
-            .ok_or_else(|| ControlError::invalid_request(switch_failed_toast(&next)))?;
+            .map_err(ControlError::invalid_request)?;
         let result = payload["contract_roll"].clone();
         journal(access, actor, payload);
         return Ok(result);
     }
-    let carried = apply(host, index, &next).ok_or_else(tab_closed)?;
+    let carried = apply(host, index, &next).map_err(ControlError::invalid_request)?;
     let selected = market(host, index).ok_or_else(tab_closed)?;
     let result = crate::call::answer(&ContractRollResult {
         tab_id: input.tab_id,
