@@ -104,7 +104,7 @@ impl AppConfig {
                 symbol: symbol.clone(),
                 asset: self.market_asset(&feed.id, symbol),
                 aliases: feed.asset_aliases_of(symbol),
-                user_added: added.contains(&feed.id, symbol),
+                user_added: added.contains(&feed.id, symbol) && !feed.ships(symbol),
             })
             .collect();
         (venues, markets)
@@ -160,9 +160,12 @@ mod tests {
 
     #[test]
     fn the_catalog_lists_every_venue_and_market_with_its_explicit_asset() {
-        let config = shipped();
+        let mut config = shipped();
         let mut added = AddedSymbols::default();
+        // The file ships ETHUSDT too: recorded as added before it shipped.
         added.add("binance", "ETHUSDT");
+        added.add("binance", "SOLUSDT");
+        config.merge_added_symbols(&added);
         let (venues, markets) = config.market_catalog(&added);
         assert_eq!(venues.len(), config.feeds.len());
         let binance = &venues[0];
@@ -182,11 +185,15 @@ mod tests {
             .unwrap();
         assert_eq!(win.asset, "WIN*");
         assert!(win.aliases.contains(&"ibovespa".to_owned()));
-        let eth = markets
-            .iter()
-            .find(|market| market.symbol == "ETHUSDT")
-            .unwrap();
-        assert!(eth.user_added);
+        let user_added = |symbol: &str| {
+            let market = markets.iter().find(|market| market.symbol == symbol);
+            market.expect("listed").user_added
+        };
+        assert!(user_added("SOLUSDT"));
+        assert!(
+            !user_added("ETHUSDT"),
+            "a symbol the file ships is the config's, whatever the sidecar records"
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Finding markets: the list for a query, the browse an empty query shows,
-//! the filter every row answers, the tab Enter focuses and why a market
-//! cannot leave its venue's list.
+//! the filter every row answers, the tab Enter focuses and the tab that
+//! keeps a market in its venue's list.
 
 use super::copy::{
     COMMAND_PREFIX, COMMANDS_GROUP, MARKETS_GROUP, RECENT_GROUP, START_HERE_GROUP, no_match_heading,
@@ -90,25 +90,13 @@ pub fn focus_target<'a>(
     })
 }
 
-/// Why `symbol` cannot leave feed `feed_id`'s list, or `None` when it can.
+/// Why a live tab keeps `symbol` of feed `feed_id` in its list, or `None`
+/// when none shows it. The palette's own removal rule; whether the catalog
+/// lets the symbol go is `SymbolCatalog::check_remove`'s (stores).
 #[must_use]
-pub fn removal_refusal(world: &MarketWorld<'_>, feed_id: &str, symbol: &str) -> Option<String> {
-    let Some(market) = world
-        .markets
-        .iter()
-        .find(|market| market.feed_id == feed_id && market.symbol == symbol)
-    else {
-        return Some(format!("{symbol} is not in this venue's list"));
-    };
-    if !market.user_added {
-        return Some(format!(
-            "{symbol} comes from the config file; only a market you added can be removed"
-        ));
-    }
-    let shown = world
-        .open
-        .iter()
-        .any(|tab| !tab.replay && tab.feed_id == feed_id && tab.symbol == symbol);
+pub fn tab_refusal(open: &[OpenMarket], feed_id: &str, symbol: &str) -> Option<String> {
+    let shown =
+        (open.iter()).any(|tab| !tab.replay && tab.feed_id == feed_id && tab.symbol == symbol);
     shown.then(|| format!("A tab is showing {symbol} \u{2014} close it first"))
 }
 

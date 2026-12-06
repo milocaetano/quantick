@@ -19,7 +19,6 @@ fn refusal_message(
         SymbolEditRefusal::LastSymbol => {
             format!("{symbol} is the last symbol {feed} offers; a feed keeps at least one")
         }
-        // The palette's words for the same rule (`market_list::removal_refusal`).
         SymbolEditRefusal::ShippedByConfig => {
             format!("{symbol} comes from the config file; only a market you added can be removed")
         }
@@ -72,20 +71,33 @@ impl SymbolCatalog<'_> {
         Ok(())
     }
 
-    /// Take a user-added `symbol` back out of feed `feed_id`'s catalog;
-    /// refused for an unknown feed, a symbol it does not list, one the config
-    /// file ships or its last one, in that order.
+    /// Why [`Self::remove`] would refuse `symbol` of feed `feed_id`, changing
+    /// nothing: an unknown feed, a symbol it does not list, one the config
+    /// ships ([`FeedConfig::ships`](crate::config::FeedConfig::ships), even
+    /// when the sidecar also records it) or its last one, in that order.
+    /// The one owner of that rule; the palette asks it before its own.
+    ///
+    /// # Errors
+    /// The refusal, in the trader's words.
+    pub fn check_remove(&self, feed_id: &str, symbol: &str) -> Result<(), String> {
+        let shipped = (self.config.feed(feed_id)).is_some_and(|feed| feed.ships(symbol));
+        let removal = if shipped {
+            Err(SymbolEditRefusal::ShippedByConfig)
+        } else {
+            self.config.symbol_removal(feed_id, symbol)
+        };
+        removal.map_err(|refusal| refusal_message(self.config, refusal, feed_id, symbol))
+    }
+
+    /// Take a user-added `symbol` back out of feed `feed_id`'s catalog,
+    /// unless [`Self::check_remove`] refuses.
     /// A catalog edit only: open tabs keep streaming it (the palette refuses
     /// this for a market a tab is on).
+    ///
+    /// # Errors
+    /// The refusal; nothing changes in memory or on disk.
     pub fn remove(&mut self, feed_id: &str, symbol: &str) -> Result<(), String> {
-        let listed = self
-            .config
-            .feed(feed_id)
-            .is_some_and(|feed| feed.symbols.iter().any(|offered| offered == symbol));
-        if listed && !self.added.contains(feed_id, symbol) {
-            let refusal = SymbolEditRefusal::ShippedByConfig;
-            return Err(refusal_message(self.config, refusal, feed_id, symbol));
-        }
+        self.check_remove(feed_id, symbol)?;
         if let Err(refusal) = self.config.remove_symbol(feed_id, symbol) {
             return Err(refusal_message(self.config, refusal, feed_id, symbol));
         }

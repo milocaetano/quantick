@@ -77,9 +77,10 @@ impl Host {
         added.add("binance", "PEPEUSDT");
         let mut config = crate::test_support::fake_config(&[(
             "binance",
-            &["BTCUSDT", "PEPEUSDT"],
+            &["BTCUSDT"],
             &[("BTCUSDT", "PEPEUSDT")],
         )]);
+        config.merge_added_symbols(&added);
         config.default_feed = "binance".to_owned();
         config.default_symbol = "BTCUSDT".to_owned();
         Self {
@@ -372,34 +373,30 @@ fn a_stranger_market_a_bad_bar_and_an_unknown_workspace_open_nothing() {
     assert!(host.opened.is_empty() && host.focused.is_empty());
 }
 
+/// The catalog decides what may leave and says why first; the palette adds
+/// only that a tab must not be showing it. BTCUSDT is both shipped and on
+/// tab 5, and the reason given is the one closing the tab would not lift.
 #[test]
-fn removal_takes_only_what_the_trader_added() {
+fn removal_asks_the_catalog_then_waits_for_no_tab_to_show_the_market() {
     let mut host = Host::new();
-    let removed = call(
-        remove_call,
-        &mut host,
-        serde_json::json!({"feed": "binance", "symbol": "PEPEUSDT"}),
-    )
-    .unwrap();
+    let remove_symbol = |host: &mut Host, symbol: &str| {
+        let input = serde_json::json!({"feed": "binance", "symbol": symbol});
+        call(remove_call, host, input)
+    };
+    let refused = remove_symbol(&mut host, "BTCUSDT").unwrap_err().message;
+    assert!(refused.contains("config file"), "{refused}");
+    let mut shown = host.snapshot.open[0].clone();
+    (shown.tab_id, shown.symbol) = (6, "PEPEUSDT".to_owned());
+    host.snapshot.open.push(shown);
+    let refused = remove_symbol(&mut host, "PEPEUSDT").unwrap_err().message;
+    assert!(refused.contains("close it first"), "{refused}");
+    assert!(host.added.contains("binance", "PEPEUSDT"), "nothing moved");
+    host.snapshot.open.pop();
+
+    let removed = remove_symbol(&mut host, "PEPEUSDT").unwrap();
+
     assert_eq!(removed["symbol"], "PEPEUSDT");
-    let refused = call(
-        remove_call,
-        &mut host,
-        serde_json::json!({"feed": "binance", "symbol": "BTCUSDT"}),
-    );
-    assert!(refused.unwrap_err().message.contains("config file"));
     assert!(!host.added.contains("binance", "PEPEUSDT"));
-    assert!(
-        !host
-            .config
-            .feed("binance")
-            .unwrap()
-            .symbols
-            .contains(&"PEPEUSDT".to_owned())
-    );
-    assert!(
-        !quantick_stores::symbols_file::load(&host.catalog_path).contains("binance", "PEPEUSDT")
-    );
 }
 
 #[test]
