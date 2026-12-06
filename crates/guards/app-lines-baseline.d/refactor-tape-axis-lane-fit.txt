@@ -1,3 +1,5 @@
 # Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
-crates/app -240
-!budget -240
+# Cut to this branch's own share: the tape axis fit and clock moved to
+# quantick_chart::time_marks::lane_axis (69481 -> 69386 at base 199b5216e).
+crates/app -95
+!budget -95
