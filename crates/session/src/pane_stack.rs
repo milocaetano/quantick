@@ -408,4 +408,4 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
 
 #[cfg(test)]
 #[path = "pane_stack_tests.rs"]
-mod tests;
+pub(crate) mod tests;

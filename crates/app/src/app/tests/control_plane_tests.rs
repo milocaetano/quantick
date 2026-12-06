@@ -4281,7 +4281,8 @@ fn feed_status_carries_the_deal_recorder_and_the_capability_moves_it() {
     // The act: the same path the REC control and `feed.deal_recording.set`
     // take (the catalog test holds the registration).
     app.active_tab_mut()
-        .apply_deal_recording(crate::deal_recording::DealRecordingAction::Start);
+        .apply_deal_recording(crate::deal_recording::DealRecordingAction::Start)
+        .unwrap();
     let on = recorder(&app);
     assert_eq!(on["state"], "recording", "{on}");
     assert!(
@@ -4291,7 +4292,8 @@ fn feed_status_carries_the_deal_recorder_and_the_capability_moves_it() {
         "{on}"
     );
     app.active_tab_mut()
-        .apply_deal_recording(crate::deal_recording::DealRecordingAction::Stop);
+        .apply_deal_recording(crate::deal_recording::DealRecordingAction::Stop)
+        .unwrap();
     assert_eq!(recorder(&app)["state"], "off");
 
     // And by capability, through the one path every action takes.

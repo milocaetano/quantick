@@ -173,7 +173,7 @@ impl QuantickApp {
                 _ = market_palette::show(self as &mut super::super::ControlWindow, "", true);
             }
             ToolbarAction::DealRecording(action) => {
-                self.active_tab_mut().apply_deal_recording(action);
+                self.workspace_calls().bound().apply_deal_recording(action);
             }
             ToolbarAction::LoadOlderCandles => self.tabs_mut().load_older_candles(),
             ToolbarAction::SetLayout(preset) => _ = layout::pick(self.active_tab_mut(), preset),
