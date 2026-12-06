@@ -96,6 +96,12 @@ impl BarDismissal {
         self.dismissed && !was
     }
 
+    /// Bring a dismissed bar back without a press on its object: the armed
+    /// pencil's right-click.
+    pub fn restore(&mut self) {
+        self.dismissed = false;
+    }
+
     #[must_use]
     pub fn dismissed(&self) -> bool {
         self.dismissed

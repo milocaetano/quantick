@@ -603,10 +603,14 @@ fn apply_actions(
             tab: env.facts.tab,
             side: env.facts.side,
             before,
-            gesture_settled: ctx.input(|input| !input.pointer.any_down())
-                && ctx.memory(|memory| memory.focused().is_none()),
+            gesture_settled: gesture_settled(ctx),
         },
     ))
+}
+
+/// No button is down and no field holds focus: the edit gesture has ended.
+fn gesture_settled(ctx: &egui::Context) -> bool {
+    ctx.input(|input| !input.pointer.any_down()) && ctx.memory(|memory| memory.focused().is_none())
 }
 
 /// Read the five `QUANTICK_*` capture hooks this surface owns.
