@@ -28,7 +28,7 @@ Rule authority. Rationale: `docs/agentic-development.md`; map: `AGENTS.md`; gate
 
 - **A capability docks as a new file plus one registration line** — not a field, an init, a draw call and a hotkey in `QuantickApp`. No port to dock against? Build one: `.claude/skills/new-extension/SKILL.md`.
 - **Copy the target shape, not the code beside it** — a new state change is one command its headless owner executes (`session/src/paper_command.rs`), sent by MCP (`control-handlers/src/trade.rs`) and by UI in one line (`app/src/app/chrome/toolbar.rs`); `app` keeps fields, calls, input, egui. Legacy: `apply_menu_command_on`'s window arms. Owner tests decide; `app` tests wiring only.
-- **Ratchets only tighten** — `guards` caps a file at 1,500 production lines (signed exceptions in `size-baseline.txt`: raising one lowers another), `app` lines that never name `egui` (they belong in a headless crate), and this file, `AGENTS.md` and skill/workflow Markdown, where only deleting prose buys room. Never sit over 200 lines below a ceiling — `--tighten` writes the new number. A `SKILL.md` states each rule once; detail goes to `references/`.
+- **Ratchets only tighten** — `guards` caps a file at 1,500 production lines (signed exceptions in `size-baseline.txt`: raising one lowers another), `app` lines that never name `egui`/`eframe` (they belong in a headless crate), and this file, `AGENTS.md` and Markdown under `.claude/skills/`, `.agents/`, `docs/workflow/`, where only deleting prose buys room. Never exceed a ceiling or sit over 200 lines below it — `--tighten` writes the new number. A `SKILL.md` states each rule once; detail goes to `references/`.
 
 ## Workflow
 
