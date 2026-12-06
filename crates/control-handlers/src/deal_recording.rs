@@ -22,7 +22,7 @@ use quantick_control::{
     wire::{ActorContext, WireU64},
 };
 use quantick_control_host::authority::spec_descriptor;
-use quantick_replay::recorder::{DealRecordingError, RecState, RecordingView};
+use quantick_replay::recorder::{DealRecordingAction, DealRecordingError, RecState, RecordingView};
 
 use serde_json::Value;
 
@@ -62,15 +62,28 @@ fn set<H: DeskHost + TabDirectory + ?Sized, A>(
     // Resolve every data-dependent refusal before changing the durable
     // default. A call is atomic with respect to that setting: bad day, replay,
     // or unsupported start leaves the workspace untouched.
-    if let Some(day) = &input.load_day {
-        let view = tab.recorder_view();
-        let day = recorded_day(view.as_ref(), day, tab.recorded_symbol())?;
-        tab.load_recorded_day(day).map_err(recording_error)?;
-    }
-    match input.enabled {
-        Some(true) => tab.start_recording().map_err(recording_error)?,
-        Some(false) => tab.stop_recording().map_err(recording_error)?,
-        None => {}
+    let day = input
+        .load_day
+        .as_deref()
+        .map(|day| recorded_day(tab.recorder_view().as_ref(), day, tab.recorded_symbol()))
+        .transpose()?;
+    // A day and a start asked together are one act, both or neither: a
+    // start refused after the load would leave the day on the chart.
+    let acts = match (day, input.enabled) {
+        (Some(day), Some(true)) => [Some(DealRecordingAction::LoadDayAndStart(day)), None],
+        (day, enabled) => [
+            day.map(DealRecordingAction::LoadDay),
+            enabled.map(|on| {
+                if on {
+                    DealRecordingAction::Start
+                } else {
+                    DealRecordingAction::Stop
+                }
+            }),
+        ],
+    };
+    for action in acts.into_iter().flatten() {
+        tab.act_on_recorder(action).map_err(recording_error)?;
     }
     if let Some(on) = input.record_by_default {
         desk.settle(SettingsAct::RecordDeals(on))?;
