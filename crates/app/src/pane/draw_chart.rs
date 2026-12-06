@@ -612,19 +612,14 @@ impl ChartPane {
                 band,
                 band_index: index,
                 drawings: &self.drawings,
-                viewport: &self.model.viewport,
+                projection: self.drawing_projection(),
                 history_right: frame.right,
                 total: frame.total,
                 pass,
                 content_editing: self.gestures.content_editing,
                 hover: self.gestures.hover,
             }
-            .paint(
-                self.layer_renderers,
-                anchors,
-                &self.drawing_projection(),
-                self.closed_slots(),
-            );
+            .paint(self.layer_renderers, anchors, self.closed_slots());
         }
     }
 
