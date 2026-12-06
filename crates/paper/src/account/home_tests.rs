@@ -6,7 +6,7 @@ use quantick_sim::history::{self, SessionSource};
 
 use super::tests::{account, plain_env, print};
 use super::*;
-use crate::report::load_history;
+use crate::report::{LoadedHistory, journals};
 use crate::scratch::ScratchDir;
 
 /// One journaled round trip under `dir`, closing at 105.
@@ -20,6 +20,13 @@ fn closed_round_trip(dir: &ScratchDir, symbol: &str) -> PaperAccount {
     account.on_trade(&print(2, 105));
     assert!(account.journal_path().is_some(), "the close journaled");
     account
+}
+
+/// The chart symbol's saved history as the ledger reads it: through the
+/// account's own report env, so the exclude list is the one it hands over.
+fn ledger_history(account: &PaperAccount) -> LoadedHistory {
+    let env = account.report_env();
+    journals::load(env.dir, Some(env.symbol), env.session_journal_paths)
 }
 
 #[test]
@@ -69,7 +76,7 @@ fn saved_history_excludes_the_live_session_file() {
     std::fs::write(dir.path().join("LEDGX").join("20200101-000000.csv"), text)
         .expect("the earlier session file writes");
 
-    let loaded = load_history(dir.path(), Some("LEDGX"), account.session_journal_paths());
+    let loaded = ledger_history(&account);
     assert_eq!(
         loaded.rows.len(),
         1,
@@ -93,9 +100,13 @@ fn a_switch_to_replay_keeps_the_live_file_excluded() {
     let _ = account.reset_timeline();
 
     assert_eq!(account.session_journal_paths(), [live].as_slice());
-    let loaded = load_history(dir.path(), Some("DUPX"), account.session_journal_paths());
+    assert_eq!(
+        journals::load(dir.path(), Some("DUPX"), &[]).rows.len(),
+        1,
+        "the live file holds the close"
+    );
     assert!(
-        loaded.rows.is_empty(),
+        ledger_history(&account).rows.is_empty(),
         "the session's own files stay excluded across the retarget"
     );
 }
