@@ -21,7 +21,7 @@ use super::geometry::{
     dodged_chip_y, tag_band,
 };
 use super::gesture::{ArmedPlacement, ChartCommand, ChartFrame, CursorHint, PaperDrag};
-use super::leg_tag::{AimLeg, LegPaint, aim_leg_text, leg_tag_text, rung_tag_text};
+use super::leg_tag::{AimLeg, LegPaint, aim_leg_text, leg_tag_text};
 use super::ruler::{RULER_MAX_NOTCHES, Ruler};
 use super::ticket::{
     ENTRY_FACE_MAX_CHARS, Ticket, entry_face, entry_label, offset_price, parse_offset,
@@ -1369,36 +1369,6 @@ fn the_aim_says_what_each_leg_is_worth_and_never_its_price() {
         aim_leg_text(&aim(Leg::TakeProfit, 210_215, None), None, true, pnl),
         "TP · 1:1",
         "no size to read, no worth to invent"
-    );
-}
-
-/// A ladder rung reads its own slice and that slice's worth; a rung with no
-/// quantity covers the whole fill, so it reads `all` and the owner's size,
-/// never a size the trader did not set.
-#[test]
-fn a_rung_without_a_slice_reads_all_and_is_worth_the_whole_fill() {
-    let (declared, settings) = win_reader_parts();
-    let reader = PnlReader {
-        book: PnlBook::declared_only(&declared),
-        settings: &settings,
-    };
-    let pnl = reader.of("WINV26");
-    let rung = |slice: Option<i64>| {
-        rung_tag_text(
-            Leg::TakeProfit,
-            Side::Buy,
-            Decimal::from(209_755),
-            Decimal::from(210_215),
-            slice.map(Decimal::from),
-            Decimal::from(3),
-            pnl,
-        )
-    };
-    assert_eq!(rung(Some(2)), "TP 210215 · 2 · +184.00 BRL", "a sized rung");
-    assert_eq!(
-        rung(None),
-        "TP 210215 · all · +276.00 BRL",
-        "a whole-fill rung"
     );
 }
 

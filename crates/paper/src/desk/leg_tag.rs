@@ -13,7 +13,7 @@ use quantick_trading::{BracketTarget, signed_points};
 use rust_decimal::Decimal;
 
 use crate::account::Leg;
-use crate::format::{fmt_decimal, fmt_points};
+use crate::format::fmt_points;
 use crate::pnl::SymbolPnl;
 
 /// One protective leg, as its tag and line read it.
@@ -71,28 +71,6 @@ pub fn leg_tag_text(
         text.push_str(&format!(" · R:R {ratio}"));
     }
     text
-}
-
-/// The words on one rung of a laddered bracket: the leg, its level, the
-/// slice it closes and that slice's worth (`TP 210215 · 2 · +184.00 BRL`).
-/// A rung with no quantity of its own covers the whole fill, so it reads
-/// `all` and is worth the owner's `whole` size: a size the trader never set
-/// would be a worth they act on.
-#[must_use]
-pub fn rung_tag_text(
-    leg: Leg,
-    side: Side,
-    reference: Decimal,
-    level: Decimal,
-    slice: Option<Decimal>,
-    whole: Decimal,
-    pnl: SymbolPnl<'_>,
-) -> String {
-    let quantity = slice.unwrap_or(whole);
-    let at = signed_points(side, reference, level, quantity);
-    let figure = pnl.reader.compact(pnl.symbol, at, quantity);
-    let slice = slice.map_or_else(|| "all".to_owned(), fmt_decimal);
-    format!("{} {} · {slice} · {figure}", leg.word(), fmt_decimal(level))
 }
 
 /// One leg the aim would carry, as its chip reads it.
