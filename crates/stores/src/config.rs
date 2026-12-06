@@ -52,6 +52,20 @@ pub fn factory_flow_spec() -> quantick_chart::state::BarConfiguration {
 
 pub use quantick_workspace::arrangement_document::DeclaredLayout;
 
+/// Why [`AppConfig::add_symbol`] or [`AppConfig::remove_symbol`] changed
+/// nothing; the caller words the trader's message from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SymbolEditRefusal {
+    /// The config has no feed with that id.
+    UnknownFeed,
+    /// An add: the feed already offers the symbol.
+    AlreadyOffered,
+    /// A remove: the feed does not offer the symbol.
+    NotListed,
+    /// A remove: the symbol is the feed's only one.
+    LastSymbol,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct FeedConfig {
     /// Stable identifier, referenced by [`AppConfig::default_feed`] (unique).
@@ -473,30 +487,39 @@ impl AppConfig {
         }
     }
 
-    /// `false` when the feed is unknown or already offers `symbol`.
-    pub fn add_symbol(&mut self, feed_id: &str, symbol: &str) -> bool {
+    /// Put `symbol` in feed `feed_id`'s list.
+    ///
+    /// # Errors
+    /// [`SymbolEditRefusal::UnknownFeed`] or [`SymbolEditRefusal::AlreadyOffered`].
+    pub fn add_symbol(&mut self, feed_id: &str, symbol: &str) -> Result<(), SymbolEditRefusal> {
         let Some(feed) = self.feeds.iter_mut().find(|feed| feed.id == feed_id) else {
-            return false;
+            return Err(SymbolEditRefusal::UnknownFeed);
         };
         if feed.symbols.iter().any(|existing| existing == symbol) {
-            return false;
+            return Err(SymbolEditRefusal::AlreadyOffered);
         }
         feed.symbols.push(symbol.to_owned());
-        true
+        Ok(())
     }
 
-    /// `false` when the feed is unknown or does not offer `symbol`. Refuses to empty a
-    /// feed, since `validate` rejects a feed with no symbols.
-    pub fn remove_symbol(&mut self, feed_id: &str, symbol: &str) -> bool {
+    /// Take `symbol` out of feed `feed_id`'s list, never its last one, since
+    /// `validate` rejects a feed with no symbols.
+    ///
+    /// # Errors
+    /// [`SymbolEditRefusal::UnknownFeed`], [`SymbolEditRefusal::NotListed`] or
+    /// [`SymbolEditRefusal::LastSymbol`], checked in that order.
+    pub fn remove_symbol(&mut self, feed_id: &str, symbol: &str) -> Result<(), SymbolEditRefusal> {
         let Some(feed) = self.feeds.iter_mut().find(|feed| feed.id == feed_id) else {
-            return false;
+            return Err(SymbolEditRefusal::UnknownFeed);
+        };
+        let Some(at) = feed.symbols.iter().position(|existing| existing == symbol) else {
+            return Err(SymbolEditRefusal::NotListed);
         };
         if feed.symbols.len() <= 1 {
-            return false;
+            return Err(SymbolEditRefusal::LastSymbol);
         }
-        let before = feed.symbols.len();
-        feed.symbols.retain(|existing| existing != symbol);
-        feed.symbols.len() != before
+        feed.symbols.remove(at);
+        Ok(())
     }
 
     /// `(id, label)` for every feed, for a picker; an unimplemented provider says "(soon)".
@@ -1335,8 +1358,79 @@ mod tests {
         config.feeds[0].symbols.truncate(1);
         let only = config.feeds[0].symbols[0].clone();
 
-        assert!(!config.remove_symbol(&feed, &only));
+        assert_eq!(
+            config.remove_symbol(&feed, &only),
+            Err(SymbolEditRefusal::LastSymbol)
+        );
         assert_eq!(config.feeds[0].symbols, [only]);
+    }
+
+    /// The shipped config, its first feed's id and that feed's first symbol.
+    fn shipped_feed() -> (AppConfig, String, String) {
+        let config = parse(
+            EMBEDDED_DEFAULT,
+            ConfigSource::Embedded,
+            &AddedSymbols::default(),
+        )
+        .expect("the shipped config");
+        let feed = config.feeds[0].id.clone();
+        let symbol = config.feeds[0].symbols[0].clone();
+        (config, feed, symbol)
+    }
+
+    /// A feed the config does not have is refused as unknown, never as one
+    /// that already offers or does not list the symbol.
+    #[test]
+    fn an_edit_to_an_unknown_feed_is_refused_as_an_unknown_feed() {
+        let (mut config, _, symbol) = shipped_feed();
+        let before = config.feeds.clone();
+
+        assert_eq!(
+            config.add_symbol("no-such-feed", "NEWUSDT"),
+            Err(SymbolEditRefusal::UnknownFeed)
+        );
+        assert_eq!(
+            config.remove_symbol("no-such-feed", &symbol),
+            Err(SymbolEditRefusal::UnknownFeed)
+        );
+        assert_eq!(config.feeds, before, "a refusal changes nothing");
+    }
+
+    #[test]
+    fn adding_a_symbol_the_feed_offers_is_refused_as_already_offered() {
+        let (mut config, feed, symbol) = shipped_feed();
+        let before = config.feeds.clone();
+
+        assert_eq!(
+            config.add_symbol(&feed, &symbol),
+            Err(SymbolEditRefusal::AlreadyOffered)
+        );
+        assert_eq!(config.feeds, before, "a refusal changes nothing");
+    }
+
+    /// Checked before the last-symbol rule: a one-symbol feed asked to drop a
+    /// symbol it never had refuses because it does not list it.
+    #[test]
+    fn removing_a_symbol_the_feed_does_not_list_is_refused_as_not_listed() {
+        let (mut config, feed, _) = shipped_feed();
+        config.feeds[0].symbols.truncate(1);
+        let before = config.feeds.clone();
+
+        assert_eq!(
+            config.remove_symbol(&feed, "NOPE"),
+            Err(SymbolEditRefusal::NotListed)
+        );
+        assert_eq!(config.feeds, before, "a refusal changes nothing");
+    }
+
+    #[test]
+    fn an_accepted_edit_adds_then_removes_the_symbol() {
+        let (mut config, feed, _) = shipped_feed();
+
+        assert_eq!(config.add_symbol(&feed, "NEWUSDT"), Ok(()));
+        assert!(config.feeds[0].symbols.iter().any(|s| s == "NEWUSDT"));
+        assert_eq!(config.remove_symbol(&feed, "NEWUSDT"), Ok(()));
+        assert!(!config.feeds[0].symbols.iter().any(|s| s == "NEWUSDT"));
     }
 
     #[test]
