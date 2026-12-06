@@ -1,10 +1,12 @@
 use quantick_chart::state::BarSpec;
 use quantick_engine::DealSample;
+use quantick_engine::bar_selection::{BarUnavailable, SelectionError};
 use quantick_replay::recorder::{DealRecorder, DealRecordingAction, RecState};
 
 use super::{DealOutcome, TabDeals, chip};
 use crate::pane_core::tests::ChartPane;
 use crate::pane_stack::PaneStackMut;
+use crate::pane_stack::tests::counting;
 use crate::scratch::ScratchDir;
 
 const MINUTE_MS: i64 = 60_000;
@@ -116,21 +118,41 @@ fn tick_starts_once_by_default_and_retains_the_resumed_day() {
     );
 }
 
-/// The rule the focused pane's selector retained, not the registry's.
+/// The rule the focused pane's selector retained, not the registry's,
+/// selected on that pane once it holds readings to cut by.
 #[test]
-fn show_as_trades_names_the_focused_panes_retained_trades_rule() {
+fn show_as_trades_selects_the_focused_panes_retained_trades_rule() {
     let mut rec = DealRecorder::placeholder("WINV26");
     let mut panes = panes();
     panes.1[1].spec.set(BarSpec::Trades(7));
     panes.1[1].spec.set(BarSpec::Time(MINUTE_MS));
+    deals(&mut rec, &mut panes).observe(reading(1_000, 100), 1_000);
     let focused = 2;
+    let show = DealRecordingAction::ShowAsTrades;
     assert_eq!(
-        deals(&mut rec, &mut panes).execute(DealRecordingAction::ShowAsTrades, 0, focused),
+        deals(&mut rec, &mut panes).execute(show, 0, focused, counting()),
         DealOutcome::ShowAsTrades {
             index: focused,
             spec: BarSpec::Trades(7).into(),
         }
     );
+    assert_eq!(panes.1[1].spec.spec(), BarSpec::Trades(7).into());
+}
+
+/// A pane with no readings has nothing to cut by: the refusal says why, and
+/// the pane's selector still holds the rule it had.
+#[test]
+fn show_as_trades_on_a_pane_without_readings_is_refused_and_changes_nothing() {
+    let mut rec = DealRecorder::placeholder("WINV26");
+    let mut panes = panes();
+    let focused = 2;
+    let before = panes.1[1].spec.spec();
+    let show = DealRecordingAction::ShowAsTrades;
+    assert_eq!(
+        deals(&mut rec, &mut panes).execute(show, 0, focused, counting()),
+        DealOutcome::Refused(SelectionError::Unavailable(BarUnavailable::DealCount))
+    );
+    assert_eq!(panes.1[1].spec.spec(), before, "the selector is untouched");
 }
 
 /// By either path: the button's and the control plane's.
@@ -141,11 +163,11 @@ fn load_day_recuts_the_deal_panes() {
     let mut panes = panes();
     let load = DealRecordingAction::LoadDay(0);
     assert_eq!(
-        deals(&mut rec, &mut panes).execute(load, 0, 0),
+        deals(&mut rec, &mut panes).execute(load, 0, 0, counting()),
         DealOutcome::Recut([DEAL_PANE].into_iter().collect())
     );
     assert_eq!(
-        deals(&mut rec, &mut panes).try_execute(load, 0, 0),
+        deals(&mut rec, &mut panes).try_execute(load, 0, 0, counting()),
         Ok(DealOutcome::Recut([DEAL_PANE].into_iter().collect()))
     );
     assert_eq!(rec.state(None), RecState::Recorded);

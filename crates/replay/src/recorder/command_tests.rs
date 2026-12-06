@@ -178,13 +178,11 @@ fn retarget_stops_the_old_recorder_and_carries_its_day_cache() {
     assert!(rec.is_for("mt5", "WINV26"));
     assert_eq!(rec.view(None).tz_minutes, 60);
     assert!(rec.auto_start_due(), "told the feed counts deals");
-    let today = dir.path().join("WINV26");
     let mut resumed = recorder(&dir);
     resumed.set_timezone(-180);
     assert_eq!(
         resumed.start(MORNING_MS + 60_000),
         vec![sample(MORNING_MS, 1_990)],
-        "the old recorder flushed {} before it went",
-        today.display()
+        "the old recorder flushed its day before it went"
     );
 }
