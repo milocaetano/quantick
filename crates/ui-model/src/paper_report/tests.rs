@@ -1123,3 +1123,56 @@ fn paper_ledger_folds_selection_and_session_edits_delegate_to_domain() {
         }))
     );
 }
+
+/// The ledger load leaves out the session's own journal files, read from the
+/// env the account hands over: their closes are already in the venue, so
+/// reading them again would count each one twice in the totals and export.
+#[test]
+fn the_ledger_load_excludes_the_session_journal_paths() {
+    let scratch = crate::scratch::ScratchDir::new("report-ledger-exclude");
+    let dir = scratch.path().join("paper");
+    let live = dir.join("X").join("20260101-000000.csv");
+    std::fs::create_dir_all(live.parent().unwrap()).unwrap();
+    let trade = ClosedTrade::new(
+        Side::Buy,
+        Decimal::ONE,
+        Decimal::from(100),
+        Decimal::from(105),
+        10,
+        20,
+    );
+    let mut text = history::write_header("X", history::SessionSource::Live);
+    text.push_str(&history::write_trade(&trade));
+    std::fs::write(&live, text).unwrap();
+
+    let ledger_rows = |exclude: &[std::path::PathBuf]| {
+        let env = quantick_paper::report::snapshot::ReportEnv {
+            symbol: "X",
+            dir: &dir,
+            session_journal_paths: exclude,
+            session_trades: &[],
+            session_trade_at: &[],
+            session_trade_sources: &[],
+            open: None,
+            pnl: PnlReader::plain(),
+        };
+        let effects = Effects {
+            load: Some(Load::Ledger(LedgerScope::Chart)),
+            ..Effects::default()
+        };
+        let Some(Intent::LoadedLedger(ledger)) = io::local_effects(effects, &env).1 else {
+            panic!("a ledger load answers with the loaded ledger");
+        };
+        ledger.history.rows.len()
+    };
+    assert_eq!(
+        ledger_rows(&[]),
+        1,
+        "the file loads when nothing excludes it"
+    );
+    assert_eq!(
+        ledger_rows(std::slice::from_ref(&live)),
+        0,
+        "the session's own file is left out"
+    );
+}

@@ -18,14 +18,14 @@ fn plain_form() -> TicketForm {
     }
 }
 
-fn plain_env() -> AccountEnv {
+pub(super) fn plain_env() -> AccountEnv {
     AccountEnv {
         ruler_levels: None,
         form: plain_form(),
     }
 }
 
-fn print(agg_id: u64, price: i64) -> Trade {
+pub(super) fn print(agg_id: u64, price: i64) -> Trade {
     Trade {
         agg_id,
         timestamp_ms: i64::try_from(agg_id).expect("small test ids") * 1000,
@@ -38,7 +38,7 @@ fn print(agg_id: u64, price: i64) -> Trade {
 /// An account with nothing but a scratch folder and a symbol: no ticket,
 /// no window, no drawing type. That this compiles and trades at all is
 /// the point of the split, and this module is where it is proved.
-fn account(dir: &ScratchDir, symbol: &str) -> PaperAccount {
+pub(super) fn account(dir: &ScratchDir, symbol: &str) -> PaperAccount {
     let mut account = PaperAccount::with_trades_dir(dir.path().to_path_buf());
     account.set_symbol(symbol);
     account
