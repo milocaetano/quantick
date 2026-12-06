@@ -25,8 +25,6 @@ use crate::chart::PriceScale;
 use crate::drawings::{Drawing, DrawingBand, px_rect};
 use crate::indicators::IndicatorViews;
 use crate::plot_area::PlotAreas;
-#[cfg(test)]
-pub use quantick_drawings::gesture::magnet_value_of;
 pub use quantick_drawings::gesture::{
     Band, BandLabel, Bands, band_at, band_of, drawing_in_band, label_for, pane_key,
 };
