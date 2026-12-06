@@ -49,6 +49,52 @@ impl PaperPanelEffects {
         self.pick_trades_dir |= other.pick_trades_dir;
         self.route = self.route.or(other.route);
     }
+
+    /// The half that runs before the dock's late windows draw: the journal
+    /// edit fans out to every account, then the replay browser opens. The
+    /// edit is taken, so [`Self::finish`] never sees it again.
+    pub fn begin(&mut self, host: &mut impl PaperPanelOpen) {
+        if let Some(edit) = self.journal_edit.take() {
+            host.apply_journal_edit(&edit);
+        }
+        if self.open_replay_browser {
+            host.open_replay_browser();
+        }
+    }
+
+    /// The half that runs after them: replay closes, the flow pane centres on
+    /// the picked trade, the trades-folder picker opens, and what the ticket
+    /// and strategy editor queued this frame is saved now, not at the next
+    /// drain.
+    pub fn finish(self, host: &mut impl PaperPanelSettle) {
+        if self.close_replay {
+            host.close_replay();
+        }
+        if let Some((opened, closed)) = self.navigate_to_trade {
+            host.navigate_to_trade(opened, closed);
+        }
+        if self.pick_trades_dir {
+            host.open_trades_dir_picker();
+        }
+        host.share_pending();
+    }
+}
+
+/// What [`PaperPanelEffects::begin`] asks of the window.
+pub trait PaperPanelOpen {
+    /// Apply one journal edit to every account that holds the session.
+    fn apply_journal_edit(&mut self, edit: &quantick_paper::report::session_edit::JournalEdit);
+    fn open_replay_browser(&mut self);
+}
+
+/// What [`PaperPanelEffects::finish`] asks of the window, on the active tab.
+pub trait PaperPanelSettle {
+    fn close_replay(&mut self);
+    /// Centre the flow pane on the trade opened and closed at these times.
+    fn navigate_to_trade(&mut self, opened: i64, closed: i64);
+    fn open_trades_dir_picker(&mut self);
+    /// Persist the paper settings queued this frame.
+    fn share_pending(&mut self);
 }
 pub struct Model;
 impl crate::Model for Model {

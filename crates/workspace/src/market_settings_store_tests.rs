@@ -300,6 +300,11 @@ fn bar_progress_is_kept_per_market_and_only_a_change_is_saved() {
     assert!(!store.bar_progress_on("mt5", "WING27"), "the same asset");
     assert!(store.bar_progress_on("replay", "WINZ26"), "another venue");
     assert!(store.bar_progress_on("mt5", "WDOZ26"), "another asset");
+    assert!(
+        !store.bar_progress_for(Some(("mt5", "WINZ26"))),
+        "a tab's market"
+    );
+    assert!(store.bar_progress_for(None), "a tab that is gone reads on");
 
     let _ = store.take_flush();
     assert!(!store.set_bar_progress("mt5", "WING27", false, now));

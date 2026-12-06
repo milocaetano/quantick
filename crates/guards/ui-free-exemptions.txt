@@ -7,14 +7,3 @@
 # merely UI-free belongs in a headless crate, not on this list. Lines
 # beginning with `#` are comments. An entry whose file is gone, or now names
 # the UI library, is itself a finding: delete the line.
-
-crates/app/src/app/layout_wiring/bar_progress.rs app-owned arrangement and market settings store wiring: which market a tab shows and its price-tag switch.
-crates/app/src/control/drawing_magnet.rs the registered action flips the app-owned drawing rail's magnet and journals through the app control host.
-crates/app/src/candle_view.rs a facade of re-exports: it names no library because every leaf it addresses does.
-crates/app/src/indicators/mod.rs a facade of re-exports: its one local leaf names the library, and the rest is `quantick_chart::indicator_views` re-addressed.
-crates/app/src/pane.rs a facade of re-exports: it names no library because every leaf it addresses does.
-crates/app/src/pane/chrome.rs what one frame hands a pane around its plot area: the tool rail, the drawings and the paper account, all app-owned.
-
-crates/app/src/app/workspace_bundle_adapter.rs executes each step of the headless `quantick_stores::bundle_desk` export/import sequence over app-only stores and ports (arrangement, layouts, chart settings, toast) and routes the file dialog's answer; the sequence and the bundle policy are owned in stores
-crates/app/src/app/canvas_owner.rs binds the headless canvas port to the live tab, native monitor, widget surfaces and window menu.
-crates/app/src/app/paper_wiring/panel_effects.rs routes panel responses through the replay browser, tab runtime, native picker and chart panel around dock painting.

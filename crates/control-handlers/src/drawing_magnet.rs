@@ -174,6 +174,20 @@ pub fn set_object<'a, J>(
     answer(&result)
 }
 
+impl ObjectMagnetInput {
+    /// The journal event of a flip the trader's hand made on the context bar:
+    /// the one the call leaves for a change, by `actor`. The flip itself
+    /// landed with the bar's edited copy, so this is its only trace.
+    pub fn hand_event(&self, actor: &ActorContext) -> NewEvent {
+        NewEvent::by(
+            ANNOTATE_MODULE_ID,
+            OBJECT_MAGNET_EVENT_KIND,
+            actor,
+            self.event_payload(true),
+        )
+    }
+}
+
 #[cfg(test)]
 #[path = "drawing_magnet_tests.rs"]
 mod tests;

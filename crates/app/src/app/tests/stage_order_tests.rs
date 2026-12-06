@@ -880,18 +880,14 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
     assert_eq!(
         dock_steps,
         [
-            "journal-fanout",
             "replay-browser",
             "strategy-editor",
             "strategy-editor-settled",
-            "close-replay",
-            "navigation",
-            "trades-picker-open",
             "shared-settings",
             "trades-picker-poll",
             "bundle-picker-poll",
         ],
-        "the actual Dock recipient surrounds its editor/persistence section and polls once"
+        "the actual Dock recipient carries out the browser press, surrounds its          editor/persistence section and polls once"
     );
     assert!(app.surfaces.replay_browser.browser_is_open());
     assert!(!app.runtime.workspace.trades_dir_picker().is_open());
@@ -911,15 +907,8 @@ fn paper_panel_recipient_order_surrounds_editor_and_polls_only_in_dock() {
     });
     assert_eq!(
         tail_steps,
-        [
-            "journal-fanout",
-            "replay-browser",
-            "close-replay",
-            "navigation",
-            "trades-picker-open",
-            "shared-settings",
-        ],
-        "the real tail recipient has the same prefix/suffix and no editor or extra polling"
+        ["navigation", "shared-settings"],
+        "the real tail recipient carries out the armed trade and saves, with no editor or          extra polling"
     );
     assert_eq!(
         app.active_tab_mut().paper.take_toast().as_deref(),
