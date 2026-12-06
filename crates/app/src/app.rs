@@ -178,8 +178,6 @@ fn saved_context_intervals(bars: &[String], time_bars: Option<&str>) -> Vec<i64>
 }
 
 use crate::config::AppConfig;
-#[cfg(any(feature = "scenario-harness", test))]
-use crate::harness::Harness;
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::tab::Tab;
 use crate::ui_state::{self, set_aside_notice};
@@ -322,7 +320,7 @@ impl QuantickApp {
         spec: impl Into<crate::state::BarConfiguration>,
         feed: FeedHandle,
         workspace: ui_state::Workspace,
-        launch: AppLaunch,
+        mut launch: AppLaunch,
     ) -> Self {
         let state_path = crate::store_home::path(quantick_paper::state::STATE_FILE);
         // Read before `config` is moved into the struct below: this seeds the
@@ -353,24 +351,7 @@ impl QuantickApp {
         let mut app = Self {
             runtime,
             presentation,
-            chrome: chrome::ChromeState {
-                title_bar: Default::default(),
-                #[cfg(any(feature = "scenario-harness", test))]
-                harness: Harness::capture(&launch.scenario),
-                #[cfg(any(feature = "scenario-harness", test))]
-                window_startup: launch.window,
-                record_deals: None,
-                add_menu: Default::default(),
-                capsule: Default::default(),
-                toolbar_controls: Vec::new(),
-                surface: None,
-                window_menu: Default::default(),
-                history_menu_rect: None,
-                discipline: None,
-                feed_drawn: Default::default(),
-                // The hook stands in for a click on the opening tab's chip, which
-                // is the first tab there is.
-            },
+            chrome: chrome::ChromeState::new(&mut launch),
             pane_ids,
             added_symbols,
             config,
