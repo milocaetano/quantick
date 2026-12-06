@@ -9,12 +9,17 @@ mod chrome_probe_view;
 
 /// The actual paper owner and frame facts needed by a paper panel.
 pub(crate) struct PaperPanelEnv<'a> {
-    pub live_journals: &'a [std::path::PathBuf],
-    /// Whether the alert manager is up, so the rail's bell reads as pressed.
-    pub alerts_open: bool,
     pub paper: &'a mut crate::paper_trading::PaperTrading,
     pub replay: Option<&'a quantick_feed::ReplayLink>,
     pub timezone: crate::timezone::TzOffset,
+    pub facts: DockFacts<'a>,
+}
+/// The dock's optional readings: a new one is a field here and one fill site.
+#[derive(Default)]
+pub(crate) struct DockFacts<'a> {
+    pub live_journals: &'a [std::path::PathBuf],
+    /// Whether the alert manager is up, so the rail's bell reads as pressed.
+    pub alerts_open: bool,
     /// The account route's words, while broker routes are offered.
     pub route: Option<&'a quantick_paper::route::Sheet>,
     /// The Strategies tab's rows, read only while it is open.
@@ -129,6 +134,19 @@ impl SurfaceEnv<'static> {
             active_tab: 0,
             counted_bar_sides: &[],
             alert_failure: None,
+        }
+    }
+}
+#[cfg(test)]
+impl<'a> PaperPanelEnv<'a> {
+    /// A paper pass with no replay, the default zone and no dock facts; a
+    /// test sets one field with `PaperPanelEnv { replay, ..quiet(paper) }`.
+    pub fn quiet(paper: &'a mut crate::paper_trading::PaperTrading) -> Self {
+        Self {
+            paper,
+            replay: None,
+            timezone: Default::default(),
+            facts: DockFacts::default(),
         }
     }
 }
