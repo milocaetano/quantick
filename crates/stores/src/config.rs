@@ -64,6 +64,11 @@ pub enum SymbolEditRefusal {
     NotListed,
     /// A remove: the symbol is the feed's only one.
     LastSymbol,
+    /// A remove: the config file ships the symbol, and the sidecar records
+    /// only additions, so taking it out would undo itself at the next launch.
+    /// Only [`crate::symbol_catalog::SymbolCatalog`], which holds the
+    /// additions, decides it.
+    ShippedByConfig,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

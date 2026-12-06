@@ -133,11 +133,12 @@ fn a_symbol_the_feed_already_offers_is_refused_by_name() {
 }
 
 /// The catalogue refuses a symbol the feed does not list and the feed's last
-/// symbol, since a feed with none fails validation. Whether a config symbol
-/// may go at all is the palette's rule (`market_list::removal_refusal`).
+/// symbol, since a feed with none fails validation. The last one here was
+/// also recorded as an addition, so its config origin does not decide first.
 #[test]
 fn a_removal_the_feed_cannot_take_is_refused_and_writes_nothing() {
     let mut fx = Fixture::new("removal.toml");
+    fx.added.add("b3", "WIN$N");
 
     assert_eq!(
         fx.catalog().remove("b3", "NOPE"),
@@ -153,6 +154,51 @@ fn a_removal_the_feed_cannot_take_is_refused_and_writes_nothing() {
     );
     assert!(offers(&fx.config, "b3", "WIN$N"));
     assert!(!fx.file.exists(), "a refusal writes nothing");
+}
+
+/// The sidecar records only additions, so a symbol the config file ships
+/// that was taken out came back at the next launch. It is refused instead,
+/// in the palette's words, and nothing changes in memory or on disk.
+#[test]
+fn a_symbol_the_config_ships_is_refused_and_nothing_changes() {
+    let mut fx = Fixture::new("shipped.toml");
+    fx.catalog()
+        .add("tickmill", "WINQ26")
+        .expect("a second symbol, so US500 is not the feed's last");
+    let config = fx.config.clone();
+    let sidecar = std::fs::read_to_string(&fx.file).expect("the addition was written");
+
+    assert_eq!(
+        fx.catalog().remove("tickmill", "US500"),
+        Err("US500 comes from the config file; only a market you added can be removed".to_owned())
+    );
+    assert_eq!(fx.config, config, "the catalog is untouched");
+    assert_eq!(
+        std::fs::read_to_string(&fx.file).expect("the sidecar stays"),
+        sidecar,
+        "and so is the sidecar"
+    );
+}
+
+#[test]
+fn a_removed_addition_leaves_the_catalog_and_stays_gone_after_a_reload() {
+    let mut fx = Fixture::new("removed.toml");
+    fx.catalog()
+        .add("tickmill", "WINQ26")
+        .expect("a symbol no other feed maps is accepted");
+
+    fx.catalog()
+        .remove("tickmill", "WINQ26")
+        .expect("a symbol the trader added can go");
+
+    assert!(!offers(&fx.config, "tickmill", "WINQ26"));
+    assert!(!fx.added.contains("tickmill", "WINQ26"));
+    let mut relaunched = two_metatrader_feeds();
+    relaunched.merge_added_symbols(&symbols_file::load(&fx.file));
+    assert!(
+        !offers(&relaunched, "tickmill", "WINQ26"),
+        "the next launch does not bring it back"
+    );
 }
 
 /// A feed the config does not have is named as unknown on both edits, not
