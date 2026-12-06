@@ -113,7 +113,12 @@ impl MarketTab for Live {
             replay: false,
         }
     }
-    fn switch_market(&mut self, _config: &AppConfig, _feed_id: &str, _symbol: &str) -> SourceOutcome {
+    fn switch_market(
+        &mut self,
+        _config: &AppConfig,
+        _feed_id: &str,
+        _symbol: &str,
+    ) -> SourceOutcome {
         SourceOutcome::Refused(SourceRefusal::Unchanged)
     }
     fn paper_open(&self) -> bool {

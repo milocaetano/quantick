@@ -117,7 +117,9 @@ pub fn roll<H: SwitchHost + ?Sized>(
     let next = (contract_roll::target(&*app, index))
         .ok_or(TAB_GONE)?
         .map_err(|refusal| refusal.reason().to_owned())?;
-    contract_roll::apply(app, index, &next).ok_or(TAB_GONE)?;
+    // The tab answered `market` above, so a `None` is the owner's refusal.
+    contract_roll::apply(app, index, &next)
+        .ok_or_else(|| contract_roll::switch_failed_toast(&next))?;
     Ok(roll_toast(&next))
 }
 

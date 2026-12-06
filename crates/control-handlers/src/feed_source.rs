@@ -24,7 +24,10 @@ use crate::wire::recovery::{
 };
 use crate::{
     JournalAccess,
-    market_tab::{FeedSelection, MarketTabHost, feed_offers, market, switch_market},
+    market_tab::{
+        FeedSelection, MarketTabHost, SourceOutcome, SourceRefusal, feed_offers, market,
+        switch_market,
+    },
     tabs::{tab_closed, tab_index},
 };
 
@@ -535,8 +538,46 @@ pub struct FeedSourceResult {
     /// changed.
     pub from_feed_id: String,
     pub from_symbol: String,
+    /// Whether the tab's source owner switched it: `false` for a repeat and
+    /// for a refusal.
     pub changed: bool,
     pub timeline_kept: bool,
+    /// Why the tab's source owner left the tab where it was; absent when it
+    /// switched or the pair already showed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<SourceSwitchRefusal>,
+}
+
+/// Why the tab's source owner did not switch it: [`SourceOutcome`]'s answers
+/// other than `Applied`, under their wire names.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceSwitchRefusal {
+    /// The pair already streams.
+    Unchanged,
+    /// A recording is the source; a live switch would respawn under it.
+    RecordingOwnsSource,
+    /// The running source has no transport.
+    NoTransport,
+    /// The tab's feed id is not in the config.
+    UnknownFeed,
+    /// The requested feed is not in the config; the selection went back to
+    /// what runs.
+    SnappedBack,
+}
+
+impl SourceSwitchRefusal {
+    /// Why `outcome` changed nothing; `None` when the source changed.
+    fn of(outcome: SourceOutcome) -> Option<Self> {
+        Some(match outcome {
+            SourceOutcome::Applied => return None,
+            SourceOutcome::SnappedBack => Self::SnappedBack,
+            SourceOutcome::Refused(SourceRefusal::Unchanged) => Self::Unchanged,
+            SourceOutcome::Refused(SourceRefusal::RecordingOwnsSource) => Self::RecordingOwnsSource,
+            SourceOutcome::Refused(SourceRefusal::NoTransport) => Self::NoTransport,
+            SourceOutcome::Refused(SourceRefusal::UnknownFeed) => Self::UnknownFeed,
+        })
+    }
 }
 
 /// Put a tab on another configured market: the toolbar's market button and
@@ -561,6 +602,10 @@ pub struct TabMarketSetResult {
     pub from_feed: String,
     pub from_symbol: String,
     pub changed: bool,
+    /// Why the tab's source owner left the tab where it was, as
+    /// `feed.source.set` names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal: Option<SourceSwitchRefusal>,
 }
 
 impl From<FeedSourceResult> for TabMarketSetResult {
@@ -572,6 +617,7 @@ impl From<FeedSourceResult> for TabMarketSetResult {
             from_feed: result.from_feed_id,
             from_symbol: result.from_symbol,
             changed: result.changed,
+            refusal: result.refusal,
         }
     }
 }
@@ -603,12 +649,19 @@ pub fn set_source<H: MarketTabHost + ?Sized>(
     symbol: &str,
 ) -> Result<FeedSourceResult, ControlError> {
     let (index, current) = check_source(host, tab_id, feed_id, Some(symbol))?;
-    let changed = current.feed_id != feed_id || current.symbol != symbol;
+    let asked = current.feed_id != feed_id || current.symbol != symbol;
     let (from_feed_id, from_symbol) = (current.feed_id.clone(), current.symbol.clone());
-    let selected = if changed {
-        switch_market(host, index, feed_id, symbol).ok_or_else(tab_closed)?
+    // `changed` is the owner's answer, never the request's difference.
+    let (changed, refusal, selected) = if asked {
+        let outcome = switch_market(host, index, feed_id, symbol).ok_or_else(tab_closed)?;
+        let selected = market(host, index).ok_or_else(tab_closed)?;
+        (
+            outcome.applied(),
+            SourceSwitchRefusal::of(outcome),
+            selected,
+        )
     } else {
-        current
+        (false, None, current)
     };
     Ok(FeedSourceResult {
         tab_id,
@@ -618,6 +671,7 @@ pub fn set_source<H: MarketTabHost + ?Sized>(
         from_symbol,
         changed,
         timeline_kept: !changed,
+        refusal,
     })
 }
 
@@ -680,7 +734,7 @@ impl<H: MarketTabHost + ?Sized> Call<H> for FeedSourceInput {
             id: FEED_SOURCE_CAPABILITY_ID,
             module: RECOVERY_MODULE_ID,
             title: "Select a configured feed and symbol",
-            description: "Selects a pair listed in feed.status.sources through the chart's source selectors. A changed source rebuilds all pane timelines, closes and journals any paper position, disarms strategies and applies the destination asset's saved settings. Refuses while replay owns the tab. Requires the same cockpit.recover permission as feed.reload. The tab id and the configured pair are checked before anything changes; repeating the active pair is a no-op. A changed source journals `feed.source.changed` naming who switched it, the pair it left and the pair it chose. Read active_feed_id, active_symbol and feed_generation in feed.status.",
+            description: "Selects a pair listed in feed.status.sources through the chart's source selectors. A changed source rebuilds all pane timelines, closes and journals any paper position, disarms strategies and applies the destination asset's saved settings. Refuses while replay owns the tab. Requires the same cockpit.recover permission as feed.reload. The tab id and the configured pair are checked before anything changes; repeating the active pair is a no-op. A switch the tab's source owner does not apply answers `changed: false` with its `refusal` and journals nothing. A changed source journals `feed.source.changed` naming who switched it, the pair it left and the pair it chose. Read active_feed_id, active_symbol and feed_generation in feed.status.",
             permissions: REBUILD_PERMISSIONS,
             stale_input_safety: REBUILD_STALE,
             posture: REBUILD,
@@ -708,7 +762,7 @@ impl<H: MarketTabHost + ?Sized> Call<H> for TabMarketSetInput {
             id: TAB_MARKET_SET_CAPABILITY_ID,
             module: TAB_MODULE_ID,
             title: "Switch a tab to another market",
-            description: "Puts the tab on a configured feed and symbol, as the toolbar's market button and the Open a market palette's switch mode do. It is feed.source.set under the tab's market names: the same checks, the same switch and the same `feed.source.changed` journal row naming the caller. The tab keeps its workspace and pane layout; each market keeps its own drawings, so switching back shows the first market's again. Refuses while replay owns the tab and for a pair feed.status.sources does not list. Repeating the market the tab shows is a no-op. Requires cockpit.recover like feed.source.set.",
+            description: "Puts the tab on a configured feed and symbol, as the toolbar's market button and the Open a market palette's switch mode do. It is feed.source.set under the tab's market names: the same checks, the same switch and the same `feed.source.changed` journal row naming the caller. The tab keeps its workspace and pane layout; each market keeps its own drawings, so switching back shows the first market's again. Refuses while replay owns the tab and for a pair feed.status.sources does not list. Repeating the market the tab shows is a no-op; a switch the tab's source owner does not apply answers `changed: false` with its `refusal`. Requires cockpit.recover like feed.source.set.",
             permissions: REBUILD_PERMISSIONS,
             stale_input_safety: REBUILD_STALE,
             posture: REBUILD,

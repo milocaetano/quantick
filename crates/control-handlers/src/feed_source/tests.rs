@@ -351,7 +351,10 @@ fn a_switch_the_source_owner_does_not_apply_says_why_and_claims_nothing() {
         let set = set_market(&mut window, &mut access, &actor, &input).expect(row);
         assert_eq!(set["changed"], false, "{row}");
         assert_eq!(set["refusal"], reason, "{row}");
-        assert_eq!(window.tab.switches, 2, "{row}: the owner was asked each time");
+        assert_eq!(
+            window.tab.switches, 2,
+            "{row}: the owner was asked each time"
+        );
         assert!(access.events.is_empty(), "{row}: nothing is journaled");
     }
 }

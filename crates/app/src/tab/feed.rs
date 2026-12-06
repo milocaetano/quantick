@@ -33,7 +33,7 @@ use quantick_session::pane_stack::PaneStackMut;
 use quantick_session::tab_core::book::{self, BookCommand, BookFacts, BookOwners};
 use quantick_session::tab_core::bus::{self, BusOwners, BusParts, Judged, SessionRun};
 use quantick_session::tab_core::drain::{self, DepthPull, DrainOwners, DrainParts, DrainReset};
-use quantick_session::tab_core::source::SourceCommand;
+use quantick_session::tab_core::source::{SourceCommand, SourceOutcome};
 use quantick_session::{Act, Delivery, FeedRequest, OlderCandles, Wait, WaitChange};
 use quantick_stores::bubble_asset_store::{AssetBinding, SharedAssetBubbles};
 use quantick_ui_model::pane_live_trade::StackPrint;
@@ -268,12 +268,10 @@ impl Tab {
     }
 
     /// Stream the selection when it differs from what runs
-    /// ([`SourceCommand::Switch`]). Reports a changed selection even when a
-    /// missing provider restores it, so the layout follows the settled tab.
-    pub fn maybe_switch_feed(&mut self, config: &AppConfig) -> bool {
+    /// ([`SourceCommand::Switch`]), answering the source owner's outcome.
+    pub fn maybe_switch_feed(&mut self, config: &AppConfig) -> SourceOutcome {
         let switch = SourceCommand::Switch;
-        (super::source_owners::execute(self, config, switch, &mut feed::spawn_live))
-            .selection_changed()
+        super::source_owners::execute(self, config, switch, &mut feed::spawn_live)
     }
 
     /// Bring the arrived-at asset's own bubble settings on screen, filing the

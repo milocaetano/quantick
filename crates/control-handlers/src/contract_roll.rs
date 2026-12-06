@@ -146,12 +146,13 @@ fn resolve<H: MarketTabHost + ?Sized>(
 }
 
 /// Roll the tab at `index` to `next`, which [`target`] answered. How many
-/// drawings the new contract gained, or `None` when the tab is gone.
+/// drawings the new contract gained, or `None` when the tab is gone or its
+/// source owner did not apply the switch.
 pub fn apply<H: MarketTabHost + ?Sized>(host: &mut H, index: usize, next: &str) -> Option<usize> {
     let current = market(host, index)?;
     let carried = host.carry_market_drawings(&current.feed_id, &current.symbol, next);
-    switch_market(host, index, &current.feed_id, next)?;
-    Some(carried)
+    let outcome = switch_market(host, index, &current.feed_id, next)?;
+    outcome.applied().then_some(carried)
 }
 
 /// The roll the switch palette offers the active tab: the configured target,
@@ -239,7 +240,9 @@ fn roll<H: MarketTabHost + ?Sized, A: NotifyAccess>(
         journal(access, actor, payload);
         return Ok(result);
     }
-    let carried = apply(host, index, &next).ok_or_else(tab_closed)?;
+    // The tab answered `market` above, so a `None` is the owner's refusal.
+    let carried = apply(host, index, &next)
+        .ok_or_else(|| ControlError::invalid_request(switch_failed_toast(&next)))?;
     let selected = market(host, index).ok_or_else(tab_closed)?;
     let result = crate::call::answer(&ContractRollResult {
         tab_id: input.tab_id,

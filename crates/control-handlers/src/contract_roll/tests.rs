@@ -78,7 +78,12 @@ impl MarketTab for Contract {
             replay: self.replay,
         }
     }
-    fn switch_market(&mut self, _config: &AppConfig, _feed_id: &str, symbol: &str) -> SourceOutcome {
+    fn switch_market(
+        &mut self,
+        _config: &AppConfig,
+        _feed_id: &str,
+        symbol: &str,
+    ) -> SourceOutcome {
         self.switches += 1;
         if self.stuck {
             return SourceOutcome::SnappedBack;
