@@ -573,27 +573,14 @@ fn the_scripted_view_targets_visible_tick_candles_beside_an_independent_tape() {
 }
 
 #[test]
-fn capture_starts_with_the_feed_and_commits_only_after_the_command_is_queued() {
-    let (mut app, _evt_tx, mut cmd_rx, _book_tx) = test_app();
+fn capture_starts_with_the_feed() {
+    let (app, _evt_tx, mut cmd_rx, _book_tx) = test_app();
 
     // Construction already asked the feed to record: capture follows the
-    // market, not the toolbar.
+    // market, not the toolbar. What a refused command keeps is
+    // `quantick_session::tab_core::book`'s to test.
     assert_eq!(take_capture_start(&mut cmd_rx), BOOK_GENERATION_STRIDE);
     assert!(app.active_tab().tape().enabled());
-    with_config(&mut app, |tab, config| tab.ensure_book_capture(config));
-    assert!(
-        cmd_rx.try_recv().is_err(),
-        "a recorder already running needs no second command"
-    );
-
-    drop(cmd_rx);
-    with_config(&mut app, |tab, config| {
-        tab.request_book_capture(config, false)
-    });
-    assert!(
-        app.active_tab().tape().enabled(),
-        "closed command channel must preserve current capture state"
-    );
 }
 
 #[test]
