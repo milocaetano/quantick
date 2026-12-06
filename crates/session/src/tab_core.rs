@@ -19,6 +19,7 @@ use quantick_stores::script_alarms::{AlarmLabels, SourceRef};
 use quantick_strategy::DisarmReason;
 
 use crate::TabSession;
+use crate::live_sync::LiveSync;
 use crate::market::TabMarket;
 
 pub mod drain;
@@ -133,6 +134,16 @@ impl<D> TabCore<D> {
         self.chip_label.push_str(&self.symbol);
         self.chip_label.push_str(" · ");
         self.chip_label.push_str(venue);
+    }
+
+    /// What the config declares for the selected market, for the paper to
+    /// follow: its widget tick and its fill costs.
+    #[must_use]
+    pub fn declared_sync(&self, config: &AppConfig) -> LiveSync {
+        let feed = config.feed(&self.feed_id);
+        let tick = feed.and_then(|f| f.widget_tick(&self.symbol));
+        let costs = config.fill_costs(&self.feed_id, &self.symbol);
+        LiveSync::Declared { tick, costs }
     }
 
     /// Keep `symbol` valid for the selected feed: if the feed changed and no

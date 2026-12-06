@@ -16,6 +16,8 @@ use quantick_drawings::DrawingId;
 use quantick_drawings::gesture::PaneIndex;
 use quantick_engine::DealSample;
 use quantick_engine::bar_registry::BUILTIN_BARS;
+use quantick_strategy::presets::StoredPreset;
+use quantick_strategy::sound::Cue;
 use quantick_trading::Command;
 use quantick_workspace::canvas::MAX_CANVAS_PANES;
 use smallvec::SmallVec;
@@ -298,6 +300,29 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
         let pane = self.pane_mut(side);
         let strategies = strategies.pane_mut(pane.core().id);
         (pane, strategies)
+    }
+
+    /// Arm `form` on `drawing` through the strategies of the pane on `side`,
+    /// past the region's arm check and warmed on that pane's closed bars;
+    /// see [`PaneStrategies::arm`]. The cue to warm up, or why it refused.
+    pub fn arm_strategy(
+        self,
+        side: PaneSide,
+        strategies: &mut TabStrategies<DrawingId>,
+        drawing: DrawingId,
+        form: &StoredPreset,
+        preset_label: String,
+    ) -> Result<Option<Cue>, String> {
+        let (pane, strategies) = self.pane_with_strategies(side, strategies);
+        let pane = pane.core();
+        let closed = pane.series_read().closed_slots();
+        strategies.arm(
+            drawing,
+            form,
+            preset_label,
+            || quantick_drawings::alert_geometry::check_arm(&pane.drawings, drawing, closed),
+            |depth| pane.series_read().warmup_bars(depth),
+        )
     }
 
     /// One reading from the feed, retained by every pane so a later switch

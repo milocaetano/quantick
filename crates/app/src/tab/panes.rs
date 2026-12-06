@@ -399,6 +399,7 @@ impl Tab {
     }
 
     /// See [`PaneStackMut::pane_with_strategies`].
+    #[cfg(any(feature = "scenario-harness", test))]
     pub(crate) fn pane_with_strategies(
         &mut self,
         side: PaneSide,
@@ -429,7 +430,7 @@ impl Tab {
     }
 
     /// Arm `form` on the drawing through its pane's strategies
-    /// ([`crate::strategy_anchors::PaneStrategies::arm`]), then settle what
+    /// ([`PaneStackMut::arm_strategy`]), then settle what
     /// the arm owes the paper account and the alert sink.
     pub(crate) fn arm_strategy_instance(
         &mut self,
@@ -439,15 +440,12 @@ impl Tab {
         form: &quantick_strategy::presets::StoredPreset,
         preset_label: String,
     ) -> Result<(), String> {
-        let (pane, strategies) = self.pane_with_strategies(side);
-        let (pane, closed) = (&*pane, pane.series_read().closed_slots());
-        let cue = strategies.arm(
-            drawing,
-            form,
-            preset_label,
-            || quantick_drawings::alert_geometry::check_arm(&pane.drawings, drawing, closed),
-            |depth| pane.series_read().warmup_bars(depth),
-        )?;
+        let stack = PaneStackMut {
+            flow: &mut self.flow_pane,
+            context: &mut self.time_panes,
+        };
+        let strategies = &mut self.core.market.strategies;
+        let cue = stack.arm_strategy(side, strategies, drawing, form, preset_label)?;
         self.paper.account_mut().set_bot_listening(true);
         // Only now, past every gate: the sink opens its device at arm time
         // so the first signal does not pay for it on the tape's path, but a

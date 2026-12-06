@@ -1,4 +1,5 @@
-//! The tab core's selection decisions, against a two-feed config.
+//! The tab core's selection decisions and the market facts it declares,
+//! against a two-feed config.
 
 use std::path::Path;
 
@@ -6,7 +7,10 @@ use quantick_sources::config::ProviderKind;
 use quantick_stores::config::{AppConfig, ConfigSource, EMBEDDED_DEFAULT, FeedConfig};
 use quantick_stores::script_alarms::SourceRef;
 use quantick_strategy::{ArmedState, DisarmReason};
+use quantick_trading::{Commission, FillCosts};
+use rust_decimal::Decimal;
 
+use crate::live_sync::LiveSync;
 use crate::strategies_tests::{DrawingId, instance};
 use crate::tab_core::{DEFAULT_HISTORY_STEP, Selection, TabCore};
 
@@ -157,4 +161,60 @@ fn the_alert_source_names_the_replay_or_the_live_feed() {
         TabCore::<DrawingId>::alert_source(&active, Some(path)),
         SourceRef::Replay(replay) if replay == path
     ));
+}
+
+/// What the paper follows for `core`'s selected market, on a config where
+/// `alpha`'s `BBB` declares a half-point tick and priced fills.
+fn declared_on_priced_config(core: &TabCore<DrawingId>) -> LiveSync {
+    let mut config = config();
+    let alpha = &mut config.feeds[0];
+    let widgets = serde_json::json!({ "tick": "0.5" });
+    let costs = serde_json::json!({ "commission": "0.25", "slippage_ticks": 1 });
+    (alpha.symbol_widgets).insert("BBB".to_owned(), serde_json::from_value(widgets).unwrap());
+    (alpha.symbol_costs).insert("BBB".to_owned(), serde_json::from_value(costs).unwrap());
+    core.declared_sync(&config)
+}
+
+#[test]
+fn declared_sync_reads_tick_and_costs_of_the_selected_market() {
+    let mut core = core();
+    core.select("alpha", "BBB");
+    let tick = Decimal::new(5, 1);
+    let costs = FillCosts::new(
+        Commission::PerContract(Decimal::new(25, 2)),
+        1,
+        Some(tick),
+        false,
+    );
+    let costs = costs.expect("valid costs");
+    assert_eq!(
+        declared_on_priced_config(&core),
+        LiveSync::Declared {
+            tick: Some(tick),
+            costs
+        },
+        "the selection's market, not the one still streaming"
+    );
+    core.select("alpha", "AAA");
+    assert_eq!(
+        declared_on_priced_config(&core),
+        LiveSync::Declared {
+            tick: None,
+            costs: FillCosts::default()
+        },
+        "a sibling symbol declares nothing of BBB's"
+    );
+}
+
+#[test]
+fn a_feed_missing_from_config_declares_no_tick_and_default_costs() {
+    let mut core = core();
+    core.select("gone", "BBB");
+    assert_eq!(
+        declared_on_priced_config(&core),
+        LiveSync::Declared {
+            tick: None,
+            costs: FillCosts::default()
+        }
+    );
 }
