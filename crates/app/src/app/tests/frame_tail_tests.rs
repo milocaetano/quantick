@@ -293,64 +293,57 @@ fn frame_tail_failed_reset_write_shows_no_saved_row_or_healthy_toast() {
     reload_case(false, true);
 }
 
+/// Wiring only: the refusals and the order are the source owner's
+/// (`quantick_session::tab_core::source`).
 #[test]
-fn frame_tail_recovery_refusals_never_spawn_or_reset_and_reconnect_keeps_the_position() {
-    for refused in ["replay", "missing-provider", "reconnect"] {
-        let (mut app, _commands) = app_with_history(50);
-        let dir = crate::scratch::ScratchDir::new("tail-recovery-outcomes");
-        let paper = &mut app.active_tab_mut().paper;
-        paper.redirect_history_dir(dir.path().to_path_buf());
-        paper.seed(&print(0, 100));
-        paper.market(quantick_engine::Side::Buy);
-        paper.on_trade(&print(1, 100));
-        let tape_before = app.active_tab().flow_pane.series.state.trades().len();
-        if refused == "replay" {
-            app.active_tab_mut().link.replay =
-                Some(quantick_feed::replay::test_support::detached_link(
-                    recording_at(&dir.join("recording")),
-                ));
-        } else if refused == "missing-provider" {
-            app.active_tab_mut().core.feed_id = "not-configured".to_owned();
+fn frame_tail_reconnect_spawns_through_the_injected_spawn_and_keeps_the_position() {
+    let (mut app, _commands) = app_with_history(50);
+    let dir = crate::scratch::ScratchDir::new("tail-recovery-outcomes");
+    let paper = &mut app.active_tab_mut().paper;
+    paper.redirect_history_dir(dir.path().to_path_buf());
+    paper.seed(&print(0, 100));
+    paper.market(quantick_engine::Side::Buy);
+    paper.on_trade(&print(1, 100));
+    let tape_before = app.active_tab().flow_pane.series.state.trades().len();
+    let calls = std::cell::Cell::new(0);
+    let mut endpoints = Vec::new();
+    let mut spawn = |_, _: &str, _: &quantick_feed::config::MetaTraderSettings, _| {
+        calls.set(calls.get() + 1);
+        let (tx, rx) = mpsc::channel(64);
+        let (book, books) = mpsc::channel(64);
+        let (commands, command_rx) = mpsc::channel(16);
+        endpoints.push((tx, book, command_rx));
+        FeedHandle {
+            events: rx,
+            book_events: books,
+            notices: feed::silent_notices(),
+            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
+            latency: feed::unsplit_latency(),
+            commands,
+            replay: None,
         }
-        let calls = std::cell::Cell::new(0);
-        let mut endpoints = Vec::new();
-        let mut spawn = |_, _: &str, _: &quantick_feed::config::MetaTraderSettings, _| {
-            calls.set(calls.get() + 1);
-            let (tx, rx) = mpsc::channel(64);
-            let (book, books) = mpsc::channel(64);
-            let (commands, command_rx) = mpsc::channel(16);
-            endpoints.push((tx, book, command_rx));
-            FeedHandle {
-                events: rx,
-                book_events: books,
-                notices: feed::silent_notices(),
-                capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-                latency: feed::unsplit_latency(),
-                commands,
-                replay: None,
-            }
-        };
-        let (tab, config) = app.active_with_config();
-        if refused == "reconnect" {
-            assert!(tab.reconnect_feed_with_spawn(config, &mut spawn));
-        } else {
-            assert!(!tab.reload_feed_with_spawn(config, &mut spawn));
-            assert!(!tab.reconnect_feed_with_spawn(config, &mut spawn));
-        }
-        assert_eq!(calls.get(), usize::from(refused == "reconnect"));
-        assert!(app.active_tab().paper.position_summary().is_some());
-        assert_eq!(
-            app.active_tab().flow_pane.series.state.trades().len(),
-            tape_before
-        );
-        assert!(app.active_tab().paper.session_trades().is_empty());
-        assert!(
-            !app.active_tab_mut()
-                .paper
-                .account_mut()
-                .take_journal_changed()
-        );
-    }
+    };
+    let (tab, config) = app.active_with_config();
+    let generation = tab.link.feed_generation();
+    assert!(tab.reconnect_feed_with_spawn(config, &mut spawn));
+    assert_eq!(calls.get(), 1);
+    assert_ne!(
+        app.active_tab().link.feed_generation(),
+        generation,
+        "attached"
+    );
+    assert!(app.active_tab().paper.position_summary().is_some());
+    assert_eq!(
+        app.active_tab().flow_pane.series.state.trades().len(),
+        tape_before
+    );
+    assert!(app.active_tab().paper.session_trades().is_empty());
+    assert!(
+        !app.active_tab_mut()
+            .paper
+            .account_mut()
+            .take_journal_changed()
+    );
 }
 
 #[test]
