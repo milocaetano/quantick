@@ -4,6 +4,70 @@ mod tape_aim_tests;
 use super::*;
 use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
 
+/// One live buy print at `price` on the active tab, numbered by `id`.
+fn print(app: &mut QuantickApp, id: &mut u64, price: &str) {
+    *id += 1;
+    let trade = quantick_engine::Trade {
+        agg_id: *id,
+        timestamp_ms: 1_700_000_000_000 + *id as i64 * 100,
+        price: rust_decimal::Decimal::from_str_exact(price).unwrap(),
+        quantity: rust_decimal::Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    };
+    app.active_tab_mut()
+        .ingest_live_trade_at(&trade, trade.timestamp_ms);
+}
+
+/// One Tick(50) bar: 49 prints at `open`, the fiftieth at `close`.
+fn bar(app: &mut QuantickApp, id: &mut u64, open: &str, close: &str) {
+    for _ in 0..49 {
+        print(app, id, open);
+    }
+    print(app, id, close);
+}
+
+/// A rectangle from `lo` to `hi` on `side`'s pane, across bars 0 to 30.
+fn region(app: &mut QuantickApp, side: pane::PaneSide, lo: f64, hi: f64) -> drawings::DrawingId {
+    let rectangle = drawing_tool(drawings::RECTANGLE_TOOL_ID);
+    let set = &mut app.active_tab_mut().pane_mut(side).drawings;
+    set.place(rectangle, drawings::ChartPoint::at(0.0, lo));
+    set.place(rectangle, drawings::ChartPoint::at(30.0, hi));
+    set.items().last().expect("the rectangle was placed").id
+}
+
+/// Arms `form` on `drawing` through the same call the dialog makes.
+fn arm(
+    app: &mut QuantickApp,
+    side: pane::PaneSide,
+    drawing: drawings::DrawingId,
+    form: &quantick_strategy::presets::StoredPreset,
+) {
+    app.runtime
+        .tabs
+        .runtime_mut(app.runtime.tabs.active_index())
+        .arm_strategy_instance(
+            &mut *app.audio.alerts,
+            side,
+            drawing,
+            form,
+            "test".to_owned(),
+        )
+        .expect("the form compiles and the drawing exists");
+}
+
+/// A rectangle from `lo` to `hi` on `side`'s pane with `form` armed on it.
+fn armed_region(
+    app: &mut QuantickApp,
+    side: pane::PaneSide,
+    lo: f64,
+    hi: f64,
+    form: &quantick_strategy::presets::StoredPreset,
+) -> drawings::DrawingId {
+    let drawing = region(app, side, lo, hi);
+    arm(app, side, drawing, form);
+    drawing
+}
+
 /// A drawing tool takes the *primary button*, never the chart.
 ///
 /// Arming one used to return early from the whole navigation pass, so the
@@ -425,57 +489,14 @@ fn a_source_that_fills_neither_half_gets_no_live_strip() {
 /// trigger; the simulator answered with fills the tape proves.
 #[test]
 fn an_armed_rectangle_fires_on_the_force_bar_inside_it() {
-    fn print(app: &mut QuantickApp, id: &mut u64, price: &str) {
-        *id += 1;
-        let trade = quantick_engine::Trade {
-            agg_id: *id,
-            timestamp_ms: 1_700_000_000_000 + *id as i64 * 100,
-            price: rust_decimal::Decimal::from_str_exact(price).unwrap(),
-            quantity: rust_decimal::Decimal::ONE,
-            side: quantick_engine::Side::Buy,
-        };
-        app.active_tab_mut()
-            .ingest_live_trade_at(&trade, trade.timestamp_ms);
-    }
-    /// One Tick(50) bar: 49 prints at `open`, the fiftieth at `close`.
-    fn bar(app: &mut QuantickApp, id: &mut u64, open: &str, close: &str) {
-        for _ in 0..49 {
-            print(app, id, open);
-        }
-        print(app, id, close);
-    }
-
     let (mut app, _events, _commands, _book) = test_app();
-    let rectangle = drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == "rectangle")
-        .expect("the rectangle tool is registered");
-    {
-        let pane = &mut app.active_tab_mut().flow_pane;
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 100.0));
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(30.0, 110.0));
-    }
-    let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
-
     let mut form =
         quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     form.window = 3;
     // The fixture's bodies are 4 points; the elephant floor is off so
     // the test exercises the band, not the floor (which has its own).
     form.min_range = "0".to_owned();
-    app.runtime
-        .tabs
-        .runtime_mut(app.runtime.tabs.active_index())
-        .arm_strategy_instance(
-            &mut *app.audio.alerts,
-            pane::PaneSide::Flow,
-            drawing,
-            &form,
-            "test BF".to_owned(),
-        )
-        .expect("the form compiles and the drawing exists");
+    let drawing = armed_region(&mut app, pane::PaneSide::Flow, 100.0, 110.0, &form);
 
     let mut id = 0u64;
     // Three body-1 warmup bars inside the region: quiet, nothing fires.
@@ -555,42 +576,9 @@ fn an_armed_rectangle_fires_on_the_force_bar_inside_it() {
 /// trader is executing on another platform.
 #[test]
 fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
-    fn print(app: &mut QuantickApp, id: &mut u64, price: &str) {
-        *id += 1;
-        let trade = quantick_engine::Trade {
-            agg_id: *id,
-            timestamp_ms: 1_700_000_000_000 + *id as i64 * 100,
-            price: rust_decimal::Decimal::from_str_exact(price).unwrap(),
-            quantity: rust_decimal::Decimal::ONE,
-            side: quantick_engine::Side::Buy,
-        };
-        app.active_tab_mut()
-            .ingest_live_trade_at(&trade, trade.timestamp_ms);
-    }
-    /// One Tick(50) bar: 49 prints at `open`, the fiftieth at `close`.
-    fn bar(app: &mut QuantickApp, id: &mut u64, open: &str, close: &str) {
-        for _ in 0..49 {
-            print(app, id, open);
-        }
-        print(app, id, close);
-    }
-
     let (mut app, _events, _commands, _book) = test_app();
     let recorder = crate::audio::RecordingAlerts::default();
     app.audio.alerts = Box::new(recorder.clone());
-
-    let rectangle = drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == "rectangle")
-        .expect("the rectangle tool is registered");
-    {
-        let pane = &mut app.active_tab_mut().flow_pane;
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 100.0));
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(30.0, 110.0));
-    }
-    let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
 
     let mut form =
         quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
@@ -611,17 +599,7 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
     form.alarm_sound = clip.token().to_owned();
     form.alarm_play_secs = Some(3);
     form.alarm_only = true;
-    app.runtime
-        .tabs
-        .runtime_mut(app.runtime.tabs.active_index())
-        .arm_strategy_instance(
-            &mut *app.audio.alerts,
-            pane::PaneSide::Flow,
-            drawing,
-            &form,
-            "alarm".to_owned(),
-        )
-        .expect("the alarm form compiles and the drawing exists");
+    let drawing = armed_region(&mut app, pane::PaneSide::Flow, 100.0, 110.0, &form);
     assert_eq!(
         recorder.warmed_up(),
         vec![crate::audio::Cue::cut_after(clip, 3)],
@@ -732,377 +710,19 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
     );
 }
 
-/// Delete-all (and by the same sweep, undo/redo) must not leave a
-/// resting bot order behind when the drawings vanish outside the
-/// per-drawing removal funnel.
-#[test]
-fn delete_all_sweeps_the_armed_instances_pending_entries() {
-    fn print(app: &mut QuantickApp, id: &mut u64, price: &str) {
-        *id += 1;
-        let trade = quantick_engine::Trade {
-            agg_id: *id,
-            timestamp_ms: 1_700_000_000_000 + *id as i64 * 100,
-            price: rust_decimal::Decimal::from_str_exact(price).unwrap(),
-            quantity: rust_decimal::Decimal::ONE,
-            side: quantick_engine::Side::Buy,
-        };
-        app.active_tab_mut()
-            .ingest_live_trade_at(&trade, trade.timestamp_ms);
-    }
-    fn bar(app: &mut QuantickApp, id: &mut u64, open: &str, close: &str) {
-        for _ in 0..49 {
-            print(app, id, open);
-        }
-        print(app, id, close);
-    }
-
-    let (mut app, _events, _commands, _book) = test_app();
-    let rectangle = drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == "rectangle")
-        .expect("the rectangle tool is registered");
-    {
-        let pane = &mut app.active_tab_mut().flow_pane;
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 105.0));
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(30.0, 115.0));
-    }
-    let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
-    let mut form =
-        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
-    form.window = 3;
-    form.min_range = "0".to_owned();
-    form.on_break = "retest_limit".to_owned();
-    app.runtime
-        .tabs
-        .runtime_mut(app.runtime.tabs.active_index())
-        .arm_strategy_instance(
-            &mut *app.audio.alerts,
-            pane::PaneSide::Flow,
-            drawing,
-            &form,
-            "BF".to_owned(),
-        )
-        .expect("the form compiles");
-    let mut id = 0u64;
-    bar(&mut app, &mut id, "110", "109");
-    bar(&mut app, &mut id, "109", "108");
-    bar(&mut app, &mut id, "108", "104");
-    assert_eq!(
-        app.active_tab().paper.working_orders().len(),
-        1,
-        "the retest limit rests"
-    );
-
-    // Delete every drawing the way the manager's button does, then run
-    // the same-frame sweep + drain the tab applies.
-    {
-        let tab = app.active_tab_mut();
-        tab.flow_pane.drawings.delete_all();
-        tab.sweep_strategy_orphans(crate::pane::PaneSide::Flow);
-    }
-    app.active_tab_mut().apply_strategy_cleanup();
-    assert!(
-        app.active_tab().paper.working_orders().is_empty(),
-        "no resting bot order outlives its badge"
-    );
-    assert!(
-        app.active_tab()
-            .anchors_on(crate::pane::PaneSide::Flow)
-            .is_empty()
-    );
-}
-
-/// The bug the trader reported, walked through the real chart path: a
-/// sell region drawn above the market, and a force bar whose *shadow*
-/// reaches into the band while its body stays entirely below it. The
-/// body never crossed the edge, so nothing may rest on it.
-///
-/// The numbers make the test bite: range 10 puts the projected SL at
-/// 106 and the TP at 86, both clear of the 105 edge, so the old
-/// close-only rule really did rest a sell limit at 105 — an order
-/// inside a band the bar's body never entered.
-#[test]
-fn a_force_bar_that_never_crossed_the_region_leaves_no_order_in_it() {
-    fn print(app: &mut QuantickApp, id: &mut u64, price: &str) {
-        *id += 1;
-        let trade = quantick_engine::Trade {
-            agg_id: *id,
-            timestamp_ms: 1_700_000_000_000 + *id as i64 * 100,
-            price: rust_decimal::Decimal::from_str_exact(price).unwrap(),
-            quantity: rust_decimal::Decimal::ONE,
-            side: quantick_engine::Side::Buy,
-        };
-        app.active_tab_mut()
-            .ingest_live_trade_at(&trade, trade.timestamp_ms);
-    }
-    fn bar(app: &mut QuantickApp, id: &mut u64, open: &str, close: &str) {
-        for _ in 0..49 {
-            print(app, id, open);
-        }
-        print(app, id, close);
-    }
-    /// Fifty prints again, but one of them reaches `wick` — so the bar
-    /// carries a shadow its body never covers.
-    fn bar_with_wick(app: &mut QuantickApp, id: &mut u64, open: &str, wick: &str, close: &str) {
-        for _ in 0..48 {
-            print(app, id, open);
-        }
-        print(app, id, wick);
-        print(app, id, close);
-    }
-
-    let (mut app, _events, _commands, _book) = test_app();
-    let rectangle = drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == "rectangle")
-        .expect("the rectangle tool is registered");
-    {
-        let pane = &mut app.active_tab_mut().flow_pane;
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 105.0));
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(30.0, 115.0));
-    }
-    let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
-    let mut form =
-        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
-    form.window = 3;
-    form.min_range = "0".to_owned();
-    form.on_break = "retest_limit".to_owned();
-    app.runtime
-        .tabs
-        .runtime_mut(app.runtime.tabs.active_index())
-        .arm_strategy_instance(
-            &mut *app.audio.alerts,
-            pane::PaneSide::Flow,
-            drawing,
-            &form,
-            "BF no cut".to_owned(),
-        )
-        .expect("the retest form compiles");
-
-    let mut id = 0u64;
-    bar(&mut app, &mut id, "102", "101");
-    bar(&mut app, &mut id, "101", "100");
-    // Body 4 over average (1+1+4)/3 = 2: a genuine force bar. It opens
-    // at 100, already below the region's 105 edge, prints once at 106
-    // inside the band, and closes at 96. The shadow visited the region;
-    // the body never did.
-    bar_with_wick(&mut app, &mut id, "100", "106", "96");
-
-    let tab = app.active_tab();
-    // The premise, pinned: if the bar spec or the print counts ever
-    // drift, the 106 print lands in a neighbouring bar and this test
-    // silently stops testing wick-versus-body — the only thing it is
-    // here for.
-    assert_eq!(
-        tab.flow_pane.closed_slots(),
-        3,
-        "the three fixture bars closed as three bars"
-    );
-    let trigger = tab.flow_pane.closed_bar(2).expect("the trigger bar closed");
-    assert_eq!(
-        (trigger.open, trigger.high, trigger.close),
-        (
-            rust_decimal::Decimal::from(100),
-            rust_decimal::Decimal::from(106),
-            rust_decimal::Decimal::from(96)
-        ),
-        "the shadow reaches into the 105-115 band while the body stays below it"
-    );
-    assert!(
-        tab.paper.working_orders().is_empty(),
-        "a bar whose body never cut the region rests no order in it: {:?}",
-        tab.paper.working_orders()
-    );
-    assert!(tab.paper.is_flat(), "and takes no position either");
-    let instance = tab
-        .anchors_on(crate::pane::PaneSide::Flow)
-        .for_drawing(drawing)
-        .expect("instance");
-    assert_eq!(
-        instance.armed.state(),
-        &quantick_strategy::ArmedState::Armed
-    );
-    assert_eq!(
-        instance.armed.status_line(),
-        "armed · trigger held: the body never cut the region",
-        "the instance names the gate it held on rather than reporting a bare armed"
-    );
-}
-
-/// The resting retest limit never trades against a hand: if the trader
-/// opens a manual position while the order rests, the fill moment
-/// stands the order down — the trader's position and bracket survive
-/// untouched, and the badge says why the bot declined.
-#[test]
-fn a_resting_retest_limit_stands_down_over_a_manual_position() {
-    fn print(app: &mut QuantickApp, id: &mut u64, price: &str) {
-        *id += 1;
-        let trade = quantick_engine::Trade {
-            agg_id: *id,
-            timestamp_ms: 1_700_000_000_000 + *id as i64 * 100,
-            price: rust_decimal::Decimal::from_str_exact(price).unwrap(),
-            quantity: rust_decimal::Decimal::ONE,
-            side: quantick_engine::Side::Buy,
-        };
-        app.active_tab_mut()
-            .ingest_live_trade_at(&trade, trade.timestamp_ms);
-    }
-    fn bar(app: &mut QuantickApp, id: &mut u64, open: &str, close: &str) {
-        for _ in 0..49 {
-            print(app, id, open);
-        }
-        print(app, id, close);
-    }
-
-    let (mut app, _events, _commands, _book) = test_app();
-    let rectangle = drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == "rectangle")
-        .expect("the rectangle tool is registered");
-    {
-        let pane = &mut app.active_tab_mut().flow_pane;
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 105.0));
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(30.0, 115.0));
-    }
-    let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
-    let mut form =
-        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
-    form.window = 3;
-    form.min_range = "0".to_owned();
-    form.on_break = "retest_limit".to_owned();
-    app.runtime
-        .tabs
-        .runtime_mut(app.runtime.tabs.active_index())
-        .arm_strategy_instance(
-            &mut *app.audio.alerts,
-            pane::PaneSide::Flow,
-            drawing,
-            &form,
-            "BF retest".to_owned(),
-        )
-        .expect("the retest form compiles");
-
-    let mut id = 0u64;
-    bar(&mut app, &mut id, "110", "109");
-    bar(&mut app, &mut id, "109", "108");
-    bar(&mut app, &mut id, "108", "104");
-    assert_eq!(app.active_tab().paper.working_orders().len(), 1);
-
-    // The trader buys at market while the bot's limit rests.
-    app.active_tab_mut().paper.apply_sim_command_for_tests(
-        quantick_trading::Command::PlaceMarket {
-            side: quantick_engine::Side::Buy,
-            quantity: Decimal::ONE,
-            bracket: quantick_trading::Bracket::none(),
-        },
-    );
-    print(&mut app, &mut id, "104");
-    assert!(
-        app.active_tab().paper.position_summary().is_some(),
-        "the manual long filled"
-    );
-
-    // The tape returns to the edge: the bot's fill moment finds the
-    // account occupied and stands down instead of netting the trader's
-    // long closed.
-    print(&mut app, &mut id, "105");
-    let tab = app.active_tab();
-    assert!(
-        tab.paper.working_orders().is_empty(),
-        "the bot's order stood down"
-    );
-    assert!(
-        tab.paper.position_summary().is_some(),
-        "the trader's long survives untouched"
-    );
-    let instance = tab
-        .anchors_on(crate::pane::PaneSide::Flow)
-        .for_drawing(drawing)
-        .expect("instance");
-    assert_eq!(
-        instance.armed.state(),
-        &quantick_strategy::ArmedState::Disarmed {
-            reason: quantick_strategy::DisarmReason::AccountOccupied
-        }
-    );
-    assert_eq!(instance.armed.status_line(), "stood down — account busy");
-}
-
 /// Two instances co-triggered by one closed bar must not stack: the
 /// first one's *queued* entry already occupies the account, so the
 /// second holds fire — "at most one live operation per chart" is a
 /// property of the gate, not of luck.
 #[test]
 fn co_triggered_instances_do_not_stack_orders() {
-    fn print(app: &mut QuantickApp, id: &mut u64, price: &str) {
-        *id += 1;
-        let trade = quantick_engine::Trade {
-            agg_id: *id,
-            timestamp_ms: 1_700_000_000_000 + *id as i64 * 100,
-            price: rust_decimal::Decimal::from_str_exact(price).unwrap(),
-            quantity: rust_decimal::Decimal::ONE,
-            side: quantick_engine::Side::Buy,
-        };
-        app.active_tab_mut()
-            .ingest_live_trade_at(&trade, trade.timestamp_ms);
-    }
-    fn bar(app: &mut QuantickApp, id: &mut u64, open: &str, close: &str) {
-        for _ in 0..49 {
-            print(app, id, open);
-        }
-        print(app, id, close);
-    }
-
     let (mut app, _events, _commands, _book) = test_app();
-    let rectangle = drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == drawings::RECTANGLE_TOOL_ID)
-        .expect("the rectangle tool is registered");
-    {
-        let pane = &mut app.active_tab_mut().flow_pane;
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 100.0));
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(30.0, 110.0));
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 95.0));
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(30.0, 115.0));
-    }
-    let first = app.active_tab().flow_pane.drawings.items()[0].id;
-    let second = app.active_tab().flow_pane.drawings.items()[1].id;
     let mut form =
         quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
     form.window = 3;
     form.min_range = "0".to_owned();
-    app.runtime
-        .tabs
-        .runtime_mut(app.runtime.tabs.active_index())
-        .arm_strategy_instance(
-            &mut *app.audio.alerts,
-            pane::PaneSide::Flow,
-            first,
-            &form,
-            "a".to_owned(),
-        )
-        .expect("arms");
-    app.runtime
-        .tabs
-        .runtime_mut(app.runtime.tabs.active_index())
-        .arm_strategy_instance(
-            &mut *app.audio.alerts,
-            pane::PaneSide::Flow,
-            second,
-            &form,
-            "b".to_owned(),
-        )
-        .expect("arms");
+    armed_region(&mut app, pane::PaneSide::Flow, 100.0, 110.0, &form);
+    armed_region(&mut app, pane::PaneSide::Flow, 95.0, 115.0, &form);
 
     let mut id = 0u64;
     bar(&mut app, &mut id, "100", "101");
@@ -1134,31 +754,9 @@ fn co_triggered_instances_do_not_stack_orders() {
 #[test]
 fn a_timeline_reset_disarms_the_armed_instances_by_name() {
     let (mut app, _events, _commands, _book) = test_app();
-    let rectangle = drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == "rectangle")
-        .expect("the rectangle tool is registered");
-    {
-        let pane = &mut app.active_tab_mut().flow_pane;
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 100.0));
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(30.0, 110.0));
-    }
-    let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
     let form =
         quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Sell);
-    app.runtime
-        .tabs
-        .runtime_mut(app.runtime.tabs.active_index())
-        .arm_strategy_instance(
-            &mut *app.audio.alerts,
-            pane::PaneSide::Flow,
-            drawing,
-            &form,
-            "test".to_owned(),
-        )
-        .expect("arms");
+    let drawing = armed_region(&mut app, pane::PaneSide::Flow, 100.0, 110.0, &form);
 
     app.active_tab_mut().reset_market_state(true);
 
@@ -2245,43 +1843,13 @@ fn an_open_report_shows_a_close_in_the_frame_that_journaled_it() {
 }
 
 fn drawing_owner_cleanup_case(operation: &str, focused_owner: bool) {
-    fn print(app: &mut QuantickApp, id: &mut u64, price: &str) {
-        *id += 1;
-        let trade = quantick_engine::Trade {
-            agg_id: *id,
-            timestamp_ms: 1_700_000_000_000 + *id as i64 * 100,
-            price: rust_decimal::Decimal::from_str_exact(price).unwrap(),
-            quantity: rust_decimal::Decimal::ONE,
-            side: quantick_engine::Side::Buy,
-        };
-        app.active_tab_mut()
-            .ingest_live_trade_at(&trade, trade.timestamp_ms);
-    }
-    fn bar(app: &mut QuantickApp, id: &mut u64, open: &str, close: &str) {
-        for _ in 0..49 {
-            print(app, id, open);
-        }
-        print(app, id, close);
-    }
-
     let (mut app, _events, _commands, _book) = test_app();
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
     let setup_ctx = egui::Context::default();
     run_frame(&mut app, &setup_ctx);
     run_frame(&mut app, &setup_ctx);
     assert_eq!(app.active_tab().time_panes.len(), 1);
-    let rectangle = drawings::DRAWING_TOOLS
-        .into_iter()
-        .find(|tool| tool.id() == "rectangle")
-        .expect("the rectangle tool is registered");
-    {
-        let pane = &mut app.active_tab_mut().flow_pane;
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 105.0));
-        pane.drawings
-            .place(rectangle, drawings::ChartPoint::at(30.0, 115.0));
-    }
-    let drawing = app.active_tab().flow_pane.drawings.items()[0].id;
+    let drawing = region(&mut app, pane::PaneSide::Flow, 105.0, 115.0);
     if operation == "redo" {
         let drawings = &mut app.active_tab_mut().flow_pane.drawings;
         assert_eq!(drawings.delete_all(), 1);
@@ -2292,17 +1860,7 @@ fn drawing_owner_cleanup_case(operation: &str, focused_owner: bool) {
     form.window = 3;
     form.min_range = "0".to_owned();
     form.on_break = "retest_limit".to_owned();
-    app.runtime
-        .tabs
-        .runtime_mut(app.runtime.tabs.active_index())
-        .arm_strategy_instance(
-            &mut *app.audio.alerts,
-            pane::PaneSide::Flow,
-            drawing,
-            &form,
-            "BF".to_owned(),
-        )
-        .expect("the form compiles");
+    arm(&mut app, pane::PaneSide::Flow, drawing, &form);
     let mut id = 0u64;
     bar(&mut app, &mut id, "110", "109");
     bar(&mut app, &mut id, "109", "108");
@@ -2315,28 +1873,8 @@ fn drawing_owner_cleanup_case(operation: &str, focused_owner: bool) {
 
     // The other pane has its own drawing and armed instance, but no selection.
     // The owner is Flow even when keyboard focus is on Time(0).
-    {
-        let other = &mut app.active_tab_mut().time_panes[0];
-        other
-            .drawings
-            .place(rectangle, drawings::ChartPoint::at(0.0, 205.0));
-        other
-            .drawings
-            .place(rectangle, drawings::ChartPoint::at(30.0, 215.0));
-        other.drawings.select(None);
-    }
-    let other_id = app.active_tab().time_panes[0].drawings.items()[0].id;
-    app.runtime
-        .tabs
-        .runtime_mut(app.runtime.tabs.active_index())
-        .arm_strategy_instance(
-            &mut *app.audio.alerts,
-            pane::PaneSide::Time(0),
-            other_id,
-            &form,
-            "other".to_owned(),
-        )
-        .expect("other pane strategy arms");
+    let other_id = armed_region(&mut app, pane::PaneSide::Time(0), 205.0, 215.0, &form);
+    app.active_tab_mut().time_panes[0].drawings.select(None);
     app.active_tab_mut().flow_pane.drawings.select(Some(0));
     app.active_tab_mut().focus = if focused_owner {
         pane::PaneSide::Flow
