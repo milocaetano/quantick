@@ -58,7 +58,7 @@ pub(crate) use pointer_hit::PaneHitTest;
 pub(crate) use pointer_hit::{ControlDrawingHit, ControlPointerHit};
 pub(crate) use quantick_drawings::gesture::SharedSource;
 use quantick_drawings::gesture::{self, SharedPointer};
-pub use quantick_drawings::gesture::{PaneIndex, SharedEdit, SharedInteraction, SharedPick};
+pub use quantick_drawings::gesture::{PaneIndex, SharedInteraction, SharedPick};
 
 // The pane's own vocabulary, one leaf per question: the pane itself in
 // `chart_pane`, what surrounds its plot area in `chrome`, the placement
