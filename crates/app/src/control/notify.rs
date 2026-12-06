@@ -17,7 +17,7 @@ use super::{gateway::ControlAccess, journal::NewEvent};
 
 impl NotifyAccess for ControlAccess {
     fn allow_notification(&mut self, actor: &ActorContext) -> Result<(), Duration> {
-        ControlAccess::allow_notification(self, actor)
+        self.seat.allow_notification(actor)
     }
 
     /// Journaled at the moment it is recorded, by the window's clock.
