@@ -143,10 +143,32 @@ fn a_removal_the_feed_cannot_take_is_refused_and_writes_nothing() {
         fx.catalog().remove("b3", "NOPE"),
         Err("MetaTrader 5 — B3 does not list NOPE".to_owned())
     );
-    assert!(
-        fx.catalog().remove("b3", "WIN$N").is_err(),
-        "the last symbol stays"
+    assert_eq!(
+        fx.catalog().remove("b3", "WIN$N"),
+        Err(
+            "WIN$N is the last symbol MetaTrader 5 — B3 offers; a feed keeps at least one"
+                .to_owned()
+        ),
+        "the last symbol stays, refused for being the last"
     );
     assert!(offers(&fx.config, "b3", "WIN$N"));
+    assert!(!fx.file.exists(), "a refusal writes nothing");
+}
+
+/// A feed the config does not have is named as unknown on both edits, not
+/// as one that already offers or does not list the symbol.
+#[test]
+fn an_edit_to_an_unknown_feed_is_refused_as_an_unknown_feed() {
+    let mut fx = Fixture::new("unknown-feed.toml");
+
+    assert_eq!(
+        fx.catalog().add("nyse", "WIN$N"),
+        Err("nyse is not a configured feed".to_owned())
+    );
+    assert_eq!(
+        fx.catalog().remove("nyse", "WIN$N"),
+        Err("nyse is not a configured feed".to_owned())
+    );
+    assert!(!fx.added.contains("nyse", "WIN$N"));
     assert!(!fx.file.exists(), "a refusal writes nothing");
 }

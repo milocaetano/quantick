@@ -1,5 +1,26 @@
 //! Validated edits to the feed catalogue and its user-added sidecar.
-use crate::{config::AppConfig, symbols_file};
+use crate::{
+    config::{AppConfig, SymbolEditRefusal},
+    symbols_file,
+};
+
+/// The trader's words for `refusal` of an edit of `symbol` in feed `feed_id`.
+fn refusal_message(
+    config: &AppConfig,
+    refusal: SymbolEditRefusal,
+    feed_id: &str,
+    symbol: &str,
+) -> String {
+    let feed = config.feed_name(feed_id);
+    match refusal {
+        SymbolEditRefusal::UnknownFeed => format!("{feed_id} is not a configured feed"),
+        SymbolEditRefusal::AlreadyOffered => format!("{feed} already offers {symbol}"),
+        SymbolEditRefusal::NotListed => format!("{feed} does not list {symbol}"),
+        SymbolEditRefusal::LastSymbol => {
+            format!("{symbol} is the last symbol {feed} offers; a feed keeps at least one")
+        }
+    }
+}
 
 /// The running config, the user's additions and their sidecar
 /// ([`crate::symbols_file`]); the config file itself is never written.
@@ -16,11 +37,8 @@ impl SymbolCatalog<'_> {
         // Validate the whole config on a copy: a symbol joins every
         // cross-check, and persisting a refused one would break the next launch.
         let mut candidate = self.config.clone();
-        if !candidate.add_symbol(feed_id, symbol) {
-            return Err(format!(
-                "{} already offers {symbol}",
-                self.config.feed_name(feed_id)
-            ));
+        if let Err(refusal) = candidate.add_symbol(feed_id, symbol) {
+            return Err(refusal_message(self.config, refusal, feed_id, symbol));
         }
         candidate.validate()?;
         *self.config = candidate;
@@ -51,12 +69,12 @@ impl SymbolCatalog<'_> {
     }
 
     /// Take a user-added `symbol` back out of feed `feed_id`'s catalog;
-    /// refused when the feed does not list it. A catalog edit only: open tabs
-    /// keep streaming it (the palette refuses this for a market a tab is on).
+    /// refused for an unknown feed, a symbol it does not list or its last one.
+    /// A catalog edit only: open tabs keep streaming it (the palette refuses
+    /// this for a market a tab is on).
     pub fn remove(&mut self, feed_id: &str, symbol: &str) -> Result<(), String> {
-        if !self.config.remove_symbol(feed_id, symbol) {
-            let feed = self.config.feed_name(feed_id);
-            return Err(format!("{feed} does not list {symbol}"));
+        if let Err(refusal) = self.config.remove_symbol(feed_id, symbol) {
+            return Err(refusal_message(self.config, refusal, feed_id, symbol));
         }
         self.added.remove(feed_id, symbol);
         if let Err(error) = symbols_file::save(self.path, self.added) {
