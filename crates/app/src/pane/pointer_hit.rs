@@ -26,16 +26,6 @@ use super::render_registry::{TextFonts, paint_scene};
 use quantick_chart_interaction::pane::CanvasHit;
 use quantick_drawings::gesture::DrawingProjection;
 
-/// How near an overlay's plotted line a double click has to land to be read as
-/// a click on *that line* rather than on the chart behind it.
-///
-/// The same order as the drawings' own pick tolerance, and for the same
-/// reason: a one-pixel line needs a grab band wider than itself or it can only
-/// be hit by luck. Kept modest so that a double click in open chart still means
-/// "back to the live edge" — the gesture only changes meaning where a curve
-/// actually is.
-pub(super) const PLOT_PICK_TOLERANCE_PX: f32 = 5.0;
-
 /// One drawing resolved under the pointer for an on-demand control capture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ControlDrawingHit {
@@ -239,85 +229,26 @@ impl PaneHitTest<'_> {
     }
 
     /// Which overlay indicator's plotted geometry a pointer at `pos` is sitting
-    /// on, if any — the fourth place a double click opens settings from, and
-    /// the most direct one: the thing the trader wants to change is the line
-    /// they are looking at. Columns instead pick their painted rectangle bodies.
-    ///
-    /// Measured against the projection the *last* frame drew (§D8: no gesture
-    /// re-measures a world it moved), and against the resolved style rather
-    /// than the declared one, so a plot the trader switched off in the dialog
-    /// cannot be picked where it is no longer drawn.
-    ///
-    /// Cost: nothing per frame — this runs on a double click only, and is then
-    /// bounded by the visible bars of each overlay's plots, the same span the
-    /// renderer already walks every frame.
+    /// on, if any — the fourth place a double click opens settings from:
+    /// `IndicatorViews::overlay_plot_at` asked through the projection the
+    /// *last* frame drew (§D8: no gesture re-measures a world it moved).
+    /// Runs on a double click only.
     pub(super) fn overlay_plot_at(&self, pos: egui::Pos2) -> Option<SlotId> {
         let (chart, right, total, scale) = self.last_projection()?;
         let viewport = self.projection.viewport;
         let (start, end) = viewport.visible_range(chart.width(), total);
-        let column_pick = quantick_chart::indicator_views::ColumnPick {
+        let closed = self.projection.series.closed_slots();
+        let pick = quantick_chart::indicator_views::ColumnPick {
             visible: start..end,
-            partial_slot: (self.projection.series.closed_slots() < total)
-                .then_some(self.projection.series.closed_slots()),
+            partial_slot: (closed < total).then_some(closed),
             candle_width: viewport.candle_width(),
             pointer: (pos.x, pos.y),
         };
-        let mut best: Option<(f32, SlotId)> = None;
-        for view in self.projection.indicators.visible_overlays() {
-            let independent = view.bottom_scale(
-                start,
-                end,
-                column_pick.partial_slot,
-                chart.top(),
-                chart.bottom(),
-            );
-            let y = |value| independent.map_or_else(|| scale.y(value), |scale| scale.y(value));
-            for index in 0..view.descriptor.plots.len() {
-                if let Some(hit) = view.column_hit(
-                    index,
-                    &column_pick,
-                    |row| viewport.x_center(row, right, total),
-                    y,
-                ) {
-                    if hit && best.is_none_or(|(distance, _)| distance > 0.0) {
-                        best = Some((0.0, view.slot));
-                    }
-                    continue;
-                }
-                let Some(resolved) = view.plot_style(index) else {
-                    continue;
-                };
-                if !resolved.visible {
-                    continue;
-                }
-                let Some(column) = view.columns.get(index) else {
-                    continue;
-                };
-                // The segments the renderer joins, tested as segments: at a
-                // wide zoom a fast series climbs further between two bars than
-                // any point tolerance would forgive, and a line you can only
-                // grab directly over a bar is a line that ignores most clicks.
-                let stop = end.min(column.len());
-                let mut previous: Option<egui::Pos2> = None;
-                for (row, value) in column[start..stop].iter().copied().enumerate() {
-                    let row = row + start;
-                    if value.is_nan() {
-                        previous = None;
-                        continue;
-                    }
-                    let point = egui::pos2(viewport.x_center(row, right, total), y(value));
-                    if let Some(from) = previous {
-                        let distance = drawings::distance_to_segment(pos, from, point);
-                        if distance <= PLOT_PICK_TOLERANCE_PX
-                            && best.is_none_or(|(closest, _)| distance < closest)
-                        {
-                            best = Some((distance, view.slot));
-                        }
-                    }
-                    previous = Some(point);
-                }
-            }
-        }
-        best.map(|(_, slot)| slot)
+        self.projection.indicators.overlay_plot_at(
+            &pick,
+            |row| viewport.x_center(row, right, total),
+            |value| scale.y(value),
+            (chart.top(), chart.bottom()),
+        )
     }
 }

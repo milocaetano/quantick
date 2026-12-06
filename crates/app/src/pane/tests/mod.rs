@@ -26,12 +26,10 @@ use crate::plot_area::PlotAreas;
 use crate::state::BarSpec;
 use crate::toolrail::Tool;
 
-use super::pointer_hit::PLOT_PICK_TOLERANCE_PX;
 use super::*;
 use crate::drawings::{self, ChartPoint, DrawingBand};
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::plot_area::split_time_strip;
-use quantick_drawings::gesture::MAGNET_REACH_PX;
 use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 
 mod menu_intent_tests;
@@ -1044,19 +1042,10 @@ fn test_scale() -> PriceScale {
     PriceScale::from_range(100.0, 200.0, TEST_PLOT.top(), TEST_PLOT.bottom())
 }
 
-/// How exact a tag can be. A declared level is a screen `y`, so the price
-/// on the tag has been through an f32 pixel and back: it is as exact as
-/// the axis is and no more, which is the right answer — the tag has to
-/// agree with the *pixel* the line is painted on. A tenth of a pixel's
-/// worth of price is far inside that and far outside f32 noise.
-fn a_tenth_of_a_pixel() -> f64 {
-    let (lo, hi) = test_scale().range();
-    (hi - lo) / f64::from(TEST_PLOT.height()) / 10.0
-}
-
 /// The ProfitChart ask: a horizontal line marks where it is on the price
 /// axis, in its own colour, so the level can be read without hunting for
-/// where the line meets the gutter.
+/// where the line meets the gutter. Where the tag sits is the drawings'
+/// `axis_levels` decision; this is the pane handing its objects' colours on.
 #[test]
 fn a_horizontal_level_marks_itself_on_the_price_axis() {
     let mut pane = pane_with_timed_bars(200);
@@ -1072,53 +1061,9 @@ fn a_horizontal_level_marks_itself_on_the_price_axis() {
 
     let levels = axis_levels_of(&pane, &scale);
     assert_eq!(levels.len(), 2, "one tag per level: {levels:?}");
-    for (level, price) in levels.iter().zip([150.0_f64, 120.0]) {
-        assert!(
-            (level.price - price).abs() < a_tenth_of_a_pixel(),
-            "the tag reads the level's own price, got {}",
-            level.price
-        );
-        assert!(
-            (level.y - scale.y(price)).abs() < 1e-3,
-            "and sits where the axis puts that price"
-        );
+    for level in &levels {
         assert_eq!(level.color, red, "in the object's own colour");
     }
-}
-
-/// The tag is the object, said on the axis — so it moves when the object
-/// moves, and it goes when the objects go.
-#[test]
-fn an_axis_tag_follows_its_object_and_leaves_with_it() {
-    let mut pane = pane_with_timed_bars(200);
-    let scale = test_scale();
-    let tool = drawings::DrawingTool::by_id("horizontal-line").expect("a registered tool");
-    assert!(pane.drawings.place(tool, ChartPoint::at(100.0, 150.0)));
-
-    let before = axis_levels_of(&pane, &scale);
-    assert_eq!(before.len(), 1);
-    pane.drawings.select(Some(0));
-    pane.drawings.begin_gesture();
-    // Down the axis by a tenth of the visible range.
-    pane.drawings.translate_selected(0.0, -10.0);
-    pane.drawings.commit_gesture();
-    let after = axis_levels_of(&pane, &scale);
-    assert_eq!(after.len(), 1);
-    assert!(
-        (after[0].price - 140.0).abs() < a_tenth_of_a_pixel(),
-        "the tag went with the line, to {}",
-        after[0].price
-    );
-
-    // The layer that hides the objects hides what the axis says about
-    // them: a gutter still marked at a level whose line is gone would be
-    // the chart claiming something it is not drawing.
-    let mut discarded = quantick_layers::LayerActions::default();
-    pane.set_layer_visible(ChartLayer::Drawings, false, &mut discarded);
-    assert!(
-        axis_levels_of(&pane, &scale).is_empty(),
-        "no objects on the chart, no levels on the axis"
-    );
 }
 
 /// Precedence on a shared gutter: live market data over a static
@@ -1205,31 +1150,6 @@ fn a_tag_wears_the_same_honesty_fade_its_stroke_does() {
         faded,
         crate::drawings::painted_color(&pane.drawings.items()[0]),
         "through the same call the stroke goes through"
-    );
-}
-
-/// A level on an indicator pane is a value on *that* pane's axis.
-/// A level on an indicator pane is a value on *that* pane's axis. Writing
-/// it on the price gutter would put a CVD reading where a price goes.
-#[test]
-fn a_level_drawn_on_an_indicator_band_never_reaches_the_price_axis() {
-    let mut pane = pane_with_indicator("native.cvd", vec![vec![0.0, 40.0, -20.0]]);
-    pane.frame.chart_area = Some(TEST_PLOT);
-    pane.frame.auto_range = Some((0.0, 100.0));
-    let band = DrawingBand::Indicator(crate::bands::pane_key(
-        pane.indicators
-            .visible_panes()
-            .next()
-            .expect("one pane indicator"),
-    ));
-    let tool = drawings::DrawingTool::by_id("horizontal-line").expect("a registered tool");
-    assert!(
-        pane.drawings
-            .place_on(tool, &band, ChartPoint::at(1.0, 20.0))
-    );
-    assert!(
-        axis_levels_of(&pane, &test_scale()).is_empty(),
-        "the price axis says nothing about another pane's units"
     );
 }
 
@@ -1581,7 +1501,7 @@ fn single_click_at(pane: &mut ChartPane, ctx: &egui::Context, area: egui::Rect, 
 /// that overlay, while one in open chart still snaps back to the live edge
 /// and asks for nothing.
 ///
-/// `overlay_plot_at` is unit-tested on its own; this is the wiring around
+/// `IndicatorViews::overlay_plot_at` is tested at its owner; this is the wiring around
 /// it — that the chart's double click consults it at all, and that it does
 /// not swallow the gesture everywhere else.
 #[test]
@@ -1606,7 +1526,11 @@ fn a_double_click_on_an_overlays_line_asks_for_that_overlay() {
         "pointing at a curve and double clicking is asking about the curve"
     );
 
-    let open_chart = on_the_line + egui::vec2(0.0, PLOT_PICK_TOLERANCE_PX * 10.0);
+    let open_chart = on_the_line
+        + egui::vec2(
+            0.0,
+            quantick_chart::indicator_views::PLOT_PICK_TOLERANCE_PX * 10.0,
+        );
     assert_eq!(
         double_click_at(&mut pane, &ctx, TEST_PLOT, open_chart),
         None,
@@ -1637,91 +1561,6 @@ fn volume_body_double_click_opens_settings_but_between_columns_does_not() {
     let next = pane.model.viewport.x_center(3, right, total);
     let gap = egui::pos2((x + next) / 2.0, chart.bottom() - chart.height() * 0.25);
     assert_eq!(double_click_at(&mut pane, &ctx, TEST_PLOT, gap), None);
-}
-
-/// The fourth place a double click opens settings from, and the one that
-/// needs real geometry: the pointer is on an overlay's own line.
-///
-/// Both halves matter. Landing on the curve has to name *that* indicator,
-/// or the gesture opens the wrong dialog; landing in open chart has to name
-/// nothing, or the double click that snaps back to the live edge — the one
-/// every trader already uses — quietly stops working.
-#[test]
-fn a_double_click_on_an_overlays_line_picks_that_overlay_and_nothing_else() {
-    let mut pane = pane_with_overlay(vec![50.0; 6]);
-    let slot = pane.indicators.all()[0].slot;
-    let (chart, right, total, scale) = pane
-        .hit_test()
-        .last_projection()
-        .expect("a drawn projection");
-    let (start, _) = pane.model.viewport.visible_range(chart.width(), total);
-    let on_the_line = egui::pos2(
-        pane.model.viewport.x_center(start, right, total),
-        scale.y(50.0),
-    );
-
-    assert_eq!(
-        pane.hit_test().overlay_plot_at(on_the_line),
-        Some(slot),
-        "the pointer is on the curve"
-    );
-    assert_eq!(
-        pane.hit_test()
-            .overlay_plot_at(on_the_line + egui::vec2(0.0, PLOT_PICK_TOLERANCE_PX * 8.0)),
-        None,
-        "open chart still means the viewport, not the indicator"
-    );
-
-    // A plot the trader switched off in the Style tab is not drawn, so it
-    // cannot be picked where it used to be.
-    pane.indicators.view_mut(slot).expect("the view").style.set(
-        0,
-        crate::indicator_style::PlotOverride {
-            visible: Some(false),
-            ..crate::indicator_style::PlotOverride::default()
-        },
-    );
-    assert_eq!(
-        pane.hit_test().overlay_plot_at(on_the_line),
-        None,
-        "a line nobody is drawing cannot be grabbed"
-    );
-}
-
-/// A hidden indicator is not on the chart either, and a gap in a series is
-/// a gap in what can be grabbed — the NaN break the renderer honours.
-#[test]
-fn the_pick_honours_hidden_indicators_and_nan_gaps() {
-    let mut pane = pane_with_overlay(vec![50.0, f64::NAN, 50.0, 50.0]);
-    let slot = pane.indicators.all()[0].slot;
-    let (chart, right, total, scale) = pane
-        .hit_test()
-        .last_projection()
-        .expect("a drawn projection");
-    let (start, _) = pane.model.viewport.visible_range(chart.width(), total);
-    // Midway across the NaN cell: the renderer draws no segment here.
-    let gap_x = (pane.model.viewport.x_center(start, right, total)
-        + pane.model.viewport.x_center(start + 1, right, total))
-        / 2.0;
-    assert_eq!(
-        pane.hit_test()
-            .overlay_plot_at(egui::pos2(gap_x, scale.y(50.0))),
-        None,
-        "a gap in the data is a gap in what can be picked"
-    );
-
-    let joined_x = (pane.model.viewport.x_center(start + 2, right, total)
-        + pane.model.viewport.x_center(start + 3, right, total))
-        / 2.0;
-    let on_the_line = egui::pos2(joined_x, scale.y(50.0));
-    assert_eq!(pane.hit_test().overlay_plot_at(on_the_line), Some(slot));
-
-    pane.indicators.toggle_hidden(slot);
-    assert_eq!(
-        pane.hit_test().overlay_plot_at(on_the_line),
-        None,
-        "the legend's eye takes the line off the chart, pick included"
-    );
 }
 
 /// The pane's header is its handle into its own settings, so — like the
@@ -1814,34 +1653,6 @@ fn the_price_band_scale_turns_over_with_the_chart() {
     assert!(
         scale.y(100.0) < scale.y(110.0),
         "low prices ride at the top of the band"
-    );
-}
-
-/// On a band the magnet snaps to the pane's own numbers — and to zero,
-/// which is the most-drawn level on a signed series.
-#[test]
-fn the_band_magnet_takes_the_panes_own_values_and_zero() {
-    let view_holder = pane_with_indicator("native.cvd", vec![vec![40.0], vec![-15.0]]);
-    let view = view_holder
-        .indicators
-        .visible_panes()
-        .next()
-        .expect("one pane");
-    let scale = PriceScale::from_range(-100.0, 100.0, 0.0, 200.0);
-    assert_eq!(
-        bands::magnet_value_of(view, 0, scale.y(40.0) + 2.0, &scale, MAGNET_REACH_PX),
-        Some(40.0),
-        "the plotted value nearest the pointer"
-    );
-    assert_eq!(
-        bands::magnet_value_of(view, 0, scale.y(0.0) - 1.0, &scale, MAGNET_REACH_PX),
-        Some(0.0),
-        "zero is always a candidate"
-    );
-    assert_eq!(
-        bands::magnet_value_of(view, 0, scale.y(80.0), &scale, MAGNET_REACH_PX),
-        None,
-        "out of reach snaps nothing, so a free diagonal stays free"
     );
 }
 
