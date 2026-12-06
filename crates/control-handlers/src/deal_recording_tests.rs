@@ -116,12 +116,18 @@ fn the_call_loads_starts_and_keeps_the_default_on_the_tabs_recorder() {
     let answer = call(&mut window, input).unwrap();
     assert_eq!(answer["symbol"], "WINV26");
     assert_eq!(answer["recording"]["state"], "off");
-    assert_eq!(window.tabs[0].recorder_acts, ["load 0", "start"]);
+    assert_eq!(window.tabs[0].recorder_acts, ["LoadDayAndStart(0)"]);
     assert_eq!(window.record_by_default, Some(true));
     call(&mut window, serde_json::json!({"enabled": false})).unwrap();
     assert_eq!(
         window.tabs[0].recorder_acts.last().map(String::as_str),
-        Some("stop")
+        Some("Stop")
+    );
+    call(&mut window, serde_json::json!({"load_day": "2026-09-02"})).unwrap();
+    assert_eq!(
+        window.tabs[0].recorder_acts.last().map(String::as_str),
+        Some("LoadDay(0)"),
+        "a day alone is loaded alone"
     );
 }
 
@@ -137,6 +143,9 @@ fn a_refusal_leaves_the_recorder_and_the_default_untouched() {
     window.tabs[0].recorder_refusal = Some(DealRecordingError::CounterUnavailable.into());
     let start = serde_json::json!({"enabled": true, "record_by_default": true});
     let error = call(&mut window, start).unwrap_err();
+    assert_eq!(error.code.as_str(), codes::CAPABILITY_UNAVAILABLE);
+    let load_and_start = serde_json::json!({"load_day": "2026-09-02", "enabled": true});
+    let error = call(&mut window, load_and_start).unwrap_err();
     assert_eq!(error.code.as_str(), codes::CAPABILITY_UNAVAILABLE);
     window.tabs[0].replaying = true;
     let error = call(&mut window, serde_json::json!({"record_by_default": true})).unwrap_err();
