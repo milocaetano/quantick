@@ -374,6 +374,41 @@ fn a_switch_the_source_owner_does_not_apply_says_why_and_claims_nothing() {
     }
 }
 
+/// Each refusal reads as its own reason in the trader's words, the one the
+/// palette's toast puts after the market it could not reach.
+#[test]
+fn each_switch_refusal_names_its_own_reason() {
+    let rows = [
+        (
+            SourceSwitchRefusal::Unchanged,
+            "the tab already streams that market",
+        ),
+        (
+            SourceSwitchRefusal::RecordingOwnsSource,
+            "a recording plays in the tab; close it to go live",
+        ),
+        (
+            SourceSwitchRefusal::NoTransport,
+            "the tab's source has no transport to switch",
+        ),
+        (
+            SourceSwitchRefusal::UnknownFeed,
+            "the tab's feed is not in the config",
+        ),
+        (
+            SourceSwitchRefusal::SnappedBack,
+            "that feed is not in the config, so the tab kept its market",
+        ),
+    ];
+    for (refusal, reason) in rows {
+        assert_eq!(refusal.reason(), reason, "{refusal:?}");
+    }
+    assert_eq!(
+        crate::contract_roll::refused_switch_toast("WINZ26", SourceSwitchRefusal::NoTransport),
+        "Could not switch to WINZ26: the tab's source has no transport to switch"
+    );
+}
+
 #[test]
 fn the_notice_names_the_roll_on_offer_or_its_refusal_and_stays_v1() {
     let attention = || FeedNoticeSnapshot::from_summary(("attention", true, true));

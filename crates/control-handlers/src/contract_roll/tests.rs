@@ -569,14 +569,16 @@ fn call_journaled(window: &mut Window, from: &str) -> (Result<Value, ControlErro
 }
 
 /// A capability roll whose switch the source owner does not apply claims no
-/// roll: the call fails naming the contract it could not reach, the tab stays
-/// where it was, and nothing is journaled.
+/// roll: the call fails naming the contract it could not reach and the
+/// owner's reason, the tab stays where it was, and nothing is journaled.
 #[test]
 fn a_capability_roll_the_source_owner_does_not_apply_claims_nothing() {
     let mut window = Window::on("AAAZ26");
     window.tab.stuck = true;
     let (result, access) = call_journaled(&mut window, "AAAZ26");
-    assert_eq!(result.unwrap_err().message, "Could not switch to AAAG27");
+    let refusal = crate::feed_source::SourceSwitchRefusal::SnappedBack;
+    let toast = refused_switch_toast("AAAG27", refusal);
+    assert_eq!(result.unwrap_err().message, toast);
     assert_eq!(window.tab.symbol, "AAAZ26");
     assert_eq!(window.tab.switches, 1);
     assert!(access.events.is_empty(), "nothing is journaled");

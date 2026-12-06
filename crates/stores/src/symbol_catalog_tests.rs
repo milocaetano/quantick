@@ -254,6 +254,33 @@ fn a_removed_addition_leaves_the_catalog_and_stays_gone_after_a_reload() {
     );
 }
 
+/// An addition taken straight back, as a refused add-and-switch takes its
+/// own, leaves the catalog, the record and the sidecar's bytes as they were.
+#[test]
+fn an_addition_taken_back_leaves_catalog_and_sidecar_as_they_were() {
+    let mut fx = Fixture::new("taken-back.toml");
+    fx.catalog()
+        .add("tickmill", "WINQ26")
+        .expect("an earlier addition writes the sidecar");
+    let (config, added) = (fx.config.clone(), fx.added.clone());
+    let sidecar = std::fs::read(&fx.file).expect("the sidecar exists");
+
+    fx.catalog()
+        .add("tickmill", "WDOZ25")
+        .expect("a new symbol is accepted");
+    fx.catalog()
+        .remove("tickmill", "WDOZ25")
+        .expect("a symbol the trader just added can go");
+
+    assert_eq!(fx.config, config, "the catalog is as it was");
+    assert_eq!(fx.added, added, "so is the record");
+    assert_eq!(
+        std::fs::read(&fx.file).expect("the sidecar exists"),
+        sidecar,
+        "and the sidecar, byte for byte"
+    );
+}
+
 /// A feed the config does not have is named as unknown on both edits, not
 /// as one that already offers or does not list the symbol.
 #[test]

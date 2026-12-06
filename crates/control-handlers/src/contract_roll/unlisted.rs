@@ -12,6 +12,7 @@ pub use quantick_sources::recovery::{AutoRoll, RollOffer, rolled_sentence as unl
 
 use super::{RollRefusal, apply, resolve};
 use crate::JournalAccess;
+use crate::feed_source::SourceSwitchRefusal;
 use crate::market_tab::{MarketTab as _, MarketTabHost, market};
 use crate::wire::contract_roll::{CONTRACT_ROLL_EVENT_KIND, ContractRollResult};
 use crate::wire::recovery::RECOVERY_MODULE_ID;
@@ -75,6 +76,13 @@ pub fn waiting_toast(from: &str, reason: &str) -> String {
 #[must_use]
 pub fn switch_failed_toast(to: &str) -> String {
     format!("Could not switch to {to}")
+}
+
+/// What the trader reads when the tab's source owner refused the switch to
+/// `to`: [`switch_failed_toast`] and the owner's reason.
+#[must_use]
+pub fn refused_switch_toast(to: &str, refusal: SourceSwitchRefusal) -> String {
+    format!("{}: {}", switch_failed_toast(to), refusal.reason())
 }
 
 /// What one settle did: the words for the trader, and the rolls for the
@@ -218,7 +226,7 @@ pub(super) fn roll_off<H: MarketTabHost + ?Sized>(
     // put back when the switch does not land.
     let before = roll_memory(host, index)?.clone();
     roll_memory(host, index)?.rolling(from, to, trigger == AUTOMATIC_TRIGGER);
-    let carried = apply(host, index, to);
+    let carried = apply(host, index, to).ok();
     let selected = market(host, index).filter(|now| now.symbol == to);
     let (Some(carried), Some(selected)) = (carried, selected) else {
         *roll_memory(host, index)? = before;
