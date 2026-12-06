@@ -4,7 +4,7 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::wire::native_window::{WindowInput, WindowState};
 use crate::wire::readback::{Readback, snapshot};
-use crate::wire::workspace::{MarketWindowSnapshot, PhysicalPlacement};
+use crate::wire::workspace::{MarketWindowSnapshot, NativeObservation, PhysicalPlacement};
 use quantick_control::{
     error::ControlError,
     registry::{IdempotencyPolicy, RegistryError},
@@ -15,8 +15,15 @@ use quantick_control_host::authority::{
     LAYOUT_MODULE_ID, LAYOUT_PERMISSIONS, Posture, Spec, TRANSIENT,
 };
 use quantick_control_host::projection::ProjectionRegistry;
+use quantick_workspace::arrangement::{
+    Arrangement, TabId, TabRuntime,
+    tab_drag::Gesture,
+    window_commands::{WindowCommand, WindowCommandError, WindowCommandResult},
+    windows::{TabWindows, WindowError, WindowId},
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// What the window lends the market-window and native-window calls.
 pub trait NativeWindowHost {
@@ -419,6 +426,182 @@ impl<H: NativeWindowHost + ?Sized> Call<H> for PlacementInput {
     }
 }
 
+/// The `market_window.*` code a refused window command answers with.
+pub fn command_error(error: WindowCommandError) -> ControlError {
+    ControlError::invalid_request(match error {
+        WindowCommandError::Window(WindowError::MissingTab) => "market_window.missing_tab",
+        WindowCommandError::Window(WindowError::MissingWindow) => "market_window.missing_window",
+        WindowCommandError::Window(WindowError::InvalidPosition) => {
+            "market_window.invalid_position"
+        }
+        WindowCommandError::Window(WindowError::StaleDrag) => "market_window.stale_drag",
+        WindowCommandError::Window(WindowError::IdentityExhausted) => {
+            "market_window.identity_exhausted"
+        }
+        WindowCommandError::DragPending => "market_window.drag_pending",
+        WindowCommandError::OtherDragPending => "market_window.other_drag_pending",
+        WindowCommandError::TabNotOwned => "market_window.tab_not_owned_by_window",
+        WindowCommandError::FinalWindow => "market_window.final_window_exit_forbidden",
+    })
+}
+
+/// The named live window, or the focused one when omitted.
+pub fn target_window(windows: &TabWindows, id: Option<WireU64>) -> Result<WindowId, ControlError> {
+    let id = id.map_or(windows.focused(), |id| WindowId(id.get()));
+    windows
+        .window(id)
+        .ok_or_else(|| command_error(WindowError::MissingWindow.into()))?;
+    Ok(id)
+}
+
+fn index(value: WireU64) -> Result<usize, ControlError> {
+    usize::try_from(value.get())
+        .map_err(|_| ControlError::invalid_request("market_window.invalid_position"))
+}
+
+pub fn drag_snapshot(gesture: &Gesture) -> DragSnapshot {
+    let active = gesture.active();
+    DragSnapshot {
+        pending: active.is_some(),
+        cancelled: gesture.cancelled(),
+        tab_id: active.map(|drag| WireU64::new(drag.tab().0)),
+        source_window_id: active.map(|drag| WireU64::new(drag.source().0)),
+    }
+}
+
+/// The bounded `workspace.windows` readback, joined with what the OS reported.
+pub fn windows_snapshot(
+    windows: &TabWindows,
+    gesture: &Gesture,
+    observed: &BTreeMap<WindowId, NativeObservation>,
+) -> WindowsSnapshot {
+    WindowsSnapshot {
+        native_drop_targeting: if cfg!(windows) {
+            "exposed_same_process_window"
+        } else {
+            "same_window_only"
+        }
+        .to_owned(),
+        focused_window_id: Some(WireU64::new(windows.focused().0)),
+        presented_window_id: Some(WireU64::new(windows.presented().0)),
+        omitted_windows: WireU64::new(windows.windows().len().saturating_sub(MAX_WINDOWS) as u64),
+        drag: drag_snapshot(gesture),
+        windows: windows
+            .windows()
+            .iter()
+            .take(MAX_WINDOWS)
+            .map(|window| MarketWindowSnapshot {
+                window_id: WireU64::new(window.id.0),
+                selected_tab_id: WireU64::new(window.selected().0),
+                ordered_tab_ids: window
+                    .tabs()
+                    .iter()
+                    .take(MAX_TABS_PER_WINDOW)
+                    .map(|id| WireU64::new(id.0))
+                    .collect(),
+                omitted_tabs: WireU64::new(
+                    window.tabs().len().saturating_sub(MAX_TABS_PER_WINDOW) as u64
+                ),
+                observed: observed.get(&window.id).cloned(),
+            })
+            .collect(),
+    }
+}
+
+/// Holds one placement per window until its native frame takes it: a
+/// differing request for a window with one pending is refused.
+pub fn admit_placement(
+    pending: &mut BTreeMap<WindowId, PhysicalPlacement>,
+    windows: &TabWindows,
+    input: PlacementInput,
+) -> Result<PlacementResult, ControlError> {
+    let placement = input.placement.validate()?;
+    let window = target_window(windows, input.window_id)?;
+    if pending.get(&window).is_some_and(|held| *held != placement) {
+        return Err(ControlError::invalid_request(
+            "market_window.placement_pending",
+        ));
+    }
+    pending.insert(window, placement);
+    Ok(PlacementResult {
+        window_id: WireU64::new(window.0),
+        requested: placement,
+    })
+}
+
+/// The workspace command for `operation`, and the window a `Select` asks to present.
+fn window_command(
+    operation: TabOperation,
+    windows: &TabWindows,
+) -> Result<(WindowCommand, Option<WindowId>), ControlError> {
+    Ok(match operation {
+        TabOperation::CancelDrag => (WindowCommand::CancelDrag, None),
+        TabOperation::BeginDrag(input) => (
+            WindowCommand::BeginDrag {
+                tab: TabId(input.tab_id.get()),
+            },
+            None,
+        ),
+        TabOperation::Select(input) => {
+            let window = WindowId(input.window_id.get());
+            let tab = TabId(input.tab_id.get());
+            (WindowCommand::Select { tab, window }, Some(window))
+        }
+        TabOperation::Close(input) => (
+            WindowCommand::Close {
+                window: target_window(windows, input.window_id)?,
+            },
+            None,
+        ),
+        TabOperation::Reorder(input) => (
+            WindowCommand::Reorder {
+                tab: TabId(input.tab_id.get()),
+                position: index(input.position)?,
+            },
+            None,
+        ),
+        TabOperation::Detach(input) => (
+            WindowCommand::Detach {
+                tab: TabId(input.tab_id.get()),
+            },
+            None,
+        ),
+        TabOperation::Attach(input) => (
+            WindowCommand::Attach {
+                tab: TabId(input.tab_id.get()),
+                window: WindowId(input.window_id.get()),
+                position: index(input.position)?,
+            },
+            None,
+        ),
+    })
+}
+
+fn operation_result(outcome: WindowCommandResult, gesture: &Gesture) -> TabOperationResult {
+    TabOperationResult {
+        changed: outcome.changed,
+        tab_id: outcome.tab.map(|id| WireU64::new(id.0)),
+        source_window_id: outcome.source.map(|id| WireU64::new(id.0)),
+        window_id: outcome.window.map(|id| WireU64::new(id.0)),
+        position: outcome.position.map(|value| WireU64::new(value as u64)),
+        drag: drag_snapshot(gesture),
+    }
+}
+
+/// Applies `operation` to the arrangement. The window returned is the one a
+/// `Select` asks the host to present before it restores the focused one.
+pub fn operate_tabs<R: TabRuntime>(
+    tabs: &mut Arrangement<R>,
+    gesture: &mut Gesture,
+    operation: TabOperation,
+) -> Result<(TabOperationResult, Option<WindowId>), ControlError> {
+    let (command, present) = window_command(operation, tabs.windows())?;
+    let outcome = tabs
+        .apply_window_command(command, gesture)
+        .map_err(command_error)?;
+    Ok((operation_result(outcome, gesture), present))
+}
+
 /// How a client reconciles an interrupted call: every one reads back in
 /// `workspace.windows`.
 pub const READBACKS: &[Readback] = &[
@@ -518,42 +701,5 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn physical_placement_and_tab_inputs_are_strict_and_bounded() {
-        let placement = PhysicalPlacement {
-            x_px: -1920,
-            y_px: 104,
-            width_px: 900,
-            height_px: 600,
-        };
-        assert!(placement.validate().is_ok());
-        assert!(
-            PhysicalPlacement {
-                x_px: i32::MIN,
-                ..placement
-            }
-            .validate()
-            .is_err()
-        );
-        assert!(
-            PhysicalPlacement {
-                width_px: 0,
-                ..placement
-            }
-            .validate()
-            .is_err()
-        );
-        assert!(
-            serde_json::from_value::<TabInput>(serde_json::json!({"tab_id":"1","extra":true}))
-                .is_err()
-        );
-        assert!(
-            serde_json::from_value::<AttachInput>(
-                serde_json::json!({"tab_id":"1","window_id":"0","position":"18446744073709551616"})
-            )
-            .is_err()
-        );
-    }
-}
+#[path = "market_windows_tests.rs"]
+mod tests;
