@@ -35,7 +35,8 @@ pub trait PrintPaper {
     fn tab_paper(&mut self) -> &mut TabPaper<Self::Account>;
 }
 
-/// The actual effect owners for one print; no app, transport or layout access.
+/// The actual effect owners for one print; no app or transport access, and of
+/// the layout only each pane's drawings key.
 pub struct StackPrint<'a, P, Pa> {
     pub paper: &'a mut Pa,
     pub stack: PaneStackMut<'a, P>,

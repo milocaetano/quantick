@@ -331,7 +331,7 @@ fn rectangle(pane: &mut ChartPane, from: f32, to: f32) -> DrawingId {
     pane.drawings.items().last().expect("placed").id
 }
 
-/// `bars` closed bars of fifty flat prints each on `pane`.
+/// `bars` closed bars of fifty flat prints each on a `Tick(50)` pane.
 fn close_bars(pane: &mut ChartPane, bars: u64) {
     for id in 1..=bars * 50 {
         pane.ingest_live_trade(&quantick_engine::Trade {
@@ -394,7 +394,6 @@ fn arming_a_region_that_already_ended_is_refused() {
 #[test]
 fn an_arm_on_a_context_pane_keys_the_instance_by_that_panes_id() {
     let (mut flow, mut charts) = stack_of(2);
-    close_bars(&mut charts[1], 2);
     let drawing = rectangle(&mut charts[1], 0.0, 10.0);
     let form = StoredPreset::starting_point(quantick_engine::Side::Sell);
     let mut strategies = TabStrategies::default();
