@@ -568,7 +568,7 @@ pub enum SourceSwitchRefusal {
 
 impl SourceSwitchRefusal {
     /// Why `outcome` changed nothing; `None` when the source changed.
-    fn of(outcome: SourceOutcome) -> Option<Self> {
+    pub(crate) fn of(outcome: SourceOutcome) -> Option<Self> {
         Some(match outcome {
             SourceOutcome::Applied => return None,
             SourceOutcome::SnappedBack => Self::SnappedBack,
@@ -577,6 +577,19 @@ impl SourceSwitchRefusal {
             SourceOutcome::Refused(SourceRefusal::NoTransport) => Self::NoTransport,
             SourceOutcome::Refused(SourceRefusal::UnknownFeed) => Self::UnknownFeed,
         })
+    }
+
+    /// The refusal in the trader's words: the one sentence every toast that
+    /// reports it uses.
+    #[must_use]
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Unchanged => "the tab already streams that market",
+            Self::RecordingOwnsSource => "a recording plays in the tab; close it to go live",
+            Self::NoTransport => "the tab's source has no transport to switch",
+            Self::UnknownFeed => "the tab's feed is not in the config",
+            Self::SnappedBack => "the tab's selection went back to the market it streams",
+        }
     }
 }
 

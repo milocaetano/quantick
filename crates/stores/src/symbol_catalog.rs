@@ -90,7 +90,8 @@ impl SymbolCatalog<'_> {
     }
 
     /// Take a user-added `symbol` back out of feed `feed_id`'s catalog,
-    /// unless [`Self::check_remove`] refuses.
+    /// unless [`Self::check_remove`] refuses. The sidecar is written even
+    /// empty: an exported desk then says it has no additions.
     /// A catalog edit only: open tabs keep streaming it (the palette refuses
     /// this for a market a tab is on).
     ///
@@ -124,6 +125,31 @@ impl SymbolCatalog<'_> {
             "a user-added symbol left the catalog"
         );
         Ok(())
+    }
+
+    /// Whether the sidecar is on disk: asked before an addition that may be
+    /// taken back, as one that created the file leaves none
+    /// ([`Self::restore_absent_sidecar`]).
+    #[must_use]
+    pub fn sidecar_exists(&self) -> bool {
+        self.path.exists()
+    }
+
+    /// Leave no sidecar, as before an addition that created it: the end of
+    /// that addition's take-back, never of a plain removal, whose emptied
+    /// file an export carries. A refused delete is logged and leaves the file.
+    pub fn restore_absent_sidecar(&mut self) {
+        if let Err(error) = symbols_file::clear(self.path) {
+            tracing::warn!(
+                target: "quantick::app",
+                schema_version = 1_u8,
+                event_code = "SYMBOL_CATALOG_WRITE_FAILED",
+                path = %self.path.display(),
+                error = %error,
+                action = "sidecar_kept",
+                "cannot delete the added-symbols file"
+            );
+        }
     }
 }
 

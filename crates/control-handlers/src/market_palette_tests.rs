@@ -1,5 +1,6 @@
 use super::*;
 use crate::contract_roll::AutoRoll;
+use crate::feed_source::SourceSwitchRefusal;
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
@@ -612,8 +613,8 @@ fn the_palette_switches_the_tab_through_the_source_switch() {
     assert!(host.added.for_feed("binance") == ["PEPEUSDT"]);
 }
 
-/// A switch the tab's source owner does not apply says so, and the bar and
-/// workspace picked with it stay as they were.
+/// A switch the tab's source owner does not apply says so, naming the
+/// owner's reason, and the bar and workspace picked with it stay as they were.
 #[test]
 fn a_switch_the_source_owner_does_not_apply_moves_no_bar_or_workspace() {
     let mut host = Host::new();
@@ -627,7 +628,7 @@ fn a_switch_the_source_owner_does_not_apply_moves_no_bar_or_workspace() {
     let reason = settle(&mut host, PaletteIntent::Switch(picked)).unwrap_err();
     assert_eq!(
         reason,
-        crate::contract_roll::switch_failed_toast("PEPEUSDT")
+        crate::contract_roll::refused_switch_toast("PEPEUSDT", SourceSwitchRefusal::SnappedBack)
     );
     assert_eq!(host.tab.market.1, "BTCUSDT", "the tab stays where it was");
     assert!(host.flow_bars.is_empty(), "the bar stays");
@@ -780,6 +781,56 @@ fn an_add_and_switch_adds_first_and_a_refused_add_switches_nothing() {
     assert_eq!(host.tab.switches.len(), 1);
 }
 
+/// An add-and-switch whose switch the source owner refuses takes its
+/// addition back through the catalog's removal, the sidecar it created
+/// included, and the toast names the owner's reason; the catalog's own tests
+/// hold the sidecar's bytes.
+#[test]
+fn a_refused_switch_takes_its_addition_back() {
+    let mut host = Host::new();
+    let refusal = crate::market_tab::SourceRefusal::RecordingOwnsSource;
+    host.tab.answer = SourceOutcome::Refused(refusal);
+    let add = SwitchChoice {
+        add: true,
+        ..switch_to("SOLUSDT")
+    };
+    let reason = settle(&mut host, PaletteIntent::Switch(add)).unwrap_err();
+    let refusal = SourceSwitchRefusal::RecordingOwnsSource;
+    let toast = crate::contract_roll::refused_switch_toast("SOLUSDT", refusal);
+    assert_eq!(reason, toast);
+    assert_eq!(host.tab.switches.len(), 1, "the owner was asked");
+    assert!(!host.added.contains("binance", "SOLUSDT"), "taken back");
+    let offered = &host.config.feed("binance").unwrap().symbols;
+    assert!(!offered.contains(&"SOLUSDT".to_owned()));
+    assert!(
+        !host.catalog_path.exists(),
+        "the add made no sidecar to keep"
+    );
+}
+
+/// A take-back the palette's removal rule refuses is said, not hidden: the
+/// toast names both refusals, and the market stays listed.
+#[test]
+fn a_refused_take_back_is_said_and_the_market_stays_listed() {
+    let mut host = Host::new();
+    let mut other = host.snapshot.open[0].clone();
+    (other.tab_id, other.position, other.symbol) = (6, 2, "SOLUSDT".to_owned());
+    host.snapshot.open.push(other);
+    host.tab.answer = SourceOutcome::SnappedBack;
+    let add = SwitchChoice {
+        add: true,
+        ..switch_to("SOLUSDT")
+    };
+    let reason = settle(&mut host, PaletteIntent::Switch(add)).unwrap_err();
+    let toast =
+        crate::contract_roll::refused_switch_toast("SOLUSDT", SourceSwitchRefusal::SnappedBack);
+    assert_eq!(
+        reason,
+        format!("{toast}; SOLUSDT stays listed: A tab is showing SOLUSDT \u{2014} close it first")
+    );
+    assert!(host.added.contains("binance", "SOLUSDT"));
+}
+
 /// The roll row runs the roll's own rule and act: refused with a position
 /// open or once the tab moved on, rolled when flat.
 #[test]
@@ -794,6 +845,13 @@ fn the_palette_rolls_through_the_roll_rule() {
     assert!(refused.contains("paper position"), "{refused}");
     assert!(host.tab.switches.is_empty());
     host.tab.paper_open = false;
+    host.tab.answer = SourceOutcome::Refused(crate::market_tab::SourceRefusal::NoTransport);
+    let refused = settle(&mut host, roll()).unwrap_err();
+    let refusal = SourceSwitchRefusal::NoTransport;
+    let toast = crate::contract_roll::refused_switch_toast("PEPEUSDT", refusal);
+    assert_eq!(refused, toast, "a refused switch names its reason");
+    assert_eq!(host.tab.market.1, "BTCUSDT");
+    host.tab.answer = SourceOutcome::Applied;
     let toast = settle(&mut host, roll()).unwrap();
     assert_eq!(toast.as_deref(), Some(roll_toast("PEPEUSDT").as_str()));
     assert_eq!(host.tab.market.1, "PEPEUSDT");

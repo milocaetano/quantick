@@ -114,6 +114,20 @@ pub fn save(path: &std::path::Path, added: &AddedSymbols) -> Result<(), String> 
         .map_err(|error| error.to_string())
 }
 
+/// Leave no file at `path`, through the store write gate: a missing file
+/// loads as the empty set.
+///
+/// # Errors
+///
+/// What went wrong, for the caller to surface with the path.
+pub(crate) fn clear(path: &std::path::Path) -> Result<(), String> {
+    crate::versioned_store::guard(path).map_err(|error| error.to_string())?;
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
