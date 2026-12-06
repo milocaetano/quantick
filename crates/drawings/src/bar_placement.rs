@@ -125,16 +125,24 @@ pub const CURSOR_CLEARANCE_PX: f32 = 12.0;
 /// Where the armed pencil's own bar opens: by `press` (a right-click), placed
 /// as for an object the size of the cursor so it never sits under it; with
 /// no press (the pencil just armed), in the pane's top-left corner, by the
-/// rail it was armed from.
+/// rail it was armed from. Either way repaired around the measured `panels`
+/// as an object's bar is ([`resolve`]).
 #[must_use]
-pub fn place_at_press(chart: PxRect, right_limit: f32, press: Option<Px>, size: Px) -> Px {
+pub fn place_at_press(
+    chart: PxRect,
+    right_limit: f32,
+    press: Option<Px>,
+    size: Px,
+    panels: [Option<PxRect>; 2],
+) -> Px {
     let Some(press) = press else {
         let corner = Px::new(chart.left() + OBJECT_GAP_PX, chart.top() + OBJECT_GAP_PX);
-        return clamp_into(corner, size, chart);
+        let reachable = bounds(chart, right_limit, size);
+        return avoid_panels(corner, size, reachable, panels, None);
     };
     let side = 2.0 * CURSOR_CLEARANCE_PX;
     let cursor = PxRect::from_center_size(press, Px::new(side, side));
-    place(chart, right_limit, cursor, size)
+    resolve(None, chart, right_limit, cursor, size, panels)
 }
 
 /// The rectangle the context bar may occupy, automatic or parked: the pane,

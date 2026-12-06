@@ -1,21 +1,29 @@
-//! When the armed pencil's own settings bar is open: the context bar with
-//! nothing selected, editing the colour and width the next stroke opens with.
+//! When the armed pencil's own settings bar is open: the context bar with no
+//! selection of its own to show (nothing selected, or an object the armed
+//! pencil clears the bar of), editing the colour and width the next stroke
+//! opens with.
 //!
 //! Every arm opens it. A press on the chart closes it — a click, or the press
-//! that starts a stroke — except the press that took a finished stroke's
-//! selection away: that one hands the stroke's bar over to the pencil's, and
-//! the next press closes it. A right-click on the chart opens it again where
-//! it landed. Putting the pencil down closes it.
+//! that starts a stroke — except the press that took away a selection whose
+//! own bar was showing: that one hands the bar over to the pencil's, and the
+//! next press closes it. Only a press hands over: a selection lost to Delete,
+//! undo or Esc does not reopen it. A right-click on the chart opens it again
+//! where it landed. Putting the pencil down closes it.
+//!
+//! An edit made on it is held until the gesture making it settles, so a
+//! dragged slider writes the preset bank once, at its end.
 
-use quantick_drawings::Px;
 use quantick_drawings::arming::Tool;
+use quantick_drawings::{DrawingStyle, Px};
 
 /// What one frame tells the pencil bar.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct PencilStep {
     pub armed: Tool,
-    /// The selection went away this frame.
-    pub deselected: bool,
+    /// The pane the bar is drawn on this frame.
+    pub pane: u64,
+    /// A selection shows its own bar this frame.
+    pub selection_bar: bool,
     /// Start time of a press on the chart's canvas, not on the bar.
     pub chart_press: Option<f64>,
     /// Where a right-click on the chart landed this frame.
@@ -28,10 +36,16 @@ pub(super) struct PencilBar {
     /// The pencil in hand last frame; another tool, or none, is a new arm.
     armed: Option<Tool>,
     open: bool,
+    /// The pane last stepped: an anchor never moves to another pane.
+    pane: Option<u64>,
     /// Where a right-click asked for the bar; `None` opens it in the corner.
     pub anchor: Option<Px>,
     /// Start time of the last press read, so a held press is read once.
     last_press: Option<f64>,
+    /// A selection showed its own bar last frame.
+    selection_bar: bool,
+    /// The look edited on the bar, held until its gesture settles.
+    pub edit: Option<DrawingStyle>,
 }
 
 impl PencilBar {
@@ -48,18 +62,23 @@ impl PencilBar {
                 ..Self::default()
             };
         }
+        if self.pane != Some(step.pane) {
+            self.pane = Some(step.pane);
+            self.anchor = None;
+        }
         if let Some(started) = step.chart_press
             && self.last_press != Some(started)
         {
             self.last_press = Some(started);
-            self.open = false;
+            self.open = self.selection_bar && !step.selection_bar;
         }
-        if step.deselected {
-            self.open = true;
-        }
+        self.selection_bar = step.selection_bar;
         if let Some(at) = step.right_click {
             self.open = true;
             self.anchor = Some(at);
+        }
+        if !self.open {
+            self.anchor = None;
         }
         self.open
     }

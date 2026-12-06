@@ -8,7 +8,7 @@
 
 use eframe::egui;
 
-use super::{Chrome, DrawingChromeAsk, DrawingEnv, InspectorActions};
+use super::{Chrome, DrawingChromeAsk, DrawingEnv, InspectorActions, gesture_settled};
 use crate::drawings::{self, egui_rect, pos, px, px_rect};
 use quantick_drawings::bar_placement as placement;
 use quantick_drawings::context_bar::{BarFacts, BarPress, capabilities};
@@ -38,7 +38,7 @@ pub(crate) fn draw(
     chrome.emit(super::Intent::SelectionChanged {
         changed: show.selection_changed,
     });
-    let Some(selected) = env.selected.as_ref() else {
+    let Some(selected) = env.selected.as_ref().filter(|_| !show.pencil) else {
         return if show.hidden.is_none() {
             pencil_bar(chrome, ctx, env)
         } else {
@@ -91,9 +91,7 @@ pub(crate) fn draw(
         // Keep the action clear of the chart's bottom annotation line.
         chart.max.y -= ctx.style().spacing.interact_size.y;
     }
-    let inspector = (chrome.shared.open && !chrome.shared.pinned)
-        .then(|| ctx.memory(|memory| memory.area_rect(egui::Id::new(super::INSPECTOR_AREA_ID))))
-        .flatten();
+    let inspector = inspector_rect(chrome, ctx);
     let placement = Placement::resolve(&chrome.view.bar.bar, env, chart, bbox, occupied, inspector);
     if inspector.is_some_and(|rect| {
         rect.intersects(egui::Rect::from_min_size(placement.position, occupied))
@@ -190,13 +188,15 @@ fn pencil_bar(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
     let (Some(tool), Some(chart)) = (env.armed_tool.pencil_bar(), env.facts.chart_area) else {
         return ask;
     };
-    let before = env.presets.new_drawing(tool).style;
-    let mut object = BarFacts::preset(tool, before, env.armed_tool.draw_again(tool));
+    let state = &chrome.view.bar.bar.state;
+    let style = state.pencil_style(env.presets.new_drawing(tool).style);
+    let mut object = BarFacts::preset(tool, style, env.armed_tool.draw_again(tool));
     let size =
         drawings::context_bar::bar_size(&drawings::context_bar::slots(capabilities(&object)));
     let right_limit = env.facts.candles_right.unwrap_or(chart.right());
-    let state = &chrome.view.bar.bar.state;
-    let position = pos(state.pencil_position(px_rect(chart), right_limit, px(size.to_pos2())));
+    let panels = [env.facts.legends, inspector_rect(chrome, ctx)].map(|panel| panel.map(px_rect));
+    let at = state.pencil_position(px_rect(chart), right_limit, px(size.to_pos2()), panels);
+    let position = pos(at);
     let bounds = popover_bounds(chart, right_limit, position, size);
     let bar_ask =
         drawings::context_bar::show(&mut chrome.view.bar.bar, ctx, position, bounds, &mut object);
@@ -205,11 +205,20 @@ fn pencil_bar(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
         chrome.view.bar.last_drawn_rect = chrome.view.bar.bar.last_rect();
     }
     (chrome.view.bar.bar.state).follow_grip(&bar_ask, px(position));
-    ask_pencil_style(&mut ask, env.presets, tool, before, object.style);
+    let settled = gesture_settled(ctx);
+    let state = &mut chrome.view.bar.bar.state;
+    ask_pencil_style(&mut ask, state, env.presets, tool, object.style, settled);
     if bar_ask.pressed(BarPress::DrawAgain) {
         ask.draw_again = Some(tool);
     }
     ask
+}
+
+/// The floating inspector's rect, which a bar keeps clear of.
+fn inspector_rect(chrome: &Chrome, ctx: &egui::Context) -> Option<egui::Rect> {
+    (chrome.shared.open && !chrome.shared.pinned)
+        .then(|| ctx.memory(|memory| memory.area_rect(egui::Id::new(super::INSPECTOR_AREA_ID))))
+        .flatten()
 }
 
 /// [`placement::popover_bounds`], in egui's types.
@@ -332,6 +341,7 @@ fn scene(env: &DrawingEnv<'_>, covered: bool) -> BarScene {
         selected_bounds: env.selected_bbox.map(px_rect),
         armed: env.armed_tool,
         covered,
+        pane: env.facts.pane_id,
     }
 }
 

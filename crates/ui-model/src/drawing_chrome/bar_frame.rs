@@ -79,6 +79,8 @@ pub struct BarScene {
     pub armed: Tool,
     /// The drawing manager or a surface over the chart owns the pointer.
     pub covered: bool,
+    /// The pane the bar is drawn on.
+    pub pane: u64,
 }
 
 /// Why the bar is not drawn this frame.
@@ -106,9 +108,12 @@ pub enum BarHidden {
 pub struct BarShow {
     /// The selection moved this frame.
     pub selection_changed: bool,
-    /// `None`: draw the bar — the selection's, or with nothing selected the
-    /// armed pencil's own ([`quantick_drawings::arming::Tool::pencil_bar`]).
+    /// `None`: draw the bar — the selection's, or the armed pencil's own.
     pub hidden: Option<BarHidden>,
+    /// The bar is the armed pencil's own
+    /// ([`quantick_drawings::arming::Tool::pencil_bar`]), standing in for a
+    /// selection that has none to show.
+    pub pencil: bool,
 }
 
 impl BarState {
@@ -126,9 +131,13 @@ impl BarState {
             || frame.press_layer == PressLayer::AlertAction;
         self.step_frame_dismissal(frame, scene, on_bar);
         let on_chart = |at: Px| scene.chart_area.is_some_and(|chart| chart.contains(at));
+        let selection = scene.selection;
+        let cleared =
+            selection.is_some_and(|selected| scene.armed.clears_context_bar(selected.tool));
         let pencil_open = self.step_pencil(PencilStep {
             armed: scene.armed,
-            deselected: selection_changed && scene.selection.is_none(),
+            pane: scene.pane,
+            selection_bar: selection.is_some() && !cleared,
             chart_press: (frame.press)
                 .filter(|(origin, _)| {
                     !on_bar && frame.press_layer == PressLayer::Background && on_chart(*origin)
@@ -136,18 +145,20 @@ impl BarState {
                 .map(|(_, started)| started),
             right_click: frame.secondary_click.filter(|at| on_chart(*at)),
         });
+        // The pencil's own bar stands in for a selection with none to show.
+        let pencil = pencil_open && (selection.is_none() || cleared);
         let show = |hidden| BarShow {
             selection_changed,
             hidden,
+            pencil,
         };
-        let (selection, dismissed) = (scene.selection, self.dismissed());
         if selection.is_none() && !pencil_open {
             return show(Some(BarHidden::NoSelection));
         }
         let suppressed = self.step_frame_suppression(frame, on_bar);
-        let hidden = if dismissed {
+        let hidden = if self.dismissed() && !pencil {
             Some(BarHidden::Dismissed)
-        } else if selection.is_some_and(|selected| scene.armed.clears_context_bar(selected.tool)) {
+        } else if cleared && !pencil {
             Some(BarHidden::ArmedTool)
         } else if scene.covered {
             Some(BarHidden::Covered)

@@ -10,7 +10,7 @@ use super::bar_pencil::{PencilBar, PencilStep};
 use quantick_drawings::bar_placement as placement;
 use quantick_drawings::context_bar::BarAsk;
 use quantick_drawings::position_edit::PositionLeg;
-use quantick_drawings::{Px, PxRect};
+use quantick_drawings::{DrawingStyle, Px, PxRect};
 
 /// How long a gesture with no release event — wheel zoom, window resize —
 /// keeps the bar suppressed after its last event.
@@ -199,8 +199,8 @@ impl BarState {
     }
 
     /// Step the armed pencil's own bar, answering whether it is open. Closed
-    /// with nothing selected, it drops its rect and popover as a dismissal
-    /// does, so a later press where it was is not read as one on it.
+    /// with no selection bar showing, it drops its rect and popover as a
+    /// dismissal does, so a later press where it was is not read as one on it.
     pub(super) fn step_pencil(&mut self, step: PencilStep) -> bool {
         let open = self.pencil.step(step);
         if step.right_click.is_some() && step.armed.pencil_bar().is_some() {
@@ -208,11 +208,33 @@ impl BarState {
             // stroke's own bar, whose restyle the next stroke takes too.
             self.dismissal.restore();
         }
-        if !open && self.last_selection.is_none() {
+        if !open && !step.selection_bar {
             self.rect = None;
             self.close_popover();
         }
         open
+    }
+
+    /// The look the pencil's bar shows over its `preset`: an edit still held
+    /// ([`Self::settle_pencil_style`]), else the preset itself.
+    #[must_use]
+    pub fn pencil_style(&self, preset: DrawingStyle) -> DrawingStyle {
+        self.pencil.edit.unwrap_or(preset)
+    }
+
+    /// The pencil's bar left the look `after` this frame over its `preset`:
+    /// held while the gesture making it runs, and answered once when it has
+    /// `settled` (no button down, no field focused) — the look to remember.
+    pub fn settle_pencil_style(
+        &mut self,
+        preset: DrawingStyle,
+        after: DrawingStyle,
+        settled: bool,
+    ) -> Option<DrawingStyle> {
+        if after != self.pencil_style(preset) {
+            self.pencil.edit = Some(after);
+        }
+        settled.then(|| self.pencil.edit.take()).flatten()
     }
 
     /// Where a right-click asked for the pencil's bar; `None` opens it in the
@@ -224,14 +246,21 @@ impl BarState {
 
     /// Where the pencil's bar of `size` goes on `chart`: at a right-click's
     /// press, else where a hand parked it, else the pane's corner; clear of
-    /// the live lane at `right_limit` either way.
+    /// the live lane at `right_limit` and of the measured `panels` (legends,
+    /// inspector) either way, as an object's bar is.
     #[must_use]
-    pub fn pencil_position(&self, chart: PxRect, right_limit: f32, size: Px) -> Px {
+    pub fn pencil_position(
+        &self,
+        chart: PxRect,
+        right_limit: f32,
+        size: Px,
+        panels: [Option<PxRect>; 2],
+    ) -> Px {
         match (self.pencil.anchor, self.manual) {
             (None, Some(parked)) => {
-                placement::clamp_into(parked, size, placement::bounds(chart, right_limit, size))
+                placement::resolve(Some(parked), chart, right_limit, chart, size, panels)
             }
-            (press, _) => placement::place_at_press(chart, right_limit, press, size),
+            (press, _) => placement::place_at_press(chart, right_limit, press, size, panels),
         }
     }
 

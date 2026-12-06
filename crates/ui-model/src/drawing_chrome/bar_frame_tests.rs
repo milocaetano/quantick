@@ -51,6 +51,7 @@ fn scene() -> BarScene {
         )),
         armed: Tool::Pointer,
         covered: false,
+        pane: 10,
     }
 }
 
@@ -325,26 +326,6 @@ fn every_arm_of_the_pencil_opens_its_bar_and_a_chart_click_hides_it() {
 }
 
 #[test]
-fn only_the_pencil_owns_a_bar_with_nothing_selected() {
-    for (row, armed) in [
-        ("pointer", Tool::Pointer),
-        ("crosshair", Tool::Crosshair),
-        (
-            "another drawing tool",
-            Tool::Drawing(DrawingTool::by_id("rectangle").unwrap()),
-        ),
-    ] {
-        let mut bar = BarState::default();
-        let scene = BarScene { armed, ..pencil() };
-        assert_eq!(
-            bar.step_frame(&frame(0), &scene).hidden,
-            Some(BarHidden::NoSelection),
-            "{row}"
-        );
-    }
-}
-
-#[test]
 fn a_press_on_the_pencil_bar_its_popover_or_off_the_chart_is_no_click() {
     let mut off_chart = pencil();
     off_chart.chart_area = Some(PxRect::from_min_max(
@@ -453,16 +434,22 @@ fn a_right_click_on_the_chart_brings_the_pencil_bar_back_at_the_press() {
     };
     assert_eq!(bar.step_frame(&right, &pencil()).hidden, None);
     assert_eq!(bar.pencil_anchor(), Some(ON_CANVAS));
-    let size = Px::new(120.0, 40.0);
+    let (size, clear) = (Px::new(120.0, 40.0), [None, None]);
     assert_eq!(
-        bar.pencil_position(screen(), 900.0, size),
-        quantick_drawings::bar_placement::place_at_press(screen(), 900.0, Some(ON_CANVAS), size),
+        bar.pencil_position(screen(), 900.0, size, clear),
+        quantick_drawings::bar_placement::place_at_press(
+            screen(),
+            900.0,
+            Some(ON_CANVAS),
+            size,
+            clear
+        ),
         "at the press, which outranks a parked bar"
     );
     let parked = Px::new(10.0, 10.0);
     bar.set_manual(parked);
     assert_eq!(bar.pencil_anchor(), None, "a grip drag parks it instead");
-    assert_eq!(bar.pencil_position(screen(), 900.0, size), parked);
+    assert_eq!(bar.pencil_position(screen(), 900.0, size, clear), parked);
     let unarmed = BarScene {
         armed: Tool::Pointer,
         ..pencil()
@@ -471,6 +458,92 @@ fn a_right_click_on_the_chart_brings_the_pencil_bar_back_at_the_press() {
         bar.step_frame(&right, &unarmed).hidden,
         Some(BarHidden::NoSelection),
         "without the pencil a right-click is the menu's"
+    );
+}
+
+/// A right-click's anchor belongs to the bar it opened: the click that closes
+/// the bar drops it, and another pane never inherits it.
+#[test]
+fn the_pencil_bar_forgets_its_anchor_on_close_and_on_another_pane() {
+    let right = BarFrame {
+        secondary_click: Some(ON_CANVAS),
+        ..frame(10)
+    };
+    let other_pane = BarScene {
+        pane: 11,
+        ..pencil()
+    };
+    for (row, next, scene, open) in [
+        (
+            "a chart click closes it",
+            pressed(20, ON_OBJECT, 2.0, PressLayer::Background),
+            pencil(),
+            Some(BarHidden::NoSelection),
+        ),
+        ("another pane", frame(20), other_pane, None),
+    ] {
+        let mut bar = pencil_shown();
+        bar.step_frame(&right, &pencil());
+        assert_eq!(bar.pencil_anchor(), Some(ON_CANVAS), "{row}");
+        assert_eq!(bar.step_frame(&next, &scene).hidden, open, "{row}");
+        assert_eq!(bar.pencil_anchor(), None, "{row}");
+    }
+}
+
+/// A selected object the armed pencil clears the bar of (a rectangle) hands
+/// the bar to the pencil's own: arming opens it, a click hides it and a
+/// right-click brings it back.
+#[test]
+fn over_a_cleared_selection_the_pencil_bar_opens_hides_and_comes_back() {
+    let rectangle = BarScene {
+        selection: scene().selection.map(|selection| BarSelection {
+            tool: DrawingTool::by_id("rectangle").unwrap(),
+            ..selection
+        }),
+        armed: brush(),
+        ..scene()
+    };
+    let mut bar = BarState::default();
+    let armed = bar.step_frame(&frame(0), &rectangle);
+    assert_eq!(
+        (armed.hidden, armed.pencil),
+        (None, true),
+        "arming opens it"
+    );
+    bar.set_rect(BAR);
+    bar.step_frame(
+        &pressed(10, ON_OBJECT, 1.0, PressLayer::Background),
+        &rectangle,
+    );
+    assert_eq!(
+        bar.step_frame(&frame(15), &rectangle).hidden,
+        Some(BarHidden::ArmedTool),
+        "a click on the rectangle hides it"
+    );
+    let right = BarFrame {
+        secondary_click: Some(ON_CANVAS),
+        ..frame(30)
+    };
+    let back = bar.step_frame(&right, &rectangle);
+    assert_eq!((back.hidden, back.pencil), (None, true), "right-click");
+    assert_eq!(
+        click(&mut bar, &pencil(), 40, 2.0),
+        Some(BarHidden::NoSelection),
+        "a click elsewhere deselects it and hides the bar"
+    );
+}
+
+/// Only a chart press hands a lost selection's bar to the pencil: a stroke
+/// deleted or undone away leaves the closed pencil bar closed.
+#[test]
+fn a_selection_lost_without_a_press_does_not_reopen_the_pencil_bar() {
+    let mut bar = pencil_shown();
+    click(&mut bar, &pencil(), 10, 1.0);
+    assert_eq!(bar.step_frame(&frame(20), &stroke()).hidden, None, "drawn");
+    assert_eq!(
+        bar.step_frame(&frame(30), &pencil()).hidden,
+        Some(BarHidden::NoSelection),
+        "deleted, undone or Esc: no press, no pencil bar"
     );
 }
 

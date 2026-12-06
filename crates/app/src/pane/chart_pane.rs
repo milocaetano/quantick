@@ -491,6 +491,10 @@ impl ChartPane {
         // pointer one pane below them.
         if !tool_armed {
             self.hover_pos = chart.hover_pos();
+        } else if chrome.toolrail.tool().shows_pointer_price() {
+            // Neither response reads as hovered under the pencil; its stroke aims at a price.
+            self.hover_pos = (ui.input(|i| i.pointer.latest_pos()))
+                .filter(|_| ui.rect_contains_pointer(areas.chart));
         }
         // The paper lines and the right-click price live on the candles, and
         // only there: an order is a price, not a value on someone's oscillator.
@@ -785,8 +789,11 @@ impl ChartPane {
         bands: &bands::Bands,
         chrome: &mut PaneChrome<'_>,
     ) {
-        // The armed pencil's right-click brings its own bar back instead.
+        // The armed pencil's right-click opens its own bar here; an open menu closes.
         let menu = chrome.toolrail.tool().pencil_bar().is_none();
+        if !menu && chart.secondary_clicked() {
+            (chrome.drawing_chrome).ask_from_menu(self.core.id, Default::default());
+        }
         // The price under a right-click, remembered before the menu eats
         // the pointer: the trade section places orders at it.
         if menu
@@ -810,8 +817,11 @@ impl ChartPane {
         // Right-click: what is on this canvas, and what is not. Secondary
         // button only, so it shares no gesture with the pan, the zoom or the
         // drawing tools — a pan that ends anywhere never opens it.
-        if menu {
-            chart.context_menu(|ui| self.draw_layer_menu(ui, chrome));
+        if menu || chart.context_menu_opened() {
+            chart.context_menu(|ui| match menu {
+                true => self.draw_layer_menu(ui, chrome),
+                false => ui.close_menu(),
+            });
         }
         let count = self.core.drawings.owned_count();
         let clear = self.context_menu.draw_clear_objects_confirm(

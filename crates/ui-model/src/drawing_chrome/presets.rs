@@ -3,6 +3,7 @@ use std::ops::DerefMut;
 use quantick_appearance::Ground;
 use quantick_drawings::{DrawingStyle, DrawingTool, PresetContext, PresetHost};
 
+use super::bar_state::BarState;
 use super::{Drawing, DrawingChromeAsk, SavedDefault};
 
 /// One write to the preset bank, recorded rather than performed.
@@ -310,16 +311,22 @@ impl DefaultButton {
     }
 }
 
-/// Record the armed pencil's bar restyling its preset from `before` to
-/// `after` into `ask`, so the next stroke of `tool` opens with it. A frame
-/// that left the look alone asks nothing.
+/// Record the armed pencil's bar restyling the preset of `tool` to `after`
+/// into `ask`, so its next stroke opens with it: held on `bar` until the
+/// gesture has `settled`, then asked once
+/// ([`BarState::settle_pencil_style`]). A look left alone asks nothing.
 pub fn ask_pencil_style(
     ask: &mut DrawingChromeAsk,
+    bar: &mut BarState,
     presets: PresetContext<&dyn PresetHost>,
     tool: DrawingTool,
-    before: DrawingStyle,
     after: DrawingStyle,
+    settled: bool,
 ) {
+    let before = presets.new_drawing(tool).style;
+    let Some(after) = bar.settle_pencil_style(before, after, settled) else {
+        return;
+    };
     let mut recorder = RecordingPresetHost::new(presets.host());
     if presets
         .on(&mut recorder)
