@@ -22,6 +22,7 @@ use crate::TabSession;
 use crate::live_sync::LiveSync;
 use crate::market::TabMarket;
 
+pub mod bus;
 pub mod drain;
 pub mod source;
 
