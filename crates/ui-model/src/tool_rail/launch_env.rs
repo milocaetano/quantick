@@ -2,8 +2,10 @@
 //! [`RailLaunch`] the host applies to the rail's [`State`].
 //!
 //! Only `drawing-harness` builds (and tests) compile it, so a default build
-//! reads none of these names. A value that is not Unicode, or that does not
-//! parse, reads as unset and leaves the rail as it was.
+//! reads none of these names. A value that is not Unicode reads as unset; so
+//! does a tool, switch, dock or scroll that does not parse. Favorites and the
+//! flyout take the value as given: a list naming nothing known still replaces
+//! the stars.
 use std::ffi::OsString;
 
 use super::{Intent, Model, State, Tool, ToolboxDock};
@@ -12,7 +14,7 @@ use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
 use quantick_drawings::DrawingTool;
 
 /// What the drawing rail's launch hooks asked for, as read.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct RailLaunch {
     tool: Option<DrawingTool>,
     magnet: bool,
