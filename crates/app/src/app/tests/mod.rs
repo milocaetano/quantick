@@ -33,7 +33,6 @@ use crate::surfaces::drawing_chrome::{
     DRAWING_INSPECTOR_DEFAULT_POSITION, DRAWING_MANAGER_GAP_PX, INSPECTOR_AUTO_PIN_CHART_WIDTH_PX,
     INSPECTOR_MIN_WIDTH_PX, InspectorTab,
 };
-use crate::tab::BOOK_GENERATION_STRIDE;
 use crate::tab::CanvasLayout;
 use crate::tabstrip::TabAction;
 use crate::time_header;
@@ -51,6 +50,7 @@ use quantick_feed::{self as feed, FeedCommand, ReplayControl};
 use quantick_feed::{FeedConnectionState, FeedEvent, FeedNotice};
 use quantick_feed_binance::depth::DepthEvent;
 use quantick_layers::ChartLayer;
+use quantick_session::tab_core::book::BOOK_GENERATION_STRIDE;
 use quantick_ui_model::harness::ContextMenuPane;
 use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 use rust_decimal::Decimal;
