@@ -512,13 +512,13 @@ impl AppConfig {
         let Some(feed) = self.feeds.iter_mut().find(|feed| feed.id == feed_id) else {
             return Err(SymbolEditRefusal::UnknownFeed);
         };
-        let Some(at) = feed.symbols.iter().position(|existing| existing == symbol) else {
+        if !feed.symbols.iter().any(|existing| existing == symbol) {
             return Err(SymbolEditRefusal::NotListed);
-        };
-        if feed.symbols.len() <= 1 {
+        }
+        if feed.symbols.iter().all(|existing| existing == symbol) {
             return Err(SymbolEditRefusal::LastSymbol);
         }
-        feed.symbols.remove(at);
+        feed.symbols.retain(|existing| existing != symbol);
         Ok(())
     }
 
@@ -1343,28 +1343,6 @@ mod tests {
         );
     }
 
-    /// A feed must keep at least one symbol: `validate` rejects an empty list,
-    /// so a catalog edit that could empty one is an edit the app could not
-    /// reload.
-    #[test]
-    fn the_last_symbol_of_a_feed_cannot_be_removed() {
-        let mut config = parse(
-            EMBEDDED_DEFAULT,
-            ConfigSource::Embedded,
-            &AddedSymbols::default(),
-        )
-        .expect("the shipped config");
-        let feed = config.feeds[0].id.clone();
-        config.feeds[0].symbols.truncate(1);
-        let only = config.feeds[0].symbols[0].clone();
-
-        assert_eq!(
-            config.remove_symbol(&feed, &only),
-            Err(SymbolEditRefusal::LastSymbol)
-        );
-        assert_eq!(config.feeds[0].symbols, [only]);
-    }
-
     /// The shipped config, its first feed's id and that feed's first symbol.
     fn shipped_feed() -> (AppConfig, String, String) {
         let config = parse(
@@ -1378,49 +1356,41 @@ mod tests {
         (config, feed, symbol)
     }
 
-    /// A feed the config does not have is refused as unknown, never as one
-    /// that already offers or does not list the symbol.
+    /// Each refusal names its own reason and changes nothing. A feed must
+    /// keep at least one symbol (`validate` rejects an empty list), but a
+    /// one-symbol feed asked to drop a symbol it never had says it does not
+    /// list it; an unknown feed is never one that offers or lacks the symbol.
     #[test]
-    fn an_edit_to_an_unknown_feed_is_refused_as_an_unknown_feed() {
-        let (mut config, _, symbol) = shipped_feed();
-        let before = config.feeds.clone();
-
-        assert_eq!(
-            config.add_symbol("no-such-feed", "NEWUSDT"),
-            Err(SymbolEditRefusal::UnknownFeed)
-        );
-        assert_eq!(
-            config.remove_symbol("no-such-feed", &symbol),
-            Err(SymbolEditRefusal::UnknownFeed)
-        );
-        assert_eq!(config.feeds, before, "a refusal changes nothing");
-    }
-
-    #[test]
-    fn adding_a_symbol_the_feed_offers_is_refused_as_already_offered() {
-        let (mut config, feed, symbol) = shipped_feed();
-        let before = config.feeds.clone();
-
-        assert_eq!(
-            config.add_symbol(&feed, &symbol),
-            Err(SymbolEditRefusal::AlreadyOffered)
-        );
-        assert_eq!(config.feeds, before, "a refusal changes nothing");
-    }
-
-    /// Checked before the last-symbol rule: a one-symbol feed asked to drop a
-    /// symbol it never had refuses because it does not list it.
-    #[test]
-    fn removing_a_symbol_the_feed_does_not_list_is_refused_as_not_listed() {
-        let (mut config, feed, _) = shipped_feed();
-        config.feeds[0].symbols.truncate(1);
-        let before = config.feeds.clone();
-
-        assert_eq!(
-            config.remove_symbol(&feed, "NOPE"),
-            Err(SymbolEditRefusal::NotListed)
-        );
-        assert_eq!(config.feeds, before, "a refusal changes nothing");
+    fn each_refused_symbol_edit_names_its_reason_and_changes_nothing() {
+        use SymbolEditRefusal::{AlreadyOffered, LastSymbol, NotListed, UnknownFeed};
+        // (add?, unknown feed?, symbol: None = the feed's own, one-symbol feed?, refusal)
+        let cases = [
+            (true, true, Some("NEWUSDT"), false, UnknownFeed),
+            (false, true, None, false, UnknownFeed),
+            (true, false, None, false, AlreadyOffered),
+            (false, false, Some("NOPE"), true, NotListed),
+            (false, false, None, true, LastSymbol),
+        ];
+        for (add, unknown, symbol, one_symbol, refusal) in cases {
+            let (mut config, feed, own) = shipped_feed();
+            if one_symbol {
+                config.feeds[0].symbols.truncate(1);
+            }
+            let feed = if unknown {
+                "no-such-feed"
+            } else {
+                feed.as_str()
+            };
+            let symbol = symbol.unwrap_or(&own);
+            let before = config.feeds.clone();
+            let refused = if add {
+                config.add_symbol(feed, symbol)
+            } else {
+                config.remove_symbol(feed, symbol)
+            };
+            assert_eq!(refused, Err(refusal), "add={add} {feed} {symbol}");
+            assert_eq!(config.feeds, before, "a refusal changes nothing");
+        }
     }
 
     #[test]
