@@ -383,3 +383,174 @@ fn an_expired_preview_shares_the_published_projection() {
         "nothing of the publication is copied"
     );
 }
+
+fn trade(agg_id: u64, timestamp_ms: i64, price: i64) -> quantick_engine::Trade {
+    quantick_engine::Trade {
+        agg_id,
+        timestamp_ms,
+        price: price.into(),
+        quantity: Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    }
+}
+
+/// What the worker publishes for `fixture(native)` after prints at 99, 101 and 100 (850 to 950 ms), its tape held
+/// at `tape_end_ms`.
+fn worker_publication(native: bool, tape_end_ms: Option<i64>) -> crate::engine::BookPublished {
+    let (mut config, _, request) = fixture(native);
+    config.show_aggressions = true;
+    config.live_lane.show_aggressions = true;
+    let mut engine = crate::engine::BookEngine::new("TEST");
+    engine.apply_visual_config(config);
+    for (agg_id, price) in [(1, 99), (2, 101), (3, 100)] {
+        engine.record_trade(&trade(
+            agg_id,
+            800 + i64::try_from(agg_id).unwrap() * 50,
+            price,
+        ));
+    }
+    engine.set_tape_end(tape_end_ms);
+    engine.project_at(&request, std::time::Instant::now());
+    engine.published()
+}
+
+fn receipt(epoch: u64, through_ordinal: u64) -> Option<crate::book_worker::TapeFrameReceipt> {
+    Some(crate::book_worker::TapeFrameReceipt {
+        epoch,
+        through_ordinal,
+    })
+}
+
+fn publication(
+    tape_receipt: Option<crate::book_worker::TapeFrameReceipt>,
+) -> crate::book_worker::BookPublication {
+    let (_, history, request) = fixture(true);
+    let mut book = worker_publication(true, Some(950));
+    book.frame = Some(publish(&history, &request));
+    crate::book_worker::BookPublication { book, tape_receipt }
+}
+
+#[test]
+fn a_receipt_for_this_epoch_acknowledges_its_prints_and_keeps_the_frame() {
+    let (config, ..) = fixture(true);
+    let mut pane = PaneTape::default();
+    let first = pane.record(&trade(1, 900, 100), &config);
+    pane.record(&trade(2, 950, 100), &config);
+    let epoch = pane.pending().epoch();
+    let book = pane.admit(publication(receipt(epoch, first.ordinal)));
+    assert!(book.frame.is_some());
+    assert!(book.past_tape.is_some());
+    assert_eq!(pane.pending().len(), 1, "the print after the receipt stays");
+}
+
+#[test]
+fn a_receipt_from_another_epoch_or_none_drops_frame_and_past_tape() {
+    let (config, ..) = fixture(true);
+    for (row, other_epoch) in [("none", None), ("another epoch", Some(1))] {
+        let mut pane = PaneTape::default();
+        let print = pane.record(&trade(1, 900, 100), &config);
+        let tape_receipt =
+            other_epoch.and_then(|offset| receipt(pane.pending().epoch() + offset, print.ordinal));
+        let book = pane.admit(publication(tape_receipt));
+        assert!(book.frame.is_none(), "{row}");
+        assert!(book.past_tape.is_none(), "{row}");
+        assert_eq!(pane.pending().len(), 1, "{row}: nothing is acknowledged");
+    }
+}
+
+#[test]
+fn the_lane_end_is_the_native_clock_else_the_published_edge_under_the_hold_cap() {
+    const HOLD: crate::tape_clock::TapeHold = crate::tape_clock::TapeHold {
+        last_print_ms: 100_000,
+        window_ms: 15_000,
+    };
+    let rows = [
+        ("native clock", true, None, Some(200_000), Some(160_000)),
+        ("no native tape", false, None, Some(200_000), Some(200_000)),
+        ("held edge", false, Some(HOLD), Some(200_000), Some(106_750)),
+        (
+            "edge under the cap",
+            false,
+            Some(HOLD),
+            Some(105_000),
+            Some(105_000),
+        ),
+        ("nothing published", false, None, None, None),
+    ];
+    for (row, native, hold, published, expected) in rows {
+        let mut pane = PaneTape::default();
+        pane.follow_live(native, Some(100_000), 0);
+        pane.follow_live(native, Some(100_000), 60_000);
+        pane.set_hold(hold);
+        assert_eq!(pane.live_end_ms(native, published), expected, "{row}");
+    }
+}
+
+#[test]
+fn an_immediate_tape_ranges_over_pending_and_retained_prints() {
+    let (config, ..) = fixture(true);
+    assert!(config.immediate_tape());
+    let mut pane = PaneTape::default();
+    pane.record(&trade(1, 900, 99), &config);
+    pane.record(&trade(2, 950, 103), &config);
+    pane.follow_live(true, Some(950), 0);
+    pane.follow_live(true, Some(950), 50);
+    let window_ms = config.lane_window_ms(crate::engine::PENDING_LANE_REFERENCE_MS);
+    let mut asked = Vec::new();
+    let range = pane.price_range(&config, None, None, |now_ms, window| {
+        asked.push((now_ms, window));
+        Some((90.0, 95.0))
+    });
+    assert_eq!(range, Some((90.0, 103.0)));
+    assert_eq!(
+        asked,
+        [(1_000, window_ms)],
+        "asked once, on the lane's clock"
+    );
+}
+
+#[test]
+fn the_retained_range_is_not_asked_without_a_lane_clock() {
+    let (config, ..) = fixture(true);
+    let mut pane = PaneTape::default();
+    pane.record(&trade(1, 900, 99), &config);
+    pane.record(&trade(2, 950, 103), &config);
+    let mut asked = 0;
+    let range = pane.price_range(&config, None, None, |_, _| {
+        asked += 1;
+        Some((90.0, 95.0))
+    });
+    assert_eq!(range, Some((99.0, 103.0)));
+    assert_eq!(asked, 0);
+}
+
+#[test]
+fn a_worker_tape_ranges_over_the_published_aggressions() {
+    let (config, ..) = fixture(false);
+    assert!(!config.immediate_tape());
+    let book = worker_publication(false, None);
+    let frame = book.frame.expect("the worker projected");
+    let range = PaneTape::default().price_range(&config, None, Some(&frame), |_, _| {
+        unreachable!("a worker tape keeps no retained prints here")
+    });
+    assert_eq!(
+        range,
+        Some((100.0, 101.0)),
+        "the lane's marks: the 850 ms print is not on the tape"
+    );
+}
+
+#[test]
+fn a_held_past_tape_ranges_alone() {
+    let (config, ..) = fixture(true);
+    let past = worker_publication(true, Some(950))
+        .past_tape
+        .expect("a past window was asked for");
+    let mut pane = PaneTape::default();
+    pane.record(&trade(1, 900, 120), &config);
+    pane.follow_live(true, Some(950), 50);
+    let range = pane.price_range(&config, Some(&past), None, |_, _| {
+        unreachable!("a held tape decides alone")
+    });
+    assert_eq!(range, Some((99.0, 101.0)));
+}

@@ -9,9 +9,12 @@ use std::sync::Arc;
 
 use quantick_engine::Trade;
 
+use crate::book_worker::BookPublication;
 use crate::config::HeatmapConfig;
-use crate::engine::{ProjectionRequest, VisibleOrderflow};
-use crate::projection::PendingTape;
+use crate::engine::{
+    BookPublished, PENDING_LANE_REFERENCE_MS, ProjectionRequest, VisibleOrderflow,
+};
+use crate::projection::{PastTape, PendingTape};
 use crate::tape_clock::{TapeClock, TapeHold};
 
 #[path = "pane_depth.rs"]
@@ -55,6 +58,15 @@ impl PaneTape {
         } else {
             None
         }
+    }
+
+    /// The lane's right edge: the native clock, else the worker's published edge under the
+    /// hold's cap.
+    #[must_use]
+    pub fn live_end_ms(&self, native_tape: bool, published_end_ms: Option<i64>) -> Option<i64> {
+        let cap = self.window_cap_ms().unwrap_or(i64::MAX);
+        self.lane_now_ms(native_tape)
+            .or(published_end_ms.map(|end| end.min(cap)))
     }
 
     /// The market's clock whatever the pane draws: live, the last applied
@@ -126,6 +138,58 @@ impl PaneTape {
     /// The same, to acknowledge a receipt or observe the source's facts.
     pub fn pending_mut(&mut self) -> &mut PendingTape {
         &mut self.pending
+    }
+
+    /// Take the worker's newest publication. A receipt for the pending epoch acknowledges its
+    /// prints through its ordinal; any other receipt, or none, drops the frame and the past tape,
+    /// which were built from prints this pane no longer holds.
+    pub fn admit(&mut self, publication: BookPublication) -> BookPublished {
+        let BookPublication {
+            mut book,
+            tape_receipt,
+        } = publication;
+        if let Some(receipt) = tape_receipt
+            && receipt.epoch == self.pending.epoch()
+        {
+            self.pending.acknowledge(receipt.through_ordinal);
+        } else {
+            book.frame = None;
+            book.past_tape = None;
+        }
+        book
+    }
+
+    /// Where the tape traded, `(low, high)`. A held past tape decides alone. A tape drawn on the
+    /// frame its prints arrive ranges over the pending prints and, while the lane has a clock,
+    /// the `retained(now_ms, window_ms)` range; any other over `published`'s aggressions.
+    pub fn price_range(
+        &self,
+        config: &HeatmapConfig,
+        held_past: Option<&PastTape>,
+        published: Option<&VisibleOrderflow>,
+        retained: impl FnOnce(i64, i64) -> Option<(f64, f64)>,
+    ) -> Option<(f64, f64)> {
+        if let Some(past) = held_past {
+            return past.price_range();
+        }
+        if config.immediate_tape() {
+            let window_ms = config.lane_window_ms(PENDING_LANE_REFERENCE_MS);
+            let now_ms = self.lane_now_ms(config.native_tape());
+            let retained = now_ms.and_then(|now| retained(now, window_ms));
+            return self
+                .pending
+                .price_range(
+                    published.map(|frame| frame.projection.as_ref()),
+                    now_ms,
+                    window_ms,
+                )
+                .into_iter()
+                .chain(retained)
+                .reduce(|(low, high), (next_low, next_high)| {
+                    (low.min(next_low), high.max(next_high))
+                });
+        }
+        crate::projection::tape_price_range(&published?.projection.aggressions)
     }
 
     /// The overlay frame last completed, while unpublished prints are drawn.
