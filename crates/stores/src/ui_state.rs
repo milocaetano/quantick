@@ -15,7 +15,7 @@ use std::path::Path;
 
 mod startup;
 pub use crate::versioned_store::notice as set_aside_notice;
-pub use startup::reconcile_startup;
+pub use startup::{Opening, flow_spec, plan_opening};
 
 #[cfg(test)]
 use serde::Serialize;
