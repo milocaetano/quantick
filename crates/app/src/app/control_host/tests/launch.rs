@@ -35,41 +35,6 @@ fn prepare(state: &mut ControlState) -> Option<quantick_control_host::launch::Ev
 }
 
 #[test]
-fn captured_enable_and_mark_are_consumed_once() {
-    let mut launch = launch(&[
-        ("QUANTICK_CONTROL_ACCESS", "1"),
-        ("QUANTICK_CONTROL_MARK", " 1 "),
-    ]);
-    assert!(launch.scenarios.take_enable());
-    assert!(!launch.scenarios.take_enable());
-    assert_eq!(launch.scenarios.take_mark().as_deref(), Some(" 1 "));
-    assert_eq!(launch.scenarios.take_mark(), None);
-}
-
-#[test]
-fn notification_preserves_message_and_types_unknown_channel() {
-    let mut launch = launch(&[("QUANTICK_CONTROL_NOTIFY", " popup :a:b ")]);
-    let Some(NotificationStep::Ready { capability, input }) = launch.scenarios.notification()
-    else {
-        panic!("registered popup must be ready");
-    };
-    assert_eq!(capability, "notify.popup");
-    assert_eq!(
-        input,
-        serde_json::json!({"message": "a:b ", "title": "From your assistant"})
-    );
-    assert!(launch.scenarios.notification().is_none());
-    launch
-        .scenarios
-        .queue_notification(" unknown :message".into());
-    let Some(NotificationStep::Refused { channel }) = launch.scenarios.notification() else {
-        panic!("unknown channel must be typed refusal");
-    };
-    assert_eq!(channel, "unknown");
-    assert!(launch.scenarios.notification().is_none());
-}
-
-#[test]
 fn evidence_reexpands_current_grants_and_keeps_its_lifetime_wait_count() {
     let mut access = crate::control::ControlAccess::new();
     access

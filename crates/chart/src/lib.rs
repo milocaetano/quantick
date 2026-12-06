@@ -36,6 +36,7 @@ pub mod market_fold;
 pub mod orderflow_layers;
 pub mod pane_bands;
 pub mod pane_header;
+pub mod pane_split;
 pub mod price_axis_fit;
 pub mod price_grid;
 pub mod price_tag;

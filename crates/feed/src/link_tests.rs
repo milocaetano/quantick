@@ -141,6 +141,105 @@ fn say(link: &mut FeedLink, notices: &mpsc::Sender<FeedNotice>, notice: FeedNoti
     link.drain_notices_at(1);
 }
 
+/// A burst between two frames leaves the latest state, not a queue of
+/// cards to page through; a feed that recovers takes its card back down.
+#[test]
+fn a_burst_of_notices_leaves_the_newest_and_clear_takes_it_down() {
+    let (mut link, notices) = link();
+    assert_eq!(link.notice, FeedNotice::Clear, "nothing to report at birth");
+    let down = FeedNotice::attention("MetaTrader 5 is not running", "Log in.");
+    for notice in [FeedNotice::working("starting the bridge"), down.clone()] {
+        notices.try_send(notice).expect("room on the channel");
+    }
+    link.drain_notices_at(1);
+    assert_eq!(link.notice, down, "the newest notice wins");
+    say(&mut link, &notices, FeedNotice::Clear);
+    assert_eq!(link.notice, FeedNotice::Clear);
+}
+
+/// The MetaTrader supervisor and bridge server share one channel: progress
+/// or attention after `Connected` is no transport transition, and neither
+/// is a measured latency.
+#[test]
+fn only_connected_and_reconnecting_move_the_transport_state() {
+    use FeedConnectionState::{Connected, Connecting, Reconnecting};
+    let (mut link, notices) = link();
+    link.latest_trade_latency_ms = Some(42);
+    assert_eq!(link.feed_connection, Connecting, "a latency is no connect");
+    for (notice, state) in [
+        (FeedNotice::Connected, Connected),
+        (FeedNotice::working("late supervisor progress"), Connected),
+        (
+            FeedNotice::attention("late supervisor warning", "None."),
+            Connected,
+        ),
+        (
+            FeedNotice::reconnecting("Hyperliquid disconnected"),
+            Reconnecting,
+        ),
+        (FeedNotice::Connected, Connected),
+    ] {
+        say(&mut link, &notices, notice.clone());
+        assert_eq!(link.feed_connection, state, "after {notice:?}");
+    }
+    assert_eq!(link.notice, FeedNotice::Clear, "a connect clears the card");
+}
+
+/// Binance and replay hand over a closed notice channel: draining it is a
+/// no-op, not an error the caller special-cases.
+#[test]
+fn a_closed_notice_channel_drains_to_nothing() {
+    let (mut link, notices) = link();
+    drop(notices);
+    link.drain_notices_at(1);
+    assert_eq!(link.notice, FeedNotice::Clear);
+    assert_eq!(link.feed_connection, FeedConnectionState::Connecting);
+}
+
+/// The budget runs from the transport's own transition, so a supervisor
+/// alternating two lines while the transport stays broken cannot keep
+/// resetting it — the failure the escalation exists to end.
+#[test]
+fn alternating_supervisor_lines_cannot_reset_the_reconnect_budget() {
+    use crate::stall::RECONNECT_BUDGET_MS;
+    let (mut link, notices) = link();
+    let lost = || FeedNotice::reconnecting("bridge lost - reconnecting");
+    notices.try_send(lost()).expect("room on the channel");
+    link.drain_notices_at(0);
+    // Two lines, alternating every 2 s, up to the moment the budget runs out.
+    for (step, now) in (2_000..=RECONNECT_BUDGET_MS).step_by(2_000).enumerate() {
+        let line = if step % 2 == 0 {
+            FeedNotice::working("waiting for the bridge")
+        } else {
+            lost()
+        };
+        notices.try_send(line).expect("room on the channel");
+        link.drain_notices_at(now);
+    }
+    assert_eq!(link.connection_since_ms, 0, "no line re-stamped it");
+    let stall = link.stall_at(
+        ProviderKind::MetaTrader,
+        "MT5",
+        true,
+        None,
+        RECONNECT_BUDGET_MS,
+    );
+    assert!(
+        stall.is_some(),
+        "the budget runs from the transition, not from the newest sentence"
+    );
+}
+
+/// The arrival delay is an observation frozen at the print: a quiet market
+/// leaves it as measured, however often a status reads it.
+#[test]
+fn reading_the_arrival_twice_does_not_age_it() {
+    let (mut link, _notices) = link();
+    link.observe_live_trade_at(1_042, 1_000, 1_042);
+    assert_eq!(link.trade_arrival_ms(), Some(42));
+    assert_eq!(link.trade_arrival_ms(), Some(42), "no print, no new age");
+}
+
 #[test]
 fn an_unlisted_contract_stays_named_through_retries_and_the_give_up() {
     let (mut link, notices) = link();
@@ -247,6 +346,16 @@ fn a_link_that_streamed_is_not_armed() {
     streaming.live_trades = 1;
     streaming.arm_auto_roll("WINV26");
     assert!(!streaming.auto_roll.is_armed(), "it streamed");
+}
+
+/// A restored tab armed before its feed spoke: the connect proves the
+/// contract listed, so a later report offers the roll and waits for a hand.
+#[test]
+fn a_connect_disarms_a_restored_tab() {
+    let (mut link, notices) = link();
+    link.arm_auto_roll("WINV26");
+    say(&mut link, &notices, FeedNotice::Connected);
+    assert!(!link.auto_roll.is_armed());
 }
 
 #[test]
