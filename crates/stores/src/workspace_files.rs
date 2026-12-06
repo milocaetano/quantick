@@ -8,6 +8,7 @@
 //! the value and the OS dialogs beside it.
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use quantick_layers::{LayerActions, SavedLayers};
 use quantick_workspace::layout_store::LayoutStore;
@@ -16,6 +17,7 @@ use quantick_workspace::workspace_commit::WorkspaceCommitSession;
 use crate::bubble_asset_store::{AssetBubblesStore, SharedAssetBubbles};
 use crate::market_settings::MarketSettingsStore;
 use crate::paths::ResolvedStorePaths;
+use crate::ui_state::{SavedTab, Workspace};
 use crate::workspaces::{WorkspaceBook, WorkspaceBookStore};
 
 /// Four named parts stay separate inside because they answer different
@@ -161,6 +163,37 @@ impl WorkspaceFiles {
             self.book.book(),
             &mut self.layouts,
         )
+    }
+
+    /// Adopt a restored workspace's installation settings: autosave, the
+    /// session fields and whether the file exists. One stat at restore, so
+    /// the Reset entry gates on a field instead of the filesystem; a file
+    /// with no tabs still counts, since it carries the autosave setting.
+    /// Returns the notice naming the tabs that wait for a market.
+    pub fn adopt_saved_settings(&mut self, workspace: &Workspace) -> Option<String> {
+        self.book.set_autosave(workspace.auto_save);
+        self.session.adopt(
+            workspace.save_on_exit,
+            workspace.saved.clone(),
+            workspace.parked.clone(),
+            workspace.recent_workspaces.clone(),
+        );
+        self.session.set_saved(self.paths.ui_state.exists());
+        crate::ui_state::parked_notice(workspace)
+    }
+
+    /// Tab `tab` was restored from `saved`: the book resolves its workspace
+    /// and the sync records its arrival.
+    pub fn arrive_saved(&mut self, tab: u64, saved: &SavedTab) {
+        let workspace = self.book.book_mut().restore_saved_workspace(tab, saved);
+        let copy = saved.workspace_copy.clone();
+        self.book.sync_mut().arrive(tab, workspace, copy);
+    }
+
+    /// After a restore, drop the private layouts no restored tab names.
+    pub fn prune_after_restore(&mut self, restored: &[SavedTab], now: Instant) {
+        let named = restored.iter().flat_map(SavedTab::layout_ids);
+        self.layouts.prune_private(named, now);
     }
 
     /// Where trades save this run.

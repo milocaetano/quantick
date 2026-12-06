@@ -52,6 +52,8 @@ pub mod versioned_store;
 #[cfg(test)]
 mod versioned_store_tests;
 pub mod workspace_files;
+#[cfg(test)]
+mod workspace_files_tests;
 pub mod workspaces;
 
 pub use quantick_workspace::market_list;

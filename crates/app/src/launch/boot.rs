@@ -5,8 +5,6 @@
 
 use quantick_feed as feed;
 
-use crate::ui_state::WorkspaceExt;
-
 /// Write a rendered dump, or fail loudly without writing a byte.
 ///
 /// Never a panic and never a partial write. A caller redirects this over a
@@ -72,6 +70,14 @@ fn run_dump_subcommand(argument: &str) -> bool {
     }
 }
 
+/// Log a launch input that cannot be used and exit: a bad launch is fatal
+/// and surfaced, never silently ignored.
+fn fatal(event_code: &'static str, e: &dyn std::fmt::Display, message: &str) -> ! {
+    tracing::error!(target: "quantick::app", event_code, %e, "{message}");
+    feed::log_sink::drain_before_exit();
+    std::process::exit(1);
+}
+
 pub(crate) fn run() -> eframe::Result {
     // Before tracing, before the config read, before the window: a dump is a
     // pure function of the registries and must not depend on a loadable
@@ -88,22 +94,28 @@ pub(crate) fn run() -> eframe::Result {
     // feature.
     let startup = super::LaunchConfig::capture(|name| std::env::var_os(name));
     super::install(startup.env.paths.clone());
-    #[cfg(feature = "scenario-harness")]
-    let scenario = crate::hooks::capture_scenario(|name| std::env::var_os(name));
-    #[cfg(feature = "drawing-harness")]
-    let toolrail = quantick_ui_model::tool_rail::launch_env::RailLaunch::capture(|name| {
-        std::env::var_os(name)
-    });
-    #[cfg(feature = "control-harness")]
-    let control = crate::app::control_host::ControlLaunch::capture(|name| std::env::var_os(name));
-    #[cfg(feature = "quick-range-harness")]
-    let quick_range =
-        crate::surfaces::drawing_chrome::QuickRangeLaunch::capture(|name| std::env::var_os(name));
-    #[cfg(feature = "drawing-harness")]
-    let drawing_chrome =
-        quantick_ui_model::drawing_chrome::scenario::launch_env::DrawingChromeLaunch::capture(
-            |name| std::env::var_os(name),
-        );
+    // `describe` and `window` are set once the config and the native options
+    // exist; a field no harness feature captured stays at its default.
+    let mut launch = crate::app::AppLaunch {
+        #[cfg(feature = "scenario-harness")]
+        scenario: crate::hooks::capture_scenario(|name| std::env::var_os(name)),
+        #[cfg(feature = "drawing-harness")]
+        toolrail: quantick_ui_model::tool_rail::launch_env::RailLaunch::capture(|name| {
+            std::env::var_os(name)
+        }),
+        #[cfg(feature = "control-harness")]
+        control: crate::app::control_host::ControlLaunch::capture(|name| std::env::var_os(name)),
+        #[cfg(feature = "quick-range-harness")]
+        quick_range: crate::surfaces::drawing_chrome::QuickRangeLaunch::capture(|name| {
+            std::env::var_os(name)
+        }),
+        #[cfg(feature = "drawing-harness")]
+        drawing_chrome:
+            quantick_ui_model::drawing_chrome::scenario::launch_env::DrawingChromeLaunch::capture(
+                |name| std::env::var_os(name),
+            ),
+        ..Default::default()
+    };
     // `QUANTICK_LOG_FORMAT=json` asks for one JSON object per line.
     feed::log_sink::install_subscriber(
         startup.env.log_format == quantick_stores::launch_env::LogFormat::Json,
@@ -126,139 +138,66 @@ pub(crate) fn run() -> eframe::Result {
     // Feed and asset are configuration, not constants. A malformed external
     // config is fatal and surfaced, never silently ignored.
     let (mut config, source, describe) =
-        match crate::config::load(startup.env.config_path.as_deref(), |name| {
+        crate::config::load(startup.env.config_path.as_deref(), |name| {
             std::env::var(name).ok()
-        }) {
-            Ok(loaded) => loaded,
-            Err(e) => {
-                tracing::error!(
-                    target: "quantick::app",
-                    event_code = "CONFIG_ERROR",
-                    %e,
-                    "cannot load configuration; fix it or unset QUANTICK_CONFIG"
-                );
-                feed::log_sink::drain_before_exit();
-                std::process::exit(1);
-            }
-        };
+        })
+        .unwrap_or_else(|e| {
+            fatal(
+                "CONFIG_ERROR",
+                &e,
+                "cannot load configuration; fix it or unset QUANTICK_CONFIG",
+            )
+        });
     if let Err(e) = startup.env.apply_selection(&mut config) {
-        tracing::error!(
-            target: "quantick::app",
-            event_code = "STARTUP_SELECTION_ERROR",
-            %e,
-            "cannot apply startup feed/symbol selection; fix or unset QUANTICK_DEFAULT_FEED and QUANTICK_DEFAULT_SYMBOL"
+        fatal(
+            "STARTUP_SELECTION_ERROR",
+            &e,
+            "cannot apply startup feed/symbol selection; fix or unset QUANTICK_DEFAULT_FEED and QUANTICK_DEFAULT_SYMBOL",
         );
-        feed::log_sink::drain_before_exit();
-        std::process::exit(1);
     }
     feed::configure_launch(startup.env.book_depth.as_deref(), config.idle_timeouts());
 
-    // The saved workspace, read before anything opens: the market its first
-    // tab was on is the market this window has to spawn, because a feed is
-    // started here and handed to the app already streaming.
-    //
-    // Filtered against the config that was just loaded, so a feed or symbol
-    // that has since left it cannot decide what opens. `QUANTICK_DEFAULT_FEED`
-    // and `QUANTICK_DEFAULT_SYMBOL` were applied to the config above and win
-    // over the file — an env var is an explicit request for this one run.
     // Before the first store is read: bring a cockpit left in this launch
-    // directory into the durable home, once. Every launch before this change
-    // wrote its arrangement beside wherever the app was started from, so the
-    // trader's real cockpit may still be sitting in one of them — see
-    // `store_home`. Copies only, and never over a home file that already
-    // exists, so it is safe to run and safe to have run.
-    if let Some(rescue) = crate::store_home::consolidate_once()
-        && rescue.copied > 0
-    {
-        tracing::info!(
-            target: "quantick::app",
-            schema_version = 1_u8,
-            event_code = "COCKPIT_HOME_READY",
-            copied = rescue.copied,
-            action = "opened_on_rescued_cockpit",
-            "brought the cockpit into its durable home"
-        );
-    }
-
-    let workspace = crate::ui_state::load(&crate::store_home::path(
+    // directory into the durable home, once (see `store_home`).
+    crate::store_home::consolidate_once();
+    // The saved workspace decides the market this window spawns, because a
+    // feed is started here and handed to the app already streaming; an env
+    // var naming the market wins for this one run.
+    let saved = crate::ui_state::load(&crate::store_home::path(
         quantick_stores::ui_state::UI_STATE_FILE,
-    ))
-    .restore(&config);
-    let env_chose_market = startup.env.names_market();
-    let workspace = crate::ui_state::reconcile_startup(workspace, &config, env_chose_market);
-    if !env_chose_market && let Some((feed, symbol)) = workspace.first_market() {
-        config.default_feed = feed.to_owned();
-        config.default_symbol = symbol.to_owned();
-    }
-
-    let feed_id = config.default_feed.clone();
-    let symbol = config.default_symbol.clone();
-    let provider = config
-        .provider_of(&feed_id)
-        .expect("default_feed validated to exist");
+    ));
+    let names_market = startup.env.names_market();
+    let opening = crate::ui_state::plan_opening(
+        saved,
+        &mut config,
+        names_market,
+        crate::pane::clamp_pane_fraction,
+    );
 
     tracing::info!(
         target: "quantick::app",
         schema_version = 1_u8,
         event_code = "APP_STARTING",
         config_source = %source,
-        feed = %feed_id,
-        symbol = %symbol,
-        provider = ?provider,
+        feed = %opening.feed,
+        symbol = %opening.symbol,
+        provider = ?opening.provider,
         "starting quantick"
     );
 
-    // The bar type the chart opens on: the rule the saved workspace last read
-    // this market on, else the feed's declared `default_bars`, else the
-    // factory tick spec. The workspace comes first because it is the user's
-    // own answer; `default_bars` is what a feed suggests to a tab that has
-    // none.
-    let spec = workspace
-        .tabs
-        .first()
-        .and_then(|tab| {
-            quantick_engine::bar_registry::BUILTIN_BARS
-                .parse(&tab.flow_bars)
-                .ok()
-        })
-        .unwrap_or_else(|| config.opening_spec_for(&feed_id));
-
     let feed = feed::spawn_live(
-        provider,
-        &symbol,
+        opening.provider,
+        &opening.symbol,
         &config.metatrader,
         crate::paper_home::shelf_dir(),
     );
 
-    let options = startup.native_options(workspace.window);
-
-    let launch = crate::app::AppLaunch {
-        describe,
-        #[cfg(feature = "scenario-harness")]
-        scenario,
-        #[cfg(all(test, not(feature = "scenario-harness")))]
-        scenario: Default::default(),
-        #[cfg(feature = "control-harness")]
-        control,
-        #[cfg(all(test, not(feature = "control-harness")))]
-        control: Default::default(),
-        #[cfg(feature = "scenario-harness")]
-        window: startup.window.into_window_state(),
-        #[cfg(all(test, not(feature = "scenario-harness")))]
-        window: Default::default(),
-        #[cfg(feature = "drawing-harness")]
-        toolrail,
-        #[cfg(all(test, not(feature = "drawing-harness")))]
-        toolrail: Default::default(),
-        #[cfg(feature = "quick-range-harness")]
-        quick_range,
-        #[cfg(all(test, not(feature = "quick-range-harness")))]
-        quick_range: Default::default(),
-        #[cfg(feature = "drawing-harness")]
-        drawing_chrome,
-        #[cfg(all(test, not(feature = "drawing-harness")))]
-        drawing_chrome: Default::default(),
-    };
+    let options = startup.native_options(opening.workspace.window);
+    launch.describe = describe;
+    #[cfg(feature = "scenario-harness")]
+    {
+        launch.window = startup.window.into_window_state();
+    }
     let ran = eframe::run_native(
         "quantick",
         options,
@@ -269,7 +208,13 @@ pub(crate) fn run() -> eframe::Result {
             crate::theme::install_fonts(&cc.egui_ctx);
             crate::theme::apply(&cc.egui_ctx);
             let mut app = crate::app::QuantickApp::new_with_workspace(
-                config, feed_id, symbol, spec, feed, workspace, launch,
+                config,
+                opening.feed,
+                opening.symbol,
+                opening.spec,
+                feed,
+                opening.workspace,
+                launch,
             );
             // The window itself, which only this closure is handed: the app
             // measures its real client area through it (see

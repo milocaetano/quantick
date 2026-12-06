@@ -1,35 +1,14 @@
 //! The desk writes over a scratch workspace file and a window held still.
 
 use quantick_workspace::arrangement_document::{DeclaredLayout, SavedTab};
-use quantick_workspace::layout_document::LayoutBook;
-use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::workspace_commit::{DeskWrite, FrameFacts, StillDesk};
 use quantick_workspace::workspace_document::NamedArrangement;
 use quantick_workspace::write_refusal::{WritesRefused, refuse_writes_on_this_thread};
 
 use crate::desk_commit::DeskWritten;
-use crate::paths::ResolvedStorePaths;
-use crate::scratch::ScratchDir;
 use crate::ui_state;
 use crate::workspace_files::WorkspaceFiles;
-use crate::workspaces::WorkspaceBookStore;
-
-/// Workspace files over a fresh scratch directory; nothing on disk yet.
-fn desk(label: &str) -> (ScratchDir, WorkspaceFiles) {
-    let dir = ScratchDir::new(label);
-    let paths = ResolvedStorePaths {
-        symbols: dir.join("symbols.toml"),
-        chart_layers: dir.join("chart_layers.toml"),
-        footprint_settings: dir.join("footprint.toml"),
-        indicator_presets: dir.join("indicator_presets.toml"),
-        ui_state: dir.join("ui_state.toml"),
-        bubble_assets: dir.join("bubble_assets.toml"),
-    };
-    let layouts = LayoutStore::new(LayoutBook::default(), dir.join("layouts.toml"), false);
-    let book = WorkspaceBookStore::open_at(dir.join("workspaces.toml"));
-    let files = WorkspaceFiles::new(paths, layouts, book, dir.join("trades"));
-    (dir, files)
-}
+use crate::workspace_files_tests::scratch_files as desk;
 
 fn tab() -> SavedTab {
     SavedTab::new("mt5", "WINZ26", DeclaredLayout::Flow, "tick:50")
