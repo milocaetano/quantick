@@ -766,8 +766,8 @@ impl Tab {
     }
 
     /// Apply one complete rule through the shared selector-and-recut path
-    /// ([`PaneStackMut::select_bar_spec`]). The toolbar, REC popover, and
-    /// control plane all land here.
+    /// ([`PaneStackMut::select_bar_spec`]), which the REC popover's
+    /// `TabDeals` also selects through. The toolbar and control plane land here.
     pub(crate) fn set_pane_bar_spec(
         &mut self,
         index: usize,

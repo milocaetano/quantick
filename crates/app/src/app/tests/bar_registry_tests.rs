@@ -495,9 +495,8 @@ fn delayed_bar_response_fixture(unwind: bool) {
     std::fs::remove_dir_all(directory).unwrap();
 }
 
-/// Show as trades the pane cannot cut is refused aloud: the REC popover's
-/// action reaches the window's toast with the selector's reason (here, the
-/// test feed has no counter), where it used to vanish.
+/// Show as trades the selector refuses reaches the window's toast with its
+/// reason (here, the test feed has no counter).
 #[test]
 fn show_as_trades_refused_toasts_the_selectors_reason() {
     use quantick_engine::bar_selection::{BarUnavailable, SelectionError};
