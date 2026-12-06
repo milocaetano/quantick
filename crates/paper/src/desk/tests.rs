@@ -8,7 +8,7 @@
 use quantick_engine::{Side, Trade};
 use quantick_trading::{
     BracketTarget, Currency, EntryKind, InstrumentMoney, MoneySource, OrderId, Position,
-    RejectReason, signed_points,
+    signed_points,
 };
 use rust_decimal::Decimal;
 
@@ -1667,16 +1667,90 @@ fn the_context_menu_entries_rest_only_on_their_side_of_the_market() {
         );
         for (entry, valid) in entries.iter().zip(valid) {
             assert_eq!(entry.refusal.is_none(), valid, "{row}: {}", entry.label);
-            if !valid {
-                let reason = match entry.kind {
-                    EntryKind::Limit => RejectReason::LimitOnWrongSide(entry.side),
-                    _ => RejectReason::StopOnWrongSide(entry.side),
-                };
-                assert_eq!(entry.refusal, Some(reason.to_string()), "{row}");
-            }
         }
         assert_eq!(entries[0].label, format!("BUY 2 limit @ {price}"), "{row}");
     }
+    let below = context_entries(Some(Decimal::ONE), Decimal::from(95), mark);
+    assert_eq!(
+        below[1].refusal.as_deref(),
+        Some(
+            "a buy stop must sit above the market (it chases strength) - to buy below the market use a limit"
+        ),
+        "a refusal speaks the sim core's words"
+    );
+    assert_eq!(
+        below[2].refusal.as_deref(),
+        Some(
+            "a sell limit at or below the market would fill immediately - use a market order, or a stop to sell a breakdown"
+        )
+    );
     let no_size = context_entries(None, Decimal::from(95), mark);
     assert_eq!(no_size[3].label, "SELL ? stop @ 95", "no size reads `?`");
+}
+
+/// The cmd block speaks only while the gesture is on: where a stated kind may
+/// aim, then the keys, or a warning when both sides share one.
+#[test]
+fn the_cmd_block_says_where_the_aim_shows_and_which_keys_hold_it() {
+    let on = CmdTradingSettings::default();
+    let lines = |settings: CmdTradingSettings| -> Vec<(String, bool)> {
+        settings
+            .guidance()
+            .into_iter()
+            .map(|line| (line.text, line.warn))
+            .collect()
+    };
+    let hold = "hold Shift over the chart to buy, Alt to sell - the dashed line shows where, and the click places it. Roll the wheel while holding to walk a stop and target out from the aim; roll back to zero, or press the wheel, to leave the aim as it was";
+    for (row, settings, expected) in [
+        (
+            "off",
+            CmdTradingSettings {
+                enabled: false,
+                ..on
+            },
+            vec![],
+        ),
+        ("auto", on, vec![(hold.to_owned(), false)]),
+        (
+            "limit",
+            CmdTradingSettings {
+                kind: CmdEntryKind::Limit,
+                ..on
+            },
+            vec![
+                (
+                    format!(
+                        "the aim shows only where a {} can rest: below it to buy, above it to sell the market",
+                        CmdEntryKind::Limit.label()
+                    ),
+                    false,
+                ),
+                (hold.to_owned(), false),
+            ],
+        ),
+        (
+            "shared key",
+            CmdTradingSettings {
+                sell: on.buy,
+                kind: CmdEntryKind::Stop,
+                ..on
+            },
+            vec![
+                (
+                    format!(
+                        "the aim shows only where a {} can rest: above it to buy, below it to sell the market",
+                        CmdEntryKind::Stop.label()
+                    ),
+                    false,
+                ),
+                (
+                    "buy and sell share a key - the gesture stays hidden until they differ"
+                        .to_owned(),
+                    true,
+                ),
+            ],
+        ),
+    ] {
+        assert_eq!(lines(settings), expected, "{row}");
+    }
 }

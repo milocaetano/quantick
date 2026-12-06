@@ -200,7 +200,10 @@ impl CmdTradingSettings {
         } else {
             CmdGuidance {
                 text: format!(
-                    "hold {} over the chart to buy, {} to sell - the dashed line shows                      where, and the click places it. Roll the wheel while holding to walk                      a stop and target out from the aim; roll back to zero, or press the                      wheel, to leave the aim as it was",
+                    "hold {} over the chart to buy, {} to sell - the dashed line shows \
+                     where, and the click places it. Roll the wheel while holding to walk \
+                     a stop and target out from the aim; roll back to zero, or press the \
+                     wheel, to leave the aim as it was",
                     self.buy.label(),
                     self.sell.label(),
                 ),
@@ -220,6 +223,7 @@ impl CmdTradingSettings {
         }
     }
 }
+
 /// One line the cmd-trading block says; `warn` marks a setting that leaves the
 /// gesture dead.
 #[derive(Debug, Clone, PartialEq, Eq)]

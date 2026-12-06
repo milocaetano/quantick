@@ -265,6 +265,7 @@ impl PaperTrading {
     ) {
         let palette = &ctx.palette;
         let (account, gesture) = (&self.paper.account, &self.paper.desk.gesture);
+        let pnl = account.symbol_pnl();
         let order = match owner {
             BracketTarget::Order(id) => Some(id),
             BracketTarget::Position => None,
@@ -294,7 +295,6 @@ impl PaperTrading {
                 ctx.level_line(y, color, true, LINE_WIDTH_PX, hovered, shown.held);
                 ctx.gutter_chip(y, color, &fmt_decimal(shown.level));
                 let share = part.quantity.unwrap_or(Decimal::ZERO);
-                let pnl = account.symbol_pnl();
                 let text = rung_tag_text(leg, side, reference, shown.level, share, pnl);
                 // The cross only where a press would take it: a rung of a
                 // resting entry. A position's rungs are working orders by
