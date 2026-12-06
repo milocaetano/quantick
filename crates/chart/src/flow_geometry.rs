@@ -5,10 +5,13 @@
 //! Every order-flow layer asks this one mapping, so they cannot grow two pixel
 //! mappings. It speaks [`FlowRect`], which the window converts; nothing here paints.
 
-use quantick_orderflow::HeatmapCell;
+use std::ops::Range;
+
+use quantick_engine::Bar;
 pub use quantick_orderflow::projection::EventBand;
 use quantick_orderflow::projection::TapeHorizontalGeometry as TapeGeometry;
 use quantick_orderflow::projection::finite_unit_f64;
+use quantick_orderflow::{HeatmapCell, PaneGeometry, lane_bars};
 
 use crate::viewport::Viewport;
 
@@ -94,6 +97,109 @@ impl FlowRect {
 pub fn lane_divider_x(chart_rect: FlowRect, lane_width_px: f32) -> Option<f32> {
     (lane_width_px.is_finite() && lane_width_px > 0.0 && lane_width_px <= chart_rect.width())
         .then_some(chart_rect.right - lane_width_px)
+}
+
+/// What one frame's flow projection window is decided from: the candles'
+/// visible slice, the venue prefix before the engine's own bars, and the
+/// panes the flow layers paint into.
+#[derive(Debug, Clone, Copy)]
+pub struct FlowWindowInputs<'a> {
+    pub viewport: &'a Viewport,
+    /// Total slots: prefix, closed bars and the forming one.
+    pub total: usize,
+    /// Venue bars before the first state bar; they carry no tape.
+    pub prefix_len: usize,
+    /// The visible `start..end` slots, global (prefix included).
+    pub start: usize,
+    pub end: usize,
+    /// The global slot of the first closed bar the frame reads.
+    pub closed_start: usize,
+    /// The whole flow canvas, lane included.
+    pub chart: FlowRect,
+    /// The candles' own pane: the one right edge candles and flow layers share.
+    pub history: FlowRect,
+    /// Width of the live lane; `0.0` when the frame draws none.
+    pub lane_width_px: f32,
+}
+
+/// The window the book worker projects for one frame.
+///
+/// The projection builds a lane exactly when the layout draws one. Tied to
+/// the lane's width rather than restated, because the two decide the same
+/// thing: with them apart, the newest prints would be clustered and sized as
+/// lane prints and then squeezed into a single candle slot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FlowWindow {
+    /// The visible slots relative to the first state bar, saturating inside
+    /// the venue prefix.
+    pub slots: Range<usize>,
+    /// Where the projection's timeline starts. Only the engine's own bars
+    /// carry tape, so it is the first *state* bar's global slot: when the
+    /// window straddles the venue seam (a time-cutting flow pane, audit S1),
+    /// that is the seam itself, not the window's first slot.
+    pub first_state_slot: usize,
+    /// The projected slots' size on screen: their width and the canvas height.
+    pub pixels: (f32, f32),
+    /// The state-relative bar span the candles' pane shows, `(left, right)`.
+    pub clip: (f64, f64),
+    /// The gap between the candles' right edge and the lane divider.
+    pub trail_strip_px: f32,
+    /// Whether the projection builds a lane.
+    pub lane: bool,
+    /// Whether the visible slice reaches the newest bar.
+    pub on_newest_bar: bool,
+    px_per_bar: f32,
+    lane_width_px: f32,
+}
+
+impl FlowWindow {
+    #[must_use]
+    pub fn new(inputs: FlowWindowInputs<'_>) -> Self {
+        let FlowWindowInputs {
+            viewport,
+            total,
+            prefix_len,
+            start,
+            end,
+            closed_start,
+            chart,
+            history,
+            lane_width_px,
+        } = inputs;
+        let px_per_bar = viewport.px_per_bar();
+        let slots = start.saturating_sub(prefix_len)..end.saturating_sub(prefix_len);
+        let right = viewport.right_edge_bar(total) as f64 + 1.0 - prefix_len as f64;
+        let left = right - history.width() as f64 / px_per_bar as f64;
+        Self {
+            pixels: (slots.len() as f32 * px_per_bar, chart.height()),
+            slots,
+            first_state_slot: closed_start.max(prefix_len),
+            clip: (left, right),
+            trail_strip_px: chart.right - lane_width_px - history.right,
+            lane: lane_width_px > 0.0,
+            on_newest_bar: end == total,
+            px_per_bar,
+            lane_width_px,
+        }
+    }
+
+    /// The pane facts the dots are sized and placed from, with the series'
+    /// bars the tape may reach ([`lane_bars`]) over `window_ms` of market time.
+    #[must_use]
+    pub fn pane_geometry(
+        &self,
+        closed: &[Bar],
+        partial: Option<&Bar>,
+        window_ms: i64,
+    ) -> PaneGeometry {
+        PaneGeometry {
+            px_per_bar: self.px_per_bar,
+            lane_width_px: self.lane_width_px,
+            lane_window_ms: window_ms,
+            height_px: self.pixels.1,
+            lane_bars: lane_bars(closed, partial, window_ms),
+        }
+    }
 }
 
 /// Mapping between normalized projection coordinates and the chart viewport.
