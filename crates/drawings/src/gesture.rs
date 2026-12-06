@@ -23,7 +23,7 @@ pub use band::{
     band_of, band_refusal, drawing_in_band, magnet_value_of, pane_key,
 };
 pub use band_label::{BandLabel, label_for};
-pub use band_scenes::{DraftScene, DrawPass};
+pub use band_scenes::{DraftScene, DrawPass, OffBandCaret};
 pub use placing::{
     PlacementCompletion, PlacementDefaults, PlacementFrame, PlacementOptions, PlacementOutcome,
     placement_surface,

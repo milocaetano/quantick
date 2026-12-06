@@ -28,6 +28,10 @@ pub enum DrawPass {
     OverCandles,
 }
 
+/// The object an over-pass scene belongs to and its anchors on screen: what
+/// the window's off-band caret reads. `None` on the under pass.
+pub type OffBandCaret<'s> = Option<(&'s Mark, &'s [Px])>;
+
 /// The draft in flight on one band, ready to paint.
 pub struct DraftScene<'m> {
     pub scene: MarkScene,
@@ -50,7 +54,7 @@ impl DrawingProjection<'_> {
         pass: DrawPass,
         (history_right, total): (f32, usize),
         (text, appearance): (&dyn TextMetrics, &quantick_appearance::ResolvedTheme),
-        paint: &mut dyn FnMut(&MarkScene, Option<(&Mark, &[Px])>),
+        paint: &mut dyn FnMut(&MarkScene, OffBandCaret<'_>),
     ) {
         let Some(scale) = band.scale.as_ref() else {
             return;
