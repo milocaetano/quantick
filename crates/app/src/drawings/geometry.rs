@@ -24,7 +24,3 @@ pub fn px_rect(rect: egui::Rect) -> PxRect {
 pub fn egui_rect(rect: PxRect) -> egui::Rect {
     egui::Rect::from_min_max(pos(rect.min), pos(rect.max))
 }
-
-pub fn distance_to_segment(position: egui::Pos2, start: egui::Pos2, end: egui::Pos2) -> f32 {
-    quantick_drawings::distance_to_segment(px(position), px(start), px(end))
-}
