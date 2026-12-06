@@ -240,3 +240,19 @@ fn the_scope_call_answers_a_repeat_as_no_change() {
     assert_eq!(again["pinned_bars"], "tick:50");
     assert_eq!(access.events.len(), 3);
 }
+
+#[test]
+fn a_hand_flip_journals_what_the_call_journals_for_a_change() {
+    let ((mut window, id), hand) = (window(), FakeWindow::trader());
+    let mut access = FakeAccess::with_budget(0);
+    let drawing = id.to_string();
+    let input = json!({"tab_id": "1", "pane_id": "2", "drawing_id": drawing, "enabled": true});
+    let answer = object(&mut window, &mut access, &hand, &input).unwrap();
+    assert_eq!(answer["changed"], true, "{answer}");
+    let parsed: ObjectMagnetInput = serde_json::from_value(input).unwrap();
+    let (event, call) = (parsed.hand_event(&hand), &access.events[0]);
+    assert_eq!(event.module_id.as_str(), call.module_id.as_str());
+    assert_eq!(event.kind.as_str(), call.kind.as_str());
+    assert_eq!(event.actor, call.actor, "by the same hand");
+    assert_eq!(event.payload, call.payload);
+}
