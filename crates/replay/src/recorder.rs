@@ -95,6 +95,9 @@ pub enum DealRecordingAction {
     /// Load the readings of a recorded day into the tab's panes, by index
     /// into [`RecordingView::days`].
     LoadDay(usize),
+    /// [`Self::LoadDay`] and [`Self::Start`] as one act, both or neither:
+    /// the control plane's, when one call asks for both.
+    LoadDayAndStart(usize),
 }
 
 /// A recorder operation refused before it could deliver its requested state.
@@ -410,11 +413,8 @@ impl DealRecorder {
 
     /// Start, reporting a refusal as a typed result for control callers.
     pub fn start_checked(&mut self, now_ms: i64) -> Result<Vec<DealSample>, DealRecordingError> {
-        if !self.configured {
-            return Err(DealRecordingError::NotConfigured);
-        }
-        if !self.available {
-            return Err(DealRecordingError::CounterUnavailable);
+        if let Some(refusal) = self.start_refusal() {
+            return Err(refusal);
         }
         let was_enabled = self.enabled;
         let resumed = self.start(now_ms);

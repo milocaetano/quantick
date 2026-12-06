@@ -11,7 +11,7 @@ use crate::trade::TradeDesk;
 use crate::wire::interaction::CursorSnapshot;
 use quantick_control::wire::WireU64;
 use quantick_control_host::wire::{PaneSideDto, unavailable};
-use quantick_replay::recorder::RecordingView;
+use quantick_replay::recorder::{DealRecordingAction, RecordingView};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::history_reach::HistoryReach;
 use quantick_sources::history_run::{Cancelled, Press, RunStatus};
@@ -212,14 +212,8 @@ impl DealRecorder for FakeTab {
     fn recorder_view(&self) -> Option<RecordingView> {
         self.recording.clone()
     }
-    fn load_recorded_day(&mut self, index: usize) -> Result<(), DealRefusal> {
-        self.record_act(format!("load {index}"))
-    }
-    fn start_recording(&mut self) -> Result<(), DealRefusal> {
-        self.record_act("start".to_owned())
-    }
-    fn stop_recording(&mut self) -> Result<(), DealRefusal> {
-        self.record_act("stop".to_owned())
+    fn act_on_recorder(&mut self, action: DealRecordingAction) -> Result<(), DealRefusal> {
+        self.record_act(format!("{action:?}"))
     }
 }
 

@@ -2,7 +2,7 @@
 //! `feed.deal_recording.set` acts on it through
 //! [`DealRecordingPort::deal_recorder`].
 use quantick_engine::bar_selection::SelectionError;
-use quantick_replay::recorder::{DealRecordingError, RecordingView};
+use quantick_replay::recorder::{DealRecordingAction, DealRecordingError, RecordingView};
 
 /// The window's REC control: each tab's recorder. The record-by-default
 /// setting the REC menu keeps is a Settings row, settled through
@@ -56,19 +56,10 @@ pub trait DealRecorder {
     /// The recorder's view, as every chrome surface draws it; `None` on a
     /// feed with no counter and nothing loaded.
     fn recorder_view(&self) -> Option<RecordingView>;
-    /// Load the recorded day at `index` of the view's days onto the chart.
+    /// Carry out `action`, the recorder's own command, as the button does;
+    /// a refusal changes nothing and is returned rather than drawn.
     ///
     /// # Errors
     /// What the recorder or the focused pane's selector refuses.
-    fn load_recorded_day(&mut self, index: usize) -> Result<(), DealRefusal>;
-    /// Start recording, as the button does.
-    ///
-    /// # Errors
-    /// What the recorder or the focused pane's selector refuses.
-    fn start_recording(&mut self) -> Result<(), DealRefusal>;
-    /// Stop recording, as the button does.
-    ///
-    /// # Errors
-    /// What the focused pane's selector refuses.
-    fn stop_recording(&mut self) -> Result<(), DealRefusal>;
+    fn act_on_recorder(&mut self, action: DealRecordingAction) -> Result<(), DealRefusal>;
 }
