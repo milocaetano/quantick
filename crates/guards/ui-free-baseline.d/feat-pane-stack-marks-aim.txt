@@ -1,0 +1,5 @@
+# Written by `cargo run -p quantick-guards -- --tighten`, then cut to this
+# branch's own fall: measured 14297 at origin/main 4200fd230, 14111 here.
+# The other 26 lines of slack were main's, left for whoever tightens main.
+crates/app -186
+!budget -186

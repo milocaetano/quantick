@@ -2,9 +2,7 @@
 //!
 //! The four suites that were inline in `tab.rs`, kept under their own names.
 
-use super::canvas::trading_pane;
 use super::*;
-use crate::pane::SharedInteraction;
 use quantick_feed::FeedEvent;
 
 #[cfg(test)]
@@ -117,98 +115,6 @@ mod shared_routing_tests {
             tab.focus = stale_focus;
             assert_eq!(tab.focused_side(), PaneSide::Time(1));
             assert_eq!(tab.focused_pane().id, 101);
-        }
-    }
-
-    /// A shared mark belongs to the pane whose store holds it, and an edit
-    /// made on a mirror has to land *there* — not on "the other pane".
-    ///
-    /// With two panes those two phrases mean the same thing, which is why the
-    /// routing this replaced (`side.other()`) was correct and why nothing
-    /// caught it losing that meaning. With a stack beside the flow pane there
-    /// is more than one other pane. The owner named here is address 2, which
-    /// is neither the actor nor the actor's single counterpart, so this fails
-    /// against the arithmetic it replaced rather than merely passing beside
-    /// it.
-    #[test]
-    fn a_shared_gesture_opens_on_the_pane_the_interaction_names() {
-        let mut tab = tab_with_context_panes(2);
-        tab.apply_shared_interactions(&[(
-            0,
-            SharedInteraction {
-                owner: Some(2),
-                edit: None,
-                begin_gesture: true,
-                commit_gesture: false,
-            },
-        )]);
-
-        assert!(
-            tab.pane_at(2)
-                .expect("the named pane exists")
-                .drawings
-                .in_gesture(),
-            "the gesture must open on the pane the interaction named"
-        );
-        for bystander in [0usize, 1] {
-            assert!(
-                !tab.pane_at(bystander)
-                    .expect("pane exists")
-                    .drawings
-                    .in_gesture(),
-                "pane {bystander} took a gesture it was never named for"
-            );
-        }
-    }
-
-    /// An interaction with no owner is refused rather than guessed. Landing it
-    /// on a neighbour chosen by arithmetic would move an object the trader
-    /// drew onto a chart they were not working on.
-    #[test]
-    fn an_unowned_interaction_lands_nowhere() {
-        let mut tab = tab_with_context_panes(2);
-        tab.apply_shared_interactions(&[(
-            0,
-            SharedInteraction {
-                owner: None,
-                edit: None,
-                begin_gesture: true,
-                commit_gesture: false,
-            },
-        )]);
-        for pane in 0..tab.pane_count() {
-            assert!(
-                !tab.pane_at(pane)
-                    .expect("pane exists")
-                    .drawings
-                    .in_gesture(),
-                "pane {pane} opened a gesture for an interaction that named no owner"
-            );
-        }
-    }
-
-    /// An owner address past the end of the stack is ignored, not panicked on:
-    /// a saved workspace or a control-plane call can name a pane that has
-    /// since gone.
-    #[test]
-    fn an_owner_that_no_longer_exists_is_ignored() {
-        let mut tab = tab_with_context_panes(1);
-        tab.apply_shared_interactions(&[(
-            0,
-            SharedInteraction {
-                owner: Some(7),
-                edit: None,
-                begin_gesture: true,
-                commit_gesture: false,
-            },
-        )]);
-        for pane in 0..tab.pane_count() {
-            assert!(
-                !tab.pane_at(pane)
-                    .expect("pane exists")
-                    .drawings
-                    .in_gesture()
-            );
         }
     }
 }
@@ -558,79 +464,6 @@ mod collapse_path_tests {
             tab.focused_side(),
             PaneSide::Time(0),
             "the only chart drawn has to be the one the chrome speaks for"
-        );
-    }
-}
-
-/// Which pane the order-entry gesture lands on, per pointer and per drag.
-#[cfg(test)]
-mod trading_pane_tests {
-    use super::*;
-
-    /// Every visible pane is a trading surface: the aim follows the pointer,
-    /// so holding the buy modifier over a pane that is *not* focused places
-    /// there — no focusing click first. This is the whole of "trade on any
-    /// chart that is on screen".
-    #[test]
-    fn order_entry_follows_the_pointer_onto_an_unfocused_pane() {
-        let top = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 200.0));
-        let bottom = egui::Rect::from_min_max(egui::pos2(0.0, 200.0), egui::pos2(800.0, 400.0));
-        // Pane 1 is the context chart on top, pane 0 the flow chart below.
-        let panes = [(1 as PaneIndex, top), (0 as PaneIndex, bottom)];
-        let focused: PaneIndex = 0;
-
-        assert_eq!(
-            trading_pane(Some(top.center()), &panes, false, None, focused),
-            1,
-            "the pointer is on the unfocused context pane, so the aim is there"
-        );
-        assert_eq!(
-            trading_pane(Some(bottom.center()), &panes, false, None, focused),
-            0,
-            "and on the flow pane it is there"
-        );
-    }
-
-    /// With the pointer nowhere near a pane — over the dock, off the window
-    /// — the focused pane answers. That is also the unsplit case: one pane,
-    /// always the answer, nothing about today changes.
-    #[test]
-    fn order_entry_falls_back_to_focus_with_the_pointer_off_the_canvas() {
-        let flow = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 400.0));
-        let panes = [(0 as PaneIndex, flow)];
-        assert_eq!(
-            trading_pane(Some(egui::pos2(900.0, 200.0)), &panes, false, None, 0),
-            0,
-            "a pointer over the dock leaves entry where focus is"
-        );
-        assert_eq!(
-            trading_pane(None, &panes, false, None, 0),
-            0,
-            "and so does no pointer at all"
-        );
-    }
-
-    /// A drag keeps the pane it started in. The grabbed line is read against
-    /// that pane's price scale; handing the gesture to a neighbour halfway
-    /// through would reprice the order to a different scale — a stop that
-    /// jumps because the hand strayed across a divider.
-    #[test]
-    fn a_paper_drag_stays_with_the_pane_it_started_in() {
-        let top = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(800.0, 200.0));
-        let bottom = egui::Rect::from_min_max(egui::pos2(0.0, 200.0), egui::pos2(800.0, 400.0));
-        let panes = [(1 as PaneIndex, top), (0 as PaneIndex, bottom)];
-
-        // The drag began on pane 1; the pointer has since crossed into 0.
-        assert_eq!(
-            trading_pane(Some(bottom.center()), &panes, true, Some(1), 0),
-            1,
-            "the gesture stays where it started"
-        );
-        // Released, the pointer decides again immediately.
-        assert_eq!(
-            trading_pane(Some(bottom.center()), &panes, false, Some(1), 0),
-            0,
-            "and the pin is spent the moment the drag ends"
         );
     }
 }
