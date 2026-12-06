@@ -15,9 +15,9 @@
 /// painter that used to need this here now lives in [`canvas`].
 #[cfg(test)]
 use eframe::egui;
+#[cfg(test)]
 use smallvec::SmallVec;
 
-use crate::canvas_layout::MAX_CANVAS_PANES;
 /// Only the tests below allocate pane ids directly; the panes a layout
 /// change adds now take theirs in [`layout`].
 #[cfg(test)]
@@ -25,7 +25,7 @@ use crate::canvas_layout::PaneIdAllocator;
 use crate::config::{AppConfig, FeedCapabilities};
 use crate::loading::{LoadingTask, LoadingTracker};
 use crate::metrics;
-use crate::pane::{ChartPane, PaneIndex, PaneSide, SharedPick};
+use crate::pane::{ChartPane, PaneIndex, PaneSide};
 use crate::paper_trading::PaperTrading;
 use crate::state::BarConfiguration;
 use quantick_feed::{FeedHandle, FeedLink};
@@ -60,26 +60,6 @@ pub(crate) const FOCUS_FRAME_PX: f32 = 2.0;
 
 pub use crate::canvas_layout::CanvasLayout;
 
-/// One open market. See the module docs for what does and does not live here.
-/// One frame's answer, for both panes, to "what shared mark of the *other*
-/// pane is the pointer over?".
-///
-/// A pair rather than a per-pane field because the question can only be asked
-/// while both panes are in hand, and it is asked once for the frame.
-#[derive(Debug, Clone, Default)]
-struct SharedPicks {
-    /// One entry per pane, in [`PaneIndex`] order: `0` is the flow pane, `1..`
-    /// the context stack. A pair would only answer for two panes, and the
-    /// question is asked of however many the layout holds.
-    by_pane: SmallVec<[Option<SharedPick>; MAX_CANVAS_PANES]>,
-}
-
-impl SharedPicks {
-    fn for_pane(&self, pane: PaneIndex) -> Option<SharedPick> {
-        self.by_pane.get(pane).copied().flatten()
-    }
-}
-
 /// Which of a restored tab's panes open with their indicator legend folded.
 ///
 /// A named pair rather than two positional bools: `restore_canvas(.., true,
@@ -109,6 +89,7 @@ pub(crate) type LiveFeedSpawn<'a> = dyn FnMut(
     ) -> quantick_feed::FeedHandle
     + 'a;
 
+/// One open market. See the module docs for what does and does not live here.
 pub struct Tab {
     /// The market state: selection, records and the decisions a switch makes.
     /// A named field, never `Deref`, so `tab.core.session` and the panes

@@ -1,12 +1,14 @@
 use quantick_chart::state::BarSpec;
 use quantick_chart_interaction::drawing_model::ChartPoint;
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_drawings::gesture::{SharedEdit, SharedInteraction};
 use quantick_drawings::{DRAWING_TOOLS, DrawingId};
 use quantick_engine::DealSample;
 use quantick_engine::bar_selection::{BarUnavailable, SelectionError};
 use quantick_sources::config::FeedCapabilities;
 use quantick_strategy::presets::StoredPreset;
 use quantick_trading::{Command, OrderId};
+use rust_decimal::Decimal;
 
 use super::{PaneStack, PaneStackMut};
 use crate::pane_core::tests::ChartPane;
@@ -495,4 +497,86 @@ fn a_settled_selector_names_the_rebuild() {
     assert_eq!(settle(0), None, "the flow pane cuts what it selects");
     assert_eq!(settle(1), None, "pending: this frame paints the overlay");
     assert_eq!(settle(1), Some(BarSpec::Time(2 * MINUTE_MS).into()));
+}
+
+/// A gesture that opened on another pane's mark, as the actor reports it.
+fn opened_on(owner: Option<usize>) -> SharedInteraction {
+    SharedInteraction {
+        owner,
+        edit: None,
+        begin_gesture: true,
+        commit_gesture: false,
+    }
+}
+
+/// An edit made on a mirror lands on the store the interaction names, not on
+/// "the other pane". The owner is address 2, neither the actor nor its single
+/// counterpart, so arithmetic routing fails here. An unowned interaction, or
+/// one naming a pane that has since gone, lands nowhere.
+#[test]
+fn a_shared_gesture_opens_only_on_the_pane_the_interaction_names() {
+    for (row, owner, opened) in [
+        ("named owner", Some(2), Some(2)),
+        ("no owner", None, None),
+        ("owner gone", Some(7), None),
+    ] {
+        let (mut flow, mut charts) = stack_of(2);
+        let mut stack = PaneStackMut {
+            flow: &mut flow,
+            context: &mut charts,
+        };
+        stack.apply_shared_interactions(&[(0, opened_on(owner))]);
+        for pane in 0..3 {
+            let open = stack
+                .read()
+                .pane_at(pane)
+                .expect("pane")
+                .drawings
+                .in_gesture();
+            assert_eq!(open, opened == Some(pane), "{row}: pane {pane}");
+        }
+    }
+}
+
+/// A selection taken on a mirror lands on the owner and is dropped on the
+/// pane that took it, so the tab never holds two; the gesture closes there.
+#[test]
+fn a_selection_taken_on_a_mirror_moves_to_the_owner() {
+    let (mut flow, mut charts) = stack_of(2);
+    select_a_mark(&mut flow);
+    select_a_mark(&mut charts[1]);
+    charts[1].drawings.select(None);
+    let mut stack = PaneStackMut {
+        flow: &mut flow,
+        context: &mut charts,
+    };
+    let select = SharedInteraction {
+        edit: Some(SharedEdit::Select(0)),
+        commit_gesture: true,
+        ..opened_on(Some(2))
+    };
+    stack.apply_shared_interactions(&[(0, select)]);
+    let read = stack.read();
+    let selected = |pane| read.pane_at(pane).expect("pane").drawings.selected_id();
+    assert!(selected(0).is_none(), "the taker drops its selection");
+    assert!(selected(2).is_some(), "the owner holds it");
+    assert!(!read.pane_at(2).expect("owner").drawings.in_gesture());
+}
+
+/// Every context chart captures at the flow pane's footprint row width;
+/// the flow pane itself is the source and is left alone.
+#[test]
+fn context_charts_follow_the_flow_panes_footprint_group() {
+    let (mut flow, mut charts) = stack_of(2);
+    let before = flow.series.state.footprint_group();
+    let group = Decimal::new(25, 1);
+    PaneStackMut {
+        flow: &mut flow,
+        context: &mut charts,
+    }
+    .follow_footprint_group(group);
+    for chart in &charts {
+        assert_eq!(chart.series.state.footprint_group(), group, "{}", chart.id);
+    }
+    assert_eq!(flow.series.state.footprint_group(), before);
 }

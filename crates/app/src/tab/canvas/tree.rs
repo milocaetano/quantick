@@ -105,22 +105,12 @@ impl Tab {
                     .rect_filled(rect, egui::Rounding::ZERO, palette.chrome());
                 continue;
             }
-            rects.pane_bands.push((side, rect));
             focus_bands[slot] = rect;
-            let pane_areas = split_pane_layout_strip(flow_rect(rect), STRIP_HEIGHT);
-            let areas = split_pane_header(
-                pane_areas.body,
-                palette.layout(crate::time_header::HEIGHT_PX),
+            let (inputs, surfaces) = (
+                (bar_inputs, job_slot.take()),
+                (tab_id, &mut *chrome.surfaces),
             );
-            self.draw_time_header(
-                ui,
-                slot,
-                areas.header.egui(),
-                bar_inputs,
-                job_slot.take(),
-                (tab_id, chrome.surfaces),
-            );
-            let chart = (areas.chart.egui(), pane_areas.layout_strip.egui());
+            let chart = self.draw_time_band(ui, (slot, rect), inputs, surfaces, &mut rects);
             rects.context_charts[slot] = Some(chart);
         }
         if rects.pane_bands.len() + usize::from(flow_band.is_some()) > 1 {
@@ -194,7 +184,7 @@ impl Tab {
     }
 
     /// The flow pane's surface, header and panel, without a footer when floating.
-    fn draw_flow_band(
+    pub(super) fn draw_flow_band(
         &mut self,
         tab_id: u64,
         ui: &mut egui::Ui,
@@ -340,7 +330,7 @@ impl Tab {
         }
         let picks = self.shared_picks(ui);
         let edits = self.draw_panes(tab_id, ui, chrome, &rects, &picks);
-        self.apply_shared_interactions(&edits);
+        self.stack_mut().apply_shared_interactions(&edits);
         self.draw_layer_capsules(ui, chrome, |drawn| drawn == side);
         self.draw_flow_sides(ui, rects.flow_side_row, chrome);
         let frame = &mut self.pane_mut(side).frame;
