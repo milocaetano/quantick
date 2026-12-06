@@ -318,14 +318,6 @@ impl OrderflowView {
         self.config.depth_visible()
     }
 
-    /// Whether the aggression layer is on over the candles. Independent of the
-    /// depth map: it reads the trade stream the chart already consumes.
-    #[cfg(test)]
-    #[must_use]
-    pub fn bubbles_enabled(&self) -> bool {
-        self.config.show_aggressions
-    }
-
     /// Squeeze the frame's bubble budget through the field the projection reads. The scripted way
     /// to reach a folded frame, which needs a tape dense enough to exhaust the budget and so cannot
     /// otherwise be arranged.
@@ -337,13 +329,6 @@ impl OrderflowView {
         let before = self.config.clone();
         self.config.max_aggression_primitives = budget;
         self.commit_config_changes(before);
-    }
-
-    /// Whether the tape is on the canvas at all.
-    #[cfg(test)]
-    #[must_use]
-    pub fn lane_enabled(&self) -> bool {
-        self.config.lane_enabled()
     }
 
     /// One write to the lane's switches, committed if it moved anything.
@@ -409,24 +394,6 @@ impl OrderflowView {
         self.config.live_lane.resolved_width_px(chart_width)
     }
 
-    /// The candles' depth switch alone, whatever capture lets through it. [`Self::depth_visible`]
-    /// answers "is it drawn" (renderer); this answers "did anyone ask for it" (persistence). On a
-    /// source with no book the map is undrawn however the switch stands, and saving that as the
-    /// trader's answer would outrank the shipped default on every market. The rule
-    /// [`quantick_chart::orderflow_layers::write_switch`] uses.
-    #[cfg(test)]
-    #[must_use]
-    pub fn depth_switched_on(&self) -> bool {
-        self.config.show_depth
-    }
-
-    /// Whether aggression bubbles are switched on for the tape.
-    #[cfg(test)]
-    #[must_use]
-    pub fn lane_bubbles_enabled(&self) -> bool {
-        self.config.lane_aggressions_visible()
-    }
-
     /// State that a surface other than the bubbles (the live strip beside the price axis) reads the
     /// aggression clusters this frame. The pane says it every frame from the layer it owns; with
     /// the bubbles hidden and the strip shown it keeps prints retained and projected, so a live
@@ -438,13 +405,6 @@ impl OrderflowView {
         let before = self.config.clone();
         self.config.projection_demand = wanted;
         self.commit_config_changes(before);
-    }
-
-    /// Whether the canvas's compact visual key is drawn.
-    #[cfg(test)]
-    #[must_use]
-    pub fn legend_visible(&self) -> bool {
-        self.config.show_legend
     }
 
     /// Latest exchange timestamp for which live book state is known, while the
@@ -971,6 +931,41 @@ impl OrderflowView {
 
 #[cfg(test)]
 impl OrderflowView {
+    /// Whether the aggression layer is on over the candles. Independent of the
+    /// depth map: it reads the trade stream the chart already consumes.
+    #[must_use]
+    pub fn bubbles_enabled(&self) -> bool {
+        self.config.show_aggressions
+    }
+
+    /// Whether the tape is on the canvas at all.
+    #[must_use]
+    pub fn lane_enabled(&self) -> bool {
+        self.config.lane_enabled()
+    }
+
+    /// The candles' depth switch alone, whatever capture lets through it. [`Self::depth_visible`]
+    /// answers "is it drawn" (renderer); this answers "did anyone ask for it" (persistence). On a
+    /// source with no book the map is undrawn however the switch stands, and saving that as the
+    /// trader's answer would outrank the shipped default on every market. The rule
+    /// [`quantick_chart::orderflow_layers::write_switch`] uses.
+    #[must_use]
+    pub fn depth_switched_on(&self) -> bool {
+        self.config.show_depth
+    }
+
+    /// Whether aggression bubbles are switched on for the tape.
+    #[must_use]
+    pub fn lane_bubbles_enabled(&self) -> bool {
+        self.config.lane_aggressions_visible()
+    }
+
+    /// Whether the canvas's compact visual key is drawn.
+    #[must_use]
+    pub fn legend_visible(&self) -> bool {
+        self.config.show_legend
+    }
+
     /// The last capture bucket adopted into the UI mirror.
     #[must_use]
     pub fn base_capture_grouping(&self) -> Decimal {
