@@ -323,3 +323,99 @@ fn a_heat_cell_off_the_tape_is_its_band_and_a_bare_preview_row_is_nothing() {
     cell.x1 = cell.x0;
     assert_eq!(layout.heat_cell_rect(&cell, 1.0, true), FlowRect::NOTHING);
 }
+
+/// A ten-slot chart whose first three are venue prefix, showing slots 2..10
+/// on a 1000 x 400 canvas: a 300 px lane and candles ending 10 px short of it.
+fn flow_window(edit: impl FnOnce(&mut FlowWindowInputs<'_>)) -> FlowWindow {
+    let viewport = Viewport::new();
+    let mut inputs = FlowWindowInputs {
+        viewport: &viewport,
+        total: 10,
+        prefix_len: 3,
+        start: 2,
+        end: 10,
+        closed_start: 2,
+        chart: rect(0.0, 0.0, 1000.0, 400.0),
+        history: rect(0.0, 0.0, 690.0, 400.0),
+        lane_width_px: 300.0,
+    };
+    edit(&mut inputs);
+    FlowWindow::new(inputs)
+}
+
+/// One print's bar, open and closed at `ms`: the engine's own fold.
+fn bar_at(ms: i64) -> quantick_engine::Bar {
+    quantick_engine::Bar::opened_by(&quantick_engine::Trade {
+        agg_id: ms as u64,
+        timestamp_ms: ms,
+        price: Decimal::ONE_HUNDRED,
+        quantity: Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    })
+}
+
+#[test]
+fn flow_window_slots_are_state_relative_and_saturate_inside_the_venue_prefix() {
+    let px_per_bar = Viewport::new().px_per_bar();
+    let window = flow_window(|_| {});
+    assert_eq!(window.slots, 0..7, "slot 2 is inside the 3-bar prefix");
+    assert_eq!(window.pixels, (7.0 * px_per_bar, 400.0));
+
+    let window = flow_window(|inputs| inputs.start = 5);
+    assert_eq!(window.slots, 2..7, "past the prefix, slots shift by it");
+}
+
+#[test]
+fn flow_window_clip_spans_the_history_width_back_from_the_right_edge() {
+    let px_per_bar = Viewport::new().px_per_bar();
+    let window = flow_window(|_| {});
+    // The newest of ten slots is 9; its right edge, state-relative, is 10 - 3.
+    let right = 7.0;
+    assert_eq!(window.clip, (right - 690.0 / f64::from(px_per_bar), right));
+}
+
+#[test]
+fn flow_window_trail_strip_is_the_gap_between_candles_and_divider() {
+    assert_eq!(flow_window(|_| {}).trail_strip_px, 10.0);
+    let flush = flow_window(|inputs| inputs.history = rect(0.0, 0.0, 700.0, 400.0));
+    assert_eq!(flush.trail_strip_px, 0.0);
+}
+
+#[test]
+fn flow_window_timeline_starts_at_the_first_state_bar_across_the_venue_seam() {
+    assert_eq!(
+        flow_window(|_| {}).first_state_slot,
+        3,
+        "a window straddling the seam starts its timeline at the seam",
+    );
+    let past_seam = flow_window(|inputs| inputs.closed_start = 5);
+    assert_eq!(past_seam.first_state_slot, 5);
+}
+
+#[test]
+fn flow_window_marks_the_lane_and_the_newest_bar() {
+    let window = flow_window(|_| {});
+    assert!(window.lane && window.on_newest_bar);
+
+    let laneless = flow_window(|inputs| inputs.lane_width_px = 0.0);
+    assert!(!laneless.lane, "no lane drawn, none projected");
+    let panned = flow_window(|inputs| inputs.end = 9);
+    assert!(!panned.on_newest_bar, "a slice short of the newest bar");
+}
+
+#[test]
+fn flow_window_pane_geometry_carries_the_lane_bars_of_its_window() {
+    let px_per_bar = Viewport::new().px_per_bar();
+    let closed = [bar_at(1_000), bar_at(5_000), bar_at(9_000)];
+    let partial = bar_at(9_500);
+    let geometry = flow_window(|_| {}).pane_geometry(&closed, Some(&partial), 1_000);
+    assert_eq!(geometry.px_per_bar, px_per_bar);
+    assert_eq!(geometry.lane_width_px, 300.0);
+    assert_eq!(geometry.lane_window_ms, 1_000);
+    assert_eq!(geometry.height_px, 400.0);
+    assert_eq!(
+        geometry.lane_bars,
+        lane_bars(&closed, Some(&partial), 1_000),
+        "the series' bars the tape may reach over the window",
+    );
+}
