@@ -298,10 +298,10 @@ impl PaperTrading {
             BracketTarget::Order(id) => Some(id),
             BracketTarget::Position => None,
         };
-        // The slices the venue protects, so a rung written as "the rest"
-        // reads the size it covers. A ladder never holds an empty part, so
-        // the indices are the ones `amend_rung` takes.
-        for (index, part) in bracket.fitted_parts(whole).into_iter().enumerate() {
+        // A ladder never holds an empty part, so the indices are the ones
+        // `amend_rung` takes.
+        let rungs = owner.rung_parts(&bracket, whole);
+        for (index, part) in rungs.into_iter().enumerate() {
             for (level, leg) in [
                 (part.stop_loss, Leg::StopLoss),
                 (part.take_profit, Leg::TakeProfit),
@@ -335,7 +335,7 @@ impl PaperTrading {
                 let hovered = ctx.hovers_line(y);
                 ctx.level_line(y, color, true, LINE_WIDTH_PX, hovered, dragging);
                 ctx.gutter_chip(y, color, &fmt_decimal(shown));
-                // Fitting leaves `None` only on a part with nothing left to cover.
+                // `None` only on an order's part that fitting left nothing to cover.
                 let share = part.quantity.unwrap_or(Decimal::ZERO);
                 let points = signed_points(side, reference, shown, share);
                 // The cross only where a press would take it: a rung of a

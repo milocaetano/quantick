@@ -10,7 +10,7 @@
 use quantick_engine::Side;
 use rust_decimal::Decimal;
 
-use crate::order::{Bracket, EntryKind, OrderId};
+use crate::order::{Bracket, EntryKind, ExitPart, OrderId};
 
 /// One order a caller wants placed.
 ///
@@ -119,6 +119,25 @@ pub enum BracketTarget {
     Order(OrderId),
 }
 
+impl BracketTarget {
+    /// `bracket`'s rungs as this owner's tags read them, sized by what each
+    /// one closes.
+    ///
+    /// A working order's ladder is still a plan, fitted to its `quantity`
+    /// the way the venue fits it at the fill, so a part written as "the
+    /// rest" reads the slice it will cover. The position's ladder is its
+    /// working legs, each already carrying its real size, and is never
+    /// refitted: legs are not resized when the position grows or shrinks,
+    /// so fitting them would show protection that is not there.
+    #[must_use]
+    pub fn rung_parts(self, bracket: &Bracket, quantity: Decimal) -> Vec<ExitPart> {
+        match self {
+            Self::Order(_) => bracket.fitted_parts(quantity),
+            Self::Position => bracket.parts().copied().collect(),
+        }
+    }
+}
+
 /// How much of the open position a close addresses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloseAmount {
@@ -127,4 +146,39 @@ pub enum CloseAmount {
     /// At most this quantity. Closing more than is open closes what is
     /// open — a partial close never reverses.
     Partial(Decimal),
+}
+
+#[cfg(test)]
+mod rung_tests {
+    use super::*;
+
+    /// An order's rungs read the fitted plan; the position's rungs read its
+    /// working legs as they are, even when the position has since grown.
+    #[test]
+    fn rung_parts_fit_an_orders_plan_and_keep_the_positions_legs() {
+        let rung = |quantity: i64| ExitPart {
+            quantity: Some(Decimal::from(quantity)),
+            stop_loss: Some(Decimal::from(90)),
+            take_profit: None,
+        };
+        let ladder = Bracket::ladder(&[rung(1), rung(2)]).expect("a valid ladder");
+        let sizes = |owner: BracketTarget| -> Vec<Option<Decimal>> {
+            owner
+                .rung_parts(&ladder, Decimal::from(5))
+                .iter()
+                .map(|part| part.quantity)
+                .collect()
+        };
+        let as_written = vec![Some(Decimal::ONE), Some(Decimal::TWO)];
+        assert_eq!(
+            sizes(BracketTarget::Order(OrderId(7))),
+            vec![Some(Decimal::ONE), Some(Decimal::from(4))],
+            "an order's plan is fitted to its size"
+        );
+        assert_eq!(
+            sizes(BracketTarget::Position),
+            as_written,
+            "a position's legs keep their real size"
+        );
+    }
 }
