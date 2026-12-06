@@ -9,6 +9,7 @@ use quantick_control_handlers::orderflow::{
 };
 use quantick_control_host::wire::PaneSideDto;
 use quantick_orderflow::engine::{BookLadder, CaptureStatus, OrderflowHealth};
+use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 
 impl OrderflowEngine for OrderflowView {
     fn config(&self) -> &quantick_orderflow::HeatmapConfig {
