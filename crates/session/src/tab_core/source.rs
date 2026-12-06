@@ -176,7 +176,7 @@ fn switch<O: SourceOwners>(
         return SourceOutcome::Refused(SourceRefusal::RecordingOwnsSource);
     }
     let parts = owners.parts();
-    let provider = match parts.core.settle_selection(config, false) {
+    let provider = match parts.core.settle_selection(config) {
         Selection::Unchanged => return SourceOutcome::Refused(SourceRefusal::Unchanged),
         Selection::SnappedBack => return SourceOutcome::SnappedBack,
         Selection::Switch(provider) => provider,

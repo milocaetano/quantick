@@ -22,6 +22,7 @@ use crate::TabSession;
 use crate::live_sync::LiveSync;
 use crate::market::TabMarket;
 
+pub mod book;
 pub mod bus;
 pub mod drain;
 pub mod source;
@@ -175,11 +176,10 @@ impl<D> TabCore<D> {
 
     /// Decide what a selection that may have diverged from `active` asks for.
     ///
-    /// A replay owns the chart until it is closed. The selectors are not drawn
-    /// while it plays, so nothing can diverge — but a stale selection must not
-    /// respawn a live feed underneath the recording.
-    pub fn settle_selection(&mut self, config: &AppConfig, replaying: bool) -> Selection {
-        if replaying || (self.active.0 == self.feed_id && self.active.1 == self.symbol) {
+    /// A replay owning the chart is refused before this runs
+    /// ([`source::SourceRefusal::RecordingOwnsSource`]).
+    pub fn settle_selection(&mut self, config: &AppConfig) -> Selection {
+        if self.active.0 == self.feed_id && self.active.1 == self.symbol {
             return Selection::Unchanged;
         }
         let Some(provider) = config.provider_of(&self.feed_id) else {

@@ -81,41 +81,31 @@ fn settle_source_changes_nothing_while_replaying() {
 #[test]
 fn settle_selection_decides_unchanged_snap_back_or_switch() {
     let config = config();
-    // (row, selection, replaying, expected decision, selection after)
+    // (row, selection, expected decision, selection after)
     let rows = [
         (
             "same",
             ("alpha", "AAA"),
-            false,
             Selection::Unchanged,
             ("alpha", "AAA"),
         ),
         (
-            "replay",
-            ("beta", "CCC"),
-            true,
-            Selection::Unchanged,
-            ("beta", "CCC"),
-        ),
-        (
             "missing",
             ("gone", "ZZZ"),
-            false,
             Selection::SnappedBack,
             ("alpha", "AAA"),
         ),
         (
             "switch",
             ("beta", "CCC"),
-            false,
             Selection::Switch(ProviderKind::Hyperliquid),
             ("beta", "CCC"),
         ),
     ];
-    for (row, (feed, symbol), replaying, expected, after) in rows {
+    for (row, (feed, symbol), expected, after) in rows {
         let mut core = core();
         core.select(feed, symbol);
-        assert_eq!(core.settle_selection(&config, replaying), expected, "{row}");
+        assert_eq!(core.settle_selection(&config), expected, "{row}");
         assert_eq!(
             (core.feed_id.as_str(), core.symbol.as_str()),
             after,

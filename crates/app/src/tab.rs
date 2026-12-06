@@ -49,9 +49,6 @@ pub use quantick_session::HistoryPolicy;
 #[cfg(test)]
 pub use quantick_session::OlderCandles;
 
-/// Each UI capture epoch reserves room for reconnect generations. This keeps
-/// late events from an aborted task below the next accepted generation floor.
-pub const BOOK_GENERATION_STRIDE: u64 = 1_000_000;
 /// Bound depth work per frame so a burst cannot starve egui input/rendering.
 /// The live envelope owns the figure, because the book queue is sized from it.
 const BOOK_DRAIN_BUDGET: usize = crate::live_envelope::BURST_DEPTH_UPDATES_PER_FRAME;
