@@ -11,8 +11,7 @@ mod light_plate_tests;
 use eframe::egui;
 use quantick_engine::{Side, Trade};
 use quantick_paper::desk::PaperControl;
-use quantick_sim::history;
-use quantick_trading::{ClosedTrade, Command, EntryKind};
+use quantick_trading::{Command, EntryKind};
 use rust_decimal::Decimal;
 
 use crate::chart::PriceScale;
@@ -716,28 +715,18 @@ fn a_band_too_short_for_a_tag_survives_the_paint_and_the_press() {
 // The stored-pick-vs-configured-base precedence now lives in
 // `paper_home::chosen`, tested there beside the documents default.
 
-/// The panel's folder picker retargets everything downstream: the next
-/// close opens a new session file under the new home, and the ledger
-/// and report re-read from it. Files already written stay put.
+/// The host's duty when the panel's folder picker retargets the journal:
+/// the ledger forgets what it read from the old home. The account's side
+/// (journal, toast, files left in place) and the live-file exclusion are
+/// tested in `quantick_paper::account::home_tests`.
 #[test]
-fn switching_the_trades_dir_retargets_journal_ledger_and_report() {
+fn switching_the_trades_dir_drops_the_loaded_ledger() {
     let dir_a = crate::scratch::ScratchDir::new("paper-dir-a");
     let dir_b = crate::scratch::ScratchDir::new("paper-dir-b");
     let mut paper = PaperTrading::new();
     paper
         .account
         .redirect_history_dir(dir_a.path().to_path_buf());
-    paper.set_symbol("SWITCHX");
-    paper.seed(&print(0, 100));
-    paper.market(Side::Buy);
-    paper.on_trade(&print(1, 100));
-    let events = paper.account.dispatch(Command::ClosePosition);
-    paper.account.handle_events(events);
-    paper.on_trade(&print(2, 103));
-    assert!(
-        paper.account.journal_path().is_some(),
-        "the close journaled under A"
-    );
     {
         let (state, env) = paper.report_parts();
         state.reload_ledger(&env)
@@ -745,117 +734,9 @@ fn switching_the_trades_dir_retargets_journal_ledger_and_report() {
     assert!(paper.account.report_state().saved_rows_loaded().is_some());
 
     paper.account.set_trades_dir(dir_b.path().to_path_buf());
-    assert_eq!(paper.account.trades_dir(), dir_b.path());
-    assert!(
-        paper.account.journal_path().is_none(),
-        "the next close opens a new session file under B"
-    );
     assert!(
         paper.account.report_state().saved_rows_loaded().is_none(),
         "the ledger re-reads from the new home"
-    );
-    assert!(
-        paper.account.peek_toast().is_some(),
-        "the switch is never silent"
-    );
-    assert!(
-        dir_a.join("SWITCHX").exists(),
-        "files already written stay where they are"
-    );
-}
-
-/// The ledger's cache reads every saved file except the live session's
-/// own (its trades are already in the simulator), and remembers which
-/// symbol each row came from.
-#[test]
-fn the_ledger_cache_excludes_the_live_session_file() {
-    let dir = crate::scratch::ScratchDir::new("paper-ledger-test");
-    let mut paper = PaperTrading::new();
-    paper.account.redirect_history_dir(dir.path().to_path_buf());
-    paper.set_symbol("LEDGX");
-    paper.seed(&print(0, 100));
-    paper.market(Side::Buy);
-    paper.on_trade(&print(1, 100));
-    let events = paper.account.dispatch(Command::ClosePosition);
-    paper.account.handle_events(events);
-    paper.on_trade(&print(2, 105));
-    assert!(
-        paper.account.journal_path().is_some(),
-        "the close journaled"
-    );
-
-    // An earlier session's file, written by hand beside the live one.
-    let trade = ClosedTrade {
-        entry_agg_id: Some(1),
-        exit_agg_id: Some(2),
-        mae_points: Some(Decimal::ZERO),
-        mfe_points: Some(Decimal::from(5)),
-        ..ClosedTrade::new(
-            Side::Sell,
-            Decimal::ONE,
-            Decimal::from(200),
-            Decimal::from(195),
-            10,
-            20,
-        )
-    };
-    let mut text = history::write_header("LEDGX", history::SessionSource::Live);
-    text.push_str(&history::write_trade(&trade));
-    std::fs::write(dir.join("LEDGX").join("20200101-000000.csv"), text)
-        .expect("the earlier session file writes");
-
-    {
-        let (state, env) = paper.report_parts();
-        state.reload_ledger(&env)
-    };
-    let cache = paper
-        .account
-        .report_state()
-        .saved_rows_loaded()
-        .expect("loaded");
-    assert_eq!(
-        cache.len(),
-        1,
-        "the live session's file is excluded, the earlier one loads"
-    );
-    assert_eq!(cache[0].symbol, "LEDGX");
-    assert_eq!(cache[0].trade, trade);
-    assert_eq!(cache[0].source, Some(history::SessionSource::Live));
-}
-
-#[test]
-fn the_ledger_never_lists_this_sessions_trades_twice_after_a_retarget() {
-    // Hunt-confirmed: close live, flip to replay (what a same-symbol
-    // replay open does), reload the ledger — the live session's file
-    // must stay excluded, or every trade counts twice in the totals
-    // and the export.
-    let mut paper = PaperTrading::new();
-    paper.set_symbol("DUPX");
-    paper.seed(&print(0, 100));
-    paper.market(Side::Buy);
-    paper.on_trade(&print(1, 100));
-    let events = paper.account.dispatch(Command::ClosePosition);
-    paper.account.handle_events(events);
-    paper.on_trade(&print(2, 105));
-    assert_eq!(paper.account.venue().closed_trades().len(), 1);
-
-    paper
-        .account_mut()
-        .set_session_source(history::SessionSource::Replay);
-    paper.on_timeline_reset();
-    {
-        let (state, env) = paper.report_parts();
-        state.reload_ledger(&env)
-    };
-    let cache = paper
-        .account
-        .report_state()
-        .saved_rows_loaded()
-        .expect("loaded");
-    assert_eq!(
-        cache.len(),
-        0,
-        "the session's own files stay excluded across the retarget"
     );
 }
 
