@@ -91,7 +91,9 @@ pub(crate) fn run() -> eframe::Result {
     #[cfg(feature = "scenario-harness")]
     let scenario = crate::hooks::capture_scenario(|name| std::env::var_os(name));
     #[cfg(feature = "drawing-harness")]
-    let toolrail = crate::toolrail::ToolRailLaunch::capture(|name| std::env::var_os(name));
+    let toolrail = quantick_ui_model::tool_rail::launch_env::RailLaunch::capture(|name| {
+        std::env::var_os(name)
+    });
     #[cfg(feature = "control-harness")]
     let control = crate::app::control_host::ControlLaunch::capture(|name| std::env::var_os(name));
     #[cfg(feature = "quick-range-harness")]
