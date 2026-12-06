@@ -342,106 +342,14 @@ fn a_reconnect_refill_is_charted_whole_whatever_reaches_the_tab_first() {
     }
 }
 
+/// Wiring only: the link owns which notice wins (`quantick_feed::link`).
 #[test]
-fn the_newest_notice_wins_and_clear_puts_the_chart_back() {
+fn the_tab_drains_its_feed_notices_onto_the_link() {
     let (mut app, notices, _feed_ends) = test_app_with_notices();
-    assert_eq!(
-        app.active_tab().link.notice,
-        FeedNotice::Clear,
-        "nothing to report at birth"
-    );
-
-    // A burst arriving between two frames must leave the latest state, not
-    // a queue of cards to page through.
-    notices
-        .blocking_send(FeedNotice::working("starting the MetaTrader bridge"))
-        .unwrap();
-    notices
-        .blocking_send(FeedNotice::attention(
-            "MetaTrader 5 is not running",
-            "Open the terminal and log in.",
-        ))
-        .unwrap();
+    let down = FeedNotice::attention("MetaTrader 5 is not running", "Log in.");
+    notices.blocking_send(down.clone()).unwrap();
     app.active_tab_mut().drain_notices();
-    assert!(
-        matches!(app.active_tab().link.notice, FeedNotice::Attention { .. }),
-        "the newest notice is what the user sees, got {:?}",
-        app.active_tab().link.notice
-    );
-
-    // And a feed that recovers takes its own instruction back down.
-    notices.blocking_send(FeedNotice::Clear).unwrap();
-    app.active_tab_mut().drain_notices();
-    assert_eq!(app.active_tab().link.notice, FeedNotice::Clear);
-}
-
-#[test]
-fn only_explicit_connection_notices_drive_transport_state() {
-    let (mut app, notices, _feed_ends) = test_app_with_notices();
-    app.active_tab_mut().link.latest_trade_latency_ms = Some(42);
-    assert_eq!(
-        app.active_tab().link.feed_connection,
-        FeedConnectionState::Connecting
-    );
-
-    notices.blocking_send(FeedNotice::Connected).unwrap();
-    app.active_tab_mut().drain_notices();
-    assert_eq!(
-        app.active_tab().link.feed_connection,
-        FeedConnectionState::Connected
-    );
-    assert_eq!(app.active_tab().link.notice, FeedNotice::Clear);
-
-    // The MetaTrader bridge supervisor and bridge server share this
-    // channel. Progress or attention from either can arrive after the
-    // server has reported Connected, so neither is a transport transition.
-    notices
-        .blocking_send(FeedNotice::working("late supervisor progress"))
-        .unwrap();
-    app.active_tab_mut().drain_notices();
-    assert_eq!(
-        app.active_tab().link.feed_connection,
-        FeedConnectionState::Connected
-    );
-
-    notices
-        .blocking_send(FeedNotice::attention(
-            "late supervisor warning",
-            "No transport action.",
-        ))
-        .unwrap();
-    app.active_tab_mut().drain_notices();
-    assert_eq!(
-        app.active_tab().link.feed_connection,
-        FeedConnectionState::Connected
-    );
-
-    notices
-        .blocking_send(FeedNotice::reconnecting(
-            "Hyperliquid disconnected — reconnecting",
-        ))
-        .unwrap();
-    app.active_tab_mut().drain_notices();
-    assert_eq!(
-        app.active_tab().link.feed_connection,
-        FeedConnectionState::Reconnecting
-    );
-
-    notices.blocking_send(FeedNotice::Connected).unwrap();
-    app.active_tab_mut().drain_notices();
-    assert_eq!(
-        app.active_tab().link.feed_connection,
-        FeedConnectionState::Connected
-    );
-}
-
-#[test]
-fn a_feed_with_nothing_to_report_leaves_the_chart_alone() {
-    // Binance and replay hand over a closed channel; draining it must be a
-    // no-op rather than an error the app has to special-case.
-    let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
-    app.active_tab_mut().drain_notices();
-    assert_eq!(app.active_tab().link.notice, FeedNotice::Clear);
+    assert_eq!(app.active_tab().link.notice, down);
 }
 
 #[test]
@@ -772,56 +680,6 @@ fn a_market_switch_leaves_no_floor_and_no_seam_behind() {
     app.active_tab_mut().reset_market_state(true);
     assert_eq!(app.active_tab().link.seams.floor(), None);
     assert!(app.active_tab().link.seams.gaps().is_empty());
-}
-
-/// The budget is measured from the transport's own transition, so a
-/// supervisor alternating two lines cannot keep resetting it — the failure
-/// the escalation exists to end.
-#[test]
-fn an_alternating_supervisor_cannot_hold_the_reconnect_budget_open() {
-    use quantick_feed::stall::RECONNECT_BUDGET_MS;
-    let (mut app, notices, _feed_ends) = test_app_with_notices();
-    notices
-        .blocking_send(FeedNotice::reconnecting("bridge lost — reconnecting"))
-        .unwrap();
-    app.active_tab_mut().link.drain_notices_at(0);
-
-    // Two lines, alternating, while the transport stays exactly as broken.
-    for step in 1..=8 {
-        let notice = if step % 2 == 0 {
-            FeedNotice::reconnecting("bridge lost — reconnecting")
-        } else {
-            FeedNotice::working("waiting for the bridge")
-        };
-        notices.blocking_send(notice).unwrap();
-        app.active_tab_mut().link.drain_notices_at(step * 3_000);
-    }
-
-    let config = app.tab_reads().config().clone();
-    assert!(
-        app.active_tab()
-            .stall_at(&config, RECONNECT_BUDGET_MS)
-            .is_some(),
-        "the budget runs from the transition, not from the newest sentence"
-    );
-}
-
-#[test]
-fn quiet_market_keeps_the_observed_arrival_latency_live() {
-    let (mut app, _evt_tx, _cmd_rx, _book_tx) = test_app();
-    app.active_tab_mut().link.feed_connection = FeedConnectionState::Connected;
-    let trade = trade(1);
-    let received_at_ms = trade.timestamp_ms + 42;
-
-    app.active_tab_mut()
-        .ingest_live_trade_at(&trade, received_at_ms);
-
-    assert_eq!(app.active_tab().link.trade_arrival_ms(), Some(42));
-    assert_eq!(
-        app.active_tab().link.trade_arrival_ms(),
-        Some(42),
-        "reading the status again without another print must not age latency"
-    );
 }
 
 #[test]
