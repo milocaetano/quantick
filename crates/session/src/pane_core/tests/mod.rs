@@ -2,9 +2,8 @@
 //! worker's traffic and the marks anchored to the bars, driven through a
 //! pane on the test host's threads.
 
+pub(crate) use super::test_support::ChartPane;
 use super::*;
-use quantick_backpressure::envelope::INDICATOR_EVENT_QUEUE;
-use quantick_backpressure::worker::test_threads::{TestThreads, monotonic};
 use quantick_chart::indicator_session::MAX_LANE_RUNGS;
 use quantick_chart::state::BarSpec;
 use quantick_chart::viewport::Viewport;
@@ -15,27 +14,6 @@ use rust_decimal::Decimal;
 mod alert_observation_tests;
 mod lane_transport_tests;
 mod renko_tests;
-
-/// A pane on the test host's threads, hearing no order flow.
-pub(crate) type ChartPane = PaneCore<TestThreads, ()>;
-
-impl ChartPane {
-    /// The flow pane on `spec`; the symbol names no book here.
-    pub(crate) fn flow(id: u64, spec: impl Into<BarConfiguration>, _symbol: String) -> Self {
-        Self::new(id, spec.into(), Some(()), indicators(), Drawings::default())
-    }
-
-    /// The time pane: time bars of `interval_ms`.
-    pub(crate) fn time(id: u64, interval_ms: i64) -> Self {
-        let spec = BarSpec::Time(interval_ms.max(1)).into();
-        Self::new(id, spec, None, indicators(), Drawings::default())
-    }
-}
-
-/// The indicator worker on the test host, titles passed through verbatim.
-fn indicators() -> IndicatorWorker {
-    IndicatorWorker::start::<TestThreads>(monotonic(), INDICATOR_EVENT_QUEUE, str::to_owned)
-}
 
 /// The fixture tape's first print.
 const TAPE_START_MS: i64 = 1_700_000_000_000;

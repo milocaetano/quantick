@@ -40,9 +40,10 @@ smallvec = { workspace = true }
 tracing = { workspace = true }
 
 [features]
-# The pane core's held and failed history publication, for the tests of a
-# crate that drives a pane. A dev-dependency asks for it; nothing shipping does.
-test-support = []
+# The pane core's held and failed history publication and its test panes, for
+# the tests of a crate that drives a pane. A dev-dependency asks for it;
+# nothing shipping does.
+test-support = ["quantick-backpressure/test-support"]
 
 [dev-dependencies]
 # The pane core tests' worker threads, probes and placement shorthands.
