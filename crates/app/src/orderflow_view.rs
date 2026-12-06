@@ -20,6 +20,7 @@ use quantick_stores::bubble_asset_store::AssetBinding;
 use quantick_stores::bubble_asset_store::SaveSwitch;
 use quantick_stores::bubble_assets::AssetBubbles;
 use quantick_stores::bubble_look::{BubbleLook, LoadedPresets};
+use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
@@ -451,12 +452,6 @@ impl OrderflowView {
         changed
     }
 
-    /// Show `view`, from any view, through the one write the header's switches
-    /// and their keys share. Answers whether it changed.
-    pub fn set_lane_view(&mut self, view: quantick_orderflow::LaneView) -> bool {
-        self.edit_lane(|lane| lane.set_view(view))
-    }
-
     /// The view by the side it closes, with the market's hold standing down: the
     /// rail's click. Answers whether it changed.
     pub fn set_lane_fold(&mut self, fold: quantick_orderflow::LaneFold) -> bool {
@@ -613,27 +608,6 @@ impl OrderflowView {
         let before = self.config.clone();
         self.config.zoom_lane_window(factor);
         self.apply_config(before);
-    }
-
-    /// How much market time the tape shows, and in which language it was
-    /// asked for.
-    #[must_use]
-    pub fn live_lane_window(&self) -> LaneWindow {
-        self.config.live_lane.window
-    }
-
-    /// Choose how the tape's window is decided: a preset, a custom duration,
-    /// or back to following the bars. A setting of the asset on screen, even
-    /// when the wheel already shows that window.
-    pub fn set_live_lane_window(&mut self, window: LaneWindow) {
-        self.navigate_live_lane_window(window);
-        self.look.note_lane_set(&self.config);
-    }
-
-    /// The tape's window as the asset files it ([`BubbleLook::lane_window_setting`]).
-    #[must_use]
-    pub fn lane_window_setting(&self) -> LaneWindow {
-        self.look.lane_window_setting()
     }
 
     /// The tape's window back to its setting: navigation undone, the asset untouched.
@@ -922,17 +896,6 @@ impl OrderflowView {
     /// which gains are admitted is `quantick_orderflow`'s.
     pub(crate) fn bubble_display_scale(&self, target: BubbleScaleTarget) -> f32 {
         self.config.bubbles.display_scale.get(target)
-    }
-
-    /// A refused gain changes nothing, so it never marks the asset dirty.
-    pub(crate) fn set_bubble_display_scale(
-        &mut self,
-        target: BubbleScaleTarget,
-        value: f32,
-    ) -> bool {
-        self.edit_config(|config| {
-            config.bubbles.display_scale.try_set(target, value);
-        })
     }
 
     /// The same without a setting: a gesture, or an asset's settings worn.
