@@ -12,6 +12,7 @@ use quantick_orderflow::config::theme::finite_unit;
 pub mod bbo_lines;
 pub mod bubble;
 pub mod bubbles;
+pub mod cell_hit;
 pub mod context;
 pub mod execution;
 pub mod heatmap;
@@ -28,6 +29,8 @@ mod bubble_tests;
 mod bubbles_tape_tests;
 #[cfg(test)]
 mod bubbles_tests;
+#[cfg(test)]
+mod cell_hit_tests;
 #[cfg(test)]
 mod execution_tests;
 #[cfg(test)]
