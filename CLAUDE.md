@@ -1,6 +1,6 @@
 # quantick
 
-Desktop order-flow trading on one deterministic Rust engine.
+Desktop order-flow trading on one deterministic Rust engine. The core is the product: keep it small and sound, like a kernel; shells come and go.
 
 Rule authority. Rationale: `docs/agentic-development.md`; map: `AGENTS.md`; gates: `.claude/hooks/README.md`.
 
@@ -20,7 +20,7 @@ Rule authority. Rationale: `docs/agentic-development.md`; map: `AGENTS.md`; gate
 - **Determinism** — same trades in, same bars out. In the engine: no wall clock, no randomness, no iteration-order-dependent output (`BTreeMap`/`Vec` over `HashMap`). Golden tests over fixed fixtures.
 - **One engine, three consumers** — chart, backtest and bot share the aggregator. Never fork bar-building per consumer.
 - **Data honesty** — inferred or incomplete data is labelled, never silently patched: a depth reduction is an "unattributed L2 reduction", never a cancellation.
-- **Desktop and local** — no web app, mobile or cloud. A real-broker venue stays off until enabled in config.
+- **Desktop and local today, a portable core always** — no web app, mobile or cloud ships yet; a real-broker venue stays off until enabled in config. The headless core never assumes the desktop shell: `app` is the thin desktop shell, and a port to mobile or web is a new thin shell over the same core, never a rewrite.
 - **Operable without a hand** — no capability ships reachable by mouse alone: a named call, a readable result, a registry entry.
 - **English is the repository's language** — identifiers, comments, doc comments, log/error/panic messages, UI strings, test names, assertion text, `.pine` scripts, config comments, everything under `docs/`, and branch names, commit messages and PR titles and bodies. Sessions with the trader happen in any language; the rule starts where something lands in the repo. Four exemptions, each where the foreign text *is* the data or the name: proper names of real people and products (`López de Prado`; B3's *mini índice* / *mini dólar*); localisation resources and language-detector word lists; a fixture reproducing text a real system emits; a marked, attributed quotation. The code, comment and test name around one stay English. Pre-existing lines are grandfathered — the finding is a line a diff *authors*. This bullet is the rule's single owner: `crates/guards/src/language.rs` enforces the mechanical half.
 
@@ -28,9 +28,7 @@ Rule authority. Rationale: `docs/agentic-development.md`; map: `AGENTS.md`; gate
 
 - **A capability docks as a new file plus one registration line** — not a field, an init, a draw call and a hotkey in `QuantickApp`. No port to dock against? Build one: `.claude/skills/new-extension/SKILL.md`.
 - **Copy the target shape, not the code beside it** — a new state change is one command its headless owner executes (`session/src/paper_command.rs`), sent by MCP (`control-handlers/src/trade.rs`) and by UI in one line (`app/src/app/chrome/toolbar.rs`); `app` keeps fields, calls, input, egui. Legacy: `apply_menu_command_on`'s window arms. Owner tests decide; `app` tests wiring only.
-- **The size ratchet** (`crates/guards/src/size.rs`, production lines) caps a file at 1,500 lines; `size-baseline.txt` holds signed exceptions under a budget, so raising one lowers another in the same change. Never exceed a ceiling or sit over 200 lines below it — `--tighten` writes the new number.
-- **UI-free code in `app` is ratcheted** — `guards/src/ui_free.rs` caps `crates/app` lines that never name `egui`/`eframe`; such code belongs in a headless crate.
-- **Instructions are ratcheted too** — `guards/src/context.rs` caps this file, `AGENTS.md` and Markdown under `.claude/skills/`, `.agents/` and `docs/workflow/`; only deleting prose buys room. A `SKILL.md` states each deciding rule once; detail goes to `references/`, reasoning to `docs/agentic-development.md`.
+- **Ratchets only tighten** — `guards` caps a file at 1,500 production lines (signed exceptions in `size-baseline.txt`: raising one lowers another), `app` lines that never name `egui` (they belong in a headless crate), and this file, `AGENTS.md` and skill/workflow Markdown, where only deleting prose buys room. Never sit over 200 lines below a ceiling — `--tighten` writes the new number. A `SKILL.md` states each rule once; detail goes to `references/`.
 
 ## Workflow
 
