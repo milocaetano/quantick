@@ -1,0 +1,88 @@
+//! The pane's horizontal split, resolved in one place: where the tape's
+//! divider stands, where the candles stop, the live strip's column on the
+//! trail and the history pane left of them.
+//!
+//! The candles' right edge has two writers, the lane's clearance and the
+//! trail's strip; [`resolve`] applies them in that order, so no caller has to.
+
+use quantick_orderflow::{LaneView, LiveLaneStyle};
+
+use crate::flow_band::trail_strip;
+use crate::flow_geometry::{FlowRect, lane_divider_x};
+use crate::price_axis_fit::tape_only_candles_px;
+
+/// One frame's split of the chart rect.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PaneSplit {
+    /// Where the history pane ends and the tape begins; `None` without a tape.
+    pub lane_divider_x: Option<f32>,
+    /// The candles' right edge; `None` keeps the chart's own.
+    pub candles_right: Option<f32>,
+    /// The live strip on the trail beside the tape, down to the time strip.
+    pub live_strip: Option<FlowRect>,
+    /// The candles' pane: the chart up to [`Self::candles_right`].
+    pub history: FlowRect,
+}
+
+/// The view the plot is carved for: the committed one while a close is only previewed.
+#[must_use]
+pub fn plot_lane_view(lane: &LiveLaneStyle) -> LaneView {
+    lane.drag_close.map_or(lane.shown_view(), |_| lane.view())
+}
+
+/// The split of `chart` for a pane with `lane`, or none, and a live strip
+/// `live_strip_px` wide reaching down to `strip_top`.
+///
+/// The candles first keep clear of the lane, or of a closed tape's rail, which
+/// no lane reserves; beside the tape the trail's strip then stops them at its
+/// left edge.
+#[must_use]
+pub fn resolve(
+    chart: FlowRect,
+    strip_top: f32,
+    lane: Option<&LiveLaneStyle>,
+    live_strip_px: f32,
+) -> PaneSplit {
+    let width = chart.width();
+    let lane_px = lane.map_or(0.0, |lane| lane.resolved_width_px(width));
+    let clear_px = lane.map_or(0.0, |lane| lane.candles_clear_px(width));
+    let divider = lane_divider_x(chart, lane_px);
+    let mut candles_right = lane_divider_x(chart, clear_px);
+    let trail = trail_strip(lane.map(plot_lane_view), chart.left, divider, live_strip_px);
+    let live_strip = trail.map(|(left, right)| {
+        candles_right = Some(left);
+        FlowRect {
+            left,
+            top: chart.top,
+            right,
+            bottom: strip_top,
+        }
+    });
+    PaneSplit {
+        lane_divider_x: divider,
+        candles_right,
+        live_strip,
+        history: chart.with_right(candles_right.unwrap_or(chart.right)),
+    }
+}
+
+/// The width the candles' price axis fits: tape only fits the candles the
+/// beside view it returns to would hold beside a `beside_strip_px` strip, so
+/// both views share one price window; otherwise the history pane's own.
+#[must_use]
+pub fn fit_width(
+    tape_only: bool,
+    chart_width: f32,
+    beside_strip_px: f32,
+    history_width: f32,
+) -> f32 {
+    if tape_only {
+        tape_only_candles_px(chart_width, beside_strip_px)
+    } else {
+        history_width
+    }
+}
+
+#[cfg(test)]
+#[path = "pane_split_tests.rs"]
+mod tests;

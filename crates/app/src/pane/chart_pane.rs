@@ -408,10 +408,9 @@ impl ChartPane {
         self.presentation.candles.resolve(style, &palette.resolved)
     }
 
-    /// The view the plot is carved for: the committed one while a close is only previewed.
+    /// [`quantick_chart::pane_split::plot_lane_view`] for this pane's tape.
     pub(crate) fn plot_lane_view(&self) -> Option<quantick_orderflow::LaneView> {
-        let lane = &self.orderflow.as_ref()?.cached_config().live_lane;
-        Some(lane.drag_close.map_or(lane.shown_view(), |_| lane.view()))
+        super::lane_rail::lane(self).map(quantick_chart::pane_split::plot_lane_view)
     }
 
     /// This pane's regions inside `area`, carved once so the input handler and

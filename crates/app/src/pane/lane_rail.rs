@@ -25,7 +25,7 @@ fn span(chart: egui::Rect, offsets: (f32, f32)) -> egui::Rect {
     lane_span(flow_rect(chart), offsets).egui()
 }
 
-fn lane(pane: &ChartPane) -> Option<&LiveLaneStyle> {
+pub(super) fn lane(pane: &ChartPane) -> Option<&LiveLaneStyle> {
     Some(&pane.orderflow.as_ref()?.cached_config().live_lane)
 }
 

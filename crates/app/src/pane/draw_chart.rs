@@ -30,14 +30,15 @@ mod lane_boundary_tests;
 
 use crate::bands::{Band, Bands};
 use crate::chart::PriceScale;
+use crate::config::FeedCapabilities;
 use crate::orderflow_view::{LiveLane, OrderflowView};
 use crate::plot_area::split_time_strip;
 use crate::pointer_compass;
+use crate::scene_painter::{EguiRect, flow_rect};
 use crate::theme;
 use crate::toolrail::Tool;
 use quantick_chart::day_turn::DayTurn;
-use quantick_chart::flow_band::trail_strip;
-use quantick_chart::price_axis_fit::{beside_candles_right, tape_only_candles_px};
+use quantick_chart::pane_split::{self, PaneSplit};
 use quantick_layers::ChartLayer;
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use quantick_orderflow::{LaneView, reserved_span_ms};
@@ -82,7 +83,7 @@ impl ChartPane {
         self.core
             .indicators
             .label_volume(chrome.capabilities.traded_volume);
-        let layout = self.lay_out(area, chrome);
+        let layout = self.lay_out(area, chrome.capabilities);
         let axes = theme::axes(painter.ctx());
         let light_flow = self.core.orderflow.is_some() && !axes.resolved.dark;
         let fill = |rect, color| painter.rect_filled(rect, egui::Rounding::ZERO, color);
@@ -407,19 +408,15 @@ impl ChartPane {
     /// The frame's geometry: the plot split, the live lane, the history
     /// pane beside it and the clamped viewport's visible slots. `None` for an
     /// empty series: the connection overlay speaks for an empty pane.
-    fn lay_out(&mut self, area: egui::Rect, chrome: &PaneChrome<'_>) -> Option<FrameLayout> {
+    fn lay_out(&mut self, area: egui::Rect, capabilities: FeedCapabilities) -> Option<FrameLayout> {
         self.sync_price_axis_mode();
         let closed_total = self.series.history_prefix.len() + self.series.state.bars().len();
         let total = closed_total + usize::from(self.series.state.partial().is_some());
-        let mut areas = self.plot_areas(area, chrome.capabilities);
+        let mut areas = self.plot_areas(area, capabilities);
         // Indicator panes claimed the bottom band inside `plot_split`, so the
         // rect the candles scale to is the same one the input handler uses.
         let chart_rect = areas.chart;
         self.frame.price_gutter = Some(areas.price_gutter);
-        let (history_strip, lane_strip) =
-            split_time_strip(areas.time_strip, self.frame.lane_divider_x);
-        self.frame.time_strip = Some(history_strip);
-        self.frame.lane_time_strip = lane_strip;
         let indicator_guide_x = self
             .hover_pos
             .filter(|position| chart_rect.contains(*position))
@@ -430,23 +427,16 @@ impl ChartPane {
         let (tape_only, native_tape) = self.tape_modes();
         let live_lane = self.lay_out_lane(chart_rect);
         // Beside the tape the strip is the trail's: every candle edge stops at it.
-        let width = self.live_strip_width(chrome.capabilities);
-        let divider = self.frame.lane_divider_x;
-        let trail = trail_strip(self.plot_lane_view(), chart_rect.left(), divider, width);
-        if let Some((left, right)) = trail {
-            let rows = chart_rect.top()..=areas.time_strip.top();
-            areas.live_strip = Some(egui::Rect::from_x_y_ranges(left..=right, rows));
-            let candles_right = beside_candles_right(chart_rect.left(), right, width);
-            self.frame.candles_right = Some(candles_right);
-        }
+        let strip_px = self.live_strip_width(capabilities);
+        let split = self.split_panes(chart_rect, areas.time_strip.top(), strip_px);
+        areas.live_strip = split.live_strip.map(EguiRect::egui).or(areas.live_strip);
+        let (history_strip, lane_strip) = split_time_strip(areas.time_strip, split.lane_divider_x);
+        self.frame.time_strip = Some(history_strip);
+        self.frame.lane_time_strip = lane_strip;
         if total == 0 {
             return None;
         }
-        let history_right = self.frame.candles_right.unwrap_or(chart_rect.right());
-        let history_rect = egui::Rect::from_min_max(
-            chart_rect.min,
-            egui::pos2(history_right, chart_rect.bottom()),
-        );
+        let history_rect = split.history.egui();
 
         // The projection margin is enforced here, against the rect the candles
         // are actually drawn in, rather than in the input handler: panning
@@ -466,11 +456,8 @@ impl ChartPane {
         }
         let view = self.shown_viewport();
         let (start, end) = view.visible_range(width, total);
-        let strip = self.beside_strip_width(chrome.capabilities);
-        let fit_width = match tape_only {
-            true => tape_only_candles_px(chart_rect.width(), strip),
-            false => width,
-        };
+        let strip = self.beside_strip_width(capabilities);
+        let fit_width = pane_split::fit_width(tape_only, chart_rect.width(), strip, width);
         Some(FrameLayout {
             fit_slots: view.visible_range(fit_width, total),
             areas,
@@ -520,18 +507,6 @@ impl ChartPane {
             .orderflow
             .as_ref()
             .map_or(0.0, |view| view.lane_width_px(chart_rect.width()));
-        // Everything left of the divider is the candles' pane. They pan and zoom
-        // inside it exactly as they did when it was the whole chart. A tape switched
-        // off has no divider, only a rail no candle may stand under.
-        let clear_px = self.core.orderflow.as_ref().map_or(0.0, |view| {
-            let lane = &view.cached_config().live_lane;
-            lane.candles_clear_px(chart_rect.width())
-        });
-        let flow_chart = crate::scene_painter::flow_rect(chart_rect);
-        self.frame.lane_divider_x =
-            quantick_chart::flow_geometry::lane_divider_x(flow_chart, lane_px);
-        self.frame.candles_right =
-            quantick_chart::flow_geometry::lane_divider_x(flow_chart, clear_px);
         self.frame.chart_rect = Some(chart_rect);
         let rungs = lane_rungs(lane_px);
         if self.core.lane.set_rungs(rungs) {
@@ -542,6 +517,17 @@ impl ChartPane {
             self.core.indicator_worker.send(command);
         }
         live_lane
+    }
+
+    /// The frame's [`PaneSplit`] of `chart`, its divider and the candles' edge
+    /// published. Everything left of the divider is the candles' pane: they pan
+    /// and zoom inside it exactly as they did when it was the whole chart.
+    fn split_panes(&mut self, chart: egui::Rect, strip_top: f32, strip_px: f32) -> PaneSplit {
+        let lane = super::lane_rail::lane(self);
+        let split = pane_split::resolve(flow_rect(chart), strip_top, lane, strip_px);
+        self.frame.lane_divider_x = split.lane_divider_x;
+        self.frame.candles_right = split.candles_right;
+        split
     }
 
     /// The live lane's window as the indicator panes draw it, `None`
