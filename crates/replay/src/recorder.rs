@@ -660,8 +660,10 @@ impl DealRecorder {
         self.set_available(available);
         let resumed = if self.auto_start_due() {
             let resumed = self.start(now_ms);
-            // Applied once even when today's file will not open: the drain
-            // must not retry the open every frame. REC pressed again does.
+            // Applied once even when today's file will not open, a refusal
+            // `start_refusal` does not name: the drain must not retry the open
+            // every frame, and REC pressed again does. Only an up-front
+            // refusal leaves the default to fire later.
             self.auto_started |= self.start_refusal().is_none();
             resumed
         } else {
