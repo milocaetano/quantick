@@ -19,6 +19,10 @@ fn refusal_message(
         SymbolEditRefusal::LastSymbol => {
             format!("{symbol} is the last symbol {feed} offers; a feed keeps at least one")
         }
+        // The palette's words for the same rule (`market_list::removal_refusal`).
+        SymbolEditRefusal::ShippedByConfig => {
+            format!("{symbol} comes from the config file; only a market you added can be removed")
+        }
     }
 }
 
@@ -69,10 +73,19 @@ impl SymbolCatalog<'_> {
     }
 
     /// Take a user-added `symbol` back out of feed `feed_id`'s catalog;
-    /// refused for an unknown feed, a symbol it does not list or its last one.
+    /// refused for an unknown feed, a symbol it does not list, one the config
+    /// file ships or its last one, in that order.
     /// A catalog edit only: open tabs keep streaming it (the palette refuses
     /// this for a market a tab is on).
     pub fn remove(&mut self, feed_id: &str, symbol: &str) -> Result<(), String> {
+        let listed = self
+            .config
+            .feed(feed_id)
+            .is_some_and(|feed| feed.symbols.iter().any(|offered| offered == symbol));
+        if listed && !self.added.contains(feed_id, symbol) {
+            let refusal = SymbolEditRefusal::ShippedByConfig;
+            return Err(refusal_message(self.config, refusal, feed_id, symbol));
+        }
         if let Err(refusal) = self.config.remove_symbol(feed_id, symbol) {
             return Err(refusal_message(self.config, refusal, feed_id, symbol));
         }
