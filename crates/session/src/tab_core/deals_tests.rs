@@ -136,7 +136,7 @@ fn show_as_trades_selects_the_focused_panes_retained_trades_rule() {
             spec: BarSpec::Trades(7).into(),
         }
     );
-    assert_eq!(panes.1[1].spec.spec(), BarSpec::Trades(7).into());
+    assert_eq!(panes.1[1].spec.spec(), BarSpec::Trades(7));
 }
 
 /// A pane with no readings has nothing to cut by: the refusal says why, and

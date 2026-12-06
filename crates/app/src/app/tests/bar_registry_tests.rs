@@ -494,3 +494,20 @@ fn delayed_bar_response_fixture(unwind: bool) {
     disable_test_gateway(&mut app, &ctx);
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+/// Show as trades the pane cannot cut is refused aloud: the REC popover's
+/// action reaches the window's toast with the selector's reason (here, the
+/// test feed has no counter), where it used to vanish.
+#[test]
+fn show_as_trades_refused_toasts_the_selectors_reason() {
+    use quantick_engine::bar_selection::{BarUnavailable, SelectionError};
+    let (mut app, _feed, _commands, _book) = test_app();
+    app.apply_toolbar_action(crate::toolbar::ToolbarAction::DealRecording(
+        crate::deal_recording::DealRecordingAction::ShowAsTrades,
+    ));
+    let refusal = SelectionError::Unavailable(BarUnavailable::DealCounter).to_string();
+    assert_eq!(
+        app.surfaces.toast.model_state.message(),
+        Some(refusal.as_str())
+    );
+}

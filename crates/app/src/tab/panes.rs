@@ -13,8 +13,10 @@ use crate::loading::LoadingTask;
 use crate::metrics;
 use crate::orderflow_view::OrderflowView;
 use crate::pane::{ChartPane, PaneIndex, PaneSide, clamp_pane_fraction};
+use crate::strategy_anchors::TabCore;
 use crate::style::ChartStyle;
 use quantick_chart_interaction::pane_focus::{DrawnPanes, resolve_focus};
+use quantick_engine::bar_selection::SelectionError;
 use quantick_feed::{FeedConnectionState, FeedNotice};
 use quantick_session::pane_stack::{PaneStack, PaneStackMut};
 use quantick_session::tab_core::deals::{self, DealOutcome, DealRecut, TabDeals};
@@ -31,10 +33,16 @@ impl Tab {
 
     /// See [`Self::stack`].
     pub(crate) fn stack_mut(&mut self) -> PaneStackMut<'_, ChartPane> {
-        PaneStackMut {
+        self.stack_beside_core().1
+    }
+
+    /// The pane stack and the tab's core, borrowed apart.
+    fn stack_beside_core(&mut self) -> (&mut TabCore, PaneStackMut<'_, ChartPane>) {
+        let stack = PaneStackMut {
             flow: &mut self.flow_pane,
             context: &mut self.time_panes,
-        }
+        };
+        (&mut self.core, stack)
     }
 
     /// See [`PaneStackMut::move_context_pane`]; focus follows the moved pane,
@@ -300,11 +308,8 @@ impl Tab {
 impl Tab {
     /// The recorder beside the pane stack, borrowed apart.
     pub(crate) fn deals(&mut self) -> TabDeals<'_, ChartPane> {
-        let stack = PaneStackMut {
-            flow: &mut self.flow_pane,
-            context: &mut self.time_panes,
-        };
-        TabDeals::new(&mut self.core.deal_recorder, stack)
+        let (core, stack) = self.stack_beside_core();
+        TabDeals::new(&mut core.deal_recorder, stack)
     }
 
     /// A rewrite of the series is a rewrite: the view, the marks, the
@@ -317,17 +322,17 @@ impl Tab {
         }
     }
 
-    /// What a REC action left the tab: `trades` through the selector's own
-    /// path, on the focused pane the popover described.
-    pub(crate) fn carry_out_deal(&mut self, outcome: DealOutcome) {
+    /// What a REC action left the tab: the focused pane recut on the `trades`
+    /// rule its selector took, or its refusal, for the window to show.
+    pub(crate) fn carry_out_deal(&mut self, outcome: DealOutcome) -> Result<(), SelectionError> {
         match outcome {
             DealOutcome::Recut(recut) => self.recut_deals(recut),
-            DealOutcome::ShowAsTrades { index, spec } => {
-                let _ = self.set_pane_bar_spec(index, spec);
-            }
+            DealOutcome::ShowAsTrades { index, spec } => self.recut_on_spec(index, spec),
+            DealOutcome::Refused(refusal) => return Err(refusal),
             DealOutcome::Reveal(dir) => crate::paper_trading::reveal_folder(&dir),
             DealOutcome::Nothing => {}
         }
+        Ok(())
     }
 
     /// See [`TabDeals::observe`].
@@ -349,13 +354,12 @@ impl Tab {
         self.recut_deals(recut);
     }
 
-    /// See [`TabDeals::execute`].
-    pub fn apply_deal_recording(&mut self, action: DealRecordingAction) {
-        let focused = self.focused_side().index();
-        let outcome = self
-            .deals()
-            .execute(action, metrics::wall_clock_ms(), focused);
-        self.carry_out_deal(outcome);
+    /// See [`TabDeals::execute`]; the refusal is the window's to show.
+    pub fn apply_deal_recording(&mut self, act: DealRecordingAction) -> Result<(), SelectionError> {
+        let (focused, now) = (self.focused_side().index(), metrics::wall_clock_ms());
+        let capabilities = *self.link.feed_capabilities.borrow();
+        let outcome = self.deals().execute(act, now, focused, capabilities);
+        self.carry_out_deal(outcome)
     }
 
     /// The recorder as the chrome sees it now ([`DealRecorder::live_view`]),
@@ -406,11 +410,8 @@ impl Tab {
         &mut self,
         side: PaneSide,
     ) -> (&mut ChartPane, &mut crate::strategy_anchors::PaneStrategies) {
-        let stack = PaneStackMut {
-            flow: &mut self.flow_pane,
-            context: &mut self.time_panes,
-        };
-        stack.pane_with_strategies(side, &mut self.core.market.strategies)
+        let (core, stack) = self.stack_beside_core();
+        stack.pane_with_strategies(side, &mut core.market.strategies)
     }
 
     /// Undo the last drawing edit on the drawing side. Same orphan risk as
@@ -442,11 +443,8 @@ impl Tab {
         form: &quantick_strategy::presets::StoredPreset,
         preset_label: String,
     ) -> Result<(), String> {
-        let stack = PaneStackMut {
-            flow: &mut self.flow_pane,
-            context: &mut self.time_panes,
-        };
-        let strategies = &mut self.core.market.strategies;
+        let (core, stack) = self.stack_beside_core();
+        let strategies = &mut core.market.strategies;
         let cue = stack.arm_strategy(side, strategies, drawing, form, preset_label)?;
         self.paper.account_mut().set_bot_listening(true);
         // Only now, past every gate: the sink opens its device at arm time
@@ -766,12 +764,14 @@ impl Tab {
     /// pane (§11), so a change to one must not rebuild the chart beside it.
     fn apply_spec_change_at(&mut self, index: PaneIndex) {
         if let Some(desired) = self.stack_mut().settle_spec(index) {
-            self.recut_pane_with(
-                index,
-                quantick_strategy::DisarmReason::BarSpecChanged,
-                |pane| pane.set_spec(desired),
-            );
+            self.recut_on_spec(index, desired);
         }
+    }
+
+    /// Re-cut the pane at `index` on `spec`, as every spec change does.
+    fn recut_on_spec(&mut self, index: PaneIndex, spec: crate::state::BarConfiguration) {
+        let reason = quantick_strategy::DisarmReason::BarSpecChanged;
+        self.recut_pane_with(index, reason, |pane| pane.set_spec(spec));
     }
 
     /// Apply one complete rule through the shared selector-and-recut path
@@ -781,7 +781,7 @@ impl Tab {
         &mut self,
         index: usize,
         spec: impl Into<crate::state::BarConfiguration>,
-    ) -> Result<bool, quantick_engine::bar_selection::SelectionError> {
+    ) -> Result<bool, SelectionError> {
         let capabilities = *self.link.feed_capabilities.borrow();
         let selected = self
             .stack_mut()
@@ -789,11 +789,7 @@ impl Tab {
         let Some(spec) = selected else {
             return Ok(false);
         };
-        self.recut_pane_with(
-            index,
-            quantick_strategy::DisarmReason::BarSpecChanged,
-            |pane| pane.set_spec(spec),
-        );
+        self.recut_on_spec(index, spec);
         Ok(true)
     }
 

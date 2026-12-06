@@ -8,6 +8,7 @@
 
 use eframe::egui;
 use quantick_control_handlers::market_palette;
+use quantick_control_handlers::notify::AttentionHost as _;
 use quantick_control_handlers::window_act::WindowOwner as _;
 use quantick_paper::route::RoutePress;
 use quantick_session::paper::TradeCommand;
@@ -173,7 +174,9 @@ impl QuantickApp {
                 _ = market_palette::show(self as &mut super::super::ControlWindow, "", true);
             }
             ToolbarAction::DealRecording(action) => {
-                self.active_tab_mut().apply_deal_recording(action);
+                if let Err(refusal) = self.active_tab_mut().apply_deal_recording(action) {
+                    self.as_window().attention().show_toast(refusal.to_string());
+                }
             }
             ToolbarAction::LoadOlderCandles => self.tabs_mut().load_older_candles(),
             ToolbarAction::SetLayout(preset) => _ = layout::pick(self.active_tab_mut(), preset),

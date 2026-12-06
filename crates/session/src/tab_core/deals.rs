@@ -4,18 +4,21 @@
 //!
 //! Contract: the window lends its recorder and its pane stack as one
 //! [`TabDeals`] and carries out what comes back — the panes to recut, the
-//! `trades` rule to select on the focused pane, the folder to reveal. The
-//! recut itself (view, marks, indicators, strategies) and the file browser
-//! stay the window's. Told the time, never reads it.
+//! `trades` rule the focused pane's selector took or the reason it refused
+//! it, the folder to reveal. The recut itself (view, marks, indicators,
+//! strategies), the refusal's toast and the file browser stay the window's.
+//! Told the time, never reads it.
 
 use std::path::PathBuf;
 
 use quantick_chart::state::BarConfiguration;
 use quantick_drawings::gesture::PaneIndex;
 use quantick_engine::DealSample;
+use quantick_engine::bar_selection::SelectionError;
 use quantick_replay::recorder::{
     DealChip, DealEffect, DealRecorder, DealRecordingAction, DealRecordingError, chip_for,
 };
+use quantick_sources::config::FeedCapabilities;
 use quantick_workspace::canvas::MAX_CANVAS_PANES;
 use smallvec::SmallVec;
 
@@ -29,11 +32,16 @@ pub type DealRecut = SmallVec<[PaneIndex; MAX_CANVAS_PANES]>;
 pub enum DealOutcome {
     /// Recut these panes: they cut by deals and their readings changed.
     Recut(DealRecut),
-    /// Select `spec` on the pane at `index`, through the selector's own path.
+    /// The pane at `index` selected `spec`, its `trades` rule: recut it on
+    /// that rule, as any spec switch is.
     ShowAsTrades {
         index: PaneIndex,
         spec: BarConfiguration,
     },
+    /// The focused pane's selector refused the `trades` rule — no readings
+    /// to cut by, or no counter on this feed — and nothing changed. The
+    /// error's text is the reason the trader reads.
+    Refused(SelectionError),
     /// Open the recording folder in the system's file browser.
     Reveal(PathBuf),
     /// The recorder settled it alone.
@@ -83,15 +91,17 @@ impl<'a, P: StackPane> TabDeals<'a, P> {
     }
 
     /// What the REC control asked for at host time `now_ms`, with the pane
-    /// at `focused` the one the popover described.
+    /// at `focused` the one the popover described, selecting against what
+    /// the feed offers (`capabilities`).
     pub fn execute(
         &mut self,
         action: DealRecordingAction,
         now_ms: i64,
         focused: PaneIndex,
+        capabilities: FeedCapabilities,
     ) -> DealOutcome {
         let effect = self.recorder.execute(action, now_ms);
-        self.outcome(effect, focused)
+        self.outcome(effect, focused, capabilities)
     }
 
     /// [`Self::execute`] with the recorder's refusals as values, for a
@@ -104,20 +114,34 @@ impl<'a, P: StackPane> TabDeals<'a, P> {
         action: DealRecordingAction,
         now_ms: i64,
         focused: PaneIndex,
+        capabilities: FeedCapabilities,
     ) -> Result<DealOutcome, DealRecordingError> {
         let effect = self.recorder.try_execute(action, now_ms)?;
-        Ok(self.outcome(effect, focused))
+        Ok(self.outcome(effect, focused, capabilities))
     }
 
-    fn outcome(&mut self, effect: DealEffect, focused: PaneIndex) -> DealOutcome {
+    fn outcome(
+        &mut self,
+        effect: DealEffect,
+        focused: PaneIndex,
+        capabilities: FeedCapabilities,
+    ) -> DealOutcome {
         match effect {
             DealEffect::Retain(samples) => DealOutcome::Recut(self.retain(&samples)),
-            DealEffect::ShowAsTrades => DealOutcome::ShowAsTrades {
-                index: focused,
-                spec: self.stack.read().trades_spec(focused),
-            },
+            DealEffect::ShowAsTrades => self.show_as_trades(focused, capabilities),
             DealEffect::Reveal(dir) => DealOutcome::Reveal(dir),
             DealEffect::Nothing => DealOutcome::Nothing,
+        }
+    }
+
+    /// The focused pane's retained `trades` rule, through the selector every
+    /// spec switch takes ([`PaneStackMut::select_bar_spec`]).
+    fn show_as_trades(&mut self, index: PaneIndex, capabilities: FeedCapabilities) -> DealOutcome {
+        let spec = self.stack.read().trades_spec(index);
+        match self.stack().select_bar_spec(index, spec, capabilities) {
+            Ok(Some(spec)) => DealOutcome::ShowAsTrades { index, spec },
+            Ok(None) => DealOutcome::Nothing,
+            Err(refusal) => DealOutcome::Refused(refusal),
         }
     }
 }
