@@ -54,6 +54,21 @@ impl Tool {
             .is_some_and(|armed| !(armed.freehand() && selected.freehand()))
     }
 
+    /// The armed pencil, whose own preset the context bar edits while nothing
+    /// is selected; a right-click on the chart brings that bar back instead
+    /// of the chart's menu. `None` for every other tool.
+    #[must_use]
+    pub fn pencil_bar(self) -> Option<DrawingTool> {
+        self.drawing_tool().filter(|tool| tool.freehand())
+    }
+
+    /// Whether the pointer's price is tracked on the price axis whatever the
+    /// pointer-price layer says: a stroke is aimed at a price.
+    #[must_use]
+    pub fn shows_pointer_price(self) -> bool {
+        self.pencil_bar().is_some()
+    }
+
     /// The pencil a selected `selected` object's bar offers: a stroke's or a
     /// note's, lit while it is this armed pencil, whose click then puts it
     /// down as the rail's does ([`Tool::picked`]). The face is the rail's own,

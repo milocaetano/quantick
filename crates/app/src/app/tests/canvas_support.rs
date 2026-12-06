@@ -126,9 +126,19 @@ pub(super) fn painted_rects(output: &egui::FullOutput) -> Vec<&egui::epaint::Rec
 
 /// Every string the frame painted, panels and chart alike.
 pub(super) fn painted_text(output: &egui::FullOutput) -> Vec<String> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<String>) {
+    (painted_texts_at(output).into_iter())
+        .map(|(text, _)| text)
+        .collect()
+}
+
+/// Every string the frame painted with its visual centre, in paint order.
+pub(super) fn painted_texts_at(output: &egui::FullOutput) -> Vec<(String, egui::Pos2)> {
+    fn walk(shape: &egui::Shape, found: &mut Vec<(String, egui::Pos2)>) {
         match shape {
-            egui::Shape::Text(text) => found.push(text.galley.text().to_owned()),
+            egui::Shape::Text(text) => {
+                let center = text.visual_bounding_rect().center();
+                found.push((text.galley.text().to_owned(), center));
+            }
             egui::Shape::Vec(shapes) => {
                 for shape in shapes {
                     walk(shape, found);
@@ -147,20 +157,9 @@ pub(super) fn painted_text(output: &egui::FullOutput) -> Vec<String> {
 /// The visual centre of one exact painted label, for tests that operate the
 /// same egui popup or submenu a trader clicks.
 pub(super) fn painted_text_center(output: &egui::FullOutput, wanted: &str) -> Option<egui::Pos2> {
-    fn walk(shape: &egui::Shape, wanted: &str) -> Option<egui::Pos2> {
-        match shape {
-            egui::Shape::Text(text) if text.galley.text() == wanted => {
-                Some(text.visual_bounding_rect().center())
-            }
-            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| walk(shape, wanted)),
-            _ => None,
-        }
-    }
-
-    output
-        .shapes
-        .iter()
-        .find_map(|clipped| walk(&clipped.shape, wanted))
+    (painted_texts_at(output).into_iter())
+        .find(|(text, _)| text == wanted)
+        .map(|(_, center)| center)
 }
 
 /// Whether the frame drew the price axis over the test's price range —

@@ -365,6 +365,40 @@ fn a_finished_stroke_keeps_the_pencil_armed() {
     });
 }
 
+/// With the pencil armed, the finished stroke stays selected until the next
+/// press on the chart outside it, which takes the selection away: a click
+/// there leaves nothing selected, so the pencil's own bar takes over from the
+/// stroke's. A press on the stroke itself keeps it, and its bar.
+#[test]
+fn a_pencil_press_outside_the_finished_stroke_takes_its_selection_away() {
+    let start = pos2(100.0, 100.0);
+    let end = pos2(start.x + 4.0 * FREEHAND_MIN_STEP_PX, start.y);
+    let on_it = pos2(start.x + 2.0 * FREEHAND_MIN_STEP_PX, start.y);
+    for (row, press, kept) in [
+        ("outside it", pos2(300.0, 50.0), None),
+        ("on it", on_it, Some(0)),
+    ] {
+        with_projection(|projection, bands| {
+            let (mut gestures, mut store) = (PaneGestures::default(), Marks::default());
+            for (at, pressed, released) in [
+                (start, true, false),
+                (end, false, false),
+                (end, false, true),
+                (press, true, false),
+            ] {
+                update(
+                    &mut gestures,
+                    &mut store,
+                    projection,
+                    frame(bands, at, pressed, released),
+                    "brush",
+                );
+            }
+            assert_eq!(store.selected(), kept, "{row}");
+        });
+    }
+}
+
 /// A pencil press released where it began is a click that missed: it leaves
 /// neither an object nor a draft behind.
 #[test]

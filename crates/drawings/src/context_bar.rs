@@ -59,6 +59,9 @@ pub struct Capabilities {
     pub position: bool,
     /// Whether the bar offers to arm the tool again (a freehand stroke).
     pub draw_again: bool,
+    /// The bar edits the armed pencil's preset, not a placed object: nothing
+    /// past its colour and width acts on anything.
+    pub preset: bool,
 }
 
 /// Why a drawing cannot show on other charts, wherever its sharing control
@@ -91,6 +94,9 @@ pub fn slots(caps: Capabilities) -> SmallVec<[Slot; 14]> {
     }
     if caps.glyph_size {
         slots.push(Slot::GlyphSize);
+    }
+    if caps.preset {
+        return slots;
     }
     slots.push(Slot::Separator);
     slots.push(Slot::Duplicate);
@@ -186,6 +192,8 @@ pub struct BarFacts {
     pub draw_again: Option<DrawAgain>,
     /// A long or short position's colours and risk/reward menu.
     pub position: Option<PositionFace>,
+    /// The armed pencil's preset rather than an object ([`Self::preset`]).
+    pub preset: bool,
 }
 
 impl BarFacts {
@@ -222,6 +230,31 @@ impl BarFacts {
             tool_name: tool.name(),
             draw_again,
             position: position_face(drawing),
+            preset: false,
+        }
+    }
+
+    /// The bar's facts for the armed pencil `tool` with nothing selected:
+    /// `style` is what its next stroke opens with, and `draw_again` its lit
+    /// pencil, whose click puts it down.
+    #[must_use]
+    pub fn preset(tool: DrawingTool, style: DrawingStyle, draw_again: Option<DrawAgain>) -> Self {
+        Self {
+            style,
+            glyph_size: None,
+            locked: false,
+            magnet: None,
+            hidden: false,
+            shared: false,
+            shareable: false,
+            supports_fill: tool.supports_fill(),
+            settings_available: false,
+            confirming_delete: false,
+            author: None,
+            tool_name: tool.name(),
+            draw_again,
+            position: None,
+            preset: true,
         }
     }
 }
@@ -245,6 +278,7 @@ pub fn capabilities(facts: &BarFacts) -> Capabilities {
         magnet: facts.magnet.is_some(),
         draw_again: facts.draw_again.is_some(),
         position: facts.position.is_some(),
+        preset: facts.preset,
     }
 }
 
@@ -458,6 +492,7 @@ mod tests {
             magnet: true,
             position,
             draw_again: false,
+            preset: false,
         }
     }
 

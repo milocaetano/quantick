@@ -232,7 +232,11 @@ where
             && self.remember_style(after.tool, before.style, after.style)
     }
 
-    fn remember_style<T: ToolCatalog>(
+    /// Carry `after` forward as the default of `tool` when it remembers its
+    /// last look (the pencil) and the look moved from `before`: the armed
+    /// pencil's own bar edits its next stroke this way. Same once-per-gesture
+    /// rule as [`Self::remember_last_style`]. Answers whether it wrote.
+    pub fn remember_style<T: ToolCatalog>(
         &mut self,
         tool: T,
         before: DrawingStyle,
