@@ -9,7 +9,7 @@ use rust_decimal::Decimal;
 
 /// A sell rectangle over bars 0 … 30 at sell-zone prices, and an armed
 /// 3-bar force strategy riding it.
-fn armed_rectangle() -> (Drawings<DrawingTool>, AnchoredInstance<DrawingId>) {
+pub(crate) fn armed_rectangle() -> (Drawings<DrawingTool>, AnchoredInstance<DrawingId>) {
     let rectangle = DRAWING_TOOLS
         .into_iter()
         .find(|tool| tool.id() == RECTANGLE_TOOL_ID)

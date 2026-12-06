@@ -32,6 +32,7 @@ use crate::drawings::{self, ChartPoint, DrawingBand};
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::plot_area::split_time_strip;
 use quantick_drawings::gesture::MAGNET_REACH_PX;
+use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 
 mod menu_intent_tests;
 mod native_split_tests;
@@ -151,7 +152,7 @@ fn a_range_profile_drawing_wants_the_footprint_ladders() {
 
     assert_eq!(
         pane.drawings.delete_selected(false),
-        crate::drawings::DeleteOutcome::Deleted
+        quantick_drawings::DeleteOutcome::Deleted
     );
     assert!(
         !pane.wants_range_profile(),

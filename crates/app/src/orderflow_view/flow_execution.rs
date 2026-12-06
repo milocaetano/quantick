@@ -5,14 +5,12 @@ use quantick_chart::state::ChartState;
 use quantick_orderflow::projection::flow_tape::{
     FlowProgress, FlowSession, FlowTapeFrame, FlowThread,
 };
+use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 pub(super) type FlowExecutionView = FlowSession<FlowThread<crate::worker_progress::OsThreads>>;
 impl OrderflowView {
     pub(crate) fn reset_flow_executions(&mut self) {
         self.flow_execution.clear();
         self.flow_paint.get_mut().clear();
-    }
-    pub(crate) fn flow_execution_active(&self) -> bool {
-        FlowExecutionView::active(&self.config)
     }
     pub(crate) fn flow_execution_replaces_history(&self) -> bool {
         self.flow_execution.replaces_history(&self.config)
@@ -45,16 +43,6 @@ impl OrderflowView {
     }
     pub(crate) fn flow_execution_progress(&self) -> FlowProgress {
         self.flow_execution.progress()
-    }
-    pub(crate) fn ignore_flow_opening(&self) -> bool {
-        self.flow_execution.ignore_opening()
-    }
-    pub(crate) fn set_ignore_flow_opening(&mut self, value: bool) -> bool {
-        let changed = self.flow_execution.set_ignore_opening(value);
-        if changed {
-            self.look.note_edit();
-        }
-        changed
     }
     pub(crate) fn project_flow_executions(
         &mut self,

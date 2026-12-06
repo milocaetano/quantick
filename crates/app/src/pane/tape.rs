@@ -11,6 +11,7 @@ use quantick_control_handlers::wire::{
     bubble_scale::BubbleScaleTarget, opening_scale::OpeningScaleTarget,
 };
 use quantick_orderflow::{ConfigDoor, HeatmapConfig};
+use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 /// The pane's order-flow view, or the refusal.
 fn tape(pane: &mut ChartPane) -> Result<&mut OrderflowView, ControlError> {
     pane.orderflow.as_mut().ok_or_else(no_view)
