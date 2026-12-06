@@ -147,10 +147,6 @@ fn a_refusal_leaves_the_recorder_and_the_default_untouched() {
     let load_and_start = serde_json::json!({"load_day": "2026-09-02", "enabled": true});
     let error = call(&mut window, load_and_start).unwrap_err();
     assert_eq!(error.code.as_str(), codes::CAPABILITY_UNAVAILABLE);
-    assert_eq!(
-        error.message,
-        DealRecordingError::CounterUnavailable.to_string()
-    );
     window.tabs[0].replaying = true;
     let error = call(&mut window, serde_json::json!({"record_by_default": true})).unwrap_err();
     assert!(

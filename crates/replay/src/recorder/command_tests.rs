@@ -138,7 +138,12 @@ fn load_day_and_start_loads_the_day_and_records() {
 fn a_refused_start_leaves_no_day_loaded() {
     type Refuse = fn(&mut DealRecorder, &ScratchDir);
     type Expected = fn(&DealRecordingError) -> bool;
-    let rows: [(&str, Refuse, Expected); 2] = [
+    let rows: [(&str, Refuse, Expected); 3] = [
+        (
+            "not configured",
+            |rec, _| rec.configured = false,
+            |refusal| *refusal == DealRecordingError::NotConfigured,
+        ),
         (
             "no counter",
             |rec, _| rec.set_available(false),

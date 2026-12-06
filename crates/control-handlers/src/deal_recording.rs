@@ -67,8 +67,6 @@ fn set<H: DeskHost + TabDirectory + ?Sized, A>(
         .as_deref()
         .map(|day| recorded_day(tab.recorder_view().as_ref(), day, tab.recorded_symbol()))
         .transpose()?;
-    // A day and a start asked together are one act, both or neither: a
-    // start refused after the load would leave the day on the chart.
     let acts = match (day, input.enabled) {
         (Some(day), Some(true)) => [Some(DealRecordingAction::LoadDayAndStart(day)), None],
         (day, enabled) => [
