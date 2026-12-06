@@ -19,11 +19,9 @@ use quantick_chart::flow_scene::liquidity_events::liquidity_events;
 use quantick_control_handlers::wire::tape_view::TapeViewSnapshot;
 use quantick_engine::BarFootprint;
 use quantick_orderflow::engine::{ProjectionRequest, VisibleOrderflow};
-use quantick_orderflow::projection::{PaneGeometry, normalized_area_size};
+use quantick_orderflow::projection::PaneGeometry;
 use quantick_orderflow::tape_view::TapeEnd;
 use quantick_orderflow::{HeatmapProjection, LiveEdge};
-use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive as _;
 
 use crate::chart::PriceScale;
 use crate::live_strip;
@@ -392,15 +390,9 @@ impl OrderflowView {
         live_strip::forming_rows(frame, grouping, bar_open_ms, footprint)
     }
 
-    /// Draw the live strip: the forming bar's aggression histogram, buys
-    /// growing rightward from the centre and sells leftward, on the bubbles'
-    /// square-root area rule normalized by the bar itself — it resets on bar
-    /// close because the new bar has no clusters yet. The published ladder
-    /// contributes only the best bid/ask touch lines (the real spread); the
-    /// depth silhouette was retired after live use — it repeated the
-    /// heatmap's right edge and buried the histogram. `bar_open_ms` is the
-    /// forming bar's open time (`None` hides the histogram); `scale` is the
-    /// chart's own price scale, so everything lines up 1:1 with the chart.
+    /// Paint the live strip [`live_strip::strip_scene`] lays out. `bar_open_ms`
+    /// is the forming bar's open time (`None` hides the histogram); `scale` is
+    /// the chart's own price scale, so everything lines up 1:1 with the chart.
     pub fn draw_live_strip(
         &mut self,
         painter: &egui::Painter,
@@ -412,114 +404,27 @@ impl OrderflowView {
     ) {
         let palette = crate::theme::get(painter.ctx());
         self.sync_published();
-        painter.rect_filled(strip, egui::Rounding::ZERO, canvas_background);
-        painter.line_segment(
-            [strip.left_top(), strip.left_bottom()],
-            egui::Stroke::new(
-                1.0_f32,
-                palette
-                    .text_muted()
-                    .gamma_multiply(live_strip::STRIP_BORDER_ALPHA),
-            ),
-        );
-
-        let ladder = self.published.ladder.clone();
-        let frame = self.published.frame.clone();
-        let colors = self.config.palette.bubble_rgb(&palette.resolved.orderflow);
-        let clip = painter.with_clip_rect(strip);
-        let rows_left = strip.left() + live_strip::STRIP_ROW_INSET_PX;
-
-        // The forming bar's mirrored aggression histogram, from the same
-        // projection clusters the bubbles draw — one engine, one aggregation
-        // path. Empty whenever those layers publish nothing.
-        let histogram = self.live_strip_rows(bar_open_ms, forming);
-        if !histogram.is_empty() {
-            let bucket_width = frame
-                .as_deref()
-                .map(|frame| frame.projection.effective_grouping.bucket_width)
-                .unwrap_or(self.published.base_price_grouping);
-            let reference = live_strip::histogram_reference(&histogram);
-            let centre_x = f32::midpoint(rows_left, strip.right());
-            let half_width =
-                (strip.right() - rows_left) / 2.0 * live_strip::HISTOGRAM_MAX_HALF_FRAC;
-            let buy_fill = egui::Color32::from_rgb(colors.buy[0], colors.buy[1], colors.buy[2])
-                .gamma_multiply(live_strip::HISTOGRAM_ALPHA);
-            let sell_fill = egui::Color32::from_rgb(colors.sell[0], colors.sell[1], colors.sell[2])
-                .gamma_multiply(live_strip::HISTOGRAM_ALPHA);
-            for row in &histogram {
-                // A plain row is one bucket tall; a regional mark declares the
-                // whole region it covers. Zero-span marks (older projections)
-                // fall back to the bucket width.
-                let row_span = if row.price_span > Decimal::ZERO {
-                    row.price_span
-                } else {
-                    bucket_width
-                };
-                // Ordered on screen, not by price: on an inverted scale the
-                // row's higher edge is the lower pixel.
-                let a = scale.y((row.price_bucket + row_span).to_f64().unwrap_or(f64::NAN));
-                let b = scale.y(row.price_bucket.to_f64().unwrap_or(f64::NAN));
-                if !a.is_finite() || !b.is_finite() {
-                    continue;
-                }
-                let (top, bottom) = (a.min(b), a.max(b));
-                let buy_extent = normalized_area_size(row.buy, reference) * half_width;
-                if buy_extent > 0.0 {
-                    let rect = egui::Rect::from_min_max(
-                        egui::pos2(centre_x, top),
-                        egui::pos2(centre_x + buy_extent, bottom),
-                    )
-                    .intersect(strip);
-                    if rect.is_positive() {
-                        clip.rect_filled(rect, egui::Rounding::ZERO, buy_fill);
-                    }
-                }
-                let sell_extent = normalized_area_size(row.sell, reference) * half_width;
-                if sell_extent > 0.0 {
-                    let rect = egui::Rect::from_min_max(
-                        egui::pos2(centre_x - sell_extent, top),
-                        egui::pos2(centre_x, bottom),
-                    )
-                    .intersect(strip);
-                    if rect.is_positive() {
-                        clip.rect_filled(rect, egui::Rounding::ZERO, sell_fill);
-                    }
-                }
-            }
-        }
-
-        // Touch markers last, readable over both layers.
-        if let Some(ladder) = &ladder {
-            let mark = |price: Option<Decimal>, rgb: [u8; 3]| {
-                let Some(price) = price.and_then(|price| price.to_f64()) else {
-                    return;
-                };
-                let y = scale.y(price);
-                if !y.is_finite() {
-                    return;
-                }
-                clip.line_segment(
-                    [egui::pos2(rows_left, y), egui::pos2(strip.right(), y)],
-                    egui::Stroke::new(
-                        live_strip::TOUCH_MARKER_STROKE_PX,
-                        egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
-                    ),
-                );
-            };
-            mark(ladder.best_ask.map(|level| level.price()), colors.sell);
-            mark(ladder.best_bid.map(|level| level.price()), colors.buy);
-        }
-
-        // Honest empty state: the strip is on, no data source has anything —
-        // no book (capture off or no snapshot) and no forming-bar aggression.
-        if ladder.is_none() && histogram.is_empty() {
-            painter.text(
-                egui::pos2(strip.center().x, strip.top() + 10.0),
-                egui::Align2::CENTER_CENTER,
-                "no book",
-                palette.label_font(10.0),
-                palette.text_muted(),
-            );
-        }
+        let rows = self.live_strip_rows(bar_open_ms, forming);
+        let published = &self.published;
+        let book = published.ladder.as_ref().map(|ladder| live_strip::Touch {
+            best_bid: ladder.best_bid.map(|level| level.price()),
+            best_ask: ladder.best_ask.map(|level| level.price()),
+        });
+        let bucket_width = published
+            .frame
+            .as_deref()
+            .map_or(published.base_price_grouping, |f| {
+                f.projection.effective_grouping.bucket_width
+            });
+        let layers = live_strip::strip_scene(&live_strip::StripInputs {
+            strip: flow_rect(strip),
+            scale,
+            background: crate::scene_painter::premultiplied(canvas_background),
+            colors: self.config.palette.bubble_rgb(&palette.resolved.orderflow),
+            rows: &rows,
+            bucket_width,
+            book,
+        });
+        crate::scene_painter::paint_layers(painter, &layers);
     }
 }
