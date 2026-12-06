@@ -5,6 +5,7 @@ use quantick_control_handlers::contract_roll::AutoRoll;
 use quantick_control_handlers::market_tab::{FeedSelection, MarketTab, RecoveredFeed};
 use quantick_control_handlers::script_strategy::ScriptTab;
 use quantick_feed::stall::Recovery;
+use quantick_session::tab_core::source::SourceOutcome;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 
 impl MarketTab for Tab {
@@ -15,9 +16,9 @@ impl MarketTab for Tab {
             replay: self.link.replay.is_some(),
         }
     }
-    fn switch_market(&mut self, config: &AppConfig, feed_id: &str, symbol: &str) {
+    fn switch_market(&mut self, config: &AppConfig, feed_id: &str, symbol: &str) -> SourceOutcome {
         self.core.select(feed_id, symbol);
-        self.maybe_switch_feed(config);
+        self.maybe_switch_feed(config)
     }
     fn paper_open(&self) -> bool {
         !self.paper.is_flat()

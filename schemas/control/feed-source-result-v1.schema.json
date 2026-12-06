@@ -1,5 +1,35 @@
 {
   "$defs": {
+    "SourceSwitchRefusal": {
+      "description": "Why the tab's source owner did not switch it: [`SourceOutcome`]'s answers\nother than `Applied`, under their wire names.",
+      "oneOf": [
+        {
+          "const": "unchanged",
+          "description": "The pair already streams.",
+          "type": "string"
+        },
+        {
+          "const": "recording_owns_source",
+          "description": "A recording is the source; a live switch would respawn under it.",
+          "type": "string"
+        },
+        {
+          "const": "no_transport",
+          "description": "The running source has no transport.",
+          "type": "string"
+        },
+        {
+          "const": "unknown_feed",
+          "description": "The tab's feed id is not in the config.",
+          "type": "string"
+        },
+        {
+          "const": "snapped_back",
+          "description": "The requested feed is not in the config; the selection went back to\nwhat runs.",
+          "type": "string"
+        }
+      ]
+    },
     "WireU64": {
       "pattern": "^(0|[1-9][0-9]*)$",
       "type": "string"
@@ -8,6 +38,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "changed": {
+      "description": "Whether the tab's source owner switched it: `false` for a repeat and\nfor a refusal.",
       "type": "boolean"
     },
     "feed_id": {
@@ -19,6 +50,17 @@
     },
     "from_symbol": {
       "type": "string"
+    },
+    "refusal": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SourceSwitchRefusal"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Why the tab's source owner left the tab where it was; absent when it\nswitched, and when the call found the pair on screen and asked nothing."
     },
     "symbol": {
       "type": "string"

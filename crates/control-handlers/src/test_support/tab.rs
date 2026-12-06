@@ -5,7 +5,7 @@ use crate::analysis::{AnalysisPaneEntry, AnalysisTab};
 use crate::attention::MarkTab;
 use crate::contract_roll::AutoRoll;
 use crate::deal_recorder::DealRecorder;
-use crate::market_tab::{FeedSelection, MarketTab, RecoveredFeed};
+use crate::market_tab::{FeedSelection, MarketTab, RecoveredFeed, SourceOutcome};
 use crate::session::{ReplayReading, SessionTab};
 use crate::trade::TradeDesk;
 use crate::wire::interaction::CursorSnapshot;
@@ -152,8 +152,9 @@ impl MarketTab for FakeTab {
             replay: self.replaying,
         }
     }
-    fn switch_market(&mut self, _config: &AppConfig, feed_id: &str, symbol: &str) {
+    fn switch_market(&mut self, _config: &AppConfig, feed_id: &str, symbol: &str) -> SourceOutcome {
         (self.feed_id, self.symbol) = (feed_id.to_owned(), symbol.to_owned());
+        SourceOutcome::Applied
     }
     fn paper_open(&self) -> bool {
         false

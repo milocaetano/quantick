@@ -2,7 +2,7 @@ use super::*;
 use crate::contract_roll::AutoRoll;
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
-use crate::market_tab::{LentTab, MarketTab, MarketTabHost};
+use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
 use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::recovery::Recovery;
@@ -98,6 +98,7 @@ impl Host {
                 market: ("binance".to_owned(), "BTCUSDT".to_owned()),
                 switches: Vec::new(),
                 paper_open: false,
+                answer: SourceOutcome::Applied,
             },
             config,
             flow_bars: Vec::new(),
@@ -198,11 +199,13 @@ impl crate::workspace_book::WorkspaceBookHost for Host {
     }
 }
 
-/// The market tab 5 shows, and every switch and paper state asked of it.
+/// The market tab 5 shows, every switch and paper state asked of it, and
+/// what its source owner answers a switch with; it moves only on `Applied`.
 struct PaletteTab {
     market: (String, String),
     switches: Vec<(String, String)>,
     paper_open: bool,
+    answer: SourceOutcome,
 }
 
 impl MarketTab for PaletteTab {
@@ -213,9 +216,12 @@ impl MarketTab for PaletteTab {
             replay: false,
         }
     }
-    fn switch_market(&mut self, _config: &AppConfig, feed_id: &str, symbol: &str) {
-        self.market = (feed_id.to_owned(), symbol.to_owned());
-        self.switches.push(self.market.clone());
+    fn switch_market(&mut self, _config: &AppConfig, feed_id: &str, symbol: &str) -> SourceOutcome {
+        self.switches.push((feed_id.to_owned(), symbol.to_owned()));
+        if self.answer.applied() {
+            self.market = (feed_id.to_owned(), symbol.to_owned());
+        }
+        self.answer
     }
     fn paper_open(&self) -> bool {
         self.paper_open
@@ -604,6 +610,28 @@ fn the_palette_switches_the_tab_through_the_source_switch() {
     }
     assert_eq!(host.tab.switches.len(), 2, "no refusal switched");
     assert!(host.added.for_feed("binance") == ["PEPEUSDT"]);
+}
+
+/// A switch the tab's source owner does not apply says so, and the bar and
+/// workspace picked with it stay as they were.
+#[test]
+fn a_switch_the_source_owner_does_not_apply_moves_no_bar_or_workspace() {
+    let mut host = Host::new();
+    host.book.open_tab(5);
+    host.tab.answer = SourceOutcome::SnappedBack;
+    let picked = SwitchChoice {
+        bar: Some("tick:500".to_owned()),
+        workspace: Some("Swing".to_owned()),
+        ..switch_to("PEPEUSDT")
+    };
+    let reason = settle(&mut host, PaletteIntent::Switch(picked)).unwrap_err();
+    assert_eq!(
+        reason,
+        crate::contract_roll::switch_failed_toast("PEPEUSDT")
+    );
+    assert_eq!(host.tab.market.1, "BTCUSDT", "the tab stays where it was");
+    assert!(host.flow_bars.is_empty(), "the bar stays");
+    assert_eq!(host.book.tab_state(5).unwrap().workspace, "Default");
 }
 
 /// A workspace picked in the palette never drops a tab's edits unasked: the

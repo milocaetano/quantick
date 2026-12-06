@@ -2,6 +2,7 @@
 //! addressed tab and lends its config, its drawings and its History default;
 //! the tab answers the rest, and the config answers which pairs and rolls
 //! exist.
+pub use quantick_session::tab_core::source::{SourceOutcome, SourceRefusal};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot, sets_window_default};
 use quantick_sources::history_reach::HistoryReach;
 use quantick_sources::recovery::{AutoRoll, Recovery};
@@ -34,8 +35,10 @@ pub struct RecoveredFeed {
 pub trait MarketTab {
     /// The pair the tab shows, and whether it plays a recording.
     fn market(&self) -> FeedSelection;
-    /// Put the tab on the validated pair, through its own source switch.
-    fn switch_market(&mut self, config: &AppConfig, feed_id: &str, symbol: &str);
+    /// Put the tab on the validated pair, through its own source switch; the
+    /// source owner's answer, so a refusal or a snap-back is never reported
+    /// as a switch.
+    fn switch_market(&mut self, config: &AppConfig, feed_id: &str, symbol: &str) -> SourceOutcome;
     /// A paper position or a working order on the tab.
     fn paper_open(&self) -> bool;
     /// The contract the tab's feed reported it does not list, as the feed's
@@ -138,17 +141,16 @@ pub(crate) fn feed_offers(config: &AppConfig, feed_id: &str, symbol: Option<&str
     })
 }
 
-/// Put the tab at `index` on the pair and answer where it landed; `None`
-/// when the tab is gone.
+/// Put the tab at `index` on the pair and answer its source owner's outcome;
+/// `None` when the tab is gone.
 pub(crate) fn switch_market<H: MarketTabHost + ?Sized>(
     host: &mut H,
     index: usize,
     feed_id: &str,
     symbol: &str,
-) -> Option<FeedSelection> {
+) -> Option<SourceOutcome> {
     let lent = host.market_tab_mut(index)?;
-    lent.tab.switch_market(lent.config, feed_id, symbol);
-    Some(lent.tab.market())
+    Some(lent.tab.switch_market(lent.config, feed_id, symbol))
 }
 
 /// The pair the tab at `index` shows; `None` when the tab is gone.

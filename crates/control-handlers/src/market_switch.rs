@@ -70,7 +70,11 @@ pub fn switch<H: SwitchHost + ?Sized>(
             .market_catalog()
             .add(&choice.feed_id, &choice.symbol)?;
     }
-    set_source(app, tab, &choice.feed_id, &choice.symbol).map_err(|error| error.message)?;
+    let switched =
+        set_source(app, tab, &choice.feed_id, &choice.symbol).map_err(|error| error.message)?;
+    if switched.refusal.is_some() {
+        return Err(contract_roll::switch_failed_toast(&choice.symbol));
+    }
     // The door lent the book before anything moved: none of this can refuse
     // for want of it, which would leave the tab half switched.
     if let Some(name) = &choice.workspace
@@ -117,7 +121,8 @@ pub fn roll<H: SwitchHost + ?Sized>(
     let next = (contract_roll::target(&*app, index))
         .ok_or(TAB_GONE)?
         .map_err(|refusal| refusal.reason().to_owned())?;
-    contract_roll::apply(app, index, &next).ok_or(TAB_GONE)?;
+    contract_roll::apply(app, index, &next)
+        .ok_or_else(|| contract_roll::switch_failed_toast(&next))?;
     Ok(roll_toast(&next))
 }
 

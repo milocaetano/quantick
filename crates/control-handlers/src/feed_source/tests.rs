@@ -2,7 +2,7 @@ use super::*;
 use crate::TabDirectory;
 use crate::contract_roll::AutoRoll;
 use crate::market_tab::RecoveredFeed;
-use crate::market_tab::{LentTab, MarketTab, MarketTabHost};
+use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome, SourceRefusal};
 use crate::test_support::{FAKE_DEFAULT_REACH, FakeAccess, FakeWindow, fake_config};
 use quantick_control::{registry::RevisionPolicy, wire::ActorContext};
 use quantick_control_host::{actions::ActionRegistry, journal::EventActor};
@@ -12,12 +12,14 @@ use quantick_sources::recovery::Recovery;
 use quantick_stores::config::AppConfig;
 use serde_json::{Value, json};
 
-/// The one tab: its pair, and how many switches it took.
+/// The one tab: its pair, how many switches it took, and what its source
+/// owner answers a switch with; it moves only on `Applied`.
 struct Market {
     feed: String,
     symbol: String,
     replay: bool,
     switches: usize,
+    answer: SourceOutcome,
 }
 impl MarketTab for Market {
     fn market(&self) -> FeedSelection {
@@ -27,10 +29,13 @@ impl MarketTab for Market {
             replay: self.replay,
         }
     }
-    fn switch_market(&mut self, _config: &AppConfig, feed_id: &str, symbol: &str) {
+    fn switch_market(&mut self, _config: &AppConfig, feed_id: &str, symbol: &str) -> SourceOutcome {
         self.switches += 1;
-        self.feed = feed_id.into();
-        self.symbol = symbol.into();
+        if self.answer.applied() {
+            self.feed = feed_id.into();
+            self.symbol = symbol.into();
+        }
+        self.answer
     }
     fn paper_open(&self) -> bool {
         false
@@ -69,6 +74,7 @@ impl Window {
                 symbol: symbol.into(),
                 replay: false,
                 switches: 0,
+                answer: SourceOutcome::Applied,
             },
             config: fake_config(&[
                 ("spot", &["BTCUSDT"], &[]),
@@ -307,6 +313,65 @@ fn tab_market_set_is_the_source_switch_under_market_names() {
         .map(|d| d.id.as_str().to_owned())
         .collect();
     assert_eq!(ids, ["feed.source.set", "tab.market.set"]);
+}
+
+/// A switch the tab's source owner refuses or snaps back claims nothing, under
+/// either name: the answer names the owner's reason, says `changed: false`,
+/// shows the pair still on screen, and nothing is journaled.
+#[test]
+fn a_switch_the_source_owner_does_not_apply_says_why_and_claims_nothing() {
+    let rows = [
+        ("snapped back", SourceOutcome::SnappedBack, "snapped_back"),
+        (
+            "refused under a recording",
+            SourceOutcome::Refused(SourceRefusal::RecordingOwnsSource),
+            "recording_owns_source",
+        ),
+        (
+            "refused as already streaming",
+            SourceOutcome::Refused(SourceRefusal::Unchanged),
+            "unchanged",
+        ),
+        (
+            "refused without transport",
+            SourceOutcome::Refused(SourceRefusal::NoTransport),
+            "no_transport",
+        ),
+        (
+            "refused on an unknown feed",
+            SourceOutcome::Refused(SourceRefusal::UnknownFeed),
+            "unknown_feed",
+        ),
+    ];
+    for (row, answer, reason) in rows {
+        let mut window = Window::on("spot", "BTCUSDT");
+        window.tab.answer = answer;
+        let mut access = FakeAccess::with_budget(0);
+        let actor = FakeWindow::assistant();
+        let input = json!({"tab_id":"7","feed_id":"futures","symbol":"BTCUSDT.p"});
+        let result = select(&mut window, &mut access, &actor, &input).expect(row);
+        let expected = json!({
+            "tab_id": "7",
+            "feed_id": "spot",
+            "symbol": "BTCUSDT",
+            "from_feed_id": "spot",
+            "from_symbol": "BTCUSDT",
+            "changed": false,
+            "timeline_kept": true,
+            "refusal": reason,
+        });
+        assert_eq!(result, expected, "{row}");
+        let set_market = crate::call::handler::<TabMarketSetInput, Window, FakeAccess>();
+        let input = json!({"tab":"7","feed":"futures","symbol":"BTCUSDT.p"});
+        let set = set_market(&mut window, &mut access, &actor, &input).expect(row);
+        assert_eq!(set["changed"], false, "{row}");
+        assert_eq!(set["refusal"], reason, "{row}");
+        assert_eq!(
+            window.tab.switches, 2,
+            "{row}: the owner was asked each time"
+        );
+        assert!(access.events.is_empty(), "{row}: nothing is journaled");
+    }
 }
 
 #[test]
