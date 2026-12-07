@@ -124,20 +124,11 @@ pub(crate) trait GatewayPort {
         origin: crate::control::ActionOrigin,
         input: serde_json::Value,
     ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
-        let Some(mut access) = self.gateway_slot().take() else {
-            return Err(quantick_control::error::ControlError::invalid_request(
-                "control access is not installed",
-            ));
-        };
-        let outcome = access.invoke_local_action(
-            self.as_window(),
-            capability_id,
-            capability_version,
-            input,
-            origin,
-        );
-        *self.gateway_slot() = Some(access);
-        outcome
+        lend_gateway(self, |access, desk| {
+            let window = desk.as_window();
+            access.invoke_local_action(window, capability_id, capability_version, input, origin)
+        })
+        .unwrap_or_else(not_installed)
     }
 
     /// Invoke one registered action as an *agent* would, from inside this
@@ -150,23 +141,18 @@ pub(crate) trait GatewayPort {
         input: serde_json::Value,
         origin: fn(Box<quantick_control::wire::ActorContext>) -> crate::control::ActionOrigin,
     ) -> Result<serde_json::Value, quantick_control::error::ControlError> {
-        let Some(mut access) = self.gateway_slot().take() else {
-            return Err(quantick_control::error::ControlError::invalid_request(
-                "control access is not installed",
-            ));
-        };
-        // No identity, no actor to sign with: the same structured refusal an
-        // action gets, rather than a panic on the first frame.
-        let Some(actor) = access.hook_agent_actor() else {
-            *self.gateway_slot() = Some(access);
-            return Err(quantick_control::error::ControlError::invalid_request(
-                "this window has no control identity to act with",
-            ));
-        };
-        let origin = origin(Box::new(actor));
-        let outcome = access.invoke_local_action(self.as_window(), capability_id, 1, input, origin);
-        *self.gateway_slot() = Some(access);
-        outcome
+        lend_gateway(self, |access, desk| {
+            // No identity, no actor to sign with: the same structured refusal
+            // an action gets, rather than a panic on the first frame.
+            let Some(actor) = access.hook_agent_actor() else {
+                return Err(quantick_control::error::ControlError::invalid_request(
+                    "this window has no control identity to act with",
+                ));
+            };
+            let origin = origin(Box::new(actor));
+            access.invoke_local_action(desk.as_window(), capability_id, 1, input, origin)
+        })
+        .unwrap_or_else(not_installed)
     }
 
     /// A hook's action as an agent, `origin` saying which kind of hook, its
@@ -222,6 +208,25 @@ pub(crate) trait GatewayPort {
     }
 }
 
+/// Lend the gateway out of its slot for one act over the window, then put it
+/// back whatever the act returns; with no gateway installed nothing runs.
+/// Every in-window caller takes the gateway this one way.
+pub(crate) fn lend_gateway<D: GatewayPort + ?Sized, R>(
+    desk: &mut D,
+    act: impl FnOnce(&mut crate::control::ControlAccess, &mut D) -> R,
+) -> Option<R> {
+    let mut access = desk.gateway_slot().take()?;
+    let outcome = act(&mut access, desk);
+    *desk.gateway_slot() = Some(access);
+    Some(outcome)
+}
+
+fn not_installed<T>() -> Result<T, quantick_control::error::ControlError> {
+    Err(quantick_control::error::ControlError::invalid_request(
+        "control access is not installed",
+    ))
+}
+
 /// The tabs-and-panes read view: every accessor takes the view by value and
 /// hands back the root's own borrow, so a projection keeps what it read for
 /// as long as it holds the window.
@@ -229,22 +234,13 @@ pub(crate) trait GatewayPort {
 pub(crate) struct TabReads<'a> {
     tabs: &'a ArrangementHost,
     config: &'a AppConfig,
-    appearance: &'a quantick_appearance::ResolvedTheme,
 }
 
 impl<'a> TabReads<'a> {
-    fn with_appearance(mut self, appearance: &'a quantick_appearance::ResolvedTheme) -> Self {
-        self.appearance = appearance;
-        self
-    }
     /// The view over the window's own roots. The window's adapter builds it,
     /// and so does a test's fake window over roots it owns.
     pub(crate) fn new(tabs: &'a ArrangementHost, config: &'a AppConfig) -> Self {
-        Self {
-            tabs,
-            config,
-            appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-        }
+        Self { tabs, config }
     }
 
     /// One tab by position, for a control capability that resolved an id.
@@ -502,29 +498,15 @@ impl<'a> HealthReads<'a> {
         }
     }
 
-    /// Save-on-exit, the performance overlay, progressive history.
-    pub(crate) fn workspace_flags(self) -> (bool, bool, bool) {
-        (
-            self.save_on_exit,
-            self.health.show_perf,
-            self.history.progressive_history,
-        )
+    /// Save-on-exit and the performance overlay.
+    pub(crate) fn workspace_flags(self) -> (bool, bool) {
+        (self.save_on_exit, self.health.show_perf)
     }
 
-    /// What the `by time` reach's span is now, for an operator reading back
-    /// what it set.
-    pub(crate) fn history_reach_span_minutes(self) -> u32 {
-        self.history.history_reach_span_minutes
-    }
-
-    /// How far the window's *load older* press reaches, and whether a chart
-    /// cut by trades carries the venue's candles.
-    ///
-    /// Both are choices an operator without a mouse has to be able to read
-    /// back after setting them — the reach especially, since it decides
-    /// whether one press is one request or a run of them.
-    pub(crate) fn history_settings(self) -> (history_reach::HistoryReach, bool) {
-        (self.history.history_reach, self.history.venue_lead_in)
+    /// The window's history choices, which an operator without a mouse has
+    /// to be able to read back after setting them.
+    pub(crate) fn history(self) -> &'a quantick_session::HistorySettings {
+        self.history
     }
 
     pub(crate) fn frame_metrics(self) -> FrameReading {
@@ -598,7 +580,6 @@ impl TabsPort for QuantickApp {
             .resolve(&self.presentation.binding)
             .expect("bound workspace");
         TabReads::new(&self.runtime.tabs, &self.config)
-            .with_appearance(self.runtime.appearance.resolved())
     }
 }
 
