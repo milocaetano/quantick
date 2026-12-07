@@ -42,6 +42,7 @@ use quantick_control::{
     limits::CONTROL_DEFAULT_PAGE_ITEMS,
     wire::{ResponseEnvelope, ResponseOutcome},
 };
+use quantick_control_handlers::wire::analysis::ANNOTATION_TEST;
 use quantick_control_handlers::wire::readback::{Expect, Replay, SampleFacts};
 use quantick_control_local::client::{ConnectOptions, LocalClient};
 use serde_json::{Value, json};
@@ -614,10 +615,19 @@ enum Input {
 
 /// The facts a row's sample names, read off the active tab.
 fn sample_facts(app: &QuantickApp) -> SampleFacts {
+    let anchors = two_anchors(app);
+    let chart = chart_anchors(&anchors);
+    let mut corner = chart[1].clone();
+    corner["price"] = chart[0]["price"].clone();
     SampleFacts {
         tab_id: json!(app.runtime.tabs.active_id().to_string()),
         pane_id: json!(app.active_tab().flow_pane.id.to_string()),
-        anchors: Value::Array(two_anchors(app)),
+        anchor: anchors[1].clone(),
+        anchors: Value::Array(anchors),
+        chart_corners: json!([chart[0], chart[1], corner]),
+        level_anchors: json!([chart[0], corner]),
+        chart_anchors: Value::Array(chart),
+        feed_id: json!(app.active_tab().core.feed_id),
     }
 }
 
@@ -825,13 +835,6 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
                 .unwrap();
             json!({ "feed": feed, "symbol": "RETRYUSDT" })
         }),
-        // Live: a symbol no feed lists yet, added to the tab's feed.
-        (
-            "catalog.add",
-            1,
-            Moves,
-            |app, _| json!({ "feed": app.active_tab().core.feed_id, "symbol": "RETRYADDUSDT" }),
-        ),
         // Shown here and left below: the leave needs the show.
         ("home.show", 1, Moves, |_, _| json!({})),
         // Live: flips the perf readings from what they read now.
@@ -1641,8 +1644,6 @@ fn every_reachable_forbidden_row_refuses_a_key_before_the_application() {
     grant_annotate_for_test(&mut app, "all-reads,annotate-tier");
     enable_test_gateway(&mut app, &ctx, &directory, 8);
     let mut client = connect(&directory, &options("annotator", ANNOTATE_SCOPES));
-    let anchors = two_anchors(&app);
-    let fib_anchors = chart_anchors(&anchors);
     let facts = sample_facts(&app);
     let rows: Vec<_> = retry_matrix::READBACKS
         .iter()
@@ -1652,46 +1653,15 @@ fn every_reachable_forbidden_row_refuses_a_key_before_the_application() {
     assert!(!rows.is_empty());
 
     for (index, row) in rows.iter().enumerate() {
-        // A row's own sample first; the drawings below need their anchors
-        // shaped per tool, which no placeholder carries.
-        let payload = match (row.replay, row.capability) {
-            (Some(Replay::Sample { input, .. }), _) => facts
-                .fill(input)
-                .unwrap_or_else(|error| panic!("{}: {error}", row.capability)),
-            (_, "annotate.label.create") => {
-                json!({ "anchors": [anchors[1].clone()], "text": "k" })
-            }
-            (
-                _,
-                "annotate.horizontal_ray.create"
-                | "annotate.vertical_line.create"
-                | "annotate.arrow_mark_up.create"
-                | "annotate.arrow_mark_down.create"
-                | "annotate.anchored_vwap.create",
-            ) => json!({ "anchors": [anchors[1].clone()] }),
-            (
-                _,
-                "annotate.fib_retracement.create"
-                | "annotate.fib_projection.create"
-                | "annotate.rectangle.create"
-                | "annotate.trend_line.create"
-                | "annotate.horizontal_levels.create"
-                | "annotate.long_position.create"
-                | "annotate.short_position.create"
-                | "annotate.ray.create"
-                | "annotate.extended_line.create"
-                | "annotate.ellipse.create"
-                | "annotate.measure.create"
-                | "annotate.date_range.create"
-                | "annotate.price_range.create",
-            ) => json!({ "anchors": fib_anchors }),
-            (_, "annotate.parallel_channel.create" | "annotate.triangle.create") => {
-                json!({ "anchors": [fib_anchors[0].clone(), fib_anchors[1].clone(), fib_anchors[0].clone()] })
-            }
-            (_, other) => panic!(
-                "`{other}` is a reachable forbidden row with no input: append `.replays(..)` to its row"
-            ),
+        let Some(Replay::Sample { input, .. }) = row.replay else {
+            panic!(
+                "`{}` is a reachable forbidden row with no input: append `.replays(..)` to its row",
+                row.capability
+            )
         };
+        let payload = facts
+            .fill(input)
+            .unwrap_or_else(|error| panic!("{}: {error}", row.capability));
         // More rows than the limiter's burst: keep under its rate.
         pause_one_request_interval();
         let (response, served) = keyed_call(
@@ -1856,103 +1826,20 @@ fn an_interrupted_annotation_is_resolved_by_its_readback() {
     // Listed before any call is lost, so the revocation below can never
     // mistake the reader for the connection it withdraws.
     let (mut reader, _) = connect_listed(&mut app, &ctx, &directory, &annotator);
-    let anchors = two_anchors(&app);
-    let fib_anchors = chart_anchors(&anchors);
-    let mut level = fib_anchors[1].clone();
-    level["price"] = fib_anchors[0]["price"].clone();
+    let facts = sample_facts(&app);
     let mine = json!(CLIENT_NAME);
 
-    for (capability, payload) in [
-        (
-            "annotate.label.create",
-            json!({ "anchors": [anchors[1].clone()], "text": "lost label" }),
-        ),
-        (
-            "annotate.arrow.create",
-            json!({ "anchors": anchors.clone() }),
-        ),
-        (
-            "annotate.zone.create",
-            json!({ "anchors": anchors.clone() }),
-        ),
-        (
-            "annotate.fixed_range_profile.create",
-            json!({ "anchors": anchors.clone() }),
-        ),
-        (
-            "annotate.fib_retracement.create",
-            json!({ "anchors": fib_anchors.clone() }),
-        ),
-        (
-            "annotate.fib_projection.create",
-            json!({ "anchors": [fib_anchors[0].clone(), fib_anchors[1].clone(), fib_anchors[1].clone()] }),
-        ),
-        (
-            "annotate.rectangle.create",
-            json!({ "anchors": fib_anchors.clone() }),
-        ),
-        (
-            "annotate.trend_line.create",
-            json!({ "anchors": fib_anchors.clone() }),
-        ),
-        (
-            "annotate.parallel_channel.create",
-            json!({ "anchors": [fib_anchors[0].clone(), fib_anchors[1].clone(), fib_anchors[0].clone()] }),
-        ),
-        (
-            // Level anchors: one line, so one more authored drawing.
-            "annotate.horizontal_levels.create",
-            json!({ "anchors": [fib_anchors[0].clone(), level.clone()] }),
-        ),
-        (
-            "annotate.ray.create",
-            json!({ "anchors": fib_anchors.clone() }),
-        ),
-        (
-            "annotate.extended_line.create",
-            json!({ "anchors": fib_anchors.clone() }),
-        ),
-        (
-            "annotate.ellipse.create",
-            json!({ "anchors": fib_anchors.clone() }),
-        ),
-        (
-            "annotate.measure.create",
-            json!({ "anchors": fib_anchors.clone() }),
-        ),
-        (
-            "annotate.date_range.create",
-            json!({ "anchors": fib_anchors.clone() }),
-        ),
-        (
-            "annotate.price_range.create",
-            json!({ "anchors": fib_anchors.clone() }),
-        ),
-        (
-            "annotate.triangle.create",
-            json!({ "anchors": [fib_anchors[0].clone(), fib_anchors[1].clone(), level.clone()] }),
-        ),
-        (
-            "annotate.horizontal_ray.create",
-            json!({ "anchors": [anchors[1].clone()] }),
-        ),
-        (
-            "annotate.vertical_line.create",
-            json!({ "anchors": [anchors[1].clone()] }),
-        ),
-        (
-            "annotate.arrow_mark_up.create",
-            json!({ "anchors": [anchors[1].clone()] }),
-        ),
-        (
-            "annotate.arrow_mark_down.create",
-            json!({ "anchors": [anchors[1].clone()] }),
-        ),
-        (
-            "annotate.anchored_vwap.create",
-            json!({ "anchors": [anchors[1].clone()] }),
-        ),
-    ] {
+    let creates = retry_matrix::READBACKS.iter().filter(|row| {
+        row.proven_by.contains(&ANNOTATION_TEST) && row.capability != "annotate.remove"
+    });
+    for row in creates {
+        let capability = row.capability;
+        let Some(Replay::Sample { input, .. }) = row.replay else {
+            panic!("{capability}: an annotation row carries its sample")
+        };
+        let payload = facts
+            .fill(input)
+            .unwrap_or_else(|error| panic!("{capability}: {error}"));
         for (lost, applied) in [(Lost::ByRevocation, false), (Lost::AfterQueueing, true)] {
             // The reader reads more often than the limiter's burst allows.
             pause_one_request_interval();
@@ -1981,7 +1868,7 @@ fn an_interrupted_annotation_is_resolved_by_its_readback() {
         &ctx,
         &mut reader,
         "annotate.label.create",
-        json!({ "anchors": [anchors[1].clone()], "text": "to remove" }),
+        json!({ "anchors": [facts.anchor], "text": "to remove" }),
     );
     let id = success_result(&placed)["annotation_id"].clone();
     for (lost, applied) in [(Lost::ByRevocation, false), (Lost::AfterQueueing, true)] {

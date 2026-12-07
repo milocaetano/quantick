@@ -462,7 +462,7 @@ fn the_schema_walk_follows_refs_optionals_and_arrays() {
 #[test]
 fn a_sample_fills_only_the_whitelisted_placeholders() {
     let facts = probe_facts();
-    let cases: [(&str, &str, Result<serde_json::Value, &str>); 5] = [
+    let cases: [(&str, &str, Result<serde_json::Value, &str>); 10] = [
         (
             "constant",
             r#"{"on": {"nested": true}}"#,
@@ -477,6 +477,31 @@ fn a_sample_fills_only_the_whitelisted_placeholders() {
             "anchors",
             r#"{"anchors": {anchors}}"#,
             Ok(json!({ "anchors": facts.anchors })),
+        ),
+        (
+            "one anchor, inside an array",
+            r#"{"anchors": [{anchor}]}"#,
+            Ok(json!({ "anchors": [facts.anchor] })),
+        ),
+        (
+            "chart anchors",
+            r#"{"anchors": {chart_anchors}}"#,
+            Ok(json!({ "anchors": facts.chart_anchors })),
+        ),
+        (
+            "chart corners",
+            r#"{"anchors": {chart_corners}}"#,
+            Ok(json!({ "anchors": facts.chart_corners })),
+        ),
+        (
+            "level anchors",
+            r#"{"anchors": {level_anchors}}"#,
+            Ok(json!({ "anchors": facts.level_anchors })),
+        ),
+        (
+            "feed",
+            r#"{"feed": {feed_id}}"#,
+            Ok(json!({ "feed": "binance" })),
         ),
         (
             "unknown name",

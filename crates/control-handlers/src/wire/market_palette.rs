@@ -306,7 +306,11 @@ pub const READBACKS: &[Readback] = &[
         "the feed's symbols list the symbol",
         &[EVERY_OPTIONAL_TEST],
     )
-    .replays_stateful(),
+    .replays(
+        1,
+        Expect::Moves,
+        r#"{"feed": {feed_id}, "symbol": "RETRYADDUSDT"}"#,
+    ),
 ];
 
 #[cfg(test)]
