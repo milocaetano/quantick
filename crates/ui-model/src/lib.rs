@@ -16,6 +16,7 @@ pub mod layout_ops;
 pub mod layout_picker;
 pub mod live_desk;
 pub mod manage_workspaces;
+pub mod orderflow_pane;
 pub mod pane;
 pub mod pane_alerts;
 pub mod pane_layers;

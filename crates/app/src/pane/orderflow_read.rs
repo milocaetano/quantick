@@ -4,44 +4,10 @@ use super::ChartPane;
 use crate::footprint_config::FootprintConfig;
 use crate::{control::pane_side_dto, orderflow_view::OrderflowView, tab::Tab};
 use quantick_control_handlers::orderflow::{
-    BubblesStateSnapshot, FlowExecutionSnapshot, OpeningScaleSnapshot, OrderflowEngine,
-    OrderflowPane, OrderflowPaneEntry,
+    OpeningScaleSnapshot, OrderflowEngine, OrderflowPane, OrderflowPaneEntry,
 };
 use quantick_control_host::wire::PaneSideDto;
-use quantick_orderflow::engine::{BookLadder, CaptureStatus, OrderflowHealth};
 use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
-
-impl OrderflowEngine for OrderflowView {
-    fn config(&self) -> &quantick_orderflow::HeatmapConfig {
-        self.cached_config()
-    }
-    fn book(
-        &self,
-    ) -> (
-        &CaptureStatus,
-        Option<&BookLadder>,
-        rust_decimal::Decimal,
-        &[quantick_orderflow::projection::GapPrimitive],
-    ) {
-        self.cached_book()
-    }
-    fn health(&self) -> &OrderflowHealth {
-        self.cached_health()
-    }
-    fn live_end_ms(&self) -> Option<i64> {
-        self.cached_live_end_ms()
-    }
-    fn book_held_at_ms(&self) -> Option<i64> {
-        OrderflowView::book_held_at_ms(self)
-    }
-    fn bubbles(&self) -> BubblesStateSnapshot {
-        self.bubbles_snapshot()
-    }
-    fn flow_execution(&self) -> Option<FlowExecutionSnapshot> {
-        self.flow_execution_snapshot_frame()
-            .map(|frame| (frame.as_ref(), self.flow_execution_progress()).into())
-    }
-}
 
 /// One pane read with its tab and the window's footprint setup.
 struct OrderflowPaneRead<'a> {
@@ -77,7 +43,7 @@ impl OrderflowPane for OrderflowPaneRead<'_> {
         self.pane
             .orderflow
             .as_ref()
-            .map(|view| view as &dyn OrderflowEngine)
+            .map(|view| &**view as &dyn OrderflowEngine)
     }
 }
 
