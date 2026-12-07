@@ -318,6 +318,9 @@ fn position_snapshot(summary: PositionSummary) -> PaperPositionSnapshot {
         quantity: canonical_decimal(summary.quantity),
         average_entry_price: canonical_decimal(summary.avg_price),
         open_points: summary.open_points.map(canonical_decimal),
+        stop_loss: summary.stop_loss.map(canonical_decimal),
+        take_profit: summary.take_profit.map(canonical_decimal),
+        laddered: summary.laddered,
     }
 }
 

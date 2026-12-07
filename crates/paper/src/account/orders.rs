@@ -175,6 +175,29 @@ impl PaperAccount {
         Ok(events)
     }
 
+    /// Replace the open position's protection with `stop_loss` and
+    /// `take_profit`, `None` for no leg. A stop removed or moved farther from
+    /// the average entry is judged by the trading lock's stop rules first,
+    /// with nothing sent when refused.
+    ///
+    /// # Errors
+    ///
+    /// The lock's refusal, for the caller to say; nothing was sent.
+    pub fn set_position_bracket(
+        &mut self,
+        stop_loss: Option<Decimal>,
+        take_profit: Option<Decimal>,
+    ) -> Result<Vec<VenueEvent>, LockRefusal> {
+        let admit = self.lock_position_stop(stop_loss)?;
+        let events = self.dispatch(Command::SetBracket {
+            stop_loss,
+            take_profit,
+        });
+        self.handle_events(events.clone());
+        self.say_lock_note(&admit);
+        Ok(events)
+    }
+
     /// A chart gesture's bracket for `owner`: a working order's asks the
     /// lock as [`Self::set_order_bracket`] does, its refusal toasted.
     fn send_bracket(&mut self, owner: BracketTarget, bracket: Bracket) {

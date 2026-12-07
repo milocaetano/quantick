@@ -1754,3 +1754,37 @@ fn the_cmd_block_says_where_the_aim_shows_and_which_keys_hold_it() {
         assert_eq!(lines(settings), expected, "{row}");
     }
 }
+
+/// Breakeven moves the stop to the average entry only while the position is
+/// in profit at the last print - at or past the entry it would widen the
+/// risk - and Close 50% exits half the open quantity, on either side.
+#[test]
+fn breakeven_waits_for_profit_and_close_half_takes_half() {
+    let desk = Desk::default();
+    for (side, profit, loss) in [(Side::Buy, 101, 99), (Side::Sell, 99, 101)] {
+        let dir = ScratchDir::new("desk-position-actions");
+        let mut account = marked_account(&dir);
+        let flat = desk.position_actions(&account);
+        assert_eq!((flat.breakeven, flat.close_half), (None, None), "flat");
+        account.place_intent(quantick_trading::OrderIntent::market(
+            side,
+            Decimal::from(3),
+        ));
+        account.on_trade(&print(1, 100));
+        let rows = [
+            ("at the entry", 100, None),
+            ("past it", loss, None),
+            ("in profit", profit, Some(Decimal::from(100))),
+        ];
+        for (agg_id, (name, mark, breakeven)) in (2..).zip(rows) {
+            account.on_trade(&print(agg_id, mark));
+            let actions = desk.position_actions(&account);
+            assert_eq!(actions.breakeven, breakeven, "{side:?} {name}");
+            assert_eq!(
+                actions.close_half,
+                Some(Decimal::new(15, 1)),
+                "{side:?} {name}"
+            );
+        }
+    }
+}

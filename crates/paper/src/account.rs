@@ -649,11 +649,13 @@ impl PaperAccount {
         self.venue.mark_price().is_some()
     }
 
-    /// The open position as the chrome reports it: side, size, entry, and
-    /// the open profit at the current mark. `None` while flat.
+    /// The open position as the chrome reports it: side, size, entry, the
+    /// open profit at the current mark and what guards it
+    /// ([`Self::position_bracket`]). `None` while flat.
     #[must_use]
     pub fn position_summary(&self) -> Option<PositionSummary> {
         let position = self.venue.position()?;
+        let guard = self.position_bracket(position);
         Some(PositionSummary {
             side: position.side,
             quantity: position.quantity,
@@ -662,6 +664,10 @@ impl PaperAccount {
                 .venue
                 .mark_price()
                 .map(|mark| position.open_points(mark)),
+            // A whole level the position holds besides its rungs still fires.
+            stop_loss: position.stop_loss.or(guard.stop_loss()),
+            take_profit: position.take_profit.or(guard.take_profit()),
+            laddered: guard.is_laddered(),
         })
     }
 

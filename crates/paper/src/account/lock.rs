@@ -7,9 +7,11 @@
 //! that only reduces the position, a close and a cancel never ask. A
 //! protective-leg edit asks only when it loosens: a working entry's new stop
 //! is judged by the stop rules alone when it is removed or moved farther
-//! from the order's price (`PaperAccount::lock_rebracket`); a tighter
-//! stop, a target, and the position's legs never ask, so no pause or day
-//! loss stands in the way of protection. An entry over the size the lock
+//! from the order's price (`PaperAccount::lock_rebracket`), and the open
+//! position's set as one bracket from its average entry
+//! (`PaperAccount::lock_position_stop`); a tighter stop, a target, and a
+//! chart drag of the position's legs never ask, so no pause or day loss
+//! stands in the way of protection. An entry over the size the lock
 //! allows goes at that size ([`Admit`]); a working order's reprice cannot
 //! change its size, so it is refused instead. The account tells the lock its
 //! open result through its seat before every judgement and on every print
@@ -183,7 +185,12 @@ impl PaperAccount {
         reference: Decimal,
         bracket: &Bracket,
     ) -> LockGate {
-        self.judge_entry(side, quantity, None, stop_points(bracket, reference))
+        self.judge_entry(
+            side,
+            quantity,
+            None,
+            stop_points(bracket, Away::Around(reference)),
+        )
     }
 
     /// The lock's word on moving working order `id` to `price`: judged as
@@ -196,7 +203,7 @@ impl PaperAccount {
             // Gone already: nothing to judge, and a reprice sends no quantity.
             return Ok(Admit::whole(Decimal::ZERO));
         };
-        let stop = stop_points(&order.bracket, price);
+        let stop = stop_points(&order.bracket, Away::Around(price));
         let admit = self.judge_entry(order.side, order.quantity, Some(id), stop)?;
         match admit.note {
             Some(note) if admit.trimmed => Err(LockRefusal {
@@ -225,15 +232,49 @@ impl PaperAccount {
         let reference = (order.price)
             .or_else(|| self.mark_price())
             .unwrap_or_default();
-        if !loosens(&order.bracket, bracket, reference) {
+        if !loosens(&order.bracket, bracket, Away::Around(reference)) {
             return Ok(Admit::whole(order.quantity));
         }
-        let stop = stop_points(bracket, reference);
+        let stop = stop_points(bracket, Away::Around(reference));
         let Some((lock, entry)) = self.growing_entry(order.side, order.quantity, Some(id), stop)
         else {
             return Ok(Admit::whole(order.quantity));
         };
         gate(order.quantity, lock.judge_stop(self.route_kind(), &entry))
+    }
+
+    /// The lock's word on giving the open position the stop `stop_loss`:
+    /// when it loosens what guards it now (a ladder's legs included), the
+    /// new stop judged by the stop rules alone at the position's whole size,
+    /// as the entry it was. Both are measured on the loss side of the
+    /// average entry, so a stop trailed past it risks nothing and one
+    /// flipped back to the loss side asks. A tighter stop and a stop where
+    /// there was none never ask; flat, nothing does.
+    pub(super) fn lock_position_stop(&self, stop_loss: Option<Decimal>) -> LockGate {
+        let Some(open) = self.venue().position() else {
+            return Ok(Admit::whole(Decimal::ZERO));
+        };
+        let (quantity, away) = (open.quantity, Away::Losing(open.side, open.avg_price));
+        let to = Bracket::whole(stop_loss, None);
+        // A whole stop the position holds covers every rung; without one,
+        // the rungs are what guards it.
+        let from = match open.stop_loss {
+            Some(_) => Bracket::whole(open.stop_loss, None),
+            None => self.position_bracket(open),
+        };
+        let loosening = loosens(&from, &to, away);
+        let lock = self.told_lock().filter(|_| loosening);
+        let Some(lock) = lock else {
+            return Ok(Admit::whole(quantity));
+        };
+        let entry = Entry {
+            quantity,
+            reducing: Decimal::ZERO,
+            held: Decimal::ZERO,
+            exposure: quantity,
+            stop_points: stop_points(&to, away),
+        };
+        gate(quantity, lock.judge_stop(self.route_kind(), &entry))
     }
 
     fn judge_entry(
@@ -349,13 +390,35 @@ fn gate(quantity: Decimal, verdict: Verdict) -> LockGate {
     }
 }
 
-/// Whether `to` protects less than `from` around `reference`: every stop
+/// Where a stop's distance is measured from.
+#[derive(Clone, Copy)]
+enum Away {
+    /// Either side of a working entry's price: its stop can only rest on
+    /// the side it loses on.
+    Around(Decimal),
+    /// The loss side of an open position's average entry, for its side: a
+    /// stop trailed past the entry risks nothing.
+    Losing(Side, Decimal),
+}
+
+impl Away {
+    /// How many points `stop` risks per contract.
+    fn of(self, stop: Decimal) -> Decimal {
+        match self {
+            Self::Around(reference) => (reference - stop).abs(),
+            Self::Losing(Side::Buy, entry) => (entry - stop).max(Decimal::ZERO),
+            Self::Losing(Side::Sell, entry) => (stop - entry).max(Decimal::ZERO),
+        }
+    }
+}
+
+/// Whether `to` protects less than `from`, measured `away`: every stop
 /// gone, a part that had one left without, or the farthest moved farther.
 /// A ladder that already had a bare part still loosens when another part's
 /// stop goes, so the edit cannot hide behind it.
-fn loosens(from: &Bracket, to: &Bracket, reference: Decimal) -> bool {
-    let (was, was_bare) = reach(from, reference);
-    let (now, now_bare) = reach(to, reference);
+fn loosens(from: &Bracket, to: &Bracket, away: Away) -> bool {
+    let (was, was_bare) = reach(from, away);
+    let (now, now_bare) = reach(to, away);
     match (was, now) {
         (Some(_), None) => true,
         (Some(was), Some(now)) => now > was || (now_bare && !was_bare),
@@ -363,15 +426,15 @@ fn loosens(from: &Bracket, to: &Bracket, reference: Decimal) -> bool {
     }
 }
 
-/// The farthest stop from `reference` among the parts that carry one, and
+/// The farthest stop, measured `away`, among the parts that carry one, and
 /// whether any part carries none.
-fn reach(bracket: &Bracket, reference: Decimal) -> (Option<Decimal>, bool) {
+fn reach(bracket: &Bracket, away: Away) -> (Option<Decimal>, bool) {
     let mut farthest: Option<Decimal> = None;
     let mut bare = false;
     for part in bracket.parts() {
         match part.stop_loss {
             Some(stop) => {
-                let distance = (reference - stop).abs();
+                let distance = away.of(stop);
                 farthest = Some(farthest.map_or(distance, |far| far.max(distance)));
             }
             None => bare = true,
@@ -380,12 +443,12 @@ fn reach(bracket: &Bracket, reference: Decimal) -> (Option<Decimal>, bool) {
     (farthest, bare)
 }
 
-/// How far the entry's farthest stop sits from `reference`, per contract;
+/// How far the entry's farthest stop sits, measured `away`, per contract;
 /// `None` when any part of the exit carries no stop.
-fn stop_points(bracket: &Bracket, reference: Decimal) -> Option<Decimal> {
+fn stop_points(bracket: &Bracket, away: Away) -> Option<Decimal> {
     let mut farthest: Option<Decimal> = None;
     for part in bracket.parts() {
-        let distance = (reference - part.stop_loss?).abs();
+        let distance = away.of(part.stop_loss?);
         farthest = Some(farthest.map_or(distance, |far| far.max(distance)));
     }
     farthest

@@ -383,13 +383,22 @@ fn bracket_days() -> [(&'static str, RouteDay); 4] {
 /// A flat SIM account marked at 100 with a buy limit of 1 working at 90
 /// under `bracket`, rested before the lock, whose day stands as `day`.
 fn working_entry(dir: &ScratchDir, day: RouteDay, bracket: Bracket) -> PaperAccount {
+    locked_after(dir, day, |account| {
+        assert!(rest_buy(account, 90, bracket), "rested before the lock");
+    })
+}
+
+/// A SIM account marked at 100 under [`bracket_rules`] on a day standing as
+/// `day`, once `before` ran on it with no lock yet.
+fn locked_after(
+    dir: &ScratchDir,
+    day: RouteDay,
+    before: impl FnOnce(&mut PaperAccount),
+) -> PaperAccount {
     let mut account = PaperAccount::with_trades_dir(dir.path().join("paper"));
     account.set_symbol("LOCKX");
     account.seed(&print(0, 100));
-    assert!(
-        rest_buy(&mut account, 90, bracket),
-        "rested before the lock"
-    );
+    before(&mut account);
     let rules = bracket_rules();
     let today = crate::trading_lock::LockDay {
         session_date: "2026-12-03".to_owned(),
@@ -549,6 +558,146 @@ fn every_bracket_door_refuses_a_stripped_stop_and_lets_a_tighter_one_through() {
             assert_eq!(said, !lands && !typed, "{name}: {toast}");
         }
     }
+}
+
+/// The open position's stop is judged as a working entry's is, measured
+/// from its average entry: only an edit that loosens it asks, and only the
+/// stop rules answer, so a pause or a day past its loss never stands in the
+/// way of protection.
+#[test]
+fn a_position_stop_edit_asks_only_when_it_loosens_and_never_meets_the_day_rules() {
+    use crate::trading_lock::LockRule::{Stop, StopBudget};
+    let rows = [
+        ("strips the stop", Some(95), None, 110, [Some(Stop); 4]),
+        (
+            "widens past the stop rule",
+            Some(95),
+            Some(85),
+            110,
+            [Some(Stop); 4],
+        ),
+        (
+            "widens past the day's budget",
+            Some(95),
+            Some(92),
+            110,
+            [Some(StopBudget); 4],
+        ),
+        (
+            "widens within both",
+            Some(95),
+            Some(94),
+            110,
+            [None, None, Some(StopBudget), Some(StopBudget)],
+        ),
+        ("tightens the stop", Some(95), Some(97), 110, [None; 4]),
+        ("moves only the target", Some(95), Some(95), 115, [None; 4]),
+        (
+            "adds a stop to a position without one",
+            None,
+            Some(85),
+            110,
+            [None; 4],
+        ),
+    ];
+    for (name, from, to, target, refused) in rows {
+        let (from, to) = (from.map(Decimal::from), to.map(Decimal::from));
+        for ((day_name, day), refused) in bracket_days().into_iter().zip(refused) {
+            let dir = ScratchDir::new("account-lock-position");
+            let mut account = locked_after(&dir, day, |account| {
+                let bracket = Bracket::whole(from, Some(Decimal::from(110)));
+                assert!(account.market(Side::Buy, Decimal::from(100), bracket, &env(1)));
+                account.on_trade(&print(1, 100));
+            });
+            let answer = account.set_position_bracket(to, Some(Decimal::from(target)));
+            assert_eq!(
+                answer.as_ref().err().map(|refusal| refusal.rule),
+                refused,
+                "{name} on {day_name}: {answer:?}"
+            );
+            let position = account.venue().position().expect("still long");
+            let kept = if refused.is_some() { from } else { to };
+            assert_eq!(position.stop_loss, kept, "{name} on {day_name}");
+        }
+    }
+}
+
+/// A position's stop is measured on its loss side: trailed past the entry
+/// it risks nothing, so the trail never asks; brought back past the entry
+/// it is measured from there, and the stop rule answers.
+#[test]
+fn a_position_stop_past_the_entry_is_measured_on_the_loss_side() {
+    use crate::trading_lock::LockRule::Stop;
+    let dir = ScratchDir::new("account-lock-position-trail");
+    let mut account = locked_after(&dir, RouteDay::default(), |account| {
+        let bracket = Bracket::whole(Some(Decimal::from(95)), None);
+        assert!(account.market(Side::Buy, Decimal::from(100), bracket, &env(1)));
+        account.on_trade(&print(1, 100));
+        account.on_trade(&print(2, 120));
+    });
+    let steps = [
+        ("trails past the entry", 112, None),
+        ("flips back past the stop rule", 85, Some(Stop)),
+        ("flips back within it", 98, None),
+    ];
+    for (name, stop, refused) in steps {
+        let answer = account.set_position_bracket(Some(Decimal::from(stop)), None);
+        assert_eq!(
+            answer.as_ref().err().map(|refusal| refusal.rule),
+            refused,
+            "{name}: {answer:?}"
+        );
+    }
+    let position = account.venue().position().expect("still long");
+    assert_eq!(position.stop_loss, Some(Decimal::from(98)));
+}
+
+/// Under a ladder the position's own levels are empty; the lock judges
+/// against the rungs' stops, and the summary says it is a ladder rather
+/// than reading as unprotected.
+#[test]
+fn a_laddered_position_is_judged_by_its_rungs_and_reads_as_a_ladder() {
+    use crate::trading_lock::LockRule::Stop;
+    let dir = ScratchDir::new("account-lock-position-ladder");
+    let mut account = locked_after(&dir, RouteDay::default(), |account| {
+        assert!(account.market(
+            Side::Buy,
+            Decimal::from(100),
+            ladder([Some(95), Some(97)]),
+            &env(2)
+        ));
+        account.on_trade(&print(1, 100));
+    });
+    let summary = account.position_summary().expect("long");
+    assert!(summary.laddered, "{summary:?}");
+    assert_eq!((summary.stop_loss, summary.take_profit), (None, None));
+    let stripped = account.set_position_bracket(None, Some(Decimal::from(110)));
+    assert_eq!(stripped.err().map(|refusal| refusal.rule), Some(Stop));
+    assert!(account.position_summary().expect("long").laddered, "kept");
+}
+
+/// A whole stop the position keeps beside rungs added later still fires,
+/// so the summary still reads it and the lock measures from it.
+#[test]
+fn a_whole_stop_beside_rungs_is_still_read_and_judged() {
+    use crate::trading_lock::LockRule::Stop;
+    let dir = ScratchDir::new("account-lock-position-mixed");
+    let mut account = locked_after(&dir, RouteDay::default(), |account| {
+        let whole = Bracket::whole(Some(Decimal::from(95)), None);
+        assert!(account.market(Side::Buy, Decimal::from(100), whole, &env(1)));
+        account.on_trade(&print(1, 100));
+        let rungs = ladder([Some(97), Some(98)]);
+        assert!(account.market(Side::Buy, Decimal::from(100), rungs, &env(2)));
+        account.on_trade(&print(2, 100));
+    });
+    let summary = account.position_summary().expect("long");
+    assert_eq!(
+        (summary.stop_loss, summary.laddered),
+        (Some(Decimal::from(95)), true),
+        "{summary:?}"
+    );
+    let widened = account.set_position_bracket(Some(Decimal::from(85)), None);
+    assert_eq!(widened.err().map(|refusal| refusal.rule), Some(Stop));
 }
 
 #[path = "lock_budget_tests.rs"]
