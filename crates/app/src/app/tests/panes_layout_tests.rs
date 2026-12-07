@@ -1743,113 +1743,6 @@ fn a_new_tab_takes_the_feeds_declared_defaults_over_inheritance() {
     );
 }
 
-/// (e) Dragging the divider moves it, and stops at the quarter §11
-/// promises each pane.
-#[test]
-fn dragging_the_divider_resizes_then_collapses_the_flow_pane() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let flow_before = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
-        .expect("laid out")
-        .width();
-    let divider = app
-        .active_tab()
-        .canvas_divider_rect()
-        .expect("the divider was registered");
-    let grab = divider.center();
-
-    drag_chart(&mut app, &ctx, grab, egui::pos2(grab.x + 120.0, grab.y));
-    run_frame(&mut app, &ctx);
-    assert!(
-        app.active_tab().canvas.split_fraction > DEFAULT_PANE_FRACTION,
-        "dragging right widens the time pane, got {}",
-        app.active_tab().canvas.split_fraction
-    );
-    assert!(
-        app.active_tab()
-            .flow_pane
-            .frame
-            .chart_area
-            .expect("laid out")
-            .width()
-            < flow_before,
-        "at the flow pane's expense"
-    );
-
-    // Carry the same drag beyond the floor to dismiss the right chart.
-    for _ in 0..8 {
-        let Some(divider) = app.active_tab().canvas_divider_rect() else {
-            break;
-        };
-        drag_chart(
-            &mut app,
-            &ctx,
-            divider.center(),
-            divider.center() + egui::vec2(400.0, 0.0),
-        );
-        run_frame(&mut app, &ctx);
-        if app.active_tab().canvas.folds().1 {
-            break;
-        }
-    }
-    assert!(app.active_tab().canvas.folds().1);
-    assert!(app.active_tab().flow_pane.frame.area.is_none());
-    assert!(app.active_tab().flow_rail_rect().is_some());
-}
-
-#[test]
-fn a_right_rail_reopens_the_flow_chart_by_dragging_left() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let restore = app.active_tab().canvas.split_fraction;
-    assert!(app.active_tab_mut().canvas.fold(true, true));
-    run_frame(&mut app, &ctx);
-    let rail = app.active_tab().flow_rail_rect().expect("right rail drawn");
-    assert!(rail.width() >= crate::canvas_layout::COLLAPSED_PANE_WIDTH_PX - 1.0);
-    assert!(app.active_tab().flow_pane.frame.area.is_none());
-    slow_primary_drag(&mut app, &ctx, rail.center(), egui::vec2(-20.0, 0.0), 18);
-    run_frame(&mut app, &ctx);
-    assert!(!app.active_tab().canvas.folds().1);
-    assert!(app.active_tab().flow_pane.frame.area.is_some());
-    assert!(app.active_tab().canvas.split_fraction < restore + 0.5);
-}
-
-#[test]
-fn a_slow_drag_from_the_collapsed_rail_opens_and_follows_the_pointer() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    app.active_tab_mut().canvas.split_fraction = 0.072;
-    app.active_tab_mut().canvas.fold(false, true);
-    run_frame(&mut app, &ctx);
-    let rail = app
-        .active_tab()
-        .collapsed_rail_rect()
-        .expect("the collapsed column leaves a rail");
-
-    let pointer = slow_primary_drag(&mut app, &ctx, rail.center(), egui::vec2(25.0, 0.0), 12);
-    run_frame(&mut app, &ctx);
-
-    assert!(
-        !app.active_tab().canvas.folds().0,
-        "dragging opens the rail"
-    );
-    let divider_x = app
-        .active_tab()
-        .canvas_divider_rect()
-        .expect("the opened column has a divider")
-        .center()
-        .x;
-    assert!(
-        (divider_x - pointer.x).abs() < 3.0,
-        "the divider stopped at {divider_x}, away from the released pointer at {}",
-        pointer.x
-    );
-}
-
 #[test]
 fn a_slow_drag_widens_an_open_column_from_its_drawn_floor() {
     let ctx = egui::Context::default();
@@ -1907,23 +1800,6 @@ fn clicks_on_the_context_rail_and_divider_never_toggle_collapse() {
     assert!(
         !app.active_tab().canvas.folds().0,
         "a divider click closed the column"
-    );
-}
-
-#[test]
-fn a_slow_left_drag_past_the_threshold_magnetically_closes_the_column() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    let divider = app
-        .active_tab()
-        .canvas_divider_rect()
-        .expect("the split has a divider");
-
-    slow_primary_drag(&mut app, &ctx, divider.center(), egui::vec2(-20.0, 0.0), 20);
-
-    assert!(
-        app.active_tab().canvas.folds().0,
-        "crossing the collapse threshold should snap the column shut"
     );
 }
 

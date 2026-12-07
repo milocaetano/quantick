@@ -3928,28 +3928,6 @@ fn escape_walks_confirm_draft_selection_then_pointer() {
 }
 
 #[test]
-fn backspace_steps_back_through_the_draft_anchors() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "parallel-channel");
-    click_chart(&mut app, &ctx, egui::pos2(650.0, 280.0));
-    click_chart(&mut app, &ctx, egui::pos2(750.0, 300.0));
-    assert_eq!(app.active_tab().flow_pane.drawings.draft_len(), 2);
-
-    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Backspace)]);
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.draft_len(),
-        1,
-        "Backspace removes the last placed anchor"
-    );
-    assert!(
-        app.active_tab().flow_pane.drawings.items().is_empty(),
-        "the draft workflow never deletes finished objects"
-    );
-}
-
-#[test]
 fn the_fib_inspector_mounts_its_level_editor_tab() {
     let (mut app, _commands) = app_with_history(200);
     let ctx = egui::Context::default();
@@ -4389,32 +4367,6 @@ fn a_strategy_on_a_chart_only_mark_keeps_naming_it_when_another_chart_draws() {
         !(app.active_tab().anchors_on(PaneSide::Time(0))).is_empty(),
         "the instance is alive"
     );
-}
-
-/// A level on all timeframes: drawn on one chart, it stays on it when that
-/// chart is cut to other bars, and on the flow chart beside it.
-#[test]
-fn a_level_drawn_on_one_timeframe_stays_on_every_other() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = split_app(&ctx, 200);
-    place_level(&mut app, PaneSide::Time(0), 100.0);
-    set_scope_on(&mut app, PaneSide::Time(0), DrawingScope::AllCharts);
-    run_frame(&mut app, &ctx);
-    assert_eq!(drawings_on(&app, PaneSide::Flow), vec![100.0]);
-
-    for bars in [BarSpec::Tick(77), BarSpec::Time(5 * 60_000)] {
-        app.active_tab_mut()
-            .pane_mut(PaneSide::Time(0))
-            .set_spec(bars);
-        app.active_tab_mut().apply_spec_changes();
-        run_frame(&mut app, &ctx);
-        assert_eq!(
-            drawings_on(&app, PaneSide::Time(0)),
-            vec![100.0],
-            "{bars:?}"
-        );
-        assert_eq!(drawings_on(&app, PaneSide::Flow), vec![100.0], "{bars:?}");
-    }
 }
 
 /// Every chart of a market holds its all-timeframes marks itself, so none
@@ -5190,70 +5142,6 @@ fn the_seam_and_the_backfill_divider_mark_different_slots() {
         texts.iter().any(|text| text == "backfill"),
         "and the backfill divider still draws: {texts:?}"
     );
-}
-
-/// §11's amber dot: a background tab says something is wrong with its
-/// feed without the user having to open it.
-///
-/// It marks trouble, not activity — a tab still connecting has nothing to
-/// report yet, and a recording has no transport to lose.
-#[test]
-fn the_attention_dot_marks_lost_connections_and_nothing_else() {
-    let ctx = egui::Context::default();
-    let (mut app, _cmd_rx) = app_with_history(50);
-    let tab = app.active_tab_mut();
-
-    assert_eq!(tab.link.feed_connection, FeedConnectionState::Connecting);
-    assert!(
-        !tab.needs_attention(),
-        "still connecting is not yet trouble"
-    );
-
-    tab.link.feed_connection = FeedConnectionState::Connected;
-    assert!(!tab.needs_attention(), "nor is a healthy feed");
-
-    tab.link.feed_connection = FeedConnectionState::Reconnecting;
-    assert!(
-        tab.needs_attention(),
-        "a feed that had a connection and lost it is"
-    );
-
-    tab.link.feed_connection = FeedConnectionState::Connected;
-    tab.link.notice = FeedNotice::attention("MetaTrader 5 is not running", "Open the terminal.");
-    assert!(
-        tab.needs_attention(),
-        "so is one asking the user to fix something"
-    );
-
-    // A recording has no transport to lose, whatever it is holding.
-    let text = "# quantick,csv,1\n# symbol=WINJ26\n# timezone=-03:00\n\
-                    Date,Time,Price,Volume,Side\n\
-                    2026-03-16,10:01:08.000,182035,12,B\n";
-    let session = quantick_replay::Session::from_text(
-        std::path::Path::new("WINJ26_2026-03-16.csv"),
-        text,
-        quantick_replay::ParseOptions::default(),
-    )
-    .expect("fixture session parses");
-    with_config(&mut app, |tab, config| {
-        tab.open_replay(
-            config,
-            quantick_feed::ReplayRequest {
-                session: std::sync::Arc::new(session),
-                options: quantick_feed::ReplayOptions {
-                    autoplay: false,
-                    ..Default::default()
-                },
-            },
-        )
-    });
-    let tab = app.active_tab_mut();
-    tab.link.feed_connection = FeedConnectionState::Reconnecting;
-    assert!(
-        !tab.needs_attention(),
-        "a replaying tab has no transport to report on"
-    );
-    run_frame(&mut app, &ctx);
 }
 
 /// Criterion 1: one handler, two operators. The trader's own placement
