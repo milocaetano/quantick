@@ -284,15 +284,11 @@ pub fn close_hover(summary: &PositionSummary) -> String {
 /// The HUD Reverse button's hover: the position it closes and the one it opens.
 #[must_use]
 pub fn reverse_hover(summary: &PositionSummary) -> String {
-    let opposite = match summary.side {
-        Side::Buy => Side::Sell,
-        Side::Sell => Side::Buy,
-    };
     let qty = fmt_decimal(summary.quantity);
     format!(
         "close the {} {qty} and open {} {qty} at the next print",
         position_word(summary.side),
-        position_word(opposite)
+        position_word(summary.side.opposite())
     )
 }
 
