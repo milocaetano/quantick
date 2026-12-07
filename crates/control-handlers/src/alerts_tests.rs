@@ -592,3 +592,25 @@ fn alert_removal_contract_is_irreversible_and_separately_granted() {
         }
     }
 }
+
+/// The trader's own command journals as the call does, under the hand that
+/// gave it; a window with no journal still runs it and records nothing.
+#[test]
+fn a_hand_command_journals_under_the_hand_that_gave_it() {
+    use crate::test_support::{FakeAccess, FakeWindow};
+    let path = scratch::thread_dir("alert-hand").join("alerts.toml");
+    let mut runtime = quantick_stores::alerts::AlertRuntime::open(path, 100);
+    let create = || AlertCommand::Create(read_spec(draft()).unwrap());
+    let (mut access, trader) = (FakeAccess::default(), FakeWindow::trader());
+    let created = hand_command(&mut runtime, Some((&mut access, &trader)), 100, create()).unwrap();
+    assert_eq!(access.events.len(), 1, "one command, one record");
+    let event = &access.events[0];
+    assert_eq!(event.kind.as_str(), schema::CHANGED_EVENT);
+    let actor = quantick_control_host::journal::EventActor::from(&trader);
+    assert_eq!(event.actor, Some(actor));
+    assert_eq!(event.payload["operation"], schema::CREATE);
+    assert_eq!(event.payload["receipt"], result(created));
+    hand_command::<FakeAccess>(&mut runtime, None, 100, create()).unwrap();
+    assert_eq!(runtime.views().unwrap().len(), 2, "the unjournaled create ran");
+    assert_eq!(access.events.len(), 1, "with no journal nothing is recorded");
+}
