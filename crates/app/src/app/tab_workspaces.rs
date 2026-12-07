@@ -118,7 +118,11 @@ fn apply_recipe_canvas(runtime: &mut Runtime, id: u64, recipe: &WorkspaceRecipe)
         &intervals,
         legends,
     );
-    lay_recipe_canvas(&mut tab.canvas.state, &mut tab.canvas.seats, recipe);
+    lay_recipe_canvas(
+        &mut tab.canvas.model.state,
+        &mut tab.canvas.model.seats,
+        recipe,
+    );
     let mut monitors = quantick_platform::monitors();
     monitors.push(quantick_control_handlers::canvas::PRIMARY_MONITOR.to_owned());
     let area = tab.canvas.area();

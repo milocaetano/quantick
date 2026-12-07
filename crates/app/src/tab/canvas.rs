@@ -194,9 +194,12 @@ impl Tab {
         self.canvas.last_canvas = area;
         let canvas = &mut self.canvas;
         let folds = canvas.folds();
-        let (fraction, across) = (&mut canvas.split_fraction, (area.left(), area.width()));
+        let (fraction, across) = (
+            &mut canvas.model.split_fraction,
+            (area.left(), area.width()),
+        );
         let built = self.time_panes.len();
-        let at = canvas_layout::column_frame(canvas.layout, built, across, fraction, folds);
+        let at = canvas_layout::column_frame(canvas.model.layout, built, across, fraction, folds);
         let band = |(from, to)| egui::Rect::from_x_y_ranges(from..=to, area.y_range());
         CanvasFrame {
             area,
@@ -260,7 +263,9 @@ impl Tab {
                     let name = || Some(self.strip_name(PaneSide::Time(slot)));
                     let words = RailHolds::of([PaneKind::Time]).words(name);
                     let canvas = &mut self.canvas;
-                    if let Some(at) = seat_slot(&canvas.state, &mut canvas.seats, Some(slot)) {
+                    if let Some(at) =
+                        seat_slot(&canvas.model.state, &mut canvas.model.seats, Some(slot))
+                    {
                         let id = format!("pane_menu.{at}.rail");
                         canvas.menus.publish_rail(id, *band, words);
                     }
@@ -514,8 +519,8 @@ impl Tab {
 
     fn header_drag(&mut self, ui: &egui::Ui, strip: egui::Rect, seat: Option<usize>) {
         let canvas = &mut self.canvas;
-        if let Some(slot) = seat_slot(&canvas.state, &mut canvas.seats, seat) {
-            canvas.menus.header(ui, strip, slot, &canvas.state);
+        if let Some(slot) = seat_slot(&canvas.model.state, &mut canvas.model.seats, seat) {
+            canvas.menus.header(ui, strip, slot, &canvas.model.state);
         }
     }
 
@@ -530,7 +535,7 @@ impl Tab {
         (tab_id, surfaces): (u64, &mut crate::surfaces::Surfaces),
     ) {
         let canvas = &mut self.canvas;
-        if let Some(slot) = seat_slot(&canvas.state, &mut canvas.seats, seat) {
+        if let Some(slot) = seat_slot(&canvas.model.state, &mut canvas.model.seats, seat) {
             surfaces.remove_chart.with_scoped_updates(
                 tab_id,
                 |_| {},
@@ -538,7 +543,7 @@ impl Tab {
                     crate::pane_menu::button(
                         ui,
                         strip,
-                        (slot, &canvas.state),
+                        (slot, &canvas.model.state),
                         &mut canvas.menus,
                         ink,
                         session,
@@ -1011,8 +1016,9 @@ impl Tab {
 
     fn apply_canvas_drag(&mut self, response: &egui::Response, at: f32, width: f32) {
         let (canvas, hand) = (&mut self.canvas, hand(response, true));
-        let held = (&mut canvas.drag, &mut canvas.split_fraction);
-        canvas.state.column_hand(held, hand, (at, width));
+        let model = &mut canvas.model;
+        let held = (&mut model.drag, &mut model.split_fraction);
+        model.state.column_hand(held, hand, (at, width));
     }
 
     /// The horizontal dividers between context charts.
