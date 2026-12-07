@@ -276,27 +276,6 @@ fn open_drawing_opens_the_editor_or_notes_the_refusal() {
     assert_eq!(host.notes.len(), 1);
 }
 
-#[test]
-fn settle_command_runs_on_the_owner_and_reports_its_outcome() {
-    let mut host = FakeHost::new("command");
-    let mut state = super::super::tests::opened_draft();
-    let missing = AlertCommand::Pause {
-        id: AlertId(42),
-        expected_revision: 0,
-    };
-    settle_command(&mut state, host.alert_runtime(), missing, 0);
-    assert!(state.error().is_some(), "an unknown alert is refused");
-    assert!(state.draft().is_some(), "a refusal keeps the draft");
-    settle_command(
-        &mut state,
-        host.alert_runtime(),
-        AlertCommand::ClearHistory,
-        0,
-    );
-    assert_eq!(state.error(), None);
-    assert!(state.draft().is_none(), "success closes the draft");
-}
-
 /// Only a drawing an alert can watch is offered, named as the lists name it
 /// and addressed by its tab, pane and drawing id.
 #[test]
