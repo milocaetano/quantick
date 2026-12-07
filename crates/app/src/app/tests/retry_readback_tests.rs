@@ -826,9 +826,12 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
             json!({ "feed": feed, "symbol": "RETRYUSDT" })
         }),
         // Live: a symbol no feed lists yet, added to the tab's feed.
-        ("catalog.add", 1, Moves, |app, _| {
-            json!({ "feed": app.active_tab().core.feed_id, "symbol": "RETRYADDUSDT" })
-        }),
+        (
+            "catalog.add",
+            1,
+            Moves,
+            |app, _| json!({ "feed": app.active_tab().core.feed_id, "symbol": "RETRYADDUSDT" }),
+        ),
         // Shown here and left below: the leave needs the show.
         ("home.show", 1, Moves, |_, _| json!({})),
         // Live: flips the perf readings from what they read now.
