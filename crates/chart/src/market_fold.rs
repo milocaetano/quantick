@@ -5,6 +5,8 @@
 //! ([`LiveLaneStyle::shown_view`]): it writes neither the view nor the share a
 //! workspace saves, so the first print brings back what was showing.
 
+use quantick_appearance::scene::{Align, ScenePrim, Stroke, TextMeasure, TextRun};
+use quantick_appearance::{FontRole, Token};
 use quantick_orderflow::tape_clock::TapeHold;
 use quantick_orderflow::{LaneSide, LaneView, LiveLaneStyle, MarketHold};
 
@@ -198,6 +200,64 @@ pub fn seam_plates(
     [line, held].map(|left| left.map(|x| (x, middle - PLATE_PX / 2.0)))
 }
 
+/// The seam's words: body text this size, on casing plates this round.
+const SEAM_WORD_SIZE: f32 = 11.5;
+const SEAM_PLATE_ROUNDING: f32 = 3.0;
+/// The plate's least room above and below its words.
+const SEAM_PLATE_PAD_Y_PX: f32 = 4.0;
+/// The seam's dash and the gap after it.
+const SEAM_DASH_PX: f32 = 4.0;
+const SEAM_GAP_PX: f32 = 5.0;
+
+/// The tape's seam on a side `[left, top, right, bottom]`: an amber dash at the
+/// last print `x`, then its lines, each on a casing plate that keeps it
+/// readable over heat, where [`seam_plates`] finds them room.
+#[must_use]
+pub fn seam_scene(
+    x: f32,
+    [_, top, right, bottom]: [f32; 4],
+    lines: [Option<&str>; 2],
+    text: &dyn TextMeasure,
+) -> Vec<ScenePrim> {
+    let dash = Stroke {
+        width: 1.0,
+        ink: Token::Amber.into(),
+    };
+    let seam = ScenePrim::Dashed(vec![[x, top], [x, bottom]], dash, SEAM_DASH_PX, SEAM_GAP_PX);
+    let sizes =
+        lines.map(|line| line.map(|line| text.measure(line, FontRole::Body, SEAM_WORD_SIZE)));
+    let corners = seam_plates(
+        x,
+        right,
+        top..=bottom,
+        sizes.map(|size| size.map(|[width, _]| width)),
+    );
+    let mut prims = vec![seam];
+    for ((line, size), corner) in lines.into_iter().zip(sizes).zip(corners) {
+        let (Some(line), Some([width, height]), Some((left, top))) = (line, size, corner) else {
+            continue;
+        };
+        let pad = crate::side_label::SIDE_LABEL_PADDING_PX;
+        let plate_px =
+            crate::pane_header::CAPSULE_HEIGHT_PX.max(height + 2.0 * SEAM_PLATE_PAD_Y_PX);
+        let plate = [left, top, left + width + 2.0 * pad, top + plate_px];
+        prims.push(ScenePrim::Rect(
+            plate,
+            SEAM_PLATE_ROUNDING,
+            Token::Casing.into(),
+        ));
+        prims.push(ScenePrim::Text(TextRun {
+            at: [left + pad, top + plate_px / 2.0],
+            text: line.to_owned(),
+            ink: Token::TextMuted.into(),
+            align: Align::Left,
+            font: FontRole::Body,
+            size: SEAM_WORD_SIZE,
+        }));
+    }
+    prims
+}
+
 /// Where the seam's line starts when it is `words_px` wide: centred in the empty
 /// part right of the seam, and only once that part has room to say it.
 #[must_use]
@@ -248,6 +308,7 @@ pub fn tape_seam_x(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use quantick_appearance::scene::{self, Ink};
 
     const AT: Option<i64> = Some(5_000);
 
@@ -616,6 +677,42 @@ mod tests {
         assert_eq!(plates(400.0, [TOO_WIDE, TOO_WIDE]), [None, None]);
         assert_eq!(plates(1.0, [WIDE, WIDE]), [None, None]);
         assert_eq!(plates(400.0, [None, None]), [None, None]);
+    }
+
+    /// Every run 80 wide and 14 tall, whatever its words.
+    struct Eighty;
+
+    impl TextMeasure for Eighty {
+        fn measure(&self, _: &str, _: FontRole, _: f32) -> [f32; 2] {
+            [80.0, 14.0]
+        }
+    }
+
+    /// The dash always stands; each line rides its own casing plate while the
+    /// side is tall enough, and the plates drop on a short side.
+    #[test]
+    fn the_seam_dashes_and_plates_its_lines_while_the_side_has_room() {
+        let lines = [Some("No trades on WIN"), Some("book held at 01:02:03")];
+        let plate = crate::pane_header::CAPSULE_HEIGHT_PX;
+        for (height, shown) in [
+            (400.0, &["No trades on WIN", "book held at 01:02:03"][..]),
+            (plate + 1.0, &["book held at 01:02:03"][..]),
+            (1.0, &[][..]),
+        ] {
+            let prims = seam_scene(200.0, [0.0, 0.0, 300.0, height], lines, &Eighty);
+            let dash = Stroke {
+                width: 1.0,
+                ink: Token::Amber.into(),
+            };
+            let seam = ScenePrim::Dashed(vec![[200.0, 0.0], [200.0, height]], dash, 4.0, 5.0);
+            assert_eq!(prims.first(), Some(&seam), "{height}");
+            assert_eq!(scene::texts(&prims).collect::<Vec<_>>(), shown, "{height}");
+            let casing = Ink::from(Token::Casing);
+            let plates = prims
+                .iter()
+                .filter(|prim| matches!(prim, ScenePrim::Rect(_, _, ink) if *ink == casing));
+            assert_eq!(plates.count(), shown.len(), "{height}");
+        }
     }
 
     /// Held, the seam stands at 55 % of the window and the tape never empties, a

@@ -67,7 +67,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 
     /// The published frame, with the prints the worker has not published
     /// yet overlaid ([`quantick_orderflow::pane_tape::PaneTape::complete_frame`]).
-    pub fn complete_pending_frame(
+    pub(crate) fn complete_pending_frame(
         &mut self,
         request: &ProjectionRequest,
     ) -> Option<Arc<VisibleOrderflow>> {

@@ -26,7 +26,7 @@ use egui_phosphor::regular as icons;
 
 use quantick_replay::download_selection::{
     DaySelection, DayStatus, days_in_month, month_name, next_month, previous_month, prints,
-    size_label, tape_bytes, weekday_monday_first,
+    weekday_monday_first,
 };
 
 use crate::theme;
@@ -106,11 +106,7 @@ fn draw_symbol_row(panel: &mut GetDataPanel, ui: &mut egui::Ui, out_dir: &str) {
             look_up = true;
         }
     });
-    // The same guard the button beside it carries. Without it, Enter in
-    // this field starts a probe mid-chain — and `start` clears the tape
-    // being held for the day before, stranding a day that is already on
-    // disk and that the browser is then never told about.
-    if look_up && !panel.is_busy() {
+    if look_up {
         panel.probe(out_dir);
     }
     if matches!(panel.phase, Phase::Probing) {
@@ -323,17 +319,8 @@ fn draw_day_before_row(panel: &mut GetDataPanel, ui: &mut egui::Ui) {
             "Downloads the previous session's prints too, and replays them in front of the day you picked",
         )
         .changed();
-    // The mirror follows the tick on the frame it was clicked. The browser
-    // that owns the setting is told below and answers next frame; without
-    // this the box would draw its old state for one frame, which is a tick
-    // that visibly does not take.
     if changed {
-        panel.day_before = wanted;
-        // Resolved again on the spot: the caption under the box has to
-        // answer for the tick that was just clicked, not for the one the
-        // frame started with.
-        panel.day_before_target = panel.resolve_day_before();
-        panel.day_before_change = Some(wanted);
+        panel.set_day_before(wanted);
     }
     ui.label(
         egui::RichText::new(panel.day_before_note()).color(if palette.resolved.dark {
@@ -439,20 +426,18 @@ fn draw_estimate_and_button(panel: &mut GetDataPanel, ui: &mut egui::Ui, out_dir
             // draw it disabled with a reason that is not the reason
             // ("pick a day from the calendar", with a day picked), and
             // would leave 70 MB downloading with nothing to stop it.
-            ui.horizontal(|ui| {
+            let cancel = ui.horizontal(|ui| {
                 crate::loading::inline(
                     ui,
                     &format!("{day} — the day before, {} prints so far", prints(*ticks)),
                 );
-                if ui
-                    .button("Cancel")
+                ui.button("Cancel")
                     .on_hover_text("The day you picked is already downloaded and stays")
                     .clicked()
-                    && let Some(job) = panel.job.as_ref()
-                {
-                    job.cancel();
-                }
             });
+            if cancel.inner {
+                panel.cancel();
+            }
             return;
         }
         Some(DayBeforeStage::Done { day, ticks }) => {
@@ -492,41 +477,20 @@ fn draw_estimate_and_button(panel: &mut GetDataPanel, ui: &mut egui::Ui, out_dir
                 ui,
                 &format!("downloading — {} prints so far", prints(ticks)),
             );
-            if ui.button("Cancel").clicked()
-                && let Some(job) = panel.job.as_ref()
-            {
-                job.cancel();
+            if ui.button("Cancel").clicked() {
+                panel.cancel();
             }
         });
         return;
     }
 
-    let ready = !panel.days.selection.is_empty() && !panel.symbol.trim().is_empty();
+    let block = panel.download_block();
     ui.horizontal(|ui| {
-        if panel.days.selection.len() > 1 {
-            let estimate = panel.days.estimate(panel.context_sessions);
+        if let Some(estimate) = panel.estimate_line() {
             ui.label(
                 egui::RichText::new(estimate)
                     .color(palette.text_muted())
                     .small(),
-            );
-        } else if let Some(day) = panel.days.selection.only() {
-            // Two tapes cost twice one tape, and nobody may find that out
-            // from a progress bar that keeps going after they expected it
-            // to stop. Both days are named, because "2 tapes from the
-            // 28th" is not what is about to be downloaded.
-            let (days, tapes) = match panel.day_before_to_fetch() {
-                Some(earlier) => (format!("{day} + {earlier}"), 2),
-                None => (day.to_owned(), 1),
-            };
-            ui.label(
-                egui::RichText::new(format!(
-                    "Tape {days} · about {} · run-up {} session(s) · under 1 MB",
-                    size_label(tape_bytes(tapes)),
-                    panel.context_sessions
-                ))
-                .color(palette.text_muted())
-                .small(),
             );
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -538,19 +502,8 @@ fn draw_estimate_and_button(panel: &mut GetDataPanel, ui: &mut egui::Ui, out_dir
                 egui::Button::new(egui::RichText::new(text).color(palette.replay_plate_ink()))
                     .fill(palette.replay_plate());
             if ui
-                .add_enabled(
-                    ready && !panel.days.nothing_to_fetch() && !panel.is_busy(),
-                    button,
-                )
-                .on_disabled_hover_text(if panel.symbol.trim().is_empty() {
-                    "Type a symbol first"
-                } else if panel.days.nothing_to_fetch() {
-                    "Every picked day is already here"
-                } else if panel.available.is_none() {
-                    "Look up the symbol's days first"
-                } else {
-                    "Pick days from the calendar"
-                })
+                .add_enabled(block.is_none(), button)
+                .on_disabled_hover_text(block.unwrap_or_default())
                 .clicked()
             {
                 panel.download(out_dir);
@@ -594,10 +547,7 @@ fn draw_batch(panel: &mut GetDataPanel, ui: &mut egui::Ui) -> bool {
         .on_hover_text("Days already downloaded stay")
         .clicked()
     {
-        panel.days.cancel();
-        if let Some(job) = panel.job.as_ref() {
-            job.cancel();
-        }
+        panel.cancel();
     }
     running
 }
