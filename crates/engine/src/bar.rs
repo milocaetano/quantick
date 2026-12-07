@@ -194,6 +194,55 @@ mod tests {
         assert_eq!(saturated.trade_count, u64::MAX);
     }
 
+    /// A one-lot sell at `timestamp_ms`, so a test reads as a tape of stamps and prices.
+    fn print_at(timestamp_ms: i64, price: &str) -> Trade {
+        Trade {
+            timestamp_ms,
+            ..trade(0, price, "1.0", Side::Sell)
+        }
+    }
+
+    /// #1355: a print stamped before the close folds its extremes and volume but never moves the
+    /// close or its stamp back; a stamp tie goes to the later arrival.
+    #[test]
+    fn extending_with_an_earlier_stamped_print_never_moves_the_close_back() {
+        let mut bar = Bar::opened_by(&print_at(2100, "101"));
+        bar.extend(&print_at(2000, "99"));
+        assert_eq!(
+            (bar.open_time, bar.close_time, bar.open, bar.close, bar.low),
+            (2100, 2100, dec("101"), dec("101"), dec("99")),
+            "stamped before the open"
+        );
+        bar.extend(&print_at(2500, "104"));
+        bar.extend(&print_at(2300, "106"));
+        assert_eq!(
+            (bar.close_time, bar.close, bar.high),
+            (2500, dec("104"), dec("106")),
+            "stamped between the open and the close"
+        );
+        bar.extend(&print_at(2500, "103"));
+        assert_eq!((bar.close_time, bar.close), (2500, dec("103")), "a tie");
+        assert_eq!((bar.trade_count, bar.sell_volume), (5, dec("5.0")));
+    }
+
+    /// Absorbing a bar that closed before this one keeps this close and its stamp.
+    #[test]
+    fn absorbing_an_earlier_closing_bar_never_moves_the_close_back() {
+        let mut bar = Bar::opened_by(&print_at(2100, "101"));
+        bar.extend(&print_at(2500, "104"));
+        bar.absorb(&Bar::opened_by(&print_at(2200, "98")));
+        assert_eq!(
+            (
+                bar.open_time,
+                bar.close_time,
+                bar.close,
+                bar.low,
+                bar.trade_count
+            ),
+            (2100, 2500, dec("104"), dec("98"), 3)
+        );
+    }
+
     /// Side totals saturate: quantities come from an untrusted feed.
     #[test]
     fn extending_saturates_instead_of_overflowing_a_side() {

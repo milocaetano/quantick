@@ -422,6 +422,41 @@ mod tests {
         assert_eq!(bar.trade_count, 35);
     }
 
+    /// #1355 for candles: a candle out of order never opens a bar back in time
+    /// or moves a bar's close back. One placed in an earlier bucket joins the
+    /// forming bar as the live builder takes a late print: its extremes and
+    /// volume count, the close and stamps stay the forming bar's latest.
+    #[test]
+    fn out_of_order_candles_never_open_a_bar_back_in_time_or_move_its_close_back() {
+        let base = [
+            candle(0, 0),
+            candle(3, 1),
+            candle(1, 2), // inside [0,5m) but closes before minute 3's candle
+            candle(5, 3),
+            candle(2, 4), // in [0,5m), after [5m,10m) opened
+        ];
+
+        let folded = fold(&base, OHLCV_BASE_INTERVAL_MS, 5 * OHLCV_BASE_INTERVAL_MS);
+
+        let five_min = |bar: Bar, high: i64, low: i64| Bar {
+            high: Decimal::from(high),
+            low: Decimal::from(low),
+            buy_volume: Decimal::from(4),
+            sell_volume: Decimal::from(6),
+            trade_count: 14,
+            ..bar
+        };
+        let first = Bar {
+            close: candle(3, 1).close,
+            close_time: candle(3, 1).close_time,
+            buy_volume: Decimal::from(6),
+            sell_volume: Decimal::from(9),
+            trade_count: 21,
+            ..five_min(candle(0, 0), 112, 90)
+        };
+        assert_eq!(folded, vec![first, five_min(candle(5, 3), 114, 93)]);
+    }
+
     #[test]
     fn buckets_are_epoch_aligned_not_first_bar_aligned() {
         // Starting at minute 7: the 5m windows are [5,10) and [10,15), so the
