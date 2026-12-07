@@ -3519,6 +3519,46 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Set a saved indicator slot hidden or shown, or remove it, on an exact tab and pane, whatever its kind: native or script, the trader's own included. Operator-attached script overlays are not saved slots: remove them with indicator.script.detach. Slot IDs come from analysis.indicators or indicator.native.list. Hiding keeps the indicator and its settings; removal has no undo. Requires explicit cockpit.indicators consent, the same as indicator.native.edit; on a native slot it answers as that call's set_hidden and remove do. Close settings before control edits. Script plot style is not settable here.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "cockpit.indicators",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 4096
+      },
+      "id": "indicator.slot.set",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "indicator-slot-set-input-v1.schema.json"
+      },
+      "module": "indicator",
+      "output_schema": {
+        "$ref": "indicator-slot-set-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "cockpit",
+        "cockpit.indicators"
+      ],
+      "reversible": false,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [
+        "saved_indicators_changed"
+      ],
+      "risk_reducing": false,
+      "stale_input_safety": "Exact pane and slot identities are validated. Hiding sets an explicit state, so a repeat changes nothing, and a keyed retry replays the original answer. A slot ID can be reused after the pane rebuilds, so re-read analysis.indicators before resending a removal without its key.",
+      "title": "Hide, show or remove a saved indicator slot",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Sets an existing registered display switch on a stable pane ID through the same operation as the menu; grid affects only the addressed pane. A switch whose persistence is orderflow_preset belongs to the asset the pane shows and is saved only while that asset's save switch is on (orderflow.bubbles asset.save_changes); chart_layers switches are saved for every market.",
       "destructive": false,
       "dry_run_supported": false,
@@ -8429,9 +8469,9 @@
     },
     {
       "default_grant": "prompt",
-      "description": "Add, configure, hide or remove native indicators, including indicators you created and their saved settings. Changes also affect panes that mirror this layout. Removed indicators and overwritten settings have no undo through this interface. Does not place orders or change positions.",
+      "description": "Add, configure, hide or remove native indicators, and hide or remove script indicators, including indicators you created and their saved settings. Changes also affect panes that mirror this layout. Removed indicators and overwritten settings have no undo through this interface. Does not place orders or change positions.",
       "id": "cockpit.indicators",
-      "label": "Change saved native indicators",
+      "label": "Change saved indicators",
       "profile_ceilings": [
         "cockpit"
       ],

@@ -171,3 +171,174 @@ fn style_and_visibility_wait_for_the_indicator_to_load() {
     .unwrap();
     assert_eq!(window.indicators.applied.len(), 1);
 }
+
+/// The trader's own script in slot 5, loaded.
+fn script() -> (u64, quantick_stores::indicator_state::SavedIndicator, bool) {
+    use quantick_stores::indicator_state::{SavedIndicator, SavedKind};
+    let saved = SavedIndicator {
+        kind: SavedKind::Script {
+            name: "mine.pine".into(),
+        },
+        hidden: false,
+        mouse_vertical_line: false,
+        inputs: Vec::new(),
+        plot_styles: Vec::new(),
+    };
+    (5, saved, true)
+}
+
+fn set_slot(
+    window: &mut FakeWindow,
+    access: &mut crate::test_support::FakeAccess,
+    slot: &str,
+    op: Value,
+) -> Result<Value, ControlError> {
+    let input = json!({ "target": { "tab_id": "1", "pane_id": "2" }, "slot_id": slot, "op": op });
+    slot_set_request(window, access, &FakeWindow::assistant(), &input)
+}
+
+/// What the owner was asked to apply: slot, and the hidden state set or
+/// `None` for a removal.
+fn applied(window: &FakeWindow) -> Vec<(Option<u64>, Option<bool>)> {
+    let effect = |edit: &wire::Prepared| match edit {
+        wire::Prepared::Hidden(hidden) => Some(*hidden),
+        wire::Prepared::Remove => None,
+        _ => panic!("indicator.slot.set applies only visibility and removal"),
+    };
+    let applied = window.indicators.applied.iter();
+    applied.map(|(slot, edit)| (*slot, effect(edit))).collect()
+}
+
+/// The slot call asks the same consent as the native edit, and an explicit
+/// set takes an optional retry key.
+#[test]
+fn a_slot_set_asks_the_native_edits_consent_and_takes_an_optional_key() {
+    let slot = spec_descriptor::<wire::SlotSetInput, EditResult>(&wire::SLOT_SET);
+    let edit = spec_descriptor::<EditInput, EditResult>(&wire::EDIT);
+    assert_eq!(slot.required_permissions, edit.required_permissions);
+    assert_eq!(slot.risk_flags, edit.risk_flags);
+    assert_eq!(slot.effect, edit.effect);
+    assert_eq!(slot.reversible, edit.reversible);
+    assert_eq!(
+        slot.idempotency,
+        quantick_control::registry::IdempotencyPolicy::Optional
+    );
+}
+
+#[test]
+fn a_script_slot_hides_and_shows() {
+    let mut window = FakeWindow::new(Vec::new());
+    window.indicators.saved = vec![script()];
+    let mut access = crate::test_support::FakeAccess::default();
+    for hidden in [true, false] {
+        let answer = set_slot(
+            &mut window,
+            &mut access,
+            "5",
+            json!({"action": "set_hidden", "hidden": hidden}),
+        )
+        .unwrap();
+        assert_eq!(answer["removed"], false, "hidden = {hidden}");
+    }
+    assert_eq!(
+        applied(&window),
+        [(Some(5), Some(true)), (Some(5), Some(false))]
+    );
+    let slots: Vec<_> = access
+        .events
+        .iter()
+        .map(|event| {
+            assert_eq!(event.kind.as_str(), wire::SLOT_EVENT);
+            event.payload["indicator_slot"]["slot_id"].clone()
+        })
+        .collect();
+    assert_eq!(slots, [json!("5"), json!("5")], "one event per applied set");
+}
+
+/// Detach refuses the trader's own script; this consented call removes it.
+#[test]
+fn a_traders_script_is_removed() {
+    let mut window = FakeWindow::new(Vec::new());
+    window.indicators.saved = vec![script()];
+    let mut access = crate::test_support::FakeAccess::default();
+    let answer = set_slot(&mut window, &mut access, "5", json!({"action": "remove"})).unwrap();
+    assert_eq!(
+        (&answer["slot_id"], &answer["removed"]),
+        (&json!("5"), &json!(true))
+    );
+    assert_eq!(applied(&window), [(Some(5), None)]);
+    assert_eq!(access.events.len(), 1);
+}
+
+/// An unknown slot, open settings or a stray field refuse before any edit.
+#[test]
+fn a_slot_set_is_refused_before_any_edit() {
+    let mut window = FakeWindow::new(Vec::new());
+    window.indicators.saved = vec![script(), volume(true)];
+    let mut access = crate::test_support::FakeAccess::default();
+    for (slot, settings_open, op, says) in [
+        (
+            "9",
+            false,
+            json!({"action": "set_hidden", "hidden": true}),
+            "saved",
+        ),
+        ("9", false, json!({"action": "remove"}), "saved"),
+        (
+            "5",
+            true,
+            json!({"action": "set_hidden", "hidden": true}),
+            "close",
+        ),
+        ("5", true, json!({"action": "remove"}), "close"),
+        (
+            "5",
+            false,
+            json!({"action": "remove", "slot_id": "3"}),
+            "slot_id",
+        ),
+    ] {
+        window.indicators.settings_open = settings_open;
+        let error = set_slot(&mut window, &mut access, slot, op.clone()).unwrap_err();
+        assert_eq!(
+            error.code.as_str(),
+            quantick_control::error::codes::INVALID_REQUEST,
+            "{op}"
+        );
+        assert!(error.message.contains(says), "{op}: {}", error.message);
+    }
+    assert!(
+        window.indicators.applied.is_empty(),
+        "refused before any edit"
+    );
+    assert!(access.events.is_empty(), "a refusal journals nothing");
+}
+
+/// On a native slot, loaded or loading, each operation answers, refuses and
+/// applies exactly as `indicator.native.edit`'s twin does.
+#[test]
+fn native_slots_answer_exactly_as_the_native_edit_does() {
+    for loaded in [true, false] {
+        for (op, twin) in [
+            (
+                json!({"action": "set_hidden", "hidden": true}),
+                json!({"action": "set_hidden", "slot_id": "3", "hidden": true}),
+            ),
+            (
+                json!({"action": "remove"}),
+                json!({"action": "remove", "slot_id": "3"}),
+            ),
+        ] {
+            let row = format!("loaded = {loaded}, {op}");
+            let mut access = crate::test_support::FakeAccess::default();
+            let mut by_slot = FakeWindow::new(Vec::new());
+            by_slot.indicators.saved = vec![volume(loaded)];
+            let mut by_edit = FakeWindow::new(Vec::new());
+            by_edit.indicators.saved = vec![volume(loaded)];
+            let slot = set_slot(&mut by_slot, &mut access, "3", op).map_err(|e| e.message);
+            let edit = edit_target(&mut by_edit, &mut access, twin).map_err(|e| e.message);
+            assert_eq!(slot, edit, "{row}");
+            assert_eq!(applied(&by_slot), applied(&by_edit), "{row}");
+        }
+    }
+}

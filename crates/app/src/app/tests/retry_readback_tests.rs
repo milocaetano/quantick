@@ -903,6 +903,18 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
                 "enabled": true,
             })
         }),
+        // Live: hides the flow pane's first indicator, the trader's own.
+        ("indicator.slot.set", 1, Moves, |app, _| {
+            let tab = app.active_tab();
+            json!({
+                "target": {
+                    "tab_id": app.runtime.tabs.active_id().to_string(),
+                    "pane_id": tab.flow_pane.id.to_string(),
+                },
+                "slot_id": tab.flow_pane.indicators.all()[0].slot.0.to_string(),
+                "op": { "action": "set_hidden", "hidden": true },
+            })
+        }),
         // A line placed for the call to act on.
         ("annotate.drawing_magnet.set", 1, Moves, |app, ctx| {
             // The settings window an earlier row opened would eat the click.
@@ -1189,7 +1201,7 @@ fn every_reachable_optional_row_replays_a_dropped_answer_and_begins_once() {
     let directory = gateway_test_directory("retry-every-optional");
     grant_annotate_for_test(
         &mut app,
-        "all-reads,observe.user_text,cockpit,cockpit.layout,cockpit.recover,cockpit.journal.delete,cockpit.desk",
+        "all-reads,observe.user_text,cockpit,cockpit.layout,cockpit.recover,cockpit.journal.delete,cockpit.desk,cockpit.indicators",
     );
     enable_test_gateway(&mut app, &ctx, &directory, 4);
     let cockpit = options(
@@ -1201,6 +1213,7 @@ fn every_reachable_optional_row_replays_a_dropped_answer_and_begins_once() {
             "cockpit.recover",
             "cockpit.journal.delete",
             "cockpit.desk",
+            "cockpit.indicators",
         ],
     );
     let reachable: Vec<_> = retry_matrix::READBACKS
