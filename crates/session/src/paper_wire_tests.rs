@@ -325,18 +325,22 @@ fn protect_keeps_an_absent_leg_clears_a_null_one_and_waits_for_profit_to_breakev
         take_profit: target.map(Decimal::from),
     };
     let rows = [
-        ("a stop", json!({ "stop_loss": "97" }), Ok(bracket(Some(97), Some(110)))),
-        ("no target", json!({ "take_profit": null }), Ok(bracket(Some(95), None))),
+        (
+            "a stop",
+            json!({ "stop_loss": "97" }),
+            Ok(bracket(Some(97), Some(110))),
+        ),
+        (
+            "no target",
+            json!({ "take_profit": null }),
+            Ok(bracket(Some(95), None)),
+        ),
         (
             "both legs",
             json!({ "stop_loss": "96", "take_profit": "120" }),
             Ok(bracket(Some(96), Some(120))),
         ),
-        (
-            "nothing",
-            json!({}),
-            Err(NOTHING_TO_CHANGE.to_owned()),
-        ),
+        ("nothing", json!({}), Err(NOTHING_TO_CHANGE.to_owned())),
         (
             "break-even at the entry",
             json!({ "breakeven": true }),
@@ -391,5 +395,8 @@ fn the_answer_reads_the_position_and_its_protection_back() {
     call::<ClosePositionInput>(&mut paper, json!({ "quantity": "1" }));
     paper.on_trade(&print(2, 100));
     let half = call::<CancelAllInput>(&mut paper, json!({}));
-    assert_eq!(half.position.map(|position| position.quantity), Some("1".to_owned()));
+    assert_eq!(
+        half.position.map(|position| position.quantity),
+        Some("1".to_owned())
+    );
 }

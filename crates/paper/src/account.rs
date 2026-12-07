@@ -649,8 +649,8 @@ impl PaperAccount {
         self.venue.mark_price().is_some()
     }
 
-    /// The open position as the chrome reports it: side, size, entry, and
-    /// the open profit at the current mark. `None` while flat.
+    /// The open position as the chrome reports it: side, size, entry, the
+    /// open profit at the current mark and its protection. `None` while flat.
     #[must_use]
     pub fn position_summary(&self) -> Option<PositionSummary> {
         let position = self.venue.position()?;
@@ -662,6 +662,8 @@ impl PaperAccount {
                 .venue
                 .mark_price()
                 .map(|mark| position.open_points(mark)),
+            stop_loss: position.stop_loss,
+            take_profit: position.take_profit,
         })
     }
 

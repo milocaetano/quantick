@@ -394,6 +394,8 @@ fn the_open_row_names_its_source_and_splits_its_figures() {
             quantity: Decimal::TWO,
             avg_price: Decimal::from(100),
             open_points: Some(Decimal::from(30)),
+            stop_loss: None,
+            take_profit: None,
         },
         mark_price: Some(Decimal::from(115)),
         held_ms: Some(90_000),

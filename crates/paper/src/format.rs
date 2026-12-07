@@ -20,6 +20,10 @@ pub struct PositionSummary {
     pub avg_price: Decimal,
     /// Open profit at the current mark; `None` before any mark exists.
     pub open_points: Option<Decimal>,
+    /// The protective stop, `None` without one.
+    pub stop_loss: Option<Decimal>,
+    /// The profit target, `None` without one.
+    pub take_profit: Option<Decimal>,
 }
 
 /// `LONG`/`SHORT` — shared with the HUD so every surface uses one register.
@@ -381,6 +385,8 @@ mod tests {
             quantity: Decimal::ONE,
             avg_price: Decimal::new(1055, 1),
             open_points: None,
+            stop_loss: None,
+            take_profit: None,
         };
         assert_eq!(caret_text(&summary, EntryDrift::OnScreen), None);
         let above = caret_text(&summary, EntryDrift::Above).expect("off-screen carets");

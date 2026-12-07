@@ -47,9 +47,11 @@ pub use settings::{
     SharedChange, SharedSettings, journal_scope, record_trades_dir, rereads_journal, share_pending,
 };
 pub use wire::{
-    BRACKET_EVENT_KIND, BracketInput, CANCEL_EVENT_KIND, CancelInput, FLATTEN_EVENT_KIND,
-    FlattenInput, PLACE_EVENT_KIND, PlaceInput, REVERSE_EVENT_KIND, ReverseInput, TradeResult,
-    WorkingOrderView,
+    BRACKET_EVENT_KIND, BREAKEVEN_OR_STOP, BracketInput, CANCEL_ALL_EVENT_KIND, CANCEL_EVENT_KIND,
+    CLOSE_EVENT_KIND, CLOSE_QUANTITY_NOT_POSITIVE, CancelAllInput, CancelInput, ClosePositionInput,
+    FLATTEN_EVENT_KIND, FlattenInput, NOTHING_TO_CHANGE, NOTHING_TO_PROTECT, PLACE_EVENT_KIND,
+    PROTECT_EVENT_KIND, PlaceInput, PositionView, ProtectInput, REVERSE_EVENT_KIND, ReverseInput,
+    TradeResult, WorkingOrderView,
 };
 
 /// What a rebuilt timeline says when it flattened a position.

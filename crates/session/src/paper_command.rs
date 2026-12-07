@@ -12,8 +12,9 @@
 //! that would open or grow exposure is refused with the cause, on every
 //! route; one that only reduces it never is (`paper_gate.rs`). The trading
 //! lock (`quantick_paper::trading_lock`) judges the same entries, and a
-//! working entry's bracket edit that loosens its stop, inside the account;
-//! its refusal comes back as [`TradeRefusal::Locked`].
+//! bracket edit - a working entry's or the open position's - that loosens
+//! its stop, inside the account; its refusal comes back as
+//! [`TradeRefusal::Locked`].
 
 use std::borrow::BorrowMut;
 
@@ -172,10 +173,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             TradeCommand::SetBracket {
                 stop_loss,
                 take_profit,
-            } => self.dispatch(Command::SetBracket {
-                stop_loss,
-                take_profit,
-            }),
+            } => self.protect(stop_loss, take_profit),
             TradeCommand::ClosePartial { quantity } => {
                 self.dispatch(Command::ClosePartial { quantity })
             }
@@ -257,7 +255,24 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         }
     }
 
-    /// A command that only reduces or protects the position, straight to
+    /// The position's new protection, the lock asked first when its stop
+    /// loosens; a refusal is toasted for the card, as a reversal's is.
+    fn protect(
+        &mut self,
+        stop_loss: Option<Decimal>,
+        take_profit: Option<Decimal>,
+    ) -> TradeOutcome {
+        match self.core_mut().set_position_bracket(stop_loss, take_profit) {
+            Ok(events) => TradeOutcome::sent(events),
+            Err(refusal) => {
+                let word = self.core().route_kind().word();
+                self.show_toast(format!("{word}: {}", refusal.sentence));
+                TradeOutcome::refused_entry(EntryRefusal::Lock(refusal))
+            }
+        }
+    }
+
+    /// A command that only reduces the position, straight to
     /// the venue; the account toasts its answer.
     fn dispatch(&mut self, command: Command) -> TradeOutcome {
         let events = self.core_mut().dispatch(command);

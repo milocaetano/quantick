@@ -273,7 +273,6 @@ fn actions(
     position: &Position,
 ) -> Option<TradeCommand> {
     let (palette, may) = (theme::get(ui.ctx()), &card.actions);
-    let open = card.mark.map(|mark| position.open_points(mark));
     ui.add_space(4.0);
     let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
     let word = position_word(position.side);
@@ -301,21 +300,20 @@ fn actions(
         }
     });
     ui.horizontal(|ui| {
-        let in_profit = open.is_some_and(|open| open > Decimal::ZERO);
         if ui
-            .add_enabled(in_profit, quiet_action(&palette, "Breakeven", half))
+            .add_enabled(
+                may.breakeven.is_some(),
+                quiet_action(&palette, "Breakeven", half),
+            )
             .on_hover_text(
                 "move the stop to the average entry - with no fees simulated, \
                  break-even is the entry exactly",
             )
-            .on_disabled_hover_text(
-                "the stop can only move to entry while the position is in profit - \
-                 below it, this would widen your risk",
-            )
+            .on_disabled_hover_text(quantick_paper::desk::BREAKEVEN_NOT_IN_PROFIT)
             .clicked()
         {
-            command = Some(TradeCommand::SetBracket {
-                stop_loss: Some(position.avg_price),
+            command = may.breakeven.map(|stop| TradeCommand::SetBracket {
+                stop_loss: Some(stop),
                 take_profit: position.take_profit,
             });
         }
@@ -327,9 +325,7 @@ fn actions(
             )
             .clicked()
         {
-            command = Some(TradeCommand::ClosePartial {
-                quantity: (position.quantity / Decimal::TWO).normalize(),
-            });
+            command = (may.close_half).map(|quantity| TradeCommand::ClosePartial { quantity });
         }
     });
     let full = ui.available_width();

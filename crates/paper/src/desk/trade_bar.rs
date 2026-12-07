@@ -5,6 +5,7 @@
 //! by one rule.
 
 use quantick_engine::Side;
+use rust_decimal::Decimal;
 
 use super::Desk;
 use super::ticket::{ENTRY_FACE_MAX_CHARS, entry_face, entry_label};
@@ -86,8 +87,12 @@ impl TradeBar {
     }
 }
 
+/// Why Breakeven is off: at or past the entry, the stop would move away
+/// from the market and widen the risk.
+pub const BREAKEVEN_NOT_IN_PROFIT: &str = "the stop can only move to entry while the position is in profit -      below it, this would widen your risk";
+
 /// What the open position's buttons may do now: the one answer the
-/// toolbar, the Trading panel and the chart HUD paint.
+/// toolbar, the Trading panel, the chart HUD and the position calls read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PositionActions {
     /// Why Reverse is off, when it is: it opens the other side, so whatever holds
@@ -96,6 +101,11 @@ pub struct PositionActions {
     /// Close, Close 50% and Flatten only take exposure off, so nothing that holds
     /// an entry holds them. `false` only while flat.
     pub exits: bool,
+    /// Where Breakeven puts the stop ([`Self::breakeven_stop`]); `None` while
+    /// it is off.
+    pub breakeven: Option<Decimal>,
+    /// What Close 50% exits: half the open quantity, `None` while flat.
+    pub close_half: Option<Decimal>,
 }
 
 impl PositionActions {
@@ -108,6 +118,23 @@ impl PositionActions {
     #[must_use]
     pub fn reverse_hover(&self) -> &str {
         self.reverse_block.as_deref().unwrap_or_default()
+    }
+
+    /// The stop Breakeven moves the open position's to: its average entry,
+    /// only while the last print has it in profit. With no fees simulated,
+    /// break-even is the entry exactly.
+    ///
+    /// # Errors
+    ///
+    /// [`BREAKEVEN_NOT_IN_PROFIT`] while flat, unpriced, or not in profit.
+    pub fn breakeven_stop(account: &PaperAccount) -> Result<Decimal, &'static str> {
+        let venue = account.venue();
+        let (Some(position), Some(mark)) = (venue.position(), venue.mark_price()) else {
+            return Err(BREAKEVEN_NOT_IN_PROFIT);
+        };
+        (position.open_points(mark) > Decimal::ZERO)
+            .then_some(position.avg_price)
+            .ok_or(BREAKEVEN_NOT_IN_PROFIT)
     }
 }
 
@@ -142,12 +169,14 @@ impl Desk {
     /// What the open position's buttons may do now. See [`PositionActions`].
     #[must_use]
     pub fn position_actions(&self, account: &PaperAccount) -> PositionActions {
-        let exits = account.venue().position().is_some();
+        let position = account.venue().position();
         let (state, locked) = self.risk_report(account);
         let standing = account.lock_standing();
         PositionActions {
             reverse_block: opening_block(account, &standing, locked, || state.sentence()),
-            exits,
+            exits: position.is_some(),
+            breakeven: PositionActions::breakeven_stop(account).ok(),
+            close_half: position.map(|open| (open.quantity / Decimal::TWO).normalize()),
         }
     }
 

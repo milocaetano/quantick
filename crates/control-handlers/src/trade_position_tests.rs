@@ -80,7 +80,7 @@ fn locked_day() -> LockHandle {
     lock
 }
 
-fn registry<H: PaperHost>() -> ActionRegistry<H, FakeAccess> {
+fn docked<H: PaperHost>() -> ActionRegistry<H, FakeAccess> {
     let mut registry = ActionRegistry::new();
     register(&mut registry).unwrap();
     registry
@@ -104,13 +104,16 @@ fn run(
 
 #[test]
 fn each_position_call_docks_journals_who_asked_and_answers_the_position() {
-    let registry = registry::<DeskWindow>();
+    let registry = docked::<DeskWindow>();
     for (id, reducing) in [
         (CLOSE_CAPABILITY_ID, true),
         (PROTECT_CAPABILITY_ID, false),
         (CANCEL_ALL_CAPABILITY_ID, true),
     ] {
-        let descriptor = &registry.lookup(id, CAPABILITY_VERSION).expect(id).descriptor;
+        let descriptor = &registry
+            .lookup(id, CAPABILITY_VERSION)
+            .expect(id)
+            .descriptor;
         assert_eq!(descriptor.effect.as_str(), TRADE_EFFECT_ID, "{id}");
         assert!(!descriptor.read_only && !descriptor.destructive, "{id}");
         assert_eq!(descriptor.risk_reducing, reducing, "{id}");
@@ -123,9 +126,17 @@ fn each_position_call_docks_journals_who_asked_and_answers_the_position() {
     let mut window = long_desk(None);
     let mut access = FakeAccess::with_budget(0);
     let calls = [
-        (PROTECT_CAPABILITY_ID, json!({ "stop_loss": "97" }), PROTECT_EVENT_KIND),
+        (
+            PROTECT_CAPABILITY_ID,
+            json!({ "stop_loss": "97" }),
+            PROTECT_EVENT_KIND,
+        ),
         (CANCEL_ALL_CAPABILITY_ID, json!({}), CANCEL_ALL_EVENT_KIND),
-        (CLOSE_CAPABILITY_ID, json!({ "quantity": "1" }), CLOSE_EVENT_KIND),
+        (
+            CLOSE_CAPABILITY_ID,
+            json!({ "quantity": "1" }),
+            CLOSE_EVENT_KIND,
+        ),
     ];
     let mut answers = Vec::new();
     for (id, input, kind) in calls {
@@ -158,15 +169,19 @@ fn each_position_call_docks_journals_who_asked_and_answers_the_position() {
     );
 
     // Without a chart open there is no desk, and nothing is journaled.
-    let registry = registry::<FakeWindow>();
+    let registry = docked::<FakeWindow>();
     let mut access = FakeAccess::with_budget(0);
-    for id in [CLOSE_CAPABILITY_ID, PROTECT_CAPABILITY_ID, CANCEL_ALL_CAPABILITY_ID] {
+    for (id, input) in [
+        (CLOSE_CAPABILITY_ID, json!({})),
+        (PROTECT_CAPABILITY_ID, json!({ "stop_loss": "97" })),
+        (CANCEL_ALL_CAPABILITY_ID, json!({})),
+    ] {
         let action = registry.lookup(id, CAPABILITY_VERSION).expect(id);
         let refusal = (action.handler)(
             &mut FakeWindow::new(Vec::new()),
             &mut access,
             &FakeWindow::trader(),
-            &json!({ "stop_loss": "97" }),
+            &input,
         );
         assert_eq!(refusal, Err(no_chart_open()), "{id}");
     }
@@ -179,7 +194,7 @@ fn each_position_call_docks_journals_who_asked_and_answers_the_position() {
 /// profit with the card's sentence, and neither journals.
 #[test]
 fn a_locked_desynced_desk_takes_exposure_off_and_judges_a_loosened_stop() {
-    let registry = registry::<DeskWindow>();
+    let registry = docked::<DeskWindow>();
     let mut window = long_desk(Some(locked_day()));
     window.desk.set_trade_gate(Some(Desync {
         reading: SyncReading::Link,
@@ -195,7 +210,11 @@ fn a_locked_desynced_desk_takes_exposure_off_and_judges_a_loosened_stop() {
 
     let stripped = (PROTECT_CAPABILITY_ID, json!({ "stop_loss": null }));
     let refused = run(&registry, &mut window, &mut access, stripped).unwrap_err();
-    assert_eq!(refused.code.as_str(), codes::PERMISSION_DENIED, "{refused:?}");
+    assert_eq!(
+        refused.code.as_str(),
+        codes::PERMISSION_DENIED,
+        "{refused:?}"
+    );
     let details = refused.context.details.expect("the rule is named");
     assert_eq!(details["trading_lock"], "stop");
     let breakeven = (PROTECT_CAPABILITY_ID, json!({ "breakeven": true }));
@@ -215,7 +234,9 @@ fn a_locked_desynced_desk_takes_exposure_off_and_judges_a_loosened_stop() {
         let name = call.clone();
         let answer = run(&registry, &mut window, &mut access, call);
         assert!(
-            answer.as_ref().is_ok_and(|answer| answer["accepted"] == true),
+            answer
+                .as_ref()
+                .is_ok_and(|answer| answer["accepted"] == true),
             "{name:?}: {answer:?}"
         );
     }

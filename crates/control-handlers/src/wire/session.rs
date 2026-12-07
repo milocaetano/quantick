@@ -229,6 +229,12 @@ pub struct PaperPositionSnapshot {
     /// before any mark exists.
     #[schemars(extend("x-unit" = "points"))]
     pub open_points: Option<CanonicalDecimal>,
+    /// The protective stop; absent without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_loss: Option<CanonicalDecimal>,
+    /// The profit target; absent without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub take_profit: Option<CanonicalDecimal>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]

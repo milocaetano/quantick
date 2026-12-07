@@ -7,9 +7,11 @@
 //! that only reduces the position, a close and a cancel never ask. A
 //! protective-leg edit asks only when it loosens: a working entry's new stop
 //! is judged by the stop rules alone when it is removed or moved farther
-//! from the order's price (`PaperAccount::lock_rebracket`); a tighter
-//! stop, a target, and the position's legs never ask, so no pause or day
-//! loss stands in the way of protection. An entry over the size the lock
+//! from the order's price (`PaperAccount::lock_rebracket`), and the open
+//! position's set as one bracket from its average entry
+//! (`PaperAccount::lock_position_stop`); a tighter stop, a target, and a
+//! chart drag of the position's legs never ask, so no pause or day loss
+//! stands in the way of protection. An entry over the size the lock
 //! allows goes at that size ([`Admit`]); a working order's reprice cannot
 //! change its size, so it is refused instead. The account tells the lock its
 //! open result through its seat before every judgement and on every print
@@ -234,6 +236,32 @@ impl PaperAccount {
             return Ok(Admit::whole(order.quantity));
         };
         gate(order.quantity, lock.judge_stop(self.route_kind(), &entry))
+    }
+
+    /// The lock's word on giving the open position the stop `stop_loss`:
+    /// when it loosens the one it has, measured from the average entry as
+    /// the venue validates it, the new stop judged by the stop rules alone
+    /// at the position's whole size, as the entry it was. A tighter stop and
+    /// a stop where there was none never ask; flat, nothing does.
+    pub(super) fn lock_position_stop(&self, stop_loss: Option<Decimal>) -> LockGate {
+        let Some(open) = self.venue().position() else {
+            return Ok(Admit::whole(Decimal::ZERO));
+        };
+        let (quantity, reference) = (open.quantity, open.avg_price);
+        let to = Bracket::whole(stop_loss, None);
+        let loosening = loosens(&Bracket::whole(open.stop_loss, None), &to, reference);
+        let lock = self.told_lock().filter(|_| loosening);
+        let Some(lock) = lock else {
+            return Ok(Admit::whole(quantity));
+        };
+        let entry = Entry {
+            quantity,
+            reducing: Decimal::ZERO,
+            held: Decimal::ZERO,
+            exposure: quantity,
+            stop_points: stop_points(&to, reference),
+        };
+        gate(quantity, lock.judge_stop(self.route_kind(), &entry))
     }
 
     fn judge_entry(
