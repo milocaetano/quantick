@@ -40,7 +40,7 @@ use quantick_chart::indicator_scene::SceneLayer;
 use quantick_chart::time_marks::fmt_time;
 use quantick_engine::Side;
 use quantick_engine::civil::TzOffset;
-use quantick_paper::format::{fmt_decimal, fmt_duration_ms, position_word};
+use quantick_paper::format::{exit_reason_word, fmt_decimal, fmt_duration_ms, position_word};
 use quantick_paper::pnl::SymbolPnl;
 use quantick_trading::ClosedTrade;
 use rust_decimal::prelude::ToPrimitive;
@@ -339,7 +339,7 @@ fn tooltip(
     );
     let detail = format!(
         "{} · {} · {}",
-        trade.exit_reason.as_str().replace('_', " "),
+        exit_reason_word(trade.exit_reason),
         fmt_time(trade.closed_ms, frame.tz),
         fmt_duration_ms(trade.closed_ms.saturating_sub(trade.opened_ms)),
     );

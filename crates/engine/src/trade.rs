@@ -32,6 +32,15 @@ impl Side {
             Side::Sell => "sell",
         }
     }
+
+    /// The other side: [`Side::Buy`] for [`Side::Sell`] and vice versa.
+    #[must_use]
+    pub fn opposite(self) -> Self {
+        match self {
+            Side::Buy => Side::Sell,
+            Side::Sell => Side::Buy,
+        }
+    }
 }
 
 /// A single executed trade: the engine's sole input, the smallest execution unit a source
@@ -76,6 +85,12 @@ mod tests {
     fn side_tokens_round_trip_naming() {
         assert_eq!(Side::Buy.as_str(), "buy");
         assert_eq!(Side::Sell.as_str(), "sell");
+    }
+
+    #[test]
+    fn opposite_flips_each_side() {
+        assert_eq!(Side::Buy.opposite(), Side::Sell);
+        assert_eq!(Side::Sell.opposite(), Side::Buy);
     }
 
     #[test]
