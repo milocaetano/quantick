@@ -121,9 +121,9 @@ fn domain(error: AlertError) -> ControlError {
 }
 /// One alert call through the runtime's flush path, journaled as
 /// `alerts.changed` under the actor `journal` names, with the operation its
-/// capability names. A window with no journal still runs it and records
-/// nothing. The trader's hand and an admitted call both go through here, so
-/// both leave the same record.
+/// capability names; with no journal it runs and records nothing. Every
+/// admitted mutation, the trader's hand included, goes through here, so each
+/// leaves the same record.
 pub fn hand_call<A: crate::JournalAccess>(
     runtime: &mut quantick_stores::alerts::AlertRuntime,
     journal: crate::workspace_book::Journal<'_, A>,

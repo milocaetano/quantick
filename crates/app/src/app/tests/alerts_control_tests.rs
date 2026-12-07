@@ -527,4 +527,18 @@ fn a_hand_call_is_journaled_like_the_agents() {
     assert_eq!(kind(by_hand), quantick_control::wire::ActorKind::HumanUi);
     assert_ne!(kind(by_agent), kind(by_hand));
     assert_eq!(app.runtime.alerts.core.book.views().unwrap().len(), 2);
+    assert_eq!(app.surfaces.alerts.model_state.error(), None);
+    let call = quantick_ui_model::HandCall {
+        capability: schema::DELETE,
+        version: 1,
+        input: json!({"id":999,"expected_revision":0}),
+        reply: quantick_ui_model::CallReply::AlertEditor,
+    };
+    let calls = vec![call];
+    app.apply_late_effects(quantick_ui_model::late_effects::LateEffects {
+        calls,
+        ..Default::default()
+    });
+    let refused = app.surfaces.alerts.model_state.error();
+    assert!(refused.is_some(), "the refusal reaches the editor");
 }
