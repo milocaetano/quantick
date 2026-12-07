@@ -1,0 +1,106 @@
+{
+  "$defs": {
+    "DrawingOp": {
+      "description": "What `annotate.drawing.set` does to one drawing.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Name it. Only a drawing this caller placed: the trader's own names\nare their words.",
+          "properties": {
+            "action": {
+              "const": "rename",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "const": "set_locked",
+              "type": "string"
+            },
+            "locked": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "action",
+            "locked"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "const": "set_hidden",
+              "type": "string"
+            },
+            "hidden": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "action",
+            "hidden"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Make it the topmost object, painted last and hit first.",
+          "properties": {
+            "action": {
+              "const": "bring_to_front",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "WireU64": {
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "drawing_id": {
+      "$ref": "#/$defs/WireU64",
+      "description": "The drawing, by the `drawing_id` `analysis.drawings` lists."
+    },
+    "op": {
+      "$ref": "#/$defs/DrawingOp"
+    },
+    "pane_id": {
+      "$ref": "#/$defs/WireU64",
+      "description": "The pane holding the drawing on that tab, as `analysis.drawings`\nlists it. A drawing id is unique only within its pane."
+    },
+    "tab_id": {
+      "$ref": "#/$defs/WireU64",
+      "description": "The tab holding the drawing, as `analysis.drawings` lists it."
+    }
+  },
+  "required": [
+    "tab_id",
+    "pane_id",
+    "drawing_id",
+    "op"
+  ],
+  "title": "DrawingObjectInput",
+  "type": "object"
+}

@@ -43,8 +43,10 @@ capability that cannot change application state.
 | `annotate.arrow_mark_down.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.arrow_mark_up.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.date_range.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
+| `annotate.drawing.set` | 1 | `annotate` | no | `cockpit` |
 | `annotate.drawing_magnet.set` | 1 | `annotate` | no | `cockpit` |
 | `annotate.drawing_scope.set` | 1 | `annotate` | no | `cockpit` |
+| `annotate.drawings.set_all` | 1 | `annotate` | no | `cockpit` |
 | `annotate.ellipse.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.extended_line.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.fib_projection.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
