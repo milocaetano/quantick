@@ -336,3 +336,46 @@ fn an_agents_lower_point_value_is_denied_and_the_traders_goes() {
         "an agent may not lower what a point of TRADEX is worth below 0.2 BRL"
     );
 }
+
+/// Whose order opened a position rides into the round trip it closes, and
+/// the paper snapshot reads it back: an agent's entry closed by the trader
+/// is the agent's, the trader's entry closed by an agent the trader's.
+#[test]
+fn a_closed_trade_reads_back_whose_order_opened_it() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    register(&mut registry).unwrap();
+    let action = |id| registry.lookup(id, CAPABILITY_VERSION).unwrap();
+    let mut access = FakeAccess::with_budget(0);
+    let mut window = desk_window();
+    let market = json!({ "side": "buy", "kind": "market", "quantity": "1" });
+    let mut round_trip = |opener, closer, id: u64| {
+        let place = action(PLACE_CAPABILITY_ID);
+        (place.handler)(&mut window, &mut access, opener, &market).expect("placed");
+        window.desk.account.on_trade(&print(id, 100));
+        let flatten = action(FLATTEN_CAPABILITY_ID);
+        (flatten.handler)(&mut window, &mut access, closer, &json!({})).expect("flattened");
+        window.desk.account.on_trade(&print(id + 1, 101));
+    };
+    let (trader, agent) = (FakeWindow::trader(), FakeWindow::assistant());
+    round_trip(&agent, &trader, 1);
+    round_trip(&trader, &agent, 3);
+
+    let origins: Vec<_> = (window.desk.account.session_trades().iter())
+        .map(|trade| serde_json::to_value(crate::wire::session::closed_trade_snapshot(trade)))
+        .map(|snapshot| snapshot.expect("encodes")["origin"].clone())
+        .collect();
+    assert_eq!(
+        origins,
+        [json!({ "agent": "fake assistant" }), json!("trader")]
+    );
+}
+
+fn print(agg_id: u64, price: i64) -> quantick_engine::Trade {
+    quantick_engine::Trade {
+        agg_id,
+        timestamp_ms: 0,
+        price: rust_decimal::Decimal::from(price),
+        quantity: rust_decimal::Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    }
+}

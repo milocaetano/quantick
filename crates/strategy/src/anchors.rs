@@ -550,6 +550,7 @@ mod tests {
             role: quantick_trading::OrderRole::Entry,
             oco: None,
             reduce_only: false,
+            origin: None,
         })]);
         riding
     }

@@ -11,7 +11,7 @@ use quantick_control::{
     wire::{CanonicalDecimal, WireU64},
 };
 
-use quantick_trading::{ClosedTrade, Order};
+use quantick_trading::{ClosedTrade, Order, TradeOrigin};
 
 use schemars::JsonSchema;
 
@@ -296,6 +296,11 @@ pub struct PaperClosedTradeSnapshot {
     /// not zero.
     #[schemars(extend("x-unit" = "points"))]
     pub maximum_adverse_excursion_points: Option<CanonicalDecimal>,
+    /// Who opened the position: `trader`, or `{"agent": <client name>}`.
+    /// Absent where unrecorded - rows journaled before the origin existed
+    /// and a broker's trades - which is unknown, never the trader's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<TradeOrigin>,
 }
 
 /// What `day_before_prints` reads as in a summary written before the field
@@ -336,6 +341,7 @@ pub fn closed_trade_snapshot(trade: &ClosedTrade) -> PaperClosedTradeSnapshot {
         entry_aggregate_id: trade.entry_agg_id.map(WireU64::new),
         exit_aggregate_id: trade.exit_agg_id.map(WireU64::new),
         maximum_adverse_excursion_points: trade.mae_points.map(canonical_decimal),
+        origin: trade.origin.clone(),
     }
 }
 

@@ -70,6 +70,17 @@
           "type": "integer",
           "x-unit": "unix_milliseconds"
         },
+        "origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TradeOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who opened the position: `trader`, or `{\"agent\": <client name>}`.\nAbsent where unrecorded - rows journaled before the origin existed\nand a broker's trades - which is unknown, never the trader's."
+        },
         "pnl_points": {
           "$ref": "#/$defs/CanonicalDecimal",
           "description": "Points before fees; the account kept `pnl_points - fees_points`.",
@@ -381,6 +392,29 @@
         "closed_trades_page_start"
       ],
       "type": "object"
+    },
+    "TradeOrigin": {
+      "description": "Who caused an order, and so the position and round trip it opened.",
+      "oneOf": [
+        {
+          "const": "trader",
+          "description": "The trader's own hand on the window.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An agent or automation over the control plane, named by the client\nname it connected with.",
+          "properties": {
+            "agent": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "agent"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "WireU64": {
       "pattern": "^(0|[1-9][0-9]*)$",
