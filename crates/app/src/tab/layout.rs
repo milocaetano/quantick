@@ -7,7 +7,7 @@ use quantick_session::canvas_model::CanvasModel;
 use smallvec::SmallVec;
 
 use super::CanvasLayout;
-use crate::canvas_layout::{LayoutPreset, MAX_CONTEXT_PANES, PaneIdAllocator, PaneKind};
+use crate::canvas_layout::{LayoutPreset, PaneIdAllocator, PaneKind};
 use crate::pane::{ChartPane, PaneSide};
 
 /// The geometry owner of one tab's canvas: the headless [`CanvasModel`]
@@ -152,7 +152,7 @@ impl TabCanvas {
             debug_assert!(false, "the flow pane is never waiting to be built");
             return;
         };
-        if slot >= MAX_CONTEXT_PANES {
+        if slot >= crate::canvas_layout::MAX_CONTEXT_PANES {
             return;
         }
         if self.context_opening.layouts.len() <= slot {
