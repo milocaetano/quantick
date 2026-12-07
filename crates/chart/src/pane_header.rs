@@ -10,6 +10,8 @@ use quantick_orderflow::{DEFAULT_BUBBLE_DISPLAY_SCALE, LaneSide, LaneView, LaneW
 use quantick_orderflow::{MAX_BUBBLE_DISPLAY_SCALE, MIN_BUBBLE_DISPLAY_SCALE};
 use quantick_workspace::orderflow_panel::{OrderFlowPanel, PanelControl, PanelSection};
 
+pub mod layer_glyph;
+
 /// The icon of the header button that opens the pane's indicators.
 pub const INDICATORS_GLYPH: &str = "ƒx";
 pub const INDICATORS_LABEL: &str = "Indicators";

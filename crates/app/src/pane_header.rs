@@ -11,16 +11,16 @@ use quantick_chart::flow_band::{
     SideWidths, WINDOW_SELECTOR_HINT, docked_capsule_corner, docked_slot_origin, plate_word,
     side_fit,
 };
+use quantick_chart::pane_header::layer_glyph::{self, GLYPH_BOX};
 use quantick_chart::pane_header::{
     BULB_END_PX, BULB_KEY_PX, BubbleSample, CAPSULE_HEIGHT_PX, Capsule, CapsuleItem, CapsuleSide,
-    FlowHeaderState, GEAR_END_PX, GEAR_KEY_PX, GLYPH_SLOT_PX, GROUP_GAP_PX, GlyphInk,
-    HeaderControl, HeaderIntent, HeaderWidths, INDICATORS_GLYPH, INDICATORS_LABEL, KEY_DOT_PX,
-    LayerGlyph, LayerToggle, MARK_RULE_HEIGHT_PX, MARK_RULE_PX, PaneHeader, SAMPLE_RESET_SCALE,
-    SEGMENT_GAP_PX, SEGMENT_GLYPH_PX, SEGMENT_HEIGHT_PX, SEGMENT_WORD_GAP_PX, SLOT_GAP_PX,
-    SegmentInk, SideSegment, flow_controls_px, flow_fit, key_dot_inset, mark_px,
-    sample_diameter_px, sample_value_text, section_layer, segment_px, side_word, side_words_px,
+    FlowHeaderState, GEAR_END_PX, GEAR_KEY_PX, GLYPH_SLOT_PX, GROUP_GAP_PX, HeaderControl,
+    HeaderIntent, HeaderWidths, INDICATORS_GLYPH, INDICATORS_LABEL, KEY_DOT_PX, LayerGlyph,
+    LayerToggle, MARK_RULE_HEIGHT_PX, MARK_RULE_PX, PaneHeader, SAMPLE_RESET_SCALE, SEGMENT_GAP_PX,
+    SEGMENT_GLYPH_PX, SEGMENT_HEIGHT_PX, SEGMENT_WORD_GAP_PX, SLOT_GAP_PX, SegmentInk, SideSegment,
+    flow_controls_px, flow_fit, key_dot_inset, mark_px, sample_diameter_px, sample_value_text,
+    section_layer, segment_px, side_word, side_words_px,
 };
-use quantick_chart::side_label::SIDE_LABEL_PADDING_PX;
 use quantick_engine::bar_selection::{BarInputAvailability, BarSelection};
 use quantick_orderflow::LaneSide;
 use quantick_workspace::orderflow_panel::{
@@ -30,6 +30,7 @@ use smallvec::SmallVec;
 
 use crate::chart_layers::shortcuts;
 use crate::loading;
+use crate::scene_painter::{self, FontMeasure};
 use crate::theme;
 use quantick_ui_model::pane_header::{Intent, State};
 
@@ -62,10 +63,6 @@ const INDICATORS_HEIGHT: f32 = 22.0;
 
 /// A control's hover patch's corner radius.
 pub(crate) const HOVER_ROUNDING: f32 = 4.0;
-/// Side of a layer glyph's drawing box, the unit its shapes are written in.
-const GLYPH_BOX: f32 = 16.0;
-/// The slash through a glyph switched off by hand, corner to corner.
-const SLASH_PX: f32 = 1.8;
 /// The outlined sample of bubbles switched off by hand.
 const SAMPLE_OFF_DIAMETER_PX: f32 = 12.0;
 const SAMPLE_OFF_STROKE_PX: f32 = 1.2;
@@ -83,8 +80,6 @@ const MARK_RULE_OPACITY: f32 = 0.35;
 const STATUS_OPACITY: f32 = 0.75;
 /// How wide a key's tooltip wraps its description.
 const TIP_WIDTH_PX: f32 = 300.0;
-/// The seam plates' corner.
-const SIDE_LABEL_ROUNDING: f32 = 3.0;
 /// How high the sample's value floats over the chart below it.
 const VALUE_GAP_PX: f32 = 4.0;
 
@@ -629,40 +624,14 @@ fn clipped_child(
     child
 }
 
-/// Words on the casing plate that keeps them readable over heat, its corner at `min`.
-fn plated_text(
-    painter: &egui::Painter,
-    min: egui::Pos2,
-    galley: std::sync::Arc<egui::Galley>,
-    height: f32,
-) {
-    let palette = theme::get(painter.ctx());
-    let width = galley.size().x + 2.0 * SIDE_LABEL_PADDING_PX;
-    let plate =
-        egui::Rect::from_min_size(min, egui::vec2(width, height.max(galley.size().y + 8.0)));
-    let rounding = egui::Rounding::same(SIDE_LABEL_ROUNDING);
-    painter.rect_filled(plate, rounding, palette.casing());
-    let at = plate.left_center() + egui::vec2(SIDE_LABEL_PADDING_PX, -galley.size().y / 2.0);
-    painter.galley(at, galley, palette.text_muted());
-}
-
 /// The tape's seam: a dashed line at the last print, and its plated lines after it.
 pub fn draw_tape_seam(ui: &egui::Ui, side: egui::Rect, x: f32, lines: [Option<&str>; 2]) {
     let palette = theme::get(ui.ctx());
+    let bounds = [side.left(), side.top(), side.right(), side.bottom()];
+    let measure = FontMeasure(ui.ctx(), &palette);
+    let prims = quantick_chart::market_fold::seam_scene(x, bounds, lines, &measure);
     let painter = ui.painter().with_clip_rect(side);
-    let ends = [egui::pos2(x, side.top()), egui::pos2(x, side.bottom())];
-    let stroke = egui::Stroke::new(1.0_f32, palette.amber());
-    painter.add(egui::Shape::dashed_line(&ends, stroke, 4.0, 5.0));
-    let font = palette.body_font(SEGMENT_WORD_SIZE);
-    let ink = palette.text_muted();
-    let lines = lines.map(|line| line.map(|l| painter.layout_no_wrap(l.into(), font.clone(), ink)));
-    let px = [0, 1].map(|at| lines[at].as_ref().map(|line| line.size().x));
-    let at = quantick_chart::market_fold::seam_plates(x, side.right(), side.y_range().into(), px);
-    for (line, plate) in lines.into_iter().zip(at) {
-        if let (Some(line), Some((left, top))) = (line, plate) {
-            plated_text(&painter, egui::pos2(left, top), line, CAPSULE_HEIGHT_PX);
-        }
-    }
+    scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
 }
 
 /// A capsule's slots, left to right from `origin`.
@@ -810,8 +779,9 @@ pub fn layer_glyph(
             palette.bare_hover(),
         );
     }
-    let boxed = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(GLYPH_BOX));
-    paint_layer(ui.painter(), boxed, glyph.toggle, glyph.ink());
+    let corner = rect.center() - egui::Vec2::splat(GLYPH_BOX / 2.0);
+    let prims = layer_glyph::prims(glyph.toggle, glyph.ink());
+    scene_painter::paint(ui.painter(), corner, &prims, &palette);
     record(ui, HeaderControl::Layer(glyph.toggle), rect, painted);
     response.on_hover_ui(|ui| {
         let key = shortcuts::binding(glyph.toggle.layer());
@@ -960,119 +930,6 @@ fn with_key(ctx: &egui::Context, name: &str, key: Option<egui::KeyboardShortcut>
         || name.to_owned(),
         |key| format!("{name} ({})", ctx.format_shortcut(&key)),
     )
-}
-
-/// Shapes written in a glyph's own drawing box, scaled onto the slot. Each
-/// glyph is a small copy of what its layer draws; a lit one fills its marks and
-/// an off one is outlined and slashed, so on and off survive a greyscale reading.
-struct Pen<'a> {
-    painter: &'a egui::Painter,
-    origin: egui::Pos2,
-    unit: f32,
-    colour: egui::Color32,
-    filled: bool,
-}
-
-impl Pen<'_> {
-    fn at(&self, x: f32, y: f32) -> egui::Pos2 {
-        self.origin + egui::vec2(x, y) * self.unit
-    }
-
-    fn stroke(&self) -> egui::Stroke {
-        egui::Stroke::new(1.0_f32, self.colour)
-    }
-
-    fn line(&self, from: (f32, f32), to: (f32, f32)) {
-        self.painter.line_segment(
-            [self.at(from.0, from.1), self.at(to.0, to.1)],
-            self.stroke(),
-        );
-    }
-
-    fn dot(&self, x: f32, y: f32, radius: f32) {
-        let (center, radius) = (self.at(x, y), radius * self.unit);
-        if self.filled {
-            self.painter.circle_filled(center, radius, self.colour);
-        } else {
-            self.painter.circle_stroke(center, radius, self.stroke());
-        }
-    }
-
-    fn rect(&self, x: f32, y: f32, width: f32, height: f32) -> egui::Rect {
-        egui::Rect::from_min_max(self.at(x, y), self.at(x + width, y + height))
-    }
-
-    fn outline(&self, x: f32, y: f32, width: f32, height: f32) {
-        self.painter.rect_stroke(
-            self.rect(x, y, width, height),
-            egui::Rounding::same(1.0),
-            self.stroke(),
-        );
-    }
-
-    /// A band of the given strength, drawn only while the glyph is lit.
-    fn band(&self, x: f32, y: f32, width: f32, height: f32, strength: f32) {
-        if self.filled {
-            self.painter.rect_filled(
-                self.rect(x, y, width, height),
-                egui::Rounding::ZERO,
-                self.colour.gamma_multiply(strength),
-            );
-        }
-    }
-}
-
-fn paint_layer(painter: &egui::Painter, boxed: egui::Rect, toggle: LayerToggle, ink: GlyphInk) {
-    let palette = theme::get(painter.ctx());
-    let lit = ink == GlyphInk::Lit;
-    let colour = if lit {
-        palette.text_primary()
-    } else {
-        palette.off()
-    };
-    let pen = Pen {
-        painter,
-        origin: boxed.min,
-        unit: boxed.width() / GLYPH_BOX,
-        colour,
-        filled: lit,
-    };
-    match toggle {
-        // Three circles: the prints themselves.
-        LayerToggle::Bubbles | LayerToggle::TapeBubbles => {
-            pen.dot(5.0, 9.5, 3.2);
-            pen.dot(10.5, 4.5, 2.1);
-            pen.dot(11.5, 11.0, 1.3);
-        }
-        // A block with three fading bands: the book's rows.
-        LayerToggle::Heatmap | LayerToggle::TapeHeatmap => {
-            pen.band(1.5, 1.5, 12.0, 3.0, 1.0);
-            pen.band(1.5, 6.0, 12.0, 3.0, 0.45);
-            pen.band(1.5, 10.5, 12.0, 3.0, 0.2);
-            pen.outline(1.5, 1.5, 12.0, 12.0);
-        }
-        // A candle split in two columns of ticks: the footprint inside a bar.
-        LayerToggle::Footprint => {
-            pen.line((7.5, 1.0), (7.5, 14.0));
-            pen.outline(3.0, 2.5, 9.0, 10.0);
-            for y in [5.0, 7.5, 10.0] {
-                pen.line((4.5, y), (6.0, y));
-                pen.line((9.0, y), (10.5, y));
-            }
-        }
-        // Four narrow columns: the strip beside the price axis.
-        LayerToggle::LiveStrip => {
-            for x in [3.0, 6.0, 9.0, 12.0] {
-                pen.line((x, 2.0), (x, 14.0));
-            }
-        }
-    }
-    if !lit {
-        painter.line_segment(
-            [pen.at(2.0, 14.0), pen.at(14.0, 2.0)],
-            egui::Stroke::new(SLASH_PX, colour),
-        );
-    }
 }
 
 /// The mark as the band writes it: bright monospace, spaced out.
