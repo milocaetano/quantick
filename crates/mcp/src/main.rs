@@ -108,7 +108,8 @@ serve (default)  run the MCP server over standard input/output; stdout carries
                  The window must separately grant deletion of alerts and history.
   --allow-indicators
                  request cockpit.indicators (cockpit only); the window must grant it.
-                 Add, change, hide or remove saved native indicators and layout mirrors.
+                 Add, change, hide or remove saved native indicators and layout mirrors;
+                 hide or remove script indicators.
   --instance     pin every call to one running instance by its instance_id.
   --instances-dir
                  read descriptors from this directory instead of the platform's

@@ -240,7 +240,10 @@ fn a_script_slot_hides_and_shows() {
         .unwrap();
         assert_eq!(answer["removed"], false, "hidden = {hidden}");
     }
-    assert_eq!(applied(&window), [(Some(5), Some(true)), (Some(5), Some(false))]);
+    assert_eq!(
+        applied(&window),
+        [(Some(5), Some(true)), (Some(5), Some(false))]
+    );
     let slots: Vec<_> = access
         .events
         .iter()
@@ -259,7 +262,10 @@ fn a_traders_script_is_removed() {
     window.indicators.saved = vec![script()];
     let mut access = crate::test_support::FakeAccess::default();
     let answer = set_slot(&mut window, &mut access, "5", json!({"action": "remove"})).unwrap();
-    assert_eq!((&answer["slot_id"], &answer["removed"]), (&json!("5"), &json!(true)));
+    assert_eq!(
+        (&answer["slot_id"], &answer["removed"]),
+        (&json!("5"), &json!(true))
+    );
     assert_eq!(applied(&window), [(Some(5), None)]);
     assert_eq!(access.events.len(), 1);
 }
@@ -269,7 +275,10 @@ fn an_unknown_slot_is_refused() {
     let mut window = FakeWindow::new(Vec::new());
     window.indicators.saved = vec![script(), volume(true)];
     let mut access = crate::test_support::FakeAccess::default();
-    for op in [json!({"action": "set_hidden", "hidden": true}), json!({"action": "remove"})] {
+    for op in [
+        json!({"action": "set_hidden", "hidden": true}),
+        json!({"action": "remove"}),
+    ] {
         let error = set_slot(&mut window, &mut access, "9", op.clone()).unwrap_err();
         assert_eq!(
             error.code.as_str(),
@@ -278,7 +287,10 @@ fn an_unknown_slot_is_refused() {
         );
         assert!(error.message.contains("unknown"), "{op}: {}", error.message);
     }
-    assert!(window.indicators.applied.is_empty(), "refused before any edit");
+    assert!(
+        window.indicators.applied.is_empty(),
+        "refused before any edit"
+    );
     assert!(access.events.is_empty(), "a refusal journals nothing");
 }
 

@@ -62,7 +62,8 @@ pub const COCKPIT_PERMISSION_ID: &str = "cockpit";
 pub const COCKPIT_LAYOUT_PERMISSION_ID: &str = "cockpit.layout";
 /// The effect every cockpit capability declares.
 pub const COCKPIT_EFFECT_ID: &str = "cockpit";
-/// Explicit consent to add, change or remove saved native indicators.
+/// Explicit consent to add, change or remove saved native indicators, and to
+/// hide or remove script indicators.
 pub const COCKPIT_INDICATORS_PERMISSION_ID: &str = "cockpit.indicators";
 /// Native indicator changes, including removal and layout mirrors.
 pub const INDICATORS_EFFECT_ID: &str = "cockpit.indicators";
@@ -471,8 +472,8 @@ pub fn permissions() -> Vec<PermissionDescriptor> {
         },
         PermissionDescriptor {
             id: permission(COCKPIT_INDICATORS_PERMISSION_ID),
-            label: "Change saved native indicators".to_owned(),
-            description: "Add, configure, hide or remove native indicators, including indicators you created and their saved settings. Changes also affect panes that mirror this layout. Removed indicators and overwritten settings have no undo through this interface. Does not place orders or change positions.".to_owned(),
+            label: "Change saved indicators".to_owned(),
+            description: "Add, configure, hide or remove native indicators, and hide or remove script indicators, including indicators you created and their saved settings. Changes also affect panes that mirror this layout. Removed indicators and overwritten settings have no undo through this interface. Does not place orders or change positions.".to_owned(),
             sensitive: true,
             default_grant: DefaultGrant::Prompt,
             profile_ceilings: BTreeSet::from([cockpit.clone()]),

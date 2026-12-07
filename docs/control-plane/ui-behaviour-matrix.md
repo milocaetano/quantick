@@ -133,13 +133,13 @@ The three exclusion classes are closed:
 | `indicator.picker.open` | Open and search the indicator library | the ƒx glyph on each pane header, searchable centered modal | `indicator.picker.set` | — |
 | `appearance.dialog.toggle` | Open the chart settings on the Candles tab — candles, canvas, grid | Settings window, a double click on a candle | `chart.settings.set` | — |
 | `appearance.candle_presets` | Apply, save, delete or reset a candle preset | the chart settings window's Candles tab | `chart.settings.set` | — |
-| `indicator.hidden.toggle` | Hide an indicator's drawing without removing it | the eye on the legend row, and the indicator picker | — | `pending_capability` — `indicator.native.edit` hides a native slot; a script slot has no hide capability. Tracked in issue 401 |
+| `indicator.hidden.toggle` | Hide an indicator's drawing without removing it | the eye on the legend row, and the indicator picker | `indicator.slot.set` | — |
 | `indicator.legend.collapse` | Fold the focused chart's indicator legend to its count | the legend's own chevron, window menu, Ctrl+L | `indicator.legend.collapse` | — |
 | `indicator.mouse_vertical_line.toggle` | Mirror price hover into one non-price indicator pane | right-click menu on an indicator pane | `indicator.mouse_vertical_line.set` | — |
 | `indicator.native.add` | Add a native indicator from the catalog | toolbar indicator picker | `indicator.native.edit` | — |
 | `indicator.native.remove` | Remove a native indicator | the legend row's close, and the indicator picker | `indicator.native.edit` | — |
 | `indicator.script.add` | Load a Pine script from the library | toolbar indicator picker | `indicator.script.attach` | — |
-| `indicator.script.remove` | Remove a script indicator | the legend row's close, and the indicator picker | `indicator.script.detach` | — |
+| `indicator.script.remove` | Remove a script indicator | the legend row's close, and the indicator picker | `indicator.slot.set` | — |
 | `indicator.settings.open` | Open an indicator's settings | the legend row's gear, and the indicator picker | `indicator.settings.open` | — |
 | `indicator.source.edit` | Read, copy and edit Pine source | Indicators > Scripts > View source; Pine source window | `indicator.library.edit` | — |
 | `strategy.describe` | Describe a strategy | Panels > Describe a strategy... | `strategy.describe.open`, `strategy.describe.read`, `strategy.describe.submit`, `strategy.describe.cancel`, `strategy.describe.save` | — |

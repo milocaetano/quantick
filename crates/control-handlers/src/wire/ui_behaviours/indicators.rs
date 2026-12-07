@@ -3,7 +3,7 @@
 //! Read [`super`] first: it says why the rows are written, how they are
 //! joined, and what the drift guard does with them.
 
-use super::{ExclusionClass, Mapping, Source, UiBehaviour};
+use super::{Mapping, Source, UiBehaviour};
 
 /// Every row this family owns.
 pub const ROWS: &[UiBehaviour] = &[
@@ -46,11 +46,7 @@ pub const ROWS: &[UiBehaviour] = &[
         title: "Hide an indicator's drawing without removing it",
         reach: "the eye on the legend row, and the indicator picker",
         keys: &[(Source::ToolbarAction, "ToggleIndicatorHidden")],
-        mapping: excluded!(
-            PendingCapability,
-            "`indicator.native.edit` hides a native slot; a script slot has no hide \
-             capability. Tracked in issue 401"
-        ),
+        mapping: capability!("indicator.slot.set"),
     },
     UiBehaviour {
         id: "indicator.legend.collapse",
@@ -98,7 +94,7 @@ pub const ROWS: &[UiBehaviour] = &[
         title: "Remove a script indicator",
         reach: "the legend row's close, and the indicator picker",
         keys: &[(Source::ToolbarAction, "RemoveIndicator")],
-        mapping: capability!("indicator.script.detach"),
+        mapping: capability!("indicator.slot.set"),
     },
     UiBehaviour {
         id: "indicator.settings.open",
