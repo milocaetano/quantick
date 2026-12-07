@@ -1524,19 +1524,231 @@ mod tests {
     fn a_cancelled_queue_stays_busy_until_its_worker_has_ended() {
         let (mut panel, log) = panel_picking(&["2026-08-27", "2026-08-28"], false);
         panel.download("replay");
-        panel.days.cancel();
+        panel.cancel();
         assert!(panel.is_busy(), "the cancelled worker has not ended yet");
+        assert_eq!(statuses(&panel)[1], DayStatus::Cancelled);
 
         panel.download("replay");
         assert!(panel.job.is_some(), "the live job is never dropped");
         assert_eq!(asked(&log), ["2026-08-27"], "and nothing starts beside it");
 
         land(&mut panel, Vec::new());
+        assert_eq!(asked(&log), ["2026-08-27"], "a refused click is not queued");
+        panel.download("replay");
         assert_eq!(
             asked(&log),
             ["2026-08-27", "2026-08-27"],
             "the queue asked for again starts once the worker is gone"
         );
+    }
+
+    /// The view hides Download and Look up days while the terminal works; the
+    /// panel refuses them too, so no other caller can start a probe mid-chain
+    /// and strand the tape held for the day before.
+    #[test]
+    fn download_probe_and_pick_are_refused_while_busy() {
+        let (mut panel, log) = panel_picking(&["2026-08-27", "2026-08-28"], false);
+        panel.download("replay");
+        assert!(panel.is_busy());
+
+        panel.probe("replay");
+        panel.pick_symbol("WINQ26", "replay");
+        panel.download("replay");
+
+        assert_eq!(
+            asked(&log),
+            ["2026-08-27"],
+            "nothing else reached the source"
+        );
+        assert!(panel.available.is_some(), "the calendar was not cleared");
+        assert_eq!(panel.symbol, "WINV26", "the pick did not take");
+        assert_eq!(panel.days.selection.len(), 2, "the picks stand");
+    }
+
+    #[test]
+    fn download_is_refused_while_blocked() {
+        let (mut panel, log) = panel_picking(&["2026-08-27"], false);
+        panel.symbol.clear();
+        panel.download("replay");
+        assert!(asked(&log).is_empty(), "no symbol, no request");
+        assert!(panel.job.is_none());
+    }
+
+    /// The first thing missing is the reason given, in the order a trader
+    /// fills the tab in.
+    #[test]
+    fn the_download_block_names_the_first_thing_missing() {
+        let rows: [(&str, fn(&mut GetDataPanel), Option<&str>); 7] = [
+            ("ready", |_| {}, None),
+            (
+                "no symbol",
+                |p| p.symbol.clear(),
+                Some("Type a symbol first"),
+            ),
+            (
+                "no symbol beats no pick",
+                |p| {
+                    p.symbol.clear();
+                    p.days.selection.clear();
+                },
+                Some("Type a symbol first"),
+            ),
+            (
+                "every pick held",
+                |p| {
+                    let offered = p.available.clone().unwrap_or_default();
+                    p.days.selection.click("2026-08-28", &offered, false);
+                    holding(p, &["2026-08-27", "2026-08-28"]);
+                },
+                Some("Every picked day is already here"),
+            ),
+            (
+                "not looked up",
+                |p| {
+                    p.available = None;
+                    p.days.selection.clear();
+                },
+                Some("Look up the symbol's days first"),
+            ),
+            (
+                "nothing picked",
+                |p| p.days.selection.clear(),
+                Some("Pick days from the calendar"),
+            ),
+            (
+                "busy",
+                |p| p.phase = Phase::Probing,
+                Some("Waiting for the terminal"),
+            ),
+        ];
+        for (row, arrange, expected) in rows {
+            let mut panel = panel_on("2026-08-27");
+            arrange(&mut panel);
+            assert_eq!(panel.download_block(), expected, "row {row}");
+        }
+    }
+
+    #[test]
+    fn the_estimate_names_the_day_before_only_when_it_comes_too() {
+        let mut panel = panel_on("2026-08-31");
+        let context = panel.context_sessions;
+
+        panel.set_day_before(true);
+        assert_eq!(
+            panel.estimate_line().as_deref(),
+            Some(
+                format!(
+                    "Tape 2026-08-31 + 2026-08-28 · about {} · run-up {context} session(s) · under 1 MB",
+                    quantick_replay::download_selection::size_label(
+                        quantick_replay::download_selection::tape_bytes(2)
+                    )
+                )
+                .as_str()
+            ),
+            "two tapes are sized as two"
+        );
+
+        panel.set_day_before(false);
+        assert_eq!(
+            panel.take_day_before_change(),
+            Some(false),
+            "the browser hears it"
+        );
+        assert_eq!(
+            panel.estimate_line().as_deref(),
+            Some(
+                format!(
+                    "Tape 2026-08-31 · about {} · run-up {context} session(s) · under 1 MB",
+                    quantick_replay::download_selection::size_label(
+                        quantick_replay::download_selection::tape_bytes(1)
+                    )
+                )
+                .as_str()
+            ),
+            "the caption answers for the tick just clicked"
+        );
+
+        panel.days.selection.clear();
+        assert_eq!(
+            panel.estimate_line(),
+            None,
+            "nothing picked, nothing to size"
+        );
+    }
+
+    #[test]
+    fn several_picks_are_estimated_by_the_selection() {
+        let (panel, _) = panel_picking(&["2026-08-27", "2026-08-28"], false);
+        assert_eq!(
+            panel.estimate_line(),
+            Some(panel.days.estimate(panel.context_sessions))
+        );
+    }
+
+    /// Poll until the load in flight has ended, within a bound.
+    fn settled(loader: &mut SessionLoader) -> Result<(), String> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if let Some(result) = loader.poll() {
+                return result;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the loader never answered"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn a_session_that_cannot_be_read_ends_the_load_with_its_advice() {
+        let mut loader = SessionLoader::default();
+        loader.start(PathBuf::from("no-such-folder/WINV26/20260827.csv"), true);
+        assert!(loader.is_loading());
+
+        let error = settled(&mut loader).expect_err("a missing file never loads");
+        assert!(error.contains("20260827.csv"), "the file is named: {error}");
+        assert!(
+            error.contains('\n'),
+            "the advice follows the error: {error}"
+        );
+        assert!(!loader.is_loading());
+        assert!(loader.take().is_none(), "nothing to open");
+        assert_eq!(loader.poll(), None, "one load ends once");
+    }
+
+    #[test]
+    fn a_loader_that_vanishes_says_so_and_stops_waiting() {
+        let mut loader = SessionLoader::default();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        loader.wait_on(receiver);
+        assert_eq!(loader.poll(), None, "still running");
+        assert!(loader.is_loading());
+
+        drop(sender);
+        assert_eq!(
+            loader.poll(),
+            Some(Err("the loader stopped before finishing".to_owned()))
+        );
+        assert!(!loader.is_loading());
+    }
+
+    #[test]
+    fn a_new_load_drops_the_one_it_replaces() {
+        let mut loader = SessionLoader::default();
+        let (abandoned, receiver) = std::sync::mpsc::channel();
+        loader.wait_on(receiver);
+        let (_current, receiver) = std::sync::mpsc::channel();
+        loader.wait_on(receiver);
+        let stale = Err(quantick_replay::SessionError::Read {
+            path: PathBuf::from("stale.csv"),
+            message: "stale".to_owned(),
+        });
+        assert!(
+            abandoned.send(stale).is_err(),
+            "a replaced load can never publish"
+        );
+        assert!(loader.is_loading());
     }
 
     /// A tape is never downloaded over, run-up or not — a day before, a
