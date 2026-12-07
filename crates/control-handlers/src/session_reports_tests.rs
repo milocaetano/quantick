@@ -10,9 +10,9 @@ fn sources_call_normalizes_unions_and_rejects_invalid_input_without_success_even
     let scratch = crate::scratch::ScratchDir::new("report-sources");
     let mut host = Host {
         desk: Some(PaperDesk::new(
-            quantick_paper::PaperAccount::with_trades_dir(scratch.path().to_owned()),
+            quantick_paper::PaperAccount::with_trades_dir(scratch.path().join("paper")),
         )),
-        dir: scratch.path().to_owned(),
+        dir: scratch.path().join("paper"),
     };
     let mut access = FakeAccess::with_budget(0);
     let inspected = open(
@@ -346,9 +346,9 @@ fn days_call_sets_the_picked_days_idempotently_and_clear_dates_empties_them() {
     let scratch = crate::scratch::ScratchDir::new("report-days");
     let mut host = Host {
         desk: Some(PaperDesk::new(
-            quantick_paper::PaperAccount::with_trades_dir(scratch.path().to_owned()),
+            quantick_paper::PaperAccount::with_trades_dir(scratch.path().join("paper")),
         )),
-        dir: scratch.path().to_owned(),
+        dir: scratch.path().join("paper"),
     };
     let mut access = FakeAccess::with_budget(0);
     let input =
@@ -406,14 +406,14 @@ fn days_call_sets_the_picked_days_idempotently_and_clear_dates_empties_them() {
 fn a_long_pick_reads_back_its_newest_days() {
     let scratch = crate::scratch::ScratchDir::new("report-days-newest");
     let mut desk = PaperDesk::new(quantick_paper::PaperAccount::with_trades_dir(
-        scratch.path().to_owned(),
+        scratch.path().join("paper"),
     ));
     let first = quantick_engine::civil::CivilDate::from_ymd(2026, 8, 1);
     let last = first.offset_days(99);
     desk.report_days = DaySet::span(first, last);
     let mut host = Host {
         desk: Some(desk),
-        dir: scratch.path().to_owned(),
+        dir: scratch.path().join("paper"),
     };
     let mut access = FakeAccess::with_budget(0);
     let read = open(
@@ -434,13 +434,13 @@ fn a_long_pick_reads_back_its_newest_days() {
 fn symbols_and_merge_calls_set_the_selection_and_the_currency_and_refuse_the_unknown() {
     let scratch = crate::scratch::ScratchDir::new("report-merge");
     for symbol in ["BTCUSDT", "WINZ26"] {
-        std::fs::create_dir_all(scratch.path().join(symbol)).unwrap();
+        std::fs::create_dir_all(scratch.path().join("paper").join(symbol)).unwrap();
     }
     let mut host = Host {
         desk: Some(PaperDesk::new(
-            quantick_paper::PaperAccount::with_trades_dir(scratch.path().to_owned()),
+            quantick_paper::PaperAccount::with_trades_dir(scratch.path().join("paper")),
         )),
-        dir: scratch.path().to_owned(),
+        dir: scratch.path().join("paper"),
     };
     let mut access = FakeAccess::with_budget(0);
     let mut call =
@@ -510,4 +510,13 @@ fn symbols_and_merge_calls_set_the_selection_and_the_currency_and_refuse_the_unk
         (apart["merge"].clone(), apart["merged"].clone()),
         (Value::Null, Value::Null)
     );
+}
+
+/// The broker journal sits beside the paper folder, so an account rooted at
+/// the scratch root itself would write into the shared temp folder.
+#[test]
+fn a_scratch_account_keeps_its_broker_folder_inside_the_scratch_root() {
+    let scratch = crate::scratch::ScratchDir::new("report-broker-root");
+    let account = quantick_paper::PaperAccount::with_trades_dir(scratch.path().join("paper"));
+    assert!(account.broker_trades_dir().starts_with(scratch.path()));
 }
