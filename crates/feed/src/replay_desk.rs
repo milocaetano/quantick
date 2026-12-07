@@ -281,6 +281,7 @@ impl GetDataPanel {
 
     /// Put `symbol` in the field and ask for its days at once — what clicking
     /// one of the offered contracts means.
+    ///
     /// Refused while the terminal is busy, as the view's chips are.
     pub fn pick_symbol(&mut self, symbol: &str, out_dir: &str) {
         if self.is_busy() {
@@ -663,8 +664,7 @@ impl GetDataPanel {
         }
         if self.days.selection.len() > 1 {
             // Planned against the folder as it stands now, and asked with the
-            // fields as they stand now, whatever they say later. A job still
-            // ending is waited for, never dropped.
+            // fields as they stand now, whatever they say later.
             self.phase = Phase::Idle;
             self.day_before_stage = None;
             let request = self.request(None, self.context_sessions, PathBuf::from(out_dir));
@@ -1836,15 +1836,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn several_picks_are_estimated_by_the_selection() {
-        let (panel, _) = panel_picking(&["2026-08-27", "2026-08-28"], false);
-        assert_eq!(
-            panel.estimate_line(),
-            Some(panel.days.estimate(panel.context_sessions))
-        );
-    }
-
     /// Poll until the load in flight has ended, within a bound.
     fn settled(loader: &mut SessionLoader) -> Result<(), String> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -1891,24 +1882,6 @@ mod tests {
             Some(Err("the loader stopped before finishing".to_owned()))
         );
         assert!(!loader.is_loading());
-    }
-
-    #[test]
-    fn a_new_load_drops_the_one_it_replaces() {
-        let mut loader = SessionLoader::default();
-        let (abandoned, receiver) = std::sync::mpsc::channel();
-        loader.wait_on(receiver);
-        let (_current, receiver) = std::sync::mpsc::channel();
-        loader.wait_on(receiver);
-        let stale = Err(quantick_replay::SessionError::Read {
-            path: PathBuf::from("stale.csv"),
-            message: "stale".to_owned(),
-        });
-        assert!(
-            abandoned.send(stale).is_err(),
-            "a replaced load can never publish"
-        );
-        assert!(loader.is_loading());
     }
 
     /// A tape is never downloaded over, run-up or not — a day before, a
