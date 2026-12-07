@@ -163,8 +163,11 @@ The three exclusion classes are closed:
 | `trade.market.buy` | Buy at market, simulated | toolbar trade group, Trading panel, Shift+B | `trade.order.place` | — |
 | `trade.market.sell` | Sell at market, simulated | toolbar trade group, Trading panel, Shift+S | `trade.order.place` | — |
 | `trade.order.place_at_price` | Rest an order at the price under the pointer | the canvas right-click menu's trade section | `trade.order.place` | — |
-| `trade.orders.cancel_all` | Cancel every working order without trading | Trading panel, Shift+X | `trade.order.cancel` | — |
-| `trade.position.close` | Exit the open position at the next print | toolbar trade group, Trading panel | `trade.order.place` | — |
+| `trade.orders.cancel_all` | Cancel every working order without trading | Trading panel, Shift+X | `trade.order.cancel_all` | — |
+| `trade.position.breakeven` | Move the position's stop to its entry while in profit | the Trading panel's position card | `trade.position.protect` | — |
+| `trade.position.bracket` | Set or remove the open position's stop and target | the Trading panel's position card SL and TP rows | `trade.position.protect` | — |
+| `trade.position.close` | Exit the open position at the next print | toolbar trade group, Trading panel | `trade.position.close` | — |
+| `trade.position.close_half` | Close half the open position at the next print | the Trading panel's position card | `trade.position.close` | — |
 | `trade.position.flatten` | Close the position and cancel every working order | Trading panel, Shift+F | `trade.position.flatten` | — |
 | `trade.position.reverse` | Reverse the simulated position | toolbar trade group, Trading panel, Shift+R | `trade.position.reverse` | — |
 | `trade.ticket.risk.set` | Say what one trade may lose | the Trading panel's risk section | `trade.risk.set` | — |
@@ -363,6 +366,9 @@ declares nothing here is a guard failure.
 | `trade.journal.trade.tag` | the Trades tab tag strip and # over the ledger |
 | `trade.lock.day.read` | the toolbar day signal and its card, painted from the read |
 | `trade.order.place_at_price` | the canvas right-click menu trade section, resolved per click |
+| `trade.position.breakeven` | the position card Breakeven button |
+| `trade.position.bracket` | the position card SL and TP rows, their Set and clear buttons |
+| `trade.position.close_half` | the position card Close 50% button |
 | `trade.ticket.risk.set` | the Trading panel risk field |
 | `trade.ticket.ruler.set` | the ruler wheel on the chart aim |
 | `trade.ticket.strategy.select` | the Trading panel strategy selector |

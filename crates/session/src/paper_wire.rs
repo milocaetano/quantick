@@ -5,8 +5,9 @@
 //! surface, and sends back the result as this module shapes it. Nothing
 //! between the two restates them.
 
-use quantick_engine::Side;
 use quantick_paper::PaperAccount;
+use quantick_paper::desk::PositionActions;
+use quantick_paper::format::PositionSummary;
 use quantick_trading::{
     ActionEntryKind, ActionSide, Bracket, EntryKind, OrderId, OrderIntent, VenueEvent,
 };
@@ -30,6 +31,32 @@ pub const CANCEL_EVENT_KIND: &str = "trade.order.cancelled";
 pub const FLATTEN_EVENT_KIND: &str = "trade.position.flattened";
 
 pub const REVERSE_EVENT_KIND: &str = "trade.position.reversed";
+
+/// The position card's calls' journal kinds.
+pub const CLOSE_EVENT_KIND: &str = "trade.position.closed";
+
+pub const PROTECT_EVENT_KIND: &str = "trade.position.protected";
+
+pub const CANCEL_ALL_EVENT_KIND: &str = "trade.order.cancelled_all";
+
+/// Why a close of nothing, or of less, is refused.
+pub const CLOSE_QUANTITY_NOT_POSITIVE: &str =
+    "quantity: a close takes off more than zero - leave it out to close the whole position";
+
+/// Why a protect call is refused while flat.
+pub const NOTHING_TO_PROTECT: &str = "the account is flat: there is no position to protect";
+
+/// Why a protect call that names no leg is refused.
+pub const NOTHING_TO_CHANGE: &str =
+    "name a stop_loss, a take_profit or breakeven - a protect call that names none changes nothing";
+
+/// Why a protect call that would keep one leg of a ladder is refused: a
+/// ladder has no one level to keep.
+pub const LADDER_NAMES_BOTH: &str = "the position's exits are a ladder - name both legs (stop_loss or breakeven, and take_profit) to replace it with one stop and target";
+
+/// Why a protect call naming both a stop and break-even is refused.
+pub const BREAKEVEN_OR_STOP: &str =
+    "breakeven is a stop at the entry - name it or a stop_loss, not both";
 
 /// Prices arrive as strings, not as JSON numbers.
 ///
@@ -182,6 +209,128 @@ impl TryFrom<ReverseInput> for TradeCommand {
     }
 }
 
+/// `trade.position.close`: the whole open position, or at most `quantity`
+/// of it, at the next print. It never reverses.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClosePositionInput {
+    /// How much to close, as a decimal string; more than the position
+    /// closes it all. Left out, the whole position.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity: Option<String>,
+}
+
+/// The card's Close, or its Close 50% at the quantity named.
+impl TryFrom<ClosePositionInput> for TradeCommand {
+    type Error = String;
+
+    fn try_from(input: ClosePositionInput) -> Result<Self, String> {
+        let Some(quantity) = optional("quantity", input.quantity.as_deref())? else {
+            return Ok(Self::Close);
+        };
+        if quantity <= Decimal::ZERO {
+            return Err(CLOSE_QUANTITY_NOT_POSITIVE.to_owned());
+        }
+        Ok(Self::ClosePartial { quantity })
+    }
+}
+
+/// `trade.position.protect`: the open position's stop and target, one leg
+/// at a time as the card moves them.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProtectInput {
+    /// The new protective stop, as a decimal string; `null` removes it.
+    /// Left out, the stop stays where it is.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub stop_loss: Option<Option<String>>,
+    /// The new profit target; see `stop_loss`.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub take_profit: Option<Option<String>>,
+    /// Move the stop to the average entry, as the card's Breakeven does:
+    /// refused unless the position is in profit at the last print.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub breakeven: bool,
+}
+
+/// A field that was sent, `null` included, as `Some`; one left out stays
+/// `None` through `default`.
+fn present<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer).map(Some)
+}
+
+/// A leg the call names, or the level the position has.
+fn leg(
+    field: &str,
+    named: Option<Option<String>>,
+    kept: Option<Decimal>,
+) -> Result<Option<Decimal>, String> {
+    match named {
+        Some(level) => optional(field, level.as_deref()),
+        None => Ok(kept),
+    }
+}
+
+/// The bracket the card would send for the same press, read against what
+/// guards the account's open position (`PaperAccount::position_bracket`):
+/// the legs not named stay, and break-even's stop is the desk's
+/// (`quantick_paper::desk::PositionActions::breakeven_stop`). Under a
+/// ladder no leg can stay, so both must be named.
+impl TryFrom<(ProtectInput, &PaperAccount)> for TradeCommand {
+    type Error = String;
+
+    fn try_from((input, account): (ProtectInput, &PaperAccount)) -> Result<Self, String> {
+        let Some(position) = account.venue().position() else {
+            return Err(NOTHING_TO_PROTECT.to_owned());
+        };
+        let names_stop = input.stop_loss.is_some() || input.breakeven;
+        if !names_stop && input.take_profit.is_none() {
+            return Err(NOTHING_TO_CHANGE.to_owned());
+        }
+        if input.breakeven && input.stop_loss.is_some() {
+            return Err(BREAKEVEN_OR_STOP.to_owned());
+        }
+        let guard = account.position_bracket(position);
+        if guard.is_laddered() && !(names_stop && input.take_profit.is_some()) {
+            return Err(LADDER_NAMES_BOTH.to_owned());
+        }
+        let stop_loss = if input.breakeven {
+            Some(PositionActions::breakeven_stop(account).map_err(str::to_owned)?)
+        } else {
+            leg("stop_loss", input.stop_loss, guard.stop_loss())?
+        };
+        Ok(Self::SetBracket {
+            stop_loss,
+            take_profit: leg("take_profit", input.take_profit, guard.take_profit())?,
+        })
+    }
+}
+
+/// `trade.order.cancel_all` takes nothing: every working order, resting or
+/// in flight, is the account's.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CancelAllInput {}
+
+impl TryFrom<CancelAllInput> for TradeCommand {
+    type Error = String;
+
+    fn try_from(_: CancelAllInput) -> Result<Self, String> {
+        Ok(Self::CancelAll)
+    }
+}
+
 /// What every `trade.*` action answers with.
 ///
 /// `accepted` is the one field a caller must read. A refusal is not an
@@ -220,6 +369,10 @@ pub struct TradeResult {
     /// How far the aim's ruler stands from an entry, in ticks; zero when it
     /// is not in use.
     pub ruler_ticks: u32,
+    /// The open position after the call, with its protection; absent while
+    /// flat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<PositionView>,
     /// A reminder in every result: these fills are simulated.
     pub simulated: bool,
 }
@@ -240,6 +393,38 @@ pub struct WorkingOrderView {
     /// The protective target riding this order; see `stop_loss`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub take_profit: Option<String>,
+}
+
+/// The open position, as a caller reads it back.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PositionView {
+    pub side: String,
+    pub quantity: String,
+    pub average_entry_price: String,
+    /// The protective stop, absent without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_loss: Option<String>,
+    /// The profit target, absent without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub take_profit: Option<String>,
+    /// True when exits are split into rungs, each rung's stop and target a
+    /// working order; the two levels then show only a whole level the
+    /// position holds besides them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub laddered: bool,
+}
+
+impl From<PositionSummary> for PositionView {
+    fn from(summary: PositionSummary) -> Self {
+        Self {
+            side: summary.side.as_str().to_owned(),
+            quantity: summary.quantity.to_string(),
+            average_entry_price: summary.avg_price.to_string(),
+            stop_loss: summary.stop_loss.map(|level| level.to_string()),
+            take_profit: summary.take_profit.map(|level| level.to_string()),
+            laddered: summary.laddered,
+        }
+    }
 }
 
 impl TradeResult {
@@ -265,10 +450,7 @@ impl TradeResult {
                 .iter()
                 .map(|order| WorkingOrderView {
                     order_id: order.id.0,
-                    side: match order.side {
-                        Side::Buy => "buy".to_owned(),
-                        Side::Sell => "sell".to_owned(),
-                    },
+                    side: order.side.as_str().to_owned(),
                     kind: order.kind.as_str().to_owned(),
                     price: order.price.map(|price| price.to_string()),
                     quantity: order.quantity.to_string(),
@@ -281,6 +463,7 @@ impl TradeResult {
                 .selected_order_strategy()
                 .map(|strategy| strategy.name.clone()),
             ruler_ticks,
+            position: account.position_summary().map(PositionView::from),
             simulated: true,
         }
     }

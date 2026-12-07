@@ -267,3 +267,182 @@ fn the_lock_refuses_a_named_order_over_the_budget() {
     assert!(outcome.events.is_empty());
     assert!(paper.working_orders().is_empty() && paper.is_flat());
 }
+
+/// A close names the whole position or at most a positive quantity of it,
+/// and cancel-all names nothing: the commands the card's buttons send.
+#[test]
+fn the_close_and_cancel_all_calls_state_the_cards_commands() {
+    assert_eq!(
+        command::<ClosePositionInput>(json!({})),
+        Ok(TradeCommand::Close)
+    );
+    assert_eq!(
+        command::<ClosePositionInput>(json!({ "quantity": " 1.5 " })),
+        Ok(TradeCommand::ClosePartial {
+            quantity: Decimal::new(15, 1)
+        })
+    );
+    for quantity in ["0", "-1"] {
+        assert_eq!(
+            command::<ClosePositionInput>(json!({ "quantity": quantity })),
+            Err(CLOSE_QUANTITY_NOT_POSITIVE.to_owned()),
+            "{quantity}"
+        );
+    }
+    assert!(
+        command::<ClosePositionInput>(json!({ "quantity": "half" }))
+            .is_err_and(|reason| reason.starts_with("quantity: "))
+    );
+    assert_eq!(
+        command::<CancelAllInput>(json!({})),
+        Ok(TradeCommand::CancelAll)
+    );
+}
+
+/// What a protect call states on `paper`'s open position.
+fn protect(paper: &TabPaper, input: Value) -> Result<TradeCommand, String> {
+    let input = serde_json::from_value::<ProtectInput>(input).expect("the input decodes");
+    TradeCommand::try_from((input, &paper.account))
+}
+
+/// Protect moves the legs it names and keeps the others, as the card's
+/// buttons do: a level sets a leg, `null` clears it, and break-even takes
+/// the stop the desk offers, only while the position is in profit.
+#[test]
+fn protect_keeps_an_absent_leg_clears_a_null_one_and_waits_for_profit_to_breakeven() {
+    let mut paper = marked();
+    assert_eq!(
+        protect(&paper, json!({ "stop_loss": "97" })),
+        Err(NOTHING_TO_PROTECT.to_owned())
+    );
+    call::<PlaceInput>(
+        &mut paper,
+        json!({ "side": "buy", "kind": "market", "quantity": "2", "stop_loss": "95", "take_profit": "110" }),
+    );
+    paper.on_trade(&print(1, 100));
+    let bracket = |stop: Option<i64>, target: Option<i64>| TradeCommand::SetBracket {
+        stop_loss: stop.map(Decimal::from),
+        take_profit: target.map(Decimal::from),
+    };
+    let rows = [
+        (
+            "a stop",
+            json!({ "stop_loss": "97" }),
+            Ok(bracket(Some(97), Some(110))),
+        ),
+        (
+            "no target",
+            json!({ "take_profit": null }),
+            Ok(bracket(Some(95), None)),
+        ),
+        (
+            "both legs",
+            json!({ "stop_loss": "96", "take_profit": "120" }),
+            Ok(bracket(Some(96), Some(120))),
+        ),
+        ("nothing", json!({}), Err(NOTHING_TO_CHANGE.to_owned())),
+        (
+            "break-even at the entry",
+            json!({ "breakeven": true }),
+            Err(quantick_paper::desk::BREAKEVEN_NOT_IN_PROFIT.to_owned()),
+        ),
+        (
+            "break-even and a stop",
+            json!({ "breakeven": true, "stop_loss": "97" }),
+            Err(BREAKEVEN_OR_STOP.to_owned()),
+        ),
+    ];
+    for (name, input, expected) in rows {
+        assert_eq!(protect(&paper, input), expected, "{name}");
+    }
+    assert!(
+        protect(&paper, json!({ "stop_loss": "x" }))
+            .is_err_and(|reason| reason.starts_with("stop_loss: "))
+    );
+    paper.on_trade(&print(2, 101));
+    assert_eq!(
+        protect(&paper, json!({ "breakeven": true })),
+        Ok(bracket(Some(100), Some(110))),
+        "in profit, the stop goes to the entry and the target stays"
+    );
+}
+
+/// Every answer carries the position the call leaves, with its protection,
+/// and none once flat.
+#[test]
+fn the_answer_reads_the_position_and_its_protection_back() {
+    let mut paper = marked();
+    let flat = call::<CancelAllInput>(&mut paper, json!({}));
+    assert_eq!(flat.position, None);
+    call::<PlaceInput>(
+        &mut paper,
+        json!({ "side": "sell", "kind": "market", "quantity": "2", "stop_loss": "105" }),
+    );
+    paper.on_trade(&print(1, 100));
+    let outcome = paper.execute(protect(&paper, json!({ "take_profit": "90" })).unwrap());
+    assert_eq!(outcome.refusal, None);
+    let answer = TradeResult::of(&paper.account, paper.ruler_ticks(), &outcome.events);
+    assert_eq!(
+        answer.position,
+        Some(PositionView {
+            side: "sell".to_owned(),
+            quantity: "2".to_owned(),
+            average_entry_price: "100".to_owned(),
+            stop_loss: Some("105".to_owned()),
+            take_profit: Some("90".to_owned()),
+            laddered: false,
+        })
+    );
+    call::<ClosePositionInput>(&mut paper, json!({ "quantity": "1" }));
+    paper.on_trade(&print(2, 100));
+    let half = call::<CancelAllInput>(&mut paper, json!({}));
+    assert_eq!(
+        half.position.map(|position| position.quantity),
+        Some("1".to_owned())
+    );
+}
+
+/// Under a ladder there is no one level to keep: protect must name both
+/// legs, which replace the rungs with one stop and target.
+#[test]
+fn protect_on_a_ladder_names_both_legs() {
+    let mut paper = marked();
+    let rung = |stop: i64, target: i64| quantick_trading::ExitPart {
+        quantity: None,
+        stop_loss: Some(Decimal::from(stop)),
+        take_profit: Some(Decimal::from(target)),
+    };
+    let ladder = Bracket::ladder(&[rung(95, 110), rung(97, 120)]).expect("two rungs");
+    let entry = OrderIntent::market(Side::Buy, Decimal::from(2)).with_bracket(ladder);
+    let outcome = paper.execute(TradeCommand::Place {
+        intent: Box::new(entry),
+    });
+    assert_eq!(outcome.refusal, None);
+    paper.on_trade(&print(1, 100));
+    let answer = TradeResult::of(&paper.account, paper.ruler_ticks(), &[]);
+    assert!(
+        answer
+            .position
+            .as_ref()
+            .is_some_and(|position| position.laddered),
+        "{answer:?}"
+    );
+    for keeps_one in [
+        json!({ "stop_loss": "97" }),
+        json!({ "take_profit": "120" }),
+        json!({ "breakeven": true }),
+    ] {
+        assert_eq!(
+            protect(&paper, keeps_one.clone()),
+            Err(LADDER_NAMES_BOTH.to_owned()),
+            "{keeps_one}"
+        );
+    }
+    assert_eq!(
+        protect(&paper, json!({ "stop_loss": "96", "take_profit": "120" })),
+        Ok(TradeCommand::SetBracket {
+            stop_loss: Some(Decimal::from(96)),
+            take_profit: Some(Decimal::from(120)),
+        })
+    );
+}

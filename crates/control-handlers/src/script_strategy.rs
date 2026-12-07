@@ -464,25 +464,19 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for DisarmInput {
 /// The library over the folder the launch named, scanned for this call: a
 /// script dropped in arms without a restart.
 ///
-/// The folder is probed first, so how it read is labelled rather than lost:
-/// `Ok(false)` for the default folder that does not exist (no folder, not a
-/// fault), `Err` for one that cannot be read — the bundled scripts stand in
-/// for both.
+/// How the folder read is labelled rather than lost: `Ok(false)` for the
+/// default folder that does not exist (no folder, not a fault), `Err` for one
+/// that cannot be read — the bundled scripts stand in for both.
 fn library_of(folder: Option<&str>) -> (ScriptLibrary, Result<bool, String>) {
     let path = Path::new(folder.unwrap_or(DEFAULT_LIBRARY));
-    match std::fs::read_dir(path) {
-        Ok(_) => (ScriptLibrary::scan_dir(path), Ok(true)),
-        Err(error) if folder.is_none() && error.kind() == std::io::ErrorKind::NotFound => {
-            (ScriptLibrary::bundled(path), Ok(false))
-        }
-        Err(error) => (
-            ScriptLibrary::bundled(path),
-            Err(format!(
-                "the strategy library folder {} cannot be read: {error}",
-                path.display()
-            )),
-        ),
-    }
+    let (library, read) = ScriptLibrary::scan_reporting(path, folder.is_none());
+    let read = read.map_err(|error| {
+        format!(
+            "the strategy library folder {} cannot be read: {error}",
+            path.display()
+        )
+    });
+    (library, read)
 }
 
 fn listing(folder: Option<&str>) -> LibraryListing {

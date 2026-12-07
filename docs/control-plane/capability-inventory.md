@@ -219,8 +219,11 @@ capability that cannot change application state.
 | `trade.lock.set` | 1 | `trade` | no | `trade` |
 | `trade.order.bracket` | 1 | `trade` | no | `trade` |
 | `trade.order.cancel` | 1 | `trade` | no | `trade` |
+| `trade.order.cancel_all` | 1 | `trade` | no | `trade` |
 | `trade.order.place` | 1 | `trade` | no | `trade` |
+| `trade.position.close` | 1 | `trade` | no | `trade` |
 | `trade.position.flatten` | 1 | `trade` | no | `trade` |
+| `trade.position.protect` | 1 | `trade` | no | `trade` |
 | `trade.position.reverse` | 1 | `trade` | no | `trade` |
 | `trade.risk.set` | 1 | `trade` | no | `trade` |
 | `trade.ruler.set` | 1 | `trade` | no | `trade` |

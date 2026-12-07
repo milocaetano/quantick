@@ -234,6 +234,17 @@ pub struct PaperPositionSnapshot {
     /// before any mark exists.
     #[schemars(extend("x-unit" = "points"))]
     pub open_points: Option<CanonicalDecimal>,
+    /// The protective stop; absent without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_loss: Option<CanonicalDecimal>,
+    /// The profit target; absent without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub take_profit: Option<CanonicalDecimal>,
+    /// True when exits are split into rungs, each rung's stop and target
+    /// a working order; `stop_loss` and `take_profit` then show only a
+    /// whole level the position holds besides them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub laddered: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]

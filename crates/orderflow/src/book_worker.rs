@@ -288,7 +288,7 @@ fn run(
         // this is a real rebuild or a no-op, so a chatty batch stays cheap.
         if let Some(request) = &last_request
             && engine.any_layer_enabled()
-            && engine.project_at(request, now()).is_some()
+            && engine.project_timed(request, now(), now).is_some()
         {
             tape_receipt = Some(TapeFrameReceipt {
                 epoch: tape_epoch,

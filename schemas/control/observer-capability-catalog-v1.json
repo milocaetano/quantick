@@ -5788,7 +5788,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Scans the folder the replay browser reads, as its Scan does, and lists every playable session (file relative to the folder, symbol, day, size) and everything that cannot be played, each with a stable code and advice. At most 256 sessions and 64 problems are listed; the counts and truncation flags say how many there are. Changes nothing.",
+      "description": "Scans the folder the replay browser reads, as its Scan does, and lists every playable session (file relative to the folder, symbol, day, size) and everything that cannot be played, each with a stable code and advice. The scan looks into sub-folders up to 1 deep and at no more than 4096 entries, each folder's names in reverse order (no more than 65536 per folder); a folder holding more sets `scan_truncated` and adds a `scan_truncated` problem. At most 256 sessions and 64 problems are listed; the counts and truncation flags say how many there are. Changes nothing.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "observe",
@@ -5825,7 +5825,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Sends one command to a replaying tab's transport, as its bar's buttons, speed chips, seek track and Space do. `op.action` is `play`, `pause`, `toggle`, `restart`, `speed` with `x` from 0.1 to 1000, or `seek_fraction` with `f` from 0 to 1. The worker takes it on its next tick, so the answer says it was queued; `session.replay` reads `playing`, `speed` and `progress` afterwards. A live tab is refused with details code `replay.not_active`, a speed or fraction out of range with `out_of_range`, and a full command queue with `replay.transport_busy`, which is retryable. Nothing changes on a refusal.",
+      "description": "Sends one command to a replaying tab's transport, as its bar's buttons, speed chips, seek track and Space do. `op.action` is `play`, `pause`, `toggle`, `restart`, `speed` with `x` from 0.1 to 1000, or `seek_fraction` with `f` from 0 to 1; `x` and `f` are canonical decimal strings such as `\"2\"` or `\"0.5\"` (no trailing zeros), echoed as the transport took them. The worker takes it on its next tick, so the answer says it was queued; `session.replay` reads `playing`, `speed` and `progress` afterwards. A live tab is refused with details code `replay.not_active`, a speed or fraction out of range with `out_of_range`, and a full command queue with `replay.transport_busy`, which is retryable. Nothing changes on a refusal.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "cockpit",
@@ -7463,6 +7463,43 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Removes every working order without trading - resting orders and entries still in flight to the venue - as the Trading panel's Cancel all orders and Shift+X do. A position's single stop and target stay, but a laddered position's rungs are working orders and go with the rest, leaving it unprotected: read `position.laddered` first. Neither the trading lock nor a chart out of sync with its feed holds it.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "trade",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "trade.order.cancel_all",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "trade-order-cancel-all-input-v1.schema.json"
+      },
+      "module": "trade",
+      "output_schema": {
+        "$ref": "trade-order-cancel-all-result-v1.schema.json"
+      },
+      "persistence": "transient",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "trade"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "Names no order: it cancels whatever is working when it lands, an order placed after the caller's last read included.",
+      "title": "Cancel every working order",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Places one market, limit or stop order on the charted symbol, optionally with the protective stop and target that arm when it fills. The kind is stated, never inferred from where the market happens to be - a kind that cannot rest at the given price is refused with the reason, in the venue's own words.",
       "destructive": false,
       "dry_run_supported": false,
@@ -7500,6 +7537,43 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Exits the open position at the next print, or at most `quantity` of it - the position card's Close and Close 50%. It never reverses, and the part left keeps its average entry and protection. Risk-reducing: neither the trading lock nor a chart out of sync with its feed holds it.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "trade",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "trade.position.close",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "trade-position-close-input-v1.schema.json"
+      },
+      "module": "trade",
+      "output_schema": {
+        "$ref": "trade-position-close-result-v1.schema.json"
+      },
+      "persistence": "transient",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "trade"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": true,
+      "stale_input_safety": "The position closed is the account's when the call lands; a quantity over it closes it all and never opens the other side. Not safe to retry with a quantity: a second call closes that much again.",
+      "title": "Close the simulated position, or part of it",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Exits the open position at the next print and removes every working order, in one call, so the account is never half-flat between two calls. Risk-reducing: it only ever takes exposure off. Flat with nothing working, it changes nothing.",
       "destructive": false,
       "dry_run_supported": false,
@@ -7530,6 +7604,43 @@
       "risk_reducing": true,
       "stale_input_safety": "Names no order and no size: it flattens whatever the account holds when it lands, so a caller working from a stale read still ends flat.",
       "title": "Go flat: close the position and cancel every working order",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Moves the open position's protective stop and profit target, one leg or both: a decimal string sets a leg, null removes it, a leg left out stays. Under a ladder (`position.laddered`) no leg can stay, so both are named and replace the rungs with one stop and target. `breakeven` puts the stop at the average entry, as the position card's Breakeven does, and is refused unless the position is in profit at the last print. A stop removed or moved farther from the entry is judged by the trading lock's stop rules and refused with the rule; a tighter stop and a target never are.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "trade",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "trade.position.protect",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "trade-position-protect-input-v1.schema.json"
+      },
+      "module": "trade",
+      "output_schema": {
+        "$ref": "trade-position-protect-result-v1.schema.json"
+      },
+      "persistence": "transient",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "trade"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "Levels are absolute prices, judged against the position the account holds when the call lands: a stop the market has already passed is refused in the venue's words, and a leg left out keeps the level it has then, not one the caller read earlier.",
+      "title": "Set the simulated position's stop and target",
       "version": 1
     },
     {
@@ -14490,6 +14601,10 @@
               "average_entry_price": {
                 "$ref": "#/$defs/CanonicalDecimal"
               },
+              "laddered": {
+                "description": "True when exits are split into rungs, each rung's stop and target\na working order; `stop_loss` and `take_profit` then show only a\nwhole level the position holds besides them.",
+                "type": "boolean"
+              },
               "open_points": {
                 "anyOf": [
                   {
@@ -14507,6 +14622,28 @@
               },
               "side": {
                 "type": "string"
+              },
+              "stop_loss": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CanonicalDecimal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The protective stop; absent without one."
+              },
+              "take_profit": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CanonicalDecimal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The profit target; absent without one."
               }
             },
             "required": [

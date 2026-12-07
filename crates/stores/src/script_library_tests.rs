@@ -131,6 +131,31 @@ fn an_unreadable_directory_degrades_to_embedded_only() {
 }
 
 #[test]
+fn a_reported_scan_tells_found_missing_default_and_unreadable_apart() {
+    let dir = scratch("reporting");
+    dir.write("mine.pine", "plot(close)\n");
+    let missing = crate::scratch::thread_dir("script-library").join("missing");
+    let bundled = EMBEDDED_SCRIPTS.len();
+    // (row, folder, is_default, how it read — `None` unreadable, scripts listed)
+    let rows = [
+        ("found", dir.path(), false, Some(true), bundled + 1),
+        (
+            "missing default",
+            missing.as_path(),
+            true,
+            Some(false),
+            bundled,
+        ),
+        ("unreadable", missing.as_path(), false, None, bundled),
+    ];
+    for (row, folder, is_default, read, listed) in rows {
+        let (library, outcome) = ScriptLibrary::scan_reporting(folder, is_default);
+        assert_eq!(outcome.ok(), read, "{row}");
+        assert_eq!(library.entries().len(), listed, "{row}");
+    }
+}
+
+#[test]
 fn a_file_that_disappears_reports_an_error_rather_than_nothing() {
     let dir = scratch("vanish");
     let path = dir.join("gone.pine");

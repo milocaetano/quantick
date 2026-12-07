@@ -20,6 +20,14 @@ pub struct PositionSummary {
     pub avg_price: Decimal,
     /// Open profit at the current mark; `None` before any mark exists.
     pub open_points: Option<Decimal>,
+    /// The protective stop over the whole position, `None` without one;
+    /// a ladder's rung stops are not it.
+    pub stop_loss: Option<Decimal>,
+    /// The profit target over the whole position; see `stop_loss`.
+    pub take_profit: Option<Decimal>,
+    /// Whether exits are split into rungs, each its own working stop and
+    /// target, besides any whole level above.
+    pub laddered: bool,
 }
 
 /// `LONG`/`SHORT` — shared with the HUD so every surface uses one register.
@@ -381,6 +389,9 @@ mod tests {
             quantity: Decimal::ONE,
             avg_price: Decimal::new(1055, 1),
             open_points: None,
+            stop_loss: None,
+            take_profit: None,
+            laddered: false,
         };
         assert_eq!(caret_text(&summary, EntryDrift::OnScreen), None);
         let above = caret_text(&summary, EntryDrift::Above).expect("off-screen carets");

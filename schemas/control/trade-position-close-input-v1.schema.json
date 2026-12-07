@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "`trade.position.close`: the whole open position, or at most `quantity`\nof it, at the next print. It never reverses.",
+  "properties": {
+    "quantity": {
+      "description": "How much to close, as a decimal string; more than the position\ncloses it all. Left out, the whole position.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "ClosePositionInput",
+  "type": "object"
+}

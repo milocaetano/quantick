@@ -513,7 +513,9 @@ fn run(args: &Args) -> Result<usize, String> {
     };
 
     let mut strategy = build_strategy(args)?;
-    let library = library::scan(dir);
+    // A backtest runs every session it is pointed at: the entry cap bounds a
+    // scan on the window thread, not a batch run.
+    let library = library::scan_within(dir, usize::MAX);
     for problem in &library.problems {
         Event::new("BACKTEST_LIBRARY_PROBLEM")
             .text("subject", &problem.subject())
