@@ -7,7 +7,7 @@
           "type": "string"
         },
         "laddered": {
-          "description": "True when the exits are split into rungs: the two levels are then\nabsent, and each rung's legs are among `working_orders`.",
+          "description": "True when exits are split into rungs, each rung's stop and target a\nworking order; the two levels then show only a whole level the\nposition holds besides them.",
           "type": "boolean"
         },
         "quantity": {
