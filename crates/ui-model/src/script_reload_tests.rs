@@ -2,7 +2,7 @@ use super::*;
 use quantick_chart::indicator_session::SlotId;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_workspace::lifetime::WorkspaceId;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 const OWNER: TabSlot = TabSlot {
     workspace: WorkspaceId(1),
@@ -68,4 +68,71 @@ fn nothing_watched_never_advances_the_poll() {
     let due = start + SCRIPT_RELOAD_POLL_INTERVAL;
     assert!(changed_scripts(&mut registry, &library, &mut last_poll, due).is_empty());
     assert_eq!(last_poll, start);
+}
+
+#[test]
+fn a_reload_past_the_size_cap_is_refused_and_logged_and_an_ordinary_edit_reloads() {
+    let dir = crate::scratch::ScratchDir::new("oversized-script");
+    let (library, mut registry) = watched(&dir, &vec![b' '; 300 * 1024]);
+    let mut last_poll = Instant::now();
+    let due = last_poll + SCRIPT_RELOAD_POLL_INTERVAL;
+    let (reloads, logged) =
+        logged(|| changed_scripts(&mut registry, &library, &mut last_poll, due));
+    assert!(reloads.is_empty(), "a 300 KiB file is past the 256 KiB cap");
+    let [(code, reason)] = logged.as_slice() else {
+        panic!("one warning, got {logged:?}");
+    };
+    assert_eq!(code, "INDICATOR_SCRIPT_UNREADABLE");
+    assert!(reason.contains("256 KiB"), "{reason}");
+
+    let edited = dir.join("watched.pine");
+    std::fs::write(&edited, "plot(open)\n").unwrap();
+    let later = SystemTime::UNIX_EPOCH + Duration::from_secs(86_400);
+    let file = std::fs::File::options().write(true).open(&edited).unwrap();
+    file.set_modified(later).unwrap();
+    let next = due + SCRIPT_RELOAD_POLL_INTERVAL;
+    let reloads = changed_scripts(&mut registry, &library, &mut last_poll, next);
+    let expected = (OWNER, "watched.pine".to_owned(), "plot(open)\n".to_owned());
+    assert_eq!(reloads, [expected], "the next ordinary edit reloads");
+}
+
+/// What `body` returns, with the `(event_code, error)` of each event it logs.
+fn logged<T>(body: impl FnOnce() -> T) -> (T, Vec<(String, String)>) {
+    use std::sync::{Arc, Mutex};
+    use tracing::field::{Field, Visit};
+    use tracing::span::{Attributes, Id, Record};
+
+    #[derive(Default)]
+    struct Fields(String, String);
+    impl Visit for Fields {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            match field.name() {
+                "event_code" => self.0 = format!("{value:?}").trim_matches('"').to_owned(),
+                "error" => self.1 = format!("{value:?}"),
+                _ => {}
+            }
+        }
+    }
+    struct Events(Arc<Mutex<Vec<(String, String)>>>);
+    impl tracing::Subscriber for Events {
+        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &Attributes<'_>) -> Id {
+            Id::from_u64(1)
+        }
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+        fn event(&self, event: &tracing::Event<'_>) {
+            let mut fields = Fields::default();
+            event.record(&mut fields);
+            self.0.lock().unwrap().push((fields.0, fields.1));
+        }
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+    let events = Arc::default();
+    let result = tracing::subscriber::with_default(Events(Arc::clone(&events)), body);
+    let logged = events.lock().unwrap().clone();
+    (result, logged)
 }

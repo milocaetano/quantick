@@ -3,8 +3,8 @@
 //!
 //! Contract: the host keeps the last poll instant and tells the time (`now`);
 //! the registry records each changed file as seen before its read, so an
-//! unreadable file is reported once, not every poll. The host sends the
-//! returned sources to the owning panes' workers.
+//! unreadable or oversized file is reported once, not every poll. The host
+//! sends the returned sources to the owning panes' workers.
 use quantick_chart::indicator_registry::{IndicatorRegistry, TabSlot};
 use quantick_stores::script_library::ScriptLibrary;
 use std::time::{Duration, Instant};
@@ -39,7 +39,11 @@ pub fn changed_scripts(
             continue;
         }
         registry.observe_script(owner, mtime);
-        match std::fs::read_to_string(&path) {
+        // The library's read, so the size cap a first load meets holds on reload.
+        let Some(read) = library.read(index) else {
+            continue;
+        };
+        match read {
             Ok(text) => {
                 let name = path
                     .file_name()
