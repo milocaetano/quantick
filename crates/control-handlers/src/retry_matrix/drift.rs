@@ -220,6 +220,9 @@ fn sample_fits(row: &Readback, versions: &[&CapabilityDescriptor]) -> Result<(),
 /// Facts of the shape the transport suite fills a sample with, for checking
 /// one against a schema without a window.
 fn probe_facts() -> SampleFacts {
+    let chart = |time: i64, position: &str, price: &str| serde_json::json!({ "time_unix_ms": time, "bar_position": position, "price": price });
+    let (older, newer) = (chart(60_000, "0.5", "100"), chart(120_000, "1.5", "101"));
+    let corner = chart(120_000, "1.5", "100");
     SampleFacts {
         tab_id: Value::from("1"),
         pane_id: Value::from("1"),
@@ -227,6 +230,11 @@ fn probe_facts() -> SampleFacts {
             { "time_unix_ms": 60_000, "price": "100" },
             { "time_unix_ms": 120_000, "price": "101" },
         ]),
+        anchor: serde_json::json!({ "time_unix_ms": 120_000, "price": "101" }),
+        chart_anchors: serde_json::json!([older, newer]),
+        chart_corners: serde_json::json!([older, newer, corner]),
+        level_anchors: serde_json::json!([older, corner]),
+        feed_id: Value::from("binance"),
     }
 }
 
