@@ -14,6 +14,8 @@ use std::collections::BTreeMap;
 pub const EDIT_CAPABILITY_ID: &str = "indicator.native.edit";
 pub const LIST_CAPABILITY_ID: &str = "indicator.native.list";
 pub const EVENT: &str = "indicator.native.changed";
+pub const SLOT_SET_CAPABILITY_ID: &str = "indicator.slot.set";
+pub const SLOT_EVENT: &str = "indicator.slot.changed";
 pub const MAX_PAGE: usize = 64;
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -156,6 +158,24 @@ pub struct EditInput {
     pub target: Target,
     pub operation: Operation,
 }
+/// What `indicator.slot.set` does to a saved slot of any kind, native or script.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SlotOp {
+    SetHidden {
+        hidden: bool,
+    },
+    /// A struct variant so a stray field, such as native edit's `slot_id`,
+    /// is refused rather than ignored.
+    Remove {},
+}
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SlotSetInput {
+    pub target: Target,
+    pub slot_id: WireU64,
+    pub op: SlotOp,
+}
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListInput {
@@ -268,6 +288,21 @@ pub const EDIT: Spec = Spec {
     posture: INDICATORS,
     pagination: None,
 };
+pub const SLOT_SET: Spec = Spec {
+    id: SLOT_SET_CAPABILITY_ID,
+    module: "indicator",
+    title: "Hide, show or remove a saved indicator slot",
+    description: "Set a saved indicator slot hidden or shown, or remove it, on an exact tab and pane, whatever its kind: native or script, the trader's own included. Operator-attached script overlays are not saved slots: remove them with indicator.script.detach. Slot IDs come from analysis.indicators or indicator.native.list. Hiding keeps the indicator and its settings; removal has no undo. Requires explicit cockpit.indicators consent, the same as indicator.native.edit; on a native slot it answers as that call's set_hidden and remove do. Close settings before control edits. Script plot style is not settable here.",
+    permissions: &[COCKPIT_PERMISSION_ID, COCKPIT_INDICATORS_PERMISSION_ID],
+    stale_input_safety: Some(
+        "Exact pane and slot identities are validated. Hiding sets an explicit state, so a repeat changes nothing, and a keyed retry replays the original answer. A slot ID can be reused after the pane rebuilds, so re-read analysis.indicators before resending a removal without its key.",
+    ),
+    posture: Posture {
+        idempotency: IdempotencyPolicy::Optional,
+        ..INDICATORS
+    },
+    pagination: None,
+};
 pub const LIST: Spec = Spec {
     id: LIST_CAPABILITY_ID,
     module: "indicator",
@@ -278,14 +313,28 @@ pub const LIST: Spec = Spec {
     posture: READ,
     pagination: None,
 };
-pub const READBACKS: &[crate::wire::readback::Readback] = &[crate::wire::readback::journal(
-    EDIT_CAPABILITY_ID,
-    IdempotencyPolicy::Required,
-    EVENT,
-    "payload.native_indicator.slot_id",
-    "the event names the created or edited slot; indicator.native.list reads committed settings",
-    &["an_edit_is_validated_before_it_is_applied_and_journaled_once"],
-)];
+pub const READBACKS: &[crate::wire::readback::Readback] = &[
+    crate::wire::readback::journal(
+        EDIT_CAPABILITY_ID,
+        IdempotencyPolicy::Required,
+        EVENT,
+        "payload.native_indicator.slot_id",
+        "the event names the created or edited slot; indicator.native.list reads committed settings",
+        &["an_edit_is_validated_before_it_is_applied_and_journaled_once"],
+    ),
+    crate::wire::readback::journal(
+        SLOT_SET_CAPABILITY_ID,
+        IdempotencyPolicy::Optional,
+        SLOT_EVENT,
+        "payload.indicator_slot.slot_id",
+        "the event names the slot set; analysis.indicators reads its hidden state and presence",
+        &[
+            "a_script_slot_hides_and_shows",
+            "every_reachable_optional_row_replays_a_dropped_answer_and_begins_once",
+        ],
+    )
+    .replays_stateful(),
+];
 
 /// The shared owner hands over saved documents, never preview inputs.
 pub fn capture(
@@ -365,7 +414,7 @@ pub fn prepare(
     settings_open: bool,
 ) -> Result<Prepared, String> {
     if settings_open {
-        return Err("close indicator settings before control edits".into());
+        return Err(SETTINGS_OPEN.into());
     }
     if let Operation::Add { native_id } = operation {
         quantick_indicators::native::native(&native_id).ok_or("unknown native indicator")?;
@@ -390,15 +439,35 @@ pub fn prepare(
             Prepared::Style(plot, style)
         }
         Operation::SetHidden { hidden, .. } => {
-            if !entry.loaded {
-                return Err("wait for indicator to load".into());
-            }
-            Prepared::Hidden(hidden)
+            slot_effect(SlotOp::SetHidden { hidden }, entry.loaded)?
         }
-        Operation::Remove { .. } => Prepared::Remove,
+        Operation::Remove { .. } => slot_effect(SlotOp::Remove {}, entry.loaded)?,
         Operation::Add { .. } => unreachable!("add was prepared above"),
     })
 }
+/// Validate a slot operation on a slot of any kind: `loaded` is `None` when
+/// the pane holds no such slot. The native edit's visibility and removal
+/// take the same rule, so both calls answer alike on a native slot.
+pub fn prepare_slot(
+    op: SlotOp,
+    loaded: Option<bool>,
+    settings_open: bool,
+) -> Result<Prepared, String> {
+    if settings_open {
+        return Err(SETTINGS_OPEN.into());
+    }
+    slot_effect(op, loaded.ok_or(
+        "not a saved indicator slot; operator-attached overlays are removed with indicator.script.detach",
+    )?)
+}
+fn slot_effect(op: SlotOp, loaded: bool) -> Result<Prepared, String> {
+    Ok(match op {
+        SlotOp::SetHidden { .. } if !loaded => return Err("wait for indicator to load".into()),
+        SlotOp::SetHidden { hidden } => Prepared::Hidden(hidden),
+        SlotOp::Remove {} => Prepared::Remove,
+    })
+}
+const SETTINGS_OPEN: &str = "close indicator settings before control edits";
 
 #[cfg(test)]
 mod tests {
