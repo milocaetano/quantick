@@ -18,11 +18,14 @@ fn dec(text: &str) -> Decimal {
     Decimal::from_str_exact(text).expect("fixture decimal")
 }
 
+/// A declaration's point value, size step and currency, as typed.
+type MoneyText<'a> = [Option<&'a str>; 3];
+
 /// The trader's `trade.set_instrument_money` of these fields.
 fn declare(
     account: &mut PaperAccount,
     symbol: Option<&str>,
-    money: [Option<&str>; 3],
+    money: MoneyText<'_>,
 ) -> Result<(), String> {
     let [point_value, size_step, currency] = money;
     let edit = account.money_edit(symbol, point_value, size_step, currency)?;
@@ -367,7 +370,7 @@ fn an_agent_may_raise_what_a_point_is_worth_but_never_shrink_the_risk_it_measure
     // Each row starts from 0.2 BRL a point declared on WINZ25 and declares
     // `money`: `None` goes for anyone, a sentence is what an agent is
     // refused with; the trader's goes always.
-    let cases: [(&str, [Option<&str>; 3], Option<&str>); 5] = [
+    let cases: [(&str, MoneyText<'_>, Option<&str>); 5] = [
         (
             "a higher point value",
             [Some("0.4"), Some("1"), Some("BRL")],

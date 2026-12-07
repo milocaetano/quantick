@@ -341,6 +341,9 @@ pub struct TradingLock {
     /// The rules wanted are an agent's loosening of today's: no quiet day
     /// adopts them, the next session date starts with them.
     wait: bool,
+    /// The host told a date in this run: a day the store had is today's
+    /// only once a tell confirms it.
+    dated: bool,
     /// Each seat holding a position: its route id and open points
     /// ([`LockSeat`]). A seat absent here is flat, or never told.
     open: BTreeMap<u64, (&'static str, Decimal)>,
@@ -369,6 +372,7 @@ impl TradingLock {
             changed: false,
             rules_changed: false,
             wait: false,
+            dated: false,
             open: BTreeMap::new(),
             seats: 0,
             due: BTreeMap::new(),
@@ -378,12 +382,16 @@ impl TradingLock {
         }
     }
 
-    /// Whether an edit made now changes today's rules: the day is quiet,
-    /// every seat told, none holds a position, and no agent's loosening
-    /// waits.
+    /// Whether an edit made now changes today's rules: no agent's
+    /// loosening waits, and the day is [`Self::quiet_now`].
     fn edits_today(&self) -> bool {
-        !self.wait
-            && self.day.as_ref().is_none_or(LockDay::quiet)
+        !self.wait && self.quiet_now()
+    }
+
+    /// The day is quiet, every seat told and none holds a position: an edit
+    /// that does not wait as an agent's loosening is today's.
+    fn quiet_now(&self) -> bool {
+        self.day.as_ref().is_none_or(LockDay::quiet)
             && self.live.is_subset(&self.told)
             && self.open.is_empty()
     }
@@ -408,6 +416,7 @@ impl TradingLock {
     /// told of yet may be held.
     pub fn tell(&mut self, now_ms: i64, date: CivilDate) {
         self.now_ms = now_ms;
+        self.dated = true;
         let iso = date.iso();
         if self.day.as_ref().is_some_and(|day| day.session_date >= iso) {
             if !self.live.is_empty() {
@@ -518,14 +527,25 @@ impl TradingLock {
     /// The day as a caller reads it.
     #[must_use]
     pub fn report(&self) -> LockReport {
-        let today = self.edits_today();
         report::of(
             &self.wanted,
             self.day.as_ref(),
-            today,
+            self.quiet_now(),
             self.now_ms,
             &|route| self.open_points(route),
         )
+    }
+
+    /// The lock as a set answers it: [`Self::report`], whose
+    /// `edit_takes_effect` names when that set's own rules take effect -
+    /// the next session while they wait as an agent's loosening.
+    #[must_use]
+    pub fn edit_report(&self) -> LockReport {
+        let mut report = self.report();
+        if self.wait {
+            report.edit_takes_effect = EditTakesEffect::NextSession;
+        }
+        report
     }
 
     /// Where `basis` would lock `route`'s day and bring it back to zero, on
@@ -569,17 +589,22 @@ impl TradingLock {
     /// # Errors
     ///
     /// A number the rules cannot hold, named, or an agent's loosening
-    /// before the host told any date, which would start the first day
-    /// under it; nothing changed.
+    /// before the host told a date in this run, which would start the first
+    /// day under it - or, over a day the store had from an earlier date,
+    /// the new one; nothing changed.
     pub fn set_rules_by(&mut self, rules: LockRules, actor: Actor) -> Result<(), String> {
         rules.validate()?;
         let agent = actor == Actor::Agent;
-        let Some(day) = self.day.as_ref() else {
-            if agent && rules.loosens(&self.wanted) {
-                return Err(
-                    "no session date is told yet - an agent's loosening waits for one".to_owned(),
-                );
-            }
+        let saved = self.day.as_ref();
+        if agent
+            && !self.dated
+            && (rules.loosens(&self.wanted) || saved.is_some_and(|day| rules.loosens(&day.rules)))
+        {
+            return Err(
+                "no session date is told yet - an agent's loosening waits for one".to_owned(),
+            );
+        }
+        let Some(day) = saved else {
             return self.want(rules);
         };
         let wait = agent && rules.loosens(&day.rules);
@@ -679,6 +704,12 @@ impl LockHandle {
     #[must_use]
     pub fn report(&self) -> LockReport {
         self.0.borrow().report()
+    }
+
+    /// [`TradingLock::edit_report`].
+    #[must_use]
+    pub fn edit_report(&self) -> LockReport {
+        self.0.borrow().edit_report()
     }
 
     /// [`TradingLock::marks`].

@@ -7773,7 +7773,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Records what one point of price is worth per unit held, the smallest tradable size, and the currency - the three facts no feed reports and nothing here derives, without which risk sizing has nothing to size against. Leaving any of them out clears the declaration rather than half-setting it.",
+      "description": "Records what one point of price is worth per unit held, the smallest tradable size, and the currency - the three facts no feed reports and nothing here derives, without which risk sizing has nothing to size against. Leaving any of them out clears the declaration rather than half-setting it. An agent may raise what a point is worth but never shrink the risk an entry measures: its lower point value, another currency or a cleared declaration is refused with permission_denied and changes nothing; the trader's own declaration is never judged.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "trade",
@@ -7846,7 +7846,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules the next session date starts with when they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, whether entries are locked and why, and when an edit made now would take effect (today while the day has no activity and no position is held, else the next session). Changes nothing.",
+      "description": "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules the next session date starts with when they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, whether entries are locked and why, and when an edit made now would take effect (today while the day has no activity and no position is held, else the next session; an agent's loosening waits for the next session whatever it says). Changes nothing.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "observe",
