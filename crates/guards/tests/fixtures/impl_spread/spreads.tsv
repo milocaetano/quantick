@@ -1,0 +1,9 @@
+# The type spreads of the module tree under modules/, counted by hand.
+# crates/guards/src/impl_spread/tests.rs checks the impl-spread guard against
+# it. tools/edit_loop/lexer.py keys a type by name alone and is not held to it.
+#
+# crate<TAB>type<TAB>declaring file, or - when no impl resolved to one<TAB>files holding its inherent impls
+demo	Ghost	-	crates/demo/src/ghost.rs,crates/demo/src/right/deep.rs
+demo	Hub	crates/demo/src/hub.rs	crates/demo/src/hub/draw.rs,crates/demo/src/hub/input.rs,crates/demo/src/hub/input/keys.rs,crates/demo/src/user.rs
+demo	State	crates/demo/src/left.rs	crates/demo/src/both.rs,crates/demo/src/left.rs,crates/demo/src/left/child.rs
+demo	State	crates/demo/src/right/mod.rs	crates/demo/src/both.rs,crates/demo/src/right/deep.rs,crates/demo/src/right/mod.rs
