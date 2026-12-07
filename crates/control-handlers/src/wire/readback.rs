@@ -106,9 +106,21 @@ pub enum Expect {
     Stays,
 }
 
-/// The facts a sample may name, each standing for one JSON value:
-/// the active tab's id, its flow pane's id, and two chart anchors.
-pub const PLACEHOLDERS: [&str; 3] = ["{tab_id}", "{pane_id}", "{anchors}"];
+/// The facts a sample may name, each standing for one JSON value: the
+/// active tab's id, its flow pane's id, two anchors on its two newest bars,
+/// the newer one alone, those two as chart anchors, the chart pair and a
+/// corner at the newer bar and the older price, the older and that corner,
+/// and the tab's feed id.
+pub const PLACEHOLDERS: [&str; 8] = [
+    "{tab_id}",
+    "{pane_id}",
+    "{anchors}",
+    "{anchor}",
+    "{chart_anchors}",
+    "{chart_corners}",
+    "{level_anchors}",
+    "{feed_id}",
+];
 
 /// The values [`PLACEHOLDERS`] stand for, as JSON.
 #[derive(Clone, Debug)]
@@ -116,6 +128,13 @@ pub struct SampleFacts {
     pub tab_id: serde_json::Value,
     pub pane_id: serde_json::Value,
     pub anchors: serde_json::Value,
+    pub anchor: serde_json::Value,
+    pub chart_anchors: serde_json::Value,
+    /// Three chart anchors no line holds: a triangle or a channel.
+    pub chart_corners: serde_json::Value,
+    /// Two chart anchors at one price: one horizontal level.
+    pub level_anchors: serde_json::Value,
+    pub feed_id: serde_json::Value,
 }
 
 impl SampleFacts {
@@ -123,7 +142,16 @@ impl SampleFacts {
     /// placeholder outside [`PLACEHOLDERS`]: a `{` opening a name rather than
     /// a JSON object.
     pub fn fill(&self, input: &str) -> Result<serde_json::Value, String> {
-        let facts = [&self.tab_id, &self.pane_id, &self.anchors];
+        let facts = [
+            &self.tab_id,
+            &self.pane_id,
+            &self.anchors,
+            &self.anchor,
+            &self.chart_anchors,
+            &self.chart_corners,
+            &self.level_anchors,
+            &self.feed_id,
+        ];
         let mut text = String::with_capacity(input.len());
         let mut rest = input;
         while let Some(open) = rest.find('{') {

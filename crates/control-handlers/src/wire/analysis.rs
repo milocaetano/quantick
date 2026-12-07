@@ -420,163 +420,58 @@ pub const ANNOTATION_TEST: &str = "an_interrupted_annotation_is_resolved_by_its_
 
 pub const CREATED_BY_CALLER: &str = "a drawing authored by the caller, of the call's `tool_id`, that the pre-call reading lacked; the author name is not authenticated, so keep one create per tool in flight. A pane lists at most 512 drawings: when its `drawings_truncated` is set, read `events.read` `annotate.object.created` from the pre-call cursor instead";
 pub const CREATED_LEVELS_BY_CALLER: &str = "one `horizontal-line` per distinct price of the two anchors, authored by the caller, that the pre-call reading lacked: two when the prices differ, one when they are equal. A pane lists at most 512 drawings: when its `drawings_truncated` is set, read `events.read` `annotate.object.created` from the pre-call cursor instead";
+/// The field a create's readback counts the caller's drawings by.
+const AUTHOR_PATH: &str = "tabs[].panes[].drawings[].author.client_name";
+
+/// The samples a create is replayed with, by the anchors its tool takes.
+const ONE: &str = r#"{"anchors": [{anchor}]}"#;
+const TWO: &str = r#"{"anchors": {anchors}}"#;
+const CHART: &str = r#"{"anchors": {chart_anchors}}"#;
+const CORNERS: &str = r#"{"anchors": {chart_corners}}"#;
+const LABEL: &str = r#"{"anchors": [{anchor}], "text": "lost label"}"#;
+
+/// A create's row: the caller's new drawing, read back by its author, and the
+/// sample both transport tests send it.
+const fn created(capability: &'static str, sample: &'static str) -> Readback {
+    snapshot(
+        capability,
+        Forbidden,
+        DRAWINGS_SCOPE_ID,
+        AUTHOR_PATH,
+        CREATED_BY_CALLER,
+        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
+    )
+    .replays(1, Expect::Stays, sample)
+}
+
 /// How a client reconciles an interrupted call that puts a drawing on the chart, or takes one off.
 ///
 /// `retry_matrix` joins every family's rows into one table; a row belongs
 /// here, beside the capability it reconciles.
 pub const READBACKS: &[Readback] = &[
-    snapshot(
-        "annotate.anchored_vwap.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.arrow.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ).replays(1, Expect::Stays, r#"{"anchors": {anchors}}"#),
-    snapshot(
-        "annotate.arrow_mark_down.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.arrow_mark_up.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.date_range.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.ellipse.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.extended_line.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.fixed_range_profile.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ).replays(1, Expect::Stays, r#"{"anchors": {anchors}}"#),
-    snapshot(
-        "annotate.fib_projection.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.fib_retracement.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.horizontal_levels.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_LEVELS_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.horizontal_ray.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.label.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.long_position.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.measure.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.parallel_channel.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.price_range.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.ray.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.rectangle.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
+    created("annotate.anchored_vwap.create", ONE),
+    created("annotate.arrow.create", TWO),
+    created("annotate.arrow_mark_down.create", ONE),
+    created("annotate.arrow_mark_up.create", ONE),
+    created("annotate.date_range.create", CHART),
+    created("annotate.ellipse.create", CHART),
+    created("annotate.extended_line.create", CHART),
+    created("annotate.fixed_range_profile.create", TWO),
+    created("annotate.fib_projection.create", CHART),
+    created("annotate.fib_retracement.create", CHART),
+    // Two anchors at one price: one line, so one more authored drawing.
+    Readback {
+        applied_when: CREATED_LEVELS_BY_CALLER,
+        ..created("annotate.horizontal_levels.create", r#"{"anchors": {level_anchors}}"#)
+    },
+    created("annotate.horizontal_ray.create", ONE),
+    created("annotate.label.create", LABEL),
+    created("annotate.long_position.create", CHART),
+    created("annotate.measure.create", CHART),
+    created("annotate.parallel_channel.create", CORNERS),
+    created("annotate.price_range.create", CHART),
+    created("annotate.ray.create", CHART),
+    created("annotate.rectangle.create", CHART),
     snapshot(
         "annotate.remove",
         Forbidden,
@@ -585,44 +480,9 @@ pub const READBACKS: &[Readback] = &[
         "the named `annotation_id` is no longer listed; when the pane's `drawings_truncated` is set an unlisted id proves nothing, so read `events.read` `annotate.object.removed` from the pre-call cursor, which is journaled only for a removal that happened",
         &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
     ).replays(1, Expect::Stays, r#"{"annotation_id": "1"}"#),
-    snapshot(
-        "annotate.short_position.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.trend_line.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.triangle.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.vertical_line.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ),
-    snapshot(
-        "annotate.zone.create",
-        Forbidden,
-        DRAWINGS_SCOPE_ID,
-        "tabs[].panes[].drawings[].author.client_name",
-        CREATED_BY_CALLER,
-        &[ANNOTATION_TEST, EVERY_FORBIDDEN_TEST],
-    ).replays(1, Expect::Stays, r#"{"anchors": {anchors}}"#),
+    created("annotate.short_position.create", CHART),
+    created("annotate.trend_line.create", CHART),
+    created("annotate.triangle.create", CORNERS),
+    created("annotate.vertical_line.create", ONE),
+    created("annotate.zone.create", TWO),
 ];
