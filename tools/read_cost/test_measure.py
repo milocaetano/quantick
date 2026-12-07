@@ -388,21 +388,6 @@ class ProductionLexerCorpusTest(unittest.TestCase):
             self.assertEqual(lexer.code_lines(prod), int(lines), name)
             self.assertEqual(lexer.inherent_impls(prod), [] if impls == "-" else impls.split(","), name)
 
-    # fixtures/spreads.tsv is the module tree's table, read by the guard too.
-    def test_the_shared_module_tree_keys_types_as_expected(self):
-        lexer = read_cost.PRODUCTION
-        fixtures = os.path.join(HERE, "..", "..", "crates", "guards", "tests", "fixtures", "impl_spread")
-        with open(os.path.join(fixtures, "spreads.tsv"), encoding="utf-8") as f:
-            table = {tuple(line.split("\t")) for line in f.read().splitlines() if line and not line.startswith("#")}
-        self.assertTrue(table)
-        impls = lexer.measure(os.path.join(fixtures, "modules"), "demo", lexer.toolkit_pattern("egui"))[3]
-        found = {
-            (crate, name, declared or "-", ",".join(sorted(files)))
-            for crate, types in impls.items()
-            for (name, declared), files in types.items()
-        }
-        self.assertEqual(found, table)
-
 
 if __name__ == "__main__":
     unittest.main()

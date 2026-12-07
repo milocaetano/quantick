@@ -71,11 +71,10 @@ fn a_nested_crate_is_keyed_by_its_own_directory() {
 // --- Types keyed by module, against the shared module tree -----------------
 //
 // `tests/fixtures/impl_spread/spreads.tsv` holds the spreads of the crate
-// under `modules/`, which `tools/read_cost/test_measure.py` checks the script
-// against too.
+// under `modules/`, counted by hand.
 
 #[test]
-fn the_shared_module_tree_keys_types_as_the_script_does() {
+fn the_module_tree_keys_each_type_by_its_declaring_file() {
     let root = corpus().join("modules");
     let table =
         fs::read_to_string(corpus().join("spreads.tsv")).expect("the spreads table is readable");

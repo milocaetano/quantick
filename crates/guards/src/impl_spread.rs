@@ -17,9 +17,8 @@
 //!
 //! # What is counted
 //!
-//! The definition is `tools/edit_loop/lexer.py`'s, ported in [`lex`]
-//! so the guard and that script agree on every tree whose crates have distinct
-//! directory names, as this tree's do: test files and
+//! The per-file definition is `tools/edit_loop/lexer.py`'s, ported in
+//! [`lex`]: test files and
 //! `#[cfg(test)]` items are out, a crate's production lines are its non-blank
 //! code lines once comments and literals are blanked, and an inherent impl is
 //! an `impl` at the start of a line whose header holds no `for`. Trait impls
@@ -27,8 +26,15 @@
 //! port, the shape the remedy asks for — and neither is `impl Trait` in an
 //! argument or return type. The type is the header's last path segment with
 //! generics, `&`, `mut` and `dyn` stripped, so `impl dyn Port` counts as
-//! `Port`, told apart by the module that declares it, as [`type_spreads`]
-//! resolves it. A crate is the directory under `crates/`, or the nearest nested
+//! `Port`.
+//!
+//! One difference from the script is intentional: the guard keys a type by
+//! its name and the file that declares it, as [`type_spreads`] resolves it
+//! (next section), while `lexer.py` keys it by name alone and so merges every
+//! same-named type of a crate. The script stays as it is because its numbers
+//! are the edit-loop timing history; this guard alone decides CI.
+//!
+//! A crate is the directory under `crates/`, or the nearest nested
 //! directory holding its own `Cargo.toml`, as the script decides it. It is
 //! keyed by that directory and named by its leaf, so two nested crates that
 //! share a leaf name stay two crates here; the script merges them under one

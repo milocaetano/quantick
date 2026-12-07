@@ -10,7 +10,9 @@
 //! blank lines and sees only a column-0 `#[cfg(test)]`; reusing it would make
 //! the guard and the script disagree on the same tree, which is the divergence
 //! this port exists to rule out. Each function names the Python one it
-//! mirrors, and works on `char`s because the script indexes code points.
+//! mirrors, and works on `char`s because the script indexes code points;
+//! [`declarations`] alone has no Python twin, since only the guard keys a
+//! type by its declaring file.
 
 use std::collections::BTreeSet;
 
@@ -87,8 +89,8 @@ pub(super) fn inherent_impls(production: &[char]) -> Vec<String> {
     names
 }
 
-/// `declarations`: the name of every `struct`, `enum`, `union` and `trait`
-/// the file declares, as `\b(?:struct|enum|union|trait)\s+IDENT` finds it.
+/// The name of every `struct`, `enum`, `union` and `trait` the file
+/// declares, as `\b(?:struct|enum|union|trait)\s+IDENT` would find it.
 pub(super) fn declarations(production: &[char]) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     for keyword in ["struct", "enum", "union", "trait"] {
