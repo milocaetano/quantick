@@ -11,31 +11,27 @@ use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 use crate::indicators::MIN_PANE_HEIGHT_PX;
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::plot_area::PlotAreas;
-use crate::price_view::PriceView;
 use quantick_chart_interaction::pane_menu::Entry;
 use quantick_ui_model::pane_menu::{price_axis_entries, time_axis_entries};
 
-use super::{ChartPane, PaneChrome, SCROLL_ZOOM_PX};
-use quantick_chart_interaction::pane::{Effect, Intent, Model, update};
+use super::canvas_gestures::navigate;
+use super::{ChartPane, PaneChrome};
+use quantick_chart_interaction::pane::Intent;
 use quantick_chart_interaction::pane_axis::{AxisGesture, IndicatorGesture, ScaleTarget};
-
-struct ScaleView<'a> {
-    view: &'a mut PriceView,
-    auto: Option<(f64, f64)>,
-}
 
 /// The divider along a pane's top edge, as a resize handle. The band it opens is the pane *below*
 /// it: drag up and that pane grows into the chart, drag down and it gives the room back. Double
 /// click hands the pane back to the automatic layout, the same escape the price axis and every
 /// pane's own scale offer.
 ///
-/// Returns the sizing the pane should now have, or `None` if the divider was untouched this frame.
+/// Returns the divider intent for pane `index`, or `None` if the divider was untouched this frame.
 fn pane_divider_gesture(
     ui: &egui::Ui,
     id: egui::Id,
+    index: u64,
     slot: &crate::indicators::PaneSlot,
     plot: egui::Rect,
-) -> Option<(bool, f32, f32)> {
+) -> Option<Intent> {
     let edge = slot.rect.top();
     let handle = ui.interact(
         egui::Rect::from_min_max(
@@ -48,19 +44,21 @@ fn pane_divider_gesture(
     if handle.hovered() || handle.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
     }
-    if handle.double_clicked() {
-        return Some((true, 0.0, slot.rect.height()));
-    }
-    if handle.dragged() {
-        let delta = handle.drag_delta().y;
-        if delta != 0.0 {
-            // Dragging the top edge upwards makes the band below it taller. The floor is not
-            // applied here: `PaneSizing::desired` owns it, so a drag and the automatic layout
-            // cannot disagree about how short a pane may be.
-            return Some((false, delta, slot.rect.height()));
-        }
-    }
-    None
+    let reset = handle.double_clicked();
+    // Dragging the top edge upwards makes the band below it taller. The floor is not applied
+    // here: `PaneSizing::desired` owns it, so a drag and the automatic layout cannot disagree
+    // about how short a pane may be.
+    let delta = if handle.dragged() {
+        handle.drag_delta().y
+    } else {
+        0.0
+    };
+    (reset || delta != 0.0).then_some(Intent::Indicator(IndicatorGesture::Divider {
+        slot: index,
+        reset,
+        delta,
+        height: slot.rect.height(),
+    }))
 }
 
 /// The gesture that pans a pane's own scale: press inside the pane and drag up or down, as a press
@@ -77,12 +75,10 @@ fn pane_pan_gesture(
     ui: &egui::Ui,
     id: egui::Id,
     body: egui::Rect,
-    model: &mut Model,
     slot: u64,
-    scale: ScaleView<'_>,
+    auto: Option<(f64, f64)>,
     primary_free: bool,
-) -> (PaneGesture, egui::Response) {
-    let ScaleView { view, auto } = scale;
+) -> (PaneGesture, egui::Response, Intent) {
     let response = ui.interact(body, id, egui::Sense::click_and_drag());
     // The secondary drag is the quick range's (`pane/quick_range.rs`), here
     // as on the candles: it measures the pane, it does not pan it.
@@ -102,37 +98,28 @@ fn pane_pan_gesture(
     if response.hovered() {
         gesture.scroll_y = ui.input(|input| input.raw_scroll_delta.y);
     }
-    let effects = update(
-        model,
-        Intent::Axis(AxisGesture::PaneBody {
-            slot,
-            reset: response.double_clicked(),
-            primary_free,
-            drag: [
-                0.0,
-                if dragged {
-                    response.drag_delta().y
-                } else {
-                    0.0
-                },
-            ],
-            height: body.height(),
-            auto,
-            total: 0,
-            scroll: 0.0,
-            scroll_gain: SCROLL_ZOOM_PX,
-        }),
-    );
-    for effect in effects {
-        if let Effect::Scale { action, .. } = effect {
-            view.apply_scale(action);
-        }
-    }
-    (gesture, response)
+    let intent = Intent::Axis(AxisGesture::PaneBody {
+        slot,
+        reset: response.double_clicked(),
+        primary_free,
+        drag: [
+            0.0,
+            if dragged {
+                response.drag_delta().y
+            } else {
+                0.0
+            },
+        ],
+        height: body.height(),
+        auto,
+        total: 0,
+        scroll: 0.0,
+    });
+    (gesture, response, intent)
 }
 
-/// What a drag or scroll over a pane body owes the *chart*; the pane's own axis has already been
-/// moved by the time this is returned. A pane is a band of the same time axis the candles draw, so
+/// What a drag or scroll over a pane body owes the *chart*, beside the intent that moves the
+/// pane's own axis. A pane is a band of the same time axis the candles draw, so
 /// a sideways drag pans it and scroll zooms it. Collected rather than applied on the spot because
 /// the viewport belongs to the pane's owner, and every stacked pane would otherwise apply its own
 /// copy of the same drag.
@@ -158,47 +145,38 @@ struct PaneGesture {
 /// Indicator gutters pass `None`: a pane's values have no upside down. The wheel never flips.
 ///
 /// Returns the band's response, so the price gutter can hang its context menu off the region the
-/// gesture owns.
+/// gesture owns, beside the intent that scales `target`; `inverted` is whether it is upside down.
 fn axis_zoom_gesture(
     ui: &egui::Ui,
     id: egui::Id,
     band: egui::Rect,
-    model: &mut Model,
     target: ScaleTarget,
-    scale: ScaleView<'_>,
+    auto: Option<(f64, f64)>,
+    inverted: bool,
     flip_span: Option<f64>,
-) -> egui::Response {
-    let ScaleView { view, auto } = scale;
+) -> (egui::Response, Intent) {
     let response = ui.interact(band, id, egui::Sense::click_and_drag());
     if response.hovered() || response.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
     }
-    let effects = update(
-        model,
-        Intent::Axis(AxisGesture::Scale {
-            target,
-            reset: response.double_clicked(),
-            drag: if response.dragged_by(egui::PointerButton::Primary) {
-                response.drag_delta().y
-            } else {
-                0.0
-            },
-            scroll: if response.hovered() {
-                ui.input(|input| input.raw_scroll_delta.y)
-            } else {
-                0.0
-            },
-            auto,
-            flip_span,
-            inverted: view.is_inverted(),
-        }),
-    );
-    for effect in effects {
-        if let Effect::Scale { action, .. } = effect {
-            view.apply_scale(action);
-        }
-    }
-    response
+    let intent = Intent::Axis(AxisGesture::Scale {
+        target,
+        reset: response.double_clicked(),
+        drag: if response.dragged_by(egui::PointerButton::Primary) {
+            response.drag_delta().y
+        } else {
+            0.0
+        },
+        scroll: if response.hovered() {
+            ui.input(|input| input.raw_scroll_delta.y)
+        } else {
+            0.0
+        },
+        auto,
+        flip_span,
+        inverted,
+    });
+    (response, intent)
 }
 
 /// One time strip, the candles' (`tape: false`) or the tape's: drag or scroll
@@ -238,15 +216,7 @@ fn time_strip(
     if strip.double_clicked() {
         pane.reset_time_axis(tape);
     }
-    super::canvas_gestures::navigate(
-        pane,
-        Intent::Axis(AxisGesture::Time {
-            drag,
-            scroll,
-            scroll_gain: SCROLL_ZOOM_PX,
-            tape,
-        }),
-    );
+    navigate(pane, Intent::Axis(AxisGesture::Time { drag, scroll, tape }));
     strip
 }
 
@@ -295,7 +265,7 @@ pub(super) fn handle_axis_gestures(
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
         if chip.clicked() {
-            super::canvas_gestures::navigate(
+            navigate(
                 pane,
                 Intent::ReturnToLive {
                     tape: false,
@@ -318,18 +288,16 @@ pub(super) fn handle_axis_gestures(
 
     // Right price gutter: the candles' own axis gesture. It spans their
     // height only — the bands below belong to the panes.
-    let price_gutter = axis_zoom_gesture(
+    let (price_gutter, intent) = axis_zoom_gesture(
         ui,
         pane.interaction_id("price_nav"),
         areas.price_gutter,
-        &mut pane.core.model,
         ScaleTarget::Price,
-        ScaleView {
-            view: &mut pane.price_view,
-            auto,
-        },
+        auto,
+        pane.price_view.is_inverted(),
         auto.map(|(lo, hi)| pane.frame.flip_span.unwrap_or(hi - lo)),
     );
+    navigate(pane, intent);
     // The axis's own menu: about the scale and what is written on it, not the canvas (the layer
     // menu stays the canvas's right-click). The compass's price half is offered here because
     // this is where a trader looks for something about *this* axis, and where the mark it
@@ -379,54 +347,47 @@ pub(super) fn handle_indicator_pane_gestures(
     let total = pane.slots();
     // The same gesture, once per pane, over the gutter band beside it. Keyed by slot *and* pane
     // id: slots are allocated per pane, so a split's two charts can hold the same slot number
-    // and a slot-only id would make one pane's axis answer for the other's.
+    // and a slot-only id would make one pane's axis answer for the other's. Every handle's
+    // intent is collected in registration order and sent through the one navigate sink below.
     let pane_id = pane.core.id;
     let mut pane_time_gesture = PaneGesture::default();
+    let mut intents = Vec::new();
     for ((view, gutter), body) in pane
         .core
         .indicators
-        .visible_panes_mut()
+        .visible_panes()
         .zip(&areas.pane_gutters)
         .zip(&areas.indicator_panes)
     {
-        axis_zoom_gesture(
+        let slot = view.slot.0;
+        // Indicator gutters pass no flip span: a pane's values have no upside down.
+        let (_, scale) = axis_zoom_gesture(
             ui,
             egui::Id::new(("pane_price_nav", pane_id, view.slot)),
             *gutter,
-            &mut pane.core.model,
-            ScaleTarget::Indicator(view.slot.0),
-            ScaleView {
-                view: &mut view.scale,
-                auto: view.last_auto,
-            },
+            ScaleTarget::Indicator(slot),
+            view.last_auto,
+            view.scale.is_inverted(),
             None,
         );
+        intents.push(scale);
         if !body.collapsed {
             // The body moves the scale the gutter scales. Registered after the gutter so the
             // two never fight over a pixel: egui gives an overlap to the later claim.
-            let (gesture, response) = pane_pan_gesture(
+            let (gesture, response, pan) = pane_pan_gesture(
                 ui,
                 egui::Id::new(("pane_pan", pane_id, view.slot)),
                 body.rect,
-                &mut pane.core.model,
-                view.slot.0,
-                ScaleView {
-                    view: &mut view.scale,
-                    auto: view.last_auto,
-                },
+                slot,
+                view.last_auto,
                 primary_free,
             );
+            intents.push(pan);
             pane_time_gesture.pan_x += gesture.pan_x;
             pane_time_gesture.scroll_y += gesture.scroll_y;
             if let Some(enabled) = crate::indicator_guide::menu(&response, view.mouse_vertical_line)
             {
-                let _ = update(
-                    &mut pane.core.model,
-                    Intent::Indicator(IndicatorGesture::Guide {
-                        slot: view.slot.0,
-                        enabled,
-                    }),
-                );
+                intents.push(Intent::Indicator(IndicatorGesture::Guide { slot, enabled }));
             }
         }
         // The disclosure, in both directions: a control that only opens is half a control, so
@@ -452,49 +413,35 @@ pub(super) fn handle_indicator_pane_gestures(
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             }
             if header.double_clicked() {
-                let _ = update(
-                    &mut pane.core.model,
-                    Intent::Indicator(IndicatorGesture::Settings(view.slot.0)),
-                );
+                intents.push(Intent::Indicator(IndicatorGesture::Settings(slot)));
             }
         }
-        for effect in update(
-            &mut pane.core.model,
-            Intent::Indicator(IndicatorGesture::Disclosure {
-                slot: view.slot.0,
-                clicked: disclosure.clicked(),
-                double_clicked: disclosure.double_clicked(),
-                collapsed: body.collapsed,
-                minimum_height: MIN_PANE_HEIGHT_PX,
-            }),
-        ) {
-            if let Effect::IndicatorSizing { sizing, .. } = effect {
-                view.sizing = sizing.into();
-            }
-        }
+        intents.push(Intent::Indicator(IndicatorGesture::Disclosure {
+            slot,
+            clicked: disclosure.clicked(),
+            double_clicked: disclosure.double_clicked(),
+            collapsed: body.collapsed,
+            minimum_height: MIN_PANE_HEIGHT_PX,
+        }));
     }
     // Time, once, whichever pane the pointer was over: the panes share the candles' x axis, so
     // a sideways drag or scroll there must move the same viewport the candles do. On a tape-only
     // pane that viewport waits for them, so nothing here may move it.
     if !pane.tape_modes().0 {
-        super::canvas_gestures::navigate(
-            pane,
-            Intent::Axis(AxisGesture::PaneBody {
-                slot: 0,
-                reset: false,
-                primary_free: true,
-                drag: [pane_time_gesture.pan_x, 0.0],
-                height: 0.0,
-                auto: None,
-                total,
-                scroll: if chrome.paper.consumed_scroll() {
-                    0.0
-                } else {
-                    pane_time_gesture.scroll_y
-                },
-                scroll_gain: SCROLL_ZOOM_PX,
-            }),
-        );
+        intents.push(Intent::Axis(AxisGesture::PaneBody {
+            slot: 0,
+            reset: false,
+            primary_free: true,
+            drag: [pane_time_gesture.pan_x, 0.0],
+            height: 0.0,
+            auto: None,
+            total,
+            scroll: if chrome.paper.consumed_scroll() {
+                0.0
+            } else {
+                pane_time_gesture.scroll_y
+            },
+        }));
     }
     // The dividers last of all: registered after every pane body so the grab band takes the
     // drag that would otherwise pan the pane behind it, as the canvas split's divider is
@@ -503,28 +450,13 @@ pub(super) fn handle_indicator_pane_gestures(
     for (view, slot) in pane
         .core
         .indicators
-        .visible_panes_mut()
+        .visible_panes()
         .zip(&areas.indicator_panes)
     {
-        if let Some((reset, delta, height)) = pane_divider_gesture(
-            ui,
-            egui::Id::new(("pane_divider", pane_id, view.slot)),
-            slot,
-            plot,
-        ) {
-            for effect in update(
-                &mut pane.core.model,
-                Intent::Indicator(IndicatorGesture::Divider {
-                    slot: view.slot.0,
-                    reset,
-                    delta,
-                    height,
-                }),
-            ) {
-                if let Effect::IndicatorSizing { sizing, .. } = effect {
-                    view.sizing = sizing.into();
-                }
-            }
-        }
+        let id = egui::Id::new(("pane_divider", pane_id, view.slot));
+        intents.extend(pane_divider_gesture(ui, id, view.slot.0, slot, plot));
+    }
+    for intent in intents {
+        navigate(pane, intent);
     }
 }

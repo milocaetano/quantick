@@ -81,6 +81,32 @@ fn an_edit_from_the_other_pane_lands_on_this_panes_own_bars() {
     assert!((point.price - 101.5).abs() < f64::EPSILON);
 }
 
+/// A drawing gesture's frame borrows the pane's store, mutably, beside a
+/// projection that reads this pane's own bars and zoom.
+#[test]
+fn drawing_gestures_lend_the_store_beside_the_panes_own_projection() {
+    let mut pane = pane_of_prints(20, 1);
+    let time = pane.slot_open_time(7).expect("the slot holds a bar");
+    let px_per_bar = pane.model.viewport.px_per_bar();
+
+    let (_gestures, drawings, projection) = pane.drawing_gestures();
+    assert_eq!(projection.series.covering_slot_at_time(time), Some(7));
+    assert!((projection.viewport.px_per_bar() - px_per_bar).abs() < f32::EPSILON);
+    drawings.place(
+        drawings::DRAWING_TOOLS
+            .into_iter()
+            .find(|tool| tool.id() == "horizontal-line")
+            .expect("the horizontal line is registered"),
+        ChartPoint::at_time(7.5, 100.0, Some(time)),
+    );
+
+    assert_eq!(
+        pane.drawings.items().len(),
+        1,
+        "placed in this pane's store"
+    );
+}
+
 /// The trader's report: after a timeframe switch a rectangle stayed as
 /// faded borders. A mark placed at print 5 on a tape that starts at print
 /// 10 is off the series; older bars arriving must put it back on its bar,
