@@ -1737,7 +1737,8 @@ mod tests {
     /// fills the tab in.
     #[test]
     fn the_download_block_names_the_first_thing_missing() {
-        let rows: [(&str, fn(&mut GetDataPanel), Option<&str>); 7] = [
+        type Row = (&'static str, fn(&mut GetDataPanel), Option<&'static str>);
+        let rows: [Row; 7] = [
             ("ready", |_| {}, None),
             (
                 "no symbol",
