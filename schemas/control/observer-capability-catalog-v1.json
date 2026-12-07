@@ -7352,7 +7352,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Sets the trader's day discipline from a preset (off, light, standard, strict; the mode stays) or from the whole set of rules. While today has no activity (no close on any route, no fired auto-flatten, no losing run) and no position is held, the edit takes effect today; otherwise it takes effect at the next session date and today's rules never change, so loosening never unlocks today. Answers the lock as trade.lock.read does: edit_takes_effect says which date it was (today = session_date, or next_session), and an edit that waits shows under next_rules. Only the trader's own grant reaches it.",
+      "description": "Sets the trader's day discipline from a preset (off, light, standard, strict; the mode stays) or from the whole set of rules. While today has no activity (no close on any route, no fired auto-flatten, no losing run) and no position is held, the edit takes effect today; otherwise it takes effect at the next session date and today's rules never change, so loosening never unlocks today. An agent may tighten today, but its set that loosens any rule on today (warn mode, a rule off, a larger size, limit, overshoot or stop, a smaller margin, a later or shorter pause, another loss basis than net to gross or peak) waits for the next session date even on a quiet day. Answers the lock as trade.lock.read does: edit_takes_effect says which date it was (today = session_date, or next_session), and an edit that waits shows under next_rules. Only the trader's own grant reaches it.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "trade",
@@ -7685,7 +7685,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Says what one trade may lose - a fixed amount, or a share of the capital declared for the instrument's currency - and whether an entry whose stop risks more than that is refused. Shapes the size the next order would carry; changes no order that exists and never touches an open position.",
+      "description": "Says what one trade may lose - a fixed amount, or a share of the capital declared for the instrument's currency - and whether an entry whose stop risks more than that is refused. An agent may only tighten it: taking the lock down, moving the basis off the one in force, raising the amount or percent in force, or raising or clearing the capital a percent risk is sized on is refused as control.permission_denied for anyone but the trader. Shapes the size the next order would carry; changes no order that exists and never touches an open position.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "trade",

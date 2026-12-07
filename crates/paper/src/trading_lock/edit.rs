@@ -16,7 +16,9 @@
 //! the edited rules once ([`super::TradingLock::take_rules_changed`],
 //! [`super::store`]).
 //! Who may edit is the caller's gate: the `trade.lock.set` call asks for
-//! the trader's grant.
+//! the trader's grant. An agent holding it may tighten today, but a set
+//! that loosens today's rules ([`LockRules::loosens`]) waits for the next
+//! session date even on a quiet day ([`super::TradingLock::set_rules_by`]).
 
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
@@ -147,6 +149,40 @@ impl LockRules {
     #[must_use]
     pub const fn any_on(&self) -> bool {
         self.max_size.enabled || self.daily_loss.enabled || self.pause.enabled || self.stop.enabled
+    }
+
+    /// Whether these rules relax any rule `today` has on: the mode to
+    /// warn, a rule off, or a number that lets more through - a larger
+    /// size or limit, a smaller contract margin, a later or shorter pause, a
+    /// wider stop or overshoot, or a loss basis that may count less than
+    /// today's (only net to gross or peak counts at least as much). A rule
+    /// off today relaxes nothing.
+    #[must_use]
+    pub fn loosens(&self, today: &Self) -> bool {
+        let (size, was_size) = (&self.max_size, &today.max_size);
+        let (loss, was_loss) = (&self.daily_loss, &today.daily_loss);
+        let (pause, was_pause) = (&self.pause, &today.pause);
+        let (stop, was_stop) = (&self.stop, &today.stop);
+        let flatten = |rules: &Self| rules.daily_loss.enabled && rules.auto_flatten.enabled;
+        let counts_less = loss.basis != was_loss.basis && was_loss.basis != LossBasis::Net;
+        (self.mode == LockMode::Warn && today.mode == LockMode::Refuse)
+            || (was_size.enabled && (!size.enabled || size.contracts > was_size.contracts))
+            || (was_loss.enabled
+                && (!loss.enabled
+                    || loss.limit_points > was_loss.limit_points
+                    || counts_less
+                    || loss.contract_margin_points < was_loss.contract_margin_points
+                    || loss.final_contract_points < was_loss.final_contract_points
+                    // The stop budget's slack, flattening on or off.
+                    || self.auto_flatten.overshoot_points > today.auto_flatten.overshoot_points))
+            || (flatten(today) && !flatten(self))
+            || (was_pause.enabled
+                && (!pause.enabled
+                    || pause.after_losses > was_pause.after_losses
+                    || pause.minutes < was_pause.minutes))
+            || (was_stop.enabled
+                && (!stop.enabled
+                    || stop.max_points_per_contract > was_stop.max_points_per_contract))
     }
 
     /// Why these rules cannot be kept, in the trader's words: every number

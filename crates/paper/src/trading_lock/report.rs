@@ -80,8 +80,8 @@ pub enum EditTakesEffect {
     /// fired auto-flatten, no losing run) and no position is held, or no
     /// day was told yet.
     Today,
-    /// At the next session date: today already has activity, or a
-    /// position is held.
+    /// At the next session date: today already has activity, a position
+    /// is held, or the rules wanted are an agent's loosening.
     NextSession,
 }
 

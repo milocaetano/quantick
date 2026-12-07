@@ -449,3 +449,30 @@ fn the_marks_read_for_an_observer_and_their_display_sets_in_the_cockpit_tier_onc
         "persisted for every tab once; a repeat moves nothing"
     );
 }
+
+#[test]
+fn an_agents_loosening_set_waits_for_the_next_session_and_its_tightening_is_todays() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let set = registry
+        .lookup(SET_CAPABILITY_ID, CAPABILITY_VERSION)
+        .unwrap();
+    let mut access = FakeAccess::with_budget(0);
+    let mut window = locked_desk();
+    let agent = FakeWindow::assistant();
+    let mut call = |preset: &str| {
+        let input = json!({ "preset": preset });
+        let answer = (set.handler)(&mut window, &mut access, &agent, &input).expect(preset);
+        set.output.validate(&answer).expect("the published result");
+        answer
+    };
+    let loosened = call("off");
+    assert_eq!(loosened["edit_takes_effect"], "next_session", "a quiet day");
+    assert_eq!(loosened["rules"]["max_size"]["enabled"], true, "today's stand");
+    assert_eq!(loosened["next_rules"]["max_size"]["enabled"], false);
+
+    let tightened = call("strict");
+    assert_eq!(tightened["edit_takes_effect"], "today");
+    assert_eq!(tightened["rules"]["pause"]["minutes"], 30);
+    assert_eq!(tightened.get("next_rules"), None, "nothing waits");
+}
