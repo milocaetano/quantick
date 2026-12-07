@@ -3,8 +3,9 @@
 //! arrives inside the host's [`Context`].
 use quantick_alerts::sound::Cue;
 use quantick_alerts::{
-    AlertCommand, AlertError, AlertId, AlertSpec, DurableDrawingRef, Expiration, FORMAT_VERSION,
-    Frequency, MarketRef, Notification, Operator, Predicate, TargetKind, TargetRef,
+    AlertBook, AlertCommand, AlertError, AlertId, AlertSpec, DurableDrawingRef, Expiration,
+    ExpirationChoice, FORMAT_VERSION, Frequency, MAX_CONDITIONS, MarketRef, Notification, Operator,
+    Predicate, TargetKind, TargetRef,
 };
 use quantick_control_handlers::wire::alerts::DrawingSelector;
 
@@ -87,6 +88,62 @@ pub struct Draft {
     pub custom_date: String,
     pub custom_hour: u32,
     pub custom_minute: u32,
+}
+
+impl Draft {
+    /// Whether Submit may send: a valid spec, nothing in flight, no bad expiry.
+    pub fn can_submit(&self, book: &AlertBook) -> bool {
+        book.validate(&self.spec).is_ok()
+            && !self.waiting
+            && self.resolving.is_none()
+            && self.expiration_error.is_none()
+    }
+    /// A new value condition at the chart's price, up to [`MAX_CONDITIONS`].
+    pub fn add_condition(&mut self) {
+        if self.spec.conditions.len() < MAX_CONDITIONS {
+            let target = TargetRef::Value(self.context.price.unwrap_or(0.0));
+            (self.spec.conditions).push(Predicate {
+                operator: Operator::Crossing,
+                target,
+            });
+        }
+    }
+    /// Condition `index` compares against the chart's price again, keeping
+    /// its operator only when a value target takes it.
+    pub fn retarget_value(&mut self, index: usize) {
+        let price = self.context.price.unwrap_or(0.0);
+        if let Some(predicate) = self.spec.conditions.get_mut(index) {
+            predicate.target = TargetRef::Value(price);
+            predicate.operator =
+                quantick_alerts::operators::for_target(predicate.operator, TargetKind::Value);
+        }
+    }
+    /// Settles the expiration picker after a frame. A Custom date is read on
+    /// every frame; the book resolves the choice only when `changed` says the
+    /// choice or a Custom field moved, on the context's clock and offset.
+    pub fn settle_expiration(&mut self, book: &AlertBook, changed: bool) {
+        if self.expiration_choice == CUSTOM_EXPIRATION {
+            let tz = quantick_engine::civil::TzOffset::new(self.context.display_offset_minutes);
+            let Some(date) = quantick_engine::civil::parse_iso_date(&self.custom_date) else {
+                self.expiration_error = Some(INVALID_CUSTOM_DATE.into());
+                return;
+            };
+            self.custom_expiry = date.start_ms(tz)
+                + i64::from(self.custom_hour) * 3_600_000
+                + i64::from(self.custom_minute) * 60_000;
+        }
+        if changed {
+            let choice = choice_of(self.expiration_choice, self.custom_expiry);
+            let (now, offset) = (self.context.utc_ms, self.context.display_offset_minutes);
+            match book.resolve_expiration(choice, now, offset) {
+                Ok(expiration) => {
+                    self.spec.expiration = expiration;
+                    self.expiration_error = None;
+                }
+                Err(issue) => self.expiration_error = Some(issue.words()),
+            }
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -344,8 +401,8 @@ fn settle_target(state: &mut State, outcome: Result<DurableDrawingRef, String>) 
     };
     match outcome {
         Ok(target) => {
-            if let Some(choice) = (draft.context.drawings.iter_mut())
-                .find(|choice| choice.selector == selector)
+            if let Some(choice) =
+                (draft.context.drawings.iter_mut()).find(|choice| choice.selector == selector)
             {
                 choice.target = Some(target.clone());
                 draft.spec.conditions[index].operator = quantick_alerts::operators::for_target(
@@ -413,6 +470,31 @@ fn create(state: &mut State, context: &Context, target: Option<DurableDrawingRef
     state.error = None;
 }
 
+/// The expiration picker's rows, indexed by [`Draft::expiration_choice`].
+pub const EXPIRATION_LABELS: [&str; 5] = [
+    "Never",
+    "End of day",
+    "One week",
+    "One calendar month",
+    "Custom",
+];
+/// The picker row whose date, hour and minute the trader types.
+pub const CUSTOM_EXPIRATION: usize = 4;
+pub const INVALID_CUSTOM_DATE: &str = "Enter a valid date as YYYY-MM-DD.";
+
+/// The book's choice for picker row `index`; [`existing`] maps back.
+fn choice_of(index: usize, custom_utc_ms: i64) -> ExpirationChoice {
+    match index {
+        0 => ExpirationChoice::Never,
+        1 => ExpirationChoice::EndOfDay,
+        2 => ExpirationChoice::Week,
+        3 => ExpirationChoice::CalendarMonth,
+        _ => ExpirationChoice::Custom {
+            utc_ms: custom_utc_ms,
+        },
+    }
+}
+
 /// A saved alert opened for editing, or for its delete confirmation.
 fn existing(spec: AlertSpec, revision: u64, context: Option<Context>, delete: bool) -> Draft {
     let mut context = context.unwrap_or_else(|| Context {
@@ -434,7 +516,7 @@ fn existing(spec: AlertSpec, revision: u64, context: Option<Context>, delete: bo
             display_offset_minutes,
         } => {
             context.display_offset_minutes = display_offset_minutes;
-            (4, utc_ms)
+            (CUSTOM_EXPIRATION, utc_ms)
         }
     };
     let tz = quantick_engine::civil::TzOffset::new(context.display_offset_minutes);

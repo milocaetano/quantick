@@ -76,6 +76,16 @@ pub enum Frequency {
 }
 
 impl Frequency {
+    pub const ALL: [Self; 4] = [Self::Once, Self::PerBar, Self::PerBarClose, Self::PerMinute];
+    /// What the trigger does, one line under the editor's picker.
+    pub fn help(self) -> &'static str {
+        match self {
+            Self::Once => "Completes after the first trigger.",
+            Self::PerBar => "At most one trigger in each bar.",
+            Self::PerBarClose => "Evaluates each committed bar close.",
+            Self::PerMinute => "At least one minute between triggers.",
+        }
+    }
     /// The trader-facing name the editor and the summary both show.
     pub fn label(self) -> &'static str {
         match self {
