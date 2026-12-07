@@ -5,13 +5,13 @@ use super::*;
 use quantick_chart::state::ChartState;
 use quantick_chart_interaction::pane_menu::{BAR_PROGRESS_LABEL, LockMarkFact, lock_mark_entries};
 use quantick_drawings::{ChartPoint, DrawingAuthor, PaneKey};
-use quantick_workspace::layout_document::SavedOrigin;
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_layers::LayerState;
 use quantick_orderflow::HeatmapConfig;
 use quantick_session::series::PaneSeries;
 use quantick_sources::config::ProviderKind;
 use quantick_stores::pane_style::PanePresentation;
+use quantick_workspace::layout_document::SavedOrigin;
 
 /// A pane with no tape: these menus never read one.
 struct NoTape;

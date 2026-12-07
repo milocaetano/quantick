@@ -171,9 +171,17 @@ fn a_row_edit_lands_by_id_after_a_delete_shifted_the_list() {
         ..Default::default()
     };
     run(&mut desk, &mut State::default(), ask);
-    let hidden: Vec<_> = desk.drawings.items().iter().map(|mark| (mark.id, mark.hidden)).collect();
+    let hidden: Vec<_> = desk
+        .drawings
+        .items()
+        .iter()
+        .map(|mark| (mark.id, mark.hidden))
+        .collect();
     assert_eq!(hidden[0], (id, true), "the clicked object, now one row up");
-    assert!(!hidden[1].1, "the object that moved into its row stays shown");
+    assert!(
+        !hidden[1].1,
+        "the object that moved into its row stays shown"
+    );
 }
 
 #[test]

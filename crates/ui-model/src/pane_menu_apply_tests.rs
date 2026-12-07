@@ -9,8 +9,9 @@ use quantick_chart::pane_header::{BubbleSample, LayerToggle};
 use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_chart_interaction::pane::LockMarkPick;
 use quantick_chart_interaction::pane_ask::PaneAsk;
-use quantick_drawings::{ChartPoint, DrawingScope, DrawingTool, Drawings, NullPresetHost, ObjectEdit};
-use quantick_workspace::layout_document::LayoutId;
+use quantick_drawings::{
+    ChartPoint, DrawingScope, DrawingTool, Drawings, NullPresetHost, ObjectEdit,
+};
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_layers::{ChartLayer, LayerState};
 use quantick_orderflow::HeatmapConfig;
@@ -18,6 +19,7 @@ use quantick_session::series::PaneSeries;
 use quantick_sources::config::ProviderKind;
 use quantick_stores::pane_style::PanePresentation;
 use quantick_strategy::ArmedState;
+use quantick_workspace::layout_document::LayoutId;
 use quantick_workspace::market_settings::MarketSettings;
 
 /// The order-flow door, recording what reached it.

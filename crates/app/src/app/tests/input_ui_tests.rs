@@ -899,13 +899,13 @@ fn drawing_controller_characterization_delete_precedes_stale_manager_rows() {
         .toolrail
         .arm(Tool::Drawing(drawing_tool("horizontal-line")));
     click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
+    let id = app.active_tab().flow_pane.drawings.items()[0].id;
     resolve_drawing_response(
         &mut app,
         crate::surfaces::drawing_chrome::DrawingChromeAsk {
             delete_all: true,
             manager_select: Some(0),
-            manager_toggle_hidden: Some(0),
-            manager_toggle_locked: Some(0),
+            object_edit: Some((id, quantick_drawings::ObjectEdit::SetHidden(true))),
             ..Default::default()
         },
         Instant::now(),
