@@ -11,8 +11,9 @@
 //! is out of sync with its feed ([`TabPaper::set_trade_gate`]), a command
 //! that would open or grow exposure is refused with the cause, on every
 //! route; one that only reduces it never is (`paper_gate.rs`). The trading
-//! lock (`quantick_paper::trading_lock`) judges the same entries inside the
-//! account, and its refusal comes back as [`TradeRefusal::Locked`].
+//! lock (`quantick_paper::trading_lock`) judges the same entries, and a
+//! working entry's bracket edit that loosens its stop, inside the account;
+//! its refusal comes back as [`TradeRefusal::Locked`].
 
 use std::borrow::BorrowMut;
 
@@ -101,9 +102,10 @@ pub enum TradeRefusal {
     /// New entries pause while the chart is out of sync with its feed:
     /// nothing was sent, so a retry is safe once it catches up.
     Paused(Desync),
-    /// The trader's trading lock refuses new entries now: the rule and the
-    /// number. Nothing was sent; a retry is refused the same way until the
-    /// rule stops standing.
+    /// The trader's trading lock refuses new entries now, or a working
+    /// entry's stop loosened past its stop rules: the rule and the number.
+    /// Nothing was sent; a retry is refused the same way until the rule
+    /// stops standing.
     Locked(LockRefusal),
 }
 
@@ -160,7 +162,10 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             TradeCommand::Market { side } => self.market_entry(side),
             TradeCommand::Place { intent } => self.place(*intent),
             TradeCommand::Amend { id, bracket } => {
-                TradeOutcome::sent(self.core_mut().set_order_bracket(id, *bracket))
+                match self.core_mut().set_order_bracket(id, *bracket) {
+                    Ok(events) => TradeOutcome::sent(events),
+                    Err(refusal) => TradeOutcome::refused_entry(EntryRefusal::Lock(refusal)),
+                }
             }
             TradeCommand::Cancel { id } => TradeOutcome::sent(self.core_mut().cancel_order(id)),
             TradeCommand::CancelAll => TradeOutcome::sent(self.core_mut().cancel_all_orders()),

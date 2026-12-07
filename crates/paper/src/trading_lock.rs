@@ -27,9 +27,10 @@
 //!   close as the account journals them. It is never derived from the
 //!   editable trade CSVs, so editing or deleting history rows changes
 //!   nothing here; it survives a restart through [`store`].
-//! - Only orders that open or grow exposure are judged; closes, reductions,
-//!   cancels and protective-leg edits never wait (the account's doors,
-//!   `account/lock.rs`).
+//! - Only orders that open or grow exposure are judged; closes, reductions
+//!   and cancels never wait. A protective-leg edit on such an order asks
+//!   only when it loosens the stop, and only the stop rules; a position's
+//!   never asks (the account's doors, `account/lock.rs`).
 //! - Told the time and the session date ([`TradingLock::tell`]); reads no
 //!   clock. Only [`store`] touches a file.
 //! - The open result is told, never read: each account holds a [`LockSeat`]
@@ -449,6 +450,19 @@ impl TradingLock {
         })
     }
 
+    /// Judge the stop a working entry that would grow exposure on `route`
+    /// is edited to, by the stop rules alone: a bracket edit that loosens it.
+    /// Nothing the day holds against new entries asks.
+    #[must_use]
+    pub fn judge_stop(&self, route: Route, entry: &Entry) -> Verdict {
+        let Some(day) = &self.day else {
+            return Verdict::Pass;
+        };
+        let empty = RouteDay::default();
+        let ledger = day.routes.get(route.id()).unwrap_or(&empty);
+        budget::judge_stop(&day.rules, ledger, self.open_points(route), entry)
+    }
+
     /// The open points every seat on `route` last told, summed.
     #[must_use]
     pub fn open_points(&self, route: Route) -> Decimal {
@@ -608,6 +622,12 @@ impl LockHandle {
     #[must_use]
     pub fn judge(&self, route: Route, entry: Option<&Entry>) -> Verdict {
         self.0.borrow().judge(route, entry)
+    }
+
+    /// [`TradingLock::judge_stop`].
+    #[must_use]
+    pub fn judge_stop(&self, route: Route, entry: &Entry) -> Verdict {
+        self.0.borrow().judge_stop(route, entry)
     }
 
     /// [`TradingLock::report`].

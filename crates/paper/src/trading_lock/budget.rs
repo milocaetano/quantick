@@ -1,5 +1,6 @@
 //! What is left of the day's limit, open positions included: the size it
-//! allows an entry, the stop it bounds, and the auto-flatten past it.
+//! allows an entry, the stop it bounds — a working entry's edited stop too —
+//! and the auto-flatten past it.
 //!
 //! Contract: every figure is points times contracts, the unit of the
 //! journal's `pnl_points` and of `Position::open_points`. An entry over the
@@ -109,14 +110,36 @@ pub(super) fn judge_entry(
         quantity = to;
         trim = Some(LockRefusal { rule, sentence });
     }
-    let opens = quantity - entry.reducing;
-    let stop = (opens > Decimal::ZERO)
-        .then(|| stop_breach(rules, entry).or_else(|| stop_budget(rules, left, entry, opens)))
-        .flatten();
-    if let Some(refusal) = stop {
+    if let Some(refusal) = stop_refusal(rules, left, entry, quantity - entry.reducing) {
         return said(rules.mode, refusal);
     }
     trim.map_or(Verdict::Pass, |note| Verdict::Trim { to: quantity, note })
+}
+
+/// The lock's word on a working entry's new stop: the stop rules alone, at
+/// its whole size. What stands against new entries and the size never ask,
+/// so a day locked by a pause or its loss judges the stop all the same.
+pub(super) fn judge_stop(
+    rules: &LockRules,
+    ledger: &RouteDay,
+    open: Decimal,
+    entry: &Entry,
+) -> Verdict {
+    let left = remaining(rules, ledger, open);
+    stop_refusal(rules, left, entry, entry.quantity - entry.reducing)
+        .map_or(Verdict::Pass, |refusal| said(rules.mode, refusal))
+}
+
+/// The stop rule, then the day's budget, on the `opens` new contracts.
+fn stop_refusal(
+    rules: &LockRules,
+    left: Option<Decimal>,
+    entry: &Entry,
+    opens: Decimal,
+) -> Option<LockRefusal> {
+    (opens > Decimal::ZERO)
+        .then(|| stop_breach(rules, entry).or_else(|| stop_budget(rules, left, entry, opens)))
+        .flatten()
 }
 
 /// Which bound holds the size, and why, in the trader's words.

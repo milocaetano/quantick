@@ -12,6 +12,7 @@ use rust_decimal::Decimal;
 
 use super::{AccountEnv, Leg, PaperAccount};
 use crate::order_strategies::OrderStrategy;
+use crate::trading_lock::LockRefusal;
 
 impl PaperAccount {
     /// Rest an entry at `price`, protected by `ticket`; answers whether anything rests.
@@ -155,11 +156,39 @@ impl PaperAccount {
         Ok(events)
     }
 
-    /// Replace a working order's protective prices.
-    pub fn set_order_bracket(&mut self, id: OrderId, bracket: Bracket) -> Vec<VenueEvent> {
+    /// Replace a working order's protective prices. A working entry's stop
+    /// removed or moved farther from its price is judged by the trading
+    /// lock's stop rules first, with nothing sent when refused.
+    ///
+    /// # Errors
+    ///
+    /// The lock's refusal, for the caller to say; nothing was sent.
+    pub fn set_order_bracket(
+        &mut self,
+        id: OrderId,
+        bracket: Bracket,
+    ) -> Result<Vec<VenueEvent>, LockRefusal> {
+        let admit = self.lock_rebracket(id, &bracket)?;
         let events = self.venue.amend_bracket(BracketTarget::Order(id), bracket);
         self.handle_events(events.clone());
-        events
+        self.say_lock_note(&admit);
+        Ok(events)
+    }
+
+    /// A chart gesture's bracket for `owner`: a working order's asks the
+    /// lock as [`Self::set_order_bracket`] does, its refusal toasted.
+    fn send_bracket(&mut self, owner: BracketTarget, bracket: Bracket) {
+        match owner {
+            BracketTarget::Order(id) => {
+                if let Err(refusal) = self.set_order_bracket(id, bracket) {
+                    self.say_lock_refusal(&refusal);
+                }
+            }
+            BracketTarget::Position => {
+                let events = self.venue.amend_bracket(owner, bracket);
+                self.handle_events(events);
+            }
+        }
     }
 
     /// Remove one working order without trading.
@@ -223,8 +252,7 @@ impl PaperAccount {
         let Some((.., bracket, _)) = self.bracket_owner(owner) else {
             return;
         };
-        let events = self.venue.amend_bracket(owner, leg.applied(bracket, level));
-        self.handle_events(events);
+        self.send_bracket(owner, leg.applied(bracket, level));
     }
 
     /// Everything that can carry a bracket right now, topmost first (**the reverse
@@ -271,10 +299,7 @@ impl PaperAccount {
         let Ok(bracket) = Bracket::ladder(&parts) else {
             return;
         };
-        let events = self
-            .venue
-            .amend_bracket(BracketTarget::Order(order), bracket);
-        self.handle_events(events);
+        self.send_bracket(BracketTarget::Order(order), bracket);
     }
 
     /// Cancel every working order (resting and queued), trading nothing.
@@ -385,13 +410,14 @@ impl PaperAccount {
 
     /// The lock's word on a strategy's command: its entries and its
     /// reprices as any entry, an entry trimmed in place to the size
-    /// allowed; anything else never waits (`None`). No toast on a
+    /// allowed, and a working order's bracket as any bracket edit;
+    /// anything else never waits (`None`). No toast on a
     /// refusal — a strategy acts on every print, and the venue's answer is
     /// its refusal.
     fn lock_strategy(
         &self,
         command: &mut Command,
-    ) -> Result<Option<super::lock::Admit>, crate::trading_lock::LockRefusal> {
+    ) -> Result<Option<super::lock::Admit>, LockRefusal> {
         let mark = self.venue.mark_price().unwrap_or_default();
         let (side, quantity, reference, bracket) = match command {
             Command::PlaceMarket {
@@ -413,6 +439,9 @@ impl PaperAccount {
                 bracket,
             } => (*side, quantity, *trigger, *bracket),
             Command::ModifyOrder { id, price } => return self.lock_reprice(*id, *price).map(Some),
+            Command::SetOrderBracket { id, bracket } => {
+                return self.lock_rebracket(*id, bracket).map(Some);
+            }
             _ => return Ok(None),
         };
         let admit = self.lock_entry(side, *quantity, reference, &bracket)?;
