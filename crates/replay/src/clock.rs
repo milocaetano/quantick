@@ -10,6 +10,34 @@ use quantick_engine::Trade;
 /// The speeds the transport offers, in market-seconds per real second.
 pub const SPEEDS: [f32; 7] = [1.0, 2.0, 3.0, 5.0, 10.0, 20.0, 50.0];
 
+/// What the UI, or a control call, asks the transport to do. The feed's
+/// replay worker carries it out on its [`Playhead`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ReplayControl {
+    /// Start playing (restarting first if the session already finished).
+    Play,
+    /// Stop advancing, keeping the position.
+    Pause,
+    /// Play if paused, pause if playing.
+    TogglePlay,
+    /// Change the speed multiplier; the position does not move.
+    SetSpeed(f32),
+    /// Jump to a fraction of the session, `0.0`..=`1.0`.
+    SeekToFraction(f32),
+    /// Jump back to the first print.
+    Restart,
+}
+
+/// One tab's replay transport, as its bar and `replay.transport.set` send to
+/// it. The feed's link implements it over the worker's command queue.
+pub trait ReplayTransport {
+    /// The tab plays a recording, so a transport is there to drive.
+    fn is_replaying(&self) -> bool;
+    /// Queue `control` for the replay worker; `false` when the queue did not
+    /// take it.
+    fn send_control(&mut self, control: ReplayControl) -> bool;
+}
+
 /// Slowest and fastest speed the clock accepts, so a stray value cannot stall
 /// playback or run a session out in one frame.
 pub const MIN_SPEED: f32 = 0.1;

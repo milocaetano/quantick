@@ -273,6 +273,28 @@ fn the_scripted_click_lands_on_the_pane_it_names() {
     assert!(context_menu_point(ContextMenuPane::Chart, &app.active_tab().flow_pane).is_some());
 }
 
+/// `replay.transport.set` reaches the replaying tab's worker as the
+/// transport bar's own command.
+#[test]
+fn a_transport_play_call_reaches_the_replay_worker() {
+    let (mut app, _events, mut cmd_rx, _book) = test_app();
+    let dir = crate::scratch::ScratchDir::new("replay-transport-call");
+    app.active_tab_mut().link.replay = Some(replay_test_support::detached_link(recording_at(&dir)));
+    while cmd_rx.try_recv().is_ok() {}
+    let input = serde_json::json!({ "op": { "action": "play" } });
+    app.control_action(
+        "replay.transport.set",
+        1,
+        crate::control::ActionOrigin::Human,
+        input,
+    )
+    .expect("a replaying tab takes play");
+    assert!(matches!(
+        cmd_rx.try_recv(),
+        Ok(FeedCommand::Replay(ReplayControl::Play))
+    ));
+}
+
 /// With a recording playing and the round trips closed, the scripted
 /// seek presses Restart once — and only once, whatever the next frame
 /// finds.

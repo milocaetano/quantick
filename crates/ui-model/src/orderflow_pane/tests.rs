@@ -1,6 +1,5 @@
-//! Smoke tests for the order-flow pane's trait doors, on the test host's
-//! threads and the embedded presets. The controller's bulk tests are app's
-//! until they move here.
+//! The order-flow pane's tests, on the test host's threads and the embedded
+//! presets: smoke tests for each trait door here, the controller's below.
 use super::OrderflowPane;
 use crate::pane_menu_apply::PaneMenuFlow;
 use quantick_backpressure::progress::WorkerProgress;
@@ -11,15 +10,19 @@ use quantick_orderflow::book_worker::BookWorker;
 use quantick_orderflow::{ConfigDoor, LaneView};
 use quantick_stores::bubble_presets::{PresetSource, embedded};
 
-/// A pane on a started book worker, wearing the embedded presets.
-fn pane() -> OrderflowPane<TestThreads> {
-    let worker = BookWorker::start::<TestThreads>("BTCUSDT", WorkerProgress::on::<TestThreads>());
-    OrderflowPane::new(
-        "BTCUSDT",
-        worker,
-        (embedded(), PresetSource::Embedded, None),
-    )
+/// A pane for `symbol` on a started book worker, wearing the embedded presets.
+fn pane_on(symbol: &str) -> OrderflowPane<TestThreads> {
+    let worker = BookWorker::start::<TestThreads>(symbol, WorkerProgress::on::<TestThreads>());
+    OrderflowPane::new(symbol, worker, (embedded(), PresetSource::Embedded, None))
 }
+
+fn pane() -> OrderflowPane<TestThreads> {
+    pane_on("BTCUSDT")
+}
+
+mod asset_look_tests;
+mod controller_tests;
+mod pending_tests;
 
 #[test]
 fn the_config_doors_read_and_write_the_one_config() {

@@ -62,6 +62,10 @@ The three exclusion classes are closed:
 | `tab.market.roll` | Roll the active tab to its next configured contract | the toolbar's market button, then the roll row of the palette in switch mode; the feed notice popup's Roll button on a contract the venue no longer lists, and the same Roll beside the status word and on the empty chart | `feed.contract.roll` | — |
 | `replay.browser.open` | Open the market replay browser | window menu, Ctrl+R | `replay.browser.open` | — |
 | `replay.close` | Leave replay and go back to the live tape | window menu, while a tab is replaying | `replay.close` | — |
+| `replay.transport.play_pause` | Play, pause or restart a replay | the transport bar's play, pause and back-to-start buttons; Space | `replay.transport.set` | — |
+| `replay.transport.speed` | Change how fast a replay plays | the transport bar's speed chips | `replay.transport.set` | — |
+| `replay.transport.seek` | Jump to a point of the replayed session | dragging or clicking the transport bar's seek track | `replay.transport.set` | — |
+| `replay.library.list` | See which sessions the replay folder holds | the replay browser's session list and its problems | `replay.library.list` | — |
 | `replay.format_help.open` | Read what a replay file has to look like | window menu, Help | `replay.format_help.open` | — |
 | `layout.tab.create` | Add a layout tab | layout strip +, window menu, Workspace, Layouts | `layout.tab.create` | — |
 | `layout.tab.delete` | Delete a layout tab | layout strip context menu, window menu, Workspace, Layouts | — | `ui_only_by_decision` — `crates/control-handlers/src/layout.rs` states it: `layout.tab.delete` is deliberately not registered, because deleting a layout destroys its indicator set and every drawing under it and no effect policy in the control contract allows a destructive capability yet. The trader deletes from the strip or the window menu |
@@ -296,6 +300,10 @@ declares nothing here is a guard failure.
 | `market.palette.add` | the no-match row is drawn from the headless market list |
 | `market.palette.remove` | the row is drawn from the headless market list |
 | `tab.market.roll` | the roll row is drawn from the headless market list, not an action enum |
+| `replay.transport.play_pause` | transport bar buttons and the Space key the replay bar reads directly, not entries in an action enum |
+| `replay.transport.speed` | speed chips the replay bar draws from the clock's speed list |
+| `replay.transport.seek` | a pointer gesture on the seek track the replay bar handles directly |
+| `replay.library.list` | rows of the replay browser's panel, not entries in an action enum |
 | `chart.drawings.autosave.set` | the chart menu's SetDrawingAutosave intent |
 | `chart.bars.set_spec` | the bar-kind and size controls are pane header widgets, not entries in an action enum |
 | `chart.pan` | a pointer drag the canvas handles directly; no registry names it |
