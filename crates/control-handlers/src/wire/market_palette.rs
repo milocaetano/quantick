@@ -1,11 +1,12 @@
-//! Open a market: the palette, the open itself and taking a market the
-//! trader added back out of its venue's list. The palette and these calls
-//! decide through one headless list (`quantick_workspace::market_list`).
+//! Open a market: the palette, the list it shows, the open itself, and
+//! adding a market to its venue's list or taking one the trader added back
+//! out. The palette and these calls decide through one headless list
+//! (`quantick_workspace::market_list`).
 use quantick_control::registry::{EffectPersistence, IdempotencyPolicy};
 use quantick_control::wire::WireU64;
 use quantick_control_host::authority::{
-    CATALOG_MODULE_ID, DESK_PERMISSIONS, LAYOUT_PERMISSIONS, MARKET_MODULE_ID, Posture, Spec,
-    TRANSIENT,
+    CATALOG_MODULE_ID, DESK_PERMISSIONS, LAYOUT_PERMISSIONS, MARKET_MODULE_ID,
+    OBSERVE_PERMISSION_ID, Posture, READ, Spec, TRANSIENT,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,10 @@ const RESULT_MAX_BYTES: usize = 1024;
 pub const MARKET_OPEN_CAPABILITY_ID: &str = "market.open";
 pub const MARKET_PALETTE_OPEN_CAPABILITY_ID: &str = "market.palette.open";
 pub const CATALOG_REMOVE_CAPABILITY_ID: &str = "catalog.remove";
+pub const CATALOG_ADD_CAPABILITY_ID: &str = "catalog.add";
+pub const MARKET_LIST_CAPABILITY_ID: &str = "market.list";
+/// The most rows one listing carries; the rest are counted, not sent.
+pub const MAX_LISTED_MARKETS: usize = 200;
 /// The palette came up, with the query its field holds.
 pub const PALETTE_OPENED_EVENT_KIND: &str = "market.palette.opened";
 
@@ -88,6 +93,109 @@ pub struct CatalogRemoveResult {
     pub symbol: String,
 }
 
+/// Put a symbol in a venue's list, as the palette's no-match row does
+/// before it opens the market.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CatalogAddInput {
+    /// A feed id from `feed.status.sources`.
+    pub feed: String,
+    /// The symbol exactly as the venue spells it.
+    pub symbol: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct CatalogAddResult {
+    pub feed: String,
+    pub symbol: String,
+}
+
+/// List the markets the palette would show for `query`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarketListInput {
+    /// What the palette's field would hold; empty browses. A query starting
+    /// with `>` lists the palette's commands and is refused here.
+    #[serde(default)]
+    pub query: String,
+}
+
+/// Where a row's market comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MarketKind {
+    Live,
+    /// A recording playing in a tab.
+    Replay,
+    /// Listed so a trader knows it is coming; it cannot be opened.
+    ComingSoon,
+}
+
+/// What a row says about its market, by its `state` name.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum MarketListStatus {
+    Live,
+    /// Shown in the tab at this one-based place; `market.open` focuses it.
+    OpenTab {
+        tab: u32,
+    },
+    /// Its tab waits for the MetaTrader bridge to stream.
+    WaitingForBridge,
+    /// Its tab closed at this `HH:MM`.
+    Closed {
+        at: String,
+    },
+    Replay,
+    ComingSoon,
+    /// No market matched: `catalog.add` puts the query in this venue.
+    Add,
+    /// Switch mode only: the market the switched tab shows now.
+    ThisTab,
+    /// Switch mode only: the contract the tab would roll to from `from`.
+    Roll {
+        from: String,
+        refused: bool,
+    },
+}
+
+/// One market, as its palette row shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct MarketListRow {
+    pub feed: String,
+    pub venue: String,
+    pub symbol: String,
+    pub asset: String,
+    pub kind: MarketKind,
+    /// The trader added it; `catalog.remove` can take it back out.
+    pub user_added: bool,
+    pub status: MarketListStatus,
+    /// The bar `market.open` opens it on when none is named; absent when a
+    /// new tab takes `inherited_bar`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bar: Option<String>,
+    /// The context charts it reopens with.
+    pub context_bars: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct MarketListGroup {
+    pub heading: String,
+    pub rows: Vec<MarketListRow>,
+}
+
+/// The palette's list for the query, groups in its order.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct MarketListResult {
+    pub groups: Vec<MarketListGroup>,
+    /// The bar a market with none of its own opens on: the active tab's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inherited_bar: Option<String>,
+    /// How many rows the list holds; more than sent when truncated.
+    pub row_count: WireU64,
+    pub truncated: bool,
+}
+
 /// A transient call whose answer is capped at [`RESULT_MAX_BYTES`].
 const BOUNDED: Posture = Posture {
     cost: RESULT_MAX_BYTES,
@@ -134,6 +242,31 @@ pub const CATALOG_REMOVE: Spec = Spec {
     pagination: None,
 };
 
+pub const CATALOG_ADD: Spec = Spec {
+    id: CATALOG_ADD_CAPABILITY_ID,
+    module: CATALOG_MODULE_ID,
+    title: "Add a market to a venue's list",
+    description: "Puts a symbol in its feed's list and in the added-symbols file, as Enter on the palette's no-match row does before it opens the market; market.open opens it after. The symbol is taken exactly as written. Refused with the reason for an unknown feed, a symbol the feed already offers (the config file's or one added before) and one the feed's config would reject; nothing is written then.",
+    permissions: DESK_PERMISSIONS,
+    stale_input_safety: Some("A repeat finds the symbol listed and is refused; nothing changes."),
+    posture: Posture {
+        persistence: EffectPersistence::Durable,
+        ..BOUNDED
+    },
+    pagination: None,
+};
+
+pub const MARKET_LIST: Spec = Spec {
+    id: MARKET_LIST_CAPABILITY_ID,
+    module: MARKET_MODULE_ID,
+    title: "List markets as the Open a market palette does",
+    description: "Answers the palette's list for query, groups in its order: empty browses (the open and recent markets, then each venue's), anything else filters by symbol, venue, asset or alias, and no match offers each live venue an add row (catalog.add). Each row gives feed, symbol, kind, user_added, its status (open_tab with its place, closed, add, ...), the bar market.open would open it on and its context charts. At most 200 rows are sent; row_count and truncated say how many there are. A query starting with > lists commands and is refused. Changes nothing.",
+    permissions: &[OBSERVE_PERMISSION_ID, "observe.market"],
+    stale_input_safety: None,
+    posture: READ,
+    pagination: None,
+};
+
 pub const READBACKS: &[Readback] = &[
     snapshot(
         MARKET_OPEN_CAPABILITY_ID,
@@ -159,6 +292,15 @@ pub const READBACKS: &[Readback] = &[
         crate::wire::recovery::FEED_SCOPE_ID,
         "sources[].symbols",
         "the feed's symbols no longer list the symbol",
+        &[EVERY_OPTIONAL_TEST],
+    )
+    .replays_stateful(),
+    snapshot(
+        CATALOG_ADD_CAPABILITY_ID,
+        IdempotencyPolicy::Optional,
+        crate::wire::recovery::FEED_SCOPE_ID,
+        "sources[].symbols",
+        "the feed's symbols list the symbol",
         &[EVERY_OPTIONAL_TEST],
     )
     .replays_stateful(),
@@ -192,6 +334,7 @@ mod tests {
     #[test]
     fn removing_writes_the_desk_and_opening_does_not() {
         assert_eq!(CATALOG_REMOVE.permissions, DESK_PERMISSIONS);
+        assert_eq!(CATALOG_ADD.permissions, DESK_PERMISSIONS);
         assert_eq!(MARKET_OPEN.permissions, LAYOUT_PERMISSIONS);
         assert_eq!(
             CATALOG_REMOVE.posture.persistence,
