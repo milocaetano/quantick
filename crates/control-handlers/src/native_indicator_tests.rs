@@ -270,22 +270,42 @@ fn a_traders_script_is_removed() {
     assert_eq!(access.events.len(), 1);
 }
 
+/// An unknown slot, open settings or a stray field refuse before any edit.
 #[test]
 fn an_unknown_slot_is_refused() {
     let mut window = FakeWindow::new(Vec::new());
     window.indicators.saved = vec![script(), volume(true)];
     let mut access = crate::test_support::FakeAccess::default();
-    for op in [
-        json!({"action": "set_hidden", "hidden": true}),
-        json!({"action": "remove"}),
+    for (slot, settings_open, op, says) in [
+        (
+            "9",
+            false,
+            json!({"action": "set_hidden", "hidden": true}),
+            "unknown",
+        ),
+        ("9", false, json!({"action": "remove"}), "unknown"),
+        (
+            "5",
+            true,
+            json!({"action": "set_hidden", "hidden": true}),
+            "close",
+        ),
+        ("5", true, json!({"action": "remove"}), "close"),
+        (
+            "5",
+            false,
+            json!({"action": "remove", "slot_id": "3"}),
+            "slot_id",
+        ),
     ] {
-        let error = set_slot(&mut window, &mut access, "9", op.clone()).unwrap_err();
+        window.indicators.settings_open = settings_open;
+        let error = set_slot(&mut window, &mut access, slot, op.clone()).unwrap_err();
         assert_eq!(
             error.code.as_str(),
             quantick_control::error::codes::INVALID_REQUEST,
             "{op}"
         );
-        assert!(error.message.contains("unknown"), "{op}: {}", error.message);
+        assert!(error.message.contains(says), "{op}: {}", error.message);
     }
     assert!(
         window.indicators.applied.is_empty(),

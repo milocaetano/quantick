@@ -1,7 +1,7 @@
 {
   "$defs": {
     "SlotOp": {
-      "description": "What `indicator.slot.set` does to a slot of any kind, native or script.",
+      "description": "What `indicator.slot.set` does to a saved slot of any kind, native or script.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -22,6 +22,7 @@
         },
         {
           "additionalProperties": false,
+          "description": "A struct variant so a stray field, such as native edit's `slot_id`,\nis refused rather than ignored.",
           "properties": {
             "action": {
               "const": "remove",

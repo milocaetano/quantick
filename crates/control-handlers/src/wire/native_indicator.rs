@@ -158,12 +158,16 @@ pub struct EditInput {
     pub target: Target,
     pub operation: Operation,
 }
-/// What `indicator.slot.set` does to a slot of any kind, native or script.
+/// What `indicator.slot.set` does to a saved slot of any kind, native or script.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SlotOp {
-    SetHidden { hidden: bool },
-    Remove,
+    SetHidden {
+        hidden: bool,
+    },
+    /// A struct variant so a stray field, such as native edit's `slot_id`,
+    /// is refused rather than ignored.
+    Remove {},
 }
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -288,7 +292,7 @@ pub const SLOT_SET: Spec = Spec {
     id: SLOT_SET_CAPABILITY_ID,
     module: "indicator",
     title: "Hide, show or remove any indicator slot",
-    description: "Set an indicator slot hidden or shown, or remove it, on an exact tab and pane, whatever its kind: native or script, operator-attached or the trader's own. Slot IDs come from analysis.indicators or indicator.native.list. Hiding keeps the indicator and its settings; removal has no undo. Requires explicit cockpit.indicators consent, the same as indicator.native.edit; on a native slot it answers as that call's set_hidden and remove do. Close settings before control edits. Script plot style is not settable here.",
+    description: "Set a saved indicator slot hidden or shown, or remove it, on an exact tab and pane, whatever its kind: native or script, the trader's own included. Operator-attached script overlays are not saved slots: remove them with indicator.script.detach. Slot IDs come from analysis.indicators or indicator.native.list. Hiding keeps the indicator and its settings; removal has no undo. Requires explicit cockpit.indicators consent, the same as indicator.native.edit; on a native slot it answers as that call's set_hidden and remove do. Close settings before control edits. Script plot style is not settable here.",
     permissions: &[COCKPIT_PERMISSION_ID, COCKPIT_INDICATORS_PERMISSION_ID],
     stale_input_safety: Some(
         "Exact pane and slot identities are validated. Hiding sets an explicit state, so a repeat changes nothing, and a keyed retry replays the original answer. A slot ID can be reused after the pane rebuilds, so re-read analysis.indicators before resending a removal without its key.",
@@ -437,7 +441,7 @@ pub fn prepare(
         Operation::SetHidden { hidden, .. } => {
             slot_effect(SlotOp::SetHidden { hidden }, entry.loaded)?
         }
-        Operation::Remove { .. } => slot_effect(SlotOp::Remove, entry.loaded)?,
+        Operation::Remove { .. } => slot_effect(SlotOp::Remove {}, entry.loaded)?,
         Operation::Add { .. } => unreachable!("add was prepared above"),
     })
 }
@@ -458,7 +462,7 @@ fn slot_effect(op: SlotOp, loaded: bool) -> Result<Prepared, String> {
     Ok(match op {
         SlotOp::SetHidden { .. } if !loaded => return Err("wait for indicator to load".into()),
         SlotOp::SetHidden { hidden } => Prepared::Hidden(hidden),
-        SlotOp::Remove => Prepared::Remove,
+        SlotOp::Remove {} => Prepared::Remove,
     })
 }
 const SETTINGS_OPEN: &str = "close indicator settings before control edits";

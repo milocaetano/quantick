@@ -26,6 +26,8 @@ pub(crate) struct FakeIndicators {
     pub applied: Vec<(Option<u64>, wire::Prepared)>,
     /// The saved native indicators every target reads.
     pub saved: Vec<(u64, SavedIndicator, bool)>,
+    /// Whether the indicator settings dialog is open.
+    pub settings_open: bool,
     /// The picker every request reaches, on tab 1's pane 0.
     pub picker: Picker,
     /// What the guide, editor and `saved` calls answer instead of
@@ -117,7 +119,7 @@ impl NativePort for &mut FakeIndicators {
         Ok(self.saved.clone())
     }
     fn settings_open(&self) -> bool {
-        false
+        self.settings_open
     }
     fn apply(
         &mut self,

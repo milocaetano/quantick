@@ -94,7 +94,7 @@ pub const ROWS: &[UiBehaviour] = &[
         title: "Remove a script indicator",
         reach: "the legend row's close, and the indicator picker",
         keys: &[(Source::ToolbarAction, "RemoveIndicator")],
-        mapping: capability!("indicator.slot.set"),
+        mapping: capability!("indicator.slot.set", "indicator.script.detach"),
     },
     UiBehaviour {
         id: "indicator.settings.open",

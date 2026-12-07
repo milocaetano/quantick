@@ -65,7 +65,8 @@ pub const COCKPIT_EFFECT_ID: &str = "cockpit";
 /// Explicit consent to add, change or remove saved native indicators, and to
 /// hide or remove script indicators.
 pub const COCKPIT_INDICATORS_PERMISSION_ID: &str = "cockpit.indicators";
-/// Native indicator changes, including removal and layout mirrors.
+/// Native indicator changes and script hiding or removal, including layout
+/// mirrors.
 pub const INDICATORS_EFFECT_ID: &str = "cockpit.indicators";
 /// Saved indicator settings may be overwritten or removed without undo.
 pub const INDICATORS_CHANGED_RISK_FLAG: &str = "saved_indicators_changed";
