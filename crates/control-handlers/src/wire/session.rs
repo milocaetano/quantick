@@ -235,6 +235,11 @@ pub struct PaperPositionSnapshot {
     /// The profit target; absent without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub take_profit: Option<CanonicalDecimal>,
+    /// True when the exits are split into rungs: `stop_loss` and
+    /// `take_profit` are then absent, and each rung's legs are among
+    /// `working_orders`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub laddered: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]

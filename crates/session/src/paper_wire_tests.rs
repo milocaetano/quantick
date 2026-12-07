@@ -390,6 +390,7 @@ fn the_answer_reads_the_position_and_its_protection_back() {
             average_entry_price: "100".to_owned(),
             stop_loss: Some("105".to_owned()),
             take_profit: Some("90".to_owned()),
+            laddered: false,
         })
     );
     call::<ClosePositionInput>(&mut paper, json!({ "quantity": "1" }));
@@ -398,5 +399,47 @@ fn the_answer_reads_the_position_and_its_protection_back() {
     assert_eq!(
         half.position.map(|position| position.quantity),
         Some("1".to_owned())
+    );
+}
+
+/// Under a ladder there is no one level to keep: protect must name both
+/// legs, which replace the rungs with one stop and target.
+#[test]
+fn protect_on_a_ladder_names_both_legs() {
+    let mut paper = marked();
+    let rung = |stop: i64, target: i64| quantick_trading::ExitPart {
+        quantity: None,
+        stop_loss: Some(Decimal::from(stop)),
+        take_profit: Some(Decimal::from(target)),
+    };
+    let ladder = Bracket::ladder(&[rung(95, 110), rung(97, 120)]).expect("two rungs");
+    let entry = OrderIntent::market(Side::Buy, Decimal::from(2)).with_bracket(ladder);
+    let outcome = paper.execute(TradeCommand::Place {
+        intent: Box::new(entry),
+    });
+    assert_eq!(outcome.refusal, None);
+    paper.on_trade(&print(1, 100));
+    let answer = TradeResult::of(&paper.account, paper.ruler_ticks(), &[]);
+    assert!(
+        answer.position.as_ref().is_some_and(|position| position.laddered),
+        "{answer:?}"
+    );
+    for keeps_one in [
+        json!({ "stop_loss": "97" }),
+        json!({ "take_profit": "120" }),
+        json!({ "breakeven": true }),
+    ] {
+        assert_eq!(
+            protect(&paper, keeps_one.clone()),
+            Err(LADDER_NAMES_BOTH.to_owned()),
+            "{keeps_one}"
+        );
+    }
+    assert_eq!(
+        protect(&paper, json!({ "stop_loss": "96", "take_profit": "120" })),
+        Ok(TradeCommand::SetBracket {
+            stop_loss: Some(Decimal::from(96)),
+            take_profit: Some(Decimal::from(120)),
+        })
     );
 }

@@ -5,7 +5,6 @@
 //! surface, and sends back the result as this module shapes it. Nothing
 //! between the two restates them.
 
-use quantick_engine::Side;
 use quantick_paper::PaperAccount;
 use quantick_paper::desk::PositionActions;
 use quantick_paper::format::PositionSummary;
@@ -50,6 +49,10 @@ pub const NOTHING_TO_PROTECT: &str = "the account is flat: there is no position 
 /// Why a protect call that names no leg is refused.
 pub const NOTHING_TO_CHANGE: &str =
     "name a stop_loss, a take_profit or breakeven - a protect call that names none changes nothing";
+
+/// Why a protect call that would keep one leg of a ladder is refused: a
+/// ladder has no one level to keep.
+pub const LADDER_NAMES_BOTH: &str = "the position's exits are a ladder - name both legs (stop_loss or breakeven, and take_profit) to replace it with one stop and target";
 
 /// Why a protect call naming both a stop and break-even is refused.
 pub const BREAKEVEN_OR_STOP: &str =
@@ -279,9 +282,11 @@ fn leg(
     }
 }
 
-/// The bracket the card would send for the same press, read against the
-/// account's open position: the legs not named stay, and break-even's stop
-/// is the desk's (`quantick_paper::desk::PositionActions::breakeven_stop`).
+/// The bracket the card would send for the same press, read against what
+/// guards the account's open position (`PaperAccount::position_bracket`):
+/// the legs not named stay, and break-even's stop is the desk's
+/// (`quantick_paper::desk::PositionActions::breakeven_stop`). Under a
+/// ladder no leg can stay, so both must be named.
 impl TryFrom<(ProtectInput, &PaperAccount)> for TradeCommand {
     type Error = String;
 
@@ -289,8 +294,13 @@ impl TryFrom<(ProtectInput, &PaperAccount)> for TradeCommand {
         let Some(position) = account.venue().position() else {
             return Err(NOTHING_TO_PROTECT.to_owned());
         };
-        if input.stop_loss.is_none() && input.take_profit.is_none() && !input.breakeven {
+        let names_stop = input.stop_loss.is_some() || input.breakeven;
+        if !names_stop && input.take_profit.is_none() {
             return Err(NOTHING_TO_CHANGE.to_owned());
+        }
+        let guard = account.position_bracket(position);
+        if guard.is_laddered() && !(names_stop && input.take_profit.is_some()) {
+            return Err(LADDER_NAMES_BOTH.to_owned());
         }
         let stop_loss = if input.breakeven {
             if input.stop_loss.is_some() {
@@ -298,11 +308,11 @@ impl TryFrom<(ProtectInput, &PaperAccount)> for TradeCommand {
             }
             Some(PositionActions::breakeven_stop(account).map_err(str::to_owned)?)
         } else {
-            leg("stop_loss", input.stop_loss, position.stop_loss)?
+            leg("stop_loss", input.stop_loss, guard.stop_loss())?
         };
         Ok(Self::SetBracket {
             stop_loss,
-            take_profit: leg("take_profit", input.take_profit, position.take_profit)?,
+            take_profit: leg("take_profit", input.take_profit, guard.take_profit())?,
         })
     }
 }
@@ -397,25 +407,22 @@ pub struct PositionView {
     /// The profit target, absent without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub take_profit: Option<String>,
+    /// True when the exits are split into rungs: the two levels are then
+    /// absent, and each rung's legs are among `working_orders`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub laddered: bool,
 }
 
 impl From<PositionSummary> for PositionView {
     fn from(summary: PositionSummary) -> Self {
         Self {
-            side: side_word(summary.side).to_owned(),
+            side: summary.side.as_str().to_owned(),
             quantity: summary.quantity.to_string(),
             average_entry_price: summary.avg_price.to_string(),
             stop_loss: summary.stop_loss.map(|level| level.to_string()),
             take_profit: summary.take_profit.map(|level| level.to_string()),
+            laddered: summary.laddered,
         }
-    }
-}
-
-/// `buy` or `sell`, as every view here says a side.
-fn side_word(side: Side) -> &'static str {
-    match side {
-        Side::Buy => "buy",
-        Side::Sell => "sell",
     }
 }
 
@@ -442,7 +449,7 @@ impl TradeResult {
                 .iter()
                 .map(|order| WorkingOrderView {
                     order_id: order.id.0,
-                    side: side_word(order.side).to_owned(),
+                    side: order.side.as_str().to_owned(),
                     kind: order.kind.as_str().to_owned(),
                     price: order.price.map(|price| price.to_string()),
                     quantity: order.quantity.to_string(),

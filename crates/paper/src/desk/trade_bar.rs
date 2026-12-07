@@ -89,7 +89,7 @@ impl TradeBar {
 
 /// Why Breakeven is off: at or past the entry, the stop would move away
 /// from the market and widen the risk.
-pub const BREAKEVEN_NOT_IN_PROFIT: &str = "the stop can only move to entry while the position is in profit -      below it, this would widen your risk";
+pub const BREAKEVEN_NOT_IN_PROFIT: &str = "the stop can only move to entry while the position is in profit - below it, this would widen your risk";
 
 /// What the open position's buttons may do now: the one answer the
 /// toolbar, the Trading panel, the chart HUD and the position calls read.

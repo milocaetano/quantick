@@ -5,8 +5,8 @@
 //! Each input states the [`TradeCommand`] the card's press sends
 //! (`quantick_session::paper`'s wire), and the active desk runs it through
 //! `TabPaper::execute` like every other surface: a close and a cancel-all
-//! only take exposure off, so neither the trading lock nor a chart out of
-//! sync with its feed holds them; a protect whose stop loosens is judged by
+//! open nothing, so neither the trading lock nor a chart out of sync with
+//! its feed holds them; a protect whose stop loosens is judged by
 //! the lock's stop rules in the account, and its refusal comes back coded
 //! with the rule (`crate::trade_lock::locked_error`). Break-even's in-profit
 //! gate is the desk's (`quantick_paper::desk::PositionActions`). What is here
@@ -129,7 +129,7 @@ impl<H: PaperHost + ?Sized> Call<H> for ProtectInput {
             id: PROTECT_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Set the simulated position's stop and target",
-            description: "Moves the open position's protective stop and profit target, one leg or both: a decimal string sets a leg, null removes it, a leg left out stays. `breakeven` puts the stop at the average entry, as the position card's Breakeven does, and is refused unless the position is in profit at the last print. A stop removed or moved farther from the entry is judged by the trading lock's stop rules and refused with the rule; a tighter stop and a target never are.",
+            description: "Moves the open position's protective stop and profit target, one leg or both: a decimal string sets a leg, null removes it, a leg left out stays. Under a ladder (`position.laddered`) no leg can stay, so both are named and replace the rungs with one stop and target. `breakeven` puts the stop at the average entry, as the position card's Breakeven does, and is refused unless the position is in profit at the last print. A stop removed or moved farther from the entry is judged by the trading lock's stop rules and refused with the rule; a tighter stop and a target never are.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
                 "Levels are absolute prices, judged against the position the account holds when the call lands: a stop the market has already passed is refused in the venue's words, and a leg left out keeps the level it has then, not one the caller read earlier.",
@@ -165,12 +165,14 @@ impl<H: PaperHost + ?Sized> Call<H> for CancelAllInput {
             id: CANCEL_ALL_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Cancel every working order",
-            description: "Removes every working order without trading - resting orders and entries still in flight to the venue - as the Trading panel's Cancel all orders and Shift+X do. The open position is left as it is. Risk-reducing: neither the trading lock nor a chart out of sync with its feed holds it.",
+            description: "Removes every working order without trading - resting orders and entries still in flight to the venue - as the Trading panel's Cancel all orders and Shift+X do. A position's single stop and target stay, but a laddered position's rungs are working orders and go with the rest, leaving it unprotected: read `position.laddered` first. Neither the trading lock nor a chart out of sync with its feed holds it.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
                 "Names no order: it cancels whatever is working when it lands, an order placed after the caller's last read included.",
             ),
-            posture: RISK_REDUCING,
+            // Not risk-reducing: under a ladder it cancels the rungs that
+            // protect the position.
+            posture: TRADE,
             pagination: None,
         },
         event: Some(CANCEL_ALL_EVENT_KIND),

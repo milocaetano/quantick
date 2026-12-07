@@ -49,9 +49,9 @@ pub use settings::{
 pub use wire::{
     BRACKET_EVENT_KIND, BREAKEVEN_OR_STOP, BracketInput, CANCEL_ALL_EVENT_KIND, CANCEL_EVENT_KIND,
     CLOSE_EVENT_KIND, CLOSE_QUANTITY_NOT_POSITIVE, CancelAllInput, CancelInput, ClosePositionInput,
-    FLATTEN_EVENT_KIND, FlattenInput, NOTHING_TO_CHANGE, NOTHING_TO_PROTECT, PLACE_EVENT_KIND,
-    PROTECT_EVENT_KIND, PlaceInput, PositionView, ProtectInput, REVERSE_EVENT_KIND, ReverseInput,
-    TradeResult, WorkingOrderView,
+    FLATTEN_EVENT_KIND, FlattenInput, LADDER_NAMES_BOTH, NOTHING_TO_CHANGE, NOTHING_TO_PROTECT,
+    PLACE_EVENT_KIND, PROTECT_EVENT_KIND, PlaceInput, PositionView, ProtectInput,
+    REVERSE_EVENT_KIND, ReverseInput, TradeResult, WorkingOrderView,
 };
 
 /// What a rebuilt timeline says when it flattened a position.

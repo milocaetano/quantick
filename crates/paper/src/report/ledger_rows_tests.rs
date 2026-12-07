@@ -396,6 +396,7 @@ fn the_open_row_names_its_source_and_splits_its_figures() {
             open_points: Some(Decimal::from(30)),
             stop_loss: None,
             take_profit: None,
+            laddered: false,
         },
         mark_price: Some(Decimal::from(115)),
         held_ms: Some(90_000),

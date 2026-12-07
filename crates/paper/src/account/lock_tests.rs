@@ -622,5 +622,59 @@ fn a_position_stop_edit_asks_only_when_it_loosens_and_never_meets_the_day_rules(
     }
 }
 
+/// A position's stop is measured on its loss side: trailed past the entry
+/// it risks nothing, so the trail never asks; brought back past the entry
+/// it is measured from there, and the stop rule answers.
+#[test]
+fn a_position_stop_past_the_entry_is_measured_on_the_loss_side() {
+    use crate::trading_lock::LockRule::Stop;
+    let dir = ScratchDir::new("account-lock-position-trail");
+    let mut account = locked_after(&dir, RouteDay::default(), |account| {
+        let bracket = Bracket::whole(Some(Decimal::from(95)), None);
+        assert!(account.market(Side::Buy, Decimal::from(100), bracket, &env(1)));
+        account.on_trade(&print(1, 100));
+        account.on_trade(&print(2, 120));
+    });
+    let steps = [
+        ("trails past the entry", 112, None),
+        ("flips back past the stop rule", 85, Some(Stop)),
+        ("flips back within it", 98, None),
+    ];
+    for (name, stop, refused) in steps {
+        let answer = account.set_position_bracket(Some(Decimal::from(stop)), None);
+        assert_eq!(
+            answer.as_ref().err().map(|refusal| refusal.rule),
+            refused,
+            "{name}: {answer:?}"
+        );
+    }
+    let position = account.venue().position().expect("still long");
+    assert_eq!(position.stop_loss, Some(Decimal::from(98)));
+}
+
+/// Under a ladder the position's own levels are empty; the lock judges
+/// against the rungs' stops, and the summary says it is a ladder rather
+/// than reading as unprotected.
+#[test]
+fn a_laddered_position_is_judged_by_its_rungs_and_reads_as_a_ladder() {
+    use crate::trading_lock::LockRule::Stop;
+    let dir = ScratchDir::new("account-lock-position-ladder");
+    let mut account = locked_after(&dir, RouteDay::default(), |account| {
+        assert!(account.market(
+            Side::Buy,
+            Decimal::from(100),
+            ladder([Some(95), Some(97)]),
+            &env(2)
+        ));
+        account.on_trade(&print(1, 100));
+    });
+    let summary = account.position_summary().expect("long");
+    assert!(summary.laddered, "{summary:?}");
+    assert_eq!((summary.stop_loss, summary.take_profit), (None, None));
+    let stripped = account.set_position_bracket(None, Some(Decimal::from(110)));
+    assert_eq!(stripped.err().map(|refusal| refusal.rule), Some(Stop));
+    assert!(account.position_summary().expect("long").laddered, "kept");
+}
+
 #[path = "lock_budget_tests.rs"]
 mod lock_budget_tests;

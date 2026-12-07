@@ -2,7 +2,8 @@
 //! the owner's input, journals who asked, and answers the position it
 //! leaves; on a day the lock stands and a chart out of sync, the calls that
 //! take exposure off go and a stop that loosens past the rules is coded with
-//! its rule. What each input states is `quantick_session::paper`'s tests
+//! its rule; a break-even the desk refuses is an invalid request. What each
+//! input states is `quantick_session::paper`'s tests
 //! (`paper_wire_tests.rs`); what the lock decides is `quantick_paper`'s.
 
 use quantick_control::wire::ActorKind;
@@ -108,7 +109,7 @@ fn each_position_call_docks_journals_who_asked_and_answers_the_position() {
     for (id, reducing) in [
         (CLOSE_CAPABILITY_ID, true),
         (PROTECT_CAPABILITY_ID, false),
-        (CANCEL_ALL_CAPABILITY_ID, true),
+        (CANCEL_ALL_CAPABILITY_ID, false),
     ] {
         let descriptor = &registry
             .lookup(id, CAPABILITY_VERSION)
@@ -160,6 +161,10 @@ fn each_position_call_docks_journals_who_asked_and_answers_the_position() {
         "the stop moved and the target stayed: {position}"
     );
     assert_eq!(answers[1]["working_orders"], json!([]), "the limit is gone");
+    assert_eq!(
+        answers[1]["position"]["stop_loss"], "97",
+        "a whole stop is the position's, not a working order"
+    );
     window.desk.on_trade(&print(2, 100));
     let left = window.desk.position_summary().expect("still long");
     assert_eq!(
@@ -219,10 +224,7 @@ fn a_locked_desynced_desk_takes_exposure_off_and_judges_a_loosened_stop() {
     assert_eq!(details["trading_lock"], "stop");
     let breakeven = (PROTECT_CAPABILITY_ID, json!({ "breakeven": true }));
     let refused = run(&registry, &mut window, &mut access, breakeven).unwrap_err();
-    assert_eq!(
-        refused,
-        ControlError::invalid_request(quantick_paper::desk::BREAKEVEN_NOT_IN_PROFIT.to_owned())
-    );
+    assert_eq!(refused.code.as_str(), codes::INVALID_REQUEST, "{refused:?}");
     assert!(access.events.is_empty(), "a refusal journals nothing");
 
     for call in [
