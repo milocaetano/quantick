@@ -12,7 +12,7 @@
 # itself a finding: an allowlist nobody prunes becomes a list of permissions
 # granted to code that is gone, which the next author reads as precedent.
 #
-# There is no ratchet and no recorded count. Two entries is not a budget to
-# spend; each one is an argument somebody has to make again to add a third.
+# There is no ratchet and no recorded count. One entry is not a budget to
+# spend; it is an argument somebody has to make again to add a second.
 
 crates/stores/src/scratch.rs SystemTime::now test-only helper; the nanoseconds seed a unique scratch directory name and never reach a result. Every crate's tests mount this one file with `#[path]`, so it is the workspace's only copy.

@@ -198,19 +198,21 @@ impl PaperAccount {
         Ok(events)
     }
 
-    /// A chart gesture's bracket for `owner`: a working order's asks the
-    /// lock as [`Self::set_order_bracket`] does, its refusal toasted.
+    /// A chart gesture's bracket for `owner`, asking the lock as
+    /// [`Self::set_order_bracket`] or [`Self::set_position_bracket`] does;
+    /// a refusal is toasted and nothing is sent.
     fn send_bracket(&mut self, owner: BracketTarget, bracket: Bracket) {
-        match owner {
-            BracketTarget::Order(id) => {
-                if let Err(refusal) = self.set_order_bracket(id, bracket) {
-                    self.say_lock_refusal(&refusal);
-                }
-            }
-            BracketTarget::Position => {
+        let judged = match owner {
+            BracketTarget::Order(id) => self.lock_rebracket(id, &bracket),
+            BracketTarget::Position => self.lock_position_stop(bracket.stop_loss()),
+        };
+        match judged {
+            Ok(admit) => {
                 let events = self.venue.amend_bracket(owner, bracket);
                 self.handle_events(events);
+                self.say_lock_note(&admit);
             }
+            Err(refusal) => self.say_lock_refusal(&refusal),
         }
     }
 

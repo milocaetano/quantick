@@ -8,10 +8,10 @@
 //! protective-leg edit asks only when it loosens: a working entry's new stop
 //! is judged by the stop rules alone when it is removed or moved farther
 //! from the order's price (`PaperAccount::lock_rebracket`), and the open
-//! position's set as one bracket from its average entry
-//! (`PaperAccount::lock_position_stop`); a tighter stop, a target, and a
-//! chart drag of the position's legs never ask, so no pause or day loss
-//! stands in the way of protection. An entry over the size the lock
+//! position's set as one bracket from its average entry, from the card or
+//! a chart drag of its legs (`PaperAccount::lock_position_stop`); a tighter
+//! stop and a target never ask, so no pause or day loss stands in the way
+//! of protection. An entry over the size the lock
 //! allows goes at that size ([`Admit`]); a working order's reprice cannot
 //! change its size, so it is refused instead. The account tells the lock its
 //! open result through its seat before every judgement and on every print

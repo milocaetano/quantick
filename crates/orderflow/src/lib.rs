@@ -4,8 +4,9 @@
 //! Nothing here depends on `egui`, a renderer, a wall clock or the network: the live
 //! feed owns synchronization; this layer retains honest coverage, compresses
 //! displayed liquidity into runs and projects those runs onto the existing
-//! alternative-bar chart. The projection cache is *told* the time
-//! ([`engine::BookEngine::project_at`]).
+//! alternative-bar chart. The projection cache is *told* the time: its
+//! caller hands [`engine::BookEngine::project_timed`] the instant and the
+//! clock that times each half.
 
 pub mod book_worker;
 pub mod config;
