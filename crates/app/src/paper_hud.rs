@@ -17,49 +17,14 @@ use quantick_engine::Side;
 use rust_decimal::prelude::ToPrimitive;
 
 use crate::chart::PriceScale;
-use crate::paper_chrome::{
-    PositionSummary, financial_text, fmt_decimal, points_color, position_word,
-};
+use crate::paper_chrome::{financial_text, fmt_decimal, points_color};
 use crate::paper_trading::PaperTrading;
 use crate::theme;
+use quantick_paper::format::{EntryDrift, caret_text, close_hover, entry_drift, reverse_hover};
 use quantick_session::paper::TradeCommand;
 
 /// Gap between the pane's corner and the HUD card, in pixels.
 const HUD_MARGIN_PX: f32 = 8.0;
-
-/// Where the entry price sits relative to the visible price window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum EntryDrift {
-    OnScreen,
-    /// The entry price is above the window's top edge.
-    Above,
-    /// The entry price is below the window's bottom edge.
-    Below,
-}
-
-/// Classify the entry line's screen row against the pane's edges.
-fn entry_drift(entry_y: f32, top: f32, bottom: f32) -> EntryDrift {
-    if entry_y < top {
-        EntryDrift::Above
-    } else if entry_y > bottom {
-        EntryDrift::Below
-    } else {
-        EntryDrift::OnScreen
-    }
-}
-
-/// The caret row's text, `None` while the entry line is on screen.
-fn caret_text(summary: &PositionSummary, drift: EntryDrift) -> Option<String> {
-    let (glyph, word) = match drift {
-        EntryDrift::OnScreen => return None,
-        EntryDrift::Above => (icons::CARET_UP, "above"),
-        EntryDrift::Below => (icons::CARET_DOWN, "below"),
-    };
-    Some(format!(
-        "{glyph} entry {} {word} the view",
-        fmt_decimal(summary.avg_price),
-    ))
-}
 
 /// Draw the HUD over `chart_rect`. A no-op while flat.
 pub fn draw(
@@ -78,12 +43,6 @@ pub fn draw(
     };
     let entry_y = scale.y(summary.avg_price.to_f64().unwrap_or_default());
     let drift = entry_drift(entry_y, chart_rect.top(), chart_rect.bottom());
-    let word = position_word(summary.side);
-    let opposite = position_word(match summary.side {
-        Side::Buy => Side::Sell,
-        Side::Sell => Side::Buy,
-    });
-    let qty = fmt_decimal(summary.quantity);
     egui::Area::new(egui::Id::new("paper_position_hud"))
         .fixed_pos(chart_rect.left_top() + egui::vec2(HUD_MARGIN_PX, HUD_MARGIN_PX))
         .order(egui::Order::Middle)
@@ -139,8 +98,13 @@ pub fn draw(
                         }
                     });
                     if let Some(caret) = caret_text(&summary, drift) {
+                        let glyph = if drift == EntryDrift::Above {
+                            icons::CARET_UP
+                        } else {
+                            icons::CARET_DOWN
+                        };
                         ui.label(
-                            egui::RichText::new(caret)
+                            egui::RichText::new(format!("{glyph} {caret}"))
                                 .small()
                                 .color(palette.text_support()),
                         );
@@ -160,19 +124,14 @@ pub fn draw(
                         };
                         if ui
                             .add_enabled(allowed.exits, quiet("× Close"))
-                            .on_hover_text(format!(
-                                "exit the {word} {qty} at the next print (market)"
-                            ))
+                            .on_hover_text(close_hover(&summary))
                             .clicked()
                         {
                             paper.send(TradeCommand::Close);
                         }
                         if ui
                             .add_enabled(allowed.reverse_ready(), quiet(&reverse))
-                            .on_hover_text(format!(
-                                "close the {word} {qty} and open {opposite} {qty} \
-                                 at the next print"
-                            ))
+                            .on_hover_text(reverse_hover(&summary))
                             .on_disabled_hover_text(allowed.reverse_hover())
                             .clicked()
                         {

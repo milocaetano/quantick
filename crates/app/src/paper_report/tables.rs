@@ -8,15 +8,14 @@
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
+use quantick_paper::format::exit_reason_word;
 use quantick_paper::report::metric_rows::{metric_rows, side_rows};
-use quantick_paper::report::{PerformanceReport, SessionSource};
+use quantick_paper::report::{CellInk, PerformanceReport};
 
 use super::rows::text_width;
 use super::{HEADLINE_FONT_PX, REPORT_LIST_MAX_H_PX, ReportView, TILE_GUTTER_PX};
-use crate::paper_calendar::CivilDate;
 use crate::paper_chrome::{
-    caption, financial_text, fmt_decimal, fmt_duration_ms, fmt_points, fmt_signed_points,
-    points_color, position_word,
+    caption, financial_text, fmt_decimal, fmt_points, fmt_signed_points, points_color,
 };
 use crate::theme;
 
@@ -269,8 +268,6 @@ pub(super) fn draw_trade_list(
                         continue;
                     }
                     let ordinal = index - 1;
-                    let row = &view.rows[ordinal];
-                    let trade = &row.trade;
                     if response.hovered() {
                         ui.painter()
                             .rect_filled(rect, egui::Rounding::ZERO, palette.hover_fill());
@@ -278,27 +275,13 @@ pub(super) fn draw_trade_list(
                         ui.painter()
                             .rect_filled(rect, egui::Rounding::ZERO, palette.inset());
                     }
-                    let cells = trade_cells(view, ordinal, &palette);
-                    paint_list_row(ui.painter(), rect, &cells, widths);
-                    let [.., (source_label, _)] = &cells;
-                    // Repeat the complete facts on hover, including the
-                    // session source, which is never guessed.
-                    // Spelled with words, not an arrow: a hover card is
-                    // drawn in the proportional UI font, which has no glyph
-                    // for → and paints a tofu box. The arrow survives in the
-                    // painted row above, which is monospace.
-                    response.on_hover_text(format!(
-                        "#{} · {} {} · {} to {} · {} · {} · held {} · {}",
-                        ordinal + 1,
-                        position_word(trade.side),
-                        fmt_decimal(trade.quantity),
-                        fmt_decimal(trade.entry_price),
-                        fmt_decimal(trade.exit_price),
-                        view.trade_text(ordinal),
-                        trade.exit_reason.as_str().replace('_', " "),
-                        fmt_duration_ms(trade.closed_ms.saturating_sub(trade.opened_ms)),
-                        source_label,
-                    ));
+                    paint_list_row(
+                        ui.painter(),
+                        rect,
+                        &trade_cells(view, ordinal, &palette),
+                        widths,
+                    );
+                    response.on_hover_text(view.trade_hover(ordinal));
                 }
             },
         );
@@ -323,54 +306,17 @@ fn trade_cells(
 ) -> [(String, egui::Color32); 11] {
     #[cfg(test)]
     FORMATTED_ROWS.with(|count| count.set(count.get() + 1));
-    let row = &view.rows[ordinal];
-    let trade = &row.trade;
-    let index = ordinal + 1;
-    let equity = view.equity.value(index);
-    let muted = palette.text_muted();
-    [
-        (format!("{}", ordinal + 1), palette.text_faint()),
-        (
-            CivilDate::from_ms(trade.closed_ms, view.tz).iso(),
-            palette.text_primary(),
-        ),
-        (crate::plot_area::fmt_time(trade.closed_ms, view.tz), muted),
-        (row.symbol.clone(), palette.text_primary()),
-        (
-            format!(
-                "{} {}",
-                position_word(trade.side),
-                fmt_decimal(trade.quantity)
-            ),
-            palette.side_color(trade.side),
-        ),
-        (
-            format!(
-                "{} → {}",
-                fmt_decimal(trade.entry_price),
-                fmt_decimal(trade.exit_price)
-            ),
-            muted,
-        ),
-        (
-            fmt_duration_ms(trade.closed_ms.saturating_sub(trade.opened_ms)),
-            muted,
-        ),
-        (trade.exit_reason.as_str().replace('_', " "), muted),
-        (
-            view.trade_text(ordinal).to_owned(),
-            points_color(palette, trade.net_points()),
-        ),
-        (view.equity.text(index), points_color(palette, equity)),
-        match row.source {
-            Some(source @ SessionSource::Broker(_)) => {
-                (format!("Broker {}", source.account_label()), palette.warn())
-            }
-            Some(SessionSource::Live) => ("Sim live".to_owned(), palette.text_faint()),
-            Some(SessionSource::Replay) => ("Sim replay".to_owned(), palette.warn()),
-            None => ("Sim (feed unknown)".to_owned(), palette.text_faint()),
-        },
-    ]
+    view.trade_cells(ordinal).map(|(text, ink)| {
+        let color = match ink {
+            CellInk::Faint => palette.text_faint(),
+            CellInk::Primary => palette.text_primary(),
+            CellInk::Muted => palette.text_muted(),
+            CellInk::Side(side) => palette.side_color(side),
+            CellInk::Outcome(figure) => points_color(palette, figure),
+            CellInk::Warn => palette.warn(),
+        };
+        (text, color)
+    })
 }
 
 /// The metric grid: one metric per row, the explanation on hover, honest
@@ -429,7 +375,7 @@ pub(super) fn draw_exit_reason_grid(ui: &mut egui::Ui, report: &PerformanceRepor
         .show(ui, |ui| {
             for reason in &report.by_exit_reason {
                 ui.label(
-                    egui::RichText::new(reason.reason.as_str().replace('_', " "))
+                    egui::RichText::new(exit_reason_word(reason.reason))
                         .color(palette.text_muted()),
                 );
                 ui.label(format!("{} trade(s)", reason.trades));

@@ -8,7 +8,7 @@ use super::sessions::{
     place_session_rows, session_title, source_word, span_of,
 };
 use super::snapshot::OpenRow;
-use crate::format::{fmt_decimal, fmt_duration_ms, position_word};
+use crate::format::{exit_reason_word, fmt_decimal, fmt_duration_ms, position_word};
 use crate::pnl::{PnlReader, SymbolPnl};
 use quantick_engine::Side;
 use quantick_engine::civil::sanitize_symbol;
@@ -184,7 +184,7 @@ pub fn trade_detail_parts(trade: &ClosedTrade, tz: TzOffset) -> [String; 3] {
     [
         clock_second(trade.closed_ms, tz),
         fmt_duration_ms(trade.closed_ms.saturating_sub(trade.opened_ms)),
-        trade.exit_reason.as_str().replace('_', " "),
+        exit_reason_word(trade.exit_reason),
     ]
 }
 

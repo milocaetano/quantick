@@ -228,6 +228,74 @@ pub fn fmt_duration_ms(ms: i64) -> String {
     }
 }
 
+/// Why a trade ended, in words: its stored token with spaces (`take profit`).
+#[must_use]
+pub fn exit_reason_word(reason: quantick_trading::ExitReason) -> String {
+    reason.as_str().replace('_', " ")
+}
+
+/// Where the open position's entry price sits against the visible price window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryDrift {
+    OnScreen,
+    /// The entry price is above the window's top edge.
+    Above,
+    /// The entry price is below the window's bottom edge.
+    Below,
+}
+
+/// Classify the entry line's screen row against the pane's edges.
+#[must_use]
+pub fn entry_drift(entry_y: f32, top: f32, bottom: f32) -> EntryDrift {
+    if entry_y < top {
+        EntryDrift::Above
+    } else if entry_y > bottom {
+        EntryDrift::Below
+    } else {
+        EntryDrift::OnScreen
+    }
+}
+
+/// The HUD caret row's words, `None` while the entry line is on screen; the
+/// painter leads them with the arrow glyph.
+#[must_use]
+pub fn caret_text(summary: &PositionSummary, drift: EntryDrift) -> Option<String> {
+    let word = match drift {
+        EntryDrift::OnScreen => return None,
+        EntryDrift::Above => "above",
+        EntryDrift::Below => "below",
+    };
+    Some(format!(
+        "entry {} {word} the view",
+        fmt_decimal(summary.avg_price)
+    ))
+}
+
+/// The HUD Close button's hover: what leaves, and how.
+#[must_use]
+pub fn close_hover(summary: &PositionSummary) -> String {
+    format!(
+        "exit the {} {} at the next print (market)",
+        position_word(summary.side),
+        fmt_decimal(summary.quantity)
+    )
+}
+
+/// The HUD Reverse button's hover: the position it closes and the one it opens.
+#[must_use]
+pub fn reverse_hover(summary: &PositionSummary) -> String {
+    let opposite = match summary.side {
+        Side::Buy => Side::Sell,
+        Side::Sell => Side::Buy,
+    };
+    let qty = fmt_decimal(summary.quantity);
+    format!(
+        "close the {} {qty} and open {} {qty} at the next print",
+        position_word(summary.side),
+        position_word(opposite)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,6 +355,45 @@ mod tests {
         assert_eq!(fmt_decimal(Decimal::from(12)), "12");
         assert_eq!(fmt_decimal(Decimal::ZERO), "0");
         assert_eq!(fmt_signed_points(third), "+1.33");
+    }
+
+    #[test]
+    fn an_exit_reason_reads_as_words() {
+        use quantick_trading::ExitReason;
+        for (reason, word) in [
+            (ExitReason::StopLoss, "stop loss"),
+            (ExitReason::TakeProfit, "take profit"),
+            (ExitReason::Manual, "manual"),
+            (ExitReason::Reversal, "reversal"),
+            (ExitReason::Reset, "reset"),
+        ] {
+            assert_eq!(exit_reason_word(reason), word, "{reason:?}");
+        }
+    }
+
+    #[test]
+    fn drift_reads_the_entry_row_against_the_pane_edges() {
+        assert_eq!(entry_drift(50.0, 0.0, 400.0), EntryDrift::OnScreen);
+        assert_eq!(entry_drift(-1.0, 0.0, 400.0), EntryDrift::Above);
+        assert_eq!(entry_drift(401.0, 0.0, 400.0), EntryDrift::Below);
+    }
+
+    #[test]
+    fn the_caret_names_the_price_and_the_direction() {
+        let summary = PositionSummary {
+            side: Side::Buy,
+            quantity: Decimal::ONE,
+            avg_price: Decimal::new(1055, 1),
+            open_points: None,
+        };
+        assert_eq!(caret_text(&summary, EntryDrift::OnScreen), None);
+        let above = caret_text(&summary, EntryDrift::Above).expect("off-screen carets");
+        assert!(
+            above.contains("105.5") && above.contains("above"),
+            "{above}"
+        );
+        let below = caret_text(&summary, EntryDrift::Below).expect("off-screen carets");
+        assert!(below.contains("below"), "{below}");
     }
 
     #[test]
