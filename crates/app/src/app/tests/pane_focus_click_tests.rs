@@ -28,6 +28,22 @@ const ARRANGEMENTS: &[Arrangement] = &[
         drawn: &[TOP, FLOW],
     },
     Arrangement {
+        name: "time+flow, context put away",
+        layout: CanvasLayout::TimeAndFlow,
+        flow_collapsed: false,
+        context_collapsed: true,
+        slots_collapsed: &[false],
+        drawn: &[FLOW],
+    },
+    Arrangement {
+        name: "time+time+flow, flow put away",
+        layout: CanvasLayout::TimeTimeAndFlow,
+        flow_collapsed: true,
+        context_collapsed: false,
+        slots_collapsed: &[false, false],
+        drawn: &[TOP, BOTTOM],
+    },
+    Arrangement {
         name: "time+time+flow, top chart collapsed",
         layout: CanvasLayout::TimeTimeAndFlow,
         flow_collapsed: false,

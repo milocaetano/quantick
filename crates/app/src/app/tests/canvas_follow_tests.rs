@@ -66,6 +66,8 @@ fn focus_leaves_a_minimized_pane() {
     let tab = app.active_tab();
     let focused = tab.focused_side();
     assert_ne!(focused, PaneSide::Time(0), "focus left the folded chart");
+    assert!(tab.drawn_panes().shows(focused), "{focused:?} is drawn");
+    assert!(!tab.drawn_panes().shows(PaneSide::Time(0)), "a strip only");
     let band = band(&app, focused).expect("the focused chart has a band");
     let palette = crate::theme::get(&ctx);
     let frame = egui::Stroke::new(crate::tab::FOCUS_FRAME_PX, palette.widget_active_border());

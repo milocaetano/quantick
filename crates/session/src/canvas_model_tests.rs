@@ -70,7 +70,7 @@ fn every_arrangement_draws_the_panes_it_leaves_open() {
 fn focus_leaves_a_minimized_pane() {
     let mut model = arranged(CanvasLayout::TimeTimeAndFlow, false, false, &[false, false]);
     assert_eq!(model.focused_side(2, TOP), TOP);
-    let slot = seat_slot(&model.state, &mut model.seats.clone(), Some(0)).expect("seated");
+    let slot = seat_slot(&model.state, &mut model.seats, Some(0)).expect("seated");
     assert_eq!(model.state.minimize(slot), Ok(true));
     let drawn = model.drawn_panes(2);
     assert!(!drawn.shows(TOP), "a strip only");
