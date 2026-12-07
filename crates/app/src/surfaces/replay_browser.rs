@@ -10,34 +10,26 @@ use crate::{
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_feed::ReplayControl;
+use quantick_feed::replay_desk::SessionLoader;
 use quantick_feed::{ReplayLink, ReplayOptions, ReplayRequest};
 use quantick_platform::dialog::{self, DialogAnswer, DialogKind, DialogRequest, DialogSlot};
-use quantick_replay::{ParseOptions, Session, SessionError, library};
-use quantick_replay::{clock::SPEEDS, format};
+use quantick_replay::{clock::SPEEDS, format, library};
 use quantick_ui_model::{
     UpdateSession,
     replay_browser::{BrowserTab, Effects, Intent, LocalEffect, Model},
 };
-use std::{
-    path::PathBuf,
-    sync::{
-        Arc,
-        mpsc::{Receiver, TryRecvError},
-    },
-};
+use std::{path::PathBuf, sync::Arc};
 pub(crate) type ReplayBrowser = Adapter<Model, View>;
 pub(crate) struct ReplayIo {
-    loading: Option<Receiver<Result<Session, SessionError>>>,
+    loader: SessionLoader,
     picker: DialogSlot,
-    loaded: Option<Session>,
     pub(crate) get_data: GetDataPanel,
 }
 impl Default for ReplayIo {
     fn default() -> Self {
         Self {
-            loading: None,
+            loader: SessionLoader::default(),
             picker: DialogSlot::default(),
-            loaded: None,
             get_data: GetDataPanel::new(crate::paper_home::shelf_dir().as_deref()),
         }
     }
@@ -82,20 +74,7 @@ impl ReplayIo {
                 Intent::PickerStarted
             }
             LocalEffect::Load { path, day_before } => {
-                let (tx, rx) = std::sync::mpsc::channel();
-                std::thread::Builder::new()
-                    .name("quantick-replay-load".into())
-                    .spawn(move || {
-                        let loaded = if day_before {
-                            Session::load_with_day_before(&path, ParseOptions::default())
-                        } else {
-                            Session::load(&path, ParseOptions::default())
-                        };
-                        let _ = tx.send(loaded);
-                    })
-                    .expect("spawn replay loader thread");
-                self.loading = Some(rx);
-                self.loaded = None;
+                self.loader.start(path, day_before);
                 Intent::LoadStarted
             }
             LocalEffect::EnterDownload {
@@ -118,25 +97,6 @@ impl ReplayIo {
         };
         Some(Intent::PickerCompleted(folder))
     }
-    fn loading_event(&mut self) -> Option<Intent> {
-        let result = self.loading.as_ref()?.try_recv();
-        let result = match result {
-            Ok(Ok(session)) => {
-                if let Some(problem) = session.day_before_problem.as_ref() {
-                    tracing::warn!(target: "quantick::app", schema_version = 1_u8, event_code = "REPLAY_DAY_BEFORE_UNUSABLE", session = %session.label(), detail = problem.detail.as_str(), advice = problem.advice, "the day before this session will not join it");
-                }
-                self.loaded = Some(session);
-                Ok(())
-            }
-            Ok(Err(error)) => Err(format!("{error}\n{}", error.advice())),
-            Err(TryRecvError::Disconnected) => {
-                Err("the loader stopped before finishing".to_owned())
-            }
-            Err(TryRecvError::Empty) => return None,
-        };
-        self.loading = None;
-        Some(Intent::LoadCompleted(result))
-    }
 }
 impl View {
     fn pump(&mut self, session: &mut UpdateSession<'_, Model>, ctx: &egui::Context) {
@@ -158,8 +118,8 @@ impl View {
         if let Some(event) = event {
             dispatch(session, &mut self.io, event);
         }
-        if let Some(event) = self.io.loading_event() {
-            dispatch(session, &mut self.io, event);
+        if let Some(result) = self.io.loader.poll() {
+            dispatch(session, &mut self.io, Intent::LoadCompleted(result));
         }
     }
 }
@@ -208,7 +168,7 @@ pub(crate) fn take_action(
         }
     }
     let action = open.and_then(|(speed, autoplay)| {
-        browser.view.io.loaded.take().map(|session| {
+        browser.view.io.loader.take().map(|session| {
             ReplayAction::Open(Box::new(ReplayRequest {
                 session: Arc::new(session),
                 options: ReplayOptions {

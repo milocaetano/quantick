@@ -6,12 +6,18 @@
 //! Several days download one at a time, oldest first, past the ones already on
 //! disk; [`quantick_replay::download_selection`] decides that, and nothing several
 //! days fetch is opened on the chart.
+//!
+//! [`SessionLoader`] is the **My sessions** half's: it reads the picked
+//! recording off disk on its own thread and hands it over once.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 
-use quantick_replay::Library;
-use quantick_replay::download_selection::{DayBeforeTarget, DownloadDays, parse_day};
+use quantick_replay::download_selection::{
+    DayBeforeTarget, DownloadDays, parse_day, size_label, tape_bytes,
+};
+use quantick_replay::{Library, ParseOptions, Session, SessionError};
 
 use crate::config::ProviderKind;
 use crate::replay_download::{
@@ -275,7 +281,12 @@ impl GetDataPanel {
 
     /// Put `symbol` in the field and ask for its days at once — what clicking
     /// one of the offered contracts means.
+    ///
+    /// Refused while the terminal is busy, as the view's chips are.
     pub fn pick_symbol(&mut self, symbol: &str, out_dir: &str) {
+        if self.is_busy() {
+            return;
+        }
         self.adopt_pick(symbol);
         self.probe(out_dir);
     }
@@ -619,8 +630,11 @@ impl GetDataPanel {
     }
 
     /// Ask the provider which days it holds for the typed symbol.
+    ///
+    /// Refused while busy: [`Self::start`] clears the tape held for the day
+    /// before, so a probe mid-chain would strand a day already on disk.
     pub fn probe(&mut self, out_dir: &str) {
-        if self.symbol.trim().is_empty() {
+        if self.symbol.trim().is_empty() || self.is_busy() {
             return;
         }
         self.available = None;
@@ -642,12 +656,15 @@ impl GetDataPanel {
         }
     }
 
-    /// Start the download the three inputs describe.
+    /// Start the download the three inputs describe; refused while
+    /// [`Self::download_block`] names a reason.
     pub fn download(&mut self, out_dir: &str) {
+        if self.download_block().is_some() {
+            return;
+        }
         if self.days.selection.len() > 1 {
             // Planned against the folder as it stands now, and asked with the
-            // fields as they stand now, whatever they say later. A job still
-            // ending is waited for, never dropped.
+            // fields as they stand now, whatever they say later.
             self.phase = Phase::Idle;
             self.day_before_stage = None;
             let request = self.request(None, self.context_sessions, PathBuf::from(out_dir));
@@ -735,6 +752,148 @@ impl GetDataPanel {
         let target = self.day_before_target.as_ref();
         self.days
             .day_before_note(self.day_before, self.available.is_some(), target)
+    }
+
+    /// Why Download cannot be pressed now, or `None` when it can: the first
+    /// thing missing, in the order the tab is filled in.
+    #[must_use]
+    pub fn download_block(&self) -> Option<&'static str> {
+        if self.symbol.trim().is_empty() {
+            Some("Type a symbol first")
+        } else if self.days.nothing_to_fetch() {
+            Some("Every picked day is already here")
+        } else if self.days.selection.is_empty() && self.available.is_none() {
+            Some("Look up the symbol's days first")
+        } else if self.days.selection.is_empty() {
+            Some("Pick days from the calendar")
+        } else if self.is_busy() {
+            Some("Waiting for the terminal")
+        } else {
+            None
+        }
+    }
+
+    /// The line above Download: what the picked days will cost, or `None`
+    /// with nothing picked.
+    ///
+    /// Two tapes cost twice one tape, and nobody may find that out from a
+    /// progress bar that keeps going after they expected it to stop. Both days
+    /// are named, because "2 tapes from the 28th" is not what is downloaded.
+    #[must_use]
+    pub fn estimate_line(&self) -> Option<String> {
+        if self.days.selection.len() > 1 {
+            return Some(self.days.estimate(self.context_sessions));
+        }
+        let day = self.days.selection.only()?;
+        let (days, tapes) = match self.day_before_to_fetch() {
+            Some(earlier) => (format!("{day} + {earlier}"), 2),
+            None => (day.to_owned(), 1),
+        };
+        Some(format!(
+            "Tape {days} · about {} · run-up {} session(s) · under 1 MB",
+            size_label(tape_bytes(tapes)),
+            self.context_sessions
+        ))
+    }
+
+    /// The *day before* tick, clicked on this tab.
+    ///
+    /// The mirror follows on the spot and the caption is resolved again, so
+    /// neither draws the old state for a frame; the browser that owns the
+    /// setting hears of it through [`Self::take_day_before_change`].
+    pub fn set_day_before(&mut self, wanted: bool) {
+        self.day_before = wanted;
+        self.day_before_target = self.resolve_day_before();
+        self.day_before_change = Some(wanted);
+    }
+
+    /// Stop whatever the terminal is doing: the job in flight and, in a
+    /// several-day download, every day still waiting. Days already
+    /// downloaded stay.
+    pub fn cancel(&mut self) {
+        self.days.cancel();
+        if let Some(job) = self.job.as_ref() {
+            job.cancel();
+        }
+    }
+}
+
+/// One recorded session being read off disk, away from the frame.
+///
+/// **Play session** starts it; the browser polls it every frame and takes the
+/// parsed session once it has landed. A new start drops the load it replaces:
+/// that worker finishes into a closed channel, so a stale session is never the
+/// one opened.
+#[derive(Default)]
+pub struct SessionLoader {
+    pending: Option<Receiver<Result<Session, SessionError>>>,
+    loaded: Option<Session>,
+}
+
+impl SessionLoader {
+    /// Read `path` on the `quantick-replay-load` thread, joining the session
+    /// before it when `day_before` asks for it.
+    pub fn start(&mut self, path: PathBuf, day_before: bool) {
+        let (sender, receiver) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("quantick-replay-load".into())
+            .spawn(move || {
+                let loaded = if day_before {
+                    Session::load_with_day_before(&path, ParseOptions::default())
+                } else {
+                    Session::load(&path, ParseOptions::default())
+                };
+                let _ = sender.send(loaded);
+            })
+            .expect("spawn replay loader thread");
+        self.wait_on(receiver);
+    }
+
+    /// Wait on a load started elsewhere, in place of any in flight.
+    pub fn wait_on(&mut self, pending: Receiver<Result<Session, SessionError>>) {
+        self.pending = Some(pending);
+        self.loaded = None;
+    }
+
+    /// Whether a load is in flight.
+    #[must_use]
+    pub fn is_loading(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// How the load in flight ended, once: `Ok` keeps the session for
+    /// [`Self::take`], `Err` is the reason with its advice. `None` while it
+    /// runs or when nothing was started.
+    pub fn poll(&mut self) -> Option<Result<(), String>> {
+        let result = match self.pending.as_ref()?.try_recv() {
+            Ok(Ok(session)) => {
+                if let Some(problem) = session.day_before_problem.as_ref() {
+                    tracing::warn!(
+                        target: "quantick::app",
+                        schema_version = 1_u8,
+                        event_code = "REPLAY_DAY_BEFORE_UNUSABLE",
+                        session = %session.label(),
+                        detail = problem.detail.as_str(),
+                        advice = problem.advice,
+                        "the day before this session will not join it"
+                    );
+                }
+                self.loaded = Some(session);
+                Ok(())
+            }
+            Ok(Err(error)) => Err(format!("{error}\n{}", error.advice())),
+            Err(TryRecvError::Disconnected) => {
+                Err("the loader stopped before finishing".to_owned())
+            }
+            Err(TryRecvError::Empty) => return None,
+        };
+        self.pending = None;
+        Some(result)
+    }
+
+    /// The loaded session, once; `None` before it lands or after it was taken.
+    pub fn take(&mut self) -> Option<Session> {
+        self.loaded.take()
     }
 }
 
@@ -1524,19 +1683,205 @@ mod tests {
     fn a_cancelled_queue_stays_busy_until_its_worker_has_ended() {
         let (mut panel, log) = panel_picking(&["2026-08-27", "2026-08-28"], false);
         panel.download("replay");
-        panel.days.cancel();
+        panel.cancel();
         assert!(panel.is_busy(), "the cancelled worker has not ended yet");
+        assert_eq!(statuses(&panel)[1], DayStatus::Cancelled);
 
         panel.download("replay");
         assert!(panel.job.is_some(), "the live job is never dropped");
         assert_eq!(asked(&log), ["2026-08-27"], "and nothing starts beside it");
 
         land(&mut panel, Vec::new());
+        assert_eq!(asked(&log), ["2026-08-27"], "a refused click is not queued");
+        panel.download("replay");
         assert_eq!(
             asked(&log),
             ["2026-08-27", "2026-08-27"],
             "the queue asked for again starts once the worker is gone"
         );
+    }
+
+    /// The view hides Download and Look up days while the terminal works; the
+    /// panel refuses them too, so no other caller can start a probe mid-chain
+    /// and strand the tape held for the day before.
+    #[test]
+    fn download_probe_and_pick_are_refused_while_busy() {
+        let (mut panel, log) = panel_picking(&["2026-08-27", "2026-08-28"], false);
+        panel.download("replay");
+        assert!(panel.is_busy());
+
+        panel.probe("replay");
+        panel.pick_symbol("WINQ26", "replay");
+        panel.download("replay");
+
+        assert_eq!(
+            asked(&log),
+            ["2026-08-27"],
+            "nothing else reached the source"
+        );
+        assert!(panel.available.is_some(), "the calendar was not cleared");
+        assert_eq!(panel.symbol, "WINV26", "the pick did not take");
+        assert_eq!(panel.days.selection.len(), 2, "the picks stand");
+    }
+
+    #[test]
+    fn download_is_refused_while_blocked() {
+        let (mut panel, log) = panel_picking(&["2026-08-27"], false);
+        panel.symbol.clear();
+        panel.download("replay");
+        assert!(asked(&log).is_empty(), "no symbol, no request");
+        assert!(panel.job.is_none());
+    }
+
+    /// The first thing missing is the reason given, in the order a trader
+    /// fills the tab in.
+    #[test]
+    fn the_download_block_names_the_first_thing_missing() {
+        type Row = (&'static str, fn(&mut GetDataPanel), Option<&'static str>);
+        let rows: [Row; 7] = [
+            ("ready", |_| {}, None),
+            (
+                "no symbol",
+                |p| p.symbol.clear(),
+                Some("Type a symbol first"),
+            ),
+            (
+                "no symbol beats no pick",
+                |p| {
+                    p.symbol.clear();
+                    p.days.selection.clear();
+                },
+                Some("Type a symbol first"),
+            ),
+            (
+                "every pick held",
+                |p| {
+                    let offered = p.available.clone().unwrap_or_default();
+                    p.days.selection.click("2026-08-28", &offered, false);
+                    holding(p, &["2026-08-27", "2026-08-28"]);
+                },
+                Some("Every picked day is already here"),
+            ),
+            (
+                "not looked up",
+                |p| {
+                    p.available = None;
+                    p.days.selection.clear();
+                },
+                Some("Look up the symbol's days first"),
+            ),
+            (
+                "nothing picked",
+                |p| p.days.selection.clear(),
+                Some("Pick days from the calendar"),
+            ),
+            (
+                "busy",
+                |p| p.phase = Phase::Probing,
+                Some("Waiting for the terminal"),
+            ),
+        ];
+        for (row, arrange, expected) in rows {
+            let mut panel = panel_on("2026-08-27");
+            arrange(&mut panel);
+            assert_eq!(panel.download_block(), expected, "row {row}");
+        }
+    }
+
+    #[test]
+    fn the_estimate_names_the_day_before_only_when_it_comes_too() {
+        let mut panel = panel_on("2026-08-31");
+        let context = panel.context_sessions;
+
+        panel.set_day_before(true);
+        assert_eq!(
+            panel.estimate_line().as_deref(),
+            Some(
+                format!(
+                    "Tape 2026-08-31 + 2026-08-28 · about {} · run-up {context} session(s) · under 1 MB",
+                    quantick_replay::download_selection::size_label(
+                        quantick_replay::download_selection::tape_bytes(2)
+                    )
+                )
+                .as_str()
+            ),
+            "two tapes are sized as two"
+        );
+
+        panel.set_day_before(false);
+        assert_eq!(
+            panel.take_day_before_change(),
+            Some(false),
+            "the browser hears it"
+        );
+        assert_eq!(
+            panel.estimate_line().as_deref(),
+            Some(
+                format!(
+                    "Tape 2026-08-31 · about {} · run-up {context} session(s) · under 1 MB",
+                    quantick_replay::download_selection::size_label(
+                        quantick_replay::download_selection::tape_bytes(1)
+                    )
+                )
+                .as_str()
+            ),
+            "the caption answers for the tick just clicked"
+        );
+
+        panel.days.selection.clear();
+        assert_eq!(
+            panel.estimate_line(),
+            None,
+            "nothing picked, nothing to size"
+        );
+    }
+
+    /// Poll until the load in flight has ended, within a bound.
+    fn settled(loader: &mut SessionLoader) -> Result<(), String> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if let Some(result) = loader.poll() {
+                return result;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the loader never answered"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn a_session_that_cannot_be_read_ends_the_load_with_its_advice() {
+        let mut loader = SessionLoader::default();
+        loader.start(PathBuf::from("no-such-folder/WINV26/20260827.csv"), true);
+        assert!(loader.is_loading());
+
+        let error = settled(&mut loader).expect_err("a missing file never loads");
+        assert!(error.contains("20260827.csv"), "the file is named: {error}");
+        assert!(
+            error.contains('\n'),
+            "the advice follows the error: {error}"
+        );
+        assert!(!loader.is_loading());
+        assert!(loader.take().is_none(), "nothing to open");
+        assert_eq!(loader.poll(), None, "one load ends once");
+    }
+
+    #[test]
+    fn a_loader_that_vanishes_says_so_and_stops_waiting() {
+        let mut loader = SessionLoader::default();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        loader.wait_on(receiver);
+        assert_eq!(loader.poll(), None, "still running");
+        assert!(loader.is_loading());
+
+        drop(sender);
+        assert_eq!(
+            loader.poll(),
+            Some(Err("the loader stopped before finishing".to_owned()))
+        );
+        assert!(!loader.is_loading());
     }
 
     /// A tape is never downloaded over, run-up or not — a day before, a
