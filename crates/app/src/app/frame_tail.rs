@@ -141,11 +141,8 @@ pub(super) fn settle_active_paper_panel(
 /// The tab each window shows.
 fn shown(tabs: &ArrangementHost) -> Vec<u64> {
     let windows = tabs.windows();
-    windows
-        .windows()
-        .iter()
-        .map(|window| window.selected().0)
-        .collect()
+    let selected = windows.windows().iter().map(|window| window.selected().0);
+    selected.collect()
 }
 
 pub(super) fn settle_background_paper_panels(
@@ -192,14 +189,17 @@ fn settle_paper_panels_where(
     }
 }
 
-/// Run the fixed tail, lending each stage its owners until it returns; answers leftovers and any reload.
+/// What the tail leaves the window: the responses no stage took, and the popup's reload if it ran.
+pub(super) type TailOutcome = (Vec<SurfaceResponse>, Option<RecoveryResult>);
+
+/// Run the fixed tail while lending each stage its owners only until it returns.
 pub(super) fn run(
     mut owners: FrameTailOwners<'_>,
     input: &FrameTailInput<'_>,
     workspace: &mut crate::workspace_store::WorkspaceStore,
     spawn: &mut crate::tab::LiveFeedSpawn<'_>,
     stages: impl IntoIterator<Item = FrameTailStage>,
-) -> (Vec<SurfaceResponse>, Option<RecoveryResult>) {
+) -> TailOutcome {
     let (mut unsupported, mut reload) = (Vec::new(), None);
     for stage in stages {
         let settle = settle_active_paper_panel;
