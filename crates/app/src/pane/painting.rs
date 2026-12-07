@@ -81,13 +81,6 @@ pub const LANE_AXIS_GAP_PX: f32 = 8.0;
 
 pub use quantick_session::pane_core::lane_rungs;
 
-/// Wheel travel that doubles or halves what a time axis shows.
-///
-/// One number for the candles, the lane and every pane body, so a scroll means
-/// the same amount of zoom wherever the pointer happens to be resting. It was
-/// already one number — written out four times.
-pub const SCROLL_ZOOM_PX: f32 = 300.0;
-
 /// Paint the jump-to-live chip: solid accent, dark ink — the chip language
 /// of the price gutter, because this too is a statement about the axis.
 /// Accent, not amber: it is a control, not a provenance statement.

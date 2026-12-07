@@ -186,6 +186,22 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         }
     }
 
+    /// This pane's drawing gesture and store, mutably, beside the projection
+    /// they resolve through: the split borrow a drawing gesture's frame takes.
+    pub fn drawing_gestures(
+        &mut self,
+    ) -> (&mut PaneGestures, &mut Drawings, DrawingProjection<'_>) {
+        (
+            &mut self.gestures,
+            &mut self.drawings,
+            DrawingProjection {
+                series: self.series.read(&self.spec),
+                viewport: &self.model.viewport,
+                indicators: &self.indicators,
+            },
+        )
+    }
+
     /// This pane's store and its gesture's copy of the anchors, beside the
     /// series they anchor to — see [`PaneMarksMut`].
     pub fn marks_mut(&mut self) -> PaneMarksMut<'_> {
