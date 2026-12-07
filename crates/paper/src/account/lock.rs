@@ -4,11 +4,16 @@
 //! — a market press, a resting or named placement, a reversal, an armed
 //! strategy's entry and the reprice of a working entry — on whatever route
 //! the account trades; every close is counted as it is journaled. An order
-//! that only reduces the position, a close, a cancel and a protective-leg
-//! edit never ask. An entry over the size the lock allows goes at that size
-//! ([`Admit`]); a working order's reprice cannot change its size, so it is
-//! refused instead. The account tells the lock its open result through its
-//! seat before every judgement and on every print and poll (`auto_flatten.rs`).
+//! that only reduces the position, a close and a cancel never ask. A
+//! protective-leg edit asks only when it loosens: a working entry's new stop
+//! is judged by the stop rules alone when it is removed or moved farther
+//! from the order's price (`PaperAccount::lock_rebracket`); a tighter
+//! stop, a target, and the position's legs never ask, so no pause or day
+//! loss stands in the way of protection. An entry over the size the lock
+//! allows goes at that size ([`Admit`]); a working order's reprice cannot
+//! change its size, so it is refused instead. The account tells the lock its
+//! open result through its seat before every judgement and on every print
+//! and poll (`auto_flatten.rs`).
 
 use quantick_engine::Side;
 use quantick_trading::{Bracket, ClosedTrade, OrderId, TradeMode};
@@ -207,6 +212,30 @@ impl PaperAccount {
         }
     }
 
+    /// The lock's word on giving working order `id` `bracket`: when it
+    /// grows exposure and the edit loosens its stop ([`loosens`]), the new
+    /// stop judged by the stop rules alone at the order's size. A tighter
+    /// stop, a stop where there was none, and a target never ask.
+    pub(super) fn lock_rebracket(&self, id: OrderId, bracket: &Bracket) -> LockGate {
+        let orders = self.venue().working_orders();
+        let Some(order) = orders.iter().find(|order| order.id == id) else {
+            // Gone already: the venue answers for an unknown order.
+            return Ok(Admit::whole(Decimal::ZERO));
+        };
+        let reference = (order.price)
+            .or_else(|| self.mark_price())
+            .unwrap_or_default();
+        if !loosens(&order.bracket, bracket, reference) {
+            return Ok(Admit::whole(order.quantity));
+        }
+        let stop = stop_points(bracket, reference);
+        let Some((lock, entry)) = self.growing_entry(order.side, order.quantity, Some(id), stop)
+        else {
+            return Ok(Admit::whole(order.quantity));
+        };
+        gate(order.quantity, lock.judge_stop(self.route_kind(), &entry))
+    }
+
     fn judge_entry(
         &self,
         side: Side,
@@ -214,11 +243,25 @@ impl PaperAccount {
         except: Option<OrderId>,
         stop_points: Option<Decimal>,
     ) -> LockGate {
-        let Some(lock) = self.told_lock() else {
+        let Some((lock, entry)) = self.growing_entry(side, quantity, except, stop_points) else {
             return Ok(Admit::whole(quantity));
         };
+        gate(quantity, lock.judge(self.route_kind(), Some(&entry)))
+    }
+
+    /// The lock to ask and what an order of `quantity` on `side` would do,
+    /// as it measures it; `None` without a lock, or when the order would not
+    /// open or grow exposure.
+    fn growing_entry(
+        &self,
+        side: Side,
+        quantity: Decimal,
+        except: Option<OrderId>,
+        stop_points: Option<Decimal>,
+    ) -> Option<(&LockHandle, Entry)> {
+        let lock = self.told_lock()?;
         if !self.grows_exposure(side, Some(quantity), except) {
-            return Ok(Admit::whole(quantity));
+            return None;
         }
         let open = self.venue().position();
         let held = open
@@ -236,7 +279,7 @@ impl PaperAccount {
             exposure: self.exposure_after(side, quantity, except),
             stop_points,
         };
-        gate(quantity, lock.judge(self.route_kind(), Some(&entry)))
+        Some((lock, entry))
     }
 
     /// Count a journaled close on the route it closed on.
@@ -304,6 +347,37 @@ fn gate(quantity: Decimal, verdict: Verdict) -> LockGate {
         }),
         Verdict::Refuse(refusal) => Err(refusal),
     }
+}
+
+/// Whether `to` protects less than `from` around `reference`: every stop
+/// gone, a part that had one left without, or the farthest moved farther.
+/// A ladder that already had a bare part still loosens when another part's
+/// stop goes, so the edit cannot hide behind it.
+fn loosens(from: &Bracket, to: &Bracket, reference: Decimal) -> bool {
+    let (was, was_bare) = reach(from, reference);
+    let (now, now_bare) = reach(to, reference);
+    match (was, now) {
+        (Some(_), None) => true,
+        (Some(was), Some(now)) => now > was || (now_bare && !was_bare),
+        (None, _) => false,
+    }
+}
+
+/// The farthest stop from `reference` among the parts that carry one, and
+/// whether any part carries none.
+fn reach(bracket: &Bracket, reference: Decimal) -> (Option<Decimal>, bool) {
+    let mut farthest: Option<Decimal> = None;
+    let mut bare = false;
+    for part in bracket.parts() {
+        match part.stop_loss {
+            Some(stop) => {
+                let distance = (reference - stop).abs();
+                farthest = Some(farthest.map_or(distance, |far| far.max(distance)));
+            }
+            None => bare = true,
+        }
+    }
+    (farthest, bare)
 }
 
 /// How far the entry's farthest stop sits from `reference`, per contract;

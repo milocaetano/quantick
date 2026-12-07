@@ -106,9 +106,7 @@ fn answers(rules: LockRules, day: RouteDay, levels: &Levels) -> Vec<String> {
         id = account.working_orders()[0].id.0;
     });
     window.desk.paper.desk.ticket.stop_offset_text = levels.ticket_stop.to_owned();
-    let bracket = |stop: Option<&str>, target| {
-        json!({ "order_id": id, "stop_loss": stop, "take_profit": target })
-    };
+    let bracket = |stop: Option<&str>, target| json!({ "order_id": id, "stop_loss": stop, "take_profit": target });
     let calls = [
         (BRACKET_CAPABILITY_ID, bracket(None, "110")),
         (BRACKET_CAPABILITY_ID, bracket(Some(levels.widen), "110")),
@@ -135,7 +133,10 @@ fn answers(rules: LockRules, day: RouteDay, levels: &Levels) -> Vec<String> {
                 let denied = quantick_control::error::codes::PERMISSION_DENIED;
                 assert_eq!(error.code.as_str(), denied, "{id} {input}: {error:?}");
                 let details = error.context.details.expect("the rule is named");
-                details["trading_lock"].as_str().expect("a rule id").to_owned()
+                details["trading_lock"]
+                    .as_str()
+                    .expect("a rule id")
+                    .to_owned()
             }
         }
     };
@@ -178,7 +179,14 @@ fn the_stop_budget_refuses_each_call_whose_stop_risks_more_than_the_day_has_left
     };
     assert_eq!(
         answers(rules, RouteDay::default(), &levels),
-        ["stop", "stop_budget", "goes", "goes", "stop_budget", "stop_budget"],
+        [
+            "stop",
+            "stop_budget",
+            "goes",
+            "goes",
+            "stop_budget",
+            "stop_budget"
+        ],
     );
 }
 

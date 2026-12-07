@@ -386,7 +386,10 @@ fn working_entry(dir: &ScratchDir, day: RouteDay, bracket: Bracket) -> PaperAcco
     let mut account = PaperAccount::with_trades_dir(dir.path().join("paper"));
     account.set_symbol("LOCKX");
     account.seed(&print(0, 100));
-    assert!(rest_buy(&mut account, 90, bracket), "rested before the lock");
+    assert!(
+        rest_buy(&mut account, 90, bracket),
+        "rested before the lock"
+    );
     let rules = bracket_rules();
     let today = crate::trading_lock::LockDay {
         session_date: "2026-12-03".to_owned(),
@@ -403,12 +406,27 @@ fn whole(stop: Option<i64>, target: i64) -> Bracket {
     Bracket::whole(stop.map(Decimal::from), Some(Decimal::from(target)))
 }
 
+/// Two parts over the whole fill, targets 110 and 120, with `stops`.
+fn ladder(stops: [Option<i64>; 2]) -> Bracket {
+    let part = |stop: Option<i64>, target| quantick_trading::ExitPart {
+        quantity: None,
+        stop_loss: stop.map(Decimal::from),
+        take_profit: Some(Decimal::from(target)),
+    };
+    Bracket::ladder(&[part(stops[0], 110), part(stops[1], 120)]).expect("two parts")
+}
+
 #[test]
 fn a_bracket_edit_asks_only_when_it_loosens_the_stop_and_never_meets_the_day_rules() {
     use crate::trading_lock::LockRule::{Stop, StopBudget};
     let protected = whole(Some(85), 110);
     let rows = [
-        ("strips the stop", protected, whole(None, 110), [Some(Stop); 4]),
+        (
+            "strips the stop",
+            protected,
+            whole(None, 110),
+            [Some(Stop); 4],
+        ),
         (
             "widens past the stop rule",
             protected,
@@ -427,8 +445,18 @@ fn a_bracket_edit_asks_only_when_it_loosens_the_stop_and_never_meets_the_day_rul
             whole(Some(84), 110),
             [None, None, Some(StopBudget), Some(StopBudget)],
         ),
-        ("tightens the stop", protected, whole(Some(88), 110), [None; 4]),
-        ("moves only the target", protected, whole(Some(85), 115), [None; 4]),
+        (
+            "tightens the stop",
+            protected,
+            whole(Some(88), 110),
+            [None; 4],
+        ),
+        (
+            "moves only the target",
+            protected,
+            whole(Some(85), 115),
+            [None; 4],
+        ),
         (
             "tightens a stop the rules already refuse",
             whole(Some(70), 110),
@@ -440,6 +468,18 @@ fn a_bracket_edit_asks_only_when_it_loosens_the_stop_and_never_meets_the_day_rul
             whole(None, 110),
             whole(Some(75), 110),
             [None; 4],
+        ),
+        (
+            "strips one of a ladder's two stops",
+            ladder([Some(85), Some(87)]),
+            ladder([None, Some(87)]),
+            [Some(Stop); 4],
+        ),
+        (
+            "strips a ladder's stop beside a part that has none",
+            ladder([Some(85), None]),
+            ladder([None, None]),
+            [Some(Stop); 4],
         ),
     ];
     for (name, from, to, refused) in rows {
