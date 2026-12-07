@@ -22,8 +22,8 @@ use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, ViewContext};
 use quantick_chart_interaction::frame_plan::REPAINT_INTERVAL;
 use quantick_chart_interaction::frame_plan::StageScope;
 use quantick_chart_interaction::frame_tail_plan::{FrameTailPlan, FrameTailStage};
-use quantick_control_handlers::market_palette::MarketPaletteOwner;
 use quantick_control_handlers::wire::settings_sections::SettingsSection;
+use quantick_control_handlers::{market_palette::MarketPaletteOwner, recovery::journal_reload};
 use quantick_feed::stall::Stall;
 use quantick_ui_model::frame_settlement::{apply_layout_switches, maintain_indicators};
 use quantick_ui_model::market_palette::Intent as PaletteUiIntent;
@@ -316,7 +316,7 @@ impl QuantickApp {
             now,
             &mut self.surfaces,
             surfaces::SurfaceOwners {
-                alerts: &mut self.runtime.alerts,
+                alerts: &self.runtime.alerts,
                 display_offset_minutes: self.runtime.tz.minutes(),
                 indicators: &mut self.runtime.indicators,
                 store: self.runtime.workspace.files.layouts(),
@@ -449,7 +449,7 @@ impl QuantickApp {
             dismissed: answers.dismissed,
             drawn: answers.drawn,
         };
-        super::frame_tail::run(
+        let (unsupported, reloaded) = super::frame_tail::run(
             super::frame_tail::FrameTailOwners {
                 tabs: &mut self.runtime.tabs,
                 config: &self.config,
@@ -460,7 +460,12 @@ impl QuantickApp {
             &mut self.runtime.workspace,
             spawn,
             stages,
-        )
+        );
+        if let Some(reloaded) = reloaded {
+            self.workspace_calls()
+                .as_hand(|_, to| journal_reload(to, &reloaded));
+        }
+        unsupported
     }
 }
 

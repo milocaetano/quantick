@@ -119,15 +119,48 @@ fn domain(error: AlertError) -> ControlError {
     });
     result
 }
-/// One command through the runtime's flush path, stamped by the access's clock.
-fn command<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
-    host: &mut H,
-    access: &A,
+/// One command through the runtime's flush path, journaled as `alerts.changed`
+/// under the actor `journal` names, with the operation its variant names. A
+/// window with no journal still runs it and records nothing. The trader's hand
+/// and an admitted call both go through here, so both leave the same record.
+pub fn hand_command<A: crate::JournalAccess>(
+    runtime: &mut quantick_stores::alerts::AlertRuntime,
+    journal: crate::workspace_book::Journal<'_, A>,
+    now_ms: i64,
     command: AlertCommand,
 ) -> Result<CommandResult, AlertError> {
-    host.alerts()
-        .alert_runtime()
-        .command(command, access.now_unix_ms())
+    let operation = match &command {
+        AlertCommand::Create(_) => schema::CREATE,
+        AlertCommand::Edit { .. } => schema::EDIT,
+        AlertCommand::Pause { .. } => schema::PAUSE,
+        AlertCommand::Resume { .. } => schema::RESUME,
+        AlertCommand::Rearm { .. } => schema::REARM,
+        AlertCommand::Delete { .. } => schema::DELETE,
+        AlertCommand::ClearHistory => schema::CLEAR_HISTORY,
+    };
+    let value = runtime.command(command, now_ms)?;
+    if let Some((access, actor)) = journal {
+        record(access, actor, operation, result(value));
+    }
+    Ok(value)
+}
+/// An admitted command, stamped by the access's clock and journaled under its actor.
+fn command<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
+    host: &mut H,
+    access: &mut A,
+    actor: &ActorContext,
+    command: AlertCommand,
+) -> Result<Value, ControlError> {
+    let now_ms = access.now_unix_ms();
+    let mut owner = host.alerts();
+    hand_command(
+        owner.alert_runtime(),
+        Some((access, actor)),
+        now_ms,
+        command,
+    )
+    .map(result)
+    .map_err(domain)
 }
 fn result(value: CommandResult) -> Value {
     json!({"id":value.id.map(|id|id.0),"revision":value.revision})
@@ -209,9 +242,12 @@ fn create<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
     input: &Value,
 ) -> Result<Value, ControlError> {
     let input: schema::SpecInput = parse(input)?;
-    command(host, access, AlertCommand::Create(read_spec(input.spec)?))
-        .map(|value| record(access, actor, schema::CREATE, result(value)))
-        .map_err(domain)
+    command(
+        host,
+        access,
+        actor,
+        AlertCommand::Create(read_spec(input.spec)?),
+    )
 }
 fn edit<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
     host: &mut H,
@@ -220,19 +256,20 @@ fn edit<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
     input: &Value,
 ) -> Result<Value, ControlError> {
     let input: schema::EditInput = parse(input)?;
+    let spec = read_spec(input.spec)?;
+    let expected_revision = input.expected_revision;
     command(
         host,
         access,
+        actor,
         AlertCommand::Edit {
-            spec: read_spec(input.spec)?,
-            expected_revision: input.expected_revision,
+            spec,
+            expected_revision,
         },
     )
-    .map(|value| record(access, actor, schema::EDIT, result(value)))
-    .map_err(domain)
 }
 macro_rules! revision_action {
-    ($function:ident,$variant:ident,$operation:ident) => {
+    ($function:ident,$variant:ident) => {
         fn $function<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
             host: &mut H,
             access: &mut A,
@@ -240,23 +277,24 @@ macro_rules! revision_action {
             input: &Value,
         ) -> Result<Value, ControlError> {
             let input: schema::RevisionInput = parse(input)?;
+            let id = quantick_alerts::AlertId(input.id);
+            let expected_revision = input.expected_revision;
             command(
                 host,
                 access,
+                actor,
                 AlertCommand::$variant {
-                    id: quantick_alerts::AlertId(input.id),
-                    expected_revision: input.expected_revision,
+                    id,
+                    expected_revision,
                 },
             )
-            .map(|value| record(access, actor, schema::$operation, result(value)))
-            .map_err(domain)
         }
     };
 }
-revision_action!(pause, Pause, PAUSE);
-revision_action!(resume, Resume, RESUME);
-revision_action!(rearm, Rearm, REARM);
-revision_action!(delete, Delete, DELETE);
+revision_action!(pause, Pause);
+revision_action!(resume, Resume);
+revision_action!(rearm, Rearm);
+revision_action!(delete, Delete);
 fn history<H: AlertsHost + ?Sized, A>(
     host: &mut H,
     _: &mut A,
@@ -287,9 +325,7 @@ fn clear_history<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
     input: &Value,
 ) -> Result<Value, ControlError> {
     let _: quantick_control_host::authority::EmptyInput = parse(input)?;
-    command(host, access, AlertCommand::ClearHistory)
-        .map(|value| record(access, actor, schema::CLEAR_HISTORY, result(value)))
-        .map_err(domain)
+    command(host, access, actor, AlertCommand::ClearHistory)
 }
 fn resolve<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
     host: &mut H,

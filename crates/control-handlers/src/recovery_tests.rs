@@ -120,7 +120,10 @@ fn journal_reload_records_only_a_respawn() {
     let trader = FakeWindow::trader();
     let mut access = FakeAccess::default();
     let kept = reloaded(7, "BTCUSDT".to_owned(), false);
-    assert_eq!(journal_reload(Some((&mut access, &trader)), &kept).count(), 0);
+    assert_eq!(
+        journal_reload(Some((&mut access, &trader)), &kept).count(),
+        0
+    );
     assert!(access.events.is_empty(), "a kept timeline records nothing");
     let rebuilt = reloaded(7, "BTCUSDT".to_owned(), true);
     journal_reload(Some((&mut access, &trader)), &rebuilt).for_each(drop);

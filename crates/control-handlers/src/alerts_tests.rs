@@ -611,6 +611,14 @@ fn a_hand_command_journals_under_the_hand_that_gave_it() {
     assert_eq!(event.payload["operation"], schema::CREATE);
     assert_eq!(event.payload["receipt"], result(created));
     hand_command::<FakeAccess>(&mut runtime, None, 100, create()).unwrap();
-    assert_eq!(runtime.views().unwrap().len(), 2, "the unjournaled create ran");
-    assert_eq!(access.events.len(), 1, "with no journal nothing is recorded");
+    assert_eq!(
+        runtime.views().unwrap().len(),
+        2,
+        "the unjournaled create ran"
+    );
+    assert_eq!(
+        access.events.len(),
+        1,
+        "with no journal nothing is recorded"
+    );
 }

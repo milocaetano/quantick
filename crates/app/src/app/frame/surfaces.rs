@@ -51,7 +51,7 @@ pub(super) fn open_requested_strategy_popups(
 /// What the surfaces' environment is read from.
 pub(super) struct SurfaceOwners<'a> {
     pub display_offset_minutes: i32,
-    pub alerts: &'a mut super::super::alerts_runtime::Runtime,
+    pub alerts: &'a super::super::alerts_runtime::Runtime,
     pub indicators: &'a mut IndicatorState,
     pub store: &'a crate::workspace_store::LayoutStore,
     pub alert_failure: Option<&'a str>,
@@ -158,16 +158,6 @@ pub(super) fn draw_surfaces(
     );
     if let Some(request) = late.bar_switch.take() {
         apply_bar_switch(tabs, &mut registry.toast, request);
-    }
-    if let Some(request) = late.alerts.as_mut()
-        && let Some(command) = request.command.take()
-    {
-        let result = alerts
-            .core
-            .command(command, crate::metrics::wall_clock_ms())
-            .map(|_| ())
-            .map_err(|error| format!("{error:?}"));
-        registry.alerts.settle_command(result);
     }
     late
 }
