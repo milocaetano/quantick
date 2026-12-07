@@ -30,7 +30,6 @@ pub enum AxisGesture {
     Time {
         drag: f32,
         scroll: f32,
-        scroll_gain: f32,
         tape: bool,
     },
     ResizeTape {
@@ -55,7 +54,6 @@ pub enum AxisGesture {
         auto: Option<(f64, f64)>,
         total: usize,
         scroll: f32,
-        scroll_gain: f32,
     },
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -108,18 +106,22 @@ pub fn time_strip_cursor(over: bool, held: bool, chart_reads: bool) -> Option<St
     }
 }
 
+/// The zoom factor `scroll` units of wheel travel ask of a time axis: up
+/// (positive) zooms in, and [`SCROLL_ZOOM_PX`] of it doubles the zoom.
+///
+/// [`SCROLL_ZOOM_PX`]: crate::constants::SCROLL_ZOOM_PX
+#[must_use]
+pub fn wheel_zoom(scroll: f32) -> f32 {
+    2.0_f32.powf(scroll / crate::constants::SCROLL_ZOOM_PX)
+}
+
 pub(crate) fn axis(model: &mut Model, gesture: AxisGesture) -> Vec<Effect> {
     let mut out = Vec::new();
     match gesture {
-        AxisGesture::Time {
-            drag,
-            scroll,
-            scroll_gain,
-            tape,
-        } => {
+        AxisGesture::Time { drag, scroll, tape } => {
             for factor in [
                 (drag != 0.0).then(|| (drag / TIME_ZOOM_DRAG_PX).exp()),
-                (scroll != 0.0).then(|| 2.0_f32.powf(scroll / scroll_gain)),
+                (scroll != 0.0).then(|| wheel_zoom(scroll)),
             ]
             .into_iter()
             .flatten()
@@ -184,7 +186,6 @@ pub(crate) fn axis(model: &mut Model, gesture: AxisGesture) -> Vec<Effect> {
             auto,
             total,
             scroll,
-            scroll_gain,
         } => {
             let target = ScaleTarget::Indicator(slot);
             if primary_free {
@@ -212,7 +213,7 @@ pub(crate) fn axis(model: &mut Model, gesture: AxisGesture) -> Vec<Effect> {
                 }
             }
             if scroll != 0.0 {
-                model.viewport.zoom(2.0_f32.powf(scroll / scroll_gain));
+                model.viewport.zoom(wheel_zoom(scroll));
             }
         }
     }
@@ -323,6 +324,19 @@ mod tests {
         );
     }
     #[test]
+    fn one_wheel_travel_of_scroll_zoom_px_doubles_and_its_reverse_halves() {
+        use crate::constants::SCROLL_ZOOM_PX;
+        assert!((wheel_zoom(0.0) - 1.0).abs() < f32::EPSILON, "no scroll");
+        assert!(
+            (wheel_zoom(SCROLL_ZOOM_PX) - 2.0).abs() < f32::EPSILON,
+            "up"
+        );
+        assert!(
+            (wheel_zoom(-SCROLL_ZOOM_PX) - 0.5).abs() < f32::EPSILON,
+            "down"
+        );
+    }
+    #[test]
     fn a_tool_claims_primary_only_and_the_wheel_still_zooms() {
         let mut model = Model::default();
         let effects = update(
@@ -335,8 +349,7 @@ mod tests {
                 height: 100.0,
                 auto: Some((1.0, 2.0)),
                 total: 100,
-                scroll: 120.0,
-                scroll_gain: 120.0,
+                scroll: crate::constants::SCROLL_ZOOM_PX,
             }),
         );
         assert!(effects.is_empty());

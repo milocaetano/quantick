@@ -9,7 +9,7 @@ use quantick_chart_interaction::pane::{CanvasRepeat, WindowClick};
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use quantick_orderflow::tape_view::TapeEnd;
 
-use super::{ChartPane, SCROLL_ZOOM_PX};
+use super::ChartPane;
 
 /// What the canvas gestures read from this frame's input pass.
 pub(super) struct CanvasInput<'r> {
@@ -131,7 +131,7 @@ impl ChartPane {
         }
         if chart.hovered() && !scroll_taken && scroll.abs() > 0.0 {
             // Scroll up (positive) zooms in.
-            let factor = 2.0_f32.powf(scroll / SCROLL_ZOOM_PX);
+            let factor = quantick_chart_interaction::pane_axis::wheel_zoom(scroll);
             // Any lane past the divider takes the wheel: the ordinary lane the
             // native tape leaves when switched off zooms its window too.
             let over_lane = |at: egui::Pos2| divider.is_some_and(|x| at.x > x);

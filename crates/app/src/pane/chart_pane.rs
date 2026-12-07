@@ -542,17 +542,13 @@ impl ChartPane {
             lane_handle: super::lane_rail::lane_handle(self, areas.chart),
         }
         .handle(ui, chrome, &areas, &bands, &pointer, tool_armed);
-        let projection = gesture::DrawingProjection {
-            series: self.core.series.read(&self.core.spec),
-            viewport: &self.core.model.viewport,
-            indicators: &self.core.indicators,
-        };
         // Any strategy instance bound to a drawing holds it, armed or not:
         // its extent is that strategy's window.
         let anchors = chrome.strategies.anchors(self.core.id);
         let held = |id| anchors.is_some_and(|anchors| anchors.for_drawing(id).is_some());
-        let outcome = self.core.gestures.handle_pointer_tool(
-            &mut self.core.drawings,
+        let (gestures, drawings, projection) = self.core.drawing_gestures();
+        let outcome = gestures.handle_pointer_tool(
+            drawings,
             &projection,
             gesture::PointerFrame {
                 bands: &bands,
@@ -632,14 +628,11 @@ impl ChartPane {
             },
             parked_position: hand.map(|hand| hand.1),
         };
+        let (gestures, drawings, projection) = self.core.drawing_gestures();
         let placement = gesture_input::update_placement(
-            &mut self.core.gestures,
-            &mut self.core.drawings,
-            &gesture::DrawingProjection {
-                series: self.core.series.read(&self.core.spec),
-                viewport: &self.core.model.viewport,
-                indicators: &self.core.indicators,
-            },
+            gestures,
+            drawings,
+            &projection,
             gesture_input::PlacementInput {
                 ui,
                 areas,
