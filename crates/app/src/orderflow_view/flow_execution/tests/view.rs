@@ -18,33 +18,15 @@ fn source_reset_immediately_clears_readback_without_a_valid_chart_layout() {
     });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while owner.flow_execution_frame().is_none() {
-        owner.project_flow_executions(
-            &state,
-            0..1,
-            (100.0, 200.0),
-            (90.0, 110.0),
-            (0.0, 1.0),
-        );
+        owner.project_flow_executions(&state, 0..1, (100.0, 200.0), (90.0, 110.0), (0.0, 1.0));
         assert!(std::time::Instant::now() < deadline);
         std::thread::yield_now();
     }
-    owner.project_flow_executions(
-        &state,
-        0..0,
-        (100.0, 200.0),
-        (90.0, 110.0),
-        (0.0, 1.0),
-    );
+    owner.project_flow_executions(&state, 0..0, (100.0, 200.0), (90.0, 110.0), (0.0, 1.0));
     assert!(owner.flow_execution_frame().is_none());
     assert_eq!(owner.flow_execution_progress().requested_executions, 0);
     while owner.flow_execution_frame().is_none() {
-        owner.project_flow_executions(
-            &state,
-            0..1,
-            (100.0, 200.0),
-            (90.0, 110.0),
-            (0.0, 1.0),
-        );
+        owner.project_flow_executions(&state, 0..1, (100.0, 200.0), (90.0, 110.0), (0.0, 1.0));
         assert!(std::time::Instant::now() < deadline);
         std::thread::yield_now();
     }
@@ -53,13 +35,7 @@ fn source_reset_immediately_clears_readback_without_a_valid_chart_layout() {
     assert_eq!(owner.flow_execution_progress().requested_executions, 0);
     assert!(!owner.flow_execution_progress().pending);
     assert!(owner.ignore_flow_opening());
-    owner.project_flow_executions(
-        &state,
-        0..1,
-        (100.0, 200.0),
-        (90.0, 110.0),
-        (0.0, 1.0),
-    );
+    owner.project_flow_executions(&state, 0..1, (100.0, 200.0), (90.0, 110.0), (0.0, 1.0));
     assert!(owner.flow_execution_progress().pending);
     owner.reset_flow_executions();
     assert!(owner.flow_execution_frame().is_none());
@@ -90,13 +66,7 @@ fn viewport_readback_uses_last_painted_frame_and_rejects_a_changed_look_or_sourc
     });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while owner.flow_execution_frame().is_none() {
-        owner.project_flow_executions(
-            &state,
-            0..1,
-            (100.0, 200.0),
-            (90.0, 110.0),
-            (0.0, 1.0),
-        );
+        owner.project_flow_executions(&state, 0..1, (100.0, 200.0), (90.0, 110.0), (0.0, 1.0));
         assert!(std::time::Instant::now() < deadline);
         std::thread::yield_now();
     }

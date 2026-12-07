@@ -109,7 +109,9 @@ fn bubble_preset_editor_accepts_selection_and_rejects_disabled_typing() {
                 },
                 |ctx| {
                     egui::CentralPanel::default().show(ctx, |ui| {
-                        ui.add_enabled_ui(enabled, |ui| _ = view.edit_panel(|panel| draw_bubble_presets(panel, ui, false)));
+                        ui.add_enabled_ui(enabled, |ui| {
+                            _ = view.edit_panel(|panel| draw_bubble_presets(panel, ui, false))
+                        });
                     });
                 },
             )
@@ -217,8 +219,9 @@ fn supporting_guidance_fits_narrow_surfaces() {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default()
-                        .show(ctx, |ui| _ = view.edit_panel(|panel| draw_bubble_presets(panel, ui, false)));
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        _ = view.edit_panel(|panel| draw_bubble_presets(panel, ui, false))
+                    });
                 },
             );
             let text = output
@@ -266,7 +269,9 @@ fn paint(view: &mut OrderflowView, ctx: &egui::Context, events: Vec<egui::Event>
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| _ = view.edit_panel(|panel| draw_bubble_controls(panel, ui)));
+            egui::CentralPanel::default().show(ctx, |ui| {
+                _ = view.edit_panel(|panel| draw_bubble_controls(panel, ui))
+            });
         },
     );
     let mut text = Vec::new();
