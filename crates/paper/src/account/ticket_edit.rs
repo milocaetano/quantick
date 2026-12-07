@@ -101,12 +101,20 @@ impl RiskEdit {
 }
 
 impl RiskEdit {
-    /// Why an agent may not make this edit over `risk` and `capital`: it
-    /// takes the lock down, moves the basis off the one in force, raises the
-    /// amount or percent in force, or raises or clears a capital a percent
-    /// risk is sized on. `None` while it only tightens or leaves things be.
+    /// Why an agent may not make this edit over `risk` and `capital` on an
+    /// instrument priced in `instrument`: it takes the lock down, moves the
+    /// basis off the one in force, raises the amount or percent in force,
+    /// stamps the amount in force with another currency (an amount in
+    /// another currency sizes nothing, so the lock lets every entry by),
+    /// or raises or clears a capital a percent risk is sized on. `None`
+    /// while it only tightens or leaves things be.
     #[must_use]
-    pub fn loosening(&self, risk: &RiskSettings, capital: &Capital) -> Option<String> {
+    pub fn loosening(
+        &self,
+        risk: &RiskSettings,
+        capital: &Capital,
+        instrument: Option<&Currency>,
+    ) -> Option<String> {
         if risk.lock && self.lock == Some(false) {
             return Some(
                 "an agent may not take the risk lock down - only the trader can".to_owned(),
@@ -119,7 +127,15 @@ impl RiskEdit {
             ));
         }
         let raised = |asked: Option<Decimal>, was: Decimal| asked.is_some_and(|asked| asked > was);
+        let stamped = (self.currency.as_ref()).or(instrument);
+        let was = (risk.amount_currency.as_ref()).or(instrument);
         match risk.basis {
+            RiskBasis::Amount if self.amount.is_some() && stamped != was => {
+                return Some(
+                    "an agent may not move the risk per trade to another currency - only the trader can"
+                        .to_owned(),
+                );
+            }
             RiskBasis::Amount if raised(self.amount, risk.amount) => {
                 return Some(format!(
                     "an agent may not raise the risk per trade above {}",
@@ -154,14 +170,18 @@ impl PaperAccount {
     /// An agent's edit that loosens the risk ([`RiskEdit::loosening`]);
     /// nothing changed.
     pub fn apply_risk_edit(&mut self, edit: RiskEdit, actor: Actor) -> Result<(), String> {
-        if actor == Actor::Agent
-            && let Some(refusal) = edit.loosening(self.risk_settings(), self.capital())
-        {
-            return Err(refusal);
-        }
         // Read before the mutation so it describes the instrument the caller
         // was looking at.
         let instrument_currency = self.symbol_money().map(|money| money.currency.clone());
+        if actor == Actor::Agent
+            && let Some(refusal) = edit.loosening(
+                self.risk_settings(),
+                self.capital(),
+                instrument_currency.as_ref(),
+            )
+        {
+            return Err(refusal);
+        }
         let mut risk = self.risk_settings().clone();
         risk.basis = edit.basis;
         if let Some(amount) = edit.amount {

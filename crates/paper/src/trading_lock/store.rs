@@ -26,6 +26,10 @@ pub const DAY_VERSION: u32 = 1;
 struct DayFile {
     version: u32,
     day: LockDay,
+    /// The rules wanted are an agent's loosening, waiting for the next
+    /// session date (`TradingLock::set_rules_by`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    agent_loosening_waits: bool,
 }
 
 /// The rules the trader wrote; all off when there is no file or it does
@@ -44,9 +48,13 @@ pub fn load_rules(path: &Path) -> LockRules {
 /// The day saved last, if one reads.
 #[must_use]
 pub fn load_day(path: &Path) -> Option<LockDay> {
+    load_file(path).map(|file| file.day)
+}
+
+fn load_file(path: &Path) -> Option<DayFile> {
     let text = std::fs::read_to_string(path).ok()?;
     match toml::from_str::<DayFile>(&text) {
-        Ok(file) if file.version == DAY_VERSION => Some(file.day),
+        Ok(file) if file.version == DAY_VERSION => Some(file),
         Ok(file) => {
             warn_unreadable(path, &format!("day file version {}", file.version));
             None
@@ -60,9 +68,14 @@ pub fn load_day(path: &Path) -> Option<LockDay> {
 
 /// Write `day` over the saved one.
 pub fn save_day(path: &Path, day: &LockDay) {
+    save_file(path, day, false);
+}
+
+fn save_file(path: &Path, day: &LockDay, agent_loosening_waits: bool) {
     let file = DayFile {
         version: DAY_VERSION,
         day: day.clone(),
+        agent_loosening_waits,
     };
     write(path, &file);
 }
@@ -85,7 +98,10 @@ impl HostedLock {
     /// The lock as its files left it: the rules wanted and the day saved.
     #[must_use]
     pub fn open(rules: PathBuf, day: PathBuf) -> Self {
-        let lock = TradingLock::new(load_rules(&rules), load_day(&day));
+        let file = load_file(&day);
+        let wait = file.as_ref().is_some_and(|file| file.agent_loosening_waits);
+        let mut lock = TradingLock::new(load_rules(&rules), file.map(|file| file.day));
+        lock.wait = wait;
         Self {
             handle: LockHandle::new(lock),
             rules,
@@ -96,7 +112,7 @@ impl HostedLock {
     /// Save what changed since the last save: the day, the rules.
     pub fn save(&self) {
         if let Some(day) = self.handle.take_changed() {
-            save_day(&self.day, &day);
+            save_file(&self.day, &day, self.handle.0.borrow().wait);
         }
         if let Some(rules) = self.handle.take_rules_changed() {
             save_rules(&self.rules, &rules);

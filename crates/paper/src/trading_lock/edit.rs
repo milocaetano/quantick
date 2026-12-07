@@ -155,8 +155,8 @@ impl LockRules {
     /// warn, a rule off, or a number that lets more through - a larger
     /// size or limit, a smaller contract margin, a later or shorter pause, a
     /// wider stop or overshoot, or a loss basis that may count less than
-    /// today's (only net to gross or peak counts at least as much). A rule
-    /// off today relaxes nothing.
+    /// today's (net to gross or peak, and peak to gross, count at least as
+    /// much). A rule off today relaxes nothing.
     #[must_use]
     pub fn loosens(&self, today: &Self) -> bool {
         let (size, was_size) = (&self.max_size, &today.max_size);
@@ -164,7 +164,12 @@ impl LockRules {
         let (pause, was_pause) = (&self.pause, &today.pause);
         let (stop, was_stop) = (&self.stop, &today.stop);
         let flatten = |rules: &Self| rules.daily_loss.enabled && rules.auto_flatten.enabled;
-        let counts_less = loss.basis != was_loss.basis && was_loss.basis != LossBasis::Net;
+        // Gross counts at least what peak does, and both what net does.
+        let counts_less = match (was_loss.basis, loss.basis) {
+            (was, now) if was == now => false,
+            (LossBasis::Net, _) | (LossBasis::Peak, LossBasis::Gross) => false,
+            _ => true,
+        };
         (self.mode == LockMode::Warn && today.mode == LockMode::Refuse)
             || (was_size.enabled && (!size.enabled || size.contracts > was_size.contracts))
             || (was_loss.enabled

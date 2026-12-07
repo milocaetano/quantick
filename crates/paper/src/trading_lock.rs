@@ -563,13 +563,35 @@ impl TradingLock {
     /// on a quiet day; its tightening, and anything the trader sets, goes
     /// as the trader's edit does.
     ///
+    /// The wait is saved with the day ([`store`]), so a restart on the same
+    /// quiet day adopts nothing either.
+    ///
     /// # Errors
     ///
-    /// A number the rules cannot hold, named; nothing changed.
+    /// A number the rules cannot hold, named, or an agent's loosening
+    /// before the host told any date, which would start the first day
+    /// under it; nothing changed.
     pub fn set_rules_by(&mut self, rules: LockRules, actor: Actor) -> Result<(), String> {
         rules.validate()?;
-        self.wait = actor == Actor::Agent
-            && (self.day.as_ref()).is_some_and(|day| rules.loosens(&day.rules));
+        let agent = actor == Actor::Agent;
+        let Some(day) = self.day.as_ref() else {
+            if agent && rules.loosens(&self.wanted) {
+                return Err(
+                    "no session date is told yet - an agent's loosening waits for one".to_owned(),
+                );
+            }
+            return self.want(rules);
+        };
+        let wait = agent && rules.loosens(&day.rules);
+        if self.wait != wait {
+            self.wait = wait;
+            self.changed = true;
+        }
+        self.want(rules)
+    }
+
+    /// `rules` become the rules wanted, today's too while an edit is.
+    fn want(&mut self, rules: LockRules) -> Result<(), String> {
         if self.wanted != rules {
             self.wanted = rules;
             self.rules_changed = true;

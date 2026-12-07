@@ -153,7 +153,7 @@ fn an_agent_may_tighten_the_risk_per_trade_but_never_loosen_it() {
     // Each row starts from a risk of 50 or 1% (by `basis`), the lock on and
     // 1000 BRL declared, then makes `edit`: `None` goes for anyone, a
     // sentence is what an agent is refused with; the trader's goes always.
-    let cases: [(&str, &str, RiskEditText<'_>, Option<&str>); 13] = [
+    let cases: [(&str, &str, RiskEditText<'_>, Option<&str>); 15] = [
         (
             "the lock left on",
             "amount",
@@ -242,6 +242,30 @@ fn an_agent_may_tighten_the_risk_per_trade_but_never_loosen_it() {
             Some("an agent may not change the risk per trade from percent - only the trader can"),
         ),
         (
+            "the same amount in another currency",
+            "amount",
+            RiskEditText {
+                amount: Some("50"),
+                capital: Some("1"),
+                currency: Some("JPY"),
+                ..text("amount")
+            },
+            Some(
+                "an agent may not move the risk per trade to another currency - only the trader can",
+            ),
+        ),
+        (
+            "a lower amount in its own currency",
+            "amount",
+            RiskEditText {
+                amount: Some("40"),
+                capital: Some("1"),
+                currency: Some("BRL"),
+                ..text("amount")
+            },
+            None,
+        ),
+        (
             "a lower capital",
             "percent",
             RiskEditText {
@@ -275,6 +299,8 @@ fn an_agent_may_tighten_the_risk_per_trade_but_never_loosen_it() {
     for (name, basis, edit, refusal) in cases {
         for actor in [Actor::Agent, Actor::Trader] {
             let mut account = account("WINZ25");
+            (account.declare_instrument_money(None, Some("0.2"), Some("1"), Some("BRL")))
+                .expect("declared");
             let start = RiskEdit::parse(RiskEditText {
                 amount: Some("50"),
                 percent: Some("1"),

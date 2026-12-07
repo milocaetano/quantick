@@ -11,9 +11,10 @@
 //! `control.permission_denied` naming the rule in `details.trading_lock`.
 //! The edit asks for the `trade` grant, the trader's alone: an observer or an
 //! analyst is refused before dispatch, and an agent's set that loosens
-//! today's rules waits for the next session date. The marks' display is a preference with no trading side effect, so
-//! its set sits in the cockpit tier, like `session.pnl_display.set`, and
-//! persists through the same fan-out a menu pick does.
+//! today's rules waits for the next session date. The marks' display is a
+//! preference with no trading side effect, so its set sits in the cockpit
+//! tier, like `session.pnl_display.set`, and persists through the same
+//! fan-out a menu pick does.
 //!
 //! Both reads ask only for `observe`: an exception the observer threat model
 //! names (`docs/control-plane/observer-threat-model.md`, section 7).
@@ -140,10 +141,10 @@ impl<H: PaperHost + ?Sized> Call<H> for LockSetInput {
             id: SET_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Edit the trading lock's rules",
-            description: "Sets the trader's day discipline from a preset (off, light, standard, strict; the mode stays) or from the whole set of rules. While today has no activity (no close on any route, no fired auto-flatten, no losing run) and no position is held, the edit takes effect today; otherwise it takes effect at the next session date and today's rules never change, so loosening never unlocks today. An agent may tighten today, but its set that loosens any rule on today (warn mode, a rule off, a larger size, limit, overshoot or stop, a smaller margin, a later or shorter pause, another loss basis than net to gross or peak) waits for the next session date even on a quiet day. Answers the lock as trade.lock.read does: edit_takes_effect says which date it was (today = session_date, or next_session), and an edit that waits shows under next_rules. Only the trader's own grant reaches it.",
+            description: "Sets the trader's day discipline from a preset (off, light, standard, strict; the mode stays) or from the whole set of rules. While today has no activity (no close on any route, no fired auto-flatten, no losing run) and no position is held, the edit takes effect today; otherwise it takes effect at the next session date and today's rules never change, so loosening never unlocks today. An agent may tighten today, but its set that loosens any rule on today (warn mode, a rule off, a larger size, limit, overshoot or stop, a smaller margin, a later or shorter pause, a loss basis that may count less) waits for the next session date even on a quiet day, and before any date is told it is refused. Answers the lock as trade.lock.read does: edit_takes_effect says which date it was (today = session_date, or next_session), and an edit that waits shows under next_rules. Only a caller holding the trader's grant reaches it.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
-                "The call states the whole outcome: the rules it names replace the rules wanted, whatever they were; today's rules change too only while the day has no activity (no close, no fired auto-flatten, no losing run) and no position is held, and edit_takes_effect says which.",
+                "The call states the whole outcome: the rules it names replace the rules wanted, whatever they were; today's rules change too only while the day has no activity (no close, no fired auto-flatten, no losing run), no position is held and it is not an agent's loosening, and edit_takes_effect says which.",
             ),
             posture: EDIT,
             pagination: None,

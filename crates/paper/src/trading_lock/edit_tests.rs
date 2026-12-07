@@ -398,6 +398,10 @@ fn a_set_loosens_when_any_rule_on_today_relaxes() {
     let mut gross = profile();
     gross.daily_loss.basis = LossBasis::Gross;
     assert!(profile().loosens(&gross), "gross back to net loosens");
+    let mut peak = profile();
+    peak.daily_loss.basis = LossBasis::Peak;
+    assert!(peak.loosens(&gross), "gross to peak loosens");
+    assert!(!gross.loosens(&peak), "peak to gross tightens");
     assert!(
         !profile().loosens(&LockRules::default()),
         "switching rules on tightens"
@@ -453,4 +457,43 @@ fn the_traders_loosening_on_a_quiet_day_applies_today_even_after_an_agents_waits
     assert_eq!(report.rules, light, "the trader's is today's");
     assert_eq!(report.next_rules, None);
     assert_eq!(report.edit_takes_effect, EditTakesEffect::Today);
+}
+
+#[test]
+fn an_agents_waiting_loosening_survives_a_restart_on_the_same_quiet_day() {
+    let dir = ScratchDir::new("trading-lock-agent-wait");
+    let rules_path = dir.path().join(store::RULES_FILE);
+    let day_path = dir.path().join(store::DAY_FILE);
+    let hosted = store::HostedLock::open(rules_path.clone(), day_path.clone());
+    hosted.handle.tell(OPEN_MS, today());
+    hosted.handle.set_rules(profile()).expect("valid rules");
+    let off = Preset::Off.rules(LockMode::Refuse);
+    (hosted.handle.set_rules_by(off.clone(), Actor::Agent)).expect("valid rules");
+    hosted.save();
+
+    let reopened = store::HostedLock::open(rules_path, day_path);
+    // A seat told flat: what lets a quiet day adopt the rules wanted.
+    let seat = reopened.handle.seat();
+    seat.tell_open(Route::Sim, None);
+    reopened.handle.tell(at(1), today());
+    let report = reopened.handle.report();
+    assert_eq!(report.rules, profile(), "the quiet day adopts nothing");
+    assert_eq!(report.next_rules, Some(off.clone()));
+    reopened.handle.tell(at(1), tomorrow());
+    assert_eq!(reopened.handle.report().rules, off, "the next session");
+}
+
+#[test]
+fn before_any_date_an_agent_may_tighten_but_not_loosen_the_first_days_rules() {
+    let mut lock = TradingLock::new(profile(), None);
+    let refused = lock.set_rules_by(Preset::Off.rules(LockMode::Refuse), Actor::Agent);
+    assert_eq!(
+        refused,
+        Err("no session date is told yet - an agent's loosening waits for one".to_owned())
+    );
+    let strict = Preset::Strict.rules(LockMode::Refuse);
+    lock.set_rules_by(strict.clone(), Actor::Agent)
+        .expect("a tightening goes");
+    lock.tell(OPEN_MS, today());
+    assert_eq!(lock.report().rules, strict);
 }
