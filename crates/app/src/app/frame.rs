@@ -291,12 +291,8 @@ impl QuantickApp {
     }
 
     fn draw_pinned_inspector_stage(&mut self, ctx: &egui::Context, now: Instant) {
-        let ask = panels::draw_pinned_inspector(
-            ctx,
-            &self.drawings,
-            &mut self.surfaces,
-            &self.runtime.tabs,
-        );
+        let (drawings, tabs) = (&self.drawings, &self.runtime.tabs);
+        let ask = panels::draw_pinned_inspector(ctx, drawings, &mut self.surfaces, tabs);
         resolve_drawing_response(self, ask, now);
     }
 
@@ -316,7 +312,7 @@ impl QuantickApp {
             now,
             &mut self.surfaces,
             surfaces::SurfaceOwners {
-                alerts: &mut self.runtime.alerts,
+                alerts: &self.runtime.alerts,
                 display_offset_minutes: self.runtime.tz.minutes(),
                 indicators: &mut self.runtime.indicators,
                 store: self.runtime.workspace.files.layouts(),
@@ -449,7 +445,7 @@ impl QuantickApp {
             dismissed: answers.dismissed,
             drawn: answers.drawn,
         };
-        super::frame_tail::run(
+        let tail = super::frame_tail::run(
             super::frame_tail::FrameTailOwners {
                 tabs: &mut self.runtime.tabs,
                 config: &self.config,
@@ -460,7 +456,8 @@ impl QuantickApp {
             &mut self.runtime.workspace,
             spawn,
             stages,
-        )
+        );
+        self.settle_tail(tail)
     }
 }
 
