@@ -1,0 +1,5 @@
+# The order-flow view's UI-free core left app for
+# quantick_ui_model::orderflow_pane. This branch's own fall against the
+# merge base (14075 -> 13061).
+crates/app -1014
+!budget -1014

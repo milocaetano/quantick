@@ -49,18 +49,6 @@ impl ChartPane {
     }
 }
 
-/// Which side of the candles a drawing pass paints on. One function serves both, taking this rather
-/// than being copied: projection, band filter, off-series fade and style resolution are the same
-/// work either way, and a second copy would drift.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DrawPass {
-    /// Before the candles: the object's own body, for the few tools that are
-    /// context rather than annotation. See [`quantick_drawings::MarkTool::paint_under`].
-    UnderCandles,
-    /// After the candles: everything else, plus halo, handles and badges.
-    OverCandles,
-}
-
 /// One chart pane. See the module docs for what does and does not live here.
 pub struct ChartPane {
     /// The series, the workers, the view model, the bar rule and the marks:

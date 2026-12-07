@@ -1,5 +1,5 @@
-//! The per-frame path of the order-flow view: the projection request the
-//! pane sends every frame, and the passes that paint the answer — the
+//! The paint passes of the order-flow view, over the frame the core's
+//! projection request answered — the
 //! depth map behind the candles, the bubbles over them, the key, the
 //! book's status badge and the live strip beside the price axis.
 //!
@@ -7,25 +7,16 @@
 //! the stack from borrowed inputs and hands them to the renderer; nothing
 //! here is retained between frames.
 
-use quantick_orderflow::engine::PENDING_LANE_REFERENCE_MS;
-use std::sync::Arc;
-
 use eframe::egui;
 use quantick_chart::flow_scene::bbo_lines::bbo_lines;
 use quantick_chart::flow_scene::heatmap::heatmap_background;
 use quantick_chart::flow_scene::lane::{lane_boundary, live_lane_marks, past_tape_edge};
 use quantick_chart::flow_scene::legend::compact_legend;
 use quantick_chart::flow_scene::liquidity_events::liquidity_events;
-use quantick_control_handlers::wire::tape_view::TapeViewSnapshot;
 use quantick_engine::BarFootprint;
-use quantick_orderflow::engine::{ProjectionRequest, VisibleOrderflow};
-use quantick_orderflow::projection::PaneGeometry;
-use quantick_orderflow::tape_view::TapeEnd;
-use quantick_orderflow::{HeatmapProjection, LiveEdge};
 
 use crate::chart::PriceScale;
 use crate::live_strip;
-use crate::orderflow_worker::BookCommand;
 use crate::scene_painter::{EguiRect as _, flow_rect};
 use crate::viewport::Viewport;
 use quantick_chart::flow_geometry::ProjectedLayout;
@@ -33,7 +24,9 @@ use quantick_chart::flow_scene::bubbles::aggression_bubbles;
 use quantick_chart::flow_scene::context::RenderContext;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 
-use super::{OrderflowView, VisibleBarTimeline};
+use quantick_orderflow::engine::VisibleOrderflow;
+
+use super::OrderflowView;
 
 impl OrderflowView {
     /// `frame`'s layout over the chart, the strip the pane carved left of the
@@ -66,68 +59,12 @@ impl OrderflowView {
         background: egui::Color32,
     ) {
         let style = OrderflowRenderStyle::with_appearance(
-            &self.config,
+            self.cached_config(),
             background.to_array(),
             &crate::theme::get(painter.ctx()).resolved.orderflow,
         );
         let boundary = lane_boundary(flow_rect(rect), lane_width, &style);
         crate::scene_painter::paint_layers(painter, boundary.as_slice());
-    }
-
-    /// Request projection of the visible bar slice and return the newest
-    /// already-built frame. Never blocks: a heavy projection only delays the
-    /// next frame swap, not the UI.
-    pub fn project_visible(
-        &mut self,
-        timeline: VisibleBarTimeline<'_>,
-        lane: bool,
-        on_newest_bar: bool,
-        lane_reference_ms: Option<i64>,
-        price_range: (f64, f64),
-        pane_geometry: Option<PaneGeometry>,
-    ) -> Option<Arc<VisibleOrderflow>> {
-        if !self.config.any_layer_enabled() {
-            return None;
-        }
-        self.sync_published();
-        // Zoom, retention and the live edge all move under a held end.
-        self.set_tape_end(self.tape_end);
-        let request = ProjectionRequest {
-            timeline_revision: timeline.revision,
-            first_bar_index: timeline.first_bar_index,
-            closed: timeline.closed.to_vec(),
-            partial: timeline.partial.cloned(),
-            lane,
-            on_newest_bar,
-            lane_reference_ms,
-            lane_now_ms: self.lane_now_ms(),
-            lane_end_cap_ms: self.pane_tape.window_cap_ms(),
-            price_range,
-            // The tape's level follows its own prints, never the candle axis.
-            dot_zoom: pane_geometry.map(|geometry| {
-                let tape_span = self.tape_price_range().map(|(low, high)| high - low);
-                self.dot_rungs
-                    .choose(geometry, &self.config, price_range, tape_span)
-            }),
-        };
-        // Every frame, with no gate of its own. The worker coalesces requests
-        // latest-wins and decides for itself what is worth rebuilding, so the
-        // only thing a gate here could add is a bar snapshot older than the
-        // prints it is supposed to place — which is how a fresh print ends up
-        // outside the timeline and drawn nowhere.
-        let frame = self.complete_pending_frame(&request);
-        self.worker.send(BookCommand::Project(request));
-        frame
-    }
-
-    /// The published frame, with the prints the worker has not published
-    /// yet overlaid ([`quantick_orderflow::pane_tape::PaneTape::complete_frame`]).
-    pub(super) fn complete_pending_frame(
-        &mut self,
-        request: &ProjectionRequest,
-    ) -> Option<Arc<VisibleOrderflow>> {
-        self.pane_tape
-            .complete_frame(&self.config, request, self.published.frame.as_ref())
     }
 
     /// Draw resting liquidity, coverage gaps and factual liquidity changes
@@ -148,17 +85,17 @@ impl OrderflowView {
         let layout = self.projected((chart_rect, viewport, total_bars), frame, lane_width_px);
         let layout = layout.with_inverted(inverted);
         let style = OrderflowRenderStyle::with_appearance(
-            &self.config,
+            self.cached_config(),
             canvas_background.to_array(),
             &crate::theme::get(painter.ctx()).resolved.orderflow,
         );
         // The frame's book is today's: a held tape draws its own beside it.
-        let right = chart_rect.right() - lane_width_px * f32::from(!self.tape_end.is_live());
+        let right = chart_rect.right() - lane_width_px * f32::from(!self.tape_end().is_live());
         let depth = painter.with_clip_rect(chart_rect.with_max_x(right));
         let context = RenderContext::new(&frame.projection, layout, &style)
             .with_current_book_live(frame.current_book_live);
         let pointer = painter.ctx().pointer_hover_pos().map(|at| [at.x, at.y]);
-        let lines = super::layers::bbo_lines_drawn(&self.config);
+        let lines = super::layers::bbo_lines_drawn(self.cached_config());
         let paint = |painter: &egui::Painter, layer: Option<_>| {
             crate::scene_painter::paint_layers(painter, Option::as_slice(&layer));
         };
@@ -197,7 +134,7 @@ impl OrderflowView {
         let layout = self.projected((chart_rect, viewport, total_bars), frame, lane_width_px);
         let layout = layout.with_inverted(inverted);
         let mut style = OrderflowRenderStyle::with_appearance(
-            &self.config,
+            self.cached_config(),
             canvas_background.to_array(),
             &crate::theme::get(painter.ctx()).resolved.orderflow,
         );
@@ -207,10 +144,11 @@ impl OrderflowView {
         style.dot_sizing = frame
             .volume_dots
             .as_ref()
-            .and_then(|scale| self.dot_rungs.sizing(scale, chart_rect.height()));
+            .and_then(|scale| self.dot_rungs().sizing(scale, chart_rect.height()));
         // A held tape draws its own frozen past, and nothing until it has one.
-        let past = match self.published.past_tape.as_deref() {
-            _ if self.tape_end.is_live() || !self.config.native_tape() => None,
+        let (tape_dots, tape_rebuilds, past_dots) = self.tape_memories();
+        let past = match self.published().past_tape.as_deref() {
+            _ if self.tape_end().is_live() || !self.cached_config().native_tape() => None,
             Some(past) => Some(past),
             None => return,
         };
@@ -218,14 +156,14 @@ impl OrderflowView {
         let context = RenderContext::new(projection, layout, &style)
             .with_tape_price_range(price_range)
             .with_tape_memory(
-                &self.tape_dots,
+                tape_dots,
                 frame.tape_overlay.as_ref().filter(|_| past.is_none()),
             )
             .with_tape_rebuilds(past.is_none().then_some((
-                &self.tape_rebuilds as &dyn quantick_chart::flow_scene::context::TapeProjector,
+                tape_rebuilds as &dyn quantick_chart::flow_scene::context::TapeProjector,
                 &frame.projection,
             )))
-            .with_past_tape(past.map(|past| (&self.past_dots, past)));
+            .with_past_tape(past.map(|past| (past_dots, past)));
         let context = match (self.tape_edge(frame), frame.volume_dots.as_ref()) {
             (Some(edge), Some(dots)) => context.with_tape_time(edge, dots.tape_window_ms),
             _ => context,
@@ -238,97 +176,6 @@ impl OrderflowView {
         let edge = context.tape_time.map(|(edge, _)| edge);
         let scene = past_tape_edge(context.heat_frame(), edge, past);
         crate::scene_painter::paint_layers(painter, scene.as_slice());
-    }
-
-    /// The book beside a tape held in the past, on the tape's clock.
-    pub(crate) fn held_heat(&self, frame: &VisibleOrderflow) -> Option<Arc<HeatmapProjection>> {
-        let edge = self.tape_edge(frame).filter(|_| !self.tape_end.is_live())?;
-        let past = self.published.past_tape.as_ref().map(|past| &past.heat);
-        let clock = (edge.now_ms, edge.window_ms, frame.slot_count);
-        let grouping = frame.projection.effective_grouping;
-        Some(self.past_heat.borrow_mut().place(past, clock, grouping))
-    }
-
-    /// The native tape's clock: its prints and its past book are placed on it.
-    fn tape_edge(&self, frame: &VisibleOrderflow) -> Option<LiveEdge> {
-        let edge = frame.live_edge.filter(|_| self.config.native_tape())?;
-        let window_ms = self.config.lane_window_ms(edge.reference_ms);
-        Some(self.tape_end.edge(edge, self.lane_now_ms(), window_ms))
-    }
-
-    /// Where the tape's right edge is held.
-    #[must_use]
-    pub fn tape_end(&self) -> TapeEnd {
-        self.tape_end
-    }
-
-    /// Hold the tape at `end`, clamped to now and the retained tape; the
-    /// engine hears only a move.
-    pub fn set_tape_end(&mut self, end: TapeEnd) {
-        let live = self
-            .cached_live_end_ms()
-            .filter(|_| self.config.native_tape());
-        let (window, retained) = self.tape_bounds();
-        let end = live.map_or(TapeEnd::Live, |live| end.reclamped(live, window, retained));
-        if self.config.stable_tape_groups() {
-            if self.tape_end.is_live() && !end.is_live() {
-                let memory = self
-                    .tape_rebuilds
-                    .get_mut()
-                    .take_displayed(self.tape_dots.get_mut());
-                self.past_dots.get_mut().hold_live(memory);
-            } else if !self.tape_end.is_live()
-                && end.is_live()
-                && let Some(memory) = self.past_dots.get_mut().resume_live()
-            {
-                self.tape_rebuilds.get_mut().discard();
-                *self.tape_dots.get_mut() = memory;
-            }
-        }
-        if std::mem::replace(&mut self.tape_end, end) != end {
-            self.worker.send(BookCommand::TapeEnd(end.past_ms()));
-        }
-    }
-
-    /// A horizontal drag of `delta_px` over a tape `span_px` wide.
-    pub fn pan_tape(&mut self, delta_px: f32, span_px: f32) {
-        let ((window, retained), live) = (self.tape_bounds(), self.cached_live_end_ms());
-        let end = self.tape_end.panned(
-            delta_px,
-            span_px,
-            live.unwrap_or_default(),
-            window,
-            retained,
-        );
-        self.set_tape_end(end);
-    }
-
-    /// First instant the retained tape is complete from, as last published.
-    #[must_use]
-    pub fn tape_retained_from_ms(&self) -> Option<i64> {
-        self.published.tape_retained_from_ms
-    }
-
-    /// The tape's window, resolved against its last frame's reference, and
-    /// where its retained tape begins.
-    fn tape_bounds(&self) -> (i64, Option<i64>) {
-        let edge = self
-            .published
-            .frame
-            .as_ref()
-            .and_then(|frame| frame.live_edge);
-        let reference = edge.map_or(PENDING_LANE_REFERENCE_MS, |edge| edge.reference_ms);
-        (
-            self.config.lane_window_ms(reference),
-            self.tape_retained_from_ms(),
-        )
-    }
-
-    /// The tape's time frame for a control readback; `None` without one.
-    pub(crate) fn tape_view_snapshot(&self) -> Option<TapeViewSnapshot> {
-        let ((window_ms, retained), window) = (self.tape_bounds(), self.config.live_lane.window);
-        let snapshot = TapeViewSnapshot::new(self.tape_end(), window, window_ms, retained);
-        self.config.native_tape().then_some(snapshot)
     }
 
     /// Draw the canvas's compact visual key.
@@ -354,7 +201,7 @@ impl OrderflowView {
         let mut layout = self.projected((chart_rect, viewport, total_bars), frame, lane_width_px);
         let theme = crate::theme::get(painter.ctx());
         let mut style = OrderflowRenderStyle::with_appearance(
-            &self.config,
+            self.cached_config(),
             canvas_background.to_array(),
             &theme.resolved.orderflow,
         );
@@ -378,18 +225,6 @@ impl OrderflowView {
         Some(key.footprint.egui().intersect(clip.clip_rect()))
     }
 
-    /// The live strip's rows: see [`live_strip::forming_rows`].
-    pub(crate) fn live_strip_rows(
-        &self,
-        bar_open_ms: Option<i64>,
-        forming: Option<&BarFootprint>,
-    ) -> Vec<live_strip::HistogramRow> {
-        let frame = self.published.frame.as_deref().map(|f| &*f.projection);
-        let footprint = forming.filter(|_| self.config.native_tape());
-        let grouping = self.published.base_price_grouping;
-        live_strip::forming_rows(frame, grouping, bar_open_ms, footprint)
-    }
-
     /// Paint the live strip [`live_strip::strip_scene`] lays out. `bar_open_ms`
     /// is the forming bar's open time (`None` hides the histogram); `scale` is
     /// the chart's own price scale, so everything lines up 1:1 with the chart.
@@ -405,7 +240,7 @@ impl OrderflowView {
         let palette = crate::theme::get(painter.ctx());
         self.sync_published();
         let rows = self.live_strip_rows(bar_open_ms, forming);
-        let published = &self.published;
+        let published = self.published();
         let book = published.ladder.as_ref().map(|ladder| live_strip::Touch {
             best_bid: ladder.best_bid.map(|level| level.price()),
             best_ask: ladder.best_ask.map(|level| level.price()),
@@ -420,7 +255,10 @@ impl OrderflowView {
             strip: flow_rect(strip),
             scale,
             background: crate::scene_painter::premultiplied(canvas_background),
-            colors: self.config.palette.bubble_rgb(&palette.resolved.orderflow),
+            colors: self
+                .cached_config()
+                .palette
+                .bubble_rgb(&palette.resolved.orderflow),
             rows: &rows,
             bucket_width,
             book,

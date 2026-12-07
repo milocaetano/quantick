@@ -144,11 +144,10 @@ impl<'a> FlowFrame<'a> {
         );
         self.tick_chart = state.tick_membership().is_some();
         self.projection = orderflow.and_then(|orderflow| {
-            let (width, height) = window.pixels;
             orderflow.project_flow_executions(
                 state,
                 window.slots.clone(),
-                egui::vec2(width, height),
+                window.pixels,
                 self.price_range,
                 window.clip,
             );

@@ -3,6 +3,7 @@
 //! as the config door the fold and view calls write through.
 use super::ChartPane;
 use crate::orderflow_view::OrderflowView;
+use crate::worker_progress::OsThreads;
 use quantick_control::error::ControlError;
 use quantick_control_handlers::bubble_scale::{BubbleScalePane, BubbleScalePort};
 use quantick_control_handlers::flow_door::{FlowConfigPane, no_view};
@@ -11,10 +12,11 @@ use quantick_control_handlers::wire::{
     bubble_scale::BubbleScaleTarget, opening_scale::OpeningScaleTarget,
 };
 use quantick_orderflow::{ConfigDoor, HeatmapConfig};
+use quantick_ui_model::orderflow_pane::OrderflowPane;
 use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 /// The pane's order-flow view, or the refusal.
-fn tape(pane: &mut ChartPane) -> Result<&mut OrderflowView, ControlError> {
-    pane.orderflow.as_mut().ok_or_else(no_view)
+fn tape(pane: &mut ChartPane) -> Result<&mut OrderflowPane<OsThreads>, ControlError> {
+    pane.orderflow.as_deref_mut().ok_or_else(no_view)
 }
 impl BubbleScalePort for ChartPane {
     fn bubble_scale_pane(&self) -> Result<BubbleScalePane, ControlError> {
