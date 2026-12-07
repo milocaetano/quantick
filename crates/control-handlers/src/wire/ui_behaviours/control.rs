@@ -124,12 +124,7 @@ pub const WINDOW_AND_TABS: &[UiBehaviour] = &[
             (Source::TabAction, "Close"),
             (Source::Hotkey, "CLOSE_TAB_SHORTCUT"),
         ],
-        mapping: excluded!(
-            PendingCapability,
-            "closing a tab discards its drawings and its paper position, and the control \
-             contract admits no destructive effect yet — the same ceiling `layout.tab.delete` \
-             sits under. Tracked in issue 401"
-        ),
+        mapping: capability!("tab.close"),
     },
     UiBehaviour {
         id: "tab.market.open",
@@ -159,11 +154,7 @@ pub const WINDOW_AND_TABS: &[UiBehaviour] = &[
             Source::Authored,
             "the no-match row is drawn from the headless market list",
         )],
-        mapping: excluded!(
-            PendingCapability,
-            "no capability adds a symbol to a venue's list yet; `market.open` opens what the \
-             config and the added-symbols file already offer. Tracked in issue 401"
-        ),
+        mapping: capability!("catalog.add", "market.open"),
     },
     UiBehaviour {
         id: "market.palette.remove",

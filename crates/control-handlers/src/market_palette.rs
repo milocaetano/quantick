@@ -1,14 +1,18 @@
-//! Open a market, show its palette and take an added market back out. The
-//! palette's Enter and Delete and the three calls go through [`open`],
-//! [`remove`] and [`settle`] here, over the headless market list, so the two
-//! doors cannot decide differently. The host lends primitives only.
+//! Open a market, show its palette, list what it lists, and add a market to
+//! its venue or take an added one back out. The palette's Enter and Delete
+//! and the calls go through [`open`], [`add`], [`remove`] and [`settle`]
+//! here, over the headless market list, so the two doors cannot decide
+//! differently. The host lends primitives only.
 use crate::call::{answer, parse};
 use crate::lend::WorkspaceLender;
 use crate::notify::NotifyAccess;
 use crate::wire::market_palette::PALETTE_OPENED_EVENT_KIND;
 use crate::wire::market_palette::{
-    CATALOG_REMOVE, CatalogRemoveInput, CatalogRemoveResult, MARKET_OPEN, MARKET_PALETTE_OPEN,
-    MarketOpenInput, MarketOpenResult, MarketPaletteOpenInput, MarketPaletteOpenResult,
+    CATALOG_ADD, CATALOG_REMOVE, CatalogAddInput, CatalogAddResult, CatalogRemoveInput,
+    CatalogRemoveResult, MARKET_LIST, MARKET_OPEN, MARKET_PALETTE_OPEN, MAX_LISTED_MARKETS,
+    MarketKind, MarketListGroup, MarketListInput, MarketListResult, MarketListRow,
+    MarketListStatus, MarketOpenInput, MarketOpenResult, MarketPaletteOpenInput,
+    MarketPaletteOpenResult,
 };
 use quantick_control::wire::WireU64;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
@@ -17,7 +21,8 @@ use quantick_control_host::authority::{MARKET_MODULE_ID, spec_descriptor};
 use quantick_control_host::journal::NewEvent;
 use quantick_engine::bar_registry::{BUILTIN_BARS, BarConfiguration};
 use quantick_stores::market_list::{
-    MarketSnapshot, OpenChoice, PaletteIntent, SwitchTarget, focus_target, focus_toast, open_toast,
+    COMMAND_PREFIX, MarketListing, MarketRow, MarketSnapshot, MarketStatus, OpenChoice,
+    PaletteIntent, SwitchTarget, VenueKind, focus_target, focus_toast, list_markets, open_toast,
     tab_refusal,
 };
 use quantick_stores::symbol_catalog::SymbolCatalog;
@@ -196,6 +201,20 @@ pub fn remove<H: MarketPaletteHost + ?Sized>(
     palette.market_catalog().remove(feed, symbol)
 }
 
+/// Put `symbol` in feed `feed`'s list and the added-symbols file, unless the
+/// catalog refuses it; nothing is written then.
+///
+/// # Errors
+/// The catalog's refusal, or a host without a palette.
+pub fn add<H: MarketPaletteHost + ?Sized>(
+    app: &mut H,
+    feed: &str,
+    symbol: &str,
+) -> Result<(), String> {
+    let mut palette = app.market_palette().ok_or(UNAVAILABLE)?;
+    palette.market_catalog().add(feed, symbol)
+}
+
 /// Do what the palette asked: `Some(toast)` when it opened something and
 /// closes, `None` when it stays open.
 ///
@@ -212,10 +231,7 @@ pub fn settle<H: crate::market_switch::SwitchHost + ?Sized>(
         PaletteIntent::Add(choice) => {
             named_bar(&choice)?;
             app.listed_markets().check_workspace(&choice.workspace)?;
-            (app.market_palette())
-                .ok_or(UNAVAILABLE)?
-                .market_catalog()
-                .add(&choice.feed_id, &choice.symbol)?;
+            add(app, &choice.feed_id, &choice.symbol)?;
             choice
         }
         PaletteIntent::Focus { tab_id, symbol } => return focus(app, tab_id, &symbol).map(Some),
@@ -260,6 +276,14 @@ pub fn register<H: crate::market_switch::SwitchHost + ?Sized, A: NotifyAccess>(
     registry.register_outside_replay(
         spec_descriptor::<CatalogRemoveInput, CatalogRemoveResult>(&CATALOG_REMOVE),
         remove_call,
+    )?;
+    registry.register_outside_replay(
+        spec_descriptor::<CatalogAddInput, CatalogAddResult>(&CATALOG_ADD),
+        add_call,
+    )?;
+    registry.register_outside_replay(
+        spec_descriptor::<MarketListInput, MarketListResult>(&MARKET_LIST),
+        list_call,
     )
 }
 
@@ -318,6 +342,91 @@ fn remove_call<H: MarketPaletteHost + ?Sized, A>(
     let CatalogRemoveInput { feed, symbol } = parse(value)?;
     remove(app, &feed, &symbol).map_err(ControlError::invalid_request)?;
     answer(&CatalogRemoveResult { feed, symbol })
+}
+
+fn add_call<H: MarketPaletteHost + ?Sized, A>(
+    app: &mut H,
+    _: &mut A,
+    _: &ActorContext,
+    value: &Value,
+) -> Result<Value, ControlError> {
+    let CatalogAddInput { feed, symbol } = parse(value)?;
+    add(app, &feed, &symbol).map_err(ControlError::invalid_request)?;
+    answer(&CatalogAddResult { feed, symbol })
+}
+
+fn list_call<H: MarketPaletteHost + ?Sized, A>(
+    app: &mut H,
+    _: &mut A,
+    _: &ActorContext,
+    value: &Value,
+) -> Result<Value, ControlError> {
+    let MarketListInput { query } = parse(value)?;
+    if query.trim_start().starts_with(COMMAND_PREFIX) {
+        return Err(ControlError::invalid_request(
+            "a query starting with > lists the palette's commands, not markets",
+        ));
+    }
+    let palette = app.market_palette();
+    let snapshot = palette.ok_or_else(|| ControlError::invalid_request(UNAVAILABLE))?;
+    let listing = list_markets(&snapshot.listed_markets().world(), &query);
+    answer(&listed(&listing))
+}
+
+/// `listing` on the wire, its first [`MAX_LISTED_MARKETS`] rows in order.
+fn listed(listing: &MarketListing) -> MarketListResult {
+    let row_count = listing.rows().count();
+    let mut room = MAX_LISTED_MARKETS;
+    let groups = (listing.groups.iter())
+        .map(|group| {
+            let rows: Vec<MarketListRow> = group.rows.iter().take(room).map(listed_row).collect();
+            room -= rows.len();
+            MarketListGroup {
+                heading: group.heading.clone(),
+                rows,
+            }
+        })
+        .filter(|group| !group.rows.is_empty())
+        .collect();
+    MarketListResult {
+        groups,
+        inherited_bar: listing.inherited_bar.clone(),
+        row_count: WireU64::new(row_count as u64),
+        truncated: row_count > MAX_LISTED_MARKETS,
+    }
+}
+
+fn listed_row(row: &MarketRow) -> MarketListRow {
+    MarketListRow {
+        feed: row.feed_id.clone(),
+        venue: row.venue.clone(),
+        symbol: row.symbol.clone(),
+        asset: row.asset.clone(),
+        kind: match row.kind {
+            VenueKind::Live => MarketKind::Live,
+            VenueKind::Replay => MarketKind::Replay,
+            VenueKind::ComingSoon => MarketKind::ComingSoon,
+        },
+        user_added: row.user_added,
+        status: match &row.status {
+            MarketStatus::Live => MarketListStatus::Live,
+            MarketStatus::OpenTab(tab) => MarketListStatus::OpenTab {
+                tab: u32::try_from(*tab).unwrap_or(u32::MAX),
+            },
+            MarketStatus::WaitingForBridge => MarketListStatus::WaitingForBridge,
+            MarketStatus::Closed(at) => MarketListStatus::Closed { at: at.clone() },
+            MarketStatus::Replay => MarketListStatus::Replay,
+            MarketStatus::ComingSoon => MarketListStatus::ComingSoon,
+            MarketStatus::Add => MarketListStatus::Add,
+            MarketStatus::ThisTab => MarketListStatus::ThisTab,
+            MarketStatus::Roll { from, refused } => MarketListStatus::Roll {
+                from: from.clone(),
+                refused: *refused,
+            },
+        },
+        bar: row.bar.clone(),
+        context_bars: row.context_bars.clone(),
+    }
 }
 
 #[cfg(test)]
