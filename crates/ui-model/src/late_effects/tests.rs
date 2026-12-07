@@ -65,6 +65,7 @@ fn alert_and_strategy_asks_go_to_their_first_asker() {
         HostEffect::Alerts(crate::alerts::Effects {
             request: Some(Box::new(AlertRequest::default())),
             preview: Some(cue(AlertSound::Question)),
+            call: None,
         }),
         HostEffect::StrategyPopup(crate::strategy_popup::Effects {
             arm: Some(arm("second")),
@@ -77,6 +78,7 @@ fn alert_and_strategy_asks_go_to_their_first_asker() {
                 ..AlertRequest::default()
             })),
             preview: None,
+            call: None,
         }),
     ]);
     assert_eq!(
@@ -85,6 +87,30 @@ fn alert_and_strategy_asks_go_to_their_first_asker() {
     );
     assert_eq!(late.test_alert, Some(cue(AlertSound::Beep)));
     assert_eq!(late.alerts, Some(Box::new(AlertRequest::default())));
+}
+
+/// Every hand call a frame's surfaces made runs, in the order they made it.
+#[test]
+fn hand_calls_keep_emission_order() {
+    let call = |capability| crate::HandCall {
+        capability,
+        version: 1,
+        input: serde_json::json!({}),
+        reply: crate::CallReply::AlertEditor,
+    };
+    let alerts = |asked| {
+        HostEffect::Alerts(crate::alerts::Effects {
+            call: Some(call(asked)),
+            ..crate::alerts::Effects::default()
+        })
+    };
+    let late = LateEffects::fold([
+        alerts("alerts.pause"),
+        HostEffect::BarSwitch(None),
+        alerts("alerts.delete"),
+    ]);
+    assert_eq!(late.calls, [call("alerts.pause"), call("alerts.delete")]);
+    assert_eq!(late.alerts, None, "a call is not a host request");
 }
 
 #[test]

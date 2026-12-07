@@ -8,9 +8,9 @@ use super::paper_wiring::panel_effects::{begin_paper_panel_effects, finish_paper
 use super::{GatewayPort, QuantickApp, resolve_drawing_response, workspace_calls::WorkspaceCalls};
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::{SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
-use crate::{metrics::wall_clock_ms, toolbar::ToolbarAction, toolrail::ToolRailExt as _};
+use crate::{control::ActionOrigin, toolbar::ToolbarAction, toolrail::ToolRailExt as _};
 use eframe::egui;
-use quantick_control_handlers::alerts::{AlertDefinitionsPort, hand_command};
+use quantick_control_handlers::alerts::AlertDefinitionsPort;
 use quantick_control_handlers::recovery::journal_reload;
 use quantick_control_handlers::{notify::AttentionHost as _, script_alarms::journal};
 use quantick_ui_model::{late_effects::LateEffects, strategy_popup::Intent::SettleArm};
@@ -103,16 +103,8 @@ pub(super) trait FrameCalls: GatewayPort {
     }
     /// What the registered surfaces asked for, in the order it lands.
     fn apply_late_effects(&mut self, late: LateEffects) {
-        if let Some(mut request) = late.alerts {
-            if let Some(command) = request.command.take() {
-                self.workspace_calls().as_hand(|calls, to| {
-                    let (core, now) = (&mut calls.runtime.alerts.core, wall_clock_ms());
-                    let done = hand_command(core, to, now, command).map(drop);
-                    let surface = &mut calls.surfaces.alerts;
-                    surface.settle_command(done.map_err(|e| format!("{e:?}")));
-                    None
-                });
-            }
+        self.hand_calls(late.calls);
+        if let Some(request) = late.alerts {
             let wiring = self.workspace_calls().bound().into_wiring();
             super::alerts_runtime::apply_alert_request(wiring, *request);
         }
@@ -156,6 +148,17 @@ pub(super) trait FrameCalls: GatewayPort {
         if late.undo_drawing {
             let runtime = self.workspace_calls().bound().runtime;
             runtime.active_tab_mut().undo_drawing();
+        }
+    }
+    /// Each hand call through its capability, answered to the surface that asked.
+    fn hand_calls(&mut self, calls: Vec<quantick_ui_model::HandCall>) {
+        for call in calls {
+            let (id, version, human) = (call.capability, call.version, ActionOrigin::Human);
+            let answer = self.control_action(id, version, human, call.input);
+            let surfaces = self.workspace_calls().surfaces;
+            match call.reply {
+                quantick_ui_model::CallReply::AlertEditor => surfaces.alerts.settle_call(answer),
+            }
         }
     }
     /// What the replay browser asked for. A folder the trader just pointed it
@@ -208,7 +211,8 @@ pub(super) trait FrameCalls: GatewayPort {
             _ = AlertDefinitionsPort::alert_open(&mut self.workspace_calls().bound());
         }
         let calls = self.workspace_calls();
-        super::alerts_runtime::after_dock(calls.runtime, calls.surfaces, ctx);
+        let asked = super::alerts_runtime::after_dock(calls.runtime, calls.surfaces, ctx);
+        self.hand_calls(asked);
         let Ok(response) = begun else { return };
         // The strategy editor is a window of the active tab's ticket, drawn
         // whatever the dock is showing and whether it is showing at all: it
