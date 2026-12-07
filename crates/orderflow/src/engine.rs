@@ -842,18 +842,31 @@ impl BookEngine {
         })
     }
 
-    /// Build the frame for `request`, as of `cache_now`.
+    /// [`Self::project_timed`] with every reading at `cache_now`, so both
+    /// halves' timings read zero: for a caller that only drives the cadence.
+    pub fn project_at(
+        &mut self,
+        request: &ProjectionRequest,
+        cache_now: Instant,
+    ) -> Option<Arc<VisibleOrderflow>> {
+        self.project_timed(request, cache_now, || cache_now)
+    }
+
+    /// Build the frame for `request`, as of `cache_now`, timing each half on
+    /// `clock`.
     ///
     /// The settled half rebuilds only after its history or bar timeline changes, with
     /// the cadence coalescing a burst; the live half is rebuilt every time, because an
     /// accepted print must not wait for a cadence.
     ///
-    /// The caller passes the instant: this crate never reads a clock to decide
-    /// an output, so a test drives the cache with any instant it likes.
-    pub fn project_at(
+    /// The caller passes the instant and the clock: this crate never reads one
+    /// of its own, so a test drives the cache and the diagnostic timings with
+    /// any instants it likes.
+    pub fn project_timed(
         &mut self,
         request: &ProjectionRequest,
         cache_now: Instant,
+        mut clock: impl FnMut() -> Instant,
     ) -> Option<Arc<VisibleOrderflow>> {
         let held = self.view.past_tape.take();
         if !self.config.any_layer_enabled() {
@@ -899,14 +912,14 @@ impl BookEngine {
                 Arc::clone(&cache.settled)
             }
             _ => {
-                let projection_started = Instant::now();
+                let projection_started = clock();
                 let settled = Arc::new(project_settled(
                     &self.history,
                     &timeline,
                     prices,
                     dots.as_ref(),
                 ));
-                self.last_projection_ms = projection_started.elapsed().as_secs_f32() * 1000.0;
+                self.last_projection_ms = elapsed_ms(projection_started, clock());
                 self.last_projection_cells = settled.cells.len();
                 self.last_dropped_cells = settled.dropped_cells;
                 self.last_effective_grouping = settled.effective_grouping.bucket_width;
@@ -925,9 +938,9 @@ impl BookEngine {
             }
         };
 
-        let live_started = Instant::now();
+        let live_started = clock();
         let projection = self.project_live_half(&timeline, prices, &settled, dots.as_ref());
-        self.last_live_ms = live_started.elapsed().as_secs_f32() * 1000.0;
+        self.last_live_ms = elapsed_ms(live_started, clock());
         self.last_projection_aggressions = projection.aggressions.len();
         self.last_projection_liquidity_events = projection.liquidity_events.len();
         self.last_folded_aggressions = projection.folded_aggressions;
@@ -1170,6 +1183,11 @@ fn resync_reason_code(reason: &DepthResyncReason) -> &'static str {
         DepthResyncReason::SnapshotAttemptsExhausted { .. } => "snapshot_attempts_exhausted",
         DepthResyncReason::SourceRestarted { cause } => cause,
     }
+}
+
+/// Milliseconds from `started` to `ended`, two readings of the caller's clock.
+fn elapsed_ms(started: Instant, ended: Instant) -> f32 {
+    ended.saturating_duration_since(started).as_secs_f32() * 1000.0
 }
 
 #[cfg(test)]
@@ -2146,6 +2164,28 @@ mod tests {
             engine.projection_builds, 3,
             "the rebuilt clean revision stays cached across later cadences"
         );
+    }
+
+    /// Both halves are timed on the caller's clock, never the host's: a fake
+    /// one stepping 3 ms per read times each at exactly 3 ms.
+    #[test]
+    fn the_callers_clock_times_the_settled_and_live_halves() {
+        let mut engine = BookEngine::new("BTCUSDT");
+        engine.set_enabled(true, 10);
+        engine.handle_depth_event(snapshot_event(10));
+        let bars = [bar(900, 1_100)];
+        let start = Instant::now();
+        let mut reads = 0_u32;
+        let stepping = || {
+            reads += 1;
+            start + Duration::from_millis(3) * reads
+        };
+        engine
+            .project_timed(&request(&bars, (98.0, 102.0)), start, stepping)
+            .unwrap();
+        assert_eq!(engine.projection_builds, 1);
+        assert_eq!(engine.last_projection_ms, 3.0, "the settled half");
+        assert_eq!(engine.last_live_ms, 3.0, "the live half");
     }
 
     #[test]

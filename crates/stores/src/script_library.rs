@@ -85,9 +85,8 @@ impl ScriptLibrary {
         Self::scan_dir(dir)
     }
 
-    /// The embedded scripts alone, over `dir`: for a caller that found the
-    /// folder unreadable and reports that itself.
-    pub fn bundled(dir: &Path) -> Self {
+    /// The embedded scripts alone, over `dir`.
+    fn bundled(dir: &Path) -> Self {
         Self {
             entries: Self::embedded(),
             directory: dir.to_owned(),
@@ -106,9 +105,8 @@ impl ScriptLibrary {
 
     /// Embedded scripts plus the `.pine` files in `dir`, without creating it.
     pub fn scan_dir(dir: &Path) -> Self {
-        let mut entries = Self::embedded();
-        let read = match std::fs::read_dir(dir) {
-            Ok(read) => read,
+        match std::fs::read_dir(dir) {
+            Ok(read) => Self::listed(dir, read),
             Err(error) => {
                 tracing::warn!(
                     target: "quantick::app",
@@ -119,12 +117,32 @@ impl ScriptLibrary {
                     action = "embedded_scripts_only",
                     "cannot read the indicators directory; using embedded scripts only"
                 );
-                return Self {
-                    entries,
-                    directory: dir.to_owned(),
-                };
+                Self::bundled(dir)
             }
-        };
+        }
+    }
+
+    /// [`Self::scan_dir`] from one read of `dir`, for a caller that reports
+    /// how the folder read itself: `Ok(true)` found and listed, `Ok(false)`
+    /// for the default folder (`is_default`) that does not exist — no folder,
+    /// not a fault. The embedded scripts stand in for both misses.
+    ///
+    /// # Errors
+    ///
+    /// Any other failure to read the folder, the embedded scripts listed.
+    pub fn scan_reporting(dir: &Path, is_default: bool) -> (Self, std::io::Result<bool>) {
+        match std::fs::read_dir(dir) {
+            Ok(read) => (Self::listed(dir, read), Ok(true)),
+            Err(error) if is_default && error.kind() == std::io::ErrorKind::NotFound => {
+                (Self::bundled(dir), Ok(false))
+            }
+            Err(error) => (Self::bundled(dir), Err(error)),
+        }
+    }
+
+    /// Embedded scripts plus the `.pine` files `read` lists from `dir`.
+    fn listed(dir: &Path, read: std::fs::ReadDir) -> Self {
+        let mut entries = Self::embedded();
         let mut files: Vec<PathBuf> = read
             .filter_map(Result::ok)
             .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
