@@ -25,6 +25,29 @@ fn refusal_message(
     }
 }
 
+/// Why a catalog edit changed nothing, in the trader's words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CatalogRefusal {
+    /// The edit breaks a catalog rule: retrying it is refused again.
+    Rule(String),
+    /// The sidecar could not be written, so the edit would not outlive the
+    /// session: retrying it may land once saving works.
+    WriteFailed(String),
+}
+
+impl std::fmt::Display for CatalogRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Self::Rule(reason) | Self::WriteFailed(reason)) = self;
+        f.write_str(reason)
+    }
+}
+
+impl From<CatalogRefusal> for String {
+    fn from(refusal: CatalogRefusal) -> Self {
+        refusal.to_string()
+    }
+}
+
 /// The running config, the user's additions and their sidecar
 /// ([`crate::symbols_file`]); the config file itself is never written.
 pub struct SymbolCatalog<'a> {
@@ -35,29 +58,26 @@ pub struct SymbolCatalog<'a> {
 
 impl SymbolCatalog<'_> {
     /// Put `symbol` in feed `feed_id`'s catalog and remember it across
-    /// restarts. Reports whether the catalog took it.
-    pub fn add(&mut self, feed_id: &str, symbol: &str) -> Result<(), String> {
+    /// restarts: the sidecar is written first, and the catalog takes the
+    /// symbol only once it holds.
+    ///
+    /// # Errors
+    /// The catalog's rule, or the sidecar write; nothing changes in memory
+    /// or on disk.
+    pub fn add(&mut self, feed_id: &str, symbol: &str) -> Result<(), CatalogRefusal> {
         // Validate the whole config on a copy: a symbol joins every
         // cross-check, and persisting a refused one would break the next launch.
         let mut candidate = self.config.clone();
         if let Err(refusal) = candidate.add_symbol(feed_id, symbol) {
-            return Err(refusal_message(self.config, refusal, feed_id, symbol));
+            let message = refusal_message(self.config, refusal, feed_id, symbol);
+            return Err(CatalogRefusal::Rule(message));
         }
-        candidate.validate()?;
+        candidate.validate().map_err(CatalogRefusal::Rule)?;
+        let mut added = self.added.clone();
+        added.add(feed_id, symbol);
+        self.save(&added, symbol, "addition_refused")?;
         *self.config = candidate;
-        self.added.add(feed_id, symbol);
-        if let Err(error) = symbols_file::save(self.path, self.added) {
-            // The catalog keeps it for this session either way.
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "SYMBOL_CATALOG_WRITE_FAILED",
-                path = %self.path.display(),
-                error = %error,
-                action = "addition_is_session_only",
-                "cannot write the added-symbols file"
-            );
-        }
+        *self.added = added;
         tracing::info!(
             target: "quantick::app",
             schema_version = 1_u8,
@@ -90,30 +110,27 @@ impl SymbolCatalog<'_> {
     }
 
     /// Take a user-added `symbol` back out of feed `feed_id`'s catalog,
-    /// unless [`Self::check_remove`] refuses. The sidecar is written even
-    /// empty: an exported desk then says it has no additions.
+    /// unless [`Self::check_remove`] refuses. The sidecar is written first,
+    /// even empty: an exported desk then says it has no additions.
     /// A catalog edit only: open tabs keep streaming it (the palette refuses
     /// this for a market a tab is on).
     ///
     /// # Errors
-    /// The refusal; nothing changes in memory or on disk.
-    pub fn remove(&mut self, feed_id: &str, symbol: &str) -> Result<(), String> {
-        self.check_remove(feed_id, symbol)?;
-        if let Err(refusal) = self.config.remove_symbol(feed_id, symbol) {
-            return Err(refusal_message(self.config, refusal, feed_id, symbol));
+    /// The refusal, or the sidecar write; nothing changes in memory or on
+    /// disk.
+    pub fn remove(&mut self, feed_id: &str, symbol: &str) -> Result<(), CatalogRefusal> {
+        self.check_remove(feed_id, symbol)
+            .map_err(CatalogRefusal::Rule)?;
+        let mut candidate = self.config.clone();
+        if let Err(refusal) = candidate.remove_symbol(feed_id, symbol) {
+            let message = refusal_message(self.config, refusal, feed_id, symbol);
+            return Err(CatalogRefusal::Rule(message));
         }
-        self.added.remove(feed_id, symbol);
-        if let Err(error) = symbols_file::save(self.path, self.added) {
-            tracing::warn!(
-                target: "quantick::app",
-                schema_version = 1_u8,
-                event_code = "SYMBOL_CATALOG_WRITE_FAILED",
-                path = %self.path.display(),
-                error = %error,
-                action = "removal_is_session_only",
-                "cannot write the added-symbols file"
-            );
-        }
+        let mut added = self.added.clone();
+        added.remove(feed_id, symbol);
+        self.save(&added, symbol, "removal_refused")?;
+        *self.config = candidate;
+        *self.added = added;
         tracing::info!(
             target: "quantick::app",
             schema_version = 1_u8,
@@ -125,6 +142,30 @@ impl SymbolCatalog<'_> {
             "a user-added symbol left the catalog"
         );
         Ok(())
+    }
+
+    /// Write `added` as the sidecar before an edit of `symbol` takes effect;
+    /// a failure, logged with `action`, refuses that edit.
+    fn save(
+        &self,
+        added: &symbols_file::AddedSymbols,
+        symbol: &str,
+        action: &str,
+    ) -> Result<(), CatalogRefusal> {
+        symbols_file::save(self.path, added).map_err(|error| {
+            tracing::warn!(
+                target: "quantick::app",
+                schema_version = 1_u8,
+                event_code = "SYMBOL_CATALOG_WRITE_FAILED",
+                path = %self.path.display(),
+                error = %error,
+                action = %action,
+                "cannot write the added-symbols file"
+            );
+            CatalogRefusal::WriteFailed(format!(
+                "{symbol} is unchanged: the added-symbols file cannot be written ({error})"
+            ))
+        })
     }
 
     /// Whether the sidecar is on disk: asked before an addition that may be
