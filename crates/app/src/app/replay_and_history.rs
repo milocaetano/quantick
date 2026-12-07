@@ -21,7 +21,7 @@ use crate::pane::ChartPane;
 use crate::replay_view::ReplayAction;
 use crate::tab::Tab;
 
-use quantick_feed::FeedCommand;
+use quantick_control_handlers::replay::{ReplayTransport, ReplayTransportPort};
 #[cfg(any(feature = "scenario-harness", test))]
 use quantick_feed::ReplayControl;
 #[cfg(any(feature = "scenario-harness", test))]
@@ -39,7 +39,7 @@ pub(super) use quantick_alerts::delivery::AlertState;
 
 /// Carry out what the replay interface asked for, on the tab it addresses.
 /// Whether the action reached its destination. Only a transport control
-/// can fail to — see the drop below — and the one caller that gets a
+/// can fail to — its queue may be full — and the one caller that gets a
 /// single shot at it (the scripted seek) reads this before spending it.
 pub(super) fn apply_replay_action(tab: &mut Tab, config: &AppConfig, action: ReplayAction) -> bool {
     match action {
@@ -51,21 +51,22 @@ pub(super) fn apply_replay_action(tab: &mut Tab, config: &AppConfig, action: Rep
             tab.close_replay(config);
             true
         }
-        ReplayAction::Control(control) => {
-            // A dropped transport click is not worth a retry queue: the
-            // worker drains commands every 8 ms, so a full channel means
-            // the click was already superseded.
-            if let Err(e) = tab.link.commands.try_send(FeedCommand::Replay(control)) {
-                tracing::debug!(
-                    target: "quantick::app",
-                    event_code = "REPLAY_COMMAND_DROPPED",
-                    reason = %e,
-                    "transport command not queued"
-                );
-                return false;
-            }
-            true
-        }
+        ReplayAction::Control(control) => tab.send_control(control),
+    }
+}
+
+/// `replay.transport.set` reaches each tab's transport and the browser's folder.
+impl ReplayTransportPort for super::workspace_calls::WorkspaceCalls<'_> {
+    fn replay_transport(&mut self, index: usize) -> Option<&mut dyn ReplayTransport> {
+        Some(self.runtime.tabs.get_mut(index)?)
+    }
+    fn replay_folder(&self) -> std::path::PathBuf {
+        self.surfaces
+            .replay_browser
+            .model_state
+            .folder
+            .trim()
+            .into()
     }
 }
 

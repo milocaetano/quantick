@@ -30,6 +30,7 @@ pub(crate) use interaction::drawing_band_name;
 #[cfg(test)]
 pub(crate) use interaction::flow_cell_snapshot;
 mod registry;
+mod replay;
 pub(crate) mod retry_matrix;
 mod scene;
 #[cfg(test)]
