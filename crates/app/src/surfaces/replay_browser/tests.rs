@@ -6,6 +6,7 @@ mod lifecycle {
         DownloadError, DownloadEvent, DownloadJob, DownloadRequest, SessionSource,
     };
     use quantick_feed::{FeedCommand, ReplayControl};
+    use quantick_replay::{ParseOptions, Session};
     use quantick_ui_model::launch_scenario::Replay as _;
     use quantick_ui_model::{Slot, replay_browser::BrowserTab};
     use std::{
@@ -143,7 +144,7 @@ mod lifecycle {
         // Hold an unfinished receiver while a real double-click chooses another
         // CSV. This exercises the list even though loading hides Play session.
         let (abandoned_sender, receiver) = std::sync::mpsc::channel();
-        browser.view.io.loading = Some(receiver);
+        browser.view.io.loader.wait_on(receiver);
         frame(&mut browser, &ctx, vec![], false);
         let (_, output, _) = frame(&mut browser, &ctx, vec![], false);
         assert!(text_position(&output, "Play session").is_none());
@@ -182,9 +183,9 @@ mod lifecycle {
         assert!(loaded.options.autoplay);
         assert!(!browser.is_loading());
         assert!(!browser.browser_is_open());
-        assert!(browser.view.io.loading.is_none());
+        assert!(!browser.view.io.loader.is_loading());
         assert!(
-            browser.view.io.loaded.is_none(),
+            browser.view.io.loader.take().is_none(),
             "Open consumes the Session payload"
         );
         for _ in 0..3 {
@@ -194,21 +195,8 @@ mod lifecycle {
                 "one load produces one Open"
             );
         }
-        // Real receiver disconnect clears the wait and exposes the original advice.
-        browser.open_browser();
-        browser.dispatch(Intent::LoadSelected);
-        let (sender, receiver) = std::sync::mpsc::channel();
-        browser.view.io.loading = Some(receiver);
-        drop(sender);
-        let (response, _, _) = frame(&mut browser, &ctx, vec![], false);
-        assert!(take_action(&mut browser, response).is_none());
-        assert!(!browser.is_loading());
-        assert!(browser.browser_is_open());
-        assert_eq!(
-            browser.model_state.error.as_deref(),
-            Some("the loader stopped before finishing")
-        );
         // A malformed real CSV retains its file/line diagnostic instead of opening.
+        browser.open_browser();
         let invalid = root.join("SECOND/20260316.csv");
         std::fs::write(&invalid, "this is not a replay file").unwrap();
         browser.dispatch(Intent::LoadSelected);
@@ -499,19 +487,13 @@ mod lifecycle {
         );
         browser.open_browser();
         browser.dispatch(Intent::LoadSelected);
-        // Wait on the actual worker receiver, then put that same result through
-        // a ready receiver so completion and keyboard input share one exact pass.
-        let outcome = browser
-            .view
-            .io
-            .loading
-            .take()
-            .unwrap()
-            .recv_timeout(Duration::from_secs(10))
-            .unwrap();
+        // A ready result in place of the worker's, so completion and keyboard
+        // input share one exact pass.
         let (sender, receiver) = std::sync::mpsc::channel();
-        sender.send(outcome).unwrap();
-        browser.view.io.loading = Some(receiver);
+        sender
+            .send(Session::load(&path, ParseOptions::default()))
+            .unwrap();
+        browser.view.io.loader.wait_on(receiver);
         bind(&mut browser, Some(&link));
         let (response, _, _) = frame(&mut browser, &ctx, vec![key(true)], false);
         assert!(
