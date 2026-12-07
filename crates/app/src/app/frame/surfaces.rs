@@ -16,6 +16,7 @@ use crate::pane::PaneSide;
 use crate::style::ChartStyle;
 use crate::surfaces::{StrategyPopupSurface, SurfaceEnv, Surfaces, indicator_picker};
 use quantick_chart::bar_progress::BarProgressReading;
+use quantick_strategy::presets::StoredPreset;
 use quantick_ui_model::indicator_settings::State as SettingsState;
 use quantick_ui_model::late_effects::LateEffects;
 
@@ -35,9 +36,7 @@ pub(super) fn open_requested_strategy_popups(
         let pane = tab.pane(side).id;
         let asked = tab.core.market.strategies.existing_mut(pane);
         if let Some(drawing) = asked.and_then(|strategies| strategies.take_popup_request()) {
-            let form = quantick_strategy::presets::StoredPreset::starting_point(
-                quantick_engine::Side::Buy,
-            );
+            let form = StoredPreset::starting_point(quantick_engine::Side::Buy);
             popup.update(quantick_ui_model::strategy_popup::Intent::Open {
                 tab: tab_id,
                 side,
@@ -51,7 +50,7 @@ pub(super) fn open_requested_strategy_popups(
 /// What the surfaces' environment is read from.
 pub(super) struct SurfaceOwners<'a> {
     pub display_offset_minutes: i32,
-    pub alerts: &'a mut super::super::alerts_runtime::Runtime,
+    pub alerts: &'a super::super::alerts_runtime::Runtime,
     pub indicators: &'a mut IndicatorState,
     pub store: &'a crate::workspace_store::LayoutStore,
     pub alert_failure: Option<&'a str>,
@@ -159,16 +158,6 @@ pub(super) fn draw_surfaces(
     if let Some(request) = late.bar_switch.take() {
         apply_bar_switch(tabs, &mut registry.toast, request);
     }
-    if let Some(request) = late.alerts.as_mut()
-        && let Some(command) = request.command.take()
-    {
-        let result = alerts
-            .core
-            .command(command, crate::metrics::wall_clock_ms())
-            .map(|_| ())
-            .map_err(|error| format!("{error:?}"));
-        registry.alerts.settle_command(result);
-    }
     late
 }
 
@@ -180,10 +169,9 @@ fn apply_bar_switch(
     toast: &mut crate::surfaces::ToastSurface,
     request: crate::surfaces::BarSwitchRequest,
 ) {
-    let Some(tab) = tabs.by_id_mut(request.tab) else {
-        return;
-    };
-    if let Err(error) = tab.set_pane_bar_spec(request.side.index(), request.config) {
+    if let Some(tab) = tabs.by_id_mut(request.tab)
+        && let Err(error) = tab.set_pane_bar_spec(request.side.index(), request.config)
+    {
         crate::surfaces::toast::note(toast, format!("Bars not changed: {error}"), Instant::now());
     }
 }

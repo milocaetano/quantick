@@ -32,6 +32,7 @@ use serde_json::{Value, json};
 use crate::market_tab::MarketTabHost;
 use crate::notify::NotifyAccess;
 use crate::tabs::{tab_closed, tab_index};
+use crate::workspace_book::Journal;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
 
@@ -77,8 +78,7 @@ fn reconnect<H: MarketTabHost + ?Sized, A>(
 }
 
 /// A reload that respawned threw the tab's timeline away, its paper position
-/// and armed strategies with it, so who did it goes on the record. One with
-/// nothing to respawn changed nothing and records nothing.
+/// and armed strategies with it, so who did it goes on the record.
 fn reload<H: MarketTabHost + ?Sized, A: NotifyAccess>(
     app: &mut H,
     access: &mut A,
@@ -87,8 +87,23 @@ fn reload<H: MarketTabHost + ?Sized, A: NotifyAccess>(
 ) -> Result<Value, ControlError> {
     let recovered = recover(app, input, Recovery::Reload)?;
     let result = encode(&recovered)?;
-    if recovered.respawned {
-        let payload = json!({ "feed_reload": result.clone() });
+    journal_reload(Some((access, actor)), &recovered).for_each(drop);
+    Ok(result)
+}
+
+/// Journal one reload under the actor `journal` names (a window with no
+/// journal journals nothing): `feed.timeline.rebuilt` when it respawned, and
+/// nothing when it had nothing to respawn, since that changed nothing. The
+/// window's own Reload and the call leave the same record. Answers no toast,
+/// as the window's hand call expects notes.
+pub fn journal_reload<A: NotifyAccess>(
+    journal: Journal<'_, A>,
+    result: &RecoveryResult,
+) -> std::iter::Empty<String> {
+    if let Some((access, actor)) = journal
+        && result.respawned
+    {
+        let payload = json!({ "feed_reload": result });
         access.record_event(NewEvent::by(
             RECOVERY_MODULE_ID,
             RELOAD_EVENT_KIND,
@@ -96,7 +111,19 @@ fn reload<H: MarketTabHost + ?Sized, A: NotifyAccess>(
             payload,
         ));
     }
-    Ok(result)
+    std::iter::empty()
+}
+
+/// What a reload of tab `tab_id` showing `symbol` did: a respawn threw the
+/// timeline away, one with nothing to respawn kept it.
+#[must_use]
+pub fn reloaded(tab_id: u64, symbol: String, respawned: bool) -> RecoveryResult {
+    RecoveryResult {
+        tab_id: WireU64::new(tab_id),
+        symbol,
+        respawned,
+        timeline_kept: !respawned,
+    }
 }
 
 fn encode(result: &RecoveryResult) -> Result<Value, ControlError> {
@@ -123,12 +150,9 @@ fn recover<H: MarketTabHost + ?Sized>(
     // for.
     let lent = app.market_tab_mut(index).ok_or_else(tab_closed)?;
     let recovered = lent.tab.recover(lent.config, recovery);
-    Ok(RecoveryResult {
-        tab_id: WireU64::new(tab_id),
-        symbol: recovered.symbol,
-        respawned: recovered.respawned,
-        timeline_kept: recovery == Recovery::Reconnect || !recovered.respawned,
-    })
+    let mut result = reloaded(tab_id, recovered.symbol, recovered.respawned);
+    result.timeline_kept |= recovery == Recovery::Reconnect;
+    Ok(result)
 }
 
 #[cfg(test)]

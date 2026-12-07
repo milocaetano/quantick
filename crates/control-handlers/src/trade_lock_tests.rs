@@ -1,18 +1,23 @@
 //! The calls' wiring only: the reads dock read-only for an observer and
 //! answer the active desk's lock as the published result, an entry the lock
-//! refuses comes back coded with its rule, and the marks' display set docks
-//! in the cockpit tier and persists once per change. What the lock decides
-//! is `quantick_paper::trading_lock`'s tests.
+//! refuses comes back coded with its rule — each rule through a placement,
+//! a reversal and a working entry's bracket edit — and the marks' display
+//! set docks in the cockpit tier and persists once per change. What the lock
+//! decides is `quantick_paper::trading_lock`'s tests.
 
 use quantick_control_host::actions::ActionRegistry;
 use quantick_engine::civil::CivilDate;
 use quantick_paper::PaperAccount;
-use quantick_paper::trading_lock::{LockHandle, LockRules, TradingLock};
-use serde_json::json;
+use quantick_paper::trading_lock::{LockDay, LockHandle, LockRules, RouteDay, TradingLock};
+use quantick_trading::{Bracket, OrderIntent};
+use rust_decimal::Decimal;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::test_support::{DeskWindow, FakeAccess, FakeWindow};
-use crate::trade::{CAPABILITY_VERSION, PLACE_CAPABILITY_ID};
+use crate::trade::{
+    BRACKET_CAPABILITY_ID, CAPABILITY_VERSION, PLACE_CAPABILITY_ID, REVERSE_CAPABILITY_ID,
+};
 
 /// A desk marked at 100 whose account answers to a lock that allows no
 /// position over 2 contracts; nothing can land on disk.
@@ -24,23 +29,201 @@ fn locked_desk() -> DeskWindow {
 
 /// A desk marked at 100, its ticket set to 1, under a lock with `rules`.
 fn desk_under(rules: LockRules) -> DeskWindow {
+    desk_with(rules, None, |_| {})
+}
+
+fn print(agg_id: u64) -> quantick_engine::Trade {
+    quantick_engine::Trade {
+        agg_id,
+        timestamp_ms: 0,
+        price: Decimal::from(100),
+        quantity: Decimal::ONE,
+        side: quantick_engine::Side::Buy,
+    }
+}
+
+/// [`desk_under`], the lock resuming `day`, once `before` ran on the
+/// account with no lock yet.
+fn desk_with(
+    rules: LockRules,
+    day: Option<LockDay>,
+    before: impl FnOnce(&mut PaperAccount),
+) -> DeskWindow {
     let dir =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/trade_lock_tests.rs/trades");
     let mut account = PaperAccount::with_trades_dir(dir);
     account.set_symbol("LOCKX");
-    account.seed(&quantick_engine::Trade {
-        agg_id: 0,
-        timestamp_ms: 0,
-        price: rust_decimal::Decimal::from(100),
-        quantity: rust_decimal::Decimal::ONE,
-        side: quantick_engine::Side::Buy,
-    });
-    let lock = LockHandle::new(TradingLock::new(rules, None));
+    account.seed(&print(0));
+    before(&mut account);
+    let lock = LockHandle::new(TradingLock::new(rules, day));
     lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
     account.set_trading_lock(lock);
     let mut window = DeskWindow::new(account);
     window.desk.paper.desk.ticket.qty_text = "1".to_owned();
     window
+}
+
+/// The rule under test with the stop rule beside it (10 pts), as a trader
+/// runs them.
+fn with_stop(rule: impl FnOnce(&mut LockRules)) -> LockRules {
+    let mut rules = LockRules::default();
+    rules.stop.enabled = true;
+    rules.stop.max_points_per_contract = Decimal::TEN;
+    rule(&mut rules);
+    rules
+}
+
+/// The levels each call states: how far a bracket edit widens the working
+/// entry's stop, the stop a placement names, and the ticket's stop offset a
+/// reversal takes.
+struct Levels {
+    widen: &'static str,
+    entry_stop: &'static str,
+    ticket_stop: &'static str,
+}
+
+/// How each call answers, in turn, on a desk long 1 at 100 with a buy limit
+/// of 1 working at 90 (stop 85, target 110), both from before the lock, under
+/// `rules` on a day standing as `day`: `goes`, or the rule a refusal codes.
+/// The bracket edits come first — strip, widen, target only, tighten — then
+/// a market buy of 1, then a reversal.
+fn answers(rules: LockRules, day: RouteDay, levels: &Levels) -> Vec<String> {
+    let mut id = 0;
+    let today = LockDay {
+        session_date: "2026-12-03".to_owned(),
+        rules: rules.clone(),
+        routes: [("sim".to_owned(), day)].into(),
+    };
+    let mut window = desk_with(rules, Some(today), |account| {
+        let buy = OrderIntent::market(quantick_engine::Side::Buy, Decimal::ONE);
+        account.try_place_intent(buy).expect("no lock yet");
+        account.on_trade(&print(1));
+        let stop = Bracket::whole(Some(Decimal::from(85)), Some(Decimal::from(110)));
+        let limit = OrderIntent::limit(quantick_engine::Side::Buy, Decimal::ONE, Decimal::from(90));
+        account
+            .try_place_intent(limit.with_bracket(stop))
+            .expect("no lock yet");
+        id = account.working_orders()[0].id.0;
+    });
+    window.desk.paper.desk.ticket.stop_offset_text = levels.ticket_stop.to_owned();
+    let bracket = |stop: Option<&str>, target| json!({ "order_id": id, "stop_loss": stop, "take_profit": target });
+    let calls = [
+        (BRACKET_CAPABILITY_ID, bracket(None, "110")),
+        (BRACKET_CAPABILITY_ID, bracket(Some(levels.widen), "110")),
+        (BRACKET_CAPABILITY_ID, bracket(Some("85"), "115")),
+        (BRACKET_CAPABILITY_ID, bracket(Some("88"), "115")),
+        (
+            PLACE_CAPABILITY_ID,
+            json!({ "side": "buy", "kind": "market", "quantity": "1", "stop_loss": levels.entry_stop }),
+        ),
+        (REVERSE_CAPABILITY_ID, json!({})),
+    ];
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let mut access = FakeAccess::with_budget(0);
+    let trader = FakeWindow::trader();
+    let answer = |(id, input): (&str, Value)| {
+        let call = registry.lookup(id, CAPABILITY_VERSION).expect(id);
+        match (call.handler)(&mut window, &mut access, &trader, &input) {
+            Ok(answer) => {
+                assert_eq!(answer["accepted"], true, "{id} {input}: {answer}");
+                "goes".to_owned()
+            }
+            Err(error) => {
+                let denied = quantick_control::error::codes::PERMISSION_DENIED;
+                assert_eq!(error.code.as_str(), denied, "{id} {input}: {error:?}");
+                let details = error.context.details.expect("the rule is named");
+                details["trading_lock"]
+                    .as_str()
+                    .expect("a rule id")
+                    .to_owned()
+            }
+        }
+    };
+    calls.into_iter().map(answer).collect()
+}
+
+const PAST_THE_RULE: Levels = Levels {
+    widen: "75",
+    entry_stop: "95",
+    ticket_stop: "5",
+};
+
+#[test]
+fn the_stop_rule_refuses_each_call_that_strips_or_widens_a_stop() {
+    let levels = Levels {
+        entry_stop: "80",
+        ticket_stop: "20",
+        ..PAST_THE_RULE
+    };
+    assert_eq!(
+        answers(with_stop(|_| {}), RouteDay::default(), &levels),
+        ["stop", "stop", "goes", "goes", "stop", "stop"],
+    );
+}
+
+#[test]
+fn the_stop_budget_refuses_each_call_whose_stop_risks_more_than_the_day_has_left() {
+    // 3 pts left and a 3 pts overshoot: 6 pts at risk at most.
+    let rules = with_stop(|rules| {
+        rules.daily_loss.enabled = true;
+        rules.daily_loss.limit_points = Decimal::from(3);
+        rules.daily_loss.contract_margin_points = Decimal::ONE;
+        rules.daily_loss.final_contract_points = Decimal::ONE;
+        rules.auto_flatten.overshoot_points = Decimal::from(3);
+    });
+    let levels = Levels {
+        widen: "82",
+        entry_stop: "92",
+        ticket_stop: "8",
+    };
+    assert_eq!(
+        answers(rules, RouteDay::default(), &levels),
+        [
+            "stop",
+            "stop_budget",
+            "goes",
+            "goes",
+            "stop_budget",
+            "stop_budget"
+        ],
+    );
+}
+
+#[test]
+fn a_pause_refuses_entries_but_never_a_tighter_stop_or_a_target() {
+    let rules = with_stop(|rules| rules.pause.enabled = true);
+    let mut paused = RouteDay::default();
+    paused.pause_until_ms = Some(600_000);
+    assert_eq!(
+        answers(rules, paused, &PAST_THE_RULE),
+        ["stop", "stop", "goes", "goes", "pause", "pause"],
+    );
+}
+
+#[test]
+fn a_day_past_its_loss_limit_refuses_entries_but_never_a_tighter_stop_or_a_target() {
+    let rules = with_stop(|rules| {
+        rules.daily_loss.enabled = true;
+        rules.daily_loss.limit_points = Decimal::from(5);
+    });
+    let mut past = RouteDay::default();
+    past.net_points = Decimal::from(-10);
+    past.gross_loss_points = Decimal::TEN;
+    past.locked = Some("day loss -10 passed your limit of -5 pts".to_owned());
+    assert_eq!(
+        answers(rules, past, &PAST_THE_RULE),
+        ["stop", "stop", "goes", "goes", "daily_loss", "daily_loss"],
+    );
+}
+
+#[test]
+fn the_max_size_refuses_an_entry_past_it_but_a_reversal_of_the_same_size_goes() {
+    let rules = with_stop(|rules| rules.max_size.enabled = true);
+    assert_eq!(
+        answers(rules, RouteDay::default(), &PAST_THE_RULE),
+        ["stop", "stop", "goes", "goes", "max_size", "goes"],
+    );
 }
 
 #[test]

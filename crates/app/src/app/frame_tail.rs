@@ -12,6 +12,7 @@ use crate::{
 };
 use eframe::egui;
 use quantick_chart_interaction::frame_tail_plan::FrameTailStage;
+use quantick_control_handlers::{recovery::reloaded, wire::recovery::RecoveryResult};
 use std::time::Instant;
 
 pub(super) struct FrameTailOwners<'a> {
@@ -38,13 +39,14 @@ impl FrameTailOwners<'_> {
         spawn: &mut LiveFeedSpawn<'_>,
         stage: FrameTailStage,
         settle: fn(&mut ArrangementHost, &mut ToastSurface, Instant),
+        reload: &mut Option<RecoveryResult>,
     ) -> SurfaceResponse {
         if stage.needs_presentation() && input.presentation.is_none() {
             return SurfaceResponse::default();
         }
         match stage {
             FrameTailStage::ApplyNoticeAction => {
-                let active = self.tabs.active_index();
+                let (id, active) = (self.tabs.active_id(), self.tabs.active_index());
                 let tab = self.tabs.runtime_mut(active);
                 match &input.notice_action {
                     feed_notice::NoticeAction::None => {}
@@ -52,7 +54,8 @@ impl FrameTailOwners<'_> {
                         let _ = tab.reconnect_feed_with_spawn(self.config, spawn);
                     }
                     feed_notice::NoticeAction::Reload => {
-                        let _ = tab.reload_feed_with_spawn(self.config, spawn);
+                        let respawned = tab.reload_feed_with_spawn(self.config, spawn);
+                        *reload = Some(reloaded(id, tab.core.symbol.clone(), respawned));
                     }
                     // Run where the drawings it carries are reachable.
                     feed_notice::NoticeAction::Roll(to) => tab.link.auto_roll.press(to),
@@ -106,7 +109,8 @@ impl FrameTailOwners<'_> {
     ) -> Vec<SurfaceResponse> {
         let mut responses = Vec::new();
         for stage in stages {
-            let response = self.execute_settling(&input, spawn, stage, settle_paper_panels);
+            let response =
+                self.execute_settling(&input, spawn, stage, settle_paper_panels, &mut None);
             if response != SurfaceResponse::default() {
                 responses.push(response);
             }
@@ -137,11 +141,8 @@ pub(super) fn settle_active_paper_panel(
 /// The tab each window shows.
 fn shown(tabs: &ArrangementHost) -> Vec<u64> {
     let windows = tabs.windows();
-    windows
-        .windows()
-        .iter()
-        .map(|window| window.selected().0)
-        .collect()
+    let selected = windows.windows().iter().map(|window| window.selected().0);
+    selected.collect()
 }
 
 pub(super) fn settle_background_paper_panels(
@@ -188,6 +189,9 @@ fn settle_paper_panels_where(
     }
 }
 
+/// What the tail leaves the window: the responses no stage took, and the popup's reload if it ran.
+pub(super) type TailOutcome = (Vec<SurfaceResponse>, Option<RecoveryResult>);
+
 /// Run the fixed tail while lending each stage its owners only until it returns.
 pub(super) fn run(
     mut owners: FrameTailOwners<'_>,
@@ -195,10 +199,11 @@ pub(super) fn run(
     workspace: &mut crate::workspace_store::WorkspaceStore,
     spawn: &mut crate::tab::LiveFeedSpawn<'_>,
     stages: impl IntoIterator<Item = FrameTailStage>,
-) -> Vec<crate::surfaces::SurfaceResponse> {
-    let mut unsupported = Vec::new();
+) -> TailOutcome {
+    let (mut unsupported, mut reload) = (Vec::new(), None);
     for stage in stages {
-        let response = owners.execute_settling(input, spawn, stage, settle_active_paper_panel);
+        let settle = settle_active_paper_panel;
+        let response = owners.execute_settling(input, spawn, stage, settle, &mut reload);
         // Temporary owners/domain borrows have ended before host execution.
         match begin_paper_panel_effects(owners.tabs, &mut owners.surfaces.replay_browser, response)
         {
@@ -206,5 +211,5 @@ pub(super) fn run(
             Err(response) => unsupported.push(*response),
         }
     }
-    unsupported
+    (unsupported, reload)
 }
