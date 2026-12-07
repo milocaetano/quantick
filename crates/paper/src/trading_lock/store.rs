@@ -6,7 +6,10 @@
 //! after every change. Both are written temp file and rename, so a restart
 //! resumes the same day and the same rules. Anything unreadable is skipped
 //! with a warning: rules fall back to all off, a day to none, which starts
-//! the session date afresh under the rules wanted.
+//! the session date afresh under the rules wanted. An agent's loosening
+//! waiting for the next session date is marked beside them ([`WAIT_FILE`]),
+//! for its date only, so a restart that day adopts nothing; a file of its
+//! own, so a build that predates it still reads the day.
 
 use std::path::{Path, PathBuf};
 
@@ -18,6 +21,8 @@ use super::{LockDay, LockHandle, LockRules, TradingLock};
 pub const RULES_FILE: &str = "trading-lock.toml";
 /// The lock's day ledger, beside the rules.
 pub const DAY_FILE: &str = "trading-lock-day.toml";
+/// Present while an agent's loosening waits, naming the date it waits out.
+pub const WAIT_FILE: &str = "trading-lock-wait.toml";
 /// Bumped on a breaking change to the day file; another version is skipped.
 pub const DAY_VERSION: u32 = 1;
 
@@ -26,6 +31,13 @@ pub const DAY_VERSION: u32 = 1;
 struct DayFile {
     version: u32,
     day: LockDay,
+}
+
+/// The session date an agent's loosening waits out (`TradingLock::wait`).
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WaitFile {
+    session_date: String,
 }
 
 /// The rules the trader wrote; all off when there is no file or it does
@@ -79,17 +91,30 @@ pub struct HostedLock {
     pub handle: LockHandle,
     rules: PathBuf,
     day: PathBuf,
+    wait: PathBuf,
 }
 
 impl HostedLock {
     /// The lock as its files left it: the rules wanted and the day saved.
     #[must_use]
     pub fn open(rules: PathBuf, day: PathBuf) -> Self {
-        let lock = TradingLock::new(load_rules(&rules), load_day(&day));
+        let saved = load_day(&day);
+        let wait = day.with_file_name(WAIT_FILE);
+        let waits = std::fs::read_to_string(&wait)
+            .ok()
+            .and_then(|text| toml::from_str::<WaitFile>(&text).ok())
+            .is_some_and(|file| {
+                saved
+                    .as_ref()
+                    .is_some_and(|day| day.session_date == file.session_date)
+            });
+        let mut lock = TradingLock::new(load_rules(&rules), saved);
+        lock.wait = waits;
         Self {
             handle: LockHandle::new(lock),
             rules,
             day,
+            wait,
         }
     }
 
@@ -97,6 +122,12 @@ impl HostedLock {
     pub fn save(&self) {
         if let Some(day) = self.handle.take_changed() {
             save_day(&self.day, &day);
+            if self.handle.0.borrow().wait {
+                let session_date = day.session_date;
+                write(&self.wait, &WaitFile { session_date });
+            } else if self.wait.exists() {
+                let _ = std::fs::remove_file(&self.wait);
+            }
         }
         if let Some(rules) = self.handle.take_rules_changed() {
             save_rules(&self.rules, &rules);
