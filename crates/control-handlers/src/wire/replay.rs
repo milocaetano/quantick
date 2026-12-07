@@ -17,7 +17,7 @@ use quantick_control_host::authority::{
     LAYOUT_PERMISSIONS, OBSERVE_PERMISSION_ID, READ, REPLAY_MODULE_ID, Spec, TRANSIENT,
 };
 use quantick_replay::clock::{MAX_SPEED, MIN_SPEED};
-use quantick_replay::library::{MAX_DEPTH, MAX_SCANNED_ENTRIES};
+use quantick_replay::library::{MAX_DEPTH, MAX_FOLDER_NAMES, MAX_SCANNED_ENTRIES};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -153,7 +153,7 @@ pub const TRANSPORT_SET: Spec = Spec {
         Text(" to "),
         Decimal(MAX_SPEED),
         Text(
-            ", or `seek_fraction` with `f` from 0 to 1; `x` and `f` are decimal strings, echoed as the transport took them. The worker takes it on its next tick, so the answer says it was queued; `session.replay` reads `playing`, `speed` and `progress` afterwards. A live tab is refused with details code `replay.not_active`, a speed or fraction out of range with `out_of_range`, and a full command queue with `replay.transport_busy`, which is retryable. Nothing changes on a refusal."
+            ", or `seek_fraction` with `f` from 0 to 1; `x` and `f` are canonical decimal strings such as `\"2\"` or `\"0.5\"` (no trailing zeros), echoed as the transport took them. The worker takes it on its next tick, so the answer says it was queued; `session.replay` reads `playing`, `speed` and `progress` afterwards. A live tab is refused with details code `replay.not_active`, a speed or fraction out of range with `out_of_range`, and a full command queue with `replay.transport_busy`, which is retryable. Nothing changes on a refusal."
         ),
     ),
     permissions: LAYOUT_PERMISSIONS,
@@ -175,8 +175,10 @@ pub const LIBRARY_LIST: Spec = Spec {
         Count(MAX_DEPTH),
         Text(" deep and at no more than "),
         Count(MAX_SCANNED_ENTRIES),
+        Text(" entries, each folder's names in reverse order (no more than "),
+        Count(MAX_FOLDER_NAMES),
         Text(
-            " entries, newest names first; a folder holding more sets `scan_truncated` and adds a `scan_truncated` problem. At most "
+            " per folder); a folder holding more sets `scan_truncated` and adds a `scan_truncated` problem. At most "
         ),
         Count(MAX_LISTED_SESSIONS),
         Text(" sessions and "),

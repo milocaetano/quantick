@@ -22,10 +22,17 @@ const HEAD_BYTES: u64 = 16 * 1024;
 pub const MAX_DEPTH: usize = 1;
 
 /// The most folder entries, files and sub-folders alike, one [`scan`] looks
-/// at, names newest first. A folder holding more is cut short and says so
-/// with [`ProblemKind::ScanTruncated`], so a huge folder costs the window
-/// thread that scans it a bounded pause.
+/// at, each folder's names in reverse order (date-named days newest first). A
+/// folder holding more is cut short and says so with
+/// [`ProblemKind::ScanTruncated`], so a huge folder costs the window thread
+/// that scans it a bounded pause.
 pub const MAX_SCANNED_ENTRIES: usize = 4096;
+
+/// The most names one folder's listing reads and orders before the scan
+/// spends [`MAX_SCANNED_ENTRIES`] on them. Reading a name opens no file, so it
+/// sits well above the entry cap; a folder holding more is cut short too, and
+/// only then does which part is listed follow the file system's own order.
+pub const MAX_FOLDER_NAMES: usize = 65_536;
 
 /// A file in the folder that is not a playable session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,6 +249,17 @@ pub fn scan(root: &Path) -> Library {
 /// stops and reports [`ProblemKind::ScanTruncated`].
 #[must_use]
 pub fn scan_within(root: &Path, max_entries: usize) -> Library {
+    scan_bounded(
+        root,
+        Budget {
+            left: max_entries,
+            folder_names: MAX_FOLDER_NAMES,
+            cut: false,
+        },
+    )
+}
+
+fn scan_bounded(root: &Path, mut budget: Budget) -> Library {
     let mut library = Library {
         root: root.to_path_buf(),
         sessions: Vec::new(),
@@ -273,16 +291,12 @@ pub fn scan_within(root: &Path, max_entries: usize) -> Library {
         Ok(_) => {}
     }
 
-    let mut budget = Budget {
-        left: max_entries,
-        cut: false,
-    };
     visit(root, 0, &mut budget, &mut library);
     if budget.cut {
         library.problems.push(Problem {
             path: None,
             kind: ProblemKind::ScanTruncated,
-            detail: format!("stopped after {max_entries} entries"),
+            detail: "stopped before the folder ended".to_string(),
         });
     }
 
@@ -311,13 +325,19 @@ pub fn scan_within(root: &Path, max_entries: usize) -> Library {
     library
 }
 
-/// The entries a scan may still look at, and whether it met one more.
+/// The entries a scan may still look at, the names one folder may list, and
+/// whether the folder held more than either.
 struct Budget {
     left: usize,
+    folder_names: usize,
     cut: bool,
 }
 
 fn visit(dir: &Path, depth: usize, budget: &mut Budget, library: &mut Library) {
+    if budget.left == 0 {
+        budget.cut = true;
+        return;
+    }
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) => {
@@ -330,9 +350,14 @@ fn visit(dir: &Path, depth: usize, budget: &mut Budget, library: &mut Library) {
         }
     };
 
-    // Names newest first, whatever order the file system lists them in, so a
-    // cut keeps the latest days and the same folder always lists the same part.
-    let mut entries: Vec<_> = entries.flatten().collect();
+    // Names in reverse order, whatever order the file system lists them in, so
+    // a cut keeps the latest date-named days and the same folder always lists
+    // the same part, as long as it holds no more than `folder_names`.
+    let mut entries: Vec<_> = entries.flatten().take(budget.folder_names + 1).collect();
+    if entries.len() > budget.folder_names {
+        entries.truncate(budget.folder_names);
+        budget.cut = true;
+    }
     entries.sort_by_key(|entry| std::cmp::Reverse(entry.file_name()));
     for entry in entries {
         if budget.left == 0 {
@@ -640,6 +665,22 @@ Date,Time,Price,Bid,Ask,Volume,Side
 
         let library = scan(scratch.path());
         assert!(library.is_empty(), "{:?}", library.sessions);
+    }
+
+    #[test]
+    fn a_folder_listing_more_names_than_its_cap_is_cut_and_says_so() {
+        let scratch = ScratchDir::new("name-cap");
+        for day in ["20260316.csv", "20260317.csv", "20260318.csv"] {
+            scratch.write(day, GOOD);
+        }
+        let budget = Budget {
+            left: MAX_SCANNED_ENTRIES,
+            folder_names: 2,
+            cut: false,
+        };
+        let library = scan_bounded(scratch.path(), budget);
+        assert_eq!(library.sessions.len(), 2, "only the names read are scanned");
+        assert!(library.is_truncated());
     }
 
     #[test]

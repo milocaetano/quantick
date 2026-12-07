@@ -15,8 +15,8 @@ pub(crate) enum Piece {
     Decimal(f32),
 }
 
-/// Places a [`Piece::Decimal`] keeps; every bound it states is coarser.
-const DECIMAL_PLACES: u32 = 3;
+/// Places a [`Piece::Decimal`] keeps: those `session.replay` reads speeds to.
+const DECIMAL_PLACES: u32 = 6;
 
 /// How long `pieces` are once written.
 pub(crate) const fn length(pieces: &[Piece]) -> usize {
@@ -118,7 +118,7 @@ mod tests {
             (spec_text!(Decimal(0.0), Text(" "), Decimal(2.25)), "0 2.25"),
             (
                 spec_text!(Decimal(0.005), Text(" "), Decimal(7.0625)),
-                "0.005 7.063",
+                "0.005 7.0625",
             ),
         ];
         for (written, expected) in ROWS {

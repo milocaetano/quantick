@@ -293,7 +293,7 @@ fn the_library_listing_is_bounded_and_counts_the_rest() {
 }
 
 #[test]
-fn a_scan_cut_short_is_flagged_and_coded() {
+fn a_scan_cut_short_is_flagged() {
     let scratch = ScratchDir::new("replay-library-scan-cap");
     scratch.write("WINJ26/20260316.csv", SESSION);
     scratch.write("WINJ26/20260317.csv", SESSION);
