@@ -14,7 +14,7 @@ use crate::wire::market_palette::{
     MarketListRow, MarketListStatus, MarketOpenInput, MarketOpenResult, MarketPaletteOpenInput,
     MarketPaletteOpenResult,
 };
-use quantick_control::error::{ControlError, codes};
+use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
 use quantick_control::{registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;

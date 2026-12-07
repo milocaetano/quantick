@@ -2496,7 +2496,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Puts a symbol in its feed's list and in the added-symbols file, as Enter on the palette's no-match row does before it opens the market; market.open opens it after. The symbol is taken exactly as written. Refused with the reason for an unknown feed, a symbol the feed already offers (the config file's or one added before) and one the feed's config would reject; nothing is written then. When the added-symbols file cannot be written (saving is off, or the write failed) nothing is listed and the call is refused with control.capability_unavailable, details.code catalog.write_failed; retry once saving works.",
+      "description": "Puts a symbol in its feed's list and in the added-symbols file, as Enter on the palette's no-match row does before it opens the market; market.open opens it after. The symbol is taken exactly as written. Refused with the reason for an unknown feed, a symbol the feed already offers (the config file's or one added before) and one the feed's config would reject; nothing is written then. When the added-symbols file cannot be written (saving is off, or the write failed) nothing is listed and the call is refused with control.capability_unavailable: details.code catalog.write_failed when the write failed, retryable once saving works; catalog.writes_refused when this session writes no store, which a retry here never changes.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "cockpit",
@@ -2534,7 +2534,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Takes a symbol the trader added back out of its feed's list and out of the added-symbols file, as Delete on its palette row does. Refused with the reason for a symbol the config file declares and for one a tab is showing; close the tab first. When the added-symbols file cannot be written (saving is off, or the write failed) the symbol stays listed and the call is refused with control.capability_unavailable, details.code catalog.write_failed; retry once saving works.",
+      "description": "Takes a symbol the trader added back out of its feed's list and out of the added-symbols file, as Delete on its palette row does. Refused with the reason for a symbol the config file declares and for one a tab is showing; close the tab first. When the added-symbols file cannot be written (saving is off, or the write failed) the symbol stays listed and the call is refused with control.capability_unavailable: details.code catalog.write_failed when the write failed, retryable once saving works; catalog.writes_refused when this session writes no store, which a retry here never changes.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "cockpit",
