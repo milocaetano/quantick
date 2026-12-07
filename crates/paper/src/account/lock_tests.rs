@@ -3,7 +3,8 @@
 // already on its way, a reprice is measured where it lands, a close is
 // counted where it is journaled — parked broker included — and the
 // journal's files are not where the lock reads its day. A working entry's
-// bracket edit asks only when it loosens the stop, and only the stop rules.
+// bracket edit, and the open position's from the card or a chart drag,
+// asks only when it loosens the stop, and only the stop rules.
 
 use quantick_engine::civil::CivilDate;
 use quantick_trading::{BracketTarget, EntryKind, OrderId, RejectReason, TradeMode};
@@ -698,6 +699,52 @@ fn a_whole_stop_beside_rungs_is_still_read_and_judged() {
     );
     let widened = account.set_position_bracket(Some(Decimal::from(85)), None);
     assert_eq!(widened.err().map(|refusal| refusal.rule), Some(Stop));
+}
+
+/// A chart drag of the open position's legs meets the same loosen-only
+/// judgement as the card's edit, on a day both paused and past its loss:
+/// a tighter stop and a target go, a stripped or widened stop is refused
+/// with the stop rule's own sentence and leaves the stop where it was.
+#[test]
+fn a_dragged_position_leg_asks_only_when_it_loosens_the_stop() {
+    let rows = [
+        ("tightens the stop", Leg::StopLoss, Some(97), None),
+        ("moves the target", Leg::TakeProfit, Some(115), None),
+        (
+            "strips the stop",
+            Leg::StopLoss,
+            None,
+            Some("this entry carries no stop"),
+        ),
+        (
+            "widens past the stop rule",
+            Leg::StopLoss,
+            Some(85),
+            Some("stop is 15 pts away per contract - over your limit of 10 pts"),
+        ),
+    ];
+    let (_, locked) = bracket_days()[3].clone();
+    for (name, leg, level, refusal) in rows {
+        let dir = ScratchDir::new("account-lock-position-drag");
+        let mut account = locked_after(&dir, locked.clone(), |account| {
+            let bracket = whole(Some(95), 110);
+            assert!(account.market(Side::Buy, Decimal::from(100), bracket, &env(1)));
+            account.on_trade(&print(1, 100));
+        });
+        account.take_toast();
+        let level = level.map(Decimal::from);
+        account.amend_leg(BracketTarget::Position, leg, level);
+        let position = account.venue().position().expect("still long");
+        let now = leg.level(Bracket::whole(position.stop_loss, position.take_profit));
+        let before = leg.level(whole(Some(95), 110));
+        let expected = if refusal.is_some() { before } else { level };
+        assert_eq!(now, expected, "{name}");
+        let toast = account.take_toast().unwrap_or_default();
+        match refusal {
+            Some(sentence) => assert!(toast.contains(sentence), "{name}: {toast}"),
+            None => assert!(!toast.contains("stop"), "{name}: {toast}"),
+        }
+    }
 }
 
 #[path = "lock_budget_tests.rs"]
