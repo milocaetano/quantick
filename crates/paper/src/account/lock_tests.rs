@@ -676,5 +676,29 @@ fn a_laddered_position_is_judged_by_its_rungs_and_reads_as_a_ladder() {
     assert!(account.position_summary().expect("long").laddered, "kept");
 }
 
+/// A whole stop the position keeps beside rungs added later still fires,
+/// so the summary still reads it and the lock measures from it.
+#[test]
+fn a_whole_stop_beside_rungs_is_still_read_and_judged() {
+    use crate::trading_lock::LockRule::Stop;
+    let dir = ScratchDir::new("account-lock-position-mixed");
+    let mut account = locked_after(&dir, RouteDay::default(), |account| {
+        let whole = Bracket::whole(Some(Decimal::from(95)), None);
+        assert!(account.market(Side::Buy, Decimal::from(100), whole, &env(1)));
+        account.on_trade(&print(1, 100));
+        let rungs = ladder([Some(97), Some(98)]);
+        assert!(account.market(Side::Buy, Decimal::from(100), rungs, &env(2)));
+        account.on_trade(&print(2, 100));
+    });
+    let summary = account.position_summary().expect("long");
+    assert_eq!(
+        (summary.stop_loss, summary.laddered),
+        (Some(Decimal::from(95)), true),
+        "{summary:?}"
+    );
+    let widened = account.set_position_bracket(Some(Decimal::from(85)), None);
+    assert_eq!(widened.err().map(|refusal| refusal.rule), Some(Stop));
+}
+
 #[path = "lock_budget_tests.rs"]
 mod lock_budget_tests;

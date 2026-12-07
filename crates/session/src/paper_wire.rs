@@ -298,14 +298,14 @@ impl TryFrom<(ProtectInput, &PaperAccount)> for TradeCommand {
         if !names_stop && input.take_profit.is_none() {
             return Err(NOTHING_TO_CHANGE.to_owned());
         }
+        if input.breakeven && input.stop_loss.is_some() {
+            return Err(BREAKEVEN_OR_STOP.to_owned());
+        }
         let guard = account.position_bracket(position);
         if guard.is_laddered() && !(names_stop && input.take_profit.is_some()) {
             return Err(LADDER_NAMES_BOTH.to_owned());
         }
         let stop_loss = if input.breakeven {
-            if input.stop_loss.is_some() {
-                return Err(BREAKEVEN_OR_STOP.to_owned());
-            }
             Some(PositionActions::breakeven_stop(account).map_err(str::to_owned)?)
         } else {
             leg("stop_loss", input.stop_loss, guard.stop_loss())?
@@ -407,8 +407,9 @@ pub struct PositionView {
     /// The profit target, absent without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub take_profit: Option<String>,
-    /// True when the exits are split into rungs: the two levels are then
-    /// absent, and each rung's legs are among `working_orders`.
+    /// True when exits are split into rungs, each rung's stop and target a
+    /// working order; the two levels then show only a whole level the
+    /// position holds besides them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub laddered: bool,
 }

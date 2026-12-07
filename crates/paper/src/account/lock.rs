@@ -256,7 +256,13 @@ impl PaperAccount {
         };
         let (quantity, away) = (open.quantity, Away::Losing(open.side, open.avg_price));
         let to = Bracket::whole(stop_loss, None);
-        let loosening = loosens(&self.position_bracket(open), &to, away);
+        // A whole stop the position holds covers every rung; without one,
+        // the rungs are what guards it.
+        let from = match open.stop_loss {
+            Some(_) => Bracket::whole(open.stop_loss, None),
+            None => self.position_bracket(open),
+        };
+        let loosening = loosens(&from, &to, away);
         let lock = self.told_lock().filter(|_| loosening);
         let Some(lock) = lock else {
             return Ok(Admit::whole(quantity));

@@ -664,8 +664,9 @@ impl PaperAccount {
                 .venue
                 .mark_price()
                 .map(|mark| position.open_points(mark)),
-            stop_loss: guard.stop_loss(),
-            take_profit: guard.take_profit(),
+            // A whole level the position holds besides its rungs still fires.
+            stop_loss: position.stop_loss.or(guard.stop_loss()),
+            take_profit: position.take_profit.or(guard.take_profit()),
             laddered: guard.is_laddered(),
         })
     }

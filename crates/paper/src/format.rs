@@ -20,12 +20,13 @@ pub struct PositionSummary {
     pub avg_price: Decimal,
     /// Open profit at the current mark; `None` before any mark exists.
     pub open_points: Option<Decimal>,
-    /// The protective stop, `None` without one or under a ladder.
+    /// The protective stop over the whole position, `None` without one;
+    /// a ladder's rung stops are not it.
     pub stop_loss: Option<Decimal>,
-    /// The profit target, `None` without one or under a ladder.
+    /// The profit target over the whole position; see `stop_loss`.
     pub take_profit: Option<Decimal>,
-    /// Whether the exits are split into rungs, each its own working stop
-    /// and target: no one level can be said for the position then.
+    /// Whether exits are split into rungs, each its own working stop and
+    /// target, besides any whole level above.
     pub laddered: bool,
 }
 

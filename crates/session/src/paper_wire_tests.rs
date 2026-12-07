@@ -421,7 +421,10 @@ fn protect_on_a_ladder_names_both_legs() {
     paper.on_trade(&print(1, 100));
     let answer = TradeResult::of(&paper.account, paper.ruler_ticks(), &[]);
     assert!(
-        answer.position.as_ref().is_some_and(|position| position.laddered),
+        answer
+            .position
+            .as_ref()
+            .is_some_and(|position| position.laddered),
         "{answer:?}"
     );
     for keeps_one in [

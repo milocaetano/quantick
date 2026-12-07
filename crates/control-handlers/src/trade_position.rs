@@ -228,8 +228,8 @@ pub const READBACKS: &[Readback] = &[
         "trade.position.protect",
         Forbidden,
         PAPER_SCOPE_ID,
-        "tabs[].position.stop_loss, tabs[].position.take_profit",
-        "the position carries the stop and target asked for",
+        "tabs[].position.stop_loss, tabs[].position.take_profit, tabs[].position.laddered",
+        "the position carries the stop and target asked for, and a ladder it had is gone",
         &[TRADE_UNREACHABLE_TEST],
     ),
 ];
