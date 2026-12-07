@@ -9,7 +9,7 @@ use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::journal::NewEvent;
 use serde_json::Value;
 
-/// Dock the native indicator edit and list, and the slot set over any kind.
+/// Dock the native indicator edit and list, and the saved slot set.
 pub fn register<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
@@ -75,7 +75,7 @@ pub fn edit(
     })
 }
 
-/// Hide, show or remove one slot of any kind, native or script, the
+/// Hide, show or remove one saved slot of any kind, native or script, the
 /// trader's own included: the `cockpit.indicators` consent covers it.
 ///
 /// # Errors

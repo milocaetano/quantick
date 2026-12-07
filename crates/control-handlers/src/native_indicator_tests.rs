@@ -272,7 +272,7 @@ fn a_traders_script_is_removed() {
 
 /// An unknown slot, open settings or a stray field refuse before any edit.
 #[test]
-fn an_unknown_slot_is_refused() {
+fn a_slot_set_is_refused_before_any_edit() {
     let mut window = FakeWindow::new(Vec::new());
     window.indicators.saved = vec![script(), volume(true)];
     let mut access = crate::test_support::FakeAccess::default();
@@ -281,9 +281,9 @@ fn an_unknown_slot_is_refused() {
             "9",
             false,
             json!({"action": "set_hidden", "hidden": true}),
-            "unknown",
+            "saved",
         ),
-        ("9", false, json!({"action": "remove"}), "unknown"),
+        ("9", false, json!({"action": "remove"}), "saved"),
         (
             "5",
             true,

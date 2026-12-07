@@ -291,7 +291,7 @@ pub const EDIT: Spec = Spec {
 pub const SLOT_SET: Spec = Spec {
     id: SLOT_SET_CAPABILITY_ID,
     module: "indicator",
-    title: "Hide, show or remove any indicator slot",
+    title: "Hide, show or remove a saved indicator slot",
     description: "Set a saved indicator slot hidden or shown, or remove it, on an exact tab and pane, whatever its kind: native or script, the trader's own included. Operator-attached script overlays are not saved slots: remove them with indicator.script.detach. Slot IDs come from analysis.indicators or indicator.native.list. Hiding keeps the indicator and its settings; removal has no undo. Requires explicit cockpit.indicators consent, the same as indicator.native.edit; on a native slot it answers as that call's set_hidden and remove do. Close settings before control edits. Script plot style is not settable here.",
     permissions: &[COCKPIT_PERMISSION_ID, COCKPIT_INDICATORS_PERMISSION_ID],
     stale_input_safety: Some(
@@ -456,7 +456,9 @@ pub fn prepare_slot(
     if settings_open {
         return Err(SETTINGS_OPEN.into());
     }
-    slot_effect(op, loaded.ok_or("unknown indicator slot")?)
+    slot_effect(op, loaded.ok_or(
+        "not a saved indicator slot; operator-attached overlays are removed with indicator.script.detach",
+    )?)
 }
 fn slot_effect(op: SlotOp, loaded: bool) -> Result<Prepared, String> {
     Ok(match op {

@@ -3551,7 +3551,7 @@
       ],
       "risk_reducing": false,
       "stale_input_safety": "Exact pane and slot identities are validated. Hiding sets an explicit state, so a repeat changes nothing, and a keyed retry replays the original answer. A slot ID can be reused after the pane rebuilds, so re-read analysis.indicators before resending a removal without its key.",
-      "title": "Hide, show or remove any indicator slot",
+      "title": "Hide, show or remove a saved indicator slot",
       "version": 1
     },
     {
