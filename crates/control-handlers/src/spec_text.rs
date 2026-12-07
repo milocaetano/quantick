@@ -48,7 +48,7 @@ const fn write(pieces: &[Piece], out: &mut [u8]) -> usize {
                 at = put_digits(scaled / scale, 1, out, at);
                 let mut fraction = scaled % scale;
                 let mut places = DECIMAL_PLACES;
-                while fraction > 0 && fraction % 10 == 0 {
+                while fraction > 0 && fraction.is_multiple_of(10) {
                     fraction /= 10;
                     places -= 1;
                 }
