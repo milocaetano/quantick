@@ -3,12 +3,13 @@
 //! readings, loading work and panes itself.
 
 use crate::app::control_host::ControlPort;
-use crate::{control::pane_side_dto, orderflow_view::OrderflowView, tab::Tab};
+use crate::{control::pane_side_dto, tab::Tab};
 use quantick_chart::loading::LoadingTracker;
 use quantick_control::wire::WireU64;
 use quantick_control_handlers::health::{FrameReading, HealthScopePort, HealthTab, PaneHealthRead};
 use quantick_control_handlers::wire::health::{FeedIntegritySnapshot, IntakeLagSnapshot};
 use quantick_feed::FeedLatency;
+use quantick_ui_model::orderflow_pane::OrderflowPane;
 
 impl HealthScopePort for dyn ControlPort {
     const HIGH_LAG_MS: i64 = crate::metrics::HIGH_LAG_MS;
@@ -47,7 +48,7 @@ impl HealthTab for Tab {
             pane_id: pane.id,
             side: pane_side_dto(side),
             indicators: &pane.indicators,
-            orderflow: pane.orderflow.as_ref().map(OrderflowView::cached_health),
+            orderflow: pane.orderflow.as_deref().map(OrderflowPane::cached_health),
         }));
     }
 }

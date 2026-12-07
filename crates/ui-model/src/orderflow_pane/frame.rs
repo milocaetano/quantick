@@ -1,0 +1,238 @@
+//! The pane's per-frame reads: the projection request the pane sends every
+//! frame, the native tape's held end and clock, the live strip's rows and
+//! FLOW's execution capture. The painters that draw the answers are app's.
+use std::sync::Arc;
+
+use quantick_backpressure::worker::WorkerThreads;
+use quantick_chart::live_strip::{HistogramRow, forming_rows};
+use quantick_chart::state::ChartState;
+use quantick_control_handlers::wire::tape_view::TapeViewSnapshot;
+use quantick_engine::BarFootprint;
+use quantick_orderflow::book_worker::BookCommand;
+use quantick_orderflow::engine::{PENDING_LANE_REFERENCE_MS, ProjectionRequest, VisibleOrderflow};
+use quantick_orderflow::projection::PaneGeometry;
+use quantick_orderflow::projection::flow_tape::{FlowProgress, FlowTapeFrame};
+use quantick_orderflow::tape_view::TapeEnd;
+use quantick_orderflow::{HeatmapProjection, LiveEdge};
+
+use super::{OrderflowPane, VisibleBarTimeline};
+use crate::pane_menu_apply::PaneMenuFlow as _;
+
+impl<T: WorkerThreads> OrderflowPane<T> {
+    /// Request projection of the visible bar slice and return the newest
+    /// already-built frame. Never blocks: a heavy projection only delays the
+    /// next frame swap, not the UI.
+    pub fn project_visible(
+        &mut self,
+        timeline: VisibleBarTimeline<'_>,
+        lane: bool,
+        on_newest_bar: bool,
+        lane_reference_ms: Option<i64>,
+        price_range: (f64, f64),
+        pane_geometry: Option<PaneGeometry>,
+    ) -> Option<Arc<VisibleOrderflow>> {
+        if !self.config.any_layer_enabled() {
+            return None;
+        }
+        self.sync_published();
+        // Zoom, retention and the live edge all move under a held end.
+        self.set_tape_end(self.tape_end);
+        let request = ProjectionRequest {
+            timeline_revision: timeline.revision,
+            first_bar_index: timeline.first_bar_index,
+            closed: timeline.closed.to_vec(),
+            partial: timeline.partial.cloned(),
+            lane,
+            on_newest_bar,
+            lane_reference_ms,
+            lane_now_ms: self.lane_now_ms(),
+            lane_end_cap_ms: self.pane_tape.window_cap_ms(),
+            price_range,
+            // The tape's level follows its own prints, never the candle axis.
+            dot_zoom: pane_geometry.map(|geometry| {
+                let tape_span = self.tape_price_range().map(|(low, high)| high - low);
+                self.dot_rungs
+                    .choose(geometry, &self.config, price_range, tape_span)
+            }),
+        };
+        // Every frame, with no gate of its own. The worker coalesces requests
+        // latest-wins and decides for itself what is worth rebuilding, so the
+        // only thing a gate here could add is a bar snapshot older than the
+        // prints it is supposed to place — which is how a fresh print ends up
+        // outside the timeline and drawn nowhere.
+        let frame = self.complete_pending_frame(&request);
+        self.worker.send(BookCommand::Project(request));
+        frame
+    }
+
+    /// The published frame, with the prints the worker has not published
+    /// yet overlaid ([`quantick_orderflow::pane_tape::PaneTape::complete_frame`]).
+    pub fn complete_pending_frame(
+        &mut self,
+        request: &ProjectionRequest,
+    ) -> Option<Arc<VisibleOrderflow>> {
+        self.pane_tape
+            .complete_frame(&self.config, request, self.published.frame.as_ref())
+    }
+
+    /// The book beside a tape held in the past, on the tape's clock.
+    pub fn held_heat(&self, frame: &VisibleOrderflow) -> Option<Arc<HeatmapProjection>> {
+        let edge = self.tape_edge(frame).filter(|_| !self.tape_end.is_live())?;
+        let past = self.published.past_tape.as_ref().map(|past| &past.heat);
+        let clock = (edge.now_ms, edge.window_ms, frame.slot_count);
+        let grouping = frame.projection.effective_grouping;
+        Some(self.past_heat.borrow_mut().place(past, clock, grouping))
+    }
+
+    /// The native tape's clock: its prints and its past book are placed on it.
+    pub fn tape_edge(&self, frame: &VisibleOrderflow) -> Option<LiveEdge> {
+        let edge = frame.live_edge.filter(|_| self.config.native_tape())?;
+        let window_ms = self.config.lane_window_ms(edge.reference_ms);
+        Some(self.tape_end.edge(edge, self.lane_now_ms(), window_ms))
+    }
+
+    /// Where the tape's right edge is held.
+    #[must_use]
+    pub fn tape_end(&self) -> TapeEnd {
+        self.tape_end
+    }
+
+    /// Hold the tape at `end`, clamped to now and the retained tape; the
+    /// engine hears only a move.
+    pub fn set_tape_end(&mut self, end: TapeEnd) {
+        let live = self
+            .cached_live_end_ms()
+            .filter(|_| self.config.native_tape());
+        let (window, retained) = self.tape_bounds();
+        let end = live.map_or(TapeEnd::Live, |live| end.reclamped(live, window, retained));
+        if self.config.stable_tape_groups() {
+            if self.tape_end.is_live() && !end.is_live() {
+                let memory = self
+                    .tape_rebuilds
+                    .get_mut()
+                    .take_displayed(self.tape_dots.get_mut());
+                self.past_dots.get_mut().hold_live(memory);
+            } else if !self.tape_end.is_live()
+                && end.is_live()
+                && let Some(memory) = self.past_dots.get_mut().resume_live()
+            {
+                self.tape_rebuilds.get_mut().discard();
+                *self.tape_dots.get_mut() = memory;
+            }
+        }
+        if std::mem::replace(&mut self.tape_end, end) != end {
+            self.worker.send(BookCommand::TapeEnd(end.past_ms()));
+        }
+    }
+
+    /// A horizontal drag of `delta_px` over a tape `span_px` wide.
+    pub fn pan_tape(&mut self, delta_px: f32, span_px: f32) {
+        let ((window, retained), live) = (self.tape_bounds(), self.cached_live_end_ms());
+        let end = self.tape_end.panned(
+            delta_px,
+            span_px,
+            live.unwrap_or_default(),
+            window,
+            retained,
+        );
+        self.set_tape_end(end);
+    }
+
+    /// First instant the retained tape is complete from, as last published.
+    #[must_use]
+    pub fn tape_retained_from_ms(&self) -> Option<i64> {
+        self.published.tape_retained_from_ms
+    }
+
+    /// The tape's window, resolved against its last frame's reference, and
+    /// where its retained tape begins.
+    fn tape_bounds(&self) -> (i64, Option<i64>) {
+        let edge = self
+            .published
+            .frame
+            .as_ref()
+            .and_then(|frame| frame.live_edge);
+        let reference = edge.map_or(PENDING_LANE_REFERENCE_MS, |edge| edge.reference_ms);
+        (
+            self.config.lane_window_ms(reference),
+            self.tape_retained_from_ms(),
+        )
+    }
+
+    /// The tape's time frame for a control readback; `None` without one.
+    pub fn tape_view_snapshot(&self) -> Option<TapeViewSnapshot> {
+        let ((window_ms, retained), window) = (self.tape_bounds(), self.config.live_lane.window);
+        let snapshot = TapeViewSnapshot::new(self.tape_end(), window, window_ms, retained);
+        self.config.native_tape().then_some(snapshot)
+    }
+
+    /// The live strip's rows: see [`forming_rows`].
+    pub fn live_strip_rows(
+        &self,
+        bar_open_ms: Option<i64>,
+        forming: Option<&BarFootprint>,
+    ) -> Vec<HistogramRow> {
+        let frame = self.published.frame.as_deref().map(|f| &*f.projection);
+        let footprint = forming.filter(|_| self.config.native_tape());
+        let grouping = self.published.base_price_grouping;
+        forming_rows(frame, grouping, bar_open_ms, footprint)
+    }
+
+    pub fn reset_flow_executions(&mut self) {
+        self.flow_execution.clear();
+        self.flow_paint.get_mut().clear();
+    }
+    pub fn flow_execution_replaces_history(&self) -> bool {
+        self.flow_execution.replaces_history(&self.config)
+    }
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn flow_execution_frame(&self) -> Option<&FlowTapeFrame> {
+        self.flow_execution.frame()
+    }
+    pub fn flow_execution_handle(&self) -> Option<&std::sync::Arc<FlowTapeFrame>> {
+        self.flow_execution.frame_handle()
+    }
+    pub fn flow_execution_snapshot_frame(&self) -> Option<std::sync::Arc<FlowTapeFrame>> {
+        self.flow_paint.borrow().frame_for(
+            self.flow_execution_handle()?,
+            self.config.tick_look(),
+            self.config.bubbles.display_scale.candle,
+        )
+    }
+    pub fn note_flow_paint(
+        &self,
+        source: &std::sync::Arc<FlowTapeFrame>,
+        frame: Option<&std::sync::Arc<FlowTapeFrame>>,
+    ) {
+        self.flow_paint.borrow_mut().record(
+            source,
+            frame,
+            self.config.tick_look(),
+            self.config.bubbles.display_scale.candle,
+        );
+    }
+    pub fn flow_execution_progress(&self) -> FlowProgress {
+        self.flow_execution.progress()
+    }
+    pub fn project_flow_executions(
+        &mut self,
+        state: &ChartState,
+        slots: std::ops::Range<usize>,
+        pixels: (f32, f32),
+        range: (f64, f64),
+        clip: (f64, f64),
+    ) {
+        quantick_chart::flow_execution::project_styled_flow_executions(
+            self.flow_execution_active(),
+            state,
+            &mut self.flow_execution,
+            quantick_chart::flow_execution::FlowChartView {
+                slots,
+                pixels,
+                range,
+                clip,
+                tick_bubbles: self.config.volume_dots.tick_bubbles,
+            },
+        );
+    }
+}
