@@ -74,7 +74,9 @@ fn a_risk_edit_stamps_its_amount_and_declares_its_capital() {
         ..text("amount")
     })
     .expect("valid edit");
-    account.apply_risk_edit(edit);
+    account
+        .apply_risk_edit(edit, crate::route::Actor::Trader)
+        .expect("the trader's");
     let risk = account.risk_settings();
     assert_eq!(risk.basis, RiskBasis::Amount);
     assert_eq!(risk.amount, dec("50"));
@@ -88,7 +90,9 @@ fn a_risk_edit_stamps_its_amount_and_declares_its_capital() {
         ..text("off")
     })
     .expect("valid edit");
-    account.apply_risk_edit(clear);
+    account
+        .apply_risk_edit(clear, crate::route::Actor::Trader)
+        .expect("the trader's");
     assert!(account.capital().is_empty(), "a zero capital clears it");
     assert_eq!(account.risk_settings().amount, dec("50"), "kept");
 }
@@ -141,4 +145,161 @@ fn a_declaration_needs_a_symbol() {
         account.declare_instrument_money(Some(" "), None, None, None),
         Err("no chart symbol to declare money for - name one".to_owned())
     );
+}
+
+#[test]
+fn an_agent_may_tighten_the_risk_per_trade_but_never_loosen_it() {
+    use crate::route::Actor;
+    // Each row starts from a risk of 50 or 1% (by `basis`), the lock on and
+    // 1000 BRL declared, then makes `edit`: `None` goes for anyone, a
+    // sentence is what an agent is refused with; the trader's goes always.
+    let cases: [(&str, &str, RiskEditText<'_>, Option<&str>); 13] = [
+        (
+            "the lock left on",
+            "amount",
+            RiskEditText {
+                lock: Some(true),
+                ..text("amount")
+            },
+            None,
+        ),
+        (
+            "the lock off",
+            "amount",
+            RiskEditText {
+                lock: Some(false),
+                ..text("amount")
+            },
+            Some("an agent may not take the risk lock down - only the trader can"),
+        ),
+        (
+            "a lower amount",
+            "amount",
+            RiskEditText {
+                amount: Some("40"),
+                ..text("amount")
+            },
+            None,
+        ),
+        (
+            "a raised amount",
+            "amount",
+            RiskEditText {
+                amount: Some("60"),
+                ..text("amount")
+            },
+            Some("an agent may not raise the risk per trade above 50"),
+        ),
+        (
+            "a lower percent",
+            "percent",
+            RiskEditText {
+                percent: Some("0.5"),
+                ..text("percent")
+            },
+            None,
+        ),
+        (
+            "a raised percent",
+            "percent",
+            RiskEditText {
+                percent: Some("2"),
+                ..text("percent")
+            },
+            Some("an agent may not raise the risk per trade above 1%"),
+        ),
+        (
+            "a raised percent not in force",
+            "amount",
+            RiskEditText {
+                percent: Some("2"),
+                ..text("amount")
+            },
+            None,
+        ),
+        (
+            "a risk where there was none",
+            "off",
+            RiskEditText {
+                amount: Some("90"),
+                ..text("amount")
+            },
+            None,
+        ),
+        (
+            "the risk off",
+            "amount",
+            text("off"),
+            Some("an agent may not change the risk per trade from amount - only the trader can"),
+        ),
+        (
+            "an amount for a percent",
+            "percent",
+            RiskEditText {
+                amount: Some("1"),
+                ..text("amount")
+            },
+            Some("an agent may not change the risk per trade from percent - only the trader can"),
+        ),
+        (
+            "a lower capital",
+            "percent",
+            RiskEditText {
+                capital: Some("800"),
+                currency: Some("BRL"),
+                ..text("percent")
+            },
+            None,
+        ),
+        (
+            "a raised capital",
+            "percent",
+            RiskEditText {
+                capital: Some("2000"),
+                currency: Some("BRL"),
+                ..text("percent")
+            },
+            Some("an agent may not raise or clear the BRL capital a percent risk is sized on"),
+        ),
+        (
+            "a cleared capital",
+            "percent",
+            RiskEditText {
+                capital: Some("0"),
+                currency: Some("BRL"),
+                ..text("percent")
+            },
+            Some("an agent may not raise or clear the BRL capital a percent risk is sized on"),
+        ),
+    ];
+    for (name, basis, edit, refusal) in cases {
+        for actor in [Actor::Agent, Actor::Trader] {
+            let mut account = account("WINZ25");
+            let start = RiskEdit::parse(RiskEditText {
+                amount: Some("50"),
+                percent: Some("1"),
+                capital: Some("1000"),
+                currency: Some("BRL"),
+                lock: Some(true),
+                ..text(basis)
+            })
+            .expect("valid start");
+            account
+                .apply_risk_edit(start, Actor::Trader)
+                .expect("the trader's");
+            let before = (account.risk_settings().clone(), account.capital().clone());
+            let edit = RiskEdit::parse(edit).expect("valid edit");
+            let refused = refusal.filter(|_| actor == Actor::Agent);
+            let answer = account.apply_risk_edit(edit, actor);
+            assert_eq!(
+                answer,
+                refused.map_or(Ok(()), |sentence| Err(sentence.to_owned())),
+                "{name} {actor:?}"
+            );
+            let after = (account.risk_settings().clone(), account.capital().clone());
+            if refused.is_some() {
+                assert_eq!(after, before, "{name}: a refusal changes nothing");
+            }
+        }
+    }
 }
