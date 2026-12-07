@@ -84,6 +84,8 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
     let ctx = egui::Context::default();
     pin_frame_clock(&ctx);
     let (mut app, _commands) = app_with_history(50);
+    let directory = gateway_test_directory("frame-tail-reload");
+    enable_test_gateway(&mut app, &ctx, &directory, 4);
     let dir = crate::scratch::ScratchDir::new("frame-tail-reload");
     let calls = std::cell::Cell::new(0);
     let mut endpoints = Vec::new();
@@ -278,7 +280,25 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
         usize::from(!failed)
     );
     assert_eq!(calls.get(), 1);
+    assert_eq!(
+        timeline_rebuilds(&app),
+        1,
+        "a popup Reload leaves one event"
+    );
+    disable_test_gateway(&mut app, &ctx);
+    std::fs::remove_dir_all(directory).ok();
     before_click
+}
+
+/// The `feed.timeline.rebuilt` events the trader's own hand left.
+fn timeline_rebuilds(app: &QuantickApp) -> usize {
+    let access = app.control.control_access.as_ref().unwrap();
+    let events = access.journal().read(1, 256, 1 << 20).events;
+    let hand = Some(quantick_control::wire::ActorKind::HumanUi);
+    (events.iter())
+        .filter(|event| event.kind.as_str() == "feed.timeline.rebuilt")
+        .inspect(|event| assert_eq!(event.actor.as_ref().map(|actor| actor.kind), hand))
+        .count()
 }
 
 #[test]
