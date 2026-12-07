@@ -1,0 +1,106 @@
+{
+  "$defs": {
+    "LibraryProblem": {
+      "description": "Something in the folder that cannot be played, and why.",
+      "properties": {
+        "advice": {
+          "description": "What to change so it loads.",
+          "type": "string"
+        },
+        "code": {
+          "description": "A stable token: `folder_missing`, `not_a_folder`, `no_sessions`,\n`needs_import`, `unreadable`, a header fault's own code, and so on.",
+          "type": "string"
+        },
+        "fatal": {
+          "description": "Whether it leaves the whole folder unusable rather than one file out.",
+          "type": "boolean"
+        },
+        "file": {
+          "description": "The file, relative to the folder; absent when the problem is the\nfolder itself.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "fatal",
+        "advice"
+      ],
+      "type": "object"
+    },
+    "LibrarySession": {
+      "description": "One playable session file.",
+      "properties": {
+        "date": {
+          "description": "The session day, `YYYY-MM-DD`, when the file name follows the\nconvention; absent rather than guessed when it does not.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file": {
+          "description": "The file, relative to the folder: `WINJ26/2026-03-16.csv`.",
+          "type": "string"
+        },
+        "size_bytes": {
+          "$ref": "#/$defs/WireU64"
+        },
+        "symbol": {
+          "description": "The instrument, from the file's `# symbol=` line or its sub-folder.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "symbol",
+        "size_bytes"
+      ],
+      "type": "object"
+    },
+    "WireU64": {
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What the folder holds, sessions sorted by instrument then day.",
+  "properties": {
+    "problem_count": {
+      "$ref": "#/$defs/WireU64"
+    },
+    "problems": {
+      "items": {
+        "$ref": "#/$defs/LibraryProblem"
+      },
+      "type": "array"
+    },
+    "problems_truncated": {
+      "type": "boolean"
+    },
+    "session_count": {
+      "$ref": "#/$defs/WireU64",
+      "description": "How many sessions the folder holds; more than listed when truncated."
+    },
+    "sessions": {
+      "items": {
+        "$ref": "#/$defs/LibrarySession"
+      },
+      "type": "array"
+    },
+    "sessions_truncated": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "sessions",
+    "session_count",
+    "sessions_truncated",
+    "problems",
+    "problem_count",
+    "problems_truncated"
+  ],
+  "title": "LibraryListResult",
+  "type": "object"
+}

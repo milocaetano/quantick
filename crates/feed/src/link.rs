@@ -558,6 +558,22 @@ impl FeedLink {
     }
 }
 
+impl quantick_replay::clock::ReplayTransport for FeedLink {
+    fn is_replaying(&self) -> bool {
+        self.replay.is_some()
+    }
+    fn send_control(&mut self, control: crate::ReplayControl) -> bool {
+        // A dropped click is not worth a retry queue: the worker drains
+        // commands every 8 ms, so a full channel means the click was already
+        // superseded. A control call hears it as a retryable refusal.
+        let Err(e) = self.commands.try_send(FeedCommand::Replay(control)) else {
+            return true;
+        };
+        tracing::debug!(target: "quantick::feed", event_code = "REPLAY_COMMAND_DROPPED", reason = %e, "transport command not queued");
+        false
+    }
+}
+
 #[cfg(test)]
 #[path = "link_tests.rs"]
 mod tests;
