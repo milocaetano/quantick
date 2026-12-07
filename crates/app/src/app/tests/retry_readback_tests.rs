@@ -1651,21 +1651,37 @@ fn every_reachable_forbidden_row_refuses_a_key_before_the_application() {
             }
             (
                 _,
+                "annotate.horizontal_ray.create"
+                | "annotate.vertical_line.create"
+                | "annotate.arrow_mark_up.create"
+                | "annotate.arrow_mark_down.create"
+                | "annotate.anchored_vwap.create",
+            ) => json!({ "anchors": [anchors[1].clone()] }),
+            (
+                _,
                 "annotate.fib_retracement.create"
                 | "annotate.fib_projection.create"
                 | "annotate.rectangle.create"
                 | "annotate.trend_line.create"
                 | "annotate.horizontal_levels.create"
                 | "annotate.long_position.create"
-                | "annotate.short_position.create",
+                | "annotate.short_position.create"
+                | "annotate.ray.create"
+                | "annotate.extended_line.create"
+                | "annotate.ellipse.create"
+                | "annotate.measure.create"
+                | "annotate.date_range.create"
+                | "annotate.price_range.create",
             ) => json!({ "anchors": fib_anchors }),
-            (_, "annotate.parallel_channel.create") => {
+            (_, "annotate.parallel_channel.create" | "annotate.triangle.create") => {
                 json!({ "anchors": [fib_anchors[0].clone(), fib_anchors[1].clone(), fib_anchors[0].clone()] })
             }
             (_, other) => panic!(
                 "`{other}` is a reachable forbidden row with no input: append `.replays(..)` to its row"
             ),
         };
+        // More rows than the limiter's burst: keep under its rate.
+        pause_one_request_interval();
         let (response, served) = keyed_call(
             &mut app,
             &mut client,
@@ -1876,8 +1892,59 @@ fn an_interrupted_annotation_is_resolved_by_its_readback() {
             "annotate.horizontal_levels.create",
             json!({ "anchors": [fib_anchors[0].clone(), level.clone()] }),
         ),
+        (
+            "annotate.ray.create",
+            json!({ "anchors": fib_anchors.clone() }),
+        ),
+        (
+            "annotate.extended_line.create",
+            json!({ "anchors": fib_anchors.clone() }),
+        ),
+        (
+            "annotate.ellipse.create",
+            json!({ "anchors": fib_anchors.clone() }),
+        ),
+        (
+            "annotate.measure.create",
+            json!({ "anchors": fib_anchors.clone() }),
+        ),
+        (
+            "annotate.date_range.create",
+            json!({ "anchors": fib_anchors.clone() }),
+        ),
+        (
+            "annotate.price_range.create",
+            json!({ "anchors": fib_anchors.clone() }),
+        ),
+        (
+            "annotate.triangle.create",
+            json!({ "anchors": [fib_anchors[0].clone(), fib_anchors[1].clone(), level.clone()] }),
+        ),
+        (
+            "annotate.horizontal_ray.create",
+            json!({ "anchors": [anchors[1].clone()] }),
+        ),
+        (
+            "annotate.vertical_line.create",
+            json!({ "anchors": [anchors[1].clone()] }),
+        ),
+        (
+            "annotate.arrow_mark_up.create",
+            json!({ "anchors": [anchors[1].clone()] }),
+        ),
+        (
+            "annotate.arrow_mark_down.create",
+            json!({ "anchors": [anchors[1].clone()] }),
+        ),
+        (
+            "annotate.anchored_vwap.create",
+            json!({ "anchors": [anchors[1].clone()] }),
+        ),
     ] {
         for (lost, applied) in [(Lost::ByRevocation, false), (Lost::AfterQueueing, true)] {
+            // The reader reads more often than the limiter's burst allows.
+            pause_one_request_interval();
+            pause_one_request_interval();
             let before = count_of(&readback(&mut app, &ctx, &mut reader, capability), &mine);
             lose_call(
                 &mut app,

@@ -183,30 +183,30 @@ The three exclusion classes are closed:
 | `toolrail.favorites.popup` | Pick a starred drawing tool from the popup Ctrl opens beside the pointer | hold Ctrl alone over the chart | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
 | `tool.crosshair` | Arm the crosshair | tool rail | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
 | `tool.pointer` | Arm the pointer — pan, zoom, select and move | tool rail, Escape | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
-| `tool.anchored-vwap` | Arm the anchored VWAP | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
+| `tool.anchored-vwap` | Arm the anchored VWAP | tool rail, family flyout, canvas right-click | `annotate.anchored_vwap.create` | — |
 | `tool.arrow` | Arm the arrow | tool rail, family flyout, canvas right-click | `annotate.arrow.create` | — |
-| `tool.arrow-mark-down` | Arm the down arrow mark | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
-| `tool.arrow-mark-up` | Arm the up arrow mark | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
-| `tool.brush` | Arm the freehand brush | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
-| `tool.date-range` | Arm the date range | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
-| `tool.ellipse` | Arm the ellipse | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
-| `tool.extended-line` | Arm the extended line | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
+| `tool.arrow-mark-down` | Arm the down arrow mark | tool rail, family flyout, canvas right-click | `annotate.arrow_mark_down.create` | — |
+| `tool.arrow-mark-up` | Arm the up arrow mark | tool rail, family flyout, canvas right-click | `annotate.arrow_mark_up.create` | — |
+| `tool.brush` | Arm the freehand brush | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places a freehand stroke: the brush completes on release, not on a count of anchors. Tracked in issue 401 |
+| `tool.date-range` | Arm the date range | tool rail, family flyout, canvas right-click | `annotate.date_range.create` | — |
+| `tool.ellipse` | Arm the ellipse | tool rail, family flyout, canvas right-click | `annotate.ellipse.create` | — |
+| `tool.extended-line` | Arm the extended line | tool rail, family flyout, canvas right-click | `annotate.extended_line.create` | — |
 | `tool.fib-extension` | Arm the Fibonacci extension | tool rail, family flyout, canvas right-click | `annotate.fib_projection.create` | — |
 | `tool.fib-retracement` | Arm the Fibonacci retracement | tool rail, family flyout, canvas right-click | `annotate.fib_retracement.create` | — |
 | `tool.fixed-range-profile` | Arm the fixed-range volume profile | tool rail, family flyout, canvas right-click | `annotate.fixed_range_profile.create` | — |
 | `tool.horizontal-line` | Arm the horizontal line | tool rail, family flyout, canvas right-click | `annotate.horizontal_levels.create` | — |
-| `tool.horizontal-ray` | Arm the horizontal ray | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
+| `tool.horizontal-ray` | Arm the horizontal ray | tool rail, family flyout, canvas right-click | `annotate.horizontal_ray.create` | — |
 | `tool.long-position` | Arm the long position | tool rail, family flyout, canvas right-click | `annotate.long_position.create` | — |
-| `tool.measure` | Arm the measure | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
+| `tool.measure` | Arm the measure | tool rail, family flyout, canvas right-click | `annotate.measure.create` | — |
 | `tool.parallel-channel` | Arm the parallel channel | tool rail, family flyout, canvas right-click | `annotate.parallel_channel.create` | — |
-| `tool.price-range` | Arm the price range | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
-| `tool.ray` | Arm the ray | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
+| `tool.price-range` | Arm the price range | tool rail, family flyout, canvas right-click | `annotate.price_range.create` | — |
+| `tool.ray` | Arm the ray | tool rail, family flyout, canvas right-click | `annotate.ray.create` | — |
 | `tool.rectangle` | Arm the rectangle | tool rail, family flyout, canvas right-click | `annotate.zone.create`, `annotate.rectangle.create` | — |
 | `tool.short-position` | Arm the short position | tool rail, family flyout, canvas right-click | `annotate.short_position.create` | — |
 | `tool.text` | Arm the text label | tool rail, family flyout, canvas right-click | `annotate.label.create` | — |
 | `tool.trend-line` | Arm the trend line | tool rail, family flyout, canvas right-click | `annotate.trend_line.create` | — |
-| `tool.triangle` | Arm the triangle | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
-| `tool.vertical-line` | Arm the vertical line | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
+| `tool.triangle` | Arm the triangle | tool rail, family flyout, canvas right-click | `annotate.triangle.create` | — |
+| `tool.vertical-line` | Arm the vertical line | tool rail, family flyout, canvas right-click | `annotate.vertical_line.create` | — |
 | `drawing.text.properties` | Edit a note's words, font, size, color, background, border and wrapping | inline editor, text properties tab and size slider | `annotate.text.set` | — |
 | `drawing.text.repeat` | Place another independent note in the selected style | the text properties bar T button | `annotate.text.repeat` | — |
 | `attention.mark.create` | Take a mark of what is under the pointer | Ctrl+M | `attention.mark.create` | — |

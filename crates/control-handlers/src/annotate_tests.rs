@@ -4,9 +4,13 @@
 use quantick_chart_interaction::annotation::slot_at_position;
 use quantick_chart_interaction::quick_range::Action;
 use quantick_control::annotation::{
-    CAPABILITY_VERSION, HORIZONTAL_LEVELS_CAPABILITY_ID, LONG_POSITION_CAPABILITY_ID,
-    RECTANGLE_CAPABILITY_ID, REMOVE_CAPABILITY_ID, SHORT_POSITION_CAPABILITY_ID,
-    TREND_LINE_CAPABILITY_ID,
+    ANCHORED_VWAP_CAPABILITY_ID, ARROW_MARK_DOWN_CAPABILITY_ID, ARROW_MARK_UP_CAPABILITY_ID,
+    CAPABILITY_VERSION, DATE_RANGE_CAPABILITY_ID, ELLIPSE_CAPABILITY_ID,
+    EXTENDED_LINE_CAPABILITY_ID, HORIZONTAL_LEVELS_CAPABILITY_ID, HORIZONTAL_RAY_CAPABILITY_ID,
+    LONG_POSITION_CAPABILITY_ID, MEASURE_CAPABILITY_ID, PRICE_RANGE_CAPABILITY_ID,
+    RAY_CAPABILITY_ID, RECTANGLE_CAPABILITY_ID, REMOVE_CAPABILITY_ID, SHAPE_CAPABILITY_VERSION,
+    SHORT_POSITION_CAPABILITY_ID, TREND_LINE_CAPABILITY_ID, TRIANGLE_CAPABILITY_ID,
+    VERTICAL_LINE_CAPABILITY_ID,
 };
 use quantick_control_host::actions::ActionRegistry;
 use serde_json::json;
@@ -401,6 +405,153 @@ fn each_shape_capability_places_its_own_tool() {
         let placed = window.flow.drawings.items();
         assert_eq!(placed.len(), 1, "{}", capability.0);
         assert_eq!(placed[0].points.len(), count, "{}", capability.0);
+    }
+}
+
+/// Each rail tool the later shapes dock: (capability, version, tool, anchors,
+/// whether its anchors are v1 market-time ones).
+const LATER_SHAPES: [(&str, u32, &str, usize, bool); 12] = [
+    (RAY_CAPABILITY_ID, SHAPE_CAPABILITY_VERSION, "ray", 2, false),
+    (
+        EXTENDED_LINE_CAPABILITY_ID,
+        SHAPE_CAPABILITY_VERSION,
+        "extended-line",
+        2,
+        false,
+    ),
+    (
+        ELLIPSE_CAPABILITY_ID,
+        SHAPE_CAPABILITY_VERSION,
+        "ellipse",
+        2,
+        false,
+    ),
+    (
+        MEASURE_CAPABILITY_ID,
+        SHAPE_CAPABILITY_VERSION,
+        "measure",
+        2,
+        false,
+    ),
+    (
+        DATE_RANGE_CAPABILITY_ID,
+        SHAPE_CAPABILITY_VERSION,
+        "date-range",
+        2,
+        false,
+    ),
+    (
+        PRICE_RANGE_CAPABILITY_ID,
+        SHAPE_CAPABILITY_VERSION,
+        "price-range",
+        2,
+        false,
+    ),
+    (
+        TRIANGLE_CAPABILITY_ID,
+        SHAPE_CAPABILITY_VERSION,
+        "triangle",
+        3,
+        false,
+    ),
+    (
+        HORIZONTAL_RAY_CAPABILITY_ID,
+        CAPABILITY_VERSION,
+        "horizontal-ray",
+        1,
+        true,
+    ),
+    (
+        VERTICAL_LINE_CAPABILITY_ID,
+        CAPABILITY_VERSION,
+        "vertical-line",
+        1,
+        true,
+    ),
+    (
+        ARROW_MARK_UP_CAPABILITY_ID,
+        CAPABILITY_VERSION,
+        "arrow-mark-up",
+        1,
+        true,
+    ),
+    (
+        ARROW_MARK_DOWN_CAPABILITY_ID,
+        CAPABILITY_VERSION,
+        "arrow-mark-down",
+        1,
+        true,
+    ),
+    (
+        ANCHORED_VWAP_CAPABILITY_ID,
+        CAPABILITY_VERSION,
+        "anchored-vwap",
+        1,
+        true,
+    ),
+];
+
+#[test]
+fn each_later_shape_places_attributed_refuses_and_removes() {
+    let anchor = |v1: bool, time: i64, bar: &str| {
+        if v1 {
+            json!({ "time_unix_ms": time, "price": "100" })
+        } else {
+            json!({ "time_unix_ms": time, "bar_position": bar, "price": "100" })
+        }
+    };
+    for (capability, version, tool, count, v1) in LATER_SHAPES {
+        let anchors = [
+            anchor(v1, 1_000, "0.5"),
+            anchor(v1, 3_000, "2.5"),
+            anchor(v1, 2_000, "1.5"),
+        ];
+        let input = |count: usize| json!({ "anchors": anchors[..count] });
+        let mut window = FakeWindow::new();
+        let mut access = FakeAccess::default();
+        let at = (capability, version);
+
+        let wrong = if count == 1 { 2 } else { count - 1 };
+        let error = call_version(&mut window, &mut access, at, input(wrong))
+            .expect_err("a wrong anchor count places nothing");
+        assert_eq!(error.code.as_str(), codes::INVALID_REQUEST, "{capability}");
+        assert!(window.flow.drawings.items().is_empty(), "{capability}");
+
+        let held = DrawingTool::by_id(TREND_LINE_TOOL_ID).expect("registered");
+        let opening = window.annotate().new_drawing(0, PaneSide::Flow, held);
+        let point = ChartPoint::at_time(0.5, 100.0, None);
+        let drawings = &mut window.flow.drawings;
+        assert!(!drawings.place_with(held, &DrawingBand::Price, point, |_| opening));
+        let error = call_version(&mut window, &mut access, at, input(count))
+            .expect_err("the trader is mid-gesture");
+        assert_eq!(
+            error.code.as_str(),
+            codes::CAPABILITY_UNAVAILABLE,
+            "{capability}"
+        );
+        assert!(error.retryable, "{capability}");
+        assert!(window.flow.drawings.items().is_empty(), "{capability}");
+        assert_eq!(
+            window.flow.drawings.draft_len(),
+            1,
+            "{capability}: their draft stays"
+        );
+        window.flow.drawings.cancel_draft();
+
+        let result = call_version(&mut window, &mut access, at, input(count))
+            .unwrap_or_else(|error| panic!("{capability}: {error:?}"));
+        assert_eq!(result["tool_id"], tool, "{capability}");
+        let placed = window.flow.drawings.items();
+        assert_eq!(placed.len(), 1, "{capability}");
+        assert_eq!(placed[0].points.len(), count, "{capability}");
+        assert_eq!(placed[0].author, assistant_author(), "{capability}");
+        assert_eq!(access.events.len(), 1, "{capability}: one created event");
+
+        let removal = json!({ "annotation_id": result["annotation_id"] });
+        let removed = call(&mut window, &mut access, REMOVE_CAPABILITY_ID, removal)
+            .unwrap_or_else(|error| panic!("{capability}: {error:?}"));
+        assert_eq!(removed["removed"], true, "{capability}");
+        assert!(window.flow.drawings.items().is_empty(), "{capability}");
     }
 }
 
