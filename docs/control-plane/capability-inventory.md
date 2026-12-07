@@ -38,26 +38,40 @@ capability that cannot change application state.
 | `alerts.script.history` | 1 | `alerts` | yes | `observe`, `observe.indicators`, `observe.market`, `observe.user_text` |
 | `alerts.target.resolve` | 1 | `alerts` | no | `cockpit` |
 | `alerts.validate` | 1 | `alerts` | yes | `observe` |
+| `annotate.anchored_vwap.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.arrow.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
+| `annotate.arrow_mark_down.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
+| `annotate.arrow_mark_up.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
+| `annotate.date_range.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
+| `annotate.drawing.set` | 1 | `annotate` | no | `cockpit` |
 | `annotate.drawing_magnet.set` | 1 | `annotate` | no | `cockpit` |
 | `annotate.drawing_scope.set` | 1 | `annotate` | no | `cockpit` |
+| `annotate.drawings.set_all` | 1 | `annotate` | no | `cockpit` |
+| `annotate.ellipse.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
+| `annotate.extended_line.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.fib_projection.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.fib_retracement.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.fixed_range_profile.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.fixed_range_profile.create` | 2 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.horizontal_levels.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
+| `annotate.horizontal_ray.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.label.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.long_position.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.magnet.set` | 1 | `annotate` | no | `cockpit` |
+| `annotate.measure.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.parallel_channel.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.position.default` | 1 | `annotate` | no | `cockpit` |
 | `annotate.position.set` | 1 | `annotate` | no | `cockpit` |
+| `annotate.price_range.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
+| `annotate.ray.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.rectangle.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.remove` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.short_position.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.text.repeat` | 1 | `annotate` | no | `cockpit`, `cockpit.layout` |
 | `annotate.text.set` | 1 | `annotate` | no | `cockpit`, `cockpit.layout` |
 | `annotate.trend_line.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
+| `annotate.triangle.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
+| `annotate.vertical_line.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `annotate.zone.create` | 1 | `annotate` | no | `annotate`, `annotate.chart` |
 | `appearance.apply` | 1 | `appearance` | no | `cockpit`, `cockpit.layout` |
 | `attention.mark.create` | 1 | `attention` | no | `annotate`, `annotate.attention` |

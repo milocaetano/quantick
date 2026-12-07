@@ -28,21 +28,26 @@ use quantick_chart_interaction::{
 };
 use quantick_control::{
     annotation::{
-        ANNOTATE_CHART_PERMISSION_ID, ANNOTATE_MODULE_ID, ANNOTATION_CREATED_EVENT_KIND,
-        ANNOTATION_PRICE_DECIMALS, ANNOTATION_REMOVED_EVENT_KIND, ARROW_CAPABILITY_ID,
+        ANCHORED_VWAP_CAPABILITY_ID, ANNOTATE_CHART_PERMISSION_ID, ANNOTATE_MODULE_ID,
+        ANNOTATION_CREATED_EVENT_KIND, ANNOTATION_PRICE_DECIMALS, ANNOTATION_REMOVED_EVENT_KIND,
+        ARROW_CAPABILITY_ID, ARROW_MARK_DOWN_CAPABILITY_ID, ARROW_MARK_UP_CAPABILITY_ID,
         ARROW_TOOL_ID, AnnotationBand, AnnotationInput, AnnotationResult, AnnotationTarget,
         ChartAnnotationAnchor, ChartAnnotationInput, ChartAnnotationResult,
-        ChartAnnotationSetResult, ChartReference, FIB_CAPABILITY_VERSION,
-        FIB_PROJECTION_CAPABILITY_ID, FIB_RETRACEMENT_CAPABILITY_ID,
-        HORIZONTAL_LEVELS_CAPABILITY_ID, HORIZONTAL_LEVELS_CAPABILITY_VERSION,
-        HORIZONTAL_LINE_TOOL_ID, LABEL_CAPABILITY_ID, LABEL_TOOL_ID, LONG_POSITION_CAPABILITY_ID,
-        LONG_POSITION_TOOL_ID, PARALLEL_CHANNEL_CAPABILITY_ID, PARALLEL_CHANNEL_CAPABILITY_VERSION,
-        PARALLEL_CHANNEL_TOOL_ID, POSITION_CAPABILITY_VERSION, PROFILE_CAPABILITY_ID,
-        PROFILE_CAPABILITY_VERSION, PositionLeg, PositionPlanResult, RECTANGLE_CAPABILITY_ID,
-        RECTANGLE_CAPABILITY_VERSION, REMOVE_CAPABILITY_ID, RemoveInput, RemoveResult,
-        ResolvedAnchor, SHORT_POSITION_CAPABILITY_ID, SHORT_POSITION_TOOL_ID,
-        TREND_LINE_CAPABILITY_ID, TREND_LINE_CAPABILITY_VERSION, TREND_LINE_TOOL_ID,
-        ZONE_CAPABILITY_ID, ZONE_TOOL_ID, canonical_bar_position, parse_price,
+        ChartAnnotationSetResult, ChartReference, DATE_RANGE_CAPABILITY_ID, ELLIPSE_CAPABILITY_ID,
+        EXTENDED_LINE_CAPABILITY_ID, FIB_CAPABILITY_VERSION, FIB_PROJECTION_CAPABILITY_ID,
+        FIB_RETRACEMENT_CAPABILITY_ID, HORIZONTAL_LEVELS_CAPABILITY_ID,
+        HORIZONTAL_LEVELS_CAPABILITY_VERSION, HORIZONTAL_LINE_TOOL_ID,
+        HORIZONTAL_RAY_CAPABILITY_ID, LABEL_CAPABILITY_ID, LABEL_TOOL_ID,
+        LONG_POSITION_CAPABILITY_ID, LONG_POSITION_TOOL_ID, MEASURE_CAPABILITY_ID,
+        PARALLEL_CHANNEL_CAPABILITY_ID, PARALLEL_CHANNEL_CAPABILITY_VERSION,
+        PARALLEL_CHANNEL_TOOL_ID, POSITION_CAPABILITY_VERSION, PRICE_RANGE_CAPABILITY_ID,
+        PROFILE_CAPABILITY_ID, PROFILE_CAPABILITY_VERSION, PositionLeg, PositionPlanResult,
+        RAY_CAPABILITY_ID, RECTANGLE_CAPABILITY_ID, RECTANGLE_CAPABILITY_VERSION,
+        REMOVE_CAPABILITY_ID, RemoveInput, RemoveResult, ResolvedAnchor, SHAPE_CAPABILITY_VERSION,
+        SHORT_POSITION_CAPABILITY_ID, SHORT_POSITION_TOOL_ID, TREND_LINE_CAPABILITY_ID,
+        TREND_LINE_CAPABILITY_VERSION, TREND_LINE_TOOL_ID, TRIANGLE_CAPABILITY_ID,
+        VERTICAL_LINE_CAPABILITY_ID, ZONE_CAPABILITY_ID, ZONE_TOOL_ID, canonical_bar_position,
+        parse_price,
     },
     error::{ControlError, codes},
     registry::{IdempotencyPolicy, RegistryError},
@@ -209,7 +214,7 @@ const fn placing(id: &'static str, title: &'static str, description: &'static st
 pub struct Place<const N: usize>;
 
 /// Each v1 placement's spec and drawing tool.
-const PLACE: [(CallSpec, &str); 4] = [
+const PLACE: [(CallSpec, &str); 9] = [
     (
         placing(
             LABEL_CAPABILITY_ID,
@@ -242,6 +247,46 @@ const PLACE: [(CallSpec, &str); 4] = [
         ),
         PROFILE_TOOL_ID,
     ),
+    (
+        placing(
+            HORIZONTAL_RAY_CAPABILITY_ID,
+            "Place a horizontal ray",
+            "Draws a horizontal ray from one chart coordinate to the right edge.",
+        ),
+        "horizontal-ray",
+    ),
+    (
+        placing(
+            VERTICAL_LINE_CAPABILITY_ID,
+            "Place a vertical line",
+            "Draws a vertical line at one chart coordinate's bar, across every band.",
+        ),
+        "vertical-line",
+    ),
+    (
+        placing(
+            ARROW_MARK_UP_CAPABILITY_ID,
+            "Place an up arrow mark",
+            "Places an up arrow mark at one chart coordinate.",
+        ),
+        "arrow-mark-up",
+    ),
+    (
+        placing(
+            ARROW_MARK_DOWN_CAPABILITY_ID,
+            "Place a down arrow mark",
+            "Places a down arrow mark at one chart coordinate.",
+        ),
+        "arrow-mark-down",
+    ),
+    (
+        placing(
+            ANCHORED_VWAP_CAPABILITY_ID,
+            "Place an anchored VWAP",
+            "Anchors a volume-weighted average price at one chart coordinate's bar and draws it to the live edge.",
+        ),
+        "anchored-vwap",
+    ),
 ];
 
 /// The placements on chart anchors, future space included, by index into
@@ -249,7 +294,7 @@ const PLACE: [(CallSpec, &str); 4] = [
 pub struct Chart<const N: usize>;
 
 /// Each chart-anchor placement's spec, drawing tool and version.
-const CHART: [(CallSpec, &str, u32); 8] = [
+const CHART: [(CallSpec, &str, u32); 15] = [
     (
         placing(
             PROFILE_CAPABILITY_ID,
@@ -322,6 +367,69 @@ const CHART: [(CallSpec, &str, u32); 8] = [
         SHORT_POSITION_TOOL_ID,
         POSITION_CAPABILITY_VERSION,
     ),
+    (
+        placing(
+            RAY_CAPABILITY_ID,
+            "Place a ray",
+            "Draws a ray from the first chart coordinate through the second, extended past it.",
+        ),
+        "ray",
+        SHAPE_CAPABILITY_VERSION,
+    ),
+    (
+        placing(
+            EXTENDED_LINE_CAPABILITY_ID,
+            "Place an extended line",
+            "Draws a line through two chart coordinates, extended both ways.",
+        ),
+        "extended-line",
+        SHAPE_CAPABILITY_VERSION,
+    ),
+    (
+        placing(
+            ELLIPSE_CAPABILITY_ID,
+            "Place an ellipse",
+            "Draws an ellipse inside the box two chart coordinates span.",
+        ),
+        "ellipse",
+        SHAPE_CAPABILITY_VERSION,
+    ),
+    (
+        placing(
+            MEASURE_CAPABILITY_ID,
+            "Place a ruler",
+            "Measures the leg between two chart coordinates in points, percent, bars and time.",
+        ),
+        "measure",
+        SHAPE_CAPABILITY_VERSION,
+    ),
+    (
+        placing(
+            DATE_RANGE_CAPABILITY_ID,
+            "Place a date range",
+            "Marks the bars and time between two chart coordinates, across every band.",
+        ),
+        "date-range",
+        SHAPE_CAPABILITY_VERSION,
+    ),
+    (
+        placing(
+            PRICE_RANGE_CAPABILITY_ID,
+            "Place a price range",
+            "Marks the price distance between two chart coordinates.",
+        ),
+        "price-range",
+        SHAPE_CAPABILITY_VERSION,
+    ),
+    (
+        placing(
+            TRIANGLE_CAPABILITY_ID,
+            "Place a triangle",
+            "Draws a triangle on three chart coordinates.",
+        ),
+        "triangle",
+        SHAPE_CAPABILITY_VERSION,
+    ),
 ];
 
 /// Two chart anchors in, one horizontal line per distinct price out.
@@ -337,6 +445,11 @@ where
     dock_call::<Place<1>, _, _>(registry)?;
     dock_call::<Place<2>, _, _>(registry)?;
     dock_call::<Place<3>, _, _>(registry)?;
+    dock_call::<Place<4>, _, _>(registry)?;
+    dock_call::<Place<5>, _, _>(registry)?;
+    dock_call::<Place<6>, _, _>(registry)?;
+    dock_call::<Place<7>, _, _>(registry)?;
+    dock_call::<Place<8>, _, _>(registry)?;
     chart::<0, H, A>(registry)?;
     chart::<1, H, A>(registry)?;
     chart::<2, H, A>(registry)?;
@@ -345,6 +458,13 @@ where
     chart::<5, H, A>(registry)?;
     chart::<6, H, A>(registry)?;
     chart::<7, H, A>(registry)?;
+    chart::<8, H, A>(registry)?;
+    chart::<9, H, A>(registry)?;
+    chart::<10, H, A>(registry)?;
+    chart::<11, H, A>(registry)?;
+    chart::<12, H, A>(registry)?;
+    chart::<13, H, A>(registry)?;
+    chart::<14, H, A>(registry)?;
     dock_call_with::<HorizontalLevels, _, _>(registry, |descriptor| {
         descriptor.version = HORIZONTAL_LEVELS_CAPABILITY_VERSION;
     })?;
@@ -968,7 +1088,10 @@ fn target_pane<H: AnnotateOwner + ?Sized>(
     Ok(pane)
 }
 
-fn annotation_author<A: JournalAccess>(access: &A, actor: &ActorContext) -> Option<DrawingAuthor> {
+pub(crate) fn annotation_author<A: JournalAccess>(
+    access: &A,
+    actor: &ActorContext,
+) -> Option<DrawingAuthor> {
     // A replay attributes to whoever the recorded run named.
     let (kind, client) = access
         .recorded_actor()

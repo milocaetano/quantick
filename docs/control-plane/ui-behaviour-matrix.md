@@ -183,30 +183,30 @@ The three exclusion classes are closed:
 | `toolrail.favorites.popup` | Pick a starred drawing tool from the popup Ctrl opens beside the pointer | hold Ctrl alone over the chart | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
 | `tool.crosshair` | Arm the crosshair | tool rail | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
 | `tool.pointer` | Arm the pointer — pan, zoom, select and move | tool rail, Escape | — | `pending_capability` — arming a tool changes what the next click does, and no capability arms one. Tracked in issue 401 |
-| `tool.anchored-vwap` | Arm the anchored VWAP | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
+| `tool.anchored-vwap` | Arm the anchored VWAP | tool rail, family flyout, canvas right-click | `annotate.anchored_vwap.create` | — |
 | `tool.arrow` | Arm the arrow | tool rail, family flyout, canvas right-click | `annotate.arrow.create` | — |
-| `tool.arrow-mark-down` | Arm the down arrow mark | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
-| `tool.arrow-mark-up` | Arm the up arrow mark | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
-| `tool.brush` | Arm the freehand brush | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
-| `tool.date-range` | Arm the date range | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
-| `tool.ellipse` | Arm the ellipse | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
-| `tool.extended-line` | Arm the extended line | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
+| `tool.arrow-mark-down` | Arm the down arrow mark | tool rail, family flyout, canvas right-click | `annotate.arrow_mark_down.create` | — |
+| `tool.arrow-mark-up` | Arm the up arrow mark | tool rail, family flyout, canvas right-click | `annotate.arrow_mark_up.create` | — |
+| `tool.brush` | Arm the freehand brush | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places a freehand stroke: the brush completes on release, not on a count of anchors. Tracked in issue 401 |
+| `tool.date-range` | Arm the date range | tool rail, family flyout, canvas right-click | `annotate.date_range.create` | — |
+| `tool.ellipse` | Arm the ellipse | tool rail, family flyout, canvas right-click | `annotate.ellipse.create` | — |
+| `tool.extended-line` | Arm the extended line | tool rail, family flyout, canvas right-click | `annotate.extended_line.create` | — |
 | `tool.fib-extension` | Arm the Fibonacci extension | tool rail, family flyout, canvas right-click | `annotate.fib_projection.create` | — |
 | `tool.fib-retracement` | Arm the Fibonacci retracement | tool rail, family flyout, canvas right-click | `annotate.fib_retracement.create` | — |
 | `tool.fixed-range-profile` | Arm the fixed-range volume profile | tool rail, family flyout, canvas right-click | `annotate.fixed_range_profile.create` | — |
 | `tool.horizontal-line` | Arm the horizontal line | tool rail, family flyout, canvas right-click | `annotate.horizontal_levels.create` | — |
-| `tool.horizontal-ray` | Arm the horizontal ray | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
+| `tool.horizontal-ray` | Arm the horizontal ray | tool rail, family flyout, canvas right-click | `annotate.horizontal_ray.create` | — |
 | `tool.long-position` | Arm the long position | tool rail, family flyout, canvas right-click | `annotate.long_position.create` | — |
-| `tool.measure` | Arm the measure | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
+| `tool.measure` | Arm the measure | tool rail, family flyout, canvas right-click | `annotate.measure.create` | — |
 | `tool.parallel-channel` | Arm the parallel channel | tool rail, family flyout, canvas right-click | `annotate.parallel_channel.create` | — |
-| `tool.price-range` | Arm the price range | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
-| `tool.ray` | Arm the ray | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
+| `tool.price-range` | Arm the price range | tool rail, family flyout, canvas right-click | `annotate.price_range.create` | — |
+| `tool.ray` | Arm the ray | tool rail, family flyout, canvas right-click | `annotate.ray.create` | — |
 | `tool.rectangle` | Arm the rectangle | tool rail, family flyout, canvas right-click | `annotate.zone.create`, `annotate.rectangle.create` | — |
 | `tool.short-position` | Arm the short position | tool rail, family flyout, canvas right-click | `annotate.short_position.create` | — |
 | `tool.text` | Arm the text label | tool rail, family flyout, canvas right-click | `annotate.label.create` | — |
 | `tool.trend-line` | Arm the trend line | tool rail, family flyout, canvas right-click | `annotate.trend_line.create` | — |
-| `tool.triangle` | Arm the triangle | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
-| `tool.vertical-line` | Arm the vertical line | tool rail, family flyout, canvas right-click | — | `pending_capability` — no `annotate.*` capability places this shape; only text, arrow, rectangle, fixed-range profile, the two Fibonacci tools, trend line, horizontal line and parallel channel have one. Tracked in issue 401 |
+| `tool.triangle` | Arm the triangle | tool rail, family flyout, canvas right-click | `annotate.triangle.create` | — |
+| `tool.vertical-line` | Arm the vertical line | tool rail, family flyout, canvas right-click | `annotate.vertical_line.create` | — |
 | `drawing.text.properties` | Edit a note's words, font, size, color, background, border and wrapping | inline editor, text properties tab and size slider | `annotate.text.set` | — |
 | `drawing.text.repeat` | Place another independent note in the selected style | the text properties bar T button | `annotate.text.repeat` | — |
 | `attention.mark.create` | Take a mark of what is under the pointer | Ctrl+M | `attention.mark.create` | — |
@@ -221,11 +221,15 @@ The three exclusion classes are closed:
 | `drawing.quick_range_parallel_channel` | Measure a range with a right-drag and turn its leg into a parallel channel's base | a secondary-button drag on the price band or an indicator pane with the Pointer tool, then the range's Parallel channel action, then a click above or below the leg that sets the channel's width | `annotate.parallel_channel.create` | — |
 | `drawing.quick_range_long_position` | Measure a range with a right-drag and turn it into a long position plan | a secondary-button drag on the price band with the Pointer tool, then the range's Long position action; the drag's start is the entry and its end the stop (below) or the target (above) | `annotate.long_position.create` | — |
 | `drawing.quick_range_short_position` | Measure a range with a right-drag and turn it into a short position plan | a secondary-button drag on the price band with the Pointer tool, then the range's Short position action; the drag's start is the entry and its end the stop (above) or the target (below) | `annotate.short_position.create` | — |
-| `drawing.rename` | Rename a drawing | the canvas right-click menu, drawing section | — | `pending_capability` — `annotate.*` places and removes; nothing edits an object that already exists. Tracked in issue 401 |
+| `drawing.rename` | Rename a drawing | the canvas right-click menu, drawing section | `annotate.drawing.set` | — |
 | `drawing.select_and_move` | Select a drawing and drag it, or one of its handles | primary click and drag on the canvas | — | `pending_capability` — an object can be placed and removed by capability and not moved, so an operator corrects a level by deleting and replacing it. Tracked in issue 401 |
 | `drawing.magnet.toggle` | Snap one drawing to the candle's open, high, low or close, whatever the rail says | the object context bar's magnet button, beside Lock | `annotate.drawing_magnet.set` | — |
 | `drawing.scope.toggle` | Show one drawing on every timeframe of its layout, or keep it to its chart; and on every layout of its market | the object context bar's sharing button, beside Hide, and the inspector's Show on all timeframes and All windows checkboxes | `annotate.drawing_scope.set` | — |
-| `drawing.hide` | Hide or show one drawing without deleting it | the object context bar, Alt+H, the canvas right-click menu (drawing section and objects submenu), the object manager | — | `pending_capability` — `annotate.*` places and removes; nothing toggles an object that already exists. Tracked in issue 401 |
+| `drawing.hide` | Hide or show one drawing without deleting it | the object context bar, Alt+H, the canvas right-click menu (drawing section and objects submenu), the object manager | `annotate.drawing.set` | — |
+| `drawing.lock` | Lock or unlock one drawing so a drag cannot move it | the object context bar's Lock button, Alt+L, the canvas right-click menu (drawing section and objects submenu), the object manager | `annotate.drawing.set` | — |
+| `drawing.bring_to_front` | Bring one drawing in front of the others | the canvas right-click menu's Front entry, the object manager | `annotate.drawing.set` | — |
+| `drawing.show_all` | Show every drawing on a chart again after hiding them all | the object manager's Show all; the tool rail's Show all drawings | `annotate.drawings.set_all` | — |
+| `drawing.unlock_all` | Unlock every drawing a chart owns | the object manager's Unlock all; the tool rail's Unlock all drawings | `annotate.drawings.set_all` | — |
 | `drawing.clear_all` | Delete every drawing on a chart, behind a count-bearing confirmation | the canvas right-click menu's clear objects entry; the object manager's Delete all | — | `pending_capability` — the annotate tier never discards work done by hand: `annotate.remove` refuses an object the trader drew, so an operator removes its own marks one by one. Tracked in issue 401 |
 | `alerts.list` | List local alerts and manage their definitions, monitoring and history | window menu, Alerts… | `alerts.open`, `alerts.list`, `alerts.read`, `alerts.create`, `alerts.edit`, `alerts.delete`, `alerts.pause`, `alerts.resume`, `alerts.rearm`, `alerts.history` | — |
 | `desk.export` | Write the whole cockpit to a file | window menu, Desk, Export desk to file… | `desk.export` | — |
@@ -393,6 +397,10 @@ declares nothing here is a guard failure.
 | `drawing.magnet.toggle` | the context bar's magnet button is a widget, not a registry entry |
 | `drawing.scope.toggle` | the context bar's sharing button and the inspector checkboxes are widgets, not registry entries |
 | `drawing.hide` | Alt+H is read per frame by `app/drawing_controller/input.rs`; the Hide and Show buttons on the menu and manager rows are widgets, not hotkey registry entries |
+| `drawing.lock` | Alt+L (`KeyAct::ToggleLock`) is read per frame by `app/drawing_controller/input.rs`; the Lock buttons on the bar, menu and manager rows are widgets, not hotkey registry entries |
+| `drawing.bring_to_front` | the Front entry and the manager's row button are widgets, not registry entries |
+| `drawing.show_all` | a manager button and a rail button that lift the same hide-all |
+| `drawing.unlock_all` | a manager button and a rail button that clear the same locks |
 | `drawing.clear_all` | a menu entry and a manager button that ask the same question |
 | `workspace.save_as` | the dialog's name field, palette and Save are marks the dialog paints: listed in the scene as toolbar.name_dialog.colour.<key> |
 | `workspace.colour.set` | the header swatch's popover is marks the workspace menu paints: each swatch, Apply and Swap is listed in the scene as toolbar.workspace_menu.colour.<key> |

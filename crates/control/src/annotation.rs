@@ -38,6 +38,21 @@ pub const FIB_CAPABILITY_VERSION: u32 = CAPABILITY_VERSION;
 pub const LONG_POSITION_CAPABILITY_ID: &str = "annotate.long_position.create";
 pub const SHORT_POSITION_CAPABILITY_ID: &str = "annotate.short_position.create";
 pub const POSITION_CAPABILITY_VERSION: u32 = CAPABILITY_VERSION;
+/// The rail's remaining shapes on future-aware chart anchors, one version.
+pub const RAY_CAPABILITY_ID: &str = "annotate.ray.create";
+pub const EXTENDED_LINE_CAPABILITY_ID: &str = "annotate.extended_line.create";
+pub const ELLIPSE_CAPABILITY_ID: &str = "annotate.ellipse.create";
+pub const MEASURE_CAPABILITY_ID: &str = "annotate.measure.create";
+pub const DATE_RANGE_CAPABILITY_ID: &str = "annotate.date_range.create";
+pub const PRICE_RANGE_CAPABILITY_ID: &str = "annotate.price_range.create";
+pub const TRIANGLE_CAPABILITY_ID: &str = "annotate.triangle.create";
+pub const SHAPE_CAPABILITY_VERSION: u32 = CAPABILITY_VERSION;
+/// The rail's remaining one-anchor marks, on v1 market-time anchors.
+pub const HORIZONTAL_RAY_CAPABILITY_ID: &str = "annotate.horizontal_ray.create";
+pub const VERTICAL_LINE_CAPABILITY_ID: &str = "annotate.vertical_line.create";
+pub const ARROW_MARK_UP_CAPABILITY_ID: &str = "annotate.arrow_mark_up.create";
+pub const ARROW_MARK_DOWN_CAPABILITY_ID: &str = "annotate.arrow_mark_down.create";
+pub const ANCHORED_VWAP_CAPABILITY_ID: &str = "annotate.anchored_vwap.create";
 pub const REMOVE_CAPABILITY_ID: &str = "annotate.remove";
 
 pub const ANNOTATION_CREATED_EVENT_KIND: &str = "annotate.object.created";
