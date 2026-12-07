@@ -1088,7 +1088,10 @@ fn target_pane<H: AnnotateOwner + ?Sized>(
     Ok(pane)
 }
 
-fn annotation_author<A: JournalAccess>(access: &A, actor: &ActorContext) -> Option<DrawingAuthor> {
+pub(crate) fn annotation_author<A: JournalAccess>(
+    access: &A,
+    actor: &ActorContext,
+) -> Option<DrawingAuthor> {
     // A replay attributes to whoever the recorded run named.
     let (kind, client) = access
         .recorded_actor()
