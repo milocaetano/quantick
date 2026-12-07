@@ -100,7 +100,7 @@ struct DrawingViewCosts<'a> {
     selected_bbox: Option<egui::Rect>,
     selected_band: Option<String>,
     authored_objects: usize,
-    manager_rows: &'a [crate::surfaces::drawing_chrome::ManagerRow],
+    manager_rows: &'a [quantick_chart_interaction::pane_menu::ObjectFact],
 }
 
 impl DrawingController {
@@ -135,24 +135,6 @@ impl DrawingController {
 }
 
 impl DrawingControllerAccess<'_> {
-    fn drawing_manager_rows(
-        &self,
-        host: &DrawingReadAccess<'_>,
-    ) -> Vec<crate::surfaces::drawing_chrome::ManagerRow> {
-        let store = host.drawings();
-        let selected = store.selected();
-        store
-            .shown()
-            .map(|(index, drawing)| {
-                crate::surfaces::drawing_chrome::ManagerRow::of(
-                    index,
-                    drawing,
-                    selected == Some(index),
-                    host.band_label(drawing),
-                )
-            })
-            .collect()
-    }
     fn selected_drawing_bbox(&self, host: &DrawingReadAccess<'_>) -> Option<egui::Rect> {
         let store = host.drawings();
         let index = store.selected()?;
@@ -182,7 +164,9 @@ impl DrawingControllerAccess<'_> {
     ) -> crate::surfaces::drawing_chrome::DrawingChromeAsk {
         let manager_open = self.chrome.manager_open();
         let rows = if manager_open {
-            self.drawing_manager_rows(host)
+            quantick_ui_model::pane_menu::object_facts(host.drawings(), |drawing| {
+                host.band_label(drawing)
+            })
         } else {
             Vec::new()
         };

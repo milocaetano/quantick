@@ -4,13 +4,14 @@
 use super::*;
 use quantick_chart::state::ChartState;
 use quantick_chart_interaction::pane_menu::{BAR_PROGRESS_LABEL, LockMarkFact, lock_mark_entries};
-use quantick_drawings::ChartPoint;
+use quantick_drawings::{ChartPoint, DrawingAuthor, PaneKey};
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_layers::LayerState;
 use quantick_orderflow::HeatmapConfig;
 use quantick_session::series::PaneSeries;
 use quantick_sources::config::ProviderKind;
 use quantick_stores::pane_style::PanePresentation;
+use quantick_workspace::layout_document::SavedOrigin;
 
 /// A pane with no tape: these menus never read one.
 struct NoTape;
@@ -108,7 +109,7 @@ fn the_drawing_under_the_press_carries_its_strategy_region_until_it_is_gone() {
         if deleted {
             pane.drawings = Drawings::default();
         }
-        let fact = facts(&pane.read(), &model, Vec::new()).drawing;
+        let fact = facts(&pane.read(), &model).drawing;
         assert_eq!(
             fact.as_ref().map(|fact| fact.drawing.id),
             region.map(|_| id),
@@ -146,7 +147,7 @@ fn places_keep_the_press_order_and_drop_tools_without_a_menu_entry() {
         .chain([&silent])
         .map(|tool| (tool.id(), point))
         .collect();
-    let places = facts(&pane.read(), &model, Vec::new()).places;
+    let places = facts(&pane.read(), &model).places;
     assert_eq!(
         places.iter().map(|place| place.tool).collect::<Vec<_>>(),
         placing
@@ -160,7 +161,7 @@ fn places_keep_the_press_order_and_drop_tools_without_a_menu_entry() {
 #[test]
 fn layer_rows_list_the_candles_then_the_tape() {
     let pane = Pane::new();
-    let sides: Vec<bool> = facts(&pane.read(), &Model::default(), Vec::new())
+    let sides: Vec<bool> = facts(&pane.read(), &Model::default())
         .layers
         .iter()
         .map(|row| row.layer.on_tape())
@@ -208,4 +209,44 @@ fn each_axis_menu_lists_its_entries_in_painted_order() {
     for (axis, entries, expected) in rows {
         assert_eq!(labels(&entries), expected, "{axis}");
     }
+}
+
+/// One projection feeds the manager and the submenu: shown objects bottom to
+/// top, the band named and amber with its reason when its indicator is gone,
+/// and the selection, author and merge origin on the row.
+#[test]
+fn object_rows_project_band_selection_author_and_origin() {
+    let mut pane = Pane::new();
+    let level = pane.place("horizontal-line", DrawingBand::Price);
+    let cvd = DrawingBand::Indicator(PaneKey {
+        kind: "native.cvd".into(),
+        ordinal: 0,
+    });
+    let parked = pane.place("horizontal-line", cvd);
+    pane.drawings.select(Some(0));
+    let mark = &mut pane.drawings.items_mut()[1];
+    mark.author = Some(DrawingAuthor {
+        actor_kind: "agent".into(),
+        client_name: "fixture".into(),
+    });
+    mark.origin = Some(SavedOrigin {
+        layout: "Levels".into(),
+        feed: "binance".into(),
+        symbol: "BTCUSDT".into(),
+        pane: 0,
+        id: None,
+        fingerprint: 0,
+    });
+    let objects = facts(&pane.read(), &Model::default()).objects;
+    let rows: Vec<_> = objects
+        .iter()
+        .map(|row| (row.id, row.index, row.selected, row.band.is_some()))
+        .collect();
+    assert_eq!(rows, [(level, 0, true, false), (parked, 1, false, true)]);
+    let row = &objects[1];
+    let band = row.band.as_ref().expect("a parked band names itself");
+    assert_eq!(band.label, "not on chart - cvd");
+    assert!(band.amber && band.hint.is_some(), "amber, with its reason");
+    assert_eq!(row.author.as_deref(), Some("fixture (agent)"));
+    assert_eq!(row.origin.as_deref(), Some("from Levels \u{b7} BTCUSDT"));
 }

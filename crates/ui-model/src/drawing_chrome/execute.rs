@@ -286,24 +286,11 @@ fn manager_rows(
         desk.drawings_mut().select(Some(index));
         desk.center_on_drawing(index);
     }
-    // Through `get`, never `[]`: the rows were snapshotted before any of
-    // the four pieces drew, and a destructive ask applied above — delete
-    // all, the assistant sweep, a confirmed delete — can have shortened
-    // the list under an index that was valid when the row was clicked.
-    if let Some((index, hidden)) = ask
-        .manager_toggle_hidden
-        .and_then(|index| Some((index, desk.drawings().items().get(index)?.hidden)))
-    {
-        desk.drawings_mut().set_hidden_at(index, !hidden);
-    }
-    if let Some((index, locked)) = ask
-        .manager_toggle_locked
-        .and_then(|index| Some((index, desk.drawings().items().get(index)?.locked)))
-    {
-        desk.drawings_mut().set_locked_at(index, !locked);
-    }
-    if let Some(index) = ask.manager_bring_to_front {
-        desk.drawings_mut().bring_to_front(index);
+    // By id: a destructive ask applied above (delete all, the assistant
+    // sweep, a confirmed delete) can have moved the rows since the click. A
+    // gone object or a lent mark's lock is refused, as MCP's call is.
+    if let Some((id, edit)) = &ask.object_edit {
+        let _ = edit.apply(desk.drawings_mut(), *id);
     }
     if let Some(index) = ask.manager_delete {
         // The exact same command path as the inspector button and the

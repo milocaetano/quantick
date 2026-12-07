@@ -4,18 +4,20 @@
 //! [`PaneMenuRead`]; [`price_axis_entries`] and [`time_axis_entries`] list the
 //! two axis menus in their painted order. `quantick_chart_interaction::pane_menu`
 //! turns the facts into entries, and the app renders them and executes what
-//! they answer. Rows only the app can word (the objects list with its band
-//! chips) and the flow and tape facts arrive ready-made.
+//! they answer. [`object_facts`] is the one projection of the drawn objects
+//! both the objects submenu and the manager window read; the flow and tape
+//! facts arrive ready-made.
 
 use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::{DrawingFact, Model};
 use quantick_chart_interaction::pane_menu::{
-    DrawingMenuFact, Entry, Facts, IndicatorFact, Kind, ObjectFact, PlaceFact, StrategyFact,
-    TapeFact, Trace, bar_progress_entry, inverted_entry, layer_entry,
+    ChipFact, DrawingMenuFact, Entry, Facts, IndicatorFact, Kind, ObjectFact, PlaceFact,
+    StrategyFact, TapeFact, Trace, bar_progress_entry, inverted_entry, layer_entry,
 };
 use quantick_drawings::alert_geometry::{region_can_fire, region_pause};
+use quantick_drawings::gesture::{BandLabel, label_for};
 use quantick_drawings::{
     DRAWING_TOOLS, Drawing, DrawingBand, DrawingId, DrawingTool, Drawings, RECTANGLE_TOOL_ID,
 };
@@ -44,13 +46,8 @@ pub struct PaneMenuRead<'a, F> {
     pub tape: Option<TapeFact>,
 }
 
-/// The canvas menu's facts for the press `model` holds, with the app-worded
-/// object rows.
-pub fn facts<F: FlowLayers>(
-    read: &PaneMenuRead<'_, F>,
-    model: &Model,
-    objects: Vec<ObjectFact>,
-) -> Facts {
+/// The canvas menu's facts for the press `model` holds.
+pub fn facts<F: FlowLayers>(read: &PaneMenuRead<'_, F>, model: &Model) -> Facts {
     let drawing = model
         .menu
         .drawing
@@ -98,8 +95,42 @@ pub fn facts<F: FlowLayers>(
                 hidden: indicator.hidden,
             })
             .collect(),
-        objects,
+        objects: object_facts(read.drawings, |drawing| label_for(read.indicators, drawing)),
     }
+}
+
+/// Every object this chart shows, bottom to top, as the one row both object
+/// lists paint; `band` names the band each lives on.
+pub fn object_facts(
+    drawings: &Drawings<DrawingTool>,
+    band: impl Fn(&Drawing<DrawingTool>) -> BandLabel,
+) -> Vec<ObjectFact> {
+    drawings
+        .shown()
+        .map(|(index, drawing)| {
+            let band = band(drawing);
+            let hint = band.hint();
+            ObjectFact {
+                id: drawing.id,
+                index,
+                name: drawing.display_label(index),
+                selected: drawings.selected_id() == Some(drawing.id),
+                hidden: drawing.hidden,
+                locked: drawing.locked,
+                author: drawing.author.as_ref().map(|author| author.label()),
+                band: band.chip().map(|label| ChipFact {
+                    label,
+                    hint: hint.map(Into::into),
+                    amber: hint.is_some(),
+                    support: false,
+                }),
+                foreign_market: drawing.foreign_market,
+                off_series: drawing.off_series,
+                shared: drawing.all_timeframes(),
+                origin: drawing.origin.as_ref().map(|origin| origin.label()),
+            }
+        })
+        .collect()
 }
 
 /// The drawing at `index`, with the strategies riding it.

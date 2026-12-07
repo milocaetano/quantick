@@ -32,7 +32,6 @@ use eframe::egui;
 use quantick_ui_model::drawing_chrome::Intent;
 
 use crate::app::drawing_controller::ChromeFacts;
-use crate::bands::BandLabel;
 use crate::drawings::{Drawing, Drawings, PresetContext, PresetHost};
 use crate::pane::PaneSide;
 use crate::toolrail::{Tool, ToolboxDock};
@@ -103,28 +102,6 @@ pub(crate) struct SelectedDrawing<'a> {
     pub drawing: &'a Drawing,
 }
 
-/// One row of the object manager, built by the host while the window is open.
-///
-/// Owned strings, and that is the point: the row's facts come from the pane,
-/// the band registry and the drawing itself, and the manager would otherwise
-/// need all three to assemble them. Built only while the window is on screen,
-/// like `open_markets` — a per-frame allocation for a surface nobody can see
-/// is exactly the cost this port was supposed to make visible rather than
-/// hide.
-pub(crate) struct ManagerRow {
-    pub name: String,
-    pub selected: bool,
-    pub locked: bool,
-    pub hidden: bool,
-    pub shared: bool,
-    pub off_series: bool,
-    pub foreign_market: bool,
-    /// Where a migration merged this object from, in the list's words.
-    pub origin: Option<String>,
-    pub author: Option<String>,
-    pub band: BandLabel,
-}
-
 /// What the drawing chrome needs from the application.
 ///
 /// Nested inside [`super::SurfaceEnv`] rather than flattened into it: this is
@@ -158,8 +135,9 @@ pub(crate) struct DrawingEnv<'a> {
     /// How many objects on this chart an assistant placed, for the one
     /// gesture that takes them all back.
     pub authored_objects: usize,
-    /// Every object, as rows — empty unless the manager is open.
-    pub manager_rows: &'a [ManagerRow],
+    /// Every object, as the rows the objects submenu reads too — empty
+    /// unless the manager is open, so a closed window allocates none.
+    pub manager_rows: &'a [quantick_chart_interaction::pane_menu::ObjectFact],
     /// The saved tool defaults and named presets, on the ground of the
     /// canvas that pane paints. Read-only here; the writes go back through
     /// [`DrawingChromeAsk::presets`].

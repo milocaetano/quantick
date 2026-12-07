@@ -73,7 +73,9 @@ impl PaneContextMenu {
         #[cfg(test)]
         self.object_rects.clear();
         let entries = quantick_chart_interaction::pane_menu::object_entries(
-            &super::menus::object_facts(drawings, indicators),
+            &quantick_ui_model::pane_menu::object_facts(drawings, |drawing| {
+                crate::bands::label_for(indicators, drawing)
+            }),
         );
         super::menu_renderer::render(
             ui,

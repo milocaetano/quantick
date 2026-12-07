@@ -1,0 +1,4 @@
+# This branch's own fall: the object manager row and its projection moved to
+# ui-model and chart-interaction (one object-row projection, W4-12).
+crates/app -151
+!budget -151

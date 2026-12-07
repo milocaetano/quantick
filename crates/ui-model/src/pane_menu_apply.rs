@@ -24,7 +24,8 @@ use quantick_chart_interaction::pane_menu::TapeFact;
 use quantick_control_handlers::bubble_scale::sample_target;
 use quantick_drawings::gesture::{PaneGestures, PlacementDefaults};
 use quantick_drawings::{
-    DRAWING_TOOLS, DeleteOutcome, DrawingBand, DrawingId, DrawingTool, Drawings, PresetHost,
+    DRAWING_TOOLS, DeleteOutcome, Drawing, DrawingBand, DrawingId, DrawingTool, Drawings,
+    ObjectEdit, PresetHost,
 };
 use quantick_layers::{LayerActions, set_visible};
 use quantick_orderflow::{BubbleScaleTarget, LaneView, LaneWindow};
@@ -125,8 +126,8 @@ pub fn apply_menu<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
 /// The one place a menu's choice writes. Each arm calls the same pane
 /// operation the click called before menus answered with intents. That is not
 /// a claim that each is a control-plane capability: several (the anchored
-/// VWAP's place; select, rename, lock, hide and delete of a drawing; the
-/// strategy seat's add, disarm, re-arm and remove, where control has only
+/// VWAP's place; select and delete of a drawing; the strategy seat's add,
+/// disarm, re-arm and remove, where control has only
 /// `trade.strategy.select`; clear objects) have no control capability today,
 /// a gap that predates this apply site. Drawing and strategy choices name the
 /// drawing by id and do nothing if it is gone.
@@ -183,20 +184,15 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
                 pane.layer.drawings.select(Some(index));
             }
         }
+        // The edit `annotate.drawing.set` applies, refusals included.
         MenuIntent::RenameDrawing { id, name } => {
-            if let Some(index) = pane.layer.drawings.index_of(id) {
-                pane.layer.drawings.rename_at(index, &name);
-            }
+            let _ = ObjectEdit::Rename(name).apply(pane.layer.drawings, id);
         }
         MenuIntent::SetDrawingLocked { id, locked } => {
-            if let Some(index) = pane.layer.drawings.index_of(id) {
-                pane.layer.drawings.set_locked_at(index, locked);
-            }
+            let _ = ObjectEdit::SetLocked(locked).apply(pane.layer.drawings, id);
         }
         MenuIntent::SetDrawingHidden { id, hidden } => {
-            if let Some(index) = pane.layer.drawings.index_of(id) {
-                pane.layer.drawings.set_hidden_at(index, hidden);
-            }
+            let _ = ObjectEdit::SetHidden(hidden).apply(pane.layer.drawings, id);
         }
         MenuIntent::DeleteDrawing(id) => {
             let Some(index) = pane.layer.drawings.index_of(id) else {
@@ -240,14 +236,23 @@ fn execute<F: PaneMenuFlow, A: BorrowMut<PaperAccount>>(
     }
 }
 
-/// The objects list's choice as the drawing chrome takes it: by index.
-fn objects_ask(drawings: &Drawings<DrawingTool>, action: ObjectAction) -> DrawingChromeAsk {
+/// An objects-list choice, from the submenu or the manager window, as the
+/// drawing chrome takes it: select and delete by the row it resolves now, and
+/// eye, lock and front as the by-id [`ObjectEdit`] MCP sends.
+pub fn objects_ask(drawings: &Drawings<DrawingTool>, action: ObjectAction) -> DrawingChromeAsk {
     let mut ask = DrawingChromeAsk::default();
+    let edit = |id, edit: fn(&Drawing<DrawingTool>) -> ObjectEdit| {
+        drawings.shown_by_id(id).map(|drawing| (id, edit(drawing)))
+    };
     match action {
         ObjectAction::Select(id) => ask.manager_select = drawings.index_of(id),
-        ObjectAction::ToggleHidden(id) => ask.manager_toggle_hidden = drawings.index_of(id),
-        ObjectAction::ToggleLocked(id) => ask.manager_toggle_locked = drawings.index_of(id),
-        ObjectAction::BringToFront(id) => ask.manager_bring_to_front = drawings.index_of(id),
+        ObjectAction::ToggleHidden(id) => {
+            ask.object_edit = edit(id, |drawing| ObjectEdit::SetHidden(!drawing.hidden));
+        }
+        ObjectAction::ToggleLocked(id) => {
+            ask.object_edit = edit(id, |drawing| ObjectEdit::SetLocked(!drawing.locked));
+        }
+        ObjectAction::BringToFront(id) => ask.object_edit = edit(id, |_| ObjectEdit::BringToFront),
         ObjectAction::Delete(id) => ask.manager_delete = drawings.index_of(id),
         ObjectAction::DeleteAll => ask.delete_all = true,
     }
