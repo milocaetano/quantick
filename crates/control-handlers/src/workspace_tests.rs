@@ -75,7 +75,7 @@ struct FakeWindow {
     tabs: Vec<FakeTab>,
     active: usize,
     windows: WindowsSnapshot,
-    reach: HistoryReach,
+    history: HistorySettings,
     book: WorkspaceBookStore,
     config: AppConfig,
     _dir: ScratchDir,
@@ -87,7 +87,12 @@ fn window(tabs: Vec<FakeTab>, active: usize) -> FakeWindow {
         tabs,
         active,
         windows: WindowsSnapshot::default(),
-        reach: HistoryReach::Hours(4),
+        history: HistorySettings {
+            progressive_history: true,
+            history_reach: HistoryReach::Hours(4),
+            history_reach_span_minutes: 900,
+            venue_lead_in: true,
+        },
         book: WorkspaceBookStore::open_at(dir.join("workspaces.json")),
         config: crate::test_support::fake_config(&[("venue", &["BTCUSDT"], &[])]),
         _dir: dir,
@@ -101,10 +106,7 @@ impl WorkspaceScopePort for FakeWindow {
             timezone: TzOffset::new(-180),
             save_on_exit: true,
             performance_readings_visible: false,
-            progressive_venue_history: true,
-            history_reach: self.reach,
-            sessions_span_minutes: 900,
-            venue_lead_in: true,
+            history: &self.history,
             replay_day_before: false,
             book: &self.book,
             layouts: Vec::new(),
@@ -199,7 +201,7 @@ fn the_history_reach_reads_in_the_v1_vocabulary_and_as_its_target() {
     ];
     for (reach, legacy, target, span) in rows {
         let mut fake = window(vec![tab("venue")], 0);
-        fake.reach = reach;
+        fake.history.history_reach = reach;
         let snapshot = snapshot(&fake);
         assert_eq!(
             (
@@ -209,6 +211,20 @@ fn the_history_reach_reads_in_the_v1_vocabulary_and_as_its_target() {
             ),
             (legacy, target, span),
             "{reach:?}"
+        );
+    }
+}
+
+#[test]
+fn the_history_flags_read_from_the_window_settings() {
+    for (progressive, lead_in) in [(true, false), (false, true)] {
+        let mut fake = window(vec![tab("venue")], 0);
+        (fake.history.progressive_history, fake.history.venue_lead_in) = (progressive, lead_in);
+        let snapshot = snapshot(&fake);
+        assert_eq!(
+            (snapshot.progressive_venue_history, snapshot.venue_lead_in),
+            (progressive, lead_in),
+            "progressive {progressive}, lead-in {lead_in}"
         );
     }
 }
