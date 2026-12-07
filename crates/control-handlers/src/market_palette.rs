@@ -8,11 +8,11 @@ use crate::lend::WorkspaceLender;
 use crate::notify::NotifyAccess;
 use crate::wire::market_palette::PALETTE_OPENED_EVENT_KIND;
 use crate::wire::market_palette::{
-    CATALOG_ADD, CATALOG_REMOVE, CATALOG_WRITE_FAILED_CODE, CATALOG_WRITES_REFUSED_CODE, CatalogAddInput, CatalogAddResult,
-    CatalogRemoveInput, CatalogRemoveResult, MARKET_LIST, MARKET_OPEN, MARKET_PALETTE_OPEN,
-    MAX_LISTED_MARKETS, MarketKind, MarketListGroup, MarketListInput, MarketListResult,
-    MarketListRow, MarketListStatus, MarketOpenInput, MarketOpenResult, MarketPaletteOpenInput,
-    MarketPaletteOpenResult,
+    CATALOG_ADD, CATALOG_REMOVE, CATALOG_WRITE_FAILED_CODE, CATALOG_WRITES_REFUSED_CODE,
+    CatalogAddInput, CatalogAddResult, CatalogRemoveInput, CatalogRemoveResult, MARKET_LIST,
+    MARKET_OPEN, MARKET_PALETTE_OPEN, MAX_LISTED_MARKETS, MarketKind, MarketListGroup,
+    MarketListInput, MarketListResult, MarketListRow, MarketListStatus, MarketOpenInput,
+    MarketOpenResult, MarketPaletteOpenInput, MarketPaletteOpenResult,
 };
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;

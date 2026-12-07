@@ -78,29 +78,27 @@ impl<H: WorkspaceBookHost + ?Sized, C: BookCall> Call<H> for Book<C> {
 
     /// Outside the replay trace, journaling its own events only when
     /// something changed.
-    const SPEC: CallSpec = CallSpec::untraced(
-        Spec {
-            id: C::SPEC.id,
-            module: C::SPEC.module,
-            title: C::SPEC.title,
-            description: C::SPEC.description,
-            permissions: match C::SPEC.tier {
-                Tier::Arranges(_) => LAYOUT_PERMISSIONS,
-                Tier::Writes(_) => DESK_PERMISSIONS,
-                Tier::Reads => READS,
-            },
-            stale_input_safety: match C::SPEC.tier {
-                Tier::Arranges(retry) | Tier::Writes(retry) => Some(retry),
-                Tier::Reads => None,
-            },
-            posture: match C::SPEC.tier {
-                Tier::Arranges(_) => TAB_CHANGE,
-                Tier::Writes(_) => BOOK_WRITE,
-                Tier::Reads => READ,
-            },
-            pagination: None,
+    const SPEC: CallSpec = CallSpec::untraced(Spec {
+        id: C::SPEC.id,
+        module: C::SPEC.module,
+        title: C::SPEC.title,
+        description: C::SPEC.description,
+        permissions: match C::SPEC.tier {
+            Tier::Arranges(_) => LAYOUT_PERMISSIONS,
+            Tier::Writes(_) => DESK_PERMISSIONS,
+            Tier::Reads => READS,
         },
-    );
+        stale_input_safety: match C::SPEC.tier {
+            Tier::Arranges(retry) | Tier::Writes(retry) => Some(retry),
+            Tier::Reads => None,
+        },
+        posture: match C::SPEC.tier {
+            Tier::Arranges(_) => TAB_CHANGE,
+            Tier::Writes(_) => BOOK_WRITE,
+            Tier::Reads => READ,
+        },
+        pagination: None,
+    });
 
     fn run<A: JournalAccess>(
         input: C::Input,

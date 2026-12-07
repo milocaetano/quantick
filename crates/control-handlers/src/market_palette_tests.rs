@@ -5,6 +5,7 @@ use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
 use crate::test_support::{FakeAccess, FakeWindow};
+use quantick_control::error::codes;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::recovery::Recovery;
 use quantick_stores::config::AppConfig;
@@ -12,7 +13,6 @@ use quantick_stores::market_list::{
     OpenMarket, SwitchChoice, Venue, VenueKind, roll_toast, switch_toast,
 };
 use quantick_stores::workspaces::WorkspaceBook;
-use quantick_control::error::codes;
 use quantick_workspace::write_refusal::refuse_test_writes;
 
 const UNAVAILABLE_MESSAGE: &str = "markets cannot be opened here";
@@ -963,8 +963,16 @@ fn an_add_lands_in_the_sidecar_and_a_refused_one_writes_nothing() {
 #[test]
 fn a_catalog_edit_whose_sidecar_write_fails_is_refused_with_its_code() {
     let rows = [
-        (CatalogRefusal::WriteFailed("failed".into()), true, CATALOG_WRITE_FAILED_CODE),
-        (CatalogRefusal::WritesRefused("off".into()), false, CATALOG_WRITES_REFUSED_CODE),
+        (
+            CatalogRefusal::WriteFailed("failed".into()),
+            true,
+            CATALOG_WRITE_FAILED_CODE,
+        ),
+        (
+            CatalogRefusal::WritesRefused("off".into()),
+            false,
+            CATALOG_WRITES_REFUSED_CODE,
+        ),
     ];
     for (refusal, retryable, code) in rows {
         let error = catalog_refusal(refusal);

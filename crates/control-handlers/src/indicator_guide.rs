@@ -7,8 +7,8 @@ use crate::wire::indicator_guide::{
 };
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::authority::spec_descriptor;
 use quantick_control_host::authority::SCRIPT_MODULE_ID;
+use quantick_control_host::authority::spec_descriptor;
 use serde_json::Value;
 
 /// Dock the guide call.

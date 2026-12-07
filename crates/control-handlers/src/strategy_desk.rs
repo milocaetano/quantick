@@ -348,18 +348,16 @@ impl<H: StrategyDeskHost + ?Sized> Call<H> for ListInput {
     type Input = Self;
     type Answer = ListResult;
 
-    const SPEC: CallSpec = CallSpec::traced(
-        Spec {
-            id: LIST_CAPABILITY_ID,
-            module: STRATEGY_MODULE_ID,
-            title: "List the strategy desk",
-            description: "Reads every strategy the open tabs have armed, drawn and scripted, grouped by symbol and bar type: per group whether it is paused and how many it holds, per strategy its tab, chart, id, name, state (watching, paused or ended and why), what it rides (a drawing or the chart), whether it rings an alarm or places an order, and its badge line. Changes nothing.",
-            permissions: READ_PERMISSIONS,
-            stale_input_safety: None,
-            posture: READ,
-            pagination: None,
-        },
-    );
+    const SPEC: CallSpec = CallSpec::traced(Spec {
+        id: LIST_CAPABILITY_ID,
+        module: STRATEGY_MODULE_ID,
+        title: "List the strategy desk",
+        description: "Reads every strategy the open tabs have armed, drawn and scripted, grouped by symbol and bar type: per group whether it is paused and how many it holds, per strategy its tab, chart, id, name, state (watching, paused or ended and why), what it rides (a drawing or the chart), whether it rings an alarm or places an order, and its badge line. Changes nothing.",
+        permissions: READ_PERMISSIONS,
+        stale_input_safety: None,
+        posture: READ,
+        pagination: None,
+    });
 
     fn run<A: JournalAccess>(
         _input: Self,
@@ -423,18 +421,16 @@ impl<H: StrategyDeskHost + ?Sized> Call<H> for Detail {
     type Input = InstanceInput;
     type Answer = DetailResult;
 
-    const SPEC: CallSpec = CallSpec::traced(
-        Spec {
-            id: DETAIL_CAPABILITY_ID,
-            module: STRATEGY_MODULE_ID,
-            title: "Read one strategy in full",
-            description: "Reads one strategy: its desk row, description, side, placement, declared inputs with their values, closes it fired on today (UTC day of the tab's latest print), its script source, and the chart's loaded slots a fresh copy fires on through the live kernel. Changes nothing.",
-            permissions: READ_PERMISSIONS,
-            stale_input_safety: None,
-            posture: READ,
-            pagination: None,
-        },
-    );
+    const SPEC: CallSpec = CallSpec::traced(Spec {
+        id: DETAIL_CAPABILITY_ID,
+        module: STRATEGY_MODULE_ID,
+        title: "Read one strategy in full",
+        description: "Reads one strategy: its desk row, description, side, placement, declared inputs with their values, closes it fired on today (UTC day of the tab's latest print), its script source, and the chart's loaded slots a fresh copy fires on through the live kernel. Changes nothing.",
+        permissions: READ_PERMISSIONS,
+        stale_input_safety: None,
+        posture: READ,
+        pagination: None,
+    });
 
     fn run<A: JournalAccess>(
         input: InstanceInput,
