@@ -155,8 +155,9 @@ impl SharedDrag {
     }
 }
 
-/// The marks another pane of the tab holds, as this pane reads them: the
-/// owning store and whether one of them is in its text editor right now.
+/// A pane's marks as a paint reads them: the owning store and whether one of
+/// them is in its text editor right now. Another pane's, for the mirror; the
+/// pane's own, for [`DrawingProjection::band_scenes`].
 #[derive(Clone, Copy)]
 pub struct SharedSource<'a> {
     pub drawings: &'a Marks,

@@ -72,7 +72,6 @@ mod painting;
 mod price_axis;
 
 pub use chart_pane::ChartPane;
-use chart_pane::DrawPass;
 pub(crate) use chart_pane::{PaneCore, SideChrome, SideRowChrome};
 pub use chrome::PaneChrome;
 use hint::paint_placement_hint;
@@ -85,6 +84,7 @@ pub use painting::{background_color, grid_color};
 use price_axis::PriceAxisClaims;
 pub(crate) use price_axis::PriceAxisLevel;
 pub use quantick_drawings::gesture::DRAWING_ANCHOR_RADIUS_PX;
+use quantick_drawings::gesture::DrawPass;
 #[cfg(any(feature = "drawing-harness", test))]
 pub use quantick_drawings::gesture::ParkedHand;
 
