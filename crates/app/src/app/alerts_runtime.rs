@@ -218,12 +218,12 @@ pub(super) fn after_dock(
     runtime: &mut super::workspace_runtime::WorkspaceRuntime,
     surfaces: &mut crate::surfaces::Surfaces,
     ctx: &eframe::egui::Context,
-) {
+) -> Vec<quantick_ui_model::HandCall> {
     if surfaces.dock.tab().is_some() {
         surfaces.alerts.close_manager();
     }
     if !surfaces.alerts.is_open() {
-        return;
+        return Vec::new();
     }
     let tab = &runtime.tabs[runtime.tabs.active_index()];
     let context = context(
@@ -239,11 +239,7 @@ pub(super) fn after_dock(
         runtime.alerts.core.error.as_ref(),
         Some(&context),
     );
-    let late = quantick_ui_model::late_effects::LateEffects::fold(response.model_effects);
-    if let Some(command) = late.alerts.and_then(|mut request| request.command.take()) {
-        let model = &mut surfaces.alerts.model_state;
-        requests::settle_command(model, &mut runtime.alerts.core, command, wall_clock_ms());
-    }
+    quantick_ui_model::late_effects::LateEffects::fold(response.model_effects).calls
 }
 
 /// The context bar's Create alert: open the editor on the resolved drawing.

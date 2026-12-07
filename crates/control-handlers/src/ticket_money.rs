@@ -7,8 +7,10 @@
 //! validation.
 
 use crate::trade::{SetInstrumentMoneyInput, SetRiskInput};
-use quantick_control::error::ControlError;
+use quantick_control::error::{ControlError, codes};
+use quantick_control_host::admission::known_error;
 use quantick_paper::account::{PaperAccount, RiskEdit, RiskEditText};
+use quantick_paper::route::Actor;
 
 /// The risk change a `trade.set_risk` input asks for, refused before any
 /// chart is looked at.
@@ -28,23 +30,29 @@ pub fn risk_edit(input: &SetRiskInput) -> Result<RiskEdit, ControlError> {
     .map_err(ControlError::invalid_request)
 }
 
-/// Apply a `trade.set_instrument_money` input to `account`.
+/// Apply a `trade.set_instrument_money` input to `account` by `actor`.
 ///
 /// # Errors
 ///
-/// `invalid_request` with the account's sentence; a refusal changes nothing.
+/// `invalid_request` with the account's sentence for a refused field, and
+/// `permission_denied` for an agent's declaration that shrinks the risk an
+/// entry measures; a refusal changes nothing.
 pub fn declare_money(
     account: &mut PaperAccount,
     input: &SetInstrumentMoneyInput,
+    actor: Actor,
 ) -> Result<(), ControlError> {
-    account
-        .declare_instrument_money(
+    let edit = account
+        .money_edit(
             input.symbol.as_deref(),
             input.point_value.as_deref(),
             input.size_step.as_deref(),
             input.currency.as_deref(),
         )
-        .map_err(ControlError::invalid_request)
+        .map_err(ControlError::invalid_request)?;
+    account
+        .apply_money_edit(edit, actor)
+        .map_err(|refusal| known_error(codes::PERMISSION_DENIED, &refusal, false))
 }
 
 #[cfg(test)]

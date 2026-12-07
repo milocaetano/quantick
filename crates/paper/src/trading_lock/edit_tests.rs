@@ -428,10 +428,15 @@ fn an_agent_tightens_today_but_its_loosening_waits_for_the_next_session() {
 
     lock.set_rules_by(off.clone(), Actor::Agent)
         .expect("valid rules");
-    let report = lock.report();
+    let report = lock.edit_report();
     assert_eq!(report.rules, strict, "a quiet day keeps today's rules");
     assert_eq!(report.next_rules, Some(off.clone()), "the loosening waits");
     assert_eq!(report.edit_takes_effect, EditTakesEffect::NextSession);
+    assert_eq!(
+        lock.report().edit_takes_effect,
+        EditTakesEffect::Today,
+        "a read: on a quiet day an edit that does not loosen goes today"
+    );
     assert_eq!(
         lock.take_changed().map(|day| day.rules),
         Some(strict.clone())
@@ -485,15 +490,22 @@ fn an_agents_waiting_loosening_survives_a_restart_on_the_same_quiet_day() {
 
 #[test]
 fn before_any_date_an_agent_may_tighten_but_not_loosen_the_first_days_rules() {
-    let mut lock = TradingLock::new(profile(), None);
-    let refused = lock.set_rules_by(Preset::Off.rules(LockMode::Refuse), Actor::Agent);
-    assert_eq!(
-        refused,
-        Err("no session date is told yet - an agent's loosening waits for one".to_owned())
-    );
-    let strict = Preset::Strict.rules(LockMode::Refuse);
-    lock.set_rules_by(strict.clone(), Actor::Agent)
-        .expect("a tightening goes");
-    lock.tell(OPEN_MS, today());
-    assert_eq!(lock.report().rules, strict);
+    // No day at all, or one saved on an earlier date: neither lets the
+    // agent's loosening start the day the first tell opens.
+    let mut yesterday = lock_on(profile());
+    let saved = yesterday.take_changed().expect("the day told");
+    for (name, day) in [("no day", None), ("a day saved earlier", Some(saved))] {
+        let mut lock = TradingLock::new(profile(), day);
+        let refused = lock.set_rules_by(Preset::Off.rules(LockMode::Refuse), Actor::Agent);
+        assert_eq!(
+            refused,
+            Err("no session date is told yet - an agent's loosening waits for one".to_owned()),
+            "{name}"
+        );
+        let strict = Preset::Strict.rules(LockMode::Refuse);
+        lock.set_rules_by(strict.clone(), Actor::Agent)
+            .expect("a tightening goes");
+        lock.tell(OPEN_MS, tomorrow());
+        assert_eq!(lock.report().rules, strict, "{name}");
+    }
 }

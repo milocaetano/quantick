@@ -133,13 +133,14 @@ mod confirmation {
         assert!(!draft(&surface).confirming_delete);
         assert!(click(&mut surface, &ctx, "Delete").late().alerts.is_none());
         let response = click(&mut surface, &ctx, "Confirm delete");
-        assert_eq!(
-            response.late().alerts.unwrap().command,
-            Some(AlertCommand::Delete {
-                id: AlertId(7),
-                expected_revision: 3
-            })
-        );
+        let calls = response.late().calls;
+        let delete = AlertCommand::Delete {
+            id: AlertId(7),
+            expected_revision: 3,
+        };
+        let (capability, input) = quantick_control_handlers::alerts::call(&delete);
+        assert_eq!(calls.len(), 1);
+        assert_eq!((calls[0].capability, &calls[0].input), (capability, &input));
     }
 }
 fn context() -> Context {

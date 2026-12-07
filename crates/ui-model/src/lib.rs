@@ -37,6 +37,22 @@ pub mod tab_lifetime;
 pub mod tab_record;
 pub mod workspace_menu;
 
+/// A surface's act that is a registered capability. The host runs it as the
+/// trader's hand, through the door an agent's call takes, and hands the
+/// answer to [`Self::reply`]; the next such act needs no host arm.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HandCall {
+    pub capability: &'static str,
+    pub version: u32,
+    pub input: serde_json::Value,
+    pub reply: CallReply,
+}
+/// The surface a [`HandCall`]'s answer settles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallReply {
+    AlertEditor,
+}
+
 /// A deterministic transition over cached presentation state.
 pub trait Model {
     type State;

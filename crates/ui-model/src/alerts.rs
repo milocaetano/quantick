@@ -1,12 +1,14 @@
 //! Alert manager and editor state. Alert rules stay in `quantick-alerts`; every
-//! definition change returns to the host as a [`Request`], and the clock
-//! arrives inside the host's [`Context`].
+//! definition change returns to the host as an `alerts.*` [`HandCall`], every
+//! other ask as a [`Request`], and the clock arrives inside the host's [`Context`].
+use crate::{CallReply, HandCall};
 use quantick_alerts::sound::Cue;
 use quantick_alerts::{
     AlertBook, AlertCommand, AlertError, AlertId, AlertSpec, DurableDrawingRef, Expiration,
     ExpirationChoice, FORMAT_VERSION, Frequency, MAX_CONDITIONS, MarketRef, Notification, Operator,
     Predicate, TargetKind, TargetRef,
 };
+use quantick_control::error::ControlError;
 use quantick_control_handlers::wire::alerts::DrawingSelector;
 
 #[path = "alerts/requests.rs"]
@@ -34,7 +36,6 @@ pub struct DrawingChoice {
 pub struct Request {
     pub open: bool,
     pub drawing: Option<DurableDrawingRef>,
-    pub command: Option<AlertCommand>,
     pub resolve: Option<DrawingSelector>,
     pub locate: Option<DurableDrawingRef>,
 }
@@ -47,17 +48,33 @@ impl Request {
         }
     }
 }
-/// The host request and the sound preview one update can raise.
+/// The host request, the definition change and the sound preview one update can raise.
 #[derive(Debug, Default, PartialEq)]
 pub struct Effects {
     pub request: Option<Box<Request>>,
     pub preview: Option<Cue>,
+    pub call: Option<HandCall>,
 }
 impl Effects {
     fn request(request: Request) -> Self {
         Self {
             request: Some(Box::new(request)),
-            preview: None,
+            ..Self::default()
+        }
+    }
+    /// The command as the `alerts.*` call an agent would make.
+    fn command(command: &AlertCommand) -> Self {
+        let (capability, input) = quantick_control_handlers::alerts::call(command);
+        let reply = CallReply::AlertEditor;
+        let call = HandCall {
+            capability,
+            version: 1,
+            input,
+            reply,
+        };
+        Self {
+            call: Some(call),
+            ..Self::default()
         }
     }
 }
@@ -244,10 +261,7 @@ impl crate::Model for Model {
     fn update(state: &mut State, intent: Intent) -> Effects {
         match intent {
             Intent::Apply(request) => {
-                if request.command.is_some()
-                    || request.resolve.is_some()
-                    || request.locate.is_some()
-                {
+                if request.resolve.is_some() || request.locate.is_some() {
                     settle_command(state, Err(format!("{:?}", AlertError::Unavailable)));
                 } else {
                     state.open |= request.open;
@@ -308,12 +322,7 @@ impl crate::Model for Model {
             Intent::ShowHistory(history) => state.history = history,
             Intent::Search(search) => state.search = search,
             Intent::NewestFirst(newest) => state.newest_first = newest,
-            Intent::Command(command) => {
-                return Effects::request(Request {
-                    command: Some(*command),
-                    ..Request::default()
-                });
-            }
+            Intent::Command(command) => return Effects::command(&command),
             Intent::Submit => {
                 if let Some(draft) = &mut state.draft {
                     let command = draft.revision.map_or_else(
@@ -324,10 +333,7 @@ impl crate::Model for Model {
                         },
                     );
                     draft.waiting = true;
-                    return Effects::request(Request {
-                        command: Some(command),
-                        ..Request::default()
-                    });
+                    return Effects::command(&command);
                 }
             }
             Intent::ConfirmDelete => {
@@ -335,12 +341,9 @@ impl crate::Model for Model {
                     && let Some(expected_revision) = draft.revision
                 {
                     draft.waiting = true;
-                    return Effects::request(Request {
-                        command: Some(AlertCommand::Delete {
-                            id: draft.spec.id,
-                            expected_revision,
-                        }),
-                        ..Request::default()
+                    return Effects::command(&AlertCommand::Delete {
+                        id: draft.spec.id,
+                        expected_revision,
                     });
                 }
             }
@@ -361,8 +364,8 @@ impl crate::Model for Model {
             }
             Intent::Preview(cue) => {
                 return Effects {
-                    request: None,
                     preview: Some(cue),
+                    ..Effects::default()
                 };
             }
             Intent::SettleCommand(outcome) => settle_command(state, outcome),
@@ -557,7 +560,9 @@ impl<V, E> crate::Adapter<Model, V, E> {
     pub fn open_drawing(&mut self, target: Option<DurableDrawingRef>) {
         self.update(Intent::OpenDrawing(target));
     }
-    pub fn settle_command(&mut self, outcome: Result<(), String>) {
+    /// Settle the editor with the answer its hand call got.
+    pub fn settle_call(&mut self, answer: Result<serde_json::Value, ControlError>) {
+        let outcome = answer.map(drop).map_err(|error| error.message);
         self.update(Intent::SettleCommand(outcome));
     }
     pub fn settle_target(&mut self, outcome: Result<DurableDrawingRef, String>) {

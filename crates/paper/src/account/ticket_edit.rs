@@ -4,12 +4,14 @@
 //! fields do. Validation lives here so a host only hands input over: the
 //! refusals are the account's sentences, and a refused edit changes nothing.
 //! An agent may tighten the risk per trade but never loosen it
-//! ([`RiskEdit::loosening`]); the trader's own edit is never judged.
+//! ([`RiskEdit::loosening`]), nor shrink the risk an entry measures
+//! ([`MoneyEdit::loosening`]); the trader's own edit is never judged.
 
 use quantick_trading::{Currency, InstrumentMoney, MoneySource};
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
+use crate::pnl::PnlBook;
 use crate::risk_sizing::{Capital, RiskBasis, RiskSettings};
 use crate::route::Actor;
 
@@ -213,21 +215,21 @@ impl PaperAccount {
         Ok(())
     }
 
-    /// Declare what a point of `symbol` (the chart's own when `None` or
-    /// blank) is worth, or clear the declaration when any of the three
-    /// facts is missing: half a declaration is no declaration.
+    /// Read a declaration of what a point of `symbol` (the chart's own
+    /// when `None` or blank) is worth; any of the three facts missing
+    /// clears it: half a declaration is no declaration.
     ///
     /// # Errors
     ///
     /// No symbol to declare for, a fact that is not a positive decimal, or a
-    /// blank currency. A refused declaration changes nothing.
-    pub fn declare_instrument_money(
-        &mut self,
+    /// blank currency.
+    pub fn money_edit(
+        &self,
         symbol: Option<&str>,
         point_value: Option<&str>,
         size_step: Option<&str>,
         currency_code: Option<&str>,
-    ) -> Result<(), String> {
+    ) -> Result<MoneyEdit, String> {
         let symbol = match symbol.map(str::trim) {
             Some(symbol) if !symbol.is_empty() => symbol.to_owned(),
             _ => self.symbol().to_owned(),
@@ -235,13 +237,13 @@ impl PaperAccount {
         if symbol.is_empty() {
             return Err("no chart symbol to declare money for - name one".to_owned());
         }
-        let mut book = self.instrument_money().clone();
         let (Some(point_value), Some(size_step), Some(code)) =
             (point_value, size_step, currency_code)
         else {
-            book.remove(&symbol);
-            self.set_instrument_money(book);
-            return Ok(());
+            return Ok(MoneyEdit {
+                symbol,
+                money: None,
+            });
         };
         let parse = |field: &str, text: &str| {
             Decimal::from_str_exact(text.trim()).map_err(|_| format!("{field} must be a decimal"))
@@ -252,7 +254,7 @@ impl PaperAccount {
             return Err("point_value and size_step must both be above zero".to_owned());
         }
         let currency = currency(code)?;
-        let existing = book.get(&symbol);
+        let existing = self.instrument_money().get(&symbol);
         let money = InstrumentMoney {
             point_value,
             size_step,
@@ -263,9 +265,73 @@ impl PaperAccount {
             currency,
             source: MoneySource::Declared,
         };
-        book.insert(symbol, money);
+        Ok(MoneyEdit {
+            symbol,
+            money: Some(money),
+        })
+    }
+
+    /// Apply a validated declaration by `actor`.
+    ///
+    /// # Errors
+    ///
+    /// An agent's declaration that shrinks the risk an entry measures
+    /// ([`MoneyEdit::loosening`]); nothing changed.
+    pub fn apply_money_edit(&mut self, edit: MoneyEdit, actor: Actor) -> Result<(), String> {
+        if actor == Actor::Agent
+            && let Some(refusal) = edit.loosening(&self.pnl_book())
+        {
+            return Err(refusal);
+        }
+        let mut book = self.instrument_money().clone();
+        match edit.money {
+            Some(money) => book.insert(edit.symbol, money),
+            None => book.remove(&edit.symbol),
+        };
         self.set_instrument_money(book);
         Ok(())
+    }
+}
+
+/// A declaration of what a point of one instrument is worth, validated
+/// before any account is touched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MoneyEdit {
+    /// The bare symbol declared for.
+    pub symbol: String,
+    /// What a point is worth; `None` clears the declaration.
+    pub money: Option<InstrumentMoney>,
+}
+
+impl MoneyEdit {
+    /// Why an agent may not make this declaration over `book`: the money
+    /// the symbol is then read in (the declared, else the catalog's) sizes
+    /// an entry's risk smaller than today's - none at all, another currency
+    /// (a budget in another sizes nothing, so the risk lock lets every entry
+    /// by), or a lower point value. `None` while it raises or keeps what an
+    /// entry measures, or gives a symbol that had none its first money.
+    #[must_use]
+    pub fn loosening(&self, book: &PnlBook<'_>) -> Option<String> {
+        let symbol = &self.symbol;
+        let was = book.money(symbol)?;
+        let catalog = || book.spec(symbol).map(|spec| &spec.money);
+        let Some(now) = self.money.as_ref().or_else(catalog) else {
+            return Some(format!(
+                "an agent may not clear what a point of {symbol} is worth - only the trader can"
+            ));
+        };
+        if now.currency != was.currency {
+            return Some(format!(
+                "an agent may not move {symbol}'s point value to another currency - only the trader can"
+            ));
+        }
+        (now.point_value < was.point_value).then(|| {
+            format!(
+                "an agent may not lower what a point of {symbol} is worth below {} {}",
+                crate::format::fmt_decimal(was.point_value),
+                was.currency.code()
+            )
+        })
     }
 }
 

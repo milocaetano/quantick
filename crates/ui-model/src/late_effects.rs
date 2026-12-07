@@ -17,7 +17,7 @@ use quantick_workspace::market_list::PaletteIntent;
 ///
 /// A value two surfaces cannot both be right about goes to the first asker in
 /// draw order. Undo is a flag: each Undo pops a drawing, so several asks in
-/// one frame still undo once. Action lists and persistence keep draw order.
+/// one frame still undo once. Action lists, calls and persistence keep draw order.
 #[derive(Debug, Default, PartialEq)]
 pub struct LateEffects {
     pub strategy_describe: Option<crate::strategy_describe::Effects>,
@@ -36,6 +36,8 @@ pub struct LateEffects {
     pub arm_strategy: Option<ArmRequest>,
     /// A sound was auditioned, by the alert editor or the arming dialog.
     pub test_alert: Option<Cue>,
+    /// Capability calls the trader's hand made, in the order made.
+    pub calls: Vec<crate::HandCall>,
 }
 
 /// Ask the host to record an appearance change.
@@ -68,6 +70,7 @@ impl LateEffects {
             HostEffect::Alerts(alerts) => {
                 self.alerts = self.alerts.take().or(alerts.request);
                 self.test_alert = self.test_alert.take().or(alerts.preview);
+                self.calls.extend(alerts.call);
             }
             HostEffect::StrategyPopup(popup) => {
                 self.arm_strategy = self.arm_strategy.take().or(popup.arm);
