@@ -1,5 +1,5 @@
 use super::*;
-use quantick_alerts::{AlertId, TargetKind};
+use quantick_alerts::TargetKind;
 use quantick_control_handlers::wire::alerts::TargetResolveError;
 
 fn key(asset: &str) -> DrawingKey {

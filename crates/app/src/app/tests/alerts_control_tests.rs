@@ -495,3 +495,36 @@ fn alerts_right_rail_entry() {
         assert_eq!(control.capability_id.as_deref(), Some(schema::OPEN));
     }
 }
+
+/// The editor's hand call goes through the capability an agent's call takes
+/// and leaves the same `alerts.changed` record, signed by the trader's hand.
+#[test]
+fn a_hand_call_is_journaled_like_the_agents() {
+    let (mut app, _commands) = app_with_history(20);
+    let input = json!({"spec":draft(&app)});
+    let agent = app.run_agent_action(schema::CREATE, input.clone()).unwrap();
+    let call = quantick_ui_model::HandCall {
+        capability: schema::CREATE,
+        version: 1,
+        input,
+        reply: quantick_ui_model::CallReply::AlertEditor,
+    };
+    let calls = vec![call];
+    app.apply_late_effects(quantick_ui_model::late_effects::LateEffects {
+        calls,
+        ..Default::default()
+    });
+    let journal = app.control.control_access.as_ref().unwrap().journal();
+    let events: Vec<_> = (journal.read(1, 256, 1 << 20).events.into_iter())
+        .filter(|event| event.kind.as_str() == schema::CHANGED_EVENT)
+        .collect();
+    assert_eq!(events.len(), 2, "the agent's create and the hand's");
+    let (by_agent, by_hand) = (&events[0], &events[1]);
+    assert_eq!(by_agent.payload["receipt"], agent);
+    assert_eq!(by_hand.payload["operation"], by_agent.payload["operation"]);
+    let kind =
+        |event: &quantick_control_host::journal::SemanticEvent| event.actor.as_ref().unwrap().kind;
+    assert_eq!(kind(by_hand), quantick_control::wire::ActorKind::HumanUi);
+    assert_ne!(kind(by_agent), kind(by_hand));
+    assert_eq!(app.runtime.alerts.core.book.views().unwrap().len(), 2);
+}

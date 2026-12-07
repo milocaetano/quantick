@@ -119,49 +119,132 @@ fn domain(error: AlertError) -> ControlError {
     });
     result
 }
-/// One command through the runtime's flush path, journaled as `alerts.changed`
-/// under the actor `journal` names, with the operation its variant names. A
-/// window with no journal still runs it and records nothing. The trader's hand
-/// and an admitted call both go through here, so both leave the same record.
-pub fn hand_command<A: crate::JournalAccess>(
+/// One alert call through the runtime's flush path, journaled as
+/// `alerts.changed` under the actor `journal` names, with the operation its
+/// capability names. A window with no journal still runs it and records
+/// nothing. The trader's hand and an admitted call both go through here, so
+/// both leave the same record.
+pub fn hand_call<A: crate::JournalAccess>(
     runtime: &mut quantick_stores::alerts::AlertRuntime,
     journal: crate::workspace_book::Journal<'_, A>,
     now_ms: i64,
-    command: AlertCommand,
-) -> Result<CommandResult, AlertError> {
-    let operation = match &command {
-        AlertCommand::Create(_) => schema::CREATE,
-        AlertCommand::Edit { .. } => schema::EDIT,
-        AlertCommand::Pause { .. } => schema::PAUSE,
-        AlertCommand::Resume { .. } => schema::RESUME,
-        AlertCommand::Rearm { .. } => schema::REARM,
-        AlertCommand::Delete { .. } => schema::DELETE,
-        AlertCommand::ClearHistory => schema::CLEAR_HISTORY,
-    };
-    let value = runtime.command(command, now_ms)?;
+    capability: &str,
+    input: &Value,
+) -> Result<Value, ControlError> {
+    let command = command_of(capability, input)?;
+    let value = result(runtime.command(command, now_ms).map_err(domain)?);
     if let Some((access, actor)) = journal {
-        record(access, actor, operation, result(value));
+        record(access, actor, capability, value.clone());
     }
     Ok(value)
 }
-/// An admitted command, stamped by the access's clock and journaled under its actor.
-fn command<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    command: AlertCommand,
-) -> Result<Value, ControlError> {
-    let now_ms = access.now_unix_ms();
-    let mut owner = host.alerts();
-    hand_command(
-        owner.alert_runtime(),
-        Some((access, actor)),
-        now_ms,
-        command,
-    )
-    .map(result)
-    .map_err(domain)
+/// The capability and wire input that give `command`: what the editor's
+/// hand sends, so it takes the door an agent's call takes.
+pub fn call(command: &AlertCommand) -> (&'static str, Value) {
+    let revision = |id: &quantick_alerts::AlertId, expected_revision| json!({"id":id.0,"expected_revision":expected_revision});
+    match command {
+        AlertCommand::Create(spec) => (schema::CREATE, json!({"spec":wire_spec(spec)})),
+        AlertCommand::Edit {
+            spec,
+            expected_revision,
+        } => (
+            schema::EDIT,
+            json!({"spec":wire_spec(spec),"expected_revision":expected_revision}),
+        ),
+        AlertCommand::Pause {
+            id,
+            expected_revision,
+        } => (schema::PAUSE, revision(id, expected_revision)),
+        AlertCommand::Resume {
+            id,
+            expected_revision,
+        } => (schema::RESUME, revision(id, expected_revision)),
+        AlertCommand::Rearm {
+            id,
+            expected_revision,
+        } => (schema::REARM, revision(id, expected_revision)),
+        AlertCommand::Delete {
+            id,
+            expected_revision,
+        } => (schema::DELETE, revision(id, expected_revision)),
+        AlertCommand::ClearHistory => (schema::CLEAR_HISTORY, json!({})),
+    }
 }
+/// The command a mutating alert call's input names; any other capability is refused.
+fn command_of(capability: &str, input: &Value) -> Result<AlertCommand, ControlError> {
+    let revision = || -> Result<_, ControlError> {
+        let input: schema::RevisionInput = parse(input)?;
+        Ok((quantick_alerts::AlertId(input.id), input.expected_revision))
+    };
+    Ok(match capability {
+        schema::CREATE => AlertCommand::Create(read_spec(parse::<schema::SpecInput>(input)?.spec)?),
+        schema::EDIT => {
+            let input: schema::EditInput = parse(input)?;
+            let expected_revision = input.expected_revision;
+            let spec = read_spec(input.spec)?;
+            AlertCommand::Edit {
+                spec,
+                expected_revision,
+            }
+        }
+        schema::PAUSE => {
+            let (id, expected_revision) = revision()?;
+            AlertCommand::Pause {
+                id,
+                expected_revision,
+            }
+        }
+        schema::RESUME => {
+            let (id, expected_revision) = revision()?;
+            AlertCommand::Resume {
+                id,
+                expected_revision,
+            }
+        }
+        schema::REARM => {
+            let (id, expected_revision) = revision()?;
+            AlertCommand::Rearm {
+                id,
+                expected_revision,
+            }
+        }
+        schema::DELETE => {
+            let (id, expected_revision) = revision()?;
+            AlertCommand::Delete {
+                id,
+                expected_revision,
+            }
+        }
+        schema::CLEAR_HISTORY => {
+            let _: quantick_control_host::authority::EmptyInput = parse(input)?;
+            AlertCommand::ClearHistory
+        }
+        _ => return Err(ControlError::invalid_request("not an alert command")),
+    })
+}
+/// An admitted mutation, stamped by the access's clock and journaled under its actor.
+macro_rules! mutation {
+    ($function:ident, $id:ident) => {
+        fn $function<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
+            host: &mut H,
+            access: &mut A,
+            actor: &ActorContext,
+            input: &Value,
+        ) -> Result<Value, ControlError> {
+            let now_ms = access.now_unix_ms();
+            let mut owner = host.alerts();
+            let journal = Some((access, actor));
+            hand_call(owner.alert_runtime(), journal, now_ms, schema::$id, input)
+        }
+    };
+}
+mutation!(create, CREATE);
+mutation!(edit, EDIT);
+mutation!(pause, PAUSE);
+mutation!(resume, RESUME);
+mutation!(rearm, REARM);
+mutation!(delete, DELETE);
+mutation!(clear_history, CLEAR_HISTORY);
 fn result(value: CommandResult) -> Value {
     json!({"id":value.id.map(|id|id.0),"revision":value.revision})
 }
@@ -235,66 +318,6 @@ fn validate<H: AlertsHost + ?Sized, A>(
         .map_err(domain)?;
     Ok(json!({"valid":true}))
 }
-fn create<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: schema::SpecInput = parse(input)?;
-    command(
-        host,
-        access,
-        actor,
-        AlertCommand::Create(read_spec(input.spec)?),
-    )
-}
-fn edit<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let input: schema::EditInput = parse(input)?;
-    let spec = read_spec(input.spec)?;
-    let expected_revision = input.expected_revision;
-    command(
-        host,
-        access,
-        actor,
-        AlertCommand::Edit {
-            spec,
-            expected_revision,
-        },
-    )
-}
-macro_rules! revision_action {
-    ($function:ident,$variant:ident) => {
-        fn $function<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
-            host: &mut H,
-            access: &mut A,
-            actor: &ActorContext,
-            input: &Value,
-        ) -> Result<Value, ControlError> {
-            let input: schema::RevisionInput = parse(input)?;
-            let id = quantick_alerts::AlertId(input.id);
-            let expected_revision = input.expected_revision;
-            command(
-                host,
-                access,
-                actor,
-                AlertCommand::$variant {
-                    id,
-                    expected_revision,
-                },
-            )
-        }
-    };
-}
-revision_action!(pause, Pause);
-revision_action!(resume, Resume);
-revision_action!(rearm, Rearm);
-revision_action!(delete, Delete);
 fn history<H: AlertsHost + ?Sized, A>(
     host: &mut H,
     _: &mut A,
@@ -317,15 +340,6 @@ fn history<H: AlertsHost + ?Sized, A>(
     )?;
     let next_after = events.last().and_then(|event| event["sequence"].as_u64());
     Ok(json!({"events":events,"next_after":next_after}))
-}
-fn clear_history<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
-    host: &mut H,
-    access: &mut A,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    let _: quantick_control_host::authority::EmptyInput = parse(input)?;
-    command(host, access, actor, AlertCommand::ClearHistory)
 }
 fn resolve<H: AlertsHost + ?Sized, A: crate::JournalAccess>(
     host: &mut H,

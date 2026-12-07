@@ -1,10 +1,10 @@
-//! The host's side of an alert [`Request`]: resolving a drawing target,
-//! locating a target in the open workspace and settling a manager command.
+//! The host's side of an alert [`Request`]: resolving a drawing target and
+//! locating a target in the open workspace.
 //! The window reports what it shows and carries out the pick; which copy is
 //! the target, and when a target is missing or ambiguous, is decided here.
 use super::{Intent, Model, Request, State};
 use crate::Model as _;
-use quantick_alerts::{AlertCommand, DurableDrawingRef};
+use quantick_alerts::DurableDrawingRef;
 use quantick_control_handlers::alerts::AlertDefinitionsPort;
 use quantick_control_handlers::wire::alerts::DrawingSelector;
 use quantick_workspace::drawing_identity;
@@ -174,21 +174,6 @@ pub fn open_drawing<H: RequestHost + ?Sized>(
         }
         Err(error) => host.note(format!("Alert target unavailable: {error:?}")),
     }
-}
-
-/// Run a manager command on the alert owner and settle the editor with its
-/// outcome; `utc_ms` is the host's clock.
-pub fn settle_command(
-    state: &mut State,
-    runtime: &mut quantick_stores::alerts::AlertRuntime,
-    command: AlertCommand,
-    utc_ms: i64,
-) {
-    let outcome = runtime
-        .command(command, utc_ms)
-        .map(|_| ())
-        .map_err(|error| format!("{error:?}"));
-    Model::update(state, Intent::SettleCommand(outcome));
 }
 
 #[cfg(test)]

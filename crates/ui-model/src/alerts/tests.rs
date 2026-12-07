@@ -97,9 +97,18 @@ fn delete_and_save_ask_the_host_and_wait() {
     let effects = Model::update(&mut state, Intent::ConfirmDelete);
     let call = effects.call.unwrap();
     assert_eq!(call.capability, "alerts.delete");
-    assert_eq!(call.input, serde_json::json!({"id":7,"expected_revision":3}));
-    assert_eq!((call.version, call.reply), (1, crate::CallReply::AlertEditor));
-    assert!(effects.request.is_none(), "a command asks the host nothing else");
+    assert_eq!(
+        call.input,
+        serde_json::json!({"id":7,"expected_revision":3})
+    );
+    assert_eq!(
+        (call.version, call.reply),
+        (1, crate::CallReply::AlertEditor)
+    );
+    assert!(
+        effects.request.is_none(),
+        "a command asks the host nothing else"
+    );
     assert!(state.draft().unwrap().waiting);
     Model::update(&mut state, Intent::SettleCommand(Err("busy".into())));
     assert!(!state.draft().unwrap().waiting);
