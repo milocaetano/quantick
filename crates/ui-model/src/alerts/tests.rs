@@ -199,3 +199,101 @@ fn editing_a_saved_alert_restores_its_custom_expiry() {
     assert!(draft.confirming_delete && draft.focus_delete_cancel);
     assert_eq!(draft.context.display_offset_minutes, -180);
 }
+
+fn settled(state: &mut State, change: impl FnOnce(&mut Draft)) -> Draft {
+    edit(state, change);
+    let mut draft = state.draft().cloned().expect("a draft is open");
+    draft.settle_expiration(&AlertBook::default(), true);
+    draft
+}
+
+#[test]
+fn an_invalid_custom_date_blocks_submit_until_the_choice_moves_away() {
+    let book = AlertBook::default();
+    let mut state = opened_draft();
+    let invalid = settled(&mut state, |draft| {
+        draft.expiration_choice = CUSTOM_EXPIRATION;
+        draft.custom_date = "2027-13-45".into();
+    });
+    assert_eq!(
+        invalid.expiration_error.as_deref(),
+        Some(INVALID_CUSTOM_DATE)
+    );
+    assert!(!invalid.can_submit(&book), "an invalid date blocks submit");
+    Model::update(&mut state, Intent::Edit(Box::new(invalid)));
+    let never = settled(&mut state, |draft| draft.expiration_choice = 0);
+    assert_eq!(never.expiration_error, None, "leaving Custom clears the error");
+    assert_eq!(never.spec.expiration, Expiration::Never);
+    assert!(never.can_submit(&book));
+}
+
+#[test]
+fn a_custom_expiry_index_round_trips_through_a_saved_alert() {
+    assert_eq!(EXPIRATION_LABELS[CUSTOM_EXPIRATION], "Custom");
+    assert_eq!(choice_of(0, 1), quantick_alerts::ExpirationChoice::Never);
+    let mut state = opened_draft();
+    let custom = settled(&mut state, |draft| {
+        draft.expiration_choice = CUSTOM_EXPIRATION;
+        draft.custom_date = "2027-03-15".into();
+        draft.custom_hour = 13;
+        draft.custom_minute = 45;
+    });
+    assert_eq!(custom.expiration_error, None);
+    let mut reopened = State::default();
+    Model::update(&mut reopened, Intent::EditExisting {
+        spec: Box::new(custom.spec.clone()),
+        revision: 1,
+        context: Some(Box::new(context())),
+        delete: false,
+    });
+    let reopened = reopened.draft().unwrap();
+    assert_eq!(
+        (
+            reopened.expiration_choice,
+            reopened.custom_date.as_str(),
+            reopened.custom_hour,
+            reopened.custom_minute,
+        ),
+        (CUSTOM_EXPIRATION, "2027-03-15", 13, 45)
+    );
+}
+
+#[test]
+fn relative_expirations_resolve_on_the_context_clock() {
+    let now = context().utc_ms;
+    let tz = quantick_engine::civil::TzOffset::new(0);
+    for (index, cutoff) in [
+        (1, quantick_engine::civil::CivilDate::from_ms(now, tz).end_ms(tz)),
+        (2, now + 7 * 86_400_000),
+    ] {
+        let draft = settled(&mut opened_draft(), |draft| draft.expiration_choice = index);
+        assert_eq!(
+            draft.spec.expiration,
+            Expiration::At {
+                utc_ms: cutoff,
+                display_offset_minutes: 0,
+            },
+            "{}",
+            EXPIRATION_LABELS[index]
+        );
+    }
+}
+
+#[test]
+fn added_and_retargeted_conditions_compare_against_the_chart_price() {
+    let mut state = opened_draft();
+    edit(&mut state, |draft| {
+        draft.spec.conditions[0].operator = Operator::Entering;
+        draft.retarget_value(0);
+        draft.add_condition();
+    });
+    let conditions = &state.draft().unwrap().spec.conditions;
+    let operators: Vec<_> = conditions.iter().map(|c| c.operator).collect();
+    let targets: Vec<_> = conditions.iter().map(|c| c.target.clone()).collect();
+    assert_ne!(operators[0], Operator::Entering, "a region operator leaves a value");
+    assert_eq!(operators, [
+        quantick_alerts::operators::for_target(Operator::Entering, TargetKind::Value),
+        Operator::Crossing,
+    ]);
+    assert_eq!(targets, [TargetRef::Value(100.0), TargetRef::Value(100.0)]);
+}
