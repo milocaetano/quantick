@@ -7,15 +7,12 @@ use super::{ExclusionClass, Mapping, Source, UiBehaviour};
 
 /// A drawing tool the rail arms, for which no capability places the object.
 ///
-/// The registered `annotate.*.create` capabilities place text, arrows,
-/// rectangles, fixed-range profiles, both Fibonacci tools, trend lines,
-/// horizontal lines and parallel channels; the other thirteen registered
-/// tools have no counterpart.
+/// Every other registered tool has an `annotate.*.create` capability; the
+/// freehand brush has none.
 const PENDING_DRAWING_TOOL: Mapping = Mapping::Excluded {
     class: ExclusionClass::PendingCapability,
-    reason: "no `annotate.*` capability places this shape; only text, arrow, rectangle, \
-             fixed-range profile, the two Fibonacci tools, trend line, horizontal line and \
-             parallel channel have one. Tracked in issue 401",
+    reason: "no `annotate.*` capability places a freehand stroke: the brush completes on \
+             release, not on a count of anchors. Tracked in issue 401",
 };
 
 /// The tool rail.
@@ -92,7 +89,7 @@ pub const TOOL_RAIL: &[UiBehaviour] = &[
         title: "Arm the anchored VWAP",
         reach: "tool rail, family flyout, canvas right-click",
         keys: &[(Source::DrawingTool, "anchored-vwap")],
-        mapping: PENDING_DRAWING_TOOL,
+        mapping: capability!("annotate.anchored_vwap.create"),
     },
     UiBehaviour {
         id: "tool.arrow",
@@ -106,14 +103,14 @@ pub const TOOL_RAIL: &[UiBehaviour] = &[
         title: "Arm the down arrow mark",
         reach: "tool rail, family flyout, canvas right-click",
         keys: &[(Source::DrawingTool, "arrow-mark-down")],
-        mapping: PENDING_DRAWING_TOOL,
+        mapping: capability!("annotate.arrow_mark_down.create"),
     },
     UiBehaviour {
         id: "tool.arrow-mark-up",
         title: "Arm the up arrow mark",
         reach: "tool rail, family flyout, canvas right-click",
         keys: &[(Source::DrawingTool, "arrow-mark-up")],
-        mapping: PENDING_DRAWING_TOOL,
+        mapping: capability!("annotate.arrow_mark_up.create"),
     },
     UiBehaviour {
         id: "tool.brush",
@@ -127,21 +124,21 @@ pub const TOOL_RAIL: &[UiBehaviour] = &[
         title: "Arm the date range",
         reach: "tool rail, family flyout, canvas right-click",
         keys: &[(Source::DrawingTool, "date-range")],
-        mapping: PENDING_DRAWING_TOOL,
+        mapping: capability!("annotate.date_range.create"),
     },
     UiBehaviour {
         id: "tool.ellipse",
         title: "Arm the ellipse",
         reach: "tool rail, family flyout, canvas right-click",
         keys: &[(Source::DrawingTool, "ellipse")],
-        mapping: PENDING_DRAWING_TOOL,
+        mapping: capability!("annotate.ellipse.create"),
     },
     UiBehaviour {
         id: "tool.extended-line",
         title: "Arm the extended line",
         reach: "tool rail, family flyout, canvas right-click",
         keys: &[(Source::DrawingTool, "extended-line")],
-        mapping: PENDING_DRAWING_TOOL,
+        mapping: capability!("annotate.extended_line.create"),
     },
     UiBehaviour {
         id: "tool.fib-extension",
@@ -176,7 +173,7 @@ pub const TOOL_RAIL: &[UiBehaviour] = &[
         title: "Arm the horizontal ray",
         reach: "tool rail, family flyout, canvas right-click",
         keys: &[(Source::DrawingTool, "horizontal-ray")],
-        mapping: PENDING_DRAWING_TOOL,
+        mapping: capability!("annotate.horizontal_ray.create"),
     },
     UiBehaviour {
         id: "tool.long-position",
@@ -190,7 +187,7 @@ pub const TOOL_RAIL: &[UiBehaviour] = &[
         title: "Arm the measure",
         reach: "tool rail, family flyout, canvas right-click",
         keys: &[(Source::DrawingTool, "measure")],
-        mapping: PENDING_DRAWING_TOOL,
+        mapping: capability!("annotate.measure.create"),
     },
     UiBehaviour {
         id: "tool.parallel-channel",
@@ -204,14 +201,14 @@ pub const TOOL_RAIL: &[UiBehaviour] = &[
         title: "Arm the price range",
         reach: "tool rail, family flyout, canvas right-click",
         keys: &[(Source::DrawingTool, "price-range")],
-        mapping: PENDING_DRAWING_TOOL,
+        mapping: capability!("annotate.price_range.create"),
     },
     UiBehaviour {
         id: "tool.ray",
         title: "Arm the ray",
         reach: "tool rail, family flyout, canvas right-click",
         keys: &[(Source::DrawingTool, "ray")],
-        mapping: PENDING_DRAWING_TOOL,
+        mapping: capability!("annotate.ray.create"),
     },
     UiBehaviour {
         id: "tool.rectangle",
@@ -246,14 +243,14 @@ pub const TOOL_RAIL: &[UiBehaviour] = &[
         title: "Arm the triangle",
         reach: "tool rail, family flyout, canvas right-click",
         keys: &[(Source::DrawingTool, "triangle")],
-        mapping: PENDING_DRAWING_TOOL,
+        mapping: capability!("annotate.triangle.create"),
     },
     UiBehaviour {
         id: "tool.vertical-line",
         title: "Arm the vertical line",
         reach: "tool rail, family flyout, canvas right-click",
         keys: &[(Source::DrawingTool, "vertical-line")],
-        mapping: PENDING_DRAWING_TOOL,
+        mapping: capability!("annotate.vertical_line.create"),
     },
 ];
 
