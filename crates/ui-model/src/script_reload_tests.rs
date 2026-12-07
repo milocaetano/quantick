@@ -53,7 +53,11 @@ fn an_unreadable_change_is_seen_and_skipped() {
     let (library, mut registry) = watched(&dir, &[0xff, 0xfe]);
     let mut last_poll = Instant::now();
     let due = last_poll + SCRIPT_RELOAD_POLL_INTERVAL;
-    assert!(changed_scripts(&mut registry, &library, &mut last_poll, due).is_empty());
+    let (reloads, logged) =
+        logged(|| changed_scripts(&mut registry, &library, &mut last_poll, due));
+    assert!(reloads.is_empty());
+    let codes: Vec<&str> = logged.iter().map(|(code, _)| code.as_str()).collect();
+    assert_eq!(codes, ["INDICATOR_SCRIPT_UNREADABLE"]);
     let index = library.index_of("watched.pine").unwrap();
     assert_eq!(seen(&registry), library.file_info(index).unwrap().1);
 }
@@ -97,6 +101,11 @@ fn a_reload_past_the_size_cap_is_refused_and_logged_and_an_ordinary_edit_reloads
 }
 
 /// What `body` returns, with the `(event_code, error)` of each event it logs.
+///
+/// Every test here that reaches the reload warning runs under this: `tracing`
+/// caches a callsite's interest for the whole process, so a parallel test
+/// reaching it with no subscriber could cache "never" and drop another
+/// thread's event.
 fn logged<T>(body: impl FnOnce() -> T) -> (T, Vec<(String, String)>) {
     use std::sync::{Arc, Mutex};
     use tracing::field::{Field, Visit};
