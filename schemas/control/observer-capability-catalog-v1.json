@@ -7882,7 +7882,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Sets the trader's day discipline from a preset (off, light, standard, strict; the mode stays) or from the whole set of rules. While today has no activity (no close on any route, no fired auto-flatten, no losing run) and no position is held, the edit takes effect today; otherwise it takes effect at the next session date and today's rules never change, so loosening never unlocks today. Answers the lock as trade.lock.read does: edit_takes_effect says which date it was (today = session_date, or next_session), and an edit that waits shows under next_rules. Only the trader's own grant reaches it.",
+      "description": "Sets the trader's day discipline from a preset (off, light, standard, strict; the mode stays) or from the whole set of rules. While today has no activity (no close on any route, no fired auto-flatten, no losing run) and no position is held, the edit takes effect today; otherwise it takes effect at the next session date and today's rules never change, so loosening never unlocks today. An agent may tighten today, but its set that loosens any rule on today (warn mode, a rule off, a larger size, limit, overshoot or stop, a smaller margin, a later or shorter pause, a loss basis that may count less) waits for the next session date even on a quiet day, and before any date is told it is refused. Answers the lock as trade.lock.read does: edit_takes_effect says which date it was (today = session_date, or next_session), and an edit that waits shows under next_rules. Only a caller holding the trader's grant reaches it.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "trade",
@@ -7910,7 +7910,7 @@
       "revision_policy": "optional_for_additive",
       "risk_flags": [],
       "risk_reducing": false,
-      "stale_input_safety": "The call states the whole outcome: the rules it names replace the rules wanted, whatever they were; today's rules change too only while the day has no activity (no close, no fired auto-flatten, no losing run) and no position is held, and edit_takes_effect says which.",
+      "stale_input_safety": "The call states the whole outcome: the rules it names replace the rules wanted, whatever they were; today's rules change too only while the day has no activity (no close, no fired auto-flatten, no losing run), no position is held and it is not an agent's loosening, and edit_takes_effect says which.",
       "title": "Edit the trading lock's rules",
       "version": 1
     },
@@ -8215,7 +8215,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Says what one trade may lose - a fixed amount, or a share of the capital declared for the instrument's currency - and whether an entry whose stop risks more than that is refused. Shapes the size the next order would carry; changes no order that exists and never touches an open position.",
+      "description": "Says what one trade may lose - a fixed amount, or a share of the capital declared for the instrument's currency - and whether an entry whose stop risks more than that is refused. An agent may only tighten it: taking the lock down, moving the basis off the one in force, raising the amount or percent in force, stamping the amount with another currency, or raising or clearing the capital a percent risk is sized on is refused as control.permission_denied for anyone but the trader. Shapes the size the next order would carry; changes no order that exists and never touches an open position.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "trade",

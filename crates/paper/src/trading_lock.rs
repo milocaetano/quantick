@@ -22,7 +22,9 @@
 //!   after a load, at the first time told with every seat flat. Otherwise
 //!   a change takes effect at the next session date, so loosening never
 //!   unlocks today, nor a position held. The trader edits them through
-//!   [`TradingLock::set_rules`] (`edit.rs`).
+//!   [`TradingLock::set_rules`] (`edit.rs`); an agent's set that loosens
+//!   today's rules waits for the next session date even on a quiet day
+//!   ([`TradingLock::set_rules_by`]).
 //! - The day ledger is the lock's own ([`store::DAY_FILE`]), fed close by
 //!   close as the account journals them. It is never derived from the
 //!   editable trade CSVs, so editing or deleting history rows changes
@@ -55,7 +57,7 @@ use rust_decimal::Decimal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::route::Route;
+use crate::route::{Actor, Route};
 
 mod budget;
 mod day;
@@ -336,6 +338,9 @@ pub struct TradingLock {
     changed: bool,
     /// The rules wanted changed since the host last saved them.
     rules_changed: bool,
+    /// The rules wanted are an agent's loosening of today's: no quiet day
+    /// adopts them, the next session date starts with them.
+    wait: bool,
     /// Each seat holding a position: its route id and open points
     /// ([`LockSeat`]). A seat absent here is flat, or never told.
     open: BTreeMap<u64, (&'static str, Decimal)>,
@@ -363,6 +368,7 @@ impl TradingLock {
             now_ms: 0,
             changed: false,
             rules_changed: false,
+            wait: false,
             open: BTreeMap::new(),
             seats: 0,
             due: BTreeMap::new(),
@@ -373,9 +379,11 @@ impl TradingLock {
     }
 
     /// Whether an edit made now changes today's rules: the day is quiet,
-    /// every seat told, and none holds a position.
+    /// every seat told, none holds a position, and no agent's loosening
+    /// waits.
     fn edits_today(&self) -> bool {
-        self.day.as_ref().is_none_or(LockDay::quiet)
+        !self.wait
+            && self.day.as_ref().is_none_or(LockDay::quiet)
             && self.live.is_subset(&self.told)
             && self.open.is_empty()
     }
@@ -414,6 +422,7 @@ impl TradingLock {
         });
         self.due.clear();
         self.sent.clear();
+        self.wait = false;
         self.changed = true;
     }
 
@@ -546,7 +555,43 @@ impl TradingLock {
     ///
     /// A number the rules cannot hold, named; nothing changed.
     pub fn set_rules(&mut self, rules: LockRules) -> Result<(), String> {
+        self.set_rules_by(rules, Actor::Trader)
+    }
+
+    /// [`Self::set_rules`] by `actor`: an agent's set that loosens today's
+    /// rules ([`LockRules::loosens`]) waits for the next session date even
+    /// on a quiet day; its tightening, and anything the trader sets, goes
+    /// as the trader's edit does.
+    ///
+    /// The wait is saved with the day ([`store`]), so a restart on the same
+    /// quiet day adopts nothing either.
+    ///
+    /// # Errors
+    ///
+    /// A number the rules cannot hold, named, or an agent's loosening
+    /// before the host told any date, which would start the first day
+    /// under it; nothing changed.
+    pub fn set_rules_by(&mut self, rules: LockRules, actor: Actor) -> Result<(), String> {
         rules.validate()?;
+        let agent = actor == Actor::Agent;
+        let Some(day) = self.day.as_ref() else {
+            if agent && rules.loosens(&self.wanted) {
+                return Err(
+                    "no session date is told yet - an agent's loosening waits for one".to_owned(),
+                );
+            }
+            return self.want(rules);
+        };
+        let wait = agent && rules.loosens(&day.rules);
+        if self.wait != wait {
+            self.wait = wait;
+            self.changed = true;
+        }
+        self.want(rules)
+    }
+
+    /// `rules` become the rules wanted, today's too while an edit is.
+    fn want(&mut self, rules: LockRules) -> Result<(), String> {
         if self.wanted != rules {
             self.wanted = rules;
             self.rules_changed = true;
@@ -655,6 +700,23 @@ impl LockHandle {
     /// A number the rules cannot hold.
     pub fn set_rules(&self, rules: LockRules) -> Result<(), String> {
         self.0.borrow_mut().set_rules(rules)
+    }
+
+    /// [`TradingLock::set_rules_by`].
+    ///
+    /// # Errors
+    ///
+    /// A number the rules cannot hold, or an agent's loosening before any
+    /// date was told.
+    pub fn set_rules_by(&self, rules: LockRules, actor: Actor) -> Result<(), String> {
+        self.0.borrow_mut().set_rules_by(rules, actor)
+    }
+
+    /// Whether the rules wanted are an agent's loosening waiting for the
+    /// next session date.
+    #[must_use]
+    pub fn agent_loosening_waits(&self) -> bool {
+        self.0.borrow().wait
     }
 
     /// [`TradingLock::take_rules_changed`].
