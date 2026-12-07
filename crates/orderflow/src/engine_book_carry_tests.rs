@@ -491,7 +491,7 @@ fn bench_the_live_book_on_the_worker_and_the_render_thread() {
         let cache_now = started + Duration::from_millis(u64::try_from(frame * FRAME_MS).unwrap());
         let began = Instant::now();
         let published = engine
-            .project_at(&request, cache_now)
+            .project_timed(&request, cache_now, Instant::now)
             .expect("the lane projects");
         worker += began.elapsed();
         live_ms += f64::from(engine.last_live_ms);
