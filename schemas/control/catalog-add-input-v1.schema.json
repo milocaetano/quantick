@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Put a symbol in a venue's list, as the palette's no-match row does\nbefore it opens the market.",
+  "properties": {
+    "feed": {
+      "description": "A feed id from `feed.status.sources`.",
+      "type": "string"
+    },
+    "symbol": {
+      "description": "The symbol exactly as the venue spells it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "feed",
+    "symbol"
+  ],
+  "title": "CatalogAddInput",
+  "type": "object"
+}

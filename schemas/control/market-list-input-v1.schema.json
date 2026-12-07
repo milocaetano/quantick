@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "List the markets the palette would show for `query`.",
+  "properties": {
+    "query": {
+      "default": "",
+      "description": "What the palette's field would hold; empty browses. A query starting\nwith `>` lists the palette's commands and is refused here.",
+      "type": "string"
+    }
+  },
+  "title": "MarketListInput",
+  "type": "object"
+}

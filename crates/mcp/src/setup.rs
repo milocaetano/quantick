@@ -97,7 +97,7 @@ pub fn walkthrough(
         ""
     };
     let indicators = if allow_indicators {
-        "Native indicator changes were requested explicitly. Grant cockpit.indicators in Local agent access only when additions, settings changes, hiding and removal of saved indicators (including layout mirrors) are intended. Removed entries and overwritten settings have no undo. The flag does not grant access.\n"
+        "Indicator changes were requested explicitly. Grant cockpit.indicators in Local agent access only when additions, settings changes, hiding and removal of saved native indicators (including layout mirrors), or hiding and removal of script indicators, are intended. Removed entries and overwritten settings have no undo. The flag does not grant access.\n"
     } else {
         ""
     };
