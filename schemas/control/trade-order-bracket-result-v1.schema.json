@@ -6,6 +6,10 @@
         "average_entry_price": {
           "type": "string"
         },
+        "laddered": {
+          "description": "True when the exits are split into rungs: the two levels are then\nabsent, and each rung's legs are among `working_orders`.",
+          "type": "boolean"
+        },
         "quantity": {
           "type": "string"
         },

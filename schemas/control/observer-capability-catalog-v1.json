@@ -7463,7 +7463,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Removes every working order without trading - resting orders and entries still in flight to the venue - as the Trading panel's Cancel all orders and Shift+X do. The open position is left as it is. Risk-reducing: neither the trading lock nor a chart out of sync with its feed holds it.",
+      "description": "Removes every working order without trading - resting orders and entries still in flight to the venue - as the Trading panel's Cancel all orders and Shift+X do. A position's single stop and target stay, but a laddered position's rungs are working orders and go with the rest, leaving it unprotected: read `position.laddered` first. Neither the trading lock nor a chart out of sync with its feed holds it.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "trade",
@@ -7490,7 +7490,7 @@
       "reversible": true,
       "revision_policy": "optional_for_additive",
       "risk_flags": [],
-      "risk_reducing": true,
+      "risk_reducing": false,
       "stale_input_safety": "Names no order: it cancels whatever is working when it lands, an order placed after the caller's last read included.",
       "title": "Cancel every working order",
       "version": 1
@@ -7611,7 +7611,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Moves the open position's protective stop and profit target, one leg or both: a decimal string sets a leg, null removes it, a leg left out stays. `breakeven` puts the stop at the average entry, as the position card's Breakeven does, and is refused unless the position is in profit at the last print. A stop removed or moved farther from the entry is judged by the trading lock's stop rules and refused with the rule; a tighter stop and a target never are.",
+      "description": "Moves the open position's protective stop and profit target, one leg or both: a decimal string sets a leg, null removes it, a leg left out stays. Under a ladder (`position.laddered`) no leg can stay, so both are named and replace the rungs with one stop and target. `breakeven` puts the stop at the average entry, as the position card's Breakeven does, and is refused unless the position is in profit at the last print. A stop removed or moved farther from the entry is judged by the trading lock's stop rules and refused with the rule; a tighter stop and a target never are.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "trade",
@@ -14600,6 +14600,10 @@
             "properties": {
               "average_entry_price": {
                 "$ref": "#/$defs/CanonicalDecimal"
+              },
+              "laddered": {
+                "description": "True when the exits are split into rungs: `stop_loss` and\n`take_profit` are then absent, and each rung's legs are among\n`working_orders`.",
+                "type": "boolean"
               },
               "open_points": {
                 "anyOf": [

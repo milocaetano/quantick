@@ -174,6 +174,10 @@
         "average_entry_price": {
           "$ref": "#/$defs/CanonicalDecimal"
         },
+        "laddered": {
+          "description": "True when the exits are split into rungs: `stop_loss` and\n`take_profit` are then absent, and each rung's legs are among\n`working_orders`.",
+          "type": "boolean"
+        },
         "open_points": {
           "anyOf": [
             {
