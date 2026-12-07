@@ -11,9 +11,9 @@ impl BubblePane for ChartPane {
         TickSpherePane::new(self.series.state.tick_membership().is_some(), asset_mode)
     }
     fn bubble_look(&mut self) -> Option<&mut dyn BubbleLook<Theme>> {
-        Some(self.orderflow.as_mut()?)
+        Some(self.orderflow.as_deref_mut()?)
     }
     fn asset_save(&mut self) -> Option<&mut dyn AssetSave> {
-        Some(self.orderflow.as_mut()?)
+        Some(self.orderflow.as_deref_mut()?)
     }
 }

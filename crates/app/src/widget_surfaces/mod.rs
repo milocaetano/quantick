@@ -61,7 +61,10 @@ fn with_feed<R>(
         .orderflow
         .as_ref()
         .and_then(|view| view.last_event_ms());
-    let book = pane.orderflow.as_ref().map(|view| view.cached_book());
+    let book = pane
+        .orderflow
+        .as_ref()
+        .map(|view| quantick_control_handlers::orderflow::OrderflowEngine::book(&**view));
     run(
         WidgetFeed {
             tab_id,

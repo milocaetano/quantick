@@ -17,9 +17,8 @@
 //!
 //! # What is counted
 //!
-//! The definition is `tools/edit_loop/lexer.py`'s, ported in [`lex`]
-//! so the guard and that script agree on every tree whose crates have distinct
-//! directory names, as this tree's do: test files and
+//! The per-file definition is `tools/edit_loop/lexer.py`'s, ported in
+//! [`lex`]: test files and
 //! `#[cfg(test)]` items are out, a crate's production lines are its non-blank
 //! code lines once comments and literals are blanked, and an inherent impl is
 //! an `impl` at the start of a line whose header holds no `for`. Trait impls
@@ -27,7 +26,15 @@
 //! port, the shape the remedy asks for — and neither is `impl Trait` in an
 //! argument or return type. The type is the header's last path segment with
 //! generics, `&`, `mut` and `dyn` stripped, so `impl dyn Port` counts as
-//! `Port`. A crate is the directory under `crates/`, or the nearest nested
+//! `Port`.
+//!
+//! One difference from the script is intentional: the guard keys a type by
+//! its name and the file that declares it, as [`type_spreads`] resolves it
+//! (next section), while `lexer.py` keys it by name alone and so merges every
+//! same-named type of a crate. The script stays as it is because its numbers
+//! are the edit-loop timing history; this guard alone decides CI.
+//!
+//! A crate is the directory under `crates/`, or the nearest nested
 //! directory holding its own `Cargo.toml`, as the script decides it. It is
 //! keyed by that directory and named by its leaf, so two nested crates that
 //! share a leaf name stay two crates here; the script merges them under one
@@ -38,6 +45,24 @@
 //! The edit-time [`check_file`] answers with the whole-tree verdict
 //! restricted to the edited file's crate, never a narrower question, so the
 //! hook and CI cannot disagree about a fall or a crate crossing the line.
+//!
+//! # Which type an impl is of
+//!
+//! A name alone is not a type: every module may hold a private `State` of
+//! its own, and merging them reports a hub that does not exist. So an impl
+//! belongs to the nearest declaration — `struct`, `enum`, `union` or `trait`
+//! — of its name in its own file or an ancestor module's file, the scope a
+//! child module reaches through `super`. The ancestors are read off the
+//! path: for each directory up to `crates/`, its `<dir>.rs`, `mod.rs`,
+//! `lib.rs` and `main.rs`. So a hub declared once in `pane.rs` still counts
+//! every `pane/*.rs` file that implements it.
+//!
+//! An impl whose name no such file declares — the type was imported with
+//! `use` from a sibling module, or a macro declared it — is never dropped: it
+//! counts toward every declaration of that name some other impl resolved to,
+//! and toward the name alone when none did. A lexer cannot follow a `use`,
+//! and between two wrong answers this one can only over-count: an impl moved
+//! out of the hub's module tree still counts against the hub.
 //!
 //! Small crates are left out on purpose: the hub this guard exists for lives
 //! in a large crate, and a ceiling shared with every helper type of every
@@ -66,6 +91,9 @@ pub const QUALIFYING_LINES: usize = 20_000;
 
 /// The tree every crate is taken from.
 const SOURCE: &str = "crates/";
+
+/// The files that own their own directory's module.
+const MODULE_FILES: [&str; 3] = ["mod.rs", "lib.rs", "main.rs"];
 
 /// What the guard asks for when a type spans more files than the ceiling.
 pub const REMEDY: &str = "A type whose inherent impl blocks span more files than the ceiling is \
@@ -119,6 +147,9 @@ pub struct Spread {
     pub krate: String,
     /// The type, by its last path segment.
     pub name: String,
+    /// The file declaring it, workspace-relative; `None` when no impl of the
+    /// name resolved to a declaration.
+    pub declared: Option<String>,
     /// Workspace-relative paths, sorted.
     pub files: Vec<String>,
 }
@@ -132,11 +163,26 @@ impl Spread {
     }
 }
 
+/// What one type is counted under: its name and the file declaring it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct TypeKey {
+    name: String,
+    declared: Option<String>,
+}
+
+/// What one production file contributes: the names it declares and the
+/// names of its inherent impls.
+#[derive(Default)]
+struct Parts {
+    declares: BTreeSet<String>,
+    impls: Vec<String>,
+}
+
 /// What one crate's production files add up to.
 #[derive(Default)]
 struct Tally {
     lines: usize,
-    impls: BTreeMap<String, BTreeSet<String>>,
+    impls: BTreeMap<TypeKey, BTreeSet<String>>,
 }
 
 impl Tally {
@@ -166,6 +212,79 @@ fn crate_of(root: &Path, path: &str) -> Option<String> {
         }
     }
     Some(format!("{SOURCE}{}", parts[0]))
+}
+
+/// `ancestor_files`: the files that could hold the modules above `path`'s,
+/// nearest first — for each directory up to `crates/`, its `<dir>.rs`,
+/// `mod.rs`, `lib.rs` and `main.rs`. A `mod.rs`, `lib.rs` or `main.rs` owns
+/// its own directory, so its first ancestor directory is the one above.
+fn ancestor_files(path: &str) -> Vec<String> {
+    let Some((mut directory, name)) = path.rsplit_once('/') else {
+        return Vec::new();
+    };
+    if MODULE_FILES.contains(&name) {
+        directory = directory.rsplit_once('/').map_or("", |(above, _)| above);
+    }
+    let mut found = Vec::new();
+    while directory.contains('/') {
+        found.push(format!("{directory}.rs"));
+        found.extend(
+            MODULE_FILES
+                .iter()
+                .map(|module| format!("{directory}/{module}")),
+        );
+        directory = directory.rsplit_once('/').map_or("", |(above, _)| above);
+    }
+    found
+}
+
+/// `type_spreads`: every type of one crate and the files holding its
+/// inherent impls, by the rule the module doc states.
+fn type_spreads(files: &BTreeMap<String, Parts>) -> BTreeMap<TypeKey, BTreeSet<String>> {
+    let mut resolved: BTreeMap<TypeKey, BTreeSet<String>> = BTreeMap::new();
+    let mut unresolved: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for (path, parts) in files {
+        for name in &parts.impls {
+            let declares = |file: &String| {
+                files
+                    .get(file)
+                    .is_some_and(|parts| parts.declares.contains(name))
+            };
+            let declared = std::iter::once(path.clone())
+                .chain(ancestor_files(path))
+                .find(declares);
+            match declared {
+                Some(declared) => resolved
+                    .entry(TypeKey {
+                        name: name.clone(),
+                        declared: Some(declared),
+                    })
+                    .or_default(),
+                None => unresolved.entry(name).or_default(),
+            }
+            .insert(path.clone());
+        }
+    }
+    for (key, rels) in &mut resolved {
+        rels.extend(
+            unresolved
+                .get(key.name.as_str())
+                .into_iter()
+                .flatten()
+                .cloned(),
+        );
+    }
+    let named: BTreeSet<String> = resolved.keys().map(|key| key.name.clone()).collect();
+    for (name, rels) in unresolved {
+        if !named.contains(name) {
+            let key = TypeKey {
+                name: name.to_owned(),
+                declared: None,
+            };
+            resolved.insert(key, rels);
+        }
+    }
+    resolved
 }
 
 /// One crate's candidate production files, each with its size in bytes.
@@ -292,6 +411,7 @@ fn inventory_all(root: &Path) -> Inventory {
 /// a file the scan missed is a file a type could spread into unseen.
 fn tally(root: &Path, files: &[(String, u64)]) -> Result<Tally, Unmeasured> {
     let mut tally = Tally::default();
+    let mut parts = BTreeMap::new();
     let mut missed = Vec::new();
     for (path, _) in files {
         let source = match fs::read(root.join(path)).map(String::from_utf8) {
@@ -307,26 +427,30 @@ fn tally(root: &Path, files: &[(String, u64)]) -> Result<Tally, Unmeasured> {
         };
         let production = lex::production(&source);
         tally.lines += lex::code_lines(&production);
-        for name in lex::inherent_impls(&production) {
-            tally.impls.entry(name).or_default().insert(path.clone());
-        }
+        let file = Parts {
+            declares: lex::declarations(&production),
+            impls: lex::inherent_impls(&production),
+        };
+        parts.insert(path.clone(), file);
     }
     if !missed.is_empty() {
         return Err(Unmeasured { missed });
     }
+    tally.impls = type_spreads(&parts);
     Ok(tally)
 }
 
 /// Every type of every crate over [`QUALIFYING_LINES`], widest first, then
-/// by crate and type name.
+/// by crate, type name and declaring file.
 fn spreads_of(crates: BTreeMap<String, Tally>) -> Vec<Spread> {
     let mut spreads: Vec<Spread> = crates
         .into_iter()
         .filter(|(_, tally)| tally.lines > QUALIFYING_LINES)
         .flat_map(|(krate, tally)| {
-            tally.impls.into_iter().map(move |(name, files)| Spread {
+            tally.impls.into_iter().map(move |(key, files)| Spread {
                 krate: krate.clone(),
-                name,
+                name: key.name,
+                declared: key.declared,
                 files: files.into_iter().collect(),
             })
         })
@@ -337,6 +461,7 @@ fn spreads_of(crates: BTreeMap<String, Tally>) -> Vec<Spread> {
             .cmp(&a.files.len())
             .then_with(|| a.krate.cmp(&b.krate))
             .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.declared.cmp(&b.declared))
     });
     spreads
 }
@@ -361,15 +486,20 @@ fn widest(spreads: &[Spread]) -> usize {
 
 /// A type over the ceiling. The path slot holds [`LABEL`], the baseline key a
 /// raise names, so a copy of the finding leads to a valid raise; the type and
-/// its files follow in the message.
+/// its files and, when one was found, its declaring file follow in the
+/// message.
 fn over(entry: &Entry, spread: &Spread) -> Option<Finding> {
     let found = POLICY.verdict(Some(entry), LABEL, spread.files.len())?;
     Some(Finding::new(
         format!(
-            "{} — {} spans {}",
+            "{} — {} spans {}{}",
             found.line,
             spread.label(),
-            spread.files.join(", ")
+            spread.files.join(", "),
+            spread
+                .declared
+                .as_ref()
+                .map_or(String::new(), |file| format!("; declared in {file}")),
         ),
         found.remedy,
     ))

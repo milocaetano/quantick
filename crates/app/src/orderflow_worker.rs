@@ -1,7 +1,9 @@
 //! The book worker, on this window's threads and clock; the runtime is
 //! `quantick_orderflow::book_worker`'s.
 
-pub(crate) use quantick_orderflow::book_worker::{BookCommand, BookWorker};
+#[cfg(test)]
+pub(crate) use quantick_orderflow::book_worker::BookCommand;
+pub(crate) use quantick_orderflow::book_worker::BookWorker;
 
 /// Spawn the book thread for `symbol`.
 #[must_use]

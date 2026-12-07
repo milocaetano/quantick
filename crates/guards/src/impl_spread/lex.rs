@@ -10,7 +10,11 @@
 //! blank lines and sees only a column-0 `#[cfg(test)]`; reusing it would make
 //! the guard and the script disagree on the same tree, which is the divergence
 //! this port exists to rule out. Each function names the Python one it
-//! mirrors, and works on `char`s because the script indexes code points.
+//! mirrors, and works on `char`s because the script indexes code points;
+//! [`declarations`] alone has no Python twin, since only the guard keys a
+//! type by its declaring file.
+
+use std::collections::BTreeSet;
 
 /// `is_test_file`: a file only tests compile — under a `tests` directory, a
 /// `tests.rs` or `*_tests.rs` sidecar, or inside a `*_tests` directory.
@@ -80,6 +84,37 @@ pub(super) fn inherent_impls(production: &[char]) -> Vec<String> {
         }
         if let Some(name) = type_name(header) {
             names.push(name);
+        }
+    }
+    names
+}
+
+/// The name of every `struct`, `enum`, `union` and `trait` the file
+/// declares, as `\b(?:struct|enum|union|trait)\s+IDENT` would find it.
+pub(super) fn declarations(production: &[char]) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for keyword in ["struct", "enum", "union", "trait"] {
+        let mut from = 0;
+        while let Some(at) = find_word(production, keyword, from) {
+            from = at + keyword.len();
+            let mut name_at = from;
+            while production.get(name_at).is_some_and(|c| c.is_whitespace()) {
+                name_at += 1;
+            }
+            if name_at == from {
+                continue;
+            }
+            let name: String = production[name_at..]
+                .iter()
+                .enumerate()
+                .take_while(|(index, c)| {
+                    c.is_ascii_alphabetic() || **c == '_' || (*index > 0 && c.is_ascii_digit())
+                })
+                .map(|(_, c)| *c)
+                .collect();
+            if !name.is_empty() {
+                names.insert(name);
+            }
         }
     }
     names

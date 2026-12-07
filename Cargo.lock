@@ -3461,6 +3461,7 @@ dependencies = [
  "quantick-indicators",
  "quantick-layers",
  "quantick-operability",
+ "quantick-orderbook",
  "quantick-orderflow",
  "quantick-paper",
  "quantick-replay",

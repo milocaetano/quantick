@@ -1640,52 +1640,17 @@ fn g6_badge_output(
             band,
             band_index: 0,
             drawings: &pane.drawings,
-            viewport: &pane.model.viewport,
+            projection: pane.drawing_projection(),
             history_right: 400.0,
             total: 100,
             pass,
             content_editing: pane.gestures.content_editing,
             hover: pane.gestures.hover,
         }
-        .paint(
-            pane.layer_renderers,
-            anchors,
-            &pane.drawing_projection(),
-            pane.closed_slots(),
-        );
+        .paint(pane.layer_renderers, anchors, pane.closed_slots());
     })
 }
 
-#[test]
-fn local_draw_pass_reports_only_a_displayed_note_to_its_store() {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
-    let key = DrawingBand::Indicator(quantick_drawings::PaneKey {
-        kind: "cvd".into(),
-        ordinal: 0,
-    });
-    pane.drawings.place_on(
-        quantick_drawings::DrawingTool::by_id("text").unwrap(),
-        &key,
-        ChartPoint::at(95.0, 102.0),
-    );
-    let anchors = crate::strategy_anchors::StrategyAnchors::default();
-    let mut band = g6_badge_band(20.0);
-    pane.model.viewport.set_px_per_bar(10.0);
-    let revision = pane.drawings.revision();
-    g6_badge_output((&pane, &anchors), &band, DrawPass::OverCandles);
-    band.key = key;
-    let scale = band.scale.take();
-    g6_badge_output((&pane, &anchors), &band, DrawPass::OverCandles);
-    band.scale = scale;
-    g6_badge_output((&pane, &anchors), &band, DrawPass::UnderCandles);
-    pane.gestures.content_editing = Some(0);
-    g6_badge_output((&pane, &anchors), &band, DrawPass::OverCandles);
-    assert_eq!(pane.drawings.revision(), revision);
-    pane.gestures.content_editing = None;
-    pane.model.viewport.set_px_per_bar(20.0);
-    g6_badge_output((&pane, &anchors), &band, DrawPass::OverCandles);
-    assert_eq!(pane.drawings.revision(), revision + 1);
-}
 #[test]
 fn g6_characterization_hidden_badges_and_actual_stage_order() {
     let band = g6_badge_band(20.0);
@@ -1715,16 +1680,14 @@ fn g6_characterization_hidden_badges_and_actual_stage_order() {
             "a hidden geometry still reports its strategy"
         );
         assert_eq!(badges[0].1.clip_rect, drawings::egui_rect(band.rect));
+        // Which objects and drafts paint is the owner's (`band_scenes_tests`);
+        // here, the order the pass lays them down around the badge.
         let object = output.shapes.iter().position(|shape| matches!(&shape.shape, egui::epaint::Shape::Rect(rect) if rect.stroke.color == egui::Color32::from_rgb(11, 77, 143)));
         let draft = output.shapes.iter().position(|shape| matches!(&shape.shape, egui::epaint::Shape::Rect(rect) if rect.stroke.color == egui::Color32::from_rgb(227, 91, 17)));
-        if hidden || all_hidden {
-            assert!(object.is_none());
-        } else {
+        if !hidden && !all_hidden {
             assert!(object.unwrap() < badges[0].0);
         }
-        if all_hidden {
-            assert!(draft.is_none());
-        } else {
+        if !all_hidden {
             assert!(badges[0].0 < draft.unwrap());
         }
     }
@@ -1742,19 +1705,14 @@ fn g6_characterization_all_bands_has_one_clipped_badge() {
                 band,
                 band_index: index,
                 drawings: &pane.drawings,
-                viewport: &pane.model.viewport,
+                projection: pane.drawing_projection(),
                 history_right: 400.0,
                 total: 100,
                 pass: DrawPass::OverCandles,
                 content_editing: pane.gestures.content_editing,
                 hover: pane.gestures.hover,
             }
-            .paint(
-                pane.layer_renderers,
-                &anchors,
-                &pane.drawing_projection(),
-                pane.closed_slots(),
-            );
+            .paint(pane.layer_renderers, &anchors, pane.closed_slots());
         }
     });
     let badges: Vec<_> = output.shapes.iter().filter(|shape| matches!(&shape.shape, egui::epaint::Shape::Text(text) if text.galley.job.text.contains("G6-anchored"))).collect();
