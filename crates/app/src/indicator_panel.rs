@@ -16,8 +16,6 @@ use quantick_indicators::{InputSpec, InputValue, PlotSpec, Rgba8, SourceId};
 use crate::indicator_style::{MAX_PLOT_WIDTH_PX, MIN_PLOT_WIDTH_PX, ResolvedPlot, StyleOverride};
 use crate::theme;
 
-/// Drag sensitivity of a float input that declares no `step`.
-const DEFAULT_FLOAT_DRAG_SPEED: f64 = 0.1;
 /// Width of a numeric input with no declared range, in pixels. Wide enough to
 /// look like a box you can type into and to hold a five-figure value.
 const NUMBER_FIELD_WIDTH_PX: f32 = 72.0;
@@ -40,7 +38,7 @@ const PRESET_NAME_FIELD_WIDTH_PX: f32 = 110.0;
 
 use quantick_ui_model::UpdateSession;
 use quantick_ui_model::indicator_settings::{
-    DEFAULT_PRESET, Intent, Model, SettingsOutcome, row_order,
+    DEFAULT_PRESET, Intent, Model, NumericControl, NumericInput, SettingsOutcome, row_order,
 };
 pub(crate) use quantick_ui_model::indicator_settings::{
     DISPLAY_SECTION, SettingsTab, split_section,
@@ -304,41 +302,66 @@ fn number_field(
     }
 }
 
-/// The half-open bound a numeric spec declares, spelled for a tooltip. `None`
-/// when it declares neither — an empty parenthesis is chrome saying nothing.
-fn range_hint<T: Copy>(
-    min: Option<T>,
-    max: Option<T>,
-    show: impl Fn(T) -> String,
-) -> Option<String> {
-    match (min, max) {
-        (Some(lo), Some(hi)) => Some(format!("{} to {}", show(lo), show(hi))),
-        (Some(lo), None) => Some(format!("{} or more", show(lo))),
-        (None, Some(hi)) => Some(format!("up to {}", show(hi))),
-        (None, None) => None,
-    }
-}
-
 /// A numeric input the spec closed to a fixed set: a dropdown of exactly those
 /// values, which is the only control that cannot produce one outside it.
-fn number_options<T: Copy + PartialEq>(
+fn number_options<T: NumericInput>(
     ui: &mut egui::Ui,
     salt: (&str, &str),
     current: &mut T,
     options: &[T],
-    show: impl Fn(T) -> String,
 ) -> bool {
     let mut changed = false;
     egui::ComboBox::from_id_salt(salt)
-        .selected_text(show(*current))
+        .selected_text(current.to_string())
         .show_ui(ui, |ui| {
             for option in options {
                 changed |= ui
-                    .selectable_value(current, *option, show(*option))
+                    .selectable_value(current, *option, option.to_string())
                     .clicked();
             }
         });
     changed
+}
+
+/// The widget [`NumericControl::of`] chose for a numeric spec. `applied` is
+/// the last committed value a slider's double-click snaps back to.
+fn numeric_row<T: NumericInput + egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    spec: &InputSpec,
+    salt: (&str, &str),
+    current: &mut T,
+    applied: Option<T>,
+) -> bool {
+    match NumericControl::of(spec) {
+        Some(NumericControl::Options(options)) => number_options(ui, salt, current, options),
+        Some(NumericControl::Slider { lo, hi, step }) => {
+            let mut slider = egui::Slider::new(current, lo..=hi);
+            if let Some(step) = step {
+                slider = slider.step_by(step);
+            }
+            let response = ui
+                .add(slider)
+                .on_hover_text("double-click: back to applied");
+            if response.double_clicked()
+                && let Some(applied) = applied
+            {
+                *current = applied;
+                return true;
+            }
+            response.changed()
+        }
+        Some(NumericControl::Field { range, speed, hint }) => {
+            let mut drag = egui::DragValue::new(current);
+            if let Some(range) = range {
+                drag = drag.range(range);
+            }
+            if let Some(speed) = speed {
+                drag = drag.speed(speed);
+            }
+            number_field(ui, drag, hint).changed()
+        }
+        None => false,
+    }
 }
 
 /// The preset picker: "Default" (the declared defaults) plus every saved
@@ -420,100 +443,21 @@ fn input_row(
 ) -> bool {
     let palette = theme::get(ui.ctx());
     match (spec, value) {
-        (
-            InputSpec::Int {
-                min,
-                max,
-                step,
-                options,
-                title,
-                ..
-            },
-            InputValue::Int(current),
-        ) => {
+        (InputSpec::Int { title, .. }, InputValue::Int(current)) => {
             ui.label(label);
-            // A declared option list is a *closed* set. Drawing a free field or
-            // a slider over one let the dialog produce a number the indicator
-            // does not take, which the build then silently replaced with
-            // something else — a value shown as bound that never was.
-            if !options.is_empty() {
-                return number_options(ui, ("input-int", title), current, options, |v: i64| {
-                    v.to_string()
-                });
-            }
-            // A declared range on both ends is the author saying "this axis
-            // is worth sweeping" — render it as a slider. A half-open range
-            // has no lower/upper anchor to draw, so it stays a DragValue.
-            if let (Some(lo), Some(hi)) = (min, max) {
-                let mut slider = egui::Slider::new(current, *lo..=*hi);
-                if let Some(step) = step {
-                    slider = slider.step_by(*step as f64);
-                }
-                let response = ui
-                    .add(slider)
-                    .on_hover_text("double-click: back to applied");
-                if response.double_clicked()
-                    && let InputValue::Int(applied) = applied
-                {
-                    *current = *applied;
-                    return true;
-                }
-                response.changed()
-            } else {
-                let mut drag = egui::DragValue::new(current);
-                if let Some(lo) = min {
-                    drag = drag.range(*lo..=i64::MAX);
-                } else if let Some(hi) = max {
-                    drag = drag.range(i64::MIN..=*hi);
-                }
-                if let Some(step) = step {
-                    drag = drag.speed(*step as f64);
-                }
-                number_field(ui, drag, range_hint(*min, *max, |v: i64| v.to_string())).changed()
-            }
+            let applied = match applied {
+                InputValue::Int(applied) => Some(*applied),
+                _ => None,
+            };
+            numeric_row(ui, spec, ("input-int", title), current, applied)
         }
-        (
-            InputSpec::Float {
-                min,
-                max,
-                step,
-                options,
-                title,
-                ..
-            },
-            InputValue::Float(current),
-        ) => {
+        (InputSpec::Float { title, .. }, InputValue::Float(current)) => {
             ui.label(label);
-            if !options.is_empty() {
-                return number_options(ui, ("input-float", title), current, options, |v: f64| {
-                    format!("{v}")
-                });
-            }
-            if let (Some(lo), Some(hi)) = (min, max) {
-                let mut slider = egui::Slider::new(current, *lo..=*hi);
-                if let Some(step) = step {
-                    slider = slider.step_by(*step);
-                }
-                let response = ui
-                    .add(slider)
-                    .on_hover_text("double-click: back to applied");
-                if response.double_clicked()
-                    && let InputValue::Float(applied) = applied
-                {
-                    *current = *applied;
-                    return true;
-                }
-                response.changed()
-            } else {
-                let mut drag = egui::DragValue::new(current);
-                if let Some(lo) = min {
-                    drag = drag.range(*lo..=f64::MAX);
-                } else if let Some(hi) = max {
-                    drag = drag.range(f64::MIN..=*hi);
-                }
-                drag = drag.speed(step.unwrap_or(DEFAULT_FLOAT_DRAG_SPEED));
-                number_field(ui, drag, range_hint(*min, *max, |v: f64| format!("{v}"))).changed()
-            }
+            let applied = match applied {
+                InputValue::Float(applied) => Some(*applied),
+                _ => None,
+            };
+            numeric_row(ui, spec, ("input-float", title), current, applied)
         }
         (InputSpec::Bool { .. }, InputValue::Bool(current)) => {
             ui.label(label);

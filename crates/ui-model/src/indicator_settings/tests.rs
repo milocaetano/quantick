@@ -512,26 +512,49 @@ mod numeric_controls {
     #[test]
     fn a_closed_set_is_a_choice_and_a_closed_range_a_slider() {
         let closed = int(Some(1), Some(9), vec![1, 3, 5]);
-        assert_eq!(NumericControl::of(&closed), Some(NumericControl::Options(&[1, 3, 5][..])));
+        assert_eq!(
+            NumericControl::of(&closed),
+            Some(NumericControl::Options(&[1, 3, 5][..]))
+        );
         let range = float(Some(0.5), Some(4.0), Some(0.25));
         assert_eq!(
             NumericControl::of(&range),
-            Some(NumericControl::Slider { lo: 0.5, hi: 4.0, step: Some(0.25) })
+            Some(NumericControl::Slider {
+                lo: 0.5,
+                hi: 4.0,
+                step: Some(0.25)
+            })
         );
-        assert_eq!(NumericControl::<i64>::of(&range), None, "a float spec is no int control");
+        assert_eq!(
+            NumericControl::<i64>::of(&range),
+            None,
+            "a float spec is no int control"
+        );
     }
 
     /// A half-open range clamps the declared side only, and its hint names it.
     #[test]
     fn a_half_open_range_is_a_field_clamped_on_its_declared_side() {
         for (spec, range, hint) in [
-            (int(Some(2), None, vec![]), Some(2..=i64::MAX), Some("2 or more")),
-            (int(None, Some(50), vec![]), Some(i64::MIN..=50), Some("up to 50")),
+            (
+                int(Some(2), None, vec![]),
+                Some(2..=i64::MAX),
+                Some("2 or more"),
+            ),
+            (
+                int(None, Some(50), vec![]),
+                Some(i64::MIN..=50),
+                Some("up to 50"),
+            ),
             (int(None, None, vec![]), None, None),
         ] {
             assert_eq!(
                 NumericControl::of(&spec),
-                Some(NumericControl::Field { range, speed: None, hint: hint.map(str::to_owned) }),
+                Some(NumericControl::Field {
+                    range,
+                    speed: None,
+                    hint: hint.map(str::to_owned)
+                }),
                 "{hint:?}"
             );
         }
@@ -548,6 +571,9 @@ mod numeric_controls {
 
     #[test]
     fn the_hint_spells_both_bounds() {
-        assert_eq!(range_hint(Some(0.5), Some(4.0)).as_deref(), Some("0.5 to 4"));
+        assert_eq!(
+            range_hint(Some(0.5), Some(4.0)).as_deref(),
+            Some("0.5 to 4")
+        );
     }
 }

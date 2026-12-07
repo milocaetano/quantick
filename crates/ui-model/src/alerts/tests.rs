@@ -20,14 +20,20 @@ pub(super) fn context() -> Context {
 
 pub(super) fn opened_draft() -> State {
     let mut state = State::default();
-    Model::update(&mut state, Intent::Apply(Box::new(Request {
-        open: true,
-        ..Request::default()
-    })));
-    Model::update(&mut state, Intent::Create {
-        context: Box::new(context()),
-        target: None,
-    });
+    Model::update(
+        &mut state,
+        Intent::Apply(Box::new(Request {
+            open: true,
+            ..Request::default()
+        })),
+    );
+    Model::update(
+        &mut state,
+        Intent::Create {
+            context: Box::new(context()),
+            target: None,
+        },
+    );
     state
 }
 
@@ -51,7 +57,10 @@ fn alert_editor_workflows() {
     let draft = state.draft().unwrap();
     assert!(book.validate(&draft.spec).is_ok());
     assert_eq!(draft.spec.message, "Preserve me");
-    Model::update(&mut state, Intent::SettleCommand(Err("Disk is full".into())));
+    Model::update(
+        &mut state,
+        Intent::SettleCommand(Err("Disk is full".into())),
+    );
     assert_eq!(state.draft().unwrap().spec.message, "Preserve me");
     assert_eq!(state.error(), Some("Disk is full"));
     Model::update(&mut state, Intent::SettleCommand(Ok(())));
@@ -70,7 +79,10 @@ fn escape_leaves_confirmation_then_draft_then_manager() {
     assert!(!state.draft().unwrap().confirming_delete);
     Model::update(&mut state, Intent::Escape);
     assert!(state.draft().is_none());
-    assert!(state.is_open(), "Escape returns to the manager before closing it");
+    assert!(
+        state.is_open(),
+        "Escape returns to the manager before closing it"
+    );
     Model::update(&mut state, Intent::Escape);
     assert!(!state.is_open());
 }
@@ -138,11 +150,16 @@ fn alert_target_resolution_keeps_operators_compatible() {
             name: "Region fixture".into(),
         });
         let mut state = State::default();
-        Model::update(&mut state, Intent::Create {
-            context: Box::new(chart),
-            target: None,
+        Model::update(
+            &mut state,
+            Intent::Create {
+                context: Box::new(chart),
+                target: None,
+            },
+        );
+        edit(&mut state, |draft| {
+            draft.spec.conditions[0].operator = initial
         });
-        edit(&mut state, |draft| draft.spec.conditions[0].operator = initial);
         let effects = Model::update(&mut state, Intent::Resolve { index: 0, selector });
         assert_eq!(effects.request.unwrap().resolve, Some(selector));
         Model::update(&mut state, Intent::SettleTarget(Ok(target.clone())));
@@ -155,25 +172,34 @@ fn alert_target_resolution_keeps_operators_compatible() {
 #[test]
 fn host_owned_requests_are_refused_and_drawing_opens_wait_for_a_chart() {
     let mut state = State::default();
-    Model::update(&mut state, Intent::Apply(Box::new(Request {
-        locate: Some(DurableDrawingRef {
-            workspace: "w".into(),
-            origin: "o".into(),
-            pane: "p".into(),
-            drawing: 1,
-            incarnation: "i".into(),
-        }),
-        ..Request::default()
-    })));
+    Model::update(
+        &mut state,
+        Intent::Apply(Box::new(Request {
+            locate: Some(DurableDrawingRef {
+                workspace: "w".into(),
+                origin: "o".into(),
+                pane: "p".into(),
+                drawing: 1,
+                incarnation: "i".into(),
+            }),
+            ..Request::default()
+        })),
+    );
     assert_eq!(state.error(), Some("Unavailable"));
     Model::update(&mut state, Intent::OpenDrawing(None));
     assert!(state.is_editing());
     Model::update(&mut state, Intent::CloseManager);
     assert!(state.is_open(), "an editor keeps the manager open");
     Model::update(&mut state, Intent::ConsumePending(None));
-    assert_eq!(state.error(), Some("Open a chart before creating an alert."));
+    assert_eq!(
+        state.error(),
+        Some("Open a chart before creating an alert.")
+    );
     Model::update(&mut state, Intent::OpenDrawing(None));
-    Model::update(&mut state, Intent::ConsumePending(Some(Box::new(context()))));
+    Model::update(
+        &mut state,
+        Intent::ConsumePending(Some(Box::new(context()))),
+    );
     assert_eq!(state.draft().unwrap().spec.name, "TEST price alert");
 }
 
@@ -185,17 +211,17 @@ fn editing_a_saved_alert_restores_its_custom_expiry() {
         display_offset_minutes: -180,
     };
     let mut state = State::default();
-    Model::update(&mut state, Intent::EditExisting {
-        spec: Box::new(spec),
-        revision: 5,
-        context: None,
-        delete: true,
-    });
-    let draft = state.draft().unwrap();
-    assert_eq!(
-        (draft.revision, draft.expiration_choice),
-        (Some(5), 4)
+    Model::update(
+        &mut state,
+        Intent::EditExisting {
+            spec: Box::new(spec),
+            revision: 5,
+            context: None,
+            delete: true,
+        },
     );
+    let draft = state.draft().unwrap();
+    assert_eq!((draft.revision, draft.expiration_choice), (Some(5), 4));
     assert!(draft.confirming_delete && draft.focus_delete_cancel);
     assert_eq!(draft.context.display_offset_minutes, -180);
 }
@@ -222,7 +248,10 @@ fn an_invalid_custom_date_blocks_submit_until_the_choice_moves_away() {
     assert!(!invalid.can_submit(&book), "an invalid date blocks submit");
     Model::update(&mut state, Intent::Edit(Box::new(invalid)));
     let never = settled(&mut state, |draft| draft.expiration_choice = 0);
-    assert_eq!(never.expiration_error, None, "leaving Custom clears the error");
+    assert_eq!(
+        never.expiration_error, None,
+        "leaving Custom clears the error"
+    );
     assert_eq!(never.spec.expiration, Expiration::Never);
     assert!(never.can_submit(&book));
 }
@@ -240,12 +269,15 @@ fn a_custom_expiry_index_round_trips_through_a_saved_alert() {
     });
     assert_eq!(custom.expiration_error, None);
     let mut reopened = State::default();
-    Model::update(&mut reopened, Intent::EditExisting {
-        spec: Box::new(custom.spec.clone()),
-        revision: 1,
-        context: Some(Box::new(context())),
-        delete: false,
-    });
+    Model::update(
+        &mut reopened,
+        Intent::EditExisting {
+            spec: Box::new(custom.spec.clone()),
+            revision: 1,
+            context: Some(Box::new(context())),
+            delete: false,
+        },
+    );
     let reopened = reopened.draft().unwrap();
     assert_eq!(
         (
@@ -263,7 +295,10 @@ fn relative_expirations_resolve_on_the_context_clock() {
     let now = context().utc_ms;
     let tz = quantick_engine::civil::TzOffset::new(0);
     for (index, cutoff) in [
-        (1, quantick_engine::civil::CivilDate::from_ms(now, tz).end_ms(tz)),
+        (
+            1,
+            quantick_engine::civil::CivilDate::from_ms(now, tz).end_ms(tz),
+        ),
         (2, now + 7 * 86_400_000),
     ] {
         let draft = settled(&mut opened_draft(), |draft| draft.expiration_choice = index);
@@ -290,10 +325,17 @@ fn added_and_retargeted_conditions_compare_against_the_chart_price() {
     let conditions = &state.draft().unwrap().spec.conditions;
     let operators: Vec<_> = conditions.iter().map(|c| c.operator).collect();
     let targets: Vec<_> = conditions.iter().map(|c| c.target.clone()).collect();
-    assert_ne!(operators[0], Operator::Entering, "a region operator leaves a value");
-    assert_eq!(operators, [
-        quantick_alerts::operators::for_target(Operator::Entering, TargetKind::Value),
-        Operator::Crossing,
-    ]);
+    assert_ne!(
+        operators[0],
+        Operator::Entering,
+        "a region operator leaves a value"
+    );
+    assert_eq!(
+        operators,
+        [
+            quantick_alerts::operators::for_target(Operator::Entering, TargetKind::Value),
+            Operator::Crossing,
+        ]
+    );
     assert_eq!(targets, [TargetRef::Value(100.0), TargetRef::Value(100.0)]);
 }
