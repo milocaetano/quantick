@@ -79,9 +79,13 @@
     "problems_truncated": {
       "type": "boolean"
     },
+    "scan_truncated": {
+      "description": "The folder holds more entries than one scan looks at, so the counts\ncover part of it; a `scan_truncated` problem says so too.",
+      "type": "boolean"
+    },
     "session_count": {
       "$ref": "#/$defs/WireU64",
-      "description": "How many sessions the folder holds; more than listed when truncated."
+      "description": "How many sessions the scan found; more than listed when\n`sessions_truncated`, part of the folder when `scan_truncated`."
     },
     "sessions": {
       "items": {
@@ -99,7 +103,8 @@
     "sessions_truncated",
     "problems",
     "problem_count",
-    "problems_truncated"
+    "problems_truncated",
+    "scan_truncated"
   ],
   "title": "LibraryListResult",
   "type": "object"
