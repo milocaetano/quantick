@@ -795,7 +795,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SetInstrumentMoneyInput {
             id: SET_INSTRUMENT_MONEY_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Declare what an instrument's point is worth",
-            description: "Records what one point of price is worth per unit held, the smallest tradable size, and the currency - the three facts no feed reports and nothing here derives, without which risk sizing has nothing to size against. Leaving any of them out clears the declaration rather than half-setting it.",
+            description: "Records what one point of price is worth per unit held, the smallest tradable size, and the currency - the three facts no feed reports and nothing here derives, without which risk sizing has nothing to size against. Leaving any of them out clears the declaration rather than half-setting it. An agent may raise what a point is worth but never shrink the risk an entry measures: its lower point value, another currency, or a cleared declaration that leaves less behind is refused with permission_denied and changes nothing; the trader's own declaration is never judged.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
                 "The call answers with what the ticket now makes of the entry it is holding, so a caller can see the instrument turn from unknown into sized. It changes nothing that is already working, and it never converts between currencies.",
@@ -810,10 +810,11 @@ impl<H: PaperHost + ?Sized> Call<H> for SetInstrumentMoneyInput {
     fn run<A: JournalAccess>(
         input: Self,
         host: &mut H,
-        _cx: &mut CallCx<'_, A>,
+        cx: &mut CallCx<'_, A>,
     ) -> Result<TradeResult, ControlError> {
+        let actor = crate::trade_account::actor_of(cx.actor);
         ticket(host, Some(SharedChange::RiskSettings), |desk| {
-            crate::ticket_money::declare_money(desk.account_mut(), &input)
+            crate::ticket_money::declare_money(desk.account_mut(), &input, actor)
         })
     }
 

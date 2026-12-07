@@ -18,6 +18,20 @@ fn dec(text: &str) -> Decimal {
     Decimal::from_str_exact(text).expect("fixture decimal")
 }
 
+/// A declaration's point value, size step and currency, as typed.
+type MoneyText<'a> = [Option<&'a str>; 3];
+
+/// The trader's `trade.set_instrument_money` of these fields.
+fn declare(
+    account: &mut PaperAccount,
+    symbol: Option<&str>,
+    money: MoneyText<'_>,
+) -> Result<(), String> {
+    let [point_value, size_step, currency] = money;
+    let edit = account.money_edit(symbol, point_value, size_step, currency)?;
+    account.apply_money_edit(edit, crate::route::Actor::Trader)
+}
+
 fn text(basis: &str) -> RiskEditText<'_> {
     RiskEditText {
         basis,
@@ -113,9 +127,7 @@ fn a_declaration_lands_keeps_the_size_limits_and_clears_when_half_given() {
         },
     );
     account.set_instrument_money(seeded);
-    account
-        .declare_instrument_money(None, Some("0.20"), Some("1"), Some("brl"))
-        .expect("declared");
+    declare(&mut account, None, [Some("0.20"), Some("1"), Some("brl")]).expect("declared");
     let money = &account.instrument_money()["WINZ25"];
     assert_eq!(money.point_value, dec("0.20"));
     assert_eq!(money.min_size, dec("2"));
@@ -123,7 +135,11 @@ fn a_declaration_lands_keeps_the_size_limits_and_clears_when_half_given() {
 
     let before = account.instrument_money().clone();
     assert_eq!(
-        account.declare_instrument_money(Some("WINZ25"), Some("0"), Some("1"), Some("BRL")),
+        declare(
+            &mut account,
+            Some("WINZ25"),
+            [Some("0"), Some("1"), Some("BRL")]
+        ),
         Err("point_value and size_step must both be above zero".to_owned())
     );
     assert_eq!(
@@ -132,9 +148,7 @@ fn a_declaration_lands_keeps_the_size_limits_and_clears_when_half_given() {
         "a refusal changes nothing"
     );
 
-    account
-        .declare_instrument_money(Some(" WINZ25 "), Some("0.20"), None, None)
-        .expect("cleared");
+    declare(&mut account, Some(" WINZ25 "), [Some("0.20"), None, None]).expect("cleared");
     assert!(account.instrument_money().is_empty());
 }
 
@@ -142,7 +156,7 @@ fn a_declaration_lands_keeps_the_size_limits_and_clears_when_half_given() {
 fn a_declaration_needs_a_symbol() {
     let mut account = account("");
     assert_eq!(
-        account.declare_instrument_money(Some(" "), None, None, None),
+        declare(&mut account, Some(" "), [None, None, None]),
         Err("no chart symbol to declare money for - name one".to_owned())
     );
 }
@@ -299,8 +313,7 @@ fn an_agent_may_tighten_the_risk_per_trade_but_never_loosen_it() {
     for (name, basis, edit, refusal) in cases {
         for actor in [Actor::Agent, Actor::Trader] {
             let mut account = account("WINZ25");
-            (account.declare_instrument_money(None, Some("0.2"), Some("1"), Some("BRL")))
-                .expect("declared");
+            declare(&mut account, None, [Some("0.2"), Some("1"), Some("BRL")]).expect("declared");
             let start = RiskEdit::parse(RiskEditText {
                 amount: Some("50"),
                 percent: Some("1"),
@@ -331,8 +344,7 @@ fn an_agent_may_tighten_the_risk_per_trade_but_never_loosen_it() {
     // An amount saved with no currency sizes every instrument: stamping it
     // with the chart's own is a move too.
     let mut account = account("WINZ25");
-    (account.declare_instrument_money(None, Some("0.2"), Some("1"), Some("BRL")))
-        .expect("declared");
+    declare(&mut account, None, [Some("0.2"), Some("1"), Some("BRL")]).expect("declared");
     account.set_risk_settings(RiskSettings {
         basis: RiskBasis::Amount,
         amount: dec("50"),
@@ -350,4 +362,71 @@ fn an_agent_may_tighten_the_risk_per_trade_but_never_loosen_it() {
                 .to_owned()
         )
     );
+}
+
+#[test]
+fn an_agent_may_raise_what_a_point_is_worth_but_never_shrink_the_risk_it_measures() {
+    use crate::route::Actor;
+    // Each row starts from 0.2 BRL a point declared on WINZ25 and declares
+    // `money`: `None` goes for anyone, a sentence is what an agent is
+    // refused with; the trader's goes always.
+    let cases: [(&str, MoneyText<'_>, Option<&str>); 5] = [
+        (
+            "a higher point value",
+            [Some("0.4"), Some("1"), Some("BRL")],
+            None,
+        ),
+        (
+            "another size step",
+            [Some("0.2"), Some("5"), Some("BRL")],
+            None,
+        ),
+        (
+            "a lower point value",
+            [Some("0.1"), Some("1"), Some("BRL")],
+            Some("an agent may not lower what a point of WINZ25 is worth below 0.2 BRL"),
+        ),
+        (
+            "another currency",
+            [Some("0.2"), Some("1"), Some("USD")],
+            Some(
+                "an agent may not move WINZ25's point value to another currency - only the trader can",
+            ),
+        ),
+        (
+            "a cleared declaration",
+            [None, None, None],
+            Some("an agent may not clear what a point of WINZ25 is worth - only the trader can"),
+        ),
+    ];
+    for (name, money, refusal) in cases {
+        for actor in [Actor::Agent, Actor::Trader] {
+            let mut account = account("WINZ25");
+            declare(&mut account, None, [Some("0.2"), Some("1"), Some("BRL")]).expect("declared");
+            let before = account.instrument_money().clone();
+            let [point_value, size_step, currency] = money;
+            let edit = (account.money_edit(None, point_value, size_step, currency))
+                .expect("a valid declaration");
+            let refused = refusal.filter(|_| actor == Actor::Agent);
+            assert_eq!(
+                account.apply_money_edit(edit, actor),
+                refused.map_or(Ok(()), |sentence| Err(sentence.to_owned())),
+                "{name} {actor:?}"
+            );
+            if refused.is_some() {
+                assert_eq!(
+                    account.instrument_money(),
+                    &before,
+                    "{name}: a refusal changes nothing"
+                );
+            }
+        }
+    }
+    // A first declaration gives the risk something to measure: it tightens.
+    let mut account = account("WINZ25");
+    let edit = (account.money_edit(None, Some("0.2"), Some("1"), Some("BRL")))
+        .expect("a valid declaration");
+    account
+        .apply_money_edit(edit, Actor::Agent)
+        .expect("an agent's first declaration");
 }

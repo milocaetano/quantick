@@ -10,7 +10,7 @@
         },
         {
           "const": "next_session",
-          "description": "At the next session date: today already has activity, a position\nis held, or the rules wanted are an agent's loosening.",
+          "description": "At the next session date: today already has activity or a position\nis held. A set answers it too for its own rules while they wait as\nan agent's loosening.",
           "type": "string"
         }
       ]
@@ -346,7 +346,7 @@
   "properties": {
     "edit_takes_effect": {
       "$ref": "#/$defs/EditTakesEffect",
-      "description": "When an edit made now takes effect."
+      "description": "When an edit made now takes effect. A read names it for an edit\nthat is not an agent's loosening (which waits for the next session\ndate, or before any date is told is refused); a set's answer names\nit for that set's own rules."
     },
     "next_rules": {
       "anyOf": [

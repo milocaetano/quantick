@@ -113,7 +113,7 @@ impl<H: PaperHost + ?Sized> Call<H> for LockReadInput {
             id: READ_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Read the trading lock",
-            description: "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules the next session date starts with when they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, whether entries are locked and why, and when an edit made now would take effect (today while the day has no activity and no position is held, else the next session). Changes nothing.",
+            description: "Reads the trader's day discipline: the rules in force today and their mode (refuse or warn), the rules the next session date starts with when they were changed, and for SIM, DEMO and REAL the day's result in points, the open positions' result, the loss the daily limit counts with them, the budget left, the size an entry may leave now (an entry over it is trimmed to it), the pause left, the loss at which the auto-flatten fires and whether it fired, whether entries are locked and why, and when an edit made now would take effect (today while the day has no activity and no position is held, else the next session; an agent's loosening waits for the next session whatever it says). Changes nothing.",
             permissions: &["observe"],
             stale_input_safety: None,
             posture: READ,
@@ -173,7 +173,7 @@ impl<H: PaperHost + ?Sized> Call<H> for LockSetInput {
         };
         lock.set_rules_by(rules, crate::trade_account::actor_of(cx.actor))
             .map_err(ControlError::invalid_request)?;
-        Ok(lock.report())
+        Ok(lock.edit_report())
     }
 
     fn entry(asked: Value, answer: &Value) -> Value {

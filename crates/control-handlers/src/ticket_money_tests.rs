@@ -43,7 +43,8 @@ fn a_refused_input_is_an_invalid_request() {
         "point_value": "x", "size_step": "1", "currency": "BRL"
     }))
     .expect("fixture input");
-    let error = declare_money(&mut account, &input).expect_err("refused");
+    let error = declare_money(&mut account, &input, quantick_paper::route::Actor::Trader)
+        .expect_err("refused");
     assert_eq!(error.message, "point_value must be a decimal");
     assert!(account.instrument_money().is_empty());
 }
