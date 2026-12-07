@@ -48,10 +48,10 @@ pub(crate) fn market_data_provenance(
     tab: &crate::tab::Tab,
     config: &crate::config::AppConfig,
 ) -> MarketDataProvenance {
+    let side = SideOrigin::of(config, &tab.core.active.0, tab.link.recording_header());
     quantick_control_handlers::feed_source::market_data_provenance(
-        tab.link.replay.is_some(),
         tab.capabilities(config).traded_volume,
-        tab.side_note(config).is_some(),
+        &side,
     )
 }
 

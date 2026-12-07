@@ -101,6 +101,11 @@ pub struct ReplaySessionSnapshot {
     /// surfaces cannot disagree about why yesterday is missing. Additive.
     #[serde(default)]
     pub day_before_problem: Option<String>,
+    /// How the recording says its aggressor sides were decided, from its
+    /// `# side_source=` header line; absent when it does not say. The feed
+    /// scope's `provenance.aggressor_side` classifies it. Additive within v1.
+    #[serde(default)]
+    pub side_source: Option<String>,
     #[schemars(extend("x-unit" = "ratio"))]
     pub progress: Option<CanonicalDecimal>,
     #[schemars(extend("x-unit" = "playback_multiple"))]

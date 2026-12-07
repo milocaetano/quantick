@@ -448,3 +448,134 @@ fn a_snapshot_naming_a_retired_derivative_flag_still_reads() {
         );
     }
 }
+
+/// One row per side origin: only a side the venue stamps is declared, and a
+/// recording is declared only when its header names no inference.
+#[test]
+fn only_a_venue_reported_side_is_declared() {
+    let recorded = |label: Option<&str>| SideOrigin::Recording(label.map(str::to_owned));
+    let inferred = "inferred_or_derived";
+    let rows = [
+        (
+            "venue",
+            true,
+            SideOrigin::VenueReported,
+            "venue_reported",
+            false,
+        ),
+        (
+            "quote-derived prints",
+            false,
+            SideOrigin::VenueReported,
+            inferred,
+            false,
+        ),
+        (
+            "mt5 broker flags",
+            true,
+            SideOrigin::BrokerFlags,
+            inferred,
+            false,
+        ),
+        ("tick rule", true, SideOrigin::TickRule, inferred, false),
+        (
+            "recorded tick rule",
+            true,
+            recorded(Some("tick_rule")),
+            inferred,
+            true,
+        ),
+        (
+            "recorded bid/ask",
+            true,
+            recorded(Some("bid_ask")),
+            inferred,
+            true,
+        ),
+        (
+            "recorded broker flags",
+            true,
+            recorded(Some("flags")),
+            inferred,
+            true,
+        ),
+        (
+            "recording naming no source",
+            true,
+            recorded(None),
+            inferred,
+            true,
+        ),
+        (
+            "recorded venue side",
+            true,
+            recorded(Some("venue")),
+            "recording_declared",
+            true,
+        ),
+    ];
+    for (row, traded_volume, origin, side, replay) in rows {
+        let provenance = market_data_provenance(traded_volume, &origin);
+        assert_eq!(provenance.aggressor_side, side, "{row}");
+        assert_eq!(provenance.replay, replay, "{row}");
+    }
+}
+
+/// A live MT5 feed's origin is the configured side source; every other venue
+/// stamps its own sides; a playing recording speaks for itself.
+#[test]
+fn the_side_origin_follows_the_feed_config_and_the_recording() {
+    let mt5 = |side_source: &str| -> AppConfig {
+        serde_json::from_value(json!({
+            "default_feed": "mt", "default_symbol": "WIN$N",
+            "feeds": [{ "id": "mt", "name": "mt", "provider": "metatrader", "symbols": ["WIN$N"] }],
+            "metatrader": { "side_source": side_source },
+        }))
+        .expect("a valid config")
+    };
+    let binance = fake_config(&[("fake", &["FAKE"], &[])]);
+    let header = quantick_replay::format::parse_header(
+        "# side_source=bid_ask\nDate,Time,Price,Volume,Side\n",
+    )
+    .expect("a valid header");
+    let rows = [
+        (
+            "mt5 flags",
+            mt5("flags"),
+            "mt",
+            None,
+            SideOrigin::BrokerFlags,
+        ),
+        (
+            "mt5 tick rule",
+            mt5("tick_rule"),
+            "mt",
+            None,
+            SideOrigin::TickRule,
+        ),
+        (
+            "binance",
+            binance.clone(),
+            "fake",
+            None,
+            SideOrigin::VenueReported,
+        ),
+        (
+            "unknown feed",
+            binance.clone(),
+            "gone",
+            None,
+            SideOrigin::VenueReported,
+        ),
+        (
+            "recording",
+            binance,
+            "fake",
+            Some(&header),
+            SideOrigin::Recording(Some("bid_ask".to_owned())),
+        ),
+    ];
+    for (row, config, feed, recording, expected) in rows {
+        assert_eq!(SideOrigin::of(&config, feed, recording), expected, "{row}");
+    }
+}
