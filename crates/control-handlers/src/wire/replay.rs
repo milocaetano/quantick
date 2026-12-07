@@ -13,15 +13,9 @@
 
 use quantick_control::registry::IdempotencyPolicy;
 use quantick_control::wire::{CanonicalDecimal, WireU64};
-use quantick_control_host::authority::{
-    LAYOUT_PERMISSIONS, OBSERVE_PERMISSION_ID, READ, REPLAY_MODULE_ID, Spec, TRANSIENT,
-};
-use quantick_replay::clock::{MAX_SPEED, MIN_SPEED};
-use quantick_replay::library::{MAX_DEPTH, MAX_FOLDER_NAMES, MAX_SCANNED_ENTRIES};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::spec_text::spec_text;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Expect, Readback, snapshot};
 use crate::wire::session::REPLAY_SCOPE_ID;
 
@@ -140,58 +134,6 @@ pub struct LibraryListResult {
     /// cover part of it; a `scan_truncated` problem says so too.
     pub scan_truncated: bool,
 }
-
-pub const TRANSPORT_SET: Spec = Spec {
-    id: TRANSPORT_SET_CAPABILITY_ID,
-    module: REPLAY_MODULE_ID,
-    title: "Play, pause, speed up or seek a replay",
-    description: spec_text!(
-        Text(
-            "Sends one command to a replaying tab's transport, as its bar's buttons, speed chips, seek track and Space do. `op.action` is `play`, `pause`, `toggle`, `restart`, `speed` with `x` from "
-        ),
-        Decimal(MIN_SPEED),
-        Text(" to "),
-        Decimal(MAX_SPEED),
-        Text(
-            ", or `seek_fraction` with `f` from 0 to 1; `x` and `f` are canonical decimal strings such as `\"2\"` or `\"0.5\"` (no trailing zeros), echoed as the transport took them. The worker takes it on its next tick, so the answer says it was queued; `session.replay` reads `playing`, `speed` and `progress` afterwards. A live tab is refused with details code `replay.not_active`, a speed or fraction out of range with `out_of_range`, and a full command queue with `replay.transport_busy`, which is retryable. Nothing changes on a refusal."
-        ),
-    ),
-    permissions: LAYOUT_PERMISSIONS,
-    stale_input_safety: Some(
-        "Play, pause, speed and seek name the state they want, so a stale repeat lands where the first did; toggle flips whatever it finds. A seek rebuilds every bar of the chart from the new position, so a caller acting on a stale reading of the chart should read session.replay first.",
-    ),
-    posture: TRANSIENT,
-    pagination: None,
-};
-
-pub const LIBRARY_LIST: Spec = Spec {
-    id: LIBRARY_LIST_CAPABILITY_ID,
-    module: REPLAY_MODULE_ID,
-    title: "List the replay folder",
-    description: spec_text!(
-        Text(
-            "Scans the folder the replay browser reads, as its Scan does, and lists every playable session (file relative to the folder, symbol, day, size) and everything that cannot be played, each with a stable code and advice. The scan looks into sub-folders up to "
-        ),
-        Count(MAX_DEPTH),
-        Text(" deep and at no more than "),
-        Count(MAX_SCANNED_ENTRIES),
-        Text(" entries, each folder's names in reverse order (no more than "),
-        Count(MAX_FOLDER_NAMES),
-        Text(
-            " per folder); a folder holding more sets `scan_truncated` and adds a `scan_truncated` problem. At most "
-        ),
-        Count(MAX_LISTED_SESSIONS),
-        Text(" sessions and "),
-        Count(MAX_LISTED_PROBLEMS),
-        Text(
-            " problems are listed; the counts and truncation flags say how many there are. Changes nothing."
-        ),
-    ),
-    permissions: &[OBSERVE_PERMISSION_ID, "observe.replay"],
-    stale_input_safety: None,
-    posture: READ,
-    pagination: None,
-};
 
 /// How a client reconciles an interrupted transport command: the replay
 /// scope reads the playback it moved. On a live tab the call is refused and
