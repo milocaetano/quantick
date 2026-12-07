@@ -8,14 +8,15 @@ use crate::lend::WorkspaceLender;
 use crate::notify::NotifyAccess;
 use crate::wire::market_palette::PALETTE_OPENED_EVENT_KIND;
 use crate::wire::market_palette::{
-    CATALOG_ADD, CATALOG_REMOVE, CatalogAddInput, CatalogAddResult, CatalogRemoveInput,
-    CatalogRemoveResult, MARKET_LIST, MARKET_OPEN, MARKET_PALETTE_OPEN, MAX_LISTED_MARKETS,
-    MarketKind, MarketListGroup, MarketListInput, MarketListResult, MarketListRow,
-    MarketListStatus, MarketOpenInput, MarketOpenResult, MarketPaletteOpenInput,
+    CATALOG_ADD, CATALOG_REMOVE, CATALOG_WRITE_FAILED_CODE, CatalogAddInput, CatalogAddResult,
+    CatalogRemoveInput, CatalogRemoveResult, MARKET_LIST, MARKET_OPEN, MARKET_PALETTE_OPEN,
+    MAX_LISTED_MARKETS, MarketKind, MarketListGroup, MarketListInput, MarketListResult,
+    MarketListRow, MarketListStatus, MarketOpenInput, MarketOpenResult, MarketPaletteOpenInput,
     MarketPaletteOpenResult,
 };
+use quantick_control::error::{ControlError, codes};
 use quantick_control::wire::WireU64;
-use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
+use quantick_control::{id::ErrorCode, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{MARKET_MODULE_ID, spec_descriptor};
 use quantick_control_host::journal::NewEvent;
@@ -25,7 +26,7 @@ use quantick_stores::market_list::{
     PaletteIntent, SwitchTarget, VenueKind, focus_target, focus_toast, list_markets, open_toast,
     tab_refusal,
 };
-use quantick_stores::symbol_catalog::SymbolCatalog;
+use quantick_stores::symbol_catalog::{CatalogRefusal, SymbolCatalog};
 use serde_json::Value;
 
 pub(super) const UNAVAILABLE: &str = "markets cannot be opened here";
@@ -187,16 +188,17 @@ fn focus<H: MarketPaletteHost + ?Sized>(
 /// refuses (its rule, asked first) or a tab is showing it.
 ///
 /// # Errors
-/// The refusal.
+/// The refusal, or the sidecar write the catalog could not make.
 pub fn remove<H: MarketPaletteHost + ?Sized>(
     app: &mut H,
     feed: &str,
     symbol: &str,
-) -> Result<(), String> {
-    let mut palette = app.market_palette().ok_or(UNAVAILABLE)?;
-    palette.market_catalog().check_remove(feed, symbol)?;
+) -> Result<(), CatalogRefusal> {
+    let mut palette = app.market_palette().ok_or_else(unavailable)?;
+    let check = palette.market_catalog().check_remove(feed, symbol);
+    check.map_err(CatalogRefusal::Rule)?;
     if let Some(reason) = tab_refusal(&palette.listed_markets().open, feed, symbol) {
-        return Err(reason);
+        return Err(CatalogRefusal::Rule(reason));
     }
     palette.market_catalog().remove(feed, symbol)
 }
@@ -205,14 +207,35 @@ pub fn remove<H: MarketPaletteHost + ?Sized>(
 /// catalog refuses it; nothing is written then.
 ///
 /// # Errors
-/// The catalog's refusal, or a host without a palette.
+/// The catalog's refusal, its failed sidecar write, or a host without a
+/// palette.
 pub fn add<H: MarketPaletteHost + ?Sized>(
     app: &mut H,
     feed: &str,
     symbol: &str,
-) -> Result<(), String> {
-    let mut palette = app.market_palette().ok_or(UNAVAILABLE)?;
+) -> Result<(), CatalogRefusal> {
+    let mut palette = app.market_palette().ok_or_else(unavailable)?;
     palette.market_catalog().add(feed, symbol)
+}
+
+fn unavailable() -> CatalogRefusal {
+    CatalogRefusal::Rule(UNAVAILABLE.to_owned())
+}
+
+/// A catalog refusal as a call answers it: a sidecar write that did not
+/// land is retryable `control.capability_unavailable` with
+/// [`CATALOG_WRITE_FAILED_CODE`], never a plain ok, as the edit is Durable.
+fn catalog_refusal(refusal: CatalogRefusal) -> ControlError {
+    match refusal {
+        CatalogRefusal::Rule(reason) => ControlError::invalid_request(reason),
+        CatalogRefusal::WriteFailed(reason) => {
+            let code = ErrorCode::new(codes::CAPABILITY_UNAVAILABLE);
+            let mut error =
+                ControlError::new(code.expect("static error code is valid"), reason, true);
+            error.context.details = Some(serde_json::json!({ "code": CATALOG_WRITE_FAILED_CODE }));
+            error
+        }
+    }
 }
 
 /// Do what the palette asked: `Some(toast)` when it opened something and
@@ -236,7 +259,7 @@ pub fn settle<H: crate::market_switch::SwitchHost + ?Sized>(
         }
         PaletteIntent::Focus { tab_id, symbol } => return focus(app, tab_id, &symbol).map(Some),
         PaletteIntent::Remove { feed_id, symbol } => {
-            return remove(app, &feed_id, &symbol).map(|()| None);
+            return (remove(app, &feed_id, &symbol).map(|()| None)).map_err(String::from);
         }
         PaletteIntent::Switch(choice) => {
             return crate::market_switch::switch(app, &choice).map(Some);
@@ -340,7 +363,7 @@ fn remove_call<H: MarketPaletteHost + ?Sized, A>(
     value: &Value,
 ) -> Result<Value, ControlError> {
     let CatalogRemoveInput { feed, symbol } = parse(value)?;
-    remove(app, &feed, &symbol).map_err(ControlError::invalid_request)?;
+    remove(app, &feed, &symbol).map_err(catalog_refusal)?;
     answer(&CatalogRemoveResult { feed, symbol })
 }
 
@@ -351,7 +374,7 @@ fn add_call<H: MarketPaletteHost + ?Sized, A>(
     value: &Value,
 ) -> Result<Value, ControlError> {
     let CatalogAddInput { feed, symbol } = parse(value)?;
-    add(app, &feed, &symbol).map_err(ControlError::invalid_request)?;
+    add(app, &feed, &symbol).map_err(catalog_refusal)?;
     answer(&CatalogAddResult { feed, symbol })
 }
 

@@ -84,6 +84,11 @@ impl Fixture {
     }
 }
 
+/// The catalog's rule refusing an edit, in the trader's words.
+fn rule(reason: &str) -> Result<(), CatalogRefusal> {
+    Err(CatalogRefusal::Rule(reason.to_owned()))
+}
+
 fn offers(config: &AppConfig, feed_id: &str, symbol: &str) -> bool {
     config
         .feed(feed_id)
@@ -105,6 +110,7 @@ fn an_addition_the_whole_config_rejects_is_refused_and_writes_nothing() {
         .add("b3", "US500")
         .expect_err("two metatrader feeds cannot offer one mapped symbol");
 
+    let reason = reason.to_string();
     assert!(reason.contains("US500"), "the reason names it: {reason}");
     assert!(
         !offers(&fx.config, "b3", "US500"),
@@ -145,7 +151,7 @@ fn a_symbol_the_feed_already_offers_is_refused_by_name() {
 
     assert_eq!(
         fx.catalog().add("b3", "WIN$N"),
-        Err("MetaTrader 5 — B3 already offers WIN$N".to_owned())
+        rule("MetaTrader 5 — B3 already offers WIN$N")
     );
     assert!(!fx.added.contains("b3", "WIN$N"));
     assert!(!fx.file.exists(), "a refusal writes nothing");
@@ -163,14 +169,11 @@ fn a_removal_the_feed_cannot_take_is_refused_and_writes_nothing() {
 
     assert_eq!(
         fx.catalog().remove("b3", "NOPE"),
-        Err("MetaTrader 5 — B3 does not list NOPE".to_owned())
+        rule("MetaTrader 5 — B3 does not list NOPE")
     );
     assert_eq!(
         fx.catalog().remove("b3", "WIN$N"),
-        Err(
-            "WIN$N is the last symbol MetaTrader 5 — B3 offers; a feed keeps at least one"
-                .to_owned()
-        ),
+        rule("WIN$N is the last symbol MetaTrader 5 — B3 offers; a feed keeps at least one"),
         "the last symbol stays, refused for being the last"
     );
     assert!(offers(&fx.config, "b3", "WIN$N"));
@@ -197,7 +200,10 @@ fn a_symbol_the_config_ships_is_refused_and_nothing_changes() {
         refusal,
         "asked first, it says why"
     );
-    assert_eq!(fx.catalog().remove("tickmill", "US500"), refusal);
+    assert_eq!(
+        fx.catalog().remove("tickmill", "US500"),
+        refusal.map_err(CatalogRefusal::Rule)
+    );
     assert_eq!(fx.config, config, "the catalog is untouched");
     assert_eq!(
         std::fs::read_to_string(&fx.file).expect("the sidecar stays"),
@@ -219,7 +225,10 @@ fn a_shipped_symbol_the_sidecar_also_records_is_refused_and_nothing_changes() {
     );
 
     assert_eq!(fx.catalog().check_remove("binance", "ETHUSDT"), refusal);
-    assert_eq!(fx.catalog().remove("binance", "ETHUSDT"), refusal);
+    assert_eq!(
+        fx.catalog().remove("binance", "ETHUSDT"),
+        refusal.map_err(CatalogRefusal::Rule)
+    );
     assert_eq!(fx.config, config, "the catalog is untouched");
     assert!(
         fx.added.contains("binance", "ETHUSDT"),
@@ -300,12 +309,61 @@ fn an_edit_to_an_unknown_feed_is_refused_as_an_unknown_feed() {
 
     assert_eq!(
         fx.catalog().add("nyse", "WIN$N"),
-        Err("nyse is not a configured feed".to_owned())
+        rule("nyse is not a configured feed")
     );
     assert_eq!(
         fx.catalog().remove("nyse", "WIN$N"),
-        Err("nyse is not a configured feed".to_owned())
+        rule("nyse is not a configured feed")
     );
     assert!(!fx.added.contains("nyse", "WIN$N"));
     assert!(!fx.file.exists(), "a refusal writes nothing");
+}
+
+/// Durable edits: a sidecar write the store gate refuses refuses the edit as
+/// a write failure and changes nothing, in memory or on disk, so the market
+/// is never listed for this session only; the same edit lands once saving
+/// works again.
+#[test]
+fn an_edit_whose_sidecar_write_fails_is_refused_and_changes_nothing() {
+    use quantick_workspace::write_refusal::{WritesRefused, refuse_writes_on_this_thread};
+    type Edit = fn(&mut SymbolCatalog<'_>) -> Result<(), CatalogRefusal>;
+    let rows: [(&str, bool, Edit); 2] = [
+        ("add", false, |catalog| catalog.add("tickmill", "WINQ26")),
+        ("remove", true, |catalog| {
+            catalog.remove("tickmill", "WINQ26")
+        }),
+    ];
+    for (row, listed, edit) in rows {
+        let mut fx = Fixture::new(&format!("write-failed-{row}.toml"));
+        if listed {
+            fx.catalog()
+                .add("tickmill", "WINQ26")
+                .expect("a symbol no other feed maps is accepted");
+        }
+        let (config, added) = (fx.config.clone(), fx.added.clone());
+        let sidecar = std::fs::read(&fx.file).ok();
+
+        refuse_writes_on_this_thread(Some(WritesRefused {
+            hooks: vec!["QUANTICK_TEST_HOOK".to_owned()],
+        }));
+        let refused = edit(&mut fx.catalog());
+        refuse_writes_on_this_thread(None);
+
+        let Err(CatalogRefusal::WriteFailed(reason)) = refused else {
+            panic!("{row}: a failed sidecar write is refused as one: {refused:?}");
+        };
+        assert!(
+            reason.contains("added-symbols file") && reason.contains("WINQ26"),
+            "{row}: the reason names the file and the symbol: {reason}"
+        );
+        assert_eq!(fx.config, config, "{row}: the catalog is untouched");
+        assert_eq!(fx.added, added, "{row}: so is the record");
+        assert_eq!(std::fs::read(&fx.file).ok(), sidecar, "{row}: and the file");
+        edit(&mut fx.catalog()).unwrap_or_else(|error| panic!("{row}: a retry lands: {error}"));
+        assert_eq!(
+            offers(&fx.config, "tickmill", "WINQ26"),
+            !listed,
+            "{row}: the retry made the edit"
+        );
+    }
 }

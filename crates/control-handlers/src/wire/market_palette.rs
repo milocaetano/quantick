@@ -19,6 +19,9 @@ pub const MARKET_OPEN_CAPABILITY_ID: &str = "market.open";
 pub const MARKET_PALETTE_OPEN_CAPABILITY_ID: &str = "market.palette.open";
 pub const CATALOG_REMOVE_CAPABILITY_ID: &str = "catalog.remove";
 pub const CATALOG_ADD_CAPABILITY_ID: &str = "catalog.add";
+/// `details.code` of a catalog edit refused because the added-symbols file
+/// could not be written; the edit changed nothing and may be retried.
+pub const CATALOG_WRITE_FAILED_CODE: &str = "catalog.write_failed";
 pub const MARKET_LIST_CAPABILITY_ID: &str = "market.list";
 /// The most rows one listing carries; the rest are counted, not sent.
 pub const MAX_LISTED_MARKETS: usize = 200;
@@ -232,7 +235,7 @@ pub const CATALOG_REMOVE: Spec = Spec {
     id: CATALOG_REMOVE_CAPABILITY_ID,
     module: CATALOG_MODULE_ID,
     title: "Remove a market you added",
-    description: "Takes a symbol the trader added back out of its feed's list and out of the added-symbols file, as Delete on its palette row does. Refused with the reason for a symbol the config file declares and for one a tab is showing; close the tab first.",
+    description: "Takes a symbol the trader added back out of its feed's list and out of the added-symbols file, as Delete on its palette row does. Refused with the reason for a symbol the config file declares and for one a tab is showing; close the tab first. When the added-symbols file cannot be written (saving is off, or the write failed) the symbol stays listed and the call is refused with control.capability_unavailable, details.code catalog.write_failed; retry once saving works.",
     permissions: DESK_PERMISSIONS,
     stale_input_safety: Some("A repeat finds the symbol gone and is refused; nothing changes."),
     posture: Posture {
@@ -246,7 +249,7 @@ pub const CATALOG_ADD: Spec = Spec {
     id: CATALOG_ADD_CAPABILITY_ID,
     module: CATALOG_MODULE_ID,
     title: "Add a market to a venue's list",
-    description: "Puts a symbol in its feed's list and in the added-symbols file, as Enter on the palette's no-match row does before it opens the market; market.open opens it after. The symbol is taken exactly as written. Refused with the reason for an unknown feed, a symbol the feed already offers (the config file's or one added before) and one the feed's config would reject; nothing is written then.",
+    description: "Puts a symbol in its feed's list and in the added-symbols file, as Enter on the palette's no-match row does before it opens the market; market.open opens it after. The symbol is taken exactly as written. Refused with the reason for an unknown feed, a symbol the feed already offers (the config file's or one added before) and one the feed's config would reject; nothing is written then. When the added-symbols file cannot be written (saving is off, or the write failed) nothing is listed and the call is refused with control.capability_unavailable, details.code catalog.write_failed; retry once saving works.",
     permissions: DESK_PERMISSIONS,
     stale_input_safety: Some("A repeat finds the symbol listed and is refused; nothing changes."),
     posture: Posture {
