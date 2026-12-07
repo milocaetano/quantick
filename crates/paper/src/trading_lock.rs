@@ -706,9 +706,17 @@ impl LockHandle {
     ///
     /// # Errors
     ///
-    /// A number the rules cannot hold.
+    /// A number the rules cannot hold, or an agent's loosening before any
+    /// date was told.
     pub fn set_rules_by(&self, rules: LockRules, actor: Actor) -> Result<(), String> {
         self.0.borrow_mut().set_rules_by(rules, actor)
+    }
+
+    /// Whether the rules wanted are an agent's loosening waiting for the
+    /// next session date.
+    #[must_use]
+    pub fn agent_loosening_waits(&self) -> bool {
+        self.0.borrow().wait
     }
 
     /// [`TradingLock::take_rules_changed`].

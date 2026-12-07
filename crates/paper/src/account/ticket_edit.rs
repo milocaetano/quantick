@@ -104,8 +104,9 @@ impl RiskEdit {
     /// Why an agent may not make this edit over `risk` and `capital` on an
     /// instrument priced in `instrument`: it takes the lock down, moves the
     /// basis off the one in force, raises the amount or percent in force,
-    /// stamps the amount in force with another currency (an amount in
-    /// another currency sizes nothing, so the lock lets every entry by),
+    /// stamps the amount in force with another currency, or with one where
+    /// none was (an amount in another currency sizes nothing, so the lock
+    /// lets every entry by),
     /// or raises or clears a capital a percent risk is sized on. `None`
     /// while it only tightens or leaves things be.
     #[must_use]
@@ -128,9 +129,12 @@ impl RiskEdit {
         }
         let raised = |asked: Option<Decimal>, was: Decimal| asked.is_some_and(|asked| asked > was);
         let stamped = (self.currency.as_ref()).or(instrument);
-        let was = (risk.amount_currency.as_ref()).or(instrument);
         match risk.basis {
-            RiskBasis::Amount if self.amount.is_some() && stamped != was => {
+            // An amount saved with no currency sizes every instrument, so
+            // stamping one is a move too.
+            RiskBasis::Amount
+                if self.amount.is_some() && stamped != risk.amount_currency.as_ref() =>
+            {
                 return Some(
                     "an agent may not move the risk per trade to another currency - only the trader can"
                         .to_owned(),

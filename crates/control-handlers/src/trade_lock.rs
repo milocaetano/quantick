@@ -161,6 +161,8 @@ impl<H: PaperHost + ?Sized> Call<H> for LockSetInput {
         let lock = active_lock(host)?;
         let report = lock.report();
         let rules = match (input.preset, input.rules) {
+            // An agent's waiting mode is never a preset's.
+            (Some(preset), None) if lock.agent_loosening_waits() => preset.rules(report.rules.mode),
             (Some(preset), None) => preset.rules(report.wanted().mode),
             (None, Some(rules)) => rules,
             _ => {

@@ -328,4 +328,26 @@ fn an_agent_may_tighten_the_risk_per_trade_but_never_loosen_it() {
             }
         }
     }
+    // An amount saved with no currency sizes every instrument: stamping it
+    // with the chart's own is a move too.
+    let mut account = account("WINZ25");
+    (account.declare_instrument_money(None, Some("0.2"), Some("1"), Some("BRL")))
+        .expect("declared");
+    account.set_risk_settings(RiskSettings {
+        basis: RiskBasis::Amount,
+        amount: dec("50"),
+        ..RiskSettings::default()
+    });
+    let lower = RiskEdit::parse(RiskEditText {
+        amount: Some("40"),
+        ..text("amount")
+    })
+    .expect("valid edit");
+    assert_eq!(
+        account.apply_risk_edit(lower, Actor::Agent),
+        Err(
+            "an agent may not move the risk per trade to another currency - only the trader can"
+                .to_owned()
+        )
+    );
 }

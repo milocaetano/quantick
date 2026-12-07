@@ -475,4 +475,15 @@ fn an_agents_loosening_set_waits_for_the_next_session_and_its_tightening_is_toda
     assert_eq!(tightened["edit_takes_effect"], "today");
     assert_eq!(tightened["rules"]["pause"]["minutes"], 30);
     assert_eq!(tightened.get("next_rules"), None, "nothing waits");
+
+    // A preset never takes an agent's waiting warn mode into today.
+    let mut warn = Preset::Strict.rules(quantick_paper::trading_lock::LockMode::Warn);
+    warn.max_size.enabled = false;
+    let input = json!({ "rules": warn });
+    (set.handler)(&mut window, &mut access, &agent, &input).expect("the warn set");
+    let trader = FakeWindow::trader();
+    let input = json!({ "preset": "standard" });
+    let standard = (set.handler)(&mut window, &mut access, &trader, &input).expect("standard");
+    assert_eq!(standard["edit_takes_effect"], "today");
+    assert_eq!(standard["rules"]["mode"], "refuse", "today's mode stays");
 }

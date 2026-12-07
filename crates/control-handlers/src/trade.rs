@@ -756,7 +756,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SetRiskInput {
             id: SET_RISK_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Set the risk per trade",
-            description: "Says what one trade may lose - a fixed amount, or a share of the capital declared for the instrument's currency - and whether an entry whose stop risks more than that is refused. An agent may only tighten it: taking the lock down, moving the basis off the one in force, raising the amount or percent in force, or raising or clearing the capital a percent risk is sized on is refused as control.permission_denied for anyone but the trader. Shapes the size the next order would carry; changes no order that exists and never touches an open position.",
+            description: "Says what one trade may lose - a fixed amount, or a share of the capital declared for the instrument's currency - and whether an entry whose stop risks more than that is refused. An agent may only tighten it: taking the lock down, moving the basis off the one in force, raising the amount or percent in force, stamping the amount with another currency, or raising or clearing the capital a percent risk is sized on is refused as control.permission_denied for anyone but the trader. Shapes the size the next order would carry; changes no order that exists and never touches an open position.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
                 "The call answers with the risk that is now set and with what it makes of the entry the ticket is holding, including the reason when it can name no size, so a caller sees the same sentence the trader is reading. It changes nothing that is already working.",

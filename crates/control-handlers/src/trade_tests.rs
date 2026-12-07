@@ -318,3 +318,13 @@ fn an_agent_may_not_raise_the_capital_a_percent_risk_is_sized_on() {
         "an agent may not raise or clear the BRL capital a percent risk is sized on"
     );
 }
+
+#[test]
+fn an_agent_may_not_move_the_risk_amount_to_another_currency() {
+    let start = json!({ "basis": "amount", "amount": "50", "capital": "1", "currency": "BRL" });
+    let edit = json!({ "basis": "amount", "amount": "40", "capital": "1", "currency": "USD" });
+    assert_eq!(
+        agents_risk_refusal(start, &edit),
+        "an agent may not move the risk per trade to another currency - only the trader can"
+    );
+}

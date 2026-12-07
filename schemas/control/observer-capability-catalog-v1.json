@@ -7685,7 +7685,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Says what one trade may lose - a fixed amount, or a share of the capital declared for the instrument's currency - and whether an entry whose stop risks more than that is refused. An agent may only tighten it: taking the lock down, moving the basis off the one in force, raising the amount or percent in force, or raising or clearing the capital a percent risk is sized on is refused as control.permission_denied for anyone but the trader. Shapes the size the next order would carry; changes no order that exists and never touches an open position.",
+      "description": "Says what one trade may lose - a fixed amount, or a share of the capital declared for the instrument's currency - and whether an entry whose stop risks more than that is refused. An agent may only tighten it: taking the lock down, moving the basis off the one in force, raising the amount or percent in force, stamping the amount with another currency, or raising or clearing the capital a percent risk is sized on is refused as control.permission_denied for anyone but the trader. Shapes the size the next order would carry; changes no order that exists and never touches an open position.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "trade",
