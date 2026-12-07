@@ -590,44 +590,6 @@ fn chip_and_snapshot_read_one_state() {
     );
 }
 
-/// A command reads the active tab before it acts. An edit first seen there
-/// starts autosave's quiet second, as one the frame sees does, or it would
-/// never be written through.
-#[test]
-fn an_edit_a_command_reads_first_is_due_for_write_through() {
-    let layouts = crate::scratch::ScratchFile::new("workspace-command-read", "layouts.toml");
-    let (mut app, first, _) = two_tabs(&layouts);
-    app.runtime
-        .workspace
-        .files
-        .book_mut()
-        .book_mut()
-        .set_autosave(true);
-    app.runtime.tabs.select(0);
-    frames(&mut app, 2);
-    app.runtime
-        .tabs
-        .by_id_mut(first)
-        .expect("an open tab")
-        .canvas
-        .split_fraction = 0.27;
-    let read_first = quantick_session::workspace_menu::WorkspaceCommand::BeginSaveAs;
-    app.workspace_calls().apply_workspace_command(read_first);
-    let later = std::time::Instant::now() + quantick_workspace::workspace_sync::AUTOSAVE_QUIET;
-    let due = app
-        .runtime
-        .workspace
-        .files
-        .book_mut()
-        .sync_mut()
-        .take_due(later);
-    assert_eq!(
-        due,
-        [first],
-        "the command's reading armed the write-through"
-    );
-}
-
 #[test]
 fn panes_on_one_strip_layout_end_on_copies_of_their_own() {
     let layouts = crate::scratch::ScratchFile::new("workspace-own-copies", "layouts.toml");

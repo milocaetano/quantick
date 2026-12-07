@@ -478,3 +478,102 @@ mod cases {
         }
     }
 }
+
+#[cfg(test)]
+mod numeric_controls {
+    use super::super::*;
+
+    fn int(min: Option<i64>, max: Option<i64>, options: Vec<i64>) -> InputSpec {
+        InputSpec::Int {
+            name: "length".to_owned(),
+            title: "Length".to_owned(),
+            default: 3,
+            min,
+            max,
+            step: None,
+            options,
+        }
+    }
+
+    fn float(min: Option<f64>, max: Option<f64>, step: Option<f64>) -> InputSpec {
+        InputSpec::Float {
+            name: "factor".to_owned(),
+            title: "Factor".to_owned(),
+            default: 1.0,
+            min,
+            max,
+            step,
+            options: Vec::new(),
+        }
+    }
+
+    /// A declared option list is a closed set, even under a declared range:
+    /// only a choice cannot produce a value outside it.
+    #[test]
+    fn a_closed_set_is_a_choice_and_a_closed_range_a_slider() {
+        let closed = int(Some(1), Some(9), vec![1, 3, 5]);
+        assert_eq!(
+            NumericControl::of(&closed),
+            Some(NumericControl::Options(&[1, 3, 5][..]))
+        );
+        let range = float(Some(0.5), Some(4.0), Some(0.25));
+        assert_eq!(
+            NumericControl::of(&range),
+            Some(NumericControl::Slider {
+                lo: 0.5,
+                hi: 4.0,
+                step: Some(0.25)
+            })
+        );
+        assert_eq!(
+            NumericControl::<i64>::of(&range),
+            None,
+            "a float spec is no int control"
+        );
+    }
+
+    /// A half-open range clamps the declared side only, and its hint names it.
+    #[test]
+    fn a_half_open_range_is_a_field_clamped_on_its_declared_side() {
+        for (spec, range, hint) in [
+            (
+                int(Some(2), None, vec![]),
+                Some(2..=i64::MAX),
+                Some("2 or more"),
+            ),
+            (
+                int(None, Some(50), vec![]),
+                Some(i64::MIN..=50),
+                Some("up to 50"),
+            ),
+            (int(None, None, vec![]), None, None),
+        ] {
+            assert_eq!(
+                NumericControl::of(&spec),
+                Some(NumericControl::Field {
+                    range,
+                    speed: None,
+                    hint: hint.map(str::to_owned)
+                }),
+                "{hint:?}"
+            );
+        }
+        assert_eq!(
+            NumericControl::of(&float(None, Some(2.5), None)),
+            Some(NumericControl::Field {
+                range: Some(f64::MIN..=2.5),
+                speed: Some(DEFAULT_FLOAT_DRAG_SPEED),
+                hint: Some("up to 2.5".to_owned()),
+            }),
+            "a float without a step drags at the default speed"
+        );
+    }
+
+    #[test]
+    fn the_hint_spells_both_bounds() {
+        assert_eq!(
+            range_hint(Some(0.5), Some(4.0)).as_deref(),
+            Some("0.5 to 4")
+        );
+    }
+}

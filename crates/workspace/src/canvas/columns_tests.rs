@@ -277,3 +277,29 @@ fn a_kept_fold_outlives_the_flow_pane_either_way() {
     assert!(state.railed().contains(&slots[1]));
     assert!(state.column_painted(preset, true));
 }
+
+/// The divider rule, one row per case: the pointer `wanted` points into a
+/// canvas `width` wide, the drag having started with the context or the flow
+/// column folded (`from`).
+#[test]
+fn a_divider_drag_holds_folds_or_opens_by_where_the_pointer_is() {
+    use ColumnDrag::{FoldContext, FoldFlow, Hold, Open};
+    const W: f32 = AREA.w;
+    let (open, context, flow) = ((false, false), (true, false), (false, true));
+    let (low, high) = (MIN_PANE_WIDTH_PX / W, (W - MIN_PANE_WIDTH_PX) / W);
+    for (row, wanted, width, from, asked) in [
+        ("context rail at its edge", 3.0, W, context, Hold),
+        ("flow rail at its edge", W - 3.0, W, flow, Hold),
+        ("at the left edge", 0.0, W, open, FoldContext),
+        ("left threshold", 100.0, W, open, FoldContext),
+        ("right threshold", W - 100.0, W, open, FoldFlow),
+        ("under the left floor", 150.0, W, open, Open(low)),
+        ("under the right floor", W - 150.0, W, open, Open(high)),
+        ("mid canvas", 800.0, W, open, Open(0.5)),
+        ("off the context rail", 400.0, W, context, Open(0.25)),
+        ("off the flow rail", 1200.0, W, flow, Open(0.75)),
+        ("too narrow for floors", 130.0, 400.0, open, Open(0.325)),
+    ] {
+        assert_eq!(column_drag(wanted, width, from), asked, "{row}");
+    }
+}

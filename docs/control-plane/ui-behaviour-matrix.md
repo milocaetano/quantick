@@ -53,10 +53,10 @@ The three exclusion classes are closed:
 | `tab.market.transfer` | Reorder, detach or attach a market tab | drag a market chip within its strip, outside it, or onto another exposed window strip | `layout.market_tab.reorder`, `layout.market_tab.detach`, `layout.market_tab.attach` | — |
 | `tab.market.drag.cancel` | Cancel a staged market-tab drag | Escape while dragging a market chip | `layout.market_tab.drag.begin`, `layout.market_tab.drag.cancel` | — |
 | `window.close_preserving_tabs` | Close one native window and retain every market in a sibling | native window close while sibling windows exist | `layout.window.close` | — |
-| `tab.market.close` | Close the active market tab | tab strip chip, Ctrl+W | — | `pending_capability` — closing a tab discards its drawings and its paper position, and the control contract admits no destructive effect yet — the same ceiling `layout.tab.delete` sits under. Tracked in issue 401 |
+| `tab.market.close` | Close the active market tab | tab strip chip, Ctrl+W | `tab.close` | — |
 | `tab.market.open` | Open the Open a market palette | tab strip +, Ctrl+T, Home's Open a market | `market.palette.open` | — |
 | `market.palette.choose` | Open or focus the market chosen in the palette | Enter or Ctrl+Enter on a palette row, with its Bars and Workspace selectors | `market.open` | — |
-| `market.palette.add` | Add a symbol to a venue and open it | Enter on a palette no-match row | — | `pending_capability` — no capability adds a symbol to a venue's list yet; `market.open` opens what the config and the added-symbols file already offer. Tracked in issue 401 |
+| `market.palette.add` | Add a symbol to a venue and open it | Enter on a palette no-match row | `catalog.add`, `market.open` | — |
 | `market.palette.remove` | Remove a market the trader added | Delete on a palette row the trader added | `catalog.remove` | — |
 | `tab.market.source.set` | Switch the active tab to another configured feed and symbol | the toolbar's market button, then Enter on a row of the palette in switch mode | `tab.market.set`, `feed.source.set` | — |
 | `tab.market.roll` | Roll the active tab to its next configured contract | the toolbar's market button, then the roll row of the palette in switch mode; the feed notice popup's Roll button on a contract the venue no longer lists, and the same Roll beside the status word and on the empty chart | `feed.contract.roll` | — |
