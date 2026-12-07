@@ -21,6 +21,7 @@ use quantick_control::{
     wire::WireU64,
 };
 use quantick_control_host::actions::ActionRegistry;
+pub use quantick_replay::clock::ReplayTransport;
 use quantick_replay::clock::{MAX_SPEED, MIN_SPEED, ReplayControl};
 use quantick_replay::library::{self, Library};
 use serde_json::json;
@@ -43,15 +44,6 @@ pub const OUT_OF_RANGE_CODE: &str = "out_of_range";
 
 /// The details code of a command the tab's full queue did not take.
 pub const BUSY_CODE: &str = "replay.transport_busy";
-
-/// One tab's replay transport, as its bar sends to it.
-pub trait ReplayTransport {
-    /// The tab plays a recording, so a transport is there to drive.
-    fn is_replaying(&self) -> bool;
-    /// Queue `control` for the tab's replay worker, as a click does;
-    /// `false` when the queue did not take it.
-    fn send_control(&mut self, control: ReplayControl) -> bool;
-}
 
 /// The window's replay: each tab's transport, and the folder it plays from.
 pub trait ReplayTransportPort {

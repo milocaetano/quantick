@@ -28,6 +28,16 @@ pub enum ReplayControl {
     Restart,
 }
 
+/// One tab's replay transport, as its bar and `replay.transport.set` send to
+/// it. The feed's link implements it over the worker's command queue.
+pub trait ReplayTransport {
+    /// The tab plays a recording, so a transport is there to drive.
+    fn is_replaying(&self) -> bool;
+    /// Queue `control` for the replay worker; `false` when the queue did not
+    /// take it.
+    fn send_control(&mut self, control: ReplayControl) -> bool;
+}
+
 /// Slowest and fastest speed the clock accepts, so a stray value cannot stall
 /// playback or run a session out in one frame.
 pub const MIN_SPEED: f32 = 0.1;

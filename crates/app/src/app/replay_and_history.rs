@@ -51,22 +51,18 @@ pub(super) fn apply_replay_action(tab: &mut Tab, config: &AppConfig, action: Rep
             tab.close_replay(config);
             true
         }
-        ReplayAction::Control(control) => tab.send_control(control),
+        ReplayAction::Control(control) => tab.link.send_control(control),
     }
 }
 
 /// `replay.transport.set` reaches each tab's transport and the browser's folder.
 impl ReplayTransportPort for super::workspace_calls::WorkspaceCalls<'_> {
     fn replay_transport(&mut self, index: usize) -> Option<&mut dyn ReplayTransport> {
-        Some(self.runtime.tabs.get_mut(index)?)
+        Some(&mut self.runtime.tabs.get_mut(index)?.link)
     }
     fn replay_folder(&self) -> std::path::PathBuf {
-        self.surfaces
-            .replay_browser
-            .model_state
-            .folder
-            .trim()
-            .into()
+        let folder = &self.surfaces.replay_browser.model_state.folder;
+        folder.trim().into()
     }
 }
 
