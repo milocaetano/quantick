@@ -14,6 +14,8 @@ use std::collections::BTreeMap;
 use quantick_control::registry::IdempotencyPolicy::Optional;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::WireU64};
 use quantick_control_host::journal::NewEvent;
+use quantick_replay::format::FileHeader;
+use quantick_stores::config::{AppConfig, Mt5SideSource, ProviderKind};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -465,12 +467,60 @@ pub const READBACKS: &[Readback] = &[
     ).replays_stateful(),
 ];
 
+/// How a tab's aggressor sides were decided. Only a side the venue stamps on
+/// its own prints is declared; everything else is inferred or derived.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SideOrigin {
+    /// The venue stamps the aggressor on every print.
+    VenueReported,
+    /// MetaTrader's tick flags: the broker's reading, not the exchange's.
+    BrokerFlags,
+    /// Classified from price moves by the tick rule.
+    TickRule,
+    /// A recording plays; its header's `side_source`, when it names one.
+    Recording(Option<String>),
+}
+
+/// Recording `side_source` labels that name an inference: the importer's
+/// policies, every one of them a reading rather than the venue's report.
+const INFERRED_RECORDED_SIDES: [&str; 3] = ["tick_rule", "bid_ask", "flags"];
+
+impl SideOrigin {
+    /// The origin of feed `feed_id`'s sides under `config`, or the
+    /// recording's when one plays.
+    #[must_use]
+    pub fn of(config: &AppConfig, feed_id: &str, recording: Option<&FileHeader>) -> Self {
+        if let Some(header) = recording {
+            return Self::Recording(header.side_source.clone());
+        }
+        match config.provider_of(feed_id) {
+            Some(ProviderKind::MetaTrader) => match config.metatrader.side_source {
+                Mt5SideSource::Flags => Self::BrokerFlags,
+                Mt5SideSource::TickRule => Self::TickRule,
+            },
+            _ => Self::VenueReported,
+        }
+    }
+
+    /// Whether the side is the venue's own report as far as anyone can tell;
+    /// a recording that names no source is not.
+    fn declared(&self) -> bool {
+        match self {
+            Self::VenueReported => true,
+            Self::BrokerFlags | Self::TickRule | Self::Recording(None) => false,
+            Self::Recording(Some(label)) => !INFERRED_RECORDED_SIDES.contains(&label.as_str()),
+        }
+    }
+}
+
 /// Shared factual provenance vocabulary for feed and chart snapshots.
-pub fn market_data_provenance(
-    replay: bool,
-    traded_volume: bool,
-    inferred_side: bool,
-) -> MarketDataProvenance {
+///
+/// `aggressor_side` keeps the v1 words: `venue_reported` for a live venue's
+/// stamp, `recording_declared` for a recording whose header names no
+/// inference, and `inferred_or_derived` for everything else, sides on
+/// quote-derived prints included.
+pub fn market_data_provenance(traded_volume: bool, side: &SideOrigin) -> MarketDataProvenance {
+    let replay = matches!(side, SideOrigin::Recording(_));
     MarketDataProvenance {
         price: if replay {
             "recorded_trade".to_owned()
@@ -486,10 +536,10 @@ pub fn market_data_provenance(
         } else {
             "synthetic_unit_per_quote".to_owned()
         },
-        aggressor_side: if replay {
-            "recording_declared".to_owned()
-        } else if inferred_side {
+        aggressor_side: if !side.declared() || (!replay && !traded_volume) {
             "inferred_or_derived".to_owned()
+        } else if replay {
+            "recording_declared".to_owned()
         } else {
             "venue_reported".to_owned()
         },

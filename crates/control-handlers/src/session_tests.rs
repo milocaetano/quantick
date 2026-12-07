@@ -47,13 +47,14 @@ fn tab(symbol: &'static str) -> Tab {
     }
 }
 
-/// A linked recording reads its playback as sampled, and names the control
-/// trace beside it from its own file.
+/// A linked recording reads its playback as sampled, says how its sides were
+/// decided, and names the control trace beside it from its own file.
 #[test]
 fn the_replay_scope_reads_a_linked_recording_and_names_its_trace() {
     let text = "# quantick,csv,1
 # symbol=WINJ26
 # timezone=-03:00
+# side_source=tick_rule
                 Date,Time,Price,Volume,Side
                 2026-03-16,10:01:08.000,182035,12,B
 ";
@@ -71,6 +72,7 @@ fn the_replay_scope_reads_a_linked_recording_and_names_its_trace() {
     assert!(row.replaying);
     let session = row.session.as_ref().expect("the recording reads");
     assert_eq!(session.file_name, "WINJ26_2026-03-16.csv");
+    assert_eq!(session.side_source.as_deref(), Some("tick_rule"));
     assert_eq!(
         session.trace.file_name,
         "WINJ26_2026-03-16.csv.control-trace.jsonl"

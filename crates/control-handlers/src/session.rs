@@ -241,6 +241,7 @@ fn replay_session_snapshot(link: &ReplayReading<'_>) -> ReplaySessionSnapshot {
             .day_before_problem
             .as_ref()
             .map(|problem| format!("{} {}", problem.detail, problem.advice)),
+        side_source: session.header.side_source.clone(),
         progress: canonical_f32(link.progress, RATIO_DECIMAL_PLACES),
         speed: canonical_f32(link.speed, RATIO_DECIMAL_PLACES),
         rewinds: WireU64::new(link.rewinds),

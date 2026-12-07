@@ -14801,6 +14801,14 @@
               "rewinds": {
                 "$ref": "#/$defs/WireU64"
               },
+              "side_source": {
+                "default": null,
+                "description": "How the recording says its aggressor sides were decided, from its\n`# side_source=` header line; absent when it does not say. The feed\nscope's `provenance.aggressor_side` classifies it. Additive within v1.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "speed": {
                 "anyOf": [
                   {

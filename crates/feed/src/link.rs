@@ -546,12 +546,17 @@ impl FeedLink {
         Some(now_ms.saturating_sub(newest).max(0))
     }
 
+    /// The header of the recording playing, if one is.
+    #[must_use]
+    pub fn recording_header(&self) -> Option<&quantick_replay::format::FileHeader> {
+        self.replay.as_ref().map(|link| &link.session.header)
+    }
+
     /// How a recorded session says its sides were decided, while one is
     /// playing: the data-honesty label the status bar shows for a replay.
     #[must_use]
     pub fn replay_side_note(&self) -> Option<String> {
-        let link = self.replay.as_ref()?;
-        Some(match link.session.header.side_source.as_deref() {
+        Some(match self.recording_header()?.side_source.as_deref() {
             Some(source) => format!("side: {source}"),
             None => "side: not recorded".to_owned(),
         })
