@@ -173,6 +173,8 @@ capability that cannot change application state.
 | `replay.browser.open` | 1 | `replay` | no | `cockpit`, `cockpit.layout` |
 | `replay.close` | 1 | `replay` | no | `cockpit`, `cockpit.layout` |
 | `replay.format_help.open` | 1 | `replay` | no | `cockpit`, `cockpit.layout` |
+| `replay.library.list` | 1 | `replay` | yes | `observe`, `observe.replay` |
+| `replay.transport.set` | 1 | `replay` | no | `cockpit`, `cockpit.layout` |
 | `scene.read` | 1 | `scene` | yes | `observe`, `observe.attention`, `observe.market`, `observe.workspace` |
 | `session.journal.delete` | 1 | `session` | no | `cockpit`, `cockpit.journal.delete` |
 | `session.journal.set` | 1 | `session` | no | `cockpit` |

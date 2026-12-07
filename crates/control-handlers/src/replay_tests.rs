@@ -1,0 +1,272 @@
+//! The replay calls through a fake window: every transport action reaches
+//! the replaying tab as its own command, every refusal sends nothing, and the
+//! folder listing is relative, coded and bounded.
+
+use quantick_control::wire::ActorContext;
+use serde_json::{Value, json};
+
+use super::*;
+use crate::scratch::ScratchDir;
+use crate::test_support::{FakeAccess, FakeWindow};
+
+/// One tab: whether it replays, whether its queue takes a command, and
+/// what it was sent.
+#[derive(Default)]
+struct FakeTab {
+    replaying: bool,
+    full: bool,
+    sent: Vec<ReplayControl>,
+}
+
+impl ReplayTransport for FakeTab {
+    fn is_replaying(&self) -> bool {
+        self.replaying
+    }
+    fn send_control(&mut self, control: ReplayControl) -> bool {
+        if self.full {
+            return false;
+        }
+        self.sent.push(control);
+        true
+    }
+}
+
+/// Two tabs, ids 10 and 20, the first on screen; the folder the browser reads.
+struct Window {
+    tabs: Vec<FakeTab>,
+    folder: PathBuf,
+}
+
+impl Window {
+    /// The first tab replaying, the second live.
+    fn new() -> Self {
+        let replaying = FakeTab {
+            replaying: true,
+            ..FakeTab::default()
+        };
+        Self {
+            tabs: vec![replaying, FakeTab::default()],
+            folder: PathBuf::from("no-such-replay-folder"),
+        }
+    }
+    fn sent(&self, index: usize) -> &[ReplayControl] {
+        &self.tabs[index].sent
+    }
+}
+
+impl WorkspaceLender for Window {
+    type Calls<'a> = &'a mut Self;
+    fn calls(&mut self) -> &mut Self {
+        self
+    }
+}
+
+impl ReplayTransportPort for &mut Window {
+    fn replay_transport(&mut self, index: usize) -> Option<&mut dyn ReplayTransport> {
+        Some(self.tabs.get_mut(index)?)
+    }
+    fn replay_folder(&self) -> PathBuf {
+        self.folder.clone()
+    }
+}
+
+impl TabDirectory for Window {
+    fn active_tab_index(&self) -> usize {
+        0
+    }
+    fn tab_position(&self, tab_id: u64) -> Option<usize> {
+        [10, 20].iter().position(|id| *id == tab_id)
+    }
+    fn tab_id_at(&self, index: usize) -> u64 {
+        [10, 20][index]
+    }
+}
+
+fn run<C: Call<Window>>(window: &mut Window, input: Value) -> Result<Value, ControlError> {
+    let actor: ActorContext = FakeWindow::assistant();
+    let mut access = FakeAccess::default();
+    let answer =
+        crate::call::handler::<C, Window, FakeAccess>()(window, &mut access, &actor, &input);
+    assert!(access.events.is_empty(), "neither call journals");
+    answer
+}
+
+fn transport(window: &mut Window, input: Value) -> Result<Value, ControlError> {
+    run::<TransportSetInput>(window, input)
+}
+
+fn code(error: &ControlError) -> &str {
+    error.context.details.as_ref().unwrap()["code"]
+        .as_str()
+        .unwrap()
+}
+
+#[test]
+fn every_transport_action_reaches_the_replaying_tab() {
+    let rows = [
+        (json!({"action": "play"}), ReplayControl::Play),
+        (json!({"action": "pause"}), ReplayControl::Pause),
+        (json!({"action": "toggle"}), ReplayControl::TogglePlay),
+        (json!({"action": "restart"}), ReplayControl::Restart),
+        (
+            json!({"action": "speed", "x": 10.0}),
+            ReplayControl::SetSpeed(10.0),
+        ),
+        (
+            json!({"action": "speed", "x": MIN_SPEED}),
+            ReplayControl::SetSpeed(MIN_SPEED),
+        ),
+        (
+            json!({"action": "speed", "x": MAX_SPEED}),
+            ReplayControl::SetSpeed(MAX_SPEED),
+        ),
+        (
+            json!({"action": "seek_fraction", "f": 0.0}),
+            ReplayControl::SeekToFraction(0.0),
+        ),
+        (
+            json!({"action": "seek_fraction", "f": 0.5}),
+            ReplayControl::SeekToFraction(0.5),
+        ),
+        (
+            json!({"action": "seek_fraction", "f": 1.0}),
+            ReplayControl::SeekToFraction(1.0),
+        ),
+    ];
+    for (op, expected) in rows {
+        let mut window = Window::new();
+        let answer = transport(&mut window, json!({"op": op}))
+            .unwrap_or_else(|error| panic!("{op}: {error:?}"));
+        assert_eq!(window.sent(0), [expected], "{op}");
+        assert_eq!(answer["tab_id"], "10", "{op}: the tab on screen");
+        assert_eq!(answer["op"], op, "{op}");
+        assert_eq!(answer["queued"], true, "{op}");
+    }
+}
+
+#[test]
+fn a_named_tab_is_the_one_driven() {
+    let mut window = Window::new();
+    window.tabs.swap(0, 1);
+    let answer = transport(
+        &mut window,
+        json!({"tab_id": "20", "op": {"action": "play"}}),
+    )
+    .expect("the second tab replays");
+    assert_eq!(answer["tab_id"], "20");
+    assert_eq!(window.sent(1), [ReplayControl::Play]);
+    assert!(
+        window.sent(0).is_empty(),
+        "the tab on screen was not touched"
+    );
+}
+
+#[test]
+fn speeds_and_fractions_out_of_range_are_refused_and_send_nothing() {
+    let rows = [
+        json!({"action": "speed", "x": 0.0}),
+        json!({"action": "speed", "x": 0.09}),
+        json!({"action": "speed", "x": -2.0}),
+        json!({"action": "speed", "x": 1000.5}),
+        json!({"action": "seek_fraction", "f": -0.01}),
+        json!({"action": "seek_fraction", "f": 1.01}),
+    ];
+    for op in rows {
+        let mut window = Window::new();
+        let error = transport(&mut window, json!({"op": op})).expect_err(&op.to_string());
+        assert_eq!(error.code.as_str(), codes::INVALID_REQUEST, "{op}");
+        assert_eq!(code(&error), OUT_OF_RANGE_CODE, "{op}");
+        assert!(window.sent(0).is_empty(), "{op}: nothing was sent");
+    }
+}
+
+#[test]
+fn a_live_tab_is_refused_as_not_replaying() {
+    let mut window = Window::new();
+    let error = transport(
+        &mut window,
+        json!({"tab_id": "20", "op": {"action": "play"}}),
+    )
+    .expect_err("the second tab is live");
+    assert_eq!(code(&error), NOT_ACTIVE_CODE);
+    assert!(!error.retryable, "a retry finds the tab as live as before");
+    assert!(window.sent(1).is_empty());
+}
+
+#[test]
+fn a_full_queue_is_refused_as_retryable() {
+    let mut window = Window::new();
+    window.tabs[0].full = true;
+    let error =
+        transport(&mut window, json!({"op": {"action": "pause"}})).expect_err("the queue is full");
+    assert_eq!(error.code.as_str(), codes::CAPABILITY_UNAVAILABLE);
+    assert_eq!(code(&error), BUSY_CODE);
+    assert!(error.retryable, "the worker drains the queue on its own");
+}
+
+#[test]
+fn an_unknown_tab_or_action_is_refused() {
+    let mut window = Window::new();
+    let unknown_tab = json!({"tab_id": "99", "op": {"action": "play"}});
+    assert!(transport(&mut window, unknown_tab).is_err());
+    let unknown_action = json!({"op": {"action": "rewind"}});
+    assert!(transport(&mut window, unknown_action).is_err());
+    assert!(window.sent(0).is_empty());
+}
+
+const SESSION: &str = "\
+# quantick-replay 1
+# symbol=WINJ26
+# timezone=-03:00
+Date,Time,Price,Bid,Ask,Volume,Side
+2026-03-16,10:00:00.000,182035,182030,182035,12,B
+";
+
+#[test]
+fn the_library_lists_sessions_relative_to_the_folder_with_coded_problems() {
+    let scratch = ScratchDir::new("replay-library-list");
+    scratch.write("WINJ26/20260316.csv", SESSION);
+    scratch.write("notes.txt", "not a session");
+    let mut window = Window::new();
+    window.folder = scratch.path().to_path_buf();
+    let listed = run::<LibraryListInput>(&mut window, json!({})).expect("a read");
+    assert_eq!(
+        listed["sessions"],
+        json!([{"file": "WINJ26/20260316.csv", "symbol": "WINJ26", "date": "2026-03-16", "size_bytes": SESSION.len().to_string()}])
+    );
+    assert_eq!(listed["problems"][0]["code"], "not_a_session_file");
+    assert_eq!(listed["problems"][0]["file"], "notes.txt");
+    assert_eq!(listed["problems"][0]["fatal"], false);
+    assert_eq!(listed["sessions_truncated"], false);
+}
+
+#[test]
+fn a_missing_folder_is_one_fatal_problem() {
+    let mut window = Window::new();
+    let listed = run::<LibraryListInput>(&mut window, json!({})).expect("a read");
+    assert_eq!(listed["sessions"], json!([]));
+    assert_eq!(listed["problems"][0]["code"], "folder_missing");
+    assert_eq!(listed["problems"][0]["fatal"], true);
+    assert!(
+        listed["problems"][0].get("file").is_none(),
+        "the folder is no file"
+    );
+}
+
+#[test]
+fn the_library_listing_is_bounded_and_counts_the_rest() {
+    let scratch = ScratchDir::new("replay-library-bounds");
+    for day in 0..=MAX_LISTED_SESSIONS {
+        scratch.write(format!("WINJ26/session{day}.csv"), SESSION);
+    }
+    for file in 0..=MAX_LISTED_PROBLEMS {
+        scratch.write(format!("note{file}.txt"), "");
+    }
+    let listed = listing(&library::scan(scratch.path()));
+    assert_eq!(listed.sessions.len(), MAX_LISTED_SESSIONS);
+    assert_eq!(listed.session_count.get(), MAX_LISTED_SESSIONS as u64 + 1);
+    assert!(listed.sessions_truncated);
+    assert_eq!(listed.problems.len(), MAX_LISTED_PROBLEMS);
+    assert_eq!(listed.problem_count.get(), MAX_LISTED_PROBLEMS as u64 + 1);
+    assert!(listed.problems_truncated);
+}

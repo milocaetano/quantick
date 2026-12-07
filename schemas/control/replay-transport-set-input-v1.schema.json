@@ -1,0 +1,134 @@
+{
+  "$defs": {
+    "TransportAction": {
+      "description": "One command for the transport, as its bar offers it.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Start playing; a session that already finished starts over.",
+          "properties": {
+            "action": {
+              "const": "play",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Stop advancing, keeping the position.",
+          "properties": {
+            "action": {
+              "const": "pause",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Play if paused, pause if playing: Space.",
+          "properties": {
+            "action": {
+              "const": "toggle",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Jump back to the first print.",
+          "properties": {
+            "action": {
+              "const": "restart",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Play at `x` times market speed; the position does not move.",
+          "properties": {
+            "action": {
+              "const": "speed",
+              "type": "string"
+            },
+            "x": {
+              "description": "The multiple, from 0.1 to 1000; the chips offer 1, 2, 3, 5, 10,\n20 and 50.",
+              "format": "float",
+              "type": "number"
+            }
+          },
+          "required": [
+            "action",
+            "x"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Jump to `f` of the session's own day, 0 the first print and 1 the\nlast. The chart rebuilds every bar from the new position.",
+          "properties": {
+            "action": {
+              "const": "seek_fraction",
+              "type": "string"
+            },
+            "f": {
+              "description": "The fraction, from 0 to 1.",
+              "format": "float",
+              "type": "number"
+            }
+          },
+          "required": [
+            "action",
+            "f"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "WireU64": {
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Which tab, and what its transport should do. Omitted tab means the one\nthe trader is looking at.",
+  "properties": {
+    "op": {
+      "$ref": "#/$defs/TransportAction",
+      "description": "What to do, by its `action` name."
+    },
+    "tab_id": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WireU64"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The tab's id, as `session.replay` reports it."
+    }
+  },
+  "required": [
+    "op"
+  ],
+  "title": "TransportSetInput",
+  "type": "object"
+}
