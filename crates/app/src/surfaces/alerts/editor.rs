@@ -1,9 +1,10 @@
 use super::*;
 use egui_phosphor::regular as icons;
 use quantick_alerts::{
-    AlertSpec, Expiration, ExpirationChoice, Frequency, MAX_CONDITIONS, MarketRef, Operator,
-    Predicate, SourceContext, TargetKind, TargetRef, sound,
+    AlertSpec, Expiration, Frequency, MAX_CONDITIONS, MarketRef, SourceContext, TargetKind,
+    TargetRef, sound,
 };
+use quantick_ui_model::alerts::{CUSTOM_EXPIRATION, EXPIRATION_LABELS};
 
 /// The draft's editor; `draft` is a copy the caller hands back if it changed.
 pub(super) fn draw_editor(
@@ -84,10 +85,7 @@ pub(super) fn draw_editor(
         if ui.button("Cancel").clicked() {
             actions.push(Intent::Cancel);
         }
-        let valid = book.validate(&draft.spec).is_ok()
-            && !draft.waiting
-            && draft.resolving.is_none()
-            && draft.expiration_error.is_none();
+        let valid = draft.can_submit(book);
         let label = if draft.revision.is_some() {
             "Save changes"
         } else {
@@ -121,7 +119,7 @@ pub(super) fn market_label(ui: &mut egui::Ui, market: &MarketRef) {
 fn conditions(ui: &mut egui::Ui, draft: &mut Draft, book: &AlertBook, actions: &mut Vec<Intent>) {
     ui.strong("All conditions");
     ui.label("Every condition must be true at the same observation.");
-    let mut remove = None;
+    let (mut remove, mut retarget) = (None, None);
     for (index, predicate) in draft.spec.conditions.iter_mut().enumerate() {
         ui.push_id(index, |ui| {
             ui.group(|ui| {
@@ -175,11 +173,7 @@ fn conditions(ui: &mut egui::Ui, draft: &mut Draft, book: &AlertBook, actions: &
                             )
                             .clicked()
                         {
-                            predicate.target = TargetRef::Value(draft.context.price.unwrap_or(0.0));
-                            predicate.operator = quantick_alerts::operators::for_target(
-                                predicate.operator,
-                                TargetKind::Value,
-                            );
+                            retarget = Some(index);
                         }
                         for choice in &draft.context.drawings {
                             if ui
@@ -216,6 +210,9 @@ fn conditions(ui: &mut egui::Ui, draft: &mut Draft, book: &AlertBook, actions: &
             });
         });
     }
+    if let Some(index) = retarget {
+        draft.retarget_value(index);
+    }
     if let Some(index) = remove {
         draft.spec.conditions.remove(index);
     }
@@ -226,52 +223,32 @@ fn conditions(ui: &mut egui::Ui, draft: &mut Draft, book: &AlertBook, actions: &
         )
         .clicked()
     {
-        draft.spec.conditions.push(Predicate {
-            operator: Operator::Crossing,
-            target: TargetRef::Value(draft.context.price.unwrap_or(0.0)),
-        });
+        draft.add_condition();
     }
     ui.separator();
     ui.label("Trigger");
     egui::ComboBox::from_id_salt("frequency")
         .selected_text(draft.spec.frequency.label())
         .show_ui(ui, |ui| {
-            for frequency in [
-                Frequency::Once,
-                Frequency::PerBar,
-                Frequency::PerBarClose,
-                Frequency::PerMinute,
-            ] {
+            for frequency in Frequency::ALL {
                 ui.selectable_value(&mut draft.spec.frequency, frequency, frequency.label());
             }
         });
-    ui.label(match draft.spec.frequency {
-        Frequency::Once => "Completes after the first trigger.",
-        Frequency::PerBar => "At most one trigger in each bar.",
-        Frequency::PerBarClose => "Evaluates each committed bar close.",
-        Frequency::PerMinute => "At least one minute between triggers.",
-    });
+    ui.label(draft.spec.frequency.help());
     expiration(ui, draft, book);
 }
 fn expiration(ui: &mut egui::Ui, draft: &mut Draft, book: &AlertBook) {
     ui.label("Expiration");
-    let labels = [
-        "Never",
-        "End of day",
-        "One week",
-        "One calendar month",
-        "Custom",
-    ];
     let before = draft.expiration_choice;
     egui::ComboBox::from_id_salt("expiration")
-        .selected_text(labels[draft.expiration_choice])
+        .selected_text(EXPIRATION_LABELS[draft.expiration_choice])
         .show_ui(ui, |ui| {
-            for (index, label) in labels.iter().enumerate() {
+            for (index, label) in EXPIRATION_LABELS.iter().enumerate() {
                 ui.selectable_value(&mut draft.expiration_choice, index, *label);
             }
         });
     let mut changed = false;
-    if draft.expiration_choice == 4 {
+    if draft.expiration_choice == CUSTOM_EXPIRATION {
         ui.horizontal_wrapped(|ui| {
             ui.label("Date (YYYY-MM-DD)");
             changed |= ui
@@ -294,38 +271,8 @@ fn expiration(ui: &mut egui::Ui, draft: &mut Draft, book: &AlertBook) {
         });
         let tz = quantick_engine::civil::TzOffset::new(draft.context.display_offset_minutes);
         ui.label(tz.label());
-        if let Some(date) = quantick_engine::civil::parse_iso_date(&draft.custom_date) {
-            draft.custom_expiry = date.start_ms(tz)
-                + i64::from(draft.custom_hour) * 3_600_000
-                + i64::from(draft.custom_minute) * 60_000;
-        } else {
-            draft.expiration_error = Some("Enter a valid date as YYYY-MM-DD.".into());
-            error(ui, "Enter a valid date as YYYY-MM-DD.");
-            return;
-        }
     }
-    if before != draft.expiration_choice || changed {
-        let choice = match draft.expiration_choice {
-            0 => ExpirationChoice::Never,
-            1 => ExpirationChoice::EndOfDay,
-            2 => ExpirationChoice::Week,
-            3 => ExpirationChoice::CalendarMonth,
-            _ => ExpirationChoice::Custom {
-                utc_ms: draft.custom_expiry,
-            },
-        };
-        match book.resolve_expiration(
-            choice,
-            draft.context.utc_ms,
-            draft.context.display_offset_minutes,
-        ) {
-            Ok(expiration) => {
-                draft.spec.expiration = expiration;
-                draft.expiration_error = None;
-            }
-            Err(issue) => draft.expiration_error = Some(issue.words()),
-        }
-    }
+    draft.settle_expiration(book, before != draft.expiration_choice || changed);
     if let Some(issue) = &draft.expiration_error {
         error(ui, issue);
     } else if let Expiration::At {

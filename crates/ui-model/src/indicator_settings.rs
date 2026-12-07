@@ -405,6 +405,112 @@ pub fn row_order(specs: &[InputSpec]) -> Vec<usize> {
     order
 }
 
+/// Drag sensitivity of a float input that declares no `step`.
+pub const DEFAULT_FLOAT_DRAG_SPEED: f64 = 0.1;
+
+/// `(min, max, step, options)` as a numeric spec declares them.
+pub type NumericParts<'a, T> = (Option<T>, Option<T>, Option<T>, &'a [T]);
+
+/// The two numeric spec variants, so one decision covers both.
+pub trait NumericInput: Copy + PartialEq + std::fmt::Display + Sized {
+    const LOWEST: Self;
+    const HIGHEST: Self;
+    /// Drag speed when the spec declares no step; `None` keeps the widget's own.
+    const DEFAULT_SPEED: Option<f64>;
+    /// The declared parts when `spec` is this variant.
+    fn parts(spec: &InputSpec) -> Option<NumericParts<'_, Self>>;
+    fn as_f64(self) -> f64;
+}
+
+impl NumericInput for i64 {
+    const LOWEST: Self = i64::MIN;
+    const HIGHEST: Self = i64::MAX;
+    const DEFAULT_SPEED: Option<f64> = None;
+    fn parts(spec: &InputSpec) -> Option<NumericParts<'_, Self>> {
+        match spec {
+            InputSpec::Int {
+                min,
+                max,
+                step,
+                options,
+                ..
+            } => Some((*min, *max, *step, options)),
+            _ => None,
+        }
+    }
+    fn as_f64(self) -> f64 {
+        self as f64
+    }
+}
+
+impl NumericInput for f64 {
+    const LOWEST: Self = f64::MIN;
+    const HIGHEST: Self = f64::MAX;
+    const DEFAULT_SPEED: Option<f64> = Some(DEFAULT_FLOAT_DRAG_SPEED);
+    fn parts(spec: &InputSpec) -> Option<NumericParts<'_, Self>> {
+        match spec {
+            InputSpec::Float {
+                min,
+                max,
+                step,
+                options,
+                ..
+            } => Some((*min, *max, *step, options)),
+            _ => None,
+        }
+    }
+    fn as_f64(self) -> f64 {
+        self
+    }
+}
+
+/// The control a numeric input is drawn as; the painter only builds it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NumericControl<'a, T> {
+    /// A declared option list is a *closed* set: a choice of exactly these,
+    /// the only control that cannot produce a value the indicator refuses.
+    Options(&'a [T]),
+    /// Both bounds declared: the author says this axis is worth sweeping.
+    Slider { lo: T, hi: T, step: Option<f64> },
+    /// No closed range: a typeable field clamped on its declared side only,
+    /// its hint naming that bound before a typed value silently clamps.
+    Field {
+        range: Option<std::ops::RangeInclusive<T>>,
+        speed: Option<f64>,
+        hint: Option<String>,
+    },
+}
+
+impl<'a, T: NumericInput> NumericControl<'a, T> {
+    /// `None` when `spec` is not the `T` variant.
+    pub fn of(spec: &'a InputSpec) -> Option<Self> {
+        let (min, max, step, options) = T::parts(spec)?;
+        let step = step.map(T::as_f64);
+        Some(match (min, max) {
+            _ if !options.is_empty() => Self::Options(options),
+            (Some(lo), Some(hi)) => Self::Slider { lo, hi, step },
+            _ => Self::Field {
+                range: min
+                    .map(|lo| lo..=T::HIGHEST)
+                    .or(max.map(|hi| T::LOWEST..=hi)),
+                speed: step.or(T::DEFAULT_SPEED),
+                hint: range_hint(min, max),
+            },
+        })
+    }
+}
+
+/// The half-open bound a numeric spec declares, spelled for a tooltip. `None`
+/// when it declares neither: an empty parenthesis is chrome saying nothing.
+pub fn range_hint<T: NumericInput>(min: Option<T>, max: Option<T>) -> Option<String> {
+    match (min, max) {
+        (Some(lo), Some(hi)) => Some(format!("{lo} to {hi}")),
+        (Some(lo), None) => Some(format!("{lo} or more")),
+        (None, Some(hi)) => Some(format!("up to {hi}")),
+        (None, None) => None,
+    }
+}
+
 #[cfg(test)]
 #[path = "indicator_settings/tests.rs"]
 mod tests;
