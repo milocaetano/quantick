@@ -80,53 +80,53 @@ where
     }
     // Access is taken *before* the request is, so a frame that finds it
     // borrowed leaves the hook pending rather than dropping it silently.
-    let Some(mut access) = desk.gateway_slot().take() else {
+    let lent = super::control_host::lend_gateway(desk, |access, desk| {
+        let control = desk.workspace_calls().bound().control;
+        let capture = control
+            .prepare_evidence(access)
+            .expect("the hook was pending one line above");
+        if capture.screenshot_not_granted {
+            tracing::warn!(
+                target: "quantick::control",
+                event_code = "CONTROL_EVIDENCE_HOOK_SCREENSHOT_NOT_GRANTED",
+                "QUANTICK_CONTROL_EVIDENCE asked for an image without observe.screenshot; capturing without one");
+        }
+        if capture.wants_screenshot {
+            access.service_screenshot(desk.as_window(), ctx);
+        }
+        let control = desk.workspace_calls().bound().control;
+        let (scopes, wants_screenshot) = match control
+            .scenarios
+            .finish_evidence(capture, access.has_screenshot())
+        {
+            super::control_host::EvidenceStep::Waiting => {
+                ctx.request_repaint();
+                return None;
+            }
+            super::control_host::EvidenceStep::Capture {
+                scopes,
+                screenshot,
+                image_timed_out,
+            } => {
+                if image_timed_out {
+                    tracing::warn!(
+                        target: "quantick::control",
+                        event_code = "CONTROL_EVIDENCE_HOOK_GAVE_UP_ON_IMAGE",
+                        frames = super::control_host::CONTROL_EVIDENCE_HOOK_FRAMES,
+                        "the window never delivered a frame to rasterise; capturing without one");
+                }
+                (scopes, screenshot)
+            }
+        };
+        Some(access.invoke_local_read(
+            desk.as_window(),
+            "evidence.capture",
+            serde_json::json!({ "scopes": scopes, "screenshot": wants_screenshot }),
+        ))
+    });
+    let Some(Some(outcome)) = lent else {
         return;
     };
-    let control = desk.workspace_calls().bound().control;
-    let capture = control
-        .prepare_evidence(&access)
-        .expect("the hook was pending one line above");
-    if capture.screenshot_not_granted {
-        tracing::warn!(
-            target: "quantick::control",
-            event_code = "CONTROL_EVIDENCE_HOOK_SCREENSHOT_NOT_GRANTED",
-            "QUANTICK_CONTROL_EVIDENCE asked for an image without observe.screenshot; capturing without one");
-    }
-    if capture.wants_screenshot {
-        access.service_screenshot(desk.as_window(), ctx);
-    }
-    let control = desk.workspace_calls().bound().control;
-    let (scopes, wants_screenshot) = match control
-        .scenarios
-        .finish_evidence(capture, access.has_screenshot())
-    {
-        super::control_host::EvidenceStep::Waiting => {
-            ctx.request_repaint();
-            *desk.gateway_slot() = Some(access);
-            return;
-        }
-        super::control_host::EvidenceStep::Capture {
-            scopes,
-            screenshot,
-            image_timed_out,
-        } => {
-            if image_timed_out {
-                tracing::warn!(
-                    target: "quantick::control",
-                    event_code = "CONTROL_EVIDENCE_HOOK_GAVE_UP_ON_IMAGE",
-                    frames = super::control_host::CONTROL_EVIDENCE_HOOK_FRAMES,
-                    "the window never delivered a frame to rasterise; capturing without one");
-            }
-            (scopes, screenshot)
-        }
-    };
-    let outcome = access.invoke_local_read(
-        desk.as_window(),
-        "evidence.capture",
-        serde_json::json!({ "scopes": scopes, "screenshot": wants_screenshot }),
-    );
-    *desk.gateway_slot() = Some(access);
     match outcome
         .map(|manifest| quantick_control_host::launch::EvidenceSummary::from_manifest(&manifest))
     {

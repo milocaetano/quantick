@@ -196,7 +196,9 @@ impl QuantickApp {
             #[cfg(any(feature = "control-harness", test))]
             FrameStage::EnableControlAccess => self.enable_scenario_control(ctx),
             FrameStage::ReplayTrace => {
-                self.lend_control_access(|access, app| access.service_replay_trace(app));
+                super::control_host::lend_gateway(self, |access, app| {
+                    access.service_replay_trace(app);
+                });
             }
             #[cfg(any(feature = "control-harness", test))]
             FrameStage::TakeMark => self.take_scenario_mark(),
@@ -259,18 +261,6 @@ impl QuantickApp {
                 &mut self.surfaces.toast,
                 now,
             ),
-        }
-    }
-
-    /// Lend the control gateway out of its slot for one act over the window,
-    /// then put it back; with no gateway installed nothing runs.
-    pub(super) fn lend_control_access(
-        &mut self,
-        act: impl FnOnce(&mut crate::control::ControlAccess, &mut Self),
-    ) {
-        if let Some(mut access) = self.control.control_access.take() {
-            act(&mut access, self);
-            self.control.control_access = Some(access);
         }
     }
 

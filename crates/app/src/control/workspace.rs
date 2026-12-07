@@ -14,18 +14,13 @@ use crate::tab::Tab;
 impl WorkspaceScopePort for dyn ControlPort {
     fn workspace_window(&self) -> WorkspaceWindowReading<'_> {
         let health = self.health_reads();
-        let (save_on_exit, performance_readings_visible, progressive_venue_history) =
-            health.workspace_flags();
-        let (history_reach, venue_lead_in) = health.history_settings();
+        let (save_on_exit, performance_readings_visible) = health.workspace_flags();
         WorkspaceWindowReading {
             windows: self.market_windows(),
             timezone: self.chrome_reads().timezone(),
             save_on_exit,
             performance_readings_visible,
-            progressive_venue_history,
-            history_reach,
-            sessions_span_minutes: health.history_reach_span_minutes(),
-            venue_lead_in,
+            history: health.history(),
             replay_day_before: self.chrome_reads().replay_day_before(),
             book: self.workspace().book(),
             layouts: super::layout::layout_tabs(self),
