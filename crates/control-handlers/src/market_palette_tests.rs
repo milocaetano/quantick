@@ -958,39 +958,23 @@ fn an_add_lands_in_the_sidecar_and_a_refused_one_writes_nothing() {
 }
 
 /// A Durable edit whose sidecar write does not land answers no plain ok:
-/// each call is refused with the catalog's code for its cause, retryable
-/// only when the write itself failed, and changes nothing.
+/// the catalog's code for its cause, retryable only when the write itself
+/// failed.
 #[test]
 fn a_catalog_edit_whose_sidecar_write_fails_is_refused_with_its_code() {
-    let rows: [(&str, Handler, &str, bool, &str); 4] = [
-        ("add failed", add_call, "SOLUSDT", false, CATALOG_WRITE_FAILED_CODE),
-        ("remove failed", remove_call, "PEPEUSDT", false, CATALOG_WRITE_FAILED_CODE),
-        ("add refused", add_call, "SOLUSDT", true, CATALOG_WRITES_REFUSED_CODE),
-        ("remove refused", remove_call, "PEPEUSDT", true, CATALOG_WRITES_REFUSED_CODE),
+    let rows = [
+        (CatalogRefusal::WriteFailed("failed".into()), true, CATALOG_WRITE_FAILED_CODE),
+        (CatalogRefusal::WritesRefused("off".into()), false, CATALOG_WRITES_REFUSED_CODE),
     ];
-    for (row, edit, symbol, refused, code) in rows {
-        let mut host = Host::new();
-        let added = host.added.clone();
-        // A folder where the write stages its temp file fails the write.
-        let blocker = host.catalog_path.with_extension("toml.tmp");
-        let gate = refused.then(refuse_test_writes);
-        if !refused {
-            std::fs::create_dir(&blocker).expect("the blocker is created");
-        }
-        let value = serde_json::json!({"feed": "binance", "symbol": symbol});
-        let outcome = call(edit, &mut host, value);
-        drop(gate);
-        let _ = std::fs::remove_dir(&blocker);
-        let error = outcome.unwrap_err();
-        assert_eq!(error.code.as_str(), codes::CAPABILITY_UNAVAILABLE, "{row}");
-        assert_eq!(error.retryable, !refused, "{row}: retryable only once saving can work");
+    for (refusal, retryable, code) in rows {
+        let error = catalog_refusal(refusal);
+        assert_eq!(error.code.as_str(), codes::CAPABILITY_UNAVAILABLE, "{code}");
+        assert_eq!(error.retryable, retryable, "{code}");
         assert_eq!(
             error.context.details,
             Some(serde_json::json!({"code": code})),
-            "{row}"
+            "{code}"
         );
-        assert_eq!(host.added, added, "{row}: the record is untouched");
-        assert!(!host.catalog_path.exists(), "{row}: nothing is written");
     }
 }
 

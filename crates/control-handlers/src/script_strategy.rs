@@ -415,7 +415,6 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for DisarmInput {
     type Answer = DisarmResult;
 
     const SPEC: CallSpec = CallSpec::traced(
-        // Journaled by `run`, and only when one was removed.
         Spec {
             id: DISARM_CAPABILITY_ID,
             module: STRATEGY_MODULE_ID,

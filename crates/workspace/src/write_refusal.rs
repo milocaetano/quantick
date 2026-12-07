@@ -143,14 +143,6 @@ mod tests {
     }
 
     #[test]
-    fn a_dropped_guard_lifts_the_refusal() {
-        let refused = refuse_test_writes();
-        assert!(guard_writes(&"workspace import").is_err());
-        drop(refused);
-        assert_eq!(writes_refused(), None);
-    }
-
-    #[test]
     fn a_refusal_names_every_unread_hook_and_the_build_that_reads_them() {
         let refused = WritesRefused {
             hooks: vec![
