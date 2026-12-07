@@ -1,0 +1,4 @@
+# Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
+# This branch's own fall (12422 -> 12398 at base f69e8aabc).
+crates/app -24
+!budget -24
