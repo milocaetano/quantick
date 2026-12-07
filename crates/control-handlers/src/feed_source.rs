@@ -477,7 +477,8 @@ pub enum SideOrigin {
     BrokerFlags,
     /// Classified from price moves by the tick rule.
     TickRule,
-    /// A recording plays; its header's `side_source`, when it names one.
+    /// A recording plays; its header's `side_source`, when it names one. It
+    /// also marks the price and volume as recorded.
     Recording(Option<String>),
 }
 
@@ -516,9 +517,9 @@ impl SideOrigin {
 /// Shared factual provenance vocabulary for feed and chart snapshots.
 ///
 /// `aggressor_side` keeps the v1 words: `venue_reported` for a live venue's
-/// stamp, `recording_declared` for a recording whose header names no
-/// inference, and `inferred_or_derived` for everything else, sides on
-/// quote-derived prints included.
+/// stamp, `recording_declared` for a recording whose header names a side
+/// source that is not an inference, and `inferred_or_derived` for everything
+/// else, sides on quote-derived prints included.
 pub fn market_data_provenance(traded_volume: bool, side: &SideOrigin) -> MarketDataProvenance {
     let replay = matches!(side, SideOrigin::Recording(_));
     MarketDataProvenance {

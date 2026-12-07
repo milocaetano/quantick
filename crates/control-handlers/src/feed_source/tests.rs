@@ -454,16 +454,65 @@ fn a_snapshot_naming_a_retired_derivative_flag_still_reads() {
 #[test]
 fn only_a_venue_reported_side_is_declared() {
     let recorded = |label: Option<&str>| SideOrigin::Recording(label.map(str::to_owned));
+    let inferred = "inferred_or_derived";
     let rows = [
-        ("venue", true, SideOrigin::VenueReported, "venue_reported", false),
-        ("quote-derived prints", false, SideOrigin::VenueReported, "inferred_or_derived", false),
-        ("mt5 broker flags", true, SideOrigin::BrokerFlags, "inferred_or_derived", false),
-        ("tick rule", true, SideOrigin::TickRule, "inferred_or_derived", false),
-        ("recorded tick rule", true, recorded(Some("tick_rule")), "inferred_or_derived", true),
-        ("recorded bid/ask", true, recorded(Some("bid_ask")), "inferred_or_derived", true),
-        ("recorded broker flags", true, recorded(Some("flags")), "inferred_or_derived", true),
-        ("recording naming no source", true, recorded(None), "inferred_or_derived", true),
-        ("recorded venue side", true, recorded(Some("venue")), "recording_declared", true),
+        (
+            "venue",
+            true,
+            SideOrigin::VenueReported,
+            "venue_reported",
+            false,
+        ),
+        (
+            "quote-derived prints",
+            false,
+            SideOrigin::VenueReported,
+            inferred,
+            false,
+        ),
+        (
+            "mt5 broker flags",
+            true,
+            SideOrigin::BrokerFlags,
+            inferred,
+            false,
+        ),
+        ("tick rule", true, SideOrigin::TickRule, inferred, false),
+        (
+            "recorded tick rule",
+            true,
+            recorded(Some("tick_rule")),
+            inferred,
+            true,
+        ),
+        (
+            "recorded bid/ask",
+            true,
+            recorded(Some("bid_ask")),
+            inferred,
+            true,
+        ),
+        (
+            "recorded broker flags",
+            true,
+            recorded(Some("flags")),
+            inferred,
+            true,
+        ),
+        (
+            "recording naming no source",
+            true,
+            recorded(None),
+            inferred,
+            true,
+        ),
+        (
+            "recorded venue side",
+            true,
+            recorded(Some("venue")),
+            "recording_declared",
+            true,
+        ),
     ];
     for (row, traded_volume, origin, side, replay) in rows {
         let provenance = market_data_provenance(traded_volume, &origin);
@@ -490,9 +539,34 @@ fn the_side_origin_follows_the_feed_config_and_the_recording() {
     )
     .expect("a valid header");
     let rows = [
-        ("mt5 flags", mt5("flags"), "mt", None, SideOrigin::BrokerFlags),
-        ("mt5 tick rule", mt5("tick_rule"), "mt", None, SideOrigin::TickRule),
-        ("binance", binance.clone(), "fake", None, SideOrigin::VenueReported),
+        (
+            "mt5 flags",
+            mt5("flags"),
+            "mt",
+            None,
+            SideOrigin::BrokerFlags,
+        ),
+        (
+            "mt5 tick rule",
+            mt5("tick_rule"),
+            "mt",
+            None,
+            SideOrigin::TickRule,
+        ),
+        (
+            "binance",
+            binance.clone(),
+            "fake",
+            None,
+            SideOrigin::VenueReported,
+        ),
+        (
+            "unknown feed",
+            binance.clone(),
+            "gone",
+            None,
+            SideOrigin::VenueReported,
+        ),
         (
             "recording",
             binance,
