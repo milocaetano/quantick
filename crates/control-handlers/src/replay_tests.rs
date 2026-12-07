@@ -104,42 +104,54 @@ fn code(error: &ControlError) -> &str {
 #[test]
 fn every_transport_action_reaches_the_replaying_tab() {
     let rows = [
-        (json!({"action": "play"}), ReplayControl::Play),
-        (json!({"action": "pause"}), ReplayControl::Pause),
-        (json!({"action": "toggle"}), ReplayControl::TogglePlay),
-        (json!({"action": "restart"}), ReplayControl::Restart),
+        (json!({"action": "play"}), ReplayControl::Play, None),
+        (json!({"action": "pause"}), ReplayControl::Pause, None),
+        (json!({"action": "toggle"}), ReplayControl::TogglePlay, None),
+        (json!({"action": "restart"}), ReplayControl::Restart, None),
         (
-            json!({"action": "speed", "x": 10.0}),
+            json!({"action": "speed", "x": "10"}),
             ReplayControl::SetSpeed(10.0),
+            None,
         ),
         (
-            json!({"action": "speed", "x": MIN_SPEED}),
+            json!({"action": "speed", "x": "0.1"}),
             ReplayControl::SetSpeed(MIN_SPEED),
+            None,
         ),
         (
-            json!({"action": "speed", "x": MAX_SPEED}),
+            json!({"action": "speed", "x": "1000"}),
             ReplayControl::SetSpeed(MAX_SPEED),
+            None,
         ),
         (
-            json!({"action": "seek_fraction", "f": 0.0}),
+            json!({"action": "speed", "x": "2.33333333333"}),
+            ReplayControl::SetSpeed(2.333_333_3),
+            Some(json!({"action": "speed", "x": "2.333333"})),
+        ),
+        (
+            json!({"action": "seek_fraction", "f": "0"}),
             ReplayControl::SeekToFraction(0.0),
+            None,
         ),
         (
-            json!({"action": "seek_fraction", "f": 0.5}),
-            ReplayControl::SeekToFraction(0.5),
+            json!({"action": "seek_fraction", "f": "0.1"}),
+            ReplayControl::SeekToFraction(0.1),
+            None,
         ),
         (
-            json!({"action": "seek_fraction", "f": 1.0}),
+            json!({"action": "seek_fraction", "f": "1"}),
             ReplayControl::SeekToFraction(1.0),
+            None,
         ),
     ];
-    for (op, expected) in rows {
+    for (op, expected, rounded) in rows {
         let mut window = Window::new();
         let answer = transport(&mut window, json!({"op": op}))
             .unwrap_or_else(|error| panic!("{op}: {error:?}"));
         assert_eq!(window.sent(0), [expected], "{op}");
         assert_eq!(answer["tab_id"], "10", "{op}: the tab on screen");
-        assert_eq!(answer["op"], op, "{op}");
+        let echo = rounded.unwrap_or_else(|| op.clone());
+        assert_eq!(answer["op"], echo, "{op}: the number the transport took");
         assert_eq!(answer["queued"], true, "{op}");
     }
 }
@@ -164,18 +176,21 @@ fn a_named_tab_is_the_one_driven() {
 #[test]
 fn speeds_and_fractions_out_of_range_are_refused_and_send_nothing() {
     let rows = [
-        json!({"action": "speed", "x": 0.0}),
-        json!({"action": "speed", "x": 0.09}),
-        json!({"action": "speed", "x": -2.0}),
-        json!({"action": "speed", "x": 1000.5}),
-        json!({"action": "seek_fraction", "f": -0.01}),
-        json!({"action": "seek_fraction", "f": 1.01}),
+        (json!({"action": "speed", "x": "0"}), "0.1", "1000"),
+        (json!({"action": "speed", "x": "0.09"}), "0.1", "1000"),
+        (json!({"action": "speed", "x": "-2"}), "0.1", "1000"),
+        (json!({"action": "speed", "x": "1000.5"}), "0.1", "1000"),
+        (json!({"action": "seek_fraction", "f": "-0.01"}), "0", "1"),
+        (json!({"action": "seek_fraction", "f": "1.01"}), "0", "1"),
     ];
-    for op in rows {
+    for (op, min, max) in rows {
         let mut window = Window::new();
         let error = transport(&mut window, json!({"op": op})).expect_err(&op.to_string());
         assert_eq!(error.code.as_str(), codes::INVALID_REQUEST, "{op}");
         assert_eq!(code(&error), OUT_OF_RANGE_CODE, "{op}");
+        let details = error.context.details.as_ref().unwrap();
+        assert_eq!(details["min"], min, "{op}: the bound as a decimal string");
+        assert_eq!(details["max"], max, "{op}: the bound as a decimal string");
         assert!(window.sent(0).is_empty(), "{op}: nothing was sent");
     }
 }
@@ -211,6 +226,11 @@ fn an_unknown_tab_or_action_is_refused() {
     assert!(transport(&mut window, unknown_tab).is_err());
     let unknown_action = json!({"op": {"action": "rewind"}});
     assert!(transport(&mut window, unknown_action).is_err());
+    let number = json!({"op": {"action": "speed", "x": 0.5}});
+    assert!(
+        transport(&mut window, number).is_err(),
+        "a speed is a decimal string, never a float"
+    );
     assert!(window.sent(0).is_empty());
 }
 
@@ -238,6 +258,7 @@ fn the_library_lists_sessions_relative_to_the_folder_with_coded_problems() {
     assert_eq!(listed["problems"][0]["file"], "notes.txt");
     assert_eq!(listed["problems"][0]["fatal"], false);
     assert_eq!(listed["sessions_truncated"], false);
+    assert_eq!(listed["scan_truncated"], false);
 }
 
 #[test]
@@ -269,4 +290,13 @@ fn the_library_listing_is_bounded_and_counts_the_rest() {
     assert_eq!(listed.problems.len(), MAX_LISTED_PROBLEMS);
     assert_eq!(listed.problem_count.get(), MAX_LISTED_PROBLEMS as u64 + 1);
     assert!(listed.problems_truncated);
+}
+
+#[test]
+fn a_scan_cut_short_is_flagged() {
+    let scratch = ScratchDir::new("replay-library-scan-cap");
+    scratch.write("WINJ26/20260316.csv", SESSION);
+    scratch.write("WINJ26/20260317.csv", SESSION);
+    let listed = listing(&library::scan_within(scratch.path(), 2));
+    assert!(listed.scan_truncated);
 }
