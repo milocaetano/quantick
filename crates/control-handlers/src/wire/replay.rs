@@ -169,5 +169,5 @@ pub const READBACKS: &[Readback] = &[snapshot(
 .replays(
     1,
     Expect::Stays,
-    r#"{"tab_id": "{tab_id}", "op": {"action": "pause"}}"#,
+    r#"{"tab_id": {tab_id}, "op": {"action": "pause"}}"#,
 )];
