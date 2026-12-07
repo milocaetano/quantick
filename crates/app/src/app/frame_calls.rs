@@ -52,13 +52,11 @@ pub(super) trait FrameCalls: GatewayPort {
     }
     /// The gateway's frame work, lent the window, when it has any.
     fn service_gateway(&mut self, ctx: &egui::Context) {
-        let Some(mut access) = self.gateway_slot().take() else {
-            return;
-        };
-        if access.needs_frame_service() {
-            access.begin_frame(self.as_window(), ctx);
-        }
-        *self.gateway_slot() = Some(access);
+        super::control_host::lend_gateway(self, |access, desk| {
+            if access.needs_frame_service() {
+                access.begin_frame(desk.as_window(), ctx);
+            }
+        });
     }
     /// The health line, from the counters over the bound workspace.
     fn emit_summary(&mut self, now: Instant, ctx: &egui::Context) {

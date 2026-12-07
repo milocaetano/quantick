@@ -92,12 +92,21 @@ pub enum TabFeed {
 }
 
 impl TabFeed {
-    /// A recording wins. A connected feed that needs attention is neither live
-    /// nor lost: its socket is open while its venue reports a failure. Only a
-    /// feed that is not connected and needs attention reads as lost.
+    /// The mark of a tab's link (§11: honesty at a glance). A recording wins:
+    /// it has no transport to lose. A feed needs attention when it had a
+    /// connection and lost it (`reconnecting`) or its venue asks the user to
+    /// fix something (`notice_attention`); still connecting is not trouble.
+    /// A connected feed that needs attention is neither live nor lost: its
+    /// socket is open while its venue reports a failure. Only a feed that is
+    /// not connected and needs attention reads as lost.
     #[must_use]
-    pub const fn of(replaying: bool, connected: bool, attention: bool) -> Self {
-        match (replaying, connected, attention) {
+    pub const fn of_link(
+        replaying: bool,
+        connected: bool,
+        reconnecting: bool,
+        notice_attention: bool,
+    ) -> Self {
+        match (replaying, connected, reconnecting || notice_attention) {
             (true, _, _) => Self::Replay,
             (false, true, false) => Self::Live,
             (false, true, true) => Self::Attention,
@@ -429,15 +438,28 @@ mod tests {
         }
     }
 
+    /// Each row's link is (replaying, connected, reconnecting, a venue notice
+    /// asking for attention).
     #[test]
-    fn a_recording_wins_and_a_venue_notice_is_neither_live_nor_lost() {
-        assert_eq!(TabFeed::of(true, false, true), TabFeed::Replay);
-        assert_eq!(TabFeed::of(true, true, false), TabFeed::Replay);
-        assert_eq!(TabFeed::of(false, true, false), TabFeed::Live);
-        // A venue notice on a connected feed: neither live nor "lost".
-        assert_eq!(TabFeed::of(false, true, true), TabFeed::Attention);
-        assert_eq!(TabFeed::of(false, false, true), TabFeed::Disconnected);
-        assert_eq!(TabFeed::of(false, false, false), TabFeed::Stopped);
+    fn the_feed_mark_flags_a_lost_feed_or_a_notice_and_never_a_recording() {
+        use TabFeed::{Attention, Disconnected, Live, Replay, Stopped};
+        for (row, link, feed) in [
+            ("connecting", (false, false, false, false), Stopped),
+            ("healthy", (false, true, false, false), Live),
+            ("reconnecting", (false, false, true, false), Disconnected),
+            ("notice, open socket", (false, true, false, true), Attention),
+            (
+                "notice, no socket",
+                (false, false, false, true),
+                Disconnected,
+            ),
+            ("replay, reconnecting", (true, false, true, false), Replay),
+            ("replay, notice", (true, true, false, true), Replay),
+        ] {
+            let (replaying, connected, reconnecting, notice) = link;
+            let of = TabFeed::of_link(replaying, connected, reconnecting, notice);
+            assert_eq!(of, feed, "{row}");
+        }
     }
 
     #[test]
