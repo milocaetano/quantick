@@ -258,7 +258,7 @@ impl McpServer {
                         "title": SERVER_TITLE,
                         "version": env!("CARGO_PKG_VERSION"),
                     },
-                    "instructions": format!("{} {}", instructions_with_recovery(self.profile_ceiling, self.allow_recovery), if self.allow_indicators { "Native indicator edits are requested via --allow-indicators; cockpit.indicators must also be granted in the window. Add, configure, hide or remove saved native indicators and their layout mirrors, including user-created entries. Removed entries and overwritten settings have no undo." } else { "Native indicator edits are excluded: they require --profile cockpit --allow-indicators and the window cockpit.indicators grant." }),
+                    "instructions": format!("{} {}", instructions_with_recovery(self.profile_ceiling, self.allow_recovery), if self.allow_indicators { "Native indicator edits are requested via --allow-indicators; cockpit.indicators must also be granted in the window. Add, configure, hide or remove saved native indicators and their layout mirrors, and hide or remove script indicators, including user-created entries. Removed entries and overwritten settings have no undo." } else { "Native indicator edits and script hiding or removal are excluded: they require --profile cockpit --allow-indicators and the window cockpit.indicators grant." }),
                 }))
             }
             "ping" => Ok(json!({})),
