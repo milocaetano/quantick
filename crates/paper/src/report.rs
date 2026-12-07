@@ -29,7 +29,7 @@ pub mod sessions;
 pub mod snapshot;
 pub mod sources;
 
-pub use readout::{EquityWalk, EquityWalks};
+pub use readout::{CellInk, EquityWalk, EquityWalks};
 pub use sources::SourceSelection;
 
 use sessions::{SessionInfo, SessionKey};

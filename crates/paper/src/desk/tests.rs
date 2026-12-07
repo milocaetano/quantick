@@ -20,15 +20,17 @@ use super::geometry::{
     Bounds, CHIP_CLEAR_PX, Point, TAG_HEIGHT_PX, clamp_tag_center, close_button_rect,
     dodged_chip_y, tag_band,
 };
-use super::gesture::{ArmedPlacement, ChartCommand, ChartFrame, CursorHint, PaperDrag};
+use super::gesture::{ArmedPlacement, ChartCommand, ChartFrame, CursorHint, Gesture, PaperDrag};
 use super::leg_tag::{AimLeg, LegPaint, aim_leg_text, leg_tag_text};
 use super::ruler::{RULER_MAX_NOTCHES, Ruler};
 use super::ticket::{
-    ENTRY_FACE_MAX_CHARS, Ticket, entry_face, entry_label, offset_price, parse_offset,
+    ENTRY_FACE_MAX_CHARS, Ticket, context_entries, entry_face, entry_label, offset_price,
+    parse_offset,
 };
 use super::{Desk, HeldKeys, PriceAxis, StrategyEditor};
 use crate::PaperAccount;
 use crate::account::Leg;
+use crate::format::{order_row_text, order_tag_text, rung_tag_text};
 use crate::instruments::InstrumentBook;
 use crate::order_strategies::{NEW_RUNG_TICKS, OrderStrategy, StrategyRow};
 use crate::pnl::{PnlBook, PnlPrimary, PnlReader, PnlSettings};
@@ -1473,4 +1475,282 @@ fn the_wheel_distance_is_spent_by_one_trade() {
         None,
         "a market press after it rests bare"
     );
+}
+
+/// A line in the hand follows the pointer and says the snapped price; a line
+/// at rest, or one beside the dragged one, keeps its own level.
+#[test]
+fn a_dragged_line_follows_the_pointer_and_says_the_snapped_price() {
+    let dir = ScratchDir::new("desk-shown-level");
+    let mut account = marked_account(&dir);
+    let mut desk = Desk::default();
+    let (first, second) = rest_two_limits(&mut desk, &mut account);
+    let rung = |order| PaperDrag::Rung {
+        order,
+        index: 0,
+        leg: Leg::TakeProfit,
+    };
+    let level = Decimal::from(95);
+    for (row, held, line) in [
+        ("order", PaperDrag::Order(first), PaperDrag::Order(first)),
+        ("rung", rung(first), rung(first)),
+    ] {
+        let gesture = Gesture {
+            drag: held,
+            drag_price: Some(97.4),
+            ..Gesture::default()
+        };
+        let shown = gesture
+            .shown_level(line, Some(level), &account)
+            .expect("a held line shows");
+        assert!(shown.held, "{row}: the hand holds it");
+        assert!(
+            (shown.price - 97.4).abs() < 1e-9,
+            "{row}: it follows the pointer"
+        );
+        assert_eq!(
+            shown.level,
+            Decimal::from(97),
+            "{row}: it says the snapped price"
+        );
+
+        let beside = match line {
+            PaperDrag::Order(_) => PaperDrag::Order(second),
+            _ => rung(second),
+        };
+        let resting = gesture
+            .shown_level(beside, Some(level), &account)
+            .expect("a resting line shows");
+        assert!(!resting.held, "{row}: the line beside it is not held");
+        assert_eq!(resting.level, level, "{row}: and keeps its own level");
+        assert!(
+            (resting.price - 95.0).abs() < 1e-9,
+            "{row}: at its own price"
+        );
+    }
+    let idle = Gesture::default();
+    assert!(
+        !idle
+            .shown_level(PaperDrag::None, Some(level), &account)
+            .expect("a level shows")
+            .held,
+        "no line is held while nothing is dragged"
+    );
+}
+
+/// A create-drag holds its leg only while that leg does not exist: the
+/// preview rides the pointer, and a leg that already rests keeps its level.
+#[test]
+fn a_creating_leg_shows_only_while_absent() {
+    let dir = ScratchDir::new("desk-creating-leg");
+    let account = marked_account(&dir);
+    let owner = BracketTarget::Position;
+    let line = PaperDrag::Leg {
+        owner,
+        leg: Leg::StopLoss,
+    };
+    let creating = Gesture {
+        drag: PaperDrag::CreateLeg {
+            owner,
+            leg: Leg::StopLoss,
+        },
+        drag_price: Some(93.2),
+        ..Gesture::default()
+    };
+    let preview = creating
+        .shown_level(line, None, &account)
+        .expect("the leg being created shows");
+    assert!(preview.held, "the absent leg rides the hand");
+    assert_eq!(preview.level, Decimal::from(93));
+
+    let rests = creating
+        .shown_level(line, Some(Decimal::from(95)), &account)
+        .expect("a resting leg shows");
+    assert!(!rests.held, "an existing leg is not the one being created");
+    assert_eq!(rests.level, Decimal::from(95));
+
+    let other = PaperDrag::Leg {
+        owner,
+        leg: Leg::TakeProfit,
+    };
+    assert_eq!(
+        creating.shown_level(other, None, &account),
+        None,
+        "the other absent leg shows nothing"
+    );
+    assert_eq!(
+        Gesture::default().shown_level(line, None, &account),
+        None,
+        "and with no hand an absent leg shows nothing"
+    );
+}
+
+/// The open tag names the plate and the level it shows, and an order that can
+/// cancel itself says where, in the tag and in the dock's row alike.
+#[test]
+fn an_expanded_order_tag_carries_its_plate_and_cancel_level() {
+    let dir = ScratchDir::new("desk-order-words");
+    let mut account = marked_account(&dir);
+    let mut desk = Desk::default();
+    let (first, _) = rest_two_limits(&mut desk, &mut account);
+    let mut order = account
+        .working_orders()
+        .iter()
+        .find(|order| order.id == first)
+        .expect("the first limit rests")
+        .clone();
+    let plate = account.plate_id(first);
+    let shown = Decimal::from(96);
+
+    assert_eq!(order_tag_text(&order, plate, shown, false), "BUY LMT 1");
+    assert_eq!(
+        order_tag_text(&order, plate, shown, true),
+        format!("#{plate} BUY LMT 1 @ 96")
+    );
+    assert_eq!(order_row_text(&order), "LMT 1 @ 95");
+
+    order.cancel_at = Some(Decimal::from(105));
+    assert_eq!(
+        order_tag_text(&order, plate, shown, false),
+        "BUY LMT 1",
+        "the pill stays short"
+    );
+    assert_eq!(
+        order_tag_text(&order, plate, shown, true),
+        format!("#{plate} BUY LMT 1 @ 96 · cancels @ 105")
+    );
+    assert_eq!(order_row_text(&order), "LMT 1 @ 95 · cancels @ 105");
+    assert_eq!(
+        rung_tag_text(
+            Leg::TakeProfit,
+            Side::Buy,
+            Decimal::from(95),
+            Decimal::from(99),
+            Decimal::ONE,
+            PnlReader::plain().of("DESKX"),
+        ),
+        "TP 99 · 1 · +4 pts × 1"
+    );
+}
+
+/// The chart menu offers all four resting entries at the clicked price; the
+/// two that cannot rest there are refused in the sim core's own words.
+#[test]
+fn the_context_menu_entries_rest_only_on_their_side_of_the_market() {
+    let mark = Decimal::from(100);
+    for (row, price, valid) in [
+        (
+            "below the market",
+            Decimal::from(95),
+            [true, false, false, true],
+        ),
+        (
+            "above the market",
+            Decimal::from(105),
+            [false, true, true, false],
+        ),
+    ] {
+        let entries = context_entries(Some(Decimal::from(2)), price, mark);
+        let shape: Vec<_> = entries
+            .iter()
+            .map(|entry| (entry.side, entry.kind))
+            .collect();
+        assert_eq!(
+            shape,
+            [
+                (Side::Buy, EntryKind::Limit),
+                (Side::Buy, EntryKind::Stop),
+                (Side::Sell, EntryKind::Limit),
+                (Side::Sell, EntryKind::Stop),
+            ],
+            "{row}"
+        );
+        for (entry, valid) in entries.iter().zip(valid) {
+            assert_eq!(entry.refusal.is_none(), valid, "{row}: {}", entry.label);
+        }
+        assert_eq!(entries[0].label, format!("BUY 2 limit @ {price}"), "{row}");
+    }
+    let below = context_entries(Some(Decimal::ONE), Decimal::from(95), mark);
+    assert_eq!(
+        below[1].refusal.as_deref(),
+        Some(
+            "a buy stop must sit above the market (it chases strength) - to buy below the market use a limit"
+        ),
+        "a refusal speaks the sim core's words"
+    );
+    assert_eq!(
+        below[2].refusal.as_deref(),
+        Some(
+            "a sell limit at or below the market would fill immediately - use a market order, or a stop to sell a breakdown"
+        )
+    );
+    let no_size = context_entries(None, Decimal::from(95), mark);
+    assert_eq!(no_size[3].label, "SELL ? stop @ 95", "no size reads `?`");
+}
+
+/// The cmd block speaks only while the gesture is on: where a stated kind may
+/// aim, then the keys, or a warning when both sides share one.
+#[test]
+fn the_cmd_block_says_where_the_aim_shows_and_which_keys_hold_it() {
+    let on = CmdTradingSettings::default();
+    let lines = |settings: CmdTradingSettings| -> Vec<(String, bool)> {
+        settings
+            .guidance()
+            .into_iter()
+            .map(|line| (line.text, line.warn))
+            .collect()
+    };
+    let hold = "hold Shift over the chart to buy, Alt to sell - the dashed line shows where, and the click places it. Roll the wheel while holding to walk a stop and target out from the aim; roll back to zero, or press the wheel, to leave the aim as it was";
+    for (row, settings, expected) in [
+        (
+            "off",
+            CmdTradingSettings {
+                enabled: false,
+                ..on
+            },
+            vec![],
+        ),
+        ("auto", on, vec![(hold.to_owned(), false)]),
+        (
+            "limit",
+            CmdTradingSettings {
+                kind: CmdEntryKind::Limit,
+                ..on
+            },
+            vec![
+                (
+                    format!(
+                        "the aim shows only where a {} can rest: below it to buy, above it to sell the market",
+                        CmdEntryKind::Limit.label()
+                    ),
+                    false,
+                ),
+                (hold.to_owned(), false),
+            ],
+        ),
+        (
+            "shared key",
+            CmdTradingSettings {
+                sell: on.buy,
+                kind: CmdEntryKind::Stop,
+                ..on
+            },
+            vec![
+                (
+                    format!(
+                        "the aim shows only where a {} can rest: above it to buy, below it to sell the market",
+                        CmdEntryKind::Stop.label()
+                    ),
+                    false,
+                ),
+                (
+                    "buy and sell share a key - the gesture stays hidden until they differ"
+                        .to_owned(),
+                    true,
+                ),
+            ],
+        ),
+    ] {
+        assert_eq!(lines(settings), expected, "{row}");
+    }
 }

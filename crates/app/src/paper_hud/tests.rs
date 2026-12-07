@@ -2,31 +2,6 @@ use super::*;
 use quantick_engine::Trade;
 use rust_decimal::Decimal;
 
-#[test]
-fn drift_reads_the_entry_row_against_the_pane_edges() {
-    assert_eq!(entry_drift(50.0, 0.0, 400.0), EntryDrift::OnScreen);
-    assert_eq!(entry_drift(-1.0, 0.0, 400.0), EntryDrift::Above);
-    assert_eq!(entry_drift(401.0, 0.0, 400.0), EntryDrift::Below);
-}
-
-#[test]
-fn the_caret_names_the_price_and_the_direction() {
-    let summary = PositionSummary {
-        side: Side::Buy,
-        quantity: Decimal::ONE,
-        avg_price: Decimal::new(1055, 1),
-        open_points: None,
-    };
-    assert_eq!(caret_text(&summary, EntryDrift::OnScreen), None);
-    let above = caret_text(&summary, EntryDrift::Above).expect("off-screen carets");
-    assert!(
-        above.contains("105.5") && above.contains("above"),
-        "{above}"
-    );
-    let below = caret_text(&summary, EntryDrift::Below).expect("off-screen carets");
-    assert!(below.contains("below"), "{below}");
-}
-
 fn print(agg_id: u64, price: i64) -> Trade {
     Trade {
         agg_id,

@@ -151,8 +151,7 @@ fn a_refused_start_leaves_no_day_loaded() {
         ),
         (
             "today's file cannot be opened",
-            // A folder where today's file goes: the open fails.
-            |_, dir| std::fs::create_dir(dir.path().join("WINV26/2026-09-03.deals")).unwrap(),
+            |_, dir| block_todays_file(dir),
             |refusal| matches!(refusal, DealRecordingError::Storage(_)),
         ),
     ];
@@ -173,6 +172,51 @@ fn a_refused_start_leaves_no_day_loaded() {
             "{row}: neither recording nor recorded, got {state:?}"
         );
     }
+}
+
+/// A folder where today's file goes, so the open [`MORNING_MS`]'s start
+/// makes fails.
+fn block_todays_file(dir: &ScratchDir) {
+    std::fs::create_dir(dir.path().join("WINV26/2026-09-03.deals")).unwrap();
+}
+
+/// A start refused because today's file cannot be opened decides nothing:
+/// record-by-default is still to be applied, whether the start came alone
+/// or with a day. Each row names the act.
+#[test]
+fn a_start_refused_by_its_file_leaves_record_by_default_due() {
+    for action in [
+        DealRecordingAction::Start,
+        DealRecordingAction::LoadDayAndStart(0),
+    ] {
+        let dir = with_an_earlier_day("deals-refused-default");
+        let mut rec = recorder(&dir);
+        rec.set_default(true);
+        block_todays_file(&dir);
+        let answer = rec.try_execute(action, MORNING_MS);
+        assert!(
+            matches!(answer, Err(DealRecordingError::Storage(_))),
+            "{action:?}: the file's refusal is the answer, got {answer:?}"
+        );
+        assert!(
+            rec.auto_start_due(),
+            "{action:?}: record-by-default is still to be applied"
+        );
+    }
+}
+
+/// The default the drain applies is spent even when today's file will not
+/// open: the drain does not retry the open every frame; REC pressed again
+/// does.
+#[test]
+fn a_default_whose_file_will_not_open_is_tried_once() {
+    let dir = with_an_earlier_day("deals-tick-refused");
+    let mut rec = recorder(&dir);
+    rec.set_default(true);
+    block_todays_file(&dir);
+    assert!(rec.tick(true, MORNING_MS).is_empty());
+    assert!(rec.view(None).error.is_some(), "the open said why");
+    assert!(!rec.auto_start_due(), "the default was applied once");
 }
 
 /// Every action the recorder accepts leaves the host the same effect by

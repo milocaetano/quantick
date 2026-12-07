@@ -6,7 +6,8 @@
 //! health summary falls due. A slow sink (a file on a disk a build is
 //! hammering, a console window being drawn) then held the frame: the trader's
 //! freeze dumps show the UI thread inside `NtWriteFile` under
-//! `HealthSummary::warn_breaches` and `worker_diagnostics::emit_if_due`.
+//! `HealthReading::warn_breaches` (`quantick_chart::health_summary`) and
+//! `worker_diagnostics::emit_if_due`.
 //!
 //! Now a line is formatted where it is raised and queued; the writer thread
 //! does the I/O. The queue is bounded, so a sink that never drains costs

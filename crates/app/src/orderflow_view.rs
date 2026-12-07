@@ -13,6 +13,7 @@ use quantick_orderflow::book_worker::BookWorker;
 use quantick_orderflow::{BubbleScaleTarget, HeatmapConfig, LaneView, LaneWindow};
 use quantick_ui_model::orderflow_pane::OrderflowPane;
 pub(crate) use quantick_ui_model::orderflow_pane::{LiveLane, VisibleBarTimeline};
+#[cfg(test)]
 use quantick_ui_model::pane_menu_apply::PaneMenuFlow as _;
 use rust_decimal::Decimal;
 

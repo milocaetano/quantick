@@ -6,11 +6,15 @@
 //! mode switch never re-reads the folder. A walk never crosses currencies or money a
 //! trade cannot express: it falls back to grouped points, or plots nothing, and says why.
 
+use quantick_engine::Side;
+use quantick_engine::civil::CivilDate;
 use quantick_trading::ClosedTrade;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
-use super::{HistoryRow, ReportView};
+use super::sessions::clock_second;
+use super::{HistoryRow, ReportView, SessionSource};
+use crate::format::{exit_reason_word, fmt_decimal, fmt_duration_ms, position_word};
 use crate::pnl::{PnlKey, PnlPrimary, PnlReader, PnlTotal, SymbolPnl, fmt_amount};
 
 /// Why a walk is in grouped points when money was asked for.
@@ -339,6 +343,105 @@ impl ReportView {
     #[must_use]
     pub fn trade_text(&self, index: usize) -> &str {
         self.pnl_rows.get(index).map_or("", String::as_str)
+    }
+
+    /// Trade `ordinal`'s row in the trade list, cell by cell in
+    /// `TRADE_LIST_COLUMNS` order, each with the ink it is painted in.
+    #[must_use]
+    pub fn trade_cells(&self, ordinal: usize) -> [(String, CellInk); 11] {
+        let row = &self.rows[ordinal];
+        let trade = &row.trade;
+        let index = ordinal + 1;
+        [
+            (format!("{index}"), CellInk::Faint),
+            (
+                CivilDate::from_ms(trade.closed_ms, self.tz).iso(),
+                CellInk::Primary,
+            ),
+            (clock_second(trade.closed_ms, self.tz), CellInk::Muted),
+            (row.symbol.clone(), CellInk::Primary),
+            (
+                format!(
+                    "{} {}",
+                    position_word(trade.side),
+                    fmt_decimal(trade.quantity)
+                ),
+                CellInk::Side(trade.side),
+            ),
+            (
+                format!(
+                    "{} → {}",
+                    fmt_decimal(trade.entry_price),
+                    fmt_decimal(trade.exit_price)
+                ),
+                CellInk::Muted,
+            ),
+            (held(trade), CellInk::Muted),
+            (exit_reason_word(trade.exit_reason), CellInk::Muted),
+            (
+                self.trade_text(ordinal).to_owned(),
+                CellInk::Outcome(trade.net_points()),
+            ),
+            (
+                self.equity.text(index),
+                CellInk::Outcome(self.equity.value(index)),
+            ),
+            source_cell(row.source),
+        ]
+    }
+
+    /// Trade `ordinal`'s hover: the row's complete facts, the session source
+    /// included, which is never guessed. Spelled with words, not an arrow: a
+    /// hover card is drawn in the proportional UI font, which has no glyph
+    /// for → and paints a tofu box.
+    #[must_use]
+    pub fn trade_hover(&self, ordinal: usize) -> String {
+        let row = &self.rows[ordinal];
+        let trade = &row.trade;
+        format!(
+            "#{} · {} {} · {} to {} · {} · {} · held {} · {}",
+            ordinal + 1,
+            position_word(trade.side),
+            fmt_decimal(trade.quantity),
+            fmt_decimal(trade.entry_price),
+            fmt_decimal(trade.exit_price),
+            self.trade_text(ordinal),
+            exit_reason_word(trade.exit_reason),
+            held(trade),
+            source_cell(row.source).0,
+        )
+    }
+}
+
+/// The ink a trade-list cell is painted in; the window maps it to its palette.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CellInk {
+    Faint,
+    Primary,
+    Muted,
+    /// The trade's side colour.
+    Side(Side),
+    /// A gain or loss, coloured by this figure's sign.
+    Outcome(Decimal),
+    /// A fact that needs a second look: a broker account or a replay.
+    Warn,
+}
+
+/// How long `trade` was held.
+fn held(trade: &ClosedTrade) -> String {
+    fmt_duration_ms(trade.closed_ms.saturating_sub(trade.opened_ms))
+}
+
+/// The session source cell: a broker account and a replay are warned, a
+/// live sim and an unrecorded feed are not.
+fn source_cell(source: Option<SessionSource>) -> (String, CellInk) {
+    match source {
+        Some(source @ SessionSource::Broker(_)) => {
+            (format!("Broker {}", source.account_label()), CellInk::Warn)
+        }
+        Some(SessionSource::Live) => ("Sim live".to_owned(), CellInk::Faint),
+        Some(SessionSource::Replay) => ("Sim replay".to_owned(), CellInk::Warn),
+        None => ("Sim (feed unknown)".to_owned(), CellInk::Faint),
     }
 }
 
