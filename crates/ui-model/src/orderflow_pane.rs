@@ -75,17 +75,17 @@ pub struct LiveLane {
     pub end_ms: i64,
 }
 
-/// Declares the pane's state: crate-private, and public to app's controller tests
-/// under `test-support` until those tests live here.
+/// Declares the pane's state: crate-private, except the fields app's tape wiring
+/// tests still read, which `test-support` opens.
 macro_rules! orderflow_pane {
     ($vis:vis) => {
         /// The order-flow pane's state and doors, on the host's threads `T`.
         pub struct OrderflowPane<T: WorkerThreads> {
             /// The panel that edits this pane's settings.
             pub settings_panel: quantick_workspace::orderflow_panel::OrderFlowPanel,
-            $vis flow_execution: FlowSession<FlowThread<T>>,
-            $vis flow_paint: RefCell<quantick_chart::flow_execution::FlowPaintState>,
-            $vis symbol: String,
+            pub(crate) flow_execution: FlowSession<FlowThread<T>>,
+            pub(crate) flow_paint: RefCell<quantick_chart::flow_execution::FlowPaintState>,
+            pub(crate) symbol: String,
             /// UI mirror of the engine configuration. The engine owns
             /// `price_grouping` (auto-base can rewrite it); the mirror adopts
             /// engine changes through [`OrderflowPane::sync_published`].
@@ -95,36 +95,36 @@ macro_rules! orderflow_pane {
             $vis published: BookPublished,
             /// The capture bucket the engine chose last, a change staged until
             /// the feed answers, and the panel's draft of it.
-            $vis capture_grouping: CaptureGrouping,
+            pub(crate) capture_grouping: CaptureGrouping,
             /// The `(step, reference_price)` pair last sent to the engine, so the
             /// per-trade path sends one command per change. Both halves are in
             /// the key: keying on the step alone would swallow the first
             /// magnitude a chart learns whenever the grid settled first.
-            $vis last_tape_price_grid: Option<(Decimal, Option<Decimal>)>,
+            pub(crate) last_tape_price_grid: Option<(Decimal, Option<Decimal>)>,
             /// The bubble look on screen: its presets, the asset it is kept for
             /// and what launch hooks hold over it.
             $vis look: BubbleLook,
             /// Scripted tape starvation: prints stop reaching the tape this many
             /// milliseconds after the first one, while the book keeps arriving.
             /// `None` — always, outside a capture run — feeds the tape every print.
-            $vis starve_tape_after_ms: Option<i64>,
+            pub(crate) starve_tape_after_ms: Option<i64>,
             /// Instant of the first print this pane ever saw, the starvation
             /// clock's zero. Read only when the hook above is set.
-            $vis first_print_ms: Option<i64>,
+            pub(crate) first_print_ms: Option<i64>,
             /// The volume-dot rungs in use, held through an autoscale wobble.
             $vis dot_rungs: quantick_orderflow::DotRungMemory,
             /// The lane's market clock and the prints drawn before the worker
             /// publishes them.
-            $vis pane_tape: PaneTape,
+            pub(crate) pane_tape: PaneTape,
             $vis tape_dots: RefCell<quantick_orderflow::projection::TapeDotMemory>,
             /// The tape's reconciliations too large for a frame, run beside it.
-            $vis tape_rebuilds: RefCell<TapeRebuilds<RebuildThread<T>>>,
+            pub(crate) tape_rebuilds: RefCell<TapeRebuilds<RebuildThread<T>>>,
             /// Where the tape's right edge is held, and the frozen past it draws.
-            $vis tape_end: quantick_orderflow::tape_view::TapeEnd,
+            pub(crate) tape_end: quantick_orderflow::tape_view::TapeEnd,
             $vis past_dots: RefCell<quantick_orderflow::projection::PastTapeMemory>,
-            $vis past_heat: RefCell<quantick_orderflow::projection::PlacedPastHeat>,
+            pub(crate) past_heat: RefCell<quantick_orderflow::projection::PlacedPastHeat>,
             /// The lane divider's drag in progress, from press to release.
-            $vis lane_drag: Option<quantick_orderflow::LaneDividerDrag>,
+            pub(crate) lane_drag: Option<quantick_orderflow::LaneDividerDrag>,
             /// The live strip's width left of the divider, as the pane's last
             /// frame carved it.
             pub trail_strip_px: f32,
@@ -878,7 +878,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     }
 
     /// Take the presets file `loaded` again ([`BubbleLook::reload`]).
-    pub fn reload_presets_from(&mut self, loaded: LoadedPresets) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn reload_presets_from(&mut self, loaded: LoadedPresets) {
         if let Some(worn) = self.look.reload(loaded, &mut self.config) {
             self.wear_asset(&worn.settings, worn.keep_navigation);
         }
@@ -937,6 +938,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     }
 
     /// Whether aggression bubbles are switched on for the tape.
+    #[cfg(test)]
     #[must_use]
     pub fn lane_bubbles_enabled(&self) -> bool {
         self.config.lane_aggressions_visible()
@@ -964,6 +966,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.handle_depth_event_at(event, received_at_ms);
     }
 
+    #[cfg(test)]
     pub fn apply_named_preset(&mut self, name: &str, spheres: bool) -> Result<bool, String> {
         self.apply_named_preset_with(
             name,
