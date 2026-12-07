@@ -137,11 +137,15 @@ pub enum MarketKind {
 pub enum MarketListStatus {
     Live,
     /// Shown in the tab at this one-based place; `market.open` focuses it.
-    OpenTab { tab: u32 },
+    OpenTab {
+        tab: u32,
+    },
     /// Its tab waits for the MetaTrader bridge to stream.
     WaitingForBridge,
     /// Its tab closed at this `HH:MM`.
-    Closed { at: String },
+    Closed {
+        at: String,
+    },
     Replay,
     ComingSoon,
     /// No market matched: `catalog.add` puts the query in this venue.
@@ -149,7 +153,10 @@ pub enum MarketListStatus {
     /// Switch mode only: the market the switched tab shows now.
     ThisTab,
     /// Switch mode only: the contract the tab would roll to from `from`.
-    Roll { from: String, refused: bool },
+    Roll {
+        from: String,
+        refused: bool,
+    },
 }
 
 /// One market, as its palette row shows it.
