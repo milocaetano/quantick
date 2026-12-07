@@ -1680,6 +1680,8 @@ fn every_reachable_forbidden_row_refuses_a_key_before_the_application() {
                 "`{other}` is a reachable forbidden row with no input: append `.replays(..)` to its row"
             ),
         };
+        // More rows than the limiter's burst: keep under its rate.
+        pause_one_request_interval();
         let (response, served) = keyed_call(
             &mut app,
             &mut client,
@@ -1940,6 +1942,9 @@ fn an_interrupted_annotation_is_resolved_by_its_readback() {
         ),
     ] {
         for (lost, applied) in [(Lost::ByRevocation, false), (Lost::AfterQueueing, true)] {
+            // The reader reads more often than the limiter's burst allows.
+            pause_one_request_interval();
+            pause_one_request_interval();
             let before = count_of(&readback(&mut app, &ctx, &mut reader, capability), &mine);
             lose_call(
                 &mut app,
