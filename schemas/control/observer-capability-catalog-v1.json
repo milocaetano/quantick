@@ -14961,6 +14961,46 @@
             "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
             "type": "string"
           },
+          "ClosedTradeOrigin": {
+            "description": "Who opened a closed trade's position, when it was not the trader.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "An agent or automation over the control plane, by its client name.",
+                "properties": {
+                  "agent": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agent"
+                ],
+                "type": "object"
+              },
+              {
+                "const": "unrecorded",
+                "description": "Nobody recorded who: a row journaled before the origin existed, or\na broker's trade. Unknown, never the trader's.",
+                "type": "string"
+              }
+            ]
+          },
+          "ClosedTradeOriginRow": {
+            "description": "One closed trade the trader's own hand did not open.",
+            "properties": {
+              "origin": {
+                "$ref": "#/$defs/ClosedTradeOrigin"
+              },
+              "row": {
+                "$ref": "#/$defs/WireU64",
+                "description": "Its row in the whole ledger."
+              }
+            },
+            "required": [
+              "row",
+              "origin"
+            ],
+            "type": "object"
+          },
           "PaperClosedTradeSnapshot": {
             "properties": {
               "closed_unix_ms": {
@@ -15026,17 +15066,6 @@
                 "format": "int64",
                 "type": "integer",
                 "x-unit": "unix_milliseconds"
-              },
-              "origin": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/TradeOrigin"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "description": "Who opened the position: `trader`, or `{\"agent\": <client name>}`.\nAbsent where unrecorded - rows journaled before the origin existed\nand a broker's trades - which is unknown, never the trader's."
               },
               "pnl_points": {
                 "$ref": "#/$defs/CanonicalDecimal",
@@ -15213,6 +15242,13 @@
               "closed_trade_count": {
                 "$ref": "#/$defs/WireU64"
               },
+              "closed_trade_origins": {
+                "description": "The rows of `closed_trades` the trader's own hand did not open, by\ntheir row in the whole ledger (the numbering of `selected_trade_row`).\nA row not listed was the trader's. Kept off the rows themselves:\nnearly every row is the trader's, and the snapshot is read every\nframe.",
+                "items": {
+                  "$ref": "#/$defs/ClosedTradeOriginRow"
+                },
+                "type": "array"
+              },
               "closed_trades": {
                 "items": {
                   "$ref": "#/$defs/PaperClosedTradeSnapshot"
@@ -15353,29 +15389,6 @@
           "WireU64": {
             "pattern": "^(0|[1-9][0-9]*)$",
             "type": "string"
-          },
-          "TradeOrigin": {
-            "description": "Who caused an order, and so the position and round trip it opened.",
-            "oneOf": [
-              {
-                "const": "trader",
-                "description": "The trader's own hand on the window.",
-                "type": "string"
-              },
-              {
-                "additionalProperties": false,
-                "description": "An agent or automation over the control plane, named by the client\nname it connected with.",
-                "properties": {
-                  "agent": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "agent"
-                ],
-                "type": "object"
-              }
-            ]
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",

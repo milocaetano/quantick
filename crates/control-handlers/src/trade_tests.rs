@@ -339,7 +339,8 @@ fn an_agents_lower_point_value_is_denied_and_the_traders_goes() {
 
 /// Whose order opened a position rides into the round trip it closes, and
 /// the paper snapshot reads it back: an agent's entry closed by the trader
-/// is the agent's, the trader's entry closed by an agent the trader's.
+/// is the agent's, the trader's entry closed by an agent the trader's (no
+/// field), and a row nobody stamped is unrecorded.
 #[test]
 fn a_closed_trade_reads_back_whose_order_opened_it() {
     let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
@@ -360,13 +361,26 @@ fn a_closed_trade_reads_back_whose_order_opened_it() {
     round_trip(&agent, &trader, 1);
     round_trip(&trader, &agent, 3);
 
-    let origins: Vec<_> = (window.desk.account.session_trades().iter())
-        .map(|trade| serde_json::to_value(crate::wire::session::closed_trade_snapshot(trade)))
-        .map(|snapshot| snapshot.expect("encodes")["origin"].clone())
+    let unstamped = quantick_trading::ClosedTrade::new(
+        quantick_engine::Side::Buy,
+        rust_decimal::Decimal::ONE,
+        rust_decimal::Decimal::ONE,
+        rust_decimal::Decimal::TWO,
+        0,
+        1,
+    );
+    let trades = window.desk.account.session_trades().iter();
+    let origins: Vec<_> = (trades.chain([&unstamped]))
+        .map(crate::wire::session::closed_trade_origin)
+        .map(|origin| origin.map(|origin| serde_json::to_value(origin).expect("encodes")))
         .collect();
     assert_eq!(
         origins,
-        [json!({ "agent": "fake assistant" }), json!("trader")]
+        [
+            Some(json!({ "agent": "fake assistant" })),
+            None,
+            Some(json!("unrecorded"))
+        ]
     );
 }
 
