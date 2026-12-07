@@ -5788,7 +5788,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Scans the folder the replay browser reads, as its Scan does, and lists every playable session (file relative to the folder, symbol, day, size) and everything that cannot be played, each with a stable code and advice. The scan looks 1 level of sub-folders deep and at no more than 4096 entries; a folder holding more sets `scan_truncated` and adds a `scan_truncated` problem. At most 256 sessions and 64 problems are listed; the counts and truncation flags say how many there are. Changes nothing.",
+      "description": "Scans the folder the replay browser reads, as its Scan does, and lists every playable session (file relative to the folder, symbol, day, size) and everything that cannot be played, each with a stable code and advice. The scan looks into sub-folders up to 1 deep and at no more than 4096 entries, newest names first; a folder holding more sets `scan_truncated` and adds a `scan_truncated` problem. At most 256 sessions and 64 problems are listed; the counts and truncation flags say how many there are. Changes nothing.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "observe",

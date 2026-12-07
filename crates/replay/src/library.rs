@@ -1,7 +1,7 @@
 //! Scanning a folder of recorded sessions, and saying plainly what does not fit.
 //!
-//! The scan is shallow (the folder plus [`MAX_DEPTH`] level of instrument
-//! sub-folders), looks at no more than [`MAX_SCANNED_ENTRIES`] entries and
+//! The scan is shallow (the folder and instrument sub-folders up to
+//! [`MAX_DEPTH`] deep), looks at no more than [`MAX_SCANNED_ENTRIES`] entries and
 //! identifies each file from its first few kilobytes, so it stays instant on
 //! the thread that asks. Everything that is *not* a session is reported rather
 //! than silently skipped, and so is a scan the cap cut short.
@@ -22,9 +22,9 @@ const HEAD_BYTES: u64 = 16 * 1024;
 pub const MAX_DEPTH: usize = 1;
 
 /// The most folder entries, files and sub-folders alike, one [`scan`] looks
-/// at. A folder holding more is cut short and says so with
-/// [`ProblemKind::ScanTruncated`], so a huge folder costs a bounded pause on
-/// the window thread that scans it, never a frozen frame.
+/// at, names newest first. A folder holding more is cut short and says so
+/// with [`ProblemKind::ScanTruncated`], so a huge folder costs the window
+/// thread that scans it a bounded pause.
 pub const MAX_SCANNED_ENTRIES: usize = 4096;
 
 /// A file in the folder that is not a playable session.
@@ -330,7 +330,11 @@ fn visit(dir: &Path, depth: usize, budget: &mut Budget, library: &mut Library) {
         }
     };
 
-    for entry in entries.flatten() {
+    // Names newest first, whatever order the file system lists them in, so a
+    // cut keeps the latest days and the same folder always lists the same part.
+    let mut entries: Vec<_> = entries.flatten().collect();
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.file_name()));
+    for entry in entries {
         if budget.left == 0 {
             budget.cut = true;
             return;
@@ -678,6 +682,12 @@ Date,Time,Price,Bid,Ask,Volume,Side
             }
             let library = scan_within(scratch.path(), cap);
             assert_eq!(library.sessions.len(), sessions, "{row}");
+            let kept = library.sessions.iter().map(SessionEntry::file_name);
+            let newest = files.iter().rev().take(sessions).rev();
+            assert!(
+                kept.eq(newest.map(|file| file.rsplit('/').next().unwrap().to_owned())),
+                "{row}: the cut keeps the newest days"
+            );
             assert_eq!(library.is_truncated(), truncated, "{row}");
             let flagged = library
                 .problems

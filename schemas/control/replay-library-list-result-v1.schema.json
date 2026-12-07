@@ -85,7 +85,7 @@
     },
     "session_count": {
       "$ref": "#/$defs/WireU64",
-      "description": "How many sessions the folder holds; more than listed when truncated."
+      "description": "How many sessions the scan found; more than listed when\n`sessions_truncated`, part of the folder when `scan_truncated`."
     },
     "sessions": {
       "items": {

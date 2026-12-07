@@ -21,6 +21,7 @@ use quantick_control::{
     wire::{CanonicalDecimal, WireU64},
 };
 use quantick_control_host::actions::ActionRegistry;
+use quantick_control_host::wire::canonical_f32;
 pub use quantick_replay::clock::ReplayTransport;
 use quantick_replay::clock::{MAX_SPEED, MIN_SPEED, ReplayControl};
 use quantick_replay::library::{self, Library};
@@ -35,6 +36,7 @@ use crate::wire::replay::{
     MAX_LISTED_PROBLEMS, MAX_LISTED_SESSIONS, TRANSPORT_SET, TransportAction, TransportSetInput,
     TransportSetResult,
 };
+use crate::wire::session::RATIO_DECIMAL_PLACES;
 
 /// The details code of a transport call on a tab playing no recording.
 pub const NOT_ACTIVE_CODE: &str = "replay.not_active";
@@ -157,8 +159,8 @@ pub fn control(action: &TransportAction) -> Result<ReplayControl, ControlError> 
     })
 }
 
-/// `asked`, its number replaced by the one `control` carries, so the answer
-/// states what the transport took rather than the f32 widened to f64.
+/// `asked`, its number replaced by the one `control` carries, written as
+/// `session.replay` reads it back rather than the f32 widened to f64.
 fn echo(control: ReplayControl, asked: TransportAction) -> TransportAction {
     match control {
         ReplayControl::SetSpeed(x) => TransportAction::Speed { x: decimal(x) },
@@ -167,11 +169,8 @@ fn echo(control: ReplayControl, asked: TransportAction) -> TransportAction {
     }
 }
 
-/// `value` as its shortest decimal; `+ 0.0` folds the `-0` a negative
-/// underflow parses to, which no canonical decimal spells.
 fn decimal(value: f32) -> CanonicalDecimal {
-    CanonicalDecimal::new((value + 0.0).to_string())
-        .expect("a finite f32 displays as a canonical decimal")
+    canonical_f32(value, RATIO_DECIMAL_PLACES).expect("a transport number is finite")
 }
 
 fn in_range(field: &str, text: &CanonicalDecimal, min: f32, max: f32) -> Result<f32, ControlError> {

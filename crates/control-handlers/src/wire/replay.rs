@@ -129,7 +129,8 @@ pub struct LibraryProblem {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub struct LibraryListResult {
     pub sessions: Vec<LibrarySession>,
-    /// How many sessions the folder holds; more than listed when truncated.
+    /// How many sessions the scan found; more than listed when
+    /// `sessions_truncated`, part of the folder when `scan_truncated`.
     pub session_count: WireU64,
     pub sessions_truncated: bool,
     pub problems: Vec<LibraryProblem>,
@@ -169,13 +170,13 @@ pub const LIBRARY_LIST: Spec = Spec {
     title: "List the replay folder",
     description: spec_text!(
         Text(
-            "Scans the folder the replay browser reads, as its Scan does, and lists every playable session (file relative to the folder, symbol, day, size) and everything that cannot be played, each with a stable code and advice. The scan looks "
+            "Scans the folder the replay browser reads, as its Scan does, and lists every playable session (file relative to the folder, symbol, day, size) and everything that cannot be played, each with a stable code and advice. The scan looks into sub-folders up to "
         ),
         Count(MAX_DEPTH),
-        Text(" level of sub-folders deep and at no more than "),
+        Text(" deep and at no more than "),
         Count(MAX_SCANNED_ENTRIES),
         Text(
-            " entries; a folder holding more sets `scan_truncated` and adds a `scan_truncated` problem. At most "
+            " entries, newest names first; a folder holding more sets `scan_truncated` and adds a `scan_truncated` problem. At most "
         ),
         Count(MAX_LISTED_SESSIONS),
         Text(" sessions and "),
