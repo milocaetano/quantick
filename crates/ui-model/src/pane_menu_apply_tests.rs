@@ -9,7 +9,8 @@ use quantick_chart::pane_header::{BubbleSample, LayerToggle};
 use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_chart_interaction::pane::LockMarkPick;
 use quantick_chart_interaction::pane_ask::PaneAsk;
-use quantick_drawings::{ChartPoint, DrawingTool, Drawings, NullPresetHost};
+use quantick_drawings::{ChartPoint, DrawingScope, DrawingTool, Drawings, NullPresetHost, ObjectEdit};
+use quantick_workspace::layout_document::LayoutId;
 use quantick_engine::bar_registry::BUILTIN_BARS;
 use quantick_layers::{ChartLayer, LayerState};
 use quantick_orderflow::HeatmapConfig;
@@ -520,56 +521,51 @@ fn place_reports_arm_pointer_and_caret() {
     assert!(!unknown.arm_pointer && !unknown.begin_text_edit);
 }
 
+/// Select and delete name the row the chrome resolves; eye, lock and front
+/// travel as the one by-id edit MCP sends, read off the store when asked.
 #[test]
-fn objects_ask_resolves_ids_to_indices_and_delete_all() {
+fn objects_ask_names_rows_by_index_and_edits_by_id() {
     let (mut pane, id, _) = Pane::with_rectangle();
     let mut window = Window::new();
-    let at = |ask: &DrawingChromeAsk| {
-        [
-            ask.manager_select,
-            ask.manager_toggle_hidden,
-            ask.manager_toggle_locked,
-            ask.manager_bring_to_front,
-            ask.manager_delete,
-        ]
-    };
-    let rows: [(&str, ObjectAction, [Option<usize>; 5]); 5] = [
-        (
-            "select",
-            ObjectAction::Select(id),
-            [Some(0), None, None, None, None],
-        ),
+    let rows = [
+        ("select", ObjectAction::Select(id), Some(0), None, None),
         (
             "hide",
             ObjectAction::ToggleHidden(id),
-            [None, Some(0), None, None, None],
+            None,
+            None,
+            Some(ObjectEdit::SetHidden(true)),
         ),
         (
             "lock",
             ObjectAction::ToggleLocked(id),
-            [None, None, Some(0), None, None],
+            None,
+            None,
+            Some(ObjectEdit::SetLocked(true)),
         ),
         (
             "front",
             ObjectAction::BringToFront(id),
-            [None, None, None, Some(0), None],
+            None,
+            None,
+            Some(ObjectEdit::BringToFront),
         ),
-        (
-            "delete",
-            ObjectAction::Delete(id),
-            [None, None, None, None, Some(0)],
-        ),
+        ("delete", ObjectAction::Delete(id), None, Some(0), None),
     ];
-    for (name, action, expected) in rows {
+    for (name, action, select, delete, edit) in rows {
         let outcome = apply(&mut pane, &mut window, [MenuIntent::ObjectsAsk(action)]);
         let ask = outcome.objects.unwrap_or_else(|| panic!("{name}: asked"));
-        assert_eq!(at(&ask), expected, "{name}");
+        assert_eq!(
+            (ask.manager_select, ask.manager_delete, ask.object_edit),
+            (select, delete, edit.map(|edit| (id, edit))),
+            "{name}"
+        );
         assert!(!ask.delete_all, "{name}");
     }
-    assert_eq!(
-        pane.drawings.items().len(),
-        1,
-        "the ask deletes nothing itself"
+    assert_eq!(pane.drawings.items().len(), 1, "the ask deletes nothing");
+    assert!(
+        !pane.drawing().hidden && !pane.drawing().locked,
+        "the ask edits nothing itself"
     );
 
     let outcome = apply(
@@ -578,6 +574,44 @@ fn objects_ask_resolves_ids_to_indices_and_delete_all() {
         [MenuIntent::ObjectsAsk(ObjectAction::DeleteAll)],
     );
     assert!(outcome.objects.expect("asked").delete_all);
+}
+
+/// The menu's rename, lock and hide land through the edit MCP sends, refusals
+/// included: a mark another layout lends this chart is that layout's to lock
+/// and stays this chart's to hide and name.
+#[test]
+fn drawing_edits_take_the_object_edit_and_its_refusals() {
+    const LEVELS: LayoutId = LayoutId(1);
+    const FLOWS: LayoutId = LayoutId(2);
+    let mut pane = Pane::on("tick:50", None);
+    let mut window = Window::new();
+    let drawings = &mut pane.drawings;
+    drawings.set_live_layouts([LEVELS, FLOWS]);
+    drawings.set_layout(Some(LEVELS));
+    let line = DrawingTool::by_id("horizontal-line").expect("a registered tool");
+    let at = ChartPoint::at_time(2.0, 90.0, Some(1_700_000_120_000));
+    assert!(drawings.place(line, at));
+    let before = drawings.items()[0].clone();
+    drawings.items_mut()[0].set_scope(DrawingScope::AllCharts);
+    drawings.record_edit_of(0, before);
+    assert!(drawings.set_all_windows_at(0, true));
+    drawings.set_layout(Some(FLOWS));
+    let id = drawings.items()[0].id;
+    apply(
+        &mut pane,
+        &mut window,
+        [
+            MenuIntent::SetDrawingLocked { id, locked: true },
+            MenuIntent::SetDrawingHidden { id, hidden: true },
+            MenuIntent::RenameDrawing {
+                id,
+                name: "lent".to_owned(),
+            },
+        ],
+    );
+    assert!(!pane.drawing().locked, "another layout's to lock");
+    assert!(pane.drawing().hidden);
+    assert_eq!(pane.drawing().name.as_deref(), Some("lent"));
 }
 
 #[test]
