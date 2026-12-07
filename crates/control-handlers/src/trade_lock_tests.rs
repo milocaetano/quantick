@@ -468,7 +468,10 @@ fn an_agents_loosening_set_waits_for_the_next_session_and_its_tightening_is_toda
     };
     let loosened = call("off");
     assert_eq!(loosened["edit_takes_effect"], "next_session", "a quiet day");
-    assert_eq!(loosened["rules"]["max_size"]["enabled"], true, "today's stand");
+    assert_eq!(
+        loosened["rules"]["max_size"]["enabled"], true,
+        "today's stand"
+    );
     assert_eq!(loosened["next_rules"]["max_size"]["enabled"], false);
 
     let tightened = call("strict");
