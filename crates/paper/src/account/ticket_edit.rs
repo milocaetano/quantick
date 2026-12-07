@@ -3,12 +3,15 @@
 //! `trade.set_risk` and `trade.set_instrument_money` change what the ticket's
 //! fields do. Validation lives here so a host only hands input over: the
 //! refusals are the account's sentences, and a refused edit changes nothing.
+//! An agent may tighten the risk per trade but never loosen it
+//! ([`RiskEdit::loosening`]); the trader's own edit is never judged.
 
 use quantick_trading::{Currency, InstrumentMoney, MoneySource};
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
-use crate::risk_sizing::RiskBasis;
+use crate::risk_sizing::{Capital, RiskBasis, RiskSettings};
+use crate::route::Actor;
 
 /// A risk-per-trade change, validated before any account is touched.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,12 +100,92 @@ impl RiskEdit {
     }
 }
 
+impl RiskEdit {
+    /// Why an agent may not make this edit over `risk` and `capital` on an
+    /// instrument priced in `instrument`: it takes the lock down, moves the
+    /// basis off the one in force, raises the amount or percent in force,
+    /// stamps the amount in force with another currency, or with one where
+    /// none was (an amount in another currency sizes nothing, so the lock
+    /// lets every entry by),
+    /// or raises or clears a capital a percent risk is sized on. `None`
+    /// while it only tightens or leaves things be.
+    #[must_use]
+    pub fn loosening(
+        &self,
+        risk: &RiskSettings,
+        capital: &Capital,
+        instrument: Option<&Currency>,
+    ) -> Option<String> {
+        if risk.lock && self.lock == Some(false) {
+            return Some(
+                "an agent may not take the risk lock down - only the trader can".to_owned(),
+            );
+        }
+        if risk.basis != RiskBasis::Off && self.basis != risk.basis {
+            return Some(format!(
+                "an agent may not change the risk per trade from {} - only the trader can",
+                risk.basis.token()
+            ));
+        }
+        let raised = |asked: Option<Decimal>, was: Decimal| asked.is_some_and(|asked| asked > was);
+        let stamped = (self.currency.as_ref()).or(instrument);
+        match risk.basis {
+            // An amount saved with no currency sizes every instrument, so
+            // stamping one is a move too.
+            RiskBasis::Amount
+                if self.amount.is_some() && stamped != risk.amount_currency.as_ref() =>
+            {
+                return Some(
+                    "an agent may not move the risk per trade to another currency - only the trader can"
+                        .to_owned(),
+                );
+            }
+            RiskBasis::Amount if raised(self.amount, risk.amount) => {
+                return Some(format!(
+                    "an agent may not raise the risk per trade above {}",
+                    crate::format::fmt_decimal(risk.amount)
+                ));
+            }
+            RiskBasis::PercentOfCapital if raised(self.percent, risk.percent) => {
+                return Some(format!(
+                    "an agent may not raise the risk per trade above {}%",
+                    crate::format::fmt_decimal(risk.percent)
+                ));
+            }
+            _ => {}
+        }
+        let (amount, currency) = self.capital.as_ref()?;
+        let was = capital.get(currency.code())?;
+        let loosens = *amount <= Decimal::ZERO || amount > was;
+        (risk.basis == RiskBasis::PercentOfCapital && loosens).then(|| {
+            format!(
+                "an agent may not raise or clear the {} capital a percent risk is sized on",
+                currency.code()
+            )
+        })
+    }
+}
+
 impl PaperAccount {
-    /// Apply a validated risk-per-trade change.
-    pub fn apply_risk_edit(&mut self, edit: RiskEdit) {
+    /// Apply a validated risk-per-trade change by `actor`.
+    ///
+    /// # Errors
+    ///
+    /// An agent's edit that loosens the risk ([`RiskEdit::loosening`]);
+    /// nothing changed.
+    pub fn apply_risk_edit(&mut self, edit: RiskEdit, actor: Actor) -> Result<(), String> {
         // Read before the mutation so it describes the instrument the caller
         // was looking at.
         let instrument_currency = self.symbol_money().map(|money| money.currency.clone());
+        if actor == Actor::Agent
+            && let Some(refusal) = edit.loosening(
+                self.risk_settings(),
+                self.capital(),
+                instrument_currency.as_ref(),
+            )
+        {
+            return Err(refusal);
+        }
         let mut risk = self.risk_settings().clone();
         risk.basis = edit.basis;
         if let Some(amount) = edit.amount {
@@ -127,6 +210,7 @@ impl PaperAccount {
             }
             self.set_capital(declared);
         }
+        Ok(())
     }
 
     /// Declare what a point of `symbol` (the chart's own when `None` or

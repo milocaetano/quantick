@@ -10,7 +10,7 @@
         },
         {
           "const": "next_session",
-          "description": "At the next session date: today already has activity, or a\nposition is held.",
+          "description": "At the next session date: today already has activity, a position\nis held, or the rules wanted are an agent's loosening.",
           "type": "string"
         }
       ]

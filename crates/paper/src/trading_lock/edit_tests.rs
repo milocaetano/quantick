@@ -2,7 +2,8 @@
 //! numbers, an edit applies today while the day is quiet and every account
 //! flat, and waits for the next session date otherwise, whichever way it goes,
 //! a number the rules cannot hold is refused and changes nothing, and the
-//! host saves the edited rules once.
+//! host saves the edited rules once. An agent may tighten today; its
+//! loosening waits for the next session date even on a quiet day.
 
 use super::*;
 
@@ -294,4 +295,205 @@ fn the_host_saves_an_edit_once_and_a_restart_reads_it() {
     let report = reopened.handle.report();
     assert_eq!(report.rules, profile(), "the quiet day took the edit");
     assert_eq!(report.next_rules, None, "nothing waits");
+}
+
+/// Changes one rule's switch or number.
+type Change = fn(&mut LockRules);
+
+#[test]
+fn a_set_loosens_when_any_rule_on_today_relaxes() {
+    let cases: [(&str, Change, bool); 22] = [
+        ("the same rules", |_| {}, false),
+        ("warn mode", |rules| rules.mode = LockMode::Warn, true),
+        ("max size off", |rules| rules.max_size.enabled = false, true),
+        (
+            "max size raised",
+            |rules| rules.max_size.contracts = Decimal::from(3),
+            true,
+        ),
+        (
+            "max size lowered",
+            |rules| rules.max_size.contracts = Decimal::ONE,
+            false,
+        ),
+        (
+            "day limit off",
+            |rules| rules.daily_loss.enabled = false,
+            true,
+        ),
+        (
+            "day limit raised",
+            |rules| rules.daily_loss.limit_points = Decimal::from(1500),
+            true,
+        ),
+        (
+            "day limit lowered",
+            |rules| rules.daily_loss.limit_points = Decimal::from(600),
+            false,
+        ),
+        (
+            "net to gross",
+            |rules| rules.daily_loss.basis = LossBasis::Gross,
+            false,
+        ),
+        (
+            "net to peak",
+            |rules| rules.daily_loss.basis = LossBasis::Peak,
+            false,
+        ),
+        (
+            "contract margin lowered",
+            |rules| rules.daily_loss.contract_margin_points = Decimal::from(200),
+            true,
+        ),
+        (
+            "contract margin raised",
+            |rules| rules.daily_loss.contract_margin_points = Decimal::from(300),
+            false,
+        ),
+        (
+            "last contract margin lowered",
+            |rules| rules.daily_loss.final_contract_points = Decimal::from(50),
+            true,
+        ),
+        (
+            "auto-flatten off",
+            |rules| rules.auto_flatten.enabled = false,
+            true,
+        ),
+        (
+            "overshoot raised",
+            |rules| rules.auto_flatten.overshoot_points = Decimal::from(200),
+            true,
+        ),
+        (
+            "overshoot lowered",
+            |rules| rules.auto_flatten.overshoot_points = Decimal::from(50),
+            false,
+        ),
+        ("pause off", |rules| rules.pause.enabled = false, true),
+        (
+            "pause after more losses",
+            |rules| rules.pause.after_losses = 3,
+            true,
+        ),
+        ("pause shorter", |rules| rules.pause.minutes = 5, true),
+        ("pause longer", |rules| rules.pause.minutes = 30, false),
+        (
+            "stop wider",
+            |rules| rules.stop.max_points_per_contract = Decimal::from(600),
+            true,
+        ),
+        (
+            "stop tighter",
+            |rules| rules.stop.max_points_per_contract = Decimal::from(400),
+            false,
+        ),
+    ];
+    for (name, change, loosens) in cases {
+        let mut rules = profile();
+        change(&mut rules);
+        assert_eq!(rules.loosens(&profile()), loosens, "{name}");
+    }
+    let mut gross = profile();
+    gross.daily_loss.basis = LossBasis::Gross;
+    assert!(profile().loosens(&gross), "gross back to net loosens");
+    let mut peak = profile();
+    peak.daily_loss.basis = LossBasis::Peak;
+    assert!(peak.loosens(&gross), "gross to peak loosens");
+    assert!(!gross.loosens(&peak), "peak to gross tightens");
+    assert!(
+        !profile().loosens(&LockRules::default()),
+        "switching rules on tightens"
+    );
+    let mut off_numbers = LockRules::default();
+    off_numbers.stop.max_points_per_contract = Decimal::from(900);
+    assert!(
+        !off_numbers.loosens(&LockRules::default()),
+        "a number of a rule off today relaxes nothing"
+    );
+}
+
+#[test]
+fn an_agent_tightens_today_but_its_loosening_waits_for_the_next_session() {
+    let strict = Preset::Strict.rules(LockMode::Refuse);
+    let off = Preset::Off.rules(LockMode::Refuse);
+    let mut lock = lock_on(profile());
+
+    lock.set_rules_by(strict.clone(), Actor::Agent)
+        .expect("valid rules");
+    let report = lock.report();
+    assert_eq!(report.rules, strict, "an agent's tightening is today's");
+    assert_eq!(report.edit_takes_effect, EditTakesEffect::Today);
+
+    lock.set_rules_by(off.clone(), Actor::Agent)
+        .expect("valid rules");
+    let report = lock.report();
+    assert_eq!(report.rules, strict, "a quiet day keeps today's rules");
+    assert_eq!(report.next_rules, Some(off.clone()), "the loosening waits");
+    assert_eq!(report.edit_takes_effect, EditTakesEffect::NextSession);
+    assert_eq!(
+        lock.take_changed().map(|day| day.rules),
+        Some(strict.clone())
+    );
+    lock.tell(at(5), today());
+    assert_eq!(lock.report().rules, strict, "a later tick adopts nothing");
+
+    lock.tell(at(5), tomorrow());
+    assert_eq!(lock.report().rules, off, "the next session starts with it");
+}
+
+#[test]
+fn the_traders_loosening_on_a_quiet_day_applies_today_even_after_an_agents_waits() {
+    let off = Preset::Off.rules(LockMode::Refuse);
+    let light = Preset::Light.rules(LockMode::Refuse);
+    let mut lock = lock_on(profile());
+    lock.set_rules_by(off, Actor::Agent).expect("valid rules");
+    assert_eq!(lock.report().rules, profile(), "the agent's waits");
+
+    lock.set_rules_by(light.clone(), Actor::Trader)
+        .expect("valid rules");
+    let report = lock.report();
+    assert_eq!(report.rules, light, "the trader's is today's");
+    assert_eq!(report.next_rules, None);
+    assert_eq!(report.edit_takes_effect, EditTakesEffect::Today);
+}
+
+#[test]
+fn an_agents_waiting_loosening_survives_a_restart_on_the_same_quiet_day() {
+    let dir = ScratchDir::new("trading-lock-agent-wait");
+    let rules_path = dir.path().join(store::RULES_FILE);
+    let day_path = dir.path().join(store::DAY_FILE);
+    let hosted = store::HostedLock::open(rules_path.clone(), day_path.clone());
+    hosted.handle.tell(OPEN_MS, today());
+    hosted.handle.set_rules(profile()).expect("valid rules");
+    let off = Preset::Off.rules(LockMode::Refuse);
+    (hosted.handle.set_rules_by(off.clone(), Actor::Agent)).expect("valid rules");
+    hosted.save();
+
+    let reopened = store::HostedLock::open(rules_path, day_path);
+    // A seat told flat: what lets a quiet day adopt the rules wanted.
+    let seat = reopened.handle.seat();
+    seat.tell_open(Route::Sim, None);
+    reopened.handle.tell(at(1), today());
+    let report = reopened.handle.report();
+    assert_eq!(report.rules, profile(), "the quiet day adopts nothing");
+    assert_eq!(report.next_rules, Some(off.clone()));
+    reopened.handle.tell(at(1), tomorrow());
+    assert_eq!(reopened.handle.report().rules, off, "the next session");
+}
+
+#[test]
+fn before_any_date_an_agent_may_tighten_but_not_loosen_the_first_days_rules() {
+    let mut lock = TradingLock::new(profile(), None);
+    let refused = lock.set_rules_by(Preset::Off.rules(LockMode::Refuse), Actor::Agent);
+    assert_eq!(
+        refused,
+        Err("no session date is told yet - an agent's loosening waits for one".to_owned())
+    );
+    let strict = Preset::Strict.rules(LockMode::Refuse);
+    lock.set_rules_by(strict.clone(), Actor::Agent)
+        .expect("a tightening goes");
+    lock.tell(OPEN_MS, today());
+    assert_eq!(lock.report().rules, strict);
 }

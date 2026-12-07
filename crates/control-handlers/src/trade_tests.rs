@@ -243,3 +243,88 @@ fn each_ticket_call_journals_the_raw_input_and_persists_only_what_it_shares() {
     assert_eq!(refused.code.as_str(), codes::INVALID_REQUEST);
     assert!(access.events.is_empty() && window.persisted.is_empty());
 }
+
+/// An agent's `trade.risk.set` of `edit` on a desk whose risk the trader
+/// set to `start`: its refusal's message, after checking it is a
+/// `permission_denied` that persisted nothing and that the trader's own
+/// same call goes.
+fn agents_risk_refusal(start: serde_json::Value, edit: &serde_json::Value) -> String {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    register(&mut registry).unwrap();
+    let set = registry
+        .lookup(SET_RISK_CAPABILITY_ID, CAPABILITY_VERSION)
+        .unwrap();
+    let mut access = FakeAccess::with_budget(0);
+    let started = |window: &mut DeskWindow, access: &mut FakeAccess| {
+        (set.handler)(window, access, &FakeWindow::trader(), &start).expect("the trader's start");
+        window.persisted.clear();
+    };
+    let mut window = desk_window();
+    started(&mut window, &mut access);
+    let refused = (set.handler)(&mut window, &mut access, &FakeWindow::assistant(), edit)
+        .expect_err("an agent's loosening");
+    assert_eq!(refused.code.as_str(), codes::PERMISSION_DENIED);
+    assert!(window.persisted.is_empty(), "nothing persisted");
+    started(&mut window, &mut access);
+    (set.handler)(&mut window, &mut access, &FakeWindow::trader(), edit).expect("the trader's");
+    refused.message
+}
+
+#[test]
+fn an_agent_may_not_take_the_risk_lock_down() {
+    let start = json!({ "basis": "amount", "amount": "50", "lock": true });
+    let edit = json!({ "basis": "amount", "lock": false });
+    assert_eq!(
+        agents_risk_refusal(start, &edit),
+        "an agent may not take the risk lock down - only the trader can"
+    );
+}
+
+#[test]
+fn an_agent_may_not_raise_the_amount_in_force() {
+    let start = json!({ "basis": "amount", "amount": "50" });
+    let edit = json!({ "basis": "amount", "amount": "60" });
+    assert_eq!(
+        agents_risk_refusal(start, &edit),
+        "an agent may not raise the risk per trade above 50"
+    );
+}
+
+#[test]
+fn an_agent_may_not_raise_the_percent_in_force() {
+    let start = json!({ "basis": "percent", "percent": "1" });
+    let edit = json!({ "basis": "percent", "percent": "2" });
+    assert_eq!(
+        agents_risk_refusal(start, &edit),
+        "an agent may not raise the risk per trade above 1%"
+    );
+}
+
+#[test]
+fn an_agent_may_not_move_the_risk_off_its_basis() {
+    let start = json!({ "basis": "amount", "amount": "50" });
+    assert_eq!(
+        agents_risk_refusal(start, &json!({ "basis": "off" })),
+        "an agent may not change the risk per trade from amount - only the trader can"
+    );
+}
+
+#[test]
+fn an_agent_may_not_raise_the_capital_a_percent_risk_is_sized_on() {
+    let start = json!({ "basis": "percent", "percent": "1", "capital": "1000", "currency": "BRL" });
+    let edit = json!({ "basis": "percent", "capital": "2000", "currency": "BRL" });
+    assert_eq!(
+        agents_risk_refusal(start, &edit),
+        "an agent may not raise or clear the BRL capital a percent risk is sized on"
+    );
+}
+
+#[test]
+fn an_agent_may_not_move_the_risk_amount_to_another_currency() {
+    let start = json!({ "basis": "amount", "amount": "50", "capital": "1", "currency": "BRL" });
+    let edit = json!({ "basis": "amount", "amount": "40", "capital": "1", "currency": "USD" });
+    assert_eq!(
+        agents_risk_refusal(start, &edit),
+        "an agent may not move the risk per trade to another currency - only the trader can"
+    );
+}
