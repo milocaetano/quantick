@@ -428,7 +428,7 @@ fn an_agent_tightens_today_but_its_loosening_waits_for_the_next_session() {
 
     lock.set_rules_by(off.clone(), Actor::Agent)
         .expect("valid rules");
-    let report = lock.report();
+    let report = lock.edit_report();
     assert_eq!(report.rules, strict, "a quiet day keeps today's rules");
     assert_eq!(report.next_rules, Some(off.clone()), "the loosening waits");
     assert_eq!(report.edit_takes_effect, EditTakesEffect::NextSession);
@@ -496,4 +496,41 @@ fn before_any_date_an_agent_may_tighten_but_not_loosen_the_first_days_rules() {
         .expect("a tightening goes");
     lock.tell(OPEN_MS, today());
     assert_eq!(lock.report().rules, strict);
+}
+
+#[test]
+fn while_an_agents_loosening_waits_a_read_says_the_next_edit_is_todays() {
+    let off = Preset::Off.rules(LockMode::Refuse);
+    let mut lock = lock_on(profile());
+    lock.set_rules_by(off.clone(), Actor::Agent)
+        .expect("valid rules");
+    assert_eq!(
+        lock.edit_report().edit_takes_effect,
+        EditTakesEffect::NextSession,
+        "the agent's own set waits"
+    );
+    let read = lock.report();
+    assert_eq!(read.next_rules, Some(off), "the wait shows");
+    assert_eq!(
+        read.edit_takes_effect,
+        EditTakesEffect::Today,
+        "a quiet day: an edit that does not loosen goes today"
+    );
+}
+
+#[test]
+fn a_day_saved_earlier_lets_no_agents_loosening_before_the_first_tell_start_the_new_day() {
+    let mut yesterday = lock_on(profile());
+    let saved = yesterday.take_changed().expect("the day told");
+    let mut lock = TradingLock::new(profile(), Some(saved));
+    let off = Preset::Off.rules(LockMode::Refuse);
+    assert_eq!(
+        lock.set_rules_by(off, Actor::Agent),
+        Err("no session date is told yet - an agent's loosening waits for one".to_owned())
+    );
+    let strict = Preset::Strict.rules(LockMode::Refuse);
+    lock.set_rules_by(strict.clone(), Actor::Agent)
+        .expect("a tightening goes");
+    lock.tell(OPEN_MS, tomorrow());
+    assert_eq!(lock.report().rules, strict, "the new day starts tightened");
 }

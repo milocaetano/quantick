@@ -328,3 +328,36 @@ fn an_agent_may_not_move_the_risk_amount_to_another_currency() {
         "an agent may not move the risk per trade to another currency - only the trader can"
     );
 }
+
+#[test]
+fn an_agents_lower_point_value_is_denied_and_the_traders_goes() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    register(&mut registry).unwrap();
+    let declare = registry
+        .lookup(SET_INSTRUMENT_MONEY_CAPABILITY_ID, CAPABILITY_VERSION)
+        .unwrap();
+    let mut access = FakeAccess::with_budget(0);
+    let mut window = desk_window();
+    let start = json!({ "point_value": "0.2", "size_step": "1", "currency": "BRL" });
+    (declare.handler)(&mut window, &mut access, &FakeWindow::trader(), &start)
+        .expect("the trader's start");
+    window.persisted.clear();
+    let lower = json!({ "point_value": "0.1", "size_step": "1", "currency": "BRL" });
+
+    let refused = (declare.handler)(&mut window, &mut access, &FakeWindow::assistant(), &lower)
+        .expect_err("an agent's loosening");
+    assert_eq!(refused.code.as_str(), codes::PERMISSION_DENIED);
+    assert_eq!(
+        refused.message,
+        "an agent may not lower what a point of TRADEX is worth below 0.2 BRL"
+    );
+    assert!(window.persisted.is_empty(), "nothing persisted");
+
+    let answer = (declare.handler)(&mut window, &mut access, &FakeWindow::trader(), &lower)
+        .expect("the trader's");
+    declare
+        .output
+        .validate(&answer)
+        .expect("the published result");
+    assert_eq!(window.persisted, [SharedChange::RiskSettings]);
+}
