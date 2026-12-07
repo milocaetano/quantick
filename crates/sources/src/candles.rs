@@ -76,10 +76,13 @@ pub fn placement_ms(bar: &Bar) -> i64 {
 /// the epoch-aligned window for a fixed interval, Monday 00:00 UTC for weeks
 /// and the calendar month for months — which is the same alignment a venue
 /// uses for its own coarser candles. Each bucket takes the first bar's open,
-/// the highest high, the lowest low and the last bar's close; volumes and
+/// the highest high, the lowest low and the latest-closing bar's close; volumes and
 /// trade counts add up.
 ///
 /// `base` is expected ascending by `open_time`, as every provider delivers it.
+/// One out of order never opens a bar back in time or moves a close back: a
+/// bar placed in an earlier bucket joins the forming one (extremes, volume),
+/// and a close follows [`Bar::absorb`]'s latest-stamp rule.
 /// Buckets with nothing in them are skipped rather than emitted flat — the
 /// engine's empty-interval rule, kept across the fold: a gap is the honest
 /// record that nothing traded.
@@ -116,8 +119,10 @@ pub fn fold(base: &[Bar], base_interval_ms: i64, interval_ms: i64) -> Vec<Bar> {
     for bar in base {
         let bucket = law.start(placement_ms(bar));
         match (open_bucket, out.last_mut()) {
-            // Same bucket as the bar before it: merge in.
-            (Some((current, end)), Some(folded)) if current == bucket => {
+            // Same bucket as the bar before it: merge in. A bar placed in an
+            // earlier bucket joins too, as the live builder takes a late
+            // print: never a bar back in time, never a close moved back.
+            (Some((current, end)), Some(folded)) if bucket <= current => {
                 merge_into(folded, bar);
                 folded.close_time = folded.close_time.min(end - 1);
             }

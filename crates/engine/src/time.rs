@@ -10,7 +10,8 @@ use crate::{Bar, BarBuilder, BarBuilderDiagnostics, BarProgress, Trade};
 /// Builds time bars: one bar per `interval_ms` interval that contains trades.
 /// Feed trades in non-decreasing timestamp order; a bar closes when a later interval's trade
 /// arrives. Empty intervals are skipped (see the module docs). A trade stamped before the forming
-/// bucket is a late print: it joins the forming bar and is counted, never opens a bar back in time.
+/// bar's close is a late print: it joins the forming bar and is counted, never opens a bar back in
+/// time or moves the close back.
 #[derive(Debug, Clone)]
 pub struct TimeBarBuilder {
     interval_ms: i64,
@@ -55,22 +56,16 @@ impl TimeBarBuilder {
 impl BarBuilder for TimeBarBuilder {
     fn push(&mut self, trade: &Trade) -> Option<Bar> {
         let time = trade.timestamp_ms;
-        // Same interval: fold into the forming bar (the hot path).
+        // Same interval, or a late print: fold into the forming bar (the hot path). A print stamped
+        // before the bar's close (always so before its bucket) keeps its volume and extremes there,
+        // but the close and stamps stay the latest print's (`Bar::extend`); it is counted.
         if let Some(bar) = &mut self.current
-            && (self.bucket_start..self.bucket_end).contains(&time)
+            && time < self.bucket_end
         {
+            if time < bar.close_time {
+                self.late_prints = self.late_prints.saturating_add(1);
+            }
             bar.extend(trade);
-            return None;
-        }
-        // A late print keeps its volume and extremes in the forming bar, but the bar's close and
-        // stamps stay those of the latest trade inside its bucket.
-        if let Some(bar) = &mut self.current
-            && time < self.bucket_start
-        {
-            let (close, close_time) = (bar.close, bar.close_time);
-            bar.extend(trade);
-            (bar.close, bar.close_time) = (close, close_time);
-            self.late_prints = self.late_prints.saturating_add(1);
             return None;
         }
         // The first trade, or one in another interval: open a fresh bar and close the forming one.
