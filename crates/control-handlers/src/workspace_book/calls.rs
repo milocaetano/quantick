@@ -22,7 +22,7 @@ use std::marker::PhantomData;
 use quantick_control::error::ControlError;
 use quantick_control::registry::{IdempotencyPolicy, RegistryError};
 use quantick_control::wire::{ActorContext, WireU64};
-use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::actions::ActionRegistry;
 use quantick_stores::workspaces::{RenameOutcome, WorkspaceColour, WorkspaceRefusal};
 use quantick_workspace::workspace_book::RevertOutcome;
 use schemars::JsonSchema;
@@ -78,8 +78,8 @@ impl<H: WorkspaceBookHost + ?Sized, C: BookCall> Call<H> for Book<C> {
 
     /// Outside the replay trace, journaling its own events only when
     /// something changed.
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
+    const SPEC: CallSpec = CallSpec::untraced(
+        Spec {
             id: C::SPEC.id,
             module: C::SPEC.module,
             title: C::SPEC.title,
@@ -100,9 +100,7 @@ impl<H: WorkspaceBookHost + ?Sized, C: BookCall> Call<H> for Book<C> {
             },
             pagination: None,
         },
-        event: None,
-        replay: ReplayTrace::Excluded,
-    };
+    );
 
     fn run<A: JournalAccess>(
         input: C::Input,

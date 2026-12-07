@@ -240,8 +240,8 @@ struct Read;
 
 impl DescribeCommand for Read {
     type Input = Empty;
-    const SPEC: CallSpec = CallSpec {
-        spec: auth::Spec {
+    const SPEC: CallSpec = CallSpec::untraced(
+        auth::Spec {
             id: READ_CAPABILITY_ID,
             module: auth::STRATEGY_MODULE_ID,
             title: "Read strategy description",
@@ -251,9 +251,7 @@ impl DescribeCommand for Read {
             posture: auth::READ,
             pagination: None,
         },
-        event: None,
-        replay: ReplayTrace::Excluded,
-    };
+    );
     fn command(_: Empty) -> Command {
         Command::Read
     }

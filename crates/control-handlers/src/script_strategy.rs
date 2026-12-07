@@ -21,7 +21,7 @@ use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_control::error::ControlError;
 use quantick_control::registry::{EffectPersistence, IdempotencyPolicy, RegistryError};
 use quantick_control::wire::WireU64;
-use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{Posture, READ, STRATEGY_MODULE_ID, Spec};
 use quantick_control_host::journal::NewEvent;
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
@@ -298,8 +298,8 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ArmInput {
     type Input = Self;
     type Answer = ArmResult;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
+    const SPEC: CallSpec = CallSpec::journaled(
+        Spec {
             id: ARM_CAPABILITY_ID,
             module: STRATEGY_MODULE_ID,
             title: "Arm a script strategy",
@@ -309,9 +309,8 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ArmInput {
             posture: SCRIPT_ACTION,
             pagination: None,
         },
-        event: Some(ARMED_EVENT_KIND),
-        replay: ReplayTrace::Recorded,
-    };
+        ARMED_EVENT_KIND,
+    );
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -375,8 +374,8 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ListInput {
     type Input = Self;
     type Answer = ListResult;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
+    const SPEC: CallSpec = CallSpec::traced(
+        Spec {
             id: LIST_CAPABILITY_ID,
             module: STRATEGY_MODULE_ID,
             title: "List script strategies",
@@ -386,9 +385,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ListInput {
             posture: READ,
             pagination: None,
         },
-        event: None,
-        replay: ReplayTrace::Recorded,
-    };
+    );
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -417,8 +414,9 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for DisarmInput {
     type Input = Self;
     type Answer = DisarmResult;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
+    const SPEC: CallSpec = CallSpec::traced(
+        // Journaled by `run`, and only when one was removed.
+        Spec {
             id: DISARM_CAPABILITY_ID,
             module: STRATEGY_MODULE_ID,
             title: "Disarm a script strategy",
@@ -428,10 +426,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for DisarmInput {
             posture: SCRIPT_ACTION,
             pagination: None,
         },
-        // Journaled by `run`, and only when one was removed.
-        event: None,
-        replay: ReplayTrace::Recorded,
-    };
+    );
 
     fn run<A: JournalAccess>(
         input: Self,

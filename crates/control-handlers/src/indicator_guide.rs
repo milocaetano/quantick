@@ -1,5 +1,5 @@
 //! Durable per-indicator price-hover guide, shared by UI and automation.
-use crate::call::{answer, parse};
+use crate::call::{journal_answer, parse};
 use crate::indicator_host::IndicatorControlHost;
 use crate::tabs::JournalAccess;
 use crate::wire::indicator_guide::{
@@ -8,7 +8,7 @@ use crate::wire::indicator_guide::{
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::{authority::SCRIPT_MODULE_ID, journal::NewEvent};
+use quantick_control_host::authority::SCRIPT_MODULE_ID;
 use serde_json::Value;
 
 /// Dock the guide call.
@@ -40,14 +40,14 @@ fn set<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
         slot_id: input.slot_id,
         enabled: input.enabled,
     };
-    let payload = serde_json::json!({ "indicator_guide": result });
-    access.record_event(NewEvent::by(
+    journal_answer(
+        access,
+        actor,
         SCRIPT_MODULE_ID,
         INDICATOR_GUIDE_EVENT_KIND,
-        actor,
-        payload,
-    ));
-    answer(&result)
+        Some("indicator_guide"),
+        &result,
+    )
 }
 
 #[cfg(test)]

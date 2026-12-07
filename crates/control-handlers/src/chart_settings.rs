@@ -1,7 +1,7 @@
 //! Chart settings decisions shared by the desktop and other adapters, and
 //! `chart.settings.set`, which reaches the same owner the double click, the
 //! toolbar and the menus reach ([`crate::chart::ChartPort::apply_chart_settings`]).
-use crate::call::{answer, parse};
+use crate::call::{journal_answer, parse};
 use crate::wire::chart::MODULE_ID;
 use crate::wire::chart_settings::{
     CHART_SETTINGS, CHART_SETTINGS_EVENT_KIND, ChartSettingsInput, ChartSettingsResult,
@@ -13,7 +13,6 @@ use quantick_control::error::{ControlError, codes};
 use quantick_control::wire::{ActorContext, WireU64};
 use quantick_control::{id::ErrorCode, registry::RegistryError};
 use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::journal::NewEvent;
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
@@ -292,14 +291,14 @@ fn set<H: ChartStyleHost + ?Sized, A: JournalAccess>(
         .style_owner()
         .apply_chart_settings(input)
         .map_err(preset_error)?;
-    let payload = json!({ "chart_settings": result });
-    access.record_event(NewEvent::by(
+    journal_answer(
+        access,
+        actor,
         MODULE_ID,
         CHART_SETTINGS_EVENT_KIND,
-        actor,
-        payload,
-    ));
-    answer(&result)
+        Some("chart_settings"),
+        &result,
+    )
 }
 
 /// A refusal is the caller's to fix; a failed write is the disk's, nothing

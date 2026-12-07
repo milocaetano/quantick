@@ -12,6 +12,7 @@ use quantick_stores::market_list::{
     OpenMarket, SwitchChoice, Venue, VenueKind, roll_toast, switch_toast,
 };
 use quantick_stores::workspaces::WorkspaceBook;
+use quantick_workspace::write_refusal::refuse_test_writes;
 
 const UNAVAILABLE_MESSAGE: &str = "markets cannot be opened here";
 
@@ -459,9 +460,9 @@ fn the_palette_settles_an_add_by_adding_then_opening_and_a_refusal_adds_nothing(
         Err("binance already offers BTCUSDT".to_owned())
     );
     assert!(host.added.for_feed("binance") == ["PEPEUSDT"] && host.opened.is_empty());
-    refuse_writes(true);
+    let gate = refuse_test_writes();
     let unsaved = settle(&mut host, PaletteIntent::Add(choice("SOLUSDT")));
-    refuse_writes(false);
+    drop(gate);
     let unsaved = unsaved.expect_err("an add the sidecar cannot keep is refused");
     assert!(unsaved.contains("added-symbols file"), "{unsaved}");
     assert!(host.added.for_feed("binance") == ["PEPEUSDT"] && host.opened.is_empty());
@@ -955,44 +956,41 @@ fn an_add_lands_in_the_sidecar_and_a_refused_one_writes_nothing() {
     assert!(repeated.message.contains("already offers"), "{repeated:?}");
 }
 
-/// Fail every store write on this test thread, as a session with saving
-/// off does; `false` lifts it.
-fn refuse_writes(refused: bool) {
-    use quantick_workspace::write_refusal::{WritesRefused, refuse_writes_on_this_thread};
-    refuse_writes_on_this_thread(refused.then(|| WritesRefused {
-        hooks: vec!["QUANTICK_TEST_HOOK".to_owned()],
-    }));
-}
-
-/// A Durable edit whose sidecar write fails answers no plain ok: each call
-/// is refused retryable with the catalog's write code and changes nothing.
+/// A Durable edit whose sidecar write does not land answers no plain ok:
+/// each call is refused with the catalog's code for its cause, retryable
+/// only when the write itself failed, and changes nothing.
 #[test]
 fn a_catalog_edit_whose_sidecar_write_fails_is_refused_with_its_code() {
-    let mut host = Host::new();
-    let added = host.added.clone();
-    refuse_writes(true);
-    let rows: [(&str, Handler, &str); 2] = [
-        ("catalog.add", add_call, "SOLUSDT"),
-        ("catalog.remove", remove_call, "PEPEUSDT"),
+    let rows: [(&str, Handler, &str, bool, &str); 4] = [
+        ("add failed", add_call, "SOLUSDT", false, CATALOG_WRITE_FAILED_CODE),
+        ("remove failed", remove_call, "PEPEUSDT", false, CATALOG_WRITE_FAILED_CODE),
+        ("add refused", add_call, "SOLUSDT", true, CATALOG_WRITES_REFUSED_CODE),
+        ("remove refused", remove_call, "PEPEUSDT", true, CATALOG_WRITES_REFUSED_CODE),
     ];
-    for (row, edit, symbol) in rows {
+    for (row, edit, symbol, refused, code) in rows {
+        let mut host = Host::new();
+        let added = host.added.clone();
+        // A folder where the write stages its temp file fails the write.
+        let blocker = host.catalog_path.with_extension("toml.tmp");
+        let gate = refused.then(refuse_test_writes);
+        if !refused {
+            std::fs::create_dir(&blocker).expect("the blocker is created");
+        }
         let value = serde_json::json!({"feed": "binance", "symbol": symbol});
-        let refused = call(edit, &mut host, value).unwrap_err();
+        let outcome = call(edit, &mut host, value);
+        drop(gate);
+        let _ = std::fs::remove_dir(&blocker);
+        let error = outcome.unwrap_err();
+        assert_eq!(error.code.as_str(), codes::CAPABILITY_UNAVAILABLE, "{row}");
+        assert_eq!(error.retryable, !refused, "{row}: retryable only once saving can work");
         assert_eq!(
-            refused.code.as_str(),
-            codes::CAPABILITY_UNAVAILABLE,
-            "{row}"
-        );
-        assert!(refused.retryable, "{row}: retryable once saving works");
-        assert_eq!(
-            refused.context.details,
-            Some(serde_json::json!({"code": CATALOG_WRITE_FAILED_CODE})),
+            error.context.details,
+            Some(serde_json::json!({"code": code})),
             "{row}"
         );
         assert_eq!(host.added, added, "{row}: the record is untouched");
+        assert!(!host.catalog_path.exists(), "{row}: nothing is written");
     }
-    refuse_writes(false);
-    assert!(!host.catalog_path.exists(), "nothing is written");
 }
 
 fn list(host: &mut Host, value: Value) -> Result<Value, ControlError> {

@@ -7,7 +7,7 @@
 //! the pair it left: an assistant's switch never reads as the trader's own.
 
 use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
-use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{Spec, TAB_MODULE_ID};
 use std::collections::BTreeMap;
 
@@ -792,8 +792,8 @@ impl<H: MarketTabHost + ?Sized> Call<H> for FeedSourceInput {
     type Input = Self;
     type Answer = FeedSourceResult;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
+    const SPEC: CallSpec = CallSpec::traced(
+        Spec {
             id: FEED_SOURCE_CAPABILITY_ID,
             module: RECOVERY_MODULE_ID,
             title: "Select a configured feed and symbol",
@@ -803,9 +803,7 @@ impl<H: MarketTabHost + ?Sized> Call<H> for FeedSourceInput {
             posture: REBUILD,
             pagination: None,
         },
-        event: None,
-        replay: ReplayTrace::Recorded,
-    };
+    );
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -820,8 +818,8 @@ impl<H: MarketTabHost + ?Sized> Call<H> for TabMarketSetInput {
     type Input = Self;
     type Answer = TabMarketSetResult;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
+    const SPEC: CallSpec = CallSpec::traced(
+        Spec {
             id: TAB_MARKET_SET_CAPABILITY_ID,
             module: TAB_MODULE_ID,
             title: "Switch a tab to another market",
@@ -831,9 +829,7 @@ impl<H: MarketTabHost + ?Sized> Call<H> for TabMarketSetInput {
             posture: REBUILD,
             pagination: None,
         },
-        event: None,
-        replay: ReplayTrace::Recorded,
-    };
+    );
 
     fn run<A: JournalAccess>(
         input: Self,

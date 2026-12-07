@@ -7,7 +7,7 @@
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
 use crate::annotate::annotation_author;
-use crate::call::{answer, parse};
+use crate::call::{journal_answer, parse};
 use crate::pane_marks::PaneMarks;
 pub use crate::wire::drawing_object::*;
 use quantick_control::annotation::ANNOTATE_MODULE_ID;
@@ -17,7 +17,6 @@ use quantick_control::wire::ActorContext;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::journal::NewEvent;
 use quantick_drawings::{
     DrawingAuthor, DrawingId, DrawingTool, Drawings, EditRefusal, ObjectEdit, PaneEdit,
 };
@@ -52,11 +51,12 @@ fn one<H: AddressedPanePort<Pane: PaneMarks> + ?Sized, A: JournalAccess>(
     let by = annotation_author(access, actor);
     let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
     let result = set(pane.marks(), &input, by.as_ref())?;
-    journal(
+    journal_answer(
         access,
         actor,
+        ANNOTATE_MODULE_ID,
         DRAWING_OBJECT_EVENT_KIND,
-        "drawing_object",
+        Some("drawing_object"),
         &result,
     )
 }
@@ -70,27 +70,14 @@ fn all<H: AddressedPanePort<Pane: PaneMarks> + ?Sized, A: JournalAccess>(
     let input: PaneDrawingsInput = parse(value)?;
     let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
     let result = set_all(pane.marks(), &input);
-    journal(
+    journal_answer(
         access,
         actor,
+        ANNOTATE_MODULE_ID,
         PANE_DRAWINGS_EVENT_KIND,
-        "pane_drawings",
+        Some("pane_drawings"),
         &result,
     )
-}
-
-/// Record `result` under `kind`, its payload keyed by `key`, and answer it.
-fn journal<A: JournalAccess, R: serde::Serialize>(
-    access: &mut A,
-    actor: &ActorContext,
-    kind: &'static str,
-    key: &str,
-    result: &R,
-) -> Result<Value, ControlError> {
-    let value = answer(result)?;
-    let payload = serde_json::json!({ key: value });
-    access.record_event(NewEvent::by(ANNOTATE_MODULE_ID, kind, actor, payload));
-    Ok(value)
 }
 
 /// Apply `input`'s op to the drawing it names in `drawings`, as one undo

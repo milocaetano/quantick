@@ -7,7 +7,7 @@ use quantick_control::{
     registry::{IdempotencyPolicy, RegistryError},
     wire::WireU64,
 };
-use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{DURABLE, LAYOUT_PERMISSIONS, ORDERFLOW_MODULE_ID, Spec};
 use quantick_stores::ui_state::{
     AssetFolds, LIGHTS_DESCRIPTION, LIGHTS_NAME, OrderFlowPanel, PanelControl, PanelSection,
@@ -311,8 +311,8 @@ const fn spec(
     description: &'static str,
     stale_input_safety: &'static str,
 ) -> CallSpec {
-    CallSpec {
-        spec: Spec {
+    CallSpec::traced(
+        Spec {
             id,
             module: ORDERFLOW_MODULE_ID,
             title,
@@ -322,9 +322,7 @@ const fn spec(
             posture: DURABLE,
             pagination: None,
         },
-        event: None,
-        replay: ReplayTrace::Recorded,
-    }
+    )
 }
 
 const BY_TAB: &str = "A stable tab ID selects the panel; repeating a call has no further effect, and the result and the orderflow.settings scope report the state.";
