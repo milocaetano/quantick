@@ -28,7 +28,6 @@ use {
     quantick_chart::state::ChartState,
     quantick_engine::{Bar, Trade},
     quantick_feed::DepthEvent,
-    quantick_orderflow::engine::CaptureStatus,
     quantick_stores::bubble_look::{BubbleLook, LoadedPresets},
 };
 

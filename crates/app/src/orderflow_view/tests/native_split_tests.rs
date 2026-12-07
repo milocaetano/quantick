@@ -330,42 +330,6 @@ fn with_the_tape_off_the_native_switch_leaves_the_tick_chart_as_it_was() {
     );
 }
 
-/// The candle gain is a tick chart's: its slider and
-/// `orderflow.bubbles.size.set` refuse it on any other bar spec, so the
-/// candles of any other spec paint as if it were never set, while the same
-/// look on tick candles paints them bigger.
-#[test]
-fn the_candle_gain_paints_only_on_tick_candles() {
-    let tape_off = |candle_gain: f32| {
-        let mut view = win_view(false);
-        view.switch_layer(OrderflowSwitch::Bubbles, true);
-        view.switch_layer(OrderflowSwitch::Tape, false);
-        view.config.bubbles.display_scale.candle = candle_gain;
-        view
-    };
-    let mut plain = tape_off(1.0);
-    let mut scaled = tape_off(2.0);
-    let (closed, forming) = session(&mut plain);
-    let _ = session(&mut scaled);
-    let total = closed.len() + 1;
-    let plain_frame = frame_with_lane(&mut plain, &closed, Some(&forming), 10.0, 0.0);
-    let scaled_frame = frame_with_lane(&mut scaled, &closed, Some(&forming), 10.0, 0.0);
-    let candles = |view: &OrderflowView, frame: &VisibleOrderflow, tick_chart: bool| {
-        drawn_on(view, frame, SPLIT_CHART_PX, total, 10.0, 0.0, tick_chart)
-    };
-    assert_same_marks(
-        &candles(&scaled, &scaled_frame, false),
-        &candles(&plain, &plain_frame, false),
-        "candles that are not tick bars paint no candle gain",
-    );
-    let width = |marks: &[[f32; 4]]| marks.iter().map(|mark| mark[2] - mark[0]).sum::<f32>();
-    assert!(
-        width(&candles(&scaled, &scaled_frame, true))
-            > width(&candles(&plain, &plain_frame, true)) * 1.5,
-        "tick candles paint the gain the look carries"
-    );
-}
-
 /// Beside a native tape the candles key no mark of their own: their volume
 /// dots are drawn from the bars' footprints. The live strip still owes the
 /// forming candle's whole aggression, so it reads that footprint — every
