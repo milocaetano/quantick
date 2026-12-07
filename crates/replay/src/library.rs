@@ -1,8 +1,10 @@
 //! Scanning a folder of recorded sessions, and saying plainly what does not fit.
 //!
-//! The scan is shallow (the folder plus one level of instrument sub-folders)
-//! and identifies each file from its first few kilobytes, so it stays instant.
-//! Everything that is *not* a session is reported rather than silently skipped.
+//! The scan is shallow (the folder plus [`MAX_DEPTH`] level of instrument
+//! sub-folders), looks at no more than [`MAX_SCANNED_ENTRIES`] entries and
+//! identifies each file from its first few kilobytes, so it stays instant on
+//! the thread that asks. Everything that is *not* a session is reported rather
+//! than silently skipped, and so is a scan the cap cut short.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -17,7 +19,13 @@ const HEAD_BYTES: u64 = 16 * 1024;
 
 /// How deep below the chosen folder the scan looks: the folder itself, plus one
 /// level of instrument sub-folders.
-const MAX_DEPTH: usize = 1;
+pub const MAX_DEPTH: usize = 1;
+
+/// The most folder entries, files and sub-folders alike, one [`scan`] looks
+/// at. A folder holding more is cut short and says so with
+/// [`ProblemKind::ScanTruncated`], so a huge folder costs a bounded pause on
+/// the window thread that scans it, never a frozen frame.
+pub const MAX_SCANNED_ENTRIES: usize = 4096;
 
 /// A file in the folder that is not a playable session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +46,9 @@ pub enum ProblemKind {
     Unreadable,
     /// A `.csv` whose header does not follow the replay format.
     BadFormat(FormatErrorKind),
+    /// The folder holds more entries than one scan looks at: what is listed
+    /// is part of it.
+    ScanTruncated,
 }
 
 impl ProblemKind {
@@ -53,6 +64,7 @@ impl ProblemKind {
             ProblemKind::NeedsImport => "needs_import",
             ProblemKind::Unreadable => "unreadable",
             ProblemKind::BadFormat(kind) => kind.code(),
+            ProblemKind::ScanTruncated => "scan_truncated",
         }
     }
 
@@ -74,6 +86,9 @@ impl ProblemKind {
             }
             ProblemKind::Unreadable => "Check the file still exists and that quantick may read it.",
             ProblemKind::BadFormat(kind) => kind.advice(),
+            ProblemKind::ScanTruncated => {
+                "Move older sessions to another folder, so every file of this one is scanned."
+            }
         }
     }
 
@@ -192,6 +207,14 @@ impl Library {
         self.sessions.is_empty()
     }
 
+    /// Whether the scan stopped at its entry cap before the folder ended.
+    #[must_use]
+    pub fn is_truncated(&self) -> bool {
+        self.problems
+            .iter()
+            .any(|problem| problem.kind == ProblemKind::ScanTruncated)
+    }
+
     /// The instruments found, in display order, without repeats.
     #[must_use]
     pub fn symbols(&self) -> Vec<String> {
@@ -205,12 +228,20 @@ impl Library {
     }
 }
 
-/// Scan `root` for playable sessions.
+/// Scan `root` for playable sessions, looking at no more than
+/// [`MAX_SCANNED_ENTRIES`] entries.
 ///
 /// Never fails: a folder that cannot be listed comes back as a [`Library`] with
 /// no sessions and a [`Problem`] explaining why, which is what the UI shows.
 #[must_use]
 pub fn scan(root: &Path) -> Library {
+    scan_within(root, MAX_SCANNED_ENTRIES)
+}
+
+/// [`scan`], looking at no more than `max_entries` entries; past them it
+/// stops and reports [`ProblemKind::ScanTruncated`].
+#[must_use]
+pub fn scan_within(root: &Path, max_entries: usize) -> Library {
     let mut library = Library {
         root: root.to_path_buf(),
         sessions: Vec::new(),
@@ -242,7 +273,18 @@ pub fn scan(root: &Path) -> Library {
         Ok(_) => {}
     }
 
-    visit(root, 0, &mut library);
+    let mut budget = Budget {
+        left: max_entries,
+        cut: false,
+    };
+    visit(root, 0, &mut budget, &mut library);
+    if budget.cut {
+        library.problems.push(Problem {
+            path: None,
+            kind: ProblemKind::ScanTruncated,
+            detail: format!("stopped after {max_entries} entries"),
+        });
+    }
 
     // Deterministic order: instrument, then day, then file name. The picker
     // must list the same sessions in the same order on every open.
@@ -269,7 +311,13 @@ pub fn scan(root: &Path) -> Library {
     library
 }
 
-fn visit(dir: &Path, depth: usize, library: &mut Library) {
+/// The entries a scan may still look at, and whether it met one more.
+struct Budget {
+    left: usize,
+    cut: bool,
+}
+
+fn visit(dir: &Path, depth: usize, budget: &mut Budget, library: &mut Library) {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) => {
@@ -283,13 +331,18 @@ fn visit(dir: &Path, depth: usize, library: &mut Library) {
     };
 
     for entry in entries.flatten() {
+        if budget.left == 0 {
+            budget.cut = true;
+            return;
+        }
+        budget.left -= 1;
         let path = entry.path();
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
         if file_type.is_dir() {
             if depth < MAX_DEPTH {
-                visit(&path, depth + 1, library);
+                visit(&path, depth + 1, budget, library);
             }
             continue;
         }
@@ -589,10 +642,34 @@ Date,Time,Price,Bid,Ask,Volume,Side
     fn the_scan_stops_at_its_entry_cap_and_says_so() {
         // Each instrument folder counts as an entry, like each file in it.
         let rows: [(&str, &[&str], usize, usize, bool); 4] = [
-            ("flat, under the cap", &["20260316.csv", "20260317.csv"], 2, 2, false),
-            ("flat, over the cap", &["20260316.csv", "20260317.csv", "20260318.csv"], 2, 2, true),
-            ("nested, under the cap", &["WINJ26/20260316.csv", "WINJ26/20260317.csv"], 3, 2, false),
-            ("nested, over the cap", &["WINJ26/20260316.csv", "WINJ26/20260317.csv"], 2, 1, true),
+            (
+                "flat, under the cap",
+                &["20260316.csv", "20260317.csv"],
+                2,
+                2,
+                false,
+            ),
+            (
+                "flat, over the cap",
+                &["20260316.csv", "20260317.csv", "20260318.csv"],
+                2,
+                2,
+                true,
+            ),
+            (
+                "nested, under the cap",
+                &["WINJ26/20260316.csv", "WINJ26/20260317.csv"],
+                3,
+                2,
+                false,
+            ),
+            (
+                "nested, over the cap",
+                &["WINJ26/20260316.csv", "WINJ26/20260317.csv"],
+                2,
+                1,
+                true,
+            ),
         ];
         for (row, files, cap, sessions, truncated) in rows {
             let scratch = ScratchDir::new("entry-cap");
@@ -606,11 +683,21 @@ Date,Time,Price,Bid,Ask,Volume,Side
                 .problems
                 .iter()
                 .filter(|problem| problem.kind == ProblemKind::ScanTruncated);
-            assert_eq!(flagged.count(), usize::from(truncated), "{row}: one coded problem");
+            assert_eq!(
+                flagged.count(),
+                usize::from(truncated),
+                "{row}: one coded problem"
+            );
             if truncated {
                 assert_eq!(library.problems[0].kind.code(), "scan_truncated", "{row}");
-                assert!(!library.problems[0].kind.is_fatal(), "{row}: the rest still plays");
-                assert!(library.problems[0].path.is_none(), "{row}: about the folder");
+                assert!(
+                    !library.problems[0].kind.is_fatal(),
+                    "{row}: the rest still plays"
+                );
+                assert!(
+                    library.problems[0].path.is_none(),
+                    "{row}: about the folder"
+                );
             }
         }
     }

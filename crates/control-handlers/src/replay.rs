@@ -18,7 +18,7 @@ use quantick_control::{
     error::{ControlError, codes},
     id::ErrorCode,
     registry::RegistryError,
-    wire::WireU64,
+    wire::{CanonicalDecimal, WireU64},
 };
 use quantick_control_host::actions::ActionRegistry;
 pub use quantick_replay::clock::ReplayTransport;
@@ -101,7 +101,7 @@ impl<H: ReplayHost + TabDirectory + ?Sized> Call<H> for TransportSetInput {
         host: &mut H,
         _cx: &mut CallCx<'_, A>,
     ) -> Result<TransportSetResult, ControlError> {
-        let control = control(input.op)?;
+        let control = control(&input.op)?;
         let index = tab_index(host, input.tab_id)?;
         let tab_id = host.tab_id_at(index);
         let mut port = host.replay();
@@ -114,7 +114,7 @@ impl<H: ReplayHost + TabDirectory + ?Sized> Call<H> for TransportSetInput {
         }
         Ok(TransportSetResult {
             tab_id: WireU64::new(tab_id),
-            op: input.op,
+            op: echo(control, input.op),
             queued: true,
         })
     }
@@ -142,7 +142,7 @@ impl<H: ReplayHost + ?Sized> Call<H> for LibraryListInput {
 /// A speed outside [`MIN_SPEED`]..=[`MAX_SPEED`] or a fraction outside
 /// `0..=1`: the clock would clamp either, and a caller asking for 5000x must
 /// hear it did not get it.
-pub fn control(action: TransportAction) -> Result<ReplayControl, ControlError> {
+pub fn control(action: &TransportAction) -> Result<ReplayControl, ControlError> {
     Ok(match action {
         TransportAction::Play => ReplayControl::Play,
         TransportAction::Pause => ReplayControl::Pause,
@@ -157,14 +157,34 @@ pub fn control(action: TransportAction) -> Result<ReplayControl, ControlError> {
     })
 }
 
-fn in_range(field: &str, value: f32, min: f32, max: f32) -> Result<f32, ControlError> {
+/// `asked`, its number replaced by the one `control` carries, so the answer
+/// states what the transport took rather than the f32 widened to f64.
+fn echo(control: ReplayControl, asked: TransportAction) -> TransportAction {
+    match control {
+        ReplayControl::SetSpeed(x) => TransportAction::Speed { x: decimal(x) },
+        ReplayControl::SeekToFraction(f) => TransportAction::SeekFraction { f: decimal(f) },
+        _ => asked,
+    }
+}
+
+/// `value` as its shortest decimal; `+ 0.0` folds the `-0` a negative
+/// underflow parses to, which no canonical decimal spells.
+fn decimal(value: f32) -> CanonicalDecimal {
+    CanonicalDecimal::new((value + 0.0).to_string())
+        .expect("a finite f32 displays as a canonical decimal")
+}
+
+fn in_range(field: &str, text: &CanonicalDecimal, min: f32, max: f32) -> Result<f32, ControlError> {
+    let value = text.as_str().parse::<f32>().unwrap_or(f32::INFINITY);
     if (min..=max).contains(&value) {
         return Ok(value);
     }
-    let mut refusal =
-        ControlError::invalid_request(format!("`{field}` {value} is outside {min}..={max}"));
+    let mut refusal = ControlError::invalid_request(format!(
+        "`{field}` {} is outside {min}..={max}",
+        text.as_str()
+    ));
     refusal.context.details = Some(json!({
-        "code": OUT_OF_RANGE_CODE, "field": field, "min": min, "max": max,
+        "code": OUT_OF_RANGE_CODE, "field": field, "min": decimal(min), "max": decimal(max),
     }));
     Err(refusal)
 }
@@ -218,6 +238,7 @@ pub fn listing(library: &Library) -> LibraryListResult {
             .collect(),
         problem_count: WireU64::new(library.problems.len() as u64),
         problems_truncated: library.problems.len() > MAX_LISTED_PROBLEMS,
+        scan_truncated: library.is_truncated(),
     }
 }
 

@@ -1,7 +1,11 @@
 {
   "$defs": {
+    "CanonicalDecimal": {
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
+      "type": "string"
+    },
     "TransportAction": {
-      "description": "One command for the transport, as its bar offers it.",
+      "description": "One command for the transport, as its bar offers it. A number is a\ncanonical decimal string, and the answer echoes it as the transport took\nit: `\"0.1\"` comes back `\"0.1\"`.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -68,9 +72,8 @@
               "type": "string"
             },
             "x": {
-              "description": "The multiple, from 0.1 to 1000; the chips offer 1, 2, 3, 5, 10,\n20 and 50.",
-              "format": "float",
-              "type": "number"
+              "$ref": "#/$defs/CanonicalDecimal",
+              "description": "The multiple, within the speed range the capability's description\nstates."
             }
           },
           "required": [
@@ -88,9 +91,8 @@
               "type": "string"
             },
             "f": {
-              "description": "The fraction, from 0 to 1.",
-              "format": "float",
-              "type": "number"
+              "$ref": "#/$defs/CanonicalDecimal",
+              "description": "The fraction, from 0 to 1."
             }
           },
           "required": [
