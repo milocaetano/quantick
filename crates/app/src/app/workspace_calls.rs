@@ -233,7 +233,8 @@ impl WindowOwner for WorkspaceCalls<'_> {
             }
             WindowAct::ToggleContextCharts => {
                 let canvas = &mut self.runtime.active_tab_mut().canvas;
-                return canvas.fold(false, !canvas.folds().0 && canvas.column_painted());
+                let open = !canvas.folds().0 && canvas.column_painted();
+                return canvas.fold(false, open);
             }
             WindowAct::ToggleLegend => {
                 let pane = self.runtime.active_tab_mut().focused_pane_mut();

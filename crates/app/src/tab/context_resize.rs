@@ -51,7 +51,11 @@ impl TabCanvas {
         let count = count.min(time_panes.len());
         let mut ids = frame.pane_ids.iter().zip(time_panes);
         let same = count == frame.pane_ids.len() && ids.all(|(id, pane)| *id == pane.id);
-        if !self.shows_context_charts(time_panes.len()) || count < 2 || !same || frame.column.h <= 0.0 {
+        if !self.shows_context_charts(time_panes.len())
+            || count < 2
+            || !same
+            || frame.column.h <= 0.0
+        {
             return None;
         }
         let at = frame.column;

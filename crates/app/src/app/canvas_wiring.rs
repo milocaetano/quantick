@@ -45,7 +45,13 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     let floats = &mut canvas.floats;
     (floats.origin, floats.scale) = (origin, ctx.pixels_per_point());
     let (dropped, windows) = (floats.dropped.take(), std::mem::take(&mut floats.windows));
-    let lift = canvas::lifted(&canvas.state, area, canvas.menus.lift.take(), press, now);
+    let lift = canvas::lifted(
+        &canvas.model.state,
+        area,
+        canvas.menus.lift.take(),
+        press,
+        now,
+    );
     floats.held = floats.held.or(lift);
     let monitor = |rect| crate::floating_panes::monitor_of(rect, ctx.pixels_per_point());
     #[cfg(any(feature = "scenario-harness", test))]
@@ -116,7 +122,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
                 let Some((slot, prompt)) = session.state().open() else {
                     return;
                 };
-                let side = match slot_seat(&canvas.state, &mut canvas.seats, slot) {
+                let side = match slot_seat(&canvas.model.state, &mut canvas.model.seats, slot) {
                     Some(Some(seat)) => crate::pane::PaneSide::Time(seat),
                     _ => crate::pane::PaneSide::Flow,
                 };

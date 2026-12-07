@@ -94,7 +94,7 @@ impl Tab {
     }
 
     /// Whether this tab has built any context pane at all.
-    #[must_use]
+    #[cfg(test)]
     pub fn has_time_pane(&self) -> bool {
         !self.time_panes.is_empty()
     }

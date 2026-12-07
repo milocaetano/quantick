@@ -194,9 +194,12 @@ impl Tab {
         self.canvas.last_canvas = area;
         let canvas = &mut self.canvas;
         let folds = canvas.folds();
-        let (fraction, across) = (&mut canvas.model.split_fraction, (area.left(), area.width()));
+        let (fraction, across) = (
+            &mut canvas.model.split_fraction,
+            (area.left(), area.width()),
+        );
         let built = self.time_panes.len();
-        let at = canvas_layout::column_frame(canvas.layout, built, across, fraction, folds);
+        let at = canvas_layout::column_frame(canvas.model.layout, built, across, fraction, folds);
         let band = |(from, to)| egui::Rect::from_x_y_ranges(from..=to, area.y_range());
         CanvasFrame {
             area,
@@ -260,7 +263,9 @@ impl Tab {
                     let name = || Some(self.strip_name(PaneSide::Time(slot)));
                     let words = RailHolds::of([PaneKind::Time]).words(name);
                     let canvas = &mut self.canvas;
-                    if let Some(at) = seat_slot(&canvas.model.state, &mut canvas.model.seats, Some(slot)) {
+                    if let Some(at) =
+                        seat_slot(&canvas.model.state, &mut canvas.model.seats, Some(slot))
+                    {
                         let id = format!("pane_menu.{at}.rail");
                         canvas.menus.publish_rail(id, *band, words);
                     }

@@ -45,8 +45,8 @@ impl Tab {
         let bar_inputs = self.bar_inputs(chrome);
         let canvas = CanvasRect::new(area.left(), area.top(), area.width(), area.height());
         let bands = tree_bands(
-            &self.canvas.state,
-            &mut self.canvas.seats,
+            &self.canvas.model.state,
+            &mut self.canvas.model.seats,
             canvas,
             CANVAS_DIVIDER_PX,
         );
@@ -90,7 +90,7 @@ impl Tab {
                     |_, session| {
                         let menus = &mut self.canvas.menus;
                         let door = crate::pane_menu::strip(ui, rect, &name, slot, menus, session);
-                        let (at, ink) = ((slot, &self.canvas.state), palette.text_muted());
+                        let (at, ink) = ((slot, &self.canvas.model.state), palette.text_muted());
                         crate::pane_menu::button(ui, door, at, menus, ink, session);
                     },
                 );
@@ -167,7 +167,10 @@ impl Tab {
             // Every step the pointer took since the press, as the column
             // divider adds them up: an off-centre grab never jumps the seam,
             // and travel past a floor still reaches the fold.
-            let (state, held) = (&mut self.canvas.state, &mut self.canvas.seam_drag);
+            let (state, held) = (
+                &mut self.canvas.model.state,
+                &mut self.canvas.model.seam_drag,
+            );
             state.seam_hand(held, (&seam.address, super::hand(&handle, row)), canvas);
         }
         for ((rail, words), hits) in rails.iter().zip(words).zip(&grabs) {
@@ -219,7 +222,7 @@ impl Tab {
     pub(crate) fn floating_sides(&mut self) -> SmallVec<[(PaneSlot, PaneSide, FloatHost); 4]> {
         let canvas = &mut self.canvas;
         let floating = canvas.state.floating().to_vec();
-        let mut side = |slot| match slot_seat(&canvas.state, &mut canvas.seats, slot)? {
+        let mut side = |slot| match slot_seat(&canvas.model.state, &mut canvas.model.seats, slot)? {
             Some(seat) => Some(PaneSide::Time(seat)),
             None => Some(PaneSide::Flow),
         };
@@ -264,7 +267,7 @@ impl Tab {
         }
         let canvas_state = &mut self.canvas;
         let floats = &mut canvas_state.floats;
-        floating_panes::preview(&ctx, floats, &canvas_state.state, canvas);
+        floating_panes::preview(&ctx, floats, &canvas_state.model.state, canvas);
         let drawn = floats
             .drawn
             .drain(..)
@@ -340,7 +343,11 @@ impl Tab {
 
     /// What `rail` says on hover and in the scene: a lone pane by its name.
     fn rail_words(&mut self, rail: &SeamRail) -> String {
-        let seat = slot_seat(&self.canvas.state, &mut self.canvas.seats, rail.slot);
+        let seat = slot_seat(
+            &self.canvas.model.state,
+            &mut self.canvas.model.seats,
+            rail.slot,
+        );
         let side = seat.map(|seat| seat.map_or(PaneSide::Flow, PaneSide::Time));
         rail.holds.words(|| side.map(|side| self.strip_name(side)))
     }

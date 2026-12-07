@@ -12,7 +12,10 @@ const BOTTOM: PaneSide = PaneSide::Time(1);
 fn arranged(layout: CanvasLayout, flow: bool, context: bool, slots: &[bool]) -> CanvasModel {
     let mut model = CanvasModel::default();
     let switched = model.switch_layout(layout, 0, FLOW);
-    assert!(layout == CanvasLayout::Single || switched.is_some(), "{layout:?}");
+    assert!(
+        layout == CanvasLayout::Single || switched.is_some(),
+        "{layout:?}"
+    );
     model.fold(false, context);
     model.fold(true, flow);
     let shares = vec![1.0 / slots.len().max(1) as f32; slots.len()];
@@ -24,10 +27,15 @@ fn built(layout: CanvasLayout) -> usize {
     layout.preset().count(PaneKind::Time)
 }
 
+/// A layout, its flow and column folds, the stack's folds, and what is drawn.
+#[rustfmt::skip]
+type Case = (&'static str, CanvasLayout, bool, bool, &'static [bool], &'static [PaneSide]);
+
 #[test]
 fn every_arrangement_draws_the_panes_it_leaves_open() {
     use CanvasLayout::{Single, Time, TimeAndFlow, TimeTimeAndFlow};
-    let cases: &[(&str, CanvasLayout, bool, bool, &[bool], &[PaneSide])] = &[
+    #[rustfmt::skip]
+    let cases: &[Case] = &[
         ("time+flow", TimeAndFlow, false, false, &[false], &[TOP, FLOW]),
         ("flow put away", TimeAndFlow, true, false, &[false], &[TOP]),
         ("context put away", TimeAndFlow, false, true, &[false], &[FLOW]),
@@ -47,7 +55,10 @@ fn every_arrangement_draws_the_panes_it_leaves_open() {
         for side in [FLOW, TOP, BOTTOM] {
             let on = drawn.contains(&side);
             assert_eq!(shown.shows(side), on, "{name}: {side:?} drawn");
-            assert!(!(on && model.pane_collapsed(side)), "{name}: {side:?} folded");
+            assert!(
+                !(on && model.pane_collapsed(side)),
+                "{name}: {side:?} folded"
+            );
             let focused = model.focused_side(built(layout), side);
             assert!(shown.shows(focused), "{name}: focus {focused:?} is drawn");
             assert_eq!(focused == side, on, "{name}: a drawn {side:?} keeps focus");
@@ -75,7 +86,11 @@ fn a_switch_reveals_focus_and_asks_only_for_missing_charts() {
     assert_eq!(revealed, Some(TOP), "the context column appears focused");
     assert_eq!(model.pending_context_panes, 1, "one chart stands already");
     // Set, never raised: back to one context chart asks for none.
-    assert!(model.switch_layout(CanvasLayout::TimeAndFlow, 1, TOP).is_some());
+    assert!(
+        model
+            .switch_layout(CanvasLayout::TimeAndFlow, 1, TOP)
+            .is_some()
+    );
     assert_eq!(model.pending_context_panes, 0);
     // The same layout again opens its folds but is no switch.
     model.fold(false, true);
@@ -86,7 +101,11 @@ fn a_switch_reveals_focus_and_asks_only_for_missing_charts() {
 #[test]
 fn nothing_built_falls_back_by_layout() {
     let mut model = CanvasModel::default();
-    assert_eq!(model.focused_side(0, TOP), FLOW, "no chart yet: the flow pane");
+    assert_eq!(
+        model.focused_side(0, TOP),
+        FLOW,
+        "no chart yet: the flow pane"
+    );
     model.switch_layout(CanvasLayout::Time, 0, FLOW);
     assert_eq!(model.context_panes_shown(0), 0);
     assert!(!model.shows_context_charts(0));
@@ -98,8 +117,14 @@ fn opening_intervals_keep_the_top_for_every_later_slot() {
     let mut model = CanvasModel::default();
     let default = model.time_pane_opening_interval_ms;
     model.open_context_on(&[]);
-    assert_eq!(model.time_pane_opening_interval_ms, default, "none leaves it");
+    assert_eq!(
+        model.time_pane_opening_interval_ms, default,
+        "none leaves it"
+    );
     model.open_context_on(&[60_000, 300_000]);
     assert_eq!(model.time_pane_opening_interval_ms, 60_000);
-    assert_eq!(model.context_opening_intervals_ms.as_slice(), [60_000, 300_000]);
+    assert_eq!(
+        model.context_opening_intervals_ms.as_slice(),
+        [60_000, 300_000]
+    );
 }

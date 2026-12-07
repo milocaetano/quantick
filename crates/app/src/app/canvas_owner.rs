@@ -53,7 +53,8 @@ impl CanvasOwner for WorkspaceCalls<'_> {
     ) -> Result<(bool, Option<u32>), ControlError> {
         let tab = &mut self.runtime.active_tab_mut().canvas;
         let drawn = tab.drawn();
-        tab.mirror_split(tab.column_painted());
+        let columns = tab.column_painted();
+        tab.mirror_split(columns);
         let acted = canvas::act(&mut tab.state, saved, drawn, act);
         tab.mirror_split(false);
         acted

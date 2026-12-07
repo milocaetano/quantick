@@ -50,9 +50,7 @@ pub use quantick_stores::footprint_presentation::PaneFootprint;
 
 /// The canvas split and the shared-mark contract keep their public paths
 /// here: the tab, the layouts and the control plane name them as `pane::`.
-pub use canvas_split::{
-    CANVAS_DIVIDER_HANDLE_PX, DEFAULT_PANE_FRACTION, PaneSide, clamp_pane_fraction,
-};
+pub use canvas_split::{CANVAS_DIVIDER_HANDLE_PX, PaneSide, clamp_pane_fraction};
 pub(crate) use orderflow_read::visit_orderflow_panes;
 pub(crate) use pointer_hit::PaneHitTest;
 pub(crate) use pointer_hit::{ControlDrawingHit, ControlPointerHit};
