@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc;
 
+pub use quantick_replay::clock::ReplayControl;
 use quantick_replay::clock::position_at_fraction;
 use quantick_replay::format::civil_parts;
 use quantick_replay::{PlaybackConfig, Playhead, Session};
@@ -49,23 +50,6 @@ const MAX_DELTA_MS: f64 = 250.0;
 /// Room for a few frames of batches, so a brief UI stall does not stall the
 /// clock. Beyond that the worker blocks, which is the intended backpressure.
 const EVENT_CHANNEL_CAPACITY: usize = 64;
-
-/// What the UI asks the transport to do.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum ReplayControl {
-    /// Start playing (restarting first if the session already finished).
-    Play,
-    /// Stop advancing, keeping the position.
-    Pause,
-    /// Play if paused, pause if playing.
-    TogglePlay,
-    /// Change the speed multiplier; the position does not move.
-    SetSpeed(f32),
-    /// Jump to a fraction of the session, `0.0`..=`1.0`.
-    SeekToFraction(f32),
-    /// Jump back to the first print.
-    Restart,
-}
 
 /// How a session is opened.
 #[derive(Debug, Clone, Copy, PartialEq)]

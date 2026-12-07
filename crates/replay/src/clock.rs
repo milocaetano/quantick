@@ -10,6 +10,24 @@ use quantick_engine::Trade;
 /// The speeds the transport offers, in market-seconds per real second.
 pub const SPEEDS: [f32; 7] = [1.0, 2.0, 3.0, 5.0, 10.0, 20.0, 50.0];
 
+/// What the UI, or a control call, asks the transport to do. The feed's
+/// replay worker carries it out on its [`Playhead`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ReplayControl {
+    /// Start playing (restarting first if the session already finished).
+    Play,
+    /// Stop advancing, keeping the position.
+    Pause,
+    /// Play if paused, pause if playing.
+    TogglePlay,
+    /// Change the speed multiplier; the position does not move.
+    SetSpeed(f32),
+    /// Jump to a fraction of the session, `0.0`..=`1.0`.
+    SeekToFraction(f32),
+    /// Jump back to the first print.
+    Restart,
+}
+
 /// Slowest and fastest speed the clock accepts, so a stray value cannot stall
 /// playback or run a session out in one frame.
 pub const MIN_SPEED: f32 = 0.1;
