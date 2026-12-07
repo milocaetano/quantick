@@ -23,6 +23,7 @@ use quantick_control_host::{
     wire::{CanvasLayoutDto, PaneSideDto, canonical_f32, wire_usize},
 };
 use quantick_engine::civil::TzOffset;
+use quantick_session::HistorySettings;
 use quantick_sources::history_reach::HistoryReach;
 use quantick_stores::workspaces::WorkspaceBookStore;
 
@@ -34,13 +35,8 @@ pub struct WorkspaceWindowReading<'a> {
     pub timezone: TzOffset,
     pub save_on_exit: bool,
     pub performance_readings_visible: bool,
-    pub progressive_venue_history: bool,
-    /// How far one *load older* press reaches.
-    pub history_reach: HistoryReach,
-    /// The span a by-sessions reach last measured, in minutes; an hours
-    /// reach states its own.
-    pub sessions_span_minutes: u32,
-    pub venue_lead_in: bool,
+    /// The window's standing history choices.
+    pub history: &'a HistorySettings,
     pub replay_day_before: bool,
     pub book: &'a WorkspaceBookStore,
     /// The layout strip as the focused pane reads it.
@@ -134,6 +130,7 @@ where
     H: WorkspaceScopePort + OpenTabs<Tab: WorkspaceScopeTab> + ?Sized,
 {
     let window = host.workspace_window();
+    let history = window.history;
     let active_index = host.active_tab_index();
     let active_tab = host.open_tab(active_index);
     // Sized up front: a filtered walk would grow the list a step at a time
@@ -160,19 +157,19 @@ where
         save_on_exit: window.save_on_exit,
         auto_save: window.book.autosave(),
         performance_readings_visible: window.performance_readings_visible,
-        progressive_venue_history: window.progressive_venue_history,
+        progressive_venue_history: history.progressive_history,
         // The frozen v1 field keeps its own vocabulary; the target itself
         // reads in `history_target`.
-        history_reach: (window.history_reach.legacy_token())
+        history_reach: (history.history_reach.legacy_token())
             .unwrap_or_default()
             .to_owned(),
-        history_target: window.history_reach.token(),
-        history_reach_span_minutes: WireU64::new(match window.history_reach {
+        history_target: history.history_reach.token(),
+        history_reach_span_minutes: WireU64::new(match history.history_reach {
             HistoryReach::Hours(hours) => u64::from(hours) * 60,
-            HistoryReach::Sessions(_) => window.sessions_span_minutes.into(),
+            HistoryReach::Sessions(_) => history.history_reach_span_minutes.into(),
         }),
         history_reach_running: active_tab.is_some_and(WorkspaceScopeTab::history_reach_running),
-        venue_lead_in: window.venue_lead_in,
+        venue_lead_in: history.venue_lead_in,
         replay_day_before: window.replay_day_before,
         tabs,
         layouts: window.layouts,
