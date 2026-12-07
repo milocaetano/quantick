@@ -14,7 +14,7 @@ use quantick_trading::{
 };
 use rust_decimal::Decimal;
 
-use crate::format::{PositionSummary, fmt_decimal, position_word};
+use crate::format::{PositionSummary, exit_reason_word, fmt_decimal, position_word};
 use crate::order_strategies::OrderStrategy;
 use crate::report::sessions::JournaledTrade;
 use crate::risk_sizing::{Capital, HookRejected, InstrumentBook, RiskHook, RiskSettings};
@@ -835,7 +835,7 @@ impl PaperAccount {
                             position_word(trade.side),
                             fmt_decimal(trade.quantity),
                             self.trade_pnl_text(&trade),
-                            trade.exit_reason.as_str().replace('_', " "),
+                            exit_reason_word(trade.exit_reason),
                         ));
                     }
                 }

@@ -499,3 +499,65 @@ fn a_view_over_units_that_never_add_up_leads_with_each_end() {
         "money behind the points"
     );
 }
+
+#[test]
+fn a_trade_row_reads_as_eleven_inked_cells_and_its_hover_repeats_them() {
+    let mut rows = win_rows();
+    rows[0].trade.exit_reason = quantick_trading::ExitReason::TakeProfit;
+    rows[0].source = Some(history::SessionSource::Broker(
+        quantick_trading::TradeMode::Demo,
+    ));
+    rows[1].source = Some(history::SessionSource::Live);
+    rows[2].source = Some(history::SessionSource::Replay);
+    rows.push(row("WINZ26", 4_000, "0", "1"));
+    let history = LoadedHistory {
+        rows,
+        files: 1,
+        unreadable_files: 0,
+        problem_rows: 0,
+        sessions: BTreeMap::new(),
+    };
+    let world = World::new(None);
+    let view = ReportView::cut(
+        &history,
+        ReportPeriod::All,
+        SourceFilter::All,
+        &Default::default(),
+        TzOffset::new(-180),
+    )
+    .with_pnl(world.reader());
+
+    let cells = view.trade_cells(0);
+    let expected = [
+        ("1", CellInk::Faint),
+        ("1969-12-31", CellInk::Primary),
+        ("21:00:01", CellInk::Muted),
+        ("WINZ26", CellInk::Primary),
+        ("LONG 2", CellInk::Side(Side::Buy)),
+        ("100 → 100", CellInk::Muted),
+        ("0s", CellInk::Muted),
+        ("take profit", CellInk::Muted),
+        ("+80.00 BRL · +200 pts × 2", CellInk::Outcome(d("400"))),
+        ("+80.00 BRL", CellInk::Outcome(d("80"))),
+        ("Broker DEMO", CellInk::Warn),
+    ];
+    for (column, ((text, ink), (want_text, want_ink))) in cells.iter().zip(expected).enumerate() {
+        assert_eq!(
+            (text.as_str(), *ink),
+            (want_text, want_ink),
+            "column {column}"
+        );
+    }
+    assert_eq!(
+        view.trade_hover(0),
+        "#1 · LONG 2 · 100 to 100 · +80.00 BRL · +200 pts × 2 · take profit · held 0s · Broker DEMO"
+    );
+    for (ordinal, (source, ink)) in [
+        (1, ("Sim live", CellInk::Faint)),
+        (2, ("Sim replay", CellInk::Warn)),
+        (3, ("Sim (feed unknown)", CellInk::Faint)),
+    ] {
+        let [.., (text, cell_ink)] = view.trade_cells(ordinal);
+        assert_eq!((text.as_str(), cell_ink), (source, ink), "row {ordinal}");
+    }
+}

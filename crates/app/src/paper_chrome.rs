@@ -22,8 +22,7 @@
 //!   this module back at the calendar that imports it: one cycle traded for
 //!   another, in the module built to prevent it.
 //! - **Presentation only.** Nothing here holds session state, opens a
-//!   file picker, places an order or reads a clock. [`PositionSummary`] is
-//!   the one type, and it is a read-only snapshot the host hands out.
+//!   file picker, places an order or reads a clock.
 //!
 //! `crates/guards/src/cycle.rs` now fails the build if a future edit
 //! points one of these modules back at another, which is what stops the
@@ -39,8 +38,8 @@ use crate::theme;
 // journal moved into `quantick_paper::format`; re-exported so this module stays
 // the one vocabulary every paper surface imports.
 pub(crate) use quantick_paper::format::{
-    PositionSummary, fmt_decimal, fmt_duration_ms, fmt_exact, fmt_points, fmt_signed_points,
-    has_signed_figure, position_word, signed_figure,
+    fmt_decimal, fmt_exact, fmt_points, fmt_signed_points, has_signed_figure, position_word,
+    signed_figure,
 };
 
 /// Uppercase section caption — the ledger's group labels and column header.
