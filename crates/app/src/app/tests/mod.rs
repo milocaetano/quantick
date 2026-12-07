@@ -20,7 +20,6 @@ use crate::feed_notice;
 use crate::indicator_worker::SlotId;
 use crate::loading::LoadingTask;
 use crate::metrics;
-use crate::pane::DEFAULT_PANE_FRACTION;
 use crate::pane::PaneSide;
 use crate::pane::{self, DRAWING_ANCHOR_RADIUS_PX};
 use crate::plot_area::plot_split;

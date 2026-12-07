@@ -17,7 +17,6 @@ use crate::strategy_anchors::TabCore;
 use crate::style::ChartStyle;
 use quantick_chart_interaction::pane_focus::{DrawnPanes, resolve_focus};
 use quantick_engine::bar_selection::SelectionError;
-use quantick_feed::{FeedConnectionState, FeedNotice};
 use quantick_session::pane_stack::{PaneStack, PaneStackMut};
 use quantick_session::tab_core::deals::{self, DealOutcome, DealRecut, TabDeals};
 use quantick_workspace::canvas::seat_drawn;
@@ -99,19 +98,6 @@ impl Tab {
     #[must_use]
     pub fn has_time_pane(&self) -> bool {
         !self.time_panes.is_empty()
-    }
-
-    /// Whether this tab has trouble worth showing on its chip while it sits in
-    /// the background (§11: honesty at a glance).
-    ///
-    /// A recording never reports transport trouble — it has no transport — and
-    /// "still connecting" is not trouble either. This is a feed that had a
-    /// connection and lost it, or one asking the user to fix something.
-    #[must_use]
-    pub fn needs_attention(&self) -> bool {
-        self.link.replay.is_none()
-            && (self.link.feed_connection == FeedConnectionState::Reconnecting
-                || matches!(self.link.notice, FeedNotice::Attention { .. }))
     }
 
     /// The canvas width the last drawn frame used, for callers that have to

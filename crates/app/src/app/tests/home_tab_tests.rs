@@ -258,7 +258,6 @@ fn a_market_tabs_text_lights_whenever_its_sheet_does() {
 #[test]
 fn the_strip_and_its_tabs_paint_each_themes_tokens() {
     use quantick_appearance::{ResolvedTheme, Token, tab_strip::feed_token};
-    use quantick_workspace::arrangement::strip::TabFeed;
     let mut strips = Vec::new();
     for source in [quantick_appearance::DARK, quantick_appearance::LIGHT] {
         let (mut app, _, _, _) = test_app();
@@ -325,9 +324,9 @@ fn the_strip_and_its_tabs_paint_each_themes_tokens() {
             _ => false,
         });
         assert!(!floor, "{}: an edge under the active tab", theme.name);
-        let tab = app.active_tab();
-        let connected = tab.link.feed_connection == quantick_feed::FeedConnectionState::Connected;
-        let feed = TabFeed::of(tab.link.replay.is_some(), connected, tab.needs_attention());
+        let active = [app.runtime.tabs.active_index()];
+        let market = (&app.runtime, &app.config);
+        let feed = crate::app::title_bar::chips_of(market, &active, &theme)[0].feed;
         let ink = palette.color(feed_token(crate::tabstrip::feed_mark(feed)));
         let marked = output.shapes.iter().any(|clipped| match &clipped.shape {
             egui::Shape::Circle(circle) => {
