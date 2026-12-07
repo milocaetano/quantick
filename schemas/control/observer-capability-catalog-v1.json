@@ -718,6 +718,43 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Edits one existing drawing, named by the `tab_id`, `pane_id` and `drawing_id` analysis.drawings lists (a drawing id is unique only within its pane, and a pane lists only what its layout shows). `op.action`: `set_locked` with `locked`, `set_hidden` with `hidden` (its own eye; the pane's hide-all is annotate.drawings.set_all), `bring_to_front` (topmost: painted last, hit first), or `rename` with `name` (trimmed, 1 to 64 characters). Each is one undo step, saved with the workspace; analysis.drawings reads back `locked`, `hidden`, `user_label_present` and the list order, never the name. Rename reaches only a drawing this caller placed (`author` names it): the trader's own is refused with control.permission_denied (`reason` `drawn_by_the_trader`). Refused with control.invalid_request: an id the named pane does not show, a blank or overlong name, and a lock of a drawing another layout lends through All windows (`reason` `lent_by_another_layout`). `changed` is false when the drawing already stood as asked.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "cockpit",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "annotate.drawing.set",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "annotate-drawing-set-input-v1.schema.json"
+      },
+      "module": "annotate",
+      "output_schema": {
+        "$ref": "annotate-drawing-set-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "cockpit"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "Every op names the state it wants rather than flipping it; repeating it is harmless and the result reads `changed: false`.",
+      "title": "Edit one drawing",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Turns one drawing's own OHLC magnet on or off, named by the `tab_id`, `pane_id` and `drawing_id` analysis.drawings lists (a drawing id is unique only within its pane): with it on, that drawing's re-dragged or body-dragged anchors land on the open, high, low or close of the candle under the pointer even while the rail's magnet (`annotate.magnet.set`) is off. The same switch as the magnet slot on the drawing's context bar; it is saved with the workspace, and analysis.drawings reads it back as the drawing's `magnet`. Only a tool whose anchors follow the pointer has one: an arrow mark's magnet hangs it from the bar's low (up) or high (down); turning it on for a tool that snaps by its own rule, like an anchored VWAP, is refused with control.invalid_request, while turning it off is accepted on any tool so a stale flag can be cleared (`changed` reports the stored flag, and analysis.drawings reads such a tool's `magnet` as false). An id no pane on that tab holds is refused too.",
       "destructive": false,
       "dry_run_supported": false,
@@ -785,6 +822,43 @@
       "risk_reducing": false,
       "stale_input_safety": "The call names the scope it wants rather than flipping it; repeating it is harmless and the result reads the scope back.",
       "title": "Set where one drawing shows",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Acts on every drawing of the pane named by the `tab_id` and `pane_id` analysis.drawings lists. `op.action`: `show_all` lifts the pane's hide-all (read back as `layer_hidden`; each drawing's own eye stays), `unlock_all` unlocks every drawing the pane owns (a drawing another layout lends through All windows stays as that layout left it). One undo step, saved with the workspace; `changed` is false when everything already stood as asked.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "cockpit",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "annotate.drawings.set_all",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "annotate-drawings-set-all-input-v1.schema.json"
+      },
+      "module": "annotate",
+      "output_schema": {
+        "$ref": "annotate-drawings-set-all-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "cockpit"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "Both ops name the state they want; repeating one is harmless and the result reads `changed: false`.",
+      "title": "Show or unlock every drawing on a pane",
       "version": 1
     },
     {

@@ -39,6 +39,7 @@ mod family;
 mod geometry;
 mod naming;
 mod object;
+mod object_edit;
 mod payload;
 mod placement;
 mod rect;
@@ -73,6 +74,7 @@ pub use object::{
     ChartPoint, DeleteOutcome, Drawing, DrawingAuthor, DrawingBand, DrawingId, DrawingScope,
     Duplicated, NewDrawing, PaneKey,
 };
+pub use object_edit::{EditRefusal, ObjectEdit, PaneEdit};
 pub use pane_sync::{
     PaneMarks, PaneSync, adopt_pane, persist_pane, put_away_pane, refresh_shared, sync_pane,
 };

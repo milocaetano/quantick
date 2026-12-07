@@ -978,6 +978,18 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
                 "scope": "all_charts",
             })
         }),
+        // A line placed for the call to hide.
+        ("annotate.drawing.set", 1, Moves, |app, ctx| {
+            place_level(app, PaneSide::Flow, 101.0);
+            run_frame(app, ctx);
+            let pane = &app.active_tab().flow_pane;
+            json!({
+                "tab_id": app.runtime.tabs.active_id().to_string(),
+                "pane_id": pane.id.to_string(),
+                "drawing_id": pane.drawings.items().last().unwrap().id.0.to_string(),
+                "op": { "action": "set_hidden", "hidden": true },
+            })
+        }),
         // A new workspace lays the tab out afresh, one chart and no flow
         // column: after every row that needs the flow pane.
         ("workspace.new", 1, Moves, |_, _| json!({ "name": "  " })),

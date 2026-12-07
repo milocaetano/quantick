@@ -41,6 +41,7 @@ macro_rules! control_families {
             desk { wire: [handler_catalog_readbacks: desk], handlers: [pub desk], actions: [register] }
             drawing_autosave { wire: [catalog, readbacks], handlers: [pub drawing_autosave], actions: [register] }
             drawing_magnet { wire: [readbacks], handlers: [pub drawing_magnet], actions: [register] }
+            drawing_object { wire: [readbacks], handlers: [pub drawing_object], actions: [register] }
             drawing_position { wire: [readbacks], handlers: [pub drawing_position], actions: [register] }
             drawing_scope { wire: [readbacks], handlers: [pub drawing_scope], actions: [] }
             drawing_text { wire: [readbacks], handlers: [pub drawing_text], actions: [register] }
