@@ -586,6 +586,36 @@ Date,Time,Price,Bid,Ask,Volume,Side
     }
 
     #[test]
+    fn the_scan_stops_at_its_entry_cap_and_says_so() {
+        // Each instrument folder counts as an entry, like each file in it.
+        let rows: [(&str, &[&str], usize, usize, bool); 4] = [
+            ("flat, under the cap", &["20260316.csv", "20260317.csv"], 2, 2, false),
+            ("flat, over the cap", &["20260316.csv", "20260317.csv", "20260318.csv"], 2, 2, true),
+            ("nested, under the cap", &["WINJ26/20260316.csv", "WINJ26/20260317.csv"], 3, 2, false),
+            ("nested, over the cap", &["WINJ26/20260316.csv", "WINJ26/20260317.csv"], 2, 1, true),
+        ];
+        for (row, files, cap, sessions, truncated) in rows {
+            let scratch = ScratchDir::new("entry-cap");
+            for file in files {
+                scratch.write(file, GOOD);
+            }
+            let library = scan_within(scratch.path(), cap);
+            assert_eq!(library.sessions.len(), sessions, "{row}");
+            assert_eq!(library.is_truncated(), truncated, "{row}");
+            let flagged = library
+                .problems
+                .iter()
+                .filter(|problem| problem.kind == ProblemKind::ScanTruncated);
+            assert_eq!(flagged.count(), usize::from(truncated), "{row}: one coded problem");
+            if truncated {
+                assert_eq!(library.problems[0].kind.code(), "scan_truncated", "{row}");
+                assert!(!library.problems[0].kind.is_fatal(), "{row}: the rest still plays");
+                assert!(library.problems[0].path.is_none(), "{row}: about the folder");
+            }
+        }
+    }
+
+    #[test]
     fn size_labels_scale_with_the_file() {
         let entry = |bytes: u64| SessionEntry {
             path: PathBuf::from("x.csv"),
