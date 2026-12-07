@@ -68,6 +68,43 @@ fn a_nested_crate_is_keyed_by_its_own_directory() {
     assert_eq!(crate_of(&root, "crates/stray.rs"), None);
 }
 
+// --- Types keyed by module, against the shared module tree -----------------
+//
+// `tests/fixtures/impl_spread/spreads.tsv` holds the spreads of the crate
+// under `modules/`, which `tools/read_cost/test_measure.py` checks the script
+// against too.
+
+#[test]
+fn the_shared_module_tree_keys_types_as_the_script_does() {
+    let root = corpus().join("modules");
+    let table =
+        fs::read_to_string(corpus().join("spreads.tsv")).expect("the spreads table is readable");
+    let mut expected = BTreeMap::new();
+    for row in table
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+    {
+        let columns: Vec<&str> = row.split('\t').collect();
+        let [krate, name, declared, files] = columns[..] else {
+            panic!("`{row}` is not `crate<TAB>type<TAB>declared<TAB>files`");
+        };
+        let key = TypeKey {
+            name: name.to_owned(),
+            declared: (declared != "-").then(|| declared.to_owned()),
+        };
+        let files: BTreeSet<String> = files.split(',').map(str::to_owned).collect();
+        expected.insert((format!("crates/{krate}"), key), files);
+    }
+    assert!(!expected.is_empty(), "the spreads table holds no row");
+    let mut found = BTreeMap::new();
+    for (krate, files) in inventory_all(&root).complete().expect("the tree lists") {
+        for (key, files) in tally(&root, &files).expect("the tree reads").impls {
+            found.insert((krate.clone(), key), files);
+        }
+    }
+    assert_eq!(found, expected);
+}
+
 // --- The ratchet, over scratch workspaces -----------------------------------
 
 /// One `impl Hub` block, three code lines.
@@ -209,6 +246,37 @@ fn trait_impls_impl_trait_and_test_code_do_not_widen_a_spread() {
     }
     assert!(check(&root).is_empty(), "{:?}", check(&root));
     assert_eq!(measured(&root), Ok(3));
+}
+
+#[test]
+fn same_named_types_of_different_modules_count_apart() {
+    let root = tree(3, 3);
+    let src = root.join("crates/big/src");
+    for module in ["a", "b", "c", "d"] {
+        fs::create_dir_all(src.join(module)).expect("creatable");
+        fs::write(
+            src.join(format!("{module}.rs")),
+            "struct State;\nimpl State {\n}\n",
+        )
+        .expect("writable");
+        fs::write(src.join(format!("{module}/child.rs")), "impl State {\n}\n").expect("writable");
+    }
+    // By name alone, `State` would span eight files.
+    assert_eq!(measured(&root), Ok(3));
+    assert!(check(&root).is_empty(), "{:?}", check(&root));
+    // Spread one of them past the ceiling and the finding names which one.
+    for name in ["one", "two"] {
+        fs::write(src.join(format!("a/{name}.rs")), "impl State {\n}\n").expect("writable");
+    }
+    let found = lines(&check(&root));
+    assert!(
+        found.contains(
+            "big::State spans crates/big/src/a.rs, crates/big/src/a/child.rs, \
+             crates/big/src/a/one.rs, crates/big/src/a/two.rs; declared in crates/big/src/a.rs"
+        ),
+        "{found}"
+    );
+    assert!(!found.contains("src/b.rs"), "{found}");
 }
 
 #[test]

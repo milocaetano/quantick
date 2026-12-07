@@ -23,10 +23,13 @@ import re
 import sys
 from collections import defaultdict
 
-VERSION = 1
+VERSION = 2
 DEFAULT_UI_TOOLKIT = "egui,eframe"
 FN_ITEM = re.compile(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)")
 IMPL = re.compile(r"\bimpl\b")
+DECLARATION = re.compile(r"\b(?:struct|enum|union|trait)\s+([A-Za-z_][A-Za-z0-9_]*)")
+# The files that own their own directory's module.
+MODULE_FILES = ("mod.rs", "lib.rs", "main.rs")
 # `cfg(test)`, or `test` anywhere at the top level of `all(...)`/`any(...)`.
 # A nested group such as `not(test)` is consumed whole, so it never matches.
 TEST_CFG = r"cfg\(\s*(?:test\b|(?:all|any)\((?:[^()]|\([^()]*\))*?\btest\b)"
@@ -256,6 +259,53 @@ def inherent_impls(prod):
     return names
 
 
+def declarations(prod):
+    """The names of every struct, enum, union and trait the file declares."""
+    return set(DECLARATION.findall(prod))
+
+
+def ancestor_files(rel):
+    """The files that could hold the modules above `rel`'s, nearest first:
+    for each directory up to `crates/`, its `<dir>.rs`, `mod.rs`, `lib.rs`
+    and `main.rs`. A `mod.rs`, `lib.rs` or `main.rs` owns its own directory,
+    so its first ancestor directory is the one above."""
+    directory, name = rel.rsplit("/", 1)
+    if name in MODULE_FILES:
+        directory = directory.rsplit("/", 1)[0]
+    found = []
+    while directory.count("/") >= 1:
+        found.append(directory + ".rs")
+        found.extend(f"{directory}/{module}" for module in MODULE_FILES)
+        directory = directory.rsplit("/", 1)[0]
+    return found
+
+
+def type_spreads(files):
+    """{(name, declaring file or None): files holding its inherent impls} for
+    one crate, from {rel: (declarations, inherent impl names)}.
+
+    An impl belongs to the nearest declaration of its name in its own file or
+    an ancestor module's. One that resolves to none counts toward every
+    declaration of that name an impl did resolve to, or, when there is none,
+    toward the name alone."""
+    resolved = defaultdict(set)
+    unresolved = defaultdict(set)
+    for rel, (_, names) in files.items():
+        for name in names:
+            declared = next(
+                (f for f in [rel] + ancestor_files(rel) if f in files and name in files[f][0]),
+                None,
+            )
+            if declared is None:
+                unresolved[name].add(rel)
+            else:
+                resolved[(name, declared)].add(rel)
+    spreads = {key: rels | unresolved.get(key[0], set()) for key, rels in resolved.items()}
+    named = {name for name, _ in resolved}
+    spreads.update(((name, None), rels) for name, rels in unresolved.items() if name not in named)
+    return spreads
+
+
 def toolkit_names(names):
     """The non-empty names in a comma-separated toolkit list."""
     return [n.strip() for n in names.split(",") if n.strip()]
@@ -278,7 +328,7 @@ def measure(tree, ui_crate, toolkit):
     crates = defaultdict(lambda: defaultdict(int))
     files = []  # (production lines, rel)
     fns = []  # (lines, rel, name)
-    impls = defaultdict(lambda: defaultdict(set))
+    parts = defaultdict(dict)  # crate -> rel -> (declarations, inherent impls)
     ui_free_lines = 0
     names_toolkit = False  # whether any UI-crate file names the toolkit
     hooks = set()  # names the UI crate reads
@@ -315,8 +365,7 @@ def measure(tree, ui_crate, toolkit):
             stats["expect"] += len(EXPECT.findall(prod))
             files.append((lines, rel))
             fns.extend((n, rel, name) for name, n in functions(prod))
-            for name in inherent_impls(prod):
-                impls[crate][name].add(rel)
+            parts[crate][rel] = (declarations(prod), inherent_impls(prod))
             read = {
                 text
                 for offset, text in literals
@@ -330,6 +379,7 @@ def measure(tree, ui_crate, toolkit):
                 else:
                     ui_free_lines += lines
     ui_free = ui_free_lines if names_toolkit else None
+    impls = {crate: type_spreads(files) for crate, files in parts.items()}
     return crates, files, fns, impls, ui_free, hooks, all_hooks
 
 
@@ -381,7 +431,7 @@ def render(tree, ui_crate="app", top=10, toolkit=DEFAULT_UI_TOOLKIT):
         s = crates[name]
         rows.append((f"crate.{name}.lines.production", s["prod"]))
         rows.append((f"crate.{name}.crate_visibility_per_kloc", ratio(s["crate_vis"], s["prod"], 1000)))
-        spread = sorted((-len(v), t) for t, v in impls[name].items())
+        spread = sorted((-len(v), t, d or "") for (t, d), v in impls.get(name, {}).items())
         if spread:
             rows.append((f"crate.{name}.impl_spread.{spread[0][1]}", -spread[0][0]))
     for n, rel, fname in sorted(fns, key=lambda x: (-x[0], x[1], x[2]))[:top]:

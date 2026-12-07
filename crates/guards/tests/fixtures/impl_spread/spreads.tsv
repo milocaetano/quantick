@@ -1,0 +1,11 @@
+# The type spreads of the module tree under modules/, counted by hand.
+# Both definitions read this table: tools/read_cost/test_measure.py checks
+# tools/edit_loop/lexer.py against it and crates/guards/src/impl_spread/tests.rs
+# checks the impl-spread guard, so a change to either breaks a test until both
+# agree.
+#
+# crate<TAB>type<TAB>declaring file, or - when no impl resolved to one<TAB>files holding its inherent impls
+demo	Ghost	-	crates/demo/src/ghost.rs,crates/demo/src/right/deep.rs
+demo	Hub	crates/demo/src/hub.rs	crates/demo/src/hub/draw.rs,crates/demo/src/hub/input.rs,crates/demo/src/hub/input/keys.rs,crates/demo/src/user.rs
+demo	State	crates/demo/src/left.rs	crates/demo/src/both.rs,crates/demo/src/left.rs,crates/demo/src/left/child.rs
+demo	State	crates/demo/src/right/mod.rs	crates/demo/src/both.rs,crates/demo/src/right/deep.rs,crates/demo/src/right/mod.rs
