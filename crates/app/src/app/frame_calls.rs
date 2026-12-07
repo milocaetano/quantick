@@ -1,16 +1,18 @@
 //! Frame calls borrow their feature owners; the window only lends them. A
 //! frame stage's work lives here, one call from its arm in `frame.rs`.
 use super::drawing_controller::{DrawingAccess, DrawingReadAccess};
+use super::frame_tail::TailOutcome;
 #[cfg(test)]
 use super::paper_wiring::panel_effects::paper_panel_steps;
 use super::paper_wiring::panel_effects::{begin_paper_panel_effects, finish_paper_panel_effects};
 use super::{GatewayPort, QuantickApp, resolve_drawing_response, workspace_calls::WorkspaceCalls};
 use crate::surfaces::replay_browser::ReplayBrowserExt as _;
 use crate::surfaces::{SurfaceResponse, drawing_chrome::DrawingChromeExt as _};
-use crate::{toolbar::ToolbarAction, toolrail::ToolRailExt as _};
+use crate::{metrics::wall_clock_ms, toolbar::ToolbarAction, toolrail::ToolRailExt as _};
 use eframe::egui;
-use quantick_control_handlers::notify::AttentionHost as _;
-use quantick_control_handlers::{alerts::AlertDefinitionsPort, script_alarms::journal};
+use quantick_control_handlers::alerts::{AlertDefinitionsPort, hand_command};
+use quantick_control_handlers::recovery::journal_reload;
+use quantick_control_handlers::{notify::AttentionHost as _, script_alarms::journal};
 use quantick_ui_model::{late_effects::LateEffects, strategy_popup::Intent::SettleArm};
 use quantick_workspace::market_list::PaletteIntent;
 use quantick_workspace::workspace_commit::DeskWrite;
@@ -31,11 +33,8 @@ pub(super) trait FrameCalls: GatewayPort {
         self.workspace_calls().drain_sources();
     }
     fn service_indicator_requests(&mut self) {
-        let guides = self
-            .workspace_calls()
-            .bound()
-            .into_wiring()
-            .service_indicator_requests();
+        let mut wiring = self.workspace_calls().bound().into_wiring();
+        let guides = wiring.service_indicator_requests();
         let id = crate::control::INDICATOR_GUIDE_CAPABILITY_ID;
         for input in guides {
             let _ = self.control_action(id, 1, crate::control::ActionOrigin::Human, input);
@@ -94,9 +93,26 @@ pub(super) trait FrameCalls: GatewayPort {
         );
         effects.apply(&mut surfaces.toast, &mut surfaces.toolrail);
     }
+    /// The tail's leftover responses; its popup Reload, journaled as the trader's hand.
+    fn settle_tail(&mut self, (unsupported, reload): TailOutcome) -> Vec<SurfaceResponse> {
+        if let Some(reloaded) = reload {
+            let mut calls = self.workspace_calls();
+            calls.as_hand(|_, to| journal_reload(to, &reloaded));
+        }
+        unsupported
+    }
     /// What the registered surfaces asked for, in the order it lands.
     fn apply_late_effects(&mut self, late: LateEffects) {
-        if let Some(request) = late.alerts {
+        if let Some(mut request) = late.alerts {
+            if let Some(command) = request.command.take() {
+                self.workspace_calls().as_hand(|calls, to| {
+                    let (core, now) = (&mut calls.runtime.alerts.core, wall_clock_ms());
+                    let done = hand_command(core, to, now, command).map(drop);
+                    let surface = &mut calls.surfaces.alerts;
+                    surface.settle_command(done.map_err(|e| format!("{e:?}")));
+                    None
+                });
+            }
             let wiring = self.workspace_calls().bound().into_wiring();
             super::alerts_runtime::apply_alert_request(wiring, *request);
         }
@@ -282,17 +298,9 @@ pub(super) trait FrameCalls: GatewayPort {
         response: crate::surfaces::SurfaceResponse,
     ) -> Result<(), Box<crate::surfaces::SurfaceResponse>> {
         let owners = self.workspace_calls();
-        let paper = super::paper_wiring::panel_effects::begin_paper_panel_effects(
-            &mut owners.runtime.tabs,
-            &mut owners.surfaces.replay_browser,
-            response,
-        )?;
-        super::paper_wiring::panel_effects::finish_paper_panel_effects(
-            &mut owners.runtime.tabs,
-            owners.config,
-            &mut owners.runtime.workspace,
-            paper,
-        );
+        let tabs = &mut owners.runtime.tabs;
+        let paper = begin_paper_panel_effects(tabs, &mut owners.surfaces.replay_browser, response)?;
+        finish_paper_panel_effects(tabs, owners.config, &mut owners.runtime.workspace, paper);
         Ok(())
     }
 }
