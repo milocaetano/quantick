@@ -346,7 +346,7 @@
   "properties": {
     "edit_takes_effect": {
       "$ref": "#/$defs/EditTakesEffect",
-      "description": "When an edit made now takes effect; an agent's loosening waits for\nthe next session date whatever this says."
+      "description": "When an edit made now takes effect. A read names it for an edit\nthat is not an agent's loosening (which waits for the next session\ndate, or before any date is told is refused); a set's answer names\nit for that set's own rules."
     },
     "next_rules": {
       "anyOf": [

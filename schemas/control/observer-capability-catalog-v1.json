@@ -7773,7 +7773,7 @@
         "status": "available"
       },
       "confirmation_class": "none",
-      "description": "Records what one point of price is worth per unit held, the smallest tradable size, and the currency - the three facts no feed reports and nothing here derives, without which risk sizing has nothing to size against. Leaving any of them out clears the declaration rather than half-setting it. An agent may raise what a point is worth but never shrink the risk an entry measures: its lower point value, another currency or a cleared declaration is refused with permission_denied and changes nothing; the trader's own declaration is never judged.",
+      "description": "Records what one point of price is worth per unit held, the smallest tradable size, and the currency - the three facts no feed reports and nothing here derives, without which risk sizing has nothing to size against. Leaving any of them out clears the declaration rather than half-setting it. An agent may raise what a point is worth but never shrink the risk an entry measures: its lower point value, another currency, or a cleared declaration that leaves less behind is refused with permission_denied and changes nothing; the trader's own declaration is never judged.",
       "destructive": false,
       "dry_run_supported": false,
       "effect": "trade",

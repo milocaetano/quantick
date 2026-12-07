@@ -21,8 +21,10 @@ pub struct LockReport {
     /// the next session date, never today.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_rules: Option<LockRules>,
-    /// When an edit made now takes effect; an agent's loosening waits for
-    /// the next session date whatever this says.
+    /// When an edit made now takes effect. A read names it for an edit
+    /// that is not an agent's loosening (which waits for the next session
+    /// date, or before any date is told is refused); a set's answer names
+    /// it for that set's own rules.
     pub edit_takes_effect: EditTakesEffect,
     /// SIM, DEMO and REAL, in that order.
     pub routes: Vec<RouteLockView>,
