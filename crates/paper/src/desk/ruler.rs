@@ -123,6 +123,19 @@ impl Ruler {
         }
     }
 
+    /// The step field was edited: name `symbol`'s step from what it holds. Empty,
+    /// or text that is not a positive number, puts the instrument back on its
+    /// derived default.
+    pub fn set_step_text(&mut self, symbol: &str) {
+        let typed = self.step_text.trim();
+        let step = if typed.is_empty() {
+            None
+        } else {
+            typed.parse::<Decimal>().ok()
+        };
+        self.set_step(symbol, step);
+    }
+
     /// Replace the remembered steps wholesale, from the sidecar, and show
     /// `symbol`'s in the step field.
     pub fn set_steps(&mut self, steps: BTreeMap<String, Decimal>, symbol: &str) {

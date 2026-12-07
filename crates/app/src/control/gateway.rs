@@ -1,27 +1,16 @@
-//! The UI-thread host of `quantick-gateway`: access state, the grant and the frame drain.
+//! The UI-thread host of `quantick-gateway`: the access seat, the evidence and the frame drain.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::{Duration, Instant},
-};
+use std::{sync::Arc, time::Instant};
 
-use crossbeam_channel::{Receiver, Sender, bounded};
 use quantick_control::{
     error::{ControlError, codes},
-    id::{ConnectionId, PermissionId, ProfileId},
-    limits::{CONTROL_UI_BUDGET_US, CONTROL_UI_MAX_REQUESTS_PER_FRAME},
-    wire::{ActorContext, WireU64},
+    id::ConnectionId,
+    limits::CONTROL_UI_MAX_REQUESTS_PER_FRAME,
+    wire::WireU64,
 };
 use quantick_gateway::{
-    ACCEPT_POLL_MS, ConnectedClient, ConnectionStatus, DrainObservation, GatewayOptions,
-    GatewayRuntime, GatewayStart, LifecycleEvent, ProcessIdentity, UiRequest, drain_bounded_since,
+    AccessSeat, Door, DrainObservation, GatewayOptions, UiRequest, drain_bounded_since,
 };
-#[cfg(test)]
-use quantick_gateway::{GatewayCommand, GatewayPublicInfo};
 
 use crate::{app::ControlWindow, metrics};
 
@@ -37,12 +26,12 @@ use super::{
     types::known_error,
 };
 #[cfg(test)]
-use quantick_control_host::gateway_limits::GatewayLimits;
-use quantick_control_host::grant;
+use quantick_control::limits::CONTROL_UI_BUDGET_US;
 #[cfg(test)]
-use std::path::PathBuf;
+use quantick_control_host::gateway_limits::GatewayLimits;
+#[cfg(test)]
+use std::{path::PathBuf, time::Duration};
 
-use quantick_control_host::rate::TokenBucket;
 mod local_action;
 mod panel;
 mod screenshot;
@@ -54,8 +43,6 @@ use trace_replay::TraceWalks;
 // `runtime_id_bytes` is re-exported: `control/mod.rs` reaches it by path.
 pub(crate) use quantick_gateway::runtime_id_bytes;
 
-const GATEWAY_LIFECYCLE_CAPACITY: usize = 8;
-const CONTROL_UI_MAX_STATUS_UPDATES_PER_FRAME: usize = 32;
 /// What the launch hooks call themselves. A name, never a disguise: the
 /// object they place says an assistant put it there.
 #[cfg(any(feature = "control-harness", feature = "scenario-harness", test))]
@@ -63,7 +50,6 @@ const HOOK_ACTOR_CLIENT_NAME: &str = "launch hook (agent)";
 /// Take a mark of what is under the pointer (`attention.mark.create`).
 pub(crate) const MARK_SHORTCUT: eframe::egui::KeyboardShortcut =
     eframe::egui::KeyboardShortcut::new(eframe::egui::Modifiers::CTRL, eframe::egui::Key::M);
-const EXIT_SHUTDOWN_TIMEOUT_MS: u64 = 2_000;
 /// Captures that may be waiting on one rasterised frame at once.
 ///
 /// Small on purpose: each holds a response worker and its deadline, and the
@@ -89,13 +75,6 @@ const CONTROL_SCREENSHOT_GRACE_MS: u64 = 250;
 
 pub(crate) use quantick_control_handlers::local_invoke::{ActionOrigin, RecordedActor};
 
-enum AccessState {
-    Disabled,
-    Enabling,
-    Enabled(GatewayRuntime),
-    Disabling(Option<GatewayRuntime>),
-}
-
 /// The tier a permission belongs to, answered beside the authority table.
 pub(super) use quantick_control_host::authority::{
     is_annotate_permission, is_cockpit_permission, is_trade_permission,
@@ -107,35 +86,21 @@ pub(super) use quantick_control_host::authority::is_private_read as is_analyst_p
 
 /// UI-owned access state. It never exposes the window's port to worker threads.
 pub(crate) struct ControlAccess {
-    identity: Option<ProcessIdentity>,
-    initialization_error: Option<String>,
+    /// The access lifecycle, the next grant and the request authority.
+    pub(super) seat: AccessSeat,
     projections: ProjectionRegistry,
     contract: Arc<ObserverContract>,
-    configured_scopes: BTreeSet<PermissionId>,
-    grant_generation: u64,
-    active_cancellation: Option<Arc<AtomicBool>>,
-    state: AccessState,
-    lifecycle_tx: Sender<LifecycleEvent>,
-    lifecycle_rx: Receiver<LifecycleEvent>,
-    connections: BTreeMap<ConnectionId, ConnectedClient>,
-    revoked_connections: BTreeSet<ConnectionId>,
-    notice: Option<String>,
-    last_drain: DrainObservation,
     #[cfg(test)]
     observed_completion: Option<retry_seams::ObservedCompletion>,
     /// The semantic event journal. Written only on the application thread;
     /// read through the UI queue; signalled to parked waiters without a lock.
     journal: EventJournal,
-    journal_ticks: Receiver<()>,
     actions: Arc<ActionRegistry>,
     /// What the frame emitter last saw; `None` until access is enabled, so a
     /// disabled gateway costs the frame nothing and an enabled one records
     /// changes, not the state it found.
     semantic_baseline: Option<SemanticBaseline>,
     next_ui_request: u64,
-    /// One notification budget per connected client, dropped when the client
-    /// disconnects so a long session cannot accumulate them.
-    notification_limits: BTreeMap<ConnectionId, TokenBucket>,
     /// Set for the duration of one replayed action: who the recorded run
     /// attributed it to.
     replayed_author: Option<RecordedActor>,
@@ -173,40 +138,22 @@ impl ControlAccess {
             .expect("built-in observer capability registry must be valid"),
         );
         let (journal, journal_ticks) = EventJournal::new();
-        let (identity, initialization_error) = match ProcessIdentity::generate() {
-            Ok(identity) => (Some(identity), None),
-            Err(error) => (
-                None,
-                Some(format!(
-                    "Local access is unavailable because secure process identity generation failed: {error}"
-                )),
-            ),
-        };
-        let configured_scopes = contract.default_grant();
-        let (lifecycle_tx, lifecycle_rx) = bounded(GATEWAY_LIFECYCLE_CAPACITY);
+        let seat = AccessSeat::new(
+            contract.default_grant(),
+            crate::control::system::BUILD,
+            journal.signal(),
+            journal_ticks,
+        );
         Self {
-            identity,
-            initialization_error,
+            seat,
             projections,
             contract,
-            configured_scopes,
-            grant_generation: 0,
-            active_cancellation: None,
-            state: AccessState::Disabled,
-            lifecycle_tx,
-            lifecycle_rx,
-            connections: BTreeMap::new(),
-            revoked_connections: BTreeSet::new(),
-            notice: None,
-            last_drain: DrainObservation::default(),
             #[cfg(test)]
             observed_completion: None,
             journal,
-            journal_ticks,
             actions,
             semantic_baseline: None,
             next_ui_request: 1,
-            notification_limits: BTreeMap::new(),
             replayed_author: None,
             next_trace_sequence: 1,
             trace_reinjection: TraceWalks::default(),
@@ -222,80 +169,22 @@ impl ControlAccess {
         self.replayed_author.as_ref()
     }
 
-    /// Whether this actor may interrupt the trader once more.
-    ///
-    /// Budgeted per connection, not per capability: three toasts and three
-    /// popups from one client are six interruptions to the person reading the
-    /// chart. The trader's own gestures never pass through here.
-    pub(crate) fn allow_notification(
-        &mut self,
-        actor: &ActorContext,
-    ) -> Result<(), std::time::Duration> {
-        let now = Instant::now();
-        let limiter = self
-            .notification_limits
-            .entry(actor.connection_id.clone())
-            .or_insert_with(|| TokenBucket::notifications(now));
-        if limiter.allow(now) {
-            return Ok(());
-        }
-        Err(limiter.retry_after())
-    }
-
     /// Journal one event at the moment it is recorded, by the window's clock.
     pub(crate) fn append_event(&mut self, event: NewEvent) -> WireU64 {
         self.journal.record(event, metrics::wall_clock_ms())
     }
 
-    /// One request on the application thread: the authority checks the
-    /// gateway made when it arrived, re-made at the moment it runs, and then
-    /// the read or the action itself.
+    /// One request on the application thread: the seat's authority check,
+    /// re-made at the moment it runs, and then the read or the action itself.
     fn execute_on_ui(
         &mut self,
         app: &mut ControlWindow,
-        current_generation: u64,
         request: &UiRequest,
     ) -> Result<UiReadExecution, ControlError> {
         if request.deadline <= Instant::now() {
             return Err(request.started.interrupted(codes::TIMEOUT, false));
         }
-        if request.grant_generation != current_generation
-            || self.revoked_connections.contains(&request.connection_id)
-        {
-            return Err(known_error(
-                codes::PERMISSION_DENIED,
-                "connection authority was revoked before dispatch",
-                false,
-            ));
-        }
-        let instance_id = match &self.identity {
-            Some(identity) => identity.instance_id.clone(),
-            None => {
-                return Err(known_error(
-                    codes::INSTANCE_GONE,
-                    "the running instance has no control identity",
-                    false,
-                ));
-            }
-        };
-        if request.prepared.envelope.instance_id != instance_id {
-            return Err(known_error(
-                codes::INSTANCE_GONE,
-                "request names a different running instance",
-                false,
-            ));
-        }
-        if !request
-            .prepared
-            .required_permissions
-            .is_subset(&self.configured_scopes)
-        {
-            return Err(known_error(
-                codes::SCOPE_DENIED,
-                "a required scope was removed before dispatch",
-                false,
-            ));
-        }
+        let instance_id = self.seat.admit(request)?;
 
         // The response worker can cancel queued work even after our deadline
         // check. Both sides arbitrate the same transition before any action.
@@ -341,9 +230,9 @@ impl ControlAccess {
             None
         };
         let session = self
-            .identity
-            .as_ref()
-            .expect("the instance identity was read above")
+            .seat
+            .identity()
+            .expect("an admitted request ran under this instance's identity")
             .session();
         let result = request.prepared.dispatch.execute_ui(&mut UiReadContext {
             projections: &mut self.projections,
@@ -378,16 +267,11 @@ impl ControlAccess {
     ) {
         self.captures.served = 0;
         self.captures.service_us = 0;
-        self.poll_lifecycle();
-        let statuses_have_more = self.poll_statuses(frame_started);
-        let (requests, generation) = match &self.state {
-            AccessState::Enabled(runtime) => {
-                (Some(runtime.requests.clone()), runtime.grant_generation)
-            }
-            AccessState::Disabled | AccessState::Enabling | AccessState::Disabling(_) => (None, 0),
-        };
-        let Some(requests) = requests else {
-            self.last_drain = DrainObservation::default();
+        let door = self.seat.poll_lifecycle();
+        self.settle_door(door);
+        let statuses_have_more = self.seat.poll_statuses(frame_started);
+        let Some(requests) = self.seat.runtime().map(|runtime| runtime.requests.clone()) else {
+            self.seat.record_drain(DrainObservation::default());
             if statuses_have_more {
                 ctx.request_repaint();
             }
@@ -400,7 +284,7 @@ impl ControlAccess {
         // are the same work against the same frame, so the ceiling has to be
         // one number: four captures served here plus four admitted below would
         // be eight projection passes in a frame documented to admit four.
-        let already_served = self.serve_awaiting_screenshot(app, generation, ctx, frame_started);
+        let already_served = self.serve_awaiting_screenshot(app, ctx, frame_started);
 
         // The drain owns `self` for the whole pass: an action runs through the
         // same `invoke_local_action` the hotkey uses, which needs the journal
@@ -441,7 +325,7 @@ impl ControlAccess {
                     )));
                     return;
                 }
-                let result = self.execute_on_ui(app, generation, &request);
+                let result = self.execute_on_ui(app, &request);
                 let _ = request.response.try_send(result);
                 #[cfg(test)]
                 self.observe_completion_for_test(&request.prepared.envelope.request_id);
@@ -450,7 +334,7 @@ impl ControlAccess {
         drain.processed = drain.processed.saturating_sub(reserved);
         self.captures.served = drain.processed;
         self.captures.service_us = quantick_gateway::elapsed_us_since(frame_started);
-        self.last_drain = drain;
+        self.seat.record_drain(drain);
         // A rasterised frame is worth exactly one frame. Whatever is still
         // holding it here was not claimed by any capture this pass — the
         // capture that asked timed out, or the hook gave up — and a picture
@@ -461,7 +345,7 @@ impl ControlAccess {
         self.captures.screenshot = None;
         self.prune_frames();
         if statuses_have_more
-            || self.last_drain.queue_has_more
+            || self.seat.last_drain().queue_has_more
             || !self.captures.awaiting.is_empty()
         {
             ctx.request_repaint();
@@ -481,47 +365,31 @@ impl ControlAccess {
     }
 
     pub fn needs_frame_service(&self) -> bool {
-        !matches!(self.state, AccessState::Disabled)
+        !self.seat.is_disabled()
+    }
+
+    /// Drop what came through a door that just closed: the retained
+    /// evidence, and the semantic baseline, so a reopened door records
+    /// changes, not the state it found. Every transition the seat makes
+    /// answers here.
+    fn settle_door(&mut self, door: Door) {
+        if door == Door::Closed {
+            self.semantic_baseline = None;
+            self.forget_evidence();
+        }
     }
 
     /// Grant exactly these scopes to the next connection: see
-    /// [`quantick_control_host::grant::parse_grant`].
-    ///
-    /// Launch configuration uses normalization and permission floors; the
-    /// panel checkboxes instead request one membership edit while disabled.
+    /// [`AccessSeat::configure_scopes`].
     #[cfg(any(feature = "control-harness", test))]
     pub(crate) fn configure_scopes(&mut self, scopes: &str) -> Result<(), String> {
-        if !matches!(self.state, AccessState::Disabled) {
-            return Err("scopes change only while access is off".to_owned());
-        }
         let selectable = self.contract.selectable_permissions();
-        self.configured_scopes = grant::parse_grant(scopes, selectable.map(|it| &it.id))?;
-        Ok(())
+        self.seat
+            .configure_scopes(scopes, selectable.map(|item| &item.id))
     }
 
     pub fn is_enabled(&self) -> bool {
-        matches!(self.state, AccessState::Enabled(_))
-    }
-
-    /// Whether the next connection may answer on the chart.
-    pub(crate) fn grants_annotate(&self) -> bool {
-        grant::grants_annotate(&self.configured_scopes)
-    }
-
-    /// Whether any private read is granted for the next connection.
-    pub(crate) fn grants_analyst(&self) -> bool {
-        grant::grants_analyst(&self.configured_scopes)
-    }
-
-    /// Whether the next connection may rearrange the window.
-    pub(crate) fn grants_cockpit(&self) -> bool {
-        grant::grants_cockpit(&self.configured_scopes)
-    }
-
-    /// The ceiling the next connection is given — always one of
-    /// [`quantick_control_host::authority::GRANTABLE_PROFILE_IDS`].
-    fn configured_profile(&self) -> ProfileId {
-        grant::ceiling(&self.configured_scopes)
+        self.seat.is_enabled()
     }
 
     /// Enable observer access with the reviewed defaults. The panel button, the
@@ -532,259 +400,29 @@ impl ControlAccess {
     }
 
     fn request_enable(&mut self, ctx: &eframe::egui::Context, options: GatewayOptions) {
-        let ceiling = self.configured_profile();
-        self.request_enable_under(ctx, options, ceiling);
-    }
-
-    /// [`Self::request_enable`] with the ceiling named rather than derived
-    /// from the grant. Production reaches it only through `request_enable`;
-    /// the one other caller is a `#[cfg(test)]` seam in `retry_seams`.
-    fn request_enable_under(
-        &mut self,
-        ctx: &eframe::egui::Context,
-        options: GatewayOptions,
-        profile_ceiling: ProfileId,
-    ) {
-        if !matches!(self.state, AccessState::Disabled) {
-            return;
-        }
-        let Some(identity) = self.identity.clone() else {
-            return;
-        };
-        self.grant_generation = self.grant_generation.saturating_add(1).max(1);
-        let cancellation = Arc::new(AtomicBool::new(false));
-        let start = GatewayStart {
-            identity,
-            build: crate::control::system::BUILD,
-            profile_ceiling,
-            granted_scopes: self.configured_scopes.clone(),
-            grant_generation: self.grant_generation,
-            options,
-            cancellation: Arc::clone(&cancellation),
-            journal_signal: self.journal.signal(),
-            journal_ticks: self.journal_ticks.clone(),
-        };
-        let lifecycle = self.lifecycle_tx.clone();
-        let contract = Arc::clone(&self.contract);
         let repaint = ctx.clone();
-        self.active_cancellation = Some(cancellation);
-        self.state = AccessState::Enabling;
-        self.notice = Some("Creating a new private token and loopback endpoint…".to_owned());
-        let spawn = quantick_gateway::spawn(start, contract, lifecycle, move || {
-            repaint.request_repaint()
-        });
-        if let Err(error) = spawn {
-            self.active_cancellation = None;
-            self.state = AccessState::Disabled;
-            self.notice = Some(format!("Could not start the local gateway thread: {error}"));
-        }
+        self.seat
+            .request_enable(self.contract.clone(), options, move || {
+                repaint.request_repaint()
+            });
     }
 
     fn request_disable(&mut self) {
-        if let Some(cancellation) = &self.active_cancellation {
-            cancellation.store(true, Ordering::Release);
-        }
-        self.semantic_baseline = None;
-        // Evidence does not outlive the door it came through: a bundle is
-        // every granted scope at once, and the grant is what has just been
-        // withdrawn.
-        self.forget_evidence();
-        let previous = std::mem::replace(&mut self.state, AccessState::Disabled);
-        self.grant_generation = self.grant_generation.saturating_add(1).max(1);
-        self.revoked_connections
-            .extend(self.connections.keys().cloned());
-        self.connections.clear();
-        self.notice = Some("Revoking clients and removing discovery…".to_owned());
-        self.state = match previous {
-            AccessState::Enabled(runtime) => {
-                runtime.request_shutdown();
-                AccessState::Disabling(Some(runtime))
-            }
-            AccessState::Enabling => AccessState::Disabling(None),
-            AccessState::Disabling(runtime) => AccessState::Disabling(runtime),
-            AccessState::Disabled => AccessState::Disabled,
-        };
+        let door = self.seat.request_disable();
+        self.settle_door(door);
     }
 
     /// Revoke one authenticated client: its queued work is refused before
     /// dispatch and its socket is closed. The panel's per-client button and
     /// tests arrive here.
     pub(crate) fn revoke(&mut self, connection_id: ConnectionId) {
-        self.revoked_connections.insert(connection_id.clone());
-        if let AccessState::Enabled(runtime) = &self.state {
-            runtime.revoke(connection_id.clone());
-        }
-        self.connections.remove(&connection_id);
+        self.seat.revoke(connection_id);
         self.prune_frames();
     }
 
-    fn poll_lifecycle(&mut self) {
-        while let Ok(event) = self.lifecycle_rx.try_recv() {
-            match event {
-                LifecycleEvent::Started {
-                    generation,
-                    runtime,
-                } if generation == self.grant_generation
-                    && matches!(self.state, AccessState::Enabling) =>
-                {
-                    self.notice = Some(
-                        "Observer access enabled. The token stays only in the private descriptor."
-                            .to_owned(),
-                    );
-                    self.state = AccessState::Enabled(runtime);
-                }
-                // A gateway of a generation this run has moved past: shut it
-                // down and let it go. Overwriting the state here would throw
-                // away the runtime — or the pending enable — that replaced it,
-                // and an enable/disable/enable in quick succession would leave
-                // access off with no way back short of another enable.
-                LifecycleEvent::Started { runtime, .. } => runtime.request_shutdown(),
-                LifecycleEvent::Failed {
-                    generation,
-                    message,
-                } if generation == self.grant_generation => {
-                    self.active_cancellation = None;
-                    self.notice = Some(message);
-                    // A gateway that died takes the evidence with it: access
-                    // is off either way, and a bundle outliving the door it
-                    // came through is the accumulation the bounds exist to
-                    // stop, however the door closed.
-                    self.forget_evidence();
-                    self.state = AccessState::Disabled;
-                }
-                LifecycleEvent::Failed {
-                    generation,
-                    message,
-                } if generation < self.grant_generation
-                    && matches!(self.state, AccessState::Disabling(None)) =>
-                {
-                    self.active_cancellation = None;
-                    self.notice = Some(format!(
-                        "Local observer access remained off after cancellation: {message}"
-                    ));
-                    self.state = AccessState::Disabled;
-                }
-                LifecycleEvent::Failed { .. } => {}
-                LifecycleEvent::Stopped { generation } => {
-                    let expected = matches!(self.state, AccessState::Disabling(_));
-                    // Only the gateway this state actually holds may end it.
-                    // `request_disable` bumps the generation before the run it
-                    // is stopping reports back, so a `Disabling` state accepts
-                    // the stop it asked for; every other generation is an
-                    // older run finishing its own cleanup and must not turn
-                    // off the one that replaced it.
-                    let held = match &self.state {
-                        AccessState::Enabled(runtime) | AccessState::Disabling(Some(runtime)) => {
-                            Some(runtime.grant_generation)
-                        }
-                        AccessState::Disabled
-                        | AccessState::Enabling
-                        | AccessState::Disabling(None) => None,
-                    };
-                    let ours = held.map_or(expected, |held| held == generation);
-                    if ours {
-                        self.active_cancellation = None;
-                        self.connections.clear();
-                        self.revoked_connections.clear();
-                        // Expected stop or unexpected, the evidence goes.
-                        self.forget_evidence();
-                        self.state = AccessState::Disabled;
-                        self.notice = Some(if expected {
-                            "Local observer access is off and discovery was removed.".to_owned()
-                        } else {
-                            "The local gateway stopped unexpectedly; observer access is off."
-                                .to_owned()
-                        });
-                    }
-                }
-            }
-        }
-    }
-
-    fn poll_statuses(&mut self, frame_started: Instant) -> bool {
-        let statuses = match &self.state {
-            AccessState::Enabled(runtime) => Some(runtime.statuses.clone()),
-            AccessState::Disabling(Some(runtime)) => Some(runtime.statuses.clone()),
-            AccessState::Disabled | AccessState::Enabling | AccessState::Disabling(None) => None,
-        };
-        let Some(statuses) = statuses else {
-            return false;
-        };
-        let mut processed = 0usize;
-        while processed < CONTROL_UI_MAX_STATUS_UPDATES_PER_FRAME
-            && u64::try_from(frame_started.elapsed().as_micros()).unwrap_or(u64::MAX)
-                < CONTROL_UI_BUDGET_US
-        {
-            let Ok(status) = statuses.try_recv() else {
-                break;
-            };
-            match status {
-                ConnectionStatus::Connected(client) => {
-                    if !self.revoked_connections.contains(&client.connection_id) {
-                        self.connections
-                            .insert(client.connection_id.clone(), client);
-                    }
-                }
-                ConnectionStatus::Requested {
-                    connection_id,
-                    at_unix_ms,
-                } => {
-                    if let Some(client) = self.connections.get_mut(&connection_id) {
-                        client.last_request_at_unix_ms = Some(at_unix_ms);
-                    }
-                }
-                ConnectionStatus::Disconnected(connection_id) => {
-                    self.notification_limits.remove(&connection_id);
-                    self.connections.remove(&connection_id);
-                    // The revocation is deliberately *not* lifted here.
-                    // Revoking closes the socket, which produces this very
-                    // status; clearing the id would let a request the revoked
-                    // client had already queued run on the drain that follows
-                    // in the same frame. Connection IDs are random per
-                    // connection, so a later client can never inherit one,
-                    // and the set is emptied when the gateway stops.
-                }
-            }
-            processed += 1;
-        }
-        !statuses.is_empty()
-    }
-
     pub fn shutdown_for_exit(&mut self) {
-        if let Some(cancellation) = &self.active_cancellation {
-            cancellation.store(true, Ordering::Release);
-        }
-        // Before the early return below: a disabled gateway holds no bundles,
-        // and one that is still running must not leave any behind.
-        self.forget_evidence();
-        match &self.state {
-            AccessState::Enabled(runtime) => runtime.request_shutdown(),
-            AccessState::Disabling(Some(runtime)) => runtime.request_shutdown(),
-            // Nothing runs and nothing will report: the default state, and
-            // exit must cost it nothing.
-            AccessState::Disabled => return,
-            AccessState::Enabling | AccessState::Disabling(None) => {}
-        }
-        let deadline = Instant::now() + Duration::from_millis(EXIT_SHUTDOWN_TIMEOUT_MS);
-        while Instant::now() < deadline {
-            match self
-                .lifecycle_rx
-                .recv_timeout(Duration::from_millis(ACCEPT_POLL_MS * 2))
-            {
-                Ok(LifecycleEvent::Started { runtime, .. }) => runtime.request_shutdown(),
-                Ok(LifecycleEvent::Stopped { .. } | LifecycleEvent::Failed { .. }) => {
-                    self.state = AccessState::Disabled;
-                    return;
-                }
-                Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
-                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return,
-            }
-        }
-        tracing::warn!(
-            target: "quantick::control",
-            event_code = "CONTROL_GATEWAY_SHUTDOWN_TIMEOUT",
-            "gateway cleanup did not acknowledge before application exit"
-        );
+        let door = self.seat.shutdown_for_exit();
+        self.settle_door(door);
     }
 }
 
@@ -856,46 +494,29 @@ impl ControlAccess {
     }
 
     pub(crate) fn queued_requests_for_test(&self) -> usize {
-        match &self.state {
-            AccessState::Enabled(runtime) => {
-                runtime.requests.len()
-                    + self
-                        .captures
-                        .awaiting
-                        .iter()
-                        .filter(|request| !request.prepared.dispatch.needs_screenshot())
-                        .count()
-            }
-            AccessState::Disabled | AccessState::Enabling | AccessState::Disabling(_) => 0,
-        }
+        self.seat.runtime().map_or(0, |runtime| {
+            runtime.requests.len()
+                + self
+                    .captures
+                    .awaiting
+                    .iter()
+                    .filter(|request| !request.prepared.dispatch.needs_screenshot())
+                    .count()
+        })
     }
 
     pub(crate) fn descriptor_path_for_test(&self) -> Option<PathBuf> {
-        match &self.state {
-            AccessState::Enabled(runtime) => Some(runtime.public.descriptor_path.clone()),
-            AccessState::Disabled | AccessState::Enabling | AccessState::Disabling(_) => None,
-        }
+        self.seat
+            .runtime()
+            .map(|runtime| runtime.public.descriptor_path.clone())
     }
 
     pub(crate) fn is_disabled_for_test(&self) -> bool {
-        matches!(self.state, AccessState::Disabled)
+        self.seat.is_disabled()
     }
 
     pub(crate) fn connection_ids_for_test(&self) -> Vec<ConnectionId> {
-        self.connections.keys().cloned().collect()
-    }
-}
-
-impl Drop for ControlAccess {
-    fn drop(&mut self) {
-        if let Some(cancellation) = &self.active_cancellation {
-            cancellation.store(true, Ordering::Release);
-        }
-        match &self.state {
-            AccessState::Enabled(runtime) => runtime.request_shutdown(),
-            AccessState::Disabling(Some(runtime)) => runtime.request_shutdown(),
-            AccessState::Disabled | AccessState::Enabling | AccessState::Disabling(None) => {}
-        }
+        self.seat.connections().keys().cloned().collect()
     }
 }
 

@@ -1,6 +1,6 @@
 ---
 name: new-extension
-description: Recipe for adding a new capability to quantick as an additive package — a new feed, bar type, indicator, chart layer, panel or crate that docks via a port instead of surgery on existing code. Use when a goal adds a capability, when scaffolding a new module, or when deciding where a new feature should live. Turns CLAUDE.md's docking rule into a build recipe.
+description: Recipe for adding a capability (feed, bar type, indicator, layer, panel, crate) that docks via a port. Use when scaffolding a module.
 ---
 
 # New extension — ship a package, not a patch

@@ -150,7 +150,7 @@ impl Simulator {
                 Side::Buy => price <= level,
                 Side::Sell => price >= level,
             });
-            let exit_side = opposite(position.side);
+            let exit_side = position.side.opposite();
             let target = position
                 .take_profit
                 .filter(|level| self.costs.limit_reached(exit_side, *level, price));
@@ -191,7 +191,7 @@ impl Simulator {
                     self.fill_entry_at(&order, at, trade, &mut events);
                 }
                 QueuedAction::Close => {
-                    if let Some(side) = self.position.as_ref().map(|open| opposite(open.side)) {
+                    if let Some(side) = self.position.as_ref().map(|open| open.side.opposite()) {
                         self.exit_position(
                             self.costs.slipped(side, price),
                             trade,
@@ -202,7 +202,7 @@ impl Simulator {
                     }
                 }
                 QueuedAction::ClosePartial { quantity } => {
-                    if let Some(side) = self.position.as_ref().map(|open| opposite(open.side)) {
+                    if let Some(side) = self.position.as_ref().map(|open| open.side.opposite()) {
                         let at = self.costs.slipped(side, price);
                         self.close_partial_at(quantity, at, trade, &mut events);
                     }
@@ -316,11 +316,11 @@ impl Simulator {
         // whenever the position is.
         if let (Some(position), Some(mark)) = (self.position.take(), self.mark) {
             // A forced flatten is a market close like any other.
-            let at = self.costs.slipped(opposite(position.side), mark.price);
+            let at = self.costs.slipped(position.side.opposite(), mark.price);
             events.push(VenueEvent::Filled(Fill {
                 timestamp_ms: mark.timestamp_ms,
                 agg_id: mark.agg_id,
-                side: opposite(position.side),
+                side: position.side.opposite(),
                 price: at,
                 quantity: position.quantity,
                 role: FillRole::Reset,
@@ -624,7 +624,7 @@ impl Simulator {
         if !bracket.is_laddered() {
             return;
         }
-        let reducing = opposite(side);
+        let reducing = side.opposite();
         for part in bracket.fitted_parts(filled_quantity) {
             let Some(quantity) = part.quantity else {
                 continue;
@@ -928,7 +928,7 @@ impl Simulator {
         events.push(VenueEvent::Filled(Fill {
             timestamp_ms: print.timestamp_ms,
             agg_id: print.agg_id,
-            side: opposite(position.side),
+            side: position.side.opposite(),
             price: at,
             quantity: position.quantity,
             role,
@@ -988,7 +988,7 @@ impl Simulator {
         events.push(VenueEvent::Filled(Fill {
             timestamp_ms: print.timestamp_ms,
             agg_id: print.agg_id,
-            side: opposite(position.side),
+            side: position.side.opposite(),
             price: at,
             quantity: close_quantity,
             role,
@@ -1097,13 +1097,6 @@ fn leg_reached(
         (OrderRole::StopLoss, Side::Buy) => price >= level,
         (OrderRole::TakeProfit, side) => costs.limit_reached(side, level, price),
         (OrderRole::Entry, _) => false,
-    }
-}
-
-fn opposite(side: Side) -> Side {
-    match side {
-        Side::Buy => Side::Sell,
-        Side::Sell => Side::Buy,
     }
 }
 

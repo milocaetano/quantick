@@ -383,9 +383,6 @@ impl DealRecorder {
             self.error = Some("this source declares no deal counter; nothing to record".to_owned());
             return Vec::new();
         }
-        // Decided only now: a start refused above must leave the config's
-        // default to fire later.
-        self.auto_started = true;
         self.enabled = true;
         self.error = None;
         // The tape's day while the reading in hand is current, the clock's
@@ -407,6 +404,10 @@ impl DealRecorder {
             // The open failed and said why: Off with the reason, and REC
             // pressed again retries.
             self.enabled = false;
+        } else {
+            // Decided only by a start that records: a refused one, above or
+            // by its file, leaves the config's default to fire later.
+            self.auto_started = true;
         }
         resumed
     }
@@ -658,7 +659,13 @@ impl DealRecorder {
     pub fn tick(&mut self, available: bool, now_ms: i64) -> Vec<DealSample> {
         self.set_available(available);
         let resumed = if self.auto_start_due() {
-            self.start(now_ms)
+            let resumed = self.start(now_ms);
+            // Applied once even when today's file will not open, a refusal
+            // `start_refusal` does not name: the drain must not retry the open
+            // every frame, and REC pressed again does. Only an up-front
+            // refusal leaves the default to fire later.
+            self.auto_started |= self.start_refusal().is_none();
+            resumed
         } else {
             Vec::new()
         };

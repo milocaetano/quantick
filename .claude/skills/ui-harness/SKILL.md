@@ -1,6 +1,6 @@
 ---
 name: ui-harness
-description: Drive, observe and visually QA quantick without clicks: env hooks for every UI surface, launch/capture workflow, live control plane, state matrix, defect checklist and evidenced PASS/FAIL. Use for app validation, screenshots, new UI surfaces, UI changes, "how does it look", or trader-ux-review.
+description: Drive, observe and visually QA quantick without clicks, from launch, capture, control plane. Use for screenshots and UI changes.
 ---
 
 # UI harness — drive, observe and QA the app without a mouse

@@ -16,10 +16,11 @@ use quantick_ui_model::UpdateSession;
 use quantick_ui_model::access_panel::{Effects, Facts, Intent, LocalOperation, Model, Phase};
 
 use super::{
-    AccessState, ControlAccess, MARK_SHORTCUT, is_analyst_permission, is_annotate_permission,
+    ControlAccess, MARK_SHORTCUT, is_analyst_permission, is_annotate_permission,
     is_cockpit_permission, is_trade_permission,
 };
 use crate::control::contract::ObserverContract;
+use quantick_gateway::AccessState;
 
 /// The gap between the panel's sections.
 const CONTROL_PANEL_SECTION_SPACING_PX: f32 = 6.0;
@@ -74,35 +75,27 @@ fn draw_scope_section(
 impl ControlAccess {
     pub(crate) fn panel_facts(&self) -> Facts {
         Facts {
-            phase: match self.state {
+            phase: match self.seat.state() {
                 AccessState::Disabled => Phase::Disabled,
                 AccessState::Enabling => Phase::Enabling,
                 AccessState::Enabled(_) => Phase::Enabled,
                 AccessState::Disabling(_) => Phase::Disabling,
             },
-            identity_available: self.identity.is_some(),
-            cockpit: self.grants_cockpit(),
-            annotate: self.grants_annotate(),
-            analyst: self.grants_analyst(),
+            identity_available: self.seat.identity().is_some(),
+            cockpit: self.seat.grants_cockpit(),
+            annotate: self.seat.grants_annotate(),
+            analyst: self.seat.grants_analyst(),
         }
     }
 
     /// A checkbox requests precisely one membership edit; launch configuration
     /// keeps its separate normalization rules and permission floors.
     fn request_permission(&mut self, permission: PermissionId, selected: bool) {
-        if !matches!(self.state, AccessState::Disabled)
-            || !self
-                .contract
-                .selectable_permissions()
-                .any(|item| item.id == permission)
-        {
-            return;
-        }
-        if selected {
-            self.configured_scopes.insert(permission);
-        } else {
-            self.configured_scopes.remove(&permission);
-        }
+        let offered = self
+            .contract
+            .selectable_permissions()
+            .any(|item| item.id == permission);
+        self.seat.request_permission(permission, selected, offered);
     }
 
     pub(crate) fn panel_request(
@@ -139,7 +132,7 @@ impl ControlAccess {
         let requests = draw_scope_section(
             ui,
             &self.contract,
-            &self.configured_scopes,
+            self.seat.scopes(),
             session.state().facts.phase == Phase::Disabled,
             admits,
         );
@@ -150,20 +143,20 @@ impl ControlAccess {
 
     /// Why access cannot start, which the Settings row shows as a problem.
     pub fn start_error(&self) -> Option<&str> {
-        self.initialization_error.as_deref()
+        self.seat.start_error()
     }
 
     /// What the last transition reported, which the Settings row shows plainly,
     /// since the panel that also shows it may be closed.
     pub fn status_note(&self) -> Option<&str> {
-        self.notice.as_deref()
+        self.seat.notice()
     }
 
     /// The same two acts as the panel's own buttons; the scopes stay the ones
     /// the panel shows.
     pub fn set_switch(&mut self, ctx: &eframe::egui::Context, on: bool) {
-        match (on, &self.state) {
-            (true, AccessState::Disabled) if self.identity.is_some() => self.enable(ctx),
+        match (on, self.seat.state()) {
+            (true, AccessState::Disabled) if self.seat.identity().is_some() => self.enable(ctx),
             (false, AccessState::Enabling | AccessState::Enabled(_)) => self.request_disable(),
             _ => {}
         }
@@ -190,13 +183,13 @@ impl ControlAccess {
             ui.ctx().format_shortcut(&MARK_SHORTCUT)
         ));
 
-        if let Some(error) = &self.initialization_error {
+        if let Some(error) = self.seat.start_error() {
             ui.colored_label(crate::theme::get(ui.ctx()).error_text(), error);
         }
-        if let Some(notice) = &self.notice {
+        if let Some(notice) = self.seat.notice() {
             ui.label(notice);
         }
-        if let AccessState::Enabled(runtime) = &self.state {
+        if let Some(runtime) = self.seat.runtime() {
             ui.monospace(format!(
                 "{}:{} · instance {}",
                 INSTANCE_DESCRIPTOR_HOST, runtime.public.port, runtime.public.instance_id
@@ -291,12 +284,15 @@ impl ControlAccess {
         }
 
         ui.separator();
-        ui.strong(format!("Connected clients ({})", self.connections.len()));
-        if self.connections.is_empty() {
+        ui.strong(format!(
+            "Connected clients ({})",
+            self.seat.connections().len()
+        ));
+        if self.seat.connections().is_empty() {
             ui.label("No authenticated clients.");
         } else {
             let mut revoke = None;
-            for client in self.connections.values() {
+            for client in self.seat.connections().values() {
                 ui.group(|ui| {
                     ui.horizontal(|ui| {
                         ui.strong(&client.client_name);
@@ -330,12 +326,13 @@ impl ControlAccess {
         }
 
         ui.separator();
+        let drain = self.seat.last_drain();
         ui.small(format!(
             "Last UI drain: {} request(s), {} µs, budget {} µs{}",
-            self.last_drain.processed,
-            self.last_drain.elapsed_us,
+            drain.processed,
+            drain.elapsed_us,
             CONTROL_UI_BUDGET_US,
-            match (self.last_drain.budget_exceeded, self.last_drain.processed) {
+            match (drain.budget_exceeded, drain.processed) {
                 (true, 0) => " (budget spent before any request ran)",
                 (true, _) => " (budget exceeded by one non-preemptible capture)",
                 (false, _) => "",

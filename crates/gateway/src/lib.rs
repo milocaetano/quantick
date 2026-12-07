@@ -11,7 +11,9 @@
 //! Nothing else crosses: the application thread sees requests, connection
 //! statuses and lifecycle events, never a socket; this crate sees the
 //! [`ServedContract`] the application built, never a window. Owner: the
-//! control plane; the UI-thread host that drains [`UiRequest`]s is `app`'s
+//! control plane. [`AccessSeat`] owns the access lifecycle and the one
+//! authority check a [`UiRequest`] passes when it runs; the UI-thread host
+//! that holds the seat and drains requests is `app`'s
 //! `control::gateway::ControlAccess`.
 
 use std::collections::BTreeSet;
@@ -42,8 +44,10 @@ use quantick_control_host::journal::JournalSignal;
 use quantick_control_host::system::BuildIdentity;
 use serde_json::Value;
 
+mod seat;
 mod server;
 
+pub use seat::{AccessSeat, AccessState, Door};
 use server::random_bytes;
 #[cfg(feature = "test-support")]
 pub use server::{AnswerBeforeWrite, AnswerWritten};

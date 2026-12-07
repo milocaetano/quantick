@@ -65,11 +65,10 @@ impl PaperAccount {
     /// Split out because the caller needs the side to resolve its protection.
     pub fn reverse_aim(&self) -> Option<(Side, Decimal)> {
         let position = self.venue.position()?;
-        let side = match position.side {
-            Side::Buy => Side::Sell,
-            Side::Sell => Side::Buy,
-        };
-        Some((side, self.venue.mark_price().unwrap_or_default()))
+        Some((
+            position.side.opposite(),
+            self.venue.mark_price().unwrap_or_default(),
+        ))
     }
 
     /// Turn the open position around in one order, protected by `bracket`. The

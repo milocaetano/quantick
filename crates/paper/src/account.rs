@@ -10,11 +10,11 @@ use std::path::{Path, PathBuf};
 use quantick_engine::{Side, Trade};
 use quantick_sim::{Simulator, history};
 use quantick_trading::{
-    Bracket, CloseAmount, ClosedTrade, Command, OrderIntent, TradingVenue, VenueEvent,
+    Bracket, CloseAmount, ClosedTrade, Command, OrderIntent, OrderRole, TradingVenue, VenueEvent,
 };
 use rust_decimal::Decimal;
 
-use crate::format::{PositionSummary, fmt_decimal, position_word};
+use crate::format::{PositionSummary, exit_reason_word, fmt_decimal, position_word};
 use crate::order_strategies::OrderStrategy;
 use crate::report::sessions::JournaledTrade;
 use crate::risk_sizing::{Capital, HookRejected, InstrumentBook, RiskHook, RiskSettings};
@@ -140,6 +140,15 @@ impl Leg {
         match self {
             Self::StopLoss => "SL",
             Self::TakeProfit => "TP",
+        }
+    }
+
+    /// The working-order role this leg rests as once it arms.
+    #[must_use]
+    pub fn role(self) -> OrderRole {
+        match self {
+            Self::StopLoss => OrderRole::StopLoss,
+            Self::TakeProfit => OrderRole::TakeProfit,
         }
     }
 
@@ -826,7 +835,7 @@ impl PaperAccount {
                             position_word(trade.side),
                             fmt_decimal(trade.quantity),
                             self.trade_pnl_text(&trade),
-                            trade.exit_reason.as_str().replace('_', " "),
+                            exit_reason_word(trade.exit_reason),
                         ));
                     }
                 }

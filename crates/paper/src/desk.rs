@@ -30,13 +30,13 @@ mod tests;
 
 pub use aim_echo::AimPaint;
 pub use cmd::{
-    CmdEntryKind, CmdModifier, CmdPreview, CmdPreviewForce, CmdTradingSettings, HeldKeys,
-    resolve_cmd_kind,
+    CmdEntryKind, CmdGuidance, CmdModifier, CmdPreview, CmdPreviewForce, CmdTradingSettings,
+    HeldKeys, resolve_cmd_kind,
 };
 pub use geometry::{Bounds, Point, PriceAxis};
 pub use gesture::{
     ArmedPlacement, ChartCommand, ChartFrame, CursorHint, Gesture, InputOutcome, OpenTag,
-    PaperControl, PaperDrag, TagKey, line_at,
+    PaperControl, PaperDrag, ShownLevel, TagKey, line_at,
 };
 pub use ruler::Ruler;
 pub use ticket::Ticket;
@@ -123,6 +123,18 @@ impl Desk {
         self.cmd_trading = settings;
         if !settings.enabled {
             self.gesture.cmd_preview = None;
+        }
+    }
+
+    /// The support line under the entry buttons: what the next press does.
+    #[must_use]
+    pub fn entry_hint(&self) -> &'static str {
+        if self.armed.is_some() {
+            "Click the chart at your price. Esc cancels."
+        } else if self.ticket.order_type == EntryKind::Market {
+            "Market orders fill at the next print."
+        } else {
+            "The button arms a click; the next chart click rests the order there."
         }
     }
 

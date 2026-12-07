@@ -127,7 +127,7 @@ pub struct PlotAreas {
     pub time_strip: egui::Rect,
 }
 
-pub use quantick_chart::time_marks::{calendar_label_sample, fmt_pointer_time, fmt_time};
+pub use quantick_chart::time_marks::{calendar_label_sample, fmt_pointer_time};
 
 #[cfg(test)]
 mod tests;

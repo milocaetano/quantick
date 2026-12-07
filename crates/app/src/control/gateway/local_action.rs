@@ -93,7 +93,7 @@ impl ControlAccess {
                 .map(|link| (link.session.path.clone(), link.status.elapsed_ms()))
         };
         let next_ui_request = &mut self.next_ui_request;
-        let local_actor = self.identity.as_ref().map(|identity| {
+        let local_actor = self.seat.identity().map(|identity| {
             move |kind, reason| {
                 identity
                     .ui_actor
@@ -162,7 +162,7 @@ impl ControlAccess {
         capability_id: &str,
         input: Value,
     ) -> Result<Value, ControlError> {
-        let Some(identity) = self.identity.as_ref() else {
+        let Some(identity) = self.seat.identity() else {
             return Err(known_error(
                 codes::INSTANCE_GONE,
                 "the running instance has no control identity",
@@ -177,8 +177,8 @@ impl ControlAccess {
             capability_id,
             input,
         )?;
-        let prepared = self.contract.prepare(envelope, &self.configured_scopes)?;
-        let profile = self.configured_profile();
+        let prepared = self.contract.prepare(envelope, self.seat.scopes())?;
+        let profile = self.seat.profile();
         match &prepared.dispatch {
             PreparedDispatch::Worker(_) => prepared
                 .dispatch
@@ -186,7 +186,7 @@ impl ControlAccess {
                     self.contract.as_ref(),
                     &instance_id,
                     &profile,
-                    &self.configured_scopes,
+                    self.seat.scopes(),
                     &ProtocolLimits::default(),
                     crate::metrics::wall_clock_ms(),
                 )
@@ -244,7 +244,7 @@ impl ControlAccess {
     /// shows exactly what a connected assistant would have produced.
     #[cfg(any(feature = "control-harness", feature = "scenario-harness", test))]
     pub(crate) fn hook_agent_actor(&mut self) -> Option<ActorContext> {
-        self.identity.as_ref()?;
+        self.seat.identity()?;
         let mut actor = self.local_actor(ActorKind::Agent, Some("launch hook".to_owned()));
         actor.client_name = HOOK_ACTOR_CLIENT_NAME.to_owned();
         Some(actor)
@@ -253,7 +253,7 @@ impl ControlAccess {
     /// The trader's own hand as the journal names it, for a gesture that
     /// lands without an action call; `None` without a process identity.
     pub(crate) fn hand_actor(&mut self) -> Option<ActorContext> {
-        self.identity.as_ref()?;
+        self.seat.identity()?;
         Some(self.local_actor(ActorKind::HumanUi, None))
     }
 
@@ -261,8 +261,8 @@ impl ControlAccess {
     /// human (`HumanUi`) or replayed from a control trace (`Automation`).
     fn local_actor(&mut self, actor_kind: ActorKind, reason: Option<String>) -> ActorContext {
         let identity = self
-            .identity
-            .as_ref()
+            .seat
+            .identity()
             .expect("local actions need the process identity");
         identity.ui_actor.mint(
             &mut self.next_ui_request,

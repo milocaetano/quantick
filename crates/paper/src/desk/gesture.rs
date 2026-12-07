@@ -202,6 +202,19 @@ impl InputOutcome {
     }
 }
 
+/// One line as this frame paints it: where it sits and the price it says.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShownLevel {
+    /// The hand holds this line, so it follows the pointer.
+    pub held: bool,
+    /// Where it paints, as a raw price: the pointer's while held.
+    pub price: f64,
+    /// The price it says: the drag snapped to a price the instrument can
+    /// print while held, else its own level. What the trader sees moving is
+    /// what the release will submit.
+    pub level: Decimal,
+}
+
 /// The chart gesture's per-frame state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gesture {
@@ -276,6 +289,38 @@ impl Gesture {
     #[must_use]
     pub fn real_aim(&self) -> bool {
         self.cmd_preview.is_some_and(|preview| !preview.forced)
+    }
+
+    /// What `line` (an order, a rung, or a leg as [`PaperDrag::Leg`]) resting at
+    /// `level` shows this frame. A leg being created is held only while it does
+    /// not exist yet; `None` for an absent leg with no hand on it.
+    #[must_use]
+    pub fn shown_level(
+        &self,
+        line: PaperDrag,
+        level: Option<Decimal>,
+        account: &PaperAccount,
+    ) -> Option<ShownLevel> {
+        let creating = matches!(
+            (line, self.drag),
+            (PaperDrag::Leg { owner, leg }, PaperDrag::CreateLeg { owner: held_owner, leg: held_leg })
+                if (owner, leg) == (held_owner, held_leg)
+        ) && level.is_none();
+        let held = line != PaperDrag::None && (self.drag == line || creating);
+        let resting = level.map(|level| level.to_f64().unwrap_or_default());
+        if held {
+            let price = self.drag_price.or(resting)?;
+            return Some(ShownLevel {
+                held,
+                price,
+                level: account.snap(price),
+            });
+        }
+        Some(ShownLevel {
+            held,
+            price: resting?,
+            level: level?,
+        })
     }
 
     /// This frame's answer for one tag, or `None` while it rests as a pill.
