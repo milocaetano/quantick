@@ -2,14 +2,15 @@
 // the lock stands, every reducing door goes, the size counts every order
 // already on its way, a reprice is measured where it lands, a close is
 // counted where it is journaled — parked broker included — and the
-// journal's files are not where the lock reads its day.
+// journal's files are not where the lock reads its day. A working entry's
+// bracket edit asks only when it loosens the stop, and only the stop rules.
 
 use quantick_engine::civil::CivilDate;
-use quantick_trading::{EntryKind, RejectReason, TradeMode};
+use quantick_trading::{BracketTarget, EntryKind, OrderId, RejectReason, TradeMode};
 
 use super::*;
 use crate::scratch::ScratchDir;
-use crate::trading_lock::{LockHandle, LockMode, LockRules, TradingLock, Verdict};
+use crate::trading_lock::{LockHandle, LockMode, LockRules, RouteDay, TradingLock, Verdict};
 
 fn print(agg_id: u64, price: i64) -> Trade {
     Trade {
@@ -336,6 +337,178 @@ fn the_entry_buttons_wear_the_rule_that_stands_or_say_its_warning() {
         "{}",
         bar.buy.hover
     );
+}
+
+/// Every rule a bracket edit can meet: a stop within 10 pts, a day limit of
+/// 5 pts at a point a contract with a 2 pts overshoot, and a pause. The
+/// auto-flatten is off, so a day seeded past its limit stays as seeded.
+fn bracket_rules() -> LockRules {
+    let mut rules = LockRules::default();
+    rules.stop.enabled = true;
+    rules.stop.max_points_per_contract = Decimal::TEN;
+    rules.daily_loss.enabled = true;
+    rules.daily_loss.limit_points = Decimal::from(5);
+    rules.daily_loss.contract_margin_points = Decimal::ONE;
+    rules.daily_loss.final_contract_points = Decimal::ONE;
+    rules.auto_flatten.enabled = false;
+    rules.auto_flatten.overshoot_points = Decimal::TWO;
+    rules.pause.enabled = true;
+    rules
+}
+
+/// The days a bracket edit is tried on: clean, then locked by a pause, by
+/// the day's loss, and by both.
+fn bracket_days() -> [(&'static str, RouteDay); 4] {
+    let paused = |mut day: RouteDay| {
+        day.pause_until_ms = Some(600_000);
+        day
+    };
+    let past_limit = |mut day: RouteDay| {
+        day.net_points = Decimal::from(-10);
+        day.gross_loss_points = Decimal::TEN;
+        day.locked = Some("day loss -10 passed your limit of -5 pts".to_owned());
+        day
+    };
+    [
+        ("a clean day", RouteDay::default()),
+        ("a paused day", paused(RouteDay::default())),
+        ("a day past its limit", past_limit(RouteDay::default())),
+        (
+            "a paused day past its limit",
+            paused(past_limit(RouteDay::default())),
+        ),
+    ]
+}
+
+/// A flat SIM account marked at 100 with a buy limit of 1 working at 90
+/// under `bracket`, rested before the lock, whose day stands as `day`.
+fn working_entry(dir: &ScratchDir, day: RouteDay, bracket: Bracket) -> PaperAccount {
+    let mut account = PaperAccount::with_trades_dir(dir.path().join("paper"));
+    account.set_symbol("LOCKX");
+    account.seed(&print(0, 100));
+    assert!(rest_buy(&mut account, 90, bracket), "rested before the lock");
+    let rules = bracket_rules();
+    let today = crate::trading_lock::LockDay {
+        session_date: "2026-12-03".to_owned(),
+        rules: rules.clone(),
+        routes: [("sim".to_owned(), day)].into(),
+    };
+    let lock = LockHandle::new(TradingLock::new(rules, Some(today)));
+    lock.tell(0, CivilDate::from_ymd(2026, 12, 3));
+    account.set_trading_lock(lock);
+    account
+}
+
+fn whole(stop: Option<i64>, target: i64) -> Bracket {
+    Bracket::whole(stop.map(Decimal::from), Some(Decimal::from(target)))
+}
+
+#[test]
+fn a_bracket_edit_asks_only_when_it_loosens_the_stop_and_never_meets_the_day_rules() {
+    use crate::trading_lock::LockRule::{Stop, StopBudget};
+    let protected = whole(Some(85), 110);
+    let rows = [
+        ("strips the stop", protected, whole(None, 110), [Some(Stop); 4]),
+        (
+            "widens past the stop rule",
+            protected,
+            whole(Some(75), 110),
+            [Some(Stop); 4],
+        ),
+        (
+            "widens past the day's budget",
+            protected,
+            whole(Some(82), 110),
+            [Some(StopBudget); 4],
+        ),
+        (
+            "widens within both",
+            protected,
+            whole(Some(84), 110),
+            [None, None, Some(StopBudget), Some(StopBudget)],
+        ),
+        ("tightens the stop", protected, whole(Some(88), 110), [None; 4]),
+        ("moves only the target", protected, whole(Some(85), 115), [None; 4]),
+        (
+            "tightens a stop the rules already refuse",
+            whole(Some(70), 110),
+            whole(Some(75), 110),
+            [None; 4],
+        ),
+        (
+            "adds a stop to an entry without one",
+            whole(None, 110),
+            whole(Some(75), 110),
+            [None; 4],
+        ),
+    ];
+    for (name, from, to, refused) in rows {
+        for ((day_name, day), refused) in bracket_days().into_iter().zip(refused) {
+            let dir = ScratchDir::new("account-lock-bracket");
+            let mut account = working_entry(&dir, day, from);
+            let locked = matches!(account.lock_standing(), Verdict::Refuse(_));
+            assert_eq!(locked, day_name != "a clean day", "{name} on {day_name}");
+            let id = account.working_orders()[0].id;
+            let answer = account.set_order_bracket(id, to);
+            assert_eq!(
+                answer.as_ref().err().map(|refusal| refusal.rule),
+                refused,
+                "{name} on {day_name}: {answer:?}"
+            );
+            let kept = if refused.is_some() { from } else { to };
+            assert_eq!(
+                account.working_orders()[0].bracket,
+                kept,
+                "{name} on {day_name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_bracket_door_refuses_a_stripped_stop_and_lets_a_tighter_one_through() {
+    type Edit = fn(&mut PaperAccount, OrderId, Option<Decimal>);
+    let doors: [(&str, Edit, bool); 3] = [
+        (
+            "a dragged stop",
+            |account, id, stop| {
+                account.amend_leg(BracketTarget::Order(id), Leg::StopLoss, stop);
+            },
+            !TYPED,
+        ),
+        (
+            "a rung's stop",
+            |account, id, stop| account.amend_rung(id, 0, Leg::StopLoss, stop),
+            !TYPED,
+        ),
+        (
+            "a strategy's bracket",
+            |account, id, stop| {
+                let bracket = Bracket::whole(stop, Some(Decimal::from(110)));
+                let events =
+                    account.apply_strategy_command(Command::SetOrderBracket { id, bracket });
+                let blocked = VenueEvent::Rejected(RejectReason::Blocked(STRATEGY_ENTRY_LOCKED));
+                assert_eq!(events == [blocked], stop.is_none(), "{events:?}");
+            },
+            TYPED,
+        ),
+    ];
+    let (_, locked) = bracket_days()[3].clone();
+    for (name, edit, typed) in doors {
+        for stop in [None, Some(Decimal::from(88))] {
+            let dir = ScratchDir::new("account-lock-bracket-doors");
+            let mut account = working_entry(&dir, locked.clone(), whole(Some(85), 110));
+            let id = account.working_orders()[0].id;
+            edit(&mut account, id, stop);
+            let lands = stop.is_some();
+            let now = account.working_orders()[0].bracket.stop_loss();
+            let kept = Some(Decimal::from(85));
+            assert_eq!(now, if lands { stop } else { kept }, "{name}");
+            let toast = account.take_toast().unwrap_or_default();
+            let said = toast.contains("this entry carries no stop");
+            assert_eq!(said, !lands && !typed, "{name}: {toast}");
+        }
+    }
 }
 
 #[path = "lock_budget_tests.rs"]
