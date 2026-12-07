@@ -1,5 +1,39 @@
 {
   "$defs": {
+    "PositionView": {
+      "description": "The open position, as a caller reads it back.",
+      "properties": {
+        "average_entry_price": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "string"
+        },
+        "side": {
+          "type": "string"
+        },
+        "stop_loss": {
+          "description": "The protective stop, absent without one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "take_profit": {
+          "description": "The profit target, absent without one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "side",
+        "quantity",
+        "average_entry_price"
+      ],
+      "type": "object"
+    },
     "WorkingOrderView": {
       "description": "One working order, as a caller reads it back.",
       "properties": {
@@ -70,6 +104,17 @@
         "integer",
         "null"
       ]
+    },
+    "position": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PositionView"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The open position after the call, with its protection; absent while\nflat."
     },
     "rejected_because": {
       "description": "The venue's own words when it did not. Absent when it did.",

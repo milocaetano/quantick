@@ -191,6 +191,28 @@
         },
         "side": {
           "type": "string"
+        },
+        "stop_loss": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CanonicalDecimal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The protective stop; absent without one."
+        },
+        "take_profit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CanonicalDecimal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The profit target; absent without one."
         }
       },
       "required": [

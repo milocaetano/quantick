@@ -7463,6 +7463,43 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Removes every working order without trading - resting orders and entries still in flight to the venue - as the Trading panel's Cancel all orders and Shift+X do. The open position is left as it is. Risk-reducing: neither the trading lock nor a chart out of sync with its feed holds it.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "trade",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "trade.order.cancel_all",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "trade-order-cancel-all-input-v1.schema.json"
+      },
+      "module": "trade",
+      "output_schema": {
+        "$ref": "trade-order-cancel-all-result-v1.schema.json"
+      },
+      "persistence": "transient",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "trade"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": true,
+      "stale_input_safety": "Names no order: it cancels whatever is working when it lands, an order placed after the caller's last read included.",
+      "title": "Cancel every working order",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Places one market, limit or stop order on the charted symbol, optionally with the protective stop and target that arm when it fills. The kind is stated, never inferred from where the market happens to be - a kind that cannot rest at the given price is refused with the reason, in the venue's own words.",
       "destructive": false,
       "dry_run_supported": false,
@@ -7500,6 +7537,43 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Exits the open position at the next print, or at most `quantity` of it - the position card's Close and Close 50%. It never reverses, and the part left keeps its average entry and protection. Risk-reducing: neither the trading lock nor a chart out of sync with its feed holds it.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "trade",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "trade.position.close",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "trade-position-close-input-v1.schema.json"
+      },
+      "module": "trade",
+      "output_schema": {
+        "$ref": "trade-position-close-result-v1.schema.json"
+      },
+      "persistence": "transient",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "trade"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": true,
+      "stale_input_safety": "The position closed is the account's when the call lands; a quantity over it closes it all and never opens the other side. Not safe to retry with a quantity: a second call closes that much again.",
+      "title": "Close the simulated position, or part of it",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Exits the open position at the next print and removes every working order, in one call, so the account is never half-flat between two calls. Risk-reducing: it only ever takes exposure off. Flat with nothing working, it changes nothing.",
       "destructive": false,
       "dry_run_supported": false,
@@ -7530,6 +7604,43 @@
       "risk_reducing": true,
       "stale_input_safety": "Names no order and no size: it flattens whatever the account holds when it lands, so a caller working from a stale read still ends flat.",
       "title": "Go flat: close the position and cancel every working order",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Moves the open position's protective stop and profit target, one leg or both: a decimal string sets a leg, null removes it, a leg left out stays. `breakeven` puts the stop at the average entry, as the position card's Breakeven does, and is refused unless the position is in profit at the last print. A stop removed or moved farther from the entry is judged by the trading lock's stop rules and refused with the rule; a tighter stop and a target never are.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "trade",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "trade.position.protect",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "trade-position-protect-input-v1.schema.json"
+      },
+      "module": "trade",
+      "output_schema": {
+        "$ref": "trade-position-protect-result-v1.schema.json"
+      },
+      "persistence": "transient",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "trade"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "Levels are absolute prices, judged against the position the account holds when the call lands: a stop the market has already passed is refused in the venue's words, and a leg left out keeps the level it has then, not one the caller read earlier.",
+      "title": "Set the simulated position's stop and target",
       "version": 1
     },
     {
@@ -14507,6 +14618,28 @@
               },
               "side": {
                 "type": "string"
+              },
+              "stop_loss": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CanonicalDecimal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The protective stop; absent without one."
+              },
+              "take_profit": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CanonicalDecimal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The profit target; absent without one."
               }
             },
             "required": [
