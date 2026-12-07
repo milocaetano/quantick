@@ -902,3 +902,158 @@ fn a_window_without_a_palette_lends_nothing_and_refuses_showing() {
     assert!(host.listed_markets().markets.is_empty());
     assert!(host.market_palette().is_none());
 }
+
+/// What the sidecar file holds now.
+fn sidecar(host: &Host) -> quantick_stores::symbols_file::AddedSymbols {
+    quantick_stores::symbols_file::load(&host.catalog_path)
+}
+
+/// Each refusal names the catalog's reason, leaves the list as it was and
+/// writes no sidecar; the add that lands is in the file and the feed's list.
+#[test]
+fn an_add_lands_in_the_sidecar_and_a_refused_one_writes_nothing() {
+    let mut host = Host::new();
+    let add_symbol = |host: &mut Host, feed: &str, symbol: &str| {
+        call(
+            add_call,
+            host,
+            serde_json::json!({"feed": feed, "symbol": symbol}),
+        )
+    };
+    for (row, feed, symbol, reason) in [
+        ("config-declared", "binance", "BTCUSDT", "already offers"),
+        ("added before", "binance", "PEPEUSDT", "already offers"),
+        ("invalid", "binance", " SOLUSDT", "whitespace"),
+        ("empty", "binance", "", "empty symbol"),
+        ("unknown feed", "kraken", "SOLUSDT", "not a configured feed"),
+    ] {
+        let refused = add_symbol(&mut host, feed, symbol).unwrap_err().message;
+        assert!(refused.contains(reason), "{row}: {refused}");
+        assert_eq!(host.added.for_feed("binance"), ["PEPEUSDT"], "{row}");
+        assert!(sidecar(&host).for_feed("binance").is_empty(), "{row}");
+    }
+
+    let added = add_symbol(&mut host, "binance", "SOLUSDT").unwrap();
+
+    assert_eq!(
+        added,
+        serde_json::json!({"feed": "binance", "symbol": "SOLUSDT"})
+    );
+    assert!(sidecar(&host).contains("binance", "SOLUSDT"));
+    assert!(
+        (host.config.feed("binance").unwrap().symbols.iter()).any(|symbol| symbol == "SOLUSDT"),
+        "feed.status lists it"
+    );
+    assert!(host.opened.is_empty(), "an add opens no tab");
+    let repeated = add_symbol(&mut host, "binance", "SOLUSDT").unwrap_err();
+    assert!(repeated.message.contains("already offers"), "{repeated:?}");
+}
+
+fn list(host: &mut Host, value: Value) -> Result<Value, ControlError> {
+    call(list_call, host, value)
+}
+
+/// The rows of `answer`'s groups as `(heading, symbol)`.
+fn listed_rows(answer: &Value) -> Vec<(String, String)> {
+    let groups = answer["groups"].as_array().unwrap();
+    (groups.iter())
+        .flat_map(|group| {
+            let heading = group["heading"].as_str().unwrap().to_owned();
+            let rows = group["rows"].as_array().unwrap().clone();
+            rows.into_iter()
+                .map(move |row| (heading.clone(), row["symbol"].as_str().unwrap().to_owned()))
+        })
+        .collect()
+}
+
+#[test]
+fn a_list_browses_ranks_flags_user_added_and_says_open_tab() {
+    let mut host = Host::new();
+    let browse = list(&mut host, serde_json::json!({})).unwrap();
+    assert_eq!(
+        listed_rows(&browse),
+        [
+            ("Recent".to_owned(), "BTCUSDT".to_owned()),
+            ("Binance".to_owned(), "PEPEUSDT".to_owned())
+        ]
+    );
+    let btc = &browse["groups"][0]["rows"][0];
+    assert_eq!(
+        btc["status"],
+        serde_json::json!({"state": "open_tab", "tab": 1})
+    );
+    assert_eq!(
+        (&btc["kind"], &btc["user_added"], &btc["bar"]),
+        (
+            &serde_json::json!("live"),
+            &serde_json::json!(false),
+            &serde_json::json!("tick:50")
+        )
+    );
+    let pepe = &browse["groups"][1]["rows"][0];
+    assert_eq!(pepe["user_added"], true);
+    assert_eq!(pepe["status"], serde_json::json!({"state": "live"}));
+    assert_eq!(
+        (&browse["row_count"], &browse["truncated"]),
+        (&serde_json::json!("2"), &serde_json::json!(false))
+    );
+
+    let found = list(&mut host, serde_json::json!({"query": " pepe "})).unwrap();
+    assert_eq!(
+        listed_rows(&found),
+        [("Markets".to_owned(), "PEPEUSDT".to_owned())]
+    );
+    let unmatched = list(&mut host, serde_json::json!({"query": "SOLUSDT"})).unwrap();
+    let add = &unmatched["groups"][0]["rows"][0];
+    assert_eq!(
+        (&add["symbol"], &add["status"]),
+        (
+            &serde_json::json!("SOLUSDT"),
+            &serde_json::json!({"state": "add"})
+        )
+    );
+    assert!(
+        host.added.for_feed("binance") == ["PEPEUSDT"],
+        "a list adds nothing"
+    );
+}
+
+#[test]
+fn a_command_query_and_a_window_without_a_palette_are_refused() {
+    let mut host = Host::new();
+    let refused = list(&mut host, serde_json::json!({"query": " > layout"})).unwrap_err();
+    assert!(refused.message.contains("commands"), "{refused:?}");
+    host.lends_palette = false;
+    let refused = list(&mut host, serde_json::json!({})).unwrap_err();
+    assert_eq!(refused.message, UNAVAILABLE_MESSAGE);
+    let refused = call(
+        add_call,
+        &mut host,
+        serde_json::json!({"feed": "binance", "symbol": "SOLUSDT"}),
+    );
+    assert_eq!(refused.unwrap_err().message, UNAVAILABLE_MESSAGE);
+    assert!(sidecar(&host).for_feed("binance").is_empty());
+}
+
+/// A venue with more markets than one answer carries lists the first ones
+/// and counts the rest.
+#[test]
+fn a_long_list_is_capped_and_counted() {
+    let mut host = Host::new();
+    let symbols: Vec<String> = (0..MAX_LISTED_MARKETS + 5)
+        .map(|n| format!("S{n}USDT"))
+        .collect();
+    let symbols: Vec<&str> = symbols.iter().map(String::as_str).collect();
+    host.config = crate::test_support::fake_config(&[("binance", &symbols, &[])]);
+    host.config.merge_added_symbols(&host.added);
+
+    let answer = list(&mut host, serde_json::json!({"query": "usdt"})).unwrap();
+
+    assert_eq!(listed_rows(&answer).len(), MAX_LISTED_MARKETS);
+    assert_eq!(
+        answer["row_count"],
+        (MAX_LISTED_MARKETS + 5 + 1).to_string(),
+        "PEPEUSDT too"
+    );
+    assert_eq!(answer["truncated"], true);
+}

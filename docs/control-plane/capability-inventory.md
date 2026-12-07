@@ -76,6 +76,7 @@ capability that cannot change application state.
 | `canvas.seam.drag` | 1 | `canvas` | no | `cockpit`, `cockpit.layout` |
 | `canvas.widget.add` | 1 | `canvas` | no | `cockpit`, `cockpit.layout` |
 | `canvas.window_menu.open` | 1 | `canvas` | no | `cockpit`, `cockpit.layout` |
+| `catalog.add` | 1 | `catalog` | no | `cockpit`, `cockpit.desk` |
 | `catalog.remove` | 1 | `catalog` | no | `cockpit`, `cockpit.desk` |
 | `chart.context.read` | 1 | `chart` | yes | `observe`, `observe.chart`, `observe.drawings`, `observe.indicators`, `observe.market`, `observe.paper`, `observe.user_text` |
 | `chart.drawings.autosave.set` | 1 | `chart` | no | `cockpit`, `cockpit.layout` |
@@ -151,6 +152,7 @@ capability that cannot change application state.
 | `layout.window.close` | 1 | `layout` | no | `cockpit`, `cockpit.layout` |
 | `layout.window.placement.set` | 1 | `layout` | no | `cockpit`, `cockpit.layout` |
 | `layout.window.state.set` | 1 | `layout` | no | `cockpit`, `cockpit.layout` |
+| `market.list` | 1 | `market` | yes | `observe`, `observe.market` |
 | `market.open` | 1 | `market` | no | `cockpit`, `cockpit.layout` |
 | `market.palette.open` | 1 | `market` | no | `cockpit`, `cockpit.layout` |
 | `notify.popup` | 1 | `notify` | no | `annotate`, `annotate.notification` |

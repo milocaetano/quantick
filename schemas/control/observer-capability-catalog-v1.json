@@ -1966,6 +1966,44 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Puts a symbol in its feed's list and in the added-symbols file, as Enter on the palette's no-match row does before it opens the market; market.open opens it after. The symbol is taken exactly as written. Refused with the reason for an unknown feed, a symbol the feed already offers (the config file's or one added before) and one the feed's config would reject; nothing is written then.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "cockpit",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 1024
+      },
+      "id": "catalog.add",
+      "idempotency": "optional",
+      "input_schema": {
+        "$ref": "catalog-add-input-v1.schema.json"
+      },
+      "module": "catalog",
+      "output_schema": {
+        "$ref": "catalog-add-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "cockpit",
+        "cockpit.desk"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "A repeat finds the symbol listed and is refused; nothing changes.",
+      "title": "Add a market to a venue's list",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Takes a symbol the trader added back out of its feed's list and out of the added-symbols file, as Delete on its palette row does. Refused with the reason for a symbol the config file declares and for one a tab is showing; close the tab first.",
       "destructive": false,
       "dry_run_supported": false,
@@ -4844,6 +4882,43 @@
       "risk_reducing": false,
       "stale_input_safety": "Explicit states never toggle. A required idempotency key replays the accepted request without minimizing twice.",
       "title": "Set native window state",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Answers the palette's list for query, groups in its order: empty browses (the open and recent markets, then each venue's), anything else filters by symbol, venue, asset or alias, and no match offers each live venue an add row (catalog.add). Each row gives feed, symbol, kind, user_added, its status (open_tab with its place, closed, add, ...), the bar market.open would open it on and its context charts. At most 200 rows are sent; row_count and truncated say how many there are. A query starting with > lists commands and is refused. Changes nothing.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "observe",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "market.list",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "market-list-input-v1.schema.json"
+      },
+      "module": "market",
+      "output_schema": {
+        "$ref": "market-list-result-v1.schema.json"
+      },
+      "persistence": "none",
+      "preconditions": [],
+      "read_only": true,
+      "required_permissions": [
+        "observe",
+        "observe.market"
+      ],
+      "reversible": false,
+      "revision_policy": "forbidden",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "title": "List markets as the Open a market palette does",
       "version": 1
     },
     {
