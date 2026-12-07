@@ -1,6 +1,6 @@
 //! The ask order [`execute`] keeps, over a real drawing store behind a fake desk.
 use super::*;
-use quantick_drawings::ChartPoint;
+use quantick_drawings::{ChartPoint, ObjectEdit};
 
 /// A desk over one real pane's marks; the strategy book is a list.
 #[derive(Default)]
@@ -144,12 +144,11 @@ fn an_unlocked_delete_drops_its_strategy_and_the_prompt_and_offers_undo() {
 fn manager_rows_after_delete_all_read_the_shortened_list() {
     let mut desk = desk(2);
     let mut state = State::default();
+    let id = desk.drawings.items()[1].id;
     let ask = DrawingChromeAsk {
         delete_all: true,
         manager_select: Some(1),
-        manager_toggle_hidden: Some(1),
-        manager_toggle_locked: Some(1),
-        manager_bring_to_front: Some(1),
+        object_edit: Some((id, ObjectEdit::SetHidden(true))),
         manager_delete: Some(1),
         ..Default::default()
     };
@@ -157,6 +156,32 @@ fn manager_rows_after_delete_all_read_the_shortened_list() {
     assert!(desk.drawings.items().is_empty());
     assert_eq!(texts(&out), [("All drawings deleted.", true)]);
     assert!(!state.core.shared.delete_confirm);
+}
+
+/// A row's edit names its object, not its place: a delete earlier in the same
+/// frame shifts the list and the edit still lands on the object clicked.
+#[test]
+fn a_row_edit_lands_by_id_after_a_delete_shifted_the_list() {
+    let mut desk = desk(3);
+    let id = desk.drawings.items()[1].id;
+    desk.drawings.select(Some(0));
+    let ask = DrawingChromeAsk {
+        force_delete: true,
+        object_edit: Some((id, ObjectEdit::SetHidden(true))),
+        ..Default::default()
+    };
+    run(&mut desk, &mut State::default(), ask);
+    let hidden: Vec<_> = desk
+        .drawings
+        .items()
+        .iter()
+        .map(|mark| (mark.id, mark.hidden))
+        .collect();
+    assert_eq!(hidden[0], (id, true), "the clicked object, now one row up");
+    assert!(
+        !hidden[1].1,
+        "the object that moved into its row stays shown"
+    );
 }
 
 #[test]

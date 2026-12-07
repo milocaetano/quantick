@@ -227,6 +227,8 @@ pub struct ObjectFact {
     pub foreign_market: bool,
     pub off_series: bool,
     pub shared: bool,
+    /// Where a migration merged this object from, in the list's words.
+    pub origin: Option<String>,
 }
 pub struct Facts {
     pub drawing_autosave: bool,
@@ -419,7 +421,9 @@ fn tape_entries(facts: &Facts, tape: &TapeFact) -> Vec<Entry> {
         .hint("how much market time the tape shows. Following the bars keeps roughly one bar's worth of flow in the band whatever the instrument; a fixed window shows that much time however fast the bars are closing, so prints stay readable through a burst"));
     out
 }
-fn object_chips(object: &ObjectFact) -> Vec<ChipFact> {
+/// An object row's chips, in the one order the objects submenu and the
+/// manager window both paint.
+pub fn object_chips(object: &ObjectFact) -> Vec<ChipFact> {
     let mut chips = Vec::new();
     let mut chip = |label: &str, hint: Option<String>, amber, support| {
         chips.push(ChipFact {
@@ -445,6 +449,16 @@ fn object_chips(object: &ObjectFact) -> Vec<ChipFact> {
     }
     if object.foreign_market {
         chip("other market", Some("Drawn while this tab showed a different instrument. The moment still exists here; the price does not mean the same thing".into()), false, false);
+    }
+    if let Some(origin) = &object.origin {
+        chip(
+            origin,
+            Some(format!(
+                "Merged into this market: {origin}, where it used to be kept"
+            )),
+            false,
+            false,
+        );
     }
     if object.off_series {
         chip("off series", Some("Drawn at a moment this chart's bars do not cover. It is shown at the nearest edge, faded, until you move or delete it".into()), false, false);

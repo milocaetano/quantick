@@ -27,7 +27,54 @@ fn object(id: u64, index: usize) -> ObjectFact {
         foreign_market: true,
         off_series: true,
         shared: true,
+        origin: None,
     }
+}
+/// A row's chips in one order for both lists: the band after visibility, the
+/// merge's origin between market and series reach, and the submenu paints
+/// exactly the chips the manager does.
+#[test]
+fn object_chips_carry_the_origin_in_order_and_both_lists_share_them() {
+    let fact = ObjectFact {
+        origin: Some("from Levels".into()),
+        band: Some(ChipFact {
+            label: "cvd".into(),
+            hint: None,
+            amber: false,
+            support: false,
+        }),
+        ..object(5, 0)
+    };
+    let chips = object_chips(&fact);
+    let shared: Vec<_> = chips
+        .iter()
+        .map(|chip| (chip.label.as_str(), chip.hint.as_deref()))
+        .collect();
+    assert_eq!(
+        shared.iter().map(|(label, _)| *label).collect::<Vec<_>>(),
+        [
+            "assistant",
+            "locked",
+            "cvd",
+            "other market",
+            "from Levels",
+            "off series",
+            "all timeframes"
+        ]
+    );
+    assert_eq!(
+        shared[4].1,
+        Some("Merged into this market: from Levels, where it used to be kept")
+    );
+    let rows = object_entries(&[fact]);
+    let Kind::Row { children, .. } = &rows[0].kind else {
+        panic!("row")
+    };
+    let painted: Vec<_> = children[1..=shared.len()]
+        .iter()
+        .map(|entry| (entry.label.as_str(), entry.hint.as_deref()))
+        .collect();
+    assert_eq!(painted, shared, "the submenu paints the manager's chips");
 }
 #[test]
 fn descriptors_pin_empty_sections_utf8_and_captured_tape_order() {

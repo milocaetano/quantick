@@ -14,6 +14,7 @@ use super::{
     INSPECTOR_DEFAULT_WIDTH_PX, INSPECTOR_FALLBACK_HEIGHT_PX, MANAGER_AREA_ID, clamp_into_chart,
 };
 use crate::toolrail::ToolboxDock;
+use quantick_ui_model::pane_menu_apply::objects_ask;
 
 /// Where the object manager opens: one gap inboard of the rail's inner edge,
 /// aligned with the rail's leading end, clamped into the chart — beside the
@@ -97,13 +98,16 @@ pub(crate) fn draw(
             .show(ui, |ui| {
                 // Walked in reverse: the manager lists top-most first, the
                 // same order hit-testing resolves overlap.
-                for index in (0..count).rev() {
-                    let rects = object_row(ui, &rows[index], index, &mut ask);
+                for row in rows.iter().rev() {
+                    let (action, rects) = object_row(ui, row);
+                    if let Some(action) = action {
+                        ask.merge(objects_ask(env.store, action));
+                    }
                     #[cfg(test)]
                     chrome.view.manager_rects.extend(
                         rects
                             .into_iter()
-                            .map(|(label, rect)| (index, label, rect)),
+                            .map(|(label, rect)| (row.index, label, rect)),
                     );
                     #[cfg(not(test))]
                     let _ = rects;

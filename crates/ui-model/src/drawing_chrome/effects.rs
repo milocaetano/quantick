@@ -101,12 +101,9 @@ pub struct DrawingChromeAsk {
     pub content_editing_changed: bool,
     /// Select this row, and bring it into view.
     pub manager_select: Option<usize>,
-    /// Toggle this row's eye.
-    pub manager_toggle_hidden: Option<usize>,
-    /// Toggle this row's lock.
-    pub manager_toggle_locked: Option<usize>,
-    /// Raise this row above the rest.
-    pub manager_bring_to_front: Option<usize>,
+    /// An object row's eye, lock or front, as the by-id edit MCP sends: it
+    /// lands on the object clicked even after an earlier ask moved the rows.
+    pub object_edit: Option<(quantick_drawings::DrawingId, quantick_drawings::ObjectEdit)>,
     /// Delete this row, through the same confirmation the inspector raises.
     pub manager_delete: Option<usize>,
     /// Show every hidden object.
@@ -169,9 +166,7 @@ impl DrawingChromeAsk {
         self.record_inline_edit = self.record_inline_edit.take().or(other.record_inline_edit);
         self.content_editing_changed |= other.content_editing_changed;
         self.manager_select = self.manager_select.or(other.manager_select);
-        self.manager_toggle_hidden = self.manager_toggle_hidden.or(other.manager_toggle_hidden);
-        self.manager_toggle_locked = self.manager_toggle_locked.or(other.manager_toggle_locked);
-        self.manager_bring_to_front = self.manager_bring_to_front.or(other.manager_bring_to_front);
+        self.object_edit = self.object_edit.take().or(other.object_edit);
         self.manager_delete = self.manager_delete.or(other.manager_delete);
         self.show_all |= other.show_all;
         self.unlock_all |= other.unlock_all;
