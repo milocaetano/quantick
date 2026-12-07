@@ -210,7 +210,6 @@ pub(crate) trait GatewayPort {
 
 /// Lend the gateway out of its slot for one act over the window, then put it
 /// back whatever the act returns; with no gateway installed nothing runs.
-/// Every in-window caller takes the gateway this one way.
 pub(crate) fn lend_gateway<D: GatewayPort + ?Sized, R>(
     desk: &mut D,
     act: impl FnOnce(&mut crate::control::ControlAccess, &mut D) -> R,

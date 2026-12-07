@@ -35,9 +35,7 @@ pub struct WorkspaceWindowReading<'a> {
     pub timezone: TzOffset,
     pub save_on_exit: bool,
     pub performance_readings_visible: bool,
-    /// The window's standing history choice: how far one *load older*
-    /// press reaches, the span a by-sessions reach last measured, and the
-    /// progressive and lead-in switches.
+    /// The window's standing history choices.
     pub history: &'a HistorySettings,
     pub replay_day_before: bool,
     pub book: &'a WorkspaceBookStore,
