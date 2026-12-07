@@ -432,7 +432,7 @@ pub(super) fn stamp_agent_author(app: &mut QuantickApp, ids: &[u64]) {
         if ids.contains(&pane.drawings.items()[index].id.0) {
             pane.drawings.set_author_at(
                 index,
-                Some(crate::drawings::DrawingAuthor {
+                Some(quantick_drawings::DrawingAuthor {
                     actor_kind: "agent".to_owned(),
                     client_name: "quantick integration test".to_owned(),
                 }),

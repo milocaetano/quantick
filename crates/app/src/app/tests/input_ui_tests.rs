@@ -988,7 +988,7 @@ fn drawing_controller_combined_destructive_notices_keep_last_undo() {
     }
     let drawings = &mut app.active_tab_mut().flow_pane.drawings;
     drawings.select(Some(1));
-    drawings.selected_mut().unwrap().author = Some(drawings::DrawingAuthor {
+    drawings.selected_mut().unwrap().author = Some(quantick_drawings::DrawingAuthor {
         actor_kind: "agent".into(),
         client_name: "fixture".into(),
     });

@@ -4706,7 +4706,7 @@ points = [{ time_ms = 1000, price = 100.0, bar = 3.0 }]
     let label = drawing
         .origin
         .as_ref()
-        .map(crate::layouts::SavedOrigin::label);
+        .map(quantick_workspace::layout_document::SavedOrigin::label);
     assert_eq!(label.as_deref(), Some("from Fluxo · TESTUSDT"));
     let on_disk = std::fs::read_to_string(&path).unwrap();
     assert!(!on_disk.contains("[[layouts.drawings]]"), "{on_disk}");
