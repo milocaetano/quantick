@@ -283,7 +283,7 @@ fn capture_frame(app: &mut QuantickApp, ctx: &egui::Context, before: bool) {
     {
         return;
     }
-    app.lend_control_access(|access, app| {
+    super::control_host::lend_gateway(app, |access, app| {
         if before {
             access.harvest_screenshot(app, ctx);
         } else {
