@@ -8,7 +8,7 @@
 use eframe::egui;
 
 pub use quantick_chart_interaction::pane::PaneSide;
-pub use quantick_workspace::canvas_layout::{DEFAULT_PANE_FRACTION, clamp_pane_fraction};
+pub use quantick_workspace::canvas_layout::clamp_pane_fraction;
 
 /// Half-width of the divider's grab area, which reaches a little into both
 /// panes so the handle is catchable without widening the rule itself.

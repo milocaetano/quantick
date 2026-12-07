@@ -6,7 +6,7 @@
 use quantick_engine::DealSample;
 
 use super::{CanvasCollapseRestore, CanvasLayout, LegendFold, Tab};
-use crate::canvas_layout::{MAX_CONTEXT_PANES, PaneIdAllocator, PaneKind};
+use crate::canvas_layout::{MAX_CONTEXT_PANES, PaneIdAllocator};
 use crate::config::AppConfig;
 use crate::deal_recording::{DealChip, DealRecordingAction, RecordingView};
 use crate::loading::LoadingTask;
@@ -15,11 +15,10 @@ use crate::orderflow_view::OrderflowView;
 use crate::pane::{ChartPane, PaneIndex, PaneSide, clamp_pane_fraction};
 use crate::strategy_anchors::TabCore;
 use crate::style::ChartStyle;
-use quantick_chart_interaction::pane_focus::{DrawnPanes, resolve_focus};
+use quantick_chart_interaction::pane_focus::DrawnPanes;
 use quantick_engine::bar_selection::SelectionError;
 use quantick_session::pane_stack::{PaneStack, PaneStackMut};
 use quantick_session::tab_core::deals::{self, DealOutcome, DealRecut, TabDeals};
-use quantick_workspace::canvas::seat_drawn;
 
 impl Tab {
     /// The panes as one stack: the flow pane, then the context column.
@@ -95,7 +94,7 @@ impl Tab {
     }
 
     /// Whether this tab has built any context pane at all.
-    #[must_use]
+    #[cfg(test)]
     pub fn has_time_pane(&self) -> bool {
         !self.time_panes.is_empty()
     }
@@ -123,47 +122,19 @@ impl Tab {
         matches!(self.drawn_panes().first(), Some(PaneSide::Time(_)))
     }
 
-    /// The pane the chrome speaks for. Only a split canvas has a choice to
-    /// make: a single-pane layout *is* its one visible pane, whatever the
-    /// last split left `focus` set to. Time falls back to the flow pane for
-    /// the frame between asking for the layout and the pane being built.
+    /// See [`CanvasModel::focused_side`](quantick_session::canvas_model::CanvasModel::focused_side).
     pub fn focused_side(&self) -> PaneSide {
-        // Read from what is *drawn*, never from which variant or collapse flag
-        // it is. Deciding by flag is how a click on the second context chart
-        // did nothing once the flow pane was put away: focus fell to the top
-        // chart and the click was thrown away. A pane nobody can see never
-        // holds focus either, or order entry, the ladder and the trade HUD go
-        // dead on the one pane that is drawn.
-        // Nothing drawn yet is the frame between asking for a layout and its
-        // pane being built; a layout with no flow pane names its context chart.
-        let fallback = if self.has_time_pane() && !self.canvas.layout.shows_flow() {
-            PaneSide::Time(0)
-        } else {
-            PaneSide::Flow
-        };
-        resolve_focus(self.focus, self.drawn_panes()).unwrap_or(fallback)
+        self.canvas.focused_side(self.time_panes.len(), self.focus)
     }
 
-    /// The panes on screen: the canvas model's, unless the column painter
-    /// draws, whose collapse flags hold.
+    /// See [`CanvasModel::drawn_panes`](quantick_session::canvas_model::CanvasModel::drawn_panes).
     pub fn drawn_panes(&self) -> DrawnPanes {
-        let canvas = &self.canvas;
-        if !canvas.column_painted() {
-            let seats = canvas.seats.current(&canvas.state);
-            let model = |seat| seat_drawn(&canvas.state, &seats, seat);
-            let time = (0..self.time_panes.len()).map(|seat| model(Some(seat)));
-            return DrawnPanes::new(model(None), time);
-        }
-        let open = |side| !canvas.pane_collapsed(side);
-        let time = (0..self.context_panes_shown()).map(|slot| open(PaneSide::Time(slot)));
-        DrawnPanes::new(canvas.layout.shows_flow() && open(PaneSide::Flow), time)
+        self.canvas.drawn_panes(self.time_panes.len())
     }
 
-    /// How many context panes the layout draws — bounded by how many exist,
-    /// for the frame between asking for a layout and its panes being built.
+    /// See [`CanvasModel::context_panes_shown`](quantick_session::canvas_model::CanvasModel::context_panes_shown).
     pub fn context_panes_shown(&self) -> usize {
-        let wanted = self.canvas.layout.preset().count(PaneKind::Time);
-        wanted.min(self.time_panes.len())
+        self.canvas.context_panes_shown(self.time_panes.len())
     }
 
     /// See [`PaneStack::pane`].

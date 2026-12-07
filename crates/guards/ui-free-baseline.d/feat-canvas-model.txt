@@ -1,0 +1,4 @@
+# The canvas model's UI-free lines left app for quantick_session::canvas_model.
+# This branch's own fall against the merge base (12382 -> 12357).
+crates/app -25
+!budget -25

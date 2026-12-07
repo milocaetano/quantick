@@ -367,8 +367,9 @@ fn model_rects(app: &QuantickApp) -> Vec<(u32, CanvasRect)> {
 fn seats(app: &mut QuantickApp) -> Vec<(u32, Option<Option<usize>>)> {
     let canvas = &mut app.active_tab_mut().canvas;
     let slots: Vec<u32> = canvas.state.panes().iter().map(|pane| pane.0).collect();
-    let mut seat =
-        |slot| quantick_workspace::canvas::slot_seat(&canvas.state, &mut canvas.seats, slot);
+    let mut seat = |slot| {
+        quantick_workspace::canvas::slot_seat(&canvas.model.state, &mut canvas.model.seats, slot)
+    };
     slots.into_iter().map(|slot| (slot, seat(slot))).collect()
 }
 
