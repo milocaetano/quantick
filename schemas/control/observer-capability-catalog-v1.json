@@ -528,6 +528,44 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Anchors a volume-weighted average price at one chart coordinate's bar and draws it to the live edge.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "annotate",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "annotate.anchored_vwap.create",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "annotate-object-input-v1.schema.json"
+      },
+      "module": "annotate",
+      "output_schema": {
+        "$ref": "annotate-object-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "annotate",
+        "annotate.chart"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "An annotation adds one object and edits nothing; a stale caller places an object that is visibly attributed and removed in one action.",
+      "title": "Place an anchored VWAP",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Draws an arrow between two chart coordinates, attributed to its author and removable in one action.",
       "destructive": false,
       "dry_run_supported": false,
@@ -559,6 +597,120 @@
       "risk_reducing": false,
       "stale_input_safety": "An annotation adds one object and edits nothing; a stale caller places an object that is visibly attributed and removed in one action.",
       "title": "Place an arrow",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Places a down arrow mark at one chart coordinate.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "annotate",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "annotate.arrow_mark_down.create",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "annotate-object-input-v1.schema.json"
+      },
+      "module": "annotate",
+      "output_schema": {
+        "$ref": "annotate-object-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "annotate",
+        "annotate.chart"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "An annotation adds one object and edits nothing; a stale caller places an object that is visibly attributed and removed in one action.",
+      "title": "Place a down arrow mark",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Places an up arrow mark at one chart coordinate.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "annotate",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "annotate.arrow_mark_up.create",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "annotate-object-input-v1.schema.json"
+      },
+      "module": "annotate",
+      "output_schema": {
+        "$ref": "annotate-object-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "annotate",
+        "annotate.chart"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "An annotation adds one object and edits nothing; a stale caller places an object that is visibly attributed and removed in one action.",
+      "title": "Place an up arrow mark",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Marks the bars and time between two chart coordinates, across every band.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "annotate",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "annotate.date_range.create",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "annotate-date-range-create-input-v1.schema.json"
+      },
+      "module": "annotate",
+      "output_schema": {
+        "$ref": "annotate-date-range-create-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "annotate",
+        "annotate.chart"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "An annotation adds one object and edits nothing; a stale caller places an object that is visibly attributed and removed in one action.",
+      "title": "Place a date range",
       "version": 1
     },
     {
@@ -633,6 +785,82 @@
       "risk_reducing": false,
       "stale_input_safety": "The call names the scope it wants rather than flipping it; repeating it is harmless and the result reads the scope back.",
       "title": "Set where one drawing shows",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Draws an ellipse inside the box two chart coordinates span.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "annotate",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "annotate.ellipse.create",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "annotate-ellipse-create-input-v1.schema.json"
+      },
+      "module": "annotate",
+      "output_schema": {
+        "$ref": "annotate-ellipse-create-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "annotate",
+        "annotate.chart"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "An annotation adds one object and edits nothing; a stale caller places an object that is visibly attributed and removed in one action.",
+      "title": "Place an ellipse",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Draws a line through two chart coordinates, extended both ways.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "annotate",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "annotate.extended_line.create",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "annotate-extended-line-create-input-v1.schema.json"
+      },
+      "module": "annotate",
+      "output_schema": {
+        "$ref": "annotate-extended-line-create-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "annotate",
+        "annotate.chart"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "An annotation adds one object and edits nothing; a stale caller places an object that is visibly attributed and removed in one action.",
+      "title": "Place an extended line",
       "version": 1
     },
     {
@@ -830,6 +1058,44 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Draws a horizontal ray from one chart coordinate to the right edge.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "annotate",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "annotate.horizontal_ray.create",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "annotate-object-input-v1.schema.json"
+      },
+      "module": "annotate",
+      "output_schema": {
+        "$ref": "annotate-object-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "annotate",
+        "annotate.chart"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "An annotation adds one object and edits nothing; a stale caller places an object that is visibly attributed and removed in one action.",
+      "title": "Place a horizontal ray",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Places an anchored note at one chart coordinate, attributed to its author and removable in one action.",
       "destructive": false,
       "dry_run_supported": false,
@@ -943,6 +1209,44 @@
         "status": "available"
       },
       "confirmation_class": "none",
+      "description": "Measures the leg between two chart coordinates in points, percent, bars and time.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "annotate",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "annotate.measure.create",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "annotate-measure-create-input-v1.schema.json"
+      },
+      "module": "annotate",
+      "output_schema": {
+        "$ref": "annotate-measure-create-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "annotate",
+        "annotate.chart"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "An annotation adds one object and edits nothing; a stale caller places an object that is visibly attributed and removed in one action.",
+      "title": "Place a ruler",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
       "description": "Draws a channel whose base joins the first two chart coordinates and whose width reaches the third.",
       "destructive": false,
       "dry_run_supported": false,
@@ -1048,6 +1352,82 @@
       "risk_reducing": false,
       "stale_input_safety": "Explicit values make retries harmless; the result reads the drawing back.",
       "title": "Edit or inspect a long or short position",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Marks the price distance between two chart coordinates.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "annotate",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "annotate.price_range.create",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "annotate-price-range-create-input-v1.schema.json"
+      },
+      "module": "annotate",
+      "output_schema": {
+        "$ref": "annotate-price-range-create-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "annotate",
+        "annotate.chart"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "An annotation adds one object and edits nothing; a stale caller places an object that is visibly attributed and removed in one action.",
+      "title": "Place a price range",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Draws a ray from the first chart coordinate through the second, extended past it.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "annotate",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "annotate.ray.create",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "annotate-ray-create-input-v1.schema.json"
+      },
+      "module": "annotate",
+      "output_schema": {
+        "$ref": "annotate-ray-create-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "annotate",
+        "annotate.chart"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "An annotation adds one object and edits nothing; a stale caller places an object that is visibly attributed and removed in one action.",
+      "title": "Place a ray",
       "version": 1
     },
     {
@@ -1276,6 +1656,82 @@
       "risk_reducing": false,
       "stale_input_safety": "An annotation adds one object and edits nothing; a stale caller places an object that is visibly attributed and removed in one action.",
       "title": "Place a trend line",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Draws a triangle on three chart coordinates.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "annotate",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "annotate.triangle.create",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "annotate-triangle-create-input-v1.schema.json"
+      },
+      "module": "annotate",
+      "output_schema": {
+        "$ref": "annotate-triangle-create-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "annotate",
+        "annotate.chart"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "An annotation adds one object and edits nothing; a stale caller places an object that is visibly attributed and removed in one action.",
+      "title": "Place a triangle",
+      "version": 1
+    },
+    {
+      "availability": {
+        "status": "available"
+      },
+      "confirmation_class": "none",
+      "description": "Draws a vertical line at one chart coordinate's bar, across every band.",
+      "destructive": false,
+      "dry_run_supported": false,
+      "effect": "annotate",
+      "examples": [],
+      "expected_cost": {
+        "class": "ui_bounded",
+        "max_response_bytes": 8388608
+      },
+      "id": "annotate.vertical_line.create",
+      "idempotency": "forbidden",
+      "input_schema": {
+        "$ref": "annotate-object-input-v1.schema.json"
+      },
+      "module": "annotate",
+      "output_schema": {
+        "$ref": "annotate-object-result-v1.schema.json"
+      },
+      "persistence": "durable",
+      "preconditions": [],
+      "read_only": false,
+      "required_permissions": [
+        "annotate",
+        "annotate.chart"
+      ],
+      "reversible": true,
+      "revision_policy": "optional_for_additive",
+      "risk_flags": [],
+      "risk_reducing": false,
+      "stale_input_safety": "An annotation adds one object and edits nothing; a stale caller places an object that is visibly attributed and removed in one action.",
+      "title": "Place a vertical line",
       "version": 1
     },
     {
