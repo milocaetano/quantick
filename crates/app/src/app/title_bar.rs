@@ -106,10 +106,11 @@ pub(super) fn chips_of(
                 icon,
                 quote,
                 corner: book.tab_colour(id).map(|colour| colour.rgb(theme.dark)),
-                feed: quantick_workspace::arrangement::strip::TabFeed::of(
+                feed: quantick_workspace::arrangement::strip::TabFeed::of_link(
                     tab.link.replay.is_some(),
                     tab.link.feed_connection == quantick_feed::FeedConnectionState::Connected,
-                    tab.needs_attention(),
+                    tab.link.feed_connection == quantick_feed::FeedConnectionState::Reconnecting,
+                    matches!(tab.link.notice, quantick_feed::FeedNotice::Attention { .. }),
                 ),
             }
         })

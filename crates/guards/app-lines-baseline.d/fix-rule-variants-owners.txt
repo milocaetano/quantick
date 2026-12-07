@@ -1,0 +1,4 @@
+# This branch's own fall: Tab::needs_attention left app for
+# quantick_workspace::arrangement::strip::TabFeed::of_link (66643 -> 66630 at 3d41daeef).
+crates/app -13
+!budget -13
