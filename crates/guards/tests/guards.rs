@@ -17,7 +17,7 @@ use quantick_guards::{GUARDS, remedies, workspace_root};
 /// instead of a green suite over a guard CI never runs — which is the failure
 /// the check exists to prevent, and which a hand-kept list of names invites by
 /// making "add the string" the obvious fix.
-const TESTED: [&str; 19] = [
+const TESTED: [&str; 20] = [
     "size",
     "language",
     "encoding",
@@ -37,6 +37,7 @@ const TESTED: [&str; 19] = [
     "impl-spread",
     "window-reach",
     "durable-write",
+    "direct-paint",
 ];
 
 /// Run one named guard and fail with everything it found.
@@ -178,6 +179,14 @@ fn no_type_spreads_its_impls_past_the_recorded_ceiling() {
 #[test]
 fn the_window_reaches_no_further_than_the_recorded_ceiling() {
     assert_clean(TESTED[17]);
+}
+
+/// No file in the UI crate calls an egui painter more often than its signed
+/// count, a file with no entry calls none, and a count that fell has had its
+/// ceiling tightened.
+#[test]
+fn no_file_paints_through_egui_past_its_recorded_count() {
+    assert_clean(TESTED[19]);
 }
 
 // --- `--report`, the mode that measures rather than judges -------------------
