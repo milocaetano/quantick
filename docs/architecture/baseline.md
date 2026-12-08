@@ -50,12 +50,12 @@ encapsulation. The audit's field-consumer and lifetime evidence matters more.
 
 The existing manual test
 `app::tests::control_idle_dense_replay_benchmark` in
-[control_plane_tests.rs](../../crates/app/src/app/tests/control_plane_tests.rs)
+[control_plane_tests.rs](../../crates/ui-egui/src/app/tests/control_plane_tests.rs)
 provides a deterministic workload and prints average/p99/worst CPU frame time.
 Run it with:
 
 ```powershell
-cargo test -p quantick-app control_idle_dense_replay_benchmark -- --ignored --nocapture --test-threads=1
+cargo test -p quantick-ui-egui control_idle_dense_replay_benchmark -- --ignored --nocapture --test-threads=1
 ```
 
 It uses 8,000 seeded trades, 30 warm-up frames, 600 measured frames and 64 trades

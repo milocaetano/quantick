@@ -136,7 +136,7 @@ removed the ignores.
 
 ## The stall at the former doubling points
 
-[The stall probe](../../crates/app/src/app/tests/session_length_tests.rs)
+[The stall probe](../../crates/ui-egui/src/app/tests/session_length_tests.rs)
 (`tape_growth_stalls`, ignored) builds one tick:50 pane live, print by print,
 to 2^22 + 65,536 = 4,259,840 prints — past the envelope's 3,960,000 so both
 former doubling points are inside — timing every ingest and counting its
@@ -269,17 +269,17 @@ the same file.
 ```sh
 # The tape and its identity tests:
 cargo test -p quantick-engine --test trade_tape
-env -u QUANTICK_BUBBLES cargo test -p quantick-app -- tape_identity_tests the_chunked_tape_sends
+env -u QUANTICK_BUBBLES cargo test -p quantick-ui-egui -- tape_identity_tests the_chunked_tape_sends
 cargo test -p quantick-feed the_reach_reads_a_chunked_tape
 
 # Q4's harness with the one-chunk bound (part of cargo test --workspace):
-env -u QUANTICK_BUBBLES cargo test -p quantick-app -- session_length_tests --nocapture --test-threads=1
+env -u QUANTICK_BUBBLES cargo test -p quantick-ui-egui -- session_length_tests --nocapture --test-threads=1
 
 # The stall probe and the memory table (release, a few seconds):
-env -u QUANTICK_BUBBLES cargo test --release -p quantick-app \
+env -u QUANTICK_BUBBLES cargo test --release -p quantick-ui-egui \
     session_length_tests::tape_growth_stalls -- --ignored --nocapture --test-threads=1
 
 # The long variant (about 3 minutes):
-env -u QUANTICK_BUBBLES cargo test --release -p quantick-app \
+env -u QUANTICK_BUBBLES cargo test --release -p quantick-ui-egui \
     session_length_tests::long -- --ignored --nocapture --test-threads=1
 ```

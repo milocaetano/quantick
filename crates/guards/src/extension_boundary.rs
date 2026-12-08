@@ -19,7 +19,7 @@ pub const BUDGET_FILE: &str = "crates/guards/extension-roots-baseline.txt";
 /// The source trees the protected roots live in: the window, and the
 /// headless chart crate `ChartState` moved to. Both are walked as one tree,
 /// so a root keeps its cap and its shape wherever its declaration sits.
-const SOURCES: [&str; 2] = ["crates/app/src", "crates/chart/src"];
+const SOURCES: [&str; 2] = ["crates/ui-egui/src", "crates/chart/src"];
 const REMEDY: &str = "Keep focused operation code behind its existing port. Restore the protected \
     shape or explicitly review a contract amendment. Root caps are separate; do not transfer \
     growth between roots. Unsupported scope must be diagnosed, not exempted.";

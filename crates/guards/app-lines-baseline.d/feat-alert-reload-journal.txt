@@ -1,4 +1,4 @@
 # This branch's own fall against the merge base (66521 -> 66518): the alert
 # command and the popup Reload journal through owners in control-handlers.
-crates/app -3
+crates/ui-egui -3
 !budget -3

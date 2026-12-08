@@ -3,7 +3,7 @@ use quantick_engine::Bar;
 use quantick_strategy::script::ScriptPlacement;
 use rust_decimal::Decimal;
 
-const SOURCE: &str = include_str!("../../../app/scripts/renko_poc_flip.pine");
+const SOURCE: &str = include_str!("../../../ui-egui/scripts/renko_poc_flip.pine");
 fn sample(slot: usize, open: i64, close: i64, poc: Option<i64>) -> HistoricalClose {
     let open = Decimal::from(open);
     let close = Decimal::from(close);

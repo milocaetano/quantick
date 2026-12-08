@@ -77,7 +77,7 @@ mod tests {
         assert_eq!(dark.plot_ink(VWAP.0, VWAP.1), None);
         assert_eq!(dark.bookmap().plot_ink(VWAP.0, VWAP.1), None);
         // The key names the bundled script's own titles: a rename breaks here.
-        let script = include_str!("../../../app/scripts/vwap_cumulative.pine");
+        let script = include_str!("../../../ui-egui/scripts/vwap_cumulative.pine");
         assert!(script.contains(&format!("indicator(\"{}\"", VWAP.0)));
         assert!(script.contains(&format!("title=\"{}\"", VWAP.1)));
     }

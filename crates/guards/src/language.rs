@@ -50,7 +50,7 @@ const KEYWORDS: &[&str] = &[
 
 // Not listed, and worth saying why: `índice`. B3 names its own contracts
 // *mini índice* (WIN) and *mini dólar* (WDO), so the word is a proper noun in
-// this domain — `crates/app/config/feeds.toml` and
+// this domain — `crates/ui-egui/config/feeds.toml` and
 // `feed-mt5/tests/fixture_replay.rs` both carry it correctly. Renaming a real
 // financial product to keep a guard quiet is the wrong trade.
 
@@ -86,14 +86,14 @@ const ALLOWED: &[&str] = &[
     // words in the reporter's mouth — and are listed so a future reader does
     // not have to rediscover why.
     //
-    // The first two paths were a single entry, `crates/app/src/app.rs`, until
+    // The first two paths were a single entry, `crates/ui-egui/src/app.rs`, until
     // that file's test module was split by subsystem. The two quotations moved
     // with the tests they explain, and `app.rs` now carries no non-English
     // line at all, so the exemption followed them instead of staying behind on
     // a file that no longer needs it. Still two quotations: the list got
     // longer without the debt growing.
-    "crates/app/src/app/tests/drawings_tests.rs",
-    "crates/app/src/app/tests/input_ui_tests.rs",
+    "crates/ui-egui/src/app/tests/drawings_tests.rs",
+    "crates/ui-egui/src/app/tests/input_ui_tests.rs",
     // The Fib quotation moved with the tool out of `app` (#662); the same
     // one line, at the tool's new address.
     "crates/drawings/src/tools/fib.rs",

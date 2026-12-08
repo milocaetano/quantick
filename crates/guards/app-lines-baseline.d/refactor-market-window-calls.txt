@@ -1,5 +1,5 @@
 # This branch's own fall: the market-window call translation left app for
 # control-handlers market_windows (69998 -> 69868 at origin/main 49d1790f7).
 # --tighten wrote -329; the other 199 is drift main carries untaken.
-crates/app -130
+crates/ui-egui -130
 !budget -130

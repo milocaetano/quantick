@@ -1,4 +1,4 @@
 # This branch's own fall: the opening plan and restore adoption moved to quantick-stores.
 # Measured against the same tree with this branch's app files at origin/main.
-crates/app -86
+crates/ui-egui -86
 !budget -86

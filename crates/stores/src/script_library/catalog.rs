@@ -3,81 +3,129 @@
 /// Embedded starter scripts: (menu name, source). Each doubles as a
 /// conformance fixture in the pine crate's corpus.
 pub const EMBEDDED_SCRIPTS: &[(&str, &str)] = &[
-    ("ema.pine", include_str!("../../../app/scripts/ema.pine")),
-    ("cvd.pine", include_str!("../../../app/scripts/cvd.pine")),
+    (
+        "ema.pine",
+        include_str!("../../../ui-egui/scripts/ema.pine"),
+    ),
+    (
+        "cvd.pine",
+        include_str!("../../../ui-egui/scripts/cvd.pine"),
+    ),
     (
         "delta_histogram.pine",
-        include_str!("../../../app/scripts/delta_histogram.pine"),
+        include_str!("../../../ui-egui/scripts/delta_histogram.pine"),
     ),
     (
         "vwap_cumulative.pine",
-        include_str!("../../../app/scripts/vwap_cumulative.pine"),
+        include_str!("../../../ui-egui/scripts/vwap_cumulative.pine"),
     ),
     (
         "zigzag.pine",
-        include_str!("../../../app/scripts/zigzag.pine"),
+        include_str!("../../../ui-egui/scripts/zigzag.pine"),
     ),
     (
         "range_box.pine",
-        include_str!("../../../app/scripts/range_box.pine"),
+        include_str!("../../../ui-egui/scripts/range_box.pine"),
     ),
     (
         "copilot.pine",
-        include_str!("../../../app/scripts/copilot.pine"),
+        include_str!("../../../ui-egui/scripts/copilot.pine"),
     ),
     (
         "force_bar.pine",
-        include_str!("../../../app/scripts/force_bar.pine"),
+        include_str!("../../../ui-egui/scripts/force_bar.pine"),
     ),
     (
         "exhaustion_reversal.pine",
-        include_str!("../../../app/scripts/exhaustion_reversal.pine"),
+        include_str!("../../../ui-egui/scripts/exhaustion_reversal.pine"),
     ),
     (
         "renko_poc_flip.pine",
-        include_str!("../../../app/scripts/renko_poc_flip.pine"),
+        include_str!("../../../ui-egui/scripts/renko_poc_flip.pine"),
     ),
-    ("sma.pine", include_str!("../../../app/scripts/sma.pine")),
-    ("wma.pine", include_str!("../../../app/scripts/wma.pine")),
-    ("vwma.pine", include_str!("../../../app/scripts/vwma.pine")),
-    ("hma.pine", include_str!("../../../app/scripts/hma.pine")),
-    ("rma.pine", include_str!("../../../app/scripts/rma.pine")),
-    ("rsi.pine", include_str!("../../../app/scripts/rsi.pine")),
+    (
+        "sma.pine",
+        include_str!("../../../ui-egui/scripts/sma.pine"),
+    ),
+    (
+        "wma.pine",
+        include_str!("../../../ui-egui/scripts/wma.pine"),
+    ),
+    (
+        "vwma.pine",
+        include_str!("../../../ui-egui/scripts/vwma.pine"),
+    ),
+    (
+        "hma.pine",
+        include_str!("../../../ui-egui/scripts/hma.pine"),
+    ),
+    (
+        "rma.pine",
+        include_str!("../../../ui-egui/scripts/rma.pine"),
+    ),
+    (
+        "rsi.pine",
+        include_str!("../../../ui-egui/scripts/rsi.pine"),
+    ),
     (
         "stochastic.pine",
-        include_str!("../../../app/scripts/stochastic.pine"),
+        include_str!("../../../ui-egui/scripts/stochastic.pine"),
     ),
     (
         "stochastic_rsi.pine",
-        include_str!("../../../app/scripts/stochastic_rsi.pine"),
+        include_str!("../../../ui-egui/scripts/stochastic_rsi.pine"),
     ),
-    ("macd.pine", include_str!("../../../app/scripts/macd.pine")),
+    (
+        "macd.pine",
+        include_str!("../../../ui-egui/scripts/macd.pine"),
+    ),
     (
         "bollinger_bands.pine",
-        include_str!("../../../app/scripts/bollinger_bands.pine"),
+        include_str!("../../../ui-egui/scripts/bollinger_bands.pine"),
     ),
-    ("atr.pine", include_str!("../../../app/scripts/atr.pine")),
-    ("adx.pine", include_str!("../../../app/scripts/adx.pine")),
-    ("cci.pine", include_str!("../../../app/scripts/cci.pine")),
-    ("roc.pine", include_str!("../../../app/scripts/roc.pine")),
+    (
+        "atr.pine",
+        include_str!("../../../ui-egui/scripts/atr.pine"),
+    ),
+    (
+        "adx.pine",
+        include_str!("../../../ui-egui/scripts/adx.pine"),
+    ),
+    (
+        "cci.pine",
+        include_str!("../../../ui-egui/scripts/cci.pine"),
+    ),
+    (
+        "roc.pine",
+        include_str!("../../../ui-egui/scripts/roc.pine"),
+    ),
     (
         "momentum.pine",
-        include_str!("../../../app/scripts/momentum.pine"),
+        include_str!("../../../ui-egui/scripts/momentum.pine"),
     ),
     (
         "williams_r.pine",
-        include_str!("../../../app/scripts/williams_r.pine"),
+        include_str!("../../../ui-egui/scripts/williams_r.pine"),
     ),
-    ("obv.pine", include_str!("../../../app/scripts/obv.pine")),
-    ("mfi.pine", include_str!("../../../app/scripts/mfi.pine")),
-    ("cmf.pine", include_str!("../../../app/scripts/cmf.pine")),
+    (
+        "obv.pine",
+        include_str!("../../../ui-egui/scripts/obv.pine"),
+    ),
+    (
+        "mfi.pine",
+        include_str!("../../../ui-egui/scripts/mfi.pine"),
+    ),
+    (
+        "cmf.pine",
+        include_str!("../../../ui-egui/scripts/cmf.pine"),
+    ),
     (
         "donchian_channels.pine",
-        include_str!("../../../app/scripts/donchian_channels.pine"),
+        include_str!("../../../ui-egui/scripts/donchian_channels.pine"),
     ),
     (
         "keltner_channels.pine",
-        include_str!("../../../app/scripts/keltner_channels.pine"),
+        include_str!("../../../ui-egui/scripts/keltner_channels.pine"),
     ),
 ];
 

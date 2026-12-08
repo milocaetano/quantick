@@ -1,5 +1,5 @@
 # Written by `cargo run -p quantick-guards -- --tighten`: these shrank.
 # This branch's own fall only (66773 -> 66683 at origin/main 0c25e60e5): the
 # session loader and the Get-data guards moved to quantick-feed's replay_desk.
-crates/app -90
+crates/ui-egui -90
 !budget -90

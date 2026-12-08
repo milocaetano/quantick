@@ -4,7 +4,7 @@
 //! Each module is one cockpit file: a versioned TOML, written via temp sibling
 //! and rename; a bad file degrades to defaults and says so. None knows where a
 //! file lives: the window resolves every path and hands it in. Shipped
-//! defaults (`crates/app/config/`) and starter scripts (`crates/app/scripts/`)
+//! defaults (`crates/ui-egui/config/`) and starter scripts (`crates/ui-egui/scripts/`)
 //! are embedded at compile time only.
 
 pub mod alerts;

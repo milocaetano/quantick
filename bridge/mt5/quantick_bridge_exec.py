@@ -68,7 +68,7 @@ EXEC_BRIDGE_NAME = "quantick-mt5-exec-py"
 EXEC_BRIDGE_VERSION = "0.1.0"
 
 #: quantick's execution listener when nothing else is configured. Mirrors the
-#: default `exec_port` of `[broker.metatrader]` in `crates/app/config/feeds.toml`.
+#: default `exec_port` of `[broker.metatrader]` in `crates/ui-egui/config/feeds.toml`.
 DEFAULT_EXEC_PORT = 9180
 
 #: The per-run secret's length on the wire: 32 bytes as lowercase hex.

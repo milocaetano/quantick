@@ -36,7 +36,7 @@ made this section worth rewriting.
 **What is registered — the code is authoritative.** Which capabilities exist,
 what each one is called, which permissions it demands, which version it
 carries, which `QUANTICK_*` hooks the application reads: the registry in
-`crates/app/src/control/` and the hook specs beside their own definition sites
+`crates/ui-egui/src/control/` and the hook specs beside their own definition sites
 are the answer, and a document that disagrees is stale by definition, not a
 document the code owes a reconciliation to. Nothing here may be read as a
 statement of what has shipped.
@@ -52,7 +52,7 @@ the code and regenerate. `crates/control/examples/export_schemas.rs` and
 reason the read contracts have never drifted.
 
 The [UI behaviour matrix](ui-behaviour-matrix.md) is generated the same way and
-guarded by `cargo test -p quantick-app operability` rather than by the guards
+guarded by `cargo test -p quantick-ui-egui operability` rather than by the guards
 crate, because its check needs the interface's own registries — the toolbar
 actions, the drawing tools, the menu labels — which live behind this crate. It
 fails when a behaviour is registered with no row, when a row claims something
@@ -60,7 +60,7 @@ the interface no longer has, and when a row names a capability the inventory
 does not carry.
 
 The [retry matrix](retry-matrix.md) is generated from the same registry by
-`quantick-app --dump-retry-matrix`. `cargo test -p quantick-app retry_matrix`
+`quantick-app --dump-retry-matrix`. `cargo test -p quantick-ui-egui retry_matrix`
 refuses a row whose policy, read, scope or field disagrees with the registry,
 and `cargo test -p quantick-guards` fails in a second when the inventory lists
 a mutable capability the matrix has no row for.

@@ -141,7 +141,7 @@ pub const POLICY: Policy = Policy {
 /// inherent impls.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spread {
-    /// The crate's directory, workspace-relative (`crates/app`), as
+    /// The crate's directory, workspace-relative (`crates/ui-egui`), as
     /// [`crate_of`] finds it: two nested crates sharing a leaf name are two
     /// crates, not one.
     pub krate: String,

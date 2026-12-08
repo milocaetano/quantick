@@ -1,4 +1,4 @@
-//! Eight real-data tests transferred from app/src/paper_report/tests/mod.rs at
+//! Eight real-data tests transferred from ui-egui/src/paper_report/tests/mod.rs at
 //! 1d9fa33fc4db5fead8499593e80b8ca7255f8dda. Fixtures and assertions are retained;
 //! only the account fixture is replaced by the headless report owner. Native,
 //! filesystem, focus, scroll and host tests remain in app. Support is counted here.

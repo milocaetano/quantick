@@ -7,12 +7,12 @@ Zero `QuantickApp` edits.
    Time arrives inside an intent; no egui, eframe or clock.
    Domain rules stay in their domain crate.
    Unit-test `update` here.
-2. **View** — `crates/app/src/surfaces/<name>.rs`: implement `View<Model>`; `paint` borrows the cached state and returns at most one intent.
+2. **View** — `crates/ui-egui/src/surfaces/<name>.rs`: implement `View<Model>`; `paint` borrows the cached state and returns at most one intent.
    Add the `effects` function that converts `Effects` into `SurfaceResponse`.
 3. **Catalog** — one entry in `crates/ui-model/src/catalog.rs` naming the model module, the view module, the effect conversion, the frame `Slot` and whether effects stay `Local` or route to the `Host`.
    The catalog generates the module declarations, storage, intent/effect variants and slot drawing.
 
 Each entry opens with two attribute groups, model module first, view module second: `[] []` for a shipped surface; a test-only fixture takes `[cfg(any(test, feature = "test-support"))] [cfg(test)]`.
-`second` (`crates/ui-model/src/second.rs`, `crates/app/src/surfaces/tests/fixtures/second.rs`) is the minimal copy, and `new_surface_uses_only_catalog_registration` drives it through a real app frame.
+`second` (`crates/ui-model/src/second.rs`, `crates/ui-egui/src/surfaces/tests/fixtures/second.rs`) is the minimal copy, and `new_surface_uses_only_catalog_registration` drives it through a real app frame.
 
-`toast` (`crates/ui-model/src/toast.rs`, `crates/app/src/surfaces/toast.rs`) is the shipped example.
+`toast` (`crates/ui-model/src/toast.rs`, `crates/ui-egui/src/surfaces/toast.rs`) is the shipped example.

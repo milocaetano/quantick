@@ -24,9 +24,9 @@
 # `backtest` consumes them yet, and that, not a sibling of `app`, is what the
 # split is for.
 
-feed consumed by `app` only; it is the one crate below `app` allowed runtimes, threads and the wall clock, and isolating that exception is its reason to exist. Open: `backtest` reads recorded sessions through `replay`, not through the feed host.
-gateway consumed by `app` only; the loopback control listener, its connection threads and its clock, kept out of the window crate the way `feed` keeps the venues' runtimes out of it. One consumer is the design: only the window opens the door an agent connects through, and `mcp` dials it through `control-local`, never links it.
-platform consumed by `app` only; the OS-window exception: the native window calls egui does not supply (DPI adapter, hidden-root paint pump, client-area probe, exposed-window lookup) behind safe functions, so `app` holds no `unsafe` for them. One consumer is the design: only the window draws native windows.
+feed consumed by `ui-egui` only; it is the one crate below `ui-egui` allowed runtimes, threads and the wall clock, and isolating that exception is its reason to exist. Open: `backtest` reads recorded sessions through `replay`, not through the feed host.
+gateway consumed by `ui-egui` only; the loopback control listener, its connection threads and its clock, kept out of the window crate the way `feed` keeps the venues' runtimes out of it. One consumer is the design: only the window opens the door an agent connects through, and `mcp` dials it through `control-local`, never links it.
+platform consumed by `ui-egui` only; the OS-window exception: the native window calls egui does not supply (DPI adapter, hidden-root paint pump, client-area probe, exposed-window lookup) behind safe functions, so `ui-egui` holds no `unsafe` for them. One consumer is the design: only the window draws native windows.
 
 # `drawings` left the list when the annotate handlers in `control-handlers`
 # began folding through its update.
@@ -34,7 +34,7 @@ platform consumed by `app` only; the OS-window exception: the native window call
 # through it.
 # `operability` left it when `feed` and `control-schema` began keeping and
 # reading the intake-lag window.
-ui-model consumed by `app` only; the headless UI model contract and shared surface catalog requested in #922 intentionally have one shipped desktop view host. Domain rules remain in their existing crates.
+ui-model consumed by `ui-egui` only; the headless UI model contract and shared surface catalog requested in #922 intentionally have one shipped desktop view host. Domain rules remain in their existing crates.
 # The three venues below joined when `app` moved them to `[dev-dependencies]`
 # under `APP_DEPENDENCY_CEILING` (`crates/guards/src/graph.rs`): `app` named
 # them only in tests, so `feed` was already the one shipped path to them.

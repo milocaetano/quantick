@@ -1,5 +1,5 @@
 # This branch's own fall: a tab's deal readings and REC actions moved to session's
 # tab_core/deals.rs and bar-spec settle/select to PaneStackMut (ratchet_delta: -23).
 # --tighten also counted drift other fragments since took, so it is cut to the branch's share.
-crates/app -23
+crates/ui-egui -23
 !budget -23

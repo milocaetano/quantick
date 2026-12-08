@@ -35,9 +35,9 @@ pub use quantick_sources::config::{
     MetaTraderSettings, Mt5SideSource, ProviderKind, TapeBackfill, split_host_port,
 };
 
-/// The shipped default (`crates/app/config/feeds.toml`), embedded so the app runs
+/// The shipped default (`crates/ui-egui/config/feeds.toml`), embedded so the app runs
 /// with no external file present.
-pub const EMBEDDED_DEFAULT: &str = include_str!("../../app/config/feeds.toml");
+pub const EMBEDDED_DEFAULT: &str = include_str!("../../ui-egui/config/feeds.toml");
 
 pub const CONFIG_FILENAME: &str = "quantick.toml";
 
@@ -1702,8 +1702,9 @@ mod tests {
     /// file are held together here instead.
     #[test]
     fn every_declared_bubble_preset_resolves_in_the_shipped_presets_file() {
-        let presets = crate::bubble_presets::parse(include_str!("../../app/config/bubbles.toml"))
-            .expect("shipped presets file");
+        let presets =
+            crate::bubble_presets::parse(include_str!("../../ui-egui/config/bubbles.toml"))
+                .expect("shipped presets file");
         let config = parse(
             EMBEDDED_DEFAULT,
             ConfigSource::Embedded,

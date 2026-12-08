@@ -6,45 +6,48 @@ use quantick_pine::{ScriptIndicator, compile};
 mod reference;
 
 const SCRIPTS: &[(&str, &str)] = &[
-    ("sma", include_str!("../../app/scripts/sma.pine")),
-    ("ema", include_str!("../../app/scripts/ema.pine")),
-    ("wma", include_str!("../../app/scripts/wma.pine")),
-    ("vwma", include_str!("../../app/scripts/vwma.pine")),
-    ("hma", include_str!("../../app/scripts/hma.pine")),
-    ("rma", include_str!("../../app/scripts/rma.pine")),
-    ("rsi", include_str!("../../app/scripts/rsi.pine")),
+    ("sma", include_str!("../../ui-egui/scripts/sma.pine")),
+    ("ema", include_str!("../../ui-egui/scripts/ema.pine")),
+    ("wma", include_str!("../../ui-egui/scripts/wma.pine")),
+    ("vwma", include_str!("../../ui-egui/scripts/vwma.pine")),
+    ("hma", include_str!("../../ui-egui/scripts/hma.pine")),
+    ("rma", include_str!("../../ui-egui/scripts/rma.pine")),
+    ("rsi", include_str!("../../ui-egui/scripts/rsi.pine")),
     (
         "stochastic",
-        include_str!("../../app/scripts/stochastic.pine"),
+        include_str!("../../ui-egui/scripts/stochastic.pine"),
     ),
     (
         "stochastic_rsi",
-        include_str!("../../app/scripts/stochastic_rsi.pine"),
+        include_str!("../../ui-egui/scripts/stochastic_rsi.pine"),
     ),
-    ("macd", include_str!("../../app/scripts/macd.pine")),
+    ("macd", include_str!("../../ui-egui/scripts/macd.pine")),
     (
         "bollinger_bands",
-        include_str!("../../app/scripts/bollinger_bands.pine"),
+        include_str!("../../ui-egui/scripts/bollinger_bands.pine"),
     ),
-    ("atr", include_str!("../../app/scripts/atr.pine")),
-    ("adx", include_str!("../../app/scripts/adx.pine")),
-    ("cci", include_str!("../../app/scripts/cci.pine")),
-    ("roc", include_str!("../../app/scripts/roc.pine")),
-    ("momentum", include_str!("../../app/scripts/momentum.pine")),
+    ("atr", include_str!("../../ui-egui/scripts/atr.pine")),
+    ("adx", include_str!("../../ui-egui/scripts/adx.pine")),
+    ("cci", include_str!("../../ui-egui/scripts/cci.pine")),
+    ("roc", include_str!("../../ui-egui/scripts/roc.pine")),
+    (
+        "momentum",
+        include_str!("../../ui-egui/scripts/momentum.pine"),
+    ),
     (
         "williams_r",
-        include_str!("../../app/scripts/williams_r.pine"),
+        include_str!("../../ui-egui/scripts/williams_r.pine"),
     ),
-    ("obv", include_str!("../../app/scripts/obv.pine")),
-    ("mfi", include_str!("../../app/scripts/mfi.pine")),
-    ("cmf", include_str!("../../app/scripts/cmf.pine")),
+    ("obv", include_str!("../../ui-egui/scripts/obv.pine")),
+    ("mfi", include_str!("../../ui-egui/scripts/mfi.pine")),
+    ("cmf", include_str!("../../ui-egui/scripts/cmf.pine")),
     (
         "donchian_channels",
-        include_str!("../../app/scripts/donchian_channels.pine"),
+        include_str!("../../ui-egui/scripts/donchian_channels.pine"),
     ),
     (
         "keltner_channels",
-        include_str!("../../app/scripts/keltner_channels.pine"),
+        include_str!("../../ui-egui/scripts/keltner_channels.pine"),
     ),
 ];
 
@@ -284,15 +287,15 @@ fn popular_pine_replay_budget() {
     let bars = reference::fixture("mixed", 2000);
     // Nine legacy scripts, then exact 22 market indicators, compiled outside timer.
     let legacy = [
-        include_str!("../../app/scripts/ema.pine"),
-        include_str!("../../app/scripts/cvd.pine"),
-        include_str!("../../app/scripts/delta_histogram.pine"),
-        include_str!("../../app/scripts/vwap_cumulative.pine"),
-        include_str!("../../app/scripts/zigzag.pine"),
-        include_str!("../../app/scripts/range_box.pine"),
-        include_str!("../../app/scripts/copilot.pine"),
-        include_str!("../../app/scripts/force_bar.pine"),
-        include_str!("../../app/scripts/exhaustion_reversal.pine"),
+        include_str!("../../ui-egui/scripts/ema.pine"),
+        include_str!("../../ui-egui/scripts/cvd.pine"),
+        include_str!("../../ui-egui/scripts/delta_histogram.pine"),
+        include_str!("../../ui-egui/scripts/vwap_cumulative.pine"),
+        include_str!("../../ui-egui/scripts/zigzag.pine"),
+        include_str!("../../ui-egui/scripts/range_box.pine"),
+        include_str!("../../ui-egui/scripts/copilot.pine"),
+        include_str!("../../ui-egui/scripts/force_bar.pine"),
+        include_str!("../../ui-egui/scripts/exhaustion_reversal.pine"),
     ];
     for (label, sources) in [
         ("legacy-nine", legacy.to_vec()),

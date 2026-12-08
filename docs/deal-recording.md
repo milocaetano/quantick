@@ -80,7 +80,7 @@ selector can name — and the config loader refuses `trades:N` and
 
 Recording belongs to the **asset**, never to the pane. It writes each reading
 to `Documents/Quantick/deals/<SYMBOL>/<YYYY-MM-DD>.deals` (text, delta
-encoded; see `crates/app/src/deal_recording.rs`). The directory is
+encoded; see `crates/ui-egui/src/deal_recording.rs`). The directory is
 `QUANTICK_DEALS_DIR`, then `[deals] dir` in the config, then that default.
 
 - **REC** beside the symbol starts and stops it. Red while recording, amber

@@ -1,5 +1,5 @@
 # This branch's own fall: the layer glyphs and the tape seam are built as scene prims in
 # quantick_chart (pane_header::layer_glyph::prims, market_fold::seam_scene), 68311 -> 68168
 # at a238863d6. Only this branch's measured fall is signed here.
-crates/app -143
+crates/ui-egui -143
 !budget -143

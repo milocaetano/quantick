@@ -3101,7 +3101,7 @@ fn bench_projection_over_a_dense_tape() {
 #[test]
 #[ignore]
 fn bench_the_live_half_under_the_live_lane_pie_preset() {
-    // `live lane pie`, from crates/app/config/bubbles.toml: the candle
+    // `live lane pie`, from crates/ui-egui/config/bubbles.toml: the candle
     // summary on, half-second clustering on the candles and a tenth on the
     // tape, dust merged over a second and a half.
     let config = HeatmapConfig {

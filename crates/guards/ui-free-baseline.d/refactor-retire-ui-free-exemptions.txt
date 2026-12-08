@@ -6,5 +6,5 @@
 # is bindings and facades. Counted plus exempt is unchanged: 14,282 + 671 =
 # 14,953 before, 14,953 counted and 0 exempt after. The raise is the 671
 # lines counted since the merge base, as the aggregate delta measures it.
-crates/app +671
+crates/ui-egui +671
 !budget +671

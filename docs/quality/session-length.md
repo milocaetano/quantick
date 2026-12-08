@@ -12,7 +12,7 @@ code; each raw output below names its command and commit.
 
 ## The harness
 
-`crates/app/src/app/tests/session_length_tests.rs` runs each path after a
+`crates/ui-egui/src/app/tests/session_length_tests.rs` runs each path after a
 *short* and a *long* session of dense prints at the envelope's sustained rate
 (300 prints/s), then drives the same window of live work and divides what
 that window cost by its units:
@@ -300,10 +300,10 @@ answers it at `3013f342`:
 
 ```sh
 # The fast variant (also part of cargo test --workspace):
-env -u QUANTICK_BUBBLES cargo test -p quantick-app -- session_length_tests --nocapture --test-threads=1
+env -u QUANTICK_BUBBLES cargo test -p quantick-ui-egui -- session_length_tests --nocapture --test-threads=1
 
 # The long variant, at the envelope's edge (about 2.5 min once built):
-env -u QUANTICK_BUBBLES cargo test --release -p quantick-app \
+env -u QUANTICK_BUBBLES cargo test --release -p quantick-ui-egui \
     session_length_tests::long -- --ignored --nocapture --test-threads=1
 
 # The fold's limit and output identity:

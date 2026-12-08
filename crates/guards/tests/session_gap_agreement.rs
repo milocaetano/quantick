@@ -48,7 +48,7 @@ fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .and_then(Path::parent)
-        .expect("crates/app sits two levels below the workspace root")
+        .expect("crates/ui-egui sits two levels below the workspace root")
         .to_path_buf()
 }
 
@@ -81,7 +81,7 @@ fn python_constant(source: &str, name: &str) -> i64 {
 
 /// The value assigned to `pub const NAME` in a Rust source.
 ///
-/// `crates/app` builds as a binary, so an integration test cannot `use` its
+/// `crates/ui-egui` builds as a binary, so an integration test cannot `use` its
 /// constants — there is no library target to link. Reading the source is what
 /// is left, and it turns out to be the more honest half of the pair anyway:
 /// both sides are now checked the same way, and neither can satisfy this test
@@ -191,7 +191,7 @@ fn the_shipped_config_default_agrees_with_the_bridge_too() {
     // chart does not read `SESSION_GAP_MS` at all: `HistorySettings::
     // reach_bounds` builds the gap from `[history] session_gap_minutes`, whose
     // default is derived from that constant but whose *shipped* value lives in
-    // `crates/app/config/feeds.toml`. A default edited there and nowhere else
+    // `crates/ui-egui/config/feeds.toml`. A default edited there and nowhere else
     // would leave the two ends of the tape measuring a session differently
     // with the test above still green.
     //
@@ -205,7 +205,7 @@ fn the_shipped_config_default_agrees_with_the_bridge_too() {
         .expect("the MetaTrader bridge is part of this repository");
     let bridge_gap_ms = python_constant(&source, "SESSION_GAP_MS");
 
-    let config = std::fs::read_to_string(root.join("crates/app/config/feeds.toml"))
+    let config = std::fs::read_to_string(root.join("crates/ui-egui/config/feeds.toml"))
         .expect("the shipped feed config is part of this repository");
     // The key ships commented out, as the whole `[history]` section does, so
     // the value read here is the documented default a trader would uncomment.

@@ -5,14 +5,14 @@
 //! A *hook* is a `QUANTICK_*` environment variable the application reads to put
 //! itself into a state a hand would otherwise have to click it into. Each
 //! module that reads one declares it in its own `HOOKS` slice, beside the read;
-//! `quantick-app`'s `hooks` module owns the `OWNERS` table that lists every
+//! `quantick-ui-egui`'s `hooks` module owns the `OWNERS` table that lists every
 //! such slice, the `NOT_HOOKS` allowlist, and the startup warning for a
 //! `QUANTICK_*` nothing declares. That module is where the story is written
 //! down — read it first.
 //!
 //! The type and the macro sit at the lowest level that declares a hook: the
 //! feed adapters and the headless launch scenario both declare here, and
-//! neither may depend on the other. `quantick-feed` and `quantick-app`
+//! neither may depend on the other. `quantick-feed` and `quantick-ui-egui`
 //! re-export both, so the registry keeps exactly one definition of each.
 
 /// One hook, declared where it is read.
@@ -51,13 +51,13 @@ impl HookSpec {
 /// out forty times spends the size ratchet's budget on boilerplate and gives a
 /// reader forty chances to write a subtly different one.
 ///
-/// The slice is `pub` because `quantick-app`'s `OWNERS` table names slices
+/// The slice is `pub` because `quantick-ui-egui`'s `OWNERS` table names slices
 /// declared in other crates. In the application — a binary with no library
 /// target — `pub` and `pub(crate)` reach the same set of callers.
 #[macro_export]
 macro_rules! declare_hooks {
     ($($name:literal),+ $(,)?) => {
-        /// The launch hooks this module reads; see `quantick-app`'s `hooks`.
+        /// The launch hooks this module reads; see `quantick-ui-egui`'s `hooks`.
         pub const HOOKS: &[$crate::hooks::HookSpec] =
             &[$($crate::hooks::HookSpec::new($name)),+];
     };

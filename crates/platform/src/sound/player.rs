@@ -155,7 +155,7 @@ mod windows_player {
         /// assets `app` embeds rather than copied beside this crate.
         const FIXTURE: &[u8] = include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../app/assets/alarms/standard/american-phone.m4a"
+            "/../ui-egui/assets/alarms/standard/american-phone.m4a"
         ));
 
         fn clip(cap: Option<Duration>) -> Clip {

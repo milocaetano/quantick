@@ -1,6 +1,6 @@
 //! Harness hook values, read once by the application's composition root.
 //!
-//! No owner reads the process environment. `quantick-app`'s `main` captures
+//! No owner reads the process environment. `quantick-ui-egui`'s `main` captures
 //! every declared harness hook into a [`super::CapturedInputs`] before a
 //! thread or a window exists and [`install`]s its values here; an owner — a feed adapter, a
 //! surface, the paper ticket — asks [`var`] for its name. A test states its

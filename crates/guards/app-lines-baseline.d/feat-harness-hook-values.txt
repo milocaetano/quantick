@@ -1,4 +1,4 @@
 # This branch's own fall: harness hook values moved to ui-model::harness and operability::hooks.
 # Set so the ceiling meets the merged total; the first --tighten also counted drift other fragments took.
-crates/app -752
+crates/ui-egui -752
 !budget -752

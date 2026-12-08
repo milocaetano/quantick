@@ -9,7 +9,7 @@
 //! Nothing else in the repo can see that: mojibake is valid UTF-8, so fmt,
 //! clippy, build and the whole suite stay green while the chart shows
 //! `"Native Â· 1Ã—"` and the diff fills with hundreds of lines of noise. It
-//! happened once on `crates/app`, which is why this guard exists.
+//! happened once on `crates/ui-egui`, which is why this guard exists.
 //!
 //! The second guard here is the same shape of damage from the other common
 //! tool: a scripted edit that joins two lines without the newline between
@@ -17,13 +17,13 @@
 //! a legal comment, so nothing downstream objects — rustfmt never reflows
 //! comments and clippy never reads them — while `rustdoc` renders the two
 //! sentences as one and the second item silently loses its documentation.
-//! It also happened on `crates/app`, in a branch that made a dozen scripted
+//! It also happened on `crates/ui-egui`, in a branch that made a dozen scripted
 //! edits to one 9,000-line file.
 //!
 //! # Scope
 //!
 //! Every crate, not just the one where the damage first landed. The guard was
-//! born inside `crates/app/tests/` and could only see that crate from there;
+//! born inside `crates/ui-egui/tests/` and could only see that crate from there;
 //! the codepage round-trip it exists to catch is a property of the editing
 //! tool, not of the crate being edited, so the same accident in `pine` or
 //! `control` was always just as possible and just as invisible. Moving the
@@ -41,7 +41,7 @@ use crate::Finding;
 const MOJIBAKE: &[&str] = &["Â", "Ã", "â€", "âœ", "â†", "Ð"];
 
 /// Extensions worth scanning. `.pine` is here for the same reason `.rs` is,
-/// and arguably more: `crates/app/scripts/*.pine` hold the repo's densest
+/// and arguably more: `crates/ui-egui/scripts/*.pine` hold the repo's densest
 /// non-ASCII prose — trader-facing headers full of `—`, plus input titles
 /// like `min body (×average)` that the settings dialog renders verbatim. A
 /// folder-wide rewrite mangles a script and its byte-identical corpus copy

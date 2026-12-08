@@ -9,7 +9,7 @@ use quantick_orderflow::LaneWindow;
 const NATIVE_PRESET: &str = "mini index regions";
 
 pub(crate) fn shipped_config() -> AppConfig {
-    toml::from_str(include_str!("../../app/config/feeds.toml")).expect("shipped feeds parse")
+    toml::from_str(include_str!("../../ui-egui/config/feeds.toml")).expect("shipped feeds parse")
 }
 
 /// Bind a view to `symbol`'s asset — the mini index on its B3 feed, any

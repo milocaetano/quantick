@@ -123,7 +123,7 @@ def prepare(args, repo):
     (store / "ui-state.toml").write_text(
         UI_STATE.format(symbol=args.symbol, flow_bars=args.flow_bars), newline="\n"
     )
-    config = repo / "crates" / "app" / "config"
+    config = repo / "crates" / "ui-egui" / "config"
     for name in ("feeds.toml", "bubbles.toml", "instruments.toml", "chart-layers.toml"):
         shutil.copy2(config / name, out / "config" / name)
     feeds = out / "config" / "feeds.toml"

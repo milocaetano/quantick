@@ -1,23 +1,23 @@
 //! The UI crate's absolute size, rationed.
 //!
-//! The number the refactor sprints were graded on was `app`'s *share* of the
-//! workspace, `crate.lines.app_percent`. A share is a proxy that can be moved
+//! The number the refactor sprints were graded on was `ui-egui`'s *share* of the
+//! workspace, `crate.lines.ui-egui_percent`. A share is a proxy that can be moved
 //! without touching the trunk: it falls when any other crate grows, so a
 //! branch that adds 5,000 lines to `pine` and none anywhere else reads as an
 //! architectural improvement. The file-size ratchet cannot see it either —
 //! splitting a file lowers every per-file number while the crate stays the
 //! size it was.
 //!
-//! What the goal actually asks is that `app` get smaller. So this guard caps
+//! What the goal actually asks is that `ui-egui` get smaller. So this guard caps
 //! the absolute count: the production lines of every tracked file under
-//! `crates/app/`, as [`size`] counts them, recorded once as the `crates/app`
+//! `crates/ui-egui/`, as [`size`] counts them, recorded once as the `crates/ui-egui`
 //! entry of [`BASELINE_FILE`] on the shared [`Policy`]. Over the ceiling
 //! fails; more than [`SLACK`] below it asks for `--tighten`; a raise is two
 //! signed edits a reviewer can argue with.
 //!
-//! The measurement is the one `--report` prints as `crate.lines.app`, and a
+//! The measurement is the one `--report` prints as `crate.lines.ui-egui`, and a
 //! test in `tests/guards.rs` holds the two rows equal, so the report and the
-//! ratchet cannot drift into two definitions of "the size of `app`".
+//! ratchet cannot drift into two definitions of "the size of `ui-egui`".
 
 use std::path::Path;
 
@@ -29,11 +29,11 @@ use crate::size;
 pub const BASELINE_FILE: &str = "crates/guards/app-lines-baseline.txt";
 
 /// The one baseline entry: the UI crate.
-pub const ENTRY: &str = "crates/app";
+pub const ENTRY: &str = "crates/ui-egui";
 
 /// The tree the total is taken over. The trailing slash keeps a sibling such
-/// as a future `crates/app-core` out of the count.
-const SOURCE: &str = "crates/app/";
+/// as a future `crates/ui-egui-core` out of the count.
+const SOURCE: &str = "crates/ui-egui/";
 
 /// How far below its ceiling the total may sit before the entry must be
 /// tightened: the size and UI-free ratchets' number, for their reason.
@@ -41,10 +41,10 @@ pub const SLACK: usize = size::SLACK;
 
 /// What the guard asks for when the total is over, or far under, its ceiling.
 pub const REMEDY: &str = "Over the ceiling, the UI crate grew. New code that is not drawing \
-    belongs in a crate below `app`; code that is drawing docks as a new file against an existing \
-    port, and pays for itself by moving as many lines out of crates/app in the same change. A \
+    belongs in a crate below `ui-egui`; code that is drawing docks as a new file against an existing \
+    port, and pays for itself by moving as many lines out of crates/ui-egui in the same change. A \
     deliberate raise is a new file in crates/guards/app-lines-baseline.d/ named for the branch, \
-    `crates/app +N` and `!budget +N` with a comment saying why, never an edit to the baseline \
+    `crates/ui-egui +N` and `!budget +N` with a comment saying why, never an edit to the baseline \
     every open branch would conflict on. A total that fell needs no argument: `cargo run -p quantick-guards -- --tighten` \
     writes the new number.";
 
@@ -56,18 +56,18 @@ pub const BUDGET_SLACK_REMEDY: &str = "The recorded ceiling fell and the !budget
 /// What the guard asks for when the baseline itself cannot be read as data.
 pub const BASELINE_REMEDY: &str = "crates/guards/app-lines-baseline.txt could not be read as \
     data, so no ceiling was checked. Every line is blank, a `#` comment, the one \
-    `!budget <count>` directive, or `crates/app <count>`. Fix the line the finding names.";
+    `!budget <count>` directive, or `crates/ui-egui <count>`. Fix the line the finding names.";
 
 /// What the guard asks for when the total could not be taken at all.
-pub const UNMEASURED_REMEDY: &str = "The size of crates/app could not be taken, so no ceiling \
-    was checked: a path under crates/app could not be listed, read or decoded. Fix the path the \
+pub const UNMEASURED_REMEDY: &str = "The size of crates/ui-egui could not be taken, so no ceiling \
+    was checked: a path under crates/ui-egui could not be listed, read or decoded. Fix the path the \
     finding names. Until then the guard is not reporting a clean tree; it is reporting that it \
     could not look.";
 
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
 pub const POLICY: Policy = Policy {
     baseline_file: BASELINE_FILE,
-    // Zero: the one entry is always required, so a missing `crates/app` line
+    // Zero: the one entry is always required, so a missing `crates/ui-egui` line
     // is a finding rather than a free pass.
     threshold: 0,
     slack: SLACK,
@@ -131,17 +131,17 @@ mod tests {
             .collect()
     }
 
-    /// A scratch workspace whose `crates/app` holds `total` production lines
+    /// A scratch workspace whose `crates/ui-egui` holds `total` production lines
     /// split over a source file and a build script, a test module that must
     /// not count, and a baseline recording `ceiling`.
     fn tree(total: usize, ceiling: usize) -> ScratchDir {
         let root = ScratchDir::new("app-lines");
-        fs::create_dir_all(root.join("crates/app/src")).expect("app source is creatable");
-        fs::create_dir_all(root.join("crates/app-core/src")).expect("sibling is creatable");
+        fs::create_dir_all(root.join("crates/ui-egui/src")).expect("app source is creatable");
+        fs::create_dir_all(root.join("crates/ui-egui-core/src")).expect("sibling is creatable");
         fs::create_dir_all(root.join("crates/guards")).expect("guards dir is creatable");
         let half = total / 2;
         fs::write(
-            root.join("crates/app/src/lib.rs"),
+            root.join("crates/ui-egui/src/lib.rs"),
             format!(
                 "{}#[cfg(test)]\nmod tests {{\n{}}}\n",
                 lines(half),
@@ -149,10 +149,10 @@ mod tests {
             ),
         )
         .expect("source is writable");
-        fs::write(root.join("crates/app/build.rs"), lines(total - half))
+        fs::write(root.join("crates/ui-egui/build.rs"), lines(total - half))
             .expect("build script is writable");
-        // A sibling whose name starts with `app` is not the UI crate.
-        fs::write(root.join("crates/app-core/src/lib.rs"), lines(500))
+        // A sibling whose name starts with `ui-egui` is not the UI crate.
+        fs::write(root.join("crates/ui-egui-core/src/lib.rs"), lines(500))
             .expect("sibling is writable");
         fs::write(
             root.join(BASELINE_FILE),
@@ -205,7 +205,7 @@ mod tests {
     #[test]
     fn a_missing_crate_is_unmeasured_rather_than_zero() {
         let root = tree(10, 10);
-        fs::remove_dir_all(root.join("crates/app")).expect("crate is removable");
+        fs::remove_dir_all(root.join("crates/ui-egui")).expect("crate is removable");
         let findings = check(root.path());
         assert!(
             findings.iter().all(|f| f.remedy == UNMEASURED_REMEDY) && !findings.is_empty(),
@@ -216,9 +216,9 @@ mod tests {
     #[test]
     fn only_the_crate_and_its_baseline_are_in_scope_at_edit_time() {
         let root = tree(301, 300);
-        assert!(!check_file(root.path(), "crates/app/src/lib.rs").is_empty());
+        assert!(!check_file(root.path(), "crates/ui-egui/src/lib.rs").is_empty());
         assert!(!check_file(root.path(), BASELINE_FILE).is_empty());
-        assert!(check_file(root.path(), "crates/app-core/src/lib.rs").is_empty());
-        assert!(check_file(root.path(), "crates/app/tests/it.rs").is_empty());
+        assert!(check_file(root.path(), "crates/ui-egui-core/src/lib.rs").is_empty());
+        assert!(check_file(root.path(), "crates/ui-egui/tests/it.rs").is_empty());
     }
 }

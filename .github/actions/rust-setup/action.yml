@@ -9,7 +9,7 @@ description: >-
 inputs:
   desktop-deps:
     description: >-
-      Whether to install the Linux desktop link dependencies. quantick-app
+      Whether to install the Linux desktop link dependencies. quantick-ui-egui
       (egui/eframe + winit) needs them to build and link on Linux; the Windows
       runner has no use for them.
     required: false

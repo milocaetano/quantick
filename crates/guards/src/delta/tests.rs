@@ -8,16 +8,16 @@ fn tree(lines: usize) -> ScratchDir {
 /// A tree whose app crate measures `lines` against a recorded `ceiling`.
 fn tree_at(lines: usize, ceiling: usize) -> ScratchDir {
     let root = ScratchDir::new("delta");
-    fs::create_dir_all(root.join("crates/app/src")).unwrap();
+    fs::create_dir_all(root.join("crates/ui-egui/src")).unwrap();
     fs::create_dir_all(root.join("crates/guards")).unwrap();
     fs::write(
-        root.join("crates/app/src/lib.rs"),
+        root.join("crates/ui-egui/src/lib.rs"),
         "fn line() {}\n".repeat(lines),
     )
     .unwrap();
     fs::write(
         root.join(app_lines::BASELINE_FILE),
-        format!("!budget {ceiling}\ncrates/app {ceiling}\n"),
+        format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
     )
     .unwrap();
     root
@@ -48,7 +48,7 @@ fn delta_branches_require_own_raises() {
     fragment(
         first.path(),
         "first.txt",
-        "# Explicit growth\ncrates/app +1\n!budget +1\n",
+        "# Explicit growth\ncrates/ui-egui +1\n!budget +1\n",
     );
     assert!(check(first.path(), base.path(), guard()).is_empty());
     assert!(!check(second.path(), base.path(), guard()).is_empty());
@@ -58,7 +58,7 @@ fn delta_branches_require_own_raises() {
     fragment(
         shrink.path(),
         "first.txt",
-        "# Explicit growth\ncrates/app +1\n!budget +1\n",
+        "# Explicit growth\ncrates/ui-egui +1\n!budget +1\n",
     );
     assert!(check(shrink.path(), first.path(), guard()).is_empty());
 }
@@ -67,9 +67,17 @@ fn delta_branches_require_own_raises() {
 fn missing_corrupt_and_rewritten_bases_fail_closed() {
     let base = tree(10);
     let head = tree(10);
-    fragment(base.path(), "existing.txt", "crates/app +1\n!budget +1\n");
+    fragment(
+        base.path(),
+        "existing.txt",
+        "crates/ui-egui +1\n!budget +1\n",
+    );
     assert!(!check(head.path(), base.path(), guard()).is_empty());
-    fragment(head.path(), "existing.txt", "crates/app +2\n!budget +2\n");
+    fragment(
+        head.path(),
+        "existing.txt",
+        "crates/ui-egui +2\n!budget +2\n",
+    );
     assert!(!check(head.path(), base.path(), guard()).is_empty());
     fs::write(base.join(app_lines::BASELINE_FILE), "corrupt").unwrap();
     assert!(!check(head.path(), base.path(), guard()).is_empty());
@@ -83,7 +91,7 @@ fn changed_baseline_cannot_forge_a_raise() {
     let head = tree(501);
     fs::write(
         head.join(app_lines::BASELINE_FILE),
-        "!budget 1001\ncrates/app 1001\n",
+        "!budget 1001\ncrates/ui-egui 1001\n",
     )
     .unwrap();
     assert!(!check(head.path(), base.path(), guard()).is_empty());
@@ -108,7 +116,7 @@ fn a_cut_claims_the_base_drift_but_never_licenses_growth() {
         fragment(
             head.path(),
             "branch.txt",
-            &format!("crates/app -{cut}\n!budget -{cut}\n"),
+            &format!("crates/ui-egui -{cut}\n!budget -{cut}\n"),
         );
         let findings = check(head.path(), base.path(), guard());
         assert!(
@@ -148,15 +156,15 @@ fn the_cut_tighten_writes_passes_the_delta_check() {
 fn fold_never_authorizes_new_growth() {
     let base = tree(500);
     let head = tree(501);
-    fragment(base.path(), "old.txt", "crates/app +10\n!budget +10\n");
+    fragment(base.path(), "old.txt", "crates/ui-egui +10\n!budget +10\n");
     fs::write(
         head.join(app_lines::BASELINE_FILE),
-        "!budget 1010\ncrates/app 1010\n",
+        "!budget 1010\ncrates/ui-egui 1010\n",
     )
     .unwrap();
     assert!(!check(head.path(), base.path(), guard()).is_empty());
     fs::write(
-        head.join("crates/app/src/lib.rs"),
+        head.join("crates/ui-egui/src/lib.rs"),
         "fn line() {}\n".repeat(500),
     )
     .unwrap();
@@ -170,7 +178,7 @@ fn zero_net_fragments_can_be_folded() {
     fragment(
         base.path(),
         "old.txt",
-        "crates/app +1\ncrates/app -1\n!budget +1\n!budget -1\n",
+        "crates/ui-egui +1\ncrates/ui-egui -1\n!budget +1\n!budget -1\n",
     );
     assert!(check(head.path(), base.path(), guard()).is_empty());
 }
@@ -179,11 +187,11 @@ fn zero_net_fragments_can_be_folded() {
 fn downward_rewrite_cannot_hide_an_existing_fragment_edit() {
     let base = tree(500);
     let head = tree(500);
-    fragment(base.path(), "old.txt", "crates/app +10\n!budget +10\n");
-    fragment(head.path(), "old.txt", "crates/app +5\n!budget +5\n");
+    fragment(base.path(), "old.txt", "crates/ui-egui +10\n!budget +10\n");
+    fragment(head.path(), "old.txt", "crates/ui-egui +5\n!budget +5\n");
     fs::write(
         head.join(app_lines::BASELINE_FILE),
-        "!budget 900\ncrates/app 900\n",
+        "!budget 900\ncrates/ui-egui 900\n",
     )
     .unwrap();
     assert!(!check(head.path(), base.path(), guard()).is_empty());
@@ -197,7 +205,7 @@ fn delta_keeps_the_absolute_file_ceiling() {
     let size_guard = crate::GUARDS.iter().find(|g| g.name == "size").unwrap();
     assert!(check(head.path(), base.path(), size_guard).is_empty());
     fs::write(
-        head.join("crates/app/src/lib.rs"),
+        head.join("crates/ui-egui/src/lib.rs"),
         "fn line() {}\n".repeat(1501),
     )
     .unwrap();

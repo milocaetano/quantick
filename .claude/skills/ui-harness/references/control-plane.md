@@ -17,7 +17,7 @@ $env:QUANTICK_CONTROL_SCOPES = "all-reads,analyst-tier"
 
 `quantick-mcp` is a STDIO MCP server; JSON-RPC lines on stdin are a complete client.
 It discovers the running instance and never starts one.
-Build it into the same target directory the launch used (the launch builds `quantick-app` only):
+Build it into the same target directory the launch used (the launch builds `quantick-ui-egui` only):
 
 ```powershell
 $target = "D:\quantick-agent-target"

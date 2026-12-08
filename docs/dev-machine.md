@@ -16,7 +16,7 @@ Cargo starts one job per logical core, and that limit belongs to one cargo
 process. Nothing coordinates two of them. One agent building on a 16-thread
 machine uses the whole machine, which is the intended trade. Four agents
 building at once ask for 64 rustc and link processes on 16 threads. The
-largest of those are `quantick-app` test builds near 2 GB each. The machine
+largest of those are `quantick-ui-egui` test builds near 2 GB each. The machine
 pages, the chart stutters, and every build gets slower than it would have been
 in a queue.
 

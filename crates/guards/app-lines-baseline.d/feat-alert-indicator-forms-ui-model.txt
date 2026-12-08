@@ -2,5 +2,5 @@
 # This branch's own fall only (66683 -> 66574 production lines at origin/main
 # edd8f960d): the alert draft and numeric indicator-input decisions moved to
 # quantick-ui-model.
-crates/app -109
+crates/ui-egui -109
 !budget -109

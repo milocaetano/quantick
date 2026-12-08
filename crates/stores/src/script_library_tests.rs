@@ -17,7 +17,7 @@ fn the_embedded_copilot_matches_its_semantics_fixture() {
     assert_eq!(
         embedded("copilot.pine"),
         include_str!("../../pine/tests/corpus/ok/copilot.pine"),
-        "sync crates/pine/tests/corpus/ok/copilot.pine with crates/app/scripts/copilot.pine"
+        "sync crates/pine/tests/corpus/ok/copilot.pine with crates/ui-egui/scripts/copilot.pine"
     );
 }
 
@@ -29,7 +29,7 @@ fn the_embedded_force_bar_matches_its_semantics_fixture() {
     assert_eq!(
         embedded("force_bar.pine"),
         include_str!("../../pine/tests/corpus/ok/force_bar.pine"),
-        "sync crates/pine/tests/corpus/ok/force_bar.pine with crates/app/scripts/force_bar.pine"
+        "sync crates/pine/tests/corpus/ok/force_bar.pine with crates/ui-egui/scripts/force_bar.pine"
     );
 }
 
@@ -42,7 +42,7 @@ fn the_embedded_exhaustion_reversal_matches_its_semantics_fixture() {
         embedded("exhaustion_reversal.pine"),
         include_str!("../../pine/tests/corpus/ok/exhaustion_reversal.pine"),
         "sync crates/pine/tests/corpus/ok/exhaustion_reversal.pine with \
-             crates/app/scripts/exhaustion_reversal.pine"
+             crates/ui-egui/scripts/exhaustion_reversal.pine"
     );
 }
 

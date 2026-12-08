@@ -176,7 +176,7 @@ them were spent after the PR had opened.
   agent-facing change, an agent with no chat context drives the built app
   through `ui-harness` or the control plane, and its failure blocks.
 - **Where the code lands is the default, not a gate.** New state and decisions
-  go to a headless crate outside `crates/app`. The app keeps a field, one-line
+  go to a headless crate outside `crates/ui-egui`. The app keeps a field, one-line
   calls and painting. The guards above still decide what merges.
 
 The walls did not move: worktrees, the review marker, the guards and green CI
@@ -307,7 +307,7 @@ belongs here, beside the instruction it is the exception to.
 repository's documentation, so the four-check gate was doubling as the loop
 between edits. An agent with no name for the fast path defaults to the slow
 one, on every edit, for the length of a goal. A one-package `cargo check`
-skips codegen and linking and answers on `quantick-app` in well under a
+skips codegen and linking and answers on `quantick-ui-egui` in well under a
 minute, where a workspace build takes many.
 
 **The guard binary has to be armed on purpose.** A fresh worktree has no
@@ -342,7 +342,7 @@ every check stayed green — as it should have. Eighteen entries each raised
 and no per-file rule can see that, because the question is about the sum.
 
 **`guards` has an empty manifest by design.** These guards read files and count
-lines, so living under `crates/app/tests/` made cargo build the largest crate
+lines, so living under `crates/ui-egui/tests/` made cargo build the largest crate
 in the repo before the cheapest question in it could be answered — four minutes
 of link for five seconds of work. A ratchet is meant to fire while you work,
 and one that expensive to consult gets consulted late, which is when its

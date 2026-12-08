@@ -21,8 +21,8 @@
 # Moved, not grown: #542 took `OrderflowHealthSnapshot` from `app` into
 # `control-schema` with the same 31 fields; the budget is unchanged.
 !budget 266
-app::ChartPane 13
-app::Tab 23
+ui-egui::ChartPane 13
+ui-egui::Tab 23
 control-handlers::OrderflowHealthSnapshot 31
 feed::FeedLink 30
 orderflow::BookEngine 31

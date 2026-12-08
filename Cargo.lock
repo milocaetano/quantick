@@ -2929,58 +2929,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "quantick-app"
-version = "0.1.0"
-dependencies = [
- "crossbeam-channel",
- "eframe",
- "egui-phosphor",
- "getrandom 0.3.4",
- "png",
- "quantick-alerts",
- "quantick-appearance",
- "quantick-backpressure",
- "quantick-chart",
- "quantick-chart-interaction",
- "quantick-control",
- "quantick-control-handlers",
- "quantick-control-host",
- "quantick-control-local",
- "quantick-drawings",
- "quantick-engine",
- "quantick-feed",
- "quantick-feed-binance",
- "quantick-feed-hyperliquid",
- "quantick-feed-mt5",
- "quantick-gateway",
- "quantick-indicators",
- "quantick-layers",
- "quantick-operability",
- "quantick-orderbook",
- "quantick-orderflow",
- "quantick-paper",
- "quantick-platform",
- "quantick-replay",
- "quantick-session",
- "quantick-sim",
- "quantick-stores",
- "quantick-strategy",
- "quantick-test-support",
- "quantick-trading",
- "quantick-ui-model",
- "quantick-workspace",
- "reqwest",
- "rust_decimal",
- "serde_json",
- "smallvec",
- "tokio",
- "toml 0.8.20",
- "tracing",
- "tracing-subscriber",
- "winresource",
-]
-
-[[package]]
 name = "quantick-appearance"
 version = "0.1.0"
 dependencies = [
@@ -3460,6 +3408,58 @@ dependencies = [
  "rust_decimal",
  "schemars",
  "serde",
+]
+
+[[package]]
+name = "quantick-ui-egui"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "eframe",
+ "egui-phosphor",
+ "getrandom 0.3.4",
+ "png",
+ "quantick-alerts",
+ "quantick-appearance",
+ "quantick-backpressure",
+ "quantick-chart",
+ "quantick-chart-interaction",
+ "quantick-control",
+ "quantick-control-handlers",
+ "quantick-control-host",
+ "quantick-control-local",
+ "quantick-drawings",
+ "quantick-engine",
+ "quantick-feed",
+ "quantick-feed-binance",
+ "quantick-feed-hyperliquid",
+ "quantick-feed-mt5",
+ "quantick-gateway",
+ "quantick-indicators",
+ "quantick-layers",
+ "quantick-operability",
+ "quantick-orderbook",
+ "quantick-orderflow",
+ "quantick-paper",
+ "quantick-platform",
+ "quantick-replay",
+ "quantick-session",
+ "quantick-sim",
+ "quantick-stores",
+ "quantick-strategy",
+ "quantick-test-support",
+ "quantick-trading",
+ "quantick-ui-model",
+ "quantick-workspace",
+ "reqwest",
+ "rust_decimal",
+ "serde_json",
+ "smallvec",
+ "tokio",
+ "toml 0.8.20",
+ "tracing",
+ "tracing-subscriber",
+ "winresource",
 ]
 
 [[package]]

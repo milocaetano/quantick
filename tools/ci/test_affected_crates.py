@@ -23,7 +23,7 @@ SPEC.loader.exec_module(affected_crates)
 PACKAGES = {
     "quantick-engine": {"dir": "crates/engine", "deps": set()},
     "quantick-indicators": {"dir": "crates/indicators", "deps": {"quantick-engine"}},
-    "quantick-app": {"dir": "crates/app", "deps": {"quantick-indicators"}},
+    "quantick-ui-egui": {"dir": "crates/ui-egui", "deps": {"quantick-indicators"}},
     "quantick-sim": {"dir": "crates/sim", "deps": {"quantick-engine"}},
     "quantick-feed": {"dir": "crates/feed", "deps": set()},
     "quantick-feed-mt5": {"dir": "crates/feed-mt5", "deps": {"quantick-feed"}},
@@ -32,8 +32,8 @@ PACKAGES = {
 
 # Which tracked crate files name which path, as `git grep -F` would report.
 REFERENCES = {
-    "engine/tests/fixtures/tick.csv": ["crates/app/src/parity_tests.rs"],
-    "docs/quality/envelope.md": ["crates/app/src/envelope_tests.rs"],
+    "engine/tests/fixtures/tick.csv": ["crates/ui-egui/src/parity_tests.rs"],
+    "docs/quality/envelope.md": ["crates/ui-egui/src/envelope_tests.rs"],
     "bridge/mt5/tests": ["crates/feed-mt5/tests/bridge_paging.rs"],
 }
 
@@ -57,19 +57,19 @@ class Selection(unittest.TestCase):
     def test_an_engine_change_runs_every_dependent_including_dev_dependents(self):
         self.assertEqual(
             names(["crates/engine/src/lib.rs"]),
-            ["quantick-app", "quantick-engine", "quantick-guards", "quantick-indicators", "quantick-sim"],
+            ["quantick-engine", "quantick-guards", "quantick-indicators", "quantick-sim", "quantick-ui-egui"],
         )
 
     def test_a_leaf_change_runs_only_the_leaf(self):
-        self.assertEqual(names(["crates/app/src/main.rs"]), ["quantick-app", "quantick-guards"])
+        self.assertEqual(names(["crates/ui-egui/src/main.rs"]), ["quantick-guards", "quantick-ui-egui"])
 
     def test_a_fixture_selects_the_crate_that_reads_it_by_path(self):
         # app reads engine's fixture; engine's dependents come with engine.
         selected = affected_crates.affected(["crates/engine/tests/fixtures/tick.csv"], PACKAGES, referrers)
-        self.assertEqual(selected["quantick-app"], "crates/app/src/parity_tests.rs names engine/tests/fixtures/tick.csv")
+        self.assertEqual(selected["quantick-ui-egui"], "crates/ui-egui/src/parity_tests.rs names engine/tests/fixtures/tick.csv")
 
     def test_a_file_outside_every_crate_selects_its_readers(self):
-        self.assertEqual(names(["docs/quality/envelope.md"]), ["quantick-app", "quantick-guards"])
+        self.assertEqual(names(["docs/quality/envelope.md"]), ["quantick-guards", "quantick-ui-egui"])
 
     def test_a_directory_a_test_walks_selects_that_test(self):
         self.assertEqual(names(["bridge/mt5/tests/test_paging.py"]), ["quantick-feed-mt5", "quantick-guards"])
@@ -107,7 +107,7 @@ class Selection(unittest.TestCase):
 class Hits(unittest.TestCase):
     """Which needle occurrences on one line can make the line's crate read a path."""
 
-    def hits(self, changed, text, referrer="crates/app/src/lib.rs"):
+    def hits(self, changed, text, referrer="crates/ui-egui/src/lib.rs"):
         wanted = {needle for path in changed for needle in affected_crates.needles(path)}
         return sorted(affected_crates.hits(referrer, text, wanted))
 
@@ -125,7 +125,7 @@ class Hits(unittest.TestCase):
 
     def test_the_same_line_outside_rust_still_counts(self):
         text = "/// .claude/skills/implement/SKILL.md"
-        self.assertEqual(self.hits([".claude/skills/implement/SKILL.md"], text, "crates/app/fixtures/notes.txt"),
+        self.assertEqual(self.hits([".claude/skills/implement/SKILL.md"], text, "crates/ui-egui/fixtures/notes.txt"),
                          [".claude/skills", ".claude/skills/implement", ".claude/skills/implement/SKILL.md"])
 
     def test_a_plain_comment_and_a_string_still_count(self):

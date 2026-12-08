@@ -1,5 +1,5 @@
 //! The canvas layout model: what panes a tab draws, and in what order. The
-//! window carves pixels from these shares in `crates/app`'s `canvas_layout`.
+//! window carves pixels from these shares in `crates/ui-egui`'s `canvas_layout`.
 //!
 //! This module owns the one piece of the layout that has to be right before
 //! anything else can be: **pane identity**. Pane ids namespace every egui

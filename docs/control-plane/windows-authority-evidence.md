@@ -60,7 +60,7 @@ retain those observations; no elevated-token variant is claimed.
 Raw logs and command/exit records are retained at
 `C:/Users/camil/AppData/Local/Temp/quantick-architecture-a/Q4-validation/`.
 Arming commands `cargo build -p quantick-guards`,
-`cargo check -p quantick-app --all-targets` and
+`cargo check -p quantick-ui-egui --all-targets` and
 `cargo check -p quantick-control-local --all-targets` each exited 0 before source
 edits. Current executed validation:
 

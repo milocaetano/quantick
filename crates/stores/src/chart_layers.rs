@@ -35,7 +35,7 @@ use quantick_layers::{ChartLayer, DocumentError, LayerDocument, LayerRegistry};
 /// chart draws is a product decision someone may want different, and burying
 /// it in a `Default` impl puts it where no one can change it without a build.
 /// Same discipline as `feeds.toml` and `bubbles.toml`.
-pub const EMBEDDED_DEFAULT: &str = include_str!("../../app/config/chart-layers.toml");
+pub const EMBEDDED_DEFAULT: &str = include_str!("../../ui-egui/config/chart-layers.toml");
 
 /// Load the stored visibility **over** [`shipped_default`], falling back to the
 /// shipped answer alone when the file is missing, unreadable or from an unknown

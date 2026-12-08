@@ -1288,7 +1288,7 @@ const TAB_FEEDS: [&str; 4] = ["metatrader-b3", "binance", "hyperliquid", ""];
 
 fn shipped_settings() -> crate::pnl::PnlSettings {
     crate::pnl::PnlSettings::load(
-        include_str!("../../../app/config/instruments.toml"),
+        include_str!("../../../ui-egui/config/instruments.toml"),
         None,
         None,
     )

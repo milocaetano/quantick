@@ -1,4 +1,4 @@
-# Footprint layer tunables (crates/app/src/footprint_config.rs).
+# Footprint layer tunables (crates/ui-egui/src/footprint_config.rs).
 #
 # Every knob is optional: an absent one keeps the built-in default, and this
 # file's presence changes nothing by itself — the layer still opens off and

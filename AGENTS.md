@@ -15,7 +15,7 @@ Load only relevant `.agents/skills/` adapters.
 
 | Crate | What it owns |
 | --- | --- |
-| `app` | Desktop chart. |
+| `ui-egui` | egui painting and input. |
 | `backtest` | Recorded sessions to performance. |
 | `mcp` | The MCP adapter; stdout carries MCP frames only. |
 | `guards` | Ratchets and scans. |
