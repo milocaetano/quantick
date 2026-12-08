@@ -926,6 +926,11 @@ mod candle_base_tests {
                 before_ms: None,
             }
         );
+        assert_eq!(
+            base.ask(false).slice_ms,
+            None,
+            "the progressive switch off asks for the whole span in one reply"
+        );
         base.want(OHLCV_DAILY_INTERVAL_MS);
         assert_eq!(
             base.ask(true),
