@@ -1,5 +1,6 @@
 mod pane_model_tests;
 
+use super::tab_workspace_tests::Books as _;
 use super::*;
 use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_feed::history_reach;
@@ -2368,7 +2369,7 @@ fn pane_local_strip_actions_target_the_footer_that_raised_them() {
 fn desk_save_restores_per_pane_layouts_in_manual_mode() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = split_app(&ctx, 200);
-    assert!(!app.runtime.workspace.files.book().book().autosave());
+    assert!(!app.book().autosave());
     let first = app.runtime.layout_state().layouts().active_id();
     let point = pane_point(&app, PaneSide::Time(0));
     click_chart(&mut app, &ctx, point);
@@ -2409,26 +2410,12 @@ fn desk_save_restores_per_pane_layouts_in_manual_mode() {
         .active_tab_mut()
         .pane_mut(PaneSide::Time(0))
         .request_opening_layout(Some(context));
+    // Wiring: the reload reaches the dialogs; that it clears both editors
+    // is `quantick_ui_model`'s `layout_reload_clears_both_transient_editors`.
     let editing = again.runtime.layout_state().layouts().active_id();
     again.layout_adapter().begin_layout_rename(editing);
-    again
-        .layout_adapter()
-        .apply_strip_action(crate::layout_strip::StripAction::Delete(editing));
-    assert!(again.surfaces.layout_dialogs.model_state.rename().is_some());
-    assert_eq!(
-        again.surfaces.layout_dialogs.model_state.pending_delete(),
-        Some(editing)
-    );
     again.layout_adapter().reload_layouts(&["market_settings"]);
     assert!(again.surfaces.layout_dialogs.model_state.rename().is_none());
-    assert!(
-        again
-            .surfaces
-            .layout_dialogs
-            .model_state
-            .pending_delete()
-            .is_none()
-    );
     settle_indicators(&mut again);
     assert_eq!(
         again
@@ -2465,12 +2452,7 @@ fn desk_save_restores_per_pane_layouts_in_manual_mode() {
 fn layouts_come_back_after_a_restart_with_configuration_autosave() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = split_app(&ctx, 200);
-    app.runtime
-        .workspace
-        .files
-        .book_mut()
-        .book_mut()
-        .set_autosave(true);
+    app.book_mut().set_autosave(true);
     app.apply_toolbar_action(ToolbarAction::AddNative("native.ema"));
     settle_indicators(&mut app);
     app.layout_adapter().apply_pending_indicator_state();

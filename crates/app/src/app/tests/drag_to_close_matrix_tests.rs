@@ -29,8 +29,11 @@ use std::{cell::RefCell, rc::Rc};
 
 /// The two windows every case runs in: a trading monitor and a laptop.
 const SIZES: [egui::Vec2; 2] = [egui::vec2(1600.0, 1000.0), egui::vec2(1100.0, 650.0)];
-/// The layouts a torn-off market window runs the whole matrix for.
-const TORN_OFF: [&str; 4] = ["time+time+flow", "charts-4", "stack2+flow", "stack3+flow"];
+/// The layouts a torn-off market window runs the matrix for: a torn-off
+/// window differs from the main one only in where its frames run and in the
+/// main window's tab it must leave alone, so one layout per painter, each
+/// with a divider on both axes, covers it.
+const TORN_OFF: [&str; 2] = ["charts-4", "stack2+flow"];
 /// How many moves a drag takes between its press and its release.
 const STEPS: usize = 12;
 /// How far two edges may differ and still be one edge.
@@ -1007,11 +1010,14 @@ fn every_divider_of_every_layout_closes_by_dragging_in_the_main_window() {
     run_matrix(&cases);
 }
 
-/// The same matrix in a market window torn off the main one, which keeps
-/// a tab laid out the same that no drag there may move.
+/// The matrix in a market window torn off the main one, which keeps a tab
+/// laid out the same that no drag there may move: [`TORN_OFF`] at the
+/// laptop size, the main window's pass covering every layout and size.
 #[test]
 fn every_divider_closes_by_dragging_in_a_torn_off_market_window() {
-    run_matrix(&cases(Some(&TORN_OFF), true));
+    let mut cases = cases(Some(&TORN_OFF), true);
+    cases.retain(|case| case.size == SIZES[1]);
+    run_matrix(&cases);
 }
 
 /// A stacked chart folded by its divider, then the context column folded
