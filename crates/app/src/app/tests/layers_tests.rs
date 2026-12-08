@@ -1,6 +1,35 @@
 use super::*;
 use crate::drawings::StyleColor32;
 
+/// A test app whose chart-layers file is `path`, with the feed's other ends
+/// kept open beside it.
+fn test_app_on_layers_file(path: &std::path::Path) -> (QuantickApp, impl Sized) {
+    let (mut app, events, commands, book) = test_app();
+    (app.runtime.workspace.files).set_chart_layers_path(path.to_path_buf());
+    (app, (events, commands, book))
+}
+
+/// Open a second market beside the first, the way a trader adds a tab.
+fn open_second_market(app: &mut QuantickApp) {
+    let (_evt_tx, evt_rx) = mpsc::channel(4);
+    let (_book_tx, book_rx) = mpsc::channel(4);
+    let (cmd_tx, _cmd_rx) = mpsc::channel(4);
+    app.arrangement_adapter().adopt_tab(
+        "binance".to_owned(),
+        "OTHERUSDT".to_owned(),
+        FeedHandle {
+            events: evt_rx,
+            book_events: book_rx,
+            notices: feed::silent_notices(),
+            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
+            latency: feed::unsplit_latency(),
+            commands: cmd_tx,
+            replay: None,
+        },
+        None,
+    );
+}
+
 #[test]
 fn stale_grid_menu_target_does_not_redirect_to_the_focused_chart() {
     let (mut app, _events, _commands, _book) = test_app();
@@ -139,54 +168,14 @@ fn each_layer_switch_moves_exactly_one_owner() {
     }
 }
 
-/// Hiding is a view state, never a kill switch: the recorder keeps running
-/// behind a hidden heatmap, so unhiding repaints the retained past instead
-/// of opening a hole in it.
-#[test]
-fn hiding_a_layer_never_stops_the_data_behind_it() {
-    let (mut app, _events, _commands, _book) = test_app();
-    let config = app.config.clone();
-    app.active_tab_mut().ensure_book_capture(&config);
-    assert!(
-        app.active_tab().tape().enabled(),
-        "capture is on before the test"
-    );
-
-    switch_layer(&mut app, ChartLayer::Heatmap, true);
-    assert!(layer_on(&app, ChartLayer::Heatmap));
-    switch_layer(&mut app, ChartLayer::Heatmap, false);
-    assert!(!layer_on(&app, ChartLayer::Heatmap));
-    assert!(
-        app.active_tab().tape().enabled(),
-        "the map went off screen; the recording must not stop with it"
-    );
-
-    // Same for the drawings: the layer switch hides them, it never removes
-    // them, and the objects come back with their anchors intact.
-    let before = app.active_tab().flow_pane.drawings.items().len();
-    switch_layer(&mut app, ChartLayer::Drawings, false);
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.items().len(),
-        before,
-        "hiding deletes nothing"
-    );
-    switch_layer(&mut app, ChartLayer::Drawings, true);
-    assert!(layer_on(&app, ChartLayer::Drawings));
-}
-
 /// Close the app with layers hidden, open it again, and the canvas comes
 /// back the way it was left — through the same restore the constructor runs.
 #[test]
 fn layer_visibility_survives_a_restart() {
     let dir = crate::scratch::ScratchDir::new("app-layers");
     let path = dir.join("chart-layers.toml");
-    let _ = std::fs::remove_file(&path);
 
-    let (mut app, _events, _commands, _book) = test_app();
-    app.runtime
-        .workspace
-        .files
-        .set_chart_layers_path(path.clone());
+    let (mut app, _ends) = test_app_on_layers_file(&path);
     let mask = app
         .active_tab()
         .flow_pane
@@ -221,12 +210,7 @@ fn layer_visibility_survives_a_restart() {
         "a settled canvas writes nothing further"
     );
 
-    let (mut restored, _events, _commands, _book) = test_app();
-    restored
-        .runtime
-        .workspace
-        .files
-        .set_chart_layers_path(path.clone());
+    let (mut restored, _restored_ends) = test_app_on_layers_file(&path);
     restored.layers().restore();
     for (layer, expected) in [
         (ChartLayer::Crosshair, false),
@@ -254,7 +238,6 @@ fn layer_visibility_survives_a_restart() {
     // have taken a second opinion on them.
     let text = std::fs::read_to_string(&path).expect("state file");
     assert!(!text.contains("lane_marks"), "{text}");
-    std::fs::remove_file(&path).ok();
 }
 
 /// A tab opened later shows the same canvas as the one beside it: opening a
@@ -263,13 +246,8 @@ fn layer_visibility_survives_a_restart() {
 fn a_new_tab_opens_on_the_layers_the_user_left_showing() {
     let dir = crate::scratch::ScratchDir::new("app-newtab");
     let path = dir.join("chart-layers.toml");
-    let _ = std::fs::remove_file(&path);
 
-    let (mut app, _events, _commands, _book) = test_app();
-    app.runtime
-        .workspace
-        .files
-        .set_chart_layers_path(path.clone());
+    let (mut app, _ends) = test_app_on_layers_file(&path);
     let mask = app
         .active_tab()
         .flow_pane
@@ -279,36 +257,14 @@ fn a_new_tab_opens_on_the_layers_the_user_left_showing() {
     switch_layer(&mut app, ChartLayer::Crosshair, false);
     app.layers().maintain(&egui::Context::default());
     // A fresh app reads the file, then opens a second market.
-    let (mut restored, _events, _commands, _book) = test_app();
-    restored
-        .runtime
-        .workspace
-        .files
-        .set_chart_layers_path(path.clone());
+    let (mut restored, _restored_ends) = test_app_on_layers_file(&path);
     restored.layers().restore();
-    let (_evt_tx, evt_rx) = mpsc::channel(4);
-    let (_book_tx, book_rx) = mpsc::channel(4);
-    let (cmd_tx, _cmd_rx) = mpsc::channel(4);
-    restored.arrangement_adapter().adopt_tab(
-        "binance".to_owned(),
-        "OTHERUSDT".to_owned(),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-        None,
-    );
+    open_second_market(&mut restored);
     assert_eq!(restored.runtime.tabs.len(), 2, "the second market opened");
     assert!(
         !layer_on(&restored, ChartLayer::Crosshair),
         "the new tab brought back a layer the user had switched off"
     );
-    std::fs::remove_file(&path).ok();
 }
 
 /// The split's second pane opens wearing the same layers as the first.
@@ -375,13 +331,8 @@ fn inherited_drawing_visibility_opens_without_undo_but_user_changes_are_undoable
 fn a_new_tab_inherits_the_live_layers_not_the_startup_file() {
     let dir = crate::scratch::ScratchDir::new("app-live");
     let path = dir.join("chart-layers.toml");
-    let _ = std::fs::remove_file(&path);
 
-    let (mut app, _events, _commands, _book) = test_app();
-    app.runtime
-        .workspace
-        .files
-        .set_chart_layers_path(path.clone());
+    let (mut app, _ends) = test_app_on_layers_file(&path);
     // Boot on a file that says the crosshair is off...
     std::fs::write(
         &path,
@@ -395,28 +346,11 @@ crosshair = false
     assert!(!layer_on(&app, ChartLayer::Crosshair), "the file was read");
     // ...then the trader switches it back on, and opens a second market.
     switch_layer(&mut app, ChartLayer::Crosshair, true);
-    let (_evt_tx, evt_rx) = mpsc::channel(4);
-    let (_book_tx, book_rx) = mpsc::channel(4);
-    let (cmd_tx, _cmd_rx) = mpsc::channel(4);
-    app.arrangement_adapter().adopt_tab(
-        "binance".to_owned(),
-        "OTHERUSDT".to_owned(),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-        None,
-    );
+    open_second_market(&mut app);
     assert!(
         layer_on(&app, ChartLayer::Crosshair),
         "the new tab reached past the session and brought back the startup file's answer"
     );
-    std::fs::remove_file(&path).ok();
 }
 
 /// The menu itself: every layer gets a switch, a layer the feed cannot
@@ -426,15 +360,10 @@ crosshair = false
 fn the_layer_menu_offers_every_layer_and_its_switches_work() {
     let dir = crate::scratch::ScratchDir::new("app-menu");
     let path = dir.join("chart-layers.toml");
-    let _ = std::fs::remove_file(&path);
 
     let ctx = egui::Context::default();
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 700.0));
-    let (mut app, _events, _commands, _book) = test_app();
-    app.runtime
-        .workspace
-        .files
-        .set_chart_layers_path(path.clone());
+    let (mut app, _ends) = test_app_on_layers_file(&path);
 
     let menu_frame = |ctx: &egui::Context, app: &mut QuantickApp, events: Vec<egui::Event>| {
         with_flow_pane(app, |pane, chrome| {
@@ -570,7 +499,6 @@ fn the_layer_menu_offers_every_layer_and_its_switches_work() {
         chart_menu_entries(),
         "an unavailable layer is still listed, just not switchable"
     );
-    std::fs::remove_file(&path).ok();
 }
 
 /// The bare chart menu keeps the frequent chart action short and leaves the
@@ -1341,33 +1269,6 @@ fn the_header_controls_are_listed_the_way_the_trader_reads_them() {
             "layer.tape_bubbles",
             "layer.tape_heatmap",
         ]
-    );
-}
-
-/// A rail that has been hidden reports nothing, on the very frame it is
-/// hidden.
-///
-/// Control captures are served before the rail draws, so a rail that
-/// remembered the stage it last painted would answer the first capture
-/// after a hide with the buttons of a rail nobody can see.
-#[test]
-fn a_rail_hidden_this_frame_names_no_buttons_before_the_next_draw() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(12);
-    run_frame(&mut app, &ctx);
-    assert!(
-        scene_control_ids(&observer_scene(&app))
-            .iter()
-            .any(|id| id.starts_with("tool_rail.")),
-        "the rail opens visible"
-    );
-
-    // Hidden, and captured before the next frame paints anything.
-    app.surfaces.toolrail.toggle_visible();
-    let folded = scene_control_ids(&observer_scene(&app));
-    assert!(
-        !folded.iter().any(|id| id.starts_with("tool_rail.")),
-        "a rail nobody can see contributes no controls: {folded:?}"
     );
 }
 

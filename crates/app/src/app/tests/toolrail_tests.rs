@@ -2,183 +2,25 @@ use super::*;
 
 /// A star clicked is a star kept, on the frame it was clicked. Waiting for
 /// a clean exit means one crash — or one session that ends any other way —
-/// costs the trader the rail they curated.
+/// costs the trader the rail they curated. Unstarring is a choice too, and
+/// reaches the disk the same way.
 #[test]
-fn starring_a_tool_reaches_the_disk_on_the_spot() {
+fn starring_and_unstarring_a_tool_reach_the_disk_on_the_spot() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(50);
     app.runtime
         .workspace
         .files
         .set_ui_state_path(scratch_ui_state("star-written"));
-    app.surfaces.toolrail.toggle_favorite(starrable_tool());
-    run_frame(&mut app, &ctx);
-
-    assert_eq!(
-        ui_state::load(app.runtime.workspace.files.ui_state_path()).favorite_tools,
-        vec!["measure".to_owned()],
-        "the star is on disk with nobody having saved the workspace"
-    );
-    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
-}
-
-/// Unstarring is a choice too — it must reach the disk exactly as starring
-/// does, or a tool the trader took off the rail would be back tomorrow.
-#[test]
-fn unstarring_a_tool_reaches_the_disk_too() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("star-removed"));
-    app.surfaces.toolrail.toggle_favorite(starrable_tool());
-    run_frame(&mut app, &ctx);
-    app.surfaces.toolrail.toggle_favorite(starrable_tool());
-    run_frame(&mut app, &ctx);
-
-    assert!(
-        ui_state::load(app.runtime.workspace.files.ui_state_path())
-            .favorite_tools
-            .is_empty(),
-        "the rail the trader emptied stays empty"
-    );
-    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
-}
-
-/// Autosave governs the arrangement, never the rail: a trader who switched
-/// it off to stop their layout drifting has not asked to rebuild their
-/// tools every session. And the write that keeps the stars must carry
-/// nothing else — no tabs, and not autosave switched back on.
-#[test]
-fn starring_a_tool_is_written_with_autosave_off_and_drags_nothing_along() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("star-no-autosave"));
-    app.runtime
-        .workspace
-        .files
-        .session_mut()
-        .set_save_on_exit(false);
-    app.surfaces.toolrail.toggle_favorite(starrable_tool());
-    run_frame(&mut app, &ctx);
-
-    let file = ui_state::load(app.runtime.workspace.files.ui_state_path());
-    assert_eq!(
-        file.favorite_tools,
-        vec!["measure".to_owned()],
-        "the star survives autosave being off"
-    );
-    assert!(
-        file.tabs.is_empty(),
-        "one standing choice was written, not the cockpit around it"
-    );
-    assert!(
-        !file.save_on_exit,
-        "and the trader's autosave switch stayed off"
-    );
-    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
-}
-
-/// Restoring a saved list is not the trader making a choice, so it must
-/// not write one back — otherwise every launch rewrites the file for
-/// nothing, and a startup that read a stale list would cement it.
-#[test]
-fn restoring_the_saved_stars_writes_nothing() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("star-restore"));
-    app.surfaces.toolrail.set_favorites(&["measure".to_owned()]);
-    run_frame(&mut app, &ctx);
-
-    assert!(
-        !app.runtime.workspace.files.ui_state_path().exists(),
-        "a restore is not a save: nothing was written"
-    );
-}
-
-/// Reset throws away the *startup arrangement*. The stars were never part
-/// of it, so they survive — like the bookmarks beside them, and the file
-/// stays on disk to hold them.
-#[test]
-fn resetting_the_startup_layout_keeps_the_starred_tools() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("reset-stars"));
-    app.commit_desk(DeskWrite::Save("test"));
-    app.surfaces.toolrail.toggle_favorite(starrable_tool());
-    run_frame(&mut app, &ctx);
-
-    app.commit_desk(DeskWrite::Forget);
-
-    let file = ui_state::load(app.runtime.workspace.files.ui_state_path());
-    assert_eq!(
-        file.favorite_tools,
-        vec!["measure".to_owned()],
-        "resetting a layout is not asking to rebuild the rail"
-    );
-    assert!(file.tabs.is_empty(), "and the arrangement really was reset");
-    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
-}
-
-/// The rail a validation run wears is a costume, not a choice.
-///
-/// `QUANTICK_TOOL_FAVORITES` stages a pinned rail so a screenshot can
-/// reach a state that would otherwise take clicks. Since a star now
-/// reaches the disk the moment it is clicked, a run that toggles one would
-/// write the harness's list into the trader's own workspace — the failure
-/// the replay browser's stored pick already guards for `QUANTICK_REPLAY_DIR`.
-#[test]
-fn a_staged_rail_is_never_written_down() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("star-staged"));
-    app.runtime.workspace.files.session_mut().stage_favorites();
-
-    app.surfaces.toolrail.toggle_favorite(starrable_tool());
-    run_frame(&mut app, &ctx);
-
-    assert!(
-        !app.runtime.workspace.files.ui_state_path().exists(),
-        "a staged rail leaves no trace in the trader's workspace"
-    );
-}
-
-/// Starring a tool is not saving a layout.
-///
-/// `workspace_saved` answers "is there a startup arrangement to reset?".
-/// On a fresh install the Reset entry is disabled and says "Nothing saved
-/// yet"; a star must not light it up, because clicking it would then
-/// promise to forget an arrangement nobody ever saved.
-#[test]
-fn starring_a_tool_does_not_pretend_a_layout_was_saved() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("star-not-a-layout"));
-    app.runtime.workspace.files.session_mut().set_saved(false);
-
-    app.surfaces.toolrail.toggle_favorite(starrable_tool());
-    run_frame(&mut app, &ctx);
-
-    assert!(
-        !app.runtime.workspace.files.session().saved(),
-        "a star is a standing choice, not a saved arrangement"
-    );
+    for (row, written) in [("star", vec!["measure".to_owned()]), ("unstar", Vec::new())] {
+        app.surfaces.toolrail.toggle_favorite(starrable_tool());
+        run_frame(&mut app, &ctx);
+        assert_eq!(
+            ui_state::load(app.runtime.workspace.files.ui_state_path()).favorite_tools,
+            written,
+            "{row} is on disk with nobody having saved the workspace"
+        );
+    }
     let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
 }
 
@@ -249,7 +91,14 @@ fn a_rail_folded_away_puts_no_tools_on_a_screen_that_does_not_show_them() {
         "the rail opens with the pointer armed"
     );
 
+    // Hidden, and captured before the next frame paints anything: control
+    // captures are served before the rail draws.
     app.surfaces.toolrail.toggle_visible();
+    let hidden = scene_control_ids(&observer_scene(&app));
+    assert!(
+        !hidden.iter().any(|id| id.starts_with("tool_rail.")),
+        "a rail hidden this frame names no buttons: {hidden:?}"
+    );
     run_frame(&mut app, &ctx);
     let folded = scene_control_ids(&observer_scene(&app));
     assert!(

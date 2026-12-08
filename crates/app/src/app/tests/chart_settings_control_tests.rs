@@ -223,13 +223,8 @@ fn the_settings_call_reaches_the_window_and_the_addressed_panes_look_only() {
     let target = json!({"tab_id": tab_id, "pane_id": time_pane});
     let sibling = json!({"tab_id": tab_id,
         "pane_id": app.active_tab().flow_pane.id.to_string()});
-    let directory = gateway_test_directory("chart-settings-wiring");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut cockpit = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "chart-settings-wiring");
+    let mut cockpit = cockpit_client(&directory);
     let legacy = app.runtime.style;
     let sibling_before = inspected(&mut app, &mut cockpit, &sibling);
     let open = json!({"action":"open", "tab":"footprint", "target":target});
@@ -270,8 +265,7 @@ fn the_settings_call_reaches_the_window_and_the_addressed_panes_look_only() {
     let close = json!({"action":"close"});
     success_result(&settings_call(&mut app, &mut cockpit, close));
     assert!(!app.surfaces.chart_settings.model_state.is_open());
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// A double click on the lane divider is a grab of the handle, not a request

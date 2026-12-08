@@ -48,13 +48,8 @@ fn the_magnet_and_scope_calls_reach_the_rail_and_the_addressed_drawing() {
     let pane = app.active_tab().drawing_pane();
     let (drawing_id, pane_id) = (pane.drawings.items()[index].id, pane.id);
     let drawn_at = *pane.series.state.spec();
-    let directory = gateway_test_directory("drawing-magnet-wiring");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "drawing-magnet-wiring");
+    let mut client = cockpit_client(&directory);
 
     let (on, _) = unkeyed_call(&mut app, &mut client, CAPABILITY, json!({"enabled": true}));
     success_result(&on);
@@ -133,8 +128,20 @@ fn the_magnet_and_scope_calls_reach_the_rail_and_the_addressed_drawing() {
         drawing(&app).scope,
         quantick_chart_interaction::drawing_model::DrawingScope::ThisChart
     );
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
+}
+
+/// The journal's events of `kind`, oldest first.
+fn magnet_events(
+    app: &QuantickApp,
+    kind: &str,
+) -> Vec<quantick_control_host::journal::SemanticEvent> {
+    let access = app.control.control_access.as_ref().unwrap();
+    let events = access.journal().read(1, 256, 1 << 20).events;
+    events
+        .into_iter()
+        .filter(|event| event.kind.as_str() == kind)
+        .collect()
 }
 
 /// A hand on the rail leaves the same journal event a script does.
@@ -154,36 +161,12 @@ fn a_hand_flip_of_the_magnet_journals_like_the_call() {
     click_chart(&mut app, &ctx, button);
     run_frame(&mut app, &ctx);
     assert!(app.surfaces.toolrail.magnet(), "the click turned it on");
-    let events = app
-        .control
-        .control_access
-        .as_ref()
-        .unwrap()
-        .journal()
-        .read(1, 256, 1 << 20)
-        .events
-        .iter()
-        .filter(|event| event.kind.as_str() == "annotate.magnet.changed")
-        .map(|event| event.payload["drawing_magnet"]["enabled"].clone())
-        .collect::<Vec<_>>();
-    assert_eq!(events, [json!(true)]);
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
-}
-
-/// The object magnet's events, in order, as `enabled` values.
-fn object_magnet_events(app: &QuantickApp) -> Vec<serde_json::Value> {
-    app.control
-        .control_access
-        .as_ref()
-        .unwrap()
-        .journal()
-        .read(1, 256, 1 << 20)
-        .events
-        .iter()
-        .filter(|event| event.kind.as_str() == "annotate.drawing_magnet.changed")
-        .map(|event| event.payload["drawing_magnet"]["enabled"].clone())
-        .collect()
+    let events = magnet_events(&app, "annotate.magnet.changed");
+    let [event] = events.as_slice() else {
+        panic!("one flip, one event: {events:?}");
+    };
+    assert_eq!(event.payload["drawing_magnet"]["enabled"], true);
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// Click the context bar's magnet slot on a fresh horizontal line and
@@ -222,20 +205,13 @@ fn a_hand_flip_of_a_drawings_own_magnet_journals_like_the_call() {
         !app.surfaces.toolrail.magnet(),
         "the rail's magnet never moves"
     );
-    assert_eq!(object_magnet_events(&app), [json!(true)]);
-    let event = app
-        .control
-        .control_access
-        .as_ref()
-        .unwrap()
-        .journal()
-        .read(1, 256, 1 << 20)
-        .events
-        .into_iter()
-        .find(|event| event.kind.as_str() == "annotate.drawing_magnet.changed")
-        .unwrap();
+    let events = magnet_events(&app, "annotate.drawing_magnet.changed");
+    let [event] = events.as_slice() else {
+        panic!("one flip, one event: {events:?}");
+    };
+    assert_eq!(event.payload["drawing_magnet"]["enabled"], true);
     assert_eq!(
-        event.actor.map(|actor| actor.kind),
+        event.actor.as_ref().map(|actor| actor.kind),
         Some(quantick_control::wire::ActorKind::HumanUi),
         "the trader's own hand"
     );
@@ -244,8 +220,7 @@ fn a_hand_flip_of_a_drawings_own_magnet_journals_like_the_call() {
         "the flip is one undo step"
     );
     assert!(!own_magnet_at(&app, index), "undo takes it back");
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 /// The default build has no control access: the hand's flip still lands,

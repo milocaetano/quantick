@@ -17,10 +17,7 @@ fn an_unkeyed_post_start_timeout_is_unknown_and_not_retryable() {
         Duration::from_millis(1500),
         4,
     );
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let mut client = cockpit_client(&directory);
     let before = readback(&mut app, &ctx, &mut client, "layout.tab.create").len();
     client.send("layout.tab.create", json!({})).unwrap();
     wait_for_queued_gateway_requests(&app, 1);
@@ -49,8 +46,7 @@ fn an_unkeyed_post_start_timeout_is_unknown_and_not_retryable() {
         before + 1
     );
     assert!(!held.deliver());
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
 
 #[test]
@@ -100,8 +96,7 @@ fn post_execution_socket_loss_is_unknown_for_keyed_and_unkeyed_mutations() {
             before + 1
         );
         drop(held);
-        disable_test_gateway(&mut app, &ctx);
-        std::fs::remove_dir_all(directory).ok();
+        close_test_gateway(&mut app, &ctx, &directory);
     }
 }
 
@@ -120,10 +115,7 @@ fn a_gateway_deadline_cancels_queued_mutation_before_any_later_dispatch() {
         Duration::from_millis(1500),
         4,
     );
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let mut client = cockpit_client(&directory);
     let before = readback(&mut app, &ctx, &mut client, "layout.tab.create").len();
     client.send("layout.tab.create", json!({})).unwrap();
     wait_for_queued_gateway_requests(&app, 1);
@@ -141,6 +133,5 @@ fn a_gateway_deadline_cancels_queued_mutation_before_any_later_dispatch() {
         readback(&mut app, &ctx, &mut client, "layout.tab.create").len(),
         before
     );
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }

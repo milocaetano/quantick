@@ -36,14 +36,9 @@ fn the_layer_call_reaches_the_addressed_panes_own_switches() {
     let (mut app, _commands) = app_with_history(4);
     app.active_tab_mut().flow_pane.install_layer_probe();
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("layer-call-wiring");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
+    let directory = open_cockpit_gateway(&mut app, &ctx, "layer-call-wiring");
     let mut observer = connect(&directory, &options("observer", &[]));
-    let mut cockpit = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let mut cockpit = cockpit_client(&directory);
     let initial = snapshot(&mut app, &mut observer);
     assert_eq!(listed(&initial, "test_probe")["requested"], false);
     for (id, persistence) in [
@@ -101,14 +96,9 @@ fn the_layer_call_reaches_the_addressed_panes_own_switches() {
 fn tape_only_is_switched_by_the_layer_call_and_read_back() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(4);
-    let directory = gateway_test_directory("tape-only-switch");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
+    let directory = open_cockpit_gateway(&mut app, &ctx, "tape-only-switch");
     let mut observer = connect(&directory, &options("observer", &[]));
-    let mut cockpit = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let mut cockpit = cockpit_client(&directory);
     let pane_id = app.active_tab().flow_pane.id.to_string();
     let switches = |app: &QuantickApp| {
         let flow = app.active_tab().flow_pane.orderflow.as_ref();
@@ -156,14 +146,9 @@ fn light_time_grid_reads_and_switches_as_the_theme_paints_it() {
         .apply_candidate(quantick_appearance::LIGHT, false)
         .unwrap();
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("light-time-grid");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
+    let directory = open_cockpit_gateway(&mut app, &ctx, "light-time-grid");
     let mut observer = connect(&directory, &options("observer", &[]));
-    let mut cockpit = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let mut cockpit = cockpit_client(&directory);
     let pane = &app.active_tab().flow_pane;
     let painted = pane
         .plot_style(&app.runtime.style, &ctx)
@@ -236,14 +221,9 @@ fn health_summary_grids_agree_with_the_layers_read_on_light_and_dark() {
             .apply_candidate(theme, false)
             .unwrap();
         run_frame(&mut app, &ctx);
-        let directory = gateway_test_directory(&format!("health-grids-{name}"));
-        grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-        enable_test_gateway(&mut app, &ctx, &directory, 4);
+        let directory = open_cockpit_gateway(&mut app, &ctx, &format!("health-grids-{name}"));
         let mut observer = connect(&directory, &options("observer", &[]));
-        let mut cockpit = connect(
-            &directory,
-            &options("cockpit", &["cockpit", "cockpit.layout"]),
-        );
+        let mut cockpit = cockpit_client(&directory);
         let mut at = app.health.last_summary;
         let mut read = |app: &mut QuantickApp, observer: &mut LocalClient| {
             let layers = snapshot(app, observer);

@@ -391,6 +391,21 @@ fn each_shape_capability_places_its_own_tool() {
             "parallel-channel",
             3,
         ),
+        (
+            (FIB_RETRACEMENT_CAPABILITY_ID, FIB_CAPABILITY_VERSION),
+            "fib-retracement",
+            2,
+        ),
+        (
+            (FIB_PROJECTION_CAPABILITY_ID, FIB_CAPABILITY_VERSION),
+            "fib-extension",
+            2,
+        ),
+        (
+            (PROFILE_CAPABILITY_ID, PROFILE_CAPABILITY_VERSION),
+            "fixed-range-profile",
+            2,
+        ),
     ] {
         let mut window = FakeWindow::new();
         let anchors = [

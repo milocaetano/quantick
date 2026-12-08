@@ -21,14 +21,9 @@ fn appearance_gateway_publishes_every_owner_atomically_and_replays_durable_retry
     let path = files.join("appearance.toml");
     app.runtime.appearance = quantick_stores::appearance::AppearanceStore::open(path.clone());
     run_frame(&mut app, &ctx);
-    let directory = gateway_test_directory("appearance-live");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
+    let directory = open_cockpit_gateway(&mut app, &ctx, "appearance-live");
     let mut observer = connect(&directory, &options("observer", &[]));
-    let mut cockpit = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let mut cockpit = cockpit_client(&directory);
     let before = state(&mut app, &mut observer);
     assert_eq!(before["origin"], "bundled_dark");
     assert!(
@@ -159,6 +154,5 @@ fn appearance_gateway_publishes_every_owner_atomically_and_replays_durable_retry
         quantick_stores::appearance::AppearanceStore::open(path).builtin(),
         Some(quantick_appearance::Builtin::Dark)
     );
-    disable_test_gateway(&mut app, &ctx);
-    std::fs::remove_dir_all(directory).ok();
+    close_test_gateway(&mut app, &ctx, &directory);
 }
