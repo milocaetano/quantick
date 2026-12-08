@@ -674,7 +674,7 @@ fn the_crate_graph_runs_one_way() {
     assert_clean(TESTED[7]);
 }
 
-/// Everything below `app` stays headless. Enforced by nothing at all until
+/// Everything below the shell layer stays headless. Enforced by nothing at all until
 /// this guard, which is how `quantick-orderflow` was extracted *as a headless
 /// crate* carrying `Instant::now()` with fmt, clippy, the build and the whole
 /// suite green.
