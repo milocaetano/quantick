@@ -10,7 +10,7 @@ pub use schema::*;
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::lend::WorkspaceLender;
+use crate::lend::lent_host;
 use crate::wire::workspace::{
     CanvasDimension, CanvasPaneDto, CanvasPaneKind, CanvasPaneMode, CanvasPlaceDto, CanvasSeamDto,
     CanvasView,
@@ -114,43 +114,29 @@ fn unavailable() -> ControlError {
     ControlError::invalid_request("the workspace canvas is unavailable")
 }
 
-/// What the window lends the canvas capabilities.
-pub trait CanvasHost {
-    /// The owner, borrowed for one call; `None` for a host without a canvas.
-    fn canvas_owner(&mut self) -> Option<Box<dyn owner::CanvasOwner + '_>> {
-        None
-    }
-    /// Open the window menu at the toolbar's list door; answers whether it is up.
-    fn open_window_menu(&mut self) -> Result<bool, ControlError> {
-        Ok(owner::lend(self)?.open_window_menu())
-    }
+lent_host! {
+    /// What the window lends the canvas capabilities.
+    pub trait CanvasHost {
+        /// The owner, borrowed for one call; `None` for a host without a canvas.
+        fn canvas_owner(&mut self) -> Option<Box<dyn owner::CanvasOwner + '_>> {
+            None
+        }
+        /// Open the window menu at the toolbar's list door; answers whether it is up.
+        fn open_window_menu(&mut self) -> Result<bool, ControlError> {
+            Ok(owner::lend(self)?.open_window_menu())
+        }
 
-    /// The active tab's layout picker, as the toolbar draws it.
-    fn layout_picker(&mut self) -> Result<LayoutPickerResult, ControlError> {
-        Ok(owner::lend(self)?.picker_read())
-    }
+        /// The active tab's layout picker, as the toolbar draws it.
+        fn layout_picker(&mut self) -> Result<LayoutPickerResult, ControlError> {
+            Ok(owner::lend(self)?.picker_read())
+        }
 
-    /// Apply `act` to the active tab's canvas and answer the canvas after.
-    fn act_on_canvas(&mut self, act: CanvasAct) -> Result<CanvasResult, ControlError> {
-        owner::answer(&mut *owner::lend(self)?, act)
+        /// Apply `act` to the active tab's canvas and answer the canvas after.
+        fn act_on_canvas(&mut self, act: CanvasAct) -> Result<CanvasResult, ControlError> {
+            owner::answer(&mut *owner::lend(self)?, act)
+        }
     }
-}
-
-/// Every window that lends its calls lends its canvas.
-impl<H: WorkspaceLender + ?Sized> CanvasHost for H
-where
-    for<'a> H::Calls<'a>: Into<Box<dyn owner::CanvasOwner + 'a>>,
-{
-    fn canvas_owner(&mut self) -> Option<Box<dyn owner::CanvasOwner + '_>> {
-        Some(self.calls().into())
-    }
-}
-
-/// Lent calls that are themselves the owner convert as they are.
-impl<'a, T: owner::CanvasOwner + 'a> From<T> for Box<dyn owner::CanvasOwner + 'a> {
-    fn from(owner: T) -> Self {
-        Box::new(owner)
-    }
+    impl From;
 }
 
 /// Dock every canvas capability. The window menu is presentation and never

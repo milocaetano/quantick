@@ -21,7 +21,7 @@
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call, dock_call_with};
-use crate::lend::WorkspaceLender;
+use crate::lend::lent_host;
 use quantick_chart_interaction::{
     annotation::{self as resolver, InputAnchor, Refusal, Series, horizontal_level_anchors},
     quick_range::{Owner, PlaceRequest, RangeContext},
@@ -160,27 +160,12 @@ pub trait AnnotateOwner: TabDirectory {
     fn pane_mut(&mut self, index: usize, side: PaneSide) -> &mut dyn AnnotatedPane;
 }
 
-/// The window lends its [`AnnotateOwner`] for one call.
-pub trait AnnotateHost {
-    fn annotate(&mut self) -> Box<dyn AnnotateOwner + '_>;
-}
-
-/// Every window that lends its calls lends the annotate owner: the owner is
-/// whatever the lent calls convert into.
-impl<H: WorkspaceLender + ?Sized> AnnotateHost for H
-where
-    for<'a> H::Calls<'a>: Into<Box<dyn AnnotateOwner + 'a>>,
-{
-    fn annotate(&mut self) -> Box<dyn AnnotateOwner + '_> {
-        self.calls().into()
+lent_host! {
+    /// The window lends its [`AnnotateOwner`] for one call.
+    pub trait AnnotateHost {
+        fn annotate(&mut self) -> Box<dyn AnnotateOwner + '_>;
     }
-}
-
-/// Lent calls that are themselves the owner convert as they are.
-impl<'a, T: AnnotateOwner + 'a> From<T> for Box<dyn AnnotateOwner + 'a> {
-    fn from(owner: T) -> Self {
-        Box::new(owner)
-    }
+    impl From;
 }
 
 /// An annotation adds one object and edits nothing, behind the annotate

@@ -16,7 +16,7 @@
 //! never per frame.
 
 use crate::call::parse;
-use crate::lend::WorkspaceLender;
+use crate::lend::lent_host;
 use quantick_control_host::authority::{ANNOTATE_PERMISSION_ID, spec_descriptor};
 use std::time::Duration;
 
@@ -52,18 +52,10 @@ pub trait Attention {
     fn sound_alert(&mut self) -> Option<String>;
 }
 
-/// The window lends its [`Attention`] lanes for one call.
-pub trait AttentionHost {
-    fn attention(&mut self) -> Box<dyn Attention + '_>;
-}
-
-/// Every window that lends its calls lends its attention lanes.
-impl<H: WorkspaceLender + ?Sized> AttentionHost for H
-where
-    for<'a> H::Calls<'a>: Into<Box<dyn Attention + 'a>>,
-{
-    fn attention(&mut self) -> Box<dyn Attention + '_> {
-        self.calls().into()
+lent_host! {
+    /// The window lends its [`Attention`] lanes for one call.
+    pub trait AttentionHost {
+        fn attention(&mut self) -> Box<dyn Attention + '_>;
     }
 }
 

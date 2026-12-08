@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::lend::WorkspaceLender;
+use crate::lend::lent_host;
 use crate::wire::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
 use crate::wire::scene::SceneRoleDto;
 
@@ -281,26 +281,12 @@ pub trait OrderflowSettingsOwner {
     fn panel_seat(&mut self, tab: u64) -> Result<PanelSeat<'_>, ControlError>;
 }
 
-/// The window lends its [`OrderflowSettingsOwner`] for one call.
-pub trait OrderflowSettingsHost {
-    fn panel_owner(&mut self) -> Box<dyn OrderflowSettingsOwner + '_>;
-}
-
-/// Every window that lends its calls lends the panel's owner.
-impl<H: WorkspaceLender + ?Sized> OrderflowSettingsHost for H
-where
-    for<'a> H::Calls<'a>: Into<Box<dyn OrderflowSettingsOwner + 'a>>,
-{
-    fn panel_owner(&mut self) -> Box<dyn OrderflowSettingsOwner + '_> {
-        self.calls().into()
+lent_host! {
+    /// The window lends its [`OrderflowSettingsOwner`] for one call.
+    pub trait OrderflowSettingsHost {
+        fn panel_owner(&mut self) -> Box<dyn OrderflowSettingsOwner + '_>;
     }
-}
-
-/// Lent calls that are themselves the owner convert as they are.
-impl<'a, T: OrderflowSettingsOwner + 'a> From<T> for Box<dyn OrderflowSettingsOwner + 'a> {
-    fn from(owner: T) -> Self {
-        Box::new(owner)
-    }
+    impl From;
 }
 
 /// Every panel call: the cockpit's layout tier, nothing journaled. A tab

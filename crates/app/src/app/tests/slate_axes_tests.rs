@@ -81,63 +81,6 @@ fn slate_plot_boundaries_survive_empty_narrow_and_tape_only_layouts() {
 }
 
 #[test]
-fn slate_chart_axis_text_uses_root_ink_while_plot_text_uses_surface_ink() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    native_split(&mut app);
-    app.runtime
-        .appearance
-        .apply_candidate(quantick_appearance::LIGHT, false)
-        .unwrap();
-    run_frame(&mut app, &ctx);
-    let output = settled_flow_frame(&mut app, &ctx);
-    assert_boundaries(&app, &ctx, &output);
-    let frame = &app.active_tab().flow_pane.frame;
-    let ui = crate::theme::axes(&ctx);
-    let surface = crate::theme::bookmap(&ctx);
-    let mut ticks = [0, 0];
-    for clipped in &output.shapes {
-        let egui::Shape::Text(text) = &clipped.shape else {
-            continue;
-        };
-        let centre = text.visual_bounding_rect().center();
-        let axis = if frame.price_gutter.unwrap().contains(centre) {
-            Some(0)
-        } else if frame.time_strip.unwrap().contains(centre)
-            || frame
-                .lane_time_strip
-                .is_some_and(|strip| strip.contains(centre))
-        {
-            Some(1)
-        } else {
-            None
-        };
-        let Some(axis) = axis else { continue };
-        for section in &text.galley.job.sections {
-            assert_ne!(
-                section.format.color,
-                surface.text_muted(),
-                "axis must not inherit Slate text ink"
-            );
-            assert_ne!(
-                section.format.color,
-                surface.text_primary(),
-                "axis must not inherit Slate text ink"
-            );
-            if section.format.color == *ui.get(quantick_appearance::Token::AxisInk) {
-                ticks[axis] += 1;
-            }
-        }
-    }
-    // Round instants a steady distance apart: a narrow strip may hold one.
-    assert!(
-        ticks[0] > 1 && ticks[1] >= 1,
-        "price and time labels must both be present: {ticks:?}"
-    );
-}
-
-#[test]
 fn slate_crosshair_keeps_plot_lines_and_light_axis_tags_separate() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(200);

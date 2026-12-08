@@ -189,7 +189,7 @@ impl ChartPane {
         // The vertical grid stands where the time labels do; tape only has none.
         let time_marks = self.time_marks(&frame, chrome);
         let time_grid_xs = match chrome.style.canvas.time_grid_rgba() {
-            Some(_) if !layout.tape_only => time_marks.1.iter().map(|mark| mark.x).collect(),
+            Some(_) if !layout.tape_only => time_marks.iter().map(|mark| mark.x).collect(),
             _ => Vec::new(),
         };
         renderers.grid(&mut GridPass {
@@ -202,9 +202,7 @@ impl ChartPane {
                 levels: &levels,
             },
             style: chrome.style,
-            snap_horizontal: !axes.resolved.dark
-                && self.core.orderflow.is_none()
-                && chrome.style.ownership.grid == quantick_appearance::Inheritance::Theme,
+            flow: self.core.orderflow.is_some(),
             time_grid_xs: &time_grid_xs,
         });
         // The day rule over the grid, under the candles; none in tape-only.

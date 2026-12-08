@@ -36,33 +36,6 @@ fn hover(app: &mut QuantickApp, ctx: &egui::Context, at: egui::Pos2) {
     run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(at)]);
 }
 
-/// Finishing a stroke selects it and shows its bar, clear of the stroke, with
-/// the pencil still in the hand.
-#[test]
-fn a_finished_stroke_shows_its_bar_while_the_pencil_stays_armed() {
-    let (app, _ctx) = pencil_with_one_stroke();
-    assert_eq!(item_count(&app), 1, "one stroke was drawn");
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.selected(),
-        Some(0),
-        "the finished stroke is selected"
-    );
-    assert_eq!(
-        app.surfaces.toolrail.tool(),
-        brush(),
-        "the pencil stays armed"
-    );
-    let bar = app
-        .surfaces
-        .drawing_chrome
-        .context_bar_rect()
-        .expect("the armed pencil keeps the stroke's bar");
-    assert!(
-        !bar.intersects(stroke_box()),
-        "the bar opens above or below the stroke, not over it"
-    );
-}
-
 /// A press on the bar is the bar's: a click opens its slot, and a drag begun
 /// on it draws nothing, even where it ends on the chart.
 #[test]
@@ -95,10 +68,32 @@ fn a_press_on_the_bar_does_not_start_a_stroke() {
     );
 }
 
-/// A press-drag off the bar starts a new stroke, which gets its own bar.
+/// Finishing a stroke selects it and shows its bar, clear of the stroke,
+/// with the pencil still in the hand; a press-drag off the bar starts a new
+/// stroke, which gets its own selection and bar.
 #[test]
-fn a_second_stroke_gets_its_own_selection_and_bar() {
+fn each_finished_stroke_gets_its_own_selection_and_bar() {
     let (mut app, ctx) = pencil_with_one_stroke();
+    assert_eq!(item_count(&app), 1, "one stroke was drawn");
+    assert_eq!(
+        app.active_tab().flow_pane.drawings.selected(),
+        Some(0),
+        "the finished stroke is selected"
+    );
+    assert_eq!(
+        app.surfaces.toolrail.tool(),
+        brush(),
+        "the pencil stays armed"
+    );
+    let bar = app
+        .surfaces
+        .drawing_chrome
+        .context_bar_rect()
+        .expect("the armed pencil keeps the stroke's bar");
+    assert!(
+        !bar.intersects(stroke_box()),
+        "the bar opens above or below the stroke, not over it"
+    );
     let second_from = egui::pos2(640.0, 420.0);
     let second_to = egui::pos2(780.0, 460.0);
     // The rect is only recorded when a bar draws: forget the first one.

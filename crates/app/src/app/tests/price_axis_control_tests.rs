@@ -81,13 +81,8 @@ fn the_price_axis_call_holds_manual_tape_framing_and_reads_it_back_without_movin
     run_frame(&mut app, &ctx);
     let pane_id = app.active_tab().flow_pane.id;
     let left_before = crate::control::chart::viewport_snapshot(&app.active_tab().time_panes[0]);
-    let directory = gateway_test_directory("price-axis-control");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "price-axis-control");
+    let mut client = cockpit_client(&directory);
     let manual = input(&app, json!({"kind":"manual","low":"90","high":"110"}));
     let (framed, _) = unkeyed_call(&mut app, &mut client, CAPABILITY, manual);
     success_result(&framed);
@@ -229,13 +224,8 @@ fn the_time_axis_reset_call_matches_the_strip_double_click_and_reads_it_back() {
         pane.orderflow.as_mut().unwrap().zoom_live_lane(2.0);
     }
     assert_ne!(app.active_tab().tape().live_lane_window(), window);
-    let directory = gateway_test_directory("time-axis-reset");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "time-axis-reset");
+    let mut client = cockpit_client(&directory);
     let tab_id = app.runtime.tabs.active_id().to_string();
     let payload =
         |axis: &str| json!({"tab_id": tab_id, "pane_id": pane_id.to_string(), "axis": axis});
@@ -279,13 +269,8 @@ fn the_live_centre_calls_match_the_canvas_double_and_triple_click() {
         .close
         .to_f64()
         .unwrap();
-    let directory = gateway_test_directory("time-axis-live-centre");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "time-axis-live-centre");
+    let mut client = cockpit_client(&directory);
     let tab_id = app.runtime.tabs.active_id().to_string();
     let payload = |to: &str| json!({"tab_id": tab_id, "pane_id": pane_id.to_string(), "axis": "candles", "to": to});
     for (to, spacing) in [("live_centre", 20.0_f32), ("live_centre_zoom_in", 40.0)] {
@@ -319,39 +304,33 @@ fn the_live_centre_calls_match_the_canvas_double_and_triple_click() {
     disable_test_gateway(&mut app, &ctx);
 }
 
-/// Tape only has no candles to centre: the canvas's double click there is
-/// the tape's, so the call refuses the live centre and moves nothing.
+/// Tape only has no candles to centre: the real pane refuses the live centre
+/// and moves nothing. The answer's words are the handler's
+/// (`time_axis_tests::a_pane_without_candles_refuses_the_live_centre_and_says_why`);
+/// the gate is `ChartPane::live_centre`'s.
 #[test]
 fn the_live_centre_call_refuses_a_tape_only_pane() {
-    const RESET: &str = "chart.time_axis.reset";
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(200);
     enable_tape(&mut app);
-    app.active_tab_mut()
-        .tape_mut()
+    (app.active_tab_mut().tape_mut())
         .switch_layer(quantick_layers::OrderflowSwitch::TapeOnly, true);
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
-    assert!(app.active_tab().tape().cached_config().tape_only());
     let pane = &mut app.active_tab_mut().flow_pane;
-    let pane_id = pane.id;
+    let pane_id = pane.id.to_string();
     pane.model.viewport.pan_pixels(640.0, 200);
     let before = pane.price_view.manual_range();
-    let directory = gateway_test_directory("time-axis-live-centre-tape-only");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
     let tab_id = app.runtime.tabs.active_id().to_string();
     for to in ["live_centre", "live_centre_zoom_in"] {
-        let payload =
-            json!({"tab_id": tab_id, "pane_id": pane_id.to_string(), "axis": "candles", "to": to});
-        let (refused, _) = unkeyed_call(&mut app, &mut client, RESET, payload);
-        assert_eq!(error_code(&refused), Some(codes::INVALID_REQUEST), "{to}");
-        let message = &response_error(&refused).message;
-        assert!(message.contains("tape-only"), "{to}: {message}");
+        let input = json!({"tab_id": tab_id, "pane_id": pane_id, "axis": "candles", "to": to});
+        let origin = crate::control::ActionOrigin::Human;
+        let refused = app.control_action("chart.time_axis.reset", 1, origin, input);
+        assert_eq!(
+            refused.unwrap_err().code.as_str(),
+            codes::INVALID_REQUEST,
+            "{to}"
+        );
         run_frame(&mut app, &ctx);
         let pane = &app.active_tab().flow_pane;
         assert!(!pane.model.viewport.follows_live(), "{to}: nothing moved");
@@ -361,7 +340,6 @@ fn the_live_centre_call_refuses_a_tape_only_pane() {
             "{to}: nor the price"
         );
     }
-    disable_test_gateway(&mut app, &ctx);
 }
 
 /// `to: live_overview`, kept for callers that ask for it: the candles back
@@ -383,13 +361,8 @@ fn the_live_overview_call_returns_the_candles_to_a_live_overview() {
     viewport.pan_pixels(640.0, 200);
     assert!(!viewport.follows_live());
     let overview = viewport.overview_px_per_bar(candles_px);
-    let directory = gateway_test_directory("time-axis-live-overview");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "time-axis-live-overview");
+    let mut client = cockpit_client(&directory);
     let tab_id = app.runtime.tabs.active_id().to_string();
     let payload = json!({"tab_id": tab_id, "pane_id": pane_id.to_string(), "axis": "candles", "to": "live_overview"});
     let (candles, _) = unkeyed_call(&mut app, &mut client, RESET, payload);
@@ -412,13 +385,8 @@ fn the_tape_reset_call_and_the_tape_strip_accept_the_same_panes() {
     for _ in 0..3 {
         run_frame(&mut app, &ctx);
     }
-    let directory = gateway_test_directory("time-axis-eligibility");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "time-axis-eligibility");
+    let mut client = cockpit_client(&directory);
     let tab_id = app.runtime.tabs.active_id().to_string();
     let panes: Vec<(u64, Option<egui::Rect>, bool)> = app
         .active_tab()
@@ -475,13 +443,8 @@ fn summary_panes(app: &mut QuantickApp, client: &mut LocalClient) -> Vec<Value> 
 fn the_price_tag_progress_call_switches_the_market_and_reads_it_back() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = split_app(&ctx, 40);
-    let directory = gateway_test_directory("price-tag-progress");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let directory = open_cockpit_gateway(&mut app, &ctx, "price-tag-progress");
+    let mut client = cockpit_client(&directory);
     let tab = app.runtime.tabs.active_id().to_string();
     let time = app.active_tab().pane(PaneSide::Time(0)).id.to_string();
     for pane in summary_panes(&mut app, &mut client) {

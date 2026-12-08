@@ -23,14 +23,9 @@ fn market_window_operations_validate_authority_preserve_identity_and_replay_safe
             .collect::<Vec<_>>()
     };
     let before = identities(&app);
-    let directory = gateway_test_directory("market-window-control");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
+    let directory = open_cockpit_gateway(&mut app, &ctx, "market-window-control");
     let mut observer = connect(&directory, &options("observer", &[]));
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
+    let mut client = cockpit_client(&directory);
     let calls = [
         (
             "layout.market_tab.reorder",
