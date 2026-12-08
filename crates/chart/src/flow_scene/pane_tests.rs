@@ -35,8 +35,10 @@ impl TapeProjector for NoRebuilds {
 fn kind(prim: &ScenePrim) -> &'static str {
     match prim {
         ScenePrim::Rect(..) => "rect",
+        ScenePrim::EndsRect(..) => "ends rect",
         ScenePrim::RectStroke(..) => "outline",
         ScenePrim::Text(_) => "text",
+        ScenePrim::Spans(_) => "spans",
         ScenePrim::Line(..) => "line",
         ScenePrim::Segment(..) => "segment",
         ScenePrim::Circle(..) => "circle",
