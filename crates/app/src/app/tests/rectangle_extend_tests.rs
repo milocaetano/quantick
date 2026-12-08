@@ -195,19 +195,24 @@ fn a_double_click_in_a_band_puts_back_the_original_size() {
     );
 }
 
-/// A zone's gesture cursor reaches the OS: the band just inside a side
-/// says a click acts there. Which cursor each zone asks for — border,
-/// band, inside, corner — is `quantick_drawings::gesture::pointer`'s
-/// (`each_zone_shows_its_own_cursor`).
+/// A zone's gesture cursor reaches the OS as its own icon: the border line
+/// resizes sideways, the band says a click acts, the inside moves. Which
+/// cursor each zone asks for is `quantick_drawings::gesture::pointer`'s
+/// (`each_zone_shows_its_own_cursor`); this is the app's lookup to the OS.
 #[test]
-fn the_band_cursor_reaches_the_os() {
+fn each_zone_cursor_reaches_the_os() {
     let (mut app, ctx, _commands) = drawn_rectangle();
     app.active_tab_mut().flow_pane.drawings.select(None);
     run_frame(&mut app, &ctx);
-    let (left, _) = drawn_sides(&app);
+    let (left, right) = drawn_sides(&app);
+    let mut at = |x: f32| cursor_at(&mut app, &ctx, egui::pos2(x, MID_Y));
     assert_eq!(
-        cursor_at(&mut app, &ctx, egui::pos2(left + BAND_INSET, MID_Y)),
-        egui::CursorIcon::PointingHand
+        [at(left), at(left + BAND_INSET), at((left + right) / 2.0)],
+        [
+            egui::CursorIcon::ResizeHorizontal,
+            egui::CursorIcon::PointingHand,
+            egui::CursorIcon::Move,
+        ]
     );
 }
 

@@ -153,7 +153,7 @@ fn simultaneous_readbacks_merge_independently_and_consumption_preserves_the_othe
 /// proves the hand-off and this table proves where each action lands.
 #[test]
 fn each_action_places_its_own_drawing_tool_through_its_own_capability() {
-    for (action, tool, control, capability) in [
+    let rows = [
         (
             Action::Profile,
             drawings::frvp::TOOL_ID,
@@ -196,7 +196,25 @@ fn each_action_places_its_own_drawing_tool_through_its_own_capability() {
             "quick_range.parallel_channel",
             ids::PARALLEL_CHANNEL_CAPABILITY_ID,
         ),
-    ] {
+        (
+            Action::LongPosition,
+            "long-position",
+            "quick_range.long_position",
+            ids::LONG_POSITION_CAPABILITY_ID,
+        ),
+        (
+            Action::ShortPosition,
+            "short-position",
+            "quick_range.short_position",
+            ids::SHORT_POSITION_CAPABILITY_ID,
+        ),
+    ];
+    assert_eq!(
+        rows.map(|row| row.0),
+        Action::ALL,
+        "every action has its row"
+    );
+    for (action, tool, control, capability) in rows {
         assert_eq!(action.tool_id(), tool, "{action:?}");
         assert!(
             drawings::DrawingTool::by_id(tool).is_some(),

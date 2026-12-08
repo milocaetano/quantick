@@ -67,7 +67,7 @@ fn drawings(app: &QuantickApp) -> &[crate::drawings::Drawing] {
 
 /// The ruler's leg becomes the shape's anchors exactly. Which tool each
 /// action places is `quantick_ui_model`'s table
-/// (`each_action_places_its_own_drawing_tool`); this is the hand-off.
+/// (`each_action_places_its_own_drawing_tool_through_its_own_capability`); this is the hand-off.
 #[test]
 fn a_rectangle_takes_the_legs_two_anchors() {
     let Ruler {

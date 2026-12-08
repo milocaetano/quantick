@@ -1478,14 +1478,20 @@ fn a_channel_being_shaped_previews_as_a_corridor() {
         "both rails have to be on screen, painted {strokes} stroke(s)"
     );
     // A draft that stopped following the pointer reads as frozen: it says
-    // beside the cursor what the next click will do.
-    let texts = painted_text(&output);
-    assert!(
-        texts
-            .iter()
-            .any(|text| text.contains("Move to set the width")),
-        "the draft must say what it is waiting for; painted: {texts:?}"
-    );
+    // beside the cursor what the next click will do, wherever the hand goes.
+    let hover = egui::pos2(820.0, 300.0);
+    for output in [
+        output,
+        run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(hover)]),
+    ] {
+        let texts = painted_text(&output);
+        assert!(
+            texts
+                .iter()
+                .any(|text| text.contains("Move to set the width")),
+            "the draft must say what it is waiting for; painted: {texts:?}"
+        );
+    }
 }
 
 /// The harness hook's parked pointer stands in for a hand: the preview of
@@ -2725,7 +2731,12 @@ fn the_note_stops_painting_itself_while_its_editor_is_open() {
     );
     assert!(
         !painted.iter().any(|text| text == "Note"),
-        "the object's placeholder must not sit over the field, not even on              the frame it is placed: {painted:?}"
+        "the placeholder must not sit over the field on the frame it is placed: {painted:?}"
+    );
+    let painted = painted_text(&run_frame(&mut app, &ctx));
+    assert!(
+        !painted.iter().any(|text| text == "Note"),
+        "nor on any frame while the editor holds the words: {painted:?}"
     );
 
     // Closed again, the object is the only thing holding the words — so
@@ -4230,6 +4241,15 @@ fn an_inspector_edit_commits_on_the_pane_it_started_on() {
         );
         set_scope_on(&mut app, side, DrawingScope::ThisChart);
     }
+    assert_eq!(
+        app.active_tab()
+            .pane(PaneSide::Time(0))
+            .drawings
+            .items()
+            .len(),
+        1,
+        "placing on the flow pane added nothing to the time pane"
+    );
     run_frame(&mut app, &ctx);
     let time_depth = app
         .active_tab()
