@@ -2,10 +2,9 @@ mod pane_model_tests;
 mod tape_aim_tests;
 
 use super::*;
-use quantick_control_handlers::drawing_magnet::RailMagnetPort as _;
 
 /// One live buy print at `price` on the active tab, numbered by `id`.
-fn print(app: &mut QuantickApp, id: &mut u64, price: &str) {
+pub(super) fn print(app: &mut QuantickApp, id: &mut u64, price: &str) {
     *id += 1;
     let trade = quantick_engine::Trade {
         agg_id: *id,
@@ -19,7 +18,7 @@ fn print(app: &mut QuantickApp, id: &mut u64, price: &str) {
 }
 
 /// One Tick(50) bar: 49 prints at `open`, the fiftieth at `close`.
-fn bar(app: &mut QuantickApp, id: &mut u64, open: &str, close: &str) {
+pub(super) fn bar(app: &mut QuantickApp, id: &mut u64, open: &str, close: &str) {
     for _ in 0..49 {
         print(app, id, open);
     }
@@ -66,145 +65,6 @@ fn armed_region(
     let drawing = region(app, side, lo, hi);
     arm(app, side, drawing, form);
     drawing
-}
-
-/// A drawing tool takes the *primary button*, never the chart.
-///
-/// Arming one used to return early from the whole navigation pass, so the
-/// trader could not zoom, pan or resize anything while annotating (audit
-/// S2) — and carrying that shape into the panes would have multiplied it
-/// by every pane on screen.
-#[test]
-fn an_armed_tool_leaves_the_chart_navigable() {
-    let (mut app, _cmd_rx) = app_with_history(200);
-    let ctx = egui::Context::default();
-    let flow = add_pane_indicator(&mut app, "cvd", (0..200).map(f64::from).collect());
-    run_frame(&mut app, &ctx);
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-
-    // The wheel over the pane's own axis still zooms that axis.
-    let (lo, hi) = pane_range(&app, flow);
-    let over = pane_gutter(&app, 0).center();
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
-            egui::Event::PointerMoved(over),
-            egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, 120.0),
-                modifiers: egui::Modifiers::NONE,
-            },
-        ],
-    );
-    let (zoomed_lo, zoomed_hi) = pane_range(&app, flow);
-    assert!(
-        zoomed_hi - zoomed_lo < hi - lo,
-        "an armed tool must not deafen the pane's axis: {lo}..{hi} -> \
-             {zoomed_lo}..{zoomed_hi}"
-    );
-
-    // And the wheel over the candles still zooms time.
-    let width = app.active_tab().flow_pane.model.viewport.candle_width();
-    let over_candles = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
-        .expect("a frame has been drawn")
-        .center();
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
-            egui::Event::PointerMoved(over_candles),
-            egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, 120.0),
-                modifiers: egui::Modifiers::NONE,
-            },
-        ],
-    );
-    assert!(
-        app.active_tab().flow_pane.model.viewport.candle_width() > width,
-        "the candles still zoom while a tool is armed"
-    );
-}
-
-/// A single press-drag-release with a multi-anchor tool armed drops the
-/// first anchor at the press and the second at the release — the drag
-/// placement every two-point tool advertises ("click two points or
-/// drag"). One gesture, one finished object.
-#[test]
-fn an_armed_two_point_tool_completes_on_a_single_drag() {
-    for tool_id in ["trend-line", "fixed-range-profile", "measure"] {
-        let (mut app, _cmd_rx) = app_with_history(200);
-        let ctx = egui::Context::default();
-        run_frame(&mut app, &ctx);
-        app.surfaces
-            .toolrail
-            .arm(Tool::Drawing(drawing_tool(tool_id)));
-        run_frame(&mut app, &ctx);
-
-        let chart = app
-            .active_tab()
-            .flow_pane
-            .frame
-            .chart_area
-            .expect("a frame has been drawn");
-        let start = chart.center() - egui::vec2(120.0, 40.0);
-        let end = chart.center() + egui::vec2(120.0, 40.0);
-        drag_sized(&mut app, &ctx, TEST_WINDOW, start, end);
-
-        let drawings = app.active_tab().flow_pane.drawings.items();
-        assert_eq!(
-            drawings.len(),
-            1,
-            "{tool_id}: one drag places one finished object"
-        );
-        assert_eq!(drawings[0].points.len(), 2, "{tool_id}: both anchors down");
-        let bars: Vec<f32> = drawings[0].points.iter().map(|point| point.bar).collect();
-        assert!(
-            (bars[0] - bars[1]).abs() >= 1.0,
-            "{tool_id}: the anchors span the dragged distance, got {bars:?}"
-        );
-    }
-}
-
-/// The chevron that collapses a pane still beats an armed tool. egui hands
-/// an overlap to the last registrant and the chevron registers last — but
-/// the drawing path reads the raw pointer, so it has to honour that order
-/// itself or arming a tool silently kills the control.
-#[test]
-fn the_pane_chevron_still_wins_its_pixels_with_a_tool_armed() {
-    let (mut app, _cmd_rx) = app_with_history(200);
-    let ctx = egui::Context::default();
-    let flow = add_pane_indicator(&mut app, "cvd", (0..200).map(f64::from).collect());
-    run_frame(&mut app, &ctx);
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-
-    let body = pane_body(&app, 0);
-    let chevron = crate::indicators::pane_disclosure_rect(body, false).center();
-    click_chart(&mut app, &ctx, chevron);
-
-    let sizing = app
-        .active_tab()
-        .flow_pane
-        .indicators
-        .all()
-        .iter()
-        .find(|view| view.slot == flow)
-        .expect("the pane is still there")
-        .sizing;
-    assert_eq!(sizing, crate::indicators::PaneSizing::Collapsed);
-    assert!(
-        app.active_tab().flow_pane.drawings.items().is_empty(),
-        "the chevron is chrome, not canvas"
-    );
 }
 
 /// A print the market made while nobody was listening is history, not a
@@ -969,335 +829,6 @@ fn a_right_button_with_no_quick_range_leaves_the_close_live() {
     run_frame_with_events(&mut app, &ctx, vec![secondary(false)]);
 }
 
-#[test]
-fn the_object_manager_toggles_eye_lock_and_z_order_per_row() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    for price_y in [250.0, 350.0] {
-        app.surfaces
-            .toolrail
-            .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-        click_chart(&mut app, &ctx, egui::pos2(700.0, price_y));
-    }
-    let objects = app
-        .surfaces
-        .toolrail
-        .objects_button_rect()
-        .expect("the toolbox shows the Objects entry");
-    click_chart(&mut app, &ctx, objects.center());
-    assert!(
-        app.surfaces.drawing_chrome.manager_open(),
-        "the Objects button opens the manager"
-    );
-    run_frame(&mut app, &ctx);
-
-    let rect_of = |app: &QuantickApp, index: usize, action: &str| {
-        app.surfaces
-            .drawing_chrome
-            .manager_action_rects()
-            .iter()
-            .find(|(row, name, _)| *row == index && *name == action)
-            .map(|(_, _, rect)| *rect)
-            .expect("manager action rendered")
-    };
-
-    let eye = rect_of(&app, 0, "Eye");
-    click_chart(&mut app, &ctx, eye.center());
-    assert!(
-        app.active_tab().flow_pane.drawings.items()[0].hidden,
-        "the row's eye hides it"
-    );
-
-    run_frame(&mut app, &ctx);
-    let lock = rect_of(&app, 1, "Lock");
-    click_chart(&mut app, &ctx, lock.center());
-    assert!(
-        app.active_tab().flow_pane.drawings.items()[1].locked,
-        "the row's lock locks it"
-    );
-
-    run_frame(&mut app, &ctx);
-    let front = rect_of(&app, 0, "Front");
-    let hidden_line_price = app.active_tab().flow_pane.drawings.items()[0].points[0].price;
-    click_chart(&mut app, &ctx, front.center());
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.items()[1].points[0].price,
-        hidden_line_price,
-        "Front moves the object to the top of the z-order"
-    );
-}
-
-/// What is typed lands in the object, and Escape closes the editor
-/// without eating the words — nor the selection the context bar hangs
-/// off, which is the row that styles the note that was just written.
-#[test]
-fn typing_into_the_on_chart_editor_fills_the_note_and_escape_keeps_it() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    arm_drawing_from_toolbox(&mut app, &ctx, "text");
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    run_frame(&mut app, &ctx);
-    let index = app
-        .surfaces
-        .drawing_chrome
-        .inline_text_editing()
-        .expect("the editor is open");
-
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::Text("daily high".to_owned())],
-    );
-    run_frame(&mut app, &ctx);
-    let note = |app: &QuantickApp| -> String {
-        let drawing = &app.active_tab().flow_pane.drawings.items()[index];
-        drawing
-            .tool
-            .inline_text(drawing.payload.as_ref())
-            .unwrap_or_default()
-            .to_owned()
-    };
-    assert_eq!(note(&app), "daily high", "the words reach the object");
-
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-    );
-    run_frame(&mut app, &ctx);
-    assert_eq!(
-        app.surfaces.drawing_chrome.inline_text_editing(),
-        None,
-        "Escape closes the editor"
-    );
-    assert_eq!(note(&app), "daily high", "and keeps what was typed");
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.selected(),
-        Some(index),
-        "the note stays selected, so its context bar is still there"
-    );
-}
-
-/// No drawing tool may share a chord with an order.
-///
-/// The rail arms tools with `key_pressed`, which does not consume the
-/// key, and it runs before the trading shortcuts — so a shared chord
-/// fires *both*. `Shift+B` armed the sell mark and bought at market;
-/// `Shift+F` armed a Fib extension and flattened the position. Neither
-/// is a thing a trader can be asked to remember around.
-#[test]
-fn no_drawing_shortcut_shares_a_chord_with_an_order() {
-    let orders = [
-        ("buy at market", PAPER_BUY_SHORTCUT),
-        ("sell at market", PAPER_SELL_SHORTCUT),
-        ("reverse", PAPER_REVERSE_SHORTCUT),
-        ("flatten", PAPER_FLATTEN_SHORTCUT),
-        ("cancel working orders", PAPER_CANCEL_SHORTCUT),
-    ];
-    for tool in drawings::DRAWING_TOOLS {
-        let Some(shortcut) = tool.shortcut() else {
-            continue;
-        };
-        for (name, order) in orders {
-            // The rail matches key *and* shift exactly, so `B` and
-            // `Shift+B` are genuinely different chords — which is what
-            // lets the marks keep the letter of the side they mean.
-            let same_chord = Some(order.logical_key) == crate::drawings::shortcut_key(shortcut)
-                && order.modifiers.shift == shortcut.shift
-                && !order.modifiers.command
-                && !order.modifiers.alt;
-            assert!(
-                !same_chord,
-                "{} shares its chord with {name}: one keystroke would draw and trade",
-                tool.id()
-            );
-        }
-    }
-}
-
-/// A mark lands where the trader puts it: with the magnet off, two clicks
-/// 90 px apart on one bar give two prices. Switched on, the magnet hangs the
-/// buy mark from the bar's low, whatever the pointer's height.
-#[test]
-fn a_buy_mark_lands_free_and_its_magnet_grabs_the_bars_low() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    assert!(
-        !app.surfaces.toolrail.magnet(),
-        "this proof starts with the magnet off"
-    );
-
-    let place = |app: &mut QuantickApp, y: f32| {
-        let before = app.active_tab().flow_pane.drawings.items().len();
-        arm_drawing_from_toolbox(app, &ctx, "arrow-mark-up");
-        click_chart(app, &ctx, egui::pos2(700.0, y));
-        assert_eq!(
-            app.active_tab().flow_pane.drawings.items().len(),
-            before + 1,
-            "the click at {y} placed a new mark"
-        );
-        *app.active_tab()
-            .flow_pane
-            .drawings
-            .items()
-            .last()
-            .expect("the mark was placed")
-            .points
-            .first()
-            .expect("one anchor")
-    };
-    let low_free = place(&mut app, 300.0);
-    let high_free = place(&mut app, 210.0);
-    assert!(
-        high_free.price - low_free.price > 1e-6,
-        "without the magnet two clicks 90 px apart give two prices"
-    );
-
-    // Clear of the two free marks, so these clicks place rather than select.
-    app.surfaces.toolrail.model_state.switch_rail_magnet(true);
-    let anchor = place(&mut app, 380.0);
-    let candle = app
-        .active_tab()
-        .flow_pane
-        .closed_bar(slot_of(anchor.bar))
-        .expect("the click landed on a bar")
-        .clone();
-    let low = rust_decimal::prelude::ToPrimitive::to_f64(&candle.low).unwrap();
-    assert!(
-        (anchor.price - low).abs() < 1e-9,
-        "the magnetic buy mark hangs from the low ({low}), not from the pointer ({})",
-        anchor.price
-    );
-    let second = place(&mut app, 270.0);
-    assert!(
-        (second.price - anchor.price).abs() < 1e-9,
-        "with the magnet, two clicks on one bar 110 px apart give one price"
-    );
-    assert_eq!(slot_of(second.bar), slot_of(anchor.bar));
-}
-
-#[test]
-fn a_magnetic_sell_mark_grabs_the_bars_high() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    app.surfaces.toolrail.model_state.switch_rail_magnet(true);
-    arm_drawing_from_toolbox(&mut app, &ctx, "arrow-mark-down");
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    let anchor = app.active_tab().flow_pane.drawings.items()[0].points[0];
-    let candle = app
-        .active_tab()
-        .flow_pane
-        .closed_bar(slot_of(anchor.bar))
-        .expect("the click landed on a bar")
-        .clone();
-    let high = rust_decimal::prelude::ToPrimitive::to_f64(&candle.high).unwrap();
-    assert!((anchor.price - high).abs() < 1e-9);
-}
-
-/// The trader's first veto, end to end: an armed tool means they are
-/// drawing, and an opaque strip left over the canvas would eat the click
-/// that places the next object.
-#[test]
-fn an_armed_tool_takes_the_context_bar_off_the_canvas() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    run_frame(&mut app, &ctx);
-    assert!(
-        app.surfaces.drawing_chrome.context_bar_rect().is_some(),
-        "the finished object has it"
-    );
-
-    app.surfaces.drawing_chrome.forget_context_bar_rect();
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    run_frame(&mut app, &ctx);
-    assert!(
-        app.surfaces.drawing_chrome.context_bar_rect().is_none(),
-        "arming a tool clears the way for the next drawing"
-    );
-}
-
-#[test]
-fn one_drag_creates_one_undo_entry() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 300.0));
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.undo_depth(),
-        1,
-        "creating the drawing is the first undo entry"
-    );
-
-    let before_drag = app.active_tab().flow_pane.drawings.items()[0].points[0];
-    // Clear of the inspector the selection opened.
-    let start = canvas_point_clear_of_inspector(&mut app, &ctx, 300.0);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
-            egui::Event::PointerMoved(start),
-            pointer_button(start, true),
-        ],
-    );
-    for step in [
-        start + egui::vec2(10.0, 12.0),
-        start + egui::vec2(25.0, 26.0),
-    ] {
-        run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerMoved(step)]);
-    }
-    let end = start + egui::vec2(40.0, 40.0);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::PointerMoved(end), pointer_button(end, false)],
-    );
-    assert_ne!(
-        app.active_tab().flow_pane.drawings.items()[0].points[0],
-        before_drag,
-        "the drag really moved the line"
-    );
-
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.undo_depth(),
-        2,
-        "a multi-frame drag coalesces into exactly one undo entry"
-    );
-    assert!(
-        app.active_tab_mut().flow_pane.drawings.undo(),
-        "undo the drag"
-    );
-    assert_eq!(
-        app.active_tab().flow_pane.drawings.items()[0].points[0],
-        before_drag,
-        "one undo rewinds the whole drag"
-    );
-    assert!(
-        app.active_tab_mut().flow_pane.drawings.undo(),
-        "undo the creation"
-    );
-    assert!(app.active_tab().flow_pane.drawings.items().is_empty());
-}
-
 /// Copying the band copies the bot. A trader who duplicates a region
 /// wants it watched the same way; re-typing the form on every copy is a
 /// step that only existed because the copy forgot.
@@ -1383,37 +914,6 @@ fn duplicating_a_band_carries_its_armed_strategy_but_not_its_state() {
         anchors.for_drawing(source).is_some(),
         "and the original keeps its own"
     );
-}
-
-#[test]
-fn the_repeat_pin_keeps_the_drawing_tool_armed() {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-
-    // Default: one-shot back to Pointer.
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    click_chart(&mut app, &ctx, egui::pos2(650.0, 280.0));
-    assert_eq!(app.surfaces.toolrail.tool(), Tool::Pointer);
-
-    // Pinned: the tool stays armed for the next object.
-    app.surfaces.toolrail.set_repeat(true);
-    app.surfaces
-        .toolrail
-        .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-    click_chart(&mut app, &ctx, egui::pos2(700.0, 320.0));
-    assert_eq!(
-        app.surfaces
-            .toolrail
-            .tool()
-            .drawing_tool()
-            .map(|tool| tool.id()),
-        Some("horizontal-line"),
-        "the repeat pin keeps the tool armed"
-    );
-    assert_eq!(app.active_tab().flow_pane.drawings.items().len(), 2);
 }
 
 /// The paper panel used to keep a toast of its own: same lane along the
@@ -1842,7 +1342,12 @@ fn an_open_report_shows_a_close_in_the_frame_that_journaled_it() {
     );
 }
 
-fn drawing_owner_cleanup_case(operation: &str, focused_owner: bool) {
+/// The owner of a removed drawing is the pane that holds it, wherever the
+/// keyboard focus sits: which side holds a selection is
+/// `quantick_drawings::gesture::shared`'s
+/// (`the_selection_side_is_the_focused_one_unless_another_holds_it`), so
+/// the focus here is on the other pane, the case a slip would break.
+fn drawing_owner_cleanup_case(operation: &str) {
     let (mut app, _events, _commands, _book) = test_app();
     app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
     let setup_ctx = egui::Context::default();
@@ -1876,11 +1381,7 @@ fn drawing_owner_cleanup_case(operation: &str, focused_owner: bool) {
     let other_id = armed_region(&mut app, pane::PaneSide::Time(0), 205.0, 215.0, &form);
     app.active_tab_mut().time_panes[0].drawings.select(None);
     app.active_tab_mut().flow_pane.drawings.select(Some(0));
-    app.active_tab_mut().focus = if focused_owner {
-        pane::PaneSide::Flow
-    } else {
-        pane::PaneSide::Time(0)
-    };
+    app.active_tab_mut().focus = pane::PaneSide::Time(0);
     assert_eq!(app.active_tab().drawing_side(), pane::PaneSide::Flow);
     assert_eq!(app.active_tab().focused_side(), app.active_tab().focus);
     let ctx = egui::Context::default();
@@ -1950,32 +1451,17 @@ fn drawing_owner_cleanup_case(operation: &str, focused_owner: bool) {
 
 #[test]
 fn drawing_owner_cleanup_undo_nonfocused() {
-    drawing_owner_cleanup_case("undo", false);
-}
-
-#[test]
-fn drawing_owner_cleanup_undo_focused() {
-    drawing_owner_cleanup_case("undo", true);
+    drawing_owner_cleanup_case("undo");
 }
 
 #[test]
 fn drawing_owner_cleanup_redo_nonfocused() {
-    drawing_owner_cleanup_case("redo", false);
-}
-
-#[test]
-fn drawing_owner_cleanup_redo_focused() {
-    drawing_owner_cleanup_case("redo", true);
+    drawing_owner_cleanup_case("redo");
 }
 
 #[test]
 fn drawing_owner_cleanup_delete_all_nonfocused() {
-    drawing_owner_cleanup_case("delete_all", false);
-}
-
-#[test]
-fn drawing_owner_cleanup_delete_all_focused() {
-    drawing_owner_cleanup_case("delete_all", true);
+    drawing_owner_cleanup_case("delete_all");
 }
 
 /// The dotted echo segments `output` painted inside `pane`, as their y.

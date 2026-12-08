@@ -65,34 +65,36 @@ fn drawings(app: &QuantickApp) -> &[crate::drawings::Drawing] {
     app.active_tab().flow_pane.drawings.items()
 }
 
+/// The ruler's leg becomes the shape's anchors exactly. Which tool each
+/// action places is `quantick_ui_model`'s table
+/// (`each_action_places_its_own_drawing_tool_through_its_own_capability`); this is the hand-off.
 #[test]
-fn rectangle_and_trend_line_take_the_legs_two_anchors() {
-    for (action, tool) in [
-        (Action::Rectangle, "rectangle"),
-        (Action::TrendLine, "trend-line"),
-    ] {
-        let Ruler {
-            ctx,
-            mut app,
-            _commands,
-            ..
-        } = ruler(false);
-        let leg = app
-            .surfaces
-            .drawing_chrome
-            .quick_range_read()
-            .paint_anchors()
-            .unwrap();
-        click_quick_range_action(&mut app, &ctx, action);
-        let placed = drawings(&app);
-        assert_eq!(placed.len(), 1, "{action:?}");
-        assert_eq!(placed[0].tool.id(), tool);
-        assert!(
-            same_points(&placed[0].points, &leg),
-            "{action:?} keeps the leg: {:?}",
-            placed[0].points
-        );
-    }
+fn a_rectangle_takes_the_legs_two_anchors() {
+    let Ruler {
+        ctx,
+        mut app,
+        _commands,
+        ..
+    } = ruler(false);
+    let leg = app
+        .surfaces
+        .drawing_chrome
+        .quick_range_read()
+        .paint_anchors()
+        .unwrap();
+    click_quick_range_action(&mut app, &ctx, Action::Rectangle);
+    assert!(
+        control_quick_range(&app).is_none(),
+        "the action consumed the range"
+    );
+    let placed = drawings(&app);
+    assert_eq!(placed.len(), 1);
+    assert_eq!(placed[0].tool.id(), "rectangle");
+    assert!(
+        same_points(&placed[0].points, &leg),
+        "the rectangle keeps the leg: {:?}",
+        placed[0].points
+    );
 }
 
 #[test]
