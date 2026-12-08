@@ -3,20 +3,20 @@
 //! and the calls go through [`open`], [`add`], [`remove`] and [`settle`]
 //! here, over the headless market list, so the two doors cannot decide
 //! differently. The host lends primitives only.
-use crate::call::{answer, parse};
+use crate::call::{answer, parse, write_failed};
 use crate::lend::WorkspaceLender;
 use crate::notify::NotifyAccess;
 use crate::wire::market_palette::PALETTE_OPENED_EVENT_KIND;
 use crate::wire::market_palette::{
-    CATALOG_ADD, CATALOG_REMOVE, CATALOG_WRITE_FAILED_CODE, CatalogAddInput, CatalogAddResult,
-    CatalogRemoveInput, CatalogRemoveResult, MARKET_LIST, MARKET_OPEN, MARKET_PALETTE_OPEN,
-    MAX_LISTED_MARKETS, MarketKind, MarketListGroup, MarketListInput, MarketListResult,
-    MarketListRow, MarketListStatus, MarketOpenInput, MarketOpenResult, MarketPaletteOpenInput,
-    MarketPaletteOpenResult,
+    CATALOG_ADD, CATALOG_REMOVE, CATALOG_WRITE_FAILED_CODE, CATALOG_WRITES_REFUSED_CODE,
+    CatalogAddInput, CatalogAddResult, CatalogRemoveInput, CatalogRemoveResult, MARKET_LIST,
+    MARKET_OPEN, MARKET_PALETTE_OPEN, MAX_LISTED_MARKETS, MarketKind, MarketListGroup,
+    MarketListInput, MarketListResult, MarketListRow, MarketListStatus, MarketOpenInput,
+    MarketOpenResult, MarketPaletteOpenInput, MarketPaletteOpenResult,
 };
-use quantick_control::error::{ControlError, codes};
+use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
-use quantick_control::{id::ErrorCode, registry::RegistryError, wire::ActorContext};
+use quantick_control::{registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{MARKET_MODULE_ID, spec_descriptor};
 use quantick_control_host::journal::NewEvent;
@@ -222,19 +222,19 @@ fn unavailable() -> CatalogRefusal {
     CatalogRefusal::Rule(UNAVAILABLE.to_owned())
 }
 
-/// A catalog refusal as a call answers it: a sidecar write that did not
-/// land is retryable `control.capability_unavailable` with
-/// [`CATALOG_WRITE_FAILED_CODE`], never a plain ok, as the edit is Durable.
+/// A catalog refusal as a call answers it, never a plain ok, as the edit is
+/// Durable: a sidecar write that did not land is retryable
+/// `control.capability_unavailable` with [`CATALOG_WRITE_FAILED_CODE`]; a
+/// session that writes no store is the same refusal with
+/// [`CATALOG_WRITES_REFUSED_CODE`], not retryable.
 fn catalog_refusal(refusal: CatalogRefusal) -> ControlError {
     match refusal {
         CatalogRefusal::Rule(reason) => ControlError::invalid_request(reason),
-        CatalogRefusal::WriteFailed(reason) => {
-            let code = ErrorCode::new(codes::CAPABILITY_UNAVAILABLE);
-            let mut error =
-                ControlError::new(code.expect("static error code is valid"), reason, true);
-            error.context.details = Some(serde_json::json!({ "code": CATALOG_WRITE_FAILED_CODE }));
-            error
-        }
+        CatalogRefusal::WriteFailed(reason) => write_failed(CATALOG_WRITE_FAILED_CODE, reason),
+        CatalogRefusal::WritesRefused(reason) => ControlError {
+            retryable: false,
+            ..write_failed(CATALOG_WRITES_REFUSED_CODE, reason)
+        },
     }
 }
 

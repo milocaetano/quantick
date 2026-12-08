@@ -21,7 +21,7 @@ use quantick_control::error::ControlError;
 use quantick_control::registry::{IdempotencyPolicy, RegistryError};
 use quantick_control::schema::schema_document;
 use quantick_control::wire::WireU64;
-use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{READ, STRATEGY_MODULE_ID, Spec, TRADE_PERMISSION_ID};
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
 use quantick_engine::{Bar, Side};
@@ -348,20 +348,16 @@ impl<H: StrategyDeskHost + ?Sized> Call<H> for ListInput {
     type Input = Self;
     type Answer = ListResult;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
-            id: LIST_CAPABILITY_ID,
-            module: STRATEGY_MODULE_ID,
-            title: "List the strategy desk",
-            description: "Reads every strategy the open tabs have armed, drawn and scripted, grouped by symbol and bar type: per group whether it is paused and how many it holds, per strategy its tab, chart, id, name, state (watching, paused or ended and why), what it rides (a drawing or the chart), whether it rings an alarm or places an order, and its badge line. Changes nothing.",
-            permissions: READ_PERMISSIONS,
-            stale_input_safety: None,
-            posture: READ,
-            pagination: None,
-        },
-        event: None,
-        replay: ReplayTrace::Recorded,
-    };
+    const SPEC: CallSpec = CallSpec::traced(Spec {
+        id: LIST_CAPABILITY_ID,
+        module: STRATEGY_MODULE_ID,
+        title: "List the strategy desk",
+        description: "Reads every strategy the open tabs have armed, drawn and scripted, grouped by symbol and bar type: per group whether it is paused and how many it holds, per strategy its tab, chart, id, name, state (watching, paused or ended and why), what it rides (a drawing or the chart), whether it rings an alarm or places an order, and its badge line. Changes nothing.",
+        permissions: READ_PERMISSIONS,
+        stale_input_safety: None,
+        posture: READ,
+        pagination: None,
+    });
 
     fn run<A: JournalAccess>(
         _input: Self,
@@ -425,20 +421,16 @@ impl<H: StrategyDeskHost + ?Sized> Call<H> for Detail {
     type Input = InstanceInput;
     type Answer = DetailResult;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
-            id: DETAIL_CAPABILITY_ID,
-            module: STRATEGY_MODULE_ID,
-            title: "Read one strategy in full",
-            description: "Reads one strategy: its desk row, description, side, placement, declared inputs with their values, closes it fired on today (UTC day of the tab's latest print), its script source, and the chart's loaded slots a fresh copy fires on through the live kernel. Changes nothing.",
-            permissions: READ_PERMISSIONS,
-            stale_input_safety: None,
-            posture: READ,
-            pagination: None,
-        },
-        event: None,
-        replay: ReplayTrace::Recorded,
-    };
+    const SPEC: CallSpec = CallSpec::traced(Spec {
+        id: DETAIL_CAPABILITY_ID,
+        module: STRATEGY_MODULE_ID,
+        title: "Read one strategy in full",
+        description: "Reads one strategy: its desk row, description, side, placement, declared inputs with their values, closes it fired on today (UTC day of the tab's latest print), its script source, and the chart's loaded slots a fresh copy fires on through the live kernel. Changes nothing.",
+        permissions: READ_PERMISSIONS,
+        stale_input_safety: None,
+        posture: READ,
+        pagination: None,
+    });
 
     fn run<A: JournalAccess>(
         input: InstanceInput,
@@ -525,8 +517,8 @@ const fn command(
     description: &'static str,
     stale_input_safety: &'static str,
 ) -> CallSpec {
-    CallSpec {
-        spec: Spec {
+    CallSpec::journaled(
+        Spec {
             id,
             module: STRATEGY_MODULE_ID,
             title,
@@ -536,9 +528,8 @@ const fn command(
             posture: SCRIPT_ACTION,
             pagination: None,
         },
-        event: Some(CHANGED_EVENT_KIND),
-        replay: ReplayTrace::Recorded,
-    }
+        CHANGED_EVENT_KIND,
+    )
 }
 
 /// One of the desk's own commands: its spec and what its input sends.
@@ -705,8 +696,8 @@ impl<H: StrategyDeskHost + ?Sized> Call<H> for ActionSetInput {
     type Input = Self;
     type Answer = CommandResult;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
+    const SPEC: CallSpec = CallSpec::journaled(
+        Spec {
             id: ACTION_SET_CAPABILITY_ID,
             module: STRATEGY_MODULE_ID,
             title: "Set what a script strategy does when it fires",
@@ -718,9 +709,8 @@ impl<H: StrategyDeskHost + ?Sized> Call<H> for ActionSetInput {
             posture: crate::trade::RETRYABLE,
             pagination: None,
         },
-        event: Some(CHANGED_EVENT_KIND),
-        replay: ReplayTrace::Recorded,
-    };
+        CHANGED_EVENT_KIND,
+    );
 
     fn run<A: JournalAccess>(
         input: Self,
