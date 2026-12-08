@@ -326,10 +326,12 @@ fn the_live_centre_call_refuses_a_tape_only_pane() {
         let input = json!({"tab_id": tab_id, "pane_id": pane_id, "axis": "candles", "to": to});
         let origin = crate::control::ActionOrigin::Human;
         let refused = app.control_action("chart.time_axis.reset", 1, origin, input);
-        assert_eq!(
-            refused.unwrap_err().code.as_str(),
-            codes::INVALID_REQUEST,
-            "{to}"
+        let refused = refused.unwrap_err();
+        assert_eq!(refused.code.as_str(), codes::INVALID_REQUEST, "{to}");
+        assert!(
+            refused.message.contains("tape-only"),
+            "{to}: {}",
+            refused.message
         );
         run_frame(&mut app, &ctx);
         let pane = &app.active_tab().flow_pane;
