@@ -26,8 +26,9 @@ pub mod pane_menu_apply;
 pub mod pane_strategies;
 pub mod paper_report;
 #[cfg(test)]
-#[path = "../../stores/src/scratch.rs"]
-mod scratch;
+mod scratch {
+    quantick_test_support::scratch!();
+}
 pub mod script_editor_host;
 pub mod script_reload;
 pub mod store_home;

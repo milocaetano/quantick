@@ -8,8 +8,9 @@ use quantick_workspace::market_settings::{DrawingKey, DrawingScope, MarketSettin
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-#[path = "../src/scratch.rs"]
-mod scratch;
+mod scratch {
+    quantick_test_support::scratch!();
+}
 
 fn key(workspace: u64, layout: LayoutId) -> DrawingKey {
     DrawingKey::of_pane("binance", "BTCUSDT".to_owned(), Some("time:5m".to_owned()))

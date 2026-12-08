@@ -9,8 +9,9 @@ use std::{
 
 use serde_json::{Value, json};
 
-#[path = "../../stores/src/scratch.rs"]
-mod scratch;
+mod scratch {
+    quantick_test_support::scratch!();
+}
 
 fn scratch_directory(name: &str) -> scratch::ScratchDir {
     scratch::ScratchDir::new(name)
