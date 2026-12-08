@@ -27,7 +27,8 @@ use quantick_workspace::canvas::{
 };
 use std::{cell::RefCell, rc::Rc};
 
-/// The two windows every case runs in: a trading monitor and a laptop.
+/// The two windows the main-window cases run in: a trading monitor and a
+/// laptop. A torn-off case runs at the laptop size only (`SIZES[1]`).
 const SIZES: [egui::Vec2; 2] = [egui::vec2(1600.0, 1000.0), egui::vec2(1100.0, 650.0)];
 /// The layouts a torn-off market window runs the matrix for: a torn-off
 /// window differs from the main one only in where its frames run and in the

@@ -753,8 +753,8 @@
     </ol>
     <h3 style="margin-top:28px">Mapa mínimo de testes</h3>
     <div class="table"><table><thead><tr><th>Camada</th><th>Provas obrigatórias</th></tr></thead><tbody>
-      <tr><td>Modelo/commands</td><td><code>locked_drawing_rejects_geometry_and_keyboard_delete</code>; <code>one_drag_creates_one_undo_entry</code>; undo não restaura viewport/UI; hide/global-hide preservam estados individuais</td></tr>
-      <tr><td>Input egui</td><td><code>inspector_never_blocks_drawing_drag</code>; <code>drawing_actions_visible_without_scroll_at_360px</code>; botão/manager/teclado produzem o mesmo delete command; Delete/Backspace não vazam de inputs; Esc respeita a pilha; locked drag não paneia</td></tr>
+      <tr><td>Modelo/commands</td><td><code>a_locked_drawing_ignores_geometry_edits_until_unlocked</code>; <code>deleting_a_locked_drawing_requires_explicit_force</code>; <code>a_double_click_in_a_band_is_one_undo_step</code>; undo não restaura viewport/UI; hide/global-hide preservam estados individuais</td></tr>
+      <tr><td>Input egui</td><td><code>a_canvas_drag_keeps_running_while_crossing_the_inspector</code>; <code>drawing_actions_visible_without_scroll_at_360px</code>; botão/manager/teclado produzem o mesmo delete command; Delete/Backspace não vazam de inputs; Esc respeita a pilha; locked drag não paneia</td></tr>
       <tr><td>Fib puro</td><td>goldens das duas fórmulas em alta/baixa; reverse mantém C; parser normaliza decimal/%; presets e levels fazem round-trip</td></tr>
       <tr><td>Extension port</td><td>uma ferramenta fake traz uma propriedade inédita (<code>ray_count</code>) no próprio payload/section e recebe toolbar, placement, inspector e persistence sem editar modelo ou formulário central</td></tr>
       <tr><td>Render/hit-test</td><td>selection preserva cor; hidden sai do paint/hit; body move rigidamente nas bordas; cursor segue hit-slop; rectangle sem fill só acerta borda; z-order e Alt+click são determinísticos</td></tr>
