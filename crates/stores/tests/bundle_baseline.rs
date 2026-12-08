@@ -6,8 +6,9 @@
 //! thread's empty dispatcher. So the oracle reads only callsites no other test
 //! reaches: the bundle's unknown-section notice and [`validate_logged`].
 
-#[path = "../src/scratch.rs"]
-mod scratch;
+mod scratch {
+    quantick_test_support::scratch!();
+}
 
 use quantick_stores::bundle::*;
 use quantick_stores::home::CockpitStore;

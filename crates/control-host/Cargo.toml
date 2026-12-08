@@ -19,6 +19,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+# Scratch directories the tests own and remove.
+quantick-test-support = { path = "../test-support" }
 # The reference host and registry the contract tests run against.
 quantick-control = { path = "../control", features = ["fake"] }
 

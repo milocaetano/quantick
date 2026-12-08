@@ -1,8 +1,13 @@
-//! The shared scratch module's own tests, mounted by `stores` alone so the
-//! crates that mount `scratch.rs` with `#[path]` do not each rerun them.
+//! The scratch module's own tests, run here once rather than by every crate
+//! that declares the module.
 
-use super::scratch::*;
 use std::fs;
+
+/// The module exactly as a crate declares it.
+mod declared {
+    crate::scratch!();
+}
+use declared::*;
 
 #[test]
 fn two_scratch_directories_never_share_a_path() {
@@ -82,5 +87,26 @@ fn a_thread_directory_goes_when_its_thread_ends() {
     assert!(
         !path.exists(),
         "the thread's own directory went with it: {path:?}"
+    );
+}
+
+#[test]
+fn a_scratch_path_opens_with_the_package_it_was_declared_for() {
+    enum Other {}
+    impl super::Package for Other {
+        const NAME: &'static str = "quantick-other";
+    }
+    let scratch = super::ScratchDir::<Other>::new("other-prefix");
+    let name = scratch.path().file_name().expect("a directory name");
+    assert!(
+        name.to_string_lossy()
+            .starts_with(&format!("quantick-other-{}-", run_token())),
+        "the folder names the declaring package: {name:?}"
+    );
+    let shared = super::thread_dir::<Other>("same-label");
+    assert_ne!(
+        shared,
+        thread_dir("same-label"),
+        "two packages on one thread keep their own directory for one label"
     );
 }

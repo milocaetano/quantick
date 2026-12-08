@@ -22,5 +22,9 @@ libc = { workspace = true }
 # Verify descriptor ownership, ACLs, and reparse-point safety on Windows.
 windows-sys = { workspace = true }
 
+[dev-dependencies]
+# Scratch directories the tests own and remove.
+quantick-test-support = { path = "../test-support" }
+
 [lints]
 workspace = true

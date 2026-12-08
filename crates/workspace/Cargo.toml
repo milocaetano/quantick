@@ -16,5 +16,9 @@ tracing.workspace = true
 # The per-thread refusal a dependent crate's tests hold for one test.
 test-support = []
 
+[dev-dependencies]
+# Scratch directories the tests own and remove.
+quantick-test-support = { path = "../test-support" }
+
 [lints]
 workspace = true

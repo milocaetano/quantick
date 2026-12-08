@@ -50,8 +50,9 @@ pub mod replay;
 pub mod replay_desk;
 pub mod replay_download;
 #[cfg(test)]
-#[path = "../../stores/src/scratch.rs"]
-mod scratch;
+mod scratch {
+    quantick_test_support::scratch!();
+}
 pub mod stall;
 pub mod sync;
 mod venue_loop;
