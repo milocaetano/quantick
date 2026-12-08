@@ -1,22 +1,19 @@
 //! Validated note editing and style-only repetition through the drawing store.
 use crate::JournalAccess;
-use crate::annotate::{AnnotateHost, AnnotateOwner, AnnotatedPane};
-use crate::call::parse;
+use crate::annotate::{AnnotateHost, AnnotateOwner, AnnotatedPane, annotation_author};
+use crate::call::{journal_answer, parse};
 pub use crate::wire::drawing_text::*;
 use quantick_control::{
     annotation::{ANNOTATE_MODULE_ID, parse_price},
     error::ControlError,
     registry::RegistryError,
-    wire::ActorContext,
 };
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::{journal::NewEvent, wire::actor_kind_name};
 use quantick_drawings::{
     ChartPoint, DrawingAuthor, DrawingEffect, DrawingId, DrawingIntent, DrawingTool, FontFamily,
     Placement, TextPayload, text::TextAppearance, update,
 };
-use serde_json::Value;
 
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
@@ -29,24 +26,17 @@ where
             let input: SetInput = parse(value)?;
             let mut owner = host.annotate();
             let result = set(pane(&mut *owner, &input.target)?, &input)?;
-            answer(access, actor, CHANGED, result)
+            journal_answer(access, actor, ANNOTATE_MODULE_ID, CHANGED, None, &result)
         },
     )?;
     registry.register(
         spec_descriptor::<RepeatInput, TextResult>(&TEXT_REPEAT),
         |host, access, actor, value| {
             let input: RepeatInput = parse(value)?;
-            let (kind, client) = access
-                .recorded_actor()
-                .unwrap_or((actor.actor_kind, actor.client_name.as_str()));
-            let author =
-                (kind != quantick_control::wire::ActorKind::HumanUi).then(|| DrawingAuthor {
-                    actor_kind: actor_kind_name(kind).into(),
-                    client_name: client.into(),
-                });
+            let author = annotation_author(access, actor);
             let mut owner = host.annotate();
             let result = repeat(pane(&mut *owner, &input.source)?, &input, author)?;
-            answer(access, actor, REPEATED, result)
+            journal_answer(access, actor, ANNOTATE_MODULE_ID, REPEATED, None, &result)
         },
     )
 }
@@ -64,22 +54,6 @@ fn pane<'a, H: AnnotateOwner + ?Sized>(
         .find(|side| host.pane_mut(index, *side).pane_id() == target.pane_id.get())
         .ok_or_else(|| crate::invalid("unknown pane on tab"))?;
     Ok(host.pane_mut(index, side))
-}
-
-fn answer<A: JournalAccess>(
-    access: &mut A,
-    actor: &ActorContext,
-    event: &str,
-    result: TextResult,
-) -> Result<Value, ControlError> {
-    let value = crate::call::answer(&result)?;
-    access.record_event(NewEvent::by(
-        ANNOTATE_MODULE_ID,
-        event,
-        actor,
-        value.clone(),
-    ));
-    Ok(value)
 }
 
 fn index(pane: &dyn AnnotatedPane, target: &TextTarget) -> Result<usize, ControlError> {
