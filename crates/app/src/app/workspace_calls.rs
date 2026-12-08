@@ -43,7 +43,7 @@ pub(crate) struct WorkspaceCalls<'a> {
 }
 
 /// The window's write lend, over the workspace it shows: each family that
-/// writes is a blanket host over it, as `trade::PaperHost` is.
+/// writes is a blanket host over it, declared through `lent_host!` (lend.rs).
 impl quantick_control_handlers::lend::WorkspaceLender for super::ControlWindow {
     type Calls<'a> = WorkspaceCalls<'a>;
     fn calls(&mut self) -> WorkspaceCalls<'_> {
