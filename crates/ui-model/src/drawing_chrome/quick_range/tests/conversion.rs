@@ -146,3 +146,68 @@ fn simultaneous_readbacks_merge_independently_and_consumption_preserves_the_othe
     );
     assert_eq!(ask.take_scenario(), Some(Effect::KeepSelectedLocal));
 }
+
+/// Each bar action names the drawing tool its conversion places, the scene
+/// control it is reached by, and the capability that control invokes; the
+/// leg's anchors carry over unchanged whichever tool it is, so one app case
+/// proves the hand-off and this table proves where each action lands.
+#[test]
+fn each_action_places_its_own_drawing_tool_through_its_own_capability() {
+    for (action, tool, control, capability) in [
+        (
+            Action::Profile,
+            drawings::frvp::TOOL_ID,
+            "quick_range.fixed_range_profile",
+            ids::PROFILE_CAPABILITY_ID,
+        ),
+        (
+            Action::Retracement,
+            "fib-retracement",
+            "quick_range.fib_retracement",
+            ids::FIB_RETRACEMENT_CAPABILITY_ID,
+        ),
+        (
+            Action::Projection,
+            "fib-extension",
+            "quick_range.fib_projection",
+            ids::FIB_PROJECTION_CAPABILITY_ID,
+        ),
+        (
+            Action::Rectangle,
+            "rectangle",
+            "quick_range.rectangle",
+            ids::RECTANGLE_CAPABILITY_ID,
+        ),
+        (
+            Action::TrendLine,
+            "trend-line",
+            "quick_range.trend_line",
+            ids::TREND_LINE_CAPABILITY_ID,
+        ),
+        (
+            Action::Horizontal,
+            "horizontal-line",
+            "quick_range.horizontal_levels",
+            ids::HORIZONTAL_LEVELS_CAPABILITY_ID,
+        ),
+        (
+            Action::Channel,
+            "parallel-channel",
+            "quick_range.parallel_channel",
+            ids::PARALLEL_CHANNEL_CAPABILITY_ID,
+        ),
+    ] {
+        assert_eq!(action.tool_id(), tool, "{action:?}");
+        assert!(
+            drawings::DrawingTool::by_id(tool).is_some(),
+            "{action:?} names a registered tool"
+        );
+        assert_eq!(action.control_id(), control, "{action:?}");
+        assert_eq!(action.capability_id(), capability, "{action:?}");
+        assert_eq!(
+            action.arms_placement(),
+            action == Action::Channel,
+            "{action:?}: only the channel waits for the trader's click"
+        );
+    }
+}

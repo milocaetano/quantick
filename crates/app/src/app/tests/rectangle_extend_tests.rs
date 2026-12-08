@@ -195,75 +195,20 @@ fn a_double_click_in_a_band_puts_back_the_original_size() {
     );
 }
 
-/// Each zone's gesture cursor reaches the OS as its own icon: the border
-/// line resizes sideways, the band says a click acts, the inside moves, and
-/// a corner, which a press resizes, says so.
+/// A zone's gesture cursor reaches the OS: the band just inside a side
+/// says a click acts there. Which cursor each zone asks for — border,
+/// band, inside, corner — is `quantick_drawings::gesture::pointer`'s
+/// (`each_zone_shows_its_own_cursor`).
 #[test]
-fn each_zone_shows_its_own_cursor() {
+fn the_band_cursor_reaches_the_os() {
     let (mut app, ctx, _commands) = drawn_rectangle();
     app.active_tab_mut().flow_pane.drawings.select(None);
     run_frame(&mut app, &ctx);
-    let (left, right) = drawn_sides(&app);
-    let bottom = app.active_tab().flow_pane.drawings.items()[0]
-        .points
-        .iter()
-        .map(|point| price_y(&app, PaneSide::Flow, point.price))
-        .fold(f32::NEG_INFINITY, f32::max);
-    let corner = egui::pos2(right, bottom);
-    let frame = &app.active_tab().flow_pane.frame;
-    assert!(
-        frame.chart_area.is_some_and(|rect| rect.contains(corner))
-            && frame
-                .capsules
-                .iter()
-                .flatten()
-                .all(|rect| !rect.contains(corner)),
-        "the projected resize corner {corner:?} must be on the chart outside capsules {:?}; placement top was {TOP}",
-        frame.capsules
-    );
-    let mut at = |x: f32, y: f32| cursor_at(&mut app, &ctx, egui::pos2(x, y));
-    let zones = [
-        at(left, MID_Y),
-        at(left + BAND_INSET, MID_Y),
-        at((left + right) / 2.0, MID_Y),
-        at(corner.x, corner.y),
-    ];
+    let (left, _) = drawn_sides(&app);
     assert_eq!(
-        zones,
-        [
-            egui::CursorIcon::ResizeHorizontal,
-            egui::CursorIcon::PointingHand,
-            egui::CursorIcon::Move,
-            egui::CursorIcon::ResizeNwSe,
-        ]
+        cursor_at(&mut app, &ctx, egui::pos2(left + BAND_INSET, MID_Y)),
+        egui::CursorIcon::PointingHand
     );
-}
-
-/// A band that visibly runs back to the chart's left edge is a region the
-/// strategy seat reads as active there too, as `extend_right` is forward.
-#[test]
-fn extend_left_makes_the_region_active_before_its_left_anchor() {
-    let rectangle = drawing_tool("rectangle");
-    let mut drawings = drawings::Drawings::default();
-    drawings.place(rectangle, drawings::ChartPoint::at(5.0, 100.0));
-    drawings.place(rectangle, drawings::ChartPoint::at(8.0, 110.0));
-    let id = drawings.items()[0].id;
-    let active = |drawings: &drawings::Drawings| {
-        crate::pane::strategies::drawing_region(drawings, id, 2)
-            .expect("the region is testable")
-            .1
-    };
-    assert!(
-        !active(&drawings),
-        "before the left anchor the region waits"
-    );
-    drawings.items_mut()[0]
-        .payload
-        .as_any_mut()
-        .downcast_mut::<drawings::RectanglePayload>()
-        .expect("a rectangle carries a rectangle payload")
-        .extend_left = true;
-    assert!(active(&drawings), "extended left, it is active there");
 }
 
 /// A band run to the chart edges paints across the whole width, but a

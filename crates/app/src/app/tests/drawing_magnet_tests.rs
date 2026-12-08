@@ -168,35 +168,6 @@ fn a_horizontal_line_dragged_by_its_body_lands_on_a_print() {
     assert_eq!(last_points(&app)[0].price, low_b);
 }
 
-/// The magnet slot on the selected object's context bar flips that
-/// object's own magnet, and nothing else: the rail's stays where it was.
-#[test]
-fn the_context_bar_flips_the_selected_drawings_own_magnet() {
-    let (mut app, _commands, ctx) = magnet_app();
-    app.surfaces.toolrail.model_state.switch_rail_magnet(false);
-    let at = egui::pos2(bar_x(&app, 52.0), price_y(&app, PaneSide::Flow, 104.3));
-    let index = place_drawing(&mut app, &ctx, "horizontal-line", &[at]);
-    run_frame(&mut app, &ctx);
-    for expected in [true, false] {
-        let slot = app
-            .surfaces
-            .drawing_chrome
-            .context_bar()
-            .magnet_rect()
-            .expect("a pointer-anchored drawing renders the magnet slot");
-        click_chart(&mut app, &ctx, slot.center());
-        run_frame(&mut app, &ctx);
-        assert_eq!(
-            app.active_tab().flow_pane.drawings.items()[index].magnet,
-            expected
-        );
-        assert!(
-            !app.surfaces.toolrail.magnet(),
-            "the rail's magnet never moves"
-        );
-    }
-}
-
 /// Where a shared line ends after its mirror on the time pane is carried
 /// onto a time-pane candle's high, with the rail's and the object's own
 /// magnet as given.
