@@ -356,13 +356,10 @@ fn code_of(error: &ControlError) -> Option<&Value> {
 }
 
 fn write_failed(reason: String) -> ControlError {
-    let mut error = ControlError::new(
-        ErrorCode::new(codes::CAPABILITY_UNAVAILABLE).expect("static error code is valid"),
+    crate::call::write_failed(
+        WRITE_FAILED_CODE,
         format!("the workspaces were not saved: {reason}"),
-        true,
-    );
-    error.context.details = Some(json!({ "code": WRITE_FAILED_CODE }));
-    error
+    )
 }
 
 fn wires(tabs: &[u64]) -> Vec<WireU64> {

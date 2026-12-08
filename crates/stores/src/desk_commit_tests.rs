@@ -3,7 +3,7 @@
 use quantick_workspace::arrangement_document::{DeclaredLayout, SavedTab};
 use quantick_workspace::workspace_commit::{DeskWrite, FrameFacts, StillDesk};
 use quantick_workspace::workspace_document::NamedArrangement;
-use quantick_workspace::write_refusal::{WritesRefused, refuse_writes_on_this_thread};
+use quantick_workspace::write_refusal::refuse_test_writes;
 
 use crate::desk_commit::DeskWritten;
 use crate::ui_state;
@@ -32,11 +32,6 @@ fn bookmark(name: &str) -> NamedArrangement {
     }
 }
 
-fn refuse_writes() {
-    let hooks = vec!["QUANTICK_TEST".to_owned()];
-    refuse_writes_on_this_thread(Some(WritesRefused { hooks }));
-}
-
 fn on_disk(files: &WorkspaceFiles) -> ui_state::Workspace {
     ui_state::load(files.ui_state_path())
 }
@@ -54,9 +49,9 @@ fn a_save_writes_and_says_so_or_says_it_did_not() {
     assert!(files.session().saved());
 
     let (_dir, mut refused) = desk("desk-save-refused");
-    refuse_writes();
+    let gate = refuse_test_writes();
     let answer = refused.commit(DeskWrite::Save("test"), &on_screen());
-    refuse_writes_on_this_thread(None);
+    drop(gate);
     assert!(!answer.written && !refused.ui_state_path().exists());
     assert_eq!(
         answer.note.as_deref(),
@@ -179,9 +174,9 @@ fn a_refused_reopen_choice_is_taken_back() {
     );
     assert!(on_disk(&files).save_on_exit);
 
-    refuse_writes();
+    let gate = refuse_test_writes();
     let answer = files.commit(DeskWrite::SetReopen(false), &on_screen());
-    refuse_writes_on_this_thread(None);
+    drop(gate);
     assert!(!answer.written);
     assert!(files.session().save_on_exit(), "the choice is taken back");
     assert!(on_disk(&files).save_on_exit);
