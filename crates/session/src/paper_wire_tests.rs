@@ -402,10 +402,8 @@ fn the_answer_reads_the_position_and_its_protection_back() {
     );
 }
 
-/// Under a ladder there is no one level to keep: protect must name both
-/// legs, which replace the rungs with one stop and target.
-#[test]
-fn protect_on_a_ladder_names_both_legs() {
+/// A desk long 2 at 100 whose exits are two rungs: 95/110 and 97/120.
+fn laddered() -> TabPaper {
     let mut paper = marked();
     let rung = |stop: i64, target: i64| quantick_trading::ExitPart {
         quantity: None,
@@ -427,6 +425,14 @@ fn protect_on_a_ladder_names_both_legs() {
             .is_some_and(|position| position.laddered),
         "{answer:?}"
     );
+    paper
+}
+
+/// Under a ladder there is no one level to keep: protect must name both
+/// legs, which replace the rungs with one stop and target.
+#[test]
+fn protect_on_a_ladder_names_both_legs() {
+    let paper = laddered();
     for keeps_one in [
         json!({ "stop_loss": "97" }),
         json!({ "take_profit": "120" }),
@@ -445,4 +451,78 @@ fn protect_on_a_ladder_names_both_legs() {
             take_profit: Some(Decimal::from(120)),
         })
     );
+}
+
+/// The card's presses state the protect call's input, so under a ladder a
+/// one-leg ✕, `Set` or Breakeven is refused aloud and the rungs stay: a
+/// press never rebuilds the bracket from the position's single levels.
+#[test]
+fn a_card_press_on_a_ladder_is_refused_and_keeps_the_rungs() {
+    let mut paper = laddered();
+    paper.on_trade(&print(2, 101));
+    let rungs = paper.working_orders().to_vec();
+    for press in [
+        TradeCommand::protect_leg(true, None),
+        TradeCommand::protect_leg(false, Some(Decimal::from(115))),
+        TradeCommand::breakeven(),
+    ] {
+        let outcome = paper.execute(press.clone());
+        assert_eq!(
+            outcome.refusal,
+            Some(TradeRefusal::Ticket(LADDER_NAMES_BOTH.to_owned())),
+            "{press:?}"
+        );
+        assert!(outcome.events.is_empty(), "{press:?}");
+        assert_eq!(paper.working_orders(), rungs.as_slice(), "{press:?}");
+        assert!(
+            paper
+                .account
+                .take_toast()
+                .is_some_and(|toast| toast.ends_with(LADDER_NAMES_BOTH)),
+            "{press:?}"
+        );
+    }
+}
+
+/// Flat, a press is refused aloud with the protect call's sentence.
+#[test]
+fn a_card_press_while_flat_is_refused_aloud() {
+    let mut paper = marked();
+    let outcome = paper.execute(TradeCommand::breakeven());
+    assert_eq!(
+        outcome.refusal,
+        Some(TradeRefusal::Ticket(NOTHING_TO_PROTECT.to_owned()))
+    );
+    assert!(
+        paper
+            .account
+            .take_toast()
+            .is_some_and(|toast| toast.ends_with(NOTHING_TO_PROTECT))
+    );
+}
+
+/// Without a ladder the card's press moves the leg it names and keeps the
+/// other: Breakeven keeps the target, the target's ✕ keeps the stop.
+#[test]
+fn a_card_press_moves_its_leg_and_keeps_the_other() {
+    let mut paper = marked();
+    call::<PlaceInput>(
+        &mut paper,
+        json!({ "side": "buy", "kind": "market", "quantity": "1", "stop_loss": "95", "take_profit": "110" }),
+    );
+    paper.on_trade(&print(1, 100));
+    paper.on_trade(&print(2, 102));
+    let levels = |paper: &TabPaper| {
+        let position = paper.account.venue().position().expect("still long");
+        (position.stop_loss, position.take_profit)
+    };
+    let even = paper.execute(TradeCommand::breakeven());
+    assert_eq!(even.refusal, None);
+    assert_eq!(
+        levels(&paper),
+        (Some(Decimal::from(100)), Some(Decimal::from(110)))
+    );
+    let cleared = paper.execute(TradeCommand::protect_leg(false, None));
+    assert_eq!(cleared.refusal, None);
+    assert_eq!(levels(&paper), (Some(Decimal::from(100)), None));
 }
