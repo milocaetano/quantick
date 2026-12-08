@@ -19,6 +19,7 @@ pub mod heatmap;
 pub mod lane;
 pub mod legend;
 pub mod liquidity_events;
+pub mod pane;
 pub mod preview;
 
 #[cfg(test)]
@@ -37,6 +38,8 @@ mod execution_tests;
 mod heatmap_tests;
 #[cfg(test)]
 mod lane_tests;
+#[cfg(test)]
+mod pane_tests;
 #[cfg(test)]
 mod legend_tests;
 
