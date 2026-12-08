@@ -38,7 +38,7 @@ pub(super) fn two_tabs(layouts: &crate::scratch::ScratchFile) -> (QuantickApp, u
     let (first, second) = (app.runtime.tabs.id_at(0), app.runtime.tabs.id_at(1));
     run_frame(&mut app, &egui::Context::default());
     // Held configuration edits are what these tests read; the opt-in
-    // autosave path is covered by `autosave_on_never_marks_an_edit`.
+    // autosave path is covered by `autosave_writes_an_edit_through_after_a_quiet_second_and_never_marks`.
     app.book_mut().set_autosave(false);
     (app, first, second)
 }
