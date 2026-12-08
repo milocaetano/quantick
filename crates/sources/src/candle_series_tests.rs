@@ -200,6 +200,7 @@ fn the_status_names_the_interval_the_count_and_the_oldest_candle() {
             candles_held: CANDLE_PAGE_BARS,
             oldest_open_ms: Some(END - CANDLE_PAGE_BARS as i64 * QUARTER),
             last_reply_short: false,
+            late_candles: 0,
         }
     );
 }
