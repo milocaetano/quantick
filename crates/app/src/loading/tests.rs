@@ -57,6 +57,15 @@ fn the_chart_loading_and_a_menu_paint_in_the_named_order() {
         "{chart} {overlay} {menu}"
     );
     assert!(chart < slot && slot < menu, "{chart} {slot} {menu}");
+    // The logo's flying cells cross over the words, never under them.
+    let words = (0..output.shapes.len())
+        .filter(|&index| matches!(output.shapes[index].shape, egui::Shape::Text(_)))
+        .filter(|&index| index < menu && index != slot);
+    assert!(words.clone().count() >= 2, "the title and the meta line");
+    assert!(
+        words.into_iter().all(|index| index < overlay),
+        "words, then the logo"
+    );
 }
 
 /// The asset has no plate: the logo is cells, not a filled square.

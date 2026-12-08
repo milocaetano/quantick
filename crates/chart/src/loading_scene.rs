@@ -62,35 +62,44 @@ fn run(at: [f32; 2], text: String, ink: PremultipliedRgba, font: FontRole, size:
     })
 }
 
-/// `text` broken at spaces into rows no wider than `width`, each with its
-/// measured size; one row when it fits.
+/// `text` broken at spaces into rows no wider than `width`: each row's byte
+/// range in `text` and its measured size; one row when it fits.
 fn wrap(
     text: &str,
     width: f32,
     (font, size): (FontRole, f32),
     measure: &dyn TextMeasure,
-) -> Vec<(String, [f32; 2])> {
+) -> Vec<(std::ops::Range<usize>, [f32; 2])> {
     let whole = measure.measure(text, font, size);
     if whole[0] <= width {
-        return vec![(text.to_owned(), whole)];
+        return vec![(0..text.len(), whole)];
     }
+    let measured = |range: std::ops::Range<usize>| {
+        let size = measure.measure(&text[range.clone()], font, size);
+        (range, size)
+    };
     let mut rows = Vec::new();
-    let mut row = String::new();
+    let mut row: Option<std::ops::Range<usize>> = None;
+    let mut at = 0;
     for word in text.split(' ') {
-        let longer = if row.is_empty() {
-            word.to_owned()
-        } else {
-            format!("{row} {word}")
-        };
-        if !row.is_empty() && measure.measure(&longer, font, size)[0] > width {
-            let size_of_row = measure.measure(&row, font, size);
-            rows.push((std::mem::replace(&mut row, word.to_owned()), size_of_row));
-        } else {
-            row = longer;
-        }
+        let span = at..at + word.len();
+        at = span.end + 1;
+        row = Some(match row {
+            None => span,
+            // A run of spaces stays inside the row it follows.
+            Some(current) if word.is_empty() => current,
+            Some(current) => {
+                let longer = current.start..span.end;
+                if measure.measure(&text[longer.clone()], font, size)[0] > width {
+                    rows.push(measured(current));
+                    span
+                } else {
+                    longer
+                }
+            }
+        });
     }
-    let size_of_row = measure.measure(&row, font, size);
-    rows.push((row, size_of_row));
+    rows.extend(row.map(measured));
     rows
 }
 
@@ -111,8 +120,8 @@ pub struct Overlay {
 
 /// Lay the overlay's group out in `rect`: `{verb} {symbol}`, the meta line
 /// under it, and `control` at the foot when given. The group starts at
-/// [`TEXT_AT`] of the height, raised until it fits; a title or meta line
-/// wider than the rect wraps.
+/// [`TEXT_AT`] of the height, raised until it fits. A title wider than
+/// the rect drops the symbol under the verb; a meta line breaks at spaces.
 #[must_use]
 pub fn overlay(
     rect: FlowRect,
@@ -178,11 +187,9 @@ pub fn overlay(
         ),
     ];
     let (left, mut y) = (centred(meta[0]), top + title[1] + TITLE_GAP_PX);
-    let mut left_to_paint = painted;
-    for (mut row, size) in meta_rows {
+    for (range, size) in meta_rows {
         // The padding dots stay clear: only the words' own bytes are painted.
-        row.truncate(left_to_paint.min(row.len()));
-        left_to_paint = left_to_paint.saturating_sub(row.len() + 1);
+        let row = padded[range.start..range.end.min(painted.max(range.start))].to_owned();
         prims.push(run([left, y], row, meta_ink, FontRole::Monospace, META_PT));
         y += size[1];
     }

@@ -145,6 +145,23 @@ fn a_narrow_pane_wraps_the_title_and_the_meta() {
     );
 }
 
+/// A run of spaces stays inside its row, so the padding dots of a wrapped
+/// walking step stay clear.
+#[test]
+fn a_wrapped_meta_line_keeps_its_padding_clear() {
+    let area = rect(0.0, 0.0, 25.0, 400.0);
+    let words = OverlayWords {
+        verb: "",
+        meta: "aaaa  bb.".to_owned(),
+        reconnect: false,
+    };
+    let painted: Vec<_> =
+        quantick_appearance::scene::texts(&lay_out(area, &words, None).prims(false, &dark()))
+            .map(str::to_owned)
+            .collect();
+    assert_eq!(painted, ["", "X", "aaaa", "bb."]);
+}
+
 /// The walking dots never move the words: each step measures as wide as
 /// `...`, and words without dots get no padding; only the words are painted.
 #[test]
