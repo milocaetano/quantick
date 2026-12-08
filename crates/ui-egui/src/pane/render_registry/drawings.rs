@@ -1,5 +1,4 @@
-//! Drawing geometry consumes only the drawings owner, viewport and gesture
-//! readback.
+//! Drawing geometry reads only the drawings owner, viewport and gesture readback.
 //!
 //! The tools paint headless [`MarkScene`]s; the drawings crate lays out the
 //! off-band caret and the placement hint around them, and `ui-model` the
