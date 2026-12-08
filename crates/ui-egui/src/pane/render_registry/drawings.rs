@@ -1,150 +1,41 @@
 //! Drawing geometry consumes only the drawings owner, viewport and gesture readback.
 //!
-//! The tools paint headless [`MarkScene`]s; [`paint_scene`] is the one place
-//! a scene becomes egui shapes, and [`TextFonts`] is how a tool sizes a label
-//! with the window's fonts.
-use super::super::{DrawPass, paint_placement_hint};
+//! The tools paint headless [`MarkScene`]s; the drawings crate lays out the
+//! off-band caret and the placement hint around them, and `ui-model` the
+//! strategy badge. This blits each list through the window's scene painter in
+//! the band's surface palette. [`TextFonts`] is how a tool sizes a label with the window's fonts.
+use super::super::DrawPass;
 use super::{Contribution, Package};
 use crate::{
     bands::{self, Band},
-    drawings::{ChartPoint, DrawingBand, Drawings, MarkScene, egui_rect, pos, to_color32},
+    drawings::{ChartPoint, DrawingBand, Drawings, MarkScene, egui_rect},
+    scene_painter::{self, FontMeasure},
 };
 use eframe::egui;
+use quantick_appearance::scene::ScenePrim;
 use quantick_drawings::gesture::{DrawingProjection, SharedSource};
-use quantick_drawings::{Align, Align2, FontFamily, FontSpec, MarkShape};
-use smallvec::SmallVec;
+use quantick_ui_model::pane_strategies::badge_scene;
 
 pub(in crate::pane) use crate::drawings::text::TextFonts;
 
-fn font_id(font: FontSpec) -> egui::FontId {
-    match font.family {
-        FontFamily::Proportional => egui::FontId::proportional(font.size_px),
-        FontFamily::Monospace => egui::FontId::monospace(font.size_px),
-    }
-}
-
-fn align(align: Align) -> egui::Align {
-    match align {
-        Align::Min => egui::Align::Min,
-        Align::Center => egui::Align::Center,
-        Align::Max => egui::Align::Max,
-    }
-}
-
-fn stroke(stroke: quantick_drawings::Stroke) -> egui::Stroke {
-    egui::Stroke::new(stroke.width, to_color32(stroke.color))
-}
-
-/// Paint `scene` through `painter`: each [`MarkShape`] becomes exactly the
-/// egui shape the tool's own painter call made before the tools left `app`
-/// (`drawings_scene_golden` holds the two to the same list).
+/// Paint `scene` through `painter`: the drawings crate lays each
+/// [`quantick_drawings::MarkShape`] out as one prim, in the pane's surface
+/// palette, and the window's one scene painter blits them.
 pub(in crate::pane) fn paint_scene(painter: &egui::Painter, scene: &MarkScene) {
     let palette = crate::theme::get(painter.ctx());
-    for shape in &scene.shapes {
-        match shape {
-            MarkShape::NoteText {
-                at,
-                text,
-                format,
-                color,
-            } => {
-                let color = to_color32(*color);
-                let galley = crate::drawings::text::layout(painter.ctx(), text, *format, color);
-                painter.galley(pos(*at), galley, color);
-            }
-            MarkShape::Line {
-                from,
-                to,
-                stroke: line,
-            } => {
-                painter.line_segment([pos(*from), pos(*to)], stroke(*line));
-            }
-            MarkShape::Path {
-                points,
-                closed,
-                fill,
-                stroke: outline,
-            } => {
-                painter.add(egui::Shape::Path(egui::epaint::PathShape {
-                    points: points.iter().copied().map(pos).collect(),
-                    closed: *closed,
-                    fill: to_color32(*fill),
-                    stroke: stroke(*outline).into(),
-                }));
-            }
-            MarkShape::DashedLine {
-                points,
-                stroke: line,
-                dash_px,
-                gap_px,
-            } => {
-                let points: Vec<egui::Pos2> = points.iter().copied().map(pos).collect();
-                painter.add(egui::Shape::dashed_line(
-                    &points,
-                    stroke(*line),
-                    *dash_px,
-                    *gap_px,
-                ));
-            }
-            MarkShape::Rect {
-                rect,
-                rounding_px,
-                fill,
-                stroke: outline,
-            } => {
-                painter.add(egui::epaint::RectShape::new(
-                    egui::Rect::from_min_max(
-                        egui::pos2(rect.left, rect.top),
-                        egui::pos2(rect.right, rect.bottom),
-                    ),
-                    egui::Rounding::same(*rounding_px),
-                    to_color32(*fill),
-                    stroke(*outline),
-                ));
-            }
-            MarkShape::Circle {
-                center,
-                radius_px,
-                fill,
-                stroke: outline,
-            } => {
-                painter.add(egui::epaint::CircleShape {
-                    center: pos(*center),
-                    radius: *radius_px,
-                    fill: to_color32(*fill),
-                    stroke: stroke(*outline),
-                });
-            }
-            MarkShape::Text {
-                at,
-                anchor: Align2([x, y]),
-                text,
-                font,
-                color,
-                on_plate,
-            } => {
-                // A theme without label plates writes bare, legible ink and
-                // never backs it; one with plates may back low-contrast text.
-                // Text on the drawing's own plate keeps the ink it chose.
-                let color = to_color32(if *on_plate {
-                    *color
-                } else {
-                    palette.resolved.drawing_text_ink(*color)
-                });
-                let galley = painter.layout_no_wrap(text.clone(), font_id(*font), color);
-                let rect =
-                    egui::Align2([align(*x), align(*y)]).anchor_size(pos(*at), galley.size());
-                if !*on_plate
-                    && palette.resolved.drawing_label_plates
-                    && let Some(backing) =
-                        crate::drawings::text_backing(&palette, color, palette.canvas())
-                {
-                    painter.rect_filled(rect.expand(2.0), 2.0, backing);
-                }
-                painter.galley(rect.min, galley, color);
-            }
-        }
-    }
+    let prims = scene.prims(&palette.resolved, &TextFonts(painter.ctx()));
+    scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);
+}
+
+/// Lay a list out in the band's surface palette, measured in its fonts, and
+/// blit it.
+fn paint_built(
+    painter: &egui::Painter,
+    build: impl FnOnce(&quantick_appearance::ResolvedTheme, &FontMeasure<'_>) -> Vec<ScenePrim>,
+) {
+    let palette = crate::theme::get(painter.ctx());
+    let prims = build(&palette.resolved, &FontMeasure(painter.ctx(), &palette));
+    scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);
 }
 pub(super) const PACKAGE: Package = Package {
     layers: &[quantick_layers::ChartLayer::Drawings],
@@ -169,8 +60,8 @@ impl DrawingPass<'_> {
     /// The owner's scenes for this band and pass, each object followed by
     /// its off-band caret on the over pass.
     fn objects(&mut self) {
-        let chart_rect = egui_rect(self.band.rect);
-        let clipped = self.painter.with_clip_rect(chart_rect);
+        let band_rect = self.band.rect;
+        let clipped = self.painter.with_clip_rect(egui_rect(band_rect));
         let source = SharedSource {
             drawings: self.drawings,
             content_editing: self.content_editing,
@@ -186,10 +77,10 @@ impl DrawingPass<'_> {
             ),
             &mut |scene, caret| {
                 paint_scene(&clipped, scene);
-                if let Some((drawing, points)) = caret {
-                    let points: SmallVec<[egui::Pos2; 4]> =
-                        points.iter().copied().map(pos).collect();
-                    bands::paint_off_band_caret(&clipped, chart_rect, &points, drawing);
+                if let Some(caret) = caret.and_then(|(drawing, points)| {
+                    quantick_drawings::off_band_caret(band_rect, points, drawing)
+                }) {
+                    paint_built(&clipped, |_, _| vec![caret]);
                 }
             },
         );
@@ -207,21 +98,18 @@ impl DrawingPass<'_> {
         ) else {
             return;
         };
-        let chart_rect = egui_rect(self.band.rect);
-        let clipped = self.painter.with_clip_rect(chart_rect);
+        let clipped = self.painter.with_clip_rect(egui_rect(self.band.rect));
         paint_scene(&clipped, &draft.scene);
         // What the next click will do, printed where the eye already is.
         // The rail's `n/N` badge says the same thing on the far side of
         // the screen, which is why a trader who drags a three-anchor tool
         // and lets go reads the waiting object as frozen.
         if let Some(cursor) = draft.cursor {
-            paint_placement_hint(
-                &clipped,
-                chart_rect,
-                pos(cursor),
-                draft.draft.tool,
-                draft.draft.points.len(),
-            );
+            let (band, tool) = (self.band.rect, draft.draft.tool);
+            let placed = draft.draft.points.len();
+            paint_built(&clipped, |theme, fonts| {
+                quantick_drawings::placement_hint(band, cursor, tool, placed, theme, fonts)
+            });
         }
     }
 }
@@ -266,20 +154,16 @@ impl DrawingPass<'_> {
             {
                 continue;
             }
-            let points: SmallVec<[egui::Pos2; 4]> = self
+            let points: Vec<[f32; 2]> = self
                 .projection
                 .projected_drawing_points(drawing, history_right, total, scale)
                 .into_iter()
-                .map(pos)
+                .map(|point| [point.x, point.y])
                 .collect();
-            super::super::strategies::paint_strategy_badge(
-                &clipped,
-                (instance, riders),
-                drawing,
-                &points,
-                drawings.all_hidden(),
-                closed_slots,
-            );
+            paint_built(&clipped, |theme, fonts| {
+                let shown = (drawings.all_hidden(), closed_slots);
+                badge_scene((instance, riders), drawing, &points, shown, theme, fonts)
+            });
         }
 
         registry.drawing_draft(self);

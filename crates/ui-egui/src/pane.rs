@@ -59,20 +59,17 @@ use quantick_drawings::gesture::{self, SharedPointer};
 pub use quantick_drawings::gesture::{PaneIndex, SharedInteraction, SharedPick};
 
 // The pane's own vocabulary, one leaf per question: the pane itself in
-// `chart_pane`, what surrounds its plot area in `chrome`, the placement
-// plate in `hint`, the pane's decoration in `painting` and the axis claims
-// in `price_axis`. The leaves are private, so the names below stay the only
+// `chart_pane`, what surrounds its plot area in `chrome`, the pane's
+// decoration in `painting` and the axis claims in `price_axis`. The leaves are private, so the names below stay the only
 // address for all of them.
 mod chart_pane;
 mod chrome;
-mod hint;
 mod painting;
 mod price_axis;
 
 pub use chart_pane::ChartPane;
 pub(crate) use chart_pane::{PaneCore, SideChrome, SideRowChrome};
 pub use chrome::PaneChrome;
-use hint::paint_placement_hint;
 use painting::{LANE_HANDLE_HALF_WIDTH_PX, draw_live_chip, lane_rungs};
 pub use painting::{background_color, grid_color};
 use price_axis::PriceAxisClaims;
