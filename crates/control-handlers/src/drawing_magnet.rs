@@ -18,7 +18,7 @@ use serde_json::Value;
 use crate::JournalAccess;
 use crate::addressed_pane::AddressedPanePort;
 use crate::drawing_scope;
-use crate::lend::WorkspaceLender;
+use crate::lend::lent_host;
 use crate::pane_marks::PaneMarks;
 use quantick_control_host::actions::ActionRegistry;
 
@@ -28,28 +28,13 @@ pub trait RailMagnetPort {
     fn switch_rail_magnet(&mut self, on: bool) -> bool;
 }
 
-/// The door to the window's tool rail, the [`RailMagnetPort`] owner.
-pub trait RailMagnetHost {
-    /// The rail, borrowed for one call.
-    fn tool_rail(&mut self) -> Box<dyn RailMagnetPort + '_>;
-}
-
-/// Every window that lends its calls lends the rail: the owner is whatever
-/// the lent calls convert into.
-impl<H: WorkspaceLender + ?Sized> RailMagnetHost for H
-where
-    for<'a> H::Calls<'a>: Into<Box<dyn RailMagnetPort + 'a>>,
-{
-    fn tool_rail(&mut self) -> Box<dyn RailMagnetPort + '_> {
-        self.calls().into()
+lent_host! {
+    /// The door to the window's tool rail, the [`RailMagnetPort`] owner.
+    pub trait RailMagnetHost {
+        /// The rail, borrowed for one call.
+        fn tool_rail(&mut self) -> Box<dyn RailMagnetPort + '_>;
     }
-}
-
-/// Lent calls that are themselves the rail convert as they are.
-impl<'a, T: RailMagnetPort + 'a> From<T> for Box<dyn RailMagnetPort + 'a> {
-    fn from(rail: T) -> Self {
-        Box::new(rail)
-    }
+    impl From;
 }
 
 /// Dock the magnet's two calls and `annotate.drawing_scope.set`: the rail's

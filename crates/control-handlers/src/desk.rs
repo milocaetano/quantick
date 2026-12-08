@@ -14,7 +14,7 @@
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::deal_recorder::DealRecordingPort;
-use crate::lend::WorkspaceLender;
+use crate::lend::lent_host;
 use crate::settings::{
     SETTINGS_OPEN_CAPABILITY_ID, SETTINGS_SET_CAPABILITY_ID, SettingsAct, SettingsOpenInput,
     SettingsOpenResult, SettingsOwner, SettingsResult, SettingsSetInput, offered_zone,
@@ -70,29 +70,15 @@ pub trait DeskOwner: SettingsOwner + DealRecordingPort {
     fn act(&mut self, act: DeskAct) -> bool;
 }
 
-/// The door to the window's [`DeskOwner`].
-pub trait DeskHost {
-    /// The owner, borrowed for one call; `None` for a host without a desk.
-    fn desk(&mut self) -> Option<Box<dyn DeskOwner + '_>> {
-        None
+lent_host! {
+    /// The door to the window's [`DeskOwner`].
+    pub trait DeskHost {
+        /// The owner, borrowed for one call; `None` for a host without a desk.
+        fn desk(&mut self) -> Option<Box<dyn DeskOwner + '_>> {
+            None
+        }
     }
-}
-
-/// Every window that lends its calls lends its desk.
-impl<H: WorkspaceLender + ?Sized> DeskHost for H
-where
-    for<'a> H::Calls<'a>: Into<Box<dyn DeskOwner + 'a>>,
-{
-    fn desk(&mut self) -> Option<Box<dyn DeskOwner + '_>> {
-        Some(self.calls().into())
-    }
-}
-
-/// Lent calls that are themselves the owner convert as they are.
-impl<'a, T: DeskOwner + 'a> From<T> for Box<dyn DeskOwner + 'a> {
-    fn from(owner: T) -> Self {
-        Box::new(owner)
-    }
+    impl From;
 }
 
 fn desk_act<H: DeskHost + ?Sized>(app: &mut H, act: DeskAct) -> Result<bool, ControlError> {

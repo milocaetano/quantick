@@ -4,7 +4,7 @@
 //! here, over the headless market list, so the two doors cannot decide
 //! differently. The host lends primitives only.
 use crate::call::{answer, parse, write_failed};
-use crate::lend::WorkspaceLender;
+use crate::lend::lent_host;
 use crate::notify::NotifyAccess;
 use crate::wire::market_palette::PALETTE_OPENED_EVENT_KIND;
 use crate::wire::market_palette::{
@@ -49,31 +49,17 @@ pub trait MarketPaletteOwner {
     fn show_market_palette(&mut self, query: &str, target: Option<SwitchTarget>);
 }
 
-/// The door to the window's [`MarketPaletteOwner`]; a window without one
-/// lends nothing, which every call answers as unavailable.
-pub trait MarketPaletteHost {
-    fn market_palette(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>>;
-    /// The markets listed now; none where the window lends no palette.
-    fn listed_markets(&mut self) -> MarketSnapshot {
-        (self.market_palette()).map_or_else(MarketSnapshot::default, |owner| owner.listed_markets())
+lent_host! {
+    /// The door to the window's [`MarketPaletteOwner`]; a window without one
+    /// lends nothing, which every call answers as unavailable.
+    pub trait MarketPaletteHost {
+        fn market_palette(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>>;
+        /// The markets listed now; none where the window lends no palette.
+        fn listed_markets(&mut self) -> MarketSnapshot {
+            (self.market_palette()).map_or_else(MarketSnapshot::default, |owner| owner.listed_markets())
+        }
     }
-}
-
-/// Every window that lends its calls lends the palette owner.
-impl<H: WorkspaceLender + ?Sized> MarketPaletteHost for H
-where
-    for<'a> H::Calls<'a>: Into<Box<dyn MarketPaletteOwner + 'a>>,
-{
-    fn market_palette(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
-        Some(self.calls().into())
-    }
-}
-
-/// Lent calls that are themselves the owner convert as they are.
-impl<'a, T: MarketPaletteOwner + 'a> From<T> for Box<dyn MarketPaletteOwner + 'a> {
-    fn from(owner: T) -> Self {
-        Box::new(owner)
-    }
+    impl From;
 }
 
 /// The open tabs as the palette moves them, lent for one call.
