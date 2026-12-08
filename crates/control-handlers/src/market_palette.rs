@@ -56,7 +56,8 @@ lent_host! {
         fn market_palette(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>>;
         /// The markets listed now; none where the window lends no palette.
         fn listed_markets(&mut self) -> MarketSnapshot {
-            (self.market_palette()).map_or_else(MarketSnapshot::default, |owner| owner.listed_markets())
+            (self.market_palette())
+                .map_or_else(MarketSnapshot::default, |owner| owner.listed_markets())
         }
     }
     impl From;

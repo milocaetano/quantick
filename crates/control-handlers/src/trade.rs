@@ -70,7 +70,7 @@ use std::ops::DerefMut;
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
-use crate::lend::WorkspaceLender;
+use crate::lend::lent_host;
 use crate::wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal, snapshot};
 use crate::wire::session::PAPER_SCOPE_ID;
 use quantick_control::registry::IdempotencyPolicy::{Forbidden, Optional};
@@ -376,28 +376,12 @@ pub trait PaperOwner {
     }
 }
 
-/// The window lends its [`PaperOwner`] for one call.
-pub trait PaperHost {
-    fn paper(&mut self) -> Box<dyn PaperOwner + '_>;
-}
-
-/// Every window that lends its calls lends paper: the owner is whatever the
-/// lent calls convert into, so the window carries no paper impl of its own.
-impl<H: WorkspaceLender + ?Sized> PaperHost for H
-where
-    for<'a> H::Calls<'a>: Into<Box<dyn PaperOwner + 'a>>,
-{
-    fn paper(&mut self) -> Box<dyn PaperOwner + '_> {
-        self.calls().into()
+lent_host! {
+    /// The window lends its [`PaperOwner`] for one call.
+    pub trait PaperHost {
+        fn paper(&mut self) -> Box<dyn PaperOwner + '_>;
     }
-}
-
-/// Lent calls that are themselves the owner convert as they are; calls that
-/// build an adapter owner convert through their own `From` instead.
-impl<'a, T: PaperOwner + 'a> From<T> for Box<dyn PaperOwner + 'a> {
-    fn from(owner: T) -> Self {
-        Box::new(owner)
-    }
+    impl From;
 }
 
 /// The active desk's answer to `events`, whatever the call was.

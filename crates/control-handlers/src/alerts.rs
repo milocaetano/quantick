@@ -1,6 +1,6 @@
 //! Admitted alert operations over one persistent owner; no delivery on mutation.
 use crate::call::parse;
-use crate::lend::WorkspaceLender;
+use crate::lend::lent_host;
 use crate::wire::alerts as schema;
 use quantick_alerts::{AlertCommand, AlertError, AlertSpec, AlertView, CommandResult};
 use quantick_control::{error::ControlError, wire::ActorContext};
@@ -24,26 +24,12 @@ pub trait AlertDefinitionsPort {
     fn alert_runtime(&mut self) -> &mut quantick_stores::alerts::AlertRuntime;
 }
 
-/// The door to the window's [`AlertDefinitionsPort`].
-pub trait AlertsHost {
-    fn alerts(&mut self) -> Box<dyn AlertDefinitionsPort + '_>;
-}
-
-/// Every window that lends its calls lends the alert owner.
-impl<H: WorkspaceLender + ?Sized> AlertsHost for H
-where
-    for<'a> H::Calls<'a>: Into<Box<dyn AlertDefinitionsPort + 'a>>,
-{
-    fn alerts(&mut self) -> Box<dyn AlertDefinitionsPort + '_> {
-        self.calls().into()
+lent_host! {
+    /// The door to the window's [`AlertDefinitionsPort`].
+    pub trait AlertsHost {
+        fn alerts(&mut self) -> Box<dyn AlertDefinitionsPort + '_>;
     }
-}
-
-/// Lent calls that are themselves the owner convert as they are.
-impl<'a, T: AlertDefinitionsPort + 'a> From<T> for Box<dyn AlertDefinitionsPort + 'a> {
-    fn from(owner: T) -> Self {
-        Box::new(owner)
-    }
+    impl From;
 }
 
 /// A test window lends itself by reference.
