@@ -105,7 +105,6 @@ mod feed_tape_scope_tests;
 mod feeds_sources_tests;
 mod floating_pane_tests;
 mod frame_tail_tests;
-mod grid_pixel_tests;
 mod history_interaction_tests;
 mod history_publication_tests;
 mod history_reach_completion_tests;

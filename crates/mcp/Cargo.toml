@@ -23,6 +23,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+# Scratch directories the tests own and remove.
+quantick-test-support = { path = "../test-support" }
 # `tests/fake_gateway.rs` serves the reference registry.
 quantick-control = { path = "../control", features = ["fake"] }
 

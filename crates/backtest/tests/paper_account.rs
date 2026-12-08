@@ -9,8 +9,9 @@
 //! fills, closes or prices a trade differently from the harness, the two
 //! lists below stop being equal and this test says which trade moved.
 
-#[path = "../../stores/src/scratch.rs"]
-mod scratch;
+mod scratch {
+    quantick_test_support::scratch!();
+}
 
 use std::path::Path;
 

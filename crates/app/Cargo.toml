@@ -62,8 +62,8 @@ quantick-platform = { path = "../platform" }
 quantick-replay = { path = "../replay" }
 quantick-trading = { path = "../trading" }
 # The cockpit stores: every document the chart remembers between launches.
-# Its `test-support` scratch paths are a dev edge only: a test build injects
-# them through `store_home::SCRATCH`, so the shipped binary carries none.
+# Its `test-support` test home is a dev edge only: a test build injects it
+# through `store_home::SCRATCH`, so the shipped binary carries none.
 quantick-stores = { path = "../stores" }
 quantick-strategy = { path = "../strategy" }
 rust_decimal = { workspace = true }
@@ -83,6 +83,8 @@ eframe = { workspace = true }
 egui-phosphor = { workspace = true }
 
 [dev-dependencies]
+# Scratch directories the tests own and remove.
+quantick-test-support = { path = "../test-support" }
 # The descriptor directory and answer-path seams the gateway tests start a run
 # through, and the discovery client those tests connect with.
 quantick-gateway = { path = "../gateway", features = ["test-support"] }
@@ -131,7 +133,7 @@ quantick-orderflow = { path = "../orderflow", features = ["test-support"] }
 quantick-session = { path = "../session", features = ["test-support"] }
 # The per-thread store-write refusal the saves-off tests hold (DS7).
 quantick-workspace = { path = "../workspace", features = ["test-support"] }
-# The scratch paths and scratch-path setters, kept out of the shipped binary.
+# The test home and scratch-path setters, kept out of the shipped binary.
 quantick-stores = { path = "../stores", features = ["test-support", "test-paths"] }
 # `sound::decodes`, which the shipped-clip test runs over the library.
 quantick-platform = { path = "../platform", features = ["test-support"] }

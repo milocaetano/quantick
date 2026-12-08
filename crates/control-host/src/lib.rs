@@ -31,8 +31,9 @@ pub mod projection;
 pub mod rate;
 pub mod refusal;
 #[cfg(test)]
-#[path = "../../stores/src/scratch.rs"]
-mod scratch;
+mod scratch {
+    quantick_test_support::scratch!();
+}
 pub mod system;
 pub mod trace;
 pub mod wire;

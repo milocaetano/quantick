@@ -51,3 +51,4 @@ Load only relevant `.agents/skills/` adapters.
 | `backpressure` | Owner-to-worker admission (never drop); told the time. |
 | `operability` | Behaviour matrix and drift. |
 | `platform` | OS windows, dialogs and sound for `app`. |
+| `test-support` | Self-removing test scratch; dev-only. |

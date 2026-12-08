@@ -43,4 +43,3 @@ crates/stores/src/home.rs fs::write the consolidation marker: its existence is t
 crates/app/src/paper_account/export.rs fs::write the timestamped CSV export: a file named for the second the trader pressed Export, never a store the app reads back; a second press in the same second rewrites that same export.
 
 # Test support.
-crates/stores/src/scratch.rs fs::write test-only helper; every crate's tests mount this one file with `#[path]` to write fixtures into a scratch directory.
