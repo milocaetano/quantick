@@ -34,6 +34,7 @@ pub mod indicator_style;
 pub mod indicator_views;
 pub mod live_strip;
 pub mod loading;
+pub mod loading_scene;
 pub mod logo_shatter;
 pub mod market_fold;
 pub mod orderflow_layers;
@@ -65,3 +66,6 @@ static TEST_ALLOCATOR: work_meter::Counting = work_meter::Counting;
 
 pub mod pane_series;
 pub mod pane_style;
+pub mod pointer_compass;
+#[cfg(test)]
+mod scene_golden;

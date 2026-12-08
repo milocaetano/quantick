@@ -85,9 +85,16 @@ fn slate_crosshair_keeps_plot_lines_and_light_axis_tags_separate() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(200);
     native_split(&mut app);
+    // Slate gets an axis ink of its own, so a label blitted with the plot's
+    // palette would show.
+    let source = quantick_appearance::LIGHT.replacen(
+        "[bookmap.colors]",
+        "[bookmap.colors]\naxis_ink = '#FF00FF'",
+        1,
+    );
     app.runtime
         .appearance
-        .apply_candidate(quantick_appearance::LIGHT, false)
+        .apply_candidate(&source, false)
         .unwrap();
     app.surfaces.toolrail.arm(crate::toolrail::Tool::Crosshair);
     run_frame(&mut app, &ctx);
@@ -133,6 +140,26 @@ fn slate_crosshair_keeps_plot_lines_and_light_axis_tags_separate() {
         "both pointer tags use the Light plate: {tags:?}"
     );
     assert!(plot_line, "the crosshair remains visible on Slate");
+    // The axis blits through `theme::axes`, never the plot's own palette: on
+    // Slate the gutter's labels keep the Light axis ink.
+    let (axis_ink, plot_ink) = (
+        *ui.get(quantick_appearance::Token::AxisInk),
+        *surface.get(quantick_appearance::Token::AxisInk),
+    );
+    assert_ne!(axis_ink, plot_ink, "the two palettes must disagree");
+    let gutter = frame.price_gutter.unwrap();
+    let label_inks: Vec<_> = output
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) if gutter.contains(text.pos) => {
+                Some(text.galley.job.sections[0].format.color)
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(label_inks.contains(&axis_ink), "{label_inks:?}");
+    assert!(!label_inks.contains(&plot_ink), "{label_inks:?}");
 }
 
 #[test]
@@ -245,7 +272,9 @@ fn empty_loading_words_stand_bare_on_the_chart() {
                     )
                     .unwrap();
                 assert_eq!(words.reconnect, reconnect);
-                let title = format!("{}{}", words.verb, tab.core.symbol);
+                let symbol = tab.core.symbol.as_str();
+                // The overlay's words, not the header naming the same symbol.
+                let empty = tab.empty_panes_rect().unwrap();
                 let mut text: Vec<_> = output
                     .shapes
                     .iter()
@@ -255,22 +284,22 @@ fn empty_loading_words_stand_bare_on_the_chart() {
                             return None;
                         };
                         let value = &text.galley.job.text;
-                        (value == &title
+                        let said = value == words.verb
+                            || value == symbol
                             || value.starts_with(words.meta.trim_end_matches('.'))
-                            || value == "Reconnect")
-                            .then_some((index, text))
+                            || value == "Reconnect";
+                        (said && empty.contains(text.pos)).then_some((index, text))
                     })
                     .collect();
                 // A bold action is struck twice; the strike is one word.
                 text.dedup_by(|(_, a), (_, b)| a.galley.job.text == b.galley.job.text);
                 assert_eq!(
                     text.len(),
-                    2 + usize::from(reconnect),
-                    "one title, metadata and optional reconnect"
+                    3 + usize::from(reconnect),
+                    "the verb, the symbol, metadata and optional reconnect"
                 );
                 // Nothing charted: no plate stands behind the words in either
                 // theme, and they speak in the palette of the chart they stand in for.
-                let empty = tab.empty_panes_rect().unwrap();
                 let plates = output.shapes.iter().filter(|clipped| {
                     matches!(&clipped.shape, egui::Shape::Rect(rect)
                     if rect.fill.a() > 0 && rect.rect.width() < empty.width()

@@ -434,6 +434,28 @@ pub fn palette(
     })
 }
 
+/// This frame's cells as one mesh at `origin`, each in its grey off
+/// `palette` faded by its own alpha.
+#[must_use]
+pub fn mesh(
+    poses: &[CellPose],
+    origin: [f32; 2],
+    palette: &[quantick_appearance::PremultipliedRgba; 256],
+) -> quantick_appearance::scene::Mesh {
+    use quantick_appearance::color::RgbaExt as _;
+    let mut mesh = quantick_appearance::scene::Mesh::default();
+    for pose in poses {
+        let colour = palette[usize::from(pose.grey)].gamma_multiply(pose.alpha);
+        let base = u32::try_from(mesh.vertices.len()).unwrap_or(u32::MAX);
+        for [x, y] in pose.corners() {
+            mesh.vertices.push(([origin[0] + x, origin[1] + y], colour));
+        }
+        mesh.indices
+            .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+    mesh
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

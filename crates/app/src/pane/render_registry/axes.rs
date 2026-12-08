@@ -6,7 +6,6 @@ use super::{Contribution, Package};
 use crate::{
     chart::PriceScale,
     plot_area::split_time_strip,
-    pointer_compass,
     scene_painter::{self, FontMeasure, flow_rect, premultiplied},
     style::ChartStyle,
     theme::{self, Palette},
@@ -17,6 +16,7 @@ use quantick_appearance::FontRole;
 use quantick_appearance::scene::{ScenePrim, TextMeasure as _};
 use quantick_chart::axis_scene::{self as scene, AxisLevel, GridLook, PriceAxis};
 use quantick_chart::bar_progress::BarProgressReading;
+use quantick_chart::pointer_compass as compass_scene;
 use quantick_chart::time_marks::{self, BarAt, TimeMark};
 pub(super) const PACKAGE: Package = Package {
     layers: &[
@@ -139,12 +139,19 @@ fn pointer(p: &mut PointerPass<'_>) {
         tz,
     } = *p;
 
+    let palette = theme::axes(painter.ctx());
+    let measure = FontMeasure(painter.ctx(), &palette);
     if compass.price {
-        pointer_compass::paint_price_mark(painter, axis_x, &compass.readout);
+        let readout = &compass.readout;
+        let prims = compass_scene::price_mark(axis_x, readout, &palette.resolved, &measure);
+        blit(painter, &palette, &prims);
     }
     if compass.time {
         let (history_strip, _) = split_time_strip(time_strip, divider_x);
-        pointer_compass::paint_time_mark(painter, history_strip, &compass.readout, tz);
+        let strip = flow_rect(history_strip);
+        if let Some(layer) = compass_scene::time_mark(strip, &compass.readout, tz, &measure) {
+            scene_painter::paint_layers(painter, &[layer]);
+        }
     }
 }
 
@@ -158,7 +165,7 @@ pub(in crate::pane) struct TimeStripPass<'a> {
     pub end: usize,
     pub total: usize,
     /// The pointer's chip, as wide as its own text this frame.
-    pub chip: Option<pointer_compass::TimeChip>,
+    pub chip: Option<quantick_chart::price_tag::TimeChip>,
     pub style: &'a ChartStyle,
     pub tz: TzOffset,
     pub candles_right: Option<f32>,

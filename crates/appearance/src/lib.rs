@@ -33,7 +33,9 @@ pub use document::{
 pub use error::ThemeError;
 pub use palette::Token;
 pub use state::{Appearance, ApplyOutcome, Inheritance};
-pub use typography::{AxisMetrics, FontFamily, FontOverride, FontRole, FontSpec, Typography};
+pub use typography::{
+    AxisMetrics, BOLD_STRIKE_PX, FontFamily, FontOverride, FontRole, FontSpec, Typography,
+};
 
 pub const DARK: &str = include_str!("../themes/dark.toml");
 pub const LIGHT: &str = include_str!("../themes/light.toml");

@@ -28,7 +28,11 @@ fn configured_painter_fonts_and_axis_reservations_grow_together() {
     let _ = ctx.run(egui::RawInput::default(), |ctx| {
         original_width = ctx.fonts(|fonts| {
             fonts
-                .layout_no_wrap("12345.67".into(), dark.axis_font(11.0), dark.text_primary())
+                .layout_no_wrap(
+                    "12345.67".into(),
+                    dark.font_at(FontRole::ChartAxis, 11.0),
+                    dark.text_primary(),
+                )
                 .size()
                 .x
         });
@@ -43,7 +47,7 @@ fn configured_painter_fonts_and_axis_reservations_grow_together() {
             fonts
                 .layout_no_wrap(
                     "12345.67".into(),
-                    large.axis_font(11.0),
+                    large.font_at(FontRole::ChartAxis, 11.0),
                     large.text_primary(),
                 )
                 .size()
