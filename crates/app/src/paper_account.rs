@@ -141,17 +141,6 @@ fn apply_launch_hooks(core: Core) -> Core {
 }
 
 impl PaperAccount {
-    /// The journal folder for this run: the environment override wins (an
-    /// env var is an explicit request for one run, like every autostart
-    /// hook), then `stored` — the folder the user last picked with the
-    /// panel's button — then `configured`, the `[paper] trades_dir` key
-    /// when the config carries one, and finally the documents home
-    /// ([`crate::paper_home::default_trades_dir`]).
-    #[must_use]
-    pub fn resolve_trades_dir(configured: Option<&str>, stored: Option<&str>) -> PathBuf {
-        crate::paper_home::resolve(configured, stored)
-    }
-
     /// Drain whatever the export and import threads finished, once a frame
     /// before the report window paints, and re-read the report if a close
     /// reached the journal through a core call this host does not shadow —
