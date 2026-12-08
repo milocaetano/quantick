@@ -6,7 +6,7 @@
 //! reaches it through `MenuCall::Window`, so a click, a shortcut and a call
 //! land on the same method. Each act answers whether it changed anything.
 
-use crate::lend::WorkspaceLender;
+use crate::lend::lent_host;
 use crate::wire::window_menu::RowId;
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
@@ -91,27 +91,13 @@ pub trait WindowOwner {
     fn act(&mut self, act: WindowAct) -> bool;
 }
 
-/// The door to the window's [`WindowOwner`].
-pub trait WindowHost {
-    /// The owner, borrowed for one call.
-    fn surfaces(&mut self) -> Box<dyn WindowOwner + '_>;
-}
-
-/// Every window that lends its calls lends its surfaces.
-impl<H: WorkspaceLender + ?Sized> WindowHost for H
-where
-    for<'a> H::Calls<'a>: Into<Box<dyn WindowOwner + 'a>>,
-{
-    fn surfaces(&mut self) -> Box<dyn WindowOwner + '_> {
-        self.calls().into()
+lent_host! {
+    /// The door to the window's [`WindowOwner`].
+    pub trait WindowHost {
+        /// The owner, borrowed for one call.
+        fn surfaces(&mut self) -> Box<dyn WindowOwner + '_>;
     }
-}
-
-/// Lent calls that are themselves the owner convert as they are.
-impl<'a, T: WindowOwner + 'a> From<T> for Box<dyn WindowOwner + 'a> {
-    fn from(owner: T) -> Self {
-        Box::new(owner)
-    }
+    impl From;
 }
 
 #[cfg(test)]
