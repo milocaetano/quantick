@@ -13,6 +13,7 @@ pub mod candle_scene;
 pub mod connection_state;
 mod constants;
 pub mod day_turn;
+pub mod divider_scene;
 pub mod flow_band;
 pub mod flow_execution;
 pub mod flow_geometry;
