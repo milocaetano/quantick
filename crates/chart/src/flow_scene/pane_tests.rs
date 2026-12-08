@@ -36,6 +36,7 @@ fn kind(prim: &ScenePrim) -> &'static str {
     match prim {
         ScenePrim::Rect(..) => "rect",
         ScenePrim::RectStroke(..) => "outline",
+        ScenePrim::Plate(..) => "plate",
         ScenePrim::Text(_) => "text",
         ScenePrim::Line(..) => "line",
         ScenePrim::Segment(..) => "segment",
