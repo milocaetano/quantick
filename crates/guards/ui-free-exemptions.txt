@@ -5,6 +5,6 @@
 # A crates/app/src file listed here is left out of the rationed total. It must
 # be UI-free by nature *and* unable to live anywhere but `app`; code that is
 # merely UI-free belongs in a headless owner, or as shell wiring in a
-# shell-layer crate beside `app` (`SHELL_LAYER`), not on this list. Lines
+# shell-layer crate below `app` (`SHELL_LAYER`), not on this list. Lines
 # beginning with `#` are comments. An entry whose file is gone, or now names
 # the UI library, is itself a finding: delete the line.

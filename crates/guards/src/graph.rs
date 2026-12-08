@@ -123,7 +123,7 @@ pub const APP_DEPENDENCY_CEILING: usize = 24;
 /// counts as one. `app` keeps egui painting, widgets and input; the shell's
 /// non-egui wiring (threads, feed links, the control listener, OS calls) is
 /// the layer's too, so it lives in `app` today and in a `shell-runtime` crate
-/// once one exists: adding that crate is one entry here. Everything below the
+/// once one exists: its membership is one entry here. Everything below the
 /// layer stays headless, and the one-way direction holds inside it as well.
 pub const SHELL_LAYER: &[&str] = &["app"];
 

@@ -8,7 +8,7 @@
 
 ## Context
 
-`CLAUDE.md` calls `app` the thin desktop shell, but its rules also pinned every
+`CLAUDE.md` called `app` the thin desktop shell, but its rules also pinned every
 piece of non-egui shell wiring inside it:
 
 - `feed`, `gateway` and `platform` could be linked "for `app` alone"
@@ -62,8 +62,8 @@ Every lens agreed on three points:
 
 The shell layer is the set of crates that may link `feed`, `gateway` and
 `platform`. Today it is `app`; later it is `app` plus `shell-runtime`. It is named
-once, as `SHELL_LAYER` in `crates/guards/src/graph.rs`, so adding
-`shell-runtime` is a one-line edit there.
+once, as `SHELL_LAYER` in `crates/guards/src/graph.rs`, so the layer's
+membership is one entry there (a new crate still needs its `RANK` and map row).
 
 - `app` keeps egui painting, widgets and input.
 - Non-egui shell wiring (threads, feed links, the control listener, OS calls)
