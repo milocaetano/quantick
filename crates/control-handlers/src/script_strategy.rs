@@ -21,7 +21,7 @@ use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_control::error::ControlError;
 use quantick_control::registry::{EffectPersistence, IdempotencyPolicy, RegistryError};
 use quantick_control::wire::WireU64;
-use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{Posture, READ, STRATEGY_MODULE_ID, Spec};
 use quantick_control_host::journal::NewEvent;
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
@@ -298,8 +298,8 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ArmInput {
     type Input = Self;
     type Answer = ArmResult;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
+    const SPEC: CallSpec = CallSpec::journaled(
+        Spec {
             id: ARM_CAPABILITY_ID,
             module: STRATEGY_MODULE_ID,
             title: "Arm a script strategy",
@@ -309,9 +309,8 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ArmInput {
             posture: SCRIPT_ACTION,
             pagination: None,
         },
-        event: Some(ARMED_EVENT_KIND),
-        replay: ReplayTrace::Recorded,
-    };
+        ARMED_EVENT_KIND,
+    );
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -375,20 +374,16 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for ListInput {
     type Input = Self;
     type Answer = ListResult;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
-            id: LIST_CAPABILITY_ID,
-            module: STRATEGY_MODULE_ID,
-            title: "List script strategies",
-            description: "Reads the strategy library (the bundled scripts, then the folder's .pine files, sorted: what strategy.script.arm accepts) and every script strategy armed on the tab: its id, chart, script, side, placement, whether it is watching or disarmed and why, its badge line, and what a firing does — an alarm, or an order with its quantity, stop and gain. Changes nothing.",
-            permissions: READ_PERMISSIONS,
-            stale_input_safety: None,
-            posture: READ,
-            pagination: None,
-        },
-        event: None,
-        replay: ReplayTrace::Recorded,
-    };
+    const SPEC: CallSpec = CallSpec::traced(Spec {
+        id: LIST_CAPABILITY_ID,
+        module: STRATEGY_MODULE_ID,
+        title: "List script strategies",
+        description: "Reads the strategy library (the bundled scripts, then the folder's .pine files, sorted: what strategy.script.arm accepts) and every script strategy armed on the tab: its id, chart, script, side, placement, whether it is watching or disarmed and why, its badge line, and what a firing does — an alarm, or an order with its quantity, stop and gain. Changes nothing.",
+        permissions: READ_PERMISSIONS,
+        stale_input_safety: None,
+        posture: READ,
+        pagination: None,
+    });
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -417,21 +412,16 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for DisarmInput {
     type Input = Self;
     type Answer = DisarmResult;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
-            id: DISARM_CAPABILITY_ID,
-            module: STRATEGY_MODULE_ID,
-            title: "Disarm a script strategy",
-            description: "Removes one armed script strategy by the id strategy.script.arm answered; it rings no more. An id no instance has answers disarmed: false. Journaled as strategy.script.disarmed.",
-            permissions: SCRIPT_PERMISSIONS,
-            stale_input_safety: Some(DISARMED_ONCE),
-            posture: SCRIPT_ACTION,
-            pagination: None,
-        },
-        // Journaled by `run`, and only when one was removed.
-        event: None,
-        replay: ReplayTrace::Recorded,
-    };
+    const SPEC: CallSpec = CallSpec::traced(Spec {
+        id: DISARM_CAPABILITY_ID,
+        module: STRATEGY_MODULE_ID,
+        title: "Disarm a script strategy",
+        description: "Removes one armed script strategy by the id strategy.script.arm answered; it rings no more. An id no instance has answers disarmed: false. Journaled as strategy.script.disarmed.",
+        permissions: SCRIPT_PERMISSIONS,
+        stale_input_safety: Some(DISARMED_ONCE),
+        posture: SCRIPT_ACTION,
+        pagination: None,
+    });
 
     fn run<A: JournalAccess>(
         input: Self,

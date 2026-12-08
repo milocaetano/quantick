@@ -3,7 +3,7 @@ use super::*;
 use quantick_drawings::{
     ChartPoint, DrawingBand, DrawingIntent, DrawingStyle, NewDrawing, Placement, update,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 /// A bank that remembers saved defaults in memory, per tool; the store on

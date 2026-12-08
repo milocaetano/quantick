@@ -7,7 +7,7 @@
 //! the pair it left: an assistant's switch never reads as the trader's own.
 
 use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
-use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
+use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{Spec, TAB_MODULE_ID};
 use std::collections::BTreeMap;
 
@@ -792,20 +792,16 @@ impl<H: MarketTabHost + ?Sized> Call<H> for FeedSourceInput {
     type Input = Self;
     type Answer = FeedSourceResult;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
-            id: FEED_SOURCE_CAPABILITY_ID,
-            module: RECOVERY_MODULE_ID,
-            title: "Select a configured feed and symbol",
-            description: "Selects a pair listed in feed.status.sources through the chart's source selectors. A changed source rebuilds all pane timelines, closes and journals any paper position, disarms strategies and applies the destination asset's saved settings. Refuses while replay owns the tab. Requires the same cockpit.recover permission as feed.reload. The tab id and the configured pair are checked before anything changes; repeating the active pair is a no-op. A switch the tab's source owner does not apply answers `changed: false` with its `refusal` and journals nothing. A changed source journals `feed.source.changed` naming who switched it, the pair it left and the pair it chose. Read active_feed_id, active_symbol and feed_generation in feed.status.",
-            permissions: REBUILD_PERMISSIONS,
-            stale_input_safety: REBUILD_STALE,
-            posture: REBUILD,
-            pagination: None,
-        },
-        event: None,
-        replay: ReplayTrace::Recorded,
-    };
+    const SPEC: CallSpec = CallSpec::traced(Spec {
+        id: FEED_SOURCE_CAPABILITY_ID,
+        module: RECOVERY_MODULE_ID,
+        title: "Select a configured feed and symbol",
+        description: "Selects a pair listed in feed.status.sources through the chart's source selectors. A changed source rebuilds all pane timelines, closes and journals any paper position, disarms strategies and applies the destination asset's saved settings. Refuses while replay owns the tab. Requires the same cockpit.recover permission as feed.reload. The tab id and the configured pair are checked before anything changes; repeating the active pair is a no-op. A switch the tab's source owner does not apply answers `changed: false` with its `refusal` and journals nothing. A changed source journals `feed.source.changed` naming who switched it, the pair it left and the pair it chose. Read active_feed_id, active_symbol and feed_generation in feed.status.",
+        permissions: REBUILD_PERMISSIONS,
+        stale_input_safety: REBUILD_STALE,
+        posture: REBUILD,
+        pagination: None,
+    });
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -820,20 +816,16 @@ impl<H: MarketTabHost + ?Sized> Call<H> for TabMarketSetInput {
     type Input = Self;
     type Answer = TabMarketSetResult;
 
-    const SPEC: CallSpec = CallSpec {
-        spec: Spec {
-            id: TAB_MARKET_SET_CAPABILITY_ID,
-            module: TAB_MODULE_ID,
-            title: "Switch a tab to another market",
-            description: "Puts the tab on a configured feed and symbol, as the toolbar's market button and the Open a market palette's switch mode do. It is feed.source.set under the tab's market names: the same checks, the same switch and the same `feed.source.changed` journal row naming the caller. The tab keeps its workspace and pane layout; each market keeps its own drawings, so switching back shows the first market's again. Refuses while replay owns the tab and for a pair feed.status.sources does not list. Repeating the market the tab shows is a no-op; a switch the tab's source owner does not apply answers `changed: false` with its `refusal`. Requires cockpit.recover like feed.source.set.",
-            permissions: REBUILD_PERMISSIONS,
-            stale_input_safety: REBUILD_STALE,
-            posture: REBUILD,
-            pagination: None,
-        },
-        event: None,
-        replay: ReplayTrace::Recorded,
-    };
+    const SPEC: CallSpec = CallSpec::traced(Spec {
+        id: TAB_MARKET_SET_CAPABILITY_ID,
+        module: TAB_MODULE_ID,
+        title: "Switch a tab to another market",
+        description: "Puts the tab on a configured feed and symbol, as the toolbar's market button and the Open a market palette's switch mode do. It is feed.source.set under the tab's market names: the same checks, the same switch and the same `feed.source.changed` journal row naming the caller. The tab keeps its workspace and pane layout; each market keeps its own drawings, so switching back shows the first market's again. Refuses while replay owns the tab and for a pair feed.status.sources does not list. Repeating the market the tab shows is a no-op; a switch the tab's source owner does not apply answers `changed: false` with its `refusal`. Requires cockpit.recover like feed.source.set.",
+        permissions: REBUILD_PERMISSIONS,
+        stale_input_safety: REBUILD_STALE,
+        posture: REBUILD,
+        pagination: None,
+    });
 
     fn run<A: JournalAccess>(
         input: Self,

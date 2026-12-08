@@ -1,12 +1,11 @@
 //! Native mutation validation and dispatch over the existing indicator owner.
-use crate::call::{answer, parse};
+use crate::call::{answer, journal_answer, parse};
 use crate::indicator_host::{IndicatorControlHost, IndicatorRefusal, NativePort};
 use crate::tabs::JournalAccess;
 use crate::wire::native_indicator as wire;
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::journal::NewEvent;
 use serde_json::Value;
 
 /// Dock the native indicator edit and list, and the saved slot set.
@@ -107,13 +106,14 @@ fn slot_set_request<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
 ) -> Result<Value, ControlError> {
     let input = parse(input)?;
     let result = slot_set(&mut *host.indicators(), input)?;
-    access.record_event(NewEvent::by(
+    journal_answer(
+        access,
+        actor,
         "indicator",
         wire::SLOT_EVENT,
-        actor,
-        serde_json::json!({"indicator_slot":result}),
-    ));
-    answer(&result)
+        Some("indicator_slot"),
+        &result,
+    )
 }
 
 fn edit_request<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
@@ -124,13 +124,14 @@ fn edit_request<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
 ) -> Result<Value, ControlError> {
     let input = parse(input)?;
     let result = edit(&mut *host.indicators(), input)?;
-    access.record_event(NewEvent::by(
+    journal_answer(
+        access,
+        actor,
         "indicator",
         wire::EVENT,
-        actor,
-        serde_json::json!({"native_indicator":result}),
-    ));
-    answer(&result)
+        Some("native_indicator"),
+        &result,
+    )
 }
 
 fn list_request<H: IndicatorControlHost + ?Sized, A>(

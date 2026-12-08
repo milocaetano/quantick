@@ -1,6 +1,6 @@
 //! The searchable indicator dialog's call: the picker contract over the
 //! indicator owner.
-use crate::call::{answer, parse};
+use crate::call::{journal_answer, parse};
 use crate::indicator_host::IndicatorControlHost;
 use crate::tabs::JournalAccess;
 use crate::wire::indicator_picker::{
@@ -9,7 +9,6 @@ use crate::wire::indicator_picker::{
 use quantick_control::{error::ControlError, registry::RegistryError, wire::ActorContext};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::spec_descriptor;
-use quantick_control_host::journal::NewEvent;
 use serde_json::Value;
 
 /// Dock the picker call.
@@ -29,13 +28,14 @@ fn set<H: IndicatorControlHost + ?Sized, A: JournalAccess>(
     let request = request(&input).map_err(ControlError::invalid_request)?;
     let (picker, entries) = host.indicators().indicator_picker(request);
     let result = result(&picker, entries, &input);
-    access.record_event(NewEvent::by(
+    journal_answer(
+        access,
+        actor,
         "indicator",
         EVENT_KIND,
-        actor,
-        serde_json::json!({"indicator_picker": result}),
-    ));
-    answer(&result)
+        Some("indicator_picker"),
+        &result,
+    )
 }
 
 #[cfg(test)]

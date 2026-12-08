@@ -5,6 +5,7 @@ use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
 use crate::test_support::{FakeAccess, FakeWindow};
+use quantick_control::error::codes;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::recovery::Recovery;
 use quantick_stores::config::AppConfig;
@@ -12,6 +13,7 @@ use quantick_stores::market_list::{
     OpenMarket, SwitchChoice, Venue, VenueKind, roll_toast, switch_toast,
 };
 use quantick_stores::workspaces::WorkspaceBook;
+use quantick_workspace::write_refusal::refuse_test_writes;
 
 const UNAVAILABLE_MESSAGE: &str = "markets cannot be opened here";
 
@@ -459,9 +461,9 @@ fn the_palette_settles_an_add_by_adding_then_opening_and_a_refusal_adds_nothing(
         Err("binance already offers BTCUSDT".to_owned())
     );
     assert!(host.added.for_feed("binance") == ["PEPEUSDT"] && host.opened.is_empty());
-    refuse_writes(true);
+    let gate = refuse_test_writes();
     let unsaved = settle(&mut host, PaletteIntent::Add(choice("SOLUSDT")));
-    refuse_writes(false);
+    drop(gate);
     let unsaved = unsaved.expect_err("an add the sidecar cannot keep is refused");
     assert!(unsaved.contains("added-symbols file"), "{unsaved}");
     assert!(host.added.for_feed("binance") == ["PEPEUSDT"] && host.opened.is_empty());
@@ -955,44 +957,33 @@ fn an_add_lands_in_the_sidecar_and_a_refused_one_writes_nothing() {
     assert!(repeated.message.contains("already offers"), "{repeated:?}");
 }
 
-/// Fail every store write on this test thread, as a session with saving
-/// off does; `false` lifts it.
-fn refuse_writes(refused: bool) {
-    use quantick_workspace::write_refusal::{WritesRefused, refuse_writes_on_this_thread};
-    refuse_writes_on_this_thread(refused.then(|| WritesRefused {
-        hooks: vec!["QUANTICK_TEST_HOOK".to_owned()],
-    }));
-}
-
-/// A Durable edit whose sidecar write fails answers no plain ok: each call
-/// is refused retryable with the catalog's write code and changes nothing.
+/// A Durable edit whose sidecar write does not land answers no plain ok:
+/// the catalog's code for its cause, retryable only when the write itself
+/// failed.
 #[test]
 fn a_catalog_edit_whose_sidecar_write_fails_is_refused_with_its_code() {
-    let mut host = Host::new();
-    let added = host.added.clone();
-    refuse_writes(true);
-    let rows: [(&str, Handler, &str); 2] = [
-        ("catalog.add", add_call, "SOLUSDT"),
-        ("catalog.remove", remove_call, "PEPEUSDT"),
+    let rows = [
+        (
+            CatalogRefusal::WriteFailed("failed".into()),
+            true,
+            CATALOG_WRITE_FAILED_CODE,
+        ),
+        (
+            CatalogRefusal::WritesRefused("off".into()),
+            false,
+            CATALOG_WRITES_REFUSED_CODE,
+        ),
     ];
-    for (row, edit, symbol) in rows {
-        let value = serde_json::json!({"feed": "binance", "symbol": symbol});
-        let refused = call(edit, &mut host, value).unwrap_err();
+    for (refusal, retryable, code) in rows {
+        let error = catalog_refusal(refusal);
+        assert_eq!(error.code.as_str(), codes::CAPABILITY_UNAVAILABLE, "{code}");
+        assert_eq!(error.retryable, retryable, "{code}");
         assert_eq!(
-            refused.code.as_str(),
-            codes::CAPABILITY_UNAVAILABLE,
-            "{row}"
+            error.context.details,
+            Some(serde_json::json!({"code": code})),
+            "{code}"
         );
-        assert!(refused.retryable, "{row}: retryable once saving works");
-        assert_eq!(
-            refused.context.details,
-            Some(serde_json::json!({"code": CATALOG_WRITE_FAILED_CODE})),
-            "{row}"
-        );
-        assert_eq!(host.added, added, "{row}: the record is untouched");
     }
-    refuse_writes(false);
-    assert!(!host.catalog_path.exists(), "nothing is written");
 }
 
 fn list(host: &mut Host, value: Value) -> Result<Value, ControlError> {
