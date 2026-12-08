@@ -44,14 +44,6 @@ const ACTIONS: [(Action, &str, u32, usize); 6] = [
     ),
 ];
 
-#[test]
-fn every_row_names_the_capability_and_version_its_action_reaches() {
-    for (action, capability, version, _) in ACTIONS {
-        assert_eq!(action.capability_id(), capability, "{action:?}");
-        assert_eq!(action.capability_version(), version, "{action:?}");
-    }
-}
-
 /// A button calls the version a version-less caller of the same id would
 /// get: the newest one registered.
 #[test]

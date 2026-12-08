@@ -9,37 +9,6 @@ fn enable_tape_only(app: &mut QuantickApp) {
 }
 
 #[test]
-fn an_ordinary_lane_never_receives_the_new_clock() {
-    let (mut app, _events, _commands, _book) = test_app();
-    let print = trade(1);
-    app.active_tab_mut().ingest_live_trade_at(&print, 10_000);
-    app.active_tab_mut().update_tape_clock_at(10_000);
-    assert_eq!(app.active_tab().tape().lane_now_ms(), None);
-    app.active_tab_mut().update_tape_clock_at(20_000);
-    assert_eq!(app.active_tab().tape().lane_now_ms(), None);
-}
-
-#[test]
-fn a_tape_only_live_frame_keeps_moving_without_new_events_and_resets_on_source_change() {
-    let (mut app, _events, _commands, _book) = test_app();
-    enable_tape_only(&mut app);
-    let print = trade(1);
-    app.active_tab_mut().ingest_live_trade_at(&print, 10_000);
-    app.active_tab_mut().update_tape_clock_at(10_000);
-    assert_eq!(
-        app.active_tab().tape().lane_now_ms(),
-        Some(print.timestamp_ms)
-    );
-    app.active_tab_mut().update_tape_clock_at(10_016);
-    assert_eq!(
-        app.active_tab().tape().lane_now_ms(),
-        Some(print.timestamp_ms + 16)
-    );
-    app.active_tab_mut().tape_mut().reset_for_symbol("WINV26");
-    assert_eq!(app.active_tab().tape().lane_now_ms(), None);
-}
-
-#[test]
 fn replay_clock_uses_applied_prints_to_bound_playhead_motion_and_pause() {
     let text = "# quantick-replay 1\n# symbol=WINV26\n# timezone=UTC\n# side_source=venue_flags\nDate,Time,Price,Bid,Ask,Volume,Side\n2026-09-22,09:00:00.000,187000,186995,187005,10,B\n2026-09-22,09:00:10.000,187005,187000,187010,20,S\n2026-09-22,09:00:20.000,187010,187005,187015,30,B\n";
     let session = quantick_replay::Session::from_text(

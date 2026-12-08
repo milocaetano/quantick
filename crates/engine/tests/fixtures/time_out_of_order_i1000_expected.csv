@@ -1,0 +1,12 @@
+# Expected time bars for time_out_of_order_trades.csv with interval = 1000 ms. Hand-computed.
+#   Bar 0 = bucket [1000,2000), trade 1.
+#   Bar 1 = bucket [2000,3000), trade 2 plus out-of-order trade 3: its low 99.0
+#     and sell 1.0 count; open, close and stamps stay trade 2's (2100).
+#   Bar 2 = bucket [3000,4000), trades 4,5,6 plus out-of-order trade 7: its high
+#     106.0 and sell 1.0 count; the close is trade 6's 103.0 at 3500 (a stamp
+#     tie goes to the later arrival).
+# Trade 8 leaves a partial at [4000,5000) and is not a closed bar.
+open_time,close_time,open,high,low,close,buy_volume,sell_volume,trade_count
+1000,1000,100.0,100.0,100.0,100.0,1.0,0,1
+2100,2100,101.0,101.0,99.0,101.0,1.0,1.0,2
+3100,3500,104.0,106.0,103.0,103.0,2.0,2.0,4

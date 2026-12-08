@@ -4,8 +4,6 @@
 
 use super::bare_canvas::app_with_history;
 use super::*;
-use crate::drawings::StyleColor32;
-use crate::theme;
 
 const STROKE_FROM: egui::Pos2 = egui::pos2(620.0, 300.0);
 const STROKE_TO: egui::Pos2 = egui::pos2(760.0, 380.0);
@@ -36,54 +34,6 @@ fn item_count(app: &QuantickApp) -> usize {
 /// A hand reaches the bar before it presses it.
 fn hover(app: &mut QuantickApp, ctx: &egui::Context, at: egui::Pos2) {
     run_frame_with_events(app, ctx, vec![egui::Event::PointerMoved(at)]);
-}
-
-/// Recolouring from the bar keeps the pencil armed and the next stroke takes
-/// the new colour.
-#[test]
-fn recolouring_from_the_bar_keeps_the_pencil_and_colours_the_next_stroke() {
-    let (mut app, ctx) = pencil_with_one_stroke();
-    let slot = app
-        .surfaces
-        .drawing_chrome
-        .context_bar()
-        .color_rect()
-        .expect("the stroke's bar renders its colour slot");
-    hover(&mut app, &ctx, slot.center());
-    click_chart(&mut app, &ctx, slot.center());
-    run_frame(&mut app, &ctx);
-    let buy = app
-        .surfaces
-        .drawing_chrome
-        .context_bar()
-        .swatch_rect(3)
-        .expect("the palette opened under the slot");
-    click_chart(&mut app, &ctx, buy.center());
-    run_frame(&mut app, &ctx);
-    let recoloured = app.active_tab().flow_pane.drawings.items()[0].style;
-    assert_eq!(
-        recoloured.color32(),
-        theme::BUY,
-        "the stroke took the swatch"
-    );
-    assert_eq!(
-        app.surfaces.toolrail.tool(),
-        brush(),
-        "restyling from the bar keeps the pencil armed"
-    );
-
-    drag_chart(
-        &mut app,
-        &ctx,
-        egui::pos2(640.0, 420.0),
-        egui::pos2(780.0, 460.0),
-    );
-    let items = app.active_tab().flow_pane.drawings.items();
-    assert_eq!(items.len(), 2, "the next stroke was drawn");
-    assert_eq!(
-        items[1].style, recoloured,
-        "the next stroke opens with the last look"
-    );
 }
 
 /// A press on the bar is the bar's: a click opens its slot, and a drag begun

@@ -194,6 +194,43 @@ fn a_release_completes_a_dragged_object_only_from_twelve_pixels() {
     });
 }
 
+/// Every two-point tool that advertises "click two points or drag" finishes
+/// on one press-drag-release: the first anchor at the press, the second at
+/// the release, and the pointer re-armed.
+#[test]
+fn every_two_point_tool_completes_on_one_drag() {
+    with_projection(|projection, bands| {
+        for tool in ["trend-line", "fixed-range-profile", "measure"] {
+            let (mut gestures, mut store) = (PaneGestures::default(), Marks::default());
+            let (start, end) = (pos2(100.0, 60.0), pos2(300.0, 140.0));
+            update(
+                &mut gestures,
+                &mut store,
+                projection,
+                frame(bands, start, true, false),
+                tool,
+            );
+            let release = update(
+                &mut gestures,
+                &mut store,
+                projection,
+                frame(bands, end, false, true),
+                tool,
+            );
+            let [object] = store.items() else {
+                panic!("{tool}: one drag places one finished object");
+            };
+            assert_eq!(object.points.len(), 2, "{tool}: both anchors down");
+            assert!(
+                (object.points[0].bar - object.points[1].bar).abs() >= 1.0,
+                "{tool}: the anchors span the drag: {:?}",
+                object.points
+            );
+            assert!(release.completion.arm_pointer, "{tool}");
+        }
+    });
+}
+
 #[test]
 fn a_freehand_stroke_records_a_point_only_every_four_pixels() {
     with_projection(|projection, bands| {
@@ -361,6 +398,7 @@ fn a_finished_stroke_keeps_the_pencil_armed() {
             "brush",
         );
         assert_eq!(store.items().len(), 1, "the stroke was kept");
+        assert_eq!(store.undo_depth(), 1, "the whole stroke is one undo entry");
         assert!(!release.completion.arm_pointer);
     });
 }

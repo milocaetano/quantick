@@ -21,8 +21,8 @@ pub struct BarBuilderDiagnostics {
     pub held_prints: u64,
     /// Prints off the frozen price grid: cut on that grid and counted, never snapped onto it.
     pub off_grid_prints: u64,
-    /// Prints stamped before the forming bar's time bucket, arriving after it opened: folded into
-    /// that bar (volume and extremes, not its open, close or stamps), never a bar back in time.
+    /// Prints stamped before the forming time bar's close, arriving after it: folded into that bar
+    /// (volume and extremes, not its open, close or stamps), never a bar back in time.
     pub late_prints: u64,
 }
 
