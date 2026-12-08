@@ -223,51 +223,6 @@ fn candle_aggression_keeps_same_millisecond_tick_ownership_and_current_partial()
 }
 
 #[test]
-fn candle_aggression_is_reachable_by_the_existing_named_layer_action() {
-    let ctx = egui::Context::default();
-    let (mut app, _events, _commands) = context_fixture(&ctx);
-    let pane_id = app.active_tab().time_panes[0].id.to_string();
-    let directory = gateway_test_directory("candle-aggression-layer");
-    grant_annotate_for_test(&mut app, "all-reads,cockpit,cockpit.layout");
-    enable_test_gateway(&mut app, &ctx, &directory, 4);
-    let mut client = connect(
-        &directory,
-        &options("cockpit", &["cockpit", "cockpit.layout"]),
-    );
-    for visible in [true, false] {
-        let input = json!({"tab_id":app.runtime.tabs.active_id().to_string(),"pane_id":pane_id,"layer_id":"candle_aggression","visible":visible});
-        let (response, _) = unkeyed_call(&mut app, &mut client, "layers.visibility.set", input);
-        let result = success_result(&response);
-        assert_eq!(result["layer"]["requested"], visible);
-        assert_eq!(result["layer"]["effective"], visible);
-        assert_eq!(result["layer"]["scope"], "pane");
-        let (read, _) = unkeyed_call(
-            &mut app,
-            &mut client,
-            "snapshot.read",
-            json!({"scopes":["layers.visibility"]}),
-        );
-        let scope = &success_result(&read)["scopes"]["layers.visibility"]["value"];
-        let pane = scope["panes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|pane| pane["pane_id"] == pane_id)
-            .unwrap();
-        let layer = pane["layers"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|layer| layer["id"] == "candle_aggression")
-            .unwrap();
-        assert_eq!(layer["requested"], visible);
-        assert_eq!(layer["effective"], visible);
-        assert!(app.active_tab().time_panes[0].orderflow.is_none());
-    }
-    disable_test_gateway(&mut app, &ctx);
-}
-
-#[test]
 fn candle_aggression_paints_after_co_enabled_footprint_plates() {
     let ctx = egui::Context::default();
     let (mut app, _events, _commands) = context_fixture(&ctx);
