@@ -33,3 +33,17 @@ fn trailing_trade_is_a_partial_not_a_closed_bar() {
     assert_eq!(partial.close_time, 1600);
     assert_eq!(partial.sell_volume.to_string(), "0.5");
 }
+
+const OUT_OF_ORDER_TRADES: &str = include_str!("fixtures/time_out_of_order_trades.csv");
+const OUT_OF_ORDER_EXPECTED_N2: &str = include_str!("fixtures/tick_out_of_order_n2_expected.csv");
+
+/// A count-driven rule cuts an earlier-stamped print where it arrives; `late_prints` labels it
+/// (`tests/late_prints.rs`).
+#[test]
+fn earlier_stamped_prints_are_cut_where_they_arrive() {
+    golden::assert_golden(
+        || TickBarBuilder::new(2),
+        OUT_OF_ORDER_TRADES,
+        OUT_OF_ORDER_EXPECTED_N2,
+    );
+}

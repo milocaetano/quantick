@@ -377,7 +377,8 @@ fn flow_pane_read(app: &QuantickApp) -> serde_json::Value {
 
 /// A Renko pane reads its price step off its own prints, and the chart read
 /// says so as data: how many prints the rule holds uncut while they have not
-/// shown it, then the step — named inferred — and the prints off it.
+/// shown it, then the step — named inferred — the prints off it, and the
+/// prints stamped out of order.
 #[test]
 fn the_chart_read_names_a_renko_panes_inferred_step_and_its_uncut_prints() {
     let (mut app, _feed, _commands, _book) = test_app();
@@ -410,6 +411,16 @@ fn the_chart_read_names_a_renko_panes_inferred_step_and_its_uncut_prints() {
     assert_eq!(read["inferred_price_step"], "2", "{read}");
     assert_eq!(read["held_prints"], "0");
     assert_eq!(read["off_grid_prints"], "1");
+    assert_eq!(read["late_prints"], "0");
+
+    // A print stamped before the latest one is labelled, not reordered.
+    let early = quantick_engine::Trade {
+        timestamp_ms: 1_000,
+        price: Decimal::from(104),
+        ..trade(100)
+    };
+    app.active_tab_mut().flow_pane.ingest_live_trade(&early);
+    assert_eq!(flow_pane_read(&app)["late_prints"], "1");
 }
 
 #[test]

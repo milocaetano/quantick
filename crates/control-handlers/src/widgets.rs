@@ -9,7 +9,7 @@
 //! per change and shared by every pane that reads it.
 
 use crate::call::{answer, parse};
-use crate::lend::WorkspaceLender;
+use crate::lend::lent_host;
 use quantick_control_host::authority::{WIDGET_MODULE_ID, spec_descriptor};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -319,22 +319,13 @@ pub fn read(state: WidgetState, market: String, scene: &WidgetScene) -> WidgetRe
     }
 }
 
-/// What the window lends the three capabilities.
-pub trait WidgetHost {
-    /// The owner, borrowed for one call; `None` for a host without panes.
-    fn widgets(&mut self) -> Option<Box<dyn WidgetOwner + '_>> {
-        None
-    }
-}
-
-/// Every window that lends its calls lends its widget panes: the calls
-/// convert into the owner through the app's wiring.
-impl<H: WorkspaceLender + ?Sized> WidgetHost for H
-where
-    for<'a> H::Calls<'a>: Into<Box<dyn WidgetOwner + 'a>>,
-{
-    fn widgets(&mut self) -> Option<Box<dyn WidgetOwner + '_>> {
-        Some(self.calls().into())
+lent_host! {
+    /// What the window lends the three capabilities.
+    pub trait WidgetHost {
+        /// The owner, borrowed for one call; `None` for a host without panes.
+        fn widgets(&mut self) -> Option<Box<dyn WidgetOwner + '_>> {
+            None
+        }
     }
 }
 
