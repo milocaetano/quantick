@@ -156,6 +156,37 @@ pub(crate) fn shapes(
                 Shape::mesh(mesh)
             }
             ScenePrim::Mesh(mesh) => Shape::mesh(egui_mesh(mesh, origin)),
+            ScenePrim::OutlinedRect(bounds, radius, ink, line) => {
+                Shape::Rect(egui::epaint::RectShape::new(
+                    rect(*bounds),
+                    *radius,
+                    color(palette, *ink),
+                    stroke(line),
+                ))
+            }
+            ScenePrim::OutlinedCircle(centre, radius, ink, line) => {
+                Shape::Circle(egui::epaint::CircleShape {
+                    center: at(*centre),
+                    radius: *radius,
+                    fill: color(palette, *ink),
+                    stroke: stroke(line),
+                })
+            }
+            ScenePrim::FixedText(run) => {
+                let ink = color(palette, run.ink);
+                let job = egui::text::LayoutJob::simple(
+                    run.text.clone(),
+                    crate::drawings::text::fixed_font_id(run.font),
+                    ink,
+                    run.wrap.unwrap_or(f32::INFINITY),
+                );
+                let laid = painter.ctx().fonts(|fonts| fonts.layout_job(job));
+                let corner = anchor(run.align).anchor_size(at(run.at), laid.size()).min;
+                let Some(shape) = galley(corner, laid, ink) else {
+                    continue;
+                };
+                shape
+            }
         };
         shapes.push(shape);
     }

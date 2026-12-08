@@ -6,7 +6,7 @@
 //! Owned here, beside [`Token`] and [`PremultipliedRgba`], so every builder
 //! crate can name it without depending on another builder.
 
-use crate::{FontRole, PremultipliedRgba, Token};
+use crate::{FontFamily, FontRole, PremultipliedRgba, Token};
 
 /// A colour as a builder decides it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -87,6 +87,27 @@ pub struct Spans {
     pub at: [f32; 2],
     pub runs: Vec<Span>,
     pub centred: bool,
+}
+
+/// A face a builder fixed itself rather than took from a theme role: its
+/// family, its size in points, which no theme scales, and its style.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FixedFont {
+    pub family: FontFamily,
+    pub size: f32,
+    pub bold: bool,
+    pub italic: bool,
+}
+
+/// One run of text in a [`FixedFont`], wrapped at `wrap` points when given.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FixedRun {
+    pub at: [f32; 2],
+    pub text: String,
+    pub ink: Ink,
+    pub align: Align,
+    pub font: FixedFont,
+    pub wrap: Option<f32>,
 }
 
 /// Triangles with a colour at every vertex.
@@ -181,6 +202,13 @@ pub enum ScenePrim {
     /// A text run kept to one row of at most this many points, cut where it
     /// no longer fits.
     FittedText(TextRun, f32),
+    /// A rectangle given as for [`ScenePrim::Rect`], filled and outlined as
+    /// one shape: the fill's soft edge blends into the outline's ink.
+    OutlinedRect([f32; 4], f32, Ink, Stroke),
+    /// Centre and radius, filled and outlined as one shape.
+    OutlinedCircle([f32; 2], f32, Ink, Stroke),
+    /// Text in a face the builder fixed.
+    FixedText(FixedRun),
 }
 
 /// Every text item, in paint order, a [`Spans`] run by run: what a read of
@@ -188,6 +216,7 @@ pub enum ScenePrim {
 pub fn texts(prims: &[ScenePrim]) -> impl Iterator<Item = &str> {
     prims.iter().flat_map(|prim| match prim {
         ScenePrim::Text(run) | ScenePrim::FittedText(run, _) => vec![run.text.as_str()],
+        ScenePrim::FixedText(run) => vec![run.text.as_str()],
         ScenePrim::Spans(spans) => spans.runs.iter().map(|run| run.text.as_str()).collect(),
         _ => Vec::new(),
     })
