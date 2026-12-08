@@ -1,6 +1,8 @@
 //! One font/layout binding for note paint, hit bounds and the inline editor.
 use eframe::egui;
-use quantick_drawings::{FontFamily, FontSpec, Px, TextMetrics, text::TextFormat};
+use quantick_appearance::FontFamily;
+use quantick_appearance::scene::FixedFont;
+use quantick_drawings::{FontSpec, Px, TextMetrics, text::TextFormat};
 
 pub(crate) fn install_fonts(fonts: &mut egui::FontDefinitions) {
     for (name, data, fallback) in [
@@ -47,11 +49,12 @@ pub(crate) fn install_fonts(fonts: &mut egui::FontDefinitions) {
 }
 
 pub(crate) fn font_id(format: TextFormat) -> egui::FontId {
-    let family = match (
-        format.font.family,
-        format.appearance.bold,
-        format.appearance.italic,
-    ) {
+    fixed_font_id(format.fixed_font())
+}
+
+/// The installed face a fixed font names: a bold or italic one is a note face.
+pub(crate) fn fixed_font_id(font: FixedFont) -> egui::FontId {
+    let family = match (font.family, font.bold, font.italic) {
         (FontFamily::Proportional, false, false) => egui::FontFamily::Proportional,
         (FontFamily::Monospace, false, false) => egui::FontFamily::Monospace,
         (FontFamily::Proportional, true, false) => egui::FontFamily::Name("note-sans-bold".into()),
@@ -67,7 +70,7 @@ pub(crate) fn font_id(format: TextFormat) -> egui::FontId {
             egui::FontFamily::Name("note-mono-bold-italic".into())
         }
     };
-    egui::FontId::new(format.font.size_px, family)
+    egui::FontId::new(font.size, family)
 }
 
 pub(crate) fn layout(

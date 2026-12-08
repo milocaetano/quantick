@@ -16,13 +16,12 @@
 //! it annotates is a lie, and the only way to make the drift impossible
 //! rather than unlikely is for both to read one object.
 
-use crate::drawings::StyleColor32;
 use std::sync::Arc;
 
 use eframe::egui;
 
 use crate::chart::PriceScale;
-use crate::drawings::{Drawing, DrawingBand, px_rect};
+use crate::drawings::{DrawingBand, px_rect};
 use crate::indicators::IndicatorViews;
 use crate::plot_area::PlotAreas;
 pub use quantick_drawings::gesture::{
@@ -36,10 +35,6 @@ pub use quantick_drawings::gesture::COLLAPSED_BAND_REFUSAL;
 /// "warming up" across its own centre, so the cursor only has to stop
 /// pretending; the candles say the same thing in their empty-chart notice.
 pub const WARMING_BAND_REFUSAL: &str = "no values yet - still warming up";
-
-/// Half-width of the marker that says an object is off the top or the bottom
-/// of its band.
-const OFF_BAND_CARET_HALF_PX: f32 = 3.0;
 
 /// What the price band needs from the pane that owns it.
 pub struct PriceBand {
@@ -112,60 +107,6 @@ pub fn carve(
             refusal,
         });
     }
-}
-
-/// Mark an object whose every anchor sits outside the band's current range.
-///
-/// Without it, "the drawing keeps its value and the band re-fits around it"
-/// is indistinguishable from "my line vanished". The caret is the paper HUD's
-/// own directional language, in the object's own colour, at the object's own
-/// x — so the trader reads *where* it went, not merely that something did.
-pub fn paint_off_band_caret(
-    painter: &egui::Painter,
-    band: egui::Rect,
-    points: &[egui::Pos2],
-    drawing: &Drawing,
-) {
-    // A time-only object has no value to be off the band by.
-    if points.is_empty() || drawing.band == DrawingBand::AllBands {
-        return;
-    }
-    let above = points.iter().all(|point| point.y < band.top());
-    let below = points.iter().all(|point| point.y > band.bottom());
-    if !above && !below {
-        return;
-    }
-    #[allow(clippy::cast_precision_loss)]
-    let x = points.iter().map(|point| point.x).sum::<f32>() / points.len() as f32;
-    // Inset by the caret's own half-width, not to the raw edge: an object
-    // whose anchor is off the left of the window clamps here, and clamping to
-    // the edge itself put half the triangle outside the band's clip — the
-    // mark then read as a smudge instead of a direction (seen in the visual
-    // QA pass of 2026-08-07).
-    let x = x.clamp(
-        band.left() + OFF_BAND_CARET_HALF_PX,
-        band.right() - OFF_BAND_CARET_HALF_PX,
-    );
-    let (tip, base) = if above {
-        (
-            band.top() + 1.0,
-            band.top() + 1.0 + OFF_BAND_CARET_HALF_PX * 2.0,
-        )
-    } else {
-        (
-            band.bottom() - 1.0,
-            band.bottom() - 1.0 - OFF_BAND_CARET_HALF_PX * 2.0,
-        )
-    };
-    painter.add(egui::Shape::convex_polygon(
-        vec![
-            egui::pos2(x, tip),
-            egui::pos2(x - OFF_BAND_CARET_HALF_PX, base),
-            egui::pos2(x + OFF_BAND_CARET_HALF_PX, base),
-        ],
-        drawing.style.color32(),
-        egui::Stroke::NONE,
-    ));
 }
 
 /// Inputs for the band's current carve; cached bands remain a separate read.
