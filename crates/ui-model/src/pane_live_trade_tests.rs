@@ -121,11 +121,16 @@ impl Tab {
     /// One print a minute after the last, through the validated plan;
     /// what its owners heard.
     fn print(&mut self) -> Vec<Heard> {
+        self.print_at(100)
+    }
+
+    /// [`Self::print`] at `price`.
+    fn print_at(&mut self, price: i64) -> Vec<Heard> {
         self.prints += 1;
         let trade = Trade {
             agg_id: self.prints,
             timestamp_ms: 1_700_000_000_000 + self.prints as i64 * MINUTE_MS,
-            price: Decimal::from(100),
+            price: Decimal::from(price),
             quantity: Decimal::ONE,
             side: Side::Buy,
         };
@@ -292,4 +297,67 @@ fn a_pane_without_a_drawings_key_still_reports_facts() {
         mirrors: vec![false],
     };
     assert_eq!(tab.print(), [Heard::Paper, mirrored(vec![true]), unkeyed]);
+}
+
+/// The retest flow: a sell preset with the retest option armed on a region,
+/// a force bar cutting below it rests a limit at the cut edge; the tape
+/// reaching the target first removes the order, no trade, and the badge
+/// says so. Moved from the app's `workspaces_tests`.
+#[test]
+fn a_cut_with_the_retest_preset_rests_a_limit_and_cancels_at_the_target() {
+    use quantick_strategy::{ArmedState, DisarmReason};
+    let mut tab = Tab::new(0);
+    let tool = DRAWING_TOOLS
+        .into_iter()
+        .find(|tool| tool.id() == RECTANGLE_TOOL_ID)
+        .expect("the rectangle tool is registered");
+    let drawings = &mut tab.flow.core.drawings;
+    drawings.place(tool, ChartPoint::at_time(0.0, 105.0, None));
+    drawings.place(tool, ChartPoint::at_time(30.0, 115.0, None));
+    let drawing = drawings.items()[0].id;
+    let mut form = StoredPreset::starting_point(Side::Sell);
+    form.window = 3;
+    form.min_range = "0".to_owned();
+    form.on_break = "retest_limit".to_owned();
+    let mut strategies = std::mem::take(&mut tab.market.strategies);
+    let armed = (tab.stack()).arm_strategy(
+        PaneSide::Flow,
+        &mut strategies,
+        drawing,
+        &form,
+        "BF retest".to_owned(),
+    );
+    armed.expect("the retest form compiles");
+    tab.market.strategies = strategies;
+    // Three-print bars: 110 to 109, 109 to 108, then a force bar of body 4
+    // over an average of 2, closing below the 105 edge with range 4: TP 100.
+    for [open, close] in [[110, 109], [109, 108], [108, 104]] {
+        for price in [open, open, close] {
+            tab.print_at(price);
+        }
+    }
+    let state = |tab: &Tab| {
+        let anchors = tab.market.strategies.anchors(FLOW).expect("anchors");
+        let armed = &anchors.for_drawing(drawing).expect("instance").armed;
+        (armed.state().clone(), armed.status_line())
+    };
+    let paper = &tab.paper.tab;
+    assert_eq!(paper.working_orders().len(), 1, "the limit rests");
+    let (fired, _) = state(&tab);
+    assert!(
+        matches!(fired, ArmedState::Fired { retest: true, .. }),
+        "a resting retest, got {fired:?}"
+    );
+    tab.print_at(100);
+    let paper = &tab.paper.tab;
+    assert!(paper.working_orders().is_empty(), "the target removed it");
+    assert!(paper.is_flat(), "no trade happened");
+    let (stopped, said) = state(&tab);
+    assert_eq!(
+        stopped,
+        ArmedState::Disarmed {
+            reason: DisarmReason::TargetBeforeRetest
+        }
+    );
+    assert_eq!(said, "target hit before retest");
 }

@@ -311,6 +311,9 @@ A Cargo workspace of one-way-dependent crates. The domain below the app is headl
 
 [docs/README.md](docs/README.md) indexes the documentation: the control-plane contract, the Pine dialect, the liquidity map, market replay and the design records. [AGENTS.md](AGENTS.md) is the entry point for an AI agent.
 
+- New contributor? [docs/START_HERE.md](docs/START_HERE.md) is the short path.
+- What the crate sizes mean, and where the weak spots are: [docs/architecture/sizes.md](docs/architecture/sizes.md).
+
 ## Contributing
 
 Ideas, use cases and design discussion are welcome: [start a discussion](https://github.com/milocaetano/quantick/discussions). For code, every change passes `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets`, `cargo build --workspace` and `cargo test --workspace`; see [CONTRIBUTING.md](CONTRIBUTING.md).
