@@ -5,6 +5,8 @@ mod candle_aggression;
 pub(super) mod candles;
 mod days;
 mod dividers;
+#[cfg(test)]
+mod dividers_tests;
 mod flow;
 mod indicators;
 pub(super) use days::DayRulePass;

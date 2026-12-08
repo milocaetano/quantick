@@ -178,6 +178,7 @@ fn anchor(align: Align) -> Align2 {
         Align::TopLeft => Align2::LEFT_TOP,
         Align::TopRight => Align2::RIGHT_TOP,
         Align::BottomRight => Align2::RIGHT_BOTTOM,
+        Align::BottomLeft => Align2::LEFT_BOTTOM,
         Align::TopCentre => Align2::CENTER_TOP,
         Align::BottomCentre => Align2::CENTER_BOTTOM,
     }
