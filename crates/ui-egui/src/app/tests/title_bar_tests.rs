@@ -360,7 +360,7 @@ fn title_bar_inactive_close_target_keeps_hover_and_never_closes_the_last_market(
         .unwrap()
         .1;
     let close = egui::pos2(
-        first.right() + 4.0 + crate::tabstrip::CLOSE_HIT_WIDTH_PX / 2.0,
+        first.right() + 4.0 + quantick_session::tab_chip::CLOSE_TARGET_PT / 2.0,
         first.center().y,
     );
     run_frame_sized(
@@ -380,7 +380,7 @@ fn title_bar_inactive_close_target_keeps_hover_and_never_closes_the_last_market(
         &ctx,
         egui::vec2(1200.0, 760.0),
         egui::pos2(
-            last.right() + 4.0 + crate::tabstrip::CLOSE_HIT_WIDTH_PX / 2.0,
+            last.right() + 4.0 + quantick_session::tab_chip::CLOSE_TARGET_PT / 2.0,
             last.center().y,
         ),
     );

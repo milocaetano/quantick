@@ -5,34 +5,27 @@
 //! toolbar's configured source catalog.
 
 use eframe::egui;
-use quantick_appearance::Token;
-use quantick_appearance::tab_strip::{
-    FeedMark, ICON_NEUTRAL, MarkShape, change_token, corner_mark, feed_shape, feed_token,
-    glow_mesh, home_glow_strength, icon_inks, tab_ink, tab_layers,
-};
-use quantick_session::tab_chip::{self as face_layout, CloseSlot, FaceLayout, Spot, Squeeze};
-use quantick_ui_model::chrome_tab_strip::squeezed_faces;
+use quantick_appearance::tab_strip::{home_glow_strength, tab_ink};
+use quantick_appearance::{FontRole, Token};
+use quantick_session::tab_chip::{self as face_layout, CloseSlot, FaceLayout, Squeeze};
+use quantick_ui_model::chrome_tab_strip::{scene, squeezed_faces};
 use quantick_workspace::arrangement::strip::{
     StripRoom, StripSurface, TabFeed, chip_parts, fit_tabs, tab_hover,
 };
 use std::sync::Arc;
 
+use crate::scene_painter::{self, premultiplied};
 use crate::theme::{self, Palette};
 
 const STRIP_CONTROLS_WIDTH_PX: f32 = 66.0;
 const CHIP_MIN_WIDTH_PX: f32 = 44.0;
 /// A window so narrow the strip is in its compact form: the × and a sliver.
 const CHIP_COMPACT_MIN_WIDTH_PX: f32 = 38.0;
-pub(crate) const CLOSE_HIT_WIDTH_PX: f32 = face_layout::CLOSE_TARGET_PT;
 pub(crate) const CHIP_HEIGHT: f32 = 30.0;
-const CHIP_ROUNDING_PX: f32 = quantick_appearance::tab_strip::TAB_CORNER_PT;
 
 const CLOSE_GLYPH_PX: f32 = 14.0;
 const ADD_GLYPH_PX: f32 = 17.0;
 const ADD_WIDTH_PX: f32 = 30.0;
-/// How far a second strike of the symbol sits from the first. The bundled face
-/// has one weight, and this is what reads as 600 at 13 pt.
-const SEMIBOLD_STRIKE_PX: f32 = 0.35;
 
 /// The plate-less Q, the wordmark's first letter: its 22 px box, the glyph inside.
 const HOME_Q: egui::Vec2 = egui::Vec2::splat(22.0);
@@ -45,7 +38,7 @@ pub(crate) const HOME_PADDING_RIGHT_PX: f32 = 14.0;
 /// The Q alone, centred in its own height with the labelled form's margin.
 pub(crate) const HOME_MIN_WIDTH_PX: f32 = HOME_PADDING_LEFT_PX * 2.0 + HOME_Q.y;
 
-pub use quantick_ui_model::chrome_tab_strip::{Action as TabAction, Chip as TabChip, feed_mark};
+pub use quantick_ui_model::chrome_tab_strip::{Action as TabAction, Chip as TabChip};
 
 /// Draw the strip and report the one action it produced.
 ///
@@ -158,9 +151,8 @@ pub(crate) fn draw(
                 let slot = target.slot(selected, response.hovered() || close_hot);
                 let hot = close_hot && closable && slot == CloseSlot::Close;
                 if hot {
-                    let (center, radius) = (close_target.center(), CLOSE_HIT_WIDTH_PX / 2.0 - 2.0);
-                    ui.painter()
-                        .circle_filled(center, radius, root.bare_hover());
+                    let disc = scene::close_hover(close_target.center().into());
+                    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[disc], root);
                 }
                 let glyph = egui::RichText::new(target.glyph()).size(CLOSE_GLYPH_PX);
                 let close = ui
@@ -252,81 +244,30 @@ fn laid(ui: &egui::Ui, text: &str, pt: f32) -> Arc<egui::Galley> {
     ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER))
 }
 
-/// The icon, the symbol in its heavier strike (in its workspace's colour on
-/// the open tab, where that reads), the venue's code in its outlined tag, an
-/// unhealthy feed's mark and "Replay", the price and the day's change, each
-/// where the face's stage puts it. The workspace and venue are the hover's.
+/// The tab's face inside `body` ([`scene::face`]), in the strip's palette.
 fn paint_chip_face(
     ui: &egui::Ui,
     palette: &Palette,
     (chip, face): (&TabChip, &FaceLayout),
     body: egui::Rect,
-    (lit, open): (bool, bool),
+    lit_open: (bool, bool),
 ) {
     let painter = ui.painter().with_clip_rect(body.intersect(ui.clip_rect()));
-    let (left, y) = (body.left(), body.center().y);
-    let put = |painter: &egui::Painter, text: &str, spot: Spot, ink| {
-        let galley = laid(ui, text, spot.pt);
-        let at = egui::pos2(left + spot.x, y + spot.dy - galley.size().y / 2.0);
-        painter.galley(at, galley, ink);
-    };
-    let rgb = |[r, g, b]: [u8; 3]| egui::Color32::from_rgb(r, g, b);
-    let (ink, (disc, glyph)) = (*palette.get(tab_ink(lit)), icon_inks(chip.icon.rgb, open));
-    let own = chip.symbol_ink.filter(|_| open).map(rgb);
-    let centre = egui::pos2(left + face.icon.x, y + face.icon.dy);
-    let fill = disc.map_or(*palette.get(ICON_NEUTRAL), rgb);
-    painter.circle_filled(centre, face.icon.pt / 2.0, fill);
-    let font = egui::FontId::proportional(face.icon.pt * face_layout::ICON_GLYPH_SHARE);
-    let (mid, glyph) = (egui::Align2::CENTER_CENTER, rgb(glyph));
-    painter.text(centre, mid, &chip.icon.glyph, font, glyph);
-    let strikes = face.symbol.map(|at| [at, at.right(SEMIBOLD_STRIKE_PX)]);
-    for at in strikes.into_iter().flatten() {
-        put(&painter, chip_parts(&chip.label).0, at, own.unwrap_or(ink));
-    }
-    let tag = egui::Rect::from_x_y_ranges(
-        left + face.tag.x..=left + face.tag.x + face.tag_width,
-        egui::Rangef::point(y + face.tag.dy).expand(face.tag_half_height()),
-    );
-    let mut muted = palette.text_muted();
-    // Filled in the route's colour while the tab's orders go to a broker.
-    if let Some([r, g, b]) = chip.tag_fill {
-        painter.rect_filled(tag, 3.0, egui::Color32::from_rgb(r, g, b));
-        muted = egui::Color32::WHITE;
-    }
-    painter.rect_stroke(tag.shrink(0.5), 3.0, (1.0, muted));
-    let (clipped, code) = (painter.with_clip_rect(tag), &chip.venue_code);
-    put(&clipped, code, face.code, muted);
-    let mark = feed_mark(chip.feed);
-    let feed_ink = *palette.get(feed_token(mark));
-    if let Some(x) = face.mark {
-        paint_feed_mark(&painter, egui::pos2(left + x, y), mark, feed_ink);
-    }
-    if let (Some(word), Some(at)) = (chip.feed.word(), face.word) {
-        put(&painter, word, at, feed_ink);
-    }
-    if let (Some(price), Some(at)) = (&chip.quote.price, face.price) {
-        put(&painter, price, at, ink);
-    }
-    if let (Some(change), Some(at)) = (&chip.quote.change, face.change) {
-        let change_ink = *palette.get(change_token(change.sign, open, lit));
-        put(&painter, &change.text, at, change_ink);
+    let scale = palette.resolved.typography.scale(FontRole::Body);
+    let runs = scene::face((chip, face), boxed(body), lit_open, scale);
+    for run in &runs {
+        let clip = |[l, t, r, b]: [f32; 4]| egui::Rect::from_min_max((l, t).into(), (r, b).into());
+        let painter = run.clip.map_or_else(
+            || painter.clone(),
+            |at| painter.with_clip_rect(clip(at)),
+        );
+        scene_painter::paint(&painter, egui::Pos2::ZERO, &run.prims, palette);
     }
 }
 
-/// A dot, a diamond, a play triangle or a hollow ring: the state survives without colour.
-fn paint_feed_mark(painter: &egui::Painter, at: egui::Pos2, mark: FeedMark, ink: egui::Color32) {
-    let r = face_layout::MARK_RADIUS_PT;
-    // Corners in radii; the diamond's 1.25 gives it about the dot's area.
-    let fill = |unit: &[(f32, f32)]| {
-        let points = unit.iter().map(|&(x, y)| at + r * egui::vec2(x, y));
-        egui::Shape::convex_polygon(points.collect(), ink, egui::Stroke::NONE)
-    };
-    painter.add(match feed_shape(mark) {
-        MarkShape::Dot => egui::Shape::circle_filled(at, r, ink),
-        MarkShape::Diamond => fill(&[(0.0, -1.25), (1.25, 0.0), (0.0, 1.25), (-1.25, 0.0)]),
-        MarkShape::Ring => egui::Shape::circle_stroke(at, r - 0.5, (1.0, ink)),
-        MarkShape::Triangle => fill(&[(-1.0, -1.0), (1.0, 0.0), (-1.0, 1.0)]),
-    });
+/// An egui box as a scene's `[left, top, right, bottom]`.
+fn boxed(rect: egui::Rect) -> [f32; 4] {
+    [rect.left(), rect.top(), rect.right(), rect.bottom()]
 }
 
 type HomeLabel = [std::sync::Arc<egui::Galley>; 2];
@@ -361,9 +302,8 @@ fn draw_home_tab(
     let bounds = rect.intersect(ui.clip_rect());
     drawn.home = bounds.is_positive().then_some(bounds);
     if response.has_focus() {
-        let ring = (2.0_f32, palette.accent());
-        ui.painter()
-            .rect_stroke(rect.shrink(1.0), CHIP_ROUNDING_PX, ring);
+        let ring = scene::focus_ring(boxed(rect));
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[ring], palette);
     }
     let q_x = match label {
         Some(_) => rect.left() + HOME_PADDING_LEFT_PX + HOME_Q.x / 2.0,
@@ -372,22 +312,12 @@ fn draw_home_tab(
     let q = egui::Rect::from_center_size(egui::pos2(q_x, rect.center().y), HOME_Q);
     let q = ui.painter().round_rect_to_pixels(q); // One grid for the Q and its text.
     if let Some(strength) = home_glow_strength(active, response.hovered()) {
-        let (color, glow) = (*palette.get(Token::HomeGlow), glow_mesh());
-        let vertex = |&([x, y], shade): &([f32; 2], f32)| egui::epaint::Vertex {
-            pos: q.center() + egui::vec2(x, y),
-            uv: egui::epaint::WHITE_UV,
-            color: color.gamma_multiply(shade * strength),
-        };
-        let vertices = glow.vertices.iter().map(vertex).collect();
-        let (indices, mesh) = (glow.indices.clone(), egui::Mesh::default());
+        let glow = premultiplied(*palette.get(Token::HomeGlow));
+        let glow = scene::home_glow(q.center().into(), glow, strength);
         // Under the Q, clipped from the window's corner: `with_clip_rect` only narrows.
         let mut painter = ui.painter().clone();
         painter.set_clip_rect(ui.clip_rect().with_min_x(0.0).with_min_y(0.0));
-        painter.add(egui::Mesh {
-            indices,
-            vertices,
-            ..mesh
-        });
+        scene_painter::paint(&painter, egui::Pos2::ZERO, &[glow], palette);
     }
     crate::surfaces::home::paint_logo(ui, q, crate::surfaces::home::Logo::Q);
     if let Some(([uan, tick], _)) = label {
@@ -405,9 +335,9 @@ fn draw_home_tab(
     response.clicked()
 }
 
-/// A market tab's [`tab_layers`], its base past the strip's floor, where the
-/// clip opens it onto the toolbar, and `corner`, its workspace's colour, on the
-/// top layer's corner: under the open tab's band. Returns whether the tab is lit.
+/// A market tab's sheet ([`scene::sheet`]) in its reserved `slot`, under its
+/// × and face, from `bounds` to the strip's floor, and its focus ring.
+/// Returns whether the tab is lit.
 fn paint_tab_surface(
     ui: &egui::Ui,
     palette: &Palette,
@@ -416,39 +346,12 @@ fn paint_tab_surface(
     selected: bool,
     (hovered, focused): (bool, bool),
 ) -> bool {
-    let rect = bounds.with_max_y(ui.max_rect().bottom());
-    let sheet = rect.with_max_y(rect.bottom() + 2.0);
-    let layer = |layer: quantick_appearance::tab_strip::TabLayer| {
-        let radius = CHIP_ROUNDING_PX - layer.corner_inset;
-        let rounding = egui::Rounding {
-            nw: radius,
-            ne: radius,
-            ..Default::default()
-        };
-        let fill = *palette.get(layer.fill);
-        let edge = layer
-            .outline
-            .map(|token| egui::Stroke::new(1.0_f32, *palette.get(token)));
-        let at = sheet.with_min_y(sheet.top() + layer.inset);
-        let at = layer
-            .height
-            .map_or(at, |height| at.with_max_y(at.top() + height));
-        egui::epaint::RectShape::new(at, rounding, fill, edge.unwrap_or_default()).into()
-    };
-    let layers = tab_layers(selected);
-    let mut shapes: Vec<egui::Shape> = layers.iter().copied().map(layer).collect();
-    if let (Some([r, g, b]), Some(top)) = (corner, layers.last()) {
-        let origin = sheet.left_top() + egui::vec2(0.0, top.inset);
-        let points = corner_mark(CHIP_ROUNDING_PX - top.corner_inset).into_iter();
-        let points = points.map(|[x, y]| origin + egui::vec2(x, y)).collect();
-        let ink = egui::Color32::from_rgb(r, g, b);
-        shapes.push(egui::Shape::convex_polygon(points, ink, egui::Stroke::NONE));
-    }
-    ui.painter().set(slot, egui::Shape::Vec(shapes));
+    let rect = boxed(bounds.with_max_y(ui.max_rect().bottom()));
+    let sheet = scene::sheet(rect, selected, corner);
+    scene_painter::set(ui.painter(), slot, &sheet, palette);
     if focused {
-        let ring = (2.0_f32, palette.accent());
-        ui.painter()
-            .rect_stroke(rect.shrink(1.0), CHIP_ROUNDING_PX, ring);
+        let ring = [scene::focus_ring(rect)];
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &ring, palette);
     }
     selected || hovered || focused
 }
