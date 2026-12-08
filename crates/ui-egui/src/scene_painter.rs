@@ -67,27 +67,6 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
                 }
                 painter.add(Shape::mesh(mesh));
             }
-            shape => {
-                if let Some(shape) = self::shape(origin, shape, palette) {
-                    painter.add(shape);
-                }
-            }
-            ScenePrim::OutlinedRect(bounds, radius, ink, line) => {
-                painter.add(egui::epaint::RectShape::new(
-                    rect(*bounds),
-                    *radius,
-                    color(palette, *ink),
-                    stroke(line),
-                ));
-            }
-            ScenePrim::OutlinedCircle(centre, radius, ink, line) => {
-                painter.add(egui::epaint::CircleShape {
-                    center: at(*centre),
-                    radius: *radius,
-                    fill: color(palette, *ink),
-                    stroke: stroke(line),
-                });
-            }
             ScenePrim::FixedText(run) => {
                 let ink = color(palette, run.ink);
                 let job = egui::text::LayoutJob::simple(
@@ -99,6 +78,11 @@ pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palett
                 let galley = painter.ctx().fonts(|fonts| fonts.layout_job(job));
                 let min = anchor(run.align).anchor_size(at(run.at), galley.size()).min;
                 painter.galley(min, galley, ink);
+            }
+            shape => {
+                if let Some(shape) = self::shape(origin, shape, palette) {
+                    painter.add(shape);
+                }
             }
         }
     }
@@ -156,8 +140,19 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
         ScenePrim::Ring(centre, radius, line) => {
             Shape::circle_stroke(at(*centre), *radius, stroke(line))
         }
+        ScenePrim::OutlinedRect(bounds, radius, ink, line) => {
+            RectShape::new(rect(*bounds), *radius, color(palette, *ink), stroke(line)).into()
+        }
+        ScenePrim::OutlinedCircle(centre, radius, ink, line) => egui::epaint::CircleShape {
+            center: at(*centre),
+            radius: *radius,
+            fill: color(palette, *ink),
+            stroke: stroke(line),
+        }
+        .into(),
         ScenePrim::Mesh(mesh) => Shape::mesh(egui_mesh(mesh, origin)),
         ScenePrim::Text(_)
+        | ScenePrim::FixedText(_)
         | ScenePrim::FittedText(..)
         | ScenePrim::Dashed(..)
         | ScenePrim::Quads(_) => return None,
