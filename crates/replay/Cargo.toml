@@ -12,6 +12,8 @@ rust_decimal = { workspace = true }
 
 # Only the NDJSON importer (an example, not the library) parses JSON.
 [dev-dependencies]
+# Scratch directories the tests own and remove.
+quantick-test-support = { path = "../test-support" }
 serde_json = { workspace = true }
 
 [lints]

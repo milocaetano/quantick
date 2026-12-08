@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-# Exports `scratch`, the self-removing test paths, to `app`'s test build.
+# Exports the per-thread test home, `home::test_path`, to `app`'s test build.
 test-support = []
 # Redirects a store's resolved path at a scratch file. Only test builds turn
 # it on: `app` names it in `[dev-dependencies]` alone, so it never ships.
@@ -32,6 +32,8 @@ toml = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# Scratch directories the tests own and remove.
+quantick-test-support = { path = "../test-support" }
 # The approved WIN tape's depth golden feeds the engine an MT5-shaped book.
 quantick-orderbook = { path = "../orderbook" }
 # The per-thread store-write refusal the saves-off export test holds (DS7).

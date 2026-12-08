@@ -1,0 +1,10 @@
+[package]
+name = "quantick-test-support"
+description = "Test-only helpers every crate's tests share: scratch directories that remove themselves. A dev-dependency only, so nothing here ever ships"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

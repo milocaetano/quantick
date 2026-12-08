@@ -58,7 +58,7 @@ fn scratch(file: &str) -> PathBuf {
             crate::paper_state::scratch_path()
         }
         crate::paper_home::JOURNAL_SCRATCH => crate::scratch::thread_dir(file),
-        _ => test_path(file),
+        _ => test_path(file, crate::scratch::thread_dir),
     }
 }
 pub(crate) fn consolidate_once() {
