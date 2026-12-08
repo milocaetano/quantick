@@ -27,30 +27,43 @@ pub(crate) fn home() -> Option<PathBuf> {
 pub(crate) fn resolve(file: &str) -> PathBuf {
     HOME.resolve(file, crate::paper_home::shelf_dir, captured)
 }
-/// Where a cockpit store's `file` lives this run. Under test a scratch file
-/// per thread and home epoch, never the captured environment or the home:
-/// app tests mint scratch through app's own scratch module. The operator's
-/// theme still wins for the appearance file, under test too.
+/// Where a cockpit store's `file` lives this run: the home and the captured
+/// environment, or the injected [`SCRATCH`] with nothing captured. The
+/// operator's theme still wins for the appearance file, in every build.
 pub(crate) fn path(file: &str) -> PathBuf {
     let theme = (file == quantick_stores::appearance::THEME_FILE)
         .then(|| crate::launch::operator_paths().theme.clone())
         .flatten()
         .map(PathBuf::from);
-    if cfg!(test) {
-        return store_path(file, &scratch, &|_| None, theme);
+    match SCRATCH {
+        Some(scratch) => store_path(file, &scratch, &|_| None, theme),
+        None => store_path(file, &resolve, &captured, theme),
     }
-    store_path(file, &resolve, &captured, theme)
 }
-/// The paper sidecar takes a fresh scratch file per call; see its module.
+/// The scratch a build swaps in for every trader path the window resolves
+/// (stores, deals, journal, lock), asked by name. A shipped build injects
+/// none, so it compiles no test path; a test build injects [`scratch`].
+#[cfg(not(test))]
+pub(crate) const SCRATCH: Option<fn(&str) -> PathBuf> = None;
+#[cfg(test)]
+pub(crate) const SCRATCH: Option<fn(&str) -> PathBuf> = Some(scratch);
+#[cfg(test)]
+/// A test's scratch for `file`: per thread and home epoch, except the paper
+/// sidecar and the lock (a fresh file per call; see `paper_state`) and the
+/// journal home (the thread's own folder, created).
 fn scratch(file: &str) -> PathBuf {
-    if file == quantick_paper::state::STATE_FILE {
-        return crate::paper_state::scratch_path();
+    use quantick_paper::trading_lock::store::{DAY_FILE, RULES_FILE};
+    match file {
+        quantick_paper::state::STATE_FILE | RULES_FILE | DAY_FILE => {
+            crate::paper_state::scratch_path()
+        }
+        crate::paper_home::JOURNAL_SCRATCH => crate::scratch::thread_dir(file),
+        _ => test_path(file),
     }
-    test_path(file)
 }
 pub(crate) fn consolidate_once() {
     HOME.consolidate_once(
-        cfg!(test),
+        SCRATCH.is_some(),
         crate::paper_home::shelf_dir,
         COCKPIT_STORES,
         captured,

@@ -26,6 +26,9 @@ pub(crate) use quantick_paper::home::*;
 use quantick_platform::folders::documents_dir;
 use std::path::{Path, PathBuf};
 
+/// The name the journal home asks the injected scratch for.
+pub(crate) const JOURNAL_SCRATCH: &str = "paper-home";
+
 /// That shelf as a path, when the platform reports a documents folder.
 ///
 /// The one place the shelf is named. Everything quantick keeps for a trader —
@@ -33,15 +36,6 @@ use std::path::{Path, PathBuf};
 /// renaming it is one edit rather than a hunt through three modules.
 pub(crate) fn shelf_dir() -> Option<PathBuf> {
     documents_dir().map(|documents| documents.join(DOCUMENTS_SHELF))
-}
-
-/// The journal folder for this run, without consolidation — the resolution
-/// order from the module doc, for hosts that only need an answer.
-pub(crate) fn resolve(configured: Option<&str>, stored: Option<&str>) -> PathBuf {
-    trades_dir_override().map_or_else(
-        || chosen(configured, stored, documents_dir()),
-        PathBuf::from,
-    )
 }
 
 /// Resolve the journal home for this run and, exactly once, consolidate
@@ -54,14 +48,10 @@ pub(crate) fn startup_home(
     stored: Option<&str>,
     state_path: &Path,
 ) -> (PathBuf, Option<ImportSummary>) {
-    if cfg!(test) {
-        // Tests must never scan, consolidate into, or journal under a
-        // real documents folder — the same scratch discipline
-        // `PaperTrading::new` applies. Per test thread rather than per
-        // process, which is strictly more isolation than the shared folder
-        // this replaced, and is what lets the directory be removed when the
-        // thread ends instead of accumulating one per run for ever.
-        return (crate::scratch::thread_dir("paper-home"), None);
+    if let Some(scratch) = crate::store_home::SCRATCH {
+        // A scratch run never scans, consolidates into, or journals under a
+        // real documents folder.
+        return (scratch(JOURNAL_SCRATCH), None);
     }
     if let Some(env) = trades_dir_override() {
         // An explicit per-run ask — a QA or autostart run must never
