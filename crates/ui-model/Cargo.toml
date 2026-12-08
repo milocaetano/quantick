@@ -50,6 +50,8 @@ quantick-sources = { path = "../sources" }
 quantick-workspace = { path = "../workspace" }
 
 [dev-dependencies]
+# Scratch directories the tests own and remove.
+quantick-test-support = { path = "../test-support" }
 # The book worker's flush the pane's test doors wait on.
 quantick-orderflow = { path = "../orderflow", features = ["test-support"] }
 quantick-trading = { path = "../trading" }
