@@ -13,6 +13,7 @@ fn light_pnl_ink_preserves_dark_palette_on_profitable_stop() {
         high_price: Decimal::from(120),
         stop_loss: Some(Decimal::from(110)),
         take_profit: None,
+        origin: None,
     };
     for light in [false, true] {
         let mut appearance = quantick_appearance::Appearance::default();

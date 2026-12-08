@@ -20,7 +20,7 @@ use rust_decimal::Decimal;
 
 use quantick_trading::{
     Bracket, BracketTarget, CloseAmount, ClosedTrade, Command, EntryKind, FillCosts, Order,
-    OrderId, OrderIntent, Position, RejectReason, TradingVenue, VenueEvent,
+    OrderId, OrderIntent, Position, RejectReason, TradeOrigin, TradingVenue, VenueEvent,
 };
 
 use crate::simulator::{QueuedAction, Simulator};
@@ -28,6 +28,10 @@ use crate::simulator::{QueuedAction, Simulator};
 impl TradingVenue for Simulator {
     fn set_fill_costs(&mut self, costs: FillCosts) {
         self.set_costs(costs);
+    }
+
+    fn set_origin(&mut self, origin: TradeOrigin) {
+        Simulator::set_origin(self, origin);
     }
 
     fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {

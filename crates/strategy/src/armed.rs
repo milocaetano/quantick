@@ -1210,6 +1210,7 @@ mod tests {
             role: quantick_trading::OrderRole::Entry,
             oco: None,
             reduce_only: false,
+            origin: None,
         };
         let _ = instance.on_sim_events(&[VenueEvent::Placed(order.clone())]);
         assert_eq!(
@@ -1275,6 +1276,7 @@ mod tests {
             role: quantick_trading::OrderRole::Entry,
             oco: None,
             reduce_only: false,
+            origin: None,
         })]);
         let _ = instance.on_sim_events(&[VenueEvent::Filled(quantick_trading::Fill {
             timestamp_ms: 1,
@@ -1325,6 +1327,7 @@ mod tests {
             role: quantick_trading::OrderRole::Entry,
             oco: None,
             reduce_only: false,
+            origin: None,
         };
         let _ = instance.on_sim_events(&[VenueEvent::Placed(order.clone())]);
         let _ = instance.on_sim_events(&[VenueEvent::Cancelled {
@@ -1544,6 +1547,7 @@ mod tests {
             role: quantick_trading::OrderRole::Entry,
             oco: None,
             reduce_only: false,
+            origin: None,
         };
         let _ = instance.on_sim_events(&[VenueEvent::Placed(order)]);
 
@@ -1589,6 +1593,7 @@ mod tests {
             role: quantick_trading::OrderRole::Entry,
             oco: None,
             reduce_only: false,
+            origin: None,
         })]);
         let commands = bystander.on_sim_events(&[VenueEvent::BracketDropped {
             reason: RejectReason::TakeProfitOnWrongSide(Side::Buy),
@@ -1884,6 +1889,7 @@ mod tests {
             role: quantick_trading::OrderRole::Entry,
             oco: None,
             reduce_only: false,
+            origin: None,
         }
     }
 
@@ -2263,6 +2269,7 @@ mod tests {
             role: quantick_trading::OrderRole::Entry,
             oco: None,
             reduce_only: false,
+            origin: None,
         };
         let _ = instance.on_sim_events(&[VenueEvent::Placed(order)]);
         let _ = instance.on_sim_events(&[VenueEvent::Filled(quantick_trading::Fill {

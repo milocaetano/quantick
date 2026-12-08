@@ -3,6 +3,8 @@
 use quantick_engine::Side;
 use rust_decimal::Decimal;
 
+use crate::TradeOrigin;
+
 /// Simulator-assigned order identifier, monotonic within one session.
 ///
 /// Ids are never reused, so a stale id (an order that already filled or was
@@ -323,6 +325,9 @@ pub struct Order {
     /// True on a protective leg: it may only reduce an open position, and
     /// is clamped to what remains rather than reversing it.
     pub reduce_only: bool,
+    /// Who placed it; a protective leg carries its position's. `None` where
+    /// the venue cannot say (a broker's order), never guessed.
+    pub origin: Option<TradeOrigin>,
 }
 
 impl Order {
