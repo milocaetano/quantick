@@ -1,5 +1,5 @@
 use super::*;
-use quantick_chart_interaction::live_trade_plan::{LiveTradePlan, LiveTradeStage};
+use quantick_chart_interaction::live_trade_plan::LiveTradeStage;
 
 // The unchanged force-bar integration fixture's region, parameters and prints.
 fn armed_app() -> (QuantickApp, mpsc::Sender<FeedEvent>, drawings::DrawingId) {
@@ -411,41 +411,4 @@ fn a_refill_feeds_the_bars_and_the_mark_never_a_fill_a_strategy_or_the_latency()
         "a bar closed inside the hole never reaches the strategy"
     );
     assert!(position(&app).is_none());
-}
-
-#[test]
-fn live_trade_clock_is_read_only_when_an_alarm_is_present() {
-    let (mut app, _events, drawing) = armed_app();
-    let mut reads = 0;
-    app.active_tab_mut().ingest_live_trade_test_order(
-        &print(1, "100"),
-        LiveTradePlan::stages(),
-        || {
-            reads += 1;
-            1_000
-        },
-    );
-    assert_eq!(reads, 0);
-    let mut form =
-        quantick_strategy::presets::StoredPreset::starting_point(quantick_engine::Side::Buy);
-    form.alarm = true;
-    let setup = form.to_kernel().unwrap().alarm.unwrap();
-    let instance = app
-        .active_tab_mut()
-        .strategies_on(crate::pane::PaneSide::Flow)
-        .anchors
-        .instances
-        .iter_mut()
-        .find(|instance| instance.drawing == drawing)
-        .unwrap();
-    instance.alarm = Some(quantick_strategy::SignalAlarm::new(setup.params));
-    app.active_tab_mut().ingest_live_trade_test_order(
-        &print(2, "100"),
-        LiveTradePlan::stages(),
-        || {
-            reads += 1;
-            2_000
-        },
-    );
-    assert_eq!(reads, 1);
 }

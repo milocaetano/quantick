@@ -629,6 +629,18 @@ mod tests {
     use super::*;
     use crate::config::DEFAULT_BUBBLE_CLUSTER_MS;
 
+    /// One duration, one wording. The tape's axis and the menu that sets its
+    /// window sit a hand's width apart, so "1.5 min" under the tape while the
+    /// menu reads "1 min 30 s" is two languages for one number.
+    #[test]
+    fn the_lane_axis_reads_its_window_in_a_human_unit() {
+        assert_eq!(format_window_ms(800), "800 ms");
+        assert_eq!(format_window_ms(8_000), "8 s");
+        assert_eq!(format_window_ms(90_000), "1 min 30 s");
+        assert_eq!(format_window_ms(120_000), "2 min");
+        assert_eq!(format_window_ms(-1), "0 ms");
+    }
+
     /// A window reads what a human would type, and refuses everything else
     /// rather than guessing.
     #[test]

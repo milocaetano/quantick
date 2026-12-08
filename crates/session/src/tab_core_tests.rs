@@ -63,6 +63,9 @@ fn an_unoffered_symbol_falls_back_to_the_feeds_first() {
     core.select("beta", "AAA");
     core.ensure_symbol_valid(&config);
     assert_eq!(core.symbol, "CCC");
+    core.select("alpha", "BBB");
+    core.ensure_symbol_valid(&config);
+    assert_eq!(core.symbol, "BBB", "an offered symbol is left untouched");
 }
 
 #[test]

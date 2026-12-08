@@ -146,3 +146,22 @@ fn simultaneous_readbacks_merge_independently_and_consumption_preserves_the_othe
     );
     assert_eq!(ask.take_scenario(), Some(Effect::KeepSelectedLocal));
 }
+
+/// Each single-drawing action names the registry capability and version it
+/// reaches; `Horizontal` places a set of lines and is tested in
+/// `quantick-control-handlers`' `annotate_tests`.
+#[test]
+fn every_row_names_the_capability_and_version_its_action_reaches() {
+    let rows = [
+        (Action::Profile, ids::PROFILE_CAPABILITY_ID, 2),
+        (Action::Retracement, ids::FIB_RETRACEMENT_CAPABILITY_ID, 1),
+        (Action::Projection, ids::FIB_PROJECTION_CAPABILITY_ID, 1),
+        (Action::Rectangle, ids::RECTANGLE_CAPABILITY_ID, 1),
+        (Action::TrendLine, ids::TREND_LINE_CAPABILITY_ID, 1),
+        (Action::Channel, ids::PARALLEL_CHANNEL_CAPABILITY_ID, 1),
+    ];
+    for (action, capability, version) in rows {
+        assert_eq!(action.capability_id(), capability, "{action:?}");
+        assert_eq!(action.capability_version(), version, "{action:?}");
+    }
+}
