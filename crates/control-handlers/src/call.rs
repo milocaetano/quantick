@@ -12,7 +12,8 @@
 //! owner gains no dependency on the control plane.
 
 use quantick_control::{
-    error::ControlError,
+    error::{ControlError, codes},
+    id::ErrorCode,
     registry::{CapabilityDescriptor, RegistryError},
     wire::ActorContext,
 };
@@ -43,6 +44,16 @@ impl CallSpec {
         Self {
             spec,
             event: None,
+            replay: ReplayTrace::Recorded,
+        }
+    }
+
+    /// A call a replay's trace records that journals its answer under `kind`.
+    #[must_use]
+    pub const fn journaled(spec: Spec, kind: &'static str) -> Self {
+        Self {
+            spec,
+            event: Some(kind),
             replay: ReplayTrace::Recorded,
         }
     }
@@ -108,6 +119,43 @@ pub fn parse<T: DeserializeOwned>(input: &Value) -> Result<T, ControlError> {
 /// The answer does not encode.
 pub fn answer<T: Serialize>(answer: &T) -> Result<Value, ControlError> {
     serde_json::to_value(answer).map_err(invalid)
+}
+
+/// Encode `result`, journal it under `module` and `kind` — wrapped as
+/// `{ key: answer }` when `key` is given, else as the answer itself — and
+/// answer it: one row per hand-written call that succeeded.
+///
+/// # Errors
+///
+/// The answer does not encode; nothing is journaled then.
+pub fn journal_answer<A: JournalAccess, R: Serialize>(
+    access: &mut A,
+    actor: &ActorContext,
+    module: &str,
+    kind: &str,
+    key: Option<&str>,
+    result: &R,
+) -> Result<Value, ControlError> {
+    let value = answer(result)?;
+    let payload = match key {
+        Some(key) => serde_json::json!({ key: value.clone() }),
+        None => value.clone(),
+    };
+    access.record_event(NewEvent::by(module, kind, actor, payload));
+    Ok(value)
+}
+
+/// A Durable write that did not land: retryable
+/// `control.capability_unavailable` carrying `code` as `details.code`.
+pub(crate) fn write_failed(code: &str, message: String) -> ControlError {
+    let unavailable = ErrorCode::new(codes::CAPABILITY_UNAVAILABLE);
+    let mut error = ControlError::new(
+        unavailable.expect("static error code is valid"),
+        message,
+        true,
+    );
+    error.context.details = Some(serde_json::json!({ "code": code }));
+    error
 }
 
 /// Dock `C` into `registry`.

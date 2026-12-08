@@ -240,20 +240,16 @@ struct Read;
 
 impl DescribeCommand for Read {
     type Input = Empty;
-    const SPEC: CallSpec = CallSpec {
-        spec: auth::Spec {
-            id: READ_CAPABILITY_ID,
-            module: auth::STRATEGY_MODULE_ID,
-            title: "Read strategy description",
-            description: "Read conversation progress, preview markers and saved identity.",
-            permissions: &["observe", "observe.user_text"],
-            stale_input_safety: None,
-            posture: auth::READ,
-            pagination: None,
-        },
-        event: None,
-        replay: ReplayTrace::Excluded,
-    };
+    const SPEC: CallSpec = CallSpec::untraced(auth::Spec {
+        id: READ_CAPABILITY_ID,
+        module: auth::STRATEGY_MODULE_ID,
+        title: "Read strategy description",
+        description: "Read conversation progress, preview markers and saved identity.",
+        permissions: &["observe", "observe.user_text"],
+        stale_input_safety: None,
+        posture: auth::READ,
+        pagination: None,
+    });
     fn command(_: Empty) -> Command {
         Command::Read
     }
