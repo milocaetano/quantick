@@ -17,7 +17,7 @@ use crate::scene_painter::{self, boxed, premultiplied};
 use crate::theme;
 use egui::Response;
 use quantick_appearance::{Token, tab_strip::WORKSPACE_CAPSULE_BAR_PT as BAR};
-use quantick_ui_model::chrome_toolbar::{RevertSlot, capsule_scene as face};
+use quantick_ui_model::chrome_toolbar::{RevertSlot, capsule_scene as look};
 use quantick_ui_model::layout_picker as picker;
 
 /// The chain's buttons' height: just under the +'s (the trader's ask of
@@ -26,7 +26,7 @@ const HEIGHT_PX: f32 = 28.0;
 /// The live layout miniature, inside the layout button.
 const MINIATURE: egui::Vec2 = egui::vec2(40.0, 14.0);
 /// Air around the miniature, the name and the carets.
-const PAD_PX: f32 = face::PAD_PT;
+const PAD_PX: f32 = look::PAD_PT;
 /// The link between two buttons of the chain: its length.
 const LINK_PX: f32 = 8.0;
 /// The revert's glyph, a fifth over the floppy's so its arrow reads.
@@ -85,7 +85,8 @@ fn shown_name<'a>(model: &CapsuleModel<'a>) -> &'a str {
 
 /// The layout and workspace buttons' widths: air, face and caret.
 fn widths(ui: &egui::Ui, model: &CapsuleModel<'_>) -> (f32, f32) {
-    let font = egui::TextStyle::Button.resolve(ui.style());
+    // Measured in the font the scene paints the label in.
+    let font = theme::get(ui.ctx()).font_at(look::LABEL_FONT, look::LABEL_FONT.reference_size());
     let text = |text: &str| {
         let galley =
             ui.painter()
@@ -108,7 +109,7 @@ pub fn width(ui: &egui::Ui, model: &CapsuleModel<'_>) -> f32 {
     workspace + chain + f32::from(squares) * (LINK_PX + HEIGHT_PX)
 }
 
-/// `prims` ([`face`]) in the window's palette.
+/// `prims` ([`look`]) in the window's palette.
 fn blit(ui: &egui::Ui, prims: &[ScenePrim]) {
     let palette = theme::get(ui.ctx());
     scene_painter::paint(ui.painter(), egui::Pos2::ZERO, prims, &palette);
@@ -127,7 +128,7 @@ fn line(edge: egui::Stroke) -> Stroke {
 /// A short line in `colour` across the row's middle, joining two buttons.
 fn link(ui: &mut egui::Ui, colour: egui::Color32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(LINK_PX, HEIGHT_PX), egui::Sense::hover());
-    blit(ui, &[face::link(boxed(rect), ink(colour))]);
+    blit(ui, &[look::link(boxed(rect), ink(colour))]);
 }
 
 /// One square button of the chain, linked to the one before it.
@@ -143,11 +144,11 @@ fn square(ui: &mut egui::Ui, edge: egui::Stroke, glyph: (&str, f32, Token)) -> R
     let scale = theme::get(ui.ctx())
         .resolved
         .typography
-        .scale(face::GLYPH_FONT);
+        .scale(look::GLYPH_FONT);
     let (glyph, size, token) = glyph;
     let at = boxed(rect);
-    let glyph = face::glyph(at, (glyph, size, token.into()), scale);
-    blit(ui, &[face::button(at, fill, line(edge)), glyph]);
+    let glyph = look::glyph(at, (glyph, size, token.into()), scale);
+    blit(ui, &[look::button(at, fill, line(edge)), glyph]);
     response
 }
 
@@ -161,7 +162,7 @@ pub fn draw(
 ) -> CapsuleRects {
     let palette = theme::get(ui.ctx());
     let theme = &palette.resolved;
-    let caret = |ui: &egui::Ui, rect| blit(ui, &[face::caret(boxed(rect), icons::CARET_DOWN)]);
+    let caret = |ui: &egui::Ui, rect| blit(ui, &[look::caret(boxed(rect), icons::CARET_DOWN)]);
     let stroke = ui.visuals().widgets.inactive.bg_stroke;
     let hovered = ui.visuals().widgets.hovered.weak_bg_fill;
     // A workspace's colour tints the two fills and takes every border and link.
@@ -184,16 +185,16 @@ pub fn draw(
     let lit = model.menu_open || menu.hovered();
     blit(
         ui,
-        &[face::button(boxed(name_rect), ink(fill(lit)), line(border))],
+        &[look::button(boxed(name_rect), ink(fill(lit)), line(border))],
     );
     if let Some(edge) = edge {
         let ([left, top, right, bottom], bar) =
-            face::workspace_bar(boxed(name_rect), ink(edge.color));
+            look::workspace_bar(boxed(name_rect), ink(edge.color));
         let clip = egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, bottom));
         let painter = ui.painter().with_clip_rect(clip);
         scene_painter::paint(&painter, egui::Pos2::ZERO, &[bar], &palette);
     }
-    blit(ui, &[face::name(boxed(name_rect), shown_name(model))]);
+    blit(ui, &[look::name(boxed(name_rect), shown_name(model))]);
     let mid = name_rect.center().y;
     caret(ui, name_rect);
     if menu
@@ -208,7 +209,7 @@ pub fn draw(
     let ground = fill(model.popover_open || layout.hovered());
     blit(
         ui,
-        &[face::button(boxed(miniature), ink(ground), line(border))],
+        &[look::button(boxed(miniature), ink(ground), line(border))],
     );
     let face = egui::pos2(miniature.left() + PAD_PX, mid - MINIATURE.y / 2.0);
     let face = egui::Rect::from_min_size(face.round(), MINIATURE);
@@ -216,7 +217,7 @@ pub fn draw(
     let tree = picker::miniature(model.tree, at, model.colour, ground.to_array(), theme);
     super::layout_popover::paint(ui.painter(), egui::Pos2::ZERO, &tree);
     if model.layout_unsaved {
-        blit(ui, &[face::unsaved_dot(face.right_top().into())]);
+        blit(ui, &[look::unsaved_dot(face.right_top().into())]);
     }
     caret(ui, miniature);
     if layout.on_hover_text("Layout (Ctrl+Shift+1…)").clicked() {
@@ -257,7 +258,7 @@ fn save_button(
     let response = square(ui, border, (icons::FLOPPY_DISK, 13.0, Token::TextPrimary));
     let rect = response.rect;
     let dot = rect.right_top() + egui::vec2(-3.0, 3.0);
-    blit(ui, &[face::unsaved_dot(dot.into())]);
+    blit(ui, &[look::unsaved_dot(dot.into())]);
     if response
         .on_hover_text(format!("Save \u{201c}{}\u{201d} (Ctrl+S)", model.workspace))
         .clicked()

@@ -9,7 +9,7 @@ use quantick_appearance::tab_strip::WORKSPACE_CAPSULE_BAR_PT as BAR;
 use quantick_appearance::{FontRole, Token};
 
 /// Rounding of the chain's buttons.
-pub const ROUNDING_PT: f32 = 4.0;
+const ROUNDING_PT: f32 = 4.0;
 /// Air around the miniature, the name and the carets.
 pub const PAD_PT: f32 = 7.0;
 /// The link between two buttons of the chain: its thickness.
@@ -17,7 +17,7 @@ const LINK_WIDTH_PT: f32 = 2.0;
 /// The unsaved dot's radius.
 const DOT_RADIUS_PT: f32 = 2.5;
 /// The name and carets: the widget style's button text.
-const LABEL_FONT: FontRole = FontRole::Button;
+pub const LABEL_FONT: FontRole = FontRole::Button;
 /// The square buttons' glyphs: fixed sizes in the body face.
 pub const GLYPH_FONT: FontRole = FontRole::Body;
 
