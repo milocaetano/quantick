@@ -12,7 +12,9 @@
 //! gain a field past its recorded count ([`struct_width`]), no type in a large
 //! crate may spread its inherent impls over more files than the signed
 //! ceiling ([`impl_spread`]), the window may not reach further into the UI
-//! crate than its signed ceiling ([`window_reach`]), a crate with one
+//! crate than its signed ceiling ([`window_reach`]), no file in the UI crate
+//! may paint through egui more directly than its signed count
+//! ([`direct_paint`]), a crate with one
 //! consumer must be signed for ([`single_consumer`]),
 //! a test's temporary directory is minted by its
 //! crate's scratch module rather than spelled by hand ([`scratch`]), the
@@ -58,6 +60,7 @@ pub mod blast_radius;
 pub mod context;
 pub mod cycle;
 pub mod delta;
+pub mod direct_paint;
 pub mod durable_write;
 pub mod encoding;
 pub mod evidence;
@@ -284,6 +287,16 @@ pub const GUARDS: &[Guard] = &[
             tighten: window_reach::tighten,
             policy: &window_reach::POLICY,
             measured: window_reach::measured,
+        }),
+    },
+    Guard {
+        name: "direct-paint",
+        check: direct_paint::check,
+        check_file: direct_paint::check_file,
+        ratchet: Some(Ratchet {
+            tighten: direct_paint::tighten,
+            policy: &direct_paint::POLICY,
+            measured: direct_paint::measured,
         }),
     },
     Guard {
