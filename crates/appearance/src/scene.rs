@@ -158,6 +158,15 @@ pub enum ScenePrim {
     /// A text run kept to one row of at most this many points, cut where it
     /// no longer fits.
     FittedText(TextRun, f32),
+    /// A rectangle given as for [`ScenePrim::Rect`], filled and outlined as
+    /// one shape: the fill's soft edge blends into the outline's ink.
+    OutlinedRect([f32; 4], f32, Ink, Stroke),
+    /// A rectangle filled as for [`ScenePrim::Rect`] with its own radius at
+    /// each corner: top-left, top-right, bottom-left, bottom-right.
+    CornerRect([f32; 4], [f32; 4], Ink),
+    /// A rectangle filled as for [`ScenePrim::Rect`], its edge blurred over
+    /// the last many points: a soft shadow.
+    BlurredRect([f32; 4], f32, Ink, f32),
 }
 
 /// Every text item, in paint order: what a read of the scene says.

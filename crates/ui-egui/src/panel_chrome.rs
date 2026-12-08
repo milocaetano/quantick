@@ -5,16 +5,15 @@
 //! call these, so the two cannot drift apart.
 
 use eframe::egui;
+use quantick_appearance::panel_chrome::band_scene::{self, BandState};
 use quantick_appearance::panel_chrome::{
-    self as chrome, BAND_PAD_X_PX, BAND_PAD_Y_PX, BAND_STATE_SIZE, BLOCK_EDGE_PX, BLOCK_PAD_PX,
-    BLOCK_RADIUS_PX, CAPTION_GAP_PX, CAPTION_RULE_PX, CAPTION_SIZE, CAPTION_TRACKING_PX,
-    FOLD_ICON_PX, PANEL_MARGIN_X_PX, PANEL_MARGIN_Y_PX, PLATE_PAD_X_PX, PLATE_PAD_Y_PX, Plate,
+    self as chrome, BLOCK_EDGE_PX, BLOCK_PAD_PX, BLOCK_RADIUS_PX, CAPTION_GAP_PX, CAPTION_SIZE,
+    CAPTION_TRACKING_PX, PANEL_MARGIN_X_PX, PANEL_MARGIN_Y_PX, PLATE_PAD_X_PX, PLATE_PAD_Y_PX, Plate,
 };
+use quantick_appearance::scene::ScenePrim;
 
+use crate::scene_painter::{self, FontMeasure};
 use crate::theme;
-
-/// What a band leaves between its title and its state words.
-const STATE_GAP_PX: f32 = 8.0;
 
 /// A panel's own frame: the ground behind its blocks, inside the margin a
 /// full-bleed plate reaches back across.
@@ -147,52 +146,23 @@ pub(crate) fn band<R>(
         egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open);
     fold.set_open(open);
     let openness = fold.openness(ui.ctx());
-    let ink = *palette.get(chrome::BAND.ink);
-    let font = egui::TextStyle::Body.resolve(ui.style());
-    let words = ui.painter().layout_no_wrap(title.to_owned(), font, ink);
-    let size = egui::vec2(ui.available_width(), words.size().y + 2.0 * BAND_PAD_Y_PX);
+    let ctx = ui.ctx().clone();
+    let measure = FontMeasure(&ctx, &palette);
+    let size = egui::vec2(ui.available_width(), band_scene::band_height(title, &measure));
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     let kind = egui::WidgetType::CollapsingHeader;
     response.widget_info(|| egui::WidgetInfo::labeled(kind, ui.is_enabled(), title));
     if ui.is_rect_visible(rect) {
-        let top = BLOCK_RADIUS_PX - BLOCK_EDGE_PX;
-        let foot = if openness > 0.0 { 0.0 } else { top };
-        let rounding = egui::Rounding {
-            nw: top,
-            ne: top,
-            sw: foot,
-            se: foot,
+        let shown = BandState {
+            openness,
+            hovered: response.hovered(),
+            dark: palette.resolved.dark,
+            icon_gap: ui.spacing().icon_spacing,
         };
-        let look = chrome::band_look(palette.resolved.dark, response.hovered());
-        let (left, y) = (rect.left() + BAND_PAD_X_PX, rect.center().y);
-        ui.painter()
-            .rect_filled(rect, rounding, *palette.get(look.fill));
-        fold_icon(ui, egui::pos2(left + FOLD_ICON_PX / 2.0, y), openness, ink);
-        let at = egui::pos2(left + FOLD_ICON_PX + ui.spacing().icon_spacing, y);
-        let title_right = at.x + words.size().x;
-        ui.painter()
-            .galley(at - egui::vec2(0.0, words.size().y / 2.0), words, ink);
-        let room = rect.right() - BAND_PAD_X_PX - title_right - STATE_GAP_PX;
-        if room > 0.0 {
-            let state_ink = *palette.get(look.ink);
-            let mut job = egui::text::LayoutJob::simple_singleline(
-                state.to_owned(),
-                palette.mono_font(BAND_STATE_SIZE),
-                state_ink,
-            );
-            job.wrap = egui::text::TextWrapping::truncate_at_width(room);
-            let galley = ui.fonts(|fonts| fonts.layout_job(job));
-            let at = egui::pos2(
-                rect.right() - BAND_PAD_X_PX - galley.size().x,
-                rect.center().y,
-            );
-            ui.painter().galley(
-                at - egui::vec2(0.0, galley.size().y / 2.0),
-                galley,
-                state_ink,
-            );
-        }
+        let bounds = scene_painter::bounds(rect);
+        let prims = band_scene::band(bounds, (title, state), shown, &measure);
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     }
     let shown = fold.show_body_unindented(ui, |ui| {
         egui::Frame::none()
@@ -225,11 +195,14 @@ pub(crate) fn folding_caption<R>(
     body: impl FnOnce(&mut egui::Ui) -> R,
 ) -> Option<R> {
     ui.add_space(CAPTION_GAP_PX);
-    let ink = *theme::get(ui.ctx()).get(chrome::CAPTION.ink);
     let shown = egui::CollapsingHeader::new(caption_words(ui, name))
         .id_salt(salt)
         .default_open(default_open)
-        .icon(move |ui, openness, response| fold_icon(ui, response.rect.center(), openness, ink))
+        .icon(|ui, openness, response| {
+            let centre = response.rect.center().into();
+            let ink = chrome::CAPTION.ink.into();
+            paint(ui, &[band_scene::fold_triangle(centre, openness, ink)]);
+        })
         .show(ui, body);
     let header = shown.header_response.rect;
     rule(
@@ -249,18 +222,10 @@ fn caption_words(ui: &egui::Ui, name: &str) -> egui::RichText {
 }
 
 fn rule(ui: &egui::Ui, across: egui::Rangef, y: f32, token: quantick_appearance::Token) {
-    let stroke = egui::Stroke::new(CAPTION_RULE_PX, *theme::get(ui.ctx()).get(token));
-    ui.painter().hline(across, y + CAPTION_RULE_PX, stroke);
+    paint(ui, &[band_scene::rule([across.min, across.max], y, token)]);
 }
 
-/// A fold triangle in `ink`, `FOLD_ICON_PX` across at `centre` whatever the
-/// pointer does, turned by `openness` as egui's own: right shut, down open.
-fn fold_icon(ui: &egui::Ui, centre: egui::Pos2, openness: f32, ink: egui::Color32) {
-    let quarter = std::f32::consts::FRAC_PI_2;
-    let turn = egui::emath::Rot2::from_angle(egui::remap(openness, 0.0..=1.0, -quarter..=0.0));
-    let half = FOLD_ICON_PX / 2.0;
-    let corners = [(-half, -half), (half, -half), (0.0, half)];
-    let points = corners.map(|(x, y)| centre + turn * egui::vec2(x, y));
-    let triangle = egui::Shape::convex_polygon(points.to_vec(), ink, egui::Stroke::NONE);
-    ui.painter().add(triangle);
+fn paint(ui: &egui::Ui, prims: &[ScenePrim]) {
+    let palette = theme::get(ui.ctx());
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, prims, &palette);
 }

@@ -9,6 +9,7 @@ pub mod axis_scene;
 pub mod bar_progress;
 pub mod candle_casing;
 pub mod candle_pixels;
+pub mod candle_preview_scene;
 pub mod candle_scene;
 pub mod connection_state;
 mod constants;

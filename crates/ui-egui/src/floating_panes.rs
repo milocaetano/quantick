@@ -7,19 +7,16 @@
 //! What letting go asks for is recorded, and the window carries it out
 //! through the `canvas.*` capabilities.
 
-use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, pos2, vec2};
+use eframe::egui::{self, Rect, Sense, pos2, vec2};
+use quantick_appearance::chrome_scene::{FLOAT_OUTLINE_PX, float_frame};
+use quantick_ui_model::canvas_guides;
 use quantick_workspace::canvas::{
-    CanvasPoint, CanvasRect, CanvasState, DOCK_HINT, DropOutcome, FloatGesture, MIN_FLOAT_SIZE,
-    PaneSlot, RESIZE_GRIP_PX, ResizeEdges,
+    CanvasPoint, CanvasRect, CanvasState, DropOutcome, FloatGesture, MIN_FLOAT_SIZE, PaneSlot,
+    RESIZE_GRIP_PX, ResizeEdges,
 };
 
+use crate::scene_painter::{self, FontMeasure, bounds};
 use crate::theme;
-
-/// The outline a floating chart wears, and Light's blue for it.
-const OUTLINE_PX: f32 = 1.5;
-const LIGHT_OUTLINE: Color32 = Color32::from_rgb(0x7C, 0x9C, 0xD6);
-/// How strongly a dock slot is tinted with the accent, Light then Dark.
-const TINT: (f32, f32) = (0.30, 0.45);
 
 /// What a chart's own window did this frame.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -123,16 +120,7 @@ pub(crate) fn frame(
     floats: &mut FloatingPanes,
 ) -> Rect {
     let palette = theme::get(ui.ctx());
-    let outline = [LIGHT_OUTLINE, palette.accent()][usize::from(ui.visuals().dark_mode)];
-    let shadow = egui::epaint::Shadow {
-        offset: vec2(0.0, 6.0),
-        blur: 18.0,
-        spread: 0.0,
-        color: Color32::from_black_alpha(90),
-    };
-    ui.painter().add(shadow.as_shape(rect, 4.0));
-    ui.painter().rect_filled(rect, 0.0, palette.chrome());
-    let content = rect.shrink(OUTLINE_PX);
+    let content = rect.shrink(FLOAT_OUTLINE_PX);
     let pointer = floats.pointer(ui.ctx()).map(model_point);
     let from = model_rect(rect);
     let ring = rect.expand(RESIZE_GRIP_PX);
@@ -149,8 +137,8 @@ pub(crate) fn frame(
     if let Some((edges, _)) = edges.filter(|_| floats.held.is_none()) {
         edge.on_hover_cursor(resize_cursor(edges));
     }
-    ui.painter()
-        .rect_stroke(rect, 0.0, Stroke::new(OUTLINE_PX, outline));
+    let frame = float_frame(bounds(rect), ui.visuals().dark_mode);
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &frame, &palette);
     content
 }
 
@@ -200,73 +188,12 @@ pub(crate) fn preview(
     }
     let palette = theme::get(ctx);
     let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("canvas_drop"));
-    let painter = ctx.layer_painter(layer);
-    if let Some(slot) = held.drop_preview(state, area, window, at) {
-        let slot = screen_rect(slot);
-        let tint = [TINT.0, TINT.1][usize::from(ctx.style().visuals.dark_mode)];
-        painter.rect_filled(slot, 0.0, palette.accent().gamma_multiply(tint));
-        painter.rect_stroke(slot, 0.0, Stroke::new(OUTLINE_PX, palette.accent()));
-    }
-    guides(&painter, state, area, held.slot(), at);
-}
-
-fn guides(
-    painter: &egui::Painter,
-    state: &CanvasState,
-    area: CanvasRect,
-    held: PaneSlot,
-    at: CanvasPoint,
-) {
-    let palette = theme::get(painter.ctx());
-    let guides = quantick_ui_model::canvas_guides::guides(state, area, held, at);
-    for guide in &guides {
-        let (rect, badge, hot) = (
-            screen_rect(guide.zone),
-            screen_rect(guide.badge),
-            guide.selected,
-        );
-        let (fill, ink) = if hot {
-            (palette.accent(), Color32::WHITE)
-        } else {
-            (palette.chrome(), palette.text_primary())
-        };
-        painter.rect_filled(
-            rect,
-            4.0,
-            palette
-                .accent()
-                .gamma_multiply(if hot { 0.22 } else { 0.06 }),
-        );
-        painter.rect_filled(badge, 5.0, fill);
-        painter.rect_stroke(
-            badge,
-            5.0,
-            Stroke::new(OUTLINE_PX, if hot { ink } else { palette.border() }),
-        );
-        use egui_phosphor::regular as icons;
-        use quantick_ui_model::canvas_guides::GuideMark;
-        use quantick_workspace::canvas::Edge;
-        let (text, size) = match guide.mark {
-            GuideMark::Split(Edge::Left) => (icons::ARROW_LEFT, 22.0),
-            GuideMark::Split(Edge::Right) => (icons::ARROW_RIGHT, 22.0),
-            GuideMark::Split(Edge::Top) => (icons::ARROW_UP, 22.0),
-            GuideMark::Split(Edge::Bottom) => (icons::ARROW_DOWN, 22.0),
-            GuideMark::Swap => ("Swap", 11.0),
-            GuideMark::Park => ("Park", 11.0),
-        };
-        let font = egui::FontId::proportional(size);
-        painter.text(badge.center(), Align2::CENTER_CENTER, text, font, ink);
-    }
-    let at = pos2(area.x + area.w / 2.0, area.bottom() - 80.0);
-    let (fill, ink) = (palette.chrome(), palette.text_primary());
-    let galley =
-        painter.layout_no_wrap(DOCK_HINT.to_owned(), egui::FontId::proportional(12.0), ink);
-    let plate = Rect::from_center_size(at, galley.size() + vec2(20.0, 10.0));
-    if !quantick_ui_model::canvas_guides::hint_fits(area, model_rect(plate), &guides) {
-        return;
-    }
-    painter.rect_filled(plate, plate.height() / 2.0, fill);
-    painter.galley(plate.center() - galley.size() / 2.0, galley, ink);
+    let slot = held.drop_preview(state, area, window, at);
+    let guides = canvas_guides::guides(state, area, held.slot(), at);
+    let (dark, typography) = (ctx.style().visuals.dark_mode, &palette.resolved.typography);
+    let measure = FontMeasure(ctx, &palette);
+    let prims = canvas_guides::drop_scene(&guides, area, slot, dark, typography, &measure);
+    scene_painter::paint(&ctx.layer_painter(layer), egui::Pos2::ZERO, &prims, &palette);
 }
 
 /// A chart in its own OS window at `rect` (desktop points), drawn by

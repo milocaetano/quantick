@@ -1,14 +1,14 @@
 //! Title-control painting over cached state; viewport commands are host effects.
+use crate::scene_painter;
 use crate::surfaces::{HostEffect, SurfaceEnv, SurfaceResponse, ViewContext};
 use crate::theme;
 use eframe::egui;
+use quantick_appearance::chrome_scene::{self, WindowButton};
 use quantick_control_handlers::wire::window_menu::{AGENT_PILL_CONTROL, AGENT_PILL_LABEL, KEBAB_CONTROL};
 use quantick_ui_model::chrome_title_bar::{Action, Effects, Intent, Model, State};
 pub(crate) const HEIGHT: f32 = 36.0;
 pub(crate) const WINDOW_BUTTON_WIDTH: f32 = 46.0;
 const DRAG_WIDTH: f32 = 32.0;
-/// The window buttons' strokes, at the size the Windows Terminal draws its own.
-const WINDOW_GLYPH_PX: f32 = 10.0;
 /// Keeps the drag region's edge off the `+`, so a press on one never reads as
 /// the other.
 const DRAG_GAP: f32 = 1.0;
@@ -16,9 +16,6 @@ const DRAG_GAP: f32 = 1.0;
 pub(crate) const KEBAB_WIDTH: f32 = 36.0;
 const KEBAB_GLYPH_PX: f32 = 18.0;
 const AGENT_PILL_WIDTH: f32 = 72.0;
-/// The outline's gap to the pill's hit area, so it reads as a pill on the strip.
-const AGENT_OUTLINE_PX: f32 = 1.0;
-const AGENT_OUTLINE_INSET: egui::Vec2 = egui::vec2(3.0, 5.0);
 const AGENT_TEXT_PX: f32 = 11.0;
 
 #[derive(Default)]
@@ -67,20 +64,22 @@ impl crate::surfaces::View<Model> for View {
         if kebab(ui, self, state) {
             actions.push(Action::Menu);
         }
-        for (id, hint, action) in [
-            ("minimize", "Minimize window", Action::Minimize),
+        let (maximize, maximize_hint) = if state.maximized {
+            (WindowButton::Restore, "Restore window")
+        } else {
+            (WindowButton::Maximize, "Maximize window")
+        };
+        for (id, hint, action, glyph) in [
             (
-                "maximize",
-                if state.maximized {
-                    "Restore window"
-                } else {
-                    "Maximize window"
-                },
-                Action::ToggleMaximize,
+                "minimize",
+                "Minimize window",
+                Action::Minimize,
+                WindowButton::Minimize,
             ),
-            ("close", "Close window", Action::Close),
+            ("maximize", maximize_hint, Action::ToggleMaximize, maximize),
+            ("close", "Close window", Action::Close, WindowButton::Close),
         ] {
-            let button = window_button(ui, id, hint, state.maximized).on_hover_text(hint);
+            let button = window_button(ui, glyph, hint).on_hover_text(hint);
             let bounds = button.rect.intersect(ui.clip_rect());
             if bounds.is_positive() {
                 self.controls.push((id, bounds));
@@ -117,7 +116,7 @@ fn kebab(
     let palette = theme::get(ui.ctx());
     let glyph =
         egui::RichText::new(egui_phosphor::regular::DOTS_THREE_VERTICAL).size(KEBAB_GLYPH_PX);
-    let surface = ui.painter().add(egui::Shape::Noop);
+    let surface = scene_painter::reserve(ui.painter());
     let button = ui
         .add_sized(
             [KEBAB_WIDTH, crate::tabstrip::CHIP_HEIGHT],
@@ -126,8 +125,8 @@ fn kebab(
         .on_hover_text(&state.menu_hover);
     title.kebab_pressed = state.menu_open || button.is_pointer_button_down_on();
     if title.kebab_pressed {
-        let fill = egui::Shape::rect_filled(button.rect, 0.0, palette.control());
-        ui.painter().set(surface, fill);
+        let fill = [chrome_scene::menu_press(scene_painter::bounds(button.rect))];
+        scene_painter::paint_under(ui.painter(), surface, egui::Pos2::ZERO, &fill, &palette);
     }
     let bounds = button.rect.intersect(ui.clip_rect());
     if bounds.is_positive() {
@@ -148,11 +147,8 @@ fn agent_pill(ui: &mut egui::Ui, title: &mut View) -> bool {
             egui::Button::new(face).frame(false),
         )
         .on_hover_text("Local agent access is on. Click to manage it.");
-    ui.painter().rect_stroke(
-        pill.rect.shrink2(AGENT_OUTLINE_INSET),
-        pill.rect.height(),
-        egui::Stroke::new(AGENT_OUTLINE_PX, palette.amber()),
-    );
+    let outline = [chrome_scene::agent_pill(scene_painter::bounds(pill.rect))];
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &outline, &palette);
     let bounds = pill.rect.intersect(ui.clip_rect());
     if bounds.is_positive() {
         title.controls.push((AGENT_PILL_CONTROL, bounds));
@@ -160,8 +156,9 @@ fn agent_pill(ui: &mut egui::Ui, title: &mut View) -> bool {
     pill.clicked()
 }
 
-/// Vector strokes keep native controls crisp and equally legible at every DPI.
-fn window_button(ui: &mut egui::Ui, id: &str, hint: &str, maximized: bool) -> egui::Response {
+/// A frameless button the size of a native one, its glyph and hover fill
+/// laid out by `chrome_scene::window_button`.
+fn window_button(ui: &mut egui::Ui, glyph: WindowButton, hint: &str) -> egui::Response {
     let palette = theme::get(ui.ctx());
     let response = ui.add_sized(
         [WINDOW_BUTTON_WIDTH, HEIGHT],
@@ -169,53 +166,9 @@ fn window_button(ui: &mut egui::Ui, id: &str, hint: &str, maximized: bool) -> eg
     );
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), hint));
-    if response.hovered() || response.has_focus() {
-        ui.painter().rect_filled(
-            response.rect,
-            0.0,
-            if id == "close" {
-                palette.warn()
-            } else {
-                palette.bare_hover()
-            },
-        );
-    }
-    let ink = if id == "close" && (response.hovered() || response.has_focus()) {
-        palette.ink_on(palette.warn())
-    } else if response.hovered() || response.has_focus() {
-        palette.text_primary()
-    } else {
-        palette.text_muted()
-    };
-    let stroke = egui::Stroke::new(1.0_f32, ink);
-    let icon =
-        egui::Rect::from_center_size(response.rect.center(), egui::Vec2::splat(WINDOW_GLYPH_PX));
-    match id {
-        "minimize" => {
-            ui.painter()
-                .line_segment([icon.left_center(), icon.right_center()], stroke);
-        }
-        "maximize" if maximized => {
-            let back = icon.translate(egui::vec2(2.0, -2.0)).shrink(2.0);
-            ui.painter()
-                .line_segment([back.left_top(), back.right_top()], stroke);
-            ui.painter()
-                .line_segment([back.right_top(), back.right_bottom()], stroke);
-            ui.painter().rect_stroke(
-                icon.translate(egui::vec2(-2.0, 2.0)).shrink(2.0),
-                0.0,
-                stroke,
-            );
-        }
-        "maximize" => {
-            ui.painter().rect_stroke(icon, 0.0, stroke);
-        }
-        _ => {
-            ui.painter()
-                .line_segment([icon.left_top(), icon.right_bottom()], stroke);
-            ui.painter()
-                .line_segment([icon.right_top(), icon.left_bottom()], stroke);
-        }
-    }
+    let hot = response.hovered() || response.has_focus();
+    let rect = scene_painter::bounds(response.rect);
+    let prims = chrome_scene::window_button(glyph, rect, hot, &palette.resolved);
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     response
 }

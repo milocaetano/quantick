@@ -597,3 +597,17 @@ fn docked_title_space_lifts_the_addressed_pane_and_publishes_the_hovered_guides(
         );
     }
 }
+
+/// The drop badges' arrows, which the headless overlay names by code point,
+/// are the icon font's.
+#[test]
+fn drop_badges_draw_the_icon_fonts_arrows() {
+    use egui_phosphor::regular as icons;
+    use quantick_ui_model::canvas_guides::GuideMark;
+    use quantick_workspace::canvas::Edge;
+    let arrows = [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom];
+    assert_eq!(
+        arrows.map(|edge| GuideMark::Split(edge).glyph().0),
+        [icons::ARROW_LEFT, icons::ARROW_RIGHT, icons::ARROW_UP, icons::ARROW_DOWN]
+    );
+}

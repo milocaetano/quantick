@@ -7,6 +7,8 @@ use std::cmp::Ordering;
 
 use crate::Token;
 
+pub mod band_scene;
+
 /// A section block's corner radius and its border width.
 pub const BLOCK_RADIUS_PX: f32 = 4.0;
 pub const BLOCK_EDGE_PX: f32 = 1.0;
