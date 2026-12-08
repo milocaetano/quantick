@@ -958,6 +958,9 @@ pub fn read(workspace: &str, marks: LayoutMarks, state: &State, open: bool) -> L
     }
 }
 
+#[path = "layout_picker/scene.rs"]
+pub mod scene;
+
 #[cfg(test)]
 #[path = "layout_picker_tests.rs"]
 mod tests;

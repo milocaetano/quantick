@@ -114,54 +114,48 @@ pub fn now_ms(ctx: &egui::Context) -> u64 {
     (ctx.input(|input| input.time) * 1000.0) as u64
 }
 
-/// `marks` from `origin`: square fills as exact pixels, rounded ones and
-/// edges as egui shapes, words in the proportional face or the bold one.
+/// `marks` from `origin`: fills and edges through the picker's scene
+/// ([`model::scene::scene`]), words in the proportional face or the bold one.
 pub fn paint(painter: &egui::Painter, origin: Pos2, marks: &[Mark]) {
     let (bold, context) = (egui::FontFamily::Name(BOLD.into()), painter.ctx());
     let has_bold = context.fonts(|fonts| fonts.families().contains(&bold));
-    let mut mesh = egui::Mesh::default();
-    for mark in marks {
-        if !matches!(mark, Mark::Fill(plate) if plate.radius == 0.0) {
-            painter.add(std::mem::take(&mut mesh));
+    let palette = crate::theme::get(context);
+    let is_words = |mark: &Mark| matches!(mark, Mark::Words(_));
+    for run in marks.chunk_by(|a, b| is_words(a) == is_words(b)) {
+        let words = run.iter().filter_map(|mark| match mark {
+            Mark::Words(words) => Some(words),
+            _ => None,
+        });
+        let mut words = words.peekable();
+        if words.peek().is_none() {
+            let prims = model::scene::scene(origin.into(), run);
+            crate::scene_painter::paint(painter, Pos2::ZERO, &prims, &palette);
         }
-        match mark {
-            Mark::Fill(plate) if plate.radius == 0.0 => {
-                mesh.add_colored_rect(place(origin, plate.at), rgba(plate.rgba));
+        for words in words {
+            let heavy = words.bold && has_bold;
+            let family = if heavy {
+                bold.clone()
+            } else {
+                egui::FontFamily::Proportional
+            };
+            let (font, color) = (egui::FontId::new(words.size, family), rgba(words.rgba));
+            let mut format = egui::TextFormat::simple(font, color);
+            format.extra_letter_spacing = words.tracking;
+            format.underline = egui::Stroke::new(f32::from(u8::from(words.underline)), color);
+            let mut job = egui::text::LayoutJob::default();
+            if let Some((glyph, ink)) = &words.lead {
+                let mut lead = format.clone();
+                lead.color = rgba(*ink);
+                job.append(glyph, 0.0, lead);
             }
-            Mark::Fill(plate) => {
-                painter.rect_filled(place(origin, plate.at), plate.radius, rgba(plate.rgba));
-            }
-            Mark::Edge(plate, width) => {
-                let at = place(origin, plate.at).shrink(width / 2.0);
-                painter.rect_stroke(at, plate.radius - width / 2.0, (*width, rgba(plate.rgba)));
-            }
-            Mark::Words(words) => {
-                let heavy = words.bold && has_bold;
-                let family = if heavy {
-                    bold.clone()
-                } else {
-                    egui::FontFamily::Proportional
-                };
-                let (font, color) = (egui::FontId::new(words.size, family), rgba(words.rgba));
-                let mut format = egui::TextFormat::simple(font, color);
-                format.extra_letter_spacing = words.tracking;
-                format.underline = egui::Stroke::new(f32::from(u8::from(words.underline)), color);
-                let mut job = egui::text::LayoutJob::default();
-                if let Some((glyph, ink)) = &words.lead {
-                    let mut lead = format.clone();
-                    lead.color = rgba(*ink);
-                    job.append(glyph, 0.0, lead);
-                }
-                job.append(&words.text, 0.0, format);
-                job.wrap = egui::text::TextWrapping::truncate_at_width(words.width);
-                let galley = painter.layout_job(job);
-                let shift = [0.0, 0.5, 1.0][words.anchor as usize] * galley.size().x;
-                let at = origin + vec2(words.x - shift, words.y - galley.size().y / 2.0);
-                painter.galley(at.round(), galley, color);
-            }
+            job.append(&words.text, 0.0, format);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(words.width);
+            let galley = painter.layout_job(job);
+            let shift = [0.0, 0.5, 1.0][words.anchor as usize] * galley.size().x;
+            let at = origin + vec2(words.x - shift, words.y - galley.size().y / 2.0);
+            painter.galley(at.round(), galley, color);
         }
     }
-    painter.add(mesh);
 }
 
 #[cfg(test)]
