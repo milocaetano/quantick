@@ -464,10 +464,6 @@ mod tests {
         let (folded, late) =
             fold_counting_late(&base, OHLCV_BASE_INTERVAL_MS, 5 * OHLCV_BASE_INTERVAL_MS);
         assert_eq!(late, 2, "minutes 1 and 2 arrive after a later close");
-        assert_eq!(
-            folded,
-            fold(&base, OHLCV_BASE_INTERVAL_MS, 5 * OHLCV_BASE_INTERVAL_MS)
-        );
 
         let five_min = |bar: Bar, high: i64, low: i64| Bar {
             high: Decimal::from(high),

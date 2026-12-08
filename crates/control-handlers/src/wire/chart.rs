@@ -77,9 +77,8 @@ pub struct ChartPaneSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub off_grid_prints: Option<WireU64>,
     /// Prints stamped before one the pane's rule already took: a time rule
-    /// folds them into its forming bar without moving its close, a rule
-    /// driven by a count cuts them where they arrive. Counted, never
-    /// reordered. Optional on the wire, as `uncounted_prints` is.
+    /// folds them into its forming bar without moving its close, every other
+    /// rule takes them in arrival order. Counted, never reordered. Optional on the wire, as `uncounted_prints` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub late_prints: Option<WireU64>,
     pub venue_history_bar_count: WireU64,

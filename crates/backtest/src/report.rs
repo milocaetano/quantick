@@ -252,7 +252,7 @@ fn push_metrics(out: &mut String, report: &PerformanceReport) {
 }
 
 fn push_anomalies(out: &mut String, anomalies: &Anomalies) {
-    if anomalies.is_clean() && anomalies.cancels.is_empty() {
+    if anomalies.is_clean() && anomalies.cancels.is_empty() && anomalies.late_prints == 0 {
         return;
     }
     let detail = |counts: &std::collections::BTreeMap<&'static str, u64>| {
@@ -299,6 +299,13 @@ fn push_anomalies(out: &mut String, anomalies: &Anomalies) {
             "bar rule",
             anomalies.bar_rule_prints(),
             detail(&anomalies.bar_rule)
+        );
+    }
+    if anomalies.late_prints > 0 {
+        let _ = writeln!(
+            out,
+            "  {:<LABEL_WIDTH$}{}",
+            "late prints", anomalies.late_prints
         );
     }
 }

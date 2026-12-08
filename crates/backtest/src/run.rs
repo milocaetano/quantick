@@ -47,10 +47,13 @@ pub struct Anomalies {
     /// Prints the bar rule could not cut as it measures, by reason code:
     /// `prints_held_uncut`, a session that never showed a Renko builder its
     /// price step, so every print was held and none cut; `prints_off_grid`,
-    /// prints off the step it froze, cut on that step and counted;
-    /// `prints_late`, prints stamped before one the rule already took, folded
-    /// or cut where they arrived and counted.
+    /// prints off the step it froze, cut on that step and counted.
     pub bar_rule: BTreeMap<&'static str, u64>,
+    /// Prints stamped before one the bar rule already took
+    /// (`BarBuilderDiagnostics::late_prints`). Labelled, not a refusal: the
+    /// rule still placed them, so they leave a run clean, and a late print
+    /// may also be one of `bar_rule`'s, so the two never add up.
+    pub late_prints: u64,
 }
 
 impl Anomalies {
@@ -101,6 +104,7 @@ impl Anomalies {
         for (code, count) in &other.bar_rule {
             *self.bar_rule.entry(code).or_default() += count;
         }
+        self.late_prints += other.late_prints;
     }
 
     /// What the bar rule reports once the session's last print is in.
@@ -108,12 +112,12 @@ impl Anomalies {
         for (code, count) in [
             ("prints_held_uncut", diagnostics.held_prints),
             ("prints_off_grid", diagnostics.off_grid_prints),
-            ("prints_late", diagnostics.late_prints),
         ] {
             if count > 0 {
                 *self.bar_rule.entry(code).or_default() += count;
             }
         }
+        self.late_prints += diagnostics.late_prints;
     }
 
     fn observe(&mut self, event: &VenueEvent) {
@@ -276,7 +280,8 @@ pub struct SessionRun {
 /// carries its bricks over a session's open instead, so a session's first
 /// bricks can differ between the two. What the rule could not cut — a
 /// session that never showed it the step, prints off the step it froze — is
-/// counted in [`Anomalies::bar_rule`].
+/// counted in [`Anomalies::bar_rule`]; prints stamped out of order in
+/// [`Anomalies::late_prints`].
 ///
 /// Indicator and simulator state are created here and dropped with the
 /// session: nothing carries over into the next recorded day.
@@ -562,13 +567,21 @@ mod tests {
         });
         a.observe_rule(quantick_engine::BarBuilderDiagnostics::default());
         assert_eq!(a.bar_rule.get("prints_held_uncut"), Some(&7));
-        assert_eq!(a.bar_rule.get("prints_late"), Some(&2));
         assert_eq!(a.bar_rule.get("prints_off_grid"), None, "zero is no entry");
+        assert_eq!(a.late_prints, 2, "labelled beside the codes, never summed");
         assert!(!a.is_clean());
 
         let mut total = Anomalies::default();
         total.absorb(&a);
         total.absorb(&a);
-        assert_eq!(total.bar_rule_prints(), 18);
+        assert_eq!(total.bar_rule_prints(), 14);
+        assert_eq!(total.late_prints, 4);
+
+        let mut late_only = Anomalies::default();
+        late_only.observe_rule(quantick_engine::BarBuilderDiagnostics {
+            late_prints: 1,
+            ..Default::default()
+        });
+        assert!(late_only.is_clean(), "a late print is placed, not refused");
     }
 }

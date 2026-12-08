@@ -23,9 +23,9 @@ pub struct BarBuilderDiagnostics {
     pub off_grid_prints: u64,
     /// Prints stamped before the latest print the rule took, arriving after it, counted on
     /// arrival whatever the rule does with them. A time rule folds one into its forming bar
-    /// (volume and extremes, not its open, close or stamps), never a bar back in time; a rule
-    /// driven by a count (tick, volume, dollar, deals, imbalance, Renko) cuts it where it arrives,
-    /// so a bar it opens may open before the previous bar's close. A stamp tie is not late.
+    /// (volume and extremes, not its open, close or stamps), never a bar back in time; every other
+    /// rule takes it in arrival order (Renko holds it with the rest until its step freezes), so a
+    /// bar it opens may open before the previous bar's close. A stamp tie is not late.
     pub late_prints: u64,
 }
 

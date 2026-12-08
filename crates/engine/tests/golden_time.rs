@@ -36,25 +36,23 @@ const LATE_EXPECTED: &str = include_str!("fixtures/time_late_i1000_expected.csv"
 const OUT_OF_ORDER_TRADES: &str = include_str!("fixtures/time_out_of_order_trades.csv");
 const OUT_OF_ORDER_EXPECTED: &str = include_str!("fixtures/time_out_of_order_i1000_expected.csv");
 
-/// A print stamped before the forming bar's close folds into it and is counted, whether it is
-/// stamped before the forming bucket (late) or inside it (#1355). It never opens a bucket back in
-/// time, never moves the close back, and keeps its volume.
+/// A print stamped before the forming bar's close folds into it, whether it is stamped before the
+/// forming bucket (late) or inside it (#1355). It never opens a bucket back in time, never moves
+/// the close back, and keeps its volume. `tests/late_prints.rs` holds the count.
 #[test]
-fn earlier_stamped_prints_fold_into_the_forming_bar_and_are_counted() {
-    for (name, trades_csv, expected_csv, late, buckets) in [
-        ("in order", TRADES, EXPECTED, 0, &[1000, 2000, 4000][..]),
+fn earlier_stamped_prints_fold_into_the_forming_bar() {
+    for (name, trades_csv, expected_csv, buckets) in [
+        ("in order", TRADES, EXPECTED, &[1000, 2000, 4000][..]),
         (
             "late, trades 4 and 7",
             LATE_TRADES,
             LATE_EXPECTED,
-            2,
             &[1000, 2000, 3000][..],
         ),
         (
             "out of order, trades 3 and 7",
             OUT_OF_ORDER_TRADES,
             OUT_OF_ORDER_EXPECTED,
-            2,
             &[1000, 2000, 3000][..],
         ),
     ] {
@@ -63,7 +61,6 @@ fn earlier_stamped_prints_fold_into_the_forming_bar_and_are_counted() {
         let trades = fixture::parse_trades(trades_csv).unwrap();
         let mut builder = TimeBarBuilder::new(1000);
         let bars = golden::replay(&mut builder, &trades);
-        assert_eq!(builder.diagnostics().late_prints, late, "{name}");
 
         let opened: Vec<i64> = bars.iter().map(|b| b.open_time / 1000 * 1000).collect();
         assert_eq!(opened, buckets, "{name}: never back in time");
