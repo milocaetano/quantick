@@ -1561,6 +1561,17 @@ mod tests {
     }
 
     #[test]
+    fn the_status_bar_reads_the_published_speed_and_progress() {
+        let link = test_support::detached_link((*session(10)).clone());
+        let figures = crate::timing::ReplayFigures::from(&*link.status);
+        assert_eq!(figures.speed, link.status.speed());
+        assert_eq!(figures.progress, 0.0, "a fresh playhead has played nothing");
+        test_support::set_position_ms(&link.status, link.status.end_ms());
+        let figures = crate::timing::ReplayFigures::from(&*link.status);
+        assert_eq!(figures.progress, 1.0);
+    }
+
+    #[test]
     fn speed_changes_reach_the_playhead() {
         let handle = spawn(ReplayRequest {
             session: session(10),

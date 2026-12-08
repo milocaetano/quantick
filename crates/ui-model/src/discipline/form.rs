@@ -63,10 +63,16 @@ pub struct RulesForm {
 }
 
 impl RulesForm {
-    /// A draft of the rules `lock` wants: the next session's.
+    /// A draft of the rules `lock` wants: the next session's, or while the
+    /// rules file does not read the last rules that did, so a Save left as
+    /// it opens keeps them.
     #[must_use]
     pub fn open(lock: &LockHandle) -> Self {
-        Self::new(lock.report().wanted())
+        Self::new(
+            &lock
+                .restorable()
+                .unwrap_or_else(|| lock.report().wanted().clone()),
+        )
     }
 
     /// A draft of `wanted`.
