@@ -8,15 +8,16 @@
 //! | Path | Unit | Thread | What runs |
 //! | --- | --- | --- | --- |
 //! | `trade.chart` | print | UI | `ChartState::ingest_live` (tick:50, footprint on) and one lane command per 5 prints |
-//! | `trade.book` | print | book worker | `BookEngine::record_trade` |
-//! | `depth.book` | depth update | book worker | `BookEngine::handle_depth_event_at` |
-//! | `frame.book` | frame | book worker | `BookEngine::project_at` over the newest 120 bars, heatmap and bubbles on |
 //! | `frame.app.tick50` / `frame.app.time1d` | frame of 5 prints | UI | the whole application frame (`run_frame`): feed drain, ingest, worker sends and reads, layout and paint, with the lane and CVD on and the bubble reference fixed |
 //! | `frame.worker.tick50` / `frame.worker.time1d` | frame of 5 prints | indicator worker | the same frames on the worker: the batch, the lane walk, the deltas |
 //!
 //! `time:1d` keeps the whole session inside one forming bar, so its lane walk
 //! is where an O(forming prints) fold would show; `tick:50` is the trader's
 //! footprint chart.
+//!
+//! The book worker's own paths (`BookEngine`'s print, depth and projection)
+//! are held against session length where they live, in `quantick-orderflow`'s
+//! `tests/hot_path_budget.rs`; here they run only inside the application frame.
 //!
 //! **What is counted.** Heap work on the thread doing it ([`crate::work_meter`]:
 //! allocations, bytes allocated, bytes a reallocation may copy), prints folded
@@ -43,13 +44,11 @@
 
 use super::*;
 use crate::indicator_worker::{IndicatorCommand, IndicatorSource, LaneTransport};
-use crate::live_envelope::{DEPTH_UPDATES_PER_S, RETAINED_TRADES_PER_PANE, SUSTAINED_TRADES_PER_S};
+use crate::live_envelope::{RETAINED_TRADES_PER_PANE, SUSTAINED_TRADES_PER_S};
 use crate::state::ChartState;
 use crate::work_meter::{self, Tally};
 use quantick_engine::Trade;
-use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
-use quantick_orderflow::engine::{BookEngine, ProjectionRequest};
-use quantick_orderflow::{BubbleSizeReference, HeatmapConfig};
+use quantick_orderflow::BubbleSizeReference;
 use std::time::{Duration, Instant};
 
 // ---------------------------------------------------------------------------
@@ -65,10 +64,10 @@ const LONG_SESSION: usize = RETAINED_TRADES_PER_PANE;
 /// 120 tick:50 bars — the projection's whole window, so neither session
 /// projects fewer bars than the other.
 ///
-/// Sized by cost: the book's history costs about 11 µs per depth update to
-/// build, 3.3 updates per print, so the 1-and-10-minute pair this variant
-/// first ran took 15 s of every `cargo test` and timed out every copy of the
-/// contention harness (#435). Counts per unit do not depend on the absolute
+/// Sized by cost: the 1-and-10-minute pair this variant first ran took 15 s
+/// of every `cargo test`, most of it building the book's depth history (since
+/// held in `quantick-orderflow`), and timed out every copy of the contention
+/// harness (#435). Counts per unit do not depend on the absolute
 /// size, only on the contrast: an O(history) cost still grows tenfold.
 const FAST_SHORT_SESSION: usize = 20 * SUSTAINED_TRADES_PER_S as usize;
 /// The fast variant's long session: 200 seconds, 10x the short one — the
@@ -94,26 +93,14 @@ const TIME_GROWTH_TOLERANCE: f64 = 0.50;
 
 /// Prints per live frame: the sustained rate at 60 frames a second.
 const PRINTS_PER_FRAME: usize = 5;
-/// A measured window: `frames` live frames, and the depth updates that
-/// arrive over the same seconds at the envelope's depth rate.
+/// A measured window: `frames` live frames.
 #[derive(Clone, Copy, Debug)]
 struct Window {
     frames: usize,
 }
 
-impl Window {
-    fn prints(self) -> usize {
-        self.frames * PRINTS_PER_FRAME
-    }
-
-    fn depth_updates(self) -> usize {
-        self.frames * DEPTH_UPDATES_PER_S as usize / 60
-    }
-}
-
-/// The fast variant's window: one second. A frame of the book's projection
-/// alone costs about 10 ms in the test profile, so the window, not the
-/// counts, sets this variant's run time.
+/// The fast variant's window: one second. A frame costs milliseconds in the
+/// test profile, so the window, not the counts, sets this variant's run time.
 const FAST_WINDOW: Window = Window { frames: 60 };
 /// The long variant's window: thirty seconds, so its stopwatch reads more
 /// than noise.
@@ -165,50 +152,6 @@ const TRADE_CHART: Budget = Budget {
     entries: 1.0,
     slack_allocs: 0.05,
     slack_bytes: 16.0,
-};
-/// The book's print path: one aggression into capped history.
-const TRADE_BOOK: Budget = Budget {
-    path: "trade.book",
-    allocs: 4.0,
-    bytes: 1_024.0,
-    copy_bytes: 1_024.0,
-    folds: 0.0,
-    entries: 0.0,
-    slack_allocs: 0.05,
-    slack_bytes: 32.0,
-};
-/// The book's depth path: one delta applied and its runs recorded.
-///
-/// First declared at 8 allocations and 2 KiB per update — a guess below the
-/// path's existing cost, which the calibration run at `00846de3` measured at
-/// 19.1 allocations and 6.7 KiB per update, flat across both sessions.
-/// Re-declared at twice the calibration; the growth tolerance, the claim
-/// this check exists for, is unchanged from the first declaration.
-const DEPTH_BOOK: Budget = Budget {
-    path: "depth.book",
-    allocs: 40.0,
-    bytes: 16_384.0,
-    copy_bytes: 16_384.0,
-    folds: 0.0,
-    entries: 0.0,
-    slack_allocs: 0.05,
-    slack_bytes: 32.0,
-};
-/// One heatmap projection of the visible window: sized by what is visible
-/// (120 bars, the price window), not by what is retained.
-///
-/// First declared at 2,000 allocations and 4 MiB; the calibration run at
-/// `00846de3` measured 2,068 and 4.4 MiB, flat across both sessions.
-/// Re-declared at twice the calibration, as `DEPTH_BOOK` was.
-const FRAME_BOOK: Budget = Budget {
-    path: "frame.book",
-    allocs: 4_000.0,
-    bytes: 8.0 * 1_048_576.0,
-    copy_bytes: 8.0 * 1_048_576.0,
-    folds: 0.0,
-    entries: 0.0,
-    slack_allocs: 20.0,
-    slack_bytes: 16_384.0,
 };
 /// One application frame on the UI thread: egui's layout and paint, the
 /// visible bars, five prints in, worker deltas out. Sized by the window, not
@@ -398,8 +341,6 @@ fn table(pairs: &[Pair]) -> String {
 
 /// Midnight UTC, so a `time:1d` bar holds every print of either session.
 const EPOCH_MS: i64 = 1_720_051_200_000;
-const SYMBOL: &str = "TESTUSDT";
-const GENERATION: u64 = 10;
 
 /// Print `i` of a tape at the sustained rate: a price that walks a bounded
 /// band both ways, integer quantities, a buy/sell mix that never nets out.
@@ -414,26 +355,6 @@ fn print(i: u64) -> Trade {
         } else {
             quantick_engine::Side::Sell
         },
-    }
-}
-
-fn level(price: i64, quantity: i64) -> BookLevel {
-    BookLevel::new(Decimal::from(price), Decimal::from(quantity)).expect("a valid level")
-}
-
-/// Depth update `id`: one bid and one ask level move, twenty levels a side.
-fn depth(id: u64, at_ms: i64) -> DepthEvent {
-    let rung = (id % 20) as i64 * 5;
-    DepthEvent::Update {
-        symbol: SYMBOL.into(),
-        generation: GENERATION,
-        event_time_ms: at_ms,
-        delta: BookDelta::new(
-            id,
-            id,
-            vec![level(175_795 - rung, 1 + (id % 9) as i64)],
-            vec![level(176_205 + rung, 1 + (id % 7) as i64)],
-        ),
     }
 }
 
@@ -622,164 +543,6 @@ fn trade_chart(
     )
 }
 
-/// The book after a session of `session` prints and the depth that comes
-/// with them at the envelope's ratio, plus the chart that bars them.
-struct Book {
-    engine: BookEngine,
-    chart: ChartState,
-    next_print: u64,
-    next_depth: u64,
-    clock_ms: i64,
-    /// Frames projected so far: the test's clock for the projection cache.
-    frames: u64,
-    base: Instant,
-    trade: Acc,
-    depth: Acc,
-    frame: Acc,
-}
-
-impl Book {
-    fn after(session: usize) -> Self {
-        let mut engine = BookEngine::new(SYMBOL.to_owned());
-        engine.apply_visual_config(HeatmapConfig {
-            enabled: true,
-            show_aggressions: true,
-            ..HeatmapConfig::default()
-        });
-        engine.set_enabled(true, GENERATION);
-        let bids = (0..20).map(|n| level(175_795 - n * 5, 5)).collect();
-        let asks = (0..20).map(|n| level(176_205 + n * 5, 6)).collect();
-        engine.handle_depth_event_at(
-            DepthEvent::Snapshot {
-                symbol: SYMBOL.into(),
-                generation: GENERATION,
-                observed_at_ms: EPOCH_MS,
-                effective_at_ms: EPOCH_MS,
-                price_step: Some(Decimal::from(5)),
-                snapshot: BookSnapshot::new(
-                    GENERATION,
-                    bids,
-                    asks,
-                    BookCoverage::Limited {
-                        levels_per_side: 20,
-                    },
-                ),
-            },
-            EPOCH_MS,
-        );
-        let mut book = Self {
-            engine,
-            chart: ChartState::new(BarSpec::Tick(50)),
-            next_print: 0,
-            next_depth: GENERATION + 1,
-            clock_ms: EPOCH_MS,
-            frames: 0,
-            base: Instant::now(),
-            trade: Acc::default(),
-            depth: Acc::default(),
-            frame: Acc::default(),
-        };
-        for _ in 0..session {
-            book.print();
-        }
-        book
-    }
-
-    /// One print, and the depth updates due before the next one.
-    fn print(&mut self) {
-        let trade = print(self.next_print);
-        self.next_print += 1;
-        self.clock_ms = trade.timestamp_ms;
-        self.engine.record_trade(&trade);
-        self.chart.ingest_live(&trade);
-        let due = (self.next_print * DEPTH_UPDATES_PER_S / SUSTAINED_TRADES_PER_S)
-            .saturating_sub(self.next_depth - GENERATION - 1);
-        for _ in 0..due {
-            self.depth();
-        }
-    }
-
-    fn depth(&mut self) {
-        let id = self.next_depth;
-        self.next_depth += 1;
-        self.engine
-            .handle_depth_event_at(depth(id, self.clock_ms), self.clock_ms);
-    }
-
-    /// The layout a pane showing the newest 120 bars asks for.
-    fn request(&self) -> ProjectionRequest {
-        let bars = self.chart.bars();
-        let first = bars.len().saturating_sub(120);
-        ProjectionRequest {
-            timeline_revision: self.chart.timeline_revision(),
-            first_bar_index: first,
-            closed: bars[first..].to_vec(),
-            partial: self.chart.partial().cloned(),
-            lane: false,
-            on_newest_bar: true,
-            lane_reference_ms: None,
-            lane_now_ms: None,
-            lane_end_cap_ms: None,
-            price_range: (175_700.0, 176_300.0),
-            dot_zoom: None,
-        }
-    }
-
-    /// `prints` measured prints on the book's own print path; the chart
-    /// that bars them is fed outside the lap.
-    fn trades(&mut self, prints: usize) {
-        for _ in 0..prints {
-            let trade = print(self.next_print);
-            self.next_print += 1;
-            self.clock_ms = trade.timestamp_ms;
-            let engine = &mut self.engine;
-            self.trade.lap(|| engine.record_trade(&trade));
-            self.chart.ingest_live(&trade);
-        }
-    }
-
-    /// `updates` measured depth updates.
-    fn depths(&mut self, updates: usize) {
-        for _ in 0..updates {
-            let mut acc = std::mem::take(&mut self.depth);
-            acc.lap(|| self.depth());
-            self.depth = acc;
-        }
-    }
-
-    /// `frames` measured frames: five prints each (outside the lap), then
-    /// the projection the worker builds for the pane, on the test's clock.
-    fn project(&mut self, frames: usize) {
-        for _ in 0..frames {
-            for _ in 0..PRINTS_PER_FRAME {
-                self.print();
-            }
-            let now = self.base + Duration::from_micros(16_667 * self.frames);
-            self.frames += 1;
-            let mut acc = std::mem::take(&mut self.frame);
-            acc.lap(|| {
-                let request = self.request();
-                std::hint::black_box(self.engine.project_at(&request, now));
-            });
-            self.frame = acc;
-        }
-    }
-}
-
-/// `trade.book`, `depth.book` and `frame.book` at both sessions.
-fn book_paths(sessions: [usize; 2], window: Window) -> [[PerUnit; 2]; 3] {
-    let mut books = sessions.map(Book::after);
-    alternate(&mut books, window.prints(), Book::trades);
-    alternate(&mut books, window.depth_updates(), Book::depths);
-    alternate(&mut books, window.frames, Book::project);
-    let [short, long] = books;
-    [
-        [short.trade.per_unit(1, 0), long.trade.per_unit(1, 0)],
-        [short.depth.per_unit(1, 0), long.depth.per_unit(1, 0)],
-        [short.frame.per_unit(1, 0), long.frame.per_unit(1, 0)],
-    ]
-}
-
 /// The whole application after a session of `session` prints on `spec`,
 /// with the lane and CVD on, warmed up and ready to measure.
 struct AppRig {
@@ -951,11 +714,6 @@ fn measure(sessions: [usize; 2], window: Window) -> (Vec<Pair>, [Growth; 2]) {
     let (live, growth) = trade_chart(sessions, Load::Live, window, &none);
     pairs.push(pair(named(TRADE_CHART, "trade.chart.live"), live));
 
-    let [trade, depth, frame] = book_paths(sessions, window);
-    pairs.push(pair(TRADE_BOOK, trade));
-    pairs.push(pair(DEPTH_BOOK, depth));
-    pairs.push(pair(FRAME_BOOK, frame));
-
     for (spec, app_path, worker_path) in [
         (BarSpec::Tick(50), "frame.app.tick50", "frame.worker.tick50"),
         (
@@ -1088,10 +846,9 @@ fn long() {
     );
     println!(
         "sessions: {SHORT_SESSION} and {LONG_SESSION} prints at {SUSTAINED_TRADES_PER_S}/s; \
-         window {} frames x {PRINTS_PER_FRAME} prints, {} depth updates; \
+         window {} frames x {PRINTS_PER_FRAME} prints; \
          tolerance counts +{:.0}%, time +{:.0}%",
         LONG_WINDOW.frames,
-        LONG_WINDOW.depth_updates(),
         GROWTH_TOLERANCE * 100.0,
         TIME_GROWTH_TOLERANCE * 100.0
     );

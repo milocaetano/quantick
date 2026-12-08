@@ -76,10 +76,13 @@ pub fn placement_ms(bar: &Bar) -> i64 {
 /// the epoch-aligned window for a fixed interval, Monday 00:00 UTC for weeks
 /// and the calendar month for months — which is the same alignment a venue
 /// uses for its own coarser candles. Each bucket takes the first bar's open,
-/// the highest high, the lowest low and the last bar's close; volumes and
+/// the highest high, the lowest low and the latest-closing bar's close; volumes and
 /// trade counts add up.
 ///
 /// `base` is expected ascending by `open_time`, as every provider delivers it.
+/// One out of order never opens a bar back in time or moves a close back: a
+/// bar placed in an earlier bucket joins the forming one (extremes, volume),
+/// and a close follows [`Bar::absorb`]'s latest-stamp rule.
 /// Buckets with nothing in them are skipped rather than emitted flat — the
 /// engine's empty-interval rule, kept across the fold: a gap is the honest
 /// record that nothing traded.
@@ -116,8 +119,10 @@ pub fn fold(base: &[Bar], base_interval_ms: i64, interval_ms: i64) -> Vec<Bar> {
     for bar in base {
         let bucket = law.start(placement_ms(bar));
         match (open_bucket, out.last_mut()) {
-            // Same bucket as the bar before it: merge in.
-            (Some((current, end)), Some(folded)) if current == bucket => {
+            // Same bucket as the bar before it: merge in. A bar placed in an
+            // earlier bucket joins too, as the live builder takes a late
+            // print: never a bar back in time, never a close moved back.
+            (Some((current, end)), Some(folded)) if bucket <= current => {
                 merge_into(folded, bar);
                 folded.close_time = folded.close_time.min(end - 1);
             }
@@ -174,8 +179,8 @@ pub fn starts_inside_bucket(base: &[Bar], base_interval_ms: i64, interval_ms: i6
 /// engine's one summary of a run of bars. Exact arithmetic on the numbers
 /// already held: a folded bar states nothing the bars in it did not.
 ///
-/// `bar` must come after `folded` in time, which every caller guarantees by
-/// walking an ascending series.
+/// `bar` may close before `folded` (an out-of-order candle): it then adds its
+/// extremes and volume, and `folded` keeps its close and stamp.
 pub fn merge_into(folded: &mut Bar, bar: &Bar) {
     folded.absorb(bar);
 }
@@ -420,6 +425,41 @@ mod tests {
         assert_eq!(bar.buy_volume, Decimal::from(10), "volumes add up");
         assert_eq!(bar.sell_volume, Decimal::from(15));
         assert_eq!(bar.trade_count, 35);
+    }
+
+    /// #1355 for candles: a candle out of order never opens a bar back in time
+    /// or moves a bar's close back. One placed in an earlier bucket joins the
+    /// forming bar as the live builder takes a late print: its extremes and
+    /// volume count, the close and stamps stay the forming bar's latest.
+    #[test]
+    fn out_of_order_candles_never_open_a_bar_back_in_time_or_move_its_close_back() {
+        let base = [
+            candle(0, 0),
+            candle(3, 1),
+            candle(1, 2), // inside [0,5m) but closes before minute 3's candle
+            candle(5, 3),
+            candle(2, 4), // in [0,5m), after [5m,10m) opened
+        ];
+
+        let folded = fold(&base, OHLCV_BASE_INTERVAL_MS, 5 * OHLCV_BASE_INTERVAL_MS);
+
+        let five_min = |bar: Bar, high: i64, low: i64| Bar {
+            high: Decimal::from(high),
+            low: Decimal::from(low),
+            buy_volume: Decimal::from(4),
+            sell_volume: Decimal::from(6),
+            trade_count: 14,
+            ..bar
+        };
+        let first = Bar {
+            close: candle(3, 1).close,
+            close_time: candle(3, 1).close_time,
+            buy_volume: Decimal::from(6),
+            sell_volume: Decimal::from(9),
+            trade_count: 21,
+            ..five_min(candle(0, 0), 112, 90)
+        };
+        assert_eq!(folded, vec![first, five_min(candle(5, 3), 114, 93)]);
     }
 
     #[test]

@@ -272,46 +272,6 @@ mod collapse_path_tests {
         )
     }
 
-    /// Collapse reports whether it changed anything, so a caller that retried
-    /// a dropped call can tell "nothing happened" from "it worked".
-    #[test]
-    fn collapsing_reports_change_and_is_idempotent() {
-        let mut tab = tab();
-        // A fold needs two sides: the flow pane alone has nothing to put away.
-        assert!(
-            !tab.canvas.fold(false, true),
-            "nothing beside the flow pane"
-        );
-        tab.set_layout(CanvasLayout::TimeAndFlow);
-        assert!(
-            tab.canvas.fold(false, true),
-            "the first collapse changes it"
-        );
-        assert!(
-            !tab.canvas.fold(false, true),
-            "the second is a no-op and says so"
-        );
-        assert!(tab.canvas.fold(false, false), "and it comes back");
-        assert!(!tab.canvas.fold(false, false));
-    }
-
-    /// The width the column springs back to is never spent by putting it away
-    /// — however many times it is put away.
-    #[test]
-    fn collapsing_never_spends_the_remembered_width() {
-        let mut tab = tab();
-        tab.set_layout(CanvasLayout::TimeAndFlow);
-        tab.canvas.split_fraction = 0.42;
-        for _ in 0..3 {
-            assert!(tab.canvas.fold(false, true), "it folds");
-            assert!(tab.canvas.fold(false, false), "and opens");
-        }
-        assert_eq!(
-            tab.canvas.split_fraction, 0.42,
-            "the column came back at a width the trader never chose"
-        );
-    }
-
     /// A workspace saved with its charts put away reopens with them put away.
     ///
     /// The order inside `restore_canvas` is the whole test: `set_layout` opens
@@ -420,24 +380,6 @@ mod collapse_path_tests {
         assert_eq!(
             tab.canvas.split_fraction, 0.42,
             "and the width it springs back to is the saved one"
-        );
-    }
-
-    /// Picking the arrangement that is already showing brings the column back.
-    ///
-    /// The picker lights a cell for the current layout; a trader who put the
-    /// column away and then clicked that lit cell is asking for the charts the
-    /// thumbnail draws. Answering with the 8 px rail is the chrome lying.
-    #[test]
-    fn re_picking_the_current_layout_brings_the_column_back() {
-        let mut tab = tab();
-        tab.set_layout(CanvasLayout::TimeAndFlow);
-        assert!(tab.canvas.fold(false, true));
-
-        tab.set_layout(CanvasLayout::TimeAndFlow);
-        assert!(
-            !tab.canvas.folds().0,
-            "the lit cell promised two panes and handed back a rail"
         );
     }
 

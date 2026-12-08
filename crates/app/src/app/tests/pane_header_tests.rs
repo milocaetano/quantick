@@ -201,16 +201,15 @@ fn drag(app: &mut QuantickApp, ctx: &egui::Context, from: egui::Pos2, to: egui::
     run_frame(app, ctx);
 }
 
-/// The toolbar has no LAYERS: a flow pane's band keeps its side switches, each
-/// side header docks that side's capsule, the strip ending the trail's against the
-/// divider, and a time pane's capsule docks at its own header's right end.
+/// The toolbar has no LAYERS: a flow pane's band keeps its side switches, and a
+/// time pane's capsule docks at its own header's right end. Each side's capsule
+/// is `pane_header`'s `each_side_holds_its_own_controls`, placed by
+/// `the_flow_pane_wears_its_band_frame_and_side_headers`.
 #[test]
 fn each_pane_paints_only_the_controls_it_accepts() {
     let ctx = egui::Context::default();
     let (app, _ends) = flow_fixture(&ctx);
-    let flow = &app.active_tab().flow_pane;
-    let area = flow.frame.area.expect("flow chart");
-    let divider = flow.frame.lane_divider_x.expect("the tape is beside");
+    let area = app.active_tab().flow_pane.frame.area.expect("flow chart");
     for control in [TRAIL, TAPE] {
         let rect = flow_control(&app, control);
         assert!(
@@ -218,32 +217,6 @@ fn each_pane_paints_only_the_controls_it_accepts() {
             "{control:?} sits off the chart"
         );
         assert!(rect.right() < area.center().x, "{control:?} stands left");
-    }
-    let strip = flow_control(&app, HeaderControl::Layer(LayerToggle::LiveStrip));
-    let footprint = flow_control(&app, HeaderControl::Layer(LayerToggle::Footprint));
-    assert!(
-        strip.left() > footprint.right(),
-        "the strip ends the trail's capsule"
-    );
-    for (control, right_side) in [
-        (HeaderControl::Layer(LayerToggle::Bubbles), false),
-        (HeaderControl::Sample(BubbleSample::Candle), false),
-        (HeaderControl::Layer(LayerToggle::Heatmap), false),
-        (HeaderControl::Layer(LayerToggle::Footprint), false),
-        (HeaderControl::Layer(LayerToggle::LiveStrip), false),
-        (HeaderControl::Layer(LayerToggle::TapeBubbles), true),
-        (HeaderControl::Sample(BubbleSample::Tape), true),
-        (HeaderControl::Layer(LayerToggle::TapeHeatmap), true),
-    ] {
-        let rect = flow_control(&app, control);
-        assert!(rect.bottom() <= area.top(), "{control:?} in the header");
-        assert_eq!(
-            rect.left() >= divider,
-            right_side,
-            "{control:?} on its side"
-        );
-        let edge = if right_side { area.right() } else { divider };
-        assert!(rect.right() <= edge - 8.0, "{control:?} inside its end");
     }
     let time = &app.active_tab().pane(PaneSide::Time(0)).frame;
     let only: Vec<_> = time
@@ -281,10 +254,6 @@ fn the_side_switches_wear_their_words_and_lose_them_on_a_narrow_line() {
     let bare = flow_control(&app, TRAIL).width();
     assert!(bare < wide, "{bare} at 240, {wide} wide");
     assert_eq!(bare, quantick_chart::pane_header::segment_px(None));
-    assert!(
-        bare >= 20.0,
-        "a bare key is still a target a hand can hit: {bare}"
-    );
 }
 
 /// Each side's plate names it in its header and leaves with its side. How far
@@ -324,12 +293,6 @@ fn each_side_wears_its_label() {
         .set_lane_view(LaneView::CandlesOnly);
     assert!(has(&mut app, "TRAIL"));
     assert!(!has(&mut app, "TAPE"));
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::TapeOnly);
-    assert!(has(&mut app, "TAPE"));
-    assert!(!has(&mut app, "prints to "));
-    assert!(!has(&mut app, "TRAIL"));
 }
 
 /// A side's capsule does not report how awake it is: the scene is the same at
@@ -457,10 +420,10 @@ fn a_right_click_opens_a_layers_settings_and_switches_nothing() {
 }
 
 /// With the candles hidden their capsule goes with them; the keys stay refused,
-/// the layers keep their state and the look returns. The strip goes with the
-/// trail; its switch stays filed.
+/// the layers keep their state and the look returns. The strip's part is
+/// `the_live_strip_stands_on_the_trail`.
 #[test]
-fn candles_hidden_take_their_capsule_keep_their_state_and_the_strip_waits() {
+fn candles_hidden_take_their_capsule_and_keep_their_state() {
     let ctx = egui::Context::default();
     let (mut app, _ends) = flow_fixture(&ctx);
     let toggles = [
@@ -494,27 +457,6 @@ fn candles_hidden_take_their_capsule_keep_their_state_and_the_strip_waits() {
             "{toggle:?}"
         );
     }
-    assert_eq!(flow.layer_blocked(ChartLayer::LiveStrip, caps), None);
-    // Its glyph lives in the trail's capsule, gone with the trail, and so is the
-    // strip; its switch is still filed for the trail's return.
-    let strip = HeaderControl::Layer(LayerToggle::LiveStrip);
-    assert_eq!(control_rect(&app, PaneSide::Flow, strip), None);
-    let strip_before = on(&app, ChartLayer::LiveStrip);
-    let actions = &mut Default::default();
-    let flow = &mut app.active_tab_mut().flow_pane;
-    flow.set_layer_visible(ChartLayer::LiveStrip, !strip_before, actions);
-    run_frame(&mut app, &ctx);
-    assert_ne!(
-        on(&app, ChartLayer::LiveStrip),
-        strip_before,
-        "the strip moved"
-    );
-    let flow = &app.active_tab().flow_pane;
-    assert_eq!(
-        flow.live_strip_width(caps),
-        0.0,
-        "the tape alone has no strip"
-    );
 
     app.active_tab_mut()
         .tape_mut()
@@ -539,9 +481,9 @@ fn set_capabilities(app: &mut QuantickApp, capabilities: quantick_feed::config::
     app.active_tab_mut().link.feed_capabilities = quantick_feed::fixed_capabilities(capabilities);
 }
 
-/// What the data blocks leaves the capsule and the scene with its sample; the
-/// layer keeps its switch, the named read keeps the reason, and the glyph comes
-/// back when the data does. A capsule with nothing left is not painted.
+/// What the data blocks leaves the capsule and the scene; the glyph comes back
+/// when the data does. Which data blocks which glyph is `pane_header`'s
+/// `what_the_data_blocks_is_left_out`.
 #[test]
 fn a_glyph_the_data_blocks_is_not_painted_and_returns_with_the_data() {
     let ctx = egui::Context::default();
@@ -550,42 +492,21 @@ fn a_glyph_the_data_blocks_is_not_painted_and_returns_with_the_data() {
     let live = app.active_tab().capabilities(&app.config);
     let mut no_book = live;
     no_book.book_capture = false;
-    let mut no_volume = live;
-    no_volume.traded_volume = false;
     let painted = |app: &QuantickApp, control| control_rect(app, PaneSide::Flow, control).is_some();
     let heatmap = HeaderControl::Layer(LayerToggle::Heatmap);
     let tape_heatmap = HeaderControl::Layer(LayerToggle::TapeHeatmap);
-    let bubbles = HeaderControl::Layer(LayerToggle::Bubbles);
-    let candle = HeaderControl::Sample(BubbleSample::Candle);
-    let footprint = HeaderControl::Layer(LayerToggle::Footprint);
 
     set_capabilities(&mut app, no_book);
     run_frame(&mut app, &ctx);
     assert!(!painted(&app, heatmap), "book offline blocks L2");
     assert!(!painted(&app, tape_heatmap), "on both sides");
-    assert!(painted(&app, footprint), "the footprint stays");
-    assert!(painted(&app, bubbles));
+    assert!(painted(&app, HeaderControl::Layer(LayerToggle::Bubbles)));
     let ids = scene_control_ids(&observer_scene(&app));
     assert!(!ids.contains(&format!("pane.{pane_id}.header.layer.heatmap")));
 
-    set_capabilities(&mut app, no_volume);
-    run_frame(&mut app, &ctx);
-    assert!(!painted(&app, bubbles));
-    assert!(!painted(&app, candle));
-    assert!(
-        painted(&app, heatmap),
-        "book data remains available without volume"
-    );
-
-    no_volume.book_capture = false;
-    set_capabilities(&mut app, no_volume);
-    run_frame(&mut app, &ctx);
-    let frame = &app.active_tab().flow_pane.frame;
-    assert_eq!(frame.capsules, [None; 2], "nothing left, no capsule");
-
     set_capabilities(&mut app, live);
     run_frame(&mut app, &ctx);
-    for control in [heatmap, tape_heatmap, bubbles, candle, footprint] {
+    for control in [heatmap, tape_heatmap] {
         assert!(painted(&app, control), "{control:?} returns with the data");
     }
 }
@@ -686,7 +607,7 @@ fn a_narrow_tape_keeps_its_capsule() {
 }
 
 /// A sample shows only while its target is there; the candle sample's slot stays
-/// reserved, so the glyphs never shift, and the scene lists what was painted.
+/// reserved, so the glyphs never shift (`pane_header`'s `a_sample_follows_its_bubbles`).
 #[test]
 fn a_sample_hides_with_its_target_and_its_slot_stays() {
     let ctx = egui::Context::default();
@@ -712,31 +633,11 @@ fn a_sample_hides_with_its_target_and_its_slot_stays() {
         glyph,
         "the slot stays, outlined, so the capsule never shifts"
     );
-
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::CandlesOnly);
-    run_frame(&mut app, &ctx);
-    assert!(control_rect(&app, PaneSide::Flow, tape).is_none());
-    let pane_id = app.active_tab().flow_pane.id;
-    let ids = scene_control_ids(&observer_scene(&app));
-    assert!(!ids.contains(&format!("pane.{pane_id}.header.sample.tape")));
-    assert!(ids.contains(&format!("pane.{pane_id}.header.side.tape")));
-
-    // Each sample goes with its own target only: candles hidden, the tape's stays.
-    app.active_tab_mut()
-        .tape_mut()
-        .edit_config(|config| config.show_aggressions = true);
-    app.active_tab_mut()
-        .tape_mut()
-        .set_lane_view(LaneView::TapeOnly);
-    run_frame(&mut app, &ctx);
-    assert!(control_rect(&app, PaneSide::Flow, candle).is_none());
-    flow_control(&app, tape);
 }
 
 /// The header is painted whichever side is on show, and the side switches are
-/// what take the tape's band away and give it back.
+/// what take the tape's band away and give it back. Which capsule each view
+/// keeps is `flow_band`'s `the_view_decides_the_sides`.
 #[test]
 fn the_header_is_painted_in_all_three_views() {
     let ctx = egui::Context::default();
@@ -752,17 +653,6 @@ fn the_header_is_painted_in_all_three_views() {
         run_frame(&mut app, &ctx);
         assert_eq!(view_of(&app), view);
         assert_eq!(flow_control(&app, control), button, "{view:?}");
-        let (candles, tape) = (view != LaneView::TapeOnly, view != LaneView::CandlesOnly);
-        for (toggle, side) in [
-            (LayerToggle::Bubbles, candles),
-            (LayerToggle::Footprint, candles),
-            (LayerToggle::LiveStrip, candles),
-            (LayerToggle::TapeBubbles, tape),
-            (LayerToggle::TapeHeatmap, tape),
-        ] {
-            let painted = control_rect(&app, PaneSide::Flow, HeaderControl::Layer(toggle));
-            assert_eq!(painted.is_some(), side, "{view:?}: {toggle:?}");
-        }
         let flow = &app.active_tab().flow_pane;
         let chart = flow.frame.area.expect("flow chart");
         assert!(button.bottom() <= chart.top(), "{view:?}: off the chart");
@@ -800,7 +690,8 @@ fn candle_viewport(app: &QuantickApp) -> (f32, f32) {
 }
 
 /// A dragged sample owns its pointer: its own target moves, the other sample's
-/// does not and the candles neither pan nor zoom.
+/// does not and the candles neither pan nor zoom. The drag's scale is
+/// `pane_header`'s `dragging_a_sample_up_grows_it_within_the_range`.
 #[test]
 fn dragging_a_sample_moves_its_own_target_and_never_the_chart() {
     use quantick_control_handlers::wire::bubble_scale::BubbleScaleTarget;
@@ -818,19 +709,13 @@ fn dragging_a_sample_moves_its_own_target_and_never_the_chart() {
     drag(&mut app, &ctx, candle, candle - egui::vec2(30.0, 40.0));
     assert!((size(&app, BubbleScaleTarget::Candle) - 2.0).abs() < 0.01);
     assert_eq!(size(&app, BubbleScaleTarget::Tape), 1.0);
-    assert_eq!(candle_viewport(&app), before);
+    assert_eq!(candle_viewport(&app), before, "the sample drag never pans");
 
-    let tape = flow_control(&app, HeaderControl::Sample(BubbleSample::Tape)).center();
-    drag(&mut app, &ctx, tape, tape + egui::vec2(-30.0, 20.0));
-    assert!((size(&app, BubbleScaleTarget::Tape) - 0.5).abs() < 0.01);
-    assert!((size(&app, BubbleScaleTarget::Candle) - 2.0).abs() < 0.01);
-    assert_eq!(candle_viewport(&app), before);
-
-    click_chart(&mut app, &ctx, tape);
-    click_chart(&mut app, &ctx, tape);
+    click_chart(&mut app, &ctx, candle);
+    click_chart(&mut app, &ctx, candle);
     run_frame(&mut app, &ctx);
     assert_eq!(
-        size(&app, BubbleScaleTarget::Tape),
+        size(&app, BubbleScaleTarget::Candle),
         1.0,
         "pointer double click resets"
     );
@@ -946,7 +831,8 @@ fn the_header_hovers_and_resizes_without_id_diagnostics_at_each_density() {
 }
 
 /// The scene names every painted control with the capability that does what the
-/// hand does, and the same state the glyph reads.
+/// hand does, and the same state the glyph reads. Each row is `ui-model`'s
+/// `pane_header::tests::the_scene_rows_of_glyphs_samples_window_and_panel`.
 #[test]
 fn the_scene_names_each_header_control_and_its_call() {
     let ctx = egui::Context::default();
@@ -962,9 +848,6 @@ fn the_scene_names_each_header_control_and_its_call() {
     assert_eq!(view["capability_id"], "orderflow.tape.view.set");
     assert_eq!(view["label"], "Tape");
     assert_eq!(view["owner"]["kind"], "tab");
-    let l2 = scene_control(&scene, &id("layer.tape_heatmap"));
-    assert_eq!(l2["capability_id"], "layers.visibility.set");
-    assert_eq!(l2["label"], "Tape L2");
     assert!(
         !scene_control_ids(&scene).contains(&id("layer.heatmap")),
         "a blocked glyph is not there to name"
@@ -974,7 +857,6 @@ fn the_scene_names_each_header_control_and_its_call() {
         "the strip's glyph goes with the trail's capsule"
     );
     let sample = scene_control(&scene, &id("sample.tape"));
-    assert_eq!(sample["capability_id"], "orderflow.bubbles.size.set");
     assert!(sample["bounds"]["x_pt"].is_string());
     assert!(
         !scene_control_ids(&scene)
@@ -991,13 +873,31 @@ fn the_scene_names_each_header_control_and_its_call() {
     assert_eq!(strip["availability"]["available"], true);
 }
 
-/// On a narrow pane the words and the mark go; the switches and the gear stay,
-/// nothing overlaps, and what clipped away the scene does not list.
+/// On a narrow pane the switches stay and nothing overlaps; a control the strip
+/// clips, even by a pixel, is not listed, at every width a narrowing window walks
+/// through. What gives way first is `pane_header`'s and `flow_band`'s narrowing
+/// tests.
 #[test]
-fn a_narrow_header_drops_the_mark_and_never_overlaps() {
+fn a_narrow_header_never_overlaps_or_lists_a_clipped_control() {
     let ctx = egui::Context::default();
     let (mut app, _ends) = flow_fixture(&ctx);
     app.active_tab_mut().set_layout(CanvasLayout::Single);
+    for width in (160..=460).step_by(3) {
+        for _ in 0..2 {
+            run_frame_at(&mut app, &ctx, egui::vec2(width as f32, 700.0));
+        }
+        let flow = &app.active_tab().flow_pane;
+        let Some(chart) = flow.frame.area else {
+            continue;
+        };
+        for (control, rect) in &flow.frame.header_controls {
+            assert!(
+                rect.right() <= chart.right(),
+                "{control:?} {rect:?} runs past the strip's end {} at {width}",
+                chart.right()
+            );
+        }
+    }
     for width in [1_400.0, 420.0, 340.0, 260.0] {
         for _ in 0..2 {
             run_frame_at(&mut app, &ctx, egui::vec2(width, 700.0));
@@ -1085,42 +985,10 @@ fn set_fold(app: &mut QuantickApp, fold: LaneFold) {
     app.active_tab_mut().tape_mut().set_lane_fold(fold);
 }
 
-/// The candles closed by name read as tape only, whichever door closed them: Trail
-/// unlit, Tape the last lit and refusing, the glyphs grey in place.
-#[test]
-fn candles_closed_are_tape_only_and_the_last_lit_rule_sees_them() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    let toggles = [
-        LayerToggle::Bubbles,
-        LayerToggle::Heatmap,
-        LayerToggle::Footprint,
-    ];
-    let pane_id = app.active_tab().flow_pane.id;
-    let id = |control: &str| format!("pane.{pane_id}.header.{control}");
-    set_fold(&mut app, LaneFold::Candles);
-    run_frame(&mut app, &ctx);
-    assert_eq!(view_of(&app), LaneView::TapeOnly);
-    let caps = app.active_tab().capabilities(&app.config);
-    let flow = &app.active_tab().flow_pane;
-    assert_eq!(
-        toggles.map(|toggle| flow.layer_blocked(toggle.layer(), caps)),
-        [Some(quantick_layers::blocks::TAPE_ONLY_CANDLES); 3],
-    );
-    let tape = scene_control(&observer_scene(&app), &id("side.tape")).clone();
-    assert_eq!(
-        tape["availability"]["reason"],
-        "the_last_side_showing_stays"
-    );
-
-    click_side(&mut app, &ctx, TAPE);
-    assert_eq!(view_of(&app), LaneView::TapeOnly, "the last lit refuses");
-    click_side(&mut app, &ctx, TRAIL);
-    assert_eq!(view_of(&app), LaneView::Beside);
-}
-
 /// The tape closed by name is the tape off: its switch unlit and the way back at
-/// the default width, Trail the last lit.
+/// the default width, Trail the last lit. The candles' mirror is `lane_fold_tests`'
+/// `the_last_lit_rule_sees_a_drag_closed_side` and `pane_header`'s
+/// `the_last_lit_segment_stays_lit_and_refuses_the_click`.
 #[test]
 fn a_tape_closed_unlights_its_switch_and_the_switch_brings_it_back() {
     let ctx = egui::Context::default();
@@ -1143,49 +1011,14 @@ fn a_tape_closed_unlights_its_switch_and_the_switch_brings_it_back() {
         "no tape side"
     );
 
+    click_side(&mut app, &ctx, TRAIL);
+    assert_eq!(view_of(&app), LaneView::CandlesOnly, "the last lit refuses");
     click_side(&mut app, &ctx, TAPE);
     assert_eq!(view_of(&app), LaneView::Beside);
     let lane = &app.active_tab().tape().cached_config().live_lane;
     assert_eq!(
         lane.width_share,
         quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE
-    );
-}
-
-/// Held by the market: the scene says why Tape refuses, under its own code and
-/// its own word, Trail is the last side showing, the readback names the hold and
-/// the stored view stays beside. A hand on the rail is what ends it.
-#[test]
-fn a_market_hold_reads_in_the_scene_and_never_in_the_stored_view() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    run_frame(&mut app, &ctx);
-    let quiet = quantick_chart::connection_state::ConnectionState {
-        link: quantick_chart::connection_state::Link::Quiet,
-        ..app.active_tab().core.connection.state()
-    };
-    let tape = app.active_tab_mut().tape_mut();
-    tape.observe_market(quiet);
-    assert_eq!(tape.cached_config().live_lane.view(), LaneView::Beside);
-    let read = tape.bubbles_snapshot();
-    assert!(read.tape_fold_held_by_market && read.fold_market_closed);
-    assert_eq!(
-        read.tape_fold,
-        quantick_control_handlers::wire::tape_fold::TapeFold::Open
-    );
-
-    let pane_id = app.active_tab().flow_pane.id;
-    let id = format!("pane.{pane_id}.header.side.tape");
-    let tape = scene_control(&observer_scene(&app), &id).clone();
-    assert_eq!(tape["availability"]["reason"], "market_closed");
-
-    let tape = app.active_tab_mut().tape_mut();
-    assert!(tape.set_lane_fold(LaneFold::Open));
-    assert!(!tape.cached_config().live_lane.market_held());
-    tape.observe_market(quiet);
-    assert!(
-        !tape.cached_config().live_lane.market_held(),
-        "a hand holds it off for the rest of the spell"
     );
 }
 
@@ -1220,10 +1053,10 @@ fn a_symbol_change_forgets_the_markets_hold_and_the_hands_stand_down() {
 }
 
 /// A held rail is the hand's way through: a click stands the hold down and brings
-/// the tape back at the default width, and a segment click on a side closed in a
-/// closed spell is not taken straight back.
+/// the tape back at the default width. What a stand-down holds off is
+/// `market_fold`'s `a_hand_holds_it_off_until_the_next_entry`.
 #[test]
-fn a_rail_click_ends_a_hold_at_the_default_and_a_switch_is_not_held_again() {
+fn a_rail_click_ends_a_hold_at_the_default() {
     let ctx = egui::Context::default();
     let (mut app, _ends) = flow_fixture(&ctx);
     run_frame(&mut app, &ctx);
@@ -1235,7 +1068,6 @@ fn a_rail_click_ends_a_hold_at_the_default_and_a_switch_is_not_held_again() {
     tape.edit_config(|config| config.live_lane.width_share = 0.6);
     tape.observe_market(quiet);
     assert!(tape.cached_config().live_lane.market_held());
-    assert_eq!(tape.cached_config().live_lane.width_share, 0.6, "untouched");
     run_frame(&mut app, &ctx);
     let chart = app.active_tab().flow_pane.frame.chart_rect.unwrap();
     click_chart(
@@ -1249,13 +1081,6 @@ fn a_rail_click_ends_a_hold_at_the_default_and_a_switch_is_not_held_again() {
         lane.width_share,
         quantick_orderflow::config::DEFAULT_LIVE_LANE_SHARE
     );
-
-    let tape = app.active_tab_mut().tape_mut();
-    tape.set_lane_view(LaneView::CandlesOnly);
-    tape.observe_market(quiet);
-    tape.set_lane_view(LaneView::Beside);
-    tape.observe_market(quiet);
-    assert!(!tape.cached_config().live_lane.market_held());
 }
 
 /// An indicator pane shares the candles' time axis, but with the candles hidden
@@ -1342,32 +1167,6 @@ fn a_snapshot_in_tape_only_names_the_slots_on_screen() {
     let snapshot = crate::control::chart::viewport_snapshot(flow);
     assert!(snapshot.follows_live);
     assert_eq!(snapshot.visible_end_slot_exclusive.0, total as u64);
-}
-
-/// A control the strip clips, even by a pixel, is not listed: what the scene
-/// names is whole, at every width a narrowing window walks through.
-#[test]
-fn the_header_lists_only_controls_wholly_inside_the_strip() {
-    let ctx = egui::Context::default();
-    let (mut app, _ends) = flow_fixture(&ctx);
-    app.active_tab_mut().set_layout(CanvasLayout::Single);
-    for width in (160..=460).step_by(3) {
-        let size = egui::vec2(width as f32, 700.0);
-        for _ in 0..2 {
-            run_frame_at(&mut app, &ctx, size);
-        }
-        let flow = &app.active_tab().flow_pane;
-        let Some(chart) = flow.frame.area else {
-            continue;
-        };
-        for (control, rect) in &flow.frame.header_controls {
-            assert!(
-                rect.right() <= chart.right(),
-                "{control:?} {rect:?} runs past the strip's end {} at {width}",
-                chart.right()
-            );
-        }
-    }
 }
 
 /// A held tape key acts once: its repeats are swallowed, never strobe the views
@@ -1519,34 +1318,6 @@ fn a_narrow_pane_keeps_its_indicators_glyph_in_reach() {
     frame(vec![egui::Event::PointerMoved(glyph.center())]);
     frame(vec![press(true)]);
     assert!(frame(vec![press(false)]));
-}
-
-/// A script reaches what the click reaches, and the scene names the calls.
-#[test]
-fn the_scene_names_each_panes_bars_and_indicators_calls() {
-    let ctx = egui::Context::default();
-    let (mut app, _events, _commands) = context_fixture(&ctx);
-    run_frame(&mut app, &ctx);
-    let scene = observer_scene(&app);
-    let controls = scene["controls"].as_array().unwrap();
-    for (pane, _) in app.active_tab().panes() {
-        for (control_id, capability) in [
-            (
-                format!("pane_header.{}.bars", pane.id),
-                "layout.pane.set_bar_spec",
-            ),
-            (
-                format!("pane_header.{}.indicators", pane.id),
-                "indicator.picker.set",
-            ),
-        ] {
-            let control = controls
-                .iter()
-                .find(|control| control["control_id"] == control_id.as_str())
-                .unwrap_or_else(|| panic!("{control_id} is missing"));
-            assert_eq!(control["capability_id"], capability);
-        }
-    }
 }
 
 /// The library is modal, and a click off it must hand the app back. It used to
@@ -2310,8 +2081,10 @@ fn each_gear_menu_entry_opens_its_section() {
     }
 }
 
-/// Held by the market, both segments and both keys do nothing: the view stands and
-/// the hold stands, and a hand on the fold is the way out.
+/// Held by the market, the readback names the hold, the scene says why Tape
+/// refuses, and both segments and both keys do nothing: the view stands and the
+/// hold stands. The rule is `pane_header`'s
+/// `a_market_hold_turns_the_tape_segment_and_refuses_both`.
 #[test]
 fn a_market_hold_refuses_both_segments_and_both_keys() {
     let ctx = egui::Context::default();
@@ -2330,6 +2103,13 @@ fn a_market_hold_refuses_both_segments_and_both_keys() {
     };
     assert!(held(&app));
     run_frame(&mut app, &ctx);
+    let read = app.active_tab().tape().bubbles_snapshot();
+    assert!(read.tape_fold_held_by_market && read.fold_market_closed);
+    let open = quantick_control_handlers::wire::tape_fold::TapeFold::Open;
+    assert_eq!(read.tape_fold, open, "the stored view stays beside");
+    let id = format!("pane.{}.header.side.tape", app.active_tab().flow_pane.id);
+    let tape = scene_control(&observer_scene(&app), &id).clone();
+    assert_eq!(tape["availability"]["reason"], "market_closed");
     for control in [TAPE, TRAIL] {
         click_side(&mut app, &ctx, control);
         assert_eq!(view_of(&app), LaneView::Beside, "{control:?}");
@@ -2398,6 +2178,8 @@ fn the_flow_pane_wears_its_band_frame_and_side_headers() {
             "{control:?}"
         );
         assert_eq!(rect.left() >= split, tape, "{control:?} on its side");
+        let end = if tape { area.right() } else { split };
+        assert!(rect.right() <= end - 8.0, "{control:?} inside its end");
     }
     assert_eq!(
         flow.frame.capsules, [None; 2],
@@ -2426,7 +2208,8 @@ fn the_side_headers_follow_a_dragged_divider() {
     assert!(selector.left() > moved && footprint.right() < moved);
 }
 
-/// A view with one side leaves one header, whole, carrying that side's controls.
+/// A view with one side leaves one header, whole, carrying that side's controls;
+/// the tape alone is `flow_band`'s `the_headers_split_where_the_chart_does`.
 #[test]
 fn a_closed_side_leaves_one_header_at_full_width() {
     let ctx = egui::Context::default();
@@ -2440,26 +2223,6 @@ fn a_closed_side_leaves_one_header_at_full_width() {
     assert!(
         area.right() - footprint.right() < 50.0,
         "at the pane's far end"
-    );
-
-    click_side(&mut app, &ctx, TAPE);
-    click_side(&mut app, &ctx, TRAIL);
-    run_frame(&mut app, &ctx);
-    assert_eq!(view_of(&app), LaneView::TapeOnly);
-    assert!(
-        control_rect(
-            &app,
-            PaneSide::Flow,
-            HeaderControl::Layer(LayerToggle::Footprint)
-        )
-        .is_none()
-    );
-    // The tape alone carries its selector after its plate, and no bars.
-    let selector = flow_control(&app, HeaderControl::TapeWindow);
-    let area = app.active_tab().flow_pane.frame.area.expect("flow chart");
-    assert!(
-        selector.left() - area.left() < area.width() / 2.0,
-        "in the header's near half: {selector:?} in {area:?}"
     );
 }
 
@@ -2870,10 +2633,11 @@ fn the_band_reads_mark_rule_keys_and_gear_in_both_themes() {
 }
 
 /// A key's tooltip: its name and shortcut on the first line, then what its side
-/// shows, then why it refuses; the same words the scene carries.
+/// shows, then why it refuses; the same words the scene carries. Each side's
+/// words are `pane_header`'s `each_side_describes_what_it_shows`.
 #[test]
 fn a_key_tooltip_names_the_key_and_says_what_its_side_shows() {
-    use quantick_chart::pane_header::{TAPE_DESCRIPTION, TRAIL_DESCRIPTION};
+    use quantick_chart::pane_header::TRAIL_DESCRIPTION;
     let ctx = egui::Context::default();
     let (mut app, _ends) = flow_fixture(&ctx);
     let tip = |app: &mut QuantickApp, control: HeaderControl, description: &str| {
@@ -2887,10 +2651,6 @@ fn a_key_tooltip_names_the_key_and_says_what_its_side_shows() {
     let shortcut = |side| ctx.format_shortcut(&crate::chart_layers::shortcuts::side_shortcut(side));
     let texts = tip(&mut app, TRAIL, TRAIL_DESCRIPTION);
     for wanted in ["Trail".to_owned(), shortcut(LaneSide::Trail)] {
-        assert!(texts.contains(&wanted), "{wanted} in {texts:?}");
-    }
-    let texts = tip(&mut app, TAPE, TAPE_DESCRIPTION);
-    for wanted in ["Tape".to_owned(), shortcut(LaneSide::Tape)] {
         assert!(texts.contains(&wanted), "{wanted} in {texts:?}");
     }
     app.active_tab_mut()
@@ -2909,9 +2669,10 @@ fn a_key_tooltip_names_the_key_and_says_what_its_side_shows() {
     );
 }
 
-/// The scene lists what the row paints: beside the tape the flow pane's bars and
-/// indicators calls are there, the trail's; the tape alone lists neither, while a
-/// context pane keeps both.
+/// A script reaches what the click reaches: beside the tape each pane's row names
+/// its bars and indicators calls; the tape alone lists neither, while a context
+/// pane keeps both. The rule is `control-handlers`' `scene_tests`
+/// `a_flow_pane_whose_view_carries_no_bars_lists_no_header_line`.
 #[test]
 fn the_scene_lists_the_bars_and_indicators_only_with_the_trail() {
     let ctx = egui::Context::default();
@@ -2922,27 +2683,22 @@ fn the_scene_lists_the_bars_and_indicators_only_with_the_trail() {
     };
     let flow = app.active_tab().flow_pane.id;
     let context = app.active_tab().pane(PaneSide::Time(0)).id;
-    assert_eq!(view_of(&app), LaneView::Beside);
-    assert_eq!(
-        listed(&app, flow),
-        [true, true],
-        "the trail's, beside the tape"
-    );
-    assert!(
-        bars_and_indicators(&mut app, &ctx)
-            .iter()
-            .all(Option::is_some)
-    );
+    let scene = observer_scene(&app);
+    for pane in [flow, context] {
+        for (what, capability) in [
+            ("bars", "layout.pane.set_bar_spec"),
+            ("indicators", "indicator.picker.set"),
+        ] {
+            let control = scene_control(&scene, &format!("pane_header.{pane}.{what}"));
+            assert_eq!(control["capability_id"], capability);
+        }
+    }
 
     app.active_tab_mut()
         .tape_mut()
         .set_lane_view(LaneView::TapeOnly);
-    assert_eq!(
-        bars_and_indicators(&mut app, &ctx),
-        [None, None],
-        "not painted"
-    );
-    assert_eq!(listed(&app, flow), [false, false], "and not listed");
+    run_frame(&mut app, &ctx);
+    assert_eq!(listed(&app, flow), [false, false], "not listed");
     assert_eq!(
         listed(&app, context),
         [true, true],

@@ -15,9 +15,8 @@ pub const DEALS_DIR: &str = "deals";
 /// then the cwd-relative name for a run with no home.
 #[must_use]
 pub fn resolve_dir(configured: Option<&str>) -> PathBuf {
-    if cfg!(test) {
-        // Never the trader's documents from a test, like every other store.
-        return crate::store_home::test_path(DEALS_DIR);
+    if let Some(scratch) = crate::store_home::SCRATCH {
+        return scratch(DEALS_DIR);
     }
     if let Some(explicit) = crate::launch::operator_paths()
         .deals_dir

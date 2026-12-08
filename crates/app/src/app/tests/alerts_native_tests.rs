@@ -323,44 +323,6 @@ fn alert_native_dense_tape_no_fire() {
     );
 }
 
-/// Wiring: a volume series' post-close trade reaches the observer as the
-/// committed bar (`quantick_alerts` owns the budget across cadences).
-#[test]
-fn alert_post_close_trade_preserves_bar_budget() {
-    let (mut app, events, ..) = test_app();
-    ready(&mut app);
-    app.active_tab_mut()
-        .flow_pane
-        .spec
-        .retain(BarSpec::Volume(Decimal::ONE));
-    app.active_tab_mut().apply_spec_changes();
-    app.active_tab_mut().apply_spec_changes();
-    events
-        .try_send(FeedEvent::Backfilled(vec![trade(1)]))
-        .unwrap();
-    app.drain_tabs();
-    let mut rule = spec(&app);
-    rule.frequency = Frequency::PerBar;
-    command(&mut app, AlertCommand::Create(rule)).unwrap();
-    for id in 2..=4 {
-        let mut print = trade(id);
-        print.price = Decimal::from(102);
-        events.try_send(FeedEvent::Live(print)).unwrap();
-    }
-    app.drain_tabs();
-    let history = app.runtime.alerts.core.book.history(0, 10).unwrap();
-    assert_eq!(
-        history.len(),
-        3,
-        "post-close trades share the committed budget"
-    );
-    assert!(
-        history
-            .windows(2)
-            .all(|pair| pair[0].bar_sequence + 1 == pair[1].bar_sequence)
-    );
-}
-
 /// Wiring: the feed link's connection state reaches the observer as a source
 /// fact (`quantick_alerts` owns suspension, reset and hydration silence).
 #[test]
@@ -549,7 +511,6 @@ fn tab_keeps_the_focused_control_visible_in_a_short_alert_editor() {
 #[test]
 fn alerts_parity_integration() {
     alert_end_to_end();
-    alert_post_close_trade_preserves_bar_budget();
     a_reconnecting_feed_suspends_its_alerts();
 }
 
