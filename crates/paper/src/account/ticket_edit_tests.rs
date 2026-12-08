@@ -430,3 +430,112 @@ fn an_agent_may_raise_what_a_point_is_worth_but_never_shrink_the_risk_it_measure
         .apply_money_edit(edit, Actor::Agent)
         .expect("an agent's first declaration");
 }
+
+/// `WINZ25` on feed `a`, under a catalog pricing the WIN series at 0.2 BRL
+/// with a minimum of 2 on every feed, and `WINZ25` at 0.5 BRL on feed `b`.
+fn catalog_account() -> PaperAccount {
+    let catalog = crate::instruments::InstrumentCatalog::parse(
+        r#"
+version = 1
+[instruments.WIN]
+series = "b3"
+currency = "BRL"
+point_value = "0.2"
+size_step = "1"
+min_size = "2"
+[instruments.WINZ25]
+feeds = ["b"]
+currency = "BRL"
+point_value = "0.5"
+size_step = "1"
+"#,
+    )
+    .expect("fixture catalog");
+    let mut account = account("WINZ25");
+    account.set_pnl_settings(crate::pnl::PnlSettings {
+        catalog: std::sync::Arc::new(catalog),
+        ..crate::pnl::PnlSettings::default()
+    });
+    account.set_feed("a");
+    account
+}
+
+#[test]
+fn an_agent_is_judged_against_every_feed_the_catalog_prices_a_symbol_on() {
+    use crate::route::Actor;
+    // Each row may first have the trader declare `declared`, then declares
+    // `money` on the feed `a` tab: `None` goes for anyone, a sentence is
+    // what an agent is refused with; the trader's goes always.
+    let cases: [(&str, Option<&str>, MoneyText<'_>, Option<&str>); 4] = [
+        (
+            "a raise on this feed that lowers feed b's catalog money",
+            None,
+            [Some("0.3"), Some("1"), Some("BRL")],
+            Some("an agent may not lower what a point of WINZ25 is worth below 0.5 BRL"),
+        ),
+        (
+            "a declaration no feed's catalog money is above",
+            None,
+            [Some("0.5"), Some("1"), Some("BRL")],
+            None,
+        ),
+        (
+            "a clear that falls back to catalog money no lower anywhere",
+            Some("0.2"),
+            [None, None, None],
+            None,
+        ),
+        (
+            "a clear that falls back to cheaper catalog money",
+            Some("0.4"),
+            [None, None, None],
+            Some("an agent may not lower what a point of WINZ25 is worth below 0.4 BRL"),
+        ),
+    ];
+    for (name, declared, money, refusal) in cases {
+        for actor in [Actor::Agent, Actor::Trader] {
+            let mut account = catalog_account();
+            if let Some(point_value) = declared {
+                declare(
+                    &mut account,
+                    None,
+                    [Some(point_value), Some("1"), Some("BRL")],
+                )
+                .expect("declared");
+            }
+            let before = account.instrument_money().clone();
+            let [point_value, size_step, currency] = money;
+            let edit = (account.money_edit(None, point_value, size_step, currency))
+                .expect("a valid declaration");
+            let refused = refusal.filter(|_| actor == Actor::Agent);
+            assert_eq!(
+                account.apply_money_edit(edit, actor),
+                refused.map_or(Ok(()), |sentence| Err(sentence.to_owned())),
+                "{name} {actor:?}"
+            );
+            if refused.is_some() {
+                assert_eq!(
+                    account.instrument_money(),
+                    &before,
+                    "{name}: a refusal changes nothing"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_first_declaration_keeps_the_catalog_minimum_size() {
+    let mut account = catalog_account();
+    let edit = (account.money_edit(None, Some("0.5"), Some("1"), Some("BRL")))
+        .expect("a valid declaration");
+    account
+        .apply_money_edit(edit, crate::route::Actor::Agent)
+        .expect("no feed's catalog money is above it");
+    let money = &account.instrument_money()["WINZ25"];
+    assert_eq!(
+        (money.min_size, money.max_size),
+        (dec("2"), None),
+        "the catalog's minimum stands, not the size step"
+    );
+}

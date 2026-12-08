@@ -379,6 +379,14 @@ impl InstrumentCatalog {
             })
     }
 
+    /// Every feed a trader's entry names, and `""` for any feed none
+    /// names: one of each feed [`Self::lookup`] can answer differently for.
+    #[must_use]
+    pub fn feeds(&self) -> BTreeSet<&str> {
+        let named = self.entries.values().flat_map(|spec| &spec.feeds);
+        named.map(String::as_str).chain([""]).collect()
+    }
+
     /// The display the file asks P&L to open on, if it names one.
     #[must_use]
     pub fn default_primary(&self) -> Option<PnlPrimary> {

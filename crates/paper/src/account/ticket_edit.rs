@@ -254,12 +254,12 @@ impl PaperAccount {
             return Err("point_value and size_step must both be above zero".to_owned());
         }
         let currency = currency(code)?;
-        let existing = self.instrument_money().get(&symbol);
+        // The limits the symbol is read with now - declared, else the
+        // catalog's - are the trader's; a declaration never drops them.
+        let existing = self.pnl_book().money(&symbol);
         let money = InstrumentMoney {
             point_value,
             size_step,
-            // Whatever minimum is already declared is the trader's, the same
-            // as the maximum beside it.
             min_size: existing.map_or(size_step, |money| money.min_size),
             max_size: existing.and_then(|money| money.max_size),
             currency,
@@ -304,14 +304,25 @@ pub struct MoneyEdit {
 }
 
 impl MoneyEdit {
-    /// Why an agent may not make this declaration over `book`: the money
-    /// the symbol is then read in (the declared, else the catalog's) sizes
-    /// an entry's risk smaller than today's - none at all, another currency
-    /// (a budget in another sizes nothing, so the risk lock lets every entry
-    /// by), or a lower point value. `None` while it raises or keeps what an
-    /// entry measures, or gives a symbol that had none its first money.
+    /// Why an agent may not make this declaration over `book`: on some
+    /// feed the money the symbol is then read in (the declared, else that
+    /// feed's catalog entry) sizes an entry's risk smaller than today's -
+    /// none at all, another currency (a budget in another sizes nothing, so
+    /// the risk lock lets every entry by), or a lower point value. `None`
+    /// while it raises or keeps what an entry measures on every feed, or
+    /// gives a symbol that had none its first money.
     #[must_use]
     pub fn loosening(&self, book: &PnlBook<'_>) -> Option<String> {
+        // The declared book reaches every tab, open now or later, so the
+        // edit is judged on each feed the catalog prices apart; the
+        // caller's own feed first, so its refusal is the one read.
+        std::iter::once(book.feed)
+            .chain(book.catalog.feeds())
+            .find_map(|feed| self.loosening_on(&PnlBook { feed, ..*book }))
+    }
+
+    /// [`Self::loosening`] on the one feed `book` reads.
+    fn loosening_on(&self, book: &PnlBook<'_>) -> Option<String> {
         let symbol = &self.symbol;
         let was = book.money(symbol)?;
         let catalog = || book.spec(symbol).map(|spec| &spec.money);
