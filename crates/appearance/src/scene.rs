@@ -159,6 +159,10 @@ pub enum ScenePrim {
     Rect([f32; 4], f32, Ink),
     /// The outline of a rectangle given as for [`ScenePrim::Rect`].
     RectStroke([f32; 4], f32, Stroke),
+    /// A filled rectangle given as for [`ScenePrim::Rect`], each corner its
+    /// own radius (`[nw, ne, sw, se]`), and its edge when it has one: one
+    /// shape, so the edge and the fill share their outline.
+    Plate([f32; 4], [f32; 4], Ink, Option<Stroke>),
     Text(TextRun),
     /// A polyline through its points.
     Line(Vec<[f32; 2]>, Stroke),
