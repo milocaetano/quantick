@@ -410,7 +410,9 @@ fn workspace_lifetime_explicit_close_journals_once_and_exit_preserves_open_paper
         .rebind(&app.runtime, egui::ViewportId::from_hash_of("close-owner"))
         .unwrap();
     let plan = app.runtime.tabs.plan_close(1).unwrap();
+    let retry = app.runtime.tabs.plan_close(1).unwrap();
     app.arrangement_adapter().close_planned(plan).unwrap();
+    assert!(app.arrangement_adapter().close_planned(retry).is_err());
     assert!(ends.events.is_closed());
     let journal = std::fs::read_dir(scratch.join("paper/ETHUSDT"))
         .unwrap()

@@ -709,6 +709,7 @@ fn dragging_a_sample_moves_its_own_target_and_never_the_chart() {
     drag(&mut app, &ctx, candle, candle - egui::vec2(30.0, 40.0));
     assert!((size(&app, BubbleScaleTarget::Candle) - 2.0).abs() < 0.01);
     assert_eq!(size(&app, BubbleScaleTarget::Tape), 1.0);
+    assert_eq!(candle_viewport(&app), before, "the sample drag never pans");
 
     click_chart(&mut app, &ctx, candle);
     click_chart(&mut app, &ctx, candle);
