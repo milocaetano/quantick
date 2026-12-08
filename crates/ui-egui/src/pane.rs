@@ -60,8 +60,8 @@ pub use quantick_drawings::gesture::{PaneIndex, SharedInteraction, SharedPick};
 
 // The pane's own vocabulary, one leaf per question: the pane itself in
 // `chart_pane`, what surrounds its plot area in `chrome`, the pane's
-// decoration in `painting` and the axis claims in `price_axis`. The leaves are private, so the names below stay the only
-// address for all of them.
+// decoration in `painting` and the axis claims in `price_axis`. The leaves
+// are private, so the names below stay the only address for all of them.
 mod chart_pane;
 mod chrome;
 mod painting;

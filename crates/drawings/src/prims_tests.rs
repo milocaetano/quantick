@@ -102,11 +102,12 @@ fn scene() -> MarkScene {
     scene
 }
 
-/// Every shape becomes exactly one prim, in order, every colour fixed bytes;
+/// Every shape becomes exactly one prim, in order, every colour fixed bytes
+/// (bare text adds a backing only where it is too faint, never on Dark);
 /// a rect or circle that is both filled and outlined stays one shape, so the
 /// fill's edge still blends into its outline.
 #[test]
-fn every_shape_paints_as_one_prim_in_order() {
+fn every_shape_paints_as_one_prim_in_order_on_dark() {
     let scene = scene();
     let kinds: Vec<_> = scene.shapes.iter().map(variant).collect();
     assert_eq!(

@@ -1,8 +1,8 @@
 //! The one wiring test of the drawing scenes: what each paints is frozen
 //! headlessly (`quantick_drawings`' `prims_tests` and `tests/scene_golden/`);
-//! this holds the window's fonts to it. A tool sizes its labels with
-//! [`TextFonts`], and the scene painter must set them at that size, or plates
-//! and tags drift off their words.
+//! this holds the window's fonts and the scene painter to it. A tool sizes its
+//! labels with [`TextFonts`], and the scene painter must set them at that
+//! size and anchor them there, or plates and tags drift off their words.
 
 use eframe::egui;
 use quantick_appearance::PremultipliedRgba;
@@ -40,6 +40,11 @@ fn drawing_text_is_painted_at_the_size_text_fonts_measured() {
         },
     ];
     for shape in fixtures {
+        let (at, anchor) = match &shape {
+            MarkShape::NoteText { at, .. } => (*at, Align2([Align::Min, Align::Min])),
+            MarkShape::Text { at, anchor, .. } => (*at, *anchor),
+            other => unreachable!("only text fixtures: {other:?}"),
+        };
         let mut measured = None;
         let output = egui::Context::default().run(egui::RawInput::default(), |ctx| {
             let fonts = TextFonts(ctx);
@@ -54,14 +59,20 @@ fn drawing_text_is_painted_at_the_size_text_fonts_measured() {
             paint_scene(&ctx.layer_painter(layer), &scene);
         });
         let measured = measured.expect("measured in the frame");
-        let painted = output
+        let (pos, painted) = output
             .shapes
             .into_iter()
             .find_map(|clipped| match clipped.shape {
-                egui::Shape::Text(text) => Some(text.galley.size()),
+                egui::Shape::Text(text) => Some((text.pos, text.galley.size())),
                 _ => None,
             })
             .expect("text fixtures paint text");
-        assert_eq!((measured.x, measured.y), (painted.x, painted.y), "{shape:?}");
+        assert_eq!(
+            (measured.x, measured.y),
+            (painted.x, painted.y),
+            "{shape:?}"
+        );
+        let corner = anchor.anchor_size(at, measured).min;
+        assert_eq!((pos.x, pos.y), (corner.x, corner.y), "{shape:?}");
     }
 }

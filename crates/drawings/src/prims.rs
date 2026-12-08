@@ -1,7 +1,7 @@
 //! A [`MarkScene`] as the window's one scene painter takes it: each
 //! [`MarkShape`] becomes one [`ScenePrim`], every colour fixed bytes, and bare
-//! text gets the ink, and on a Light surface the backing, this theme's canvas
-//! asks for. Text on a drawing's own plate keeps the ink it chose.
+//! text gets the ink this theme's canvas asks for, behind it a backing rect
+//! where a Light surface finds it too faint. Text on a drawing's own plate keeps the ink it chose.
 
 use quantick_appearance::scene::{self, FixedFont, FixedRun, Ink, ScenePrim};
 use quantick_appearance::{ResolvedTheme, Token};
@@ -60,7 +60,12 @@ fn push(
             stroke,
         } => {
             let points = points.iter().copied().map(point).collect();
-            // A fill paints only the interior of a closed path.
+            // A fill paints only the interior of a closed path; no tool fills
+            // an open one (`MarkShape::line` leaves it transparent).
+            debug_assert!(
+                *closed || *fill == TRANSPARENT,
+                "an open path is never filled"
+            );
             out.push(if *closed {
                 ScenePrim::OutlinedPolygon(points, Ink::Rgba(*fill), line(*stroke))
             } else {
